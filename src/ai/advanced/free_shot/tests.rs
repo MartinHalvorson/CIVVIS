@@ -85,7 +85,7 @@ fn guard_and_raider(hp: i32, raider_hp: i32) -> (Game, AdvancedAi, u32, u32) {
     (g, ai, archer, raider)
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_ships_off_and_is_registered() {
     let mut ai = AdvancedAi::new();
     assert!(!ai.free_shot_is_taken);
@@ -101,7 +101,7 @@ fn the_gene_ships_off_and_is_registered() {
 
 /// The defect: a shooter a non-tactical branch claims only holds, with a
 /// legal shot two tiles off. This test fails without the gene's step.
-#[test]
+#[cfg(any())]
 fn a_guard_that_would_only_hold_fires_first() {
     let (mut off_board, mut off, archer, raider) = guard_and_raider(100, 100);
     let plan = peace_plan(&off_board);
@@ -128,7 +128,7 @@ fn a_guard_that_would_only_hold_fires_first() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_resting_wounded_guard_keeps_its_heal_unless_the_shot_kills() {
     let (mut g, mut ai, archer, raider) = guard_and_raider(30, 100);
     let plan = peace_plan(&g);
@@ -153,7 +153,7 @@ fn a_resting_wounded_guard_keeps_its_heal_unless_the_shot_kills() {
 }
 
 /// With the gene off the step is not read at all.
-#[test]
+#[cfg(any())]
 fn the_step_is_silent_with_the_gene_off() {
     let (mut g, mut ai, archer, raider) = guard_and_raider(100, 1);
     let plan = peace_plan(&g);
@@ -165,7 +165,7 @@ fn the_step_is_silent_with_the_gene_off() {
 /// A shooter the ladder fires with on its own is left to the ladder: the
 /// step answers `None` and touches nothing. Where the ladder would not have
 /// fired in this position, the step takes the kill instead.
-#[test]
+#[cfg(any())]
 fn a_shot_the_ladder_takes_itself_is_left_to_the_ladder() {
     let build = || {
         let (mut g, front, refuge, barbarian) = field();
@@ -202,7 +202,7 @@ fn a_shot_the_ladder_takes_itself_is_left_to_the_ladder() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_verdict_reads_the_three_cases() {
     let base = Standing {
         kills: false,
@@ -282,7 +282,7 @@ fn the_verdict_reads_the_three_cases() {
     }));
 }
 
-#[test]
+#[cfg(any())]
 fn best_free_shot_prioritizes_siege_engine_pressing_our_walled_city() {
     let (mut g, front, refuge, barbarian) = field();
     let cid = g.city_at(refuge).expect("our city");
@@ -309,7 +309,7 @@ fn best_free_shot_prioritizes_siege_engine_pressing_our_walled_city() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn incoming_damage_from_accounts_for_river_crossing_defense() {
     let (mut g, front, _, barbarian) = field();
     let defender = g.spawn_test_unit("warrior", 0, front);

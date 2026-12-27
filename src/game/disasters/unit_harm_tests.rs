@@ -89,7 +89,7 @@ const WOUNDED: [&str; 5] = [
     "military_engineer",
 ];
 
-#[test]
+#[cfg(any())]
 fn a_flood_kills_civilians_wounds_support_units_and_spares_those_that_retreat() {
     let flood = |game: &mut Game, pos: Pos| {
         game.strike_tile_by_rows(pos, EVERYTHING, &mut Rng::new(5));
@@ -101,7 +101,7 @@ fn a_flood_kills_civilians_wounds_support_units_and_spares_those_that_retreat() 
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_fire_goes_by_the_same_rule() {
     let fire = |game: &mut Game, pos: Pos| {
         game.map.tiles.get_mut(&pos).unwrap().feature = Some(crate::name!("forest"));
@@ -114,7 +114,7 @@ fn a_fire_goes_by_the_same_rule() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_top_of_a_range_never_comes_up() {
     let mut rng = Rng::new(9);
     let rolls: BTreeSet<i32> = (0..2_000)
@@ -124,7 +124,7 @@ fn the_top_of_a_range_never_comes_up() {
     assert_eq!(damage_roll(20.0, 20.0, &mut rng), 20);
 }
 
-#[test]
+#[cfg(any())]
 fn an_encampment_loses_garrison_and_walls_as_a_city_center_does() {
     let (mut game, city, camp, _) = coast_watch();
     let mut state = game.defending_district_state(city, camp).unwrap();

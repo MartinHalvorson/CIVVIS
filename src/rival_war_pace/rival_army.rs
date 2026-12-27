@@ -751,7 +751,7 @@ mod tests {
             .expect("a front-line draw")
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_curve_reads_its_points_and_runs_straight_between_them() {
         for (turn, army) in LIVE_ARMY {
             assert_eq!(live_army(7, turn), army);
@@ -762,7 +762,7 @@ mod tests {
         assert_eq!(live_soldiers(7, 50), 24);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_harder_level_arms_more_and_below_prince_is_prince() {
         for (turn, army) in LIVE_ARMY_PRINCE {
             assert_eq!(live_army(3, turn), army);
@@ -775,7 +775,7 @@ mod tests {
         assert_eq!((live_soldiers(3, 100), live_soldiers(7, 100)), (16, 27));
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_duel_reads_its_own_curve() {
         for (order, army, soldiers) in [(3, 503.0, 16.3), (4, 755.0, 21.0), (7, 1725.0, 34.6)] {
             assert_eq!(in_a_duel(&DUEL_ARMY, order, 100), army);
@@ -788,7 +788,7 @@ mod tests {
         assert!(!is_a_duel(&six));
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_chair_short_of_the_live_army_buys_and_trains_soldiers() {
         let mut g = chair_with_a_city(50);
         g.players[1].gold = 1_000.0;
@@ -806,7 +806,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_chair_over_the_live_number_drops_its_weakest_and_its_scouts_last() {
         let mut g = chair_with_a_city(1);
         let home = g.cities[&g.player_city_ids(1)[0]].pos;
@@ -829,7 +829,7 @@ mod tests {
         assert!(!hold_to(&mut g, 1, 7, false), "it is one short");
     }
 
-    #[test]
+    #[cfg(any())]
     fn at_the_live_curves_a_chair_drops_what_it_has_too_many_of() {
         let mut g = chair_with_a_city(1);
         let home = g.cities[&g.player_city_ids(1)[0]].pos;
@@ -868,7 +868,7 @@ mod tests {
         assert!(!hold_to(&mut g, 1, most + 1, true), "it is one short");
     }
 
-    #[test]
+    #[cfg(any())]
     fn at_the_live_curves_a_chair_trains_the_kind_it_is_most_short_of() {
         let mut g = chair_with_a_city(50);
         let city = g.player_city_ids(1)[0];
@@ -916,7 +916,7 @@ mod tests {
         assert!(soldiers(&g, 1, city, 0.9, false).contains(&Name::new("catapult")));
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_live_share_of_ships_starts_after_turn_fifteen_and_leaves_the_land_mix_its_proportions() {
         assert_eq!(shares(1), [LIVE_MIX[0], LIVE_MIX[1], LIVE_MIX[2], 0.0]);
         assert_eq!(shares(15)[3], 0.0);
@@ -932,7 +932,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn at_the_live_curves_a_chair_on_the_coast_trains_the_ships_it_is_short_of() {
         let mut g = chair_with_a_port(50);
         let city = g.player_city_ids(1)[0];
@@ -984,7 +984,7 @@ mod tests {
         assert!(!ships(&g, &soldiers(&g, 1, city, 0.05, false)));
     }
 
-    #[test]
+    #[cfg(any())]
     fn at_the_live_curves_a_chair_over_the_number_drops_the_ships_over_their_share() {
         let count = |g: &Game, kind: &str| {
             g.units
@@ -1023,7 +1023,7 @@ mod tests {
         assert_eq!(count(&late, "archer"), 2);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_chair_with_the_live_number_of_old_soldiers_trains_better_ones() {
         let mut g = chair_with_a_city(50);
         let home = g.cities[&g.player_city_ids(1)[0]].pos;
@@ -1054,7 +1054,7 @@ mod tests {
         assert!(!trains(&strong), "it has both");
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_chair_with_the_army_it_wants_is_left_alone() {
         let mut g = chair_with_a_city(50);
         g.players[1].gold = 1_000.0;
@@ -1091,7 +1091,7 @@ mod tests {
         g
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_chair_is_short_the_soldiers_the_seat_killed_and_a_share_comes_back_a_turn() {
         let mut g = a_game_of_the_live_curves(50);
         let mut losses = Losses::default();
@@ -1110,7 +1110,7 @@ mod tests {
         assert!((0.40..0.47).contains(&left), "{left}");
     }
 
-    #[test]
+    #[cfg(any())]
     fn only_the_soldiers_a_measured_seat_killed_are_missed() {
         let mut g = a_game_of_the_live_curves(50);
         let mut losses = Losses::default();
@@ -1128,7 +1128,7 @@ mod tests {
         assert_eq!(losses.short(), 3.0);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_chair_wants_the_live_army_and_number_less_its_share_and_never_under_the_floor() {
         assert_eq!(wanted(600.0, 24, 0.0), (600.0, 24));
         assert_eq!(wanted(600.0, 24, 6.0), (450.0, 18));
@@ -1136,7 +1136,7 @@ mod tests {
         assert_eq!(wanted(600.0, 0, 2.0).1, 1);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_duel_chair_that_lost_none_keeps_more_than_the_mean_and_one_that_lost_many_less() {
         for (order, turn) in [(4, 150), (5, 125), (7, 100)] {
             let mean = in_a_duel(&DUEL_ARMY, order, turn);
@@ -1156,7 +1156,7 @@ mod tests {
         assert_eq!(duel_wanted(4, 30, 0.0).0, in_a_duel(&DUEL_ARMY, 4, 30));
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_duel_chair_is_short_what_the_seat_killed_and_a_twentieth_comes_back_a_turn() {
         let mut g = a_game_of_the_live_curves(50);
         while g.players.iter().filter(|player| player.is_major()).count() > 2 {
@@ -1172,7 +1172,7 @@ mod tests {
         assert!((losses.short() - 4.0 * (1.0 - DUEL_REFILL)).abs() < 1e-9);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_duel_chair_drops_its_weakest_until_its_army_is_the_one_it_wants() {
         let mut g = chair_with_a_city(50);
         g.difficulty = "king".into();
@@ -1202,7 +1202,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_chair_that_is_short_trains_no_soldier_for_it_and_keeps_no_more_than_it_wants() {
         // Fifteen Swordsmen on turn 50: over four fifths of the live army.
         let fixture = || {

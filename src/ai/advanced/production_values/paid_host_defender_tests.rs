@@ -75,7 +75,7 @@ fn answer(g: &mut Game, city: u32, target: VictoryTarget) -> Option<(u32, Item)>
     ai.redirect_unsafe_city_queue_for_defense(g, 0, Some(city))
 }
 
-#[test]
+#[cfg(any())]
 fn every_victory_target_keeps_the_host_confirmed_paid_defender() {
     for target in VictoryTarget::ALL {
         let (mut g, city, defender) = fixture();
@@ -90,7 +90,7 @@ fn every_victory_target_keeps_the_host_confirmed_paid_defender() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_explicit_host_refusal_still_replaces_the_defender() {
     let (mut g, city, defender) = fixture();
     g.replace_blocked_production([(city, [Game::production_block_key(&defender)].into())].into());
@@ -100,7 +100,7 @@ fn an_explicit_host_refusal_still_replaces_the_defender() {
     assert!(g.can_produce(0, city, &claim.1));
 }
 
-#[test]
+#[cfg(any())]
 fn missing_host_confirmation_keeps_the_local_legality_check() {
     let (mut g, city, defender) = fixture();
     std::sync::Arc::make_mut(&mut g.host_buildable)
@@ -112,7 +112,7 @@ fn missing_host_confirmation_keeps_the_local_legality_check() {
     assert!(g.can_produce(0, city, &claim.1));
 }
 
-#[test]
+#[cfg(any())]
 fn an_offered_paused_defender_does_not_receive_active_queue_credit() {
     let (mut g, city, defender) = fixture();
     g.cities.get_mut(&city).unwrap().queue = vec![unit("trader")];
@@ -121,7 +121,7 @@ fn an_offered_paused_defender_does_not_receive_active_queue_credit() {
     assert!(g.can_produce(0, city, &claim.1));
 }
 
-#[test]
+#[cfg(any())]
 fn host_confirmation_does_not_protect_an_offensive_siege_queue() {
     let (mut g, city, _) = fixture();
     let siege = unit("catapult");

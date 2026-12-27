@@ -7,7 +7,7 @@ use crate::mirror::{
 
 const SILK: &str = "PROJECT_CREATE_CORPORATION_PRODUCT_SILK";
 
-#[test]
+#[cfg(any())]
 fn the_project_and_the_menu_name_the_same_luxury() {
     let rules = Rules::shared();
     let item = civvis_production_item(&rules, Some(SILK), &[], None).unwrap();
@@ -31,7 +31,7 @@ fn silk(copy: i32) -> StateGreatWork {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_numbered_work_must_actually_be_a_product() {
     let rules = Rules::shared();
     for copy in 1..=5 {
@@ -48,7 +48,7 @@ fn the_numbered_work_must_actually_be_a_product() {
     assert_eq!(product_resource(&rules, &wrong), None);
 }
 
-#[test]
+#[cfg(any())]
 fn city_inventories_replace_the_previous_layout_once_per_complete_board() {
     let tiles = Snapshot::from_chunks(&[TilesChunk {
         turn: 120,

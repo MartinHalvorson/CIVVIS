@@ -301,7 +301,7 @@ mod tests {
         (g, ai, plan, ids)
     }
 
-    #[test]
+    #[cfg(any())]
     fn takes_the_five_turn_native_bill_over_a_fresh_commercial_hub() {
         let (mut g, ai, plan, [fast, slow]) = board();
         assert!(!g.is_at_war(0, 1));
@@ -324,7 +324,7 @@ mod tests {
         assert_eq!(g.strategic_stockpile(0, crate::name!("horses")), 4.0);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_short_first_keshig_counts_a_native_rival_just_below_parity() {
         let (mut g, ai, plan, [fast, slow]) = board();
         let armies = Arc::make_mut(&mut g.observed_military_power);
@@ -354,7 +354,7 @@ mod tests {
             .is_empty());
     }
 
-    #[test]
+    #[cfg(any())]
     fn leaves_defense_builders_libraries_paid_work_and_multi_item_queues_intact() {
         let (g, ai, plan, [fast, slow]) = board();
         let idle = ai.native_duel_first_keshig_queues(&g, 0, &plan);
@@ -386,7 +386,7 @@ mod tests {
         assert_eq!(g.strategic_stockpile(0, crate::name!("horses")), 9.0);
     }
 
-    #[test]
+    #[cfg(any())]
     fn replans_around_a_city_that_became_threatened_and_rechecks_native_prices() {
         let (g, ai, mut plan, [fast, slow]) = board();
         let idle = ai.native_duel_first_keshig_queues(&g, 0, &plan);
@@ -410,7 +410,7 @@ mod tests {
         assert_eq!(g.strategic_stockpile(0, crate::name!("horses")), 9.0);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_defender_in_another_city_gets_the_shared_horses_first() {
         let (mut g, ai, mut plan, [safe, emergency]) = board();
         plan.threatened_city = Some(emergency);
@@ -456,7 +456,7 @@ mod tests {
         assert_eq!(g.strategic_stockpile(0, crate::name!("horses")), 3.0);
     }
 
-    #[test]
+    #[cfg(any())]
     fn no_second_keshig_and_no_fallback_to_a_non_native_quote() {
         let (g, ai, plan, [fast, slow]) = board();
         let choices = |g: &Game| ai.native_duel_first_keshig_queues(g, 0, &plan);

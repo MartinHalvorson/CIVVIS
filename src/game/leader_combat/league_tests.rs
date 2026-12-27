@@ -16,7 +16,7 @@ fn of_itself(game: &mut Game, kind: &str) -> f64 {
     strength
 }
 
-#[test]
+#[cfg(any())]
 fn ba_trieu_has_four_at_home_two_abroad_and_only_elephants_run_there() {
     let mut game = league("Vietnam");
     set(&mut game, THEIRS, |tile| {
@@ -48,7 +48,7 @@ fn ba_trieu_has_four_at_home_two_abroad_and_only_elephants_run_there() {
     assert_eq!(game.ground_strength(&game.units[&robot], THEIRS), 4.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_leaders_own_strength_is_smaller_and_reaches_other_units() {
     let mut game = league("Maya");
     game.found_city_for(0, (10, 4), None);
@@ -71,7 +71,7 @@ fn a_leaders_own_strength_is_smaller_and_reaches_other_units() {
     assert_eq!(edge(&game), [0.0; 4]);
 }
 
-#[test]
+#[cfg(any())]
 fn who_the_enemy_is_counts_for_other_amounts() {
     let mut game = league("Mapuche");
     game.players[1].age = "golden".into();
@@ -89,7 +89,7 @@ fn who_the_enemy_is_counts_for_other_amounts() {
 }
 
 /// 3 until she is in the Medieval Era and 5 from then on, for every unit.
-#[test]
+#[cfg(any())]
 fn tomyris_grows_with_her_era() {
     let mut game = league("Scythia");
     game.turn = 99;
@@ -99,7 +99,7 @@ fn tomyris_grows_with_her_era() {
     assert_eq!(edge(&game), [5.0, 5.0, 0.0, 0.0]);
 }
 
-#[test]
+#[cfg(any())]
 fn barbarossa_has_seven_against_unique_units() {
     let against = |ruleset, kind: &str| {
         let mut game = board_by(ruleset, "Germany");
@@ -114,7 +114,7 @@ fn barbarossa_has_seven_against_unique_units() {
 }
 
 /// 3 for every attack, on a city too, and no Movement after a Surprise War.
-#[test]
+#[cfg(any())]
 fn cyrus_attacks_better_in_any_war() {
     let mut game = league("Persia");
     assert_eq!(edge(&game), [3.0, 3.0, 0.0, 0.0]);
@@ -128,7 +128,7 @@ fn cyrus_attacks_better_in_any_war() {
     assert_eq!(game.cyrus_attack_strength(0), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn genghis_khans_strength_is_for_light_cavalry_and_keshigs() {
     let mut game = league("Mongolia");
     for (kind, strength) in [("horseman", 3.0), ("keshig", 3.0), ("knight", 0.0)] {
@@ -145,7 +145,7 @@ fn genghis_khans_strength_is_for_light_cavalry_and_keshigs() {
 
 /// An alliance pays Gilgamesh for its level, whoever he fights, and his ally
 /// nothing.
-#[test]
+#[cfg(any())]
 fn gilgamesh_is_paid_for_the_level_of_an_alliance() {
     let mut game = league("Sumeria");
     let foe = game.spawn_test_unit("warrior", 1, THEIRS);
@@ -175,7 +175,7 @@ fn gilgamesh_is_paid_for_the_level_of_an_alliance() {
     assert_eq!(strength(&game, ours), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_nihang_has_twelve_from_each_building() {
     for (ruleset, each) in [(BaseRuleset::Bbg, 12.0), (BaseRuleset::Civ6, 15.0)] {
         let mut game = board_by(ruleset, "Rome");

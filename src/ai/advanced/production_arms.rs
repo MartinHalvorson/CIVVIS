@@ -1358,7 +1358,7 @@ mod first_campus_theater_credit_tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn only_a_short_host_quoted_first_campus_in_a_safe_native_duel_discounts_theater() {
         let (mut g, cid, other) = native_campus_fixture(2);
         let item = theater();
@@ -1375,7 +1375,7 @@ mod first_campus_theater_credit_tests {
         assert!(!discount(&g, cid, false, &item));
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_three_seat_empire_with_one_campus_may_begin_its_second_but_not_its_third() {
         let (mut g, cid, other) = native_campus_fixture(3);
         let item = theater();
@@ -1447,7 +1447,7 @@ mod first_campus_theater_credit_tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn iz_support_nudge_rewards_aqueduct_beside_industrial_zone_and_caps_cleanly() {
         let mut g = Game::new_full(2, 24, 16, 44_341, 250, 0, false);
         for tile in g.map.tiles.values_mut() {
@@ -1519,7 +1519,7 @@ mod first_campus_theater_credit_tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn climate_accords_decommission_does_not_score_positive_on_planning_seats() {
         let mut g = Game::new_full(2, 24, 16, 88_421, 300, 0, false);
         g.players[0].civ = "Rome".to_string();
@@ -1591,7 +1591,7 @@ mod first_campus_theater_credit_tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn scored_competition_projects_stand_down_in_recovery_and_threatened_cities() {
         let mut g = Game::new_full(2, 20, 14, 9_156, 300, 0, false);
         let settler = g

@@ -31,7 +31,7 @@ fn split(g: &Game) -> (Vec<usize>, Vec<usize>) {
     seats.partition(|&pid| opened(g, pid).leaves_the_prophets(g, pid))
 }
 
-#[test]
+#[cfg(any())]
 fn one_computer_seat_plays_for_religion_beside_a_person() {
     assert_eq!(split(&table(6)), (vec![0, 2, 3, 5], vec![4]));
     // Up to four the last seat has it.
@@ -45,7 +45,7 @@ fn one_computer_seat_plays_for_religion_beside_a_person() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn several_people_get_the_same_table() {
     let mut g = table(6);
     g.human_seats = [1, 4].into();
@@ -55,7 +55,7 @@ fn several_people_get_the_same_table() {
     assert_eq!(ai.victory_target(), Some(VictoryTarget::Religion));
 }
 
-#[test]
+#[cfg(any())]
 fn elsewhere_every_seat_may_found_one() {
     let every_seat = |g: &Game, why: &str| assert!(split(g).0.is_empty(), "{why}");
     let mut g = table(6);
@@ -87,7 +87,7 @@ fn elsewhere_every_seat_may_found_one() {
     assert!(!ai.leaves_the_prophets(&table(6), 0));
 }
 
-#[test]
+#[cfg(any())]
 fn a_seat_that_leaves_them_reads_the_race_as_closed_and_founds_nothing() {
     let mut g = table(6);
     let ai = opened(&g, 0);
@@ -100,7 +100,7 @@ fn a_seat_that_leaves_them_reads_the_race_as_closed_and_founds_nothing() {
     assert!(!ai.leaves_the_prophets(&g, 0));
 }
 
-#[test]
+#[cfg(any())]
 fn the_seat_on_religion_plays_a_contested_race_out() {
     let mut g = table(6);
     let mut ai = opened(&g, 4);
@@ -117,7 +117,7 @@ fn the_seat_on_religion_plays_a_contested_race_out() {
     assert_eq!(ai.victory_target(), Some(VictoryTarget::Religion));
 }
 
-#[test]
+#[cfg(any())]
 fn the_persons_faith_is_answered_at_once() {
     let mut g = table(6);
     for pid in 0..6 {

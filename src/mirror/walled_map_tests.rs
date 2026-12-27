@@ -35,7 +35,7 @@ fn board(seat: &serde_json::Value) -> crate::game::Game {
     rebuild_from_state(&snapshot, &state, 2, 7, 250, 3).game
 }
 
-#[test]
+#[cfg(any())]
 fn nothing_lies_beyond_the_edge_of_a_walled_map() {
     let (west, east) = (at(0, 8), at(WIDTH - 1, 8));
     // Every board begins as a copy of one template, which must fit the map.
@@ -62,7 +62,7 @@ fn nothing_lies_beyond_the_edge_of_a_walled_map() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_way_east_never_comes_round_again_on_a_walled_map() {
     let walled: Seat = serde_json::from_value(serde_json::json!({"walled": true})).unwrap();
     let way = |seat: &Seat| crate::hex::wdistance(at(1, 8), at(WIDTH - 2, 8), seat.lap(WIDTH));

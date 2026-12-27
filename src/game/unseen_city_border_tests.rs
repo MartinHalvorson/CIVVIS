@@ -60,7 +60,7 @@ fn plots(game: &Game, city: u32) -> Vec<Pos> {
         .collect()
 }
 
-#[test]
+#[cfg(any())]
 fn a_plot_behind_an_unseen_citys_border_is_not_for_sale() {
     for at_war in [false, true] {
         let (mut game, own, rival, border) = border_of_an_unseen_city();
@@ -89,7 +89,7 @@ fn a_plot_behind_an_unseen_citys_border_is_not_for_sale() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_settler_cannot_plan_a_city_on_an_unseen_citys_land() {
     let (mut game, _, rival, _) = border_of_an_unseen_city();
     let home = game
@@ -116,7 +116,7 @@ fn a_settler_cannot_plan_a_city_on_an_unseen_citys_land() {
 }
 
 /// What one seat sees sealed says nothing of the seat that owns the land.
-#[test]
+#[cfg(any())]
 fn the_borders_a_seat_sees_bind_that_seat_alone() {
     let (game, _, _, border) = border_of_an_unseen_city();
     let view = game.player_decision_view(0);

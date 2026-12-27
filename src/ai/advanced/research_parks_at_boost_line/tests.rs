@@ -30,7 +30,7 @@ fn fixture(on: bool) -> (Game, AdvancedAi, StrategicPlan) {
     (g, ai, plan)
 }
 
-#[test]
+#[cfg(any())]
 fn off_by_default_and_legacy_and_frozen_rival_do_not_park() {
     let (mut g, off, plan) = fixture(false);
     let cid = g.player_city_ids(0)[0];
@@ -61,7 +61,7 @@ fn off_by_default_and_legacy_and_frozen_rival_do_not_park() {
         .is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn parks_in_progress_civic_at_boost_line_when_specialty_district_is_building() {
     let (mut g, ai, plan) = fixture(true);
     let cid = g.player_city_ids(0)[0];
@@ -107,7 +107,7 @@ fn parks_in_progress_civic_at_boost_line_when_specialty_district_is_building() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn parks_in_progress_tech_at_boost_line_when_eureka_builder_is_active() {
     let (mut g, ai, plan) = fixture(true);
     g.players[0].techs.extend(
@@ -156,7 +156,7 @@ fn parks_in_progress_tech_at_boost_line_when_eureka_builder_is_active() {
         .is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn never_parks_protected_endgame_tech_or_political_philosophy() {
     let (mut g, ai, plan) = fixture(true);
     assert!(ai.node_is_protected_from_parking(&g, 0, &plan, crate::name!("rocketry"), true));

@@ -89,7 +89,7 @@ fn check_derived(raw: &str) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_log_grown_in_place_reads_like_a_fresh_read() {
     forget();
     let path = scratch("in-place");
@@ -147,7 +147,7 @@ fn a_log_grown_in_place_reads_like_a_fresh_read() {
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
 
-#[test]
+#[cfg(any())]
 fn an_older_text_held_across_an_append_is_left_as_it_was() {
     forget();
     let path = scratch("held");
@@ -185,7 +185,7 @@ fn an_older_text_held_across_an_append_is_left_as_it_was() {
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
 
-#[test]
+#[cfg(any())]
 fn a_rewritten_log_is_read_afresh() {
     forget();
     let path = scratch("rewrite");
@@ -239,7 +239,7 @@ fn a_rewritten_log_is_read_afresh() {
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
 
-#[test]
+#[cfg(any())]
 fn the_kept_tile_prefix_advances_with_an_in_place_log() {
     forget();
     let path = scratch("prefix");

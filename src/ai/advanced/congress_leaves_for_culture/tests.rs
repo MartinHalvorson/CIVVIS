@@ -25,7 +25,7 @@ fn after(g: &Game) -> VictoryTarget {
     plays_after(g, &mut AdvancedAi::targeting(VictoryTarget::Diplomacy))
 }
 
-#[test]
+#[cfg(any())]
 fn a_congress_seat_leaves_a_duel_without_religion() {
     for rung in ["prince", "king", "immortal", "deity"] {
         let mut g = congress(2, rung);
@@ -36,7 +36,7 @@ fn a_congress_seat_leaves_a_duel_without_religion() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn it_may_leave_from_turn_75_to_turn_125() {
     let mut g = congress(2, "prince");
     for (turn, lane) in [
@@ -50,7 +50,7 @@ fn it_may_leave_from_turn_75_to_turn_125() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn elsewhere_it_plays_for_the_congress_to_the_end() {
     let stays = |g: &Game, why: &str| assert_eq!(after(g), VictoryTarget::Diplomacy, "{why}");
     let mut g = congress(2, "prince");

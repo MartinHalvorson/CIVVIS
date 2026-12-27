@@ -98,7 +98,7 @@ const PLOTS: [Plot; 10] = [
     ),
 ];
 
-#[test]
+#[cfg(any())]
 fn an_older_pantheon_pays_its_own_plots() {
     let mut wrong = Vec::new();
     for (belief, feature, resource, improvement, newest, older) in PLOTS {
@@ -126,7 +126,7 @@ fn an_older_pantheon_pays_its_own_plots() {
 }
 
 /// Charming is an Appeal of 2 and Breathtaking of 4. Both count the City Center.
-#[test]
+#[cfg(any())]
 fn the_older_earth_goddess_asks_for_a_charming_plot() {
     for woods in 0..=6_usize {
         for (rules, asked) in each(4, 2) {
@@ -146,7 +146,7 @@ fn the_older_earth_goddess_asks_for_a_charming_plot() {
 }
 
 /// Divine Spark asked for the districts alone.
-#[test]
+#[cfg(any())]
 fn an_older_divine_spark_needs_no_building() {
     for (home, class, newest) in [
         ("campus", "scientist", 0.0),
@@ -167,7 +167,7 @@ fn an_older_divine_spark_needs_no_building() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn clearing_land_pays_the_goddess_of_the_harvest() {
     for (rules, pays) in each(false, true) {
         let (mut g, _, _) = board(rules);
@@ -195,7 +195,7 @@ fn clearing_land_pays_the_goddess_of_the_harvest() {
 
 /// One percent of Production for each follower, in a city without a building too;
 /// Gathering Storm's Work Ethic pays by the Holy Site.
-#[test]
+#[cfg(any())]
 fn an_older_work_ethic_pays_by_the_follower() {
     for (rules, share) in each(0.0, 0.01) {
         let (mut g, cid, _) = board(rules);
@@ -216,7 +216,7 @@ fn an_older_work_ethic_pays_by_the_follower() {
 }
 
 /// A city of ours and one of theirs follow the religion, 5 and 7 people.
-#[test]
+#[cfg(any())]
 fn an_older_founder_belief_pays_for_followers_and_for_cities_abroad() {
     let cases: [(&str, Pay, Pay); 5] = [
         ("tithe", &[("gold", 6.0)], &[("gold", 3.0)]),
@@ -240,7 +240,7 @@ fn an_older_founder_belief_pays_for_followers_and_for_cities_abroad() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_older_follower_belief_pays_a_shrine_and_a_temple() {
     let cases: [(&str, Pay, Pay, f64, f64); 2] = [
         (

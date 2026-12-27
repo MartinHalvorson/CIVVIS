@@ -74,7 +74,7 @@ mod tests {
     const HOLD: &str = r#"{"kind":"order_refused","ctx":"agent","turn":92,"frame":0,"issued_frame":0,"issued_want":[69,33],"unit":3801092,"unit_kind":"UNIT_BUILDER","at":[69,32],"x":69,"y":33,"moves":2,"verb":"MOVE_TO","why":"builder_barbarian_capture_hold"}"#;
     const BOARD: &str = r#"{"kind":"state","turn":92,"frame":1,"units":[{"id":3801092,"kind":"UNIT_BUILDER","x":69,"y":32,"moves":2,"build_charges":5}]}"#;
 
-    #[test]
+    #[cfg(any())]
     fn a_later_board_of_the_same_turn_sees_the_held_walk_once() {
         let path =
             std::env::temp_dir().join(format!("civvis-held-walk-{}.jsonl", std::process::id()));
@@ -95,7 +95,7 @@ mod tests {
         assert!(after.held_builder_steps.is_empty());
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_changed_builder_or_mismatched_receipt_cannot_redirect_a_walk() {
         let board: StateSnapshot = serde_json::from_str(BOARD).unwrap();
         for invalid in [

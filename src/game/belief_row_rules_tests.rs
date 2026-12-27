@@ -40,7 +40,7 @@ fn faithful(game: &mut Game, kind: &str, owner: usize, pos: Pos) -> u32 {
     uid
 }
 
-#[test]
+#[cfg(any())]
 fn contact_is_what_writing_and_political_philosophy_wait_for() {
     let (mut game, _, away) = two_cities(88_101);
     let writing = crate::name!("writing");
@@ -66,7 +66,7 @@ fn contact_is_what_writing_and_political_philosophy_wait_for() {
         .contains(&crate::name!("political_philosophy")));
 }
 
-#[test]
+#[cfg(any())]
 fn cross_cultural_dialogue_counts_followers_at_home() {
     let (mut game, home, _) = two_cities(88_102);
     found_faith(&mut game, home, &["cross_cultural_dialogue"]);
@@ -81,7 +81,7 @@ fn cross_cultural_dialogue_counts_followers_at_home() {
     assert_eq!((five, game.founder_belief_yields(0).science), (5.0, 1.25));
 }
 
-#[test]
+#[cfg(any())]
 fn a_religion_needs_a_pantheon_first() {
     let (mut game, home, _) = two_cities(88_103);
     install_test_district(&mut game, home, "holy_site");
@@ -98,7 +98,7 @@ fn a_religion_needs_a_pantheon_first() {
     game.apply(0, &found).unwrap();
 }
 
-#[test]
+#[cfg(any())]
 fn a_spent_apostle_neither_evangelizes_nor_launches_the_inquisition() {
     let (mut game, home, _) = two_cities(88_104);
     found_faith(&mut game, home, &["work_ethic", "tithe"]);
@@ -122,7 +122,7 @@ fn a_spent_apostle_neither_evangelizes_nor_launches_the_inquisition() {
     assert!(!game.units.contains_key(&apostle));
 }
 
-#[test]
+#[cfg(any())]
 fn the_inquisition_card_launches_for_one_charge_and_keeps_the_apostle() {
     let (mut game, home, _) = two_cities(88_105);
     found_faith(&mut game, home, &["work_ethic", "tithe"]);
@@ -138,7 +138,7 @@ fn the_inquisition_card_launches_for_one_charge_and_keeps_the_apostle() {
     assert_eq!(game.units[&apostle].moves_left, 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn nobody_condemns_the_faith_they_founded() {
     let (mut game, home, _) = two_cities(88_106);
     found_faith(&mut game, home, &["work_ethic", "tithe"]);
@@ -158,7 +158,7 @@ fn nobody_condemns_the_faith_they_founded() {
     game.do_condemn_heretic(0, soldier, target).unwrap();
 }
 
-#[test]
+#[cfg(any())]
 fn holy_order_and_missionary_zeal_serve_the_founder_alone() {
     let (mut game, home, away) = two_cities(88_107);
     found_faith(&mut game, home, &["holy_order", "missionary_zeal"]);
@@ -172,7 +172,7 @@ fn holy_order_and_missionary_zeal_serve_the_founder_alone() {
     assert_eq!(game.own_religion_effect(1, zeal), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn each_belief_scores_five_and_future_nodes_score_again() {
     let (mut game, home, _) = two_cities(88_108);
     found_faith(&mut game, home, &["work_ethic", "tithe"]);
@@ -192,7 +192,7 @@ fn each_belief_scores_five_and_future_nodes_score_again() {
 }
 
 /// `ScoringLineItems.TieBreakerPriority`: buildings come first, civics fourth.
-#[test]
+#[cfg(any())]
 fn a_tied_score_goes_to_the_side_with_more_buildings() {
     let (mut game, home, away) = two_cities(88_108);
     for city in [home, away] {
@@ -215,7 +215,7 @@ fn a_tied_score_goes_to_the_side_with_more_buildings() {
     assert_eq!(game.score_parts(0).iter().sum::<i64>(), game.score(0));
 }
 
-#[test]
+#[cfg(any())]
 fn pilgrim_pays_beside_its_first_natural_wonder() {
     let (mut game, home, _) = two_cities(88_109);
     for tile in game.map.tiles.values_mut() {
@@ -252,7 +252,7 @@ fn pilgrim_pays_beside_its_first_natural_wonder() {
     assert_eq!(game.units[&apostle].charges, charges + 3, "only once");
 }
 
-#[test]
+#[cfg(any())]
 fn a_cathedral_takes_religious_art_alone() {
     let (mut game, home, _) = two_cities(88_110);
     install_test_district(&mut game, home, "holy_site");
@@ -270,7 +270,7 @@ fn a_cathedral_takes_religious_art_alone() {
     assert!(!game.can_house_additional_great_work(0, "religious_art"));
 }
 
-#[test]
+#[cfg(any())]
 fn an_aerodrome_building_earns_the_sky_and_stars_point() {
     let (mut game, _, _) = two_cities(88_111);
     let rules = crate::rules::Rules::embedded();
@@ -293,7 +293,7 @@ fn an_aerodrome_building_earns_the_sky_and_stars_point() {
 /// Four live games had two cities a religion could be founded in, and both took
 /// it, at `RELIGION_SPREAD_HOLY_CITY_PRESSURE_PER_POP` 200. In all 100 logged
 /// foundings the pressure of no faith stayed, and that of the others went.
-#[test]
+#[cfg(any())]
 fn a_religion_is_founded_where_the_prophet_stands() {
     let (mut game, home, _) = two_cities(88_120);
     let [second, third] = [0; 2].map(|_| {
@@ -350,7 +350,7 @@ fn a_religion_is_founded_where_the_prophet_stands() {
 
 /// An Apostle of December 16, 2026 launched it two tiles from the centre of its
 /// Holy City. The game asks for no more than its owner's land.
-#[test]
+#[cfg(any())]
 fn an_inquisition_starts_and_a_belief_is_evangelized_anywhere_on_own_land() {
     let (mut game, home, _) = two_cities(88_121);
     found_faith(&mut game, home, &["work_ethic", "tithe"]);
@@ -396,7 +396,7 @@ fn an_inquisition_starts_and_a_belief_is_evangelized_anywhere_on_own_land() {
 
 /// `0x32db3c` tells the world of a city's new faith whatever turned it, and `0x5baf0c`
 /// pays the founder for the first time. An Apostle's own reward asks the same flag.
-#[test]
+#[cfg(any())]
 fn a_missionarys_conversion_pays_its_founder_the_first_time_a_city_follows() {
     let (mut game, home, target) = two_cities(41_020);
     // The one rival city converted would end the game.

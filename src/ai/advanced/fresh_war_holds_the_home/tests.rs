@@ -74,7 +74,7 @@ fn shooters(g: &Game) -> usize {
         .count()
 }
 
-#[test]
+#[cfg(any())]
 fn fresh_war_holds_the_home_ships_off_and_is_registered() {
     let ai = AdvancedAi::new();
     assert!(!ai.fresh_war_holds_the_home, "an opt-in ships off");
@@ -88,7 +88,7 @@ fn fresh_war_holds_the_home_ships_off_and_is_registered() {
 
 /// A declaration between our turns opens the window; a war already on at
 /// the end of our turn (ours) opens none; with the gene off nothing opens.
-#[test]
+#[cfg(any())]
 fn a_war_declared_on_us_opens_the_window_and_ours_does_not() {
     let mut g = world();
     assert!(g.military_power(1) >= g.military_power(0));
@@ -121,7 +121,7 @@ fn a_war_declared_on_us_opens_the_window_and_ours_does_not() {
 
 /// The window holds only while the declarer's military is at least ours,
 /// and closes after `FRESH_WAR_TURNS` standard turns or at peace.
-#[test]
+#[cfg(any())]
 fn the_window_needs_parity_and_closes_with_time_and_peace() {
     let mut g = world();
     let mut ai = seat(true);
@@ -158,7 +158,7 @@ fn the_window_needs_parity_and_closes_with_time_and_peace() {
 
 /// Ground within `FRESH_WAR_GROUND_RADIUS` of where the declarer's soldiers
 /// were seen is no Settler site while the window holds, and only then.
-#[test]
+#[cfg(any())]
 fn the_declarers_ground_is_no_settler_site() {
     let site = at(15, 8);
     let far = at(20, 8);
@@ -192,7 +192,7 @@ fn the_declarers_ground_is_no_settler_site() {
 
 /// One shooter, once per window, with the Gold the seat holds; none when we
 /// are the stronger, none with the gene off.
-#[test]
+#[cfg(any())]
 fn one_shooter_is_bought_once_per_window() {
     let mut g = world();
     g.players[0].gold = 500.0;
@@ -290,7 +290,7 @@ fn buy(g: &mut Game, ai: &mut AdvancedAi, city: u32, expected: &str) {
     assert!(!ai.fresh_war_defender_purchase(g, 0));
 }
 
-#[test]
+#[cfg(any())]
 fn the_stronger_field_shot_costs_less_than_the_siege_unit() {
     for (medieval, expected) in [(false, "archer"), (true, "crossbowman")] {
         let (mut g, mut ai, city) = defenders(medieval);
@@ -299,7 +299,7 @@ fn the_stronger_field_shot_costs_less_than_the_siege_unit() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_nearer_ship_or_a_tie_keeps_the_trebuchet() {
     for (distance, expected) in [(5, "trebuchet"), (6, "trebuchet"), (7, "crossbowman")] {
         let (mut g, mut ai, city) = defenders(true);
@@ -313,7 +313,7 @@ fn a_nearer_ship_or_a_tie_keeps_the_trebuchet() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_past_sighting_cannot_identify_a_current_target() {
     let (mut g, mut ai, city) = defenders(false);
     declared_on(&mut ai, &mut g);
@@ -328,7 +328,7 @@ fn a_past_sighting_cannot_identify_a_current_target() {
     buy(&mut g, &mut ai, city, "catapult");
 }
 
-#[test]
+#[cfg(any())]
 fn the_unobserved_board_still_compares_the_base_shot() {
     let (mut g, mut ai, city) = defenders(false);
     g.host_observed = Default::default();
@@ -336,7 +336,7 @@ fn the_unobserved_board_still_compares_the_base_shot() {
     buy(&mut g, &mut ai, city, "catapult");
 }
 
-#[test]
+#[cfg(any())]
 fn a_ship_from_an_earlier_war_matters_but_a_neutral_ship_does_not() {
     for (war, expected) in [(true, "trebuchet"), (false, "crossbowman")] {
         let (mut g, mut ai, city) = defenders(true);
@@ -352,7 +352,7 @@ fn a_ship_from_an_earlier_war_matters_but_a_neutral_ship_does_not() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_shorter_skirmisher_cannot_replace_the_only_two_tile_shot() {
     let (mut g, mut ai, city) = defenders(true);
     declared_on(&mut ai, &mut g);

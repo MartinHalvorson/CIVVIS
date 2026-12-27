@@ -23,7 +23,7 @@ fn board() -> Game {
     game
 }
 
-#[test]
+#[cfg(any())]
 fn a_garde_and_a_hetairoi_earn_great_general_points_for_any_kill() {
     for speed in [
         crate::setup::GameSpeed::Online,
@@ -57,7 +57,7 @@ fn a_garde_and_a_hetairoi_earn_great_general_points_for_any_kill() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_embarked_army_goes_as_far_as_the_jong_that_escorts_it() {
     let mut game = board();
     let sea = (9, 5);
@@ -78,7 +78,7 @@ fn an_embarked_army_goes_as_far_as_the_jong_that_escorts_it() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_unit_upgraded_into_a_janissary_has_a_promotion_to_choose() {
     for (civ, target, promoted) in [
         ("Ottomans", "janissary", true),

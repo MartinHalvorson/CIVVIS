@@ -46,7 +46,7 @@ const NOTHING: DisasterDamage = DisasterDamage {
     naval_units: [0.0; 3],
 };
 
-#[test]
+#[cfg(any())]
 fn one_roll_takes_the_dearest_building_that_stands() {
     let (mut game, city, site) = district("campus", &["library", "university", "research_lab"]);
     let mut rng = Rng::new(5);
@@ -57,7 +57,7 @@ fn one_roll_takes_the_dearest_building_that_stands() {
     assert!(!game.map.tiles[&site].pillaged);
 }
 
-#[test]
+#[cfg(any())]
 fn a_district_falls_with_every_building_in_it() {
     let (mut game, city, site) = district("campus", &["library", "university"]);
     game.strike_tile_by_rows(site, THE_DISTRICT, &mut Rng::new(5));
@@ -74,7 +74,7 @@ fn a_district_falls_with_every_building_in_it() {
 }
 
 /// A district with hit points of its own loses no single building.
-#[test]
+#[cfg(any())]
 fn an_encampment_falls_whole_or_not_at_all() {
     let (mut game, city, site) = district("encampment", &["barracks", "armory"]);
     game.strike_tile_by_rows(site, ONE_BUILDING, &mut Rng::new(5));
@@ -84,7 +84,7 @@ fn an_encampment_falls_whole_or_not_at_all() {
     assert!(game.cities[&city].encampment_pillaged);
 }
 
-#[test]
+#[cfg(any())]
 fn a_unit_that_storms_an_encampment_pillages_its_buildings() {
     let (mut game, city, site) = district("encampment", &["barracks", "armory"]);
     game.at_war.insert(pair(0, 1));

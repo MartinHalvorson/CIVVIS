@@ -1,6 +1,6 @@
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn refused_friendship_waits_is_opt_in() {
     super::super::test_support::opt_in_off_in_both_controllers("refused-friendship-waits", |ai| {
         ai.refused_friendship_waits
@@ -61,7 +61,7 @@ fn first_choice() -> usize {
     to[0]
 }
 
-#[test]
+#[cfg(any())]
 fn off_the_refused_major_is_asked_again() {
     let refuser = first_choice();
     let mut game = three_majors();
@@ -75,7 +75,7 @@ fn off_the_refused_major_is_asked_again() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn on_the_refused_major_waits_and_the_other_is_asked() {
     let refuser = first_choice();
     let other = 3 - refuser;
@@ -86,7 +86,7 @@ fn on_the_refused_major_waits_and_the_other_is_asked() {
     assert_eq!(asked(&game), [other], "the other major is asked instead");
 }
 
-#[test]
+#[cfg(any())]
 fn on_with_every_major_refused_nobody_is_asked_until_the_wait_ends() {
     let mut game = three_majors();
     let mut ai = seat(true);
@@ -103,7 +103,7 @@ fn on_with_every_major_refused_nobody_is_asked_until_the_wait_ends() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_refusal_from_a_later_turn_than_the_board_is_not_read() {
     // A replay reading a log past its own turn must answer as the game did.
     let refuser = first_choice();

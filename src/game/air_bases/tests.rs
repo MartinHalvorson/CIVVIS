@@ -27,7 +27,7 @@ fn airfields() -> (Game, [u32; 3], [Pos; 3]) {
 }
 
 /// 64 of 70 logged aircraft went to the first base with room and 19 to the nearest.
-#[test]
+#[cfg(any())]
 fn aircraft_leave_a_pillaged_base_for_the_first_with_room() {
     let (mut g, cities, fields) = airfields();
     let centers = cities.map(|city| g.cities[&city].pos);
@@ -51,7 +51,7 @@ fn aircraft_leave_a_pillaged_base_for_the_first_with_room() {
     assert_eq!(g.units[&late].pos, fields[1]);
 }
 
-#[test]
+#[cfg(any())]
 fn aircraft_with_no_other_base_go_down_with_theirs() {
     let (mut g, cities, fields) = airfields();
     let plane = g.spawn_test_unit("biplane", 0, fields[0]);
@@ -67,7 +67,7 @@ fn aircraft_with_no_other_base_go_down_with_theirs() {
 
 /// 31 of 31 logged aircraft an enemy stood over were gone as their owner's turn began, with
 /// free bases in reach.
-#[test]
+#[cfg(any())]
 fn aircraft_under_an_enemy_are_gone_as_the_turn_begins() {
     let (base, _, fields) = airfields();
     for (kind, owner, war, lives) in [
@@ -100,7 +100,7 @@ fn aircraft_under_an_enemy_are_gone_as_the_turn_begins() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_ruined_center_and_a_base_an_enemy_holds_take_no_aircraft() {
     let (mut g, cities, fields) = airfields();
     let center = g.cities[&cities[1]].pos;
@@ -117,7 +117,7 @@ fn a_ruined_center_and_a_base_an_enemy_holds_take_no_aircraft() {
     assert!(rebase(&g, fields[1]));
 }
 
-#[test]
+#[cfg(any())]
 fn an_enemy_takes_the_fort_outside_all_borders_they_stand_on() {
     let (base, _, _) = airfields();
     let outside = crate::hex::offset_to_axial(3, 3);

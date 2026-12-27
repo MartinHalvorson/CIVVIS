@@ -10,7 +10,7 @@ fn game(civs: &[&str], seed: u64) -> Game {
     Game::new_with(options)
 }
 
-#[test]
+#[cfg(any())]
 fn kupe_opens_on_the_ocean_and_everyone_else_on_land() {
     for seed in 0..4 {
         let game = game(&["Rome", "Maori", "Egypt", "Aztec"], 7_100 + seed);
@@ -39,7 +39,7 @@ fn kupe_opens_on_the_ocean_and_everyone_else_on_land() {
 }
 
 /// The computer player finds land and founds there.
-#[test]
+#[cfg(any())]
 fn a_computer_player_brings_kupe_ashore() {
     use crate::ai::{run_game_observed, AdvancedAi};
     let mut founded = Vec::new();

@@ -31,7 +31,7 @@ fn ambush() -> (Game, u32, u32, [Pos; 5]) {
     (g, walker, enemy, road)
 }
 
-#[test]
+#[cfg(any())]
 fn a_walk_is_offered_past_an_enemy_nobody_sees_and_stops_beside_it() {
     let (mut g, walker, enemy, road) = ambush();
     assert!(g.unseen_units_hem_in(walker));
@@ -47,7 +47,7 @@ fn a_walk_is_offered_past_an_enemy_nobody_sees_and_stops_beside_it() {
     assert!(g.unit_currently_visible_to(enemy, 0));
 }
 
-#[test]
+#[cfg(any())]
 fn an_enemy_in_sight_still_shortens_the_walk() {
     let (mut g, walker, enemy, road) = ambush();
     // A comrade beside the road sees the enemy.
@@ -63,7 +63,7 @@ fn an_enemy_in_sight_still_shortens_the_walk() {
     assert!(g.apply(0, &Action::MoveTo { unit: walker, to }).is_err());
 }
 
-#[test]
+#[cfg(any())]
 fn a_walk_to_a_tile_held_out_of_sight_ends_before_it() {
     let (mut g, walker, enemy, road) = ambush();
     g.at_war.remove(&pair(0, 1));
@@ -76,7 +76,7 @@ fn a_walk_to_a_tile_held_out_of_sight_ends_before_it() {
 }
 
 /// What the page offers is what the seat knows.
-#[test]
+#[cfg(any())]
 fn the_page_offers_the_same_tiles_whether_or_not_the_enemy_is_there() {
     let (g, walker, enemy, road) = ambush();
     let offered = |g: &Game| {

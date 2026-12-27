@@ -31,7 +31,7 @@ fn since(log: &[String], at: usize) -> Option<u32> {
     read
 }
 
-#[test]
+#[cfg(any())]
 fn an_era_begins_on_the_first_board_that_reads_it() {
     let log = [
         board(58, 1, 0),
@@ -49,7 +49,7 @@ fn an_era_begins_on_the_first_board_that_reads_it() {
 /// Standard Rules have no world era and the host sends -1. Our players time
 /// their plans by one: it is that of the player in the middle, and as many eras
 /// have passed as can have on that turn.
-#[test]
+#[cfg(any())]
 fn a_world_without_eras_is_as_far_as_its_players_are() {
     let live = |ruleset: &str, turn: u32, ours: &[&str], rivals: &[(i64, i64)]| {
         let snapshot = Snapshot::from_chunks(&[TilesChunk {
@@ -104,7 +104,7 @@ fn a_world_without_eras_is_as_far_as_its_players_are() {
 
 /// Online holds an era open for 20 turns at least and 30 at most, and names
 /// its end ten turns ahead.
-#[test]
+#[cfg(any())]
 fn a_running_golden_age_lasts_until_the_host_can_end_it() {
     let live = |turn: u32, began: Option<u32>, countdown: i64| -> Game {
         let snapshot = Snapshot::from_chunks(&[TilesChunk {

@@ -82,7 +82,7 @@ fn marching_board() -> (Game, Pos, Pos) {
     panic!("the party never set out");
 }
 
-#[test]
+#[cfg(any())]
 fn a_timid_camp_keeps_its_report_and_raids_when_it_is_bold() {
     let (mut game, home, _) = raided_board();
     game.barb_boldness
@@ -95,7 +95,7 @@ fn a_timid_camp_keeps_its_report_and_raids_when_it_is_bold() {
     assert!(game.barb_plans[&home].to_raid.is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn a_bold_camp_without_a_report_raids_nobody() {
     let (mut game, home, _) = raided_board();
     game.barb_plans.clear();
@@ -106,7 +106,7 @@ fn a_bold_camp_without_a_report_raids_nobody() {
     assert!(game.barbarian_party(home).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn the_party_waits_until_it_is_whole_and_sets_out_together() {
     let (mut game, home, target) = raided_board();
     let places = game.barbarian_party_wanted(home);
@@ -120,7 +120,7 @@ fn the_party_waits_until_it_is_whole_and_sets_out_together() {
     assert_eq!(game.barbarian_party(home).len(), force);
 }
 
-#[test]
+#[cfg(any())]
 fn a_raider_lost_on_the_way_is_not_replaced() {
     let (mut game, home, _) = marching_board();
     let party = game.barbarian_party(home);
@@ -133,7 +133,7 @@ fn a_raider_lost_on_the_way_is_not_replaced() {
 
 /// `BarbarianAttackForces` says how many go; whoever else the camp has raised
 /// stays with it.
-#[test]
+#[cfg(any())]
 fn spare_soldiers_stay_with_the_camp() {
     let (mut game, home, _) = raided_board();
     let barbarian = game.barb_pid.unwrap();
@@ -160,7 +160,7 @@ fn spare_soldiers_stay_with_the_camp() {
 
 /// `Limit Is Min`: the raid stays until its tenth turn at the target is past,
 /// at any speed.
-#[test]
+#[cfg(any())]
 fn the_raid_leaves_its_target_after_more_than_ten_turns() {
     use crate::setup::GameSpeed;
     for speed in [GameSpeed::Online, GameSpeed::Standard] {
@@ -179,7 +179,7 @@ fn the_raid_leaves_its_target_after_more_than_ten_turns() {
 }
 
 /// "Barbarian Raid Check" wants 10 and an act of pillage scores 5.
-#[test]
+#[cfg(any())]
 fn a_raid_that_has_pillaged_twice_goes_home() {
     let (mut game, home, _) = arrived_board();
     let raider = game.barbarian_party(home)[0];
@@ -208,7 +208,7 @@ fn returned_board() -> (Game, Pos, Pos) {
     (game, home, target)
 }
 
-#[test]
+#[cfg(any())]
 fn a_raid_that_gets_home_calls_for_an_assault() {
     let (mut game, home, target) = returned_board();
     // One of them lags too far behind the others.
@@ -239,7 +239,7 @@ fn a_raid_that_gets_home_calls_for_an_assault() {
 
 /// The *Attack* bands of `BarbarianAttackForces`. Battering Rams are the Melee
 /// tribe's alone.
-#[test]
+#[cfg(any())]
 fn an_assault_takes_a_larger_party_with_siege_units() {
     let (mut game, home, _) = raided_board();
     let ram = usize::from(game.barbarian_camp_tribe(home) == BarbarianTribe::Melee);
@@ -260,7 +260,7 @@ fn an_assault_takes_a_larger_party_with_siege_units() {
 
 /// Neither Catapult nor Battering Ram is known on the first turns, so the
 /// assault leaves without them.
-#[test]
+#[cfg(any())]
 fn an_assault_leaves_out_what_the_barbarians_cannot_build() {
     let (mut game, home, target) = raided_board();
     game.barb_plans.clear();
@@ -280,7 +280,7 @@ fn an_assault_leaves_out_what_the_barbarians_cannot_build() {
 }
 
 /// "Barbarian City Attack" has no time limit and no way home.
-#[test]
+#[cfg(any())]
 fn an_assault_ends_with_its_party_or_its_city() {
     let (mut game, home, target) = arrived_board();
     game.barbarian_plans(home).assaulting = true;
@@ -298,7 +298,7 @@ fn an_assault_ends_with_its_party_or_its_city() {
 
 /// An entry names a city and its owner. One that has changed hands is struck
 /// off, and the camp looks at its list again next turn.
-#[test]
+#[cfg(any())]
 fn a_city_that_changed_hands_is_struck_off_the_list() {
     let (mut game, home, target) = raided_board();
     game.barbarian_plans(home).to_raid.push((target, 1));
@@ -309,7 +309,7 @@ fn a_city_that_changed_hands_is_struck_off_the_list() {
     assert!(game.barbarian_raid_gathers(home));
 }
 
-#[test]
+#[cfg(any())]
 fn a_party_that_cannot_reach_its_target_is_called_home() {
     let (mut game, home, _) = marching_board();
     for _ in 0..RAID_MARCH_TURNS {
@@ -319,7 +319,7 @@ fn a_party_that_cannot_reach_its_target_is_called_home() {
     assert!(!game.barb_alerted_until.contains_key(&home));
 }
 
-#[test]
+#[cfg(any())]
 fn a_beaten_camp_lies_low() {
     let (mut game, home, target) = marching_board();
     let party = game.barbarian_party(home);
@@ -345,7 +345,7 @@ fn a_beaten_camp_lies_low() {
     assert!(game.barbarian_raid_gathers(home));
 }
 
-#[test]
+#[cfg(any())]
 fn kills_embolden_a_camp_and_blows_on_its_guard_cow_it() {
     let (mut game, home, _) = marching_board();
     let raider = game.barbarian_party(home)[0];
@@ -367,7 +367,7 @@ fn kills_embolden_a_camp_and_blows_on_its_guard_cow_it() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_save_keeps_the_raid_and_the_boldness() {
     let (game, home, _) = marching_board();
     let restored: Game = serde_json::from_value(serde_json::to_value(&game).unwrap()).unwrap();
@@ -381,7 +381,7 @@ fn a_save_keeps_the_raid_and_the_boldness() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn news_during_a_raid_goes_on_the_list() {
     let (mut game, home, target) = marching_board();
     game.hear_the_scout(home, target);

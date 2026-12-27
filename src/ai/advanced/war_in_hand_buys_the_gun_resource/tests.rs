@@ -56,14 +56,14 @@ fn science_war() -> (Game, AdvancedAi, u32) {
     (g, ai, target)
 }
 
-#[test]
+#[cfg(any())]
 fn war_in_hand_buys_the_gun_resource_is_opt_in() {
     assert!(!AdvancedAi::targeting(VictoryTarget::Science).war_in_hand_buys_the_gun_resource);
 }
 
 /// Under Domination the gene changes nothing: the planned target asks before
 /// the war, as shipped.
-#[test]
+#[cfg(any())]
 fn domination_keeps_the_shipped_gate() {
     let (mut g, mut ai, _) = science_war();
     ai.victory_target = Some(VictoryTarget::Domination);

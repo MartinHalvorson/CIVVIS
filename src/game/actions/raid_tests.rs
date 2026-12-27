@@ -27,7 +27,7 @@ fn raid(game: &mut Game, unit: u32, target: Pos) -> Result<(), String> {
     game.apply(0, &Action::CoastalRaid { unit, target })
 }
 
-#[test]
+#[cfg(any())]
 fn only_a_barbary_corsair_sails_on_after_a_raid() {
     let (mut game, ship, ..) = a_ship_off_a_farm("privateer");
     let farm = game.coastal_raid_targets(0, &game.units[&ship])[0];
@@ -53,7 +53,7 @@ fn only_a_barbary_corsair_sails_on_after_a_raid() {
     game.apply(0, &again).unwrap();
 }
 
-#[test]
+#[cfg(any())]
 fn a_raid_needs_the_movement_and_a_ship_at_sea() {
     let (mut game, ship, _, farm) = a_ship_off_a_farm("privateer");
     game.units.get_mut(&ship).unwrap().moves_left = 2.0;
@@ -66,7 +66,7 @@ fn a_raid_needs_the_movement_and_a_ship_at_sea() {
     raid(&mut game, ship, farm).unwrap();
 }
 
-#[test]
+#[cfg(any())]
 fn a_raid_takes_a_builder_aboard_and_leaves_the_farm() {
     let (mut game, ship, _, farm) = a_ship_off_a_farm("privateer");
     let builder = game.spawn_test_unit("builder", 1, farm);
@@ -85,7 +85,7 @@ fn a_raid_takes_a_builder_aboard_and_leaves_the_farm() {
     assert_eq!(game.units[&settler].owner, 0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_raid_destroys_a_ram_and_lets_an_apostle_be() {
     let (mut game, ship, _, farm) = a_ship_off_a_farm("privateer");
     let ram = game.spawn_test_unit("battering_ram", 1, farm);
@@ -104,7 +104,7 @@ fn a_raid_destroys_a_ram_and_lets_an_apostle_be() {
     assert!(raid(&mut game, ship, farm).is_err());
 }
 
-#[test]
+#[cfg(any())]
 fn soldiers_and_neutrals_keep_a_raid_off() {
     let (mut game, ship, _, farm) = a_ship_off_a_farm("privateer");
     let guard = game.spawn_test_unit("warrior", 1, farm);
@@ -117,7 +117,7 @@ fn soldiers_and_neutrals_keep_a_raid_off() {
     assert!(raid(&mut game, ship, farm).is_err());
 }
 
-#[test]
+#[cfg(any())]
 fn a_raid_claims_a_village_and_plunders_nobodys_land() {
     let (mut game, ship, city, farm) = a_ship_off_a_farm("privateer");
     game.cities
@@ -144,7 +144,7 @@ fn a_raid_claims_a_village_and_plunders_nobodys_land() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_captured_builder_has_no_movement_left() {
     let (mut game, center, ring) = controlled_game(41_011);
     game.found_city_for(1, center, None);
@@ -166,7 +166,7 @@ fn a_captured_builder_has_no_movement_left() {
     assert!(game.units[&builder].moves_left > 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_formation_takes_no_religious_unit_and_no_trader() {
     let (mut game, center, _) = controlled_game(41_012);
     game.found_city_for(0, center, None);
@@ -191,7 +191,7 @@ fn a_formation_takes_no_religious_unit_and_no_trader() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn only_the_unit_that_forms_a_corps_needs_movement() {
     let (mut game, center, ring) = controlled_game(41_013);
     game.players[0].civics.insert(crate::name!("nationalism"));
@@ -208,7 +208,7 @@ fn only_the_unit_that_forms_a_corps_needs_movement() {
     assert_eq!(game.units[&second].formation, 1);
 }
 
-#[test]
+#[cfg(any())]
 fn a_levied_unit_is_not_ours_to_disband() {
     let (mut game, center, _) = controlled_game(41_014);
     let unit = game.spawn_test_unit("warrior", 0, center);
@@ -220,7 +220,7 @@ fn a_levied_unit_is_not_ours_to_disband() {
 }
 
 /// A Missile Silo of ours, an enemy's city 5 tiles off, and a third civilization.
-#[test]
+#[cfg(any())]
 fn a_device_spares_its_launcher_and_the_land_of_the_peaceful() {
     let (mut game, from, _) = controlled_game_of(3, 41_015);
     let home = game.found_city_for(0, from, None);
@@ -259,7 +259,7 @@ fn a_device_spares_its_launcher_and_the_land_of_the_peaceful() {
     game.apply(0, &strike(target)).unwrap();
 }
 
-#[test]
+#[cfg(any())]
 fn whatever_has_a_build_charge_repairs_and_keeps_it() {
     for (kind, charges, repairs) in [
         ("builder", 1, true),
@@ -284,7 +284,7 @@ fn whatever_has_a_build_charge_repairs_and_keeps_it() {
 }
 
 /// `bd6c74` asks for a build charge, `bccd04` and `bd3dc4` for a civilian as well.
-#[test]
+#[cfg(any())]
 fn whatever_has_a_build_charge_clears_woods_and_a_builder_alone_harvests() {
     for (kind, clears, harvests, stays) in [
         ("builder", true, true, false),

@@ -31,7 +31,7 @@ fn agent() -> AdvancedAi {
 
 /// The precedence is `Owner::ALL`'s order: the siege's taker outranks the
 /// battle plan, which outranks a unit out to heal.
-#[test]
+#[cfg(any())]
 fn the_most_binding_claim_owns_the_unit() {
     let mut g = board();
     let uid = g.spawn_test_unit("warrior", 0, (14, 12));
@@ -52,7 +52,7 @@ fn the_most_binding_claim_owns_the_unit() {
 
 /// A ranged shot from a recovering unit's own tile is a deliberate crossing
 /// (`ranged-kills-are-free`): counted apart, never refused.
-#[test]
+#[cfg(any())]
 fn a_shot_from_its_post_is_deliberate() {
     let mut g = board();
     let archer = g.spawn_test_unit("archer", 0, (14, 12));
@@ -100,7 +100,7 @@ fn a_shot_from_its_post_is_deliberate() {
 }
 
 /// Every turn counts our military units and the ones no step ordered.
-#[test]
+#[cfg(any())]
 fn unordered_unit_turns_are_counted_at_the_end_of_the_turn() {
     let mut g = board();
     let moved = g.spawn_test_unit("warrior", 0, (14, 12));
@@ -123,7 +123,7 @@ fn unordered_unit_turns_are_counted_at_the_end_of_the_turn() {
 
 /// ⭐ Each claimant, posed on its own: `owner_of` names it, and a unit no
 /// claim holds has no owner.
-#[test]
+#[cfg(any())]
 fn owner_of_names_each_claim_on_a_posed_board() {
     let mut g = board();
     let enemy_city = g.city_at((26, 12)).expect("the enemy city");

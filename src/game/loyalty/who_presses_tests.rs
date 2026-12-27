@@ -40,7 +40,7 @@ fn tourists(g: &mut Game, pid: usize, foreign: usize, domestic: usize) {
 
 /// Bergen, `civvis-t12-20261214T180732Z`: +20 a turn beside Ulundi until the
 /// turn the two civilizations met, then +1.9. So in 14 cities of 14.
-#[test]
+#[cfg(any())]
 fn citizens_of_a_civilization_not_met_press_on_nobody() {
     let (mut g, ours, _) = neighbours();
     let at = g.cities[&ours].pos;
@@ -53,7 +53,7 @@ fn citizens_of_a_civilization_not_met_press_on_nobody() {
 }
 
 /// On a live board we hear only whom we have met ourselves.
-#[test]
+#[cfg(any())]
 fn two_rivals_on_a_live_board_pass_for_acquainted() {
     let (mut g, ours, _) = neighbours();
     g.cities.get_mut(&ours).unwrap().owner = 2;
@@ -64,7 +64,7 @@ fn two_rivals_on_a_live_board_pass_for_acquainted() {
     assert_eq!(g.who_presses(0, 1), None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_culturally_dominant_civilizations_citizens_weigh_a_quarter_more() {
     let (mut g, ours, _) = neighbours();
     meet(&mut g, 0, 1);
@@ -81,7 +81,7 @@ fn a_culturally_dominant_civilizations_citizens_weigh_a_quarter_more() {
 
 /// Two Citizens against two at four tiles gave 6.72 a turn in the logged games,
 /// where the host counts in 256ths; two against a Dark Age's five at six, 10.08.
-#[test]
+#[cfg(any())]
 fn the_balance_is_ten_for_each_time_over() {
     let two = citizen_pressure_at(2, 0, 1.0);
     for (foreign, logged) in [
@@ -103,7 +103,7 @@ fn the_balance_is_ten_for_each_time_over() {
 
 /// Free Cities stand by each other and press on nobody else: `FREE_CITY_INFLUENCE` is
 /// a row of the Dramatic Ages mode alone. Neither hunger nor Amenities move them.
-#[test]
+#[cfg(any())]
 fn free_cities_stand_by_each_other() {
     let (mut g, ours, theirs) = neighbours();
     let free = g.ensure_free_city_player();

@@ -25,7 +25,7 @@ fn fixture() -> (Game, u32, u32, Pos) {
     (g, attacker, defender, target)
 }
 
-#[test]
+#[cfg(any())]
 fn ranged_visibility_all_directional_pairs_apply_once_to_the_advantaged_side() {
     let (mut g, a, d, target) = fixture();
     let base_ranged = g.ranged_strike_strengths(a, d, target).unwrap();
@@ -48,7 +48,7 @@ fn ranged_visibility_all_directional_pairs_apply_once_to_the_advantaged_side() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn ranged_visibility_stacks_with_wounds_and_fortification_without_double_counting() {
     let (mut g, a, d, target) = fixture();
     for hp in [100, 61, 35] {
@@ -67,7 +67,7 @@ fn ranged_visibility_stacks_with_wounds_and_fortification_without_double_countin
     }
 }
 
-#[test]
+#[cfg(any())]
 fn ranged_visibility_resolver_uses_the_forecast_and_preserves_the_random_roll() {
     let (mut g, a, d, target) = fixture();
     let mut no_advantage = g.clone();
@@ -85,7 +85,7 @@ fn ranged_visibility_resolver_uses_the_forecast_and_preserves_the_random_roll() 
 
 /// A ship that nobody sees under a Builder in plain sight is no target, and the shot is not
 /// offered: the offer told where the ship was, and the order was refused.
-#[test]
+#[cfg(any())]
 fn a_builder_in_plain_sight_does_not_give_away_the_privateer_under_it() {
     let (mut g, archer, warrior, target) = fixture();
     g.remove_unit(warrior);

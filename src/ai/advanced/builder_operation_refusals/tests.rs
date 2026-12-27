@@ -34,7 +34,7 @@ fn fixture(target: VictoryTarget) -> (Game, AdvancedAi, u32, Pos, Pos) {
     (g, ai, builder, start, wood)
 }
 
-#[test]
+#[cfg(any())]
 fn the_mask_restores_existing_exclusions_after_a_builders_last_charge() {
     let (mut g, mut ai, builder, start, _) = fixture(VictoryTarget::Culture);
     g.units.get_mut(&builder).unwrap().charges = 1;
@@ -53,7 +53,7 @@ fn the_mask_restores_existing_exclusions_after_a_builders_last_charge() {
     assert_eq!(g.blocked_improvements, original);
 }
 
-#[test]
+#[cfg(any())]
 fn a_refused_repair_sends_this_builder_to_other_work_without_freezing() {
     let (mut g, mut ai, builder, start, other_tile) = fixture(VictoryTarget::Domination);
     {

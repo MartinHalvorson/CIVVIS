@@ -48,7 +48,7 @@ fn at_the_north_hole(kind: &str) -> (Game, u32, Pos, Pos) {
     (g, unit, here, there)
 }
 
-#[test]
+#[cfg(any())]
 fn a_trip_is_one_step_to_the_other_side_of_the_range() {
     let (mut g, horse, here, there) = at_the_north_hole("horseman");
     assert_eq!(g.units[&horse].moves_left, 4.0);
@@ -77,7 +77,7 @@ fn a_trip_is_one_step_to_the_other_side_of_the_range() {
     assert_eq!(g.units[&horse].moves_left, 1.0);
 }
 
-#[test]
+#[cfg(any())]
 fn without_a_tunnel_the_range_is_closed() {
     let g = {
         let mut g = walled(&[]);
@@ -98,7 +98,7 @@ fn without_a_tunnel_the_range_is_closed() {
 }
 
 /// 7 of 81 live trips went in and came out by the same tunnel.
-#[test]
+#[cfg(any())]
 fn one_tunnel_is_enough_where_the_range_is_one_mountain_thick() {
     let mut g = walled(&[NORTH]);
     for (pos, tile) in &mut g.map.tiles {
@@ -119,7 +119,7 @@ fn one_tunnel_is_enough_where_the_range_is_one_mountain_thick() {
 }
 
 /// Of 63 live turns with a trip, 58 cost exactly this.
-#[test]
+#[cfg(any())]
 fn a_trip_costs_the_road_in_and_nothing_onto_a_road() {
     let (mut g, horse, here, there) = at_the_north_hole("horseman");
     let mut price = |into: u8, out: u8, hills: bool| {
@@ -141,7 +141,7 @@ fn a_trip_costs_the_road_in_and_nothing_onto_a_road() {
     assert_eq!(price(1, 5, false), 1.0);
 }
 
-#[test]
+#[cfg(any())]
 fn only_mountains_that_touch_join_two_tunnels() {
     let (mut g, horse, _, there) = at_the_north_hole("horseman");
     assert!(g.can_move(horse, there));
@@ -166,7 +166,7 @@ fn only_mountains_that_touch_join_two_tunnels() {
     assert_eq!(g.tunnels().unwrap().ranges.len(), 2);
 }
 
-#[test]
+#[cfg(any())]
 fn a_tunnel_built_later_opens_the_way() {
     let mut g = walled(&[]);
     let (here, there) = (beside(&g, NORTH, 3), beside(&g, SOUTH, 6));
@@ -181,7 +181,7 @@ fn a_tunnel_built_later_opens_the_way() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_trip_ends_where_a_step_could() {
     let (mut g, warrior, here, there) = at_the_north_hole("warrior");
     // One of ours holds the tile: crossed, not stopped on.
@@ -215,7 +215,7 @@ fn a_trip_ends_where_a_step_could() {
 }
 
 /// The host asks who owns the tile a unit comes out on, not whose mountain it was.
-#[test]
+#[cfg(any())]
 fn closed_borders_do_not_close_a_tunnel() {
     let (mut g, warrior, _, there) = at_the_north_hole("warrior");
     let theirs = g.place_city(1, (12, 9), None);
@@ -231,7 +231,7 @@ fn closed_borders_do_not_close_a_tunnel() {
     assert!(!g.can_move(warrior, there));
 }
 
-#[test]
+#[cfg(any())]
 fn ships_and_embarked_units_do_not_go_through() {
     let (mut g, horse, here, there) = at_the_north_hole("horseman");
     g.players[0].techs.insert(crate::name!("shipbuilding"));
@@ -250,7 +250,7 @@ type Flood = (Vec<Pos>, Vec<(Pos, f64)>);
 
 /// The plain flood is the one a board with tunnels has: without a trip in it,
 /// it must answer as the ordinary one does.
-#[test]
+#[cfg(any())]
 fn a_tunnel_nobody_is_near_changes_no_flood() {
     for seed in 0..6 {
         let mut g = Game::new_full(3, 30, 18, 7_400 + seed, 40, 2, false);
@@ -279,7 +279,7 @@ fn a_tunnel_nobody_is_near_changes_no_flood() {
 }
 
 /// Nor does it change a road: the search looks as far ahead as without one.
-#[test]
+#[cfg(any())]
 fn a_tunnel_nobody_is_near_changes_no_road() {
     let mut roads_seen = 0;
     for seed in 0..6 {

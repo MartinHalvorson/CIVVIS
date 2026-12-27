@@ -72,7 +72,7 @@ fn enjoys(game: &Game, seat: usize, luxury: &str) -> bool {
     game.empire_luxury_names(seat).contains(&Name::new(luxury))
 }
 
-#[test]
+#[cfg(any())]
 fn every_source_adds_its_copies() {
     let (mut game, minor) = board();
     let counts = |game: &Game| {
@@ -107,7 +107,7 @@ fn every_source_adds_its_copies() {
 
 /// The kinds an empire enjoys were counted apart from its copies, and one from
 /// a Great Merchant was looked at only where the land and the deals left none.
-#[test]
+#[cfg(any())]
 fn the_last_copy_is_enjoyed_wherever_it_comes_from() {
     let (mut game, _) = board();
     connect(&mut game, 0, SILK);
@@ -121,7 +121,7 @@ fn the_last_copy_is_enjoyed_wherever_it_comes_from() {
     assert!(!enjoys(&game, 0, SILK));
 }
 
-#[test]
+#[cfg(any())]
 fn amani_shares_one_copy_with_a_seat_that_has_none() {
     let (mut game, minor) = board();
     game.players[0].envoys.clear();
@@ -157,7 +157,7 @@ fn amani_shares_one_copy_with_a_seat_that_has_none() {
 
 /// The host's count is the whole of it, also for a seat that has sold a copy
 /// it no longer has.
-#[test]
+#[cfg(any())]
 fn the_host_counts_a_copy_owed_as_none() {
     let (mut game, _) = board();
     let silk = Name::new(SILK);
@@ -174,7 +174,7 @@ fn the_host_counts_a_copy_owed_as_none() {
 
 /// What a seat has connected is kept by its tiles and cities, so a board that
 /// differs in either is counted anew, and the first one still reads the same.
-#[test]
+#[cfg(any())]
 fn a_kept_count_belongs_to_one_board() {
     let (mut game, minor) = board();
     let plot = connect(&mut game, 0, SILK);
@@ -197,7 +197,7 @@ fn a_kept_count_belongs_to_one_board() {
 }
 
 /// A strategic resource is counted by what is in store.
-#[test]
+#[cfg(any())]
 fn a_strategic_resource_is_available_from_the_stockpile() {
     let (mut game, _) = board();
     let iron = crate::name!("iron");

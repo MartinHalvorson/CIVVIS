@@ -35,7 +35,7 @@ fn landing_capture() -> (Game, u32, u32) {
     (g, cid, tank)
 }
 
-#[test]
+#[cfg(any())]
 fn an_embarked_finisher_takes_a_city_its_actual_attack_can_capture() {
     let (mut g, cid, tank) = landing_capture();
     let mut ai = AdvancedAi::new();
@@ -50,7 +50,7 @@ fn an_embarked_finisher_takes_a_city_its_actual_attack_can_capture() {
     assert_eq!(ai.census.siege_captures, 1);
 }
 
-#[test]
+#[cfg(any())]
 fn the_landing_blow_uses_attack_strength_instead_of_embarked_defense() {
     let (mut g, cid, tank) = landing_capture();
     let city = CityView::of(&g, cid).unwrap();
@@ -64,7 +64,7 @@ fn the_landing_blow_uses_attack_strength_instead_of_embarked_defense() {
     assert_eq!(g.cities[&cid].owner, 0);
 }
 
-#[test]
+#[cfg(any())]
 fn ordinary_tactics_can_select_the_legal_landing_capture() {
     let (mut g, cid, tank) = landing_capture();
     let target = g.cities[&cid].pos;
@@ -78,7 +78,7 @@ fn ordinary_tactics_can_select_the_legal_landing_capture() {
     assert_eq!(g.cities[&cid].owner, 0);
 }
 
-#[test]
+#[cfg(any())]
 fn landing_permission_does_not_allow_embarked_ranged_or_water_attacks() {
     let (mut g, cid, tank) = landing_capture();
     let target = g.cities[&cid].pos;

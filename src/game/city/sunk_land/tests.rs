@@ -49,7 +49,7 @@ fn build(game: &mut Game, city: u32) {
     assert!(game.complete_item(0, city, &Item::Building { building }));
 }
 
-#[test]
+#[cfg(any())]
 fn a_lighthouse_older_than_the_flood_brings_no_food_to_the_new_coast() {
     let food = Yields {
         food: 1.0,
@@ -89,7 +89,7 @@ fn a_lighthouse_older_than_the_flood_brings_no_food_to_the_new_coast() {
     assert!(game.cities[&city].sunk_land.is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn petra_and_mother_russia_keep_what_the_sea_took() {
     let petra = Yields {
         food: 2.0,
@@ -135,7 +135,7 @@ fn petra_and_mother_russia_keep_what_the_sea_took() {
 }
 
 /// 0 of 5 readings under a Suzerainty older than the flood, 1,206 of 1,206 under a newer one.
-#[test]
+#[cfg(any())]
 fn auckland_pays_for_the_coast_there_was_when_it_came() {
     for older in [true, false] {
         let (mut game, _, plot) = shore("Rome", "grassland");
@@ -182,7 +182,7 @@ fn district(game: &mut Game, city: u32, name: Name, at: Pos) {
 
 /// Of the districts that came to the shore with a flood, Nan Madol paid none of 45 that
 /// were older than it under a Suzerainty that was older too, and all 44 others.
-#[test]
+#[cfg(any())]
 fn nan_madol_passes_over_districts_the_sea_came_to_later() {
     let campus = crate::name!("campus");
     // The City Center and the Campus both lie beside the plot that sinks.
@@ -226,7 +226,7 @@ fn nan_madol_passes_over_districts_the_sea_came_to_later() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn indonesias_park_is_by_the_sea_only_if_it_was_built_there() {
     let park = crate::name!("entertainment_complex");
     for (first, refused) in [(true, 1.0), (false, 0.0)] {

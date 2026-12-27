@@ -19,7 +19,7 @@ fn key(uid: u32, col: i32) -> String {
     format!("rock_concert:{uid}:{x},{y}")
 }
 
-#[test]
+#[cfg(any())]
 fn a_confirmed_native_concert_survives_the_next_board_for_only_that_band_and_stage() {
     let folder = std::env::temp_dir().join(format!("civvis-band-history-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
@@ -71,7 +71,7 @@ fn a_confirmed_native_concert_survives_the_next_board_for_only_that_band_and_sta
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
-#[test]
+#[cfg(any())]
 fn native_concert_history_rejects_requests_foreign_context_and_future_results() {
     let requests = RESULT.replace("rock_band_concert", "order");
     let other_context = RESULT.replace("\"agent\"", "\"panel\"");

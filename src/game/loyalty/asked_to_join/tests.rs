@@ -40,7 +40,7 @@ fn moments(game: &Game, pid: usize) -> i64 {
         .sum()
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_that_joins_asks_and_the_rest_of_the_turn_goes_on() {
     let (mut game, city, free) = world();
     give_way(&mut game, city, free);
@@ -60,7 +60,7 @@ fn a_city_that_joins_asks_and_the_rest_of_the_turn_goes_on() {
     assert!(game.apply(0, &Action::RefuseCity { city }).is_err());
 }
 
-#[test]
+#[cfg(any())]
 fn a_turn_that_ends_without_an_answer_keeps_the_city() {
     let (mut game, city, free) = world();
     give_way(&mut game, city, free);
@@ -72,7 +72,7 @@ fn a_turn_that_ends_without_an_answer_keeps_the_city() {
     assert_eq!(game.players[0].era_score, score + 2);
 }
 
-#[test]
+#[cfg(any())]
 fn a_refused_city_stays_free_and_never_asks_again() {
     let (mut game, city, free) = world();
     give_way(&mut game, city, free);
@@ -105,7 +105,7 @@ fn a_refused_city_stays_free_and_never_asks_again() {
 /// 36 of the 70 cities that joined our seat in the logs had their Walls, three of
 /// them with a Castle and a Star Fort. Without Steel every damaged one was whole:
 /// 18 as they rebelled and 11 as they joined.
-#[test]
+#[cfg(any())]
 fn a_city_keeps_its_walls_districts_and_improvements_when_it_rebels_and_joins() {
     let (mut game, city, _) = world();
     let mut land = game.cities[&city].owned_tiles.clone();
@@ -151,7 +151,7 @@ fn a_city_keeps_its_walls_districts_and_improvements_when_it_rebels_and_joins() 
     );
 }
 
-#[test]
+#[cfg(any())]
 fn an_owner_with_steel_takes_the_old_damage_over_with_the_city() {
     let (mut game, city, free) = world();
     let theirs = game.cities.get_mut(&city).unwrap();

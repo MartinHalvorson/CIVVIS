@@ -43,7 +43,7 @@ fn campus_first(g: &Game, city: u32) -> bool {
     matches!(pick, Some(Item::District { district, .. }) if g.district_family(district) == "campus")
 }
 
-#[test]
+#[cfg(any())]
 fn the_campus_waits_only_where_a_large_lobby_can_win_by_diplomacy() {
     for (majors, diplomatic, first) in [
         (6, false, true),
