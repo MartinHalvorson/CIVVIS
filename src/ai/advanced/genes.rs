@@ -4426,6 +4426,11 @@ pub const GENES: &[Gene] = &[
     // `advanced/frontier_walls_before_the_surprise.rs`.
     Gene { tag: "frontier-walls-read-the-massing", field: "frontier_walls_read_the_massing", kind: Kind::OptIn, enable: AdvancedAi::enable_frontier_walls_read_the_massing, disable: AdvancedAi::disable_frontier_walls_read_the_massing },
     // ---- append: g-k ------------------------------------------------
+    // `gold-buys-missing-luxuries-and-wonders`: admit BuyPlot for brand-new
+    // unowned Luxury resources (+4 Amenities) and Natural Wonders at
+    // bank >= reserve + cost instead of waiting behind the +200g surplus buffer.
+    // Opt-in; see `advanced/gold_buys_missing_luxuries_and_wonders.rs`.
+    Gene { tag: "gold-buys-missing-luxuries-and-wonders", field: "gold_buys_missing_luxuries_and_wonders", kind: Kind::OptIn, enable: AdvancedAi::enable_gold_buys_missing_luxuries_and_wonders, disable: AdvancedAi::disable_gold_buys_missing_luxuries_and_wonders },
     // In 45 Single Player games of 2026-12-24 five engine rivals declared one
     // war on the person, who held one unwalled city, for 25-29 idle soldiers
     // five to eight tiles away. The same machinery on the Science, Culture and
