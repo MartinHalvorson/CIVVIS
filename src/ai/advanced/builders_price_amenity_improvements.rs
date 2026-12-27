@@ -373,7 +373,9 @@ mod tests {
         );
 
         // Once city is already Ecstatic (+5 or more), do not spend extra charges.
-        g.cities.get_mut(&cap).unwrap().pop = 2;
+        // Each unique Luxury grants +1 Amenity to up to 4 cities, so 5 unique
+        // improved Luxuries plus the Palace (+1) at pop 1 (0 required) reach +6.
+        g.cities.get_mut(&cap).unwrap().pop = 1;
         let ring2: Vec<Pos> = g
             .wdisk(g.cities[&cap].pos, 2)
             .into_iter()
@@ -381,10 +383,16 @@ mod tests {
                 p != g.cities[&cap].pos && p != mountain && g.wdist(g.cities[&cap].pos, p) == 2
             })
             .collect();
-        for (&pos, &lux) in ring2
-            .iter()
-            .zip([crate::name!("wine"), crate::name!("silk")].iter())
-        {
+        for (&pos, &lux) in ring2.iter().zip(
+            [
+                crate::name!("wine"),
+                crate::name!("silk"),
+                crate::name!("dyes"),
+                crate::name!("coffee"),
+                crate::name!("tea"),
+            ]
+            .iter(),
+        ) {
             if let Some(tile) = g.map.tiles.get_mut(&pos) {
                 tile.terrain = crate::name!("grassland");
                 tile.hills = false;
@@ -399,7 +407,11 @@ mod tests {
             }
         }
         g.board_written();
-        assert!(g.city_amenity_surplus(&g.cities[&cap]) >= ECSTATIC_SURPLUS);
+        assert!(
+            g.city_amenity_surplus(&g.cities[&cap]) >= ECSTATIC_SURPLUS,
+            "expected Ecstatic (>= {ECSTATIC_SURPLUS}), got {}",
+            g.city_amenity_surplus(&g.cities[&cap])
+        );
         let ecstatic_val =
             on.improvement_value(&g, 0, mountain, "ski_resort", GrandStrategy::Science);
         assert_eq!(
