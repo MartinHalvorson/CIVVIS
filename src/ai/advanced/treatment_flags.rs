@@ -1717,6 +1717,9 @@ impl AdvancedAi {
         /// horseman does not meet the enemy four tiles before the line does.
         /// See `close_as_a_body`.
         close_as_a_body => enable_close_as_a_body, disable_close_as_a_body;
+        /// Opt-in gene `relief-march-breaks-body-pace`; see
+        /// `advanced/close_as_a_body.rs`.
+        relief_march_breaks_body_pace => enable_relief_march_breaks_body_pace, disable_relief_march_breaks_body_pace;
         /// An Archer for every city, the frontier city first, while the world
         /// is Ancient and Classical, and Archery chased until a city can train
         /// one. Filed here rather than under a marker: a whole function under

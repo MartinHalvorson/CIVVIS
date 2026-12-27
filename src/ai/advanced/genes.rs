@@ -1012,6 +1012,11 @@ pub const GENES: &[Gene] = &[
     // closer to the objective than the anchor stood — no stand, every unit
     // spends its movement; the tile beside the line is the line.
     Gene { tag: "close-as-a-body", field: "close_as_a_body", kind: Kind::OptIn, enable: AdvancedAi::enable_close_as_a_body, disable: AdvancedAi::disable_close_as_a_body },
+    // `relief-march-breaks-body-pace`: exempt forces marching to defend one of
+    // our own cities from `close-as-a-body` pacing so faster defenders sprint
+    // to threatened walls instead of waiting for distant stragglers. See
+    // `advanced/close_as_a_body.rs`.
+    Gene { tag: "relief-march-breaks-body-pace", field: "relief_march_breaks_body_pace", kind: Kind::OptIn, enable: AdvancedAi::enable_relief_march_breaks_body_pace, disable: AdvancedAi::disable_relief_march_breaks_body_pace },
     // A settler in the barbarians' hands is plunder to take back — usually
     // our own — not a duplicate to refuse. The second writing: #2075's
     // `civilian-rescue` left in #2509, and the live seat went back to
