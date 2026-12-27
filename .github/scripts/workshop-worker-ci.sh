@@ -52,7 +52,9 @@ if [[ -n "$publisher" ]]; then
   publisher=
 fi
 
+revision=$(git rev-parse HEAD)
 if [[ "$site" == --build-browser ]]; then
+  CIVVIS_COMMIT="$revision" \
   CARGO_PROFILE_RELEASE_OPT_LEVEL=s CARGO_PROFILE_RELEASE_LTO=off \
   CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
     cargo rustc --lib --target wasm32-unknown-unknown --release --locked \
@@ -61,6 +63,8 @@ if [[ "$site" == --build-browser ]]; then
 fi
 node tools/workshop_parity.mjs "$site" "$worker_target/release/civvis_orders" "$scratch/content" \
   | tee "$scratch/parity.json"
+# The local comparison permits unstamped browsers. CI certifies this checkout.
+python3 tools/workshop_archive.py check-source "$revision" "$scratch/parity.json"
 
 # The site workflow caches target/ between unrelated builds. Publish only
 # completed reports from this run and keep them out of that cache.
