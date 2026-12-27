@@ -42,7 +42,7 @@ impl HealingNames {
 }
 
 /// Gathering Storm's `STRATEGIC_RESOURCE_MINIMUM_FOR_UNIT_HEALING`: the
-/// stockpile of its fuel a unit's owner must hold for the unit to heal.
+/// amount of the required resource that permits passive recovery.
 pub(crate) const MIN_STOCKPILE_FOR_UNIT_HEALING: f64 = 1.0;
 
 impl Game {
@@ -197,10 +197,31 @@ impl Game {
         }
     }
 
-    /// Whether `unit` is cut off from healing by its fuel: it burns a
-    /// strategic resource each turn (`resource_maintenance`), does not have
-    /// its upkeep waived, and its owner holds less than
-    /// `MIN_STOCKPILE_FOR_UNIT_HEALING` of that resource.
+    /// The Gathering Storm host restored a resting Knight and Man-at-Arms
+    /// on one shared Iron at zero income. Removing it stopped recovery until
+    /// the turn after the first mine delivery. An absent live reading or
+    /// another player's private stock cannot establish a shortage.
+    pub(super) fn lacks_iron_for_healing(&self, pid: usize) -> bool {
+        self.base_ruleset == BaseRuleset::Civ6
+            && !self.is_arena()
+            && self.observed_by.is_none_or(|seat| seat == pid)
+            && self.players[pid]
+                .strategic_resources
+                .get(&crate::name!("iron"))
+                .is_some_and(|stock| *stock < MIN_STOCKPILE_FOR_UNIT_HEALING)
+    }
+
+    pub(super) fn needs_iron_for_healing(&self, unit: &Unit) -> bool {
+        let spec = &self.rules.units[unit.kind];
+        spec.requires_resource == Some(crate::name!("iron"))
+            && spec.resource_cost > 0.0
+            && spec.resource_maintenance <= 0.0
+            && !unit.free_upkeep
+            && !self.units_need_no_resource(unit.owner)
+    }
+
+    /// Whether a shortage of the required strategic resource prevents
+    /// passive recovery. This check never charges the resource.
     ///
     /// Gathering Storm's `GlobalParameters.xml` sets
     /// `STRATEGIC_RESOURCE_MINIMUM_FOR_UNIT_HEALING` to 1. On the live host
@@ -213,13 +234,13 @@ impl Game {
     /// gun. The Strength an unpaid bill costs is modelled separately in
     /// `process_strategic_resources`.
     pub(crate) fn unit_fuel_starved(&self, unit: &Unit) -> bool {
-        if unit.free_upkeep || self.units_need_no_resource(unit.owner) {
-            return false;
-        }
         let spec = &self.rules.units[unit.kind];
         if spec.resource_maintenance <= 0.0
             && !self.rules.parameters.strategic_resources_are_sources
         {
+            return self.needs_iron_for_healing(unit) && self.lacks_iron_for_healing(unit.owner);
+        }
+        if unit.free_upkeep || self.units_need_no_resource(unit.owner) {
             return false;
         }
         spec.requires_resource.is_some_and(|resource| {
@@ -271,10 +292,7 @@ impl Game {
         if domain == Some("air") && self.air_capacity_at(owner, pos) <= 0 {
             return 0;
         }
-        // Nothing recovers on an empty fuel stockpile. A unit that burns a
-        // strategic resource each turn heals only while its owner still holds
-        // `MIN_STOCKPILE_FOR_UNIT_HEALING` of it after the turn's upkeep
-        // (`begin_turn` pays upkeep before it heals); see `unit_fuel_starved`.
+        // Check the owner's available stock before any recovery bonuses.
         if self.unit_fuel_starved(unit) {
             return 0;
         }
