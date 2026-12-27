@@ -5514,6 +5514,13 @@ pub struct AdvancedAi {
     /// improvement (and bonus resource) it bulldozes, worked or not. See
     /// `advanced/district_planning.rs`. Off by default.
     districts_price_the_improvement: bool,
+    /// `district-plan-prices-compounding-industry`: the city district planner
+    /// prices Harbor adjacency for Shipyard Production, Industrial Zone and
+    /// support adjacency for Coal Power Plant compounding, includes coastal
+    /// Harbors in the plan, and scans neighboring friendly cities' Industrial
+    /// Zones for cross-city Aqueduct/Dam/Canal diamonds. See
+    /// `advanced/district_planning.rs`. Off by default.
+    district_plan_prices_compounding_industry: bool,
     /// `captives-come-home-2`: version 2 of the family, carrying version 1.
     /// The ransom pays in Diplomatic Favor beside Gold. See
     /// `advanced/captives_come_home.rs`. Off by default.

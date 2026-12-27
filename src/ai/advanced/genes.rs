@@ -3479,6 +3479,12 @@ pub const GENES: &[Gene] = &[
     // turn. Under the gene any improved or bonus-resource site pays its tile
     // as if worked. See `advanced/district_planning.rs`.
     Gene { tag: "districts-price-the-improvement", field: "districts_price_the_improvement", kind: Kind::OptIn, enable: AdvancedAi::enable_districts_price_the_improvement, disable: AdvancedAi::disable_districts_price_the_improvement },
+    // `district-plan-prices-compounding-industry`: price Harbor adjacency for
+    // Shipyard Production, Industrial Zone & support adjacency for Coal Plant
+    // compounding, plan Harbors on coastal cities, and credit cross-city
+    // friendly Industrial Zones when placing Aqueducts/Dams/Canals. See
+    // `advanced/district_planning.rs`.
+    Gene { tag: "district-plan-prices-compounding-industry", field: "district_plan_prices_compounding_industry", kind: Kind::OptIn, enable: AdvancedAi::enable_district_plan_prices_compounding_industry, disable: AdvancedAi::disable_district_plan_prices_compounding_industry },
     // `captives-come-home-2`: version 2 of `captives-come-home` (which it
     // carries). The ransom of our captured Spies pays in Diplomatic Favor
     // beside Gold. See `advanced/captives_come_home.rs`.

@@ -79,6 +79,25 @@ pub(super) const PLAN_PURCHASE_WEIGHT: f64 = 0.04;
 /// reserved. It keeps a zero-yield Aqueduct from being treated as a filler
 /// when it is actually the first half of a +2/+4 cluster.
 const PLAN_INDUSTRIAL_SUPPORT_MULTIPLIER: f64 = 1.0;
+/// `district-plan-prices-compounding-industry`: support multiplier reflecting
+/// Coal Power Plant and Craftsmen compounding on Industrial Zone adjacency.
+const PLAN_COMPOUNDING_SUPPORT_MULTIPLIER: f64 = 1.5;
+/// `district-plan-prices-compounding-industry`: share of Harbor Gold adjacency
+/// credited as future Shipyard Production (`production_equal_harbor_adjacency`).
+const PLAN_COMPOUNDING_HARBOR_PROD_SHARE: f64 = 0.75;
+/// `district-plan-prices-compounding-industry`: extra share of Industrial Zone
+/// Production adjacency reflecting Coal Power Plant and policy compounding.
+const PLAN_COMPOUNDING_IZ_BONUS_SHARE: f64 = 0.50;
+/// `district-plan-prices-compounding-industry`: core weight for a missing
+/// coastal Harbor on lanes whose wishlist omits it.
+const PLAN_COMPOUNDING_HARBOR_WEIGHT: f64 = 0.70;
+/// `district-plan-prices-compounding-industry`: Harbor Gold adjacency at which
+/// a planned Harbor claims the same menu floor as an Industrial Zone.
+const PLAN_COMPOUNDING_HARBOR_FLOOR_ADJ: f64 = 3.0;
+/// `district-plan-prices-compounding-industry`: distance from the city center
+/// within which neighboring friendly cities' Industrial Zones can sit adjacent
+/// to a Ring-1..3 Aqueduct, Dam, or Canal.
+const CROSS_CITY_IZ_SEARCH_RADIUS: i32 = 4;
 /// The standing-city planner must carry an Industrial Zone even on lanes
 /// whose settlement wishlist is dominated by another district.  Production
 /// is the common input to every lane; this small foundation value breaks a
@@ -558,6 +577,7 @@ impl AdvancedAi {
     /// generic filler when it makes a neighboring Industrial Zone +2
     /// Production.  Conversely, an unrelated Aqueduct stays out of the plan.
     fn city_missing_families(
+        &self,
         g: &Game,
         pid: usize,
         plan: &StrategicPlan,
@@ -604,6 +624,20 @@ impl AdvancedAi {
                 weight: 0.65,
                 role: PlannedDistrictRole::Core,
             });
+        }
+
+        if self.district_plan_prices_compounding_industry {
+            let harbor = crate::name!("harbor");
+            if missing(harbor) && !families.iter().any(|planned| planned.family == harbor) {
+                let harbor_variant = g.civ_district_variant(pid, "harbor");
+                if !g.district_sites(cid, harbor_variant).is_empty() {
+                    families.push(PlannedFamily {
+                        family: harbor,
+                        weight: PLAN_COMPOUNDING_HARBOR_WEIGHT,
+                        role: PlannedDistrictRole::Core,
+                    });
+                }
+            }
         }
 
         let industrial_variant = g.civ_district_variant(pid, "industrial_zone");
@@ -669,6 +703,28 @@ impl AdvancedAi {
         yields
     }
 
+    /// Planning-time yields for `city_district_plan`. Off, identical to
+    /// [`Self::projected_district_yields`]. Under
+    /// `district-plan-prices-compounding-industry`, Harbors credit future
+    /// Shipyard Production (`production_equal_harbor_adjacency`) and
+    /// Industrial Zones credit Coal Power Plant / Craftsmen compounding.
+    fn planned_district_yields(&self, g: &Game, district: Name, pos: Pos) -> Yields {
+        let mut yields = Self::projected_district_yields(g, district, pos);
+        if !self.district_plan_prices_compounding_industry {
+            return yields;
+        }
+        let family = g.district_family(district);
+        let base = g.rules.districts[district].yields;
+        if family == crate::name!("harbor") {
+            let gold_adj = (yields.gold - base.gold).max(0.0);
+            yields.production += gold_adj * PLAN_COMPOUNDING_HARBOR_PROD_SHARE;
+        } else if family == crate::name!("industrial_zone") {
+            let prod_adj = (yields.production - base.production).max(0.0);
+            yields.production += prod_adj * PLAN_COMPOUNDING_IZ_BONUS_SHARE;
+        }
+        yields
+    }
+
     /// Reserve a foundation on the planner's private clone.  This follows the
     /// production placement path closely enough for every later adjacency
     /// calculation: a district displaces its improvement and, except for
@@ -711,6 +767,7 @@ impl AdvancedAi {
         cid: u32,
         variant: Name,
         purchasable_ring3: &[(Pos, f64)],
+        include_neighbor_cities: bool,
     ) -> Vec<Pos> {
         let city = &g.cities[&cid];
         let industrial_zone = crate::name!("industrial_zone");
@@ -729,6 +786,32 @@ impl AdvancedAi {
                     })
             }))
             .collect();
+        if include_neighbor_cities {
+            for other_cid in g.player_city_ids(pid) {
+                if other_cid == cid {
+                    continue;
+                }
+                let other = &g.cities[&other_cid];
+                positions.extend(
+                    other
+                        .districts
+                        .iter()
+                        .filter_map(|(district, pos)| {
+                            (g.district_family(*district) == industrial_zone
+                                && g.wdist(*pos, city.pos) <= CROSS_CITY_IZ_SEARCH_RADIUS)
+                                .then_some(*pos)
+                        })
+                        .chain(other.owned_tiles.iter().copied().filter(|pos| {
+                            g.wdist(*pos, city.pos) <= CROSS_CITY_IZ_SEARCH_RADIUS
+                                && g.map.tiles[pos].district_foundation.as_ref().is_some_and(
+                                    |foundation| {
+                                        g.district_family(foundation.district) == industrial_zone
+                                    },
+                                )
+                        })),
+                );
+            }
+        }
         if g.city_accepts_new_district_site(city, variant) {
             positions.extend(
                 g.district_sites(cid, variant)
@@ -823,7 +906,7 @@ impl AdvancedAi {
         let mut best_delta = 0.0_f64;
         for &(zone, before) in &adjacent_zones[..adj_len] {
             let after = self.yield_value(
-                Self::projected_district_yields(board, iz_variant, zone),
+                self.planned_district_yields(board, iz_variant, zone),
                 plan.strategy,
             );
             best_delta = best_delta.max((after - before).max(0.0));
@@ -848,7 +931,12 @@ impl AdvancedAi {
                 .owned_tiles
                 .pop();
         }
-        best_delta * PLAN_INDUSTRIAL_SUPPORT_MULTIPLIER
+        let mult = if self.district_plan_prices_compounding_industry {
+            PLAN_COMPOUNDING_SUPPORT_MULTIPLIER
+        } else {
+            PLAN_INDUSTRIAL_SUPPORT_MULTIPLIER
+        };
+        best_delta * mult
     }
 
     /// The plan is a small, private construction board.  It places one
@@ -869,14 +957,14 @@ impl AdvancedAi {
         cid: u32,
     ) -> Vec<PlannedDistrict> {
         let city = &g.cities[&cid];
-        let mut families: Vec<(PlannedFamily, Name)> =
-            Self::city_missing_families(g, pid, plan, cid)
-                .into_iter()
-                .map(|requested| {
-                    let variant = g.civ_district_variant(pid, requested.family.as_str());
-                    (requested, variant)
-                })
-                .collect();
+        let mut families: Vec<(PlannedFamily, Name)> = self
+            .city_missing_families(g, pid, plan, cid)
+            .into_iter()
+            .map(|requested| {
+                let variant = g.civ_district_variant(pid, requested.family.as_str());
+                (requested, variant)
+            })
+            .collect();
         if families.is_empty() {
             return Vec::new();
         }
@@ -979,8 +1067,14 @@ impl AdvancedAi {
                             })
                             .collect()
                     });
-                    let positions =
-                        Self::industrial_zone_positions(board, pid, cid, iz_variant, ring3);
+                    let positions = Self::industrial_zone_positions(
+                        board,
+                        pid,
+                        cid,
+                        iz_variant,
+                        ring3,
+                        self.district_plan_prices_compounding_industry,
+                    );
                     iz_before = Some(
                         positions
                             .into_iter()
@@ -988,7 +1082,7 @@ impl AdvancedAi {
                                 (
                                     zone,
                                     self.yield_value(
-                                        Self::projected_district_yields(board, iz_variant, zone),
+                                        self.planned_district_yields(board, iz_variant, zone),
                                         plan.strategy,
                                     ),
                                 )
@@ -1025,7 +1119,7 @@ impl AdvancedAi {
                     }
                     let board: &Game = planned_game.as_ref().unwrap_or(g);
                     let lane = self.yield_value(
-                        Self::projected_district_yields(board, variant, pos),
+                        self.planned_district_yields(board, variant, pos),
                         plan.strategy,
                     );
                     let lost = if citizens.worked_tiles.contains(&pos)
@@ -1108,7 +1202,7 @@ impl AdvancedAi {
                 })
                 .map(|pos| {
                     let lane = self.yield_value(
-                        Self::projected_district_yields(g, row.district, pos),
+                        self.planned_district_yields(g, row.district, pos),
                         plan.strategy,
                     );
                     let lost = if citizens.worked_tiles.contains(&pos)
@@ -1268,11 +1362,16 @@ impl AdvancedAi {
                     }
             });
             if let Some(row) = row {
+                let strong_harbor = self.district_plan_prices_compounding_industry
+                    && family == crate::name!("harbor")
+                    && Self::projected_district_yields(g, *district, *pos).gold
+                        - g.rules.districts[district].yields.gold
+                        >= PLAN_COMPOUNDING_HARBOR_FLOOR_ADJ;
                 let floor = if family == crate::name!("campus") {
                     PLAN_CAMPUS_SCORE_FLOOR
                 } else if row.support {
                     PLAN_INDUSTRIAL_SUPPORT_SCORE_FLOOR
-                } else if family == crate::name!("industrial_zone") {
+                } else if family == crate::name!("industrial_zone") || strong_harbor {
                     PLAN_INDUSTRIAL_ZONE_SCORE_FLOOR
                 } else {
                     PLAN_CORE_SCORE_FLOOR
@@ -1391,3 +1490,7 @@ impl AdvancedAi {
         (score >= PLAN_BUY_SCORE_FLOOR).then_some(score)
     }
 }
+
+#[cfg(test)]
+#[path = "district_planning/tests.rs"]
+mod tests;
