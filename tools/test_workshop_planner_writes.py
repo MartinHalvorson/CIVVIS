@@ -16,14 +16,14 @@ end
 """
 CHECK = """
 local bytes={}
-for i=1,65568 do bytes[i]=string.char((i*73)%256) end
+for i=1,65568 do bytes[i]=string.char((i*73+math.floor(i/256))%256) end
 local data=table.concat(bytes)
 local start=65536-8
 M.init(start,data)
 assert(ticks==0)
 local a,b=M.new(),M.new()
 local sizes={255,4095,4096,4097,8191,8192,8193,65567,65568}
-for n=0,33 do sizes[#sizes+1]=n end
+for n=0,129 do sizes[#sizes+1]=n end
 local guard=string.rep("X",4)
 for alignment=0,3 do
     local pos=start+alignment
@@ -42,6 +42,21 @@ M.write(a,tail,data:sub(1,16))
 assert(not pcall(M.write,a,tail,data:sub(1,17)))
 assert(M.read(a,tail,16)==data:sub(1,16))
 M.write(a,a.limit,"")
+
+-- At each yield the preceding word group is complete and the next one
+-- is untouched. Put the second checkpoint on a memory page boundary.
+local pos=65536-8192
+local n=3*4096+63
+M.write(a,pos,string.rep("X",n+4))
+local done=0
+M.step=function(seat,count)
+    assert(seat==a and count==1024)
+    done=done+4096
+    assert(M.read(seat,pos+done-64,68)==data:sub(done-63,done)..guard)
+end
+M.write(a,pos,data:sub(1,n))
+assert(done==3*4096)
+assert(M.read(a,pos+done,67)==data:sub(done+1,n)..guard)
 """
 
 

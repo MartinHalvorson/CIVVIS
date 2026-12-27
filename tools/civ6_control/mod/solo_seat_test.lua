@@ -115,7 +115,10 @@ local function game(refuse, set, X0)
 				end,
 				GetCivilizationShortDescription = function() return "Civ " .. id end }
 		end }),
-		DiplomacyActionTypes = { DENOUNCE = "denounces", DECLARE_FRIEND = "befriends" },
+		DiplomacyActionTypes = {
+			DENOUNCE = "denounces", DECLARE_FRIEND = "befriends",
+			SET_DELEGATION = "delegates", SET_EMBASSY = "embassies",
+		},
 		WarTypes = { SURPRISE_WAR = "surprise", GOLDEN_AGE_WAR = "golden", WAR_OF_RETRIBUTION = "retribution" },
 		Network = { BroadcastPlayerInfo = function(id) g.told = id end },
 		PlayerManager = {
@@ -186,6 +189,8 @@ local function game(refuse, set, X0)
 					function item:GetValueType() return self.value end
 					function item:GetAmount() return self.amount end
 					function item:GetDuration() return self.duration end
+					function item:IsLocked() return self.locked end
+					function item:SetLocked(v) self.locked = v end
 					function item:SetSubType(v) self.sub = v end
 					function item:SetValueType(v) self.value = v end
 					function item:SetDuration(v) self.duration = v end
@@ -2141,4 +2146,77 @@ for _, result in ipairs({ "failed", "occupied", "wrong file", "no list", "throws
 	assert(not env.CivvisSoloLive() and other == 0, result)
 	assert(asked == ((result == "failed" or result == "wrong file") and 1 or 0), result)
 end
+-- Locked deal items (MAKE_PEACE / ALLIANCE) survive mail and re-laying, and
+-- dropping the lock during validation rejects the deal.
+do
+	g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01); local two = g.other(2)
+	for _, seat in ipairs({ 1, 2 }) do
+		local agent = seat == 1 and g.agent or two
+		if seat == 2 then
+			local incoming = agent.DealManager.GetWorkingDeal("out", 1, 2)
+			for term in incoming:Items() do assert(term:IsLocked() == true, "locked flag crosses mail") end
+		end
+		local side = agent.DealManager.GetWorkingDeal("out", seat, 3 - seat)
+		for _, from in ipairs({ seat, 3 - seat }) do
+			local peace = side:AddItemOfType("agreement", from)
+			peace:SetSubType(4); peace:SetDuration(10); peace:SetLocked(true)
+		end
+		put(g, agent, seat, 3 - seat, seat == 1 and "proposed" or "accepted")
+		if seat == 1 then second(g) end
+	end
+	local sawLocked = 0
+	g.validate = function(items)
+		for _, it in ipairs(items) do if it.locked == true then sawLocked = sawLocked + 1 end end
+	end
+	frames(g, 12)
+	assert(sawLocked == 2 and g.deals[1] == "2>1 accepted 2x0+1x0 marked", "locked peace items restored before Validate")
+
+	-- Tampering with locked flag fails sameTerms validation.
+	g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01); two = g.other(2)
+	for _, seat in ipairs({ 1, 2 }) do
+		local agent = seat == 1 and g.agent or two
+		local side = agent.DealManager.GetWorkingDeal("out", seat, 3 - seat)
+		local peace = side:AddItemOfType("agreement", seat)
+		peace:SetSubType(4); peace:SetDuration(10); peace:SetLocked(true)
+		put(g, agent, seat, 3 - seat, seat == 1 and "proposed" or "accepted")
+		if seat == 1 then second(g) end
+	end
+	g.validate = function(items) items[1].locked = nil end
+	frames(g, 12)
+	assert(#g.deals == 0, "dropping locked flag cancels deal")
+end
+
+-- Inter-AI Delegations and Embassies go through SendAction at End Turn for
+-- fellow CIVVIS rivals, while asks to the person still open their leader screen.
+do
+	g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
+	g.agent.DiplomacyManager.RequestSession(1, 2, "DIPLOMATIC_DELEGATION")
+	g.agent.DiplomacyManager.RequestSession(1, 2, "RESIDENT_EMBASSY")
+	assert(#g.acts == 0 and #g.talks == 0, "inter-AI missions wait until seat is local at End Turn")
+	g.agent.UI.RequestAction("end"); frames(g, 20)
+	assert(table.concat(g.acts, ",") == "1>2 delegates,1>2 embassies", "both inter-AI missions sent via SendAction")
+
+	-- To the person: never SendAction; opens the leader screen via CivvisSoloSpeak.
+	g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
+	g.agent.DiplomacyManager.RequestSession(1, 0, "DIPLOMATIC_DELEGATION")
+	assert(#g.acts == 0 and #g.talks == 0)
+	theirs(g)
+	assert(#g.acts == 0 and g.talks[1] == "1>0 DIPLOMATIC_DELEGATION", "human player answers delegation on screen")
+
+	-- Blocked by IsDiplomaticActionValid (seat 5): neither sends nor opens a session.
+	g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
+	g.agent.DiplomacyManager.RequestSession(1, 5, "DIPLOMATIC_DELEGATION")
+	g.agent.UI.RequestAction("end"); frames(g, 20)
+	assert(#g.acts == 0 and #g.talks == 0, "invalid delegation refused")
+end
+
+-- World Congress blocker under SoloSeat votes immediately without waiting for
+-- CivvisControlAutoClose (which is never loaded in Single Player).
+do
+	local agentSrc = read(here .. "/CivvisControlAgent.lua")
+	local wcBlock = assert(agentSrc:match('if name == "ENDTURN_BLOCKING_WORLD_CONGRESS_SESSION"(.-)local parked = UNIT_BLOCKERS'))
+	assert(wcBlock:find("elseif cfg.SoloSeat == true then", 1, true), "SoloSeat casts WC ballot on first blocker cycle")
+	assert(wcBlock:find('source = "solo_blocker"', 1, true), "SoloSeat WC ballot identifies its source")
+end
+
 print("solo_seat_test: ok")

@@ -7652,6 +7652,9 @@ pub struct AdvancedAi {
     /// `extra` (`rival_pace::city_cap`). `None` everywhere but a calibrated
     /// rival chair. See `advanced/rival_pace.rs`.
     rival_city_pace: Option<usize>,
+    /// The most cities a simulated rival plans for this turn, set by its pace
+    /// (`rival_war_pace::rival_cities`) in a game of the filmed kind.
+    rival_city_cap: Option<usize>,
     /// `gene_screen --rivals firaxis-faithful`: this chair never builds the
     /// Statue of Liberty, as the live Deity field does not. `false`
     /// everywhere but a calibrated rival chair, which no gene and no
@@ -9363,6 +9366,8 @@ pub struct AdvancedAi {
     /// `vanguard-holds-the-opening` counts an unwalled city's ready
     /// attackers where they stand. See `Self::vanguard_in_position`.
     vanguard_holds_the_opening: bool,
+    /// A named Workshop rival uses the same sea opening as its simulated seat.
+    workshop_sea_opening: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.
@@ -9776,6 +9781,11 @@ mod early_route_production;
 /// `embassy-finds-the-capital`: see `advanced/embassy_capital.rs`.
 mod embassy_capital;
 
+/// All-lane Golden and Heroic Age dedication mastery: see
+/// `advanced/golden_dedications.rs`.
+mod golden_dedications;
+#[cfg(test)]
+mod golden_dedications_tests;
 /// `racer-chart-buys-the-passage`: see
 /// `advanced/racer_chart_buys_the_passage.rs`.
 mod racer_chart_buys_the_passage;
@@ -12170,6 +12180,12 @@ impl AdvancedAi {
         self.rival_city_pace = Some(extra);
     }
 
+    /// Hold this seat's plan to `cap` cities, or to those it has. For a
+    /// simulated rival only; see `rival_war_pace::rival_cities`.
+    pub fn set_rival_city_cap(&mut self, cap: usize) {
+        self.rival_city_cap = Some(cap);
+    }
+
     /// The cities over the live curve this seat may plan for, when paced.
     pub fn rival_city_pace(&self) -> Option<usize> {
         self.rival_city_pace
@@ -14090,7 +14106,7 @@ impl AdvancedAi {
         if !self.plan_city_target && !self.rapid_city_expansion_2 {
             // `delegated-settler-asks-the-walker`: `None` with it off.
             self.base.settler_seat_caps = self.delegated_settler_seat_caps(g, pid);
-            self.culture_budgeted_base_cities(g, pid);
+            self.delegated_base_cities(g, pid, plan);
             self.base.settler_seat_caps = None;
             self.base.delegated_wanderer_hold = restore_wanderer_hold;
             self.base.reserve_floor = restore_reserve_floor;
@@ -14135,7 +14151,7 @@ impl AdvancedAi {
         }
         // `delegated-settler-asks-the-walker`: `None` with it off.
         self.base.settler_seat_caps = self.delegated_settler_seat_caps(g, pid);
-        self.culture_budgeted_base_cities(g, pid);
+        self.delegated_base_cities(g, pid, plan);
         self.base.settler_seat_caps = None;
         self.base.delegated_wanderer_hold = restore_wanderer_hold;
         self.base.reserve_floor = restore_reserve_floor;
@@ -14150,6 +14166,12 @@ impl AdvancedAi {
         self.base.w.faith_builder = restore_faith_builder;
         self.base.lent_military_floor_base = None;
         self.base.plan_threatened_city = None;
+    }
+
+    fn delegated_base_cities(&mut self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
+        let held_fuel = self.reserve_delegated_fuel_production(g, pid, plan);
+        self.culture_budgeted_base_cities(g, pid);
+        Self::restore_delegated_fuel_production(g, held_fuel);
     }
 
     /// The delegated governor's standing army is `mil_per_city * cities` (1.0
@@ -18834,6 +18856,13 @@ impl AdvancedAi {
             let plaza_claim_commitment = committed
                 .as_ref()
                 .is_some_and(|(_, item)| self.plaza_claim_holds(g, pid, cid, plan, item));
+            // `domination-target-gets-its-breaker`: keep a claimed pre-war or
+            // wartime wall breaker ahead of same-frame `advanced_production`
+            // rescoring (before war opens, `support_unit_value` prices Rams
+            // and Towers at -10,000 and immediately evicts the claim).
+            let domination_breaker_commitment = committed.as_ref().is_some_and(|(_, item)| {
+                self.domination_breaker_claim_holds(g, pid, cid, plan, item)
+            });
             if committed.as_ref().is_some_and(|(value, _)| {
                 !self.victory_planning
                     || (value.is_finite() && *value > -1_000.0)
@@ -18869,6 +18898,7 @@ impl AdvancedAi {
                     || anti_cavalry_defense_commitment
                     || pillaged_repair_commitment
                     || plaza_claim_commitment
+                    || domination_breaker_commitment
             }) && !recovery_preemption
                 && (finish_investment
                     || science_endgame_commitment
@@ -18903,6 +18933,7 @@ impl AdvancedAi {
                     || anti_cavalry_defense_commitment
                     || pillaged_repair_commitment
                     || plaza_claim_commitment
+                    || domination_breaker_commitment
                     || preempt_margin <= 1.0
                     || economic_recovery)
             {

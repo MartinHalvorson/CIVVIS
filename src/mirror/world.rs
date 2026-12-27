@@ -474,9 +474,6 @@ pub(super) fn apply_host_quest(
             .get(&target)
             .copied()
             .unwrap_or(0),
-        // What stands already does not count: the host asks for a new one.
-        "train_unit_type" => game.quest_unit_count(0, &target),
-        "zone_district_type" => game.quest_district_count(0, &target),
         _ => 0,
     };
     game.players[0].quests.insert(

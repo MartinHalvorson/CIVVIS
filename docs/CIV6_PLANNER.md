@@ -112,10 +112,16 @@ makes of each mode:
 
 * **Barbarian Clans.** A soldier that has walked onto an Outpost clears it with
   the mode's own order, Disperse (`CivvisK.disperseClan` in the agent). The
-  rival never raids, hires, bribes, ransoms or incites a clan.
+  rival also treats with revealed outposts via `CivvisK.treatWithClans`:
+  ransoming captured civilians, inciting clans against active war enemies when
+  treasury permits, hiring clan troops during war or army shortfalls, and
+  bribing nearby clans away from undefended cities.
 * **Zombie Defense.** Zombies stand on its board as foot soldiers, as strong as
-  the fallen ones have made them (`src/mirror/stand_ins.rs`). It builds no
-  traps or barricades and starts no project to control zombies.
+  the fallen ones have made them (`src/mirror/stand_ins.rs`). When visible
+  zombies threaten its cities, `CivvisK.defendZombies` starts the Campus or
+  Holy Site conversion projects (`PROJECT_CONVERT_ZOMBIES_SCIENCE`,
+  `PROJECT_CONVERT_ZOMBIES_RELIGIOUS`) and has Builders and Military Engineers
+  on threatened approaches build Traps and Barricades.
 * **Tech and Civic Shuffle.** It plans on the real prerequisites of every
   technology the game has revealed. A civic is chosen from the ordinary tree,
   and Civ VI's own route leads there.
@@ -128,22 +134,29 @@ makes of each mode:
   city's empty Product slot. A transfer shares the turn's allowance for
   moving Great Works.
 * **Secret Societies.** The rival spends its first free Governor Title on a
-  society it has met. Culture and Religion prefer the Voidsingers. From the
-  Medieval Era on, Science prefers the Hermetic Order. Otherwise the Owls of
-  Minerva come first. With no suitable invitation the rival waits. It pays for
-  later phases that work by themselves (`CivvisK.leadSociety` in the agent).
-  It never joins the Sanguine Pact. Another player's Vampire counts as an
+  society it has met. Domination prefers the Sanguine Pact, Culture and
+  Religion prefer the Voidsingers, Science prefers the Hermetic Order from the
+  Medieval Era on, and otherwise the Owls of Minerva come first. It promotes
+  through all usable phases (`CivvisK.leadSociety`), builds Vampire Castles on
+  high-yield safe tiles, and uses Cultists' `UNITCOMMAND_SPREAD_DISSENT`
+  (`CivvisK.leadSocietyUnits`). Another player's Vampire counts as an
   ordinary soldier.
 * **Heroes & Legends.** It claims one Hero at a time through a city's Devotion
   project, the one worth most to it if the price is right. A rival that never had
   one and knows of none still free may have its Monument tell of one first
-  (`CivvisK.openHeroes` in the agent). Anansi, Hercules, Himiko, Maui and Sinbad
-  go where their gift is worth most; Beowulf, Oya and Sinbad use their strike; a
-  Hero whose life is over is called back for Faith. On the planner's board a Hero
-  is a soldier of its class and strength. Unused: Arthur's knights, Hippolyta's
-  second turn, Hercules' rage and Himiko's levy.
-* **Apocalypse** and **Dramatic Ages.** It leaves their Soothsayers and policy
-  cards alone.
+  (`CivvisK.openHeroes` in the agent). Anansi, Hercules (both completing friendly
+  districts and smashing enemy specialty districts in war), Himiko (both granting
+  Envoys and levying Suzerain city-states in war), Maui and Sinbad go where their
+  gift is worth most; Arthur turns weak adjacent soldiers into Questing Knights
+  in war; Hippolyta restores an adjacent spent ally's moves and attack; Beowulf,
+  Oya and Sinbad use their strike; a Hero whose life is over is called back for
+  Faith. On the planner's board a Hero is a soldier of its class and strength.
+* **Apocalypse** and **Dramatic Ages.** Soothsayers (`CivvisK.leadSoothsayer`)
+  trigger disasters inside active war enemies' borders and sacrifice cheap or
+  heavily damaged units during Appease the Gods competitions while sparing
+  Heroes, Great People, Settlers, and Corps/Armies. Policy fallback under
+  Dramatic Ages (`fillPolicies`) respects `CivvisPolicy.isAvailable` and
+  prioritizes lane-matched Golden Age Wildcard policies in open Wildcard slots.
 
 This was read from the game's files and is tested on small models of its rules.
 A game with each mode inside Civ VI is still to be played

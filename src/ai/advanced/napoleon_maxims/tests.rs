@@ -203,6 +203,45 @@ fn cool_head_activates_on_planning_seats_and_stays_off_on_legacy_and_frozen_riva
     );
 }
 
+fn confirmed_threat() -> (Game, AdvancedAi, u32) {
+    let (mut g, _, cid) = city_with_two_distant_swordsmen();
+    let mut ai = AdvancedAi::new();
+    ai.napoleon_read_the_threat(&g, 0);
+    g.turn += 1;
+    ai.napoleon_read_the_threat(&g, 0);
+    assert_eq!(ai.planned_threatened_city(&g, 0), Some(cid));
+    (g, ai, cid)
+}
+
+#[test]
+fn a_city_missing_from_the_next_board_leaves_the_defense_plan() {
+    let (mut g, mut ai, cid) = confirmed_threat();
+    g.turn += 1;
+    g.mirror_remove_city(cid);
+    ai.napoleon_read_the_threat(&g, 0);
+    assert_eq!(ai.planned_threatened_city(&g, 0), None);
+    assert_eq!(ai.napoleon_cool_head_state.held, None);
+}
+
+#[test]
+fn a_clear_turn_keeps_the_city_only_while_we_own_it() {
+    let (mut g, mut ai, cid) = confirmed_threat();
+    g.turn += 1;
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    ai.napoleon_read_the_threat(&g, 0);
+    assert_eq!(ai.threatened_city(&g, 0), None);
+    assert_eq!(ai.planned_threatened_city(&g, 0), Some(cid));
+
+    // A later frame can change ownership without advancing the turn.
+    g.mirror_set_city_owner(cid, 1);
+    assert_eq!(ai.planned_threatened_city(&g, 0), None);
+    ai.napoleon_read_the_threat(&g, 0);
+    assert_eq!(ai.napoleon_cool_head_state.held, None);
+    assert_eq!(ai.napoleon_cool_head_state.clear_run, 0);
+}
+
 #[test]
 fn with_every_gene_off_a_blow_is_unchanged() {
     let (mut g, centre) = board();

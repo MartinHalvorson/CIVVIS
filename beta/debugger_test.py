@@ -4565,8 +4565,8 @@ def check_doctor_strange(bar: Bar, address: str) -> None:
                     " return [swans.top >= meter.bottom, swans.bottom <= defeat.top, Math.abs(swans.right - meter.right) < 1, swans.left > versus.right,"
                     " strange.cards.some(card => card.left <= swans.left && card.right >= swans.right && card.top <= swans.top && card.bottom >= swans.bottom)]; })()")
     assert placed == [True] * 5, placed
-    bar.ev("strangeSwan('', 8), true")
-    assert bar.ev("[strange.swan !== null, strangeIdle(), document.querySelector('#strange-hud [data-strange=\"swan\"]').textContent,"
+    # Asked in the same breath: a swift engine has struck before a second question.
+    assert bar.ev("strangeSwan('', 8), [strange.swan !== null, strangeIdle(), document.querySelector('#strange-hud [data-strange=\"swan\"]').textContent,"
                   " document.querySelector('#strange-hud [data-strange=\"swan\"]').disabled]") == [True, False, "🦢 Striking…", True]
     bar.until("strange.swan === null && strange.omen !== null && ['a', 'b'].every(letter => (debugSplit.panes[letter].marks.swans || []).length === 1)",
               "a black swan strikes both worlds")
