@@ -154,10 +154,11 @@ mod tests {
         );
     }
 
-    /// When two unwanted Economic cards occupy seats and a high-priority
-    /// strategic card enters, the gene evicts the zero-value newer card
-    /// (`triangular_trade` with 0 routes) instead of the high-Science older
-    /// card (`natural_philosophy` on a +4 mountain Campus).
+    /// When two unwanted Economic cards both earn non-zero yields and a
+    /// high-priority strategic card enters, the gene evicts the lower-value
+    /// newer card (Medieval `town_charters` on a +1 Commercial Hub) instead of
+    /// the higher-value older card (Classical `natural_philosophy` on a +4
+    /// mountain Campus).
     #[test]
     fn evicts_lowest_board_value_instead_of_oldest_era() {
         let mut g = standard_game();
@@ -172,6 +173,13 @@ mod tests {
                 }
             }
         }
+        // Also install a Commercial Hub beside the City Center (+1 district/river
+        // adjacency via Harbor or two adjacent districts) so Town Charters earns
+        // a small non-zero Gold yield (thus is NOT in `without_yield`).
+        let hub = crate::game::install_test_district(&mut g, cap, "commercial_hub");
+        if let Some(tile) = g.map.tiles.get_mut(&hub) {
+            tile.riverside = true;
+        }
         let player = &mut g.players[0];
         // Classical Republic: 0 Mil, 1 Econ, 1 Dip, 2 Wild.
         player.government = Some("classical_republic".into());
@@ -179,17 +187,16 @@ mod tests {
             "code_of_laws",
             "political_philosophy",
             "recorded_history",
-            "mercantilism",
+            "guilds",
             "social_media",
         ] {
             player.civics.insert(Name::new(civic));
         }
-        // Seat Classical Natural Philosophy (high Science), Renaissance
-        // Triangular Trade (0 Gold with 0 routes), Charismatic Leader, and
-        // Survey (both Diplo/Mil fillers).
+        // Seat Classical Natural Philosophy (high Science), Medieval Town
+        // Charters (small Gold), Charismatic Leader, and Survey.
         player.policies.clear();
         player.policies.insert(crate::name!("natural_philosophy"));
-        player.policies.insert(crate::name!("triangular_trade"));
+        player.policies.insert(crate::name!("town_charters"));
         player.policies.insert(crate::name!("charismatic_leader"));
         player.policies.insert(crate::name!("survey"));
         g.board_written();
@@ -202,9 +209,9 @@ mod tests {
         on_ai.enable_policy_eviction_prices_the_board();
 
         // Online Communities (Economic) enters for Culture. Off, oldest-era
-        // eviction drops Classical Natural Philosophy ahead of Renaissance
-        // Triangular Trade. On, board pricing drops zero-yield Triangular
-        // Trade and preserves high-Science Natural Philosophy!
+        // eviction drops Classical Natural Philosophy ahead of Medieval Town
+        // Charters. On, board pricing drops low-value Town Charters and
+        // preserves high-Science Natural Philosophy!
         off_ai.strategic_policies(&mut off_game, 0, GrandStrategy::Culture);
         on_ai.strategic_policies(&mut on_game, 0, GrandStrategy::Culture);
 
@@ -218,14 +225,14 @@ mod tests {
             on_game.players[0]
                 .policies
                 .contains(&crate::name!("natural_philosophy")),
-            "on: keeps high-Science Natural Philosophy over zero-route Triangular Trade: {:?}",
+            "on: keeps high-Science Natural Philosophy over low-Gold Town Charters: {:?}",
             on_game.players[0].policies
         );
         assert!(
             !on_game.players[0]
                 .policies
-                .contains(&crate::name!("triangular_trade")),
-            "on: evicts zero-route Triangular Trade first: {:?}",
+                .contains(&crate::name!("town_charters")),
+            "on: evicts low-Gold Town Charters first: {:?}",
             on_game.players[0].policies
         );
         assert!(
