@@ -1576,7 +1576,9 @@ fn only_a_spy_lost_in_peacetime_brings_grievances() {
                     true
                 }
                 Some(agent) if agent.city == Some(home) => {
-                    assert_eq!(agent.ready_turn, game.turn + 4);
+                    // On foot, or from the city's Commercial Hub.
+                    let away = agent.ready_turn - game.turn;
+                    assert!(away == 4 || away == 3, "{away} turns");
                     home_again += 1;
                     false
                 }

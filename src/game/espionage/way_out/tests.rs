@@ -131,7 +131,12 @@ fn a_computer_picks_at_random_and_silence_means_on_foot() {
             slow += usize::from(free.ready_turn == game.turn + 4);
         }
     }
-    assert!(quick > 50 && slow > 50, "{quick} by air, {slow} on foot");
+    // 200 try each. The police watch the Aerodrome four times in five, so 51 get away by
+    // air and 107 on foot.
+    assert!(
+        (25..=80).contains(&quick) && (75..=140).contains(&slow),
+        "{quick} by air, {slow} on foot"
+    );
 
     let mut home = 0;
     for _ in 0..40 {
