@@ -3554,6 +3554,11 @@ pub const GENES: &[Gene] = &[
     // `advanced/diplo_statue_harbor.rs`.
     Gene { tag: "science-seat-builds-the-statue", field: "science_seat_builds_the_statue", kind: Kind::OptIn, enable: AdvancedAi::enable_science_seat_builds_the_statue, disable: AdvancedAi::disable_science_seat_builds_the_statue },
     // ---- append: a-b ------------------------------------------------
+    // `all-lanes-gold-buys-core-buildings`: extend peacetime Gold building
+    // purchases above `science_library_gold_floor` to Campus, Theater Square,
+    // Industrial Zone, and fresh-city Monument/Granary buildings across every
+    // victory lane. See `advanced/all_lanes_gold_buys_core_buildings.rs`.
+    Gene { tag: "all-lanes-gold-buys-core-buildings", field: "all_lanes_gold_buys_core_buildings", kind: Kind::OptIn, enable: AdvancedAi::enable_all_lanes_gold_buys_core_buildings, disable: AdvancedAi::disable_all_lanes_gold_buys_core_buildings },
     // `adaptive-and-diplomat-monuments`: locally-held three-city Monument
     // claim for adaptive (`civvis`) and Diplomatic seats, plus post-Prophet
     // Holy Site discipline for adaptive seats. See
