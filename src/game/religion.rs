@@ -1254,6 +1254,7 @@ impl Game {
                     self.break_promises_on_conversion(converter, city_owner);
                 }
             }
+            self.answer_for_turned_holy_cities(&[(cid, previous_religion)]);
         }
     }
 

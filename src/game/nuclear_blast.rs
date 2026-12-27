@@ -49,8 +49,10 @@ impl Game {
             self.detonate_tile(position, fallout_until, culprit);
         }
         for (cid, citizens) in killed {
-            if let Some(city) = self.cities.get_mut(&cid) {
-                city.pop = (city.pop - citizens).max(1);
+            // The game refuses a loss that would leave nobody, and takes none of it
+            // (`2f6498` in the shipped library).
+            if let Some(city) = self.cities.get_mut(&cid).filter(|c| c.pop > citizens) {
+                city.pop -= citizens;
             }
         }
         self.leave_contaminated_work(blast);

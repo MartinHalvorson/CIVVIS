@@ -1414,6 +1414,17 @@ def collapse_terrains(rows) -> tuple[set, bool, bool, bool]:
     return bases, flat_land, hills, mountain
 
 
+def flat_only_terrains(rows) -> set:
+    """The base terrains without a Hills row, where another base has one."""
+    forms: dict[str, set] = {}
+    for game_terrain in rows:
+        base, form = terrain_base(game_terrain)
+        forms.setdefault(base, set()).add(form)
+    if not any("hills" in found for found in forms.values()):
+        return set()
+    return {base for base, found in forms.items() if "hills" not in found}
+
+
 def project_resources(database: Database) -> dict[str, dict]:
     yields = yield_map(database, "Resource_YieldChanges", "ResourceType", "RESOURCE_")
     terrains: dict[str, list] = {}
@@ -1566,6 +1577,8 @@ def project_improvements(database: Database) -> dict[str, dict]:
             "build_on_adjacent_plot": name in built_from_beside,
             "disaster_resistant": name in disaster_resistant,
             "requires_flat": flat_land and not hills and not mountain,
+            # Outback Stations take the Hills of a Desert only.
+            "flat_terrain": flat_only_terrains(terrains.get(name, [])),
             "requires_hills": hills_only and not has_resources and not has_features,
             "hills_or_resource": hills_or_resource,
             # Valid resources and features are independent alternative hosts.
@@ -3254,6 +3267,7 @@ def ours_improvements() -> dict[str, dict]:
             "build_on_adjacent_plot": entry.get("build_on_adjacent_plot", False),
             "disaster_resistant": entry.get("disaster_resistant", False),
             "requires_flat": entry.get("requires_flat", False),
+            "flat_terrain": set(entry.get("flat_terrain", [])),
             "requires_hills": entry.get("requires_hills", False),
             "hills_or_resource": entry.get("hills_or_resource", False),
             "hills_or_resource_or_feature": entry.get(
