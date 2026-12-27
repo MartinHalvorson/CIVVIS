@@ -75,6 +75,27 @@ impl AdvancedAi {
                 .is_some_and(|state| state.promotions.contains("researcher"))
     }
 
+    /// `magnus-provision-opens-pingala`: true once Magnus holds Provision and
+    /// Pingala does not yet hold two promotions outside Recovery, so Title 3
+    /// opens Pingala instead of taking Magnus's second tier-1 promotion first.
+    pub(super) fn magnus_provision_opens_pingala_ready(
+        &self,
+        g: &Game,
+        pid: usize,
+        strategy: GrandStrategy,
+    ) -> bool {
+        self.magnus_provision_opens_pingala
+            && strategy != GrandStrategy::Recovery
+            && g.players[pid]
+                .governor_roster
+                .get("magnus")
+                .is_some_and(|state| state.promotions.contains("provision"))
+            && g.players[pid]
+                .governor_roster
+                .get("pingala")
+                .is_none_or(|state| state.promotions.len() < 2)
+    }
+
     /// `domination-seat-appoints-pingala-first`: Researcher completes
     /// Pingala's foundation, so the next title seats the plan's own first
     /// Governor instead of her second promotion. Under
@@ -87,6 +108,9 @@ impl AdvancedAi {
         governor: &str,
         strategy: GrandStrategy,
     ) -> bool {
+        if governor == "magnus" && self.magnus_provision_opens_pingala_ready(g, pid, strategy) {
+            return true;
+        }
         governor == "pingala"
             && self.domination_seat_titles_pingala_first(g)
             && g.players[pid]

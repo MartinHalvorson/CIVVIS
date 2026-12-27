@@ -4519,6 +4519,13 @@ pub const GENES: &[Gene] = &[
     // `advanced/holdable_land_outwaits_the_queue.rs`.
     Gene { tag: "holdable-land-outwaits-the-queue", field: "holdable_land_outwaits_the_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_holdable_land_outwaits_the_queue, disable: AdvancedAi::disable_holdable_land_outwaits_the_queue },
     // ---- append: l-o ------------------------------------------------
+    // `magnus-provision-opens-pingala`: after appointing Magnus (Title 1) and
+    // promoting Provision (Title 2), immediately appoint Pingala (Title 3) and
+    // take Researcher + Connoisseur (Titles 4-5) instead of delaying Pingala
+    // behind Magnus's Surplus Logistics, while keeping Pingala seated at home.
+    // See `advanced/domination_governors.rs` and
+    // `advanced/culture_pingala_first.rs`.
+    Gene { tag: "magnus-provision-opens-pingala", field: "magnus_provision_opens_pingala", kind: Kind::OptIn, enable: AdvancedAi::enable_magnus_provision_opens_pingala, disable: AdvancedAi::disable_magnus_provision_opens_pingala },
     // `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
     // purchases while a standing land combat unit has a legal, resource-ready
     // upgrade within four turns of income, and take city-lifting upgrades

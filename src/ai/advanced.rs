@@ -6819,6 +6819,12 @@ pub struct AdvancedAi {
     /// [`AdvancedAi::set_keeps_its_assignment`].
     keeps_its_assignment: bool,
     // ---- append: l-o ------------------------------------------------
+    /// Opt-in gene `magnus-provision-opens-pingala`: once Magnus unlocks
+    /// Provision (Title 2), spend Title 3 on appointing Pingala and Titles 4-5
+    /// on her Researcher and Connoisseur promotions instead of taking Magnus's
+    /// second tier-1 promotion first; see `advanced/domination_governors.rs`
+    /// and `advanced/culture_pingala_first.rs`.
+    magnus_provision_opens_pingala: bool,
     /// `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
     /// purchases while a standing land combat unit has a legal, resource-ready
     /// upgrade within four turns of income, and run city-lifting upgrades
@@ -11885,6 +11891,7 @@ impl AdvancedAi {
             holdable_land_routes_to_settler_hub: false,
             guards_its_faith: false,
             // ---- append: l-o ----------------------------------------
+            magnus_provision_opens_pingala: false,
             nusantara_settles_the_shore: false,
             outmatched_war_prices_the_army: false,
             opening_ranged_support: false,

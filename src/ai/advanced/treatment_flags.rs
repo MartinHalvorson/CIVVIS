@@ -597,6 +597,10 @@ impl AdvancedAi {
         /// `advanced/holdable_land_outwaits_the_queue.rs`.
         holdable_land_outwaits_the_queue => enable_holdable_land_outwaits_the_queue, disable_holdable_land_outwaits_the_queue;
         // ---- append: l-o --------------------------------------------
+        /// Opt-in gene `magnus-provision-opens-pingala`; see
+        /// `advanced/domination_governors.rs` and
+        /// `advanced/culture_pingala_first.rs`.
+        magnus_provision_opens_pingala => enable_magnus_provision_opens_pingala, disable_magnus_provision_opens_pingala;
         /// Opt-in gene `obsolete-army-holds-its-upgrade-gold`: hold back
         /// discretionary Gold purchases while a standing land combat unit has
         /// a legal, resource-ready upgrade within four turns of income; see
