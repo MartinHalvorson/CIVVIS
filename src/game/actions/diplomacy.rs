@@ -594,6 +594,43 @@ impl Game {
         Ok(())
     }
 
+    /// PRIVATE, never pushed: the city `seat` would hand to `chair` for peace.
+    /// `falling`: only once a city hit in the last four turns is at 60% health
+    /// or less; otherwise once any was hit. The struck city goes if it is no
+    /// capital, else the one nearest to the chair. Never the last one.
+    pub fn exp_city_for_peace(&self, seat: usize, chair: usize, falling: bool) -> Option<u32> {
+        let ours: Vec<&City> = self.cities.values().filter(|city| city.owner == seat).collect();
+        if ours.len() < 2 {
+            return None;
+        }
+        let struck: Vec<&&City> = ours
+            .iter()
+            .filter(|city| city.last_attacked > 0 && self.turn.saturating_sub(city.last_attacked) <= 4)
+            .filter(|city| !falling || city.hp <= 120)
+            .collect();
+        if struck.is_empty() {
+            return None;
+        }
+        if let Some(city) = struck.iter().filter(|city| !city.is_capital).min_by_key(|city| (city.hp, city.id)) {
+            return Some(city.id);
+        }
+        let theirs: Vec<Pos> = self.cities.values().filter(|city| city.owner == chair).map(|city| city.pos).collect();
+        ours.iter()
+            .filter(|city| !city.is_capital)
+            .min_by_key(|city| (theirs.iter().map(|&pos| self.wdist(pos, city.pos)).min().unwrap_or(99), city.id))
+            .map(|city| city.id)
+    }
+
+    /// PRIVATE, never pushed.
+    pub fn exp_cede_city(&mut self, city: u32, to: usize) {
+        self.transfer_city(city, to, false);
+    }
+
+    /// PRIVATE, never pushed: an invitation that is always accepted.
+    pub fn exp_fight_together(&mut self, from: usize, to: usize, target: usize) -> bool {
+        self.joint_war_available(from, to, target) && self.agree_to_fight(from, to, target).is_ok()
+    }
+
     /// Carry out an accepted Joint War on `target`. One who is fighting it
     /// already declares nothing new, but signs for the same 30 turns (`Duration`
     /// of both rows).
@@ -609,7 +646,10 @@ impl Game {
         for signatory in [Some(declarer), partner].into_iter().flatten() {
             self.add_historic_moment(signatory, "MOMENT_WAR_DECLARED_USING_CASUS_BELLI");
         }
-        if let Some(fighting) = fighting {
+        // PRIVATE: `CIVVIS_EXP_NOLOCK` leaves the war already running free to end.
+        static NOLOCK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let locks = !*NOLOCK.get_or_init(|| std::env::var_os("CIVVIS_EXP_NOLOCK").is_some());
+        if let Some(fighting) = fighting.filter(|_| locks) {
             let until = self.turn + self.standard_duration(STANDARD_DEAL_TURNS);
             if let Some(war) = self.wars.get_mut(&pair(fighting, target)) {
                 war.joint_war_until = Some(until);
@@ -650,8 +690,33 @@ impl Game {
         self.host_war_type_permission(pid, other, "surprise_war")
             .unwrap_or_else(|| {
                 !self.owns_civ_unique(pid, "Canada")
-                    && !(self.owns_civ_unique(other, "Canada") && self.players[pid].is_major())
+                    && !(self.owns_civ_unique(other, "Canada")
+                        && self.players[pid].is_major()
+                        && !self.exp_other_war_open(pid))
             })
+    }
+
+    /// PRIVATE, never pushed: `CIVVIS_EXP_FORMAL=EARLY,LATE`, the share of a
+    /// rival's turns up to 100 and after on which it could open another kind of
+    /// war on Canada than a Surprise War.
+    fn exp_other_war_open(&self, pid: usize) -> bool {
+        static SHARE: std::sync::OnceLock<Option<(f64, f64)>> = std::sync::OnceLock::new();
+        let share = *SHARE.get_or_init(|| {
+            let text = std::env::var("CIVVIS_EXP_FORMAL").ok()?;
+            let (early, late) = text.split_once(',')?;
+            Some((early.parse().ok()?, late.parse().ok()?))
+        });
+        let Some((early, late)) = share else {
+            return false;
+        };
+        let mut x = self.seed ^ ((self.turn as u64) << 20) ^ ((pid as u64) << 44) ^ 0x9e37_79b9_7f4a_7c15;
+        for _ in 0..3 {
+            x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+            x ^= x >> 31;
+        }
+        let share = if self.turn <= 100 { early } else { late };
+        ((x >> 11) as f64) / ((1u64 << 53) as f64) < share
     }
 
     pub(in crate::game) fn do_declare_war(

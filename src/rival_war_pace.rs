@@ -625,8 +625,22 @@ impl PacedSeat {
             let takes = g.turn.saturating_sub(since) >= youngest
                 && keyed_roll(pace.seed, g.turn, pid, target, PEACE_SALT)
                     < f64::from(rate) / 1000.0;
-            if !takes || g.apply(pid, &Action::AcceptDeal { deal: offer }).is_err() {
+            // PRIVATE, never pushed: `CIVVIS_EXP_CEDE=hot|falling,PERMILLE`.
+            static CEDE: std::sync::OnceLock<Option<(bool, f64)>> = std::sync::OnceLock::new();
+            let cede = *CEDE.get_or_init(|| {
+                let text = std::env::var("CIVVIS_EXP_CEDE").ok()?;
+                let (when, rate) = text.split_once(',')?;
+                Some((when == "falling", rate.parse::<f64>().ok()? / 1000.0))
+            });
+            let price = cede
+                .filter(|_| !takes && g.turn.saturating_sub(since) >= youngest)
+                .filter(|&(_, rate)| keyed_roll(pace.seed, g.turn, pid, target, PEACE_SALT ^ 0x4345_4445) < rate)
+                .and_then(|(falling, _)| g.exp_city_for_peace(target, pid, falling));
+            if !(takes || price.is_some()) || g.apply(pid, &Action::AcceptDeal { deal: offer }).is_err() {
                 g.pending_deals.retain(|deal| deal.id != offer);
+            } else if let Some(city) = price {
+                eprintln!("CEDED seed {} turn {} chair {pid} city {city} left {}", pace.seed, g.turn, g.player_city_ids(target).len() - 1);
+                g.exp_cede_city(city, pid);
             }
         }
     }
@@ -677,6 +691,43 @@ impl PacedSeat {
             {
                 self.rival_wars.insert(other, g.turn);
                 self.rivals_attacked.insert(other);
+                self.take_war_footing(g.turn);
+            }
+        }
+    }
+
+    /// PRIVATE, never pushed: `CIVVIS_EXP_TOGETHER=join` has every chair at
+    /// peace with the seat join the seat's running wars; `joint` has a near
+    /// chair in one other war attack a far one together with the seat.
+    fn exp_fight_beside_the_seat(&mut self, g: &mut Game, pid: usize, pace: &Pace) {
+        static MODE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        let mode = MODE.get_or_init(|| std::env::var("CIVVIS_EXP_TOGETHER").unwrap_or_default());
+        if mode.is_empty() || g.winner.is_some() {
+            return;
+        }
+        for &seat in &pace.targets {
+            if seat == pid || !g.players[seat].alive || g.is_at_war(pid, seat) || !g.has_met(pid, seat) {
+                continue;
+            }
+            let far = |g: &Game, foe: usize| nearest_seen_city(g, foe, seat).unwrap_or(i32::MAX);
+            let majors: Vec<usize> = (0..g.players.len())
+                .filter(|&foe| foe != pid && foe != seat && g.players[foe].alive && g.players[foe].is_major() && !g.is_at_war(pid, foe))
+                .collect();
+            let foe = if mode == "join" {
+                majors.into_iter().filter(|&foe| g.is_at_war(seat, foe)).min_by_key(|&foe| (far(g, foe), foe))
+            } else if far(g, pid) <= RHAI_NEAR_TILES
+                && exp_other_wars(g, pid, seat) == 1
+                && foes_of(g, seat).next().is_none()
+            {
+                majors.into_iter().filter(|&foe| far(g, foe) > RHAI_NEAR_TILES).max_by_key(|&foe| (far(g, foe), foe))
+            } else {
+                None
+            };
+            let Some(foe) = foe else { continue };
+            if g.exp_fight_together(seat, pid, foe) {
+                eprintln!("TOGETHER {mode} seed {} turn {} chair {pid} foe {foe}", pace.seed, g.turn);
+                self.rival_wars.insert(foe, g.turn);
+                self.rivals_attacked.insert(foe);
                 self.take_war_footing(g.turn);
             }
         }
@@ -848,6 +899,7 @@ impl Ai for PacedSeat {
             if pace.live_army && pace.pct > 0 {
                 self.take_a_city_state(g, pid, pace.seed);
                 self.fight_the_rivals(g, pid, &pace);
+                self.exp_fight_beside_the_seat(g, pid, &pace);
             }
             let rolls = pace.rolls_on(g.turn);
             for &target in pace.targets.iter().filter(|_| rolls) {
@@ -870,6 +922,7 @@ impl Ai for PacedSeat {
                     continue;
                 };
                 let chance = if joins { chance.max(join) } else { chance };
+                let chance = if exp_rule() && exp_other_wars(g, pid, target) >= 2 { chance * 0.2 } else { chance };
                 if roll(pace.seed, g.turn, pid, target) < chance
                     && g.apply(pid, &Action::DeclareWar { player: target }).is_ok()
                     && g.is_at_war(pid, target)
@@ -1023,6 +1076,16 @@ pub fn bond_band(turn: u32) -> usize {
 }
 
 /// The living majors at war with `target`.
+fn exp_rule() -> bool {
+    static RULE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *RULE.get_or_init(|| std::env::var_os("CIVVIS_EXP_RULE").is_some())
+}
+
+/// Majors other than `seat` that `chair` is at war with.
+fn exp_other_wars(g: &Game, chair: usize, seat: usize) -> usize {
+    foes_of(g, chair).filter(|&foe| foe != seat).count()
+}
+
 fn foes_of(g: &Game, target: usize) -> impl Iterator<Item = usize> + '_ {
     (0..g.players.len()).filter(move |&foe| {
         let player = &g.players[foe];
@@ -1104,7 +1167,13 @@ pub fn rhai_turn_chance(
     let soldiers = soldiers as f64 / RHAI_SOLDIERS_SEEN;
     let logit = rhai_logit(nearest_seen_city(g, rival, target), soldiers, also, g.turn)
         + crate::math::ln(f64::from(pct) / RHAI_FITTED_PCT);
-    Some(1.0 / (1.0 + crate::math::exp(-logit)))
+    let chance = 1.0 / (1.0 + crate::math::exp(-logit));
+    // PRIVATE, never pushed: `CIVVIS_EXP_BUSY=TURN` prices a near rival that is
+    // always in two other wars from that turn on (live: a fifth of the rate).
+    static BUSY: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
+    let from = *BUSY.get_or_init(|| std::env::var("CIVVIS_EXP_BUSY").ok()?.parse().ok());
+    let near = nearest_seen_city(g, rival, target).is_some_and(|tiles| tiles <= RHAI_NEAR_TILES);
+    Some(if near && from.is_some_and(|turn| g.turn >= turn) { chance * 0.2 } else { chance })
 }
 
 /// The fitted log-odds per turn that a live RHAI rival opens a war:

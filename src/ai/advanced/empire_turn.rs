@@ -1351,6 +1351,9 @@ impl AdvancedAi {
         self.claim_post_peace_defense_hold(g, pid);
         // `walls-for-the-war-front`: see `advanced/walls_for_the_war_front.rs`.
         self.claim_walls_for_the_war_front(g, pid);
+        // `walls-rise-before-the-siege`: see
+        // `advanced/walls_rise_before_the_siege.rs`.
+        self.claim_walls_rise_before_the_siege(g, pid);
         // `raided-city-builds-its-walls`: see
         // `advanced/raided_city_builds_its_walls.rs`.
         self.claim_raided_city_walls(g, pid);

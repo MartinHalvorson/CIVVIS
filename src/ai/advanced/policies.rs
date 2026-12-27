@@ -801,10 +801,29 @@ impl AdvancedAi {
             .count()
     }
 
+    /// PRIVATE, never pushed: `CIVVIS_EXP_VICTOR=first|second` puts Victor at
+    /// that place of our seat's own order of Governors.
+    fn exp_victor_sooner(&self, order: &[&'static str]) -> Vec<&'static str> {
+        static PLACE: std::sync::OnceLock<Option<usize>> = std::sync::OnceLock::new();
+        let place = *PLACE.get_or_init(|| match std::env::var("CIVVIS_EXP_VICTOR").as_deref() {
+            Ok("first") => Some(0),
+            Ok("second") => Some(1),
+            _ => None,
+        });
+        let mut order = order.to_vec();
+        if let Some(place) = place.filter(|_| self.plays_planning_rules()) {
+            if order.iter().position(|name| *name == "victor").is_some_and(|at| at > place) {
+                order.retain(|name| *name != "victor");
+                order.insert(place, "victor");
+            }
+        }
+        order
+    }
+
     pub(super) fn strategic_governors(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         let strategy = self.governor_title_strategy(g, pid, plan.strategy);
         while g.governor_titles_available(pid) > 0 {
-            let priority = Self::governor_priority(strategy);
+            let priority = self.exp_victor_sooner(Self::governor_priority(strategy));
             // Strategy can change every assessment window, but Governor
             // Titles arrive much more slowly. Finish the earliest incumbent's
             // two-promotion foundation before adapting the roster, otherwise

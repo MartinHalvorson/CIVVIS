@@ -9321,6 +9321,11 @@ pub struct AdvancedAi {
     /// behind the tier below. See `advanced/war_learns_the_castle.rs`.
     /// Opt-in.
     war_learns_the_castle: bool,
+    /// `walls-rise-before-the-siege`: at Deity, while a major that is no
+    /// friend fields at least our power, a city builds its next wall tier
+    /// ahead of routine work. See
+    /// `advanced/walls_rise_before_the_siege.rs`. Opt-in.
+    walls_rise_before_the_siege: bool,
     /// `war-in-hand-buys-the-gun-resource`: the Niter or Oil purchase and the
     /// deposit buy run for a campaign whose target we are at war with under
     /// any victory target, not only Domination. See
@@ -9732,6 +9737,9 @@ mod war_defense_spends_the_runway;
 mod war_in_hand_buys_the_gun_resource;
 /// `war-learns-the-castle`: see `advanced/war_learns_the_castle.rs`.
 mod war_learns_the_castle;
+/// `walls-rise-before-the-siege`: see
+/// `advanced/walls_rise_before_the_siege.rs`.
+mod walls_rise_before_the_siege;
 /// War plans: choosing and keeping a war, its cost, and nuclear targets. See
 /// `advanced/war_plans.rs`.
 mod war_plans;

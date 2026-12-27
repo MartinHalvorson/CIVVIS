@@ -5590,6 +5590,12 @@ pub const GENES: &[Gene] = &[
     // `duel-war-learns-the-castle` covers native duels only. See
     // `advanced/war_learns_the_castle.rs`.
     Gene { tag: "war-learns-the-castle", field: "war_learns_the_castle", kind: Kind::OptIn, enable: AdvancedAi::enable_war_learns_the_castle, disable: AdvancedAi::disable_war_learns_the_castle },
+    // `walls-rise-before-the-siege` (2026-12-27): `war-learns-the-castle`
+    // researches the higher wall tiers and nothing has built them ahead of a
+    // siege since #8209; 39 of the 59 cities lost behind Ancient Walls from
+    // t90 in 48 live Deity games fell while the seat knew Castles. See
+    // `advanced/walls_rise_before_the_siege.rs`.
+    Gene { tag: "walls-rise-before-the-siege", field: "walls_rise_before_the_siege", kind: Kind::OptIn, enable: AdvancedAi::enable_walls_rise_before_the_siege, disable: AdvancedAi::disable_walls_rise_before_the_siege },
     // `war-in-hand-buys-the-gun-resource` (2026-12-12): live T11/T12 runs of
     // 12-11/12 logged 111 stalled siege turns in 12 runs under a Science,
     // Religion, Culture or Diplomacy target, where `siege-buys-the-gun-resource`
