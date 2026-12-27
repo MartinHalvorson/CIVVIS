@@ -919,6 +919,16 @@ impl AdvancedAi {
         {
             timely.push("robber_barons");
         }
+        if self.strategic_resource_cards_fuel_the_empire {
+            self.apply_strategic_resource_cards(
+                g,
+                now.pid,
+                now.objective,
+                now.at_major_war,
+                now.for_domination,
+                &mut timely,
+            );
+        }
         deck.cards.splice(0..0, timely);
         // ★★★★ THE FAITH THAT BUYS THE PANTHEON COMES FROM ONE CARD, AND THE
         // PLAN THREW IT AWAY. See `expansion_pantheon`: God-King is the live

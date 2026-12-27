@@ -1169,6 +1169,11 @@ impl AdvancedAi {
         /// home starts on the Settler's first turn; see
         /// `advanced/settler_founds_close_to_home.rs`.
         settler_turns_home_at_once => enable_settler_turns_home_at_once, disable_settler_turns_home_at_once;
+        /// Opt-in gene `strategic-resource-cards-fuel-the-empire`: slot
+        /// `resource_management`, `drill_manuals`, `equestrian_orders`, and
+        /// `retinues` when strategic resource income or upgrade stockpiles are
+        /// tight; see `advanced/strategic_resource_cards_fuel_the_empire.rs`.
+        strategic_resource_cards_fuel_the_empire => enable_strategic_resource_cards_fuel_the_empire, disable_strategic_resource_cards_fuel_the_empire;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.
