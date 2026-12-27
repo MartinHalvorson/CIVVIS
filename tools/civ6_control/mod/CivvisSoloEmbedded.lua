@@ -19,14 +19,16 @@ do
 	-- journal to the end of the game, in memory and in every search of it.
 	-- test_workshop_planner_events.py fails when a reader asks for one.
 	local unread = {};
-	for kind in ([[await blocked build_hint dismissed end_turn_wait
-			escort_cap_unresolved export_timing operation_refused orders
-			orders_queue policy_deck_readback policy_deck_request
+	for kind in ([[await blocked build_hint clan_dispersed clan_treated
+			cultist_dissent dismissed end_turn_wait escort_cap_unresolved
+			export_timing hero operation_refused orders orders_queue
+			policy_deck_readback policy_deck_request
 			queue_move_departure_released queue_move_departure_wait
-			queued_paths replan_frame
-			settler_barbarian_combat_capture_hold tiles_delta turn
-			turn_retry_settled wc_ballot_context wc_ballot_verdict
-			wc_outcome]]):gmatch("%S+") do
+			queued_paths replan_frame secret_society
+			settler_barbarian_combat_capture_hold soothsayer_disaster
+			soothsayer_sacrifice tiles_delta turn turn_retry_settled
+			vampire_castle wc_ballot_context wc_ballot_verdict wc_outcome
+			zombie_defense zombie_project]]):gmatch("%S+") do
 		unread[kind] = true;
 	end
 
