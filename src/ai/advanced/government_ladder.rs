@@ -72,12 +72,17 @@ impl AdvancedAi {
         // climbs to its 8-slot tier-3 government (`class_struggle`, `suffrage`,
         // or `totalitarianism`) past the halfway turn even if rivals have not
         // reached 8 slots yet, so non-Science lanes do not stall in Monarchy
-        // after Ideology lands. Active peaceful Religious Victory seats keep
+        // after Ideology lands. Require `ideology` for non-Science lanes so
+        // low-Culture seats under early war pressure never detour onto a
+        // multi-civic Modern climb before finishing Feudalism/Mercenaries/
+        // Civil Engineering. Active peaceful Religious Victory seats keep
         // Theocracy when Religious Victory is enabled and they own a religion.
+        let has_ideology = player.civics.contains(&crate::name!("ideology"));
         let science_tier3 = (6..8).contains(&ours)
             && (objective == GrandStrategy::Science
                 || self.victory_target == Some(super::VictoryTarget::Science));
         let planning_tier3 = self.plays_planning_rules()
+            && has_ideology
             && (6..8).contains(&ours)
             && (objective != GrandStrategy::Religion
                 || !g.victory_conditions.religious
@@ -116,7 +121,6 @@ impl AdvancedAi {
         // ladder past halfway and detouring into unrelated civics.
         let budget =
             culture.max(0.0) * f64::from(research_turns) * if climbing_tier3 { 1.45 } else { 1.0 };
-        let has_ideology = player.civics.contains(&crate::name!("ideology"));
         g.rules
             .governments
             .iter()

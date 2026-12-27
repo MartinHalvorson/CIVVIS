@@ -757,6 +757,7 @@ impl AdvancedAi {
                 || self.victory_target == Some(VictoryTarget::Science));
         let planning_tier3 = self.plays_planning_rules()
             && self.victory_target.is_some()
+            && g.players[pid].civics.contains(&crate::name!("ideology"))
             && (6..8).contains(&ours)
             && (objective != GrandStrategy::Religion
                 || !g.victory_conditions.religious
