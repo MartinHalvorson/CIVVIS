@@ -229,7 +229,7 @@ mod tests {
         on.enable_builders_harvest_all_near_boosts();
         let near_val = on.builder_boost_premium(&g, stone_pos, "quarry", 6.0);
         assert!(
-            near_val >= 5.0 && near_val <= NEAR_BOOST_BUILDER_CAP,
+            (5.0..=NEAR_BOOST_BUILDER_CAP).contains(&near_val),
             "on: Domination seat earns near-boost premium for 1-step Masonry Quarry, got {near_val}"
         );
 
