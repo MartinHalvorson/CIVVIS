@@ -2377,6 +2377,9 @@ pub struct StateSnapshot {
     /// this empire alone.
     #[serde(default)]
     pub world_era: Option<i64>,
+    /// The game has its winner and goes on: somebody pressed "One more turn".
+    #[serde(default)]
+    pub played_on: Option<bool>,
     /// The turn `world_era` was first read on. Not exported: `era_history`
     /// reads it off the event log.
     #[serde(skip)]
