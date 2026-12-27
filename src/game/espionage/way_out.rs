@@ -51,7 +51,7 @@ impl Game {
     /// go through the rows of `Districts` and pick one that the city has, each as often as
     /// 5 less its `TravelTime`. Nobody can leave by the row of a district that the city's
     /// own only stands for, and there they wait in vain: `None`.
-    pub(super) fn police_watch(&mut self, city: u32) -> Option<Name> {
+    pub(in crate::game) fn police_watch(&mut self, city: u32) -> Option<Name> {
         let ways = self.ways_out(city, false);
         let weight = |turns: u32| 5 - turns as usize;
         let all = (ways.iter())
