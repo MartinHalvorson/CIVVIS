@@ -512,9 +512,9 @@ pub use advanced::{
     ledger_verdict, live_tags, repair_tags, repair_tags_on, screenable_genes, AdvancedAi,
     AirCityAssault, ArmyUpgradeMaterialWant, Axis, BarterSpare, ForceDomain, ForceGroup,
     ForcePosture, Gene, GeneLedgerApplied, GeneVerdict, GrandStrategy, GunResourceWant,
-    HostFrameMovement, Kind, Measure, StrategicPlan, StrategyCensus, UnwantedPerson, Verdict,
-    VictoryTarget, GENES, LAND_GRAB_CITY_CEILING, LAND_GRAB_CITY_FLOOR, LAND_GRAB_PIPELINE_BASE,
-    LAND_GRAB_TILES_PER_CITY, PRODUCTION_CITY_TARGET_FLOOR,
+    HostFrameMovement, Kind, Measure, StrategicPlan, StrategyCensus, TableSeat, UnwantedPerson,
+    Verdict, VictoryTarget, GENES, LAND_GRAB_CITY_CEILING, LAND_GRAB_CITY_FLOOR,
+    LAND_GRAB_PIPELINE_BASE, LAND_GRAB_TILES_PER_CITY, PRODUCTION_CITY_TARGET_FLOOR,
 };
 pub(crate) use policy_deck::*;
 pub use weights::*;

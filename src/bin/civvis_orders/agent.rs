@@ -55,6 +55,9 @@ pub(super) fn live_agent(options: &Options) -> Result<AdvancedAi, String> {
         }
         civvis::ai::player::SeatPlan::Production.give(&mut ai);
     }
+    if let Some(table) = &options.table {
+        civvis::strategies::sit_at(&mut ai, table)?;
+    }
     // Hold a Settler's site across a turn it could not move. The host stops our
     // Settlers more often than the engine does, for a unit in the way or a step into a
     // captor's reach. `SETTLER_STALL_LIMIT` lets go of a site it comes no closer to,

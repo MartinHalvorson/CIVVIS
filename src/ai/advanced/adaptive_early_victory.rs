@@ -62,6 +62,10 @@
 //! Beside a person the other computer seats leave Religion to the one dealt it,
 //! and it stays (`one_faith_at_the_table.rs`).
 //!
+//! The **Workshop's rivals** are told who else of theirs is at the table, and
+//! those without an assigned victory take a race nobody else plays for
+//! (`a_race_each.rs`).
+//!
 //! A seat leaves the Religion it opened on once a rival it has met holds to a
 //! faith of its own ([`AdvancedAi::leave_a_contested_religion`]). So does a
 //! seat assigned Religion, for Culture, on level terms and among three. Among
@@ -89,16 +93,6 @@ const MEDIEVAL: usize = 2;
 const INDUSTRIAL: usize = 4;
 
 impl AdvancedAi {
-    /// What whoever dealt the table tells this seat: the race it opens on where it
-    /// has no victory assigned, and whether another seat plays for Religion, which
-    /// it then leaves to that one (`one_faith_at_the_table.rs`). A live Civilization
-    /// VI board shows a seat nothing of the others' plans, so it takes them all for
-    /// strangers. At a table of our own rivals they are not.
-    pub fn take_a_race_beside(&mut self, opening: Option<VictoryTarget>, one_faith: bool) {
-        self.table_dealt_the_opening = opening;
-        self.table_has_one_faith = one_faith;
-    }
-
     /// Called after releasing any assignment the lobby disabled, before the
     /// first reader of the target. Also serves a controller restarted in the
     /// opening. Never redirect an enabled assignment or a counter-campaign.
@@ -108,6 +102,10 @@ impl AdvancedAi {
             || self.forced_target_player.is_some()
         {
             return;
+        }
+        let dealt = self.races_dealt(g);
+        if !dealt.is_empty() {
+            self.table_has_one_faith = dealt.contains(&Some(VictoryTarget::Religion));
         }
         if self.victory_target.is_some() {
             if !self.play_for_the_next_victory(g, pid) {
@@ -125,18 +123,19 @@ impl AdvancedAi {
         }
         // Use the game's clock. Durations such as a trade agreement scale
         // differently. Enter only during the first tenth and leave at least
-        // four fifths of a normal game on the lobby's clock in total.
+        // four fifths of a normal game on the lobby's clock in total. A race
+        // dealt at a table of ours is the same whenever the game was loaded.
+        let dealt = dealt.get(self.place_at_the_table).copied().flatten();
         let normal = g.game_speed.turn_limit();
-        if g.turn > normal / 10 || g.turn_limit().is_none_or(|end| end < 4 * normal / 5) {
+        if dealt.is_none() && g.turn > normal / 10
+            || g.turn_limit().is_none_or(|end| end < 4 * normal / 5)
+        {
             return;
         }
         let us = &g.players[pid];
         if !us.alive || us.is_minor || us.is_barbarian {
             return;
         }
-        let dealt = self
-            .table_dealt_the_opening
-            .filter(|lane| g.victory_conditions.is_enabled(lane.as_str()));
         let target = match Self::rivals_without_teams(g, pid).map(|rivals| rivals + 1) {
             Some(_) if dealt.is_some() => dealt,
             None => Self::team_opening(g, pid),

@@ -907,33 +907,6 @@ fn a_live_seat_opens_on_the_race_for_one_seat_and_splits_nothing() {
 }
 
 #[test]
-fn a_seat_told_what_the_others_play_for_takes_its_own_race() {
-    let mut g = opening(6);
-    g.difficulty = "deity".to_string();
-    g.host_observed = Arc::new([(0, 0)].into());
-    let told = |g: &Game, opening: Option<VictoryTarget>, one_faith: bool| {
-        let mut ai = adaptive();
-        ai.take_a_race_beside(opening, one_faith);
-        ai.choose_early_victory(g, 0);
-        (ai.victory_target(), ai.leaves_the_prophets(g, 0))
-    };
-    let (science, religion) = (VictoryTarget::Science, VictoryTarget::Religion);
-    assert_eq!(told(&g, None, false), (Some(religion), false));
-    assert_eq!(told(&g, Some(science), false), (Some(science), false));
-    assert_eq!(told(&g, Some(science), true), (Some(science), true));
-    // A race the lobby closed is none: it opens as it would have.
-    lobby(&mut g, "culture,religious,diplomatic,domination,score");
-    assert_eq!(told(&g, Some(science), true), (Some(religion), false));
-    // An assigned victory stays.
-    let mut ai = adaptive();
-    ai.retarget(VictoryTarget::Culture);
-    ai.take_a_race_beside(Some(science), true);
-    ai.choose_early_victory(&g, 0);
-    assert_eq!(ai.victory_target(), Some(VictoryTarget::Culture));
-    assert!(ai.leaves_the_prophets(&g, 0));
-}
-
-#[test]
 fn a_live_seat_above_prince_keeps_a_contested_religion() {
     let table = |live: bool| {
         let mut g = opening(6);

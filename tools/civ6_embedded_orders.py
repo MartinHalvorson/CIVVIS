@@ -450,7 +450,18 @@ def live_profiles(native: Path, run: Path, plans: list[str]) -> dict[str, list[s
     return {p: civ6_hotseat.seat_treatments(table.treatments, table.lane_treatments, p) for p in lanes}
 
 
-def verify_worker(instance: Instance, native: Path, events: Path, plans: list[str], limit: int, output: str) -> dict:
+def replay_table(events: Path, plan: str) -> str | None:
+    """Who else of ours plays in a certified replay, as `civ6_solo.told` writes it. One
+    recording tells the agents without a victory of their own, so every build proves that
+    it hears the table. In the others they choose as if they knew nobody."""
+    name = plan.removeprefix("workshop:")
+    if events.name == FIXTURE.name and plan != name and name in ("jack", "forward"):
+        return f"tourist,{name}:me,holy"
+    return None
+
+
+def verify_worker(instance: Instance, native: Path, events: Path, plans: list[str], limit: int, output: str,
+                  table: str | None = None) -> dict:
     import civ6_brain
     results = {}
     battle = (not limit and events.name in WAR_OPENINGS | {ASSAULT}
@@ -464,7 +475,8 @@ def verify_worker(instance: Instance, native: Path, events: Path, plans: list[st
         for plan in plans:
             instance.reset()
             tags = live.get(plan, [])
-            command = civ6_brain.Decider(native, run, plan, with_=tags, explain=False).command()
+            told = table or replay_table(events, plan)
+            command = civ6_brain.Decider(native, run, plan, with_=tags, explain=False, table=told).command()
             header = dict(seat=0, turn=0, frame=0, plan=plan, format="genome")
             genome = json.loads(instance.ask(header))
             genome.pop("revision", None)
@@ -483,7 +495,7 @@ def verify_worker(instance: Instance, native: Path, events: Path, plans: list[st
                         if key not in genome or key not in expected or genome[key] != expected[key]:
                             raise ValueError(f"{plan} differs in {key}")
                     for stamp, prefix in frames(events, limit):
-                        header = dict(stamp, plan=plan, format=output)
+                        header = dict(stamp, plan=plan, format=output, **({"table": told} if told else {}))
                         f.write(prefix)
                         f.flush()
                         proc.stdin.write(f"{stamp['turn']}\n".encode())

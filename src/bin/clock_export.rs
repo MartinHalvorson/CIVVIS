@@ -41,15 +41,15 @@
 //!   The two seats of `--players 2 --start-seed 42 --games 1` could play
 //!   `{"agents":{"a":"jack@science","b":"jack@culture"},"tables":{"42":["a","b"]}}`.
 //!   Names accept the same switches as `strategies::build_named`. An agent can
-//!   also be `{"name":"jack","level":4,"live":true,"opens":"science",
-//!   "one_faith":true}`: with the bonuses of that level (4 is Deity's), by the
-//!   rules of a live seat (`AdvancedAi::set_keeps_its_assignment`), and told what
-//!   the table says to it (`AdvancedAi::take_a_race_beside`). One with
+//!   also be `{"name":"jack","level":4,"live":true,"table":true}`: with the
+//!   bonuses of that level (4 is Deity's), by the rules of a live seat
+//!   (`AdvancedAi::set_keeps_its_assignment`), and told who else of ours plays
+//!   (`strategies::sit_at`), as the Workshop's rivals are. One with
 //!   `"person":true` sits in a person's chair and stands in for them. The same
 //!   file works across runner slices via `tools/hosted_games.py play --program
 //!   clock_export`. Keep it alongside the results, which name the seat keys.
 use civvis::ai::player::{parse_targets, target_for, TRAINING_TARGETS};
-use civvis::ai::{AdvancedAi, Ai, BasicAi, VictoryTarget};
+use civvis::ai::{AdvancedAi, Ai, BasicAi};
 use civvis::game::{Action, Game, GameOptions, VictoryConditions};
 use civvis::rng::Rng;
 use civvis::setup::{GameSpeed, MapPoles, MapScript, MapSize, MapTopology};
@@ -84,12 +84,18 @@ struct Dealt {
     person: bool,
     #[serde(default)]
     live: bool,
-    opens: Option<String>,
     #[serde(default)]
-    one_faith: bool,
+    table: bool,
 }
 
 impl Agent {
+    fn name(&self) -> &str {
+        match self {
+            Agent::Named(name) => name,
+            Agent::Dealt(dealt) => &dealt.name,
+        }
+    }
+
     fn level(&self) -> usize {
         match self {
             Agent::Named(_) => 0,
@@ -101,7 +107,8 @@ impl Agent {
         matches!(self, Agent::Dealt(dealt) if dealt.person)
     }
 
-    fn build(&self) -> Result<Box<dyn Ai + Send>, String> {
+    /// The player, told of its `table` if it is one that hears of it.
+    fn build(&self, table: Option<&str>) -> Result<Box<dyn Ai + Send>, String> {
         let dealt = match self {
             Agent::Named(name) => return Ok(civvis::strategies::build_named(name)?.0),
             Agent::Dealt(dealt) => dealt,
@@ -110,20 +117,36 @@ impl Agent {
         if dealt.live {
             ai.set_keeps_its_assignment();
         }
-        let opens = dealt
-            .opens
-            .as_deref()
-            .map(str::parse::<VictoryTarget>)
-            .transpose()?;
-        ai.take_a_race_beside(opens, dealt.one_faith);
+        if let Some(table) = table.filter(|_| dealt.table) {
+            civvis::strategies::sit_at(&mut ai, table)?;
+        }
         Ok(Box::new(ai))
     }
 }
 
 impl Roster {
+    /// The computer seats of one game as the one at `seat` hears of them
+    /// (`strategies::sit_at`). A person's plans are nobody's to tell.
+    fn told(&self, seed: u64, seat: usize, civs: &[String]) -> String {
+        let mut words = Vec::new();
+        for (other, label) in self.tables[&seed].iter().enumerate() {
+            let agent = &self.agents[label];
+            if !agent.is_person() {
+                let me = if other == seat { ":me" } else { "" };
+                let barred = if civs[other] == "Kongo" {
+                    ":no-prophet"
+                } else {
+                    ""
+                };
+                words.push(format!("{}{me}{barred}", agent.name()));
+            }
+        }
+        words.join(",")
+    }
+
     fn check(&self, first: u64, games: usize, players: usize) -> Result<(), String> {
         for (label, agent) in &self.agents {
-            let ai = agent.build()?;
+            let ai = agent.build(None)?;
             if !ai.uses_player_observation() {
                 return Err(format!("{label} does not use player observation"));
             }
@@ -376,11 +399,16 @@ fn main() {
             if let Some(plan) = &roster {
                 let labels = &plan.tables[&seed];
                 assert_eq!(seats.len(), labels.len());
-                for (seat, label) in seats.into_iter().zip(labels) {
+                let civs: Vec<String> = seats
+                    .iter()
+                    .map(|&seat| game.players[seat].civ.clone())
+                    .collect();
+                for (place, (seat, label)) in seats.into_iter().zip(labels).enumerate() {
                     let agent = &plan.agents[label];
                     assert!(game.is_handicap_exempt(seat));
                     assert_eq!(game.ai_handicap_spec(seat).is_some(), agent.level() > 0);
-                    ais[seat] = agent.build().expect("checked strategy");
+                    let told = (!agent.is_person()).then(|| plan.told(seed, place, &civs));
+                    ais[seat] = agent.build(told.as_deref()).expect("checked strategy");
                 }
             } else {
                 let table = civvis::strategies::table(seats.len(), game.seed);
@@ -621,30 +649,35 @@ mod tests {
     }
 
     #[test]
-    fn an_agent_takes_a_level_and_what_its_table_says_to_it() {
+    fn an_agent_takes_a_level_and_hears_who_else_of_ours_plays() {
         let plan: Roster = serde_json::from_str(
             r#"{
                 "agents":{
                     "plain":"jack",
-                    "deity":{"name":"jack","level":4,"live":true,"opens":"science","one_faith":true},
-                    "guest":{"name":"jack@culture","person":true}
+                    "deity":{"name":"jack","level":4,"live":true,"table":true},
+                    "guest":{"name":"jack@culture","person":true},
+                    "holy":{"name":"holy","live":true,"table":true},
+                    "late":{"name":"foundry","table":true},
+                    "vote":{"name":"swing","table":true}
                 },
-                "tables":{"7":["plain","deity","guest"]}
+                "tables":{"7":["guest","holy","deity","late","vote","plain"]}
             }"#,
         )
         .unwrap();
-        plan.check(7, 1, 3).unwrap();
+        plan.check(7, 1, 6).unwrap();
         assert_eq!(plan.agents["plain"].level(), 0);
         assert_eq!(plan.agents["deity"].level(), 4);
-        let guests: Vec<_> = plan.agents.values().map(Agent::is_person).collect();
-        assert_eq!(guests, [false, true, false]);
-        for wrong in [
-            r#"{"name":"jack","opens":"fishing"}"#,
-            r#"{"name":"nobody"}"#,
-        ] {
-            let agent: Agent = serde_json::from_str(wrong).unwrap();
-            assert!(agent.build().is_err(), "{wrong}");
-        }
+        let civs = ["Rome", "Rome", "Kongo", "Rome", "Rome", "Rome"].map(String::from);
+        assert_eq!(
+            plan.told(7, 2, &civs),
+            "holy,jack:me:no-prophet,foundry,swing,jack"
+        );
+        assert_eq!(
+            plan.told(7, 1, &civs),
+            "holy:me,jack:no-prophet,foundry,swing,jack"
+        );
+        let nobody: Agent = serde_json::from_str(r#"{"name":"nobody"}"#).unwrap();
+        assert!(nobody.build(None).is_err());
         assert!(serde_json::from_str::<Agent>(r#"{"name":"jack","bonus":4}"#).is_err());
     }
 }

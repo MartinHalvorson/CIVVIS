@@ -25,7 +25,8 @@ FLOW = gate.pack.REPO / gate.WORKFLOW_REL_PATH
 WORKER = """
 from pathlib import Path
 import json, sys
-plan = sys.argv[-1]
+named = '--workshop-agent'
+plan = sys.argv[sys.argv.index(named) + 1] if named in sys.argv else sys.argv[-1]
 events = Path(sys.argv[sys.argv.index('--mirror') + 1]) / 'events.jsonl'
 print(json.dumps(dict(kind='genome', source='strategies::planner_named', strategy=plan,
     victory='civvis', forced=[], treatments=['no-city-limit'], production_on=['other'])), file=sys.stderr)

@@ -417,8 +417,8 @@ do
 				w.government = type(current) == "string" and current ~= "" and current or nil;
 				if w.government then w.seen[w.government] = true; end
 				if w.turn ~= open.turn then w.turn, w.spent = open.turn, 0; end
-				local head = string.format('{"seat":%d,"turn":%d,"frame":%d,"plan":"%s","format":"tsv"}',
-					seat, payload.turn, frame, w.plan);
+				local head = string.format('{"seat":%d,"turn":%d,"frame":%d,"plan":"%s","format":"tsv","table":"%s"}',
+					seat, payload.turn, frame, w.plan, w.table);
 				w.events[0], w.events[#w.events + 1] = head, "";
 				pending = { owner = w, open = open, turn = payload.turn, frame = frame, thread = co.create(run),
 					input = table.concat(w.events, "\n", 0) };
@@ -448,14 +448,18 @@ do
 		-- included body can acknowledge the invitation.
 		local wanted;
 		function bridge.wants(id) return live() and wanted and wanted[id]; end
-		local function start(list, rest)
+		-- Each engine is told who else of ours plays, and which seat it is:
+		-- `tourist,jack:me,holy`. Those that race for no victory of their own
+		-- take one nobody else plays for (src/strategies.rs, `sit_at`).
+		local function start(list, rest, barred)
 			if started or not live() then return false; end
 			wanted = {};
 			for _, id in ipairs(list) do wanted[id] = true; end
 			pcall(function() LuaEvents.CivvisSoloPlannerReady(); end);
 			wanted = nil;
-			local assigned = {};
-			for _, id in ipairs(list) do
+			local assigned, names, cannot = {}, {}, {};
+			for _, id in ipairs(barred or {}) do cannot[id] = true; end
+			for i, id in ipairs(list) do
 				local w = workers[id];
 				if not w or not w.loaded then stop("missing seat"); return false; end
 				local ok, name, save = pcall(X.CivvisRivalsAgent, id, list);
@@ -463,7 +467,14 @@ do
 				w.config.VictoryLane = plans[name];
 				if w.congress then w.congress(liveRules); end
 				w.plan = liveRules and plans[name] or "workshop:" .. name;
+				names[i] = name .. (cannot[id] and ":no-prophet" or "");
 				if save and plans[name] ~= "civvis" then assigned[id] = name; end
+			end
+			for i, id in ipairs(list) do
+				local name = names[i];
+				names[i] = name .. ":me";
+				workers[id].table = table.concat(names, ",");
+				names[i] = name;
 			end
 			others = rest or ",";
 			X.CivvisAiFixRest = others;

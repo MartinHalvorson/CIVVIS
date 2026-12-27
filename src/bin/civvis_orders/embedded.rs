@@ -26,6 +26,9 @@ struct Request {
     with: Vec<String>,
     #[serde(default)]
     without: Vec<String>,
+    /// Who else of ours plays in this game: `civvis::strategies::sit_at`.
+    #[serde(default)]
+    table: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -126,6 +129,9 @@ fn options(request: &Request) -> Result<Options, String> {
             args.extend([flag.to_owned(), tag.to_owned()]);
         }
     }
+    if let Some(table) = &request.table {
+        args.extend(["--table".to_owned(), table.clone()]);
+    }
     Options::read(args)
 }
 
@@ -168,6 +174,7 @@ impl Worker {
                 || worker.first.plan != request.plan
                 || worker.first.with != request.with
                 || worker.first.without != request.without
+                || worker.first.table != request.table
             {
                 return Err("reset required before changing seats or plans".to_owned());
             }

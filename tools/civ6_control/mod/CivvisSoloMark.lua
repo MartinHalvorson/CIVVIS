@@ -926,6 +926,24 @@ local function prophetExclusions()
 	return leaders, civs;
 end
 
+-- The seats of `list` that can recruit no Great Prophet. Some game contexts
+-- lack rule tables: use the Kongo fallback there, and for an unknown leader.
+local function withoutProphet(list)
+	local ok, leaders, civs = pcall(prophetExclusions);
+	if not ok then leaders, civs = { LEADER_MVEMBA = true }, {}; end
+	local barred = {};
+	for _, id in ipairs(list) do
+		local config = PlayerConfigurations[id];
+		local civ = config:GetCivilizationTypeName();
+		local known, leader = pcall(config.GetLeaderTypeName, config);
+		local unknown = not known or not leader or leader == "";
+		if civs[civ] or leaders[leader] or (unknown and civ == "CIVILIZATION_KONGO") then
+			barred[#barred + 1] = id;
+		end
+	end
+	return barred;
+end
+
 -- Keep every original rival in the lineup for the opening rotation and
 -- possible liberation. Only living rivals can take a turn to confirm bonuses.
 local function aliveSeats(list)
@@ -990,25 +1008,12 @@ local function announce(list, lineup, agents)
 		if bonuses == "fair4" then races = races .. ',"fair_prince":true'; end
 	end
 	pcall(function()
-		local open, barred = {}, {};
+		local open = {};
 		for _, victory in ipairs({ "TECHNOLOGY", "CULTURE", "RELIGIOUS", "DIPLOMATIC", "CONQUEST" }) do
 			if Game.IsVictoryEnabled("VICTORY_" .. victory) then open[#open + 1] = '"' .. victory:lower() .. '"'; end
 		end
-		-- Some game contexts lack rule tables. Keep the seed and victories
-		-- even there, and use the Kongo fallback only for an unknown leader.
-		local ok, leaders, civs = pcall(prophetExclusions);
-		if not ok then leaders, civs = { LEADER_MVEMBA = true }, {}; end
-		for _, id in ipairs(list) do
-			local config = PlayerConfigurations[id];
-			local civ = config:GetCivilizationTypeName();
-			local known, leader = pcall(config.GetLeaderTypeName, config);
-			local unknown = not known or not leader or leader == "";
-			if civs[civ] or leaders[leader] or (unknown and civ == "CIVILIZATION_KONGO") then
-				barred[#barred + 1] = id;
-			end
-		end
 		races = races .. string.format(',"seed":"%s","open":[%s],"no_religion":[%s]',
-			tostring(GameConfiguration.GetValue("GAME_SYNC_RANDOM_SEED")), table.concat(open, ","), table.concat(barred, ","));
+			tostring(GameConfiguration.GetValue("GAME_SYNC_RANDOM_SEED")), table.concat(open, ","), table.concat(withoutProphet(list), ","));
 	end);
 	pcall(function()
 		if X.CivvisSoloLoad then
@@ -1053,7 +1058,9 @@ local function start()
 	-- game's own AI and the mod play them until the next load.
 	if not CivvisSoloLive() then return; end
 	if cfg.SoloEmbedded == true then
-		if #list == 0 or not CivvisEmbedded.start(list, others) then return; end
+		if #list == 0 then return; end
+		local ok, barred = pcall(withoutProphet, list);
+		if not CivvisEmbedded.start(list, others, ok and barred or {}) then return; end
 		X.CivvisSoloSeats = found;
 		return true;
 	end

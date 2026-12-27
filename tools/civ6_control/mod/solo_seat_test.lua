@@ -277,7 +277,7 @@ local function game(refuse, set, X0)
 		shared.include = function(name)
 			assert(name == "CivvisPlanner")
 			shared.CivvisPlanner = {version=1, new=function()
-				return {decide=function() return set.response end}
+				return {decide=function(_, input) set.asked = input; return set.response end}
 			end}
 		end
 		X.CivvisRivalsAgent = function(id) return "jack", true end
@@ -1728,6 +1728,15 @@ do
 	rules.ExcludedGreatPersonClasses = one({ GreatPersonClassType = "GREAT_PERSON_CLASS_PROPHET",
 		TraitType = "TRAIT_CIVILIZATION_NKISI" })
 	check("LEADER_NZINGA_MBANDE", rules, "2")
+end
+-- The built-in engine hears the same of a rival that can found no religion.
+for leader, told in pairs({LEADER_MVEMBA="jack:me,jack:no-prophet,jack,jack,jack", LEADER_NZINGA_MBANDE="jack:me,jack,jack,jack,jack"}) do
+	local settings = {embedded=true, lineup="mixed", leader=leader}
+	local h = game(0, settings); fire(h.hooks.loaded); h.toFirst()
+	local turn = h.X.CivvisSoloOpen.turn
+	settings.response = turn.."\t0\t0\n"
+	h.ports[1].emit("state", {turn=turn}, "{}"); h.frame(0.1)
+	assert(settings.asked:find('"table":"' .. told .. '"}', 1, true), settings.asked)
 end
 g = game(0, { age = 1, lineup = "mixed" }); g.odd = true; fire(g.hooks.loaded)
 assert(table.concat(g.log):find('"max_turns":250}', 1, true), "the seats are named whatever else the game answers")
