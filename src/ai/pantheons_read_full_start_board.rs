@@ -233,7 +233,7 @@ impl BasicAi {
         // Production = 3.2, Culture = 2.8, Food = 2.0, Faith = 1.8.
         match belief {
             // Free Settler on turn ~20 is unbeatable in standard Civ VI.
-            "religious_settlements" => 48.0,
+            "religious_settlements" => 65.0,
             // Free Builder + 10% Growth.
             "fertility_rites" => {
                 if self.fertility_rites_last {
