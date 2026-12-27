@@ -12157,7 +12157,8 @@ city-state is Pericles's and not Gorgo's.
 
 `LEADER_UNITS` in `src/game.rs`. The Rough Rider hangs on a leader, and
 `TeddyRoosevelt_RemoveData.xml` takes it from `LEADER_T_ROOSEVELT` for the second persona.
-What the cities of each leader of America were offered, in all 35 logged games:
+What the cities of each leader of America were offered, in the 33 logged games that got
+that far:
 
 | Leader | Rough Rider | Cuirassier |
 |---|---:|---:|
