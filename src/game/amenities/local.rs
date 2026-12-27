@@ -1,8 +1,9 @@
 //! What a city supplies itself with: every Amenity it has but those of the
 //! luxuries its empire shares out, less what war weariness takes.
 
+use super::tables::AmenityCard;
 use super::*;
-use crate::game::city::placed_districts::PlacedDistricts;
+use crate::game::city::placed_districts::Seat;
 use std::cell::OnceCell;
 
 /// What the cities of one empire read alike while their Amenities are counted.
@@ -13,8 +14,8 @@ pub(super) struct EmpireAmenities<'g> {
     tables: &'g AmenityRuleTables,
     cards: CardEffects<'g, 8>,
     government: crate::rules::GovEffects,
-    /// Whether it has a building that pays the cities around its own.
-    pays_its_region: bool,
+    /// Only empires with a source of regional Amenities need a distance check.
+    region: Option<Arc<Vec<RegionalSlot>>>,
     /// Whether any religion has a belief that pays for specialty districts.
     specialties_are_blessed: bool,
     /// Its Wonders that pay every city in reach: where each stands, how far it
@@ -75,6 +76,14 @@ impl Game {
 impl<'g> EmpireAmenities<'g> {
     pub(super) fn of(game: &'g Game, pid: usize) -> Self {
         let tables = amenity_rule_tables(&game.rules);
+        let slots = game.regional_slots(pid);
+        // A Factory alone pays Production. Count both power states and
+        // any Great Person bonus before ruling out regional Amenities.
+        let pays = slots.iter().any(|slot| {
+            let row = &tables.regional_buildings[slot.building];
+            slot.amenity + row.amenity > 0.0
+                || (row.uses_power && slot.amenity + row.powered_amenity > 0.0)
+        });
         let blesses = |belief| tables.specialty_beliefs.contains(belief);
         let mut faithful = (game.players.iter()).filter(|player| player.religion.is_some());
         Self {
@@ -84,7 +93,7 @@ impl<'g> EmpireAmenities<'g> {
             tables,
             cards: game.card_effects(pid, &tables.card_amenities),
             government: game.gov_effects(pid),
-            pays_its_region: !game.regional_slots(pid).is_empty(),
+            region: pays.then_some(slots),
             specialties_are_blessed: !tables.specialty_beliefs.is_empty()
                 && faithful.any(|player| player.religion_beliefs.iter().any(blesses)),
             far_wonders: OnceCell::new(),
@@ -94,11 +103,7 @@ impl<'g> EmpireAmenities<'g> {
 
     fn supply(&self, city: &City, grounds: &Grounds, parks: &[Park]) -> i64 {
         let game = self.game;
-        let districts = game.placed_districts(city);
-        // `REQUIREMENT_CITY_HAS_X_SPECIALTY_DISTRICTS` counts those that work,
-        // for Classical Republic, Liberalism, Zen Meditation and New Deal. A
-        // pillaged one still takes up its place among the city's districts.
-        let specialties = districts.working_specialties();
+        let (districts, specialties) = self.paid_by_districts(city);
         let sources = [
             self.tables.free_amenities,
             self.paid_by_palace(city),
@@ -106,8 +111,8 @@ impl<'g> EmpireAmenities<'g> {
             game.leader_amenities(city),
             // `Projects.AmenitiesWhileActive`: Brazil's Carnival.
             game.city_active_project_effect(city, "amenity_while_active"),
-            self.paid_by_districts(city, &districts),
-            self.paid_by_buildings(city, &districts),
+            districts,
+            self.paid_by_buildings(city),
             self.paid_by_regional_buildings(city),
             self.paid_by_wonders(city),
             self.paid_by_far_wonders(city.pos),
@@ -122,11 +127,10 @@ impl<'g> EmpireAmenities<'g> {
 
     /// What the empire pays a city founded at `site`, which has nothing yet.
     pub(super) fn to_a_new_city(&self, site: Pos, garrisoned: bool) -> f64 {
-        let (names, cards) = (self.names, &self.cards);
         let mut paid = self.tables.free_amenities + self.government.amenity;
-        paid += cards.of(names.city_amenities);
+        paid += self.cards.at(AmenityCard::City as usize);
         if garrisoned {
-            paid += cards.of(names.garrison_amenity);
+            paid += self.cards.at(AmenityCard::Garrison as usize);
         }
         paid + self.paid_by_far_wonders(site)
     }
@@ -139,19 +143,27 @@ impl<'g> EmpireAmenities<'g> {
         }
     }
 
-    fn paid_by_districts(&self, city: &City, districts: &PlacedDistricts) -> f64 {
+    /// Count working specialty districts for governments, policies and
+    /// beliefs on the same pass that pays each active district.
+    fn paid_by_districts(&self, city: &City) -> (f64, usize) {
         let (game, names) = (self.game, self.names);
-        let paid = districts.working().map(|it| {
-            let mut paid = game.district_amenity(it.name, it.pos);
-            if it.family == names.canal || it.family == names.dam {
+        let mut specialties = 0;
+        let paid = city.districts.iter().filter_map(|(&name, &pos)| {
+            if !game.district_is_active(city, name, pos) {
+                return None;
+            }
+            specialties += usize::from(game.rules.districts[name].specialty);
+            let family = game.rules.district_family_of(name);
+            let mut paid = game.district_amenity(name, pos);
+            if family == names.canal || family == names.dam {
                 paid += game.governor_effect(self.pid, city.id, names.canal_dam_amenity);
             }
-            if it.family == names.commercial_hub && self.has_muscat() {
+            if family == names.commercial_hub && self.has_muscat() {
                 paid += 1.0;
             }
-            paid
+            Some(paid)
         });
-        paid.sum()
+        (paid.sum(), specialties)
     }
 
     fn has_muscat(&self) -> bool {
@@ -161,19 +173,22 @@ impl<'g> EmpireAmenities<'g> {
         })
     }
 
-    fn paid_by_buildings(&self, city: &City, districts: &PlacedDistricts) -> f64 {
+    fn paid_by_buildings(&self, city: &City) -> f64 {
         let (game, names) = (self.game, self.names);
         let (mut paid, mut governed, mut geothermal) = (0.0, 0.0, 0.0);
         for building in &city.buildings {
             let Some(row) = self.tables.buildings.get_interned(*building) else {
                 continue;
             };
-            if city.pillaged_buildings.contains(building) || !districts.seat_works(row.seat) {
+            if city.pillaged_buildings.contains(building)
+                || matches!(row.seat, Seat::District(family)
+                    if !game.city_has_active_district_family(city, family))
+            {
                 continue;
             }
             paid += row.own;
             if row.stadium {
-                paid += self.cards.of(names.stadium_amenity);
+                paid += self.cards.at(AmenityCard::Stadium as usize);
             }
             if row.powered != 0.0 && game.city_is_powered(city) {
                 paid += row.powered;
@@ -196,11 +211,13 @@ impl<'g> EmpireAmenities<'g> {
     }
 
     fn paid_by_regional_buildings(&self, city: &City) -> f64 {
-        if self.pays_its_region {
-            self.game.regional_building_effects(city).1
-        } else {
-            0.0
+        let Some(slots) = &self.region else {
+            return 0.0;
+        };
+        if let Some((_, paid)) = self.game.memo.regional.get(&city.id) {
+            return paid;
         }
+        self.game.regional_amenity_at(city.pos, slots)
     }
 
     /// Its own Wonders, for itself alone.
@@ -396,26 +413,26 @@ impl<'g> EmpireAmenities<'g> {
     }
 
     fn paid_by_cards(&self, city: &City, specialties: usize) -> f64 {
-        let (game, names, cards) = (self.game, self.names, &self.cards);
-        let mut paid = cards.of(names.city_amenities);
+        let (game, cards) = (self.game, &self.cards);
+        let mut paid = cards.at(AmenityCard::City as usize);
         for (least, card) in [
-            (1, names.amenity_at_1_district),
-            (2, names.amenity_at_2_districts),
-            (3, names.amenity_at_3_districts),
+            (1, AmenityCard::OneDistrict),
+            (2, AmenityCard::TwoDistricts),
+            (3, AmenityCard::ThreeDistricts),
         ] {
             if specialties >= least {
-                paid += cards.of(card);
+                paid += cards.at(card as usize);
             }
         }
         if city.pop >= 10 {
-            paid += cards.of(names.large_city_amenity);
+            paid += cards.at(AmenityCard::LargeCity as usize);
         }
-        let garrison = cards.of(names.garrison_amenity);
+        let garrison = cards.at(AmenityCard::Garrison as usize);
         if garrison != 0.0 && game.garrison_formation(city).is_some() {
             paid += garrison;
         }
         // Two titles for Civil Prestige: see `housing/sources.rs`.
-        let governor = cards.of(names.governor_amenity);
+        let governor = cards.at(AmenityCard::Governor as usize);
         if governor != 0.0 && game.city_governor_titles(city) >= 2 {
             paid += governor;
         }

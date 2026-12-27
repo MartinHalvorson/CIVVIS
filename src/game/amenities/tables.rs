@@ -10,6 +10,18 @@ use crate::rules::{Rules, Yields};
 use crate::specmap::SpecMap;
 use std::collections::{BTreeMap, BTreeSet};
 
+/// The slots shared by the policy table and the city asking what each card pays.
+pub(super) enum AmenityCard {
+    City,
+    Stadium,
+    LargeCity,
+    OneDistrict,
+    Garrison,
+    TwoDistricts,
+    ThreeDistricts,
+    Governor,
+}
+
 /// What an improvement houses more once its owner has a technology or a civic
 /// (`MODIFIER_SINGLE_CITY_ADJUST_IMPROVEMENT_HOUSING`): the effect, what brings
 /// it, and whether that is a technology.
@@ -160,16 +172,14 @@ impl AmenityRuleTables {
             let cards = rules.policies.iter();
             cards.map(|(card, spec)| (card, &spec.effects))
         };
-        let card_amenities = [
-            names.city_amenities,
-            names.stadium_amenity,
-            names.large_city_amenity,
-            names.amenity_at_1_district,
-            names.garrison_amenity,
-            names.amenity_at_2_districts,
-            names.amenity_at_3_districts,
-            names.governor_amenity,
-        ];
+        let mut card_amenities = [names.city_amenities; 8];
+        card_amenities[AmenityCard::Stadium as usize] = names.stadium_amenity;
+        card_amenities[AmenityCard::LargeCity as usize] = names.large_city_amenity;
+        card_amenities[AmenityCard::OneDistrict as usize] = names.amenity_at_1_district;
+        card_amenities[AmenityCard::Garrison as usize] = names.garrison_amenity;
+        card_amenities[AmenityCard::TwoDistricts as usize] = names.amenity_at_2_districts;
+        card_amenities[AmenityCard::ThreeDistricts as usize] = names.amenity_at_3_districts;
+        card_amenities[AmenityCard::Governor as usize] = names.governor_amenity;
         let card_housing = [
             crate::name!("city_housing"),
             crate::name!("housing_at_1_district"),

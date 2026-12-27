@@ -539,6 +539,43 @@ fn classical_republic_needs_a_working_specialty_district_for_its_amenity() {
 }
 
 #[test]
+fn amenity_card_slots_match_the_named_effects_with_and_without_a_policy_trace() {
+    use tables::AmenityCard::*;
+
+    let (mut game, _) = test_city();
+    let names = AmenityNames::get();
+    let rows = &amenity_rule_tables(&game.rules).card_amenities;
+    let effects = [
+        (City, names.city_amenities),
+        (Stadium, names.stadium_amenity),
+        (LargeCity, names.large_city_amenity),
+        (OneDistrict, names.amenity_at_1_district),
+        (TwoDistricts, names.amenity_at_2_districts),
+        (ThreeDistricts, names.amenity_at_3_districts),
+        (Garrison, names.garrison_amenity),
+        (Governor, names.governor_amenity),
+    ]
+    .map(|(slot, effect)| (slot as usize, effect));
+    for (slot, effect) in effects {
+        assert_eq!(rows.effects()[slot], effect);
+    }
+    for (&card, _) in game.rules.policies.iter() {
+        if rows.get(card).is_none() {
+            continue;
+        }
+        game.players[0].policies.clear();
+        game.players[0].policies.insert(card);
+        for tracing in [false, true] {
+            let _trace = tracing.then(|| game.trace_policy_reads(0));
+            let payments = game.card_effects(0, rows);
+            for (slot, effect) in effects {
+                assert_eq!(payments.at(slot), game.policy_effect(0, effect));
+            }
+        }
+    }
+}
+
+#[test]
 fn liberalism_zen_meditation_and_new_deal_require_functioning_specialty_districts() {
     let (mut game, cid) = test_city();
     crate::game::install_test_district(&mut game, cid, "holy_site");
@@ -732,6 +769,52 @@ fn a_mods_buildings_have_rows_for_what_they_pay() {
     }
     assert!(!shipped.building_housing.contains_key("bank"));
     assert!(shipped.regional_buildings.contains_key("stadium"));
+}
+
+#[test]
+fn local_supply_matches_the_regional_yield_ledger_before_and_after_pillage() {
+    let (mut game, [source, _]) = two_cities_on_grass([(5, 6), (26, 6)]);
+    let district = (6, 6);
+    let target = game.found_city_for(0, (10, 6), None);
+    let local = |g: &Game| g.city_local_amenities_uncached(&g.cities[&target]);
+    let base = local(&game);
+    let rows = &amenity_rule_tables(&game.rules).regional_buildings;
+    let mut paid = false;
+    let mut skipped = false;
+    for &building in rows.keys() {
+        let city = game.cities.get_mut(&source).unwrap();
+        city.buildings = vec![building];
+        city.districts.clear();
+        if let Some(family) = game.rules.buildings[building].district {
+            city.districts.insert(family, district);
+        }
+        for (power, pillaged, bonus) in [
+            (0.0, false, 0),
+            (1000.0, false, 0),
+            (1000.0, true, 1),
+            (1000.0, false, 1),
+        ] {
+            game.players[0].city_power.insert(source, power);
+            game.map.tiles.get_mut(&district).unwrap().pillaged = pillaged;
+            game.cities
+                .get_mut(&source)
+                .unwrap()
+                .keepsakes
+                .entertainment_amenities = bonus;
+            let _scope = game.query_memo();
+            let cold = local(&game);
+            let extra = game.regional_building_effects(&game.cities[&target]).1;
+            paid |= extra > 0.0;
+            skipped |= extra == 0.0 && !pillaged;
+            assert_eq!(
+                cold,
+                base + extra.round() as i64,
+                "{building} power={power} pillaged={pillaged} bonus={bonus}"
+            );
+            assert_eq!(local(&game), cold, "{building} with the yield table warm");
+        }
+    }
+    assert!(paid && skipped);
 }
 
 #[test]
