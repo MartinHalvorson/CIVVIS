@@ -33547,6 +33547,8 @@ function drawEvents() {
 // the same war the same way.
 // To somebody playing, a name goes to the capital, where they know it: to
 // watch from another civilization is to give the game up (`spectatePlayer`).
+// A city-state's always does: nobody watches from one ("Player 7 is not a
+// major civilization", said a press on its name in the War Log).
 function warCapitalLink(id, player, suffix) {
   if (!empireCapital(id)) return `${player.civ}${suffix}`;
   const goes = `Go to ${civPossessive(player.civ)} capital`, minor = player.is_minor && !player.is_barbarian;
@@ -33560,7 +33562,7 @@ function warPartyName(id) {
 }
 function warEntityLink(id, suffix = "") {
   const player = (state.players || [])[id];
-  if (player && !SPEC) return warCapitalLink(id, player, suffix);
+  if (player && (!SPEC || player.is_minor)) return warCapitalLink(id, player, suffix);
   if (!player) return `${warPartyName(id)}${suffix}`;
   const minor = player.is_minor && !player.is_barbarian;
   const label = `${player.civ}${suffix}`;
