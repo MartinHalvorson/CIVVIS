@@ -75,6 +75,14 @@ impl Game {
                 self.note_wonder_slots(new_owner, wonder);
             }
         }
+        // Its districts are new ones to the game, set complete in the new owner's
+        // hands (`321830` in the installed library).
+        let families: BTreeSet<Name> = (self.cities[&cid].districts.keys())
+            .map(|district| self.district_family(*district))
+            .collect();
+        for family in families {
+            self.quest_is_met(new_owner, "zone_district_type", family.as_str());
+        }
         if !conquest {
             self.players[new_owner].alive = true;
             self.check_last_city(old);
@@ -392,6 +400,7 @@ impl Game {
 
     /// Nobody's Governor stays in the city, and no Trader goes on to or from it.
     fn recall_governors_and_routes(&mut self, cid: u32) {
+        self.no_governor_knows(cid);
         for player in self.players.iter_mut() {
             player.governors.retain(|city| *city != cid);
             for governor in player.governor_roster.values_mut() {

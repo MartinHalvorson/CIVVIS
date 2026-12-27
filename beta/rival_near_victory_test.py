@@ -26,7 +26,7 @@ let state = null, battlefield = false, done = false;
 const SPEC = false, log = [], out = [];
 const watchingBattlefield = () => battlefield, gameFinished = () => done, drawEvents = () => {};
 const addEvent = (icon, text) => log.push(text);
-""" + cut("const RACE_WORDS", "// A boost lands") + cut("function onTeam", "function teamOf") + """
+""" + cut("function foreignFaith", "// A boost lands") + cut("function onTeam", "function teamOf") + """
 const far = () => ({religious: {converted: 1, target: 6}, science: {projects: 0, project_target: 4, distance: 0, distance_target: 25, speed: 0},
   culture: {tourists: 3, target: 60}, diplomatic: {points: 2, target: 20}, domination: {capitals: 1, target: 6}, score: {points: 300}});
 const player = (id, civ, more = {}, about = {}) => {
@@ -74,6 +74,31 @@ class RivalNearVictory(unittest.TestCase):
         self.assertEqual(note, "Its religion leads in 5 of 6 civilizations and wins the game when it leads in all of them. "
                                "Missionaries of another religion, Inquisitors or a war can stop it.")
         self.assertEqual(log, [f"Aztec needs one more civilization: {note}"])
+
+    def test_a_religion_that_takes_the_players_own_cities_is_told(self):
+        # The Aztecs are the only founder among the rivals: the faith is theirs.
+        self.assertEqual(self.play("""
+            const cities = (theirs, own, none) => [...Array(theirs).fill("Buddhism"), ...Array(own).fill("Hinduism"), ...Array(none).fill(null)].map((religion, id) => ({id, owner: 0, religion}));
+            const at = (theirs, own, none, religion = "Hinduism", about = {}) => { world([player(4, "Aztec", {}, {founded_religion_exists: true})], {cities: cities(theirs, own, none), me: {religion}, ...about});
+              out.push(raceMoments().map(moment => `${moment.name}. ${moment.note}`)); };
+            at(1, 5, 2); at(4, 2, 2); at(5, 1, 2); at(5, 1, 2);
+            racesWorld = null; at(4, 0, 0, null); at(4, 0, 0, null, {victory_conditions: {religious: false}});"""),
+            [[], ["Buddhism is one city from leading in your civilization. 4 of your 8 cities follow it. With 5 you count toward Aztec's Religious Victory. "
+                  "Missionaries from a city that still follows Hinduism can win cities back."],
+             ["Buddhism leads in your civilization. 5 of your 8 cities follow it. You now count toward Aztec's Religious Victory. "
+              "Missionaries from a city that still follows Hinduism can win cities back."], [],
+             ["Buddhism leads in your civilization. 4 of your 4 cities follow it. You now count toward Aztec's Religious Victory. "
+              "Missionaries of another religion can win cities back, and in a war your soldiers can condemn its own."], []])
+
+    def test_the_last_civilization_standing_is_told_it_is(self):
+        self.assertEqual(self.play("""
+            const at = (theirs, all, more = {}) => { racesWorld = null; world([player(4, "Aztec", {religious: {converted: 5}}, {founded_religion_exists: true}), player(5, "Japan", {}, more)],
+              {cities: Array.from({length: all}, (_, id) => ({id, owner: 0, religion: id < theirs ? "Buddhism" : null})), me: {religion: null}});
+              out.push(raceMoments().map(moment => `${moment.name}. ${moment.note.split(". ").slice(0, 2).join(". ")}`)); };
+            at(3, 8); at(0, 8); at(3, 8, {founded_religion_exists: true});"""),
+            [["Only your cities stand in Aztec's way. Its religion leads in every other civilization. 3 of your 8 cities follow it, and with 5 it wins the game"],
+             ["Only your cities stand in Aztec's way. Its religion leads in every other civilization. When it leads in yours too, it wins the game"],
+             ["Only your cities stand in Aztec's way. Its religion leads in every other civilization. When it leads in yours too, it wins the game"]])
 
     def test_a_warning_is_said_once_and_again_at_the_last_step(self):
         self.assertEqual(self.play("""
