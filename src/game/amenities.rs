@@ -300,7 +300,82 @@ impl Game {
     /// Every active regional building `pid` owns, in city then building
     /// order: that is the order the one additive term, integrated Industrial
     /// Zone production, is summed in.
+    fn old_slots(&self, pid: usize) -> Vec<RegionalSlot> {
+        // ⭐ HOISTED. Mexico City's suzerain bonus depends on the owner and a
+        // literal. `grants_city_state_unique_bonus` walks an alliance map and
+        // then every player, so asking it per building was once 7.2% of
+        // running samples on its own.
+        let tables = amenity_rule_tables(&self.rules);
+        let names = AmenityNames::get();
+        let mut mexico_city_regional_range: Option<bool> = None;
+        // A city with its own Factory takes the better of that one, with
+        // Watt's 2, and the best other in reach, without them. Khmer's
+        // cities in civvis-20261223T060358Z were paid 6 with no Power of
+        // their own, max(3 + 2, 6), and 5 when no powered one was in reach.
+        let watt = self.great_person_bonus(pid, "great_person:factory_production");
+        let mut slots = Vec::new();
+        self.cities.with_ids_for_owner(pid, |cids| {
+            for &cid in cids {
+                let source = &self.cities[&cid];
+                if source.buildings.is_empty() {
+                    continue;
+                }
+                let mexico = *mexico_city_regional_range
+                    .get_or_insert_with(|| self.grants_city_state_unique_bonus(pid, "Mexico City"));
+                let has_pillaged = !source.pillaged_buildings.is_empty();
+                let keepsakes = &source.keepsakes;
+                let any_kept = !keepsakes.is_empty();
+                for building in &source.buildings {
+                    let Some(regional) = tables.regional_buildings.get_interned(*building) else {
+                        continue;
+                    };
+                    if (has_pillaged && source.pillaged_buildings.contains(building))
+                        || !self.building_district_is_active(source, building)
+                    {
+                        continue;
+                    }
+                    let mut range = regional.range;
+                    if mexico {
+                        range += regional.mexico_city_range;
+                    }
+                    let district = regional.district;
+                    let origin = district
+                        .and_then(|d| self.city_district_family_position(source, d))
+                        .unwrap_or(source.pos);
+                    // Tesla and Paxton: "this district's regional buildings".
+                    let (reach, production, amenity) = match district.filter(|_| any_kept) {
+                        Some(d) if self.district_is_family(d, names.industrial_zone) => {
+                            (keepsakes.industry_reach, keepsakes.industry_production, 0)
+                        }
+                        Some(d) if self.district_is_family(d, names.entertainment_complex) => (
+                            keepsakes.entertainment_reach,
+                            0,
+                            keepsakes.entertainment_amenities,
+                        ),
+                        _ => (0, 0, 0),
+                    };
+                    slots.push(RegionalSlot {
+                        source: source.id,
+                        building: *building,
+                        origin,
+                        range: range + i32::from(reach),
+                        production: f64::from(production),
+                        amenity: f64::from(amenity),
+                        at_home: if watt != 0.0 && self.building_is_family(*building, names.factory)
+                        {
+                            watt - f64::from(keepsakes.missed.factory_production)
+                        } else {
+                            0.0
+                        },
+                    });
+                }
+            }
+        });
+        slots
+    }
+
     fn regional_slots_uncached(&self, pid: usize) -> Vec<RegionalSlot> {
+        if !toggle(b'b') { return self.old_slots(pid); }
         // ⭐ HOISTED. Mexico City's suzerain bonus depends on the owner and a
         // literal. `grants_city_state_unique_bonus` walks an alliance map and
         // then every player, so asking it per building was once 7.2% of
@@ -916,6 +991,7 @@ impl Game {
         };
         // Dealing luxuries to the neediest cities already counts their
         // local supply together. Let this city's lookup use that count.
+        if !toggle(b's') {return self.city_local_amenities(city) + self.city_luxury_amenities(city) + adj;}
         let shared = self.city_luxury_amenities(city);
         self.city_local_amenities(city) + shared + adj
     }
@@ -1033,7 +1109,7 @@ impl Game {
         };
         let supply = palace
             + leader_amenities
-            + empire.regional_amenities_at(site)
+            + (if toggle(b'p') {empire.regional_amenities_at(site)} else {self.regional_amenity_at(site, &self.regional_slots(pid))})
             + natural_wonder.map_or(0.0, |it| self.natural_wonder_amenities(site, it))
             + empire.to_a_new_city(site, garrisoned);
         let new_local = supply.round() as i64 - self.war_weariness_new_city_loss(pid);
@@ -1113,4 +1189,9 @@ impl Game {
     }
 
     // -------------------------------------------------------- unit helpers
+}
+
+fn toggle(c: u8) -> bool {
+    static MASK: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    MASK.get_or_init(|| std::env::var("CVARM").unwrap_or_default()).as_bytes().contains(&c)
 }

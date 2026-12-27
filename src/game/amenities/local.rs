@@ -2,7 +2,7 @@
 //! luxuries its empire shares out, less what war weariness takes.
 
 use super::*;
-use crate::game::city::placed_districts::Seat;
+use crate::game::city::placed_districts::{Seat, PlacedDistricts};
 use std::cell::OnceCell;
 
 /// What the cities of one empire read alike while their Amenities are counted.
@@ -92,7 +92,7 @@ impl<'g> EmpireAmenities<'g> {
             tables,
             cards: game.card_effects(pid, &tables.card_amenities),
             government: game.gov_effects(pid),
-            region: pays.then_some(slots),
+            region: (if !toggle(b'r') { !slots.is_empty() } else { pays }).then_some(slots),
             specialties_are_blessed: !tables.specialty_beliefs.is_empty()
                 && faithful.any(|player| player.religion_beliefs.iter().any(blesses)),
             far_wonders: OnceCell::new(),
@@ -102,7 +102,8 @@ impl<'g> EmpireAmenities<'g> {
 
     fn supply(&self, city: &City, grounds: &Grounds, parks: &[Park]) -> i64 {
         let game = self.game;
-        let (districts, specialties) = self.paid_by_districts(city);
+        let legacy=(!toggle(b'd')).then(|| game.placed_districts(city));
+        let (districts,specialties) = if let Some(ds)=&legacy{(self.old_districts(city,ds),ds.working_specialties())}else{self.paid_by_districts(city)};
         let sources = [
             self.tables.free_amenities,
             self.paid_by_palace(city),
@@ -111,7 +112,7 @@ impl<'g> EmpireAmenities<'g> {
             // `Projects.AmenitiesWhileActive`: Brazil's Carnival.
             game.city_active_project_effect(city, "amenity_while_active"),
             districts,
-            self.paid_by_buildings(city),
+            if let Some(ds)=&legacy {self.old_buildings(city,ds)} else {self.paid_by_buildings(city)},
             self.paid_by_regional_buildings(city),
             self.paid_by_wonders(city),
             self.paid_by_far_wonders(city.pos),
@@ -145,6 +146,21 @@ impl<'g> EmpireAmenities<'g> {
 
     /// Count working specialty districts for governments, policies and
     /// beliefs on the same pass that pays each active district.
+    fn old_districts(&self, city: &City, districts: &PlacedDistricts) -> f64 {
+        let (game, names) = (self.game, self.names);
+        let paid = districts.working().map(|it| {
+            let mut paid = game.district_amenity(it.name, it.pos);
+            if it.family == names.canal || it.family == names.dam {
+                paid += game.governor_effect(self.pid, city.id, names.canal_dam_amenity);
+            }
+            if it.family == names.commercial_hub && self.has_muscat() {
+                paid += 1.0;
+            }
+            paid
+        });
+        paid.sum()
+    }
+
     fn paid_by_districts(&self, city: &City) -> (f64, usize) {
         let (game, names) = (self.game, self.names);
         let mut specialties = 0;
@@ -171,6 +187,40 @@ impl<'g> EmpireAmenities<'g> {
             self.game.player_can_have_cs_bonus(self.pid)
                 && self.game.grants_city_state_unique_bonus(self.pid, "Muscat")
         })
+    }
+
+    fn old_buildings(&self, city: &City, districts: &PlacedDistricts) -> f64 {
+        let (game, names) = (self.game, self.names);
+        let (mut paid, mut governed, mut geothermal) = (0.0, 0.0, 0.0);
+        for building in &city.buildings {
+            let Some(row) = self.tables.buildings.get_interned(*building) else {
+                continue;
+            };
+            if city.pillaged_buildings.contains(building) || !districts.seat_works(row.seat) {
+                continue;
+            }
+            paid += row.own;
+            if row.stadium {
+                paid += self.cards.of(names.stadium_amenity);
+            }
+            if row.powered != 0.0 && game.city_is_powered(city) {
+                paid += row.powered;
+            }
+            governed += row.governor;
+            geothermal += row.geothermal;
+        }
+        if governed != 0.0 && game.city_governor_titles(city) >= 1 {
+            paid += governed;
+        }
+        // The Thermal Bath's own: `CITY_HAS_X_FEATURE_TYPE`.
+        let has_fissure = || {
+            let fissure = |tile: &Tile| tile.feature == Some(names.geothermal_fissure);
+            game.held_plots_about(city, fissure) > 0
+        };
+        if geothermal != 0.0 && has_fissure() {
+            paid += geothermal;
+        }
+        paid + game.amenities_of_a_bazaar(city) as f64
     }
 
     fn paid_by_buildings(&self, city: &City) -> f64 {
@@ -214,6 +264,7 @@ impl<'g> EmpireAmenities<'g> {
         if self.region.is_none() {
             return 0.0;
         }
+        if !toggle(b'a') { return self.game.regional_building_effects(city).1; }
         if let Some((_, paid)) = self.game.memo.regional.get(&city.id) {
             return paid;
         }
