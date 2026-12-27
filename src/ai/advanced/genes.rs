@@ -4202,6 +4202,8 @@ pub const GENES: &[Gene] = &[
     // `advanced/charge_spent_at_the_gate.rs`.
     Gene { tag: "charge-spent-at-the-gate", field: "charge_spent_at_the_gate", kind: Kind::OptIn, enable: AdvancedAi::enable_charge_spent_at_the_gate, disable: AdvancedAi::disable_charge_spent_at_the_gate },
     // ---- append: e-f ------------------------------------------------
+    // `emergency-levies-defend-threatened-frontiers`: On any victory lane, proactively levy a nearby Suzerain City-State within 16 hexes when outgunned or threatened during major war. Opt-in; see `advanced/emergency_levies_defend_threatened_frontiers.rs`.
+    Gene { tag: "emergency-levies-defend-threatened-frontiers", field: "emergency_levies_defend_threatened_frontiers", kind: Kind::OptIn, enable: AdvancedAi::enable_emergency_levies_defend_threatened_frontiers, disable: AdvancedAi::disable_emergency_levies_defend_threatened_frontiers },
     // `every-plaza-seats-the-ministry`: the Foreign Ministry (3 Diplomatic
     // Favor a turn) is the second Plaza building on every lane while the
     // Diplomatic victory is open, and a Domination seat builds a Plaza too.
