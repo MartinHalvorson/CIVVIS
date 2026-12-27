@@ -4755,6 +4755,11 @@ pub const GENES: &[Gene] = &[
     // take next turn, unless it founds there at once. Opt-in; see
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "near-home-walk-keeps-out-of-reach", field: "near_home_walk_keeps_out_of_reach", kind: Kind::OptIn, enable: AdvancedAi::enable_near_home_walk_keeps_out_of_reach, disable: AdvancedAi::disable_near_home_walk_keeps_out_of_reach },
+    // `naval-raiders-coastal-raid-coasts`: actively execute
+    // `Action::CoastalRaid` with Naval Raiders and `knarr` melee ships against
+    // visible coastal Camps, Spaceports, Districts, and Improvements. See
+    // `advanced/naval_raiders_coastal_raid_coasts.rs`.
+    Gene { tag: "naval-raiders-coastal-raid-coasts", field: "naval_raiders_coastal_raid_coasts", kind: Kind::OptIn, enable: AdvancedAi::enable_naval_raiders_coastal_raid_coasts, disable: AdvancedAi::disable_naval_raiders_coastal_raid_coasts },
     // ---- append: p-r ------------------------------------------------
     // Review free production cards after the cities set their queues.
     // See `advanced/queue_production_cards.rs`.

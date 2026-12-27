@@ -780,6 +780,9 @@ impl AdvancedAi {
         /// near home keeps off the tiles a raider in sight could take next
         /// turn; see `advanced/settler_founds_close_to_home.rs`.
         near_home_walk_keeps_out_of_reach => enable_near_home_walk_keeps_out_of_reach, disable_near_home_walk_keeps_out_of_reach;
+        /// Opt-in gene `naval-raiders-coastal-raid-coasts`; see
+        /// `advanced/naval_raiders_coastal_raid_coasts.rs`.
+        naval_raiders_coastal_raid_coasts => enable_naval_raiders_coastal_raid_coasts, disable_naval_raiders_coastal_raid_coasts;
         // ---- append: p-r --------------------------------------------
         /// Opt-in gene `queue-production-cards`: use free policy changes to
         /// shorten Settler and land unit builds after the final queue choices.

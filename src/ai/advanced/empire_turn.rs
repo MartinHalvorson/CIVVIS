@@ -1454,6 +1454,10 @@ impl AdvancedAi {
             self.advanced_command_actions(g, pid, plan);
         }
         self.upgrade_units_preserving_air_wing(g, pid);
+        // `naval-raiders-coastal-raid-coasts`: raid visible coastal targets
+        // with Naval Raiders and `knarr` ships before generic movement. Exact
+        // no-op while off. See `advanced/naval_raiders_coastal_raid_coasts.rs`.
+        self.coastal_raid_with_naval_raiders(g, pid);
         self.advanced_units(g, pid, plan);
         // `commitment-owner-acts`: the owners the unit pass left standing with
         // movement and an open decision act on it now, or the decision is
