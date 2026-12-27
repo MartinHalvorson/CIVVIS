@@ -1789,7 +1789,8 @@ At Prince and below, with exactly three players and every victory open, a Domina
 seat whose conquest stalls and a Science seat that trails now leave for Diplomacy
 instead of Culture. Section above: up to six players since 2026-12-27.
 When they leave has not changed. With Religion or Diplomacy closed they still leave for
-Culture.
+Culture. ProdMaxxer names Diplomacy on turn 75, there and at more tables
+(`docs/PRODUCTION_FIRST.md`).
 
 An earlier test of this found nothing (see "Tried with three and four players" below).
 It was played before the leader of the World Congress bid all the Favor it can spare
@@ -1803,7 +1804,7 @@ civilizations, main `08c984880`):
 | Domination | 300 | 73 | **121** | 81 : 33 | +4.5 |
 | Science | 300 | 52 | **100** | 64 : 16 | +5.4 |
 | Culture, unless it makes most (not in this rule) | 300 | 97 | 120 | 48 : 25 | +2.7 |
-| ProdMaxxer from turn 75 (not in this rule yet) | 300 | 78 | **145** | 99 : 32 | +5.9 |
+| ProdMaxxer from turn 75, beside its industry | 300 | 78 | **145** | 99 : 32 | +5.9 |
 
 **A second seat in the same race takes much of it away.** The same games by how many
 of the other two seats were assigned Diplomacy:
@@ -1820,8 +1821,10 @@ throughout, and only the tested seat differed. Its other way to play is main's:
 
 | Tested seat | Maps | As main plays | To Diplomacy | Only Diplomacy : only main | z |
 |---|---:|---:|---:|---:|---:|
+| Domination | 300 | 72 | **105** | 77 : 44 | +3.0 |
 | Science | 300 | 52 | **74** | 39 : 17 | +2.9 |
 | ProdMaxxer | 300 | 17 | **122** | 113 : 8 | +9.5 |
+| Culture, unless it makes most (not in this rule) | 300 | **113** | 93 | 18 : 38 | -2.7 |
 
 **No condition on the rivals was added**, because their race cannot be read in time. In
 180 games, of the rivals the tested seat had met:
@@ -1836,11 +1839,28 @@ At turn 75 they lead no more city-states than the others (24% of them lead more 
 the tested seat, 22% of the others), and hold less Favor (55 against 66 to 88), with
 much overlap.
 
-A Culture seat keeps its race for now: its gain is not proven, and it is being measured
-on other maps.
+A Culture seat keeps its race: it gains only while the others do not follow it, and loses
+once they do.
 
-The cost is variety: most of these games are won by Diplomacy. King and above were not
-measured with this rule and keep theirs, and so do larger tables, teams and live boards.
+**With four players, a second test.** Beside the 1,000 games of the section above, one
+tested seat a game was played both ways on the same maps, at Prince with every victory
+open (60x38, six city-states, main `2cb32ea96`). In the lower rows the other seats
+followed the rule named:
+
+| Tested seat | Others that leave for Diplomacy | Maps | As main plays | To Diplomacy | Only Diplomacy : only main | z |
+|---|---|---:|---:|---:|---:|---:|
+| Domination | none | 300 | 55 | 97 | 67 : 25 | +4.4 |
+| Science | none | 300 | 54 | 85 | 55 : 24 | +3.5 |
+| Domination | Science, ProdMaxxer | 300 | 48 | 66 | 52 : 34 | +1.9 |
+| Science | Domination, ProdMaxxer | 300 | **68** | 54 | 25 : 39 | -1.8 |
+| Domination | ProdMaxxer | 300 | 57 | 75 | 48 : 30 | +2.0 |
+
+ProdMaxxer's own rows are in `docs/PRODUCTION_FIRST.md`.
+
+The cost is variety: most of these games are won by Diplomacy. At King, with three
+players, a Domination seat that left for Diplomacy won 78 of 300 against 67 for Science
+(z +1.2), so from King up both keep what they do now. ProdMaxxer names Diplomacy up to
+Emperor. Teams and live boards keep theirs too.
 
 ### The same rules, counted against other strategies only (2026-12-25)
 
