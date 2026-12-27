@@ -150,8 +150,7 @@ impl AdvancedAi {
                 };
                 delta.production += delta.gold * ship_factor;
             }
-            let neighbor_lane = self.campus_pricing_lane(adj_family.as_str(), lane);
-            let lift_value = self.yield_value(delta, neighbor_lane);
+            let lift_value = self.yield_value(delta, lane);
             if lift_value > 0.0 {
                 bonus += lift_value * 52.0;
             }

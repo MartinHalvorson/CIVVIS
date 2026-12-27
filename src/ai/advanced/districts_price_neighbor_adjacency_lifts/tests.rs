@@ -8,7 +8,7 @@ fn flat_board(seed: u64) -> (Game, u32) {
     for dx in -4..=4 {
         for dy in -4..=4 {
             let p = (center.0 + dx, center.1 + dy);
-            if let Some(t) = g.map.get_mut(p) {
+            if let Some(t) = g.map.tiles.get_mut(&p) {
                 t.terrain = crate::name!("grassland");
                 t.hills = false;
                 t.feature = None;
@@ -27,7 +27,7 @@ fn flat_board(seed: u64) -> (Game, u32) {
             let p = (center.0 + dx, center.1 + dy);
             if g.wdist(center, p) <= 2 && g.map.get(p).is_some() {
                 owned.push(p);
-                if let Some(t) = g.map.get_mut(p) {
+                if let Some(t) = g.map.tiles.get_mut(&p) {
                     t.owner_city = Some(cid);
                 }
             }
@@ -49,7 +49,7 @@ fn districts_price_neighbor_adjacency_lifts_is_opt_in_off_in_both_controllers() 
 fn entertainment_complex_prefers_plot_beside_standing_theater_square() {
     let (mut g, cid) = flat_board(44_201);
     let theater_pos = (9, 6);
-    g.map.get_mut(theater_pos).unwrap().district = Some(crate::name!("theater_square"));
+    g.map.tiles.get_mut(&theater_pos).unwrap().district = Some(crate::name!("theater_square"));
     g.cities
         .get_mut(&cid)
         .unwrap()
@@ -100,7 +100,7 @@ fn government_plaza_prices_existing_district_cluster_and_rationalism_threshold()
     let (mut g, cid) = flat_board(44_202);
     // Put a Campus at (9, 6) surrounded by 3 Mountains (+3 raw Science, 1 short of +4!).
     let campus_pos = (9, 6);
-    g.map.get_mut(campus_pos).unwrap().district = Some(crate::name!("campus"));
+    g.map.tiles.get_mut(&campus_pos).unwrap().district = Some(crate::name!("campus"));
     g.cities
         .get_mut(&cid)
         .unwrap()
@@ -112,7 +112,7 @@ fn government_plaza_prices_existing_district_cluster_and_rationalism_threshold()
         .buildings
         .push(crate::name!("library"));
     for mpos in [(10, 6), (10, 5), (9, 5)] {
-        g.map.get_mut(mpos).unwrap().terrain = crate::name!("mountain");
+        g.map.tiles.get_mut(&mpos).unwrap().terrain = crate::name!("mountain");
     }
 
     let beside_campus = (9, 7);
@@ -163,7 +163,7 @@ fn expand_menu_admits_best_neighbor_synergy_plot() {
         .civics
         .insert(crate::name!("games_and_recreation"));
     let theater_pos = (9, 6);
-    g.map.get_mut(theater_pos).unwrap().district = Some(crate::name!("theater_square"));
+    g.map.tiles.get_mut(&theater_pos).unwrap().district = Some(crate::name!("theater_square"));
     g.cities
         .get_mut(&cid)
         .unwrap()
