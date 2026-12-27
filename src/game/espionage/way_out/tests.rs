@@ -192,3 +192,43 @@ fn a_mission_that_is_done_helps_the_spy_get_away() {
         assert_eq!(levels[1] > 0, learned, "{kind}: {levels:?}");
     }
 }
+
+/// A computer player's Spy also flies out of an Aerodrome that is still being built or lies
+/// in ruins, where the police never wait. A person is not offered it.
+#[test]
+fn a_computer_takes_ways_that_do_not_stand() {
+    for pillaged in [true, false] {
+        let (mut game, target, spy, mission) = seen(774_306, &["aerodrome"]);
+        let aerodrome = crate::name!("aerodrome");
+        let city = game.cities.get_mut(&target).unwrap();
+        let site = city.districts.0[0].1[0];
+        if !pillaged {
+            city.districts.remove(aerodrome);
+        }
+        let tile = game.map.tiles.get_mut(&site).unwrap();
+        tile.pillaged = pillaged;
+        if !pillaged {
+            tile.district = None;
+            tile.district_foundation = Some(crate::world::DistrictFoundation {
+                district: aerodrome,
+                cost: 100.0,
+            });
+        }
+        game.board_written();
+        let start = game.spies[&spy].clone();
+        let mut by_air = 0;
+        for _ in 0..2_000 {
+            game.spies.insert(spy, start.clone());
+            game.spy_must_run(&start, &mission, false);
+            by_air +=
+                u32::from(game.spies.get(&spy).is_some_and(|spy| {
+                    spy.captured_by.is_none() && spy.ready_turn == game.turn + 1
+                }));
+        }
+        // Half of them go that way, and 135 of 216 rolls let one go.
+        assert!(by_air.abs_diff(625) < 90, "pillaged {pillaged}: {by_air}");
+        game.spies.insert(spy, start);
+        by_person(&mut game, spy, &mission);
+        assert!(game.legal_spy_actions(0, spy).is_empty());
+    }
+}

@@ -55,20 +55,42 @@ impl Game {
         })
     }
 
+    /// The ways a computer player's Spy draws from: the game lists the city's districts
+    /// with a `TravelTime` and does not ask whether they stand (`b04898`, "Spy
+    /// EscapeRoute"). The police only wait in one that does.
+    fn ways_a_computer_takes(&self, city: u32) -> Vec<Name> {
+        let Some(city) = self.cities.get(&city) else {
+            return Vec::new();
+        };
+        WAYS_OUT
+            .into_iter()
+            .map(|(family, _)| Name::new(family))
+            .filter(|family| {
+                *family == crate::name!("city_center")
+                    || self.city_has_district_or_foundation_family(city, *family)
+            })
+            .collect()
+    }
+
     /// `spy` has been seen at `mission` and must run. A person is asked which way. A
-    /// computer player's Spy takes any of them (`b04b5c`, "Spy EscapeRoute").
+    /// computer player's Spy takes any way at random.
     pub(super) fn spy_must_run(&mut self, spy: &Spy, mission: &SpyMission, prize: bool) {
-        let ways = self.ways_out(mission.city);
-        if ways.len() > 1 && self.is_human_seat(spy.owner) {
-            self.players[spy.owner]
-                .counters
-                .insert(on_the_run(spy.id), 1 + i64::from(prize));
-            return;
-        }
+        let ways = if self.is_human_seat(spy.owner) {
+            let ways = self.ways_out(mission.city);
+            if ways.len() > 1 {
+                self.players[spy.owner]
+                    .counters
+                    .insert(on_the_run(spy.id), 1 + i64::from(prize));
+                return;
+            }
+            ways.into_iter().map(|(way, _)| way).collect()
+        } else {
+            self.ways_a_computer_takes(mission.city)
+        };
         let way = match ways.len() {
             0 => crate::name!("city_center"),
-            1 => ways[0].0,
-            count => ways[self.rng.below(count)].0,
+            1 => ways[0],
+            count => ways[self.rng.below(count)],
         };
         self.spy_runs(spy.id, way, prize);
     }
