@@ -785,6 +785,8 @@ impl AdvancedAi {
         /// turn; see `advanced/settler_founds_close_to_home.rs`.
         near_home_walk_keeps_out_of_reach => enable_near_home_walk_keeps_out_of_reach, disable_near_home_walk_keeps_out_of_reach;
         // ---- append: p-r --------------------------------------------
+        /// Opt-in `preserve-groves-harvest-breathtaking-tiles`; see `advanced/preserve_groves_harvest_breathtaking_tiles.rs`.
+        preserve_groves_harvest_breathtaking_tiles => enable_preserve_groves_harvest_breathtaking_tiles, disable_preserve_groves_harvest_breathtaking_tiles;
         /// Opt-in gene `queue-production-cards`: use free policy changes to
         /// shorten Settler and land unit builds after the final queue choices.
         /// See `advanced/queue_production_cards.rs`.

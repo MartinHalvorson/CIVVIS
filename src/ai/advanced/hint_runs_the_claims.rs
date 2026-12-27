@@ -250,6 +250,8 @@ impl AdvancedAi {
         // cities finishes within twelve turns, after the Diplomatic claims.
         // Exact no-op while the gene is off. See
         // `advanced/duel_peace_takes_the_bargain_wonders.rs`.
+        // `preserve-groves-harvest-breathtaking-tiles`: exact no-op while off.
+        self.claim_preserve_and_groves(g, pid, plan);
         self.claim_duel_bargain_wonder(g, pid, plan);
         // `prophet-builds-its-site`: the Holy Site a Prophet founds on
         // goes first. Exact no-op while the gene is off.
