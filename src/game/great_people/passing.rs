@@ -24,7 +24,7 @@ impl Game {
 
     /// Is somebody of `kind` on offer whom `pid` has not passed on, and who does not wait
     /// for the answer of another player?
-    pub(super) fn may_still_have_great_person(&self, pid: usize, kind: &str) -> bool {
+    pub(in crate::game) fn may_still_have_great_person(&self, pid: usize, kind: &str) -> bool {
         let Some((id, _)) = self.current_great_person(kind) else {
             return false;
         };
