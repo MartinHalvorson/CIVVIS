@@ -18,12 +18,19 @@ fn liquidity_board() -> (Game, u32) {
         tile.hills = false;
         tile.feature = None;
         tile.resource = None;
-        tile.improvement = Some(name!("farm"));
+        tile.improvement = None;
     }
     g.board_written();
     let cid = g.found_city_for(0, (8, 8), None);
     g.players[0].techs.insert(name!("apprenticeship"));
     crate::game::install_test_district(&mut g, cid, "industrial_zone");
+    let cpos = g.cities[&cid].pos;
+    for (&pos, tile) in g.map.tiles.iter_mut() {
+        if pos != cpos && tile.district.is_none() {
+            tile.improvement = Some(name!("farm"));
+        }
+    }
+    g.board_written();
     g.cities.get_mut(&cid).unwrap().pop = 7;
     g.players[0].gold = 1_500.0;
     g.players[0].gold_per_turn = 30.0;
