@@ -2918,37 +2918,49 @@ impl Game {
     }
 
     pub(crate) fn repairable_improvement_owner(&self, position: Pos) -> Option<usize> {
-        let tile = self.map.get(position)?;
+        (self.territory_owner_at(position)).filter(|_| self.improvement_is_repairable(position))
+    }
+
+    fn improvement_is_repairable(&self, position: Pos) -> bool {
+        let Some(tile) = self.map.get(position) else {
+            return false;
+        };
         // Coastal inundation is separate from ordinary pillage. A Builder
         // cannot repair the improvement while the lowland is still flooded.
         // A later fishery on submerged coast is not itself flooded.
-        let improvement = tile.improvement?;
+        let Some(improvement) = tile.improvement else {
+            return false;
+        };
         if !tile.pillaged || tile.flooded {
-            return None;
+            return false;
         }
         // "This improvement cannot be repaired while a drought is in progress."
-        if tile.drought
-            && (self.what_a_drought_plunders()).is_some_and(|names| names.contains(&improvement))
-        {
-            return None;
-        }
-        self.cities.get(&tile.owner_city?).map(|city| city.owner)
+        !tile.drought
+            || (self.what_a_drought_plunders()).is_none_or(|names| !names.contains(&improvement))
     }
 
+    /// Whatever still has a build charge repairs any improvement, whoever may build it,
+    /// and keeps the charge (`fc0880`: `ValidRepairOnly` is 0 in every row): a Legion or
+    /// a Military Engineer as well as a Builder, and on nobody's land too.
     pub(super) fn can_repair_improvement(&self, pid: usize, uid: u32) -> bool {
-        self.units.get(&uid).is_some_and(|builder| {
-            builder.owner == pid
-                && builder.kind == "builder"
-                && builder.moves_left > 0.0
-                && self
-                    .repairable_improvement_owner(builder.pos)
-                    .is_some_and(|owner| self.builder_may_improve_territory(pid, owner))
+        self.units.get(&uid).is_some_and(|unit| {
+            let builds = matches!(
+                unit.kind.as_str(),
+                "builder" | "military_engineer" | "legion" | "toa" | "nau"
+            );
+            unit.owner == pid
+                && builds
+                && unit.charges > 0
+                && unit.moves_left > 0.0
+                && self.improvement_is_repairable(unit.pos)
+                && (self.territory_owner_at(unit.pos))
+                    .is_none_or(|owner| self.builder_may_improve_territory(pid, owner))
         })
     }
 
     pub(super) fn do_repair_improvement(&mut self, pid: usize, uid: u32) -> Result<(), String> {
         if !self.can_repair_improvement(pid, uid) {
-            return Err("builder cannot repair this improvement".into());
+            return Err("the unit cannot repair this improvement".into());
         }
         let position = self.units[&uid].pos;
         self.map.tiles.get_mut(&position).unwrap().pillaged = false;

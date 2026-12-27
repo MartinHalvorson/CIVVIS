@@ -1,5 +1,5 @@
-//! What a Coastal Raid meets, who may be linked, merged or disbanded, and where a
-//! nuclear device may go off: the tests of the shipped game's own functions.
+//! What a Coastal Raid meets, who may be linked, merged or disbanded, who repairs, and
+//! where a nuclear device may go off: the tests of the shipped game's own functions.
 
 use super::*;
 use crate::game::combat_scenarios::controlled_game;
@@ -261,4 +261,28 @@ fn a_device_spares_its_launcher_and_the_land_of_the_peaceful() {
     assert!(refused.contains("at peace"), "{refused}");
     game.at_war.insert(pair(0, 2));
     game.apply(0, &strike(target)).unwrap();
+}
+
+#[test]
+fn whatever_has_a_build_charge_repairs_and_keeps_it() {
+    for (kind, charges, repairs) in [
+        ("builder", 1, true),
+        ("legion", 1, true),
+        ("legion", 0, false),
+        ("military_engineer", 2, true),
+        ("warrior", 0, false),
+    ] {
+        // Nobody's land will do.
+        let (mut game, center, _) = controlled_game(41_016);
+        let tile = game.map.tiles.get_mut(&center).unwrap();
+        tile.improvement = Some(crate::name!("farm"));
+        tile.pillaged = true;
+        let unit = game.spawn_test_unit(kind, 0, center);
+        game.units.get_mut(&unit).unwrap().charges = charges;
+        let order = Action::RepairImprovement { unit };
+        assert_eq!(game.legal_actions(0).contains(&order), repairs, "{kind}");
+        assert_eq!(game.apply(0, &order).is_ok(), repairs, "{kind}");
+        assert_eq!(game.map.tiles[&center].pillaged, !repairs);
+        assert_eq!(game.units[&unit].charges, charges);
+    }
 }

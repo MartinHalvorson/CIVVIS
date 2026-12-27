@@ -9525,6 +9525,7 @@ is in force, and it is the one named here.
 | Who a blast may touch (`adc710`) | on every tile, land and units of enemies and of the launcher alone | empty land of anybody |
 | Who may join a formation (`b80d10`, `54f828`) | no religious unit, Trader or Spy | all three |
 | Who needs Movement for a Corps or an Army (`b819cc`, `b7fbd0`) | the unit that gives the order | both |
+| Who repairs an improvement (`fc0880`) | any unit with a build charge left, on its owner's land, that of a city-state it is Suzerain of, or nobody's; the charge stays | a Builder, not on nobody's land |
 | Disbanding a levied unit (`b7ec04`) | refused; a wounded one too | allowed |
 | A Scout's experience for a village and a natural wonder (`985aa8`, `bee3bc`) | 5 and 10, times what multiplies its experience, rounded down: 10 and 20 with Survey | 5 and 10 |
 | A village's experience for a computer player's Scout | none | 5 |
