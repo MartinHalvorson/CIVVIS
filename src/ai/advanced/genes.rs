@@ -2581,6 +2581,8 @@ pub const GENES: &[Gene] = &[
     // offered 25 Iron; no Iron buy was submitted. Ask for one useful
     // land upgrade's material, preserving its exact Gold bill. An offer
     // is not acceptance or execution. See `army_upgrade_materials`.
+    // Opt-in; see `advanced/architect_governors_buy_districts.rs`.
+    Gene { tag: "architect-governors-buy-districts", field: "architect_governors_buy_districts", kind: Kind::OptIn, enable: AdvancedAi::enable_architect_governors_buy_districts, disable: AdvancedAi::disable_architect_governors_buy_districts },
     Gene { tag: "army-upgrade-materials", field: "army_upgrade_materials", kind: Kind::OptIn, enable: AdvancedAi::enable_army_upgrade_materials, disable: AdvancedAi::disable_army_upgrade_materials },
     // An urgent Culture or Science racer our Conquest counter cannot reach,
     // behind one civilization's closed borders: that blocker, when weak by

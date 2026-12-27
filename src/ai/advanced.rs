@@ -4473,6 +4473,8 @@ pub struct AdvancedAi {
     /// useful land upgrade while retaining its Gold bill and upkeep floor.
     /// Native Culture armies at war also retain a unit-fuel buffer.
     /// See `army_upgrade_materials`. Off by default.
+    /// Opt-in `architect-governors-buy-districts`: see `advanced/architect_governors_buy_districts.rs`.
+    architect_governors_buy_districts: bool,
     army_upgrade_materials: bool,
     /// `astrology-before-the-second-city`: the Prophet race's Astrology is
     /// researched by a lone capital, once the opening techs are in, instead of
@@ -9762,6 +9764,8 @@ mod watched_capital_keeps_its_defender_gold;
 mod watched_capital_trains_its_defender;
 
 /// `defence-holds-under-fire`: see `advanced/defence_holds.rs`.
+/// `architect-governors-buy-districts`: see `advanced/architect_governors_buy_districts.rs`.
+mod architect_governors_buy_districts;
 mod defence_holds;
 /// `defend-force-holds-the-city`: see `advanced/defend_force_holds_the_city.rs`.
 mod defend_force_holds_the_city;

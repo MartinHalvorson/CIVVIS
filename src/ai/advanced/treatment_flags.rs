@@ -88,6 +88,8 @@ impl AdvancedAi {
         adaptive_early_victory => enable_adaptive_early_victory, disable_adaptive_early_victory;
         /// Opt-in gene `army-edge-raids-the-neighbour`; see
         /// `advanced/army_edge_raids_the_neighbour.rs`.
+        /// Opt-in `architect-governors-buy-districts`; see `advanced/architect_governors_buy_districts.rs`.
+        architect_governors_buy_districts => enable_architect_governors_buy_districts, disable_architect_governors_buy_districts;
         army_edge_raids_the_neighbour => enable_army_edge_raids_the_neighbour, disable_army_edge_raids_the_neighbour;
         /// Opt-in gene `border-cities-wall-against-the-stronger`: an unwalled
         /// city within nine tiles of a stronger major's city starts its Walls
