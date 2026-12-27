@@ -952,6 +952,7 @@ pillaged districts everywhere and pillaged improvements nowhere.
 |---|---|---|---|
 | Ordinary, an improvement: a Mine, Quarry or Lumber Mill beside an Industrial Zone, a Quarry beside an Oppidum, a Farm or Plantation beside an Observatory | pays nothing | 420 games, Industrial Zones where it makes a difference: 112 readings without it, 15 with it, 53 fit neither | it paid |
 | Ordinary, a district | pays nothing | settled before, on Rome | the same |
+| Ordinary, the City Center after a nuclear strike | pays nothing while it is in ruins (2026-12-27) | 330 games: a Harbor beside its own was paid without it in all 38 readings; beside a whole one it was paid for it in 24,317 of 24,962 | it paid |
 | Japan's and Jadwiga's whole point a district | pays | Kraków's Holy Site beside its City Center and a pillaged Campus and Commercial Hub was paid 3, before the Campus was repaired and after. In Japan's games 39 of 46 changes of a neighbour moved nothing, and 6 of the other 7 were an Aqueduct or a Harbor, which have ordinary rows by name | nothing |
 | Ludwig's 2 Culture to a Wonder for a district | pays | 189 of 195 readings in 62 games | nothing |
 | Gaul's point for two Mines | pays | 17 of 19 changes that would have moved a district moved nothing | the same |

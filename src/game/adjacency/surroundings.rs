@@ -415,7 +415,10 @@ impl<'a> Look<'a> {
         if city.is_some() {
             kinds |= Kinds::CITY;
         }
-        if planned_center || (city.is_some() && city == tile.owner_city) {
+        // A nuclear strike leaves a City Center pillaged: one more pillaged district.
+        let center = city.and_then(|city| self.game.cities.get(&city));
+        let ruined = !planned_center && center.is_some_and(|city| city.center_pillaged);
+        if planned_center || (city.is_some() && city == tile.owner_city && !ruined) {
             kinds |= Kinds::CITY_CENTER;
         }
         let whole = tile.district.filter(|_| !tile.pillaged);
@@ -435,11 +438,12 @@ impl<'a> Look<'a> {
         let counts = if whole.is_some() || planned.is_some() {
             own(tile.owner_city)
         } else {
-            city.is_some() && own(city)
+            city.is_some() && own(city) && !ruined
         };
+        let pillaged = tile.pillaged && tile.district.is_some();
         if planned_center || counts {
             kinds |= self.own_district;
-        } else if tile.pillaged && tile.district.is_some() && own(tile.owner_city) {
+        } else if (pillaged && own(tile.owner_city)) || (ruined && own(city)) {
             kinds |= Kinds::ANY_DISTRICT;
         }
         kinds
