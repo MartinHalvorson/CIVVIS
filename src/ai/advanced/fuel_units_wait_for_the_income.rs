@@ -178,7 +178,8 @@ impl AdvancedAi {
         if spec.class == "military"
             && !spec.siege
             && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
-            && Self::upkeep_city_threatened(g, cid, plan)
+            && (Self::upkeep_city_threatened(g, cid, plan)
+                || (self.plays_planning_rules() && self.city_under_active_attack(g, pid, cid)))
         {
             return true;
         }
