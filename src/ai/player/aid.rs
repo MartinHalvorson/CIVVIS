@@ -94,10 +94,11 @@ pub(crate) fn plan_native(game: &mut Game, pid: usize) {
         .iter()
         .filter(|running| running.ends > game.turn && running.admits(pid))
         .min_by_key(|running| running.ends)
+        .cloned()
     else {
         return;
     };
-    plan_native_candidates(game, pid, &[running.clone()]);
+    plan_native_candidates(game, pid, std::slice::from_ref(&running));
 }
 
 /// Evaluate every active Aid Request concurrently so an already-led or at-war
