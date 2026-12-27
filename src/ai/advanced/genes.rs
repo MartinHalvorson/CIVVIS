@@ -4524,6 +4524,11 @@ pub const GENES: &[Gene] = &[
     // outside 6-tile Factory/Power coverage. See `ai/industrial_zones.rs`.
     Gene { tag: "industrial-zone-scales-with-empire", field: "industrial_zone_scales_with_empire", kind: Kind::OptIn, enable: AdvancedAi::enable_industrial_zone_scales_with_empire, disable: AdvancedAi::disable_industrial_zone_scales_with_empire },
     // ---- append: l-o ------------------------------------------------
+    // `outmatched-war-mobilizes-before-siege`: mobilize land defenders across
+    // safe cities as soon as an outmatched (>= 1.5x) major war starts (before
+    // enemies reach the city gates), and mobilize threatened-war empires from
+    // 1.15x enemy power. See `advanced/outmatched_war_prices_the_army.rs`.
+    Gene { tag: "outmatched-war-mobilizes-before-siege", field: "outmatched_war_mobilizes_before_siege", kind: Kind::OptIn, enable: AdvancedAi::enable_outmatched_war_mobilizes_before_siege, disable: AdvancedAi::disable_outmatched_war_mobilizes_before_siege },
     // `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
     // purchases while a standing land combat unit has a legal, resource-ready
     // upgrade within four turns of income, and take city-lifting upgrades

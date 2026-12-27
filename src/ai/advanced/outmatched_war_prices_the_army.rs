@@ -39,10 +39,20 @@ pub(super) const OUTMATCHED_UNIT_PREMIUM: f64 = 350.0;
 /// unit is still the only answer, but the economy is not worth less.
 pub(super) const OUTMATCHED_RATIO_CAP: f64 = 3.0;
 
+/// Share of the full wartime mobilization premium applied as soon as an
+/// outmatched (`>= 1.5x`) major war begins, before enemies reach the city
+/// gates (`outmatched-war-mobilizes-before-siege`).
+pub(super) const OUTMATCHED_PRE_SIEGE_SCALE: f64 = 0.65;
+
+/// Minimum enemy-to-our power ratio that triggers empire-wide land
+/// mobilization once a home city is actively threatened
+/// (`outmatched-war-mobilizes-before-siege`).
+pub(super) const THREATENED_WAR_MIN_RATIO: f64 = 1.15;
+
 impl AdvancedAi {
-    /// The power ratio of the strongest living major at war with `pid` over
-    /// ours, when it is at least [`OUTMATCHED_RATIO`]; `None` otherwise.
-    pub(super) fn outmatched_war_ratio(&self, g: &Game, pid: usize) -> Option<f64> {
+    /// Power ratio of the strongest living major at war with `pid` over ours,
+    /// or `None` when not at war with a living major.
+    fn strongest_war_enemy_ratio(g: &Game, pid: usize) -> Option<f64> {
         let ours = g.military_power(pid).max(1.0);
         let strongest = g
             .players
@@ -52,14 +62,19 @@ impl AdvancedAi {
             })
             .map(|rival| g.military_power(rival.id))
             .fold(0.0_f64, f64::max);
-        let ratio = strongest / ours;
-        (ratio >= OUTMATCHED_RATIO).then_some(ratio)
+        (strongest > 0.0).then_some(strongest / ours)
     }
 
-    /// `outmatched-war-prices-the-army`: the raw value a land military unit
-    /// gains this call. Zero with the gene off, for naval or air units, while
-    /// the land army is at its war target, or unless an outmatched war
-    /// threatens a home city.
+    /// The power ratio of the strongest living major at war with `pid` over
+    /// ours, when it is at least [`OUTMATCHED_RATIO`]; `None` otherwise.
+    pub(super) fn outmatched_war_ratio(&self, g: &Game, pid: usize) -> Option<f64> {
+        Self::strongest_war_enemy_ratio(g, pid).filter(|ratio| *ratio >= OUTMATCHED_RATIO)
+    }
+
+    /// `outmatched-war-prices-the-army` and
+    /// `outmatched-war-mobilizes-before-siege`: the raw value a land military
+    /// unit gains this call. Zero with both genes off, for naval or air units,
+    /// while the land army is at its war target, or at peace.
     pub(super) fn outmatched_war_unit_premium(
         &self,
         g: &Game,
@@ -68,15 +83,30 @@ impl AdvancedAi {
         land: bool,
         force_gap: f64,
     ) -> f64 {
-        if !self.outmatched_war_prices_the_army || !land || force_gap <= 0.0 {
+        if !land || force_gap <= 0.0 {
+            return 0.0;
+        }
+        let threatened = Self::home_city_threatened(g, pid, plan);
+        if self.outmatched_war_mobilizes_before_siege {
+            let Some(ratio) = Self::strongest_war_enemy_ratio(g, pid) else {
+                return 0.0;
+            };
+            if threatened && ratio >= THREATENED_WAR_MIN_RATIO {
+                return OUTMATCHED_UNIT_PREMIUM * ratio.min(OUTMATCHED_RATIO_CAP);
+            }
+            if !threatened && ratio >= OUTMATCHED_RATIO {
+                return OUTMATCHED_UNIT_PREMIUM
+                    * OUTMATCHED_PRE_SIEGE_SCALE
+                    * ratio.min(OUTMATCHED_RATIO_CAP);
+            }
+            return 0.0;
+        }
+        if !self.outmatched_war_prices_the_army || !threatened {
             return 0.0;
         }
         let Some(ratio) = self.outmatched_war_ratio(g, pid) else {
             return 0.0;
         };
-        if !Self::home_city_threatened(g, pid, plan) {
-            return 0.0;
-        }
         OUTMATCHED_UNIT_PREMIUM * ratio.min(OUTMATCHED_RATIO_CAP)
     }
 }

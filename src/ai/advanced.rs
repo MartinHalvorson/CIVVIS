@@ -6826,6 +6826,11 @@ pub struct AdvancedAi {
     /// `ai/industrial_zones.rs`. Opt-in.
     industrial_zone_scales_with_empire: bool,
     // ---- append: l-o ------------------------------------------------
+    /// `outmatched-war-mobilizes-before-siege`: mobilize land defenders across
+    /// safe cities as soon as an outmatched (`>= 1.5x`) major war begins, and
+    /// mobilize threatened-war empires from `1.15x` enemy power. See
+    /// `advanced/outmatched_war_prices_the_army.rs`. Off by default.
+    outmatched_war_mobilizes_before_siege: bool,
     /// `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
     /// purchases while a standing land combat unit has a legal, resource-ready
     /// upgrade within four turns of income, and run city-lifting upgrades
@@ -11881,6 +11886,7 @@ impl AdvancedAi {
             guards_its_faith: false,
             industrial_zone_scales_with_empire: false,
             // ---- append: l-o ----------------------------------------
+            outmatched_war_mobilizes_before_siege: false,
             nusantara_settles_the_shore: false,
             outmatched_war_prices_the_army: false,
             opening_ranged_support: false,
