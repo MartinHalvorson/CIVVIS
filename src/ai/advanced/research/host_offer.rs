@@ -45,6 +45,30 @@ impl AdvancedAi {
                 .is_some_and(|spec| spec.random_prereqs),
         }
     }
+
+    /// Whether the host would take a civic order for `civic`: its own
+    /// `can_progress` where the board carries `civic_tree`; a hidden node it
+    /// did not list is withheld when randomized or under Tech & Civic Shuffle.
+    pub(crate) fn host_offers_civic(g: &Game, pid: usize, civic: Name) -> bool {
+        let Some(rows) = g
+            .host_civic_eligibility
+            .get(&pid)
+            .filter(|rows| !rows.is_empty())
+        else {
+            return true;
+        };
+        match rows.get(&civic) {
+            Some(can) => *can,
+            None => {
+                !g.game_mode("GAMEMODE_TREE_RANDOMIZER")
+                    && !g
+                        .rules
+                        .civics
+                        .get(civic.as_str())
+                        .is_some_and(|spec| spec.random_prereqs)
+            }
+        }
+    }
 }
 
 #[cfg(test)]

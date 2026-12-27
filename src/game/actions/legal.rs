@@ -870,14 +870,16 @@ impl Game {
                     acts.push(Action::UnlinkUnits { unit: uid });
                 }
             }
+            // Its leader stands for a whole formation.
+            let led = |unit: &Unit| unit.linked_to.is_some() && !self.is_linked_leader(unit.id);
             for (index, &uid) in owned_units.iter().enumerate() {
                 let u1 = &self.units[&uid];
-                if u1.linked_to.is_some() {
+                if led(u1) {
                     continue;
                 }
                 for &other in &owned_units[index + 1..] {
                     let u2 = &self.units[&other];
-                    if u2.linked_to.is_some() {
+                    if led(u2) {
                         continue;
                     }
                     // Either may give the order, and the one that does needs Movement.
@@ -888,14 +890,16 @@ impl Game {
                     if let Some((unit, with)) = pairs.into_iter().find(ordered) {
                         acts.push(Action::CombineUnits { unit, with });
                     }
-                    if u1.pos == u2.pos && self.can_link_units(pid, uid, other) {
+                    if u1.pos == u2.pos {
                         let uid_military = self.rules.units[u1.kind].class == "military";
                         let (unit, with) = if uid_military {
                             (uid, other)
                         } else {
                             (other, uid)
                         };
-                        acts.push(Action::LinkUnits { unit, with });
+                        if self.can_link_units(pid, unit, with) {
+                            acts.push(Action::LinkUnits { unit, with });
+                        }
                     }
                 }
             }
@@ -1152,6 +1156,9 @@ impl Game {
             if self.can_build_railroad(pid, uid) {
                 acts.push(Action::BuildRailroad { unit: uid });
             }
+            if self.can_build_road(pid, uid) {
+                acts.push(Action::BuildRoad { unit: uid });
+            }
             if self.rock_concert_tourism(pid, uid).is_some() {
                 acts.push(Action::PerformConcert { unit: uid });
             }
@@ -1166,6 +1173,15 @@ impl Game {
             }
             if self.can_unit_pillage(pid, u) {
                 acts.push(Action::Pillage { unit: uid });
+            }
+            if self.can_pillage_road(pid, u) {
+                acts.push(Action::PillageRoad { unit: uid });
+            }
+            if self.can_repair_road(pid, u) {
+                acts.push(Action::RepairRoad { unit: uid });
+            }
+            if self.can_remove_improvement(pid, u) {
+                acts.push(Action::RemoveImprovement { unit: uid });
             }
             for target in self.coastal_raid_targets(pid, u) {
                 acts.push(Action::CoastalRaid { unit: uid, target });
@@ -1418,6 +1434,7 @@ impl Game {
                 });
             }
         }
+        acts.extend(self.tile_swaps(pid));
         // An idle Trader may change its origin city with no route slot free.
         for uid in self.player_unit_ids(pid) {
             if self.units[&uid].kind != "trader" || self.noncombat_action_blocked_by_zoc(uid) {
@@ -1820,6 +1837,7 @@ impl Game {
                             acts.push(Action::MakePeace { player: o.id });
                         } else if !self.peace_offer_waits(pid, o.id) {
                             acts.push(Action::offer_peace(o.id));
+                            acts.extend(self.peaces_that_return_a_city(pid, o.id));
                         }
                     }
                 } else if !p.is_minor && !o.is_minor {

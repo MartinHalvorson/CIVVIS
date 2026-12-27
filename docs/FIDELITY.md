@@ -2459,6 +2459,27 @@ A worse road on land that joined the empire later was better on the next turn in
 212, and 108 never were. So it happens once, with the first technology or civic of the era.
 Here nothing did it, and old roads stayed as they were until a Trader came by.
 
+**A Military Engineer lays roads for a charge (2026-12-27).** `Route_ValidBuildUnits` names
+the Engineer for all five routes, and `Routes_XP2.BuildWithUnitChargeCost` is 1 for each but
+the Railroad's 0. The order (`fbe248`) lays the best route its owner knows for the tile and
+nothing worse, on anybody's land, and takes all the Engineer's Movement. So it lays Railroads
+alone once Steam Power is known, even without Iron and Coal, and no road over a pillaged one
+as good. CIVVIS had only the Railroad, and laid a new one over a pillaged Railroad.
+
+**Persia's better roads go by the land.** `ac95d4`, which chooses the route for Traders,
+Engineers and new cities alike, asks the tile's owner for `IMPROVED_ROUTE_LEVEL` and not the
+one who lays it, as the text has it: "Roads built in your territory". CIVVIS had asked the
+Trader's owner. New roads in 42 games our seat played as Persia, by its own era:
+
+| Persia's era | On its own land | On nobody's |
+|---|---|---|
+| Ancient | 184 Medieval, 3 Industrial, 1 Ancient | 72 Ancient, 9 Medieval |
+| Classical | 241 Industrial, 1 Medieval | 160 Medieval |
+| Medieval | 222 Industrial, 1 Modern | 88 Medieval, 7 Industrial, 8 Modern |
+
+Others were an era ahead or behind where a kind is out of line. 🟡 No log shows an Engineer's
+road: none of ours had the order.
+
 Rome's new cities have their road to the Capital by the same way, if a Trade Route
 reaches it.
 
@@ -4936,6 +4957,24 @@ whose foundation is laid.
 another continent 3 Citizens on top of its first
 (`COMMEMORATION_EXPLORATION_GA_NEW_CITY_POPULATION`). Both logged ones opened
 with 4; ours had 3.
+
+### One city takes a tile from another of its empire (2026-12-27)
+
+`CITYCOMMAND_SWAP_TILE_OWNER`, the "Swap" of the game's Manage Citizens screen, had no
+counterpart. It costs nothing, and any number of tiles may go in a turn. The library's test
+(`2dd684`) lets a city take a tile that
+
+- another city of the same player owns, unless that city is occupied or was taken this
+  moment and waits for its fate;
+- lies within three tiles of its center and touches land it owns, and lies beside no other
+  City Center;
+- holds no district and no Wonder, finished or not, no improvement a city may have only one
+  of (`OnePerCity`: the Golf Course, the Ice Hockey Rink, the Open-Air Museum), and none that
+  is built from the tile beside it (`BuildOnAdjacentPlot`: the Ski Resort, the Mountain
+  Tunnel, the Qhapaq Ñan).
+
+The rule is in `src/game/tile_swap.rs`. 🟡 No order of ours ever asked a live game for it, and
+our own controllers do not use it.
 
 ### Founding across a channel (2026-12-24)
 
@@ -9691,8 +9730,15 @@ readings, all of 10 and none of 5.
 
 A seat plays as a person here when it has none of the computer's difficulty bonuses.
 
-🟡 A formation can hold one land unit, one support unit, one civilian and one ship at once,
-so a Warrior leads a Battering Ram and a Settler together. CIVVIS links two.
+**More than two may go together.** A formation holds one land unit, one support unit, one
+civilian and one ship at once (`54f828`), so a Warrior leads a Battering Ram and a Settler
+together. A lone unit joins the formation of the one that gives the order, and one that is in
+a formation leaves it for another (`b81140`). A civilian and a support unit cannot start one,
+but may meet in one. All go as fast as the slowest (`550374`), and when one leaves or dies the
+others stay together. CIVVIS linked two. The rule is in `src/game/formations.rs`; 250 games of
+ours hold no formation of three, because no order of ours asks for one.
+
+🟡 A civilian and a support unit whose soldier is gone go on together there. Here they part.
 
 🟡 The game lets a strike on a civilization at peace go ahead where a surprise war could
 be declared, and asks to declare it first. Here the war has to be declared before.
@@ -9852,8 +9898,8 @@ and allies with their own shares.
   ally that was not in the war from 56 to 140, its own 24, 24, 12 and 24. CIVVIS charged the
   friends and allies of that day a share instead. Of 53 counter-offers that ceded towns of
   ours, 39 moved by what the cities had cost. 🟡 Four computer players' offers named no
-  town and charged nothing; how they leave it out is not read. 🟡 Not modelled: a peace of
-  ours cannot return a city.
+  town and charged nothing; how they leave it out is not read. A peace that returns
+  one is under "What a deal may hold".
 - Peaces that we had asked for ourselves moved by *twice* the price in 37 of 49 games: our
   live mod had them enacted twice. An offer sent as PROPOSED is carried out as soon as a
   computer player accepts it (`428350`), and the mod then accepted it again, which it no
@@ -10818,16 +10864,31 @@ price as before.
 **A rival lets turns pass between its offers to a person.** `GlobalParameters.xml` has
 `AI_TURNS_BETWEEN_FRIENDSHIP_OFFERS` 5, `AI_TURNS_BETWEEN_PEACE_OFFERS` 3 and
 `AI_TURNS_BETWEEN_TRADES` 10. In the installed library each player keeps one turn number for
-each other player, that of its last offer to them of any of the three kinds, set when the
-offer is sent and whatever is answered (`926c58`). A friendship may be offered from the fifth
-turn after it (`4d90e4`), a trade from the eleventh (`4cddb0`), and peace from the third or
-the fourth, by the path (`4c9dc4`, `4cab04`): CIVVIS takes the third. No test there scales
-with the game's speed. This is read from the code and not yet checked against logged games.
+each other player, that of its last offer to them of any kind below, set when the offer is
+sent and whatever is answered (`926c58`). No test there scales with the game's speed. In 738
+logged games our seat had a second offer from the same rival:
+
+| Offer | The number it goes by | First turn after the last offer | Seen then | Seen sooner |
+|---|---|---:|---:|---:|
+| Friendship (`4d90e4`) | friendship, 5 | 5th | 43 | 1, after a trade |
+| Alliance (`4d91e0`) | friendship, 5 | 5th | – | – |
+| Peace (`4c9dc4`) | peace, 3 | 3rd | – | – |
+| Delegation (`4cab04`), Embassy (`4caf58`) | peace, 3, and more than that | 4th | 111 | 2, after a trade |
+| A trade (`4cddb0`) | trades, 10, and more than that | 11th | 3 | 21 of 82 |
+
 CIVVIS had no such gap, and a refused offer came back on the next turn. It is
-`game/gaps_between_offers.rs` now. 🟡 The rest wait as long as a friendship, and count as an
-offer too: Alliances, Open Borders alone, Joint Wars, demands, Delegations and Embassies. What
-the game does with those is not read. Between computer players there is no gap here: one that
-is refused asks again as soon as it likes.
+`game/gaps_between_offers.rs` now. 🟡 The log calls every deal `MAKE_DEAL`, so a sooner one may
+be a peace or an alliance. Eight came after two turns, which no number allows, and in none of
+them was the rival at war with us.
+
+The game's computer players never open a talk about a Joint War, joining a war, Open Borders
+alone, a research agreement, a defensive pact, a demand or a request for help: for those the
+function that would send it is empty (`4cb308`, `4cc290`, `4cd4c4`, `4cd7e8`, `4ca570`,
+`4ca868`, `4ce44c`). In 1,400 logged games rivals asked our seat for 3,207 Embassies, 1,230
+Delegations, 248 friendships and 164 deals, and opened none of those. 🟡 Ours may
+propose a Joint War or make a demand, and wait as long as for a friendship. Between computer
+players there is no gap here, where the game has the same one: one that is refused asks again
+as soon as it likes.
 
 **A Delegation and an Embassy are asked for in the same way.** The rival's request opens a
 session of its own (`DIPLOMATIC_DELEGATION`, `RESIDENT_EMBASSY`) with a choice, and closes
@@ -10883,6 +10944,25 @@ functions asks that, and the emergency ends when the target no longer has the ci
 
 🟡 The library lets a damaged city go back to the civilization that held it last, in any
 deal. CIVVIS remembers that only while the city is occupied.
+
+**A peace may be paid for** (2026-12-27). No item asks whether the two are at war, and at war
+`DiplomaticStateActions` leaves two actions, both of them peace. So a peace can hold Gold,
+Favor, resources, Great Works, captured Spies and cities, from one side or both. CIVVIS took
+Gold alone. `Action::PeaceTerms` offers the rest, and the other side answers it like any
+offer. What a city does:
+
+| A city | In a trade | In a peace |
+|---|---|---|
+| occupied | goes to nobody but the one it was taken from | the same: it is returned, and the charge for its taking comes off |
+| occupied and not returned | | ceded with the peace |
+| damaged | stays, unless it is occupied | may go |
+| a civilization's first Capital (`+0x2a0` in `41ecd8`), or the city with the Palace (`+0x288` in `41f05c`) | stays | may go back if it is occupied |
+| a city-state's first city | may go | may go |
+
+CIVVIS kept every first Capital out of deals, a conquered city-state's too.
+🟡 Open Borders are left out of a peace: the table does not list them for a state of war, and
+the library's test of the item was not found to ask. 🟡 A player keeps at least one city here.
+Our own players offer no such peace. They answer one by what its goods are worth to them.
 
 ## Joining a war that is already running (2026-12-24)
 
@@ -11767,9 +11847,14 @@ Military Engineer with a Railroad.
 
 **A new era betters it and leaves it pillaged,** as with 16 of 16 at 9 new eras.
 
-**Not modelled.** `UNITOPERATION_PILLAGE_ROUTE` and `UNITOPERATION_REPAIR_ROUTE`: a unit may
-pillage a road and another repair it. The rows name neither the units nor a price, and no
-log shows either for certain.
+**A unit may pillage a road and another repair it (2026-12-27).** The rows name neither the
+units nor a price; the library's own functions do. `UNITOPERATION_PILLAGE_ROUTE` (`bd3ad0`):
+any unit that pillages, for the same Movement, on the land of an enemy or of nobody, where no
+district stands. It brings no loot. `UNITOPERATION_REPAIR_ROUTE` (`bd8ed8`): any unit with a
+build charge, on anybody's land; the charge stays and the Movement goes. The same units clear
+an improvement away for nothing (`UNITOPERATION_REMOVE_IMPROVEMENT`, `fc05d8`), on land they
+may build on, but no Feitoria and nothing contaminated or flooded. CIVVIS had none of the
+three orders. 🟡 No log shows any of them for certain, and our own controllers give none.
 
 ## Artifacts lie where history happened (2026-12-25)
 
@@ -12346,7 +12431,7 @@ The logged games are the 60 live ones of 2026-12-22.
 | `TRAIT_CAPTURED_NO_POPULATION_LOSS` 100 | a city the Ottomans conquer keeps its Citizens | no |
 | `SULEIMAN_GOVERNOR_POINTS` 1 | a Governor title with Gunpowder | yes |
 | `TRAIT_SATRAPIES_POLITICAL_PHILOSOPHY_TRADE_ROUTE` | Persia has one more Trade Route with Political Philosophy | yes |
-| `TRAIT_SATRAPIES_IMPROVED_ROUTE_LEVEL` 1 | Persia's Traders lay roads one level better | no |
+| `TRAIT_SATRAPIES_IMPROVED_ROUTE_LEVEL` 1 | a road laid on Persia's land, whoever lays it, is one level better | yes, see "A Military Engineer lays roads for a charge" |
 
 **Toqui**, `civvis-t11-20261222T130308Z`: Magnus was assigned to the capital on
 t32 and established on t36. On t32, not t36, the capital went from 20 to 32 (8
@@ -14350,6 +14435,10 @@ and Natural History, over the logged games that built one:
 
 The other 406 of the first row were all read in cities at 0 health, whose Center is
 in ruins and trains nobody.
+
+An Archaeologist may dig on an enemy's land too: the game's test (`bcb318`) asks for one that
+carries nothing and stands on the site, and the dig itself (`bcb508`) skips the broken promise
+between civilizations at war. CIVVIS refused it.
 
 Another city's Archaeologist is no hindrance (699 listed). What one digs up goes to
 the museum of the city that trained it: 99 of 99 Artifacts, and three more came with

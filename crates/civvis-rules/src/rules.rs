@@ -5275,6 +5275,11 @@ impl RuleSheet {
             .collect();
     }
 
+    /// Take every civic's ancestry again after replacing observed prerequisites.
+    pub fn index_civic_ancestors(&mut self) {
+        self.civic_ancestors = ancestry(&self.civics);
+    }
+
     /// Build the one authoritative unlock list from each content object's
     /// technology/civic gate. This prevents the UI, legality checks, and tree
     /// documentation from drifting into three separate catalogs.

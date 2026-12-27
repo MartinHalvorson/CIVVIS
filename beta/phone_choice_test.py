@@ -35,6 +35,7 @@ const SPEC = false, turnAdvancePending = false, autoplaying = false, state = {pl
 let sel = null, actionHeadHtml = "", actionOptionsHtml = "", kind = null;
 const civ6Frame = () => true, gameFinished = () => false, escapeAttr = text => text, publishSoloHeight = () => {}, drawTurnLoop = () => {};
 const actionOptionsFor = () => "<button>a choice</button>", send = action => did.push(action.type);
+const closeScreens = () => did.push("screens close");
 const turnBlockers = () => kind ? [{kind, icon: "", label: kind, act: () => did.push("opens")}] : [];
 """
 RUN = """
@@ -63,12 +64,12 @@ class BigButton(unittest.TestCase):
     def test_a_phone_keeps_the_choice_beside_the_button(self) -> None:
         seen = press(phone=True)
         for kind in ("congress", "dedication", "deal"):
-            self.assertEqual(seen[kind], {"asks": True, "did": ["actionoptions +section-flash"]}, kind)
+            self.assertEqual(seen[kind], {"asks": True, "did": ["screens close", "actionoptions +section-flash"]}, kind)
 
     def test_a_phone_still_opens_the_screens_that_exist(self) -> None:
         seen = press(phone=True)
         for kind in ("research", "units"):
-            self.assertEqual(seen[kind], {"asks": False, "did": ["opens"]}, kind)
+            self.assertEqual(seen[kind], {"asks": False, "did": ["screens close", "opens"]}, kind)
 
     def test_a_captured_city_waits_and_a_settled_turn_ends(self) -> None:
         seen = press(phone=True)
@@ -78,7 +79,7 @@ class BigButton(unittest.TestCase):
     def test_a_desktop_opens_the_deck_as_before(self) -> None:
         seen = press(phone=False)
         for kind in ("congress", "dedication", "deal", "research"):
-            self.assertEqual(seen[kind]["did"], ["opens"], kind)
+            self.assertEqual(seen[kind]["did"], ["screens close", "opens"], kind)
 
 
 class PhoneCorner(unittest.TestCase):

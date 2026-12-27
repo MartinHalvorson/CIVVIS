@@ -167,9 +167,8 @@ impl Game {
             let Some(way) = self.trade_route_way(pid, at, capital) else {
                 return;
             };
-            let level = self.road_level_for(pid);
             for pos in std::iter::once(at).chain(way.tiles.iter().copied()) {
-                self.lay_road(pos, level);
+                self.lay_road(pos, self.road_level_at(pid, pos));
             }
         }
     }

@@ -125,7 +125,7 @@ impl Game {
 
     /// `TRAIT_SATRAPIES_IMPROVED_ROUTE_LEVEL` 1: "Roads built in your
     /// territory are one level more advanced than usual."
-    pub(super) fn satrapies_road_level(&self, pid: usize) -> u8 {
+    pub(in crate::game) fn satrapies_road_level(&self, pid: usize) -> u8 {
         u8::from(self.owns_civ_unique(pid, "Persia"))
     }
 

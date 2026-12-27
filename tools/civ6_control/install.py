@@ -1361,6 +1361,28 @@ def _write_solo(target: Path, config: dict, agent_config: dict, agent: str, sett
     modinfo.write_text(solo_modinfo(modinfo.read_text(), seats))
 
 
+def _person_board_lua(source: str, config: dict) -> str:
+    """Only the Dev Playtesting seat gets the observer's aggregate readers.
+
+    The human context has no agent. Share the two read-only sections with
+    it at install time, without loading the controller or another seat's map.
+    """
+    if str(config.get("HotseatPersonName") or "").strip().lower() == "dev":
+        agent = _agent_source()
+        for name in ("mirror totals", "public totals"):
+            marker = f"-- INSERT {name}"
+            begin, end = f"-- BEGIN {name}\n", f"-- END {name}"
+            if any(text.count(token) != 1 for text, token in (
+                    (source, marker), (agent, begin), (agent, end))):
+                raise ValueError(f"Expected one shared {name} section for Dev Playtesting")
+            start = agent.index(begin) + len(begin)
+            section = agent[start:agent.index(end, start)]
+            if name == "public totals":
+                section += "return publicEmpireStats, publicSuzerainCounts();\n"
+            source = source.replace(marker, section)
+    return installed_lua(source)
+
+
 def _write_mod(target: Path, config: dict) -> None:
     """Materialize a fully configured control mod into a writable directory."""
     target.mkdir(parents=True, exist_ok=True)
@@ -1445,7 +1467,7 @@ DELETE FROM TraitModifiers WHERE TraitType = 'TRAIT_LEADER_MAJOR_CIV' AND Modifi
             if not hotseat_person_board_wanted(config):
                 continue
             if src.suffix == ".lua":
-                _write_script(target / src.name, text + installed_lua(src.read_text()))
+                _write_script(target / src.name, text + _person_board_lua(src.read_text(), config))
             else:
                 shutil.copy2(src, target / src.name)
         elif src.stem == HOTSEAT_COVER:

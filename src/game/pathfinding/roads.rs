@@ -189,7 +189,8 @@ impl Game {
         // A trip through the mountains is one step however long it is, so where there are
         // tunnels the way to one and on from another may be shorter than the way across.
         let goal = self.map.tiles.index_of(to);
-        let per_tile = if self.road_level_for(unit.owner) >= 4 {
+        let at_home = self.road_level_for(unit.owner) + self.satrapies_road_level(unit.owner);
+        let per_tile = if at_home >= 4 {
             PER_TILE_WITH_MODERN_ROADS
         } else {
             PER_TILE

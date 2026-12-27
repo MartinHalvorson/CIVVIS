@@ -192,6 +192,51 @@ ON_MAIN_PENDING = "pending"
 JobPages = dict[str, tuple[str, dict]]
 
 
+class Allowance:
+    """What is left of the requests GitHub lets this repository make in an hour.
+
+    Every workflow of the repository spends the same 1,000. In the five hours
+    from 03:00 UTC on 2026-12-27 the runners were full, some thirty gates an
+    hour waited five minutes each, asking every twenty seconds, and the
+    requests ran out before every hour did. Of 160 gates 55 were refused from
+    then on, and a pull request whose jobs had all passed was held until the
+    hour turned: five minutes on the average, eighteen at worst.
+
+    So a gate asks less often the less there is left, to share it with nine
+    others until it is renewed. GitHub says both numbers with every answer, a
+    refusal included. In a simulation of such hours that brings the mean delay
+    from 156 seconds to 22; in a quiet hour it adds four.
+    """
+
+    SHARED_BY = 10
+    SLOWEST_SECONDS = 60.0
+
+    def __init__(self) -> None:
+        self.left: int | None = None
+        self.renewed_at = 0.0
+
+    def hear(self, headers: object) -> None:
+        """Read the two numbers from an answer; one without them changes nothing."""
+        try:
+            left, renewed_at = int(headers["X-RateLimit-Remaining"]), float(headers["X-RateLimit-Reset"])
+        except (KeyError, TypeError, ValueError):
+            return
+        self.left, self.renewed_at = left, renewed_at
+
+    def pause(self, poll_seconds: float, now: float) -> float:
+        """Seconds until the next question: `poll_seconds`, or more when little is left."""
+        until = self.renewed_at - now
+        if self.left is None or until <= 0:
+            return poll_seconds
+        share = self.SHARED_BY * until / max(self.left, 1)
+        # A moment after it is renewed there is no reason left to wait.
+        return max(poll_seconds, min(share, self.SLOWEST_SECONDS, until + 2.0))
+
+
+#: One for the process: every request it makes is paid from the same thousand.
+ALLOWANCE = Allowance()
+
+
 def api_json(url: str, token: str, *, cache: JobPages | None = None) -> dict:
     request = urllib.request.Request(
         url,
@@ -210,6 +255,7 @@ def api_json(url: str, token: str, *, cache: JobPages | None = None) -> dict:
     try:
         with urllib.request.urlopen(request, timeout=30) as response:
             answer = json.load(response)
+            ALLOWANCE.hear(response.headers)
             if cache is not None:
                 if tag := response.headers.get("ETag"):
                     cache[url] = tag, answer
@@ -217,6 +263,7 @@ def api_json(url: str, token: str, *, cache: JobPages | None = None) -> dict:
                     cache.pop(url, None)
             return answer
     except urllib.error.HTTPError as error:
+        ALLOWANCE.hear(error.headers)
         if error.code != 304 or previous is None:
             raise
         error.close()
@@ -459,6 +506,7 @@ def wait(
     poll_seconds: float,
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
+    pause: Callable[[float], float] = lambda poll_seconds: ALLOWANCE.pause(poll_seconds, time.time()),
     say: Callable[[str], None] = print,
 ) -> bool:
     """Poll until the run's other jobs pass, one fails, or time runs out.
@@ -488,7 +536,7 @@ def wait(
         if clock() >= deadline:
             say(f"timed out waiting on: {report}")
             return False
-        sleep(poll_seconds)
+        sleep(pause(poll_seconds))
 
 
 def main(argv: list[str] | None = None) -> int:
