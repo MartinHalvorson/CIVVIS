@@ -28,7 +28,8 @@ here. A Rust test that reads one more file adds it to `KEPT` and to each checkou
 The Ubuntu jobs that need most of the tree start with the Git objects
 cached by `git-objects-auto-1h.yml` and fetch the rest. Both workflows need
 to agree on the path, key and Git template folder. The PR policy check
-takes just its scripts and the machine registry.
+takes just its scripts and the machine registry. The overwrite check needs
+full history and reads other files directly from the two revisions under test.
 """
 
 from pathlib import Path
@@ -59,7 +60,6 @@ LEAN = {
     "live-decisions.yml": ("live-decisions",),
     "speed.yml": ("paired-cost", "paired-cost-baseline"),
     "quality.yml": ("rust-quality",),
-    "overwrite-guard.yml": ("overwrite-guard",),
     "release.yml": ("build",),
 }
 PATTERNS = ["/*", *(f"!/{directory}/" for directory in ARCHIVES),
@@ -145,6 +145,17 @@ class LeanCheckoutTests(unittest.TestCase):
                 self.assertIn("          sparse-checkout-cone-mode: false\n", job)
                 ran = re.findall(r"python3 ((?:tools|beta)/\w+\.py)", re.sub(r"(?m)^ *#.*$", "", job))
                 self.assertEqual(ran[0], "tools/checkout_reports.py")
+
+    def test_overwrite_guard_keeps_the_history_and_checks_out_just_its_scripts(self):
+        # test_overwrite_guard exercises diff and blame on a clone missing
+        # every file's contents, including the versions they need to compare.
+        job = workflow_jobs(WORKFLOWS / "overwrite-guard.yml")["overwrite-guard"]
+        self.assertEqual(sparse_patterns(job), ["/tools/overwrite_guard.py", "/tools/_common.py"])
+        self.assertIn("          sparse-checkout-cone-mode: false\n", job)
+        self.assertIn("          filter: blob:none\n", job)
+        self.assertIn("          fetch-depth: 0\n", job)
+        self.assertNotIn("actions/cache/restore", job)
+        self.assertNotIn("GIT_TEMPLATE_DIR", job)
 
     def test_policy_can_check_a_pull_request_with_only_the_files_it_fetches(self):
         job = workflow_jobs(WORKFLOWS / "collaboration-policy.yml")["collaboration-policy"]

@@ -79,10 +79,11 @@ class InstalledScriptSizeTest(unittest.TestCase):
             self.assertEqual(path.read_bytes(), script.encode("utf-8"))
 
     @staticmethod
-    def _without_lines(chunk: bytes) -> list[bytes]:
-        """What a compiled Lua 5.1 chunk holds besides line numbers: instructions,
-        constants, inner functions and names, in order."""
-        kept, at = [], 12
+    def _without_lines(chunk: bytes) -> tuple[list[bytes], list[bytes]]:
+        """What a compiled Lua 5.1 chunk holds besides line numbers: instructions, constants,
+        inner functions and the reach of each local variable, and then the names of the
+        local variables, in order."""
+        kept, names, at = [], [], 12
 
         def take(size: int) -> bytes:
             nonlocal at
@@ -106,13 +107,14 @@ class InstalledScriptSizeTest(unittest.TestCase):
                 function()
             take(4 * number())  # a line for each instruction
             for _ in range(number()):
-                kept.append(text() + take(8))
+                names.append(text())
+                kept.append(take(8))
             for _ in range(number()):
-                kept.append(text())
+                names.append(text())
 
         function()
         assert at == len(chunk), "read a Lua 5.1 chunk wrongly"
-        return kept
+        return kept, names
 
     @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
     def test_single_player_body_compiles_identically(self) -> None:
@@ -124,12 +126,16 @@ class InstalledScriptSizeTest(unittest.TestCase):
                 input=text.encode("utf-8"))
 
         source = (install.MOD_SOURCE / "CivvisControlAgent.lua").read_text(encoding="utf-8")
-        whole, packed = (self._without_lines(compile_body(text))
-                         for text in (install.installed_lua(source), solo.body()))
+        (whole, long), (packed, short) = (self._without_lines(compile_body(text))
+                                          for text in (install.installed_lua(source), solo.body()))
         self.assertGreater(len(whole), 10_000)
         self.assertTrue(packed == whole, "compacting the Single Player body changed Lua instructions")
+        # Each local variable has its own name again when the short ones are looked up.
+        names = {new.encode(): old.encode() for new, old in install.agent_names().items()}
+        self.assertGreater(len(names), 100)
+        self.assertEqual([names.get(name[:-1], name[:-1]) for name in short], [name[:-1] for name in long])
         changed = compile_body(solo.body().replace("return true", "return false", 1))
-        self.assertFalse(self._without_lines(changed) == whole, "the comparison sees one instruction")
+        self.assertFalse(self._without_lines(changed)[0] == whole, "the comparison sees one instruction")
 
     def test_a_separator_inside_a_string_does_not_start_a_lua_line(self) -> None:
         source = '\tlocal label = "first\u2028  second\f-- third"\n'

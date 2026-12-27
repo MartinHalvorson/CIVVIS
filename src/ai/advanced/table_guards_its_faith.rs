@@ -24,7 +24,9 @@
 //! near. On level terms that costs more than it saves and nothing changes.
 //!
 //! With five or more nobody else's faith is answered: on level terms one rarely
-//! decides so large a game.
+//! decides so large a game. A person's is, at once and at any size, where the
+//! other seats leave Religion to one of theirs (`one_faith_at_the_table`): with
+//! fewer founders about, theirs spreads faster.
 //!
 //! Part of `adaptive-early-victory`. A live Civilization VI seat keeps the
 //! genes it was given, and so does a bench seat that stands for one
@@ -51,8 +53,12 @@ impl AdvancedAi {
         };
         self.guards_its_faith = self.adaptive_early_victory
             && g.victory_conditions.religious
-            && Self::rivals_without_teams(g, pid)
-                .is_some_and(|rivals| rivals > 0 && (rivals < SMALL_TABLE || stronger_founder()))
+            && Self::rivals_without_teams(g, pid).is_some_and(|rivals| {
+                rivals > 0
+                    && (rivals < SMALL_TABLE
+                        || stronger_founder()
+                        || self.has_met_the_persons_faith(g, pid))
+            })
             && !self.plays_as_a_live_seat(g, pid);
     }
 
@@ -94,13 +100,15 @@ impl AdvancedAi {
     }
 
     /// Whether `rival` is met before its faith is close to winning: it plays
-    /// with more bonuses than we do, and we are not alone against it. The early
+    /// with more bonuses than we do, and we are not alone against it, or it is
+    /// the person whose table plays for one faith. The early
     /// war won no more duels, and cost a seat among three King rivals games and
     /// cities.
     pub(super) fn meets_the_converter_early(&self, g: &Game, pid: usize, rival: usize) -> bool {
         self.guards_its_faith
-            && Self::has_more_bonuses(g, pid, rival)
-            && Self::another_is_no_stronger(g, pid, rival)
+            && (self.is_the_persons_faith(g, rival)
+                || (Self::has_more_bonuses(g, pid, rival)
+                    && Self::another_is_no_stronger(g, pid, rival)))
     }
 
     /// Whether `faith`, which `rival` founded, has begun to turn the table and

@@ -80,14 +80,13 @@ local function world(mode, multiplayer, hotseat, network, humanId)
     function gc.GetValue(key)
         -- No value at all, not nil, for a setting the game was not begun with, as Civ VI does.
         local own = {CIVVIS_LINEUP="mode", CIVVIS_OPEN_BOOK="open", CIVVIS_BONUSES="bonuses",
-            CIVVIS_SHOW_STRATEGIES="showStrategies"}
+            CIVVIS_SHOW_STRATEGIES="showStrategies", RULESET="ruleset"}
         if own[key] then
             if h[own[key]] ~= nil then return h[own[key]] end
             return
         end
         if key == "GAME_MODE" then return network or hotseat and 208129763 or multiplayer and -1 or 3915931367 end
         if key == "GAME_HANDICAP" then return h.difficulty end
-        if key == "RULESET" then return h.ruleset end
         return 0
     end
     local info = {
@@ -155,6 +154,20 @@ do
     end
     assert(not world("site", true, true).env.ExposedMembers.CivvisRivalsAgent)
     assert(not world("firaxis").env.ExposedMembers.CivvisRivalsAgent)
+    -- The tutorial, the scenarios and the rulesets of other mods keep the opponents made for them, in one
+    -- seat and in Hot Seat, whatever lineup a save names.
+    for rules, ours in pairs({RULESET_STANDARD=true, RULESET_EXPANSION_1=true, RULESET_EXPANSION_2=true, RULESET_TUTORIAL=false,
+            RULESET_SCENARIO_VIKINGS=false, RULESET_EXPANSION=false, RULESET_EXPANSION_2_OF_A_MOD=false}) do
+        for _, hotseat in ipairs({false, true}) do
+            local row = world("holy", hotseat, hotseat)
+            row.ruleset, row.env.ExposedMembers = rules, {}
+            row:load()
+            row:start(0) row:start(1)
+            assert((next(row.p.properties) ~= nil) == ours, rules)
+            assert((row.env.ExposedMembers.CivvisRivalsAgent ~= nil) == (ours and not hotseat), rules)
+            assert(row:active(1, "FOUND") == ours, rules)
+        end
+    end
     local split = world("split")
     assert(split.env.ExposedMembers.CivvisRivalsAgent(1, {1,3,5}) and not split.env.ExposedMembers.CivvisRivalsAgent(2))
     local mix = world("mixed")

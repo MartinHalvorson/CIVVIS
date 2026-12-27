@@ -806,10 +806,9 @@ impl Game {
                 if refund > 0.0 {
                     if let Some(resource) = self.rules.units[unit].requires_resource {
                         let held = self.strategic_stockpile(pid, resource);
-                        let capacity = self.strategic_stockpile_capacity(pid);
                         self.players[pid]
                             .strategic_resources
-                            .insert(Name::new(&resource), (held + refund).min(capacity));
+                            .insert(Name::new(&resource), held + refund);
                     }
                 }
             }
@@ -930,10 +929,10 @@ impl Game {
             .turns
     }
 
-    /// Whether the host menu is asked about this kind of item at all. Repairs
-    /// and Corporation products are not among the exported families.
+    /// Repairs have no separate menu row. Corporation Products appear as
+    /// projects, so a missing Product on a known menu is a real denial.
     pub(in crate::game) fn host_menu_gates(item: &Item) -> bool {
-        !matches!(item, Item::Repair { .. } | Item::Product { .. })
+        !matches!(item, Item::Repair { .. })
     }
 
     /// The host's purchase price for an item in this city in a currency, when

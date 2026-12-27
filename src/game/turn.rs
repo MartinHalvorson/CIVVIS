@@ -434,7 +434,7 @@ impl Game {
         if self.is_arena() {
             self.arena_auto_research(pid);
         }
-        self.process_trade_deals(pid);
+        self.process_trade_deals();
         // Before the ordinary accumulation, so a turn's cargo is subject to
         // the same stockpile ceiling as a turn's mining rather than sitting
         // outside it.
@@ -445,6 +445,7 @@ impl Game {
         self.burn_the_turns_fuel(pid);
         self.process_diplomacy(pid);
         self.reconcile_closed_border_units(Some(pid));
+        self.lose_what_an_enemy_stands_on(pid);
         self.process_routes(pid);
         self.process_great_people(pid);
         // Districts and buildings score a competition for being *maintained*,

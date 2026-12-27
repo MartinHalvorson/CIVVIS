@@ -49,10 +49,10 @@
 //! ([`AdvancedAi::play_industry_first`]). The gene is in the default genome, and
 //! there a seat with no assigned lane opens on a race on turn 1 and keeps it, so
 //! industry is only how it gets there. ProdMaxxer opens on no race: it builds
-//! until the opening closes and names its victory then. Among three or four
+//! until the opening closes and names its victory then. With two to four
 //! civilizations it may name one at turn 75 and play for it beside the industry:
-//! Diplomacy with every victory open, or Culture among four at Prince
-//! ([`AdvancedAi::industry_feeds`]). Its queues and citizens then stay with the
+//! the one that decides a duel, Diplomacy among three or four with every victory
+//! open, or Culture among four at Prince ([`AdvancedAi::industry_feeds`]). Its queues and citizens then stay with the
 //! industry to the end of the game.
 //!
 //! What it measured, and what was tried and dropped, is in
@@ -200,6 +200,9 @@ impl AdvancedAi {
 
     /// The victory ProdMaxxer has begun on while its industry goes on, or `None`
     /// where it waits for turn 120 and Science. On the same maps:
+    /// - In a duel the victory a stalled conquest takes there
+    ///   ([`Self::stalled_duel_lane`]): at Prince it won 63 of 108 duels this way, 58
+    ///   of 98 when it gave the industry back on turn 75, and 9 of 87 by Science.
     /// - Diplomacy where the World Congress is won first
     ///   ([`Self::industry_feeds_the_congress`]).
     /// - Else, among four civilizations at Prince, Culture: 76 of 300 won against 15
@@ -218,6 +221,9 @@ impl AdvancedAi {
                 .is_some_and(|gone| gone >= BESIDE_SHARE)
         {
             return None;
+        }
+        if Self::rivals_without_teams(g, pid) == Some(1) {
+            return self.stalled_duel_lane(g, pid);
         }
         if self.industry_feeds_the_congress(g, pid) {
             return Some(VictoryTarget::Diplomacy);

@@ -1394,7 +1394,7 @@ the table's database says, and what we do:
 | Ibn Khaldun (sci) | 2 Housing and 1 Amenity for good in a city with a Campus; +2% of the five yields other than Food while a city is happy, +4% in ecstasy, in the cities the empire has at that moment (`RunOnce`). The host's own band was 10% before he was used and 12% after (`civvis-20261223T060358Z`, turn 83), and stayed at 10% and 20% in Phanom Rung, founded on turn 88 |
 | Shah Jahan (eng) | buys what a Wonder still needs at 2 Gold a point, as far as the treasury goes |
 | Mimar Sinan (eng) | every Industrial Zone finished later claims the tiles around it |
-| Kenzo Tange (eng) | one city's districts pay their adjacency in Tourism too, Gold and Faith at half |
+| Kenzo Tange (eng) | the districts one city has finished at that moment pay their adjacency in Tourism too, Gold and Faith at half |
 | Georgy Zhukov (gen) | half again the flanking bonus for land units |
 | Leif Erikson, Rajendra Chola (adm) | ships sail Ocean and see one tile farther; ships fight with 3 more |
 | Boudica (gen) | the Barbarians beside her change sides |
@@ -7254,8 +7254,8 @@ both paths, beside `gold_per_turn`.
   says nothing about it beyond "can".
 - **The bill** — `Game::unit_gold_maintenance` returns the treasury's unit
   total when it crossed; `infrastructure_gold_maintenance` the building +
-  district totals when both did. That is what `empire_gold_per_turn` (deal
-  quoting), the `maintenance-aware-deck` policy counterfactual (`ai.rs`,
+  district totals when both did. That is what the
+  `maintenance-aware-deck` policy counterfactual (`ai.rs`,
   `w.pol_gold * unit_gold_maintenance`) and the turn-end settlement
   subtract. `unit_gold_maintenance_cost` takes the host's per-type figure as
   the base in place of `maintenance × formation`, keeping the board's
@@ -8893,6 +8893,31 @@ Ludwig city had one.
 
 The host pays from the turn the Wonder is placed, and so does the engine since
 "[Every leader replayed](#every-leader-replayed-2026-12-26)".
+
+**Only adjacency is paid again as Tourism (2026-12-27).** When Nan Madol came under our
+Suzerainty on T219 of `civvis-t12-20261214T233129Z`, the district Culture in the city
+ledgers went from 28 to 84 and the Tourism stayed at 296. CIVVIS added the 56 to it, for
+Ludwig and for Kenzo Tange alike. The library keeps three numbers for each yield of a
+district:
+
+| Row | Field | In the adjacency (`4e4288`) that cards double and Tourism repeats |
+|---|---|---|
+| `EFFECT_ADJUST_DISTRICT_YIELD_CHANGE`: Nan Madol | `+0x110` | no |
+| `EFFECT_ADJUST_DISTRICT_BASE_YIELD_CHANGE`: the Royal Navy Dockyard's 2 Gold abroad, the Mbanza's Food and Gold | `+0x140` | yes |
+| `EFFECT_ADJUST_DISTRICT_YIELD_MODIFIER`: the cards | `+0x170` | the percentage |
+
+So Naval Infrastructure and Economic Union pay the Dockyard's Gold abroad twice too, which
+they did not in CIVVIS. In our ten logged games of Victoria's neither card was in while a
+Dockyard stood, so that part is the library's word alone.
+
+**Kenzo Tange reaches the districts that are finished as he acts (2026-12-27).** His five
+rows are `RunOnce` over the city's districts. Ancyra got both charges by T183 of
+`civvis-t12-20261214T213210Z` and finished its Holy Site on T184: 5 Faith, 5 Culture and 5
+Production there, and 5 Tourism less than CIVVIS had from then on. In
+`civvis-t9-20261203T220335Z` the two were equal until Kerma, his city, finished a Theater
+Square with 1 Culture on T207; CIVVIS was 1 too high from that turn. Of the 38 shipped
+`RunOnce` rows that reach a collection, only his, Ibn Khaldun's and Dwight Eisenhower's
+leave something behind, and the other two already kept to the cities of their moment.
 
 **Choral Music** pays a flat 2 Culture for a Shrine and 4 for a Temple. The
 engine paid the building's own Faith, which is 6 for the Khmer Prasat. Angkor
@@ -10550,6 +10575,81 @@ No log shows a refusal. The engine sends the city back as it does any that rebel
 with two defenders 🟡, and the refusal holds until that civilization takes the city
 itself 🟡.
 
+## Peace takes both sides (2026-12-27)
+
+Peace with a civilization is a deal, and every leader has a line for turning it down
+(`LOC_DIPLO_MAKE_PEACE_AI_REFUSE_DEAL_*`). Only a city-state's own screen has a button that
+makes peace (`CityStates.lua:811`, `DIPLOMACY_MAKE_PEACE`).
+
+| Asked for peace | Logged | CIVVIS had |
+|---|---|---|
+| a civilization, 2,340 turns with a request in 330 games | at peace the next turn on 360 | always at peace |
+| a city-state we had declared on, 990 games | 4 of 4 at peace the same turn | the same |
+
+`Action::MakePeace` ended any war at once, on the word of one side. The page had it as a
+button and the baseline computer player (`BasicAi`) used it whenever it was losing. Now it
+is for a city-state alone, and a civilization is offered peace with `propose_deal`, which
+is on the menu with nothing paid by either side. The other side answers on its own turn.
+
+**A city-state does not ask.** Its computer player used the same order, so a weak one ended
+a siege after the ten turns a war has to last. Of our own 15 wars on a city-state in 990
+logged games none ended without our asking or their Suzerain's doing, and three ended with
+the city-state gone. 🟡 Few cases, and we did not ask in most of them.
+
+`AdvancedAi` always made offers. The chairs that stand in for RHAI (`rival_war_pace.rs`)
+end their wars with each other at the same measured rate as before, by an offer the other
+chair signs.
+
+## A person answers a rival's trade (2026-12-27)
+
+A leader who wants to trade opens the deal screen, and the person on the other side takes
+it, changes it or turns it down (`DiplomacyDealView.lua`).
+
+`Action::Trade` settled at once whenever the engine found that both sides gain. For two
+computer players that is their agreement, and for a person who proposes, the rival's
+answer. But a rival who proposed to a person took the luxury, the Great Work or the Open
+Borders at the engine's price without asking. Now a trade with a seat a person holds
+(`Game::human_seats`) waits among the proposals until they answer, one from each rival at a
+time. It is checked again when they accept: it must still be possible, and a computer
+player must still gain by it. What it is worth to the person is for them to say.
+
+A computer player that sits in for the person, as in Auto-play, answers by the engine's
+price as before.
+
+🟡 A person cannot change the terms of an offer and send it back.
+
+## What a deal may hold (2026-12-27)
+
+Read in the installed library (the item tests `420448`, `420c44`, `424d98`, `41ecd8` and
+the list of cities a player may offer, `41f05c`) and measured on the logged games.
+
+| | Civilization VI | CIVVIS before |
+|---|---|---|
+| First instalment of Gold a turn | with the next turn's income: 555 logged sales raised our treasury by the lump alone on the turn they closed, none by the lump and an instalment | at the signing |
+| Last instalment | on the thirtieth turn after it: of 29 sales that lapsed on time, 25 brought it on turn 30, and none came short by it | on the twenty-ninth |
+| The most a turn | the payer's net income: 1,679 of 1,691 logged instalments are within it, 77 are all of it | 4 Gold a city and a hundredth of the treasury, less upkeep |
+| Gold in hand for the first instalment | not asked: 59 of the 1,691 were larger than what the payer had left | asked |
+| A strategic resource handed over | the receiver has to be below its cap; the stock may pass it, and is cut to it once a turn (`a14530`) | the whole of it had to fit |
+| A city taken in this war | may go only to the civilization it was taken from | anybody |
+| A city with damage to its center, its Walls or its Encampment | not offered, but in a peace deal | offered |
+
+So each side counts its instalments in its own income, as the game's treasury does, and an
+income that covers one pays it from an empty treasury. One that cannot leaves the payer in
+the red like any other bill, and the receiver has it all the same 🟡: no log shows it.
+
+The old limit read zero for a large empire from about turn 100, so its quotes with a
+fraction to pay by the turn vanished, and two genes were written around that
+(`trade-quotes-pay-the-lump`, `advanced/culture_open_borders.rs`).
+
+A village's gift and the refund for a unit that can no longer be built may pass the cap
+until the next turn too: the game adds to the stock without looking at it (`a103b4`).
+
+CIVVIS also kept a city at the center of an emergency out of deals. Nothing in the two
+functions asks that, and the emergency ends when the target no longer has the city.
+
+🟡 The library lets a damaged city go back to the civilization that held it last, in any
+deal. CIVVIS remembers that only while the city is occupied.
+
 ## Joining a war that is already running (2026-12-24)
 
 `DiplomaticActions` has two agreements to fight a third civilization together:
@@ -11314,6 +11414,11 @@ from:
 A stage opens for one building that is not pillaged, or for the band's own bonus
 (`af1bac`), and the pillaged ones then count in the sum. No logged concert shows that.
 
+**A band plays in the land of a civilization at war with its owner too.** The library asks
+only for land of another major (`af1bac`). In 990 logged games 84 of our 1,102 concerts
+were played in such land and paid as elsewhere. CIVVIS refused them, except on a live board
+that had been given the game's own list of plots.
+
 **Flower Power.** The card says "All Civilizations not currently at war receive +100% of
 the Tourism from your Concerts". Its row says 50, and the game (`91de90`) adds it to what
 the host of the concert receives, if that host is at war with no other living
@@ -11585,6 +11690,29 @@ So the engine has it right. The defensible districts stop a unit, over a river t
 they stand; other districts do not, whatever `Districts.ZOC` says; and a unit's zone ends
 at a river. The 56 are mostly units seen a moment too late: the list of enemies is from
 before the step.
+
+## A unit nobody sees bends no path (2026-12-27)
+
+`game/unseen_units.rs`. The game's test for a zone of control (`aeb988`) goes over the
+enemy units beside a plot and counts one only if the mover's side sees the plot it stands
+on (`a7e050`) and, for a unit that hides, has found it out. So a move is planned as if an
+enemy in the fog were not there. The walk stops beside them once they are seen. A
+district's zone counts in the game's test whether or not anybody sees it, and here too:
+only units are left out.
+
+CIVVIS planned on the whole board. The tiles offered to a person stopped short of an enemy
+nobody had seen, which told them where it stood, and an order past it was refused as
+"unreachable". Now the page's `reachable` and `reach_steps`, and `MoveTo`, leave out the
+foreign units the seat does not see, at peace or at war, and the walk itself meets whoever
+is there. The report was issue #10766, point 7.
+
+**`MoveTo` is an order for one turn** (point 11 there). The game takes an order to a far
+tile and goes on next turn. Here that is the page's `/travel`, which walks this turn's
+stretch and is asked again; `MoveTo` to a tile further than this turn's Movement is an
+error.
+
+🟡 The computer players still read `reachable` and `path_to` off the whole board when they
+choose a move.
 
 ## The Giant Death Robot's own class, and the last level (2026-12-25)
 
@@ -12270,10 +12398,19 @@ its text says.
 
 **Travel.** Distance does not matter: the destination's best way in does, by
 `Districts.TravelTime` (Aerodrome 1, Harbor 2, Commercial Hub 3, City Center 4)
-shortened by game speed, plus a turn to settle in abroad. Over 1,246 trips the
+shortened by game speed, plus the time to settle in abroad. Over 1,246 trips the
 usual time was 3 turns to a city with none of the three (213 of 295), 2 with a
 Commercial Hub (167 of 209) or a Harbor (132 of 174), and 1 with an Aerodrome
 (326 of 417). Only Online speed was seen.
+
+Settling in abroad is the 3 `Turns` of `UNITOPERATION_SPY_TRAVEL_NEW_CITY`, under game
+speed like the journey: 1 at Online, 2 at Quick, 3 at Standard, 9 at Marathon (`ae884c`,
+2026-12-27). CIVVIS had 1 at every speed. Disguise and, in a Golden Age, Bodyguard of
+Lies carry the same modifier (`EFFECT_ADJUST_UNIT_SPY_ESTABLISH_TIME`, 100 percent) and
+take all of it off; the journey stays. CIVVIS took Disguise for a limit of one turn to
+any city and gave the dedication nothing. In 660 logged games, trips to a city with no
+district to come in by took the longer of the two usual times 8 times of 52 under the
+dedication in a Golden Age, and 494 times of 1,130 without. 🟡 Those 8 are not explained.
 
 **Siphon Funds** takes one more than the city's whole Gold a turn, for each turn the
 mission took, up to what its owner has (`be2e34`): 506 of 511 hauls divide by those
@@ -12514,7 +12651,7 @@ What is left is mostly in the reading:
 - A log that resumes a game (`-cont`) does not hold the people retired before it,
   such as Isaac Newton with 2 Science on each University.
 - Kilwa Kisiwani's 15% toward the item in production is inside the game's
-  Production figure. We apply it to the item.
+  Production figure, and in ours since 2026-12-27 (next section).
 - A district project is paid on all the Production banked that turn, what the last
   item left over included, and shows it a turn later. Solikamsk banked 20 of Holy Site
   Prayers with 14 Production and was paid 2.9, then 2.0 a turn. We pay so too
@@ -12530,6 +12667,33 @@ What is left is mostly in the reading:
   log ends. They can do nothing, and the game still charges their upkeep. We leave
   them off the board, so Hammurabi's unit upkeep reads 6 to 12 Gold low from turn
   227.
+
+## A percentage for every unit, building or district (2026-12-27)
+
+A card such as Agoge speeds the units it names: the city's Production is worked out
+first, and the percentage raises what goes into the order. A row that names *any* unit,
+building or district is different. The library keeps it on the city and adds it to the
+city's own percentages while such an order is being made (`2f8b28`), and the city's ledger
+has a line for it: "+15% towards buildings and wonders".
+
+| Row | For | |
+|---|---|---|
+| Kilwa Kisiwani, Militaristic city-states | units | 15% in its city, 15% more in all with two |
+| Kilwa Kisiwani, Industrial city-states | buildings, wonders and districts | the same |
+| City Patron Goddess | districts, in a city without a specialty district | 25% |
+| Dido | districts, in the city with the Government Plaza | 50% |
+| Mali | units | -30% |
+| Mali | buildings, not wonders (`IsWonder` false) | -30%, but in a second field that the ledger does not read, so it stays a speed |
+
+CIVVIS had only Mali's units so. The others multiplied what Amenities, Loyalty and the
+government had made of the Production: a city at -10% with Kilwa's 15% made 103.5% of its
+base where the game makes 105%, and one at +20% made 138% where the game makes 135%. Of
+116 logged city-turns with Kilwa's line and another percentage, 104 can tell the two apart
+and all 104 fit the sum. No logged game of ours has the Goddess or Dido's Plaza; they use
+the same effect (`EFFECT_ADJUST_ALL_DISTRICT_PRODUCTION_MODIFIER`) and the same field.
+
+A live board also counted Kilwa twice. It takes the city's Production from the game, where
+the 15% is in it already, and the order's speed added it again.
 
 ## What a repair costs (2026-12-26)
 
@@ -12663,6 +12827,39 @@ ruined, what decides is fallout on the district's own plot.
 🟡 Read in the library, not seen in the logs: a Wonder also waits while an enemy stands on
 the city's own district that it needs beside it (`2ab4c0`), and so does a ship in a city
 whose Harbor is its only port (`2acecc`).
+
+## Aircraft that lose their base (2026-12-27)
+
+`game/air_bases.rs`. An aircraft on patrol is listed over the plot it guards, so only those
+that stood on a base of ours are counted.
+
+| | Logged games | CIVVIS had |
+|---|---|---|
+| Where aircraft go when their base is pillaged or their city leaves | the first base with room on 64 of 70, the nearest on 19 of 70 (1,955 games) | the nearest |
+| Aircraft on an Aerodrome where an enemy fighter stands as their owner's turn begins | lost, 31 of 31, all with a free base in reach (21 of 1,980 games); without an enemy 217 of 16,699 were gone | they stayed |
+
+**The first base** is the first in the empire's own list of districts (`aed14c`): the
+capital's City Center, then the next city's. After them come Aircraft Carriers, then
+Airstrips. All must be within twice the aircraft's full Movement. CIVVIS does not keep when
+a district was laid out, so it asks every City Center in the order of the cities and then
+every Aerodrome. In the game a city founded after an Aerodrome comes behind it.
+
+**Under an enemy** they are the first thing to go in their owner's turn, before Movement
+comes back. Whoever can fight counts: tanks, robots, helicopters, a Warrior Monk. The enemy
+need not pillage. 🟡 The library (`aeece4`) and its two notices, "has been forced to
+re-base" and "was unable to re-base itself and has been destroyed", read as if those with a
+free base should get away. None did, and the logs are followed.
+
+A nuclear strike is another matter: 11 of the 13 aircraft that were lost with a pillaged
+base were in a blast that ruined a City Center. A blast kills them here too.
+
+🟡 Read in the library, not seen in the logs:
+
+- A base with an enemy fighter on it takes no aircraft, and a ruined City Center none
+  either (`bd5ab8`, `aed6ec`). CIVVIS gave the ruined center its one slot. No logged
+  aircraft was ever based on one.
+- A Fort, Airstrip, Roman Fort or Pā outside all borders goes to the enemy who stands on it
+  as its owner's turn begins (`aea010`). In CIVVIS it stayed with whoever built it.
 
 ## What a finished build leaves over (2026-12-24)
 

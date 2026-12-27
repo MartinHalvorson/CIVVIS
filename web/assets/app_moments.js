@@ -177,6 +177,37 @@ function targetWords(pos) {
   return unit ? `${(state.players[unit.owner] || {}).civ || ""} ${titleCase(unit.type)}`.trim()
     : titleCase(tile?.wonder || tile?.district || tile?.improvement || tile?.terrain || "tile");
 }
+// The Grievances each kind of war gives whoever it is declared on (src/game.rs,
+// `casus_belli_profile`; src/game/actions.rs, `add_war_grievances`).
+const WAR_GRIEVANCES = {surprise_war: 150, formal_war: 100, territorial_war: 75, holy_war: 50, colonial_war: 50,
+  retribution_war: 50, ideological_war: 50, golden_age_war: 25, reconquest_war: 0, protectorate_war: 0, liberation_war: 0};
+// Cyrus answers for a surprise war as for a Formal War.
+const surpriseGrievances = () => state.players[0]?.leader === "Cyrus" ? WAR_GRIEVANCES.formal_war : WAR_GRIEVANCES.surprise_war;
+function warWords(kind, target) {
+  if (target.is_minor) {
+    const suzerain = target.suzerain ? state.players[target.suzerain]?.civ : "";
+    return "A surprise war. " + (suzerain
+      ? `Its Suzerain (${suzerain}) gains 100 Grievances against you, and every other civilization with an Envoy there 50`
+      : "Every civilization with an Envoy there gains 50 Grievances against you");
+  }
+  const surprise = surpriseGrievances();
+  if (kind === "surprise_war") return `A surprise war. They gain ${surprise} Grievances against you, ` +
+    "their allies up to half of that and their friends up to a quarter";
+  const cost = WAR_GRIEVANCES[kind];
+  return cost === undefined ? "A war with a cause"
+    : `${cost ? `They gain ${cost} Grievances against you` : "Gives them no Grievances against you"}. A surprise war gives them ${surprise}`;
+}
+function denounceWords() {
+  const wait = {epic: 10, marathon: 15}[state.game_speed] || 5;
+  return `They gain 25 Grievances against you. From ${wait} turns later you may declare a Formal War on them, ` +
+    `which gives them ${WAR_GRIEVANCES.formal_war} Grievances; a surprise war gives ${surpriseGrievances()}`;
+}
+// What a deal trades, where the id is a kind of Great Work.
+function workKindWords(kind, amount = 1) {
+  const s = amount === 1 ? "" : "s";
+  return {writing: `Great Work${s} of Writing`, art: `Great Work${s} of Art`, religious_art: `Great Work${s} of Religious Art`,
+    music: `Great Work${s} of Music`, artifact: `Artifact${s}`, relic: `Relic${s}`}[kind] || titleCase(kind);
+}
 // The turns a technology or civic takes from here, with its Eureka or
 // Inspiration and any earlier work on it already paid.
 const studyBanked = (tree, name) => Number(state.me?.banked_study?.[tree]?.[name]) || 0;
@@ -760,7 +791,7 @@ function congressBallots() {
     const side = letter => {
       const vote = votes.find(other => other.choice === `${letter}:${plain ? letter === "A" ? "support" : "oppose" : target}`);
       return button(vote, plain ? letter === "A"
-        ? `<b>Support</b> It goes ahead if this side wins${request?.target === (state.me || {}).id ? "" : ", and you take part"}.`
+        ? `<b>Support</b> ${escapeAttr(supportWords(id, request))}`
         : "<b>Oppose</b> It does not go ahead if this side wins."
         : `<b>${letter}</b> ${escapeAttr(congressWords(id, letter, target))}`);
     };
@@ -790,13 +821,13 @@ const SPY_MISSIONS = {
   gain_sources: "Makes your later missions in this city likelier to succeed, for a time.",
   listening_post: "Shows you more of what this player is doing while it runs.",
   counterspy: "Guards this district and the ones beside it from enemy Spies.",
-  fabricate_scandal: "The rival with the most Envoys here loses 2, and 1 more for each level above the first.",
+  fabricate_scandal: "The rival with the most Envoys here loses 3, and 1 more for each level above the first.",
   siphon_funds: "Steals the Gold this city earns while the mission runs.",
   steal_tech_boost: "Takes a Eureka for a technology they have and you do not.",
   great_work_heist: "Steals a Great Work from this city.",
   sabotage_production: "Pillages every building in the Industrial Zone.",
   recruit_partisans: "Rebels appear around this city and attack it.",
-  foment_unrest: "This city loses 15 Loyalty, and 5 more for each level above the first.",
+  foment_unrest: "This city loses 20 Loyalty, and 5 more for each level above the first.",
   neutralize_governor: "Its Governor has to leave and cannot serve for a few turns.",
   disrupt_rocketry: "Pillages the Spaceport.",
   breach_dam: "Pillages the Dam and floods the river below it.",
@@ -819,6 +850,23 @@ function pediaSpeedNote(entry) {
   const percent = gameSpeedPercent();
   if (percent === 100 || !state || !entry.facts.some(([label, value]) => label === "Cost" && /\d/.test(value))) return "";
   return `<div class="pedia-note">Costs are for Standard speed. This game runs at ${titleCase(state.game_speed)} speed, where they are ${percent}% of that.</div>`;
+}
+
+// Who a city-state follows, and the number of Envoys there is to beat.
+function suzerainWords(player, short = false) {
+  const most = player.rival_envoys || 0;
+  if (player.suzerain === 0) return `${short ? "you" : "You are its Suzerain"}${most ? ` · the next has ${most}` : ""}`;
+  if (player.suzerain === null || player.suzerain === undefined)
+    return `${short ? "none" : "No Suzerain"}${most ? ` · the most anyone else has is ${most}` : ""}`;
+  return `${short ? "" : "Suzerain: "}${(state.players[player.suzerain] || {}).civ || "another"}${most ? `, with ${most}` : ""}`;
+}
+// What a Trade Route pays the city it starts from, running or on offer.
+function routeYields(route) {
+  return Object.entries(route.yields || {}).filter(([, much]) => much > 0);
+}
+function routePays(route, home) {
+  const pays = routeYields(route).map(([kind, much]) => `+${Math.round(much * 10) / 10} ${titleCase(kind)}`);
+  return pays.length ? `Pays ${home} ${pays.join(", ")} a turn. ` : "";
 }
 
 // What a city-state brings at 1, 3 and 6 Envoys and to its Suzerain, in the
@@ -1049,12 +1097,30 @@ function spyPosts(assign) {
         .map(([name, action]) => empireAct(action, escapeAttr(name), "", `Post this Spy to ${name}`))]);
 }
 
+// "Japan, America and Khmer".
+function listInWords(names) {
+  return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+// A team wins together, and the server counts three of the six victories for
+// the whole of it: the rivals it has converted, the capitals and the score.
+function onTeam(player) {
+  return Number.isInteger(player?.team);
+}
+function teamOf(player) {
+  return onTeam(player) ? state.players
+    .filter(other => other.id !== player.id && other.team === player.team && other.met !== false)
+    .map(other => other.civ) : [];
+}
+function trackLabel(track, player) {
+  return track.id === "score" && onTeam(player) ? "Team score" : track.label;
+}
+
 // "Mapuche and 2 city-states": the city-states stand further down the screen.
 function enemiesInWords(enemies) {
   const minor = enemies.filter(player => player.is_minor);
   const said = enemies.filter(player => !player.is_minor).map(player => player.civ);
   if (minor.length) said.push(minor.length === 1 ? minor[0].civ : `${minor.length} city-states`);
-  return said.length > 1 ? `${said.slice(0, -1).join(", ")} and ${said[said.length - 1]}` : said[0];
+  return listInWords(said);
 }
 
 // A leader's tag on the ribbon: the two letters of `fdMonogram`, or as many as

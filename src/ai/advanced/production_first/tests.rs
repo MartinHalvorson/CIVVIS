@@ -552,6 +552,66 @@ fn prodmaxxer_plays_for_a_victory_beside_its_industry() {
     assert_eq!(gene.victory_target, None);
 }
 
+/// ProdMaxxer on `turn` of an Online duel at `rung`, once it has named a victory.
+fn maxxer_in_a_duel(g: &mut Game, turn: u32) -> AdvancedAi {
+    g.turn = turn;
+    let mut ai = AdvancedAi::new();
+    ai.enable_adaptive_early_victory();
+    ai.play_industry_first();
+    ai.choose_early_victory(g, 0);
+    ai.production_first_names_its_victory(g, 0);
+    ai
+}
+
+fn duel(rung: &str, religion: bool) -> Game {
+    let mut g = Game::new_full(2, 44, 26, 11, 250, 0, false);
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.difficulty = rung.to_string();
+    g.victory_conditions.religious = religion;
+    g
+}
+
+/// In a duel ProdMaxxer names the victory that decides it on turn 75, and its
+/// industry goes on beside it: before turn 120 as the rest of the opening, and
+/// after it in the queues and the citizens.
+#[test]
+fn in_a_duel_the_plan_names_its_victory_at_turn_75_and_keeps_the_industry() {
+    for (religion, lane) in [
+        (true, VictoryTarget::Diplomacy),
+        (false, VictoryTarget::Culture),
+    ] {
+        let mut g = duel("prince", religion);
+        assert_eq!(maxxer_in_a_duel(&mut g, 74).victory_target, None);
+        let ai = maxxer_in_a_duel(&mut g, 75);
+        assert_eq!(ai.victory_target, Some(lane));
+        assert!(ai.production_first_open(&g), "{lane:?}: still the opening");
+        assert_eq!(ai.production_first_learning(&g, 0), Some(returns::LEARNING));
+        for turn in [120, 240] {
+            g.turn = turn;
+            assert!(!ai.production_first_open(&g));
+            assert_eq!(ai.production_first_learning(&g, 0), Some(LATE_LEARNING));
+            assert!(
+                ai.industry_outlives_the_opening(&g, 0),
+                "{lane:?}: the lean stays"
+            );
+        }
+    }
+}
+
+/// In other duels it still names Science when the opening closes: on a live board,
+/// and above Prince with Religion open.
+#[test]
+fn in_other_duels_the_plan_still_names_science_late() {
+    let mut live = duel("prince", true);
+    live.host_observed = std::sync::Arc::new([(0, 0)].into());
+    for mut g in [live, duel("king", true)] {
+        assert_eq!(maxxer_in_a_duel(&mut g, 75).victory_target, None);
+        let late = maxxer_in_a_duel(&mut g, 120);
+        assert_eq!(late.victory_target, Some(VictoryTarget::Science));
+        assert!(!late.industry_outlives_the_opening(&g, 0));
+    }
+}
+
 /// A seat assigned Diplomacy plays as if the rule were off; one that chose
 /// Diplomacy for itself, or was assigned another lane, keeps the opening.
 #[test]

@@ -66,6 +66,16 @@ def _literal(data: bytes) -> str:
                    for b, following in pairwise(data + b"\0"))
 
 
+def _quoted(data: bytes) -> str:
+    """JSON needs far fewer escapes inside single quotes than double quotes."""
+    text = _literal(data)
+    if data.count(b'"') > data.count(b"'"):
+        # Every double quote has exactly one added backslash. Any preceding
+        # literal backslashes already have their own escapes.
+        return "'" + text.replace(r'\"', '"').replace("'", r"\'") + "'"
+    return '"' + text + '"'
+
+
 # The initialized heap contains long stretches of zeroes and ones, and many
 # little-endian words holding small numbers. Give each a printable two-byte
 # spelling. A literal tilde has its own entry so even a string of codes is
@@ -99,7 +109,7 @@ def _image(m: Module):
                 batch.clear()
                 previous = size = 0
             if plain:
-                yield f'M.init({pos+i},"{_literal(piece)}")\n'
+                yield f"M.init({pos+i},{_quoted(piece)})\n"
                 continue
             if not ready:
                 entries = ",".join(f'["{_literal(code[1:])}"]="{_literal(block)}"'
@@ -114,7 +124,7 @@ end
 end
 """)
                 ready = True
-            entry = f'{pos+i-previous},"{_literal(packed)}"'
+            entry = f"{pos+i-previous},{_quoted(packed)}"
             batch.append(entry)
             size += len(entry) + 1
             previous = pos + i

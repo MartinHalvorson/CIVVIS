@@ -42,6 +42,7 @@ use std::sync::Arc;
 
 use serde::Deserialize;
 
+mod air_deployment;
 mod air_fog_targets;
 mod band_closed_hosts;
 mod band_concert_history;
@@ -82,8 +83,10 @@ mod native_city_rules;
 mod odd_rows;
 mod plot_index;
 mod previewed_cards;
+mod products;
 pub use great_people_used::UsedGreatPeople;
 pub use native_builder_denials::BuilderWorkVerb;
+pub use products::product_resource;
 mod policy_windows;
 pub use policy_windows::StatePolicyChange;
 pub mod input_capture;
@@ -1005,6 +1008,7 @@ struct EventsRead {
     deaths: host_deaths::Kept,
     people: Option<great_people_used::Kept>,
     climate: climate_history::Kept,
+    previews: previewed_cards::Kept,
     prizes: Option<competition_prizes::Kept>,
     dedications: dedication_history::Kept,
     /// The tile reader must validate the selected state even though it only
@@ -1111,6 +1115,7 @@ pub fn append_embedded_events(path: &std::path::Path, lines: &str, reset: bool) 
                 deaths: Default::default(),
                 people: None,
                 climate: Default::default(),
+                previews: Default::default(),
                 prizes: None,
                 dedications: Default::default(),
                 requested_state: None,
@@ -1237,6 +1242,7 @@ fn read_events_uncaptured(path: &std::path::Path) -> std::io::Result<std::rc::Rc
             deaths: Default::default(),
             people: None,
             climate: Default::default(),
+            previews: Default::default(),
             prizes: None,
             dedications: Default::default(),
             requested_state: None,
@@ -1848,6 +1854,7 @@ struct NativeBaseKey {
     seed: u64,
     city_states: usize,
     base_ruleset: BaseRuleset,
+    walled: bool,
 }
 
 thread_local! {
@@ -1869,7 +1876,8 @@ pub(crate) fn native_base_game(
     seed: u64,
     city_states: usize,
 ) -> crate::game::Game {
-    native_base_game_with_rules(players, width, height, seed, city_states, BaseRuleset::Civ6)
+    let civ6 = BaseRuleset::Civ6;
+    native_base_game_with_rules(players, width, height, seed, city_states, civ6, false)
 }
 
 fn native_base_game_with_rules(
@@ -1879,6 +1887,7 @@ fn native_base_game_with_rules(
     seed: u64,
     city_states: usize,
     base_ruleset: BaseRuleset,
+    walled: bool,
 ) -> crate::game::Game {
     let key = NativeBaseKey {
         players: players.max(2),
@@ -1887,6 +1896,7 @@ fn native_base_game_with_rules(
         seed,
         city_states,
         base_ruleset,
+        walled,
     };
     NATIVE_BASE_GAME.with(|cached| {
         let mut cached = cached.borrow_mut();
@@ -1924,6 +1934,9 @@ fn native_base_game_with_rules(
         game.rng = crate::rng::Rng::new(key.seed).with_mean_blows();
         // The host holds the competitions.
         game.native_competitions = false;
+        if key.walled {
+            game.map = game.map.walled();
+        }
         let result = game.clone_for_native_rebuild();
         *cached = Some((key, game));
         result
@@ -1965,17 +1978,7 @@ fn rebuild_game_with_city_states(
     seed: u64,
     city_states: usize,
 ) -> crate::game::Game {
-    rebuild_game_with_rules(snapshot, players, seed, city_states, BaseRuleset::Civ6)
-}
-
-fn rebuild_game_with_rules(
-    snapshot: &Snapshot,
-    players: usize,
-    seed: u64,
-    city_states: usize,
-    base_ruleset: BaseRuleset,
-) -> crate::game::Game {
-    let mut game = rebuild_ground(snapshot, players, seed, city_states, base_ruleset);
+    let mut game = rebuild_ground(snapshot, players, seed, city_states, &Seat::default());
     apply_tile_memory(&mut game, snapshot);
     game
 }
@@ -1986,7 +1989,7 @@ fn rebuild_ground(
     players: usize,
     seed: u64,
     city_states: usize,
-    base_ruleset: BaseRuleset,
+    seat: &Seat,
 ) -> crate::game::Game {
     let mut game = native_base_game_with_rules(
         players,
@@ -1994,7 +1997,8 @@ fn rebuild_ground(
         snapshot.height,
         seed,
         city_states,
-        base_ruleset,
+        seat.base_ruleset(),
+        seat.walled,
     );
     // The embedded template is blank, see `Game::empty_mirror`.
     let blank = cfg!(all(target_arch = "wasm32", feature = "embedded-orders"));
@@ -2870,6 +2874,11 @@ pub struct Seat {
     pub start_era: Option<String>,
     #[serde(default)]
     pub map: String,
+    /// The map ends in the east and in the west (`Map.IsWrapX`), as on Inland Sea,
+    /// Tilted Axis and the maps of Europe, East Asia and the Mediterranean. Every
+    /// other one closes on itself, and so does one whose export does not say.
+    #[serde(default)]
+    pub walled: bool,
     #[serde(default)]
     pub size: String,
     /// Optional game modes the running host reports as enabled. Older
@@ -2922,6 +2931,18 @@ pub struct Seat {
     /// Supports an explicit transfer of an idle plot between our cities.
     #[serde(default)]
     pub plot_swap: bool,
+}
+
+impl Seat {
+    /// The width at which the way east comes round again, for [`crate::hex::wdistance`]
+    /// over the host's own plots: the map's, or never on a map that ends there.
+    pub fn lap(&self, width: i32) -> i32 {
+        if self.walled {
+            i32::MAX
+        } else {
+            width
+        }
+    }
 }
 
 /// See [`Seat::victories`]. Each checkbox is independently optional so one
@@ -3392,6 +3413,7 @@ const UNIT_KEYS: &[&str] = &[
     "spy_mission_targets",
     "spy_city",
     "concert_plots",
+    "patrol_plots",
 ];
 
 const PUBLIC_STATS_KEYS: &[&str] = &[
@@ -3594,7 +3616,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         // (`CivvisLedger.momentCensus`, 2026-11-13). Read by the analysis
         // tools; the mirror does not consume it.
         "historic_moments",
-        "golden_age_threshold", "world_era", "era_countdown", "dark_age", "golden_age",
+        "golden_age_threshold", "world_era", "played_on", "era_countdown", "dark_age", "golden_age",
         "heroic_golden_age", "dedications", "dedication_choices", "resolutions",
         "attitude_rules",
         "congress_turns_left",
@@ -5677,6 +5699,7 @@ fn record_host_unit_facts(game: &mut crate::game::Game, uid: u32, unit: &StateUn
     }
     let finite = |value: Option<f64>| value.filter(|value| value.is_finite());
     let exported = unit.concert_plots.is_some()
+        || unit.patrol_plots.is_some()
         || (unit.kind == "UNIT_ROCK_BAND" && unit.rock_band_level.is_some())
         || unit.upgrade_to.is_some()
         || unit.upgrade_cost.is_some()
@@ -5794,10 +5817,12 @@ fn record_host_unit_facts(game: &mut crate::game::Game, uid: u32, unit: &StateUn
                 live.kind,
             )
         });
+    let fighter_deployment = air_deployment::observe(game, uid, unit);
     Arc::make_mut(&mut game.host_unit_facts).insert(
         uid,
         crate::game::HostUnitFacts {
             civ6_id: Some(unit.id),
+            fighter_deployment,
             concert_plots: unit.concert_plots.as_ref().map(|plots| {
                 plots
                     .iter()
@@ -6774,6 +6799,10 @@ fn civvis_production_item(
             wonder: crate::name::Name::new(&name),
             pos: centre.unwrap_or((0, 0)),
         });
+    }
+    if let Some(resource) = civ6.strip_prefix("PROJECT_CREATE_CORPORATION_PRODUCT_") {
+        let product = products::luxury(rules, resource)?;
+        return Some(crate::game::Item::Product { product });
     }
     // Firaxis's repeatable district grants use implementation names while
     // CIVVIS keeps their player-facing names. The outbound bridge already
@@ -8064,6 +8093,19 @@ fn step_max_turns(ctx: &mut HostStepCtx<'_>) {
     //
     // The sync never rewrites it: the horizon is the reconstruction's answer.
     ctx.game.max_turns = ctx.max_turns;
+    // "One more turn" has no end at all. The winner of a Domination victory still
+    // holds every original Capital, so the first unit lost on this board would crown
+    // it again and refuse the rest of the turn's orders ("game over"). Nobody asks
+    // the board who won: `Indefinite` refuses every crown.
+    if ctx.state.played_on == Some(true) {
+        ctx.game.decided = Some(crate::game::Decided {
+            winner: 0,
+            victory_type: String::new(),
+            mercy_lanes: Vec::new(),
+            turn: ctx.state.turn,
+            mode: crate::game::PlayOnMode::Indefinite,
+        });
+    }
 }
 
 fn step_host_gold(ctx: &mut HostStepCtx<'_>) {
@@ -8496,7 +8538,7 @@ pub fn rebuild_from_state(
                 .filter(|minor| minor.is_city_state())
                 .count(),
         ),
-        state.seat.base_ruleset(),
+        &state.seat,
     );
     // Keep the generated minor player slots, but none of their generated cities
     // or territory describes the Firaxis world being mirrored.
@@ -11166,6 +11208,9 @@ mod improvement_owner_tests;
 
 #[cfg(test)]
 mod native_base_game_tests;
+
+#[cfg(test)]
+mod walled_map_tests;
 
 #[cfg(test)]
 mod native_strike_scan_tests;
