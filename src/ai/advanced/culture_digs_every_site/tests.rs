@@ -312,3 +312,96 @@ fn victory_planning_culture_seat_digs_every_site_while_legacy_stays_off() {
     assert!(!legacy_culture.dig_every_site_active(&legacy_g));
     assert_eq!(legacy_culture.dig_museums_wanted(&legacy_g, 0), 0);
 }
+
+#[test]
+fn planning_dig_archaeologist_defers_to_near_done_and_pillaged_repair_with_frozen_parity() {
+    let (mut ai, mut g, cities) = fixture(true);
+    bury(&mut g, &cities, 2);
+    let cid = cities[0];
+    ai.enable_near_done_work_finishes();
+    ai.enable_pillaged_districts_repair_first();
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Culture,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 4,
+        assessed_turn: g.turn,
+    };
+
+    // Case 1: near-done invested head in the Museum city.
+    let sewer = Item::Building {
+        building: crate::name!("sewer"),
+    };
+    assert!(g.can_produce(0, cid, &sewer));
+    let prod = g.city_yields(cid).production.max(1.0);
+    let cost = g.item_cost_for_city(0, cid, &sewer);
+    assert!(
+        cost > prod * 1.5 + 1.0,
+        "fixture: sewer must take more than 1.5 turns from zero"
+    );
+    let mut g_near = g.clone();
+    {
+        let city = g_near.cities.get_mut(&cid).unwrap();
+        city.queue = vec![sewer.clone()];
+        city.production = cost - prod * 1.5;
+    }
+    assert!(ai.near_done_head_holds(&g_near, 0, cid, &plan, &sewer));
+    assert!(AdvancedAi::culture_theater_may_defer(
+        &g_near, 0, cid, &sewer, false
+    ));
+
+    let mut live_near = g_near.clone();
+    ai.claim_dig_archaeologist(&mut live_near, 0, &plan);
+    assert_eq!(
+        live_near.cities[&cid].queue.first(),
+        Some(&sewer),
+        "planning Culture seat must let a near-done head finish before claiming an Archaeologist"
+    );
+
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    let mut frozen_near = g_near;
+    frozen.claim_dig_archaeologist(&mut frozen_near, 0, &plan);
+    assert_eq!(
+        frozen_near.cities[&cid].queue.first(),
+        Some(&digger()),
+        "frozen rival chair preserves pre-fix Archaeologist claim"
+    );
+
+    // Case 2: ready pillaged district repair in the Museum city.
+    let campus_pos = g.cities[&cid]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|pos| *pos != g.cities[&cid].pos && g.map.tiles[pos].district.is_none())
+        .expect("free tile for pillaged campus");
+    let mut g_pillaged = g;
+    {
+        let tile = g_pillaged.map.tiles.get_mut(&campus_pos).unwrap();
+        tile.district = Some(crate::name!("campus"));
+        tile.pillaged = true;
+        g_pillaged
+            .cities
+            .get_mut(&cid)
+            .unwrap()
+            .districts
+            .insert(crate::name!("campus"), campus_pos);
+    }
+    assert!(ai.pillaged_repair_item(&g_pillaged, 0, cid).is_some());
+
+    let mut live_pillaged = g_pillaged.clone();
+    ai.claim_dig_archaeologist(&mut live_pillaged, 0, &plan);
+    assert!(
+        live_pillaged.cities[&cid].queue.is_empty(),
+        "planning Culture seat must defer Archaeologist claim to a ready pillaged repair"
+    );
+
+    let mut frozen_pillaged = g_pillaged;
+    frozen.claim_dig_archaeologist(&mut frozen_pillaged, 0, &plan);
+    assert_eq!(
+        frozen_pillaged.cities[&cid].queue.first(),
+        Some(&digger()),
+        "frozen rival chair preserves pre-fix Archaeologist claim ahead of pillaged repair"
+    );
+}
