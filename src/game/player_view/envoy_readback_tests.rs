@@ -118,6 +118,34 @@ fn an_unmet_city_states_delegation_is_not_disclosed() {
     assert!(view.players[1].governor_roster.is_empty());
 }
 
+/// Religious Unity brings its founder an Envoy at a city-state he never met.
+#[test]
+fn an_envoy_at_an_unmet_city_state_pays_by_its_type() {
+    let (mut game, minor, _) = rival_amani_fixture();
+    game.players[1].governor_roster.clear();
+    game.players[1].envoys.clear();
+    game.players[0].envoys.clear();
+    game.players[0].met.remove(&minor);
+    let roster = &game.rules.city_states.roster;
+    let pays_faith = roster.iter().find(|state| state.kind == "religious");
+    let name = pays_faith.unwrap().name.clone();
+    game.players[minor].civ = name.clone();
+    let settler = (game.player_unit_ids(0).into_iter())
+        .find(|unit| game.units[unit].kind == "settler")
+        .unwrap();
+    let capital = game.found_city_for(0, game.units[&settler].pos, None);
+    let before = game.player_decision_view(0);
+    assert_ne!(before.players[minor].civ, name);
+    let faith = before.city_yields(capital).faith;
+    game.players[0].envoys = vec![(minor, 1)];
+    let after = game.player_decision_view(0);
+    assert!(!after.has_met(0, minor));
+    assert_eq!(after.players[minor].civ, name);
+    let paid = after.city_yields(capital);
+    assert!(paid.faith > faith);
+    assert_eq!(paid, game.city_yields(capital));
+}
+
 #[test]
 fn public_effective_totals_survive_repeated_observation_without_inflation() {
     let (game, minor, _) = rival_amani_fixture();

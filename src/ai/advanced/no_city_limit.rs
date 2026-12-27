@@ -342,6 +342,7 @@ impl AdvancedAi {
             || self.base.barb
             || cities.is_empty()
             || self.rival_city_pace.is_some()
+            || self.rival_city_cap.is_some()
             || self.seat_city_pace
         {
             self.no_city_limit_target.set(noted);

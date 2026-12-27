@@ -720,3 +720,58 @@ fn granary_skips_held_spaceport_and_keeps_frozen_parity() {
         "frozen rival preserves pre-fix Granary claim"
     );
 }
+
+#[test]
+fn granary_skips_first_campus_reclaim_and_keeps_frozen_parity() {
+    let Some((mut g, capital, granary)) = bound_capital(1) else {
+        return;
+    };
+    g.players[0].techs.insert(crate::name!("writing"));
+    g.cities.get_mut(&capital).unwrap().pop = g.cities[&capital].pop.max(4);
+    g.cities
+        .get_mut(&capital)
+        .unwrap()
+        .production_progress
+        .clear();
+    std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+        capital,
+        crate::rules::Yields {
+            production: 10.0,
+            ..Default::default()
+        },
+    );
+    g.board_written();
+    let warrior = unit("warrior");
+    queue(&mut g, capital, warrior.clone());
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_granary_claims_the_bound_queue();
+    ai.enable_science_campus_and_library_pass_the_claims();
+    let plan = ai.assess(&g, 0);
+    assert!(
+        ai.bound_granary_item(&g, 0, capital, &plan).is_some(),
+        "fixture: housing-bound capital is eligible for a Granary"
+    );
+    assert!(
+        ai.campus_and_library_will_reclaim(&g, 0, capital, &plan, &granary),
+        "fixture: first Campus will immediately overwrite the Granary"
+    );
+
+    let mut live = g.clone();
+    ai.claim_bound_granaries(&mut live, 0, &plan);
+    assert_eq!(
+        head(&live, capital),
+        Some(warrior),
+        "planning seat skips writing Granary right before campus-and-library-before-the-claims overwrites it"
+    );
+
+    let mut frozen_ai = ai;
+    frozen_ai.set_rival_rules_frozen();
+    let mut frozen = g;
+    frozen_ai.claim_bound_granaries(&mut frozen, 0, &plan);
+    assert_eq!(
+        head(&frozen, capital),
+        Some(granary),
+        "frozen rival preserves pre-fix Granary claim"
+    );
+}

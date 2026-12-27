@@ -46,6 +46,7 @@ impl Game {
         let citizens = city.pop.max(1);
         let past_half = f64::from(citizens % 2) * (rest + own) / f64::from(citizens);
         let added = (rest + past_half + 1.0) * f64::from(times);
+        let before = self.religions_of(&[cid]);
         *self
             .cities
             .get_mut(&cid)
@@ -53,6 +54,7 @@ impl Game {
             .pressure
             .entry(religion.to_string())
             .or_insert(0.0) += added;
+        self.cities_turned(&before);
     }
 
     /// A city that passes to `owner` with a Conquistador beside it takes the religion
@@ -77,6 +79,11 @@ impl Game {
     /// `owner`'s Culture Bomb took land from the cities of `losers`.
     pub(super) fn culture_bomb_converts(&mut self, owner: usize, losers: &BTreeSet<u32>) {
         if losers.is_empty() || !self.led_by_default(owner, "Poland", "LEADER_JADWIGA") {
+            return;
+        }
+        // The faith is the one most of Poland's cities follow, but the game first asks
+        // that Jadwiga has founded one of her own (`0xae0158`).
+        if self.players[owner].religion.is_none() {
             return;
         }
         let Some(religion) = self.majority_religion_of(owner).map(str::to_string) else {

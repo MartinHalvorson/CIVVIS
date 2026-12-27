@@ -376,6 +376,10 @@ The games are not identical, so the speed reading carries the spread of game
 length. The split games were judged by a rule fixed before they ran: no loss
 in win rate or score share.
 
+These numbers include something nobody meant: the first frame of the **next** turn
+kept the queues too, since the mark stayed after a turn's last frame. The live
+seat plans every first look in full, so since 2026-12-27 a simulated seat does.
+
 An earlier version kept the purchases too and planned only the units. It lost
 2.4% of score (z -2.6 over 892 split games). Each purchase pass buys one thing
 and returns, so a seat makes its second and third purchase of a turn in the
