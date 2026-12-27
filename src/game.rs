@@ -525,6 +525,7 @@ pub(crate) use query_tables::QueryTables;
 use query_tables::NEXT_CITY;
 
 mod actions;
+mod air_combat;
 mod airborne;
 use actions::Currency;
 /// The percentages that speed what a city builds. See `game/build_speed.rs`.
@@ -1384,18 +1385,34 @@ const BARBARIAN_CAMP_MINIMUM_DISTANCE_CITY: i32 = 4;
 /// within seven tiles of another. The nearest two stand eight apart.
 const BARBARIAN_CAMP_MINIMUM_DISTANCE_ANOTHER_CAMP: i32 = 7;
 
-/// Combat Strength a unit loses to its wounds: a tenth of a point for each hit
-/// point lost. The host's preview prints the whole number (0 at 95, 1 at 94 and
-/// at 85, 2 at 84) and strikes with the fraction: over 2,120 live previews the
-/// damage it names is this formula's to the point in 93%, and in 83% with the
-/// printed number (`docs/FIDELITY.md`, "The host's blow").
+/// Combat Strength a unit loses to its wounds: `WOUNDED_DAMAGE_MULTIPLIER`, 10,
+/// times the share of its health that is gone. The game reckons in 256ths and
+/// cuts the share to one before it multiplies, so 5 hit points lost cost 120/256
+/// and not half a point. Its preview prints the whole number (0 at 95, 1 at 94
+/// and at 85, 2 at 84) and the blow has the fraction (`docs/FIDELITY.md`, "The
+/// host's blow").
 #[inline]
 pub fn wounded_penalty(hp: i32) -> f64 {
-    f64::from(100 - hp.clamp(0, 100)) / 10.0
+    wounds_cost(100 - hp.clamp(0, 100))
+}
+
+/// [`wounded_penalty`] for so many hit points lost, which for an aircraft that is
+/// not coming back may be more than it had.
+#[inline]
+pub(crate) fn wounds_cost(lost: i32) -> f64 {
+    f64::from(10 * (lost.max(0) * 256 / 100)) / 256.0
 }
 
 pub fn effective_strength(base: f64, hp: i32) -> f64 {
-    (base - wounded_penalty(hp)).max(0.0)
+    strength_in_a_blow(base, hp).max(0.0)
+}
+
+/// [`effective_strength`] as a blow is struck with it: below zero where the
+/// wounds take more than there is. The preview prints 0 for such a unit and
+/// strikes it as the weaker one it is.
+#[inline]
+pub fn strength_in_a_blow(base: f64, hp: i32) -> f64 {
+    base - wounded_penalty(hp)
 }
 
 /// What the stock host rolls for a blow between equals: a whole number, each of
@@ -1416,14 +1433,26 @@ pub const BLOW_MEAN: f64 = 29.5;
 /// The lowest and the highest blow as shares of the mean one.
 pub const BLOW_LOW_SHARE: f64 = BLOW_LOW / BLOW_MEAN;
 pub const BLOW_HIGH_SHARE: f64 = BLOW_HIGH / BLOW_MEAN;
-/// The natural logarithm of 1.04: a point of strength is 4% more damage,
-/// compounding (shipped `COMBAT_POWER_SCALING` 0.04).
-const LN_BLOW_STEP: f64 = 0.039_220_713_153_281_33;
+/// The shipped `COMBAT_POWER_SCALING`, 0.04, as the game holds it: 10 of 256.
+const BLOW_STEP: f64 = 10.0;
+/// More than any blow can take.
+const PAST_ANY_HEALTH: f64 = 100.0;
 
-/// How much harder than an even blow one lands at these strengths.
+/// How much harder than an even blow one lands at these strengths: `e` to the
+/// power of 0.04 for each point between them, reckoned in 256ths and cut to one
+/// at each step. A side with a strength of exactly 0 is not reckoned with at
+/// all: struck, it takes all a blow can take, and its own blow the least one can.
 #[inline]
 pub fn blow_scale(att: f64, def: f64) -> f64 {
-    crate::math::exp((att - def) * LN_BLOW_STEP)
+    if def == 0.0 {
+        return PAST_ANY_HEALTH;
+    }
+    if att == 0.0 {
+        return 0.0;
+    }
+    // What a sum of strengths loses to binary fractions is far below a 256th.
+    let apart = ((att - def) * 256.0 + 1e-6).floor();
+    crate::math::exp((apart * BLOW_STEP / 256.0).floor() / 256.0)
 }
 
 /// The mean blow, before any rounding or clamp.
@@ -1490,6 +1519,14 @@ pub const MILITARY_TREASURY_SHARE: f64 = 0.0835;
 pub fn damage_to_city(att: f64, def: f64, parameters: &Parameters, rng: &mut Rng) -> i32 {
     let d = blow_scale(att, def) * blow_roll(parameters, rng);
     (d.round() as i32).clamp(1, CITY_BLOW_CAP)
+}
+
+/// One blow on a city, as the two rolls it takes: one for the city behind the
+/// walls, one for the walls. The shipped library rolls each for itself
+/// (`370efc`), and 330 of 420 logged siege blows could not be one roll.
+pub fn blow_on_a_city(att: f64, def: f64, parameters: &Parameters, rng: &mut Rng) -> (i32, i32) {
+    let city = damage_to_city(att, def, parameters, rng);
+    (city, damage_to_city(att, def, parameters, rng))
 }
 
 /// [`damage`] with its roll taken at its mean: the blow a
@@ -13800,13 +13837,15 @@ impl Game {
             .is_some_and(|tile| tile.fallout_until > self.turn)
     }
 
-    /// Stock Gold price of a plot whose ring base is `base` (50 through ring
-    /// two, 75 in ring three). Civ VI uses the farther-advanced research tree,
+    /// Stock Gold price of a plot `ring` tiles from its city: 25 a ring
+    /// (`2e4fec`). Civ VI uses the farther-advanced research tree,
     /// truncates it to a whole percent, applies its 1x-5x progression, scales
     /// for game speed, rounds down to 5 Gold, and only then applies Land
-    /// Surveyors/Expropriation. That order is observable on Marathon, where a
-    /// 20% discount leaves prices divisible by four rather than five.
-    pub fn tile_purchase_cost(&self, pid: usize, base: f64) -> f64 {
+    /// Surveyors/Expropriation, down to a whole number. That order is
+    /// observable on Marathon, where a 20% discount leaves prices divisible by
+    /// four rather than five.
+    pub fn tile_purchase_cost(&self, pid: usize, ring: i32) -> f64 {
+        let base = f64::from(25 * ring);
         let progressed = base * (1.0 + 4.0 * self.game_progress_ratio(pid));
         let speed_scaled = self.game_speed.scale(progressed);
         let rounded = (speed_scaled / 5.0 + 1e-9).floor() * 5.0;
@@ -13814,14 +13853,14 @@ impl Game {
         let treaty = self.congress_side_on("border_control_treaty", pid);
         let discount =
             (discount - treaty.map_or(0.0, |side| side.tile_price_pct)).clamp(0.0, 100.0);
-        rounded * (1.0 - discount / 100.0)
+        (rounded * (1.0 - discount / 100.0) + 1e-9).floor()
     }
 
     /// What the cheapest plot can cost `pid`: none is sold for less. Zero
     /// where a host quotes its own prices.
     pub(crate) fn least_plot_price(&self, pid: usize) -> f64 {
         if self.host_plot_purchases.is_empty() {
-            self.tile_purchase_cost(pid, 50.0)
+            self.tile_purchase_cost(pid, 1)
         } else {
             0.0
         }
@@ -13855,15 +13894,13 @@ impl Game {
         {
             return None;
         }
-        let base = match self.wdist(city.pos, pos) {
-            // Ring one is normally granted on foundation. It can become
-            // neutral after a neighboring city is razed, and then uses the
-            // same base price as ring two.
-            1 | 2 => 50.0,
-            3 => 75.0,
-            _ => return None,
-        };
-        let price = self.tile_purchase_cost(pid, base);
+        // Ring one is normally granted on foundation. It can become neutral
+        // after a neighboring city is razed.
+        let ring = self.wdist(city.pos, pos);
+        if !(1..=3).contains(&ring) {
+            return None;
+        }
+        let price = self.tile_purchase_cost(pid, ring);
         Some(if self.has_last_best_west(pid) {
             Self::last_best_west_plot_price(price, tile.terrain)
         } else {
@@ -14136,32 +14173,58 @@ impl Game {
         unit.religion.is_some() && unit.religion == self.players[pid].religion
     }
 
+    /// Whether a soldier of `pid`'s on its tile may condemn `target`: an enemy's
+    /// religious unit, or anybody's of a Religion the World Congress outlawed.
+    pub(in crate::game) fn is_heretic_to(&self, pid: usize, target: &Unit) -> bool {
+        let outlawed =
+            |religion: &str| self.congress_effect_active("world_religion", "B", religion);
+        target.owner != pid
+            && self.rules.units[target.kind].class == "religious"
+            && !self.founded_the_faith_of(pid, target)
+            && (self.is_at_war(pid, target.owner)
+                || target.religion.as_deref().is_some_and(outlawed))
+    }
+
+    /// The order names one heretic, and every other on the tile goes too (`fb8098`).
     fn do_condemn_heretic(&mut self, pid: usize, uid: u32, target_id: u32) -> Result<(), String> {
         let unit = self.own_unit(pid, uid)?;
         let target = self
             .units
             .get(&target_id)
-            .cloned()
             .ok_or_else(|| "no such religious unit".to_string())?;
-        let congress_condemnation = target
-            .religion
-            .as_deref()
-            .is_some_and(|religion| self.congress_effect_active("world_religion", "B", religion));
         if self.rules.units[unit.kind].class != "military"
             || self.is_embarked(&unit)
-            || self.rules.units[target.kind].class != "religious"
-            || (!self.is_at_war(pid, target.owner) && !congress_condemnation)
-            || self.founded_the_faith_of(pid, &target)
+            || !self.is_heretic_to(pid, target)
             || unit.pos != target.pos
             || unit.moves_left <= 0.0
         {
             return Err("cannot condemn that unit".into());
         }
-        let religion = target
-            .religion
-            .clone()
-            .ok_or_else(|| "target has no religion".to_string())?;
-        self.remove_unit(target_id);
+        if target.religion.is_none() {
+            return Err("target has no religion".into());
+        }
+        let heretics: Vec<Unit> = self
+            .unit_ids_at(unit.pos)
+            .iter()
+            .map(|other| &self.units[other])
+            .filter(|other| other.religion.is_some() && self.is_heretic_to(pid, other))
+            .cloned()
+            .collect();
+        for heretic in &heretics {
+            self.condemn(pid, heretic);
+        }
+        let unit = self.units.get_mut(&uid).unwrap();
+        unit.moves_left = 0.0;
+        unit.acted = true;
+        self.check_religious_victory();
+        Ok(())
+    }
+
+    fn condemn(&mut self, pid: usize, heretic: &Unit) {
+        let Some(religion) = heretic.religion.as_deref() else {
+            return;
+        };
+        self.remove_unit(heretic.id);
         // The loss side of the raid ledger. A condemned Missionary is removed
         // here rather than through `record_kill` or `resolve_entered_units`,
         // so until 2026-08-24 the barbarians could wipe a whole religious
@@ -14169,29 +14232,24 @@ impl Game {
         // `is_barbarian`; only the true barbarian seat's blows count.
         if self.players[pid].is_barbarian && !self.players[pid].is_free_city {
             bump(
-                &mut self.players[target.owner],
+                &mut self.players[heretic.owner],
                 "religious_lost_to_barbarians",
             );
         }
         bump(
             &mut self.players[pid],
-            &format!("condemned:{}", target.kind),
+            &format!("condemned:{}", heretic.kind),
         );
         self.religious_combat_pressure(
             None,
-            &religion,
-            target.pos,
+            religion,
+            heretic.pos,
             religion::RELIGIOUS_COMBAT_RADIUS,
             self.rules.parameters.religion_spread_unit_capture,
         );
-        if self.congress_effect_active("world_religion", "B", &religion) {
+        if self.congress_effect_active("world_religion", "B", religion) {
             self.players[pid].diplomatic_favor += 25.0;
         }
-        let unit = self.units.get_mut(&uid).unwrap();
-        unit.moves_left = 0.0;
-        unit.acted = true;
-        self.check_religious_victory();
-        Ok(())
     }
 
     fn do_remove_heresy(&mut self, pid: usize, uid: u32) -> Result<(), String> {
@@ -14608,7 +14666,7 @@ impl Game {
     /// What `u` is struck at in any fight if it is embarked.
     fn struck_afloat(&self, u: &Unit) -> Option<f64> {
         self.is_embarked(u)
-            .then(|| effective_strength(self.strength_afloat(u), u.hp))
+            .then(|| strength_in_a_blow(self.strength_afloat(u), u.hp))
     }
 
     pub fn unit_strength(&self, u: &Unit, defending: bool) -> f64 {
@@ -15011,13 +15069,14 @@ impl Game {
         (self.score(pid), self.score_lines(pid))
     }
 
-    /// The stock team score is the sum of every member civilization's score;
+    /// The stock team score is the sum of every living member civilization's score;
     /// the lines are summed as well so the ordinary tiebreak chain remains
     /// deterministic between tied teams.
     pub fn team_score_rank_key(&self, pid: usize) -> (i64, [i64; 11]) {
         let mut lines = [0_i64; 11];
         let mut score = 0_i64;
-        for member in self.team_members(pid) {
+        let members = self.team_members(pid).into_iter();
+        for member in members.filter(|&member| self.players[member].alive) {
             score += self.score(member);
             for (total, value) in lines.iter_mut().zip(self.score_lines(member)) {
                 *total += value;
@@ -15430,11 +15489,18 @@ impl Game {
         if self.wdist(from, to) != 1 {
             return Err("units are not adjacent".into());
         }
-        if self.units[&uid].linked_to.is_some() || self.units[&other].linked_to.is_some() {
-            // A linked escort moves as one unit with its charge; exchanging
-            // half of a formation is a different question from this one.
-            return Err("a linked unit cannot swap".into());
+        // An escort and its charge go together: the game moves each whole formation
+        // (`UNITOPERATION_SWAP_UNITS`). A charge does not swap by itself.
+        if [uid, other]
+            .iter()
+            .any(|id| self.units[id].linked_to.is_some() && !self.is_linked_leader(*id))
+        {
+            return Err("an escorted unit goes with its escort".into());
         }
+        let parties = [
+            (self.company_of(uid), from, to),
+            (self.company_of(other), to, from),
+        ];
         let (mover_kind, peer_kind) = (self.units[&uid].kind, self.units[&other].kind);
         if !self.shares_stacking_layer(mover_kind, peer_kind) {
             // Nothing to exchange: units on different layers already share a
@@ -15457,19 +15523,44 @@ impl Game {
         if !self.can_move_step(uid, to, false) || !self.can_move_step(other, from, false) {
             return Err("invalid swap".into());
         }
-        let mover_cost = self.unit_step_cost(uid, from, to);
-        let peer_cost = self.unit_step_cost(other, to, from);
-        for id in [uid, other] {
+        // What a charge finds on the other tile has to leave with the other party.
+        let staying = |at: Pos, leaving: &[u32], arriving: &[u32]| {
+            self.unit_ids_at(at).iter().any(|stays| {
+                let kind = self.units[stays].kind;
+                !leaving.contains(stays)
+                    && arriving
+                        .iter()
+                        .any(|id| self.shares_stacking_layer(self.units[id].kind, kind))
+            })
+        };
+        if staying(to, &parties[1].0, &parties[0].0) || staying(from, &parties[0].0, &parties[1].0)
+        {
+            return Err("no room for the whole formation".into());
+        }
+        let mut walks = Vec::with_capacity(4);
+        for (party, start, end) in &parties {
+            let cost = self.unit_step_cost(party[0], *start, *end);
+            let shared = self.unit_shares_escort_movement(&self.units[&party[0]]);
+            for (place, &id) in party.iter().enumerate() {
+                let own = place > 0 && !shared;
+                let cost = if own {
+                    self.unit_step_cost(id, *start, *end)
+                } else {
+                    cost
+                };
+                walks.push((id, cost, *end));
+            }
+        }
+        for &(id, _, arrived) in &walks {
             self.units.update_in_place(&id, |unit| {
                 unit.fortified = false;
                 unit.fortify_turns = 0;
                 unit.acted = true;
                 unit.moved = true;
             });
+            self.relocate(id, arrived);
         }
-        self.relocate(uid, to);
-        self.relocate(other, from);
-        for (id, cost, arrived) in [(uid, mover_cost, to), (other, peer_cost, from)] {
+        for (id, cost, arrived) in walks {
             let cap = self.unit_max_moves_at(id, arrived);
             self.units.update_in_place(&id, |unit| {
                 unit.moves_left = (unit.moves_left - cost).max(0.0).min(cap);

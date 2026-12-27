@@ -1866,7 +1866,7 @@ impl Game {
         let owner = city.owner;
         let player = &self.players[owner];
         let city_state_bonus = self.city_state_envoy_strength(owner);
-        let mut s = self.militia_or_garrison_strength(owner, city.pos);
+        let mut s = self.militia_or_garrison_strength(city, city.pos);
         if city.wall_hp > 0 {
             // +3 combat strength per standing wall level (Civ 6)
             s += 3.0
@@ -1900,15 +1900,23 @@ impl Game {
     /// half counts aircraft: Đà Lạt read 63 with a Bomber of 85 parked in it
     /// (civvis-20261223T082112Z, turn 152). A Giant Death Robot counts only
     /// where it stands ([`crate::rules::UnitSpec::arms_cities`]).
-    pub(in crate::game) fn militia_or_garrison_strength(&self, owner: usize, pos: Pos) -> f64 {
-        let strongest_built = self.players[owner]
+    ///
+    /// A Free City goes by the units of whoever founded it (library `4e5a84`).
+    pub(in crate::game) fn militia_or_garrison_strength(&self, city: &City, pos: Pos) -> f64 {
+        let owner = city.owner;
+        let trained_by = if self.players[owner].is_free_city {
+            city.original_owner
+        } else {
+            owner
+        };
+        let strongest_built = self.players[trained_by]
             .counters
             .get("strongest_unit_built")
             .map(|v| *v as f64)
             .unwrap_or_else(|| {
                 self.units
                     .values()
-                    .filter(|u| u.owner == owner)
+                    .filter(|u| u.owner == trained_by)
                     .map(|u| &self.rules.units[u.kind])
                     .filter(|spec| spec.arms_cities())
                     .map(|spec| spec.strength)
