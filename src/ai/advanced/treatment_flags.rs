@@ -80,6 +80,8 @@ impl AdvancedAi {
     // `tools/test_treatment_append_points.py` holds the block below to its size.
     toggles! {
         // ---- append: a-b --------------------------------------------
+        /// Opt-in gene `besieged-frontier-buys-emergency-garrison-defender`; see `advanced/besieged_frontier_buys_emergency_garrison_defender.rs`.
+        besieged_frontier_buys_emergency_garrison_defender => enable_besieged_frontier_buys_emergency_garrison_defender, disable_besieged_frontier_buys_emergency_garrison_defender;
         /// Opt-in gene `adaptive-and-diplomat-monuments`; see
         /// `advanced/adaptive_and_diplomat_monuments.rs`.
         adaptive_and_diplomat_monuments => enable_adaptive_and_diplomat_monuments, disable_adaptive_and_diplomat_monuments;
