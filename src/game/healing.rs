@@ -45,30 +45,30 @@ pub(crate) const MIN_STOCKPILE_FOR_UNIT_HEALING: f64 = 1.0;
 
 impl Game {
     /// Classify a tile from a unit owner's perspective for passive healing.
-    /// Districts use the district rate, while any foreign civilization's
-    /// territory is rival territory even when Open Borders or peace applies.
+    /// Only a City Center has a rate of its own (`COMBAT_HEAL_CITY_GARRISON`); any other
+    /// district is ground like the rest. Any foreign civilization's territory is
+    /// rival territory even when Open Borders or peace applies.
     pub fn healing_location(&self, owner: usize, pos: Pos) -> HealingLocation {
         let Some(index) = self.map.tiles.index_of(pos) else {
             return if self.city_at(pos).is_some() {
-                HealingLocation::District
+                HealingLocation::CityCenter
             } else {
                 HealingLocation::NeutralTerritory
             };
         };
         let tile = &self.map.tiles.values().as_slice()[index];
-        if tile.district.is_some() || self.city_by_pos.get_index(index).is_some() {
-            return HealingLocation::District;
-        }
         let Some(cid) = tile.owner_city else {
             return HealingLocation::NeutralTerritory;
         };
         let Some(city) = self.cities.get(&cid) else {
             return HealingLocation::NeutralTerritory;
         };
-        if self.heals_as_at_home(owner, city.owner) {
-            HealingLocation::FriendlyTerritory
-        } else {
+        if !self.heals_as_at_home(owner, city.owner) {
             HealingLocation::EnemyTerritory
+        } else if self.city_by_pos.get_index(index).is_some() {
+            HealingLocation::CityCenter
+        } else {
+            HealingLocation::FriendlyTerritory
         }
     }
 

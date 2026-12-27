@@ -6,9 +6,11 @@
 //! landmass that would be left with no way ashore: a single-plot island, or
 //! one with no flat coast at all, keeps its hills open.
 //!
-//! The script also means to spare a hill beside a river, but its
-//! `IsAdjacentToRiver` reads two globals nobody sets and answers "no" for
-//! every plot, so rivers spare nothing and are not consulted here either.
+//! A hill is spared where a river runs past a plot beside it
+//! (`IsAdjacentToRiver`). The script means to ask about the hill itself too,
+//! but looks it up by two globals nobody sets, and what it gets is the plot in
+//! the map's south-west corner. That is open sea on every map but Inland Sea's
+//! and Highlands', where a river in the corner would spare every hill.
 
 use std::collections::BTreeSet;
 
@@ -71,7 +73,10 @@ pub(super) fn add_cliffs(
                     .get(&neighbor)
                     .is_some_and(|tile| tile.feature.as_deref() == Some("ice"))
             });
-            if !beside_salt_water || beside_ice {
+            let beside_river = neighbors
+                .into_iter()
+                .any(|neighbor| wm.tiles.get(&neighbor).is_some_and(|tile| tile.has_river()));
+            if !beside_salt_water || beside_ice || beside_river {
                 continue;
             }
             for neighbor in neighbors {

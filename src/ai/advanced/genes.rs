@@ -4505,6 +4505,12 @@ pub const GENES: &[Gene] = &[
     // `advanced/holdable_land_outwaits_the_queue.rs`.
     Gene { tag: "holdable-land-outwaits-the-queue", field: "holdable_land_outwaits_the_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_holdable_land_outwaits_the_queue, disable: AdvancedAi::disable_holdable_land_outwaits_the_queue },
     // ---- append: l-o ------------------------------------------------
+    // `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
+    // purchases while a standing land combat unit has a legal, resource-ready
+    // upgrade within four turns of income, and take city-lifting upgrades
+    // before discretionary spending and unit movement. See
+    // `advanced/obsolete_army_holds_its_upgrade_gold.rs`.
+    Gene { tag: "obsolete-army-holds-its-upgrade-gold", field: "obsolete_army_holds_its_upgrade_gold", kind: Kind::OptIn, enable: AdvancedAi::enable_obsolete_army_holds_its_upgrade_gold, disable: AdvancedAi::disable_obsolete_army_holds_its_upgrade_gold },
     // 203 six-player live games of 2026-12-11 to 12-23: a city an Amenity step
     // short with a peaceful seller on 57 turns a game, 31 of them only waiting
     // for the one ask turn in six; 3.0% of all yields lost to Amenities. Live
@@ -4742,6 +4748,13 @@ pub const GENES: &[Gene] = &[
     // Production +10%, alive at t80 .74 -> .77 (z 2.4). Deity only. Opt-in;
     // see `advanced/outgunned_seat_opens_armed.rs`.
     Gene { tag: "outgunned-seat-opens-armed", field: "outgunned_seat_opens_armed", kind: Kind::OptIn, enable: AdvancedAi::enable_outgunned_seat_opens_armed, disable: AdvancedAi::disable_outgunned_seat_opens_armed },
+    // `settler-founds-close-to-home` stops its walk only for a soldier beside
+    // the next tile. Paired on 77 Deity whole-game maps (2026-12-26) the seat
+    // lost 0.44 Settlers a game to barbarians with it and 0.22 without. Under
+    // this gene the walk takes no step onto a tile a raider in sight could
+    // take next turn, unless it founds there at once. Opt-in; see
+    // `advanced/settler_founds_close_to_home.rs`.
+    Gene { tag: "near-home-walk-keeps-out-of-reach", field: "near_home_walk_keeps_out_of_reach", kind: Kind::OptIn, enable: AdvancedAi::enable_near_home_walk_keeps_out_of_reach, disable: AdvancedAi::disable_near_home_walk_keeps_out_of_reach },
     // ---- append: p-r ------------------------------------------------
     // `royal-society-feeds-the-launch`: claims the Government Plaza chain
     // through Royal Society for Science-committed seats, reserves Builder

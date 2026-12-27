@@ -185,6 +185,12 @@ fn a_rival_soldier_near_our_cities_breaks_the_quiet() {
         .find(|uid| g.units[uid].kind.as_str() == "spearman")
         .unwrap();
     g.units.get_mut(&far).unwrap().pos = (2, 2);
+    assert!(
+        ai.faith_strike_at_a_quiet_parity_clear(&g),
+        "a rival soldier hidden in fog does not break the quiet"
+    );
+    // Spot the soldier with a friendly scout at (2, 3); once visible it breaks the quiet.
+    g.spawn_test_unit("scout", 0, (2, 3));
     assert!(!ai.faith_strike_at_a_quiet_parity_clear(&g));
     assert!(!ai.faith_strike_opening(&mut g, 0));
     assert!(!g.is_at_war(0, 1));

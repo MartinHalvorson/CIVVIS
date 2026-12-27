@@ -1,7 +1,7 @@
 use super::*;
 
 fn fixture() -> (AdvancedAi, Game, u32) {
-    let mut g = Game::new_full(2, 28, 18, 41, 30, 0, false);
+    let mut g = Game::new_full(2, 28, 18, 43, 30, 0, false);
     for tile in g.map.tiles.values_mut() {
         tile.terrain = "grassland".into();
         tile.feature = None;

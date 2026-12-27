@@ -1253,6 +1253,8 @@ const RHAI_LIVE_EDGE: f64 = 3.0;
 /// (`RHAI_RATES`), join each other's wars, carry [`RHAI_LIVE_EDGE`], split their
 /// votes on World Leader (since 2026-12-24) and play a
 /// frozen genome ([`rhai_live_genome`]). It needs `--rival-host-tactics` and `--rival-war-pace`.
+/// Since 2026-12-26 at Deity they also settle at its pace (`rival_cities`) and
+/// reach each era when it does (`rival_eras`).
 ///
 /// ⭐ `rhai-5-moods` (2026-12-22): `rhai-5-live` whose wars and friendships
 /// follow what each chair thinks of our seat (`rival_moods`). Its
@@ -1919,6 +1921,15 @@ struct Row {
     /// When this seat met each chair, and when the two became friends.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     rival_contacts: Vec<rival_moods::Contact>,
+    /// ⭐ The raw turn each world era after the first began: Classical,
+    /// Medieval, and so on. The same on every row of a game. The World
+    /// Congress first sits when the Medieval era begins and the Diplomatic
+    /// Victory vote opens with the Modern one, so these date most of a
+    /// Diplomatic game. Live against RHAI v5 at Deity every era runs its
+    /// shortest (turns 31, 51, 71, 91, 111 at the median of 46 games):
+    /// `python3 tools/rhai_rival_size.py --rows FILE` sets a batch beside it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    world_era_turns: Vec<u32>,
     /// ⭐ `--trace` or `--rival-war-pace`: the turns this seat entered a war
     /// with another major, whoever declared it — the live ladder's war
     /// census, for calibrating the knob. Empty — and absent — otherwise.
@@ -3707,6 +3718,7 @@ fn row_for_seat(
         rival_moods: Vec::new(),
         rival_openings: Vec::new(),
         rival_contacts: Vec::new(),
+        world_era_turns: Vec::new(),
         war_starts: Vec::new(),
         war_peaces: Vec::new(),
         cities_lost_100: None,
@@ -8821,6 +8833,34 @@ mod tests {
         );
     }
 
+    /// ⭐ The rows date the world's eras: the Congress first sits with the
+    /// Medieval era and the Diplomatic Victory vote opens with the Modern one.
+    #[test]
+    fn the_rows_date_each_world_era_once() {
+        let mut eras = Vec::new();
+        for (turn, world_era) in [(1, 0), (30, 0), (31, 1), (32, 1), (54, 2), (55, 2)] {
+            readings::note_world_eras(&mut eras, world_era, turn);
+        }
+        assert_eq!(
+            eras,
+            [31, 54],
+            "Classical and Medieval, on the turn first seen"
+        );
+        // An era passed between two readings is dated with the one after it.
+        readings::note_world_eras(&mut eras, 4, 96);
+        assert_eq!(eras, [31, 54, 96, 96]);
+        readings::note_world_eras(&mut eras, 4, 110);
+        assert_eq!(eras.len(), 4);
+
+        let mut row = test_row(0, 0, "", false);
+        assert!(!serde_json::to_string(&row)
+            .unwrap()
+            .contains("world_era_turns"));
+        row.world_era_turns = eras;
+        let text = serde_json::to_string(&row).unwrap();
+        assert!(text.contains("\"world_era_turns\":[31,54,96,96]"), "{text}");
+    }
+
     /// ⭐ The row names who BUILT the Mahabodhi Temple and when, from the real
     /// board. Its two Diplomatic points stay with the builder when the wonder
     /// drowns or its city changes hands, and a rule that asks its own view
@@ -8904,6 +8944,7 @@ mod tests {
             rival_moods: Vec::new(),
             rival_openings: Vec::new(),
             rival_contacts: Vec::new(),
+            world_era_turns: Vec::new(),
             war_starts: Vec::new(),
             war_peaces: Vec::new(),
             cities_lost_100: None,
