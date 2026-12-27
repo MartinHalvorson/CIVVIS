@@ -3544,7 +3544,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "unit_maintenance_total", "building_maintenance_total", "district_maintenance_total",
         "faith", "faith_per_turn",
         "faith_sources", "science",
-        "culture", "public_stats", "score", "dvp", "favor", "congress_dvp",
+        "culture", "public_stats", "score", "dvp", "favor", "request_aid_cost", "congress_dvp",
         "spy_capacity", "spies_travelling", "spies_captured",
         // Consumed since the stockpile import (`seat.strategic_resources`) and
         // absent here until 2026-08-26, so every live state record filed a
@@ -8095,9 +8095,34 @@ fn step_host_competitions(ctx: &mut HostStepCtx<'_>) {
     apply_host_competitions(ctx.game, ctx.state);
 }
 
+/// The only Special Session a live seat can ask for is its own disaster aid.
+/// The host accepts a player and a discussion type. It supplies no request
+/// number or city. Keep this local id separate from simulated emergencies.
+pub const HOST_AID_REQUEST: u32 = u32::MAX;
+
 fn step_diplomatic_favor(ctx: &mut HostStepCtx<'_>) {
+    let pending = &mut ctx.game.pending_emergencies;
+    pending.retain(|p| p.id != HOST_AID_REQUEST);
     if let Some(favor) = ctx.state.favor.filter(|favor| favor.is_finite()) {
         ctx.game.players[0].diplomatic_favor = favor;
+        if ctx.state.frame == 0
+            && ctx.state.request_aid_cost == Some(crate::game::SPECIAL_SESSION_FAVOR)
+        {
+            // Let requests_open_to and the strategy decide if we can pay.
+            // Never carry an old menu onto a new board or a combat replan.
+            pending.push(crate::game::EmergencyProposal {
+                id: HOST_AID_REQUEST,
+                kind: "send_aid".into(),
+                target: 0,
+                city: 0,
+                original_owner: 0,
+                eligible: BTreeSet::new(),
+                requested: ctx.state.turn,
+                religion: None,
+                called_by: None,
+                taken_from: None,
+            });
+        }
     }
 }
 
