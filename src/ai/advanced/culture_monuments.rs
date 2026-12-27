@@ -236,8 +236,24 @@ impl AdvancedAi {
             if head.as_ref() == Some(&monument) {
                 continue;
             }
+            if self.plays_planning_rules() && self.pillaged_repair_item(g, pid, cid).is_some() {
+                continue;
+            }
             if let Some(item) = &head {
-                if self.early_settler_floor_holds(g, pid, cid, plan)
+                let near_done_head = self.plays_planning_rules()
+                    && self.near_done_work_finishes
+                    && plan.strategy != GrandStrategy::Recovery
+                    && plan.threatened_city != Some(cid)
+                    && !(g.cities[&cid].last_attacked > 0
+                        && g.turn.saturating_sub(g.cities[&cid].last_attacked) <= 4)
+                    && g.item_invested_production(cid, item) > 0.0
+                    && {
+                        let rem_turns = self.production_build_turns(g, pid, cid, item);
+                        rem_turns.is_finite()
+                            && rem_turns <= super::near_done_work_finishes::NEAR_DONE_MAX_TURNS
+                    };
+                if near_done_head
+                    || self.early_settler_floor_holds(g, pid, cid, plan)
                     || self.bound_granary_holds(g, pid, cid, plan, item)
                     || self.culture_theater_holds(g, pid, cid, plan, item)
                     || self.deterrent_holds_against_culture(g, pid, item)
