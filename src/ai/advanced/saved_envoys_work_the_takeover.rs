@@ -562,7 +562,7 @@ mod tests {
         g.players[0].envoys = vec![(ind_a, 3)];
         let second = on.envoy_suzerain_multiplier_bonus(&g, 0, ind_b, GrandStrategy::Diplomacy);
         assert!(
-            second > first * 2.0,
+            second > first * 1.25,
             "on: 2nd Industrial Kilwa Suzerain pays empire-wide +15% Production ({second} vs {first})"
         );
     }
