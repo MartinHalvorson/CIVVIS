@@ -111,7 +111,7 @@ const HIGH_IZ_ADJACENCY_PRODUCTION: f64 = 3.0;
 /// least [`HIGH_IZ_ADJACENCY_PRODUCTION`] adjacency Production.
 fn city_high_iz_or_spaceport(g: &Game, city: &crate::game::City) -> bool {
     g.city_has_district_family(city, crate::name!("spaceport"))
-        || city.districts.iter().any(|&(district, pos)| {
+        || city.districts.iter().any(|(&district, &pos)| {
             g.district_family(district) == crate::name!("industrial_zone")
                 && g.map.get(pos).is_some_and(|tile| !tile.pillaged)
                 && g.district_adjacency_assuming(district, pos, None, None)
