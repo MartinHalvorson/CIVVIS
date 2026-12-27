@@ -1210,6 +1210,7 @@ impl AdvancedAi {
         // the node costs `1 - frac` of its printed price, so the score it buys
         // is this one times `1 / (1 - frac).sqrt()`. One with
         // `boost_first_research` off. See `advanced/boost_research.rs`.
+        value += self.tech_tree_effects_board_value(g, pid, tech, strategy);
         (value + 35.0) / spec.cost.max(10.0).sqrt() * self.boost_in_hand_scale(g, pid, tech, true)
     }
 
@@ -1327,6 +1328,7 @@ impl AdvancedAi {
             _ => 0.0,
         };
         // The civic half of the same discount; see `advanced/boost_research.rs`.
+        value += self.civic_tree_effects_board_value(g, pid, civic, strategy);
         (value + 32.0) / spec.cost.max(10.0).sqrt() * self.boost_in_hand_scale(g, pid, civic, false)
     }
 }

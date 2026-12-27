@@ -107,6 +107,9 @@ mod production_first;
 /// and the queue redirects. See `advanced/production_values.rs`.
 mod production_values;
 mod regional_production_commitments;
+/// `techs-price-improvement-and-empire-upgrades`: see
+/// `advanced/techs_price_improvement_and_empire_upgrades.rs`.
+mod techs_price_improvement_and_empire_upgrades;
 
 /// Local strength ratio a force group needs before it will advance or press an
 /// attack unsupported. Below it the group holds on its own account, whatever
@@ -8976,6 +8979,11 @@ pub struct AdvancedAi {
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     settler_turns_home_at_once: bool,
     // ---- append: t-z ------------------------------------------------
+    /// `techs-price-improvement-and-empire-upgrades`: price tree_effects.json
+    /// improvement yield upgrades, global multipliers, strategic reveals, and
+    /// civic Governor Titles in tech_value and civic_value. See
+    /// `advanced/techs_price_improvement_and_empire_upgrades.rs`. Off by default.
+    techs_price_improvement_and_empire_upgrades: bool,
     /// A Builder prices a unique improvement at what its plot will pay
     /// (`Game::unique_improvement_clauses`). On in every current controller and
     /// off in the frozen anchor, like `BasicAi::adjacent_camp_clear`.
@@ -11907,6 +11915,7 @@ impl AdvancedAi {
             science_gold_buys_the_library: false,
             stalled_expansion_hands_over_the_lane: false,
             // ---- append: t-z ----------------------------------------
+            techs_price_improvement_and_empire_upgrades: false,
             trader_braves_the_far_raid: false,
             wounded_ship_sails_on: false,
             unfriendly_soldiers_make_a_neighbour: false,
