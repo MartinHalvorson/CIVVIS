@@ -150,9 +150,11 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
+| `builders-price-upgraded-production-every-lane` | off (unmeasured) | Opt-in gene `builders-price-upgraded-production-every-lane`; see `advanced/builders.rs`. | 1 \| 1 |
 | `congress-closes-when-favor-carries-it` | off (unmeasured) | Opt-in gene `congress-closes-when-favor-carries-it`; see `advanced/diplomat_budgets_the_congress.rs`. | 1 \| 1 |
 | `every-plaza-seats-the-ministry` | off (unmeasured) | Opt-in gene `every-plaza-seats-the-ministry`: the Foreign Ministry is the second Plaza building on every lane while the Diplomatic victory is open. | 1 \| 1 |
 | `gold-buys-late-and-charged-builders` | off (unmeasured) | Opt-in gene `gold-buys-late-and-charged-builders`; see `advanced/gold_buys_the_backlog_builder.rs`. | 1 \| 1 |
+| `power-grid-claims-all-fuels-and-high-iz` | off (unmeasured) | Opt-in gene `power-grid-claims-all-fuels-and-high-iz`; see `advanced/industrial_zone_claims_the_factory.rs`. | 1 \| 1 |
 | `racer-wastes-no-late-ballot` | off (unmeasured) | Opt-in gene `racer-wastes-no-late-ballot`: near the Diplomatic Victory a racing seat votes against itself only from 19 points; see `CivvisRacerBraces` in `CivvisControlAgent.lua` and `advanced/diplomacy/live_world_leader.rs`. | 1 \| 1 |
 
 ## Removed from the code
