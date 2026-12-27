@@ -158,7 +158,7 @@ impl AdvancedAi {
         match family {
             "holy_site" => {
                 if effects.work_ethic > 0.0 {
-                    let faith_adj = g.district_site_yields(district, pos).faith;
+                    let faith_adj = g.district_yields(district, pos).faith;
                     direct_yields.production += faith_adj * effects.work_ethic;
                 }
                 direct_yields.faith += effects.faith_per_holy_site;
