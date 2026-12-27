@@ -4764,6 +4764,8 @@ pub const GENES: &[Gene] = &[
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "near-home-walk-keeps-out-of-reach", field: "near_home_walk_keeps_out_of_reach", kind: Kind::OptIn, enable: AdvancedAi::enable_near_home_walk_keeps_out_of_reach, disable: AdvancedAi::disable_near_home_walk_keeps_out_of_reach },
     // ---- append: p-r ------------------------------------------------
+    // Opt-in; see `advanced/raj_and_activism_scale_suzerainties.rs`.
+    Gene { tag: "raj-and-activism-scale-suzerainties", field: "raj_and_activism_scale_suzerainties", kind: Kind::OptIn, enable: AdvancedAi::enable_raj_and_activism_scale_suzerainties, disable: AdvancedAi::disable_raj_and_activism_scale_suzerainties },
     // Review free production cards after the cities set their queues.
     // See `advanced/queue_production_cards.rs`.
     Gene { tag: "queue-production-cards", field: "queue_production_cards", kind: Kind::OptIn, enable: AdvancedAi::enable_queue_production_cards, disable: AdvancedAi::disable_queue_production_cards },

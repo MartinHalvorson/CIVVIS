@@ -785,6 +785,8 @@ impl AdvancedAi {
         /// turn; see `advanced/settler_founds_close_to_home.rs`.
         near_home_walk_keeps_out_of_reach => enable_near_home_walk_keeps_out_of_reach, disable_near_home_walk_keeps_out_of_reach;
         // ---- append: p-r --------------------------------------------
+        /// Opt-in `raj-and-activism-scale-suzerainties`; see `advanced/raj_and_activism_scale_suzerainties.rs`.
+        raj_and_activism_scale_suzerainties => enable_raj_and_activism_scale_suzerainties, disable_raj_and_activism_scale_suzerainties;
         /// Opt-in gene `queue-production-cards`: use free policy changes to
         /// shorten Settler and land unit builds after the final queue choices.
         /// See `advanced/queue_production_cards.rs`.
