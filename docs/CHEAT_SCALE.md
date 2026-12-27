@@ -770,13 +770,21 @@ What it does not get right:
   rose with them.** With the Settler pace alone the rivals' Science wins came at
   a mean turn 168.6, and with the walk and the wonder pace at 167, where the
   profile's pass mark is 169 to 179 and live rivals win at 174.
-  `rhai-5-live-whole` therefore passes `--rival-victory-pace 620` since #10786
-  (480 before): on the same 200 maps the rivals' 84 Science wins come at a mean
-  turn 170.5 and our seat wins 97 games where it won 77 (only at 480 on 26
-  maps, only at 620 on 46). The live mean is still three and a half turns later;
-  a dearer price was not measured. Those games were played before the rivals
-  drew the live Tourism and before the profile's seat played as a live seat
-  (#10744).
+  `rhai-5-live-whole` therefore passes `--rival-victory-pace 700` since #10793
+  (480 before, and 620 for an hour in #10786). The same 200 maps at each price:
+
+  | 200 maps, whole games | Live | 480 | 620 | **700** |
+  | --- | ---: | ---: | ---: | ---: |
+  | Rivals' Science wins, mean turn | 174 (29 games) | 167.2 (107) | 170.5 (84) | **173.1 (75)** |
+  | Rivals' Diplomatic wins, of 200 games | | 14 | 15 | **16** |
+  | Our seat wins, of 200 | | 77 | 97 | **104** |
+
+  Our seat won only at 620 on 3 maps and only at 700 on 10. A hundred points
+  of price move the mean by about three turns here, where they moved it five
+  when the pace was first fitted: a launch that comes later is more often a game
+  our seat has won first, and then it leaves the mean. These games were
+  played before the rivals drew the live Tourism and before the profile's seat
+  played as a live seat (#10744).
 
 ### `--rival-mod rhai-5-moods`: rivals whose wars follow what they think of us
 
