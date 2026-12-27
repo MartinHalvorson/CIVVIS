@@ -12516,7 +12516,7 @@ The city menu of 240 logged games, wherever something was pillaged:
 The two listed all the same are one city's on the last turn of its game.
 
 A pillaged Aerodrome trains no aircraft either. The library asks its three questions
-of the unit's own district, whole, pillaged and contaminated, in one place
+of the unit's own district, pillaged, contaminated and held by an enemy, in one place
 (`2acecc`), and until 2026-12-26 our menu listed the Biplane and its successors all
 the same. 🟡 No logged city of ours had a pillaged Aerodrome on its menu.
 
@@ -12534,6 +12534,44 @@ order leaves, its work waits, and the city keeps the turn for its next build.
 fell. Ours stops them all, since the menu leaves such a Wonder out. 🟡 Recommission
 Reactor asks for no district in the rows and stayed listed in some pillaged
 Industrial Zones and not in others; ours still waits for the repair.
+
+## An enemy on a district (2026-12-27)
+
+"The district is occupied by an enemy" (`LOC_BUILDING_CONSTRUCT_IS_OCCUPIED`).
+`game/city/enemy_ground.rs`. An enemy who can fight and stands on a district keeps its
+city from work there, whether or not they have pillaged it. Barbarians count. A
+city-state's districts are left out (`aed6ec`). CIVVIS had this for new buildings and for
+repairs, for any enemy unit at all, and not for the rest.
+
+| With an enemy fighter on the ground | Logged games (640, rivals' units and Barbarians) | CIVVIS had |
+|---|---|---|
+| A building of the district, last turn on the menu | left out on 2,883 of 2,883 readings; without an enemy listed on 505,051 of 509,275 | left out |
+| The same for Gold or Faith | not for sale on 289 of 289 | not for sale |
+| The same with an enemy Builder or Battering Ram there alone | listed on 913 of 927 | left out |
+| Repair of a pillaged district | left out on 1,770 of 1,773 | left out |
+| Repair of a pillaged building in a whole district | left out on 1,086 of 1,088 | left out |
+| A district laid out and not finished | left out on 1,085 of 1,085 | listed |
+| A Wonder already begun, by its own ground | left out on 23 of 23 | listed |
+| A unit that needs the district | left out on 22 of 22 | listed |
+| A project of the district | listed on 5,504 of 5,510 | listed |
+| The ground of a district not yet laid out | offered on 147,163 of 147,595 | offered |
+
+**The order under way** leaves the queue when the city's turn begins, 243 of 243 for
+buildings and 261 of 261 for districts, and what was paid into it waits: 469 of 470 that
+came back. CIVVIS finished it under the enemy's feet. A building gets nothing more that
+turn (Yangsan's Library stood at 29 before and after). A district gets that turn's work
+first and leaves then (Baghdad's Commercial Hub went from 16 to 25), as the library has it:
+`2ac428` takes the order off and goes on to add the work.
+
+**A repair needs the technology or civic** of what was broken: "Cannot repair, requires
+Technology" (`95e894`). It matters in a city that was taken. A district whose technology
+its owner lacked was offered on 0 of 26 readings, a building whose own was lacking on 0 of
+46 (680 games). CIVVIS offered both. A ruined City Center holds up no other repair: with it
+ruined, what decides is fallout on the district's own plot.
+
+🟡 Read in the library, not seen in the logs: a Wonder also waits while an enemy stands on
+the city's own district that it needs beside it (`2ab4c0`), and so does a ship in a city
+whose Harbor is its only port (`2acecc`).
 
 ## What a finished build leaves over (2026-12-24)
 
