@@ -1,5 +1,8 @@
 use super::files::{file, index_with_app_instance};
-use super::http::{control_request_line, request_path, viewer_path, RequestSender};
+use super::http::{
+    control_request_line, no_port, page_of_the_site, request_path, respond_elsewhere, viewer_path,
+    RequestSender,
+};
 use super::router::painted_frame;
 use super::{
     automatic_successor_seed, chronicle_world_events, final_countdown_ms, held_frame,
@@ -10293,6 +10296,82 @@ fn the_simulators_pages_route_to_the_embedded_page() {
     }
     assert!(viewer_path(request_path("/edge-of-tomorrow?instance=9232")));
     assert!(!viewer_path("/doctor-strange-2"));
+}
+
+/// The downloaded program shows the site's menu and has none of its other
+/// pages: "Home", every chart and the logo itself answered with a line of
+/// JSON until 2026-12-26.
+#[test]
+fn every_link_of_the_page_leads_to_a_page() {
+    let links: std::collections::BTreeSet<&str> = EMBEDDED_INDEX
+        .split("href=\"/")
+        .skip(1)
+        .filter_map(|rest| rest.split_once('"').map(|(link, _)| link))
+        .collect();
+    assert!(links.contains("home") && links.contains("charts/general"));
+    for link in links {
+        let path = format!("/{link}");
+        let path = request_path(&path);
+        assert!(
+            viewer_path(path) || file(path).is_some() || page_of_the_site(path).is_some(),
+            "{path} is a dead end in the program"
+        );
+    }
+    for (asked, address) in [
+        ("/home", "https://civvis.ai/home"),
+        ("/home/", "https://civvis.ai/home"),
+        ("/charts/", "https://civvis.ai/charts"),
+        (
+            "/charts/elo-rankings/",
+            "https://civvis.ai/charts/elo-rankings",
+        ),
+    ] {
+        assert_eq!(page_of_the_site(asked).as_deref(), Some(address));
+    }
+    // What the program answers itself, and what is no page anywhere.
+    for other in [
+        "/",
+        "/debugger",
+        "/state",
+        "/saves",
+        "/homes",
+        "/charts//evil.example",
+        "/charts/../state",
+        "/charts/a\r\nSet-Cookie:b",
+        "//evil.example/home",
+        "home",
+    ] {
+        assert_eq!(page_of_the_site(other), None, "{other:?}");
+    }
+
+    let door = TcpListener::bind(("127.0.0.1", 0)).expect("a port");
+    let mut asking = TcpStream::connect(door.local_addr().unwrap()).unwrap();
+    let (mut answering, _) = door.accept().unwrap();
+    assert!(respond_elsewhere(&mut answering, "https://civvis.ai/home"));
+    drop(answering);
+    let mut said = String::new();
+    asking.read_to_string(&mut said).unwrap();
+    assert!(said.starts_with("HTTP/1.1 302 Found\r\nLocation: https://civvis.ai/home\r\n"));
+    assert!(said.ends_with("\r\n\r\n"), "a whole answer: {said:?}");
+}
+
+/// Starting the program twice is no crash: the second one says where the
+/// first is and how to have both.
+#[test]
+fn a_port_in_use_says_where_the_other_one_is() {
+    let first = TcpListener::bind(("127.0.0.1", 0)).expect("a port");
+    let port = first.local_addr().unwrap().port();
+    let refused = TcpListener::bind(("127.0.0.1", port)).expect_err("it is taken");
+    let said = no_port(port, &refused);
+    assert!(
+        said.contains(&format!("http://127.0.0.1:{port}/\n")),
+        "{said}"
+    );
+    let denied = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+    assert!(!no_port(80, &denied).contains("in use"));
+    let taken = std::io::Error::from(std::io::ErrorKind::AddrInUse);
+    assert!(no_port(8765, &taken).ends_with("civvis play --port 8766"));
+    assert!(no_port(u16::MAX, &taken).ends_with("civvis play --port 8765"));
 }
 
 /// A file of the page is served as what it is, and only by its own address:
