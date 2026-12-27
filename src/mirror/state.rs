@@ -337,6 +337,10 @@ pub struct StateWorkedPlot {
 pub struct StateGreatWork {
     #[serde(default, rename = "type")]
     pub kind: String,
+    /// GetGreatWorkInSlot, the value the deal screen uses to identify
+    /// the instance. Old recordings only know the GreatWorks row.
+    #[serde(default)]
+    pub instance: Option<u32>,
     #[serde(default)]
     pub object: String,
     #[serde(default)]

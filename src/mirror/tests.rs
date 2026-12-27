@@ -4939,6 +4939,7 @@ fn exact_city_economy_and_great_work_survive_reconstruction() {
             specialists: Some(vec!["DISTRICT_THEATER".to_string()]),
             great_works: Some(vec![StateGreatWork {
                 kind: "GREATWORK_QU_YUAN_1".to_string(),
+                instance: None,
                 object: "GREATWORKOBJECT_WRITING".to_string(),
                 era: Some("ERA_CLASSICAL".to_string()),
                 creator: "LOC_GREAT_PERSON_INDIVIDUAL_QU_YUAN_NAME".to_string(),

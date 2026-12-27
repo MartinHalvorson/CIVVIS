@@ -3,6 +3,7 @@ use crate::mirror::StateCity;
 fn work(artist: &str, slot: i32) -> StateGreatWork {
     StateGreatWork {
         kind: format!("{artist}_{slot}"),
+        instance: None,
         object: "GREATWORKOBJECT_LANDSCAPE".into(),
         era: None,
         creator: artist.into(),

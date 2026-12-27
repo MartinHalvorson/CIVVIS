@@ -7394,7 +7394,8 @@ fn art_object(object: &str) -> Option<crate::name::Name> {
     }
 }
 
-fn great_work_kind(object: &str) -> Option<&'static str> {
+/// The inventory class an observed Great Work counts toward in a trade.
+pub fn great_work_kind(object: &str) -> Option<&'static str> {
     match object {
         "GREATWORKOBJECT_WRITING" => Some("writing"),
         "GREATWORKOBJECT_LANDSCAPE" | "GREATWORKOBJECT_PORTRAIT" | "GREATWORKOBJECT_SCULPTURE" => {

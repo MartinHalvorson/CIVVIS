@@ -58,6 +58,12 @@ pub(super) fn append(
                     .filter(|order| order.verb.as_deref() == Some("MOVE_TO"))
             }));
         }
+        if matches!(action, Action::Trade { offer, .. } if !offer.great_works.is_empty())
+            && (ai.culture_keeps_its_great_works(&mirror_state.game) || work_sale::queued(orders))
+        {
+            crossed.skipped.record(mirror_state, positions, action);
+            continue;
+        }
         let Some(mut order) = translate_with_pos(action, mirror_state, state, positions) else {
             crossed.skipped.record(mirror_state, positions, action);
             continue;

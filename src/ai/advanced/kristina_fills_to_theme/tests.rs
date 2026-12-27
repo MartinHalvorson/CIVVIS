@@ -91,6 +91,7 @@ fn a_starved_musician_asks_for_the_bibliotheque() {
 fn the_stock_theme_swaps_stand_down_for_kristina() {
     let work = |artist: &str, slot: i32| StateGreatWork {
         kind: format!("{artist}_{slot}"),
+        instance: None,
         object: "GREATWORKOBJECT_LANDSCAPE".into(),
         era: None,
         creator: artist.into(),
