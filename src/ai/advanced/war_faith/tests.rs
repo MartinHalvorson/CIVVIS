@@ -102,3 +102,40 @@ fn a_duel_that_turned_to_the_tally_still_arms_with_faith() {
     (lobby.religious, lobby.diplomatic) = (false, false);
     assert!(ai.war_faith_buys_the_army_now(&game, 0, &plan));
 }
+
+#[test]
+fn military_faith_defends_every_lane_is_opt_in_off_in_both_controllers() {
+    crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
+        "military-faith-defends-every-lane",
+        |ai| ai.military_faith_defends_every_lane,
+    );
+}
+
+#[test]
+fn military_faith_defends_every_lane_arms_science_and_culture_in_recovery_or_threat() {
+    let (mut game, _, plan) = war_bank(200.0, 180.0);
+    let mut recovery = plan.clone();
+    recovery.strategy = GrandStrategy::Recovery;
+
+    let mut science_off = AdvancedAi::targeting(VictoryTarget::Science);
+    science_off.enable_war_faith_buys_the_army();
+    assert!(!science_off.war_faith_buys_the_army_now(&game, 0, &recovery));
+
+    let mut science_on = AdvancedAi::targeting(VictoryTarget::Science);
+    science_on.enable_military_faith_defends_every_lane();
+    assert!(science_on.war_faith_buys_the_army_now(&game, 0, &recovery));
+
+    // A calm non-threatened Religion plan does not divert Faith to the army,
+    // but a threatened city during major war does.
+    let mut calm_religion = plan.clone();
+    calm_religion.strategy = GrandStrategy::Religion;
+    let mut religion_on = AdvancedAi::targeting(VictoryTarget::Religion);
+    religion_on.enable_military_faith_defends_every_lane();
+    assert!(!religion_on.war_faith_buys_the_army_now(&game, 0, &calm_religion));
+    calm_religion.threatened_city = game.player_city_ids(0).first().copied();
+    assert!(religion_on.war_faith_buys_the_army_now(&game, 0, &calm_religion));
+
+    // At peace, it stays off even when Recovery is active.
+    game.at_war.remove(&(0, 1));
+    assert!(!science_on.war_faith_buys_the_army_now(&game, 0, &recovery));
+}
