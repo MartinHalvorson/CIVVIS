@@ -239,3 +239,37 @@ fn builder_window_cannot_take_an_unwanted_protected_policy_slot() {
     assert!(g.has_policy(0, "liberalism"));
     assert!(!g.has_policy(0, "serfdom"));
 }
+
+#[test]
+fn feudalism_builder_wave_slots_public_works_and_wider_serfdom_window() {
+    let (mut g, cid) = builder_board();
+    let off = AdvancedAi::new();
+    assert!(!off.feudalism_builder_wave_slots_charges);
+    assert_eq!(off.builder_charge_window_card(&g, 0), None);
+
+    let mut on = AdvancedAi::new();
+    on.enable_feudalism_builder_wave_slots_charges();
+    assert_eq!(on.builder_charge_window_card(&g, 0), Some("serfdom"));
+
+    // Unlocking Civil Engineering obsoletes Serfdom in favor of Public Works (+2 charges, +30%).
+    g.players[0]
+        .civics
+        .insert(crate::name!("civil_engineering"));
+    assert_eq!(
+        off.builder_charge_window_card(&g, 0),
+        None,
+        "gene off does not slot Public Works"
+    );
+    assert_eq!(
+        on.builder_charge_window_card(&g, 0),
+        Some("public_works"),
+        "gene on upgrades the builder-charge window to Public Works"
+    );
+    let mut active = g.clone();
+    on.strategic_policies(&mut active, 0, GrandStrategy::Science);
+    assert!(active.has_policy(0, "public_works"));
+
+    // No builder queued: returns None cleanly.
+    g.cities.get_mut(&cid).unwrap().queue.clear();
+    assert_eq!(on.builder_charge_window_card(&g, 0), None);
+}

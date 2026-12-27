@@ -67,6 +67,34 @@ impl AdvancedAi {
     /// protect a previously slotted economic card forever; a ready Builder
     /// needs Serfdom now. No speculative Builder queues or paid research delay.
     pub(super) fn builder_charge_window_card(&self, g: &Game, pid: usize) -> Option<&'static str> {
+        if self.feudalism_builder_wave_slots_charges {
+            let available = g.available_policies(pid);
+            let has_builder_within = |max_turns: f64| {
+                g.player_city_ids(pid).into_iter().any(|cid| {
+                    let Some(item @ Item::Unit { unit }) = g.cities[&cid].queue.first() else {
+                        return false;
+                    };
+                    if unit != "builder" {
+                        return false;
+                    }
+                    let rate = g.city_production_for_item(cid, item)
+                        * g.item_prod_mult(pid, cid, Some(item));
+                    rate > 0.0 && g.item_remaining_cost_for_city(pid, cid, item) / rate <= max_turns
+                })
+            };
+            if (g.has_policy(pid, "public_works")
+                || available.contains(&crate::name!("public_works")))
+                && has_builder_within(g.game_speed.scale(8.0).max(4.0))
+            {
+                return Some("public_works");
+            }
+            if (g.has_policy(pid, "serfdom") || available.contains(&crate::name!("serfdom")))
+                && has_builder_within(g.game_speed.scale(5.0).max(3.0))
+            {
+                return Some("serfdom");
+            }
+            return None;
+        }
         if !self.builder_charge_window && !self.culture_times_serfdom(g, pid) {
             return None;
         }
@@ -100,6 +128,7 @@ impl AdvancedAi {
         // The Culture review only borrows a production slot. Its Theater,
         // science, amenities and Great Person cards keep their priority.
         if !self.builder_charge_window
+            && !self.feudalism_builder_wave_slots_charges
             && !matches!(current.as_str(), "colonization" | "urban_planning")
         {
             return false;

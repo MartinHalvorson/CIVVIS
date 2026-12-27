@@ -4204,6 +4204,10 @@ pub const GENES: &[Gene] = &[
     // `advanced/charge_spent_at_the_gate.rs`.
     Gene { tag: "charge-spent-at-the-gate", field: "charge_spent_at_the_gate", kind: Kind::OptIn, enable: AdvancedAi::enable_charge_spent_at_the_gate, disable: AdvancedAi::disable_charge_spent_at_the_gate },
     // ---- append: e-f ------------------------------------------------
+    // `feudalism-builder-wave-slots-charges`: slots Public Works or Serfdom
+    // across all victory lanes while a city is training a Builder inside the
+    // completion window. See `advanced/competitive_economy.rs`.
+    Gene { tag: "feudalism-builder-wave-slots-charges", field: "feudalism_builder_wave_slots_charges", kind: Kind::OptIn, enable: AdvancedAi::enable_feudalism_builder_wave_slots_charges, disable: AdvancedAi::disable_feudalism_builder_wave_slots_charges },
     // `every-plaza-seats-the-ministry`: the Foreign Ministry (3 Diplomatic
     // Favor a turn) is the second Plaza building on every lane while the
     // Diplomatic victory is open, and a Domination seat builds a Plaza too.
