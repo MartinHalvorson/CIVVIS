@@ -10602,8 +10602,19 @@ Gold at once. Now a person answers it among the proposals (`TradeTerms::mission`
 each rival at a time. Nothing is paid before they agree, and it lapses if by then the
 sender lacks the Gold, or the two have denounced each other or gone to war.
 
-🟡 A computer player takes in every mission here. In the same games rivals turned down 285
-of our 455 Delegations and none of our 171 Embassies. What decides it was not looked for.
+🟡 A computer player takes in every mission here, and in the game not. `DiplomaticStateActions`
+gives each mission a price for the side that lets it in, and in 660 logged games a rival said
+yes whenever the Gold it brings (10 and 25 at Online speed) is more than that:
+
+| Our mission | Neutral | Friendly | Declared friend or ally |
+|---|---|---|---|
+| Delegation, price | 10 | 5 | −10 |
+| Delegation, taken in | 142 of 1,067 | 99 of 99 | 271 of 271 |
+| Embassy, price | 15 | 10 | −10 |
+| Embassy, taken in | 365 of 365 | 65 of 65 | 370 of 370 |
+
+What decides the neutral Delegation, where the two are equal, was not found. The prices for
+an unfriendly rival are 75 and 100; we asked none.
 
 ## Joining a war that is already running (2026-12-24)
 
