@@ -287,7 +287,7 @@ impl AdvancedAi {
             "Nan Madol" => {
                 let mut coastal_districts = 0usize;
                 for &cid in &city_ids {
-                    for &pos in g.cities[&cid].districts.values() {
+                    for (_, &pos) in g.cities[&cid].districts.iter() {
                         let on_or_by_water = g
                             .map
                             .get(pos)
