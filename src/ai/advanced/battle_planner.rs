@@ -2906,6 +2906,7 @@ impl AdvancedAi {
                 "return damage plus the danger at every stand reaches their hit points; \
                  the rotation takes them as exposed and the ladder leaves them alone");
         }
+        self.protect_and_promote_frontline_veterans(g, pid, plan, &mut field, &mut doomed);
         let (rotations, covering_fire) =
             self.rotate_wounded(g, pid, &mut field, &strikers, &doomed);
         struck |= covering_fire;

@@ -1163,6 +1163,8 @@ impl AdvancedAi {
         /// `advanced/settler_founds_close_to_home.rs`.
         settler_turns_home_at_once => enable_settler_turns_home_at_once, disable_settler_turns_home_at_once;
         // ---- append: t-z --------------------------------------------
+        /// Opt-in gene `tactical-veterans-retreat-and-promote-to-survive`; see `advanced/tactical_veterans_retreat_and_promote_to_survive.rs`.
+        tactical_veterans_retreat_and_promote_to_survive => enable_tactical_veterans_retreat_and_promote_to_survive, disable_tactical_veterans_retreat_and_promote_to_survive;
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.
         trader_braves_the_far_raid => enable_trader_braves_the_far_raid, disable_trader_braves_the_far_raid;
