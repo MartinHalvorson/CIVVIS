@@ -42,10 +42,10 @@ impl AdvancedAi {
             if g.players[pid].techs.contains(&tech) || !seen.insert(tech) {
                 return true;
             }
-            let Some(spec) = g.rules.techs.get(&tech) else {
+            let Some(spec) = g.rules.techs.get(tech) else {
                 return false;
             };
-            for &prereq in &spec.prereqs {
+            for &prereq in &spec.requires {
                 if !collect(g, pid, prereq, seen) {
                     return false;
                 }
@@ -56,10 +56,14 @@ impl AdvancedAi {
         if !collect(g, pid, target, &mut needed) {
             return f64::INFINITY;
         }
-        let speed = g.game_speed.multiplier();
         needed
             .into_iter()
-            .filter_map(|tech| g.rules.techs.get(&tech).map(|spec| spec.cost * speed))
+            .filter_map(|tech| {
+                g.rules
+                    .techs
+                    .get(tech)
+                    .map(|spec| g.game_speed.scale(spec.cost))
+            })
             .sum()
     }
 
@@ -88,7 +92,7 @@ impl AdvancedAi {
         let has_builder = g
             .units
             .values()
-            .any(|u| u.owner == pid && u.kind == "builder" && u.build_charges > 0)
+            .any(|u| u.owner == pid && u.kind == "builder" && u.charges > 0)
             || cities.iter().any(|&cid| {
                 matches!(
                     g.cities[&cid].queue.first(),
@@ -106,7 +110,7 @@ impl AdvancedAi {
             if let Some(res) = g.map.get(city.pos).and_then(|t| t.resource) {
                 if g.rules
                     .resources
-                    .get(&res)
+                    .get(res)
                     .is_some_and(|spec| spec.class == "luxury")
                 {
                     connected_luxuries.insert(res);
@@ -118,7 +122,7 @@ impl AdvancedAi {
                         if let Some(res) = tile.resource {
                             if g.rules
                                 .resources
-                                .get(&res)
+                                .get(res)
                                 .is_some_and(|spec| spec.class == "luxury")
                             {
                                 connected_luxuries.insert(res);
@@ -161,7 +165,7 @@ impl AdvancedAi {
                     || !g
                         .rules
                         .resources
-                        .get(&resource)
+                        .get(resource)
                         .is_some_and(|spec| spec.class == "luxury")
                 {
                     continue;
