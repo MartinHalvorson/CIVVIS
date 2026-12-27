@@ -579,8 +579,8 @@ enabled setting unchanged. A change only to the real-game adapter or the
 website's presentation can leave the shared ID unchanged.
 
 When you provide a companion with `--release`, the check also runs that
-executable and the staged Lua pages on both the opening and midgame
-recordings. Each deployment strategy starts fresh on each recording.
+executable and the staged Lua pages on every qualification recording,
+including the two battles. Each strategy starts fresh on each recording.
 The check compares every ordered action and replan, including unit IDs,
 city IDs and destinations. The report’s `app_replay` section gives counts
 by strategy and recording. This can take several minutes. It covers
@@ -594,6 +594,31 @@ A null `shared_source_match` means that the sources are unverified.
 A match identifies the common source before browser optimizations.
 It cannot establish identical outcomes in two different games. Also
 check the actual [Single Player handoffs](CIV6_PLANNER.md#isolated-game-check-on-macos).
+
+### Compare a longer game
+
+Use a trusted local stage and an uninterrupted recording of one seat to
+test decisions that depend on earlier turns. This runs the native program
+and the actual staged Lua pages. It works without Steam or a running game.
+
+```sh
+python3 tools/workshop_campaign.py ~/AI-fix-stage/content target/release/civvis_orders RUN/events.jsonl
+```
+
+By default this tests the entire picker and each distinct experimental
+profile offered by the package. For a quicker check, add
+`--plan workshop:siege --plan domination` to compare SiegeTheDay and
+its experimental settings with their respective native decisions. Add
+`--wasm OUT.wasm` if you kept the decision module used to generate the
+Lua. The check verifies its ID and compares every reply byte as well.
+
+The input may be gzip compressed (`events.jsonl.gz`). Some older runs
+logged the seat setup after the first board. For those use `--late-seat`.
+The replay moves only that setup row in a temporary copy, requires the
+same run ID and reports `seat_moved`. Keep the JSON alongside the
+release evidence. It includes the recording digest, the tested files'
+digests and each strategy's settings and order digests. Later boards
+still reflect the recorded game, so this cannot measure a win rate.
 
 ### Check the installed item after a website update
 
