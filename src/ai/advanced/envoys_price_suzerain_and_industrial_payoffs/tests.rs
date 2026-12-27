@@ -45,7 +45,9 @@ fn industrial_alignment_and_johannesburg_outscore_generic_city_state() {
     let resources = ["wheat", "iron", "wine", "stone"];
     let nbrs: Vec<Pos> = g.nbrs(g.cities[&home].pos).into_iter().take(4).collect();
     for (pos, res) in nbrs.into_iter().zip(resources) {
-        g.cities.get_mut(&home).unwrap().owned_tiles.insert(pos);
+        if !g.cities[&home].owned_tiles.contains(&pos) {
+            g.cities.get_mut(&home).unwrap().owned_tiles.push(pos);
+        }
         if let Some(tile) = g.map.tiles.get_mut(&pos) {
             tile.owner_city = Some(home);
             tile.resource = Some(crate::name!(res));
@@ -95,7 +97,9 @@ fn advanced_envoys_sends_envoys_to_johannesburg_over_preslav_when_gene_on() {
     let resources = ["wheat", "iron", "wine", "stone"];
     let nbrs: Vec<Pos> = g.nbrs(g.cities[&home].pos).into_iter().take(4).collect();
     for (pos, res) in nbrs.into_iter().zip(resources) {
-        g.cities.get_mut(&home).unwrap().owned_tiles.insert(pos);
+        if !g.cities[&home].owned_tiles.contains(&pos) {
+            g.cities.get_mut(&home).unwrap().owned_tiles.push(pos);
+        }
         if let Some(tile) = g.map.tiles.get_mut(&pos) {
             tile.owner_city = Some(home);
             tile.resource = Some(crate::name!(res));
