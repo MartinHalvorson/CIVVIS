@@ -168,14 +168,23 @@ impl AdvancedAi {
             return None;
         }
         let threatened = plan.threatened_city;
-        let item = BasicAi::producer_workshop_item(g, pid, cid, n_cities, threatened)
-            .or_else(|| {
-                // Leave the one claim for another producer if the Campus
-                // will immediately take this queue back (Jinju, t81).
-                Self::paused_first_producer_zone(g, pid, cid)
-                    .filter(|_| self.campus_building_claim_item(g, pid, cid, plan).is_none())
-            })
-            .or_else(|| BasicAi::producer_zone_item(g, pid, cid, n_cities, threatened))?;
+        let item = if self.industrial_zone_scales_with_empire {
+            BasicAi::producer_workshop_item_scaled(g, pid, cid, n_cities, threatened)
+                .or_else(|| {
+                    Self::paused_first_producer_zone(g, pid, cid)
+                        .filter(|_| self.campus_building_claim_item(g, pid, cid, plan).is_none())
+                })
+                .or_else(|| BasicAi::producer_zone_item_scaled(g, pid, cid, n_cities, threatened))?
+        } else {
+            BasicAi::producer_workshop_item(g, pid, cid, n_cities, threatened)
+                .or_else(|| {
+                    // Leave the one claim for another producer if the Campus
+                    // will immediately take this queue back (Jinju, t81).
+                    Self::paused_first_producer_zone(g, pid, cid)
+                        .filter(|_| self.campus_building_claim_item(g, pid, cid, plan).is_none())
+                })
+                .or_else(|| BasicAi::producer_zone_item(g, pid, cid, n_cities, threatened))?
+        };
         if !g.can_produce(pid, cid, &item) {
             return None;
         }

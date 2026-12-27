@@ -474,3 +474,102 @@ fn idle_trade_claim_city_passes_zone_claim_to_next_producer() {
         "top producer cleanly claims its Market on the first write"
     );
 }
+
+#[test]
+fn industrial_zone_scales_with_empire_opens_fourth_zone_for_uncovered_city() {
+    let mut g = Game::new_full(2, 48, 28, 811_001, 200, 0, false);
+    for pid in 0..2 {
+        for uid in g.player_unit_ids(pid) {
+            g.remove_unit(uid);
+        }
+    }
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.hills = false;
+        tile.feature = None;
+        tile.resource = None;
+        tile.improvement = None;
+        tile.district = None;
+        tile.district_foundation = None;
+        tile.wonder = None;
+    }
+    g.players[0].civ = "Rome".to_string();
+    for goal in ["writing", "apprenticeship"] {
+        g.players[0].techs.extend(
+            g.rules.tech_ancestors[goal]
+                .iter()
+                .map(|tech| Name::new(tech)),
+        );
+        g.players[0].techs.insert(Name::new(goal));
+    }
+    g.players[0].gold = 500.0;
+    g.players[0].gold_per_turn = 40.0;
+    let coords = [
+        (4, 6),
+        (10, 6),
+        (16, 6),
+        (4, 16),
+        (10, 16),
+        (16, 16),
+        (26, 16),
+        (36, 16),
+    ];
+    let mut cities = Vec::new();
+    for pos in coords {
+        let cid = g.found_city_for(0, pos, None);
+        g.cities.get_mut(&cid).unwrap().pop = 10;
+        crate::game::install_test_district(&mut g, cid, "campus");
+        g.cities
+            .get_mut(&cid)
+            .unwrap()
+            .buildings
+            .push(crate::name!("library"));
+        cities.push(cid);
+    }
+    for &cid in &cities[..3] {
+        crate::game::install_test_district(&mut g, cid, "industrial_zone");
+        g.cities
+            .get_mut(&cid)
+            .unwrap()
+            .buildings
+            .push(crate::name!("workshop"));
+    }
+    {
+        let adj = std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments);
+        for &cid in &cities {
+            adj.insert(
+                cid,
+                crate::rules::Yields {
+                    production: 30.0,
+                    ..Default::default()
+                },
+            );
+        }
+    }
+    g.board_written();
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 8,
+        assessed_turn: g.turn,
+    };
+
+    let mut off_g = g.clone();
+    let mut off_ai = AdvancedAi::targeting(VictoryTarget::Science);
+    off_ai.enable_industrial_zone_claims_the_producer_queue();
+    off_ai.claim_producer_zone(&mut off_g, 0, &plan);
+    assert!(
+        cities[3..].iter().all(|cid| head(&off_g, *cid).is_none()),
+        "off: 3-zone cap stops claiming a 4th Industrial Zone"
+    );
+
+    let mut on_ai = off_ai;
+    on_ai.enable_industrial_zone_scales_with_empire();
+    on_ai.claim_producer_zone(&mut g, 0, &plan);
+    assert!(
+        cities[3..].iter().any(|cid| is_zone(&g, &head(&g, *cid))),
+        "on: 8-city empire opens a 4th Industrial Zone in an uncovered fast producer"
+    );
+}

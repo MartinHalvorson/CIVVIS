@@ -4512,6 +4512,11 @@ pub const GENES: &[Gene] = &[
     // against the leaders' 11-14 from t63 to t102). Opt-in; see
     // `advanced/holdable_land_outwaits_the_queue.rs`.
     Gene { tag: "holdable-land-outwaits-the-queue", field: "holdable_land_outwaits_the_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_holdable_land_outwaits_the_queue, disable: AdvancedAi::disable_holdable_land_outwaits_the_queue },
+    // `industrial-zone-scales-with-empire`: scale producer Industrial Zone
+    // claims beyond the 3-zone cap up to `(n_cities / 2).clamp(2, 6)` for
+    // cities finishing within 15 turns that deliver >= +3 adjacency or sit
+    // outside 6-tile Factory/Power coverage. See `ai/industrial_zones.rs`.
+    Gene { tag: "industrial-zone-scales-with-empire", field: "industrial_zone_scales_with_empire", kind: Kind::OptIn, enable: AdvancedAi::enable_industrial_zone_scales_with_empire, disable: AdvancedAi::disable_industrial_zone_scales_with_empire },
     // ---- append: l-o ------------------------------------------------
     // `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
     // purchases while a standing land combat unit has a legal, resource-ready

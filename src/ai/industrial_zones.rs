@@ -47,6 +47,18 @@ const PRODUCER_ZONE_THIRD_AT_CITIES: usize = 6;
 /// is 195 production at Standard.
 pub(crate) const PRODUCER_ZONE_MAX_TURNS: f64 = 20.0;
 
+/// Maximum producer Industrial Zones under `industrial-zone-scales-with-empire`.
+pub(crate) const PRODUCER_ZONE_SCALED_MAX: usize = 6;
+
+/// Fastest build-time bar (in turns) for Industrial Zones beyond the base 3-zone cap.
+pub(crate) const PRODUCER_ZONE_SCALED_EXTRA_MAX_TURNS: f64 = 15.0;
+
+/// Minimum Production adjacency for an extra Industrial Zone inside existing Factory reach.
+pub(crate) const PRODUCER_ZONE_SCALED_MIN_ADJ: f64 = 3.0;
+
+/// Regional Factory and Power Plant reach (tiles).
+pub(crate) const PRODUCER_ZONE_FACTORY_RADIUS: i32 = 6;
+
 impl BasicAi {
     /// Zones the step wants standing, founded or queued.
     fn producer_zones_wanted(n_cities: usize) -> usize {
@@ -55,6 +67,166 @@ impl BasicAi {
         } else {
             2
         }
+    }
+
+    /// Scaled zone target for `industrial-zone-scales-with-empire`:
+    /// `(n_cities / 2).clamp(2, 6)` (8 cities -> 4, 10 -> 5, 12+ -> 6).
+    pub(crate) fn producer_zones_wanted_scaled(n_cities: usize) -> usize {
+        (n_cities / 2).clamp(2, PRODUCER_ZONE_SCALED_MAX)
+    }
+
+    /// Standing, founded, or queued Industrial Zone coordinates owned by `pid`.
+    fn friendly_industrial_zone_positions(g: &Game, pid: usize) -> Vec<crate::map::Pos> {
+        let mut out = Vec::new();
+        for cid in g.player_city_ids(pid) {
+            let city = &g.cities[&cid];
+            for (d, pos) in &city.districts {
+                if g.district_family(*d) == "industrial_zone" {
+                    out.push(*pos);
+                }
+            }
+            for pos in &city.owned_tiles {
+                if let Some(f) = g
+                    .map
+                    .tiles
+                    .get(pos)
+                    .and_then(|tile| tile.district_foundation.as_ref())
+                {
+                    if g.district_family(f.district) == "industrial_zone" {
+                        out.push(*pos);
+                    }
+                }
+            }
+            if let Some(Item::District { district, pos }) = city.queue.first() {
+                if g.district_family(*district) == "industrial_zone" {
+                    out.push(*pos);
+                }
+            }
+        }
+        out
+    }
+
+    /// Scaled twin of [`Self::producer_workshop_item`] for
+    /// `industrial-zone-scales-with-empire`.
+    pub(crate) fn producer_workshop_item_scaled(
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        n_cities: usize,
+        threatened: Option<u32>,
+    ) -> Option<Item> {
+        let _memo = g.query_memo();
+        let zone = crate::name!("industrial_zone");
+        if !g.city_has_district_family(g.cities.get(&cid)?, zone) {
+            return None;
+        }
+        let workshop = Self::civ_building(g, pid, cid, "workshop")?;
+        let mut ranked: Vec<(f64, u32)> = g
+            .player_city_ids(pid)
+            .into_iter()
+            .filter(|city| {
+                g.city_has_district_family(&g.cities[city], zone)
+                    && !Self::producer_city_threatened(g, *city, threatened)
+            })
+            .map(|city| (g.city_yields(city).production, city))
+            .collect();
+        ranked.sort_by_shared(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        let idx = ranked
+            .iter()
+            .take(Self::producer_zones_wanted_scaled(n_cities))
+            .position(|(_, city)| *city == cid)?;
+        let max_turns = if idx < Self::producer_zones_wanted(n_cities) {
+            PRODUCER_ZONE_MAX_TURNS
+        } else {
+            PRODUCER_ZONE_SCALED_EXTRA_MAX_TURNS
+        };
+        (Self::producer_build_turns(g, pid, cid, &workshop) <= max_turns).then_some(workshop)
+    }
+
+    /// Scaled twin of [`Self::producer_zone_item`] for
+    /// `industrial-zone-scales-with-empire`: matches `producer_zone_item`
+    /// while under the base cap, then opens extra zones up to
+    /// [`Self::producer_zones_wanted_scaled`] in cities finishing within 15
+    /// turns whose best site delivers >= +3 Production adjacency or sits
+    /// outside 6-tile Factory/Power coverage of every existing Industrial Zone.
+    pub(crate) fn producer_zone_item_scaled(
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        n_cities: usize,
+        threatened: Option<u32>,
+    ) -> Option<Item> {
+        let _memo = g.query_memo();
+        let own = g.player_city_ids(pid);
+        let held = own
+            .iter()
+            .filter(|city| Self::industrial_zone_held_or_queued(g, **city))
+            .count();
+        if held < Self::producer_zones_wanted(n_cities) {
+            return Self::producer_zone_item(g, pid, cid, n_cities, threatened);
+        }
+        let zone = Self::civ_district(g, pid, "industrial_zone");
+        let spec = g.rules.districts.get(&zone)?;
+        let unlocked = spec
+            .tech
+            .as_ref()
+            .is_none_or(|tech| g.players[pid].techs.contains(tech))
+            && spec
+                .civic
+                .as_ref()
+                .is_none_or(|civic| g.players[pid].civics.contains(civic));
+        if !unlocked || Self::industrial_zone_held_or_queued(g, cid) {
+            return None;
+        }
+        let open = Self::producer_zones_wanted_scaled(n_cities).saturating_sub(held);
+        if open == 0 {
+            return None;
+        }
+        let iz_positions = Self::friendly_industrial_zone_positions(g, pid);
+        let best_site = |city: u32| {
+            g.district_sites(city, zone)
+                .into_iter()
+                .map(|pos| (pos, g.district_site_yields(zone, pos)))
+                .max_by(|a, b| {
+                    a.1.production
+                        .total_cmp(&b.1.production)
+                        .then(a.1.total().total_cmp(&b.1.total()))
+                        .then(b.0.cmp(&a.0))
+                })
+        };
+        let extra_qualifies = |city: u32| -> Option<Item> {
+            let (pos, yields) = best_site(city)?;
+            let uncovered = iz_positions
+                .iter()
+                .all(|iz| g.wdist(g.cities[&city].pos, *iz) > PRODUCER_ZONE_FACTORY_RADIUS);
+            if !uncovered && yields.production < PRODUCER_ZONE_SCALED_MIN_ADJ {
+                return None;
+            }
+            let item = Item::District {
+                district: zone,
+                pos,
+            };
+            (g.can_produce(pid, city, &item)
+                && Self::producer_build_turns(g, pid, city, &item)
+                    <= PRODUCER_ZONE_SCALED_EXTRA_MAX_TURNS)
+                .then_some(item)
+        };
+        let mut ranked: Vec<(f64, u32)> = own
+            .iter()
+            .copied()
+            .filter(|city| {
+                !Self::industrial_zone_held_or_queued(g, *city)
+                    && !Self::producer_city_threatened(g, *city, threatened)
+                    && Self::first_campus_item(g, pid, *city).is_none()
+                    && extra_qualifies(*city).is_some()
+            })
+            .map(|city| (g.city_yields(city).production, city))
+            .collect();
+        ranked.sort_by_shared(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        if !ranked.iter().take(open).any(|(_, city)| *city == cid) {
+            return None;
+        }
+        extra_qualifies(cid)
     }
 
     /// The plan's threatened city or a city attacked within four turns: the

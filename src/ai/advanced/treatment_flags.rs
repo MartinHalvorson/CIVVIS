@@ -593,6 +593,10 @@ impl AdvancedAi {
         /// Online turns at peace takes the next safe queue; see
         /// `advanced/holdable_land_outwaits_the_queue.rs`.
         holdable_land_outwaits_the_queue => enable_holdable_land_outwaits_the_queue, disable_holdable_land_outwaits_the_queue;
+        /// Opt-in gene `industrial-zone-scales-with-empire`: scale producer
+        /// Industrial Zone claims with empire size for fast high-adjacency or
+        /// uncovered Factory/Power hubs; see `ai/industrial_zones.rs`.
+        industrial_zone_scales_with_empire => enable_industrial_zone_scales_with_empire, disable_industrial_zone_scales_with_empire;
         // ---- append: l-o --------------------------------------------
         /// Opt-in gene `obsolete-army-holds-its-upgrade-gold`: hold back
         /// discretionary Gold purchases while a standing land combat unit has
