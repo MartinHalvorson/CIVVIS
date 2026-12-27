@@ -246,7 +246,9 @@ impl Game {
     }
 
     /// What the neighbours pay a district of `city` at `plot`, or of nobody's,
-    /// as it stands.
+    /// as it stands. The Dockyard's Gold abroad is a change to the district's base
+    /// (`EFFECT_ADJUST_DISTRICT_BASE_YIELD_CHANGE`), which the library adds to the
+    /// adjacency before the shares are taken (`4e4288`).
     #[inline]
     pub(in crate::game) fn standing_adjacency(
         &self,
@@ -259,6 +261,12 @@ impl Game {
         let payee = city.map_or(Payee::Nobody, Payee::City);
         self.earn_adjacency(district, plot, payee, around, &mut earned);
         if let Some(city) = city {
+            // The row asks about the city: the Dockyard's own tile is water,
+            // which no continent holds.
+            let gold = district.foreign_continent_gold;
+            if gold != 0.0 && self.on_foreign_continent(city.owner, city.pos) {
+                earned.total.gold += gold;
+            }
             self.earn_shares(city, district, &mut earned);
         }
         earned.total

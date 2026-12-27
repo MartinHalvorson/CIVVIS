@@ -317,8 +317,8 @@ impl Game {
             for &(district, ref positions) in &city.districts.0 {
                 for &at in positions {
                     if self.district_is_active(city, district, at) {
-                        let paid = self.district_yields_for_city(city, district, at, None);
-                        sites.push((id, at, paid.culture));
+                        let beside = self.district_adjacency_for_city(city, district, at);
+                        sites.push((id, at, beside.culture.trunc()));
                     }
                 }
             }

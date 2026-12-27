@@ -18297,6 +18297,17 @@ impl AdvancedAi {
         let Some((turns, city, unit)) = best else {
             return;
         };
+        // Match `claim_queue_for_the_missing_land_eye` and `land_eye_keeps_its_queue`:
+        // once the opening has passed, never lock a slow newly founded city on a
+        // 40-100 turn Skirmisher/Ranger while satisfying `recon_is_the_missing_arm`
+        // and blocking a fast core city from claiming the eye in a few turns.
+        if self.plays_planning_rules()
+            && g.turn >= g.standard_duration(crate::ai::scout_first::OPENING_SCOUT_LOSS_TURNS)
+            && turns
+                > f64::from(g.standard_duration(land_eye_keeps_its_queue::LAND_EYE_MAX_STANDARD))
+        {
+            return;
+        }
         let item = Item::Unit {
             unit: Name::new(&unit),
         };
@@ -18807,6 +18818,12 @@ impl AdvancedAi {
             let pillaged_repair_commitment = committed
                 .as_ref()
                 .is_some_and(|(_, item)| self.pillaged_repair_holds(g, pid, cid, item));
+            // `plaza-serves-the-scientist-2/3`: keep a claimed Government Plaza
+            // or Plaza tier building ahead of same-frame `advanced_production`
+            // rescoring on safe cities outside `GrandStrategy::Recovery`.
+            let plaza_claim_commitment = committed
+                .as_ref()
+                .is_some_and(|(_, item)| self.plaza_claim_holds(g, pid, cid, plan, item));
             if committed.as_ref().is_some_and(|(value, _)| {
                 !self.victory_planning
                     || (value.is_finite() && *value > -1_000.0)
@@ -18841,6 +18858,7 @@ impl AdvancedAi {
                     || commercial_hub_commitment
                     || anti_cavalry_defense_commitment
                     || pillaged_repair_commitment
+                    || plaza_claim_commitment
             }) && !recovery_preemption
                 && (finish_investment
                     || science_endgame_commitment
@@ -18874,6 +18892,7 @@ impl AdvancedAi {
                     || commercial_hub_commitment
                     || anti_cavalry_defense_commitment
                     || pillaged_repair_commitment
+                    || plaza_claim_commitment
                     || preempt_margin <= 1.0
                     || economic_recovery)
             {
@@ -19747,7 +19766,11 @@ impl AdvancedAi {
         preview.reapply_confirmed_defense_queue(&mut board, pid, breach_defender.as_ref());
         preview.resite_bulldozing_districts(&mut board, pid);
         let choice = board.cities.get(&city)?.queue.first()?;
-        Some(preview.powered_laser_hint(&board, pid, city, choice))
+        let hint = preview.powered_laser_hint(&board, pid, city, choice);
+        if after_end_turn {
+            g.keep_forecast_routes(&mut board);
+        }
+        Some(hint)
     }
 
     /// The army target, raised while a war is running to account for the enemy

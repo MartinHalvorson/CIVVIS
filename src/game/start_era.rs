@@ -312,6 +312,11 @@ impl Game {
         &ERAS[self.start_era.min(ERAS.len() - 1)]
     }
 
+    /// Whether cities are founded with more than one Citizen and a bare City Center.
+    pub(super) fn opens_in_a_later_era(&self) -> bool {
+        self.start_era != 0 && !self.is_arena()
+    }
+
     /// What the tables of the older rule sets have in the place of a unit that an expansion
     /// brought.
     pub(super) fn opening_kind(&self, kind: &'static str) -> &'static str {

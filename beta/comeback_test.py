@@ -44,6 +44,11 @@ GAME = """    } else if (message.path === "/save") {
       if (asked.op === "jump") window.table.turn = asked.turn;
       if (asked.wins) window.table.winner = 0;
       answer = { ...window.table };
+    } else if (message.path === "/action") {
+      // An order, or the end of a turn, which says that a save is due.
+      const ends = JSON.parse(message.body).action.type === "end_turn";
+      if (ends) window.table.turn += 1; else window.table.orders = (window.table.orders || 0) + 1;
+      answer = { ...window.table, ...(ends ? { autosave_due: window.table.turn } : {}) };
 """
 
 
@@ -160,6 +165,61 @@ class AReloadGivesTheGameBack(unittest.TestCase):
         time.sleep(1.8)
         self.assertEqual(self.dev.evaluate(self.CARD), "")
         self.assertEqual(self.saves()["autosave"], ("Korea", 7))
+
+    def order(self, kind: str = "move"):
+        return self.ask("/action", action={"type": kind})
+
+    def orders_saved(self) -> int:
+        """How many orders the game that a reload would give back has had."""
+        return self.dev.evaluate("""new Promise((done) => {
+          const opening = indexedDB.open("civvis-saves");
+          opening.onsuccess = () => {
+            const db = opening.result, body = [...db.objectStoreNames].find((name) => /bod/i.test(name));
+            const read = db.transaction(body).objectStore(body).get("autosave");
+            read.onsuccess = () => { db.close(); done(read.result ? JSON.parse(new TextDecoder().decode(read.result)).game.orders || 0 : -1); };
+          };
+        })""")
+
+    def test_the_orders_of_a_turn_under_way(self):
+        # A new game looked at, and one order given in it: the last game's save
+        # is still the one a reload offers.
+        self.visit(11, "Inca")
+        self.ask("/debug", op="play", turns=4)
+        self.saved("autosave", "Inca", 5)
+        self.visit(12, "Nubia")
+        self.order()
+        time.sleep(2)
+        self.assertEqual(self.saves()["autosave"], ("Inca", 5))
+
+        # The turn's own save, then what was ordered in it once orders stop.
+        self.order("end_turn")
+        self.saved("autosave", "Nubia", 2)
+        self.assertEqual(self.orders_saved(), 1)
+        self.order()
+        self.order()
+        self.assertEqual(self.orders_saved(), 1, "not while they come")
+        time.sleep(2.2)
+        self.assertEqual(self.orders_saved(), 3)
+
+        # A page put away saves at once.
+        self.order()
+        self.dev.evaluate("Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); 1")
+        time.sleep(0.5)
+        self.assertEqual(self.orders_saved(), 4)
+        self.dev.evaluate("delete document.visibilityState; 1")
+
+        # An order in a turn gone back to leaves the save at the furthest.
+        self.ask("/debug", op="play", turns=6)
+        self.saved("autosave", "Nubia", 8)
+        self.ask("/debug", op="jump", turn=3)
+        self.order()
+        time.sleep(2)
+        self.assertEqual(self.saves()["autosave"], ("Nubia", 8))
+
+        self.visit(13, "Khmer")
+        self.until(self.CARD)
+        self.press("Continue that game")
+        self.until("window.table.seed === 12 && window.table.turn === 8 && window.table.orders === 4")
 
 
 if __name__ == "__main__":

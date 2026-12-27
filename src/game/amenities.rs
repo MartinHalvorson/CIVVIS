@@ -938,10 +938,9 @@ impl Game {
         has_trajan_monument: bool,
         next_id: u32,
     ) -> Option<i64> {
-        if self
-            .active_congress_effects
-            .iter()
-            .any(|e| e.expires > self.turn && e.resolution == "luxury_policy")
+        if self.opens_in_a_later_era()
+            || (self.active_congress_effects.iter())
+                .any(|e| e.expires > self.turn && e.resolution == "luxury_policy")
             || !self.observed_city_palaces.is_empty()
             || (!self.observed_city_amenity_adjustments.is_empty()
                 && self
