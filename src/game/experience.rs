@@ -133,11 +133,19 @@ impl Game {
         self.share_combat_experience(uid, opponent.owner, ground, gained);
     }
 
-    /// A scout walked into a tribal village.
+    /// A scout walked into a tribal village. A computer player's learns nothing
+    /// (`985aa8`); a seat that plays without the computer's bonuses stands for a person.
     pub(super) fn award_village_xp(&mut self, uid: u32) {
-        if self.is_recon(uid) {
-            self.gain_xp(uid, TRIBAL_VILLAGE);
+        if self.is_recon(uid) && self.ai_handicap_spec(self.units[&uid].owner).is_none() {
+            self.gain_xp(uid, self.explorers_xp(uid, TRIBAL_VILLAGE));
         }
+    }
+
+    /// `base` for a find, times what the finder's experience is multiplied by, rounded
+    /// down (`985eb4`, `bee4b0`): with Survey 10 for a village and 20 for a wonder.
+    fn explorers_xp(&self, uid: u32, base: i64) -> i64 {
+        let share = (self.xp_multiplier(uid, false) * 256.0 + 1e-6).floor() as i64;
+        base * share / 256
     }
 
     /// `pid` has just seen a natural wonder for the first time, at `tile`.
@@ -155,7 +163,7 @@ impl Game {
             .map(|(_, uid)| uid)
             .find(|uid| self.unit_visible_tiles(*uid).contains(&tile));
         if let Some(uid) = finder {
-            self.gain_xp(uid, NATURAL_WONDER);
+            self.gain_xp(uid, self.explorers_xp(uid, NATURAL_WONDER));
         }
     }
 
