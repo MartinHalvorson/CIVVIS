@@ -102,3 +102,30 @@ fn a_current_plot_or_city_record_outranks_transfer_history() {
     snapshot.merge_delta(&transfer);
     assert!(snapshot.captured_plots(&state, &state.cities[0]).is_none());
 }
+
+#[test]
+fn a_kept_city_can_replan_before_the_host_repeats_its_wonder_names() {
+    let (mut snapshot, mut state, _) = sample();
+    let capture = format!(
+        "{}\n",
+        json!({
+            "kind":"state", "turn":95, "frame":3,
+            "cities":[{"id":10,"x":3,"y":3,"captured_from":2}]
+        })
+    );
+    state.cities[0].captured_from = None;
+    state.frame = 4;
+    for (start, turn, frame) in [(0, 95, 4), (capture.len(), 95, 3), (capture.len(), 96, 4)] {
+        snapshot.confirm_transfers(&capture, start, turn, frame);
+        assert!(snapshot.captured_plots(&state, &state.cities[0]).is_none());
+    }
+    snapshot.confirm_transfers(&capture, capture.len(), 95, 4);
+    let city = snapshot.captured_plots(&state, &state.cities[0]).unwrap();
+    assert_eq!(city.wonders.len(), 2);
+    assert_eq!(city.captured_from, None);
+    state.cities[0].x += 1;
+    assert!(snapshot.captured_plots(&state, &state.cities[0]).is_none());
+    state.cities[0].x -= 1;
+    state.cities[0].captured_from = Some(7);
+    assert!(snapshot.captured_plots(&state, &state.cities[0]).is_none());
+}

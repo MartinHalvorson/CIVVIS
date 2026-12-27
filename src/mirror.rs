@@ -771,7 +771,8 @@ pub fn snapshot_from_events_at(
     apply_finished_improvements(&raw, turn, state_start, &mut snapshot);
     snapshot.settlement_loyalty = settlement_loyalty::read(&raw, state_start, board);
     // Avoid indexing concert callbacks until a board can use them.
-    if let Some(((start, end), (board_turn, _))) = selected {
+    if let Some(((start, end), (board_turn, frame))) = selected {
+        snapshot.confirm_transfers(&raw, start, board_turn, frame);
         let board = &raw.as_bytes()[start..end];
         if memchr::memmem::find(board, b"\"UNIT_ROCK_BAND\"").is_some() {
             snapshot.band_concerts = band_concert_history::read(&raw, start, board_turn);
