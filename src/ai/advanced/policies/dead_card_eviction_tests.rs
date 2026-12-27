@@ -148,34 +148,44 @@ fn active_galley_build_keeps_maritime_industries() {
 }
 
 #[test]
-fn dead_culture_cards_with_zero_works_or_districts_are_set_aside_for_planning_seats() {
-    let (mut g, _) = base_board();
-    for civic in [
-        "opera_and_ballet",
-        "cultural_heritage",
-        "cold_war",
-        "ideology",
-        "class_struggle",
-        "suffrage",
-    ] {
-        if g.rules.civics.contains_key(civic) {
-            g.players[0].civics.insert(Name::new(civic));
-        }
-    }
-    g.players[0].government = Some("democracy".into());
+fn dead_slotted_wonder_and_veterancy_cards_are_evicted_for_planning_seats() {
+    let (mut g, cap) = base_board();
+    g.players[0].government = Some("classical_republic".into());
+    g.players[0].policies = [
+        "corvee",
+        "urban_planning",
+        "charismatic_leader",
+        "veterancy",
+    ]
+    .into_iter()
+    .map(Name::new)
+    .collect();
+    g.cities.get_mut(&cap).unwrap().queue = vec![Item::Building {
+        building: crate::name!("granary"),
+    }];
+    crate::game::install_test_district(&mut g, cap, "campus");
+    g.players[0].civics.insert(crate::name!("recorded_history"));
     g.board_written();
 
-    let planning = AdvancedAi::targeting(VictoryTarget::Culture);
-    let now = planning.policy_outlook(&g, 0, GrandStrategy::Culture);
-    let deck = planning.wanted_cards(&g, &now);
-    assert!(!deck.wants("grand_opera"));
-    assert!(!deck.wants("heritage_tourism"));
-    assert!(!deck.wants("ecommerce"));
-    assert!(deck.without_yield.contains("grand_opera"));
-    assert!(deck.without_yield.contains("heritage_tourism"));
+    let mut legacy_board = g.clone();
+    AdvancedAi::legacy().strategic_policies(&mut legacy_board, 0, GrandStrategy::Diplomacy);
+    assert!(
+        legacy_board.players[0]
+            .policies
+            .contains(&crate::name!("corvee")),
+        "frozen legacy chair keeps slotted corvee untouched"
+    );
 
-    let legacy = AdvancedAi::legacy();
-    let leg_now = legacy.policy_outlook(&g, 0, GrandStrategy::Culture);
-    let leg_deck = legacy.wanted_cards(&g, &leg_now);
-    assert!(leg_deck.wants("grand_opera"));
+    let planning = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+    planning.strategic_policies(&mut g, 0, GrandStrategy::Diplomacy);
+    assert!(
+        !g.players[0].policies.contains(&crate::name!("corvee")),
+        "zero-wonder slotted corvee must be evicted; got {:?}",
+        g.players[0].policies
+    );
+    assert!(
+        !g.players[0].policies.contains(&crate::name!("veterancy")),
+        "zero-encampment/harbor slotted veterancy must be evicted; got {:?}",
+        g.players[0].policies
+    );
 }

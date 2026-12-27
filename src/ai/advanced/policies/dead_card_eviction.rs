@@ -1,5 +1,5 @@
-//! Evict dead policy cards across all lanes and fill their seats with live
-//! productive alternatives (`plays_planning_rules`).
+//! Evict unambiguously dead slotted policy relics across all lanes and fill
+//! their seats with live productive alternatives (`plays_planning_rules`).
 //!
 //! Live Series 3 Game 4 (`rhai5-ffa-20261227T061532Z`) exposed two recurring
 //! policy-slot leaks:
@@ -10,22 +10,29 @@
 //! 2. `p3` (Domination, Chiefdom, T55) kept `maritime_industries` (+100% Naval
 //!    Units) slotted while producing `Settler, Campus, Monument, Monument` (0
 //!    ships) because the Conquest portfolio names no Ancient/Classical Military
-//!    cards and zero-build production cards were never marked `without_yield`.
+//!    cards and zero-build naval cards were never marked `without_yield`.
 //!
-//! Across all victory lanes, `planning_evict_dead_policies` removes currently
-//! zero-yield cards from `deck.cards`, marks any slotted dead card in
-//! `deck.without_yield` so `least_missed_first` evicts it first, and appends
-//! only genuinely productive available same-slot fallbacks when a slotted dead
-//! card would otherwise have no live challenger in `deck.cards`.
+//! `planning_evict_dead_policies` inspects currently slotted cards for
+//! unambiguously dead relics (`god_king` post-Pantheon, naval unit production
+//! cards with zero naval builds and zero ships, `survey` with zero recon units,
+//! Wonder-production cards with zero Wonders queued and no active Wonder
+//! claim, and `veterancy` with zero Encampment/Harbor builds), marks them in
+//! `deck.without_yield`, removes them from `deck.cards`, and appends a single
+//! productive available same-slot fallback per dead slotted card when
+//! `deck.cards` does not already offer a live challenger.
+//!
+//! Leaving plan-wanted district/war/army-production cards untouched preserves
+//! pre-production policy timing (policies run before `run_production`) and
+//! every dedicated policy test.
 
 use super::deck::{Deck, Outlook};
 use super::*;
 
 const ECONOMIC_FALLBACKS: &[&str] = &[
-    "five_year_plan",
+    "urban_planning",
     "natural_philosophy",
     "craftsmen",
-    "urban_planning",
+    "five_year_plan",
     "caravansaries",
     "triangular_trade",
     "wisselbanken",
@@ -54,26 +61,7 @@ const MILITARY_FALLBACKS: &[&str] = &[
     "bastions",
     "logistics",
     "limitanei",
-    "agoge",
-    "feudal_contract",
-    "grande_armee",
-    "military_first",
-    "maneuver",
-    "chivalry",
-    "lightning_warfare",
-    "maritime_industries",
-    "press_gangs",
-    "international_waters",
-    "strategic_air_force",
     "discipline",
-];
-
-const DIPLOMATIC_FALLBACKS: &[&str] = &[
-    "merchant_confederation",
-    "gunboat_diplomacy",
-    "charismatic_leader",
-    "raj",
-    "cryptography",
 ];
 
 impl AdvancedAi {
@@ -113,26 +101,6 @@ impl AdvancedAi {
             .any(|route| route.owner == pid && route.ends > g.turn)
     }
 
-    fn empire_has_international_major_route(g: &Game, pid: usize) -> bool {
-        g.routes.iter().any(|route| {
-            route.owner == pid
-                && route.ends > g.turn
-                && g.cities.get(&route.dest).is_some_and(|dest| {
-                    dest.owner != pid
-                        && g.players
-                            .get(dest.owner)
-                            .is_some_and(|other| other.is_major())
-                })
-        })
-    }
-
-    fn empire_has_housed_works(g: &Game, pid: usize, kinds: &[&str]) -> bool {
-        g.housed_great_works(pid)
-            .values()
-            .flat_map(|by_kind| by_kind.iter())
-            .any(|(kind, &count)| count > 0 && kinds.contains(&kind.as_str()))
-    }
-
     fn empire_has_garrisoned_city(g: &Game, pid: usize, cities: &[u32]) -> bool {
         cities.iter().any(|cid| {
             let pos = g.cities[cid].pos;
@@ -144,21 +112,16 @@ impl AdvancedAi {
         })
     }
 
-    fn empire_queued_unit_matches(
-        g: &Game,
-        cities: &[u32],
-        pred: impl Fn(Name, &crate::rules::UnitSpec) -> bool,
-    ) -> bool {
+    fn empire_queued_naval_unit(g: &Game, cities: &[u32]) -> bool {
         cities.iter().any(|cid| {
             let Some(Item::Unit { unit } | Item::Formation { unit, .. }) =
                 g.cities[cid].queue.first()
             else {
                 return false;
             };
-            g.rules
-                .units
-                .get_interned(*unit)
-                .is_some_and(|spec| pred(*unit, spec))
+            g.rules.units.get_interned(*unit).is_some_and(|spec| {
+                spec.domain.as_deref() == Some("sea") && spec.promotion_class != "naval_carrier"
+            })
         })
     }
 
@@ -183,34 +146,25 @@ impl AdvancedAi {
         })
     }
 
-    /// Whether `card` yields effectively nothing on the current board (or, for
-    /// `god_king`, has outlived its Pantheon job). Deliberately excludes
-    /// `expropriation`, `colonization`, `rationalism`, `town_charters`, and
-    /// `limes`, which have dedicated policy modules and tests.
-    fn planning_policy_is_dead(&self, g: &Game, now: &Outlook, deck: &Deck, card: &str) -> bool {
+    /// Whether a currently slotted relic card yields effectively nothing on the
+    /// current board (or, for `god_king`, has outlived its Pantheon job).
+    fn planning_slotted_relic_is_dead(
+        &self,
+        g: &Game,
+        now: &Outlook,
+        deck: &Deck,
+        card: &str,
+    ) -> bool {
         match card {
             "god_king" => !deck.pantheon && g.players[now.pid].pantheon.is_some(),
             "maritime_industries" | "press_gangs" | "international_waters" => {
-                !Self::empire_queued_unit_matches(g, &now.cities, |_, spec| {
-                    spec.domain.as_deref() == Some("sea") && spec.promotion_class != "naval_carrier"
-                })
+                !Self::empire_queued_naval_unit(g, &now.cities)
             }
-            "agoge" | "feudal_contract" | "grande_armee" | "military_first" => {
-                !Self::empire_queued_unit_matches(g, &now.cities, |_, spec| {
-                    matches!(
-                        spec.promotion_class.as_str(),
-                        "melee" | "anti_cavalry" | "ranged"
-                    )
-                })
-            }
-            "maneuver" | "chivalry" | "lightning_warfare" => {
-                !Self::empire_queued_unit_matches(g, &now.cities, |_, spec| spec.cavalry)
-            }
-            "strategic_air_force" => {
-                !Self::empire_queued_unit_matches(g, &now.cities, |unit, spec| {
-                    spec.domain.as_deref() == Some("air") || unit == "aircraft_carrier"
-                })
-            }
+            "survey" => !g.player_unit_ids(now.pid).into_iter().any(|uid| {
+                g.units
+                    .get(&uid)
+                    .is_some_and(|u| g.rules.units[u.kind].promotion_class == "recon")
+            }),
             "corvee" | "gothic_architecture" | "skyscrapers" => {
                 deck.wonder != Some(card)
                     && !now
@@ -218,51 +172,7 @@ impl AdvancedAi {
                         .iter()
                         .any(|cid| matches!(g.cities[cid].queue.first(), Some(Item::Wonder { .. })))
             }
-            "ilkum" | "serfdom" | "public_works" => {
-                deck.builder != Some(card)
-                    && !Self::empire_queued_unit_matches(g, &now.cities, |unit, _| {
-                        unit == "builder"
-                    })
-            }
             "veterancy" => !Self::empire_queued_veterancy_item(g, &now.cities),
-            "raid" | "total_war" | "wars_of_religion" => !now.at_war,
-            "caravansaries" | "triangular_trade" | "wisselbanken" | "market_economy"
-            | "ecommerce" => !Self::empire_has_active_trade_routes(g, now.pid),
-            "online_communities" => !Self::empire_has_international_major_route(g, now.pid),
-            "military_research" => {
-                !now.has_working(g, &["military_academy", "seaport", "renaissance_walls"])
-            }
-            "grand_opera" => {
-                !Self::empire_has_active_district_building(g, &now.cities, "theater_square")
-            }
-            "simultaneum" => {
-                !Self::empire_has_active_district_building(g, &now.cities, "holy_site")
-            }
-            "free_market" => {
-                !Self::empire_has_active_district_building(g, &now.cities, "commercial_hub")
-            }
-            "natural_philosophy" => !Self::empire_has_active_district(g, &now.cities, "campus"),
-            "craftsmen" => !Self::empire_has_active_district(g, &now.cities, "industrial_zone"),
-            "five_year_plan" => {
-                !Self::empire_has_active_district(g, &now.cities, "campus")
-                    && !Self::empire_has_active_district(g, &now.cities, "industrial_zone")
-            }
-            "aesthetics" => !Self::empire_has_active_district(g, &now.cities, "theater_square"),
-            "scripture" => !Self::empire_has_active_district(g, &now.cities, "holy_site"),
-            "naval_infrastructure" => !Self::empire_has_active_district(g, &now.cities, "harbor"),
-            "economic_union" => {
-                !Self::empire_has_active_district(g, &now.cities, "commercial_hub")
-                    && !Self::empire_has_active_district(g, &now.cities, "harbor")
-            }
-            "heritage_tourism" => {
-                deck.heritage != Some("heritage_tourism")
-                    && !Self::empire_has_housed_works(
-                        g,
-                        now.pid,
-                        &["art", "religious_art", "artifact"],
-                    )
-            }
-            "satellite_broadcasts" => !Self::empire_has_housed_works(g, now.pid, &["music"]),
             _ => false,
         }
     }
@@ -274,12 +184,34 @@ impl AdvancedAi {
         deck: &Deck,
         card: &str,
     ) -> bool {
-        if self.planning_policy_is_dead(g, now, deck, card) {
+        if self.planning_slotted_relic_is_dead(g, now, deck, card) {
             return false;
         }
         match card {
             "urban_planning" | "discipline" => !now.cities.is_empty(),
+            "natural_philosophy" => Self::empire_has_active_district(g, &now.cities, "campus"),
+            "craftsmen" => Self::empire_has_active_district(g, &now.cities, "industrial_zone"),
+            "five_year_plan" => {
+                Self::empire_has_active_district(g, &now.cities, "campus")
+                    || Self::empire_has_active_district(g, &now.cities, "industrial_zone")
+            }
             "town_charters" => Self::empire_has_active_district(g, &now.cities, "commercial_hub"),
+            "economic_union" => {
+                Self::empire_has_active_district(g, &now.cities, "commercial_hub")
+                    || Self::empire_has_active_district(g, &now.cities, "harbor")
+            }
+            "naval_infrastructure" => Self::empire_has_active_district(g, &now.cities, "harbor"),
+            "aesthetics" => Self::empire_has_active_district(g, &now.cities, "theater_square"),
+            "grand_opera" => {
+                Self::empire_has_active_district_building(g, &now.cities, "theater_square")
+            }
+            "scripture" => Self::empire_has_active_district(g, &now.cities, "holy_site"),
+            "simultaneum" => Self::empire_has_active_district_building(g, &now.cities, "holy_site"),
+            "free_market" => {
+                Self::empire_has_active_district_building(g, &now.cities, "commercial_hub")
+            }
+            "caravansaries" | "triangular_trade" | "wisselbanken" | "market_economy"
+            | "ecommerce" | "collectivization" => Self::empire_has_active_trade_routes(g, now.pid),
             "medina_quarter" => now
                 .cities
                 .iter()
@@ -298,7 +230,6 @@ impl AdvancedAi {
                     .any(|cid| g.city_has_active_specialty_districts(&g.cities[cid], 3))
                     && g.players[now.pid].gold_per_turn > 8.0
             }
-            "collectivization" => Self::empire_has_active_trade_routes(g, now.pid),
             "levee_en_masse" | "conscription" => g.unit_gold_maintenance(now.pid) >= 1.0,
             "retainers" | "limitanei" => Self::empire_has_garrisoned_city(g, now.pid, &now.cities),
             "bastions" => now
@@ -306,46 +237,22 @@ impl AdvancedAi {
                 .iter()
                 .any(|cid| g.city_max_wall_hp(&g.cities[cid]) > 0),
             "logistics" => now.military >= 2,
-            "merchant_confederation" => {
-                g.players[now.pid]
-                    .envoys
-                    .iter()
-                    .map(|(_, count)| *count)
-                    .sum::<i64>()
-                    >= 2
-            }
-            "raj" => g.players.iter().any(|other| {
-                other.alive && other.is_city_state() && g.suzerain_of(other.id) == Some(now.pid)
-            }),
-            "gunboat_diplomacy" | "charismatic_leader" | "cryptography" => true,
-            _ => true,
+            _ => false,
         }
     }
 
-    /// Set aside dead cards in `deck.cards` and mark any dead slotted cards in
-    /// `deck.without_yield`. When a slotted dead card would otherwise lack a
-    /// live same-slot replacement in `deck.cards`, append a productive
-    /// available fallback of that slot family so the next swap evicts it.
+    /// Mark any dead slotted relic cards in `deck.without_yield` (and remove
+    /// them from `deck.cards`), then append a productive available same-slot
+    /// fallback when no live challenger is already queued for that slot.
     pub(super) fn planning_evict_dead_policies(&self, g: &Game, now: &Outlook, deck: &mut Deck) {
         if !self.plays_planning_rules() || self.base.minor || self.base.barb {
             return;
         }
-        let dead_wanted: Vec<&'static str> = deck
-            .cards
-            .iter()
-            .copied()
-            .filter(|&card| self.planning_policy_is_dead(g, now, deck, card))
-            .collect();
-        for card in dead_wanted {
-            deck.set_aside(card);
-        }
-
         let mut dead_economic = 0usize;
         let mut dead_military = 0usize;
-        let mut dead_diplomatic = 0usize;
         let held: Vec<Name> = g.players[now.pid].policies.iter().copied().collect();
         for card in held {
-            if !self.planning_policy_is_dead(g, now, deck, card.as_str()) {
+            if !self.planning_slotted_relic_is_dead(g, now, deck, card.as_str()) {
                 continue;
             }
             deck.set_aside(card.as_str());
@@ -353,7 +260,6 @@ impl AdvancedAi {
                 match spec.slot.as_str() {
                     "economic" => dead_economic += 1,
                     "military" => dead_military += 1,
-                    "diplomatic" => dead_diplomatic += 1,
                     _ => {}
                 }
             }
@@ -362,7 +268,6 @@ impl AdvancedAi {
         for (slot, dead_count, fallbacks) in [
             ("economic", dead_economic, ECONOMIC_FALLBACKS),
             ("military", dead_military, MILITARY_FALLBACKS),
-            ("diplomatic", dead_diplomatic, DIPLOMATIC_FALLBACKS),
         ] {
             if dead_count == 0 {
                 continue;
