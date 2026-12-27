@@ -330,6 +330,9 @@ impl AdvancedAi {
                         || self.capped_aqueduct_holds(g, pid, cid, plan, item)
                         || self.trade_district_claim_holds(g, pid, cid, plan, item)
                         || self.theater_building_would_reclaim(g, pid, cid, plan, item, &zone)
+                        || (self.plays_planning_rules()
+                            && (self.capital_door_defender_holds(g, pid, cid, item)
+                                || self.post_peace_defender_holds(g, pid, item)))
                         || Self::queued_wall_breaker(g, item)
                         || !Self::capped_aqueduct_may_defer(g, pid, cid, item, at_major_war)
                     {
