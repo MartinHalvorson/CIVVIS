@@ -237,6 +237,7 @@ fn the_armed_surge_target_s_peace_offer_is_refused() {
             joint_war_target: None,
             promise: None,
             demand: false,
+            trade: None,
             expires: g.turn + 5,
         });
         // A turn whose plan is elsewhere: the ordinary valuation takes a
