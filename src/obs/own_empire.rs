@@ -11,6 +11,7 @@ pub(super) fn own_empire(viewer: &Viewer) -> Value {
     let p = viewer.player();
     let (monopoly_gold, monopoly_tourism) = g.monopoly_bonuses(pid);
     let exoplanet_target = g.exoplanet_target(pid);
+    let [tech_change, civic_change] = g.study_price_changes();
     json!({
         "team": p.team,
         "gold": round1(p.gold), "faith": round1(p.faith),
@@ -46,6 +47,7 @@ pub(super) fn own_empire(viewer: &Viewer) -> Value {
         // What waits on each technology and civic not under study: its boost,
         // and what was put into it before the player turned to another.
         "banked_study": banked_study(g, pid),
+        "study_price_change": { "techs": tech_change, "civics": civic_change },
         "civics": p.civics, "civic": p.civic,
         "civic_progress": round1(p.civic_progress),
         "government": p.government,

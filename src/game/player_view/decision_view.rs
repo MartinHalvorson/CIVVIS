@@ -22,8 +22,8 @@ impl<'a> LockedResources<'a> {
     fn of(game: &Game, pid: usize, table: &'a TerrainFlagsTable) -> Self {
         let mut names = SmallList::new(ViewNames::get().unknown);
         let mut mask = 0u64;
-        for &(name, tech, civic) in &table.gated_resources {
-            if !game.unlocked(pid, &tech, &civic) && !game.shown_by_a_great_person(pid, name) {
+        for &name in &table.gated_resources {
+            if !game.resource_visible_to(pid, name) {
                 mask |= 1u64 << (name.id() & 63);
                 names.push(name);
             }

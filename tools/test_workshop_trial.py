@@ -66,6 +66,8 @@ class TrialTests(unittest.TestCase):
             self.assertEqual(compare()["opening_sha256"], hashlib.sha256(raw).hexdigest())
             compare()
             self.assertEqual(starts, [(1, 3, None), (2, 6, raw), (2, 6, raw)])
+            with self.assertRaisesRegex(ValueError, "settings"):
+                w.matched(folder, self.root / "stage", "MAPSIZE_DUEL", "site", w.RULESETS[0], 5, live_rules=True)
             roster[0] = "1=siege"
             with self.assertRaisesRegex(ValueError, "assignment"):
                 compare()
@@ -200,6 +202,12 @@ class TrialTests(unittest.TestCase):
         with patch.object(w.workshop_game, "verify", return_value=result), \
                 patch.object(w, "_resolved_setup", return_value=("site", None)) as setup:
             self.assertEqual(t.report()["lineup"], "site")
+            t.live_rules = True
+            with self.assertRaisesRegex(ValueError, "tactical profile"):
+                t.report()
+            with patch.dict(result, live_rules=True):
+                self.assertIs(t.report()["live_rules"], True)
+            t.live_rules = False
             for key in result:
                 result[key] = 0
                 with self.assertRaisesRegex(ValueError, "incomplete"):

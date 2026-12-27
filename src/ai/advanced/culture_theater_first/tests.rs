@@ -906,7 +906,13 @@ fn government_plaza_is_not_deferred_by_monument_or_theater_claims() {
         district: crate::name!("government_plaza"),
         pos: game.cities[&cid].pos,
     };
+    let hall = Item::Building {
+        building: crate::name!("ancestral_hall"),
+    };
     assert!(!AdvancedAi::culture_theater_may_defer(
         &game, 0, cid, &plaza, false
+    ));
+    assert!(!AdvancedAi::culture_theater_may_defer(
+        &game, 0, cid, &hall, false
     ));
 }

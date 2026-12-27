@@ -73,6 +73,7 @@ import io
 import json
 import lzma
 import re
+import subprocess
 import sys
 import tarfile
 from pathlib import Path
@@ -418,6 +419,58 @@ def prune_proven_waivers() -> list[str]:
     WAIVERS.write_text(json.dumps(data, indent=2, ensure_ascii=False)
                        + ("\n" if raw.endswith("\n") else ""), encoding="utf-8")
     return proven
+
+
+def record_advice(repo: Path, trunk: str = "origin/main") -> str:
+    """What this gate will say of the rules a branch adds, for the machine they
+    are written on, and how to make what is missing; empty when it has nothing
+    to say or cannot tell.
+
+    ★ THE GATE'S OTHER JOBS RUN WHATEVER THIS ONE SAYS, about fifteen minutes of
+    runners a push. Of the 47 red runs two sessions had in the 2.3 hours to
+    2026-12-27 04:40Z, 40 were red here, hours after `AGENTS.md` had asked for
+    the record first: a session at work does not read it again. It does read
+    what its own push prints (`tools/civvis_push_guard.py`, a note).
+
+    A rule that `trunk` does not have can only be proven by a file the branch
+    brings, so those are all that is read, and only as committed: a record left
+    out of the commit does not reach the gate. A file that a sparse checkout
+    left out cannot be judged, and then nothing is said.
+    """
+    def git(*args: str) -> str:
+        return subprocess.run(("git", "-C", str(repo), *args), capture_output=True,
+                              text=True, encoding="utf-8", check=True).stdout
+
+    def rules(revision: str) -> list[str]:
+        return [row.tag for row in genes.genes_from_text(git("show", f"{revision}:{genes.REGISTRY}"))
+                if row.screenable]
+
+    try:
+        base = git("merge-base", trunk, "HEAD").strip()
+        brought = git("diff", "--name-only", "--diff-filter=d", base, "HEAD", "--",
+                      str(genes.REGISTRY), "docs/gene_screens").splitlines()
+        if str(genes.REGISTRY) not in brought:
+            return ""
+        before = set(rules(base))
+        lacking = {tag for tag in rules("HEAD") if tag not in before}
+        lacking -= json.loads(git("show", "HEAD:tools/gene_fire_waivers.json")).keys()
+        for name in brought:
+            if lacking and name.endswith(".json"):
+                lacking -= {tag for moved, tag in _screen_evidence(repo / name) if moved}
+    except (OSError, ValueError, IndexError, AttributeError, SystemExit, subprocess.SubprocessError):
+        return ""
+    if not lacking:
+        return ""
+    makes = "\n".join(
+        f"  target/ci/gene_screen --games 6 --jobs 6 --genes {tag} --start-seed 1 --out target/{tag}.jsonl\n"
+        f"  target/ci/gene_screen --analyze target/{tag}.jsonl --json docs/gene_screens/fires/{tag}.json"
+        for tag in sorted(lacking))
+    return (f"the gate will be red whatever else this push holds: no committed record shows that "
+            f"{', '.join(sorted(lacking))} ever changes a game (`python3 tools/gene_fires.py --max 0`). "
+            "Its other jobs run all the same, on runners everybody waits for. Before the next push, "
+            "make the record (ten seconds of games once this is built) and commit it:\n"
+            f"  cargo build --profile ci --locked --features developer-tools --bin gene_screen\n{makes}\n"
+            "A rule that these games cannot reach gets a reason in tools/gene_fire_waivers.json instead.")
 
 
 def main() -> int:

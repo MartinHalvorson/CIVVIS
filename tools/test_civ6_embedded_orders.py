@@ -14,6 +14,30 @@ import civ6_embedded_orders as worker  # noqa: E402
 
 
 class Transport(unittest.TestCase):
+    def test_package_option_requires_every_test_profile_in_addition_to_the_named_replay(self):
+        import workshop_planner as release
+        lanes = {"jack": "civvis", "forward": "civvis", "siege": "domination"}
+        plans = ["workshop:" + name for name in lanes]
+
+        def checked(_, native, event, profiles, count, mode):
+            self.assertEqual(profiles, plans + ["civvis", "domination"])
+            frames = [h for h, _ in worker.frames(event, 0)]
+            return {p: dict(frames=len(frames), replans=sum(h["frame"] > 0 for h in frames),
+                            orders=2, by_kind=dict(unit=1, produce=1)) for p in profiles}
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(worker, "PackagedPlanner") as lua, \
+                mock.patch.object(release.solo, "planner_lanes", return_value=lanes), \
+                mock.patch.object(worker, "verify_worker", side_effect=checked) as check:
+            folder = Path(tmp)
+            (folder / "CivvisSetup.sql").write_text("CIVVIS_LIVE_RULES")
+            lua.return_value.__enter__.return_value.roster.return_value = lanes
+            scores = worker.replay_packaged(folder, folder / "native", list(lanes))
+            self.assertEqual(check.call_count, len(release.EVENTS))
+            self.assertTrue(all(list(row) == plans for row in scores.values()))
+            check.side_effect = lambda *a: dict.fromkeys(plans)
+            with self.assertRaisesRegex(ValueError, "incomplete packaged profiles"):
+                worker.replay_packaged(folder, folder / "native", list(lanes))
+
     def test_frames_keep_the_exact_published_bytes_and_only_the_fresh_suffix(self):
         rows = [
             b'{"kind":"seat","local_player":2}\n',
