@@ -560,10 +560,16 @@ pub(super) fn withheld_deal_orders(
 /// time and refuses any second hotseat `deal` in the same frame with
 /// `deal_session_open`. AI `ACCEPT` orders use `seatAcceptAi`
 /// (`sessionless = true`) and do not contend for that session.
+///
+/// A computer player's seat (`Seat::computer`) sends them all: its offers wait in a
+/// mailbox, and `CivvisSoloSeat.lua` closes the session before the next one asks.
 pub(super) fn keep_one_hotseat_session(
     state: &civvis::mirror::StateSnapshot,
     orders: &mut Vec<super::Order>,
 ) -> usize {
+    if state.seat.computer {
+        return 0;
+    }
     let Some(board) = state.deals.as_ref().and_then(DealBoard::from_json) else {
         return 0;
     };
@@ -1751,6 +1757,14 @@ mod tests {
                 pos: None,
             },
         ];
+        state.seat.computer = true;
+        assert_eq!(keep_one_hotseat_session(&state, &mut orders), 0);
+        assert_eq!(
+            orders.len(),
+            3,
+            "a computer player's offers need no session"
+        );
+        state.seat.computer = false;
         assert_eq!(keep_one_hotseat_session(&state, &mut orders), 1);
         assert_eq!(
             orders.iter().map(|o| o.subject).collect::<Vec<_>>(),
