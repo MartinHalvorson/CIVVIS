@@ -1243,6 +1243,11 @@ impl AdvancedAi {
         /// Trading Post trade yields plus active-build Production turn shaving;
         /// see `advanced/trade_routes_price_full_yields.rs`.
         trade_routes_price_full_yields => enable_trade_routes_price_full_yields, disable_trade_routes_price_full_yields;
+        /// Opt-in gene `train-discounted-formations`: price directly trained
+        /// Corps, Armies, Fleets, and Armadas in Military Academy / Ikanda /
+        /// Seaport cities by their Civ VI combat edge and 25% discount; see
+        /// `advanced/train_discounted_formations.rs`.
+        train_discounted_formations => enable_train_discounted_formations, disable_train_discounted_formations;
     }
 
     toggles! {

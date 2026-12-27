@@ -9359,6 +9359,11 @@ pub struct AdvancedAi {
     /// Trading Post route yields plus active-build Production turn shaving.
     /// See `advanced/trade_routes_price_full_yields.rs`. Opt-in.
     trade_routes_price_full_yields: bool,
+    /// `train-discounted-formations`: price directly trained Corps, Armies,
+    /// Fleets, and Armadas in Military Academy / Ikanda / Seaport cities by
+    /// their Civ VI combat-strength edge, 25% discount, and upkeep savings.
+    /// See `advanced/train_discounted_formations.rs`. Off by default.
+    train_discounted_formations: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.
@@ -10798,6 +10803,10 @@ mod trader_braves_the_far_raid;
 #[cfg(test)]
 mod trader_braves_the_far_raid_tests;
 mod trader_fills_the_idle_route;
+/// `train-discounted-formations`: price directly trained Corps, Armies,
+/// Fleets, and Armadas in Military Academy / Ikanda / Seaport cities. See
+/// `advanced/train_discounted_formations.rs`.
+mod train_discounted_formations;
 /// `tribute-and-friendship-land`: see
 /// `advanced/tribute_and_friendship_land.rs`.
 mod tribute_and_friendship_land;
@@ -11918,6 +11927,7 @@ impl AdvancedAi {
             unfriendly_soldiers_make_a_neighbour: false,
             world_religion_condemns_the_faith_2: false,
             trade_routes_price_full_yields: false,
+            train_discounted_formations: false,
             ..Default::default()
         }
     }
@@ -21171,40 +21181,49 @@ impl AdvancedAi {
                 }
             }
             Item::Formation { unit, formation } => {
-                let spec = &g.rules.units[unit];
-                let naval = spec.domain.as_deref() == Some("sea");
-                if naval && self.base.open_water_navy && !self.base.naval_city_can_launch(g, cid) {
-                    return -10_000.0;
-                }
-                let desired = if naval {
-                    self.base.desired_navy(g, pid)
+                if let Some(raw) = self.train_discounted_formation_raw(
+                    g, pid, cid, *unit, *formation, plan, counts, ctx, turns,
+                ) {
+                    raw
                 } else {
-                    desired_military
-                };
-                let current = if naval { counts.naval } else { land_military };
-                let ceiling_buffer = if naval || offensive_conquest {
-                    2
-                } else if plan.strategy == GrandStrategy::Conquest {
-                    0
-                } else {
-                    2
-                };
-                if self.victory_planning
-                    && current >= desired.saturating_add(ceiling_buffer)
-                    && !threatened
-                {
-                    return -2_000.0;
-                }
-                let effective_power = spec.strength.max(spec.ranged_attack_strength())
-                    + if *formation >= 2 { 17.0 } else { 10.0 };
-                effective_power
-                    * if current < desired || threatened {
-                        4.25
-                    } else {
-                        0.75
+                    let spec = &g.rules.units[unit];
+                    let naval = spec.domain.as_deref() == Some("sea");
+                    if naval
+                        && self.base.open_water_navy
+                        && !self.base.naval_city_can_launch(g, cid)
+                    {
+                        return -10_000.0;
                     }
-                    + if threatened { 240.0 } else { 0.0 }
-                    + if offensive_conquest { 160.0 } else { 0.0 }
+                    let desired = if naval {
+                        self.base.desired_navy(g, pid)
+                    } else {
+                        desired_military
+                    };
+                    let current = if naval { counts.naval } else { land_military };
+                    let ceiling_buffer = if naval || offensive_conquest {
+                        2
+                    } else if plan.strategy == GrandStrategy::Conquest {
+                        0
+                    } else {
+                        2
+                    };
+                    if self.victory_planning
+                        && current >= desired.saturating_add(ceiling_buffer)
+                        && !threatened
+                    {
+                        return -2_000.0;
+                    }
+                    let effective_power = spec.strength.max(spec.ranged_attack_strength())
+                        + if *formation >= 2 { 17.0 } else { 10.0 };
+                    effective_power
+                        * if current < desired || threatened {
+                            4.25
+                        } else {
+                            0.75
+                        }
+                        + if threatened { 240.0 } else { 0.0 }
+                        + if offensive_conquest { 160.0 } else { 0.0 }
+                }
             }
             Item::Unit { unit } => {
                 let spec = &g.rules.units[unit];
