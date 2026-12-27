@@ -13196,6 +13196,30 @@ impl Game {
                 }
             }
         }
+        if [5, 10, 15, 20, 30, 45, 60, 80, 100].contains(&self.turn) && self.is_handicap_exempt(pid) && self.players[pid].alive && std::env::var_os("EYES").is_some() {
+            let home = self.player_city_ids(pid).first().map(|c| self.cities[c].pos);
+            let mut land: HashSet<Pos> = HashSet::new();
+            let mut queue: Vec<Pos> = home.into_iter().collect();
+            while let Some(at) = queue.pop() {
+                if land.insert(at) {
+                    for next in self.map.neighbors(at) {
+                        if self.map.get(next).is_some_and(|t| !self.rules.is_water(t) && self.rules.is_passable(t)) && !land.contains(&next) { queue.push(next); }
+                    }
+                }
+            }
+            let charted = self.players[pid].explored.len() as f64 / self.map.tiles.len() as f64;
+            let land_charted = land.iter().filter(|p| self.players[pid].explored.contains(*p)).count() as f64 / land.len().max(1) as f64;
+            let recon: Vec<(String, bool, bool)> = self.player_unit_ids(pid).iter().map(|u| &self.units[u]).filter(|u| self.rules.units[u.kind].promotion_class == "recon").map(|u| (u.kind.to_string(), self.is_embarked(u), land.contains(&u.pos))).collect();
+            let ships = self.player_unit_ids(pid).iter().filter(|u| self.rules.units[self.units[*u].kind].domain.as_deref() == Some("sea")).count();
+            let mut who = [[0u32; 2]; 4];
+            for p in &self.players {
+                if p.id == pid || p.is_barbarian || p.is_free_city || !p.alive { continue; }
+                let Some(seat) = self.player_city_ids(p.id).first().map(|c| self.cities[c].pos) else { continue; };
+                let i = usize::from(p.is_minor) * 2 + usize::from(!land.contains(&seat));
+                who[i][0] += 1; who[i][1] += u32::from(self.has_met(pid, p.id));
+            }
+            eprintln!("EYES {{\"seed\":{},\"turn\":{},\"charted\":{:.3},\"land_charted\":{:.3},\"land\":{},\"recon\":{},\"afloat\":{},\"ships\":{},\"who\":{:?}}}", self.seed, self.turn, charted, land_charted, land.len(), recon.len(), recon.iter().filter(|r| r.1).count(), ships, who);
+        }
         if [30, 45, 60, 80, 100].contains(&self.turn) && self.is_handicap_exempt(pid) && self.players[pid].alive {
             let met = |minor: bool| self.players.iter().filter(|p| p.id != pid && p.alive && p.is_minor == minor && !p.is_barbarian && !p.is_free_city && self.has_met(pid, p.id)).count() as i64;
             let facts = [("majors", met(false)), ("minors", met(true))];
