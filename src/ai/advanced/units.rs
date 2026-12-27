@@ -1732,6 +1732,15 @@ impl AdvancedAi {
             });
             air_assault_units.extend(taker);
         }
+        // `gdr-jumps-to-frontline-targets`: let Enhanced Mobility Giant Death
+        // Robots jump across barriers toward frontline targets in any war.
+        // No-op with the gene off.
+        if self.gdr_jumps_to_frontline_targets {
+            let jumped = self.owned_pass(g, OrderStep::Reinforcement, |ai, g| {
+                ai.jump_frontline_gdrs(g, pid, plan, &air_assault_units)
+            });
+            air_assault_units.extend(jumped);
+        }
         // A local assault should not change the orders of the raiders,
         // the home guard, or the rest of the army and civilians.
         let plan = empire_plan;
