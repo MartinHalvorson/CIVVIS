@@ -651,7 +651,7 @@ module. This reads the download in place. It never opens Steam or Civ VI,
 changes the subscription or executes scripts from the installed folder.
 
 ```sh
-python3 tools/workshop_status.py STAGE/content
+python3 tools/workshop_status.py STAGE/content --public-steam
 python3 tools/workshop_status.py STAGE --installed ITEM_FOLDER --site-wasm civvis.wasm
 python3 tools/workshop_status.py STAGE/upload-BUILD.json
 ```
@@ -662,6 +662,13 @@ public `civvis.wasm`. With `--site-wasm` the result covers only the supplied
 artifact. Use trusted inputs. The command runs the approved planner on a
 temporary copy with Lua 5.1 and reads the browser module with Node.js.
 The site's stamped commit must be available in the local Git clone.
+
+Use `--public-steam` after publishing. It compares Steam's public manifest
+ID and item size with the installed entry in `appworkshop_289070.acf`
+and checks the size on disk. It reads the entry for this library's
+installed files even if Steam already lists a newer download. A stale
+or unconfirmed installation fails this check. Omit the option to compare
+the local files without contacting Steam.
 
 `installed.exact` compares every filename and SHA-256. A completed upload
 receipt suffices for this check, including version 12. To compare the

@@ -16,7 +16,8 @@ import sys
 import tempfile
 import xml.etree.ElementTree as ET
 
-from civ6_control import rivals, workshop_upload as upload
+import civ6_env
+from civ6_control import rivals, steam_workshop, workshop_upload as upload
 import workshop_sources
 
 PLANNER = "CivvisPlanner.lua"
@@ -114,7 +115,31 @@ def website(wasm: Path, package: Path | None) -> dict:
     return proof
 
 
-def status(approved: Path, installed: Path, site_wasm: Path | None = None) -> dict:
+def steam_delivery(installed: Path) -> dict:
+    """Check Steam's installed entry, even when the metadata cache has already advanced."""
+    app, item = str(upload.APP), str(upload.ITEM)
+    if installed.parts[-3:] != ("content", app, item):
+        raise ValueError(f"expected a Steam library path ending in content/{app}/{item}")
+    path = installed.parents[2] / f"appworkshop_{app}.acf"
+    library = civ6_env.parse_vdf(path.read_text(encoding="utf-8-sig"))["AppWorkshop"]
+    if library["appid"] != app:
+        raise ValueError("wrong game in Steam library")
+    local = library["WorkshopItemsInstalled"][item]
+    published = steam_workshop.details([upload.ITEM]).get(upload.ITEM)
+    if not published or published["result"] != 1 or published["consumer_app_id"] != upload.APP:
+        raise ValueError("Steam did not confirm this Workshop item for Civilization VI")
+    here, live = local["manifest"], str(published["manifest"])
+    if not all(re.fullmatch(r"[1-9][0-9]*", key) for key in (here, live)):
+        raise ValueError("missing or invalid Steam manifest")
+    # A description edit can change time_updated without replacing any files.
+    size = sum(file.stat().st_size for file in installed.iterdir())
+    local_size, live_size = int(local["size"]), int(published["file_size"])
+    return {"installed_manifest": here, "published_manifest": live,
+            "bytes_on_disk": size, "installed_bytes": local_size, "published_bytes": live_size,
+            "matched": here == live and size == local_size == live_size}
+
+
+def status(approved: Path, installed: Path, site_wasm: Path | None = None, *, public_steam: bool = False) -> dict:
     with tempfile.TemporaryDirectory(prefix="workshop-status-") as tmp:
         root = Path(tmp)
         snapshot = root / "content"
@@ -145,6 +170,14 @@ def status(approved: Path, installed: Path, site_wasm: Path | None = None) -> di
             comparison["error"] = str(exc)
         report["matched"] = report["installed"]["exact"] is True and probe is not None and (
             all(comparison.get(key) is True for key in CHECKS) and not comparison.get("error"))
+        if public_steam:
+            try:
+                if report["installed"]["exact"] is None:
+                    raise ValueError("installed files unavailable")
+                report["steam"] = steam_delivery(installed)
+            except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+                report["steam"] = {"matched": None, "error": str(exc)}
+            report["matched"] = report["matched"] and report["steam"]["matched"] is True
         return report
 
 
@@ -153,9 +186,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("approved", type=Path, help="trusted stage, content directory or upload-BUILD.json")
     parser.add_argument("--installed", type=Path, default=upload.installed(), help="Steam item folder (default macOS)")
     parser.add_argument("--site-wasm", type=Path, help="trusted local copy instead of the public civvis.wasm")
+    parser.add_argument("--public-steam", action="store_true",
+                        help="also require the installed manifest and size to match the public Steam item")
     args = parser.parse_args(argv)
     try:
-        result = status(args.approved, args.installed, args.site_wasm)
+        result = status(args.approved, args.installed, args.site_wasm, public_steam=args.public_steam)
     except (OSError, ValueError, ET.ParseError, TypeError, upload.Refused) as exc:
         print(f"Cannot verify approved release. {exc}", file=sys.stderr)
         return 2
