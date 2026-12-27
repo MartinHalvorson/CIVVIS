@@ -354,6 +354,7 @@ fn a_soldier_pillages_an_enemy_s_road_and_a_build_charge_repairs_it() {
         assert!(!game.legal_actions(0).contains(&order));
         Some(game)
     };
+    game.at_war.clear();
     assert!(pillaged(&game, theirs).is_none(), "there is peace");
     assert!(pillaged(&game, wild).is_some());
     game.at_war.insert(pair(0, 1));
