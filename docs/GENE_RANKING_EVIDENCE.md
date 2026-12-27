@@ -154,6 +154,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `every-plaza-seats-the-ministry` | off (unmeasured) | Opt-in gene `every-plaza-seats-the-ministry`: the Foreign Ministry is the second Plaza building on every lane while the Diplomatic victory is open. | 1 \| 1 |
 | `gold-runway-guards-every-threatened-war` | off (unmeasured) | Opt-in gene `gold-runway-guards-every-threatened-war`: lets wars with at least 8 turns of deficit runway keep military queues when matched in power or defending a threatened city; see `advanced/war_defense_spends_the_runway.rs`. | 1 \| 1 |
 | `racer-wastes-no-late-ballot` | off (unmeasured) | Opt-in gene `racer-wastes-no-late-ballot`: near the Diplomatic Victory a racing seat votes against itself only from 19 points; see `CivvisRacerBraces` in `CivvisControlAgent.lua` and `advanced/diplomacy/live_world_leader.rs`. | 1 \| 1 |
+| `science-buildings-claim-every-ready-campus` | off (unmeasured) | Opt-in gene `science-buildings-claim-every-ready-campus`: lets `campus-building-claims-the-queue` claim every ready Campus city each turn and defer uninvested filler across all lanes; see `advanced/campus_building_claims_the_queue.rs`. | 1 \| 1 |
 
 ## Removed from the code
 

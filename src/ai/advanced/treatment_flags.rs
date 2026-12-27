@@ -1171,6 +1171,11 @@ impl AdvancedAi {
         /// home starts on the Settler's first turn; see
         /// `advanced/settler_founds_close_to_home.rs`.
         settler_turns_home_at_once => enable_settler_turns_home_at_once, disable_settler_turns_home_at_once;
+        /// Opt-in gene `science-buildings-claim-every-ready-campus`: lets
+        /// `campus-building-claims-the-queue` claim every ready Campus city
+        /// each turn and defer uninvested filler across all lanes; see
+        /// `advanced/campus_building_claims_the_queue.rs`.
+        science_buildings_claim_every_ready_campus => enable_science_buildings_claim_every_ready_campus, disable_science_buildings_claim_every_ready_campus;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.

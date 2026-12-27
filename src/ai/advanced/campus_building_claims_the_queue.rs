@@ -73,7 +73,9 @@ impl AdvancedAi {
     /// Builders, Granaries, Walls, Traders, Military, Commercial Hubs, Harbors
     /// and core Industrial Zones intact).
     fn science_drive_campus_building_claim_open(&self) -> bool {
-        self.science_drive_active() && self.victory_target == Some(VictoryTarget::Science)
+        (self.science_drive_active() && self.victory_target == Some(VictoryTarget::Science))
+            || (self.campus_building_claims_the_queue
+                && self.science_buildings_claim_every_ready_campus)
     }
 
     /// Whether an uninvested `production-first` filler head in `cid` yields to

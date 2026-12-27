@@ -8984,6 +8984,11 @@ pub struct AdvancedAi {
     /// starts on the Settler's first turn. See
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     settler_turns_home_at_once: bool,
+    /// Opt-in gene `science-buildings-claim-every-ready-campus`: lets
+    /// `campus-building-claims-the-queue` claim every eligible Campus city
+    /// each turn and defer uninvested filler across all victory lanes. See
+    /// `advanced/campus_building_claims_the_queue.rs`. Off by default.
+    science_buildings_claim_every_ready_campus: bool,
     // ---- append: t-z ------------------------------------------------
     /// A person is at the table and one computer seat was dealt Religion, so
     /// the others leave it to that one. See
@@ -11915,6 +11920,7 @@ impl AdvancedAi {
             science_campus_and_library_pass_the_claims: false,
             science_gold_buys_the_library: false,
             stalled_expansion_hands_over_the_lane: false,
+            science_buildings_claim_every_ready_campus: false,
             // ---- append: t-z ----------------------------------------
             trader_braves_the_far_raid: false,
             wounded_ship_sails_on: false,
