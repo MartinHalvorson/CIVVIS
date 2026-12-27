@@ -919,6 +919,9 @@ impl AdvancedAi {
         {
             timely.push("robber_barons");
         }
+        if self.housing_cards_lift_early_growth {
+            self.apply_early_housing_cards(g, now.pid, &mut timely);
+        }
         deck.cards.splice(0..0, timely);
         // ★★★★ THE FAITH THAT BUYS THE PANTHEON COMES FROM ONE CARD, AND THE
         // PLAN THREW IT AWAY. See `expansion_pantheon`: God-King is the live
