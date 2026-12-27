@@ -55,7 +55,7 @@ impl AdvancedAi {
         strategy: GrandStrategy,
     ) -> f64 {
         if !self.sweden_builds_open_air_museums || improvement != OPEN_AIR_MUSEUM {
-            return 0.0;
+            return self.clean_power_and_farm_triangle_value(g, actor, pos, improvement, strategy);
         }
         let Some(pid) = g
             .map

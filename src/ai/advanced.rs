@@ -52,6 +52,9 @@ mod builder_operation_refusals;
 /// Builders: job ranking, improvement values, the Builder and special-improver
 /// steps. See `advanced/builders.rs`.
 mod builders;
+/// `builders-price-clean-power-and-farm-triangles`: see
+/// `advanced/builders_price_clean_power_and_farm_triangles.rs`.
+mod builders_price_clean_power_and_farm_triangles;
 /// `byzantium-plays-its-lane`: see `advanced/byzantium_plays_its_lane.rs`.
 mod byzantium_plays_its_lane;
 mod capital_crossbow_watch;
@@ -4832,6 +4835,11 @@ pub struct AdvancedAi {
     /// empire Amenities and Era Score. See
     /// `advanced/all_lanes_found_national_parks.rs`. Opt-in.
     all_lanes_found_national_parks: bool,
+    /// `builders-price-clean-power-and-farm-triangles`: Builders price clean
+    /// renewable Power tile improvements and Feudalism / Replaceable Parts Farm
+    /// triangle adjacency across all strategies and cities. See
+    /// `advanced/builders_price_clean_power_and_farm_triangles.rs`. Opt-in.
+    builders_price_clean_power_and_farm_triangles: bool,
     // ---- append: c-d ------------------------------------------------
     /// The option and target that won each kind of World Congress resolution
     /// last (`racer-spends-its-idle-favor`).
@@ -11843,6 +11851,7 @@ impl AdvancedAi {
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
             all_lanes_found_national_parks: false,
+            builders_price_clean_power_and_farm_triangles: false,
             // ---- append: c-d ----------------------------------------
             congress_results: BTreeMap::new(),
             culture_leader_war: None,

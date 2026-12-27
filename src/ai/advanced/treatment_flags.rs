@@ -210,6 +210,11 @@ impl AdvancedAi {
         /// for +6 permanent Amenities and Era Score. See
         /// `advanced/all_lanes_found_national_parks.rs`.
         all_lanes_found_national_parks => enable_all_lanes_found_national_parks, disable_all_lanes_found_national_parks;
+        /// Opt-in gene `builders-price-clean-power-and-farm-triangles`:
+        /// Builders price clean renewable Power tile improvements and
+        /// Feudalism / Replaceable Parts Farm triangles. See
+        /// `advanced/builders_price_clean_power_and_farm_triangles.rs`.
+        builders_price_clean_power_and_farm_triangles => enable_builders_price_clean_power_and_farm_triangles, disable_builders_price_clean_power_and_farm_triangles;
         // ---- append: c-d --------------------------------------------
         /// At Deity, where Diplomacy settles the lobby, a seat plays the
         /// Religion opening until the Mahabodhi Temple is settled, then
