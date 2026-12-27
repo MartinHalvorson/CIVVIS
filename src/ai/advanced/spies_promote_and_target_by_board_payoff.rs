@@ -290,13 +290,7 @@ impl AdvancedAi {
                     0.0
                 }
             }
-            "breach_dam" => {
-                if at_war {
-                    100.0
-                } else {
-                    0.0
-                }
-            }
+            "breach_dam" if at_war => 100.0,
             _ => 0.0,
         }
     }
