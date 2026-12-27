@@ -12259,6 +12259,9 @@ local function exportState(player, pid, turn, frame, eventKind)
 				-- single-player or ladder board is byte for byte as before.
 				person = (function()
 					if cfg.Hotseat ~= true then return nil; end
+					if cfg.SoloSeat == true and CivvisSolo ~= nil then
+						return otherId == CivvisSolo.person() and true or nil;
+					end
 					for _, seat in ipairs(cfg.HotseatHumanSeats or {}) do
 						if tonumber(seat) == otherId then return true; end
 					end
@@ -17179,17 +17182,23 @@ CivvisAllianceStep = function(player, pid, subject, verb, turn, config)
 			Players[subject]:GetDiplomaticAI():GetDiplomaticStateIndex(pid)];
 		return row ~= nil and row.StateType or nil;
 	end);
-	if state == "DIPLO_STATE_DECLARED_FRIEND" then
-		if try(function()
-			return diplomacy:IsDiplomaticActionValid("DIPLOACTION_" .. verb, subject, true);
-		end) ~= true then
+	local isPerson = config.SoloSeat == true and CivvisSolo ~= nil and subject == CivvisSolo.person();
+	local allianceValid = try(function()
+		return diplomacy:IsDiplomaticActionValid("DIPLOACTION_" .. verb, subject, true);
+	end) == true;
+	if state == "DIPLO_STATE_DECLARED_FRIEND" or (isPerson and allianceValid) then
+		if not allianceValid then
 			return nil, "alliance_not_offered";
+		end
+		if isPerson and CivvisSolo.allyReady ~= nil and not CivvisSolo.allyReady(subject) then
+			return nil, "alliance_cooldown";
 		end
 		CivvisTrade.noteAskMarker("alliance", subject, asked);
 		CivvisK.allianceAsked[subject] = turn;
 		return "alliance", "alliance";
 	end
-	if state ~= nil and state ~= "DIPLO_STATE_FRIENDLY" then
+	if state ~= nil and state ~= "DIPLO_STATE_FRIENDLY"
+			and not (isPerson and state == "DIPLO_STATE_NEUTRAL") then
 		return nil, "alliance_friendship_not_friendly";
 	end
 	if try(function()
@@ -17989,6 +17998,11 @@ CivvisTrade.seat = { v = 1, seen = {}, mine = {}, outcomes = {}, heard = {},
 -- Who plays `other`: a CIVVIS seat (`HotseatSeats`), a Firaxis AI, or else the
 -- person (their seat, or the test stand-in that plays it).
 CivvisTrade.seatKind = function(other)
+	if cfg.SoloSeat == true and CivvisSolo ~= nil then
+		if other == CivvisSolo.person() then return "person"; end
+		if other == CivvisSolo.seat or CivvisSolo.fellow(other) then return "civvis"; end
+		return "ai";
+	end
 	for _, seat in ipairs(cfg.HotseatSeats or {}) do
 		if tonumber(seat) == other then return "civvis"; end
 	end
@@ -22867,6 +22881,12 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		CivvisK.allianceOwed[subject] = why == "alliance_session_busy"
 			and { verb = verb, turn = owed ~= nil and owed.turn or turn } or nil;
 		if step == "friendship" then
+			if cfg.SoloSeat == true and CivvisSolo ~= nil and subject == CivvisSolo.person() then
+				local ok, friendWhy = CivvisSolo.befriend(subject);
+				emit("alliance_request", { turn = turn, target = subject, alliance = verb,
+					step = "friendship", submitted = ok and true or false, reason = friendWhy });
+				return ok, friendWhy;
+			end
 			local ok = CivvisK.attempt(function()
 				DiplomacyManager.RequestSession(pid, subject, "DECLARE_FRIEND");
 			end);
@@ -23048,8 +23068,8 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 	if kind == "deal" then return CivvisTrade.seatApply(player, pid, subject, verb, x, turn); end
 	if kind == "sell" then
 		if subject < 0 then return false, "sell_target_unmapped"; end
-		-- No deal AI prices for a human seat: in hotseat a sale goes as a `deal`.
-		if cfg.Hotseat == true and CivvisTrade.seatKind(subject) ~= "ai" then
+		-- No deal AI prices for a human seat (or any SoloSeat rival): trades go as `deal`.
+		if cfg.SoloSeat == true or (cfg.Hotseat == true and CivvisTrade.seatKind(subject) ~= "ai") then
 			return false, "deal_human_seat";
 		end
 		local diplomacy = try(function() return player:GetDiplomacy(); end);
@@ -23311,9 +23331,9 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 	-- handler closes at or under the ceiling when their side holds that much
 	-- or more and nothing else.
 	if kind == "buy" then
-		-- No deal AI prices for a human seat: in hotseat a purchase goes as a `deal`.
-		if cfg.Hotseat == true and subject ~= nil and subject >= 0
-				and CivvisTrade.seatKind(subject) ~= "ai" then
+		-- No deal AI prices for a human seat (or any SoloSeat rival): trades go as `deal`.
+		if cfg.SoloSeat == true or (cfg.Hotseat == true and subject ~= nil and subject >= 0
+				and CivvisTrade.seatKind(subject) ~= "ai") then
 			return false, "deal_human_seat";
 		end
 		-- Explicit component budgets from the AI; y is the maximum lump Gold.
