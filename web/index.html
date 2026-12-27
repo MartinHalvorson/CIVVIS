@@ -2986,7 +2986,12 @@
   }
   button.build-item { cursor: pointer; }
   button.build-item:hover { transform: none; border-color: var(--gold); background: #17261f; }
-  .build-item.queued { cursor: default; }
+  .build-item.queued, .build-item.dear { cursor: default; }
+  /* Sold here, and too dear for now. */
+  .build-item.dear { border-style: dashed; background: none; }
+  .build-item.dear .build-name { color: var(--muted); }
+  .build-item.dear .build-cost b, .build-wanting { color: #e39a86; }
+  .build-wanting { display: block; }
   .build-unqueue { margin: 0; padding: 3px 7px; font-size: var(--type-small); }
   .build-queue-mode {
     width: 100%; margin: 6px 0 0; padding: 6px 9px; text-align: left; text-transform: none;

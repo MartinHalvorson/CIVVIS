@@ -14,6 +14,11 @@
 //! this skipped the purchases too. Over 892 split games its seats ended with
 //! 2.4% less score (z -2.6), 8% fewer wonders and 8% more Faith unspent.
 //!
+//! The first frame of a turn is no replan and plans in full, as the live seat's
+//! first look does. Until 2026-12-27 it kept what the last frame of the turn before
+//! had left: with no city idle and nothing bought, a seat of a simulated game could
+//! go on for turns without weighing its production, an enemy at the gates or not.
+//!
 //! Inside Civilization VI a rival of the Workshop mod does the same: its later
 //! looks at one turn are frames too, and planning production again was a fifth of
 //! each (2026-12-27). There the bridge says so before each look

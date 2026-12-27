@@ -1,5 +1,18 @@
 use super::*;
 
+#[test]
+fn tourism_target_and_co2_surcharge_are_read_without_masking_new_fields() {
+    let row = serde_json::json!({
+        "turn": 90, "culture_tourists_required": 81, "new_stat": 7,
+        "climate": {"co2_surcharge_pct": 12.5, "new_effect": 1}
+    });
+    let gaps = state_schema_gaps(&row);
+    let state: StateSnapshot = serde_json::from_value(row).unwrap();
+    assert_eq!(state.culture_tourists_required, Some(81));
+    assert_eq!(state.climate.unwrap().co2_surcharge_pct, Some(12.5));
+    assert_eq!(gaps, ["schema:climate.new_effect", "schema:state.new_stat"]);
+}
+
 /// ⚠⚠ A GAP LIST THAT REPORTS A FIELD THE MIRROR DOES READ IS A BROKEN
 /// INSTRUMENT, and this project navigates by `unmapped`.
 ///

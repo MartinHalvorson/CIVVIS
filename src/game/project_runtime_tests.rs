@@ -332,6 +332,7 @@ fn holy_site_prayers_double_the_pressure_their_city_exerts() {
         .unwrap();
     install_district(&mut game, source, site, "holy_site");
     let faith = "Test Faith".to_string();
+    game.players[0].religion = Some(faith.clone());
     game.cities
         .get_mut(&source)
         .unwrap()
@@ -344,7 +345,7 @@ fn holy_site_prayers_double_the_pressure_their_city_exerts() {
     let gained = |game: &Game| {
         let mut game = game.clone();
         let before = game.cities[&target].pressure.get(&faith).copied();
-        game.process_pressure(1);
+        game.process_pressure(0);
         game.cities[&target].pressure[&faith] - before.unwrap_or(0.0)
     };
     let prayers = Item::Project {

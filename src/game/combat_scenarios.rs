@@ -5626,7 +5626,17 @@ fn every_religious_unit_carries_its_shipped_strength_and_eviction() {
     g.players[0].religion = Some("Ours".to_string());
     g.do_remove_heresy(0, inquisitor).unwrap();
     assert_eq!(g.cities[&cid].pressure["Rival"], 100.0, "75% removed");
-    let _ = ring;
+    assert_eq!(g.cities[&cid].pressure["Ours"], 150.0, "twice its 75");
+    // From the tile beside the city as well, 20 points of damage lighter.
+    let hurt = g.spawn_unit("inquisitor", 0, ring[0]);
+    let unit = g.units.get_mut(&hurt).unwrap();
+    unit.religion = Some("Ours".to_string());
+    unit.hp = 80;
+    let legal = g.legal_actions(0);
+    assert!(legal.contains(&Action::RemoveHeresy { unit: hurt }));
+    g.do_remove_heresy(0, hurt).unwrap();
+    assert_eq!(g.cities[&cid].pressure["Rival"], 25.0);
+    assert_eq!(g.cities[&cid].pressure["Ours"], 280.0);
 }
 
 #[test]
@@ -5743,7 +5753,9 @@ fn religious_spreads_combat_and_guru_healing_follow_gathering_storm() {
     let guru = g.spawn_unit("guru", 0, guru_pos);
     let faithful = g.spawn_unit("missionary", 0, guru_pos);
     let other_faith = g.spawn_unit("missionary", 0, guru_pos);
-    for uid in [guru, faithful] {
+    let beside = g.nbrs(guru_pos)[0];
+    let abroad = g.spawn_unit("missionary", 1, beside);
+    for uid in [guru, faithful, abroad] {
         let unit = g.units.get_mut(&uid).unwrap();
         unit.religion = Some("Our".to_string());
         unit.hp = 50;
@@ -5756,6 +5768,7 @@ fn religious_spreads_combat_and_guru_healing_follow_gathering_storm() {
     g.apply(0, &Action::HealReligious { unit: guru }).unwrap();
     assert_eq!(g.units[&guru].hp, 90, "a Guru heals itself");
     assert_eq!(g.units[&faithful].hp, 90);
+    assert_eq!(g.units[&abroad].hp, 90, "whoever owns it");
     assert_eq!(g.units[&other_faith].hp, 50);
 }
 
@@ -5806,6 +5819,20 @@ fn a_unit_pushed_back_goes_straight_away_if_it_can() {
         assert!(g.force_retreat(defender, ring[0]));
         assert_eq!(g.units[&defender].pos, ways[taken], "{taken} taken");
     }
+}
+
+/// A soldier who is pushed back does not end on an enemy's Builder.
+#[test]
+fn a_unit_pushed_back_goes_round_an_enemy_builder() {
+    let (mut g, target, ring) = controlled_game(5101);
+    let toward = g.map.direction_to(target, ring[0]).unwrap();
+    let ways = [3, 2].map(|turn| g.map.step(target, toward + turn).unwrap());
+    let defender = g.spawn_unit("musketman", 1, target);
+    let builder = g.spawn_unit("builder", 0, ways[0]);
+    assert!(g.is_at_war(0, 1));
+    assert!(g.force_retreat(defender, ring[0]));
+    assert_eq!(g.units[&defender].pos, ways[1]);
+    assert_eq!(g.unit_ids_at(ways[0]), [builder]);
 }
 
 /// A linked pair is pushed back as one. Where no tile takes both, they stay, and the
@@ -5907,6 +5934,30 @@ fn a_cornered_survivor_pays_for_the_retreat_it_cannot_make() {
             "being cornered costs more than retreating: {} vs {open_hp}",
             g.units[&defender].hp
         );
+    }
+}
+
+/// The Builder of a third player stands in the Encampment that falls: he keeps his tile.
+#[test]
+fn whoever_storms_an_encampment_leaves_a_neutral_builder_his_tile() {
+    for neutral in [true, false] {
+        let (mut g, city_pos, _) = controlled_game_of(3, 317);
+        let city = g.found_city_for(1, city_pos, None);
+        crate::game::install_test_district(&mut g, city, "encampment");
+        let encampment = Some(crate::name!("encampment"));
+        let is_fort = |pos: &Pos| g.map.tiles[pos].district == encampment;
+        let fort = g.map.tiles.keys().copied().find(is_fort).unwrap();
+        let from = (g.nbrs(fort).into_iter())
+            .find(|pos| *pos != city_pos && g.city_at(*pos).is_none())
+            .unwrap();
+        let soldier = g.spawn_unit("warrior", 0, from);
+        let builder = g.spawn_unit("builder", if neutral { 2 } else { 1 }, fort);
+        assert!(g.is_at_war(0, 1) && !g.is_at_war(0, 2));
+        g.pillage_encampment(soldier, city, fort);
+        assert!(g.map.tiles[&fort].pillaged);
+        assert_eq!(g.units[&soldier].pos, if neutral { from } else { fort });
+        assert_eq!(g.units[&builder].pos, fort);
+        assert_eq!(g.units[&builder].owner, if neutral { 2 } else { 0 });
     }
 }
 

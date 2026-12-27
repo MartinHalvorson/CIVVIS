@@ -443,7 +443,7 @@ fn every_frame_of_a_turn_honours_the_seats_refused_sites() {
 #[test]
 fn a_seat_is_never_refused_the_same_city_site_twice() {
     use crate::ai::Ai as _;
-    let seed = crate::rng::fixture_seed("REFUSEDSITETWICE", 14);
+    let seed = crate::rng::fixture_seed("REFUSEDSITETWICE", 15);
     let mut game = Game::new_full(2, 24, 16, seed, 20, 0, false);
     let settler = game
         .player_unit_ids(0)

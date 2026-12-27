@@ -222,11 +222,11 @@ fn an_older_founder_belief_pays_for_followers_and_for_cities_abroad() {
         ("tithe", &[("gold", 6.0)], &[("gold", 3.0)]),
         ("pilgrimage", &[("faith", 4.0)], &[("faith", 2.0)]),
         ("church_property", &[], &[("gold", 4.0)]),
-        ("world_church", &[("culture", 3.0)], &[("culture", 1.0)]),
+        ("world_church", &[("culture", 3.0)], &[("culture", 1.4)]),
         (
             "cross_cultural_dialogue",
             &[("science", 3.0)],
-            &[("science", 1.0)],
+            &[("science", 1.4)],
         ),
     ];
     for (belief, newest, older) in cases {

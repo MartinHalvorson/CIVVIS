@@ -125,7 +125,10 @@ impl Game {
         let mut own = self.read_own_cities(pid, rates.as_deref(), carry_yields);
         view.observed_city_loyalty_per_turn = Arc::clone(&own.loyalty);
         for id in &own.ids {
-            view.cities.insert(*id, self.cities[id].clone());
+            let mut city = self.cities[id].clone();
+            // Which foreign Spies are at work in it is not its owner's to know.
+            city.siphoned.hauls.clear();
+            view.cities.insert(*id, city);
         }
         let has_view_city = self.show_foreign_cities(&mut view, &remembered, visible);
         let tiles = self.populate_redacted_view_tiles(

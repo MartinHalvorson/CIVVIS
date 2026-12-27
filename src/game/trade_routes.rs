@@ -642,6 +642,8 @@ impl Game {
         }
         self.remove_unit(uid); // the trader services the route until it ends
         self.plant_ortoo_post(pid, dest);
+        let host = self.cities[&dest].owner;
+        self.quest_is_met_by(pid, host, "send_trade_route");
         Ok(())
     }
 

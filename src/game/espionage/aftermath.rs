@@ -30,7 +30,7 @@ impl Game {
             state.pillaged = true;
             self.set_defending_district_state(cid, state);
         }
-        self.pillage_every_building(cid, district);
+        self.pillage_every_building(cid, district, ground);
     }
 
     /// Recruit Partisans: the Neighborhood is pillaged with what stands in it, and rebels

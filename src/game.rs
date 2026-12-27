@@ -5121,7 +5121,7 @@ pub struct Unit {
     /// are save-compatible and remain empty for ordinary units.
     #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub levied_from: Option<usize>,
-    #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
+    #[serde(default)]
     pub levied_until: u32,
     /// Combat beliefs of a religion its owner did not found
     /// (`game/borrowed_beliefs.rs`).
@@ -7388,6 +7388,10 @@ pub struct City {
     /// bonuses still take them for the land they were.
     #[serde(default, skip_serializing_if = "city::sunk_land::LostLand::is_empty")]
     pub sunk_land: city::sunk_land::LostLand,
+    /// The Gold that Spies took from this city and it has yet to make up, and what those
+    /// at work here have together.
+    #[serde(default, skip_serializing_if = "espionage::siphon::Siphoned::is_empty")]
+    pub siphoned: espionage::siphon::Siphoned,
     /// The City Center and the districts that were finished when Kenzo Tange
     /// acted here, each with how many of his charges reached it. His rows are
     /// `RunOnce`: a district finished later pays no Tourism for its adjacency.
@@ -8702,6 +8706,11 @@ pub struct PlayerAside {
     /// empire does not have.
     #[serde(default)]
     pub live_great_person_offer_blockers: BTreeMap<String, String>,
+    /// Great Person classes whose current live offer this player has already
+    /// passed (`patron_gold` / `patron_faith` at Civ VI's `i32::MAX` sentinel).
+    /// Empty on native boards and older exports.
+    #[serde(default)]
+    pub live_great_person_offer_passed: BTreeSet<String>,
     /// Physical Great People in a mirrored Civilization VI game for whom the
     /// host currently exposes no legal activation plot. This is mirror input,
     /// never persistent policy; an empty/default value preserves ordinary
@@ -11039,8 +11048,9 @@ impl PlayOnMode {
 }
 
 /// The result a game most recently played on past. Keeping its exact winner
-/// and path prevents a persistent victory condition from immediately stopping
-/// the resumed world on the same verdict.
+/// and path, and those of every result before it, prevents a persistent
+/// victory condition from immediately stopping the resumed world on a verdict
+/// it has already given.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Decided {
     pub winner: usize,
@@ -11057,9 +11067,23 @@ pub struct Decided {
     /// one civilization owning every city.
     #[serde(default)]
     pub mode: PlayOnMode,
+    /// The results this world had already been played on past before this one,
+    /// oldest first: who won, and how. Those conditions still hold as well, so
+    /// each of them would end the world again on its next turn.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub earlier: Vec<(usize, String)>,
 }
 
 impl Decided {
+    /// Whether this world has already been given this result and played on.
+    pub fn already_given(&self, winner: usize, victory_type: &str) -> bool {
+        (self.winner == winner && self.victory_type == victory_type)
+            || self
+                .earlier
+                .iter()
+                .any(|(who, how)| *who == winner && how == victory_type)
+    }
+
     /// How this past result is written down and shown. See
     /// [`Game::victory_label`].
     pub fn victory_label(&self) -> String {
@@ -12385,7 +12409,7 @@ pub struct Game {
     pub last_special_session: u32,
     pub pending_emergencies: Vec<EmergencyProposal>,
     pub active_emergencies: Vec<Emergency>,
-    /// The units on each tile, in the order they arrived. Asked about one
+    /// The units on each tile, in the order of their ids. Asked about one
     /// tile at a time by every movement flood, zone-of-control test and combat
     /// reach, so it is hashed rather than ordered: nothing iterates it.
     occ: pos_map::UnitIndex,
@@ -14124,6 +14148,8 @@ impl Game {
             }
             if should_resolve {
                 self.resolve_spy_mission(spy_id);
+            } else {
+                self.siphon_goes_on(spy_id);
             }
         }
     }
@@ -14297,31 +14323,9 @@ impl Game {
         let converted = previous_religion.as_deref() != Some(religion.as_str())
             && self.city_religion(&self.cities[&cid]) == Some(religion.as_str());
         if converted {
-            // Indulgence Vendor: 100 Gold when the unit "converts a city to
-            // your Religion for the first time".
-            let indulgence = self.promotion_effect(&u, crate::name!("gold_per_conversion"));
-            if indulgence > 0.0 {
-                let key = format!("indulgence_first_conversion:{cid}");
-                if self.players[pid].counters.insert(key, 1).is_none() {
-                    self.players[pid].gold += indulgence;
-                }
-            }
+            self.reward_a_first_conversion(pid, &u, cid, &religion);
             self.break_promises_on_conversion(pid, target_owner);
-            self.call_religious_emergency(cid, &religion);
-            if self.grants_city_state_unique_bonus(pid, "Fez")
-                && self.players[pid].religion.as_deref() == Some(religion.as_str())
-            {
-                let key = format!("fez_first_conversion:{cid}");
-                if self.players[pid].counters.insert(key, 1).is_none() {
-                    let population = self.cities[&cid].pop as f64;
-                    let science = self
-                        .rules
-                        .abilities
-                        .minor_civ_fez_initiation_science_population
-                        * population;
-                    self.players[pid].research_overflow += self.game_speed.scale(science);
-                }
-            }
+            self.cities_turned(&[(cid, previous_religion)]);
         }
         let mu = self.units.get_mut(&uid).unwrap();
         mu.charges -= 1;
@@ -14431,15 +14435,9 @@ impl Game {
             .clone()
             .ok_or_else(|| "Inquisitor has no religion".to_string())?;
         let cid = self
-            .city_at(inquisitor.pos)
-            .filter(|cid| self.cities[cid].owner == pid)
-            .ok_or_else(|| "Remove Heresy requires a friendly City Center".to_string())?;
-        let left = self.heresy_left(pid);
-        for (name, pressure) in self.cities.get_mut(&cid).unwrap().pressure.iter_mut() {
-            if *name != religion {
-                *pressure *= left;
-            }
-        }
+            .heresy_city(pid, inquisitor.pos)
+            .ok_or_else(|| "Remove Heresy requires one of our cities within a tile".to_string())?;
+        self.remove_heresy_from(cid, &inquisitor, &religion);
         let unit = self.units.get_mut(&uid).unwrap();
         unit.charges -= 1;
         unit.moves_left = 0.0;
@@ -14456,8 +14454,8 @@ impl Game {
         if !self.may_launch_an_inquisition(&apostle) {
             return Err("cannot launch an inquisition".into());
         }
-        if !self.is_an_inquisition_seat(pid, apostle.pos) {
-            return Err("Apostle must be at its Holy City or its Holy Site".into());
+        if !self.stands_on_own_land(&apostle) {
+            return Err("Apostle must stand in its owner's territory".into());
         }
         // "These uses consume the Apostle", except under the Dark Age card,
         // where the launch is one charge and the Apostle stays, spent for the
@@ -14477,126 +14475,6 @@ impl Game {
             Some("MOMENT_INQUISITION_LAUNCHED_FIRST_IN_WORLD"),
         );
         Ok(())
-    }
-
-    /// Passive spread: cities pressure other cities within ten tiles, while
-    /// active Trade Routes exchange additional pressure per turn — 1 to the
-    /// route's destination and 0.5 back to its origin.
-    #[inline(never)]
-    fn process_pressure(&mut self, pid: usize) {
-        if !self.cities.values().any(|c| !c.pressure.is_empty()) {
-            return;
-        }
-        let sources: Vec<(Pos, String, f64, i32, usize)> = self
-            .cities
-            .values()
-            .filter_map(|c| {
-                self.city_religion(c).map(|r| {
-                    let strength = self.passive_pressure_base(c, r)
-                        * (1.0 + self.belief_pressure_pct(c, r) / 100.0)
-                        * (1.0
-                            + (self.governor_effect(
-                                c.owner,
-                                c.id,
-                                crate::name!("religious_pressure_pct"),
-                            ) + self.city_active_project_effect(c, "religious_pressure_pct"))
-                                / 100.0);
-                    let range = self.pressure_range(c, r);
-                    (c.pos, r.to_string(), strength, range, c.owner)
-                })
-            })
-            .collect();
-        if sources.is_empty() {
-            return;
-        }
-        let targets: Vec<u32> = self.player_city_ids(pid);
-        // Exodus of the Evangelists pays for the first time each city takes
-        // the founder's religion; only `targets` receive pressure below.
-        let before = self.religions_of(&targets);
-        let mut route_religions: Vec<(String, f64)> = Vec::new();
-        for cid in targets {
-            let cpos = self.cities[&cid].pos;
-            let mut passive_hits: Vec<(usize, f64)> = Vec::new();
-            for (sidx, (spos, r, amt, range, presser)) in sources.iter().enumerate() {
-                if *spos != cpos
-                    && self.wdist(*spos, cpos) <= *range
-                    && !self.city_ignores_foreign_religion(&self.cities[&cid], r)
-                    && !self.religious_alliance_blocks_pressure(&self.cities[&cid], r)
-                {
-                    let allied = self.allied_pressure(*presser, &self.cities[&cid]);
-                    passive_hits.push((sidx, *amt * allied));
-                }
-            }
-            if !passive_hits.is_empty() {
-                let city = self.cities.get_mut(&cid).unwrap();
-                for (sidx, amt) in passive_hits {
-                    let r = &sources[sidx].1;
-                    if let Some(v) = city.pressure.get_mut(r.as_str()) {
-                        *v += amt;
-                    } else {
-                        city.pressure.insert(r.clone(), amt);
-                    }
-                }
-            }
-            if !self.routes.is_empty() {
-                let to_origin = self
-                    .rules
-                    .parameters
-                    .religion_spread_trade_route_pressure_for_origin;
-                let to_destination = self
-                    .rules
-                    .parameters
-                    .religion_spread_trade_route_pressure_for_destination;
-                route_religions.clear();
-                for route in &self.routes {
-                    // A route is directional: the shipped
-                    // RELIGION_SPREAD_TRADE_ROUTE_PRESSURE_FOR_DESTINATION is
-                    // 1.0 and _FOR_ORIGIN is 0.5, so the city the trader
-                    // travels *to* takes twice the pressure the origin does.
-                    let (other, share) = if route.origin == cid {
-                        (route.dest, to_origin)
-                    } else if route.dest == cid {
-                        (route.origin, to_destination)
-                    } else {
-                        continue;
-                    };
-                    if let Some(city) = self.cities.get(&other) {
-                        if let Some(religion) = self.city_religion(city) {
-                            let amt = share
-                                * self.leader_route_pressure(route.owner)
-                                * self.allied_pressure(city.owner, &self.cities[&cid]);
-                            route_religions.push((religion.to_string(), amt));
-                        }
-                    }
-                }
-                if !route_religions.is_empty() {
-                    let mut accepted: Vec<(usize, f64)> = Vec::new();
-                    for (ridx, (religion, amount)) in route_religions.iter().enumerate() {
-                        if self.city_ignores_foreign_religion(&self.cities[&cid], religion) {
-                            continue;
-                        }
-                        if self.religious_alliance_blocks_pressure(&self.cities[&cid], religion) {
-                            continue;
-                        }
-                        accepted.push((ridx, *amount));
-                    }
-                    if !accepted.is_empty() {
-                        let city = self.cities.get_mut(&cid).unwrap();
-                        for (ridx, amount) in accepted {
-                            let religion = &route_religions[ridx].0;
-                            if let Some(v) = city.pressure.get_mut(religion.as_str()) {
-                                *v += amount;
-                            } else {
-                                city.pressure.insert(religion.clone(), amount);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        self.award_conversion_era_score(&before);
-        self.answer_for_turned_holy_cities(&before);
-        self.check_religious_victory();
     }
 
     /// Religious victory: "make your Religion the predominant Religion for
@@ -16064,11 +15942,7 @@ impl Game {
         if !self.may_post_governor(pid, Name::new(governor), cid) {
             return Err("governor cannot be assigned to that city".into());
         }
-        for state in self.players[pid].governor_roster.values_mut() {
-            if state.city == Some(cid) {
-                state.city = None;
-            }
-        }
+        self.governors_leave(pid, cid);
         self.players[pid].governor_roster.insert(
             governor.to_string(),
             GovernorState {
@@ -16109,17 +15983,18 @@ impl Game {
         if self.turn < self.players[pid].governor_roster[governor].disabled_until {
             return Err("governor is neutralized".into());
         }
-        for (name, state) in self.players[pid].governor_roster.iter_mut() {
-            if name != governor && state.city == Some(cid) {
-                state.city = None;
-            }
-        }
-        let state = self.players[pid].governor_roster.get_mut(governor).unwrap();
-        if state.city == Some(cid) {
+        let seat = self.players[pid].governor_roster[governor].city;
+        if seat == Some(cid) {
             return Err("governor is already assigned there".into());
         }
+        if let Some(left) = seat {
+            self.governors_leave(pid, left);
+        }
+        self.governors_leave(pid, cid);
+        let since = self.turn - self.turns_known_there(pid, governor, cid);
+        let state = self.players[pid].governor_roster.get_mut(governor).unwrap();
         state.city = Some(cid);
-        state.assigned_turn = self.turn;
+        state.assigned_turn = since;
         state.disabled_until = 0;
         self.sync_governor_cities(pid);
         Ok(())
@@ -16981,7 +16856,8 @@ impl Game {
         let targeted_total = player.targeted_tourism.values().copied().sum::<f64>();
         let secular = (player.tourism_lifetime - religious - targeted_total).max(0.0);
         let targeted = player.targeted_tourism.get(&target).copied().unwrap_or(0.0);
-        (secular + targeted) * self.international_tourism_multiplier(source, target, false)
+        targeted
+            + secular * self.international_tourism_multiplier(source, target, false)
             + religious * self.international_tourism_multiplier(source, target, true)
     }
 
@@ -17360,7 +17236,7 @@ impl Game {
                             .or_insert(0.0) += pressure;
                     }
                 }
-                self.answer_for_turned_holy_cities(&before);
+                self.cities_turned(&before);
                 self.check_religious_victory();
             }
         }

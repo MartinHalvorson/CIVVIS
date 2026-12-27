@@ -129,6 +129,35 @@ impl Player {
 }
 
 impl Game {
+    /// Run `arrive`, whose units arm none of `pid`'s cities. The game remembers a
+    /// unit's Strength where a city makes it, where a Great Person brings it and
+    /// where it is upgraded (library `a2c6c8`, `a2cc54`), and nowhere else: not
+    /// those a player starts with, nor a prisoner.
+    pub(super) fn arming_no_city<T>(
+        &mut self,
+        pid: usize,
+        arrive: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        let (melee, ranged) = self.start_strengths(pid);
+        let records = [
+            ("strongest_unit_built", melee),
+            ("strongest_ranged_built", ranged),
+        ]
+        .map(|(record, start)| {
+            let counters = &self.players[pid].counters;
+            let known = counters.get(record).copied();
+            (record, known.unwrap_or(start as i64))
+        });
+        let arrived = arrive(self);
+        for (record, strength) in records {
+            let counters = &mut self.players[pid].counters;
+            counters.insert(record.to_string(), strength);
+        }
+        arrived
+    }
+}
+
+impl Game {
     /// Charges a Builder trained by this player would carry today: the
     /// ruleset base plus building, wonder, policy and Dynastic Cycle
     /// bonuses. `spawn_unit` applies exactly this sum, so a production
@@ -281,6 +310,7 @@ impl Game {
         self.visit_wonders(id);
         self.reveal(owner, pos, sight);
         self.note_unit_created_moments(owner, kind);
+        self.quest_is_met(owner, "train_unit_type", kind);
         id
     }
 
@@ -438,7 +468,12 @@ impl Game {
         if let Some(peer) = peer.and_then(|peer| self.units.get_mut(&peer)) {
             peer.linked_to = None;
         }
-        self.units.get_mut(&uid).unwrap().owner = owner;
+        let unit = self.units.get_mut(&uid).unwrap();
+        unit.owner = owner;
+        let kind = unit.kind;
+        // The game makes the new owner a new unit (`6c0b1c` in the installed
+        // library), and a quest for one of its kind is done by any that appears.
+        self.quest_is_met(owner, "train_unit_type", kind.as_str());
     }
 
     /// Where a defender forced out of its tile can go, if anywhere.
@@ -455,6 +490,10 @@ impl Game {
     /// that tile's neighbour clockwise, else to the other one (`374c4c` in the installed
     /// library, with its tables at `138e368` and `138e380`), and damages it further when
     /// it can go to none of them. A unit linked to it has to find room there too.
+    ///
+    /// It takes nobody on its way: a tile with an enemy on it is no room, though a soldier
+    /// at war could walk in and capture a Builder there. No logged game has a push, so that
+    /// is our reading; without it the two stood on one tile (2026-12-27).
     fn forced_retreat_tile(
         &self,
         defender: u32,
@@ -475,8 +514,11 @@ impl Game {
             .filter_map(|heading| self.map.step(from, heading))
             .filter(|pos| self.wdist(attacker_at, *pos) > standing)
             .find(|pos| {
+                let owner = self.units[&defender].owner;
+                let mut there = self.unit_ids_at(*pos).iter();
+                let enemy = there.any(|other| self.is_at_war(owner, self.units[other].owner));
                 let mut both = std::iter::once(defender).chain(partner);
-                both.all(|unit| self.can_enter(unit, from, *pos))
+                !enemy && both.all(|unit| self.can_enter(unit, from, *pos))
             })
     }
 

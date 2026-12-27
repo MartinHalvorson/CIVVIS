@@ -76,14 +76,14 @@ use civvis::setup::{
 /// catching everything, which is how it stopped being read. The targeted
 /// `*_cannot_reach_the_frozen_anchor` tests below remain the second line.
 #[cfg(test)]
-const ANCHOR_BEHAVIOUR_FNV: u64 = 0xe430_7440_eb29_4129;
+const ANCHOR_BEHAVIOUR_FNV: u64 = 0x681a_ad8b_db4c_6418;
 
 /// How many actions the anchor applies across `ANCHOR_PROFILES`. Pinned beside
 /// the hash because a fingerprint that moved tells you nothing about how far,
 /// and "9,256 decisions rather than 8,959" is a much better first sentence of a
 /// diagnosis than a changed 64-bit number.
 #[cfg(test)]
-const ANCHOR_DECISIONS: usize = 16_322;
+const ANCHOR_DECISIONS: usize = 17_869;
 
 fn arg(args: &[String], key: &str, default: i64) -> i64 {
     args.iter()
@@ -1092,6 +1092,20 @@ fn site_bench_command(args: Vec<String>) {
     standings(&report.session.game);
 }
 
+/// Seat what civvis.ai seats, unless `--genome stock` asks for the bare controller. Until
+/// 2026-12-27 `simulate` and `soak` had only that one, so whoever tried the simulator from
+/// the command line watched a much weaker AI than the website's.
+fn seat_the_shipped_ai(args: &[String], g: &Game, ais: &mut [AdvancedAi]) {
+    match arg_text(args, "--genome", "deployment").as_str() {
+        "stock" => {}
+        "deployment" => AdvancedAi::enable_site_deployment_for_all(g, ais),
+        other => {
+            eprintln!("--genome takes deployment or stock, got {other:?}");
+            std::process::exit(2);
+        }
+    }
+}
+
 /// `civvis simulate`: play one game and print the standings.
 fn simulate_command(args: Vec<String>) {
     let players = arg(&args, "--players", 4);
@@ -1117,10 +1131,12 @@ fn simulate_command(args: Vec<String>) {
     let census = if g.turn_structure == setup::TurnStructure::Simultaneous {
         let jobs = jobs_arg(&args);
         let mut ais = AdvancedAi::fleet(&g);
+        seat_the_shipped_ai(&args, &g, &mut ais);
         civvis::simultaneous::run_structured_jobs(&mut g, &mut ais, jobs)
     } else {
         let jobs = single_simulation_jobs_arg(&args);
         let mut ais = AdvancedAi::fleet_parallel(&g, jobs);
+        seat_the_shipped_ai(&args, &g, &mut ais);
         civvis::simultaneous::run_structured(&mut g, &mut ais)
     };
     println!("[{:.3}s]", g0.elapsed().as_secs_f64());
@@ -1245,6 +1261,7 @@ fn soak_command(args: Vec<String>) {
             }
             let mut g = Game::new_with(options);
             let mut ais = AdvancedAi::fleet(&g);
+            seat_the_shipped_ai(&args, &g, &mut ais);
             let simultaneous = if g.turn_structure == setup::TurnStructure::Simultaneous {
                 // Spread a non-divisible budget across the first live
                 // games; later replacements get the base share, so
@@ -1984,7 +2001,7 @@ fn play_command(args: Vec<String>) {
                 }
             }
         });
-    let resumed: Option<Game> = args
+    let resumed: Option<civvis::protocol::Saved> = args
         .iter()
         .position(|value| value == "--resume")
         .and_then(|index| args.get(index + 1))
@@ -1997,10 +2014,11 @@ fn play_command(args: Vec<String>) {
                 eprintln!("cannot load checkpoint {path}: {error}");
                 std::process::exit(2);
             });
-            let game: Game = civvis::protocol::game_from_save(value).unwrap_or_else(|error| {
+            let saved = civvis::protocol::saved_from(value).unwrap_or_else(|error| {
                 eprintln!("cannot load checkpoint {path}: {error}");
                 std::process::exit(2);
             });
+            let game = &saved.game;
             // A save records the mods it was played under. Resuming
             // under a different set silently changes the rules
             // mid-game, so say so rather than pretend otherwise.
@@ -2024,7 +2042,7 @@ fn play_command(args: Vec<String>) {
                 );
                 std::process::exit(2);
             }
-            game
+            saved
         });
     let seed = {
         let s = arg(&args, "--seed", -1);
@@ -2116,7 +2134,7 @@ fn play_command(args: Vec<String>) {
         },
         match (mirrored, resumed) {
             (Some(game), _) => civvis::server::Opening::Mirror(game),
-            (None, Some(game)) => civvis::server::Opening::Resumed(game),
+            (None, Some(saved)) => civvis::server::Opening::Resumed(saved),
             (None, None) => civvis::server::Opening::Generated,
         },
         args.iter().any(|a| a == "--paused"),
@@ -2312,6 +2330,7 @@ fn usage() -> &'static str {
               [--tactics-cities N] [--tactics-production N] [--tactics-gold N] [--tactics-turns-per-tech N] \
               [--tactics-turn-limit N] [--tactics-best-of N] [--tactics-unique-units on|off] \
               [--tactics-fog on|off] [--tactics-flag on|off] [--tactics-heal on|off] \
+              [--genome deployment|stock (simulate, soak: the AI the website seats, or the bare one)] \
               [--jobs N (games at once, or a single game's workers)] \
               [--start-seed N (the first seed of soak, chaos-monkey and odds-audit)] \
               [--spectate (play; --watch is the same)] [--paused (play)] [--supervised] \
