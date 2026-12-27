@@ -57,6 +57,11 @@ fn housing_capped_early_city_prices_farm_housing_across_all_lanes() {
     );
 
     // A city with ample Housing headroom (> 3.0) gets zero distortion.
+    g.cities
+        .get_mut(&cap)
+        .unwrap()
+        .buildings
+        .insert(crate::name!("granary"));
     g.cities.get_mut(&cap).unwrap().pop = 1;
     let ample_bonus = on.improvement_housing_relief_bonus(
         &g,
