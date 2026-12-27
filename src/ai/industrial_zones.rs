@@ -76,7 +76,7 @@ impl BasicAi {
     }
 
     /// Standing, founded, or queued Industrial Zone coordinates owned by `pid`.
-    fn friendly_industrial_zone_positions(g: &Game, pid: usize) -> Vec<crate::map::Pos> {
+    fn friendly_industrial_zone_positions(g: &Game, pid: usize) -> Vec<crate::Pos> {
         let mut out = Vec::new();
         for cid in g.player_city_ids(pid) {
             let city = &g.cities[&cid];
@@ -186,7 +186,7 @@ impl BasicAi {
         let best_site = |city: u32| {
             g.district_sites(city, zone)
                 .into_iter()
-                .map(|pos| (pos, g.district_site_yields(zone, pos)))
+                .map(|pos| (pos, g.district_yields(zone, pos)))
                 .max_by(|a, b| {
                     a.1.production
                         .total_cmp(&b.1.production)
