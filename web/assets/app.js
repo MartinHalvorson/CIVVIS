@@ -30854,7 +30854,7 @@ function empireCityStates() {
       return empireCard({
         title: player.civ, kind: titleCase(player.cs_type || "city-state"),
         cls: player.suzerain === 0 ? "filled" : "",
-        note: `<div class="empire-meter">You have <b>${mine}</b> Envoy${mine === 1 ? "" : "s"} here · ${suzerainWords(player)}</div>` +
+        note: `<div class="empire-meter"><span>You have <b>${mine}</b> Envoy${mine === 1 ? "" : "s"} here · ${suzerainWords(player)}</span></div>` +
           (quests.has(player.id) ? `Quest, for an Envoy: ${escapeAttr(quests.get(player.id))}` : "") +
           cityStateGains(player, mine),
         actions,
