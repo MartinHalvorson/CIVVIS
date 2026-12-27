@@ -42,7 +42,7 @@ impl AdvancedAi {
             .collect();
         for res_name in ["coal", "oil", "aluminum", "uranium"] {
             let resource = Name::new(res_name);
-            if g.rules.resources.contains_key(&resource)
+            if g.rules.resources.contains_key(resource)
                 && g.resource_visible_to(pid, res_name)
                 && g.strategic_stockpile(pid, resource) <= 10.0
                 && g.strategic_resource_rate(pid, res_name) <= 0.0
