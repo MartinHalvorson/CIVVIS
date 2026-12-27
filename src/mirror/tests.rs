@@ -997,6 +997,28 @@ fn the_seat_knows_which_ground_it_has_seen() {
     );
 }
 
+/// A row may name a plot past the edge of the map. The board has no tile for it, so
+/// it is not ground the seat has seen, and nothing looks for its tile.
+#[test]
+fn a_plot_past_the_edge_is_nowhere() {
+    let chunks = vec![TilesChunk {
+        turn: 4,
+        width: 20,
+        height: 20,
+        chunk: 1,
+        plots: vec![
+            plot(5, 5, "TERRAIN_GRASS"),
+            plot(20, 5, "TERRAIN_GRASS"),
+            plot(5, -1, "TERRAIN_GRASS"),
+            plot(-1000, 5, "TERRAIN_GRASS"),
+        ],
+    }];
+    let game = rebuild_game(&Snapshot::from_chunks(&chunks), 4, 7);
+    let explored: Vec<_> = game.players[0].explored.iter().copied().collect();
+    assert_eq!(explored, [crate::hex::offset_to_axial(5, 5)]);
+    assert_eq!(game.map.tiles.len(), 20 * 20);
+}
+
 /// ★★★★★ Explored ground the seat cannot currently see must still be ON THE BOARD.
 ///
 /// This is the operator's report — *"civvis sometimes only shows current
@@ -4413,6 +4435,21 @@ fn the_seat_victory_checkboxes_reach_the_mirrored_game() {
     let mut untouched = crate::game::Game::new(2, 8, 8, 42, 250, 0);
     apply_seat_rules(&mut untouched, &Seat::default());
     assert!(untouched.victory_conditions.domination);
+
+    // Without a World Congress there is no Diplomatic victory, whatever a host
+    // answers for a victory it does not know.
+    for base in ["rise_and_fall", "standard"] {
+        let mut older = crate::game::Game::new_with(crate::game::GameOptions {
+            base_ruleset: crate::setup::BaseRuleset::from_id(base).unwrap(),
+            ..crate::game::GameOptions::new(2, 8, 8, 42, 250, 0)
+        });
+        for answered in [&seat, &Seat::default()] {
+            older.victory_conditions = crate::game::VictoryConditions::default();
+            apply_seat_rules(&mut older, answered);
+            assert!(!older.victory_conditions.diplomatic, "{base}");
+            assert!(older.victory_conditions.science, "{base}");
+        }
+    }
 }
 
 #[test]
@@ -4939,6 +4976,7 @@ fn exact_city_economy_and_great_work_survive_reconstruction() {
             specialists: Some(vec!["DISTRICT_THEATER".to_string()]),
             great_works: Some(vec![StateGreatWork {
                 kind: "GREATWORK_QU_YUAN_1".to_string(),
+                instance: None,
                 object: "GREATWORKOBJECT_WRITING".to_string(),
                 era: Some("ERA_CLASSICAL".to_string()),
                 creator: "LOC_GREAT_PERSON_INDIVIDUAL_QU_YUAN_NAME".to_string(),
@@ -7680,6 +7718,76 @@ fn a_wonder_under_construction_keeps_the_city_queue_busy() {
         "later sync: {:?}",
         mirror.game.cities[&city].queue
     );
+}
+
+/// Work on a plot that the board does not have never enters a queue: the planner
+/// asks the plot's tile what the district there would pay. The head, a district
+/// behind it and a repair of the City Center, on the first reconstruction and on a
+/// later sync.
+#[test]
+fn work_past_the_edge_stays_out_of_the_queue() {
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 40,
+        width: 20,
+        height: 20,
+        chunk: 1,
+        plots: vec![plot(5, 5, "TERRAIN_GRASS"), plot(6, 5, "TERRAIN_GRASS")],
+    }]);
+    let queue_with = |making: &str, x: i32| {
+        let district = |kind: &str| StateDistrict {
+            kind: kind.to_string(),
+            x,
+            y: 5,
+            complete: false,
+            ..StateDistrict::default()
+        };
+        let mut state = StateSnapshot {
+            turn: 40,
+            cities: vec![StateCity {
+                id: 1,
+                name: "Rome".to_string(),
+                x: 5,
+                y: 5,
+                pop: 6,
+                producing: Some(making.to_string()),
+                districts: vec![
+                    district("DISTRICT_CAMPUS"),
+                    district("DISTRICT_HOLY_SITE"),
+                    district("DISTRICT_CITY_CENTER"),
+                ],
+                queue: Some(vec![
+                    StateQueueItem {
+                        t: "DISTRICT_HOLY_SITE".to_string(),
+                        ..StateQueueItem::default()
+                    },
+                    StateQueueItem {
+                        t: "UNIT_SETTLER".to_string(),
+                        ..StateQueueItem::default()
+                    },
+                ]),
+                ..StateCity::default()
+            }],
+            ..StateSnapshot::default()
+        };
+        let mut mirror = LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
+        let city = mirror.cid_of[&1];
+        let kinds = |mirror: &LiveMirror| -> Vec<String> {
+            let queue = &mirror.game.cities[&city].queue;
+            queue.iter().map(|item| format!("{item:?}")).collect()
+        };
+        let first = kinds(&mirror);
+        state.turn = 41;
+        mirror.sync(&snapshot, &state, 0);
+        assert_eq!(first, kinds(&mirror), "{making} at {x}: the later sync");
+        first
+    };
+    for making in ["DISTRICT_CAMPUS", "DISTRICT_CITY_CENTER"] {
+        let here = queue_with(making, 6);
+        assert_eq!(here.len(), 3, "{here:?}");
+        for x in [-1, 20, 500, -9999] {
+            assert_eq!(queue_with(making, x), here[2..], "{making} at {x}");
+        }
+    }
 }
 
 /// The wonder a city is producing stands on the plot the tiles export names, on

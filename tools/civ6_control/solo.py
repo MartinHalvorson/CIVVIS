@@ -155,6 +155,19 @@ def planner_lanes() -> dict[str, str]:
     return {**hotseat_options.AGENT_LANES, "forward": "civvis", "foundry": "production"}
 
 
+# These lane additions also change how the UI casts the seat's votes. Culture
+# and Religion share a Lua switch but are armed independently by the worker.
+CONGRESS_TAGS = {
+    "science": "science-seat-races-the-congress",
+    "culture": "culture-and-religion-race-the-congress",
+    "religious": "culture-and-religion-race-the-congress",
+}
+
+
+def congress_lanes(lanes: dict[str, list[str]]) -> dict[str, bool]:
+    return {lane: True for lane, tag in CONGRESS_TAGS.items() if tag in lanes.get(lane, ())}
+
+
 def _embedded_settings() -> dict:
     """Single Player's normal dispatcher, without a run directory or a supervisor.
 
@@ -191,6 +204,13 @@ def _embedded_settings() -> dict:
             key, value = entry if isinstance(entry, tuple) else (entry, True)
             setattr(settings, key, value)
     own = app.persons_own(app.play.build_config(settings))
+    # The standalone worker compiles these files. Only a seat explicitly
+    # playing experimental tactics may use its own additions after the deal.
+    loader = app.play.lane_force
+    shared = settings.civvis_with + settings.civvis_shipped_with
+    lanes = {lane: loader.additions(loader.parse(loader.lane_file(lane).read_text(encoding="utf-8")), shared)[0]
+             for lane in CONGRESS_TAGS}
+    own["SoloCongressLanes"] = congress_lanes(lanes)
     own.update(DebugTimeScale=None, DebugTimeScaleAB=None, VSyncABTurns=None, OrdersDb=None,
                SoloEmbedded=True, SoloRoster=True, SoloNamed=True, SoloSeats=list(SEATS))
     return own
@@ -228,7 +248,7 @@ def payload(*, embedded: bool = False) -> dict[str, str]:
                        f"if not CivvisSoloSeated({seat}) then return; end\n"
                        f"if planner then CivvisControlConfig = {install.lua_value(config)}; end\n"
                        + adapter
-                       + f"if planner then CivvisSolo.channel = planner.connect({seat}, CivvisControlConfig);\n"
+                       + f"if planner then CivvisSolo.channel = planner.connect({seat}, CivvisControlConfig, CivvisSolo.congress);\n"
                        + 'elseif CivvisControlConfig.SoloNamed == true and CivvisControlConfig.VictoryLane == "civvis" then\n'
                        + "    CivvisSolo.readNamedLane = true;\nend\n"
                        + f'include("{BODY}");\n'
