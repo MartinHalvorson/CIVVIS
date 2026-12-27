@@ -753,7 +753,7 @@ mod antiquities;
 /// theming, and the works worth more than others. See `game/art_museum.rs`.
 mod art_museum;
 mod automatic_themes;
-pub use antiquities::Antiquity;
+pub use antiquities::{Antiquity, PastEvent};
 /// What follows from a player's own state, kept until it changes. See
 /// `game/player_facts.rs`.
 mod player_facts;
@@ -12098,11 +12098,15 @@ pub struct Game {
     /// Every plot a camp has been seated on, cleared camps included: a new one
     /// goes as far from all of them as it can.
     pub barb_camp_sites: CowMap<Pos, u32>,
-    /// What the ground keeps (`antiquities.rs`): the first event on each plot
-    /// until the sites are laid, and after that what lies at each site.
+    /// What lies at each Antiquity Site and Shipwreck (`antiquities.rs`).
     pub antiquities: CowMap<Pos, Antiquity>,
-    /// Whether the Antiquity Sites and Shipwrecks have been laid.
+    /// The first event on each plot that may leave an Antiquity Site, and with
+    /// `true` the first ship to go down there, until those are laid.
+    pub past_events: CowMap<(Pos, bool), PastEvent>,
+    /// Whether the Antiquity Sites have been laid.
     pub antiquities_laid: bool,
+    /// Whether the Shipwrecks have been laid.
+    pub wrecks_laid: bool,
     pub routes: Vec<TradeRoute>,
     /// The way each route's Trader walks (`trade_routes/range.rs`).
     pub route_ways: Vec<RouteWay>,
@@ -12300,9 +12304,10 @@ enum Fertility {
     Culture,
 }
 
-/// The share of the map's volcanoes awake at each intensity before one goes
-/// back to sleep: `RealismSettings.PercentVolcanoesActive`, Minimal to Hyperreal.
-const ACTIVE_VOLCANO_SHARE: [f64; 5] = [0.45, 0.60, 0.70, 0.80, 0.95];
+/// The percentage of the map's volcanoes awake at each intensity at which one
+/// goes back to sleep: `RealismSettings.PercentVolcanoesActive`, Minimal to
+/// Hyperreal.
+const ACTIVE_VOLCANO_PERCENT: [usize; 5] = [45, 60, 70, 80, 95];
 
 /// The most permanent Food repeated disasters can leave on one tile.
 const DISASTER_FERTILITY_CAP: f64 = 3.0;
