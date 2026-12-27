@@ -106,3 +106,34 @@ fn the_seat_on_religion_plays_a_contested_race_out() {
     ai.choose_early_victory(&g, 4);
     assert_eq!(ai.victory_target(), Some(VictoryTarget::Religion));
 }
+
+#[test]
+fn the_persons_faith_is_answered_at_once() {
+    let mut g = table(6);
+    for pid in 0..6 {
+        g.found_city_for(pid, (4 + pid as i32 * 8, 8), None);
+    }
+    g.players[1].religion = Some("Orthodoxy".into());
+    g.players[2].religion = Some("Islam".into());
+    let reads = |g: &Game, pid: usize| {
+        let mut ai = opened(g, pid);
+        let mut later = g.clone();
+        later.turn = 40;
+        ai.reads_the_table(&later, pid);
+        ai
+    };
+    assert!(!reads(&g, 0).fights_the_converter(), "nobody is met");
+    g.record_contact(0, 1);
+    g.record_contact(0, 2);
+    let ai = reads(&g, 0);
+    assert!(ai.answers_the_faith_of(&g, 0, 1));
+    assert!(ai.meets_the_converter_early(&g, 0, 1));
+    assert!(ai.faith_war_v2_bars_pact(&g, 0, 1));
+    assert!(!ai.answers_the_faith_of(&g, 0, 2), "a computer's");
+    // The person founded none, or nobody plays for one faith.
+    let mut none = g.clone();
+    none.players[1].religion = None;
+    assert!(!reads(&none, 0).fights_the_converter());
+    g.victory_conditions = VictoryConditions::parse("science,culture,score").unwrap();
+    assert!(!reads(&g, 0).fights_the_converter());
+}
