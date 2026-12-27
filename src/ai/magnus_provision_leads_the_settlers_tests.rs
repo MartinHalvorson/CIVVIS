@@ -60,8 +60,8 @@ fn magnus_board() -> (Game, u32, u32) {
 #[test]
 fn satellite_defers_settler_to_magnus_provision_hub() {
     let (mut g, hub, sat) = magnus_board();
-    quote(&mut g, hub, "UNIT_SETTLER", 110.0, 6.0);
-    quote(&mut g, sat, "UNIT_SETTLER", 110.0, 18.0);
+    quote(&mut g, hub, "unit:settler", 110.0, 6.0);
+    quote(&mut g, sat, "unit:settler", 110.0, 18.0);
 
     let off = BasicAi::new();
     assert!(!off.magnus_provision_defers_settler(&g, 0, sat));
