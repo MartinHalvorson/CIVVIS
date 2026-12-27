@@ -214,7 +214,8 @@ mod tests {
     fn sci_plan(turn: u32) -> StrategicPlan {
         StrategicPlan {
             strategy: GrandStrategy::Science,
-            target_rival: None,
+            target_player: None,
+            target_city: None,
             threatened_city: None,
             desired_cities: 6,
             assessed_turn: turn,
@@ -256,7 +257,7 @@ mod tests {
             g_faith.cities[&cid_f]
                 .districts
                 .iter()
-                .any(|d| g_faith.district_family(d.kind) == "campus"),
+                .any(|(d, _)| g_faith.district_family(*d) == "campus"),
             "Moksha should Faith-buy Campus"
         );
         assert!(g_faith.players[0].faith < faith_before);
@@ -278,7 +279,7 @@ mod tests {
             g_gold.cities[&cid_g]
                 .districts
                 .iter()
-                .any(|d| g_gold.district_family(d.kind) == "campus"),
+                .any(|(d, _)| g_gold.district_family(*d) == "campus"),
             "Reyna should Gold-buy Campus"
         );
         assert!(g_gold.players[0].gold < gold_before);
