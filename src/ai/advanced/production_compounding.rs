@@ -56,7 +56,7 @@ impl AdvancedAi {
                 .owned_tiles
                 .iter()
                 .filter(|pos| {
-                    g.map.tiles.get(*pos).is_some_and(|tile| {
+                    g.map.tiles.get(pos).is_some_and(|tile| {
                         tile.terrain == crate::name!("coast")
                             && tile.improvement.is_none()
                             && tile.district.is_none()
