@@ -92,6 +92,8 @@ pub use products::product_resource;
 mod policy_windows;
 pub use policy_windows::StatePolicyChange;
 pub mod input_capture;
+#[cfg(any(test, all(target_arch = "wasm32", feature = "embedded-orders")))]
+mod json_tape;
 mod religion_state;
 mod research_tree;
 pub use research_tree::StateResearchTreeRow;
@@ -783,9 +785,18 @@ pub fn snapshot_from_events_at(
 }
 
 fn tiles_chunk(line: &str) -> Option<TilesChunk> {
-    serde_json::from_str(line)
+    #[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
+    if let Some(chunk) = json_tape::read(line) {
+        return Some(chunk);
+    }
+    let chunk = serde_json::from_str(line)
         .ok()
-        .or_else(|| Some(odd_rows::read(line, "tiles")?.0))
+        .or_else(|| Some(odd_rows::read(line, "tiles")?.0));
+    #[cfg(test)]
+    if let Some(read) = json_tape::read::<TilesChunk>(line) {
+        assert_eq!(format!("{:?}", Some(read)), format!("{chunk:?}"));
+    }
+    chunk
 }
 
 /// The merged tiles up to some `tiles` line of the log `read_events` holds:
@@ -3967,7 +3978,7 @@ pub fn state_from_json(line: &str) -> serde_json::Result<StateSnapshot> {
     // companion's schema-gap diagnostics. Decode directly on the common path.
     // Retain the normal decoder for old recordings with duplicate keys.
     #[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
-    if let Ok(state) = serde_json::from_str::<StateSnapshot>(line) {
+    if let Some(state) = json_tape::read(line) {
         return Ok(state);
     }
 
@@ -3981,6 +3992,11 @@ pub fn state_from_json(line: &str) -> serde_json::Result<StateSnapshot> {
             state
         }
     };
+    // What the Workshop's planner reads instead is the same, in every test.
+    #[cfg(test)]
+    if let Some(read) = json_tape::read::<StateSnapshot>(line) {
+        assert_eq!(format!("{read:?}"), format!("{state:?}"));
+    }
     state.schema_gaps = schema_gaps;
     Ok(state)
 }
