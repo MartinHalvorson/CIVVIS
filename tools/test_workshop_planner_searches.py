@@ -1,6 +1,7 @@
 """Release builds identify library searches without packaging Rust symbols."""
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -42,3 +43,33 @@ class SearchBuild(unittest.TestCase):
         pages = release.planner.render(named(b"memcmp"))
         self.assertEqual(release.search_helpers(pages), ["memcmp"])
         self.assertFalse(any(marker.decode() in page for page in pages.values()))
+
+    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    def test_memcmp_uses_only_the_first_differing_byte_within_the_slice(self):
+        subprocess.run(["lua5.1", "-e", """
+            M,X = {},{}
+            dofile("Memory.lua")
+            dofile("Natives.lua")
+            local m = setmetatable({}, {__index=function() error("past memory") end})
+            for i=0,31 do m[i]=0 end
+            assert(X.memcmp(m,128,128,0)==0)
+            for a=0,3 do
+                for b=64,67 do
+                    -- A later byte points in the opposite direction. For
+                    -- a short tail it may still be in the same word.
+                    for i=0,31 do
+                        M.store8(m,a+i,255)
+                        M.store8(m,b+i,1)
+                        M.store8(m,b+i+1,255)
+                        assert(X.memcmp(m,a,b,i)==0)
+                        assert(X.memcmp(m,a,b,i+1)==254)
+                        assert(X.memcmp(m,a,b,33)==254)
+                        assert(X.memcmp(m,b,a,33)==4294967296-254)
+                        M.store8(m,a+i,0)
+                        M.store8(m,b+i,0)
+                        M.store8(m,b+i+1,0)
+                    end
+                end
+                for n=1,32 do assert(X.memcmp(m,a,128-n,n)==0) end
+            end
+        """], cwd=release.planner.HERE, check=True)

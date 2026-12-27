@@ -153,13 +153,31 @@ do
     end
 
     -- The wasm32 memcmp returns the difference of the first unequal
-    -- bytes, including its magnitude. Skip whole matching words, then
-    -- compare in address order even when the mismatch is in the tail.
+    -- bytes, including its magnitude. A low byte comes first. Never use
+    -- a later difference, even in the same word, to decide a short tail.
+    local function difference(x,y,n)
+        for i=1,n do
+            local a,b = x%256,y%256
+            if a~=b then return (a-b)%4294967296 end
+            x,y = (x-a)/256,(y-b)/256
+        end
+        return 0
+    end
     function X.memcmp(m,a,b,n)
         if a%4==0 and b%4==0 then
-            while n>=4 and m[a/4]==m[b/4] do
-                a, b, n = a+4, b+4, n-4
+            a,b = a/4,b/4
+            while n>0 do
+                local x,y = m[a],m[b]
+                if x~=y then return difference(x,y,n) end
+                a,b,n = a+1,b+1,n-4
             end
+            return 0
+        end
+        local load32 = M.load32
+        while n>=4 do
+            local x,y = load32(m,a),load32(m,b)
+            if x~=y then return difference(x,y,4) end
+            a,b,n = a+4,b+4,n-4
         end
         local load8 = M.load8
         for i=0,n-1 do
@@ -168,6 +186,7 @@ do
         end
         return 0
     end
+
 
     -- serde_json's SliceRead::skip_to_escape(&mut self, forbid_control).
     -- self is the slice's address, its length and the index to move on.
