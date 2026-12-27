@@ -2588,6 +2588,43 @@ function CivvisK.levyQuote(player, target)
 	end, nil) or {};
 end
 
+-- The type a city-state's request names. The host tells it only inside the request's
+-- sentence, so every type of its family is put into that sentence, as Quests_Text.xml
+-- fills it in, and compared. The bare name is not always found there: Polish, German and
+-- Russian inflect it (`{1_UnitName[8]}`), and a Polish game named a target for almost no
+-- request. Where no sentence is the same, the longest bare name in it counts (Warrior
+-- Monk over Warrior). A sentence means the same all game, so each is read once.
+CivvisK.requestsRead = {};
+function CivvisK.requestTarget(quest, sentence)
+	local family = ({
+		QUEST_TRAIN_UNIT_TYPE = { "Units", "UnitType" },
+		QUEST_ZONE_DISTRICT_TYPE = { "Districts", "DistrictType" },
+		QUEST_TRIGGER_TECH_BOOST = { "Technologies", "TechnologyType" },
+		QUEST_TRIGGER_CIVIC_BOOST = { "Civics", "CivicType" },
+		QUEST_RECRUIT_GREAT_PERSON_CLASS = { "GreatPersonClasses", "GreatPersonClassType" },
+	})[quest.QuestType];
+	if family == nil or sentence == "" then return nil; end
+	local key = quest.QuestType .. sentence;
+	if CivvisK.requestsRead[key] ~= nil then return CivvisK.requestsRead[key] or nil; end
+	local function plain(text) return (string.gsub(tostring(text), "%[ICON_[%w_]*%]", "")); end
+	local wanted, target, best = plain(sentence), nil, 0;
+	for row in GameInfo[family[1]]() do
+		local name = try(function() return Locale.Lookup(row.Name); end, nil);
+		local said = quest.InstanceDescription ~= nil and try(function()
+			if family[1] == "GreatPersonClasses" then
+				return Locale.Lookup(quest.InstanceDescription, row.IconString, row.Name);
+			end
+			return Locale.Lookup(quest.InstanceDescription, row.Name);
+		end, nil);
+		if said and plain(said) == wanted then target = row[family[2]]; break; end
+		if type(name) == "string" and #name > best and sentence:find(name, 1, true) then
+			target, best = row[family[2]], #name;
+		end
+	end
+	CivvisK.requestsRead[key] = target or false;
+	return target;
+end
+
 -- Facts that decide what a unit may do next. Reconstructing every live unit from
 -- its type defaults reset Apostles to full charges with no promotion and military
 -- units to level one on every turn, so CIVVIS repeatedly chose actions Firaxis had
@@ -11067,7 +11104,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 	local gwSurvey = CivvisGreatWorks.survey(player, turn);
 
 	local garrisonCityPlots = {};
-	if cfg.CivvisDecides == true and cfg.Hotseat ~= true then
+	if cfg.CivvisDecides == true then
 		for _, city in ipairs(cities) do
 			if type(city.x) == "number" and city.x >= 0
 					and type(city.y) == "number" and city.y >= 0 then
@@ -11255,7 +11292,9 @@ local function exportState(player, pid, turn, frame, eventKind)
 		-- The production replan can see a new city before Members() drops
 		-- its founder. In civvis-t11-20261206T060847Z t1 the second frame
 		-- sent the consumed Settler walking (unit_gone) and the escort back
-		-- to its start. A request alone proves nothing. Match the owner's
+		-- to its start. In the Hot Seat records since November 29, 12 of 71
+		-- new cities had such a second frame, 11 of them on turn 1.
+		-- A request alone proves nothing. Match the owner's
 		-- city, the site and the very Settler still executing this operation.
 		if name == "UNIT_SETTLER" and activity == "operation"
 				and cityColumn and cityColumn[unitY] then
@@ -12115,12 +12154,8 @@ local function exportState(player, pid, turn, frame, eventKind)
 				-- `GetActiveQuestName` / `GetActiveQuestDescription` (both
 				-- already localized text; the panel prints them as they are).
 				-- The host names the quest's TARGET only inside that
-				-- description (`LOC_QUEST_TRAIN_UNIT_TYPE_INSTANCE_DESCRIPTION`
-				-- is "Train {1_UnitName} military unit"), so the target type is
-				-- the row of the quest's own family whose localized name occurs
-				-- in it, longest match first (Warrior Monk over Warrior). nil
-				-- when the manager is absent; an empty list is a city-state
-				-- asking nothing.
+				-- description (`CivvisK.requestTarget`). nil when the manager
+				-- is absent; an empty list is a city-state asking nothing.
 				quests = try(function()
 					local manager = Game.GetQuestsManager();
 					if manager == nil then return nil; end
@@ -12130,26 +12165,9 @@ local function exportState(player, pid, turn, frame, eventKind)
 							local description = try(function()
 								return tostring(manager:GetActiveQuestDescription(pid, mid, questInfo.Index));
 							end, "") or "";
-							local family = ({
-								QUEST_TRAIN_UNIT_TYPE = { "Units", "UnitType" },
-								QUEST_ZONE_DISTRICT_TYPE = { "Districts", "DistrictType" },
-								QUEST_TRIGGER_TECH_BOOST = { "Technologies", "TechnologyType" },
-								QUEST_TRIGGER_CIVIC_BOOST = { "Civics", "CivicType" },
-								QUEST_RECRUIT_GREAT_PERSON_CLASS = { "GreatPersonClasses", "GreatPersonClassType" },
-							})[questInfo.QuestType];
-							local target, best = nil, 0;
-							if family ~= nil and description ~= "" then
-								for row in GameInfo[family[1]]() do
-									local name = try(function() return Locale.Lookup(row.Name); end, nil);
-									if type(name) == "string" and #name > best
-										and description:find(name, 1, true) then
-										target, best = row[family[2]], #name;
-									end
-								end
-							end
 							out[#out + 1] = {
 								type = questInfo.QuestType,
-								target = target,
+								target = CivvisK.requestTarget(questInfo, description),
 								name = try(function()
 									return tostring(manager:GetActiveQuestName(pid, mid, questInfo.Index));
 								end, nil),
@@ -24460,7 +24478,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 				-- loop a wrong conclusion, stated twice.
 				--
 				emit("found", { turn = turn, unit = subject, x = atX, y = atY });
-				if cfg.CivvisDecides == true and cfg.Hotseat ~= true then
+				if cfg.CivvisDecides == true then
 					local founders = CivvisFrames.founders;
 					if not founders or founders.turn ~= turn or founders.owner ~= pid then
 						founders = { turn = turn, owner = pid, sites = {} };
