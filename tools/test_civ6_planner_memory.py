@@ -39,6 +39,8 @@ class Memory(unittest.TestCase):
         memory = Path(__file__).parent / "civ6_control/planner/Memory.lua"
         data = [(64, b"word" * 27), (65, b"odd"), (4, b"back"), (8, b""), (197, b"tail!"),
                 (160, bytes(8193) + b"last"), (0, b"first"), (PAGE-3, b"end"), (64, b"wide")]
+        # Packed writes go backwards, overlap and cross two batch boundaries.
+        data.extend((20000 - 9*i, bytes(8) + i.to_bytes(2, "little")) for i in range(520))
         expected = bytearray(PAGE)
         for a, s in data:
             expected[a:a+len(s)] = s
@@ -51,6 +53,15 @@ class Memory(unittest.TestCase):
         M.init(b.limit,"x")
         assert(not pcall(M.new))
         """)
+        self.assertEqual(subprocess.check_output(["lua5.1", "-"], input=code.encode()), expected)
+
+    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    def test_every_pair_in_the_byte_lookup(self):
+        numbers = Path(__file__).parent / "civ6_control/planner/Numbers.lua"
+        code = ("local O,N,P,W={},{},{},{}\n" + numbers.read_text(encoding="utf-8") + """
+        for i=0,65535 do io.write(string.char(O[i])) end
+        """)
+        expected = bytes(x & y for x in range(256) for y in range(256))
         self.assertEqual(subprocess.check_output(["lua5.1", "-"], input=code.encode()), expected)
 
     @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
