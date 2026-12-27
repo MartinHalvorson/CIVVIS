@@ -1460,6 +1460,10 @@ impl AdvancedAi {
             self.advanced_command_actions(g, pid, plan);
         }
         self.upgrade_units_preserving_air_wing(g, pid);
+        // `tactics-swap-frontline-units`: rotate critically wounded trapped
+        // frontline units behind healthy reserves via `Action::Swap`. Exact
+        // no-op while off. See `advanced/tactics_swap_frontline_units.rs`.
+        self.rotate_frontline_units_with_swap(g, pid);
         self.advanced_units(g, pid, plan);
         // `commitment-owner-acts`: the owners the unit pass left standing with
         // movement and an open decision act on it now, or the decision is
