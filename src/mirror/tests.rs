@@ -9528,11 +9528,38 @@ fn a_soldier_without_a_name_or_a_class_lands_by_its_strength() {
     assert_eq!(vampire.as_deref(), Some("warrior"));
     let (shooter, ..) = seen(r#""type":"UNIT_NOT_A_REAL_UNIT","combat":15,"ranged":38"#);
     assert_eq!(shooter.as_deref(), Some("crossbowman"));
-    // A class the rules know says more than a number.
-    let (hero, dropped, _) =
-        seen(r#""type":"UNIT_HERO_HIPPOLYTA","class":"PROMOTION_CLASS_ANTI_CAVALRY","combat":32"#);
-    assert_eq!(hero.as_deref(), Some("spearman"));
-    assert!(dropped[0].ends_with("_from_anti_cavalry"), "{dropped:?}");
+    // A class the rules know says more than a number, and the number says which of
+    // that class: a Hero fights with the strength of the era.
+    for (kind, class, combat, ranged, stand_in) in [
+        ("HIPPOLYTA", "ANTI_CAVALRY", 32, 0, "spearman"),
+        ("HIPPOLYTA", "ANTI_CAVALRY", 44, 0, "pikeman"),
+        ("HIPPOLYTA", "ANTI_CAVALRY", 128, 0, "modern_at"),
+        ("BEOWULF", "MELEE", 34, 0, "swordsman"),
+        ("BEOWULF", "MELEE", 60, 0, "line_infantry"),
+        ("ARTHUR", "HEAVY_CAVALRY", 36, 0, "heavy_chariot"),
+        ("ARTHUR", "HEAVY_CAVALRY", 50, 0, "knight"),
+        ("SINBAD", "NAVAL_MELEE", 30, 0, "galley"),
+        ("SINBAD", "NAVAL_MELEE", 60, 0, "caravel"),
+        ("MULAN", "RANGED", 16, 28, "archer"),
+        ("ANANSI", "RANGED", 48, 60, "field_cannon"),
+        // Nothing is known of its strength: the class alone decides, as before.
+        ("ARTHUR", "HEAVY_CAVALRY", 0, 0, "knight"),
+        // And for a class without a line of its own.
+        ("NOBODY", "SIEGE", 45, 0, "catapult"),
+    ] {
+        let (hero, dropped, unmapped) = seen(&format!(
+            r#""type":"UNIT_HERO_{kind}","class":"PROMOTION_CLASS_{class}","combat":{combat},"ranged":{ranged}"#
+        ));
+        assert_eq!(hero.as_deref(), Some(stand_in), "{kind} {combat}/{ranged}");
+        let class = class.to_ascii_lowercase();
+        assert_eq!(
+            dropped,
+            [format!(
+                "UNIT_HERO_{kind}@4,4:approximated_as_{stand_in}_from_{class}"
+            )]
+        );
+        assert!(unmapped.is_empty(), "{unmapped:?}");
+    }
     // And what does not fight still has no place on the board.
     let (cultist, dropped, unmapped) = seen(r#""type":"UNIT_CULTIST","combat":0"#);
     assert_eq!(cultist, None);
