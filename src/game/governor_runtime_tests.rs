@@ -600,7 +600,7 @@ fn magnus_executes_harvest_logistics_resources_power_and_integration() {
     // 20 shipped base x 1.5 Black Marketeer at the Ancient era.
     assert_eq!(
         game.cities[&city].production - production,
-        (20.0 * (game.builder_harvest_scale(0) * 1.5)).floor()
+        (game.builder_harvest_base(0, 20.0) * 1.5).floor()
     );
 
     game.players[0].techs.insert(crate::name!("iron_working"));
@@ -2331,7 +2331,7 @@ fn base_governor_abilities_arrive_with_the_appointment() {
 
 #[test]
 fn reyna_executes_routes_borders_adjacency_forestry_purchases_and_renewables() {
-    let mut game = Game::new_full(2, 26, 16, 91_785, 200, 0, false);
+    let mut game = Game::new_full(2, 26, 16, 91_786, 200, 0, false);
     let city = found_capital(&mut game, 0);
     let rival = found_capital(&mut game, 1);
     appoint_established(

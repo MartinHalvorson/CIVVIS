@@ -50,8 +50,7 @@ _ASSIGN = re.compile(r"""(?m)^([a-zA-Z_][\w.\[\]+*/%-]*=)(\([^\n"']+\))$""")
 BIND += f"local {','.join(_ALIASES)}={','.join(_HELPERS)}\n"
 
 # Lua reads up to three decimal digits after a backslash. Only pad a numeric
-# escape when the next byte is a literal digit. The lexer restores the image,
-# so creating a seat still needs no decoder.
+# escape when the next byte is a literal digit.
 _TEXT = {i: chr(i) for i in range(32, 127)}
 _TEXT.update({7: r"\a", 8: r"\b", 9: r"\t", 10: r"\n", 11: r"\v", 12: r"\f", 13: r"\r", 34: r'\"', 92: r"\\"})
 _ESCAPES = tuple(_TEXT.get(i, f"\\{i}") for i in range(256))
@@ -61,6 +60,35 @@ _BEFORE_DIGIT = tuple(_TEXT.get(i, f"\\{i:03d}") for i in range(256))
 def _literal(data: bytes) -> str:
     return "".join((_BEFORE_DIGIT if 48 <= following <= 57 else _ESCAPES)[b]
                    for b, following in pairwise(data + b"\0"))
+
+
+# The initialized heap contains long stretches of zeroes and ones, and many
+# little-endian words holding small numbers. Give each a printable two-byte
+# spelling. A literal tilde has its own entry so even a string of codes is
+# unambiguous. Keep the table and the encoder on the same list of bytes.
+_RUN = re.compile(rb"\x00{2,63}|\xff{2,17}|[\x01-\x0f]\x00{3}|~")
+_BLOCKS = ([bytes(n) for n in range(2, 64)] + [b"\xff" * n for n in range(2, 18)]
+           + [bytes([n, 0, 0, 0]) for n in range(1, 16)] + [b"~"])
+_PACK = {block: b"~" + bytes([c]) for block, c in zip(_BLOCKS, range(33, 127), strict=True)}
+
+
+def _image(m: Module):
+    """Expand the packed strings once while loading the pages. Every seat uses the same image."""
+    ready = False
+    for pos, data in m.data:
+        for i in range(0, len(data), 8192):
+            piece = data[i:i+8192]
+            packed = _RUN.sub(lambda match: _PACK[match[0]], piece)
+            if len(packed) >= len(piece):
+                yield f'M.init({pos+i},"{_literal(piece)}")\n'
+                continue
+            if not ready:
+                entries = ",".join(f'["{_literal(code[1:])}"]="{_literal(block)}"'
+                                   for block, code in _PACK.items())
+                yield (f"do\nlocal runs={{{entries}}}\n"
+                       'function M.packed(a,s) M.init(a,(s:gsub("~(.)",runs))) end\nend\n')
+                ready = True
+            yield f'M.packed({pos+i},"{_literal(packed)}")\n'
 
 
 # Functions with a hand-written form in Natives.lua, by the end of the symbol
@@ -108,10 +136,7 @@ def _shorten(code: str) -> str:
 
 def _chunks(m: Module):
     own = natives(m)
-    for pos, data in m.data:
-        for i in range(0, len(data), 8192):
-            s = _literal(data[i:i+8192])
-            yield f'M.init({pos+i},"{s}")\n'
+    yield from _image(m)
     for i, j in m.table.items():
         yield f"D.targets[{i}]={j}\nD.signatures[{i}]={m.type_ids[m.signatures[j]]}\n"
     # Rust emits many identical helpers. A body refers to functions by

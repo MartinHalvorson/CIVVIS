@@ -950,7 +950,8 @@
   "warakaq": {
     "class": "military", "cost": 165, "maintenance": 2, "moves": 3, "strength": 20,
     "ranged_strength": 40, "range": 1, "tech": "machinery", "unique_to": "Inca",
-    "replaces": "skirmisher", "promotion_class": "recon", "upgrade_to": "ranger"
+    "replaces": "skirmisher", "promotion_class": "recon", "upgrade_to": "ranger",
+    "effects": {"extra_attacks": 1}
   },
   "jong": {
     "class": "military", "cost": 300, "maintenance": 5, "moves": 5, "strength": 45,

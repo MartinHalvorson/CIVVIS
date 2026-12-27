@@ -37,10 +37,9 @@ fn give(wm: &mut WorldMap, position: StartPosition, era: usize, starts: &[Pos]) 
     add_resources(wm, &rules, options, starts, &occupied, &mut Rng::new(7));
 }
 
-/// Everything within three plots of `centre`, by name.
+/// Everything the script's walk of three plots round `centre` reaches, by name.
 fn near(wm: &WorldMap, centre: Pos) -> Vec<String> {
-    let mut found: Vec<String> = wm
-        .disk(centre, 3)
+    let mut found: Vec<String> = sites::script_square(wm, centre, 3)
         .into_iter()
         .filter_map(|plot| wm.tiles[&plot].resource)
         .map(|resource| resource.to_string())
@@ -74,15 +73,16 @@ fn a_balanced_start_has_the_strategic_resources_of_its_era() {
         assert_eq!(wm.tiles[&site()].resource, None, "never under the start");
     }
 
-    // One already in reach, three plots off, is enough.
+    // One already beside the start makes no difference: the script looks for
+    // it by the wrong number and lays another.
     let mut wm = board();
-    let far = wm_step(site(), 3, 0);
-    put(&mut wm, far, "iron");
+    let beside = wm_step(site(), 1, 0);
+    put(&mut wm, beside, "iron");
     put(&mut wm, wm_step(site(), 0, 3), "cattle");
     give(&mut wm, StartPosition::Balanced, 0, &[site()]);
     let iron = near(&wm, site());
-    assert_eq!(iron.iter().filter(|kind| *kind == "iron").count(), 1);
-    assert_eq!(wm.tiles[&far].resource, Some("iron".into()));
+    assert_eq!(iron.iter().filter(|kind| *kind == "iron").count(), 2);
+    assert_eq!(wm.tiles[&beside].resource, Some("iron".into()));
 }
 
 fn wm_step(from: Pos, q: i32, r: i32) -> Pos {
@@ -111,18 +111,20 @@ fn a_balanced_start_loses_one_resource_and_bananas_are_never_it() {
 
 #[test]
 fn the_script_walks_its_plots_from_the_west() {
-    // Iron goes on the first Hill of the walk within two plots.
+    // Iron goes on the first Hill of the walk, a corner of the slanted square
+    // that lies four plots off.
     let mut wm = board();
     give(&mut wm, StartPosition::Balanced, 0, &[site()]);
     assert_eq!(
-        wm.tiles[&wm_step(site(), -2, 0)].resource,
+        wm.tiles[&wm_step(site(), -2, -2)].resource,
         Some("iron".into())
     );
+    assert_eq!(wm.distance(site(), wm_step(site(), -2, -2)), 4);
     // The same across the seam of the map.
     let edge = hex::offset_to_axial(0, 12);
     let mut wm = board();
     give(&mut wm, StartPosition::Balanced, 0, &[edge]);
-    let west = wm.folded(wm_step(edge, -2, 0));
+    let west = wm.folded(wm_step(edge, -2, -2));
     assert_eq!(wm.tiles[&west].resource, Some("iron".into()));
 }
 
@@ -131,7 +133,7 @@ fn legendary_gifts_are_counted_over_all_the_starts_together() {
     let counts = |wm: &WorldMap, start: Pos| {
         let rules = Rules::embedded();
         let of = |class: &str| {
-            wm.disk(start, 2)
+            sites::script_square(wm, start, 2)
                 .into_iter()
                 .filter_map(|plot| wm.tiles[&plot].resource)
                 .filter(|resource| rules.resources[resource].class == class)
@@ -152,12 +154,12 @@ fn legendary_gifts_are_counted_over_all_the_starts_together() {
         give(&mut wm, StartPosition::Legendary, 0, &starts);
         (counts(&wm, starts[0]), counts(&wm, starts[1]))
     };
-    // Three luxuries and five bonus resources, all of them to the first.
-    assert_eq!(with_luxury(&[]), ((3, 5), (0, 0)));
-    // A start in sight of the sea counts as on a divide: it spends one luxury
-    // and takes two bonus resources for each of the two left, and the next
-    // start gets those two luxuries.
-    assert_eq!(with_luxury(&[starts[0]]), ((0, 9), (2, 0)));
+    // No luxury is laid. Each start takes two bonus resources for every one of
+    // the three still to give, and the first takes the five of its own.
+    assert_eq!(with_luxury(&[]), ((0, 11), (0, 6)));
+    // A start in sight of the sea counts as on a divide, which spends one for
+    // itself and for all after it.
+    assert_eq!(with_luxury(&[starts[0]]), ((0, 9), (0, 4)));
 }
 
 /// Whole worlds: every Balanced start passes the stricter tests and has Horses

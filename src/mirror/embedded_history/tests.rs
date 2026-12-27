@@ -75,10 +75,11 @@ fn retirement_preserves_the_snapshot_active_board_refusals_and_dormant_ledgers()
 }
 
 #[test]
-fn retain_dedication_presence_climate_people_preview_and_era_spelling() {
-    let board = serde_json::json!({
+fn retain_era_climate_preview_and_era_spelling_and_read_the_rest_once() {
+    use crate::mirror::dedication_history::Observation;
+    let mut board = serde_json::json!({
         "kind":"state", "run":"seat", "turn":31, "world_era":2,
-        "climate":{"level":3, "co2_total":500},
+        "climate":{"level":3, "co2_total":500}, "unit_maintenance_discount":0,
         "boosted_techs":["TECH_FLIGHT"], "boosted_civics":[],
         "cities":[{"id":9,"name":"Salé","original_owner":2,
                    "buildings":["BUILDING_LIBRARY"],
@@ -89,18 +90,38 @@ fn retain_dedication_presence_climate_people_preview_and_era_spelling() {
             "units":[{"x":8,"y":2,"class":"PROMOTION_CLASS_MELEE",
                       "combat":25,"embarked":false}]}]
     });
+    let said = |line: &str| format!("{:?}", serde_json::from_str::<Observation>(line).unwrap());
     for line in [board.to_string(), board.to_string().replace(":", ": ")] {
-        let record = serde_json::from_str::<Record>(&line).unwrap();
-        let (receipt, text) = record.evidence(&line, 31).unwrap();
-        let fallback = serde_json::from_value::<Record>(board.clone()).unwrap();
-        let (uncached_receipt, uncached_text) = fallback.evidence(&line, 31).unwrap();
-        assert_eq!(receipt, uncached_receipt);
-        assert_eq!(text, uncached_text);
-        assert_eq!(serde_json::from_str::<Value>(&text).unwrap(), board);
+        let mut record = serde_json::from_str::<Record>(&line).unwrap();
+        let mut fallback = serde_json::from_value::<Record>(board.clone()).unwrap();
+        assert_eq!(record.board(), Some(31));
+        assert_eq!(record.receipt(), fallback.receipt());
+        let text = record.text(&line, true).unwrap();
+        assert_eq!(fallback.text(&line, true).unwrap(), text);
+        let mut kept = board.clone();
+        for once in ["boosted_techs", "boosted_civics", "cities"] {
+            kept.as_object_mut().unwrap().remove(once);
+        }
+        assert_eq!(serde_json::from_str::<Value>(&text).unwrap(), kept);
+        assert!(text.contains("\"turn\":31,\"unit_maintenance_discount\":0"));
         assert_eq!(
             text.contains("\"world_era\":2"),
             line.contains("\"world_era\":2")
         );
+        // Nobody asks where the rivals stood unless a blow was previewed.
+        kept.as_object_mut().unwrap().remove("rivals");
+        let text = record.text(&line, false).unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&text).unwrap(), kept);
+        assert_eq!(format!("{:?}", record.observation().unwrap()), said(&line));
+    }
+    // What the reader of the whole row makes nothing of, this one does not either.
+    for (member, value) in [("run", Value::Null), ("world_era", serde_json::json!("2"))] {
+        board[member] = value;
+        let line = board.to_string();
+        let record = serde_json::from_str::<Record>(&line).unwrap();
+        assert!(serde_json::from_str::<Observation>(&line).is_err());
+        assert!(record.observation().is_none(), "{member}");
+        board[member] = serde_json::json!("seat");
     }
 }
 
@@ -353,4 +374,213 @@ fn a_great_person_who_was_not_used_stays_unused_once_their_boards_are_cut_down()
     assert_eq!(used, [0, 0, 1, 1, 1, 1, 2, 2]);
     // And none of the cut boards says who stood there.
     assert!(!log().contains("charges"));
+}
+
+/// The rows of one look at a game with a bit of everything that is read of the
+/// turns before a board.
+fn look(turn: u32, frame: u32) -> String {
+    let era = turn / 9;
+    let row = |mut row: Value| {
+        row["turn"] = turn.into();
+        row["frame"] = frame.into();
+        row["ctx"] = "agent".into();
+        row["run"] = "seat".into();
+        format!("{row}\n")
+    };
+    let first = |names: &[&'static str], n: u32| names[..names.len().min(n as usize)].to_vec();
+    let mut rows = String::new();
+    if turn == 1 && frame == 0 {
+        rows +=
+            "{\"civ\":\"CIVILIZATION_NUBIA\",\"kind\":\"seat\",\"local_player\":0,\"players\":4}\n";
+    }
+    let plot = |x: u32, y: u32| serde_json::json!({"x":x, "y":y, "t":"TERRAIN_GRASS", "o":0});
+    // The first look at a turn has just made the log shorter by two boards. This one
+    // is longer than that. A cursor that did not move with the log passes over the
+    // blow here and over the board before, with the highest sea of the game.
+    let long = frame == 1 && [20, 32].contains(&turn);
+    rows += &row(
+        serde_json::json!({"kind":"tiles", "width":20, "height":20, "chunk":1,
+        "delta":turn > 1, "plots":(0..10).map(|n| plot(n, (turn + frame) % 10)).collect::<Vec<_>>()}),
+    );
+    // What the turn before did, and how its orders went.
+    rows += &row(serde_json::json!({"kind":"host_move", "unit":9, "x":turn, "y":3}));
+    rows += &row(serde_json::json!({"kind":"order_verified", "order_kind":"unit", "subject":9}));
+    rows += &row(
+        serde_json::json!({"kind":"order_failed", "order_kind":"buy", "subject":3,
+        "verb":if turn == 7 { "LUXURY_ANY;RESOURCE_WINE=3" } else { "BUY_GOLD" }}),
+    );
+    rows += &row(
+        serde_json::json!({"kind":"settlement_loyalty", "available":turn % 4 != 0,
+        "plots":[{"x":1, "y":(turn + frame) % 10, "loyalty":-3.5}]}),
+    );
+    rows += &row(
+        serde_json::json!({"kind":"combat", "defender_killed":turn % 3 == 0 || long,
+        "attacker":{"type":"unit", "player":0, "id":9, "x":2, "y":2},
+        "defender":{"type":"unit", "player":3, "id":turn * 4 + frame, "x":3, "y":3}}),
+    );
+    if long {
+        rows += &row(
+            serde_json::json!({"kind":"tiles", "width":20, "height":20, "chunk":1, "delta":false,
+            "plots":(0..400).map(|n| plot(n % 20, n / 20)).collect::<Vec<_>>()}),
+        );
+    }
+    if turn % 5 == 0 {
+        rows += &row(
+            serde_json::json!({"kind":"improved", "im":"IMPROVEMENT_FARM", "x":turn % 10, "y":2}),
+        );
+        rows += &row(
+            serde_json::json!({"kind":"found_refused", "why":"too close", "x":turn % 10, "y":4}),
+        );
+    }
+    if turn == 14 && frame == 0 {
+        rows += &row(
+            serde_json::json!({"kind":"gp", "action":"activated", "x":4, "y":6,
+            "individual":"GREAT_PERSON_INDIVIDUAL_ISAAC_NEWTON"}),
+        );
+    }
+    let cities: Vec<_> = (0..1 + turn / 12)
+        .map(|n| {
+            let age = turn - n * 12;
+            let built = first(
+                &[
+                    "BUILDING_MONUMENT",
+                    "BUILDING_LIBRARY",
+                    "BUILDING_AMPHITHEATER",
+                    "BUILDING_UNIVERSITY",
+                    "BUILDING_FACTORY",
+                ],
+                (age + frame) / 5,
+            );
+            let campus =
+                serde_json::json!({"type":"DISTRICT_CAMPUS", "x":n + 1, "y":3, "complete":age > 6});
+            let owner = if n == 2 { 3 } else { 0 };
+            serde_json::json!({"id":65536 + n, "name":format!("City {n}"), "original_owner":owner,
+                "x":n + 1, "y":2, "pop":1 + age / 6, "buildings":built, "districts":[campus]})
+        })
+        .collect();
+    let newton = serde_json::json!({"id":7, "kind":"UNIT_GREAT_SCIENTIST", "x":4, "y":6,
+        "great_person":{"individual":"GREAT_PERSON_INDIVIDUAL_ISAAC_NEWTON", "charges":1}});
+    let games = |left: i64, ours: f64| {
+        serde_json::json!({"type":"EMERGENCY_WORLD_GAMES", "begun":true, "turns_left":left,
+            "success":left < 0, "members":[0, 3],
+            "scores":[{"player":0, "score":ours, "tier":0}, {"player":3, "score":40.0, "tier":1}]})
+    };
+    let level = if (turn, frame) == (20, 0) {
+        7
+    } else {
+        [0, 1, 3, 2, 4, 2, 5, 3][turn as usize / 5 % 8]
+    };
+    rows += &row(
+        serde_json::json!({"kind":"state", "unit_maintenance_discount":0, "gold":turn,
+        "world_era":era, "dedication_choices":u32::from(turn % 9 == 0),
+        "climate":{"level":level, "co2_total":turn * 30, "co2_ours":turn * 10},
+        "boosted_techs":first(&["TECH_WRITING", "TECH_CURRENCY", "TECH_MACHINERY", "TECH_ASTRONOMY"],
+            (turn + frame) / 8),
+        "boosted_civics":first(&["CIVIC_FOREIGN_TRADE", "CIVIC_GUILDS", "CIVIC_EXPLORATION"], turn / 11),
+        "cities":cities, "units":if turn < 14 { vec![newton] } else { vec![] },
+        "emergencies":match turn {
+            10 | 28 => vec![games(1, 90.0)],
+            11 => vec![games(-1, 100.0)],
+            29 => vec![games(-1, 30.0)],
+            _ => vec![],
+        },
+        "rivals":[{"player":3, "civ":"CIVILIZATION_GERMANY", "at_war":true,
+            "government":if turn < 34 { "GOVERNMENT_COMMUNISM" } else { "GOVERNMENT_DEMOCRACY" },
+            "cities":[{"id":3, "name":"Aachen", "x":8, "y":8, "pop":3}],
+            "units":[{"id":5, "x":turn % 6, "y":6, "kind":"UNIT_LINE_INFANTRY", "hp":100, "combat":65,
+                "class":"PROMOTION_CLASS_MELEE"}]}],
+        "padding":"x".repeat(9000)}),
+    );
+    if frame == 0 && [16, 25].contains(&turn) {
+        let named = "+4 [ICON_Strength] Combat Strength from Oligarchy";
+        let text = if turn == 16 {
+            serde_json::json!({"PREVIEW_TEXT_MODIFIER":[named]})
+        } else {
+            serde_json::json!({})
+        };
+        rows += &row(
+            serde_json::json!({"kind":"preview", "unit":9, "x":turn % 6, "y":6, "verb":"ATTACK",
+            "preview":{"defender_modifier_text":text}}),
+        );
+    }
+    rows
+}
+
+/// The planner inside the game keeps little of a turn that is over. Every board
+/// still has to be told what a reader of the whole log tells it, or the mod and
+/// the app play differently from then on. A new reader of earlier boards needs
+/// its rows in [`look`].
+#[test]
+fn the_cut_log_tells_a_board_what_the_whole_log_tells_it() {
+    use crate::mirror::{snapshot_from_events_at, state_from_events};
+    use std::io::Write;
+    let seat = Path::new("/seat/events.jsonl");
+    let folder = std::env::temp_dir().join(format!("civvis-cut-log-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let whole = folder.join("events.jsonl");
+    let mut file = std::fs::File::create(&whole).unwrap();
+    let told = |path: &Path, turn: u32| {
+        let state = state_from_events(path, Some(turn)).unwrap();
+        let snapshot = snapshot_from_events_at(path, Some(turn)).unwrap();
+        (format!("{state:#?}\n{snapshot:#?}"), state)
+    };
+    let mut cards = Vec::new();
+    let mut activity = Vec::new();
+    let mut last = None;
+    for turn in 1..=40u32 {
+        for frame in 0..1 + turn % 3 {
+            let rows = look(turn, frame);
+            append_embedded_events(seat, &rows, turn == 1 && frame == 0);
+            file.write_all(rows.as_bytes()).unwrap();
+            let (short, state) = told(seat, turn);
+            // One log is kept on a thread, so the whole one is read on its own.
+            let long = std::thread::scope(|scope| {
+                let long = scope.spawn(|| told(&whole, turn).0);
+                long.join().unwrap()
+            });
+            for (short, long) in short.lines().zip(long.lines()) {
+                assert_eq!(short, long, "turn {turn}, look {frame}");
+            }
+            assert_eq!(short.len(), long.len(), "turn {turn}, look {frame}");
+            // The orders of a look are settled on the next one.
+            let kept = log();
+            let settled = line_ranges_containing(&kept, "\"state\"");
+            for &(start, end) in settled.iter().rev().take(2).rev() {
+                let event = serde_json::from_str(&kept[start..end]).unwrap();
+                embedded_ledger_state(&kept, start, end, event).unwrap();
+            }
+            drop(kept);
+            compact_embedded_history(turn, &mut []);
+            // How the orders of this turn went is still to be read, and only that.
+            let moves = log().matches("\"host_move\"").count();
+            assert_eq!(moves, frame as usize + 1, "turn {turn}, look {frame}");
+            cards.push(state.previewed_cards.len());
+            activity.extend(state.observed_dedication_activity.clone());
+            last = Some(state);
+        }
+    }
+    let last = last.unwrap();
+    // The log has something for every reader.
+    assert!(cards.contains(&0) && cards.contains(&1), "{cards:?}");
+    assert!(activity.iter().any(|said| said.contains_key("eureka")
+        && said.contains_key("science_building")
+        && said.contains_key("district")));
+    assert_eq!(last.competition_results.len(), 2);
+    assert_eq!(last.world_era_since, Some(36));
+    assert_eq!(last.climate.unwrap().peak_level, Some(7));
+    assert!(last.great_people_used.contains("isaac_newton"));
+    assert!(!last.great_people_missed.is_empty());
+    assert!(last.confirmed_unit_deaths.len() > 12);
+    assert!(!last.refused_sites.is_empty());
+    let kept = log();
+    let size = std::fs::metadata(&whole).unwrap().len() as usize;
+    assert!(kept.len() < size / 8, "{} of {size}", kept.len());
+    assert_eq!(
+        kept.matches("\"host_move\"").count(),
+        kept.matches("\"order_verified\"").count()
+    );
+    // A barter ledger may not have come that far.
+    assert_eq!(kept.matches("LUXURY_ANY;").count(), 2);
+    append_embedded_events(seat, "", true);
+    std::fs::remove_dir_all(&folder).unwrap();
 }

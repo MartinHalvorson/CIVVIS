@@ -783,7 +783,7 @@ impl Ai for PacedSeat {
                     rival_eras::keep(g, pid, pace.seed, &pace.targets);
                 }
                 rival_army::keep(g, pid, pace.seed);
-                rival_wonders::keep(g, pid);
+                rival_wonders::keep(g, pid, &pace.targets);
             }
             // The war footing ends on its clock or at peace with every seat
             // the knob declared on; the drawn lane returns.

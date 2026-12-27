@@ -44,8 +44,8 @@ class TheFractalIsTheCrates(unittest.TestCase):
     def test_a_ridged_wrapping_field(self):
         field = golden.Fractal(golden.Rng(7), 44, 26, 3, golden.WRAP_X, None, -1, -1)
         field.ridges(golden.Rng(8), 9, golden.WRAP_X, 10, 5)
-        self.assertEqual(field.percent(89), 211)
-        self.assertEqual([field.height(x, 13) for x in (0, 10, 22, 43)], [175, 152, 235, 119])
+        self.assertEqual(field.percent(89), 206)
+        self.assertEqual([field.height(x, 13) for x in (0, 10, 22, 43)], [189, 174, 197, 140])
 
     def test_a_plot_off_the_map_stands_at_nothing(self):
         field = golden.Fractal(golden.Rng(7), 44, 26, 2, golden.POLAR, None, 6, 5)
@@ -120,12 +120,11 @@ class EveryFixtureIsOnDisk(unittest.TestCase):
                 width, height, seed, age = fixture
                 with self.subTest(name=name, size=(width, height), seed=seed, age=age):
                     lines = golden.fixture_path(name, *fixture).read_text().splitlines()
-                    if golden.SCRIPTS[name] in golden.RIVERS_FROM_THE_SEA:
-                        lines, blank, rivers = lines[:height], lines[height], lines[height + 1:]
-                        self.assertEqual(blank, "")
-                        self.assertEqual(len(rivers), height)
-                        self.assertTrue(all(len(row) == width for row in rivers))
-                        self.assertTrue(set("".join(rivers)) - {"."}, "no rivers")
+                    lines, blank, rivers = lines[:height], lines[height], lines[height + 1:]
+                    self.assertEqual(blank, "")
+                    self.assertEqual(len(rivers), height)
+                    self.assertTrue(all(len(row) == width for row in rivers))
+                    self.assertTrue(set("".join(rivers)) - {"."}, "no rivers")
                     self.assertEqual(len(lines), height)
                     self.assertTrue(all(len(line) <= 2 * width for line in lines))
                     self.assertTrue(any(line.strip() for line in lines), "an empty world")

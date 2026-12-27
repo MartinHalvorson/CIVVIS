@@ -702,7 +702,7 @@ fn a_walled_city_takes_the_share_of_the_roll_its_walls_have_lost() {
 fn the_healing_rates_are_the_ones_the_parameters_name() {
     // COMBAT_HEAL_LAND_FRIENDLY 15, _NEUTRAL 10, _ENEMY 5 and
     // COMBAT_HEAL_CITY_GARRISON 20 for a unit standing in a district.
-    assert_eq!(HealingLocation::District.rate(), 20);
+    assert_eq!(HealingLocation::CityCenter.rate(), 20);
     assert_eq!(HealingLocation::FriendlyTerritory.rate(), 15);
     assert_eq!(HealingLocation::NeutralTerritory.rate(), 10);
     assert_eq!(HealingLocation::EnemyTerritory.rate(), 5);
@@ -1189,13 +1189,13 @@ fn passive_healing_uses_city_friendly_neutral_and_enemy_rates() {
     let cases = [
         (
             g.spawn_unit("warrior", 0, center),
-            HealingLocation::District,
+            HealingLocation::CityCenter,
             20,
         ),
         (
             g.spawn_unit("warrior", 0, friendly),
-            HealingLocation::District,
-            20,
+            HealingLocation::FriendlyTerritory,
+            15,
         ),
         (
             g.spawn_unit("warrior", 0, plain_friendly),
@@ -1226,7 +1226,10 @@ fn passive_healing_uses_city_friendly_neutral_and_enemy_rates() {
 
     g.begin_turn(0);
     assert_eq!(g.units[&cases[0].0].hp, 70);
-    assert_eq!(g.units[&cases[1].0].hp, 70);
+    assert_eq!(
+        g.units[&cases[1].0].hp, 65,
+        "a district is ground like the rest"
+    );
     assert_eq!(g.units[&cases[2].0].hp, 65);
     assert_eq!(g.units[&cases[3].0].hp, 60);
     assert_eq!(g.units[&cases[4].0].hp, 55);
