@@ -218,7 +218,7 @@ mod tests {
         }
         let builder = g.spawn_test_unit("builder", 0, builder_pos);
         g.units.get_mut(&builder).unwrap().charges = 1;
-        g.units.get_mut(&builder).unwrap().moves_left = 2.0;
+        g.units.get_mut(&builder).unwrap().moves_left = 3.0;
         g.board_written();
         (g, builder_pos, pillaged_pos, builder)
     }
