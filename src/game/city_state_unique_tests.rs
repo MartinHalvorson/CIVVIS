@@ -2560,7 +2560,7 @@ fn a_card_for_harbors_pays_the_dockyard_s_gold_abroad_twice() {
                 && !game.rules.is_water(tile)
                 && game.wdist(home, **pos) >= 4
         })
-        .map(|(pos, _)| pos)
+        .map(|(pos, _)| *pos)
         .unwrap();
     let city = game.found_city_for(0, far, None);
     let dockyard = crate::name!("royal_navy_dockyard");
