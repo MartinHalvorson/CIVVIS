@@ -104,7 +104,7 @@ impl AdvancedAi {
             .or_else(|| tile.district_foundation.as_ref().map(|f| f.district));
         dist.is_some_and(|d| {
             g.district_family(d) != crate::name!("industrial_zone")
-                && g.rules.districts.get(&d).is_some_and(|spec| spec.specialty)
+                && g.rules.districts.get(d).is_some_and(|spec| spec.specialty)
         })
     }
 
@@ -268,7 +268,7 @@ mod tests {
 
         // Place Mountains on ring 2 so EVERY ring-1 hex adjacent to a mountain
         // is a legal Aqueduct site (providing fresh water from the mountain!).
-        let ring1: Vec<Pos> = g.nbrs(center).collect();
+        let ring1: Vec<Pos> = g.nbrs(center).into_iter().collect();
         for &r1 in &ring1 {
             if let Some(tile) = g.map.tiles.get_mut(&r1) {
                 tile.owner_city = Some(cap);
@@ -305,10 +305,11 @@ mod tests {
         // ONLY `iz_adjacent_site` (not `min_site`).
         let iz_pos = g
             .nbrs(iz_adjacent_site)
+            .into_iter()
             .find(|&p| {
                 p != center
                     && !ring1.contains(&p)
-                    && !g.nbrs(min_site).any(|x| x == p)
+                    && !g.nbrs(min_site).into_iter().any(|x| x == p)
                     && g.map.tiles[&p].terrain != crate::name!("mountain")
             })
             .expect("ring-2 hex adjacent only to iz_adjacent_site");
@@ -322,11 +323,11 @@ mod tests {
         }
 
         // Put a Geothermal Fissure adjacent to `geo_adjacent_site` (not `min_site`).
-        if let Some(geo_pos) = g.nbrs(geo_adjacent_site).find(|&p| {
+        if let Some(geo_pos) = g.nbrs(geo_adjacent_site).into_iter().find(|&p| {
             p != center
                 && p != iz_pos
                 && !ring1.contains(&p)
-                && !g.nbrs(min_site).any(|x| x == p)
+                && !g.nbrs(min_site).into_iter().any(|x| x == p)
                 && g.map.tiles[&p].terrain != crate::name!("mountain")
         }) {
             g.map.tiles.get_mut(&geo_pos).unwrap().feature =
@@ -388,14 +389,16 @@ mod tests {
     fn score_rewards_geothermal_fissure_amenity_over_plain_site() {
         let (mut g, cap, min_site, iz_adjacent_site, geo_adjacent_site) = aqueduct_sites_fixture();
         // Remove the IZ so we isolate Geothermal Fissure Amenity valuation.
-        if let Some(iz_pos) = g
+        if let Some(iz_positions) = g
             .cities
             .get_mut(&cap)
             .unwrap()
             .districts
             .remove(crate::name!("industrial_zone"))
         {
-            g.map.tiles.get_mut(&iz_pos).unwrap().district = None;
+            for iz_pos in iz_positions {
+                g.map.tiles.get_mut(&iz_pos).unwrap().district = None;
+            }
         }
         g.board_written();
 
