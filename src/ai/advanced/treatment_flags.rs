@@ -1154,6 +1154,11 @@ impl AdvancedAi {
         /// `advanced/settler_founds_close_to_home.rs`.
         settler_turns_home_at_once => enable_settler_turns_home_at_once, disable_settler_turns_home_at_once;
         // ---- append: t-z --------------------------------------------
+        /// Opt-in gene `techs-price-improvement-and-empire-upgrades`: price
+        /// tree_effects.json improvement/global upgrades and civic Governor
+        /// Titles in tech_value and civic_value; see
+        /// `advanced/techs_price_improvement_and_empire_upgrades.rs`.
+        techs_price_improvement_and_empire_upgrades => enable_techs_price_improvement_and_empire_upgrades, disable_techs_price_improvement_and_empire_upgrades;
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.
         trader_braves_the_far_raid => enable_trader_braves_the_far_raid, disable_trader_braves_the_far_raid;

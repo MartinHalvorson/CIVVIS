@@ -5464,6 +5464,11 @@ pub const GENES: &[Gene] = &[
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "settler-turns-home-at-once", field: "settler_turns_home_at_once", kind: Kind::OptIn, enable: AdvancedAi::enable_settler_turns_home_at_once, disable: AdvancedAi::disable_settler_turns_home_at_once },
     // ---- append: t-z ------------------------------------------------
+    // `techs-price-improvement-and-empire-upgrades`: price data/tree_effects.json
+    // improvement yield upgrades, global combat/defense/tourism effects,
+    // strategic reveals, and civic Governor Titles in tech_value and
+    // civic_value. Opt-in; see `advanced/techs_price_improvement_and_empire_upgrades.rs`.
+    Gene { tag: "techs-price-improvement-and-empire-upgrades", field: "techs_price_improvement_and_empire_upgrades", kind: Kind::OptIn, enable: AdvancedAi::enable_techs_price_improvement_and_empire_upgrades, disable: AdvancedAi::disable_techs_price_improvement_and_empire_upgrades },
     // `trader-braves-the-far-raid`: live T11 Deity 2026-12-05/06 held a route
     // slot empty with no Trader a median 26 turns before the first route; on
     // 11 of 19 replayed boards the home ring's barbarian alarm (a Scout, a
