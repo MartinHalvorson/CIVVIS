@@ -200,7 +200,7 @@ local function game(refuse, set, X0)
 				end }
 		end },
 		DealDirection = { OUTGOING = "out", INCOMING = "in" }, DealItemTypes = { GOLD = "gold", FAVOR = "favor", RESOURCES = "resource", AGREEMENTS = "agreement" },
-		DealAgreementTypes = { JOINT_WAR = 8 },
+		DealAgreementTypes = { MAKE_PEACE = 4, JOINT_WAR = 8 },
 		DealProposalAction = { PROPOSED = "proposed", ADJUSTED = "adjusted", CLOSED = "closed", ACCEPTED = "accepted",
 			REJECTED = "rejected", REJECTED_PERMANENT = "never", INSPECT = "inspect" },
 		-- `memory`: what the scripts hold, in MB. `stays` of it, 130, stay in use. Civ VI
@@ -213,7 +213,8 @@ local function game(refuse, set, X0)
 		UnitManager = { FinishMoves = function() g.finished = g.finished + 1 end, GetUnit = function() return nil end },
 		Game = { GetCurrentGameTurn = function() return g.turn or 7 end, GetMaxGameTurns = function() return 250 end,
 			IsVictoryEnabled = function(name) assert(not g.odd); return name ~= "VICTORY_CULTURE" end, GetLocalPlayer = function() return g.localPlayer end,
-			GetLocalObserver = function() return g.observer or g.localPlayer end },
+			GetLocalObserver = function() return g.observer or g.localPlayer end,
+			GetEmergencyManager = function() return { GetEmergencyInfoTable = function() return g.emergencies or {} end } end },
 		GameConfiguration = { IsHotseat = function() return false end, IsAnyMultiplayer = function() return set ~= nil and set.online == true end,
 			GetValue = function(key)
 				-- Civ VI answers with no value at all, not nil, for a setting the game was
@@ -2208,6 +2209,74 @@ do
 	local wcBlock = assert(agentSrc:match('if name == "ENDTURN_BLOCKING_WORLD_CONGRESS_SESSION"(.-)local parked = UNIT_BLOCKERS'))
 	assert(wcBlock:find("elseif cfg.SoloSeat == true then", 1, true), "SoloSeat casts WC ballot on first blocker cycle")
 	assert(wcBlock:find('source = "solo_blocker"', 1, true), "SoloSeat WC ballot identifies its source")
+end
+
+-- Peace treaty offers to the person are never throttled by SoloOfferTurns or another
+-- rival's trade offer, while delegations/embassies to the person respect offer pacing.
+do
+	g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01); local two = g.other(2)
+	-- Seat 1 sends an ordinary trade offer to the person, consuming this turn's offer slot.
+	offers(g, 0)
+	-- Seat 2 is at war and sends a MAKE_PEACE deal on the very same turn; it must not be throttled.
+	second(g)
+	local side = two.DealManager.GetWorkingDeal("out", 2, 0)
+	local peace = side:AddItemOfType("agreement", 2)
+	peace:SetSubType(4); peace:SetDuration(10); peace:SetLocked(true)
+	put(g, two, 2, 0, "proposed")
+	two.UI.RequestAction("end"); frames(g, 10); assert(g.over == true); g.close(2)
+	g.turn = (g.turn or 7) + 1; assert(#g.deals == 0); g.open(0)
+	assert(#g.deals == 2, "both seat 1 trade offer and seat 2 urgent peace offer reach the person")
+	assert(g.deals[1]:find("^1>0 proposed ") and g.deals[2]:find("^2>0 proposed "), "peace bypasses global offer throttle")
+
+	-- On the next turn, seat 1 is still inside SoloOfferTurns cooldown for trade offers,
+	-- yet a peace offer from seat 1 still goes through immediately (and ahead of a trade offer).
+	g.sessions = {}; g.close(0); g.deals = {}; g.turn = 9; g.toFirst(); g.frame(0.01)
+	offers(g, 0)
+	local side1 = g.agent.DealManager.GetWorkingDeal("out", 1, 0)
+	local peace1 = side1:AddItemOfType("agreement", 1)
+	peace1:SetSubType(4); peace1:SetDuration(10); peace1:SetLocked(true)
+	put(g, g.agent, 1, 0, "proposed")
+	theirs(g)
+	assert(#g.deals == 1 and g.deals[1]:find("^1>0 proposed ") and g.deals[1]:find("1x0", 1, true),
+		"peace bypasses per-rival SoloOfferTurns cooldown and takes priority over ordinary trades")
+
+	-- Delegations to the person respect global/per-rival offer pacing (no multi-rival popup storm).
+	g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01); two = g.other(2)
+	g.agent.DiplomacyManager.RequestSession(1, 0, "DIPLOMATIC_DELEGATION")
+	second(g)
+	two.DiplomacyManager.RequestSession(2, 0, "RESIDENT_EMBASSY")
+	two.UI.RequestAction("end"); frames(g, 10); assert(g.over == true); g.close(2)
+	g.turn = (g.turn or 7) + 1; assert(#g.talks == 0); g.open(0)
+	assert(#g.talks == 1 and g.talks[1] == "1>0 DIPLOMATIC_DELEGATION", "at most one delegation/offer popup per turn")
+	-- Seat 1 is in SoloOfferTurns cooldown on turn 9.
+	g.sessions = {}; g.close(0); g.talks = {}; g.turn = 9; g.toFirst(); g.frame(0.01)
+	g.agent.DiplomacyManager.RequestSession(1, 0, "RESIDENT_EMBASSY")
+	theirs(g)
+	assert(#g.talks == 0, "human delegation/embassy obeys SoloOfferTurns cooldown")
+end
+
+-- Inter-AI Aid Request lump-Gold gifts cross CivvisSoloMail only during an active
+-- Aid Emergency targeting the recipient where the sender is a member; ordinary
+-- pure-Gold opinion gifts remain dropped.
+do
+	g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
+	local function sendGold(amount, duration)
+		g.agent.DealManager.ClearWorkingDeal("out", 1, 2)
+		local deal = g.agent.DealManager.GetWorkingDeal("out", 1, 2)
+		local gold = deal:AddItemOfType("gold", 1)
+		gold:SetDuration(duration or 0); gold:SetAmount(amount)
+		g.agent.DealManager.SendWorkingDeal("proposed", 1, 2)
+	end
+	sendGold(120, 0)
+	assert(g.X.CivvisSoloMail["1:2"] == nil, "ordinary Gold gift between engines is dropped")
+	g.emergencies = { { EmergencyType = "EMERGENCY_SEND_AID", TargetID = 2, HasBegun = true, TurnsLeft = 5, MemberIDs = { 3 } } }
+	sendGold(120, 0)
+	assert(g.X.CivvisSoloMail["1:2"] == nil, "non-member Gold gift is still dropped")
+	g.emergencies = { { EmergencyType = "EMERGENCY_SEND_AID", TargetID = 2, HasBegun = true, TurnsLeft = 5, MemberIDs = { 1, 3 } } }
+	sendGold(120, 30)
+	assert(g.X.CivvisSoloMail["1:2"] == nil, "GPT gift is not an Aid Request lump-Gold gift")
+	sendGold(120, 0)
+	assert(g.X.CivvisSoloMail["1:2"] ~= nil and g.X.CivvisSoloMail["1:2"].items[1].amount == 120, "active Aid Request Gold gift enters mail")
 end
 
 print("solo_seat_test: ok")
