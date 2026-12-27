@@ -5870,6 +5870,11 @@ pub struct AdvancedAi {
     /// `spare-charges-hold-the-majority`: this turn's errands of the corps.
     corps_errands: RefCell<spare_charges_hold_the_majority::CorpsErrands>,
     // ---- append: e-f ------------------------------------------------
+    /// `every-lane-gold-buys-key-buildings`: opens Gold building purchases
+    /// (Lighthouse, Market, Workshop, Library, University, Research Lab,
+    /// Factory) to every victory lane above the defensive gold floor. See
+    /// `advanced/science_gold_buys_the_library.rs`. Opt-in.
+    every_lane_gold_buys_key_buildings: bool,
     /// Opt-in gene `every-plaza-seats-the-ministry`: every lane's Plaza takes
     /// the Foreign Ministry (3 Diplomatic Favor a turn) as its second tier.
     /// See `advanced/plaza_serves_the_scientist_2.rs`.
@@ -11859,6 +11864,7 @@ impl AdvancedAi {
             disrupt_from_the_first_landing: false,
             defender_gold_outlasts_the_full_garrison: false,
             // ---- append: e-f ----------------------------------------
+            every_lane_gold_buys_key_buildings: false,
             exalted_goddess_buys_the_coastal_guard: false,
             exalted_goddess_guard_bought: BTreeMap::new(),
             faith_bank_raises_the_chapel: false,

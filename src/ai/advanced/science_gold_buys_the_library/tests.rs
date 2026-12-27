@@ -197,3 +197,36 @@ fn the_library_comes_before_the_university() {
     assert!(has(&g, fastest, "library"), "the Library first");
     assert!(ranked.iter().all(|cid| !has(&g, *cid, "university")));
 }
+
+#[test]
+fn every_lane_gold_buys_key_buildings_buys_workshop_and_library_for_culture_seat() {
+    let (mut g, ranked, _, plan) = board();
+    g.players[0].techs.insert(crate::name!("apprenticeship"));
+    let target_city = ranked[ranked.len() - 1];
+    crate::game::install_test_district(&mut g, target_city, "industrial_zone");
+    g.board_written();
+    g.players[0].gold = 5_000.0;
+
+    let mut off = AdvancedAi::targeting(VictoryTarget::Culture);
+    off.enable_science_gold_buys_the_library();
+    assert!(!off.every_lane_gold_buys_key_buildings);
+    let mut off_g = g.clone();
+    assert!(
+        !off.science_library_purchase(&mut off_g, 0, &plan),
+        "gene off skips non-Science lanes"
+    );
+
+    let mut on = off.clone();
+    on.enable_every_lane_gold_buys_key_buildings();
+    let mut on_g = g.clone();
+    assert!(
+        on.science_library_purchase(&mut on_g, 0, &plan),
+        "gene on buys the Workshop first for a Culture seat"
+    );
+    assert!(has(&on_g, target_city, "workshop"));
+
+    // Next turn, with Workshop built, buys the Library too.
+    assert!(on.science_library_purchase(&mut on_g, 0, &plan));
+    assert!(ranked.iter().any(|cid| has(&on_g, *cid, "library")));
+    assert!(!AdvancedAi::legacy().every_lane_gold_buys_key_buildings);
+}
