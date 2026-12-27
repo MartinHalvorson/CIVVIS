@@ -162,6 +162,9 @@ use crate::think;
 use std::collections::BTreeMap;
 
 mod native_space_chop;
+mod strategic_chop;
+#[cfg(test)]
+mod strategic_chop_tests;
 
 #[derive(Clone)]
 pub(super) struct NativeSpaceChop {
