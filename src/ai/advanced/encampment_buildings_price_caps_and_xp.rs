@@ -162,7 +162,7 @@ impl AdvancedAi {
 
         // 2. +25% Combat XP scales with this city's production capacity (units
         //    trained in productive cities benefit most).
-        let city_prod = g.city_yields(city).production.clamp(4.0, 50.0);
+        let city_prod = g.city_yields(city.id).production.clamp(4.0, 50.0);
         let hub_factor = (city_prod / 18.0).clamp(0.45, 1.5);
         if land_xp > 0.0 {
             bonus += (land_xp / 25.0) * 65.0 * hub_factor * martial_mult;
@@ -171,7 +171,16 @@ impl AdvancedAi {
             let coastal_cities = g
                 .cities
                 .values()
-                .filter(|c| c.owner == pid && g.city_is_coastal(c))
+                .filter(|c| {
+                    c.owner == pid
+                        && (c
+                            .districts
+                            .keys()
+                            .any(|d| g.district_family(*d) == crate::name!("harbor"))
+                            || g.nbrs(c.pos)
+                                .into_iter()
+                                .any(|p| g.map.tiles.get(&p).is_some_and(|t| g.rules.is_water(t))))
+                })
                 .count();
             if coastal_cities > 0 {
                 bonus += (naval_xp / 25.0) * 50.0 * hub_factor * martial_mult;
