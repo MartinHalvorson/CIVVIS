@@ -458,6 +458,9 @@ impl AdvancedAi {
         /// `charge-spent-at-the-gate`: see
         /// `advanced/charge_spent_at_the_gate.rs`.
         charge_spent_at_the_gate => enable_charge_spent_at_the_gate, disable_charge_spent_at_the_gate;
+        /// Opt-in gene `coal-plants-price-zone-adjacency`; see
+        /// `advanced/coal_plants_price_zone_adjacency.rs`.
+        coal_plants_price_zone_adjacency => enable_coal_plants_price_zone_adjacency, disable_coal_plants_price_zone_adjacency;
         // ---- append: e-f --------------------------------------------
         /// Opt-in gene `friend-gift-grants-borders`: the gift that warms a
         /// cold rival grants our Open Borders too; see

@@ -52,6 +52,9 @@ mod builders;
 /// `byzantium-plays-its-lane`: see `advanced/byzantium_plays_its_lane.rs`.
 mod byzantium_plays_its_lane;
 mod capital_crossbow_watch;
+/// `coal-plants-price-zone-adjacency`: see
+/// `advanced/coal_plants_price_zone_adjacency.rs`.
+mod coal_plants_price_zone_adjacency;
 mod counterfaith_condemnation;
 mod counterfaith_source;
 /// `defender-gold-outlasts-the-full-garrison`: see
@@ -5868,6 +5871,11 @@ pub struct AdvancedAi {
     charge_spent_at_the_gate: bool,
     /// `spare-charges-hold-the-majority`: this turn's errands of the corps.
     corps_errands: RefCell<spare_charges_hold_the_majority::CorpsErrands>,
+    /// `coal-plants-price-zone-adjacency`: credit Coal Power Plant's local
+    /// Industrial Zone adjacency Production in `grid_plant_claim` and
+    /// `factory_claim_item`. See
+    /// `advanced/coal_plants_price_zone_adjacency.rs`. Opt-in.
+    coal_plants_price_zone_adjacency: bool,
     // ---- append: e-f ------------------------------------------------
     /// `friend-gift-grants-borders`: the live bridge's gift to a cold rival
     /// grants our Open Borders too. See
@@ -11846,6 +11854,7 @@ impl AdvancedAi {
             diplomacy_lane_outlasts_the_denial: false,
             disrupt_from_the_first_landing: false,
             defender_gold_outlasts_the_full_garrison: false,
+            coal_plants_price_zone_adjacency: false,
             // ---- append: e-f ----------------------------------------
             exalted_goddess_buys_the_coastal_guard: false,
             exalted_goddess_guard_bought: BTreeMap::new(),
