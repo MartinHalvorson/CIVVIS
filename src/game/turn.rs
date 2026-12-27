@@ -847,6 +847,7 @@ impl Game {
                 if self.wall_repair_on_offer(&self.cities[&cid]) {
                     let whole = self.city_max_wall_hp(&self.cities[&cid]);
                     let broken = self.broken_wall(&self.cities[&cid]);
+                    let price = self.wall_repair_price(&self.cities[&cid]);
                     let forts: Vec<_> = self.defending_districts(&self.cities[&cid]).collect();
                     let a_point_mends = self.rules.parameters.combat_heal_city_outer_defenses;
                     let city = self.cities.get_mut(&cid).unwrap();
@@ -861,8 +862,12 @@ impl Game {
                     let mended = mendable.min(broken);
                     let mend = |wall_hp: i32| wall_hp + mended.min((whole - wall_hp).max(0));
                     city.wall_hp = mend(city.wall_hp);
-                    city.production -= f64::from(mended) / a_point_mends;
+                    // Whole points of wall, and what is short of one is lost.
+                    city.production = 0.0;
                     if mended == broken {
+                        let plain = base_produced * production_multiplier.min(1.0);
+                        city.production = Self::production_left_over(0.0, plain, price);
+                        city.leftover_production = city.production;
                         city.queue.remove(0);
                         mutated_yield_inputs = true;
                     }

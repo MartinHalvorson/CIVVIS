@@ -398,21 +398,22 @@ fn plot_purchase_curve_matches_measured_gathering_storm_prices() {
     game.players[0]
         .civics
         .extend(civics.iter().take(8).cloned());
-    assert_eq!(game.tile_purchase_cost(0, 50.0), 180.0);
-    assert_eq!(game.tile_purchase_cost(0, 75.0), 272.0);
+    assert_eq!(game.tile_purchase_cost(0, 2), 180.0);
+    assert_eq!(game.tile_purchase_cost(0, 3), 272.0);
 
     game.players[0]
         .civics
         .extend(civics.iter().take(11).cloned());
-    assert_eq!(game.tile_purchase_cost(0, 50.0), 204.0);
-    assert_eq!(game.tile_purchase_cost(0, 75.0), 308.0);
+    assert_eq!(game.tile_purchase_cost(0, 2), 204.0);
+    assert_eq!(game.tile_purchase_cost(0, 3), 308.0);
 
     game.players[0].policies.clear();
     game.game_speed = GameSpeed::Standard;
     game.players[0].techs.clear();
     game.players[0].civics.clear();
-    assert_eq!(game.tile_purchase_cost(0, 50.0), 50.0);
-    assert_eq!(game.tile_purchase_cost(0, 75.0), 75.0);
+    assert_eq!(game.tile_purchase_cost(0, 2), 50.0);
+    assert_eq!(game.tile_purchase_cost(0, 3), 75.0);
+    assert_eq!(game.tile_purchase_cost(0, 1), 25.0);
 }
 
 #[test]

@@ -4471,6 +4471,35 @@ fn theological_combat_and_condemnation_change_nearby_pressure() {
 }
 
 #[test]
+fn condemning_one_heretic_clears_the_tile() {
+    let (mut g, center, ring) = controlled_game(3164);
+    g.players[0].religion = Some("A".to_string());
+    g.players[1].religion = Some("B".to_string());
+    g.at_war.insert(crate::game::pair(0, 1));
+    let soldier = g.spawn_unit("warrior", 0, center);
+    let theirs = ["missionary", "apostle", "missionary"].map(|kind| {
+        let uid = g.spawn_unit(kind, 1, ring[0]);
+        g.units.get_mut(&uid).unwrap().religion = Some("B".to_string());
+        uid
+    });
+    // One of them preaches our own faith, and is let be.
+    g.units.get_mut(&theirs[2]).unwrap().religion = Some("A".to_string());
+    for uid in theirs {
+        g.relocate(uid, center);
+    }
+    g.apply(
+        0,
+        &Action::CondemnHeretic {
+            unit: soldier,
+            target_unit: theirs[0],
+        },
+    )
+    .unwrap();
+    let left = theirs.map(|uid| g.units.contains_key(&uid));
+    assert_eq!(left, [false, false, true]);
+}
+
+#[test]
 fn encampments_initialize_strike_pillage_and_repair_independently() {
     let (mut g, city_pos, _ring) = controlled_game(317);
     let cid = g.found_city_for(0, city_pos, None);

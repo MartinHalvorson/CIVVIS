@@ -694,9 +694,10 @@ impl Game {
         self.starting_major_count() as f64 * self.rules.parameters.tourism_tourism_to_move_citizen
     }
 
+    /// A teammate's tourists count like anybody's: only whom a side has to beat
+    /// leaves its own members out (`COLLECTION_MAJOR_OPPOSING_PLAYERS`).
     fn visiting_tourists_from(&self, source: usize, target: usize, divisor: f64) -> i64 {
         if source == target
-            || self.same_team(source, target)
             || !self.players[source].alive
             || !self.players[target].alive
             || !self.players[source].is_major()
@@ -727,9 +728,7 @@ impl Game {
         let all = self
             .players
             .iter()
-            .filter(|by| {
-                by.id != target && by.alive && by.is_major() && !self.same_team(by.id, target)
-            })
+            .filter(|by| by.id != target && by.alive && by.is_major())
             .map(|by| drawn(by.id).max(0))
             .sum::<i64>();
         if all <= made {

@@ -6331,3 +6331,53 @@ play is what it was.
 
 A profile of the result has these questions at 2% of the samples
 (`modifier_grants_ability`), and nothing above 5%.
+
+## 2026-12-26 — a bundle that says nothing of units costs a unit nothing
+
+Several short ways through the engine were open only to a seat that carries no
+bundle at all. Every rival of a `--rival-mod` field carries six, and not one of
+those names a unit's sight, shores, rivers, hills or woods: they are discounts,
+stockpiles and one permission for siege units that is asked of the seat. So
+five of the six major seats of a whole Deity game took the long way each time:
+
+- `player_has_unit_effect_modifiers` said yes for any bundle, so a rival's sight
+  was put together unit by unit on every look, past the union and the stamp
+  that are kept for a seat whose units see as their kind does;
+- `unit_modifier_effect` worked out what the unit is and does, then found no
+  bundle that asked;
+- `player_modifier_effect_in_collections` looked in each bundle's own table by
+  text;
+- `card_effects` asked for its effects one at a time instead of adding up the
+  cards once;
+- `modifier_grants_ability` asked all six bundles whether they grant any
+  ability, whichever one was meant (`BundleIndex::ability` now looks for that
+  one among the three the shipped bundles grant).
+
+Each now asks the index of the entry above whether a bundle of the seat names
+the effect, and takes the long way only then.
+
+### A kept view that was not dropped
+
+The new test for this failed on an old fault. `attach_modifier_to_player` and
+`detach_modifier_from_player` dropped two of the three things kept of a seat's
+sight and left the third, the stamps its finished view is found by. A seat
+given a bundle with two more tiles of sight went on seeing 37 tiles until one
+of its units moved. Both now go through `forget_kept_sight`, which drops all
+three. No game that was played is touched: a screen hands its bundles out
+before the first turn.
+
+### Evidence
+
+`tools/speed_ab.py --workload deity`, against the commit this branch left
+`main` at (`6da9da2eeb`):
+
+| games | instructions | game by game | time a turn | same games |
+| --- | ---: | ---: | ---: | --- |
+| 6 whole Deity games, seeds from 951000400 | -9.4% | -9.9% to -8.0% | -4.6% (±2.0) | yes |
+| 6 whole Deity games, seeds from 951000406 | -10.0% | -11.0% to -7.4% | -4.6% (±3.1) | yes |
+
+A third of that is the ability question: before it was asked about one ability,
+the same twelve games read -6.4% and -6.7%.
+
+`tools/compare_games.py` played 100 random games on both, one in ten of them
+against this field: 1,040,854 lines, 0 differ.

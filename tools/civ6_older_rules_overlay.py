@@ -254,8 +254,8 @@ BELIEFS = {
         },
     ),
     "follower/warrior_monks": (
-        "The founder can buy Warrior Monks with Faith",
-        {"warrior_monk_purchase": ability_values.by("ALLOW_WARRIOR_MONKS", argument=ability_values.THERE)},
+        "Cities that follow this religion can buy Warrior Monks with Faith if they have a Temple, whoever owns them",
+        {"warrior_monks_in_city": ability_values.by("ALLOW_WARRIOR_MONKS", argument=ability_values.THERE)},
     ),
     "follower/work_ethic": (
         "+1% Production in a city for each of its followers of this religion",

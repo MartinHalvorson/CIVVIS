@@ -30,7 +30,7 @@
       "effects": {
         "holy_site_culture_bomb": null
       },
-      "note": "The founder can buy Warrior Monks with Faith"
+      "note": "Cities that follow this religion can buy Warrior Monks with Faith if they have a Temple, whoever owns them"
     },
     "work_ethic": {
       "effects": {

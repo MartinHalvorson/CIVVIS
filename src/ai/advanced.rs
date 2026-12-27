@@ -23756,48 +23756,16 @@ impl AdvancedAi {
                 return false;
             }
         }
-        let majors: Vec<_> = g
-            .players
-            .iter()
-            .filter(|player| player.is_major())
-            .collect();
-        if majors.len() < 2 {
+        if g.players.iter().filter(|player| player.is_major()).count() < 2 {
             return false;
         }
-        let owner_after = |capital: &crate::game::City| {
+        // An undiscovered Capital of a living opponent is not held by us, so
+        // safety is never waived on a guess.
+        g.holds_every_original_capital(pid, |capital| {
             if capital.id == city_id {
                 pid
             } else {
                 capital.owner
-            }
-        };
-        if g.players[pid].team.is_some() {
-            return g.team_members(pid).iter().all(|member| {
-                g.cities.values().any(|capital| {
-                    capital.is_capital
-                        && capital.original_owner == *member
-                        && owner_after(capital) == *member
-                })
-            }) && majors
-                .iter()
-                .filter(|player| player.id != pid && !g.same_team(pid, player.id))
-                .all(|player| {
-                    g.cities
-                        .values()
-                        .find(|capital| capital.is_capital && capital.original_owner == player.id)
-                        // An undiscovered capital is not evidence a living
-                        // opponent lost it. Never waive safety on that guess.
-                        .map_or(!player.alive, |capital| owner_after(capital) != player.id)
-                });
-        }
-        majors.iter().all(|player| {
-            match g
-                .cities
-                .values()
-                .find(|capital| capital.is_capital && capital.original_owner == player.id)
-            {
-                Some(capital) => owner_after(capital) == pid || (g.is_arena() && !player.alive),
-                None => player.id == pid || !player.alive,
             }
         })
     }

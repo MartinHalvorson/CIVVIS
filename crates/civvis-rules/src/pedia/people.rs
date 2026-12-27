@@ -633,13 +633,6 @@ pub(super) fn beliefs(rules: &Rules, b: &mut Builder) {
             if group == "pantheon" {
                 facts.push(("Cost".to_string(), format!("{PANTHEON_FAITH} Faith")));
             }
-            // The founder alone buys the monks and claims the land.
-            let founders = spec.effects.contains_key("warrior_monk_purchase");
-            let helps = if founders {
-                belief_kind("founder")[1]
-            } else {
-                helps
-            };
             facts.push(("Helps".to_string(), helps.to_string()));
             facts.push(("Chosen".to_string(), chosen.to_string()));
             let house = |belief: &Option<Name>| belief.as_ref() == Some(id);
