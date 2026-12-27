@@ -1169,6 +1169,9 @@ impl AdvancedAi {
         /// `advanced/settler_founds_close_to_home.rs`.
         settler_turns_home_at_once => enable_settler_turns_home_at_once, disable_settler_turns_home_at_once;
         // ---- append: t-z --------------------------------------------
+        /// Opt-in gene `wonders-price-empire-multipliers-and-policy-slots`: price regional Amenity wonders (Colosseum, Maracana, Temple of Artemis) and terrain/policy-slot wonders (Etemenanki, Ruhr mines, Petra, Chichen Itza, St. Basil's, Huey, Amundsen snow doubling, Great Zimbabwe, Alhambra).
+        /// See `advanced/wonders_price_empire_multipliers_and_policy_slots.rs`.
+        wonders_price_empire_multipliers_and_policy_slots => enable_wonders_price_empire_multipliers_and_policy_slots, disable_wonders_price_empire_multipliers_and_policy_slots;
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.
         trader_braves_the_far_raid => enable_trader_braves_the_far_raid, disable_trader_braves_the_far_raid;
