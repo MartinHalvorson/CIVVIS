@@ -1080,6 +1080,18 @@ function normalizedLeaderPoolId(id) {
   return id === "expanded" ? "historical" : id;
 }
 
+// Every leader of a pool. `pick` is what the server is asked for: the name of the
+// civilization for its usual leader, and for another his or her own.
+function leaderPoolEntries(pool) {
+  const usual = (pool?.leaders || []).map(entry =>
+    ({...entry, leader: entry.leader || entry.civ, pick: entry.civ}));
+  const others = (pool?.other_leaders || []).map(entry =>
+    ({...usual.find(first => first.civ === entry.civ), ...entry, pick: entry.leader}));
+  return [...usual, ...others];
+}
+// Eleanor and Kublai Khan have a civilization in their names, as they lead two.
+function leaderLabel(entry) { return entry.leader.replace(` (${entry.civ})`, ""); }
+
 // The server owns the ordered roster data.  That makes the picker match the
 // identities it can actually seat, including future Today's Leaders records
 // that do not have an entry in the Civilization VI rules data.
@@ -1098,19 +1110,14 @@ function syncLeaderPool() {
     ` title="${escapeAttr(entry.description || "")}">${escapeAttr(entry.name)}</option>`
   ).join("");
   pool.value = active.id;
-  const leaders = (active.leaders || [])
-    .map(entry => ({
-      civ: entry.civ,
-      leader: entry.leader || entry.civ,
-      latitude: Number(entry.latitude),
-      longitude: Number(entry.longitude),
-    }))
+  const leaders = leaderPoolEntries(active)
+    .map(entry => ({...entry, latitude: Number(entry.latitude), longitude: Number(entry.longitude)}))
     .sort((first, second) => first.leader.localeCompare(second.leader));
   select.innerHTML = `<option value="">Random leader</option>` + leaders.map(entry =>
-    `<option value="${escapeAttr(entry.civ)}" title="${escapeAttr(
+    `<option value="${escapeAttr(entry.pick)}" title="${escapeAttr(
       `True Start: ${entry.latitude.toFixed(2)}°, ${entry.longitude.toFixed(2)}°`
-    )}">${escapeAttr(entry.leader)} of ${escapeAttr(entry.civ)}</option>`).join("");
-  if (leaders.some(entry => entry.civ === selected)) select.value = selected;
+    )}">${escapeAttr(leaderLabel(entry))} of ${escapeAttr(entry.civ)}</option>`).join("");
+  if (leaders.some(entry => entry.pick === selected)) select.value = selected;
   syncCustomLeaderSelection();
 }
 
@@ -1121,11 +1128,7 @@ function activeLeaderPool() {
     || pools.find(pool => pool.available) || null;
 }
 function customLeaderEntries() {
-  return (activeLeaderPool()?.leaders || [])
-    .map(entry => ({
-      civ: entry.civ,
-      leader: entry.leader || entry.civ,
-    }))
+  return leaderPoolEntries(activeLeaderPool())
     .sort((first, second) => `${first.civ} ${first.leader}`.localeCompare(`${second.civ} ${second.leader}`));
 }
 function customLeaderRowsFromDom() {
@@ -1151,6 +1154,7 @@ function syncCustomLeaderSelection() {
   if (!custom) return;
   const prior = customLeaderRowsFromDom();
   const entries = customLeaderEntries();
+  const usual = entries.filter(entry => entry.pick === entry.civ);
   // A battlefield id in the size control means two seats, not a seat count.
   const players = battlefieldSize(readSetting("np"))
     ? 2 : Math.max(0, Number(readSetting("np")) || 0);
@@ -1162,22 +1166,22 @@ function syncCustomLeaderSelection() {
   }
   const rows = Array.from({length: players}, (_, seat) => {
     const old = prior[seat] || {};
-    const entry = entries.find(candidate => candidate.civ === old.civ) || entries[seat % entries.length];
+    const entry = entries.find(candidate => candidate.pick === old.civ) || usual[seat % usual.length];
     const team = teamCount(players, rule)
       ? (Number.isInteger(Number(old.team)) && Number(old.team) < teamCount(players, rule)
         ? String(old.team) : String(automaticTeams[seat] ?? 0))
       : "";
     return {
       team,
-      civ: entry.civ,
+      civ: entry.pick,
       leader: entry.leader,
     };
   });
   body.innerHTML = rows.map((row, seat) => `<tr data-seat="${seat}">
     <td><select data-custom-team aria-label="Team for seat ${seat + 1}">${customTeamOptions(players, rule, row.team)}</select></td>
     <td><select data-custom-civ aria-label="Civilization and leader for seat ${seat + 1}">${entries.map(entry =>
-      `<option value="${escapeAttr(entry.civ)}" data-leader="${escapeAttr(entry.leader)}"` +
-      `${entry.civ === row.civ ? " selected" : ""}>${escapeAttr(entry.civ)} — ${escapeAttr(entry.leader)}</option>`
+      `<option value="${escapeAttr(entry.pick)}" data-leader="${escapeAttr(entry.leader)}"` +
+      `${entry.pick === row.civ ? " selected" : ""}>${escapeAttr(entry.civ)} — ${escapeAttr(leaderLabel(entry))}</option>`
     ).join("")}</select></td>
   </tr>`).join("");
 }

@@ -1020,7 +1020,7 @@ impl Game {
     /// `UNIT_NATURALIST`) retreat to their owner's nearest friendly city rather
     /// than being captured or destroyed when a hostile military unit enters
     /// their tile.
-    fn unit_retreats_when_captured(kind: &str) -> bool {
+    pub(super) fn unit_retreats_when_captured(kind: &str) -> bool {
         matches!(
             kind,
             "rock_band"
@@ -3610,6 +3610,11 @@ impl Game {
         if !self.has_purchase_resource(cid, unit, formation) {
             return Err("insufficient strategic resources".into());
         }
+        if unit == crate::name!("spy") {
+            *currency.purse_of(&mut self.players[pid]) -= cost;
+            self.grant_spy(pid, cid);
+            return Ok(());
+        }
         let placed = self
             .place_bought_unit(cid, unit)
             .ok_or_else(|| "no space to place unit".to_string())?;
@@ -4492,16 +4497,7 @@ impl Game {
             .ok_or_else(|| "no enemy military target".to_string())?;
         let defender = self.units[&defender_id].clone();
         self.record_war_unit_participation(&defender, pid);
-        let defense = self.strength_under_city_fire(&defender, pid, false);
-        let emergency_bonus = self.players[pid]
-            .counters
-            .get(&format!("emergency_city_strike_vs:{}", defender.owner))
-            .copied()
-            .unwrap_or(0) as f64;
-        // The Encampment strikes by its own walls and not by the city's.
-        let walls = self.city_max_wall_hp(&self.cities[&cid]);
-        let attack = self.strike_from_behind_walls(cid, district.pos, district.wall_hp, walls)
-            + emergency_bonus;
+        let (attack, defense) = self.district_unit_strike_strengths(cid, &district, &defender);
         let dealt = damage(attack, defense, &self.rules.parameters, &mut self.rng);
         self.units.get_mut(&defender_id).unwrap().hp -= dealt;
         let defender_dead = self.units[&defender_id].hp <= 0;
@@ -5155,12 +5151,8 @@ impl Game {
             .retain(|_, mission| mission.kind != "delegation");
     }
 
-    pub(super) fn do_send_diplomatic_mission(
-        &mut self,
-        pid: usize,
-        other: usize,
-        kind: &str,
-    ) -> Result<(), String> {
+    /// What a mission of `kind` to `other` costs `pid`, if it can be sent there now.
+    fn mission_price(&self, pid: usize, other: usize, kind: &str) -> Result<f64, String> {
         if !self.major_diplomatic_counterpart(pid, other) || self.is_at_war(pid, other) {
             return Err("cannot establish a diplomatic mission with that player".into());
         }
@@ -5184,6 +5176,38 @@ impl Game {
                 return Err("that diplomatic mission is already established".into());
             }
         }
+        Ok(cost)
+    }
+
+    /// A computer player takes a mission in at once. A person is asked first, and nothing
+    /// is paid until they agree.
+    pub(super) fn do_send_diplomatic_mission(
+        &mut self,
+        pid: usize,
+        other: usize,
+        kind: &str,
+    ) -> Result<(), String> {
+        let cost = self.mission_price(pid, other, kind)?;
+        if !self.is_human_seat(other) {
+            self.open_mission(pid, other, kind, cost);
+            return Ok(());
+        }
+        if self.waits_for_an_answer(pid, other, true) {
+            return Err("they have not answered your last mission".into());
+        }
+        self.offer_mission(pid, other, kind, cost);
+        Ok(())
+    }
+
+    fn mission_name(kind: &str) -> &'static str {
+        if kind == "embassy" {
+            "Resident Embassy"
+        } else {
+            "Delegation"
+        }
+    }
+
+    fn open_mission(&mut self, pid: usize, other: usize, kind: &str, cost: f64) {
         self.players[pid].gold -= cost;
         self.players[other].gold += cost;
         self.players[pid].diplomatic_missions.insert(
@@ -5193,20 +5217,14 @@ impl Game {
                 sent: self.turn,
             },
         );
-        let mission_name = if kind == "embassy" {
-            "Resident Embassy"
-        } else {
-            "Delegation"
-        };
         let message = format!(
             "{} sent a {} to {}",
             self.civ_name(pid),
-            mission_name,
+            Self::mission_name(kind),
             self.civ_name(other)
         );
         self.note(pid, "Diplomacy", message.clone(), None);
         self.note(other, "Diplomacy", message, None);
-        Ok(())
     }
 
     pub(super) fn do_send_delegation(&mut self, pid: usize, other: usize) -> Result<(), String> {
@@ -6900,7 +6918,8 @@ impl Game {
                 .abilities
                 .bbg_sumer_influence_point_per_alliance_level
                 * self.gilgamesh_alliance_level(pid)
-            + building_effect("influence_points"))
+            + building_effect("influence_points")
+            + self.leader_influence(pid))
             * (1.0 + self.gov_effects(pid).influence_pct / 100.0);
         // Rogue State: ROGUESTATE_DISABLE_INFLUENCE — no points, no Envoys.
         if self.policy_effect(pid, crate::name!("no_influence")) > 0.0 {

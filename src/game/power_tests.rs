@@ -824,3 +824,28 @@ fn a_card_goes_with_the_wonder_the_sea_takes() {
     assert_eq!(game.players[0].policies.len(), held - 1);
     assert!(game.policies_fit(0, &game.players[0].policies));
 }
+
+#[test]
+fn only_a_major_civilization_needs_power() {
+    let (mut game, city) = power_game();
+    install_power_plant(&mut game, city, "coal_power_plant");
+    install_test_district(&mut game, city, "campus");
+    game.cities
+        .get_mut(&city)
+        .unwrap()
+        .buildings
+        .push(crate::name!("research_lab"));
+    let coal = crate::name!("coal");
+    game.players[0].strategic_resources.insert(coal, 5.0);
+    game.process_power(0);
+    assert_eq!(game.city_power_demand(&game.cities[&city]), 3.0);
+    assert_eq!(game.strategic_stockpile(0, coal), 4.0);
+
+    // The same city as a city-state's: no demand, no coal, and lit.
+    game.players[0].is_minor = true;
+    game.players[0].strategic_resources.insert(coal, 5.0);
+    game.process_power(0);
+    assert_eq!(game.city_power_demand(&game.cities[&city]), 0.0);
+    assert_eq!(game.strategic_stockpile(0, coal), 5.0);
+    assert!(game.city_is_powered(&game.cities[&city]));
+}

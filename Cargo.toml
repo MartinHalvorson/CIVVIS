@@ -130,6 +130,10 @@ developer-tools = []
 # Only the downloadable simulator needs to pack the viewer it serves from disk.
 packed-viewer = ["dep:miniz_oxide"]
 
+[dev-dependencies]
+# Opens the saves of earlier releases that the tests keep packed.
+miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"] }
+
 [build-dependencies]
 miniz_oxide = { version = "0.8", optional = true, default-features = false, features = ["with-alloc"] }
 
