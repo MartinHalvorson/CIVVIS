@@ -49,6 +49,9 @@ mod builder_operation_refusals;
 /// Builders: job ranking, improvement values, the Builder and special-improver
 /// steps. See `advanced/builders.rs`.
 mod builders;
+/// `buildings-price-unique-and-plaza-effects`: see
+/// `advanced/buildings_price_unique_and_plaza_effects.rs`.
+mod buildings_price_unique_and_plaza_effects;
 /// `byzantium-plays-its-lane`: see `advanced/byzantium_plays_its_lane.rs`.
 mod byzantium_plays_its_lane;
 mod capital_crossbow_watch;
@@ -4824,6 +4827,11 @@ pub struct AdvancedAi {
     /// building branches stand down, so the Gold is kept for the war. See
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
+    /// `buildings-price-unique-and-plaza-effects`: ruleset-driven valuation
+    /// for Water Mill/Palgum, Government Plaza Tier 1/2/3 buildings,
+    /// Grove/Sanctuary, Military Academy, Mosque, and Unique Civ buildings.
+    /// See `advanced/buildings_price_unique_and_plaza_effects.rs`. Opt-in.
+    buildings_price_unique_and_plaza_effects: bool,
     // ---- append: c-d ------------------------------------------------
     /// The option and target that won each kind of World Congress resolution
     /// last (`racer-spends-its-idle-favor`).
@@ -11845,6 +11853,7 @@ impl AdvancedAi {
             adaptive_and_diplomat_monuments: false,
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
+            buildings_price_unique_and_plaza_effects: false,
             // ---- append: c-d ----------------------------------------
             congress_results: BTreeMap::new(),
             culture_leader_war: None,
@@ -21669,6 +21678,8 @@ impl AdvancedAi {
                     + industrial_debt
                     + expansion_hall
                     + spec.housing * (22.0 + housing_need * 18.0)
+                    + self
+                        .unique_and_plaza_building_effects_bonus(g, pid, cid, building, spec, plan)
                     + spec.amenity * (30.0 + amenity_need * 22.0 + regional_amenity_reach)
                     + great_work_slots
                         * if plan.strategy == GrandStrategy::Culture {

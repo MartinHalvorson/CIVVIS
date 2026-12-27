@@ -3696,6 +3696,11 @@ pub const GENES: &[Gene] = &[
     // Builders and Traders bought into the besieged capital. See
     // `advanced/besieged_capital_holds_the_chest.rs`.
     Gene { tag: "besieged-capital-holds-the-chest", field: "besieged_capital_holds_the_chest", kind: Kind::OptIn, enable: AdvancedAi::enable_besieged_capital_holds_the_chest, disable: AdvancedAi::disable_besieged_capital_holds_the_chest },
+    // `buildings-price-unique-and-plaza-effects`: ruleset-driven valuation for
+    // unpriced spec.effects on Water Mill/Palgum, Government Plaza Tier 1/2/3
+    // buildings, Grove/Sanctuary, Military Academy, Mosque, and Unique Civ
+    // buildings. Opt-in; see `advanced/buildings_price_unique_and_plaza_effects.rs`.
+    Gene { tag: "buildings-price-unique-and-plaza-effects", field: "buildings_price_unique_and_plaza_effects", kind: Kind::OptIn, enable: AdvancedAi::enable_buildings_price_unique_and_plaza_effects, disable: AdvancedAi::disable_buildings_price_unique_and_plaza_effects },
     // ---- append: c-d ------------------------------------------------
     // Live Deity games of 2026-12-08..26 with the Diplomatic victory on: a
     // Diplomatic-point wonder built, 17 of 18 won; none, 17 of 68. The

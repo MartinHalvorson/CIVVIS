@@ -205,6 +205,11 @@ impl AdvancedAi {
         /// Governor we can send, and it goes at once; see
         /// `ai/pressed_site_sends_the_governor.rs`.
         base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
+        /// Opt-in gene `buildings-price-unique-and-plaza-effects`: ruleset-driven
+        /// valuation for Water Mill/Palgum, Government Plaza Tier 1/2/3 buildings,
+        /// Grove/Sanctuary, Military Academy, Mosque, and Unique Civ buildings;
+        /// see `advanced/buildings_price_unique_and_plaza_effects.rs`.
+        buildings_price_unique_and_plaza_effects => enable_buildings_price_unique_and_plaza_effects, disable_buildings_price_unique_and_plaza_effects;
         // ---- append: c-d --------------------------------------------
         /// At Deity, where Diplomacy settles the lobby, a seat plays the
         /// Religion opening until the Mahabodhi Temple is settled, then
