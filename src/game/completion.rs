@@ -386,12 +386,11 @@ impl Game {
         );
     }
 
-    /// The Venetian Arsenal's second ship: `VENETIAN_ARSENAL_EXTRANAVALMELEE`,
-    /// `_EXTRANAVALRANGED` and `_EXTRANAVALCARRIER`, and no row for raiders.
+    /// The Venetian Arsenal's second ship. `VENETIAN_ARSENAL_EXTRANAVALMELEE`,
+    /// `_EXTRANAVALRANGED` and `_EXTRANAVALCARRIER` name class tags, and a raider
+    /// carries `CLASS_NAVAL_RANGED` with its own: that is every ship.
     fn arsenal_copies(&self, pid: usize, unit: Name) -> bool {
-        let spec = &self.rules.units[unit];
-        spec.domain.as_deref() == Some("sea")
-            && spec.promotion_class != "naval_raider"
+        self.rules.units[unit].domain.as_deref() == Some("sea")
             && self.empire_wonder_effect(pid, crate::name!("duplicate_naval_units")) > 0.0
     }
 
