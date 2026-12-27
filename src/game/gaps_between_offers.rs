@@ -88,7 +88,7 @@ mod tests {
     }
 
     fn friendship(game: &Game) -> Option<Action> {
-        let menu = game.legal_actions(1).into_iter();
+        let mut menu = game.legal_actions(1).into_iter();
         let pact = |act: &Action| {
             matches!(
                 act,
@@ -99,7 +99,7 @@ mod tests {
                 }
             )
         };
-        menu.filter(pact).next()
+        menu.find(pact)
     }
 
     fn trade(game: &Game) -> Action {
@@ -153,9 +153,6 @@ mod tests {
         // The person asks a computer player as often as they like.
         let mut game = game_with(true);
         offer_and_refuse(&mut game, &offer);
-        let Action::ProposeDeal { .. } = offer else {
-            unreachable!()
-        };
         game.current = 0;
         game.board_written();
         let to_the_rival =
