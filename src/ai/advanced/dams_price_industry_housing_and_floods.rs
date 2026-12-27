@@ -94,6 +94,7 @@ impl AdvancedAi {
     /// capturing Industrial Zone major adjacency, future IZ triangle setup,
     /// river-basin flood protection, and Hydroelectric Dam clean-power runway.
     /// Exact `0.0` when the gene is off or for non-Dam districts.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn dam_industry_and_flood_bonus(
         &self,
         g: &Game,
