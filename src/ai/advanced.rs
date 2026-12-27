@@ -49,6 +49,10 @@ mod builder_operation_refusals;
 /// Builders: job ranking, improvement values, the Builder and special-improver
 /// steps. See `advanced/builders.rs`.
 mod builders;
+/// `builders-price-amenity-improvements`: price ruleset Amenity improvements
+/// across all victory lanes and unlock live non-Culture Ski Resort jobs. See
+/// `advanced/builders_price_amenity_improvements.rs`.
+mod builders_price_amenity_improvements;
 /// `byzantium-plays-its-lane`: see `advanced/byzantium_plays_its_lane.rs`.
 mod byzantium_plays_its_lane;
 mod capital_crossbow_watch;
@@ -4824,6 +4828,12 @@ pub struct AdvancedAi {
     /// building branches stand down, so the Gold is kept for the war. See
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
+    /// `builders-price-amenity-improvements`: price ruleset Amenity
+    /// improvements (`ski_resort`, `golf_course`, `ice_hockey_rink`,
+    /// waterfront `city_park`, `mound`) across every victory lane and dispatch
+    /// non-Culture live Builders to Mountain Ski Resorts below Ecstatic. See
+    /// `advanced/builders_price_amenity_improvements.rs`. Opt-in.
+    builders_price_amenity_improvements: bool,
     // ---- append: c-d ------------------------------------------------
     /// The option and target that won each kind of World Congress resolution
     /// last (`racer-spends-its-idle-favor`).

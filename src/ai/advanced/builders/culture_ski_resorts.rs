@@ -20,6 +20,11 @@ impl AdvancedAi {
         busy: &BTreeSet<u32>,
         blocked: &BTreeSet<Pos>,
     ) -> Vec<(u32, Pos, Option<Pos>)> {
+        if self.builders_price_amenity_improvements
+            && self.active_victory_target(g) != Some(VictoryTarget::Culture)
+        {
+            return self.native_all_lane_ski_resort_jobs(g, pid, busy, blocked);
+        }
         if self.active_victory_target(g) != Some(VictoryTarget::Culture)
             || !g.players[pid]
                 .civics
