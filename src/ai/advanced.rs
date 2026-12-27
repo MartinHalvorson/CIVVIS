@@ -9772,6 +9772,11 @@ mod early_route_production;
 /// `embassy-finds-the-capital`: see `advanced/embassy_capital.rs`.
 mod embassy_capital;
 
+/// All-lane Golden and Heroic Age dedication mastery: see
+/// `advanced/golden_dedications.rs`.
+mod golden_dedications;
+#[cfg(test)]
+mod golden_dedications_tests;
 /// `racer-chart-buys-the-passage`: see
 /// `advanced/racer_chart_buys_the_passage.rs`.
 mod racer_chart_buys_the_passage;
@@ -18842,6 +18847,13 @@ impl AdvancedAi {
             let plaza_claim_commitment = committed
                 .as_ref()
                 .is_some_and(|(_, item)| self.plaza_claim_holds(g, pid, cid, plan, item));
+            // `domination-target-gets-its-breaker`: keep a claimed pre-war or
+            // wartime wall breaker ahead of same-frame `advanced_production`
+            // rescoring (before war opens, `support_unit_value` prices Rams
+            // and Towers at -10,000 and immediately evicts the claim).
+            let domination_breaker_commitment = committed.as_ref().is_some_and(|(_, item)| {
+                self.domination_breaker_claim_holds(g, pid, cid, plan, item)
+            });
             if committed.as_ref().is_some_and(|(value, _)| {
                 !self.victory_planning
                     || (value.is_finite() && *value > -1_000.0)
@@ -18877,6 +18889,7 @@ impl AdvancedAi {
                     || anti_cavalry_defense_commitment
                     || pillaged_repair_commitment
                     || plaza_claim_commitment
+                    || domination_breaker_commitment
             }) && !recovery_preemption
                 && (finish_investment
                     || science_endgame_commitment
@@ -18911,6 +18924,7 @@ impl AdvancedAi {
                     || anti_cavalry_defense_commitment
                     || pillaged_repair_commitment
                     || plaza_claim_commitment
+                    || domination_breaker_commitment
                     || preempt_margin <= 1.0
                     || economic_recovery)
             {
