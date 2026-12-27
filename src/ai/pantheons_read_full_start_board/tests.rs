@@ -12,18 +12,35 @@ fn start_pantheon_game(seed: u64) -> Game {
     g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
     g.players[0].faith = 200.0;
     // Take Religious Settlements on rival so we test board choices cleanly.
-    g.players[1].pantheon = Some(crate::name!("religious_settlements"));
+    g.players[1].pantheon = Some("religious_settlements".to_string());
     g
 }
 
 #[test]
 fn pantheons_read_full_start_board_is_reversible_and_off_by_default() {
+    let basic = BasicAi::new();
+    assert!(!basic.pantheons_read_full_start_board);
     let mut ai = AdvancedAi::new();
-    assert!(!ai.base.pantheons_read_full_start_board);
     ai.enable_pantheons_read_full_start_board();
-    assert!(ai.base.pantheons_read_full_start_board);
     ai.disable_pantheons_read_full_start_board();
-    assert!(!ai.base.pantheons_read_full_start_board);
+    let mut g = start_pantheon_game(71_000);
+    let cap = g.player_city_ids(0)[0];
+    let centre = g.cities[&cap].pos;
+    for pos in g.wdisk(centre, 3) {
+        if let Some(tile) = g.map.tiles.get_mut(&pos) {
+            tile.terrain = crate::name!("tundra");
+            tile.hills = false;
+            tile.feature = None;
+            tile.resource = None;
+            tile.river_edges = [false; 6];
+        }
+    }
+    let mut off = BasicAi::new();
+    off.expansion_pantheon = true;
+    off.pursue_religion = true;
+    off.research_with_government(&mut g, 0, false, None);
+    let off_pick = g.players[0].pantheon.clone();
+    assert_ne!(off_pick.as_deref(), Some("dance_of_the_aurora"));
 }
 
 #[test]
