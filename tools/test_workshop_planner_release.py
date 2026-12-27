@@ -29,6 +29,51 @@ class Package(unittest.TestCase):
         self.addCleanup(hook.stop)
         return hook.start()
 
+    def test_new_boards_are_discovered_and_missing_battles_fail_closed(self):
+        opening = self.folder / release.worker.FIXTURE.name
+        for event in release.EVENTS:
+            (self.folder / event.name).touch()
+        extra = self.folder / "live_mirror_next_events.jsonl"
+        extra.touch()
+        self.assertIn(extra, release.recordings(opening))
+        for case in ("war", "assault"):
+            board = self.folder / f"live_mirror_{case}_events.jsonl"
+            board.unlink()
+            with self.assertRaisesRegex(FileNotFoundError, board.name):
+                release.recordings(opening)
+            board.touch()
+
+    def test_replans_cover_a_change_of_war_status_and_a_last_city_breach(self):
+        def observations(case):
+            path = next(p for p in release.EVENTS if p.name == f"live_mirror_{case}_events.jsonl")
+            events = list(map(json.loads, path.read_bytes().splitlines()))
+            return (next(e for e in events if e["kind"] == "seat"),
+                    [e for e in events if e["kind"] == "state"])
+
+        def opponent(board):
+            return next(r for r in board["rivals"] if r["player"] == 3)
+
+        _, war = observations("war")
+        self.assertTrue(opponent(war[0])["can_declare"])
+        self.assertFalse(opponent(war[0])["at_war"])
+        self.assertEqual(war[0]["turn"], war[1]["turn"])
+        self.assertGreater(war[1]["frame"], war[0]["frame"])
+        self.assertTrue(opponent(war[1])["at_war"])
+
+        seat, attack = observations("assault")
+        self.assertFalse(seat["victories"]["religious"])
+        city, = opponent(attack[0])["cities"]
+        self.assertLess(city["damage"], city["max_damage"])
+        last = attack[-1]
+        self.assertTrue(opponent(last)["at_war"])
+        breached, = opponent(last)["cities"]
+        self.assertEqual(city["id"], breached["id"])
+        self.assertEqual(breached["damage"], breached["max_damage"])
+        self.assertEqual(breached["wall_damage"], breached["max_wall_damage"])
+        self.assertTrue(any(u["kind"] == "UNIT_POLISH_HUSSAR" and u["moves"] > 0
+                            and u["attacks_remaining"] > 0 and u["x"] == breached["x"] + 1
+                            and u["y"] == breached["y"] for u in last["units"]))
+
     def test_menu_bridge_and_deployment_must_match(self):
         sql = "( 'CivvisLineups', 'site', 'site'),('CivvisLineups', 'one', 'One')"
         roster = {"one": "One"}

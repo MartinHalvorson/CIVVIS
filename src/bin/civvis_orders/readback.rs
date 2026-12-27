@@ -29,6 +29,8 @@ pub(super) struct Readback<'a> {
 pub(super) struct Later<'a> {
     pub states: &'a [StateSnapshot],
     pub same_turn_orders: &'a [IssuedOrder],
+    /// Which frame sent each order when one target was attacked twice.
+    pub frames: &'a [PendingOrders],
     /// The person recruited stood on one of those boards.
     pub great_person: bool,
     /// The unit was fortified on one of them.

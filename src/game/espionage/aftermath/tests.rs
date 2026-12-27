@@ -132,7 +132,7 @@ fn a_broken_dam_pillages_its_valley_and_floods_nobody() {
     game.cities.get_mut(&city).unwrap().buildings.push(library);
     let warrior = game.spawn_test_unit("warrior", 1, farm);
     game.board_written();
-    let before = game.map.tiles[&farm].clone();
+    let before = game.map.tiles[&farm];
 
     let mut held = game.clone();
     held.players[1].governor_roster.insert(
