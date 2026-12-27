@@ -23565,6 +23565,9 @@ impl AdvancedAi {
                 break;
             }
             took_a_turn = true;
+            if self.base.is_waiting(g, uid) {
+                break;
+            }
         }
         UnitIntent {
             actions: g
