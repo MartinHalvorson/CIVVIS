@@ -60,6 +60,8 @@ pub(super) struct Works {
     plants: Vec<Pos>,
     /// What a point of Science or Culture is worth in Production.
     learning: f64,
+    /// Opt-in `production-first-prices-shipyards-traders-and-regions`.
+    pub(super) shipyards_traders_regions: bool,
 }
 
 impl Works {
@@ -202,6 +204,13 @@ pub(super) fn item_return(
         Item::District { district, pos } => {
             district_gain(g, pid, cid, *district, *pos, works.learning)?
         }
+        Item::Unit { unit }
+            if works.shipyards_traders_regions
+                && *unit == "trader"
+                && super::super::production_first_prices_shipyards_traders_and_regions::has_open_trade_route_slot(g, pid, cid) =>
+        {
+            (ROUTE, 0.0)
+        }
         _ => return None,
     };
     let left = g.item_remaining_cost_for_city(pid, cid, item);
@@ -234,11 +243,61 @@ fn building_gain(g: &Game, pid: usize, cid: u32, building: Name, works: &Works) 
         }
         gain += plant_gain(g, city, spec, works)?;
     } else if is(spec, building, "market") || is(spec, building, "lighthouse") {
-        gain += ROUTE;
+        let duplicate_slot = works.shipyards_traders_regions
+            && ((is(spec, building, "market")
+                && super::super::production_first_prices_shipyards_traders_and_regions::city_has_building_family(g, city, "lighthouse"))
+                || (is(spec, building, "lighthouse")
+                    && super::super::production_first_prices_shipyards_traders_and_regions::city_has_building_family(g, city, "market")));
+        if !duplicate_slot {
+            gain += ROUTE;
+        }
+    }
+    if works.shipyards_traders_regions {
+        yields.add(
+            super::super::production_first_prices_shipyards_traders_and_regions::coastal_building_extra_yields(
+                g, cid, spec,
+            ),
+        );
+        if let Some(&elec_culture) = spec.effects.get("electricity_culture") {
+            if g.players[pid].techs.contains(&Name::new("electricity")) {
+                if let Some((_, at)) = zone(g, city) {
+                    let count = works.in_reach(g, at).count() as f64;
+                    yields.culture += elec_culture * count;
+                }
+            }
+        }
     }
     gain += worth(yields, works.learning);
     if spec.amenity > 0.0 {
-        gain += cheer(g, cid, spec.amenity, works.learning);
+        if works.shipyards_traders_regions && spec.regional_range > 0 {
+            let origin =
+                super::super::production_first_prices_shipyards_traders_and_regions::building_district_pos(
+                    g, city, spec,
+                );
+            let family = spec.replaces.unwrap_or(building).as_str();
+            let powered_bonus = if g.city_is_powered(city) {
+                spec.effects.get("powered_amenity").copied().unwrap_or(0.0)
+            } else {
+                0.0
+            };
+            let total_amenity = spec.amenity + powered_bonus;
+            for &(other_cid, other_pos) in &works.cities {
+                if g.wdist(origin, other_pos) > spec.regional_range {
+                    continue;
+                }
+                let already_covered = other_cid != cid
+                    && super::super::production_first_prices_shipyards_traders_and_regions::city_has_building_family(
+                        g,
+                        &g.cities[&other_cid],
+                        family,
+                    );
+                if !already_covered {
+                    gain += cheer(g, other_cid, total_amenity, works.learning);
+                }
+            }
+        } else {
+            gain += cheer(g, cid, spec.amenity, works.learning);
+        }
     }
     if spec.housing > 0.0 && g.city_housing_headroom(city) < TIGHT_HOUSING {
         gain += spec.housing.min(3.0);

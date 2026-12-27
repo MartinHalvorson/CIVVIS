@@ -4774,6 +4774,12 @@ pub const GENES: &[Gene] = &[
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "near-home-walk-keeps-out-of-reach", field: "near_home_walk_keeps_out_of_reach", kind: Kind::OptIn, enable: AdvancedAi::enable_near_home_walk_keeps_out_of_reach, disable: AdvancedAi::disable_near_home_walk_keeps_out_of_reach },
     // ---- append: p-r ------------------------------------------------
+    // Opt-in `production-first-prices-shipyards-traders-and-regions`: price
+    // open-slot Traders, Shipyard Harbor adjacency + coast Production,
+    // Lighthouse/Seaport coast yields, and regional Amenity buildings inside
+    // `production-first`. See
+    // `advanced/production_first_prices_shipyards_traders_and_regions.rs`.
+    Gene { tag: "production-first-prices-shipyards-traders-and-regions", field: "production_first_prices_shipyards_traders_and_regions", kind: Kind::OptIn, enable: AdvancedAi::enable_production_first_prices_shipyards_traders_and_regions, disable: AdvancedAi::disable_production_first_prices_shipyards_traders_and_regions },
     // Review free production cards after the cities set their queues.
     // See `advanced/queue_production_cards.rs`.
     Gene { tag: "queue-production-cards", field: "queue_production_cards", kind: Kind::OptIn, enable: AdvancedAi::enable_queue_production_cards, disable: AdvancedAi::disable_queue_production_cards },

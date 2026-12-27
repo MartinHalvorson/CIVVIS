@@ -289,16 +289,32 @@ impl AdvancedAi {
             if !Self::production_first_city_free(g, city, plan) {
                 continue;
             }
-            if let Some(item) = Self::production_first_choice(g, pid, city, learning) {
+            let enhanced = self.production_first_prices_shipyards_traders_and_regions
+                && self.plays_planning_rules();
+            if let Some(item) =
+                Self::production_first_choice_with_options(g, pid, city, learning, enhanced)
+            {
                 let _ = g.apply(pid, &Action::Produce { city, item });
             }
         }
     }
 
     /// The build in `cid` with the shortest payback inside [`QUEUE_PAYBACK`].
+    #[cfg(test)]
     fn production_first_choice(g: &Game, pid: usize, cid: u32, learning: f64) -> Option<Item> {
+        Self::production_first_choice_with_options(g, pid, cid, learning, false)
+    }
+
+    fn production_first_choice_with_options(
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        learning: f64,
+        shipyards_traders_regions: bool,
+    ) -> Option<Item> {
         let _memo = g.query_memo();
-        let works = Works::read(g, pid, learning);
+        let mut works = Works::read(g, pid, learning);
+        works.shipyards_traders_regions = shipyards_traders_regions;
         let made = g.city_yields(cid).production;
         let limit = g.game_speed.scale(QUEUE_PAYBACK);
         g.producible_items(pid, cid)
