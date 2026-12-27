@@ -141,6 +141,41 @@ port.emit("agent_error", {message="private detail", turn=10}, "private event", 0
         self.assertEqual(subprocess.check_output(["lua5.1", "-"], input=code.encode()),
                          b"CIVVISLAB replay error 3\n")
 
+    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    def test_fault_location_keeps_only_the_known_lab_file_and_line(self):
+        live.instrument(self.home, self.lab, self.content)
+        before, _ = self.copy.read_text().split(live.TRACE)
+        code = "local seat, port = 1, {}\nAutomation = {Log=io.write}\n" + before + r"""
+for _, message in ipairs({
+    [[\private\lab name\Mods\CivvisRivals\CivvisSoloBody.lua:3847: function expected instead]],
+    [[C:\private\CivvisSoloMark.lua:54: hidden]],
+    "/private/mod/CivvisSoloBody.lua:92: secret\nCIVVISLAB replay out bad",
+    "CivvisSoloBody.lua:105: hidden",
+    "OtherCivvisSoloBody.lua:12: hidden",
+    "CivvisSoloBody.lua:12broken: hidden",
+    "CivvisSoloBody.lua:0: hidden",
+    "Private.lua:3: /path/CivvisSoloBody.lua:72: hidden",
+    "CivvisSoloBody.lua:123456789: hidden",
+    {}
+}) do port.emit("agent_error", {message=message}, "private line", 0) end
+"""
+        result = subprocess.check_output(["lua5.1", "-"], input=code.encode())
+        prefix = b"CIVVISLAB replay error 1"
+        self.assertEqual(result.splitlines(), [
+            prefix + b" CivvisSoloBody.lua:3847",
+            prefix + b" CivvisSoloMark.lua:54",
+            prefix + b" CivvisSoloBody.lua:92",
+            prefix + b" CivvisSoloBody.lua:105",
+        ] + [prefix] * 6)
+        self.log.write_bytes(record() + result)
+        with self.assertRaisesRegex(ValueError, r"controller error for seat 1 .*CivvisSoloBody\.lua:3847"):
+            live.capture(self.log, [1])
+
+    def test_malformed_fault_does_not_echo_private_log_content(self):
+        self.log.write_bytes(record() + b"CIVVISLAB replay error 1 Secret.lua:42\n")
+        with self.assertRaisesRegex(ValueError, "^malformed controller error$"):
+            live.capture(self.log, [1])
+
     def test_matched_and_mismatched_bytes(self):
         lua = live.ComparedPlanner(self.content)
         lua.digest = hashlib.sha256()
