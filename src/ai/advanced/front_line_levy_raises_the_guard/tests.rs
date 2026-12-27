@@ -40,7 +40,8 @@ fn levy_board() -> (Game, usize, usize) {
     assert!(g.players[near_cs].is_city_state());
     assert!(g.players[far_cs].is_city_state());
     g.found_city_for(near_cs, (10, 8), None);
-    g.found_city_for(far_cs, (42, 8), None);
+    // Width is 48 with cylindrical x-wrap, so x=30 is 24 hexes from x=6 in both directions.
+    g.found_city_for(far_cs, (30, 8), None);
     g.players[0].envoys.push((near_cs, 3));
     g.players[0].envoys.push((far_cs, 3));
     g.players[0].gold = 1200.0;
@@ -53,9 +54,9 @@ fn levy_board() -> (Game, usize, usize) {
 fn front_line_levy_skips_faraway_and_single_unit_city_states() {
     let (mut g, near_cs, far_cs) = levy_board();
     // Far CS has 3 strong swordsmen (high strength/cost), near CS has only 1 warrior.
-    g.spawn_unit("swordsman", far_cs, (42, 9));
-    g.spawn_unit("swordsman", far_cs, (41, 8));
-    g.spawn_unit("swordsman", far_cs, (43, 8));
+    g.spawn_unit("swordsman", far_cs, (30, 9));
+    g.spawn_unit("swordsman", far_cs, (29, 8));
+    g.spawn_unit("swordsman", far_cs, (31, 8));
     g.spawn_unit("warrior", near_cs, (10, 9));
 
     let mut ai = BasicAi::new();
