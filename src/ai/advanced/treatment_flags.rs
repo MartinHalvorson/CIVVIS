@@ -2323,6 +2323,9 @@ impl AdvancedAi {
         /// Opt-in gene `magnus-vertical-integration-seeks-cluster`; see
         /// `advanced/governor_dividends.rs`.
         magnus_vertical_integration_seeks_cluster => enable_magnus_vertical_integration_seeks_cluster, disable_magnus_vertical_integration_seeks_cluster;
+        /// Opt-in gene `regional-production-prices-full-reach`; see
+        /// `advanced/regional_production_commitments.rs`.
+        regional_production_prices_full_reach => enable_regional_production_prices_full_reach, disable_regional_production_prices_full_reach;
         /// Opt-in gene `luxury-swap-asks-2`; see
         /// `AdvancedAi::luxury_swap_asks_2`.
         luxury_swap_asks_2 => enable_luxury_swap_asks_2, disable_luxury_swap_asks_2;
