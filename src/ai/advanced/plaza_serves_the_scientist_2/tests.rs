@@ -679,8 +679,8 @@ fn domination_raises_the_plaza_is_opt_in_and_keeps_military_queues_intact() {
     off.claim_queue_for_the_plaza_tier(&mut g, 0, &plan());
     assert_eq!(head(&g, city).as_deref(), Some("builder"));
 
-    let mut legacy = AdvancedAi::legacy();
-    legacy.enable_plaza_serves_the_scientist_3();
+    let legacy = AdvancedAi::legacy();
+    assert!(!legacy.domination_raises_the_plaza);
     legacy.claim_queue_for_the_plaza_tier(&mut g, 0, &plan());
     assert_eq!(head(&g, city).as_deref(), Some("builder"));
 
