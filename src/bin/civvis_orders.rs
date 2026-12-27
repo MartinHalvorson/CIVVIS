@@ -237,6 +237,8 @@ mod repeated_orders;
 mod resource_asks;
 #[path = "civvis_orders/session.rs"]
 mod session;
+#[path = "civvis_orders/solo_passage.rs"]
+mod solo_passage;
 /// `space-person-is-worth-the-wait`: a Science seat passes on a non-space
 /// Atomic or Information era Engineer or Scientist while a space-race person
 /// of the class is still to come.
@@ -1324,10 +1326,9 @@ fn defer_governor_followups(orders: Vec<Order>) -> (Vec<Order>, usize) {
 // floor carried here. Nothing on this side prices what the rival will pay; it
 // says what CIVVIS is willing to let go and what it would have taken.
 //
-// Only SALES cross: our side resources and/or favor, theirs gold. A purchase
-// (their luxury for our gold), a Great Work, a city, a captive or Open Borders
-// is a different risk class with a different validation and stays in the
-// skipped tally, named, until it earns its own arm.
+// This arm handles resources and/or Favor for Gold. Passage is a separate
+// agreement with its own validation. Never include it in a bundle from which
+// the host can take only the available items.
 /// The verb a `sell` order carries: `RESOURCE_DYES=1,FAVOR=10` — Firaxis's own
 /// resource type names (the mirror's `strategic_resource` import is the exact
 /// inverse) with the favor block last. `None` when the offer holds anything
@@ -1389,6 +1390,26 @@ fn sale_floor(request: &civvis::game::DealItems, my_value: f64) -> Option<i32> {
         asked
     };
     Some((walk_away.ceil() as i32).max(SALE_FLOOR_MIN))
+}
+
+/// Keep the entire price of a passage the engine chose to grant. A quote
+/// with Gold on our side (including a war-eve rider), extra goods, a gift
+/// or a non-Gold counteroffer must never turn into a grant.
+fn passage_sale_floor(
+    offer: &civvis::game::DealItems,
+    request: &civvis::game::DealItems,
+    worth: f64,
+) -> Option<i32> {
+    let passage = civvis::game::DealItems {
+        open_borders: true,
+        ..Default::default()
+    };
+    if *offer != passage || !worth.is_finite() || worth < 0.0 {
+        return None;
+    }
+    let floor = sale_floor(request, worth)?;
+    let quote = (request.gold + 25.0 * request.gold_per_turn).ceil();
+    (quote > 0.0 && quote <= i32::MAX as f64).then(|| floor.max(quote as i32))
 }
 
 /// The gold-equivalent ABOVE which the host must NOT close a passage
@@ -1581,19 +1602,19 @@ fn border_buy_exploration_targets(
             continue;
         }
         let border = civvis::hex::offset_to_axial(x, y);
-        if !border_leads_to_fog(snapshot, game, border) {
+        let can_reach = |uid: &&u32| {
+            game.wdist(game.units[*uid].pos, border) <= BORDER_BUY_EXPLORER_APPROACH
+                && game.unit_can_traverse(**uid, border)
+        };
+        let mut near = explorers.iter().filter(can_reach).peekable();
+        // Most borders have no explorer near them, and looking for fog around
+        // one reads every tile of a disk.
+        if near.peek().is_none() || !border_leads_to_fog(snapshot, game, border) {
             continue;
         }
-        for uid in &explorers {
-            let unit = &game.units[uid];
-            if game.wdist(unit.pos, border) <= BORDER_BUY_EXPLORER_APPROACH
-                && game.unit_can_traverse(*uid, border)
-            {
-                let (eyes, frontier) = targets.entry(seat).or_default();
-                eyes.insert(*uid);
-                frontier.insert(border);
-            }
-        }
+        let (eyes, frontier) = targets.entry(seat).or_default();
+        eyes.extend(near);
+        frontier.insert(border);
     }
     targets
         .into_iter()
@@ -2205,6 +2226,44 @@ fn amenity_deficit(state: &civvis::mirror::StateSnapshot) -> f64 {
         .filter_map(|city| city.amenity_ledger())
         .map(|(amenities, needed)| (needed - amenities).max(0.0))
         .sum()
+}
+
+/// Keep an engine purchase inside the same treasury and income reserves
+/// as our other asks. The engine values Gold per turn at 25 times the
+/// payment, but Civ VI takes whole numbers. Pay the fractional part up
+/// front, rounding down. Never raise the total bid or promise extra income.
+fn luxury_bid(
+    state: &civvis::mirror::StateSnapshot,
+    offer: &civvis::game::DealItems,
+) -> Option<(i32, i32, i32)> {
+    let cash = offer.gold;
+    let gpt = offer.gold_per_turn;
+    let price = cash + 25.0 * gpt;
+    if *offer
+        != (civvis::game::DealItems {
+            gold: cash,
+            gold_per_turn: gpt,
+            ..Default::default()
+        })
+        || !(1.0..=f64::from(LUXURY_BUY_CEILING_MAX)).contains(&price)
+        || cash < 0.0
+        || cash.fract() != 0.0
+        || gpt < 0.0
+    {
+        return None;
+    }
+    let gpt = gpt.floor();
+    let cash = price.floor() - 25.0 * gpt;
+    if state.gold < LUXURY_BUY_GOLD_RESERVE + (cash + gpt) as i64 {
+        return None;
+    }
+    if gpt > 0.0 {
+        let income = state.gold_per_turn?;
+        if !income.is_finite() || income - gpt < LUXURY_BUY_INCOME_FLOOR {
+            return None;
+        }
+    }
+    Some((price as i32, cash as i32, gpt as i32))
 }
 
 /// Why no luxury-purchase order was appended this turn, for the note; `None`
@@ -3514,23 +3573,54 @@ fn prepare_favor_market(state: &mirror::StateSnapshot, orders: &mut [Order]) -> 
 /// DiplomacyManager.csv), no war happened, and the refusal cooldown held the
 /// campaign at peace with the rival it was countering. Returns how many
 /// offers were dropped.
-fn drop_deals_beside_war_or_peace(orders: &mut Vec<Order>) -> usize {
-    let contested: std::collections::BTreeSet<i64> = orders
-        .iter()
-        .filter(|order| matches!(order.kind, "war" | "peace"))
-        .filter_map(|order| order.subject)
-        .collect();
+fn drop_deals_beside_war_or_peace(orders: &mut Vec<Order>, state: &mirror::StateSnapshot) -> usize {
+    let mut contested = std::collections::BTreeMap::new();
+    for order in orders.iter().filter(|o| matches!(o.kind, "war" | "peace")) {
+        if let Some(target) = order.subject {
+            *contested.entry(target).or_insert(false) |= order.kind == "war";
+        }
+    }
     if contested.is_empty() {
         return 0;
     }
     let before = orders.len();
     orders.retain(|order| {
-        !(matches!(order.kind, "sell" | "buy" | "alliance")
-            && order
-                .subject
-                .is_some_and(|subject| contested.contains(&subject)))
+        let Some((target, war)) = order.subject.and_then(|id| contested.get_key_value(&id)) else {
+            return true;
+        };
+        match order.kind {
+            "sell" | "buy" | "alliance" => false,
+            "deal" => match order.verb.as_deref().and_then(|v| v.split(';').next()) {
+                Some("PROPOSE") => false,
+                Some("ACCEPT" | "COUNTER") if *war => !solo_peer_offer(state, *target, order),
+                _ => true,
+            },
+            _ => true,
+        }
     });
     before - orders.len()
+}
+
+/// A Solo computer rival's offer waits in CivvisSoloMail for three turns
+/// without a session. Withhold a positive reply on declaring war only for
+/// that exact offer. A real pending deal can hold End Turn, and an acceptance
+/// during a peace negotiation may be the peace we are asking for.
+fn solo_peer_offer(state: &mirror::StateSnapshot, target: i64, order: &Order) -> bool {
+    let Some((id, _)) = order.pos else {
+        return false;
+    };
+    state.seat.computer
+        && state
+            .deals
+            .as_ref()
+            .and_then(civvis::trade_decider::board::DealBoard::from_json)
+            .is_some_and(|board| {
+                board.incoming.iter().any(|offer| {
+                    offer.from_kind == "civvis"
+                        && offer.from as i64 == target
+                        && offer.id == i64::from(id)
+                })
+            })
 }
 
 /// Keep a batch's first alliance ask as its only deal session: every other

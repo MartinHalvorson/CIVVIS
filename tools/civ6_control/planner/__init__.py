@@ -42,11 +42,14 @@ v11 q6 q5 v12 v13 v14 t0 q7 s2 v15 v16 q8 v17 v18""".split()
 _REGISTERS = {prefix + str(n): prefix + suffix
               for prefix in "qstvw" for n, suffix in enumerate(ascii_letters, 10)}
 _REGISTERS.update(zip(_FREQUENT, "loqstuvw_ijkCEHIKQRSTUVXYZabcdefg", strict=True))
-# Lua 5.1 folds these two powers exactly when it compiles the page. Leave
+# Lua 5.1 folds these powers exactly when it compiles the page. Leave
 # decimal fractions and the base of any other exponentiation alone.
-_SHORT = _CALLS | _REGISTERS | {"2147483648": "2^31", "4294967296": "2^32"}
-_TOKEN = re.compile(r"\b(?:[MN]\.\w+\(|[qstvw]\d+\b|(?<!\.)(?:2147483648|4294967296)\b(?!\.|\s*\^))")
+_POWERS = {str(1 << n): f"2^{n}" for n in (16, 24, 31, 32)}
+_SHORT = _CALLS | _REGISTERS | _POWERS
+_TOKEN = re.compile(r"\b(?:[MN]\.\w+\(|[qstvw]\d+\b|(?<!\.)(?:" + "|".join(_POWERS) + r")\b(?!\.|\s*\^))")
 _ASSIGN = re.compile(r"""(?m)^([a-zA-Z_][\w.\[\]+*/%-]*=)(\([^\n"']+\))$""")
+_WORD_SLOT = re.compile(r"m\[\(([qstuvw]\d+|r\[\d+\])\+(\d+)\)/4\]")
+_OPERAND = re.compile(r"(?<=[,(])\(([\w\[\]+*/%^-]+)\)(?=[,)])")
 BIND += f"local {','.join(_ALIASES)}={','.join(_HELPERS)}\n"
 
 # Lua reads up to three decimal digits after a backslash. Only pad a numeric
@@ -75,20 +78,42 @@ _PACK = {block: b"~" + bytes([c]) for block, c in zip(_BLOCKS, range(33, 127), s
 def _image(m: Module):
     """Expand the packed strings once while loading the pages. Every seat uses the same image."""
     ready = False
+    # The engine has thousands of little segments. Keep each batch in write
+    # order, starting at an absolute byte address followed by signed deltas.
+    # Bound both the constructor and the size of the fragment on a Lua page.
+    batch = []
+    previous = size = 0
     for pos, data in m.data:
         for i in range(0, len(data), 8192):
             piece = data[i:i+8192]
             packed = _RUN.sub(lambda match: _PACK[match[0]], piece)
-            if len(packed) >= len(piece):
+            plain = len(packed) >= len(piece)
+            if batch and (plain or len(batch) >= 256 or size >= MAX_SOURCE // 4):
+                yield "M.packed{" + ",".join(batch) + "}\n"
+                batch.clear()
+                previous = size = 0
+            if plain:
                 yield f'M.init({pos+i},"{_literal(piece)}")\n'
                 continue
             if not ready:
                 entries = ",".join(f'["{_literal(code[1:])}"]="{_literal(block)}"'
                                    for block, code in _PACK.items())
-                yield (f"do\nlocal runs={{{entries}}}\n"
-                       'function M.packed(a,s) M.init(a,(s:gsub("~(.)",runs))) end\nend\n')
+                yield (f"do\nlocal runs={{{entries}}}\n" + """function M.packed(parts)
+    local a=0
+    for i=1,#parts,2 do
+        a=a+parts[i]
+        M.init(a,(parts[i+1]:gsub("~(.)",runs)))
+    end
+end
+end
+""")
                 ready = True
-            yield f'M.packed({pos+i},"{_literal(packed)}")\n'
+            entry = f'{pos+i-previous},"{_literal(packed)}"'
+            batch.append(entry)
+            size += len(entry) + 1
+            previous = pos + i
+    if batch:
+        yield "M.packed{" + ",".join(batch) + "}\n"
 
 
 # Functions with a hand-written form in Natives.lua, by the end of the symbol
@@ -129,16 +154,42 @@ def _ungroup(match: re.Match[str]) -> str:
     return match[0]
 
 
+def _word_slot(match: re.Match[str]) -> str:
+    # Both the wasm32 address and its immediate offset are whole bytes.
+    # Division by four is exact even if their sum goes past the memory.
+    register, offset = match.groups()
+    words, tail = divmod(int(offset), 4)
+    return match[0] if tail else f"m[{register}/4+{words}]"
+
+
 def _shorten(code: str) -> str:
+    code = _WORD_SLOT.sub(_word_slot, code)
     code = _TOKEN.sub(lambda match: _SHORT.get(match[0], match[0]), code)
+    # A complete arithmetic argument is already delimited. Keep grouping
+    # around calls and varargs, which may yield multiple results.
+    code = _OPERAND.sub(r"\1", code)
     return _ASSIGN.sub(_ungroup, code)
+
+
+def _links(m: Module):
+    """One compact run of function and signature numbers per contiguous span."""
+    run = []
+    start = 0
+    for slot, index in sorted(m.table.items()):
+        # Bound each constructor independently of the number of table entries.
+        if run and (slot != start + len(run) or len(run) >= 1024):
+            yield f"D.link({start},{{{','.join(run)}}})\n"
+            run.clear()
+        if not run:
+            start = slot
+        run.append(f"{index},{m.type_ids[m.signatures[index]]}")
+    if run:
+        yield f"D.link({start},{{{','.join(run)}}})\n"
 
 
 def _chunks(m: Module):
     own = natives(m)
     yield from _image(m)
-    for i, j in m.table.items():
-        yield f"D.targets[{i}]={j}\nD.signatures[{i}]={m.type_ids[m.signatures[j]]}\n"
     # Rust emits many identical helpers. A body refers to functions by
     # absolute index and receives the seat's memory as its first argument.
     # Share its Lua closure while retaining every index for indirect calls.
@@ -162,6 +213,8 @@ def _chunks(m: Module):
             raise ValueError(f"planner function {i} failed to compile: {exc}") from exc
         if i in own:
             yield f"F[{i}]=D.X.{own[i]}(F[{i}])\n"
+    # Finalize aliases and native wrappers before resolving any indirect call.
+    yield from _links(m)
 
 
 def _pages(m: Module):
@@ -208,7 +261,13 @@ end
 {(HERE / "Memory.lua").read_text(encoding="utf-8")}
 {(HERE / "Runtime.lua").read_text(encoding="utf-8")}
 {(HERE / "Natives.lua").read_text(encoding="utf-8")}
-CivvisPlannerImage={{F=F,J=J,L=L,M=M,N=N,P=P,W=W,O=O,X=X,targets=targets,signatures=signatures,pages=0}}
+CivvisPlannerImage={{F=F,J=J,L=L,M=M,N=N,P=P,W=W,O=O,X=X,pages=0}}
+function CivvisPlannerImage.link(slot,entries)
+    for k=1,#entries,2 do
+        targets[slot],signatures[slot]=F[entries[k]],entries[k+1]
+        slot=slot+1
+    end
+end
 {includes}
 local loaded=CivvisPlannerImage.pages
 CivvisPlannerImage=nil

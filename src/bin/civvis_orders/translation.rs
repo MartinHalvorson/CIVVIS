@@ -15,7 +15,7 @@ use civvis::mirror::{self, LiveMirror, StateCity, StateSnapshot, StateUnit};
 use civvis::{hex, Pos};
 use std::collections::BTreeMap;
 
-use super::{border_buy_ceiling, own_unit, sale_floor, sale_verb, Order};
+use super::{border_buy_ceiling, own_unit, passage_sale_floor, sale_floor, sale_verb, Order};
 
 #[path = "translation/names.rs"]
 mod names;
@@ -317,6 +317,19 @@ pub(crate) fn translate_with_pos(
         Action::SendEnvoy { player } => bridge.minor("envoy", *player, "GIVE_INFLUENCE_TOKEN"),
         // The mod pays the host's own price, or refuses.
         Action::LevyMilitary { player } => bridge.minor("levy", *player, "LEVY_MILITARY"),
+        // Only the host's current, unblocked offer for our own civilization
+        // crosses. Calling a hostile Emergency can put its members at war.
+        Action::CallSpecialSession { request } => {
+            let cost = civvis::game::SPECIAL_SESSION_FAVOR;
+            if *request != mirror::HOST_AID_REQUEST
+                || state.frame != 0
+                || state.request_aid_cost != Some(cost)
+                || !state.favor.is_some_and(|f| f.is_finite() && f >= cost)
+            {
+                return None;
+            }
+            seat("request_aid", "WC_EMERGENCY_REQUEST_AID")
+        }
 
         // ---- not sent
         //
@@ -329,7 +342,6 @@ pub(crate) fn translate_with_pos(
         Action::AcceptDeal { .. }
         | Action::RejectDeal { .. }
         | Action::CongressVote { .. }
-        | Action::CallSpecialSession { .. }
         | Action::EndTurn
         | Action::AssignGovernor { .. }
         // The caller folds every policy change into one order for the deck.
@@ -517,21 +529,25 @@ impl Bridge<'_> {
         (!busy_walk).then_some(order)
     }
 
-    /// A Builder with a charge left, and the host's record of the city it would
-    /// give the charge to.
-    fn builder_and_city(&self, unit: u32, city: u32) -> Option<(&StateUnit, &StateCity)> {
+    /// Only spend a charge observed by the host. A simulated arrival or
+    /// newly purchased unit must wait for the next board.
+    fn contributor_and_city(&self, unit: u32, city: u32) -> Option<(&StateUnit, &StateCity)> {
         let actor = own_unit(self.state, *self.mirror.civ6_of.get(&unit)?)?;
+        if actor.build_charges? <= 0 {
+            return None;
+        }
         let city = host_city_id(self.mirror, city)?;
         let city = self.state.cities.iter().find(|host| host.id == city)?;
-        let able =
-            actor.kind == "UNIT_BUILDER" && actor.build_charges.is_some_and(|charges| charges > 0);
-        able.then_some((actor, city))
+        Some((actor, city))
     }
 
     /// The Royal Society's `PROJECT_PRODUCTION` acts where the Builder stands and
     /// takes no parameter; the plot crosses for the mod to check.
     fn contribute_project(&self, unit: u32, city: u32) -> Option<Order> {
-        let (actor, city) = self.builder_and_city(unit, city)?;
+        let (actor, city) = self.contributor_and_city(unit, city)?;
+        if actor.kind != "UNIT_BUILDER" {
+            return None;
+        }
         let here = (actor.x, actor.y);
         let runs = city.producing.as_deref()?.starts_with("PROJECT_");
         let on_district = city
@@ -544,16 +560,54 @@ impl Bridge<'_> {
         self.unit(unit, "CONTRIBUTE_PROJECT", Some(here))
     }
 
-    /// The Aztecs' `DISTRICT_PRODUCTION`, sent only from the foundation itself.
-    fn contribute_district(&self, unit: u32, city: u32) -> Option<Order> {
-        let (actor, city) = self.builder_and_city(unit, city)?;
+    /// Gathering Storm lists Engineer targets in District_BuildChargeProductions
+    /// and Building_BuildChargeProductions. The barrier and Qin's early Wonders
+    /// each have their own command. A repair can share a new build's location.
+    fn contribute_district(&self, unit: u32, cid: u32) -> Option<Order> {
+        // The plan may already have changed the queue and moved from an
+        // eligible plot to another. Require a fresh observation after movement
+        // so the old site cannot spend a charge meant for the new one.
+        if self.running_pos.contains_key(&unit) {
+            return None;
+        }
+        let (actor, city) = self.contributor_and_city(unit, cid)?;
+        if actor.moves <= 0.0 {
+            return None;
+        }
         let here = (actor.x, actor.y);
         let head = city.producing.as_deref()?;
+        match actor.kind.as_str() {
+            "UNIT_BUILDER" if self.state.seat.civ == "CIVILIZATION_AZTEC" => {}
+            "UNIT_BUILDER" if self.state.seat.leader == "LEADER_QIN" => {
+                let game = &self.mirror.game;
+                let site = game.first_emperor_site(MIRRORED_SEAT, cid)?;
+                let item = game.cities[&cid].queue.first()?;
+                if here != plot(site)
+                    || here == (city.x, city.y)
+                    || civ6_build_name(item).as_deref() != Some(head)
+                    || city.wonders.iter().any(|w| w.kind == head)
+                {
+                    return None;
+                }
+                return self.unit(unit, "CONTRIBUTE_WONDER", Some(here));
+            }
+            "UNIT_MILITARY_ENGINEER" => match head {
+                "BUILDING_FLOOD_BARRIER" => {
+                    if here != (city.x, city.y) || city.buildings.iter().any(|b| b == head) {
+                        return None;
+                    }
+                    return self.unit(unit, "CONTRIBUTE_BUILDING", Some(here));
+                }
+                "DISTRICT_AQUEDUCT" | "DISTRICT_BATH" | "DISTRICT_CANAL" | "DISTRICT_DAM" => {}
+                _ => return None,
+            },
+            _ => return None,
+        }
         let on_foundation = city
             .districts
             .iter()
             .any(|d| d.kind == head && !d.complete && !d.pillaged && (d.x, d.y) == here);
-        if self.state.seat.civ != "CIVILIZATION_AZTEC" || actor.moves <= 0.0 || !on_foundation {
+        if !on_foundation {
             return None;
         }
         self.unit(unit, "CONTRIBUTE_DISTRICT", Some(here))
@@ -613,12 +667,38 @@ impl Bridge<'_> {
         self.city("wmd_strike", city, verb, Some(plot(target)))
     }
 
-    /// A sale for the rival's gold, with the least we take in `x`, or the purchase
-    /// of Open Borders, with the most we pay. See [`sale_verb`] and
-    /// [`border_buy_ceiling`]; nothing else in a `Trade` crosses.
+    /// A sale for the rival's gold, with the least we take in `x`, or a purchase
+    /// of passage or one luxury, with the most we pay. A grant goes in the opposite
+    /// direction from the passage we buy, even if both sides can already trade.
     fn trade(&self, player: usize, offer: &DealItems, request: &DealItems) -> Option<Order> {
         let game = &self.mirror.game;
         let rival = || host_player_target(self.mirror, self.state, player);
+        if !request.resources.is_empty() {
+            return self.luxury_purchase(player, offer, request);
+        }
+        if offer.open_borders {
+            let target = mirror::host_rival_for_seat(
+                self.state,
+                player,
+                mirror::modeled_major_player_count(game),
+            )?;
+            if target.at_war
+                || target.person == Some(true)
+                || target.open_borders_granted != Some(false)
+            {
+                return None;
+            }
+            let worth = game
+                .trade_utilities(MIRRORED_SEAT, player, offer, request)
+                .0;
+            let floor = passage_sale_floor(offer, request, worth)?;
+            return order(
+                "sell",
+                Some(target.player as i64),
+                "OPEN_BORDERS",
+                Some((floor, 0)),
+            );
+        }
         if let Some(goods) = sale_verb(offer) {
             let worth = game
                 .trade_utilities(MIRRORED_SEAT, player, offer, request)
@@ -629,6 +709,63 @@ impl Bridge<'_> {
         let worth = game.passage_gold_value(MIRRORED_SEAT);
         let ceiling = border_buy_ceiling(offer, request, worth)?;
         order("buy", rival(), "OPEN_BORDERS", Some((ceiling, 0)))
+    }
+
+    /// The engine has already chosen a seller, a copy and a price. A generic
+    /// luxury ask could substitute a different resource or commit future income.
+    fn luxury_purchase(
+        &self,
+        player: usize,
+        offer: &DealItems,
+        request: &DealItems,
+    ) -> Option<Order> {
+        let game = &self.mirror.game;
+        let (resource, &copies) = request.resources.first_key_value()?;
+        if copies != 1
+            || request.resources.len() != 1
+            || game.rules.resources.get(resource)?.class != "luxury"
+            || *request
+                != (DealItems {
+                    resources: request.resources.clone(),
+                    ..Default::default()
+                })
+        {
+            return None;
+        }
+        let target = mirror::host_rival_for_seat(
+            self.state,
+            player,
+            mirror::modeled_major_player_count(game),
+        )?;
+        let name = format!("RESOURCE_{}", resource.to_ascii_uppercase());
+        if target.at_war
+            || target.person == Some(true)
+            || target.luxury_asks_unpriced
+            || !target.tradeable_luxuries.as_ref()?.contains(&name)
+            || self
+                .state
+                .luxury_counts
+                .as_ref()?
+                .get(&name)
+                .copied()
+                .unwrap_or(0.0)
+                != 0.0
+        {
+            return None;
+        }
+        let (ceiling, cash, gpt) = super::luxury_bid(self.state, offer)?;
+        let gain = game
+            .trade_utilities(MIRRORED_SEAT, player, offer, request)
+            .0;
+        if !gain.is_finite() || gain <= 0.25 {
+            return None;
+        }
+        order(
+            "buy",
+            Some(target.player as i64),
+            format!("{name};GPT_CAP={gpt}"),
+            Some((ceiling, cash)),
+        )
     }
 }
 

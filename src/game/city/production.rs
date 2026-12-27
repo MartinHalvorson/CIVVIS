@@ -41,7 +41,8 @@ impl Game {
     pub fn item_cost(&self, item: &Item) -> f64 {
         // `AdjustForGameSpeed` hands back a whole number, cut off: a Granary
         // is 32 at Online and a Workshop 97.
-        self.game_speed.scale(self.base_item_cost(item)).floor()
+        let price = self.game_speed.scale(self.base_item_cost(item)).floor();
+        self.price_after_a_late_start(item, price)
     }
 
     /// What repairing something of this price takes. The game puts it on the menu at
@@ -51,7 +52,7 @@ impl Game {
         price - (price * 0.75).floor()
     }
 
-    pub(in crate::game) fn base_item_cost(&self, item: &Item) -> f64 {
+    pub(crate) fn base_item_cost(&self, item: &Item) -> f64 {
         match item {
             Item::Formation { unit, formation } => {
                 // UNIT_CORPS_COST_MODIFIER 1.5 and UNIT_ARMY_COST_MODIFIER 2.0.
@@ -156,7 +157,7 @@ impl Game {
                 // `GameOptions::ai_space_project_cost_pct`: 1 unless set.
                 let standard = standard * self.space_project_cost_scale(pid, project.as_str());
                 let maximum = self.rules.projects[project].cost_progression_max_pct;
-                if maximum <= 0.0 {
+                let price = if maximum <= 0.0 {
                     self.game_speed.scale(standard).floor()
                 } else {
                     // GAME_PROGRESS linearly interpolates from the base to
@@ -164,7 +165,8 @@ impl Game {
                     let percent = self.game_progress_percent(pid);
                     let progressed = standard * (100.0 + (maximum / 100.0 - 1.0) * percent) / 100.0;
                     self.game_speed.scale(progressed).floor()
-                }
+                };
+                self.price_after_a_late_start(item, price)
             }
             _ => self.item_cost(item),
         }
@@ -236,10 +238,8 @@ impl Game {
             }
         }
         if let Item::District { district, .. } = item {
-            return self
-                .game_speed
-                .scale(self.district_cost_for_placement(pid, district))
-                .floor();
+            let price = self.district_cost_for_placement(pid, district);
+            return self.price_after_a_late_start(item, self.game_speed.scale(price).floor());
         }
         // Nothing was ever paid for a City Center, so its repair is the whole
         // price of one: 27 on Online, on all 392 logged offers.
@@ -302,7 +302,8 @@ impl Game {
             };
             if per_lowland > 0.0 {
                 let units = self.flood_barrier_units(&self.cities[&cid]).max(1.0);
-                return self.game_speed.scale(per_lowland * units).floor();
+                let price = self.game_speed.scale(per_lowland * units).floor();
+                return self.price_after_a_late_start(item, price);
             }
         }
         let mut cost = match item {
@@ -460,7 +461,8 @@ impl Game {
     }
 
     /// Whether a pillage leaves `item` what it needs in `city`: the district it is
-    /// built, run or placed beside, and the buildings it stands on.
+    /// built, run or placed beside, and the buildings it stands on. A one-off project
+    /// another city has finished has nothing left to do either.
     fn order_survives_the_pillage(&self, city: &City, item: &Item) -> bool {
         let stands = |needed: &Name| self.city_has_whole_building(city, *needed);
         let has = |all: &[Name], any: &[Name]| {
@@ -490,7 +492,10 @@ impl Game {
                     && has(spec.requires_building.as_slice(), &[])
             }
             Item::Project { project } => {
-                self.project_has_active_district(city, &self.rules.projects[project])
+                let spec = &self.rules.projects[project];
+                let done = &self.players[city.owner].science_projects;
+                self.project_has_active_district(city, spec)
+                    && (spec.repeatable || !done.contains(project.as_str()))
             }
             _ => true,
         }
@@ -1164,6 +1169,11 @@ impl Game {
         }
     }
 
+    /// [`Menu::units_but_for_resources`].
+    pub(in crate::game) fn units_a_city_could_train(&self, pid: usize, cid: u32) -> Vec<Name> {
+        Menu::of(self, pid, cid).units_but_for_resources()
+    }
+
     /// The wall the city could build now: none while the one it has is damaged. Each tier
     /// stands on the one below it, so there is never a choice of two.
     pub(crate) fn next_wall(&self, pid: usize, cid: u32) -> Option<Item> {
@@ -1187,6 +1197,11 @@ impl Game {
         refund: f64,
     ) -> bool {
         Menu::of(self, pid, cid).may_take_over(unit, refund)
+    }
+
+    /// Whether the city may run `project` as soon as the city now at work on it stops.
+    pub(crate) fn could_run_in_its_place(&self, pid: usize, cid: u32, project: Name) -> bool {
+        Menu::of(self, pid, cid).could_run_in_its_place(project)
     }
 
     /// The `Item::Repair`s of [`Game::producible_items`], in its order,

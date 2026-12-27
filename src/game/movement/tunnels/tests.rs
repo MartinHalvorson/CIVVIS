@@ -214,6 +214,23 @@ fn a_trip_ends_where_a_step_could() {
     assert!(reaches(&g, there) && !reaches(&g, past));
 }
 
+/// The host asks who owns the tile a unit comes out on, not whose mountain it was.
+#[test]
+fn closed_borders_do_not_close_a_tunnel() {
+    let (mut g, warrior, _, there) = at_the_north_hole("warrior");
+    let theirs = g.place_city(1, (12, 9), None);
+    g.players[1].civics.insert(crate::name!("early_empire"));
+    let claim = |g: &mut Game, pos: Pos| {
+        g.map.tiles.get_mut(&pos).unwrap().owner_city = Some(theirs);
+        g.board_written();
+    };
+    claim(&mut g, NORTH);
+    claim(&mut g, SOUTH);
+    assert!(g.can_move(warrior, there));
+    claim(&mut g, there);
+    assert!(!g.can_move(warrior, there));
+}
+
 #[test]
 fn ships_and_embarked_units_do_not_go_through() {
     let (mut g, horse, here, there) = at_the_north_hole("horseman");
@@ -259,4 +276,37 @@ fn a_tunnel_nobody_is_near_changes_no_flood() {
         assert!(g.tunnels().is_some());
         assert_eq!(floods(&g), before, "seed {seed}");
     }
+}
+
+/// Nor does it change a road: the search looks as far ahead as without one.
+#[test]
+fn a_tunnel_nobody_is_near_changes_no_road() {
+    let mut roads_seen = 0;
+    for seed in 0..6 {
+        let mut g = Game::new_full(3, 40, 24, 7_500 + seed, 40, 2, false);
+        let uids: Vec<u32> = g.units.keys().copied().collect();
+        let roads = |g: &Game| -> Vec<Vec<(Pos, u32)>> {
+            let mut roads = Vec::new();
+            for &uid in &uids {
+                let here = g.units[&uid].pos;
+                for to in g.map.disk(here, 3) {
+                    roads.extend(g.route_preview(uid, to));
+                }
+            }
+            roads
+        };
+        assert!(g.tunnels().is_none());
+        let before = roads(&g);
+        let far = |pos: &Pos| uids.iter().all(|uid| g.wdist(g.units[uid].pos, *pos) > 9);
+        let Some(hole) = g.map.tiles.keys().copied().find(far) else {
+            continue;
+        };
+        let tile = g.map.tiles.get_mut(&hole).unwrap();
+        (tile.terrain, tile.feature) = (crate::name!("mountain"), None);
+        tile.improvement = Some(crate::name!("mountain_tunnel"));
+        assert!(g.tunnels().is_some());
+        assert_eq!(roads(&g), before, "seed {seed}");
+        roads_seen += before.len();
+    }
+    assert!(roads_seen > 200, "{roads_seen}");
 }

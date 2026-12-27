@@ -1071,40 +1071,49 @@ impl Game {
                 .is_some_and(|spec| self.shipped_occurrences(spec).iter().any(|row| *row > 0.0))
     }
 
-    /// One cone wakes, or one falls asleep. The game rolls once a turn, and
-    /// each volcano of the map stirs about twice a game: while fewer than
-    /// `RealismSettings.PercentVolcanoesActive` of them are awake the next one
-    /// a civilization has seen wakes, and above that share one goes back to
-    /// sleep. Read off six games' own rolls (2026-12-24). They now and then
-    /// double the odds of a waking, for a reason those games do not show.
+    /// One cone wakes, or one falls asleep. The game rolls once a turn (its
+    /// library, `6454d0`), and each cone of the map stirs about twice a game:
+    /// below `RealismSettings.PercentVolcanoesActive` the next one a
+    /// civilization has seen wakes, and from there on one goes back to sleep.
+    ///
+    /// The percentage counts the volcanic Natural Wonders, which never sleep.
+    /// A world far behind it catches up: the odds of a waking are doubled once
+    /// the missing percent, times the cones seen, come to 200, and so on.
     fn stir_volcanoes(&mut self) {
-        let volcanoes: Vec<Pos> = self
-            .map
-            .tiles
-            .iter()
-            .filter(|(_, tile)| self.rules.is_volcano(tile))
-            .map(|(position, _)| *position)
-            .collect();
-        if volcanoes.is_empty() {
+        let mut wonders = BTreeSet::new();
+        let mut cones = Vec::new();
+        for (position, tile) in self.map.tiles.iter() {
+            if !self.rules.is_volcano(tile) {
+                continue;
+            }
+            match tile.feature {
+                Some(feature) if self.rules.features[&feature].natural_wonder => {
+                    wonders.insert(feature);
+                }
+                _ => cones.push(*position),
+            }
+        }
+        if cones.is_empty() {
             return;
         }
         let awake = &self.disaster_sites.awake;
-        let share = ACTIVE_VOLCANO_SHARE[self.disaster_intensity() as usize];
-        let falls_asleep = awake.len() as f64 > share * volcanoes.len() as f64;
+        let percent = 100 * (awake.len() + wonders.len()) / (cones.len() + wonders.len());
+        let wanted = ACTIVE_VOLCANO_PERCENT[self.disaster_intensity() as usize];
+        let falls_asleep = percent >= wanted;
+        let mut odds = self.max_turns as usize / 2 / cones.len();
         let candidates: Vec<Pos> = if falls_asleep {
             awake.iter().copied().collect()
         } else {
-            volcanoes
-                .iter()
-                .copied()
-                .filter(|position| {
-                    !self.volcano_active(*position) && self.seen_by_a_major(*position)
-                })
-                .collect()
+            cones.retain(|position| self.seen_by_a_major(*position));
+            let behind = (wanted - percent) * cones.len();
+            if behind >= 200 {
+                odds /= behind / 100;
+            }
+            cones.retain(|position| !awake.contains(position));
+            cones
         };
-        let odds = (self.max_turns as usize / 2 / volcanoes.len()).max(1);
         let mut rng = self.disaster_rng("volcanoes", 0);
-        if candidates.is_empty() || rng.below(odds) != 0 {
+        if candidates.is_empty() || rng.below(odds.max(1)) != 0 {
             return;
         }
         let chosen = candidates[rng.below(candidates.len())];
@@ -1648,6 +1657,24 @@ impl Game {
         }
     }
 
+    /// The rows a storm strikes by on `turn`. On its last one every chance is
+    /// half what it was, of harm and of fertility alike (library, `57ba70`).
+    fn storm_rows(&self, storm: &Storm, turn: u32) -> Option<DisasterSpec> {
+        let spec = self.rules.disasters.get(&storm.kind)?;
+        Some(if storm.ends <= turn + 1 {
+            spec.on_a_storms_last_turn()
+        } else {
+            spec.clone()
+        })
+    }
+
+    /// The HP a land unit expects to lose if this storm strikes it next turn.
+    pub(crate) fn storm_damage_next_turn(&self, storm: &Storm) -> f64 {
+        self.storm_rows(storm, self.turn + 1).map_or(0.0, |spec| {
+            spec.damage(storm.severity).expected_land_damage()
+        })
+    }
+
     /// Drive every live storm on and dissipate the ones whose three turns are
     /// up.
     fn advance_storms(&mut self) {
@@ -1664,7 +1691,7 @@ impl Game {
         let mut storms = std::mem::take(&mut self.storms);
         storms.retain(|storm| storm.ends > self.turn);
         for storm in &mut storms {
-            let Some(spec) = self.rules.disasters.get(&storm.kind).cloned() else {
+            let Some(spec) = self.storm_rows(storm, self.turn) else {
                 continue;
             };
             self.drive_storm(storm, &spec);

@@ -116,10 +116,8 @@ formation multiplier instead of after).
 
 What is genuinely DLL-side and not transcribed: the shipped AI's own
 decision-making, and the `AiLists`/`TreeData` plumbing that gates it by
-difficulty. Five shipped Rise & Fall Loyalty difficulty rows are known and
-simply not carried yet (`FREE_CITY_INFLUENCE`, the two `DARK_AGE_CITIES_LOST_*`
-rows, and the two `*_DIFFICULTY_HUMAN_MARTIAL_LAW` rows) — wiring, not
-mechanism.
+difficulty. Three difficulty rows that look like a gap are none (`FREE_CITY_INFLUENCE`
+and the two `DARK_AGE_CITIES_LOST_*` rows): they belong to the Dramatic Ages mode.
 
 > ⚠ A Deity result here is still a statement about **CIVVIS' Deity** until the
 > real game is played at that rung — but now because CIVVIS' *opponent* is not
@@ -168,9 +166,8 @@ the twelvefold gap is **structural** — a native empire has no route to 20 and 
 treatment can give it one. Two things have changed since that was written:
 
 - **Six of the seven competitions were already modelled** (#2169, #2171, #2173,
-  #2177, #2181, #2184); #2379 added the seventh (Nobel Peace Prize — gated on
-  `TRAIT_CIVILIZATION_NOBEL_PRIZE`, which only Sweden has, so **a game without
-  Sweden never sees one**).
+  #2177, #2181, #2184); #2379 added the seventh, the Nobel Peace Prize, which has
+  since gone again: the game never calls one (`docs/FIDELITY.md`).
 - **A native empire already reaches 20 without any of them.** Over 150 paired
   seeds at the standard shape with competitions **off**: the leading empire's
   DVP is **median 13, max 21**, and **3 of 150 games crossed 20**. Turning all

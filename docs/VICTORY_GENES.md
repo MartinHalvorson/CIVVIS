@@ -1331,6 +1331,23 @@ Splits that were played and not taken:
   but an opponent on Diplomacy won 10 of 24, against 3 of 24 with two.
 - Both seats on Diplomacy with three players from a Medieval start, as before:
   an opponent on Religion won 27 of 34.
+- A second or third Diplomacy seat among six from an Ancient start (2026-12-27).
+  Among seats of equal strength it looked right: in 5,112 tournament games with
+  every victory open, a seat on Diplomacy won 26% beside one other and one
+  Religion seat, and 18% beside two others. Against a stronger player it is
+  wrong. One seat alone had King's bonus, 130 maps for each plan it opened on,
+  and won this many:
+
+  | It opens on | One Diplomacy seat | Two | Three |
+  |---|---:|---:|---:|
+  | Culture | **27** | 39 | 43 |
+  | Science | **98** | 106 | 114 |
+  | Religion | **40** | 57 | 53 |
+  | Diplomacy | **90** | 98 | 92 |
+
+  Of the maps two seats changed, it did better on 92 and worse on 47 (z 3.8).
+  A lone Diplomacy seat won around turn 162. Two took votes from each other,
+  won around turn 169 to 182, and left it that much longer.
 
 With both Diplomacy and Religion closed the seats all play for Culture, now at
 every difficulty; above Prince that was Science. From a Renaissance start on with

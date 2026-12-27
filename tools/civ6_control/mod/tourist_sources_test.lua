@@ -4,9 +4,11 @@ local here = arg[0]:match("(.*)/[^/]*$") or "."
 local file = assert(io.open(here .. "/CivvisControlAgent.lua"))
 local source = file:read("*a"); file:close()
 local entries = assert(source:match("(\n\t\t\t\ttourists_visiting_us = .-)\n\t\t\t\t%-%- The rival's Era Score"))
-local function row(turn, culture)
- local chunk = assert(loadstring("return {" .. entries .. "\n}"))
+local ledger = assert(source:match("(CivvisK%.ledgerText = function%(text, most%).-\nend;)"))
+local function row(turn, culture, embedded)
+ local chunk = assert(loadstring(ledger .. "\nreturn {" .. entries .. "\n}"))
  setfenv(chunk, setmetatable({
+  CivvisK = {}, cfg = { SoloEmbedded = embedded },
   pid = 0, otherId = 3,
   Game = { GetCurrentGameTurn = function() return turn end },
   Players = { [0] = { GetCulture = function() return culture end } },
@@ -34,6 +36,9 @@ assert(got.tourists_sources == "Tourism: 40 (current)\n Tourism: 4900 (lifetime)
 got = row(151, culture)
 assert(got.tourists_visiting_us == 12 and got.tourists_sources == nil and asked == 1,
  "between those turns the host is not even asked")
+got = row(150, culture, true)
+assert(got.tourists_visiting_us == 12 and got.tourists_sources == nil and asked == 1,
+ "the engine inside the mod has no reader for the text")
 got = row(150, { GetTouristsFrom = function() return 7 end })
 assert(got.tourists_visiting_us == 7 and got.tourists_sources == nil,
  "a build without the tooltip still gives the count")

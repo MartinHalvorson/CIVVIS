@@ -36,6 +36,8 @@ pub(crate) struct Tunnels {
     ranges: Vec<Range>,
     /// By a tile beside a tunnel: the tunnel, and its range.
     beside: BTreeMap<u32, Vec<(u32, usize)>>,
+    /// For every tile, how many tiles away the nearest one beside a tunnel is.
+    to_door: Vec<u8>,
     /// No trip is longer than this, in tiles.
     longest: i32,
 }
@@ -82,6 +84,7 @@ impl Tunnels {
             holes,
             ranges: Vec::new(),
             beside: BTreeMap::new(),
+            to_door: vec![u8::MAX; tiles.len()],
             longest: 0,
         };
         let mut seen = vec![false; tiles.len()];
@@ -121,7 +124,35 @@ impl Tunnels {
             }
             tunnels.ranges.push(range);
         }
+        tunnels.measure_to_doors(game);
         Some(tunnels)
+    }
+
+    fn measure_to_doors(&mut self, game: &Game) {
+        let mut reached: Vec<u32> = self.beside.keys().copied().collect();
+        for &door in &reached {
+            self.to_door[door as usize] = 0;
+        }
+        let mut at = 0;
+        while let Some(&from) = reached.get(at) {
+            at += 1;
+            let further = self.to_door[from as usize].saturating_add(1);
+            for &near in game.map.neighbor_indices(from as usize).as_slice() {
+                let away = &mut self.to_door[near as usize];
+                if *away > further {
+                    *away = further;
+                    reached.push(near);
+                }
+            }
+        }
+    }
+
+    /// No way from the tile at `from` that goes through the mountains comes
+    /// within `range` tiles of the one at `to` in fewer steps: it leads to a
+    /// tunnel, takes one trip or more, and on from the last.
+    pub(in crate::game) fn fewest_steps(&self, from: usize, to: usize, range: i32) -> i32 {
+        let after = i32::from(self.to_door[to]) - range;
+        i32::from(self.to_door[from]) + 1 + after.max(0)
     }
 
     /// No trip is longer than this, in tiles.
@@ -221,23 +252,19 @@ impl Game {
 
     /// The tiles one trip takes `unit` to from the tile at index `from`, in
     /// map order. It says nothing of what stands there: ask that as of a
-    /// neighbour. Only the borders on the tunnels themselves are read, not
-    /// those on the mountains between.
+    /// neighbour. Whose mountains the tunnels are in does not matter.
     pub(in crate::game) fn ways_through(
         &self,
         tunnels: &Tunnels,
         unit: &Unit,
         from: usize,
     ) -> Vec<usize> {
-        if movement_tables(&self.rules).unit_flags(unit.kind) & MOV_U_SEA != 0 {
+        if tunnels.to_door[from] != 0
+            || movement_tables(&self.rules).unit_flags(unit.kind) & MOV_U_SEA != 0
+        {
             return Vec::new();
         }
-        let tiles = self.map.tiles.values().as_slice();
-        self.ways_through_where(tunnels, from, |hole| {
-            let tile = &tiles[hole as usize];
-            let owner = tile.owner_city.and_then(|city| self.cities.owner_of(city));
-            self.borders_admit(unit, tile.pos, owner)
-        })
+        self.ways_from(tunnels, from)
     }
 
     /// The same for the Trader of a route, which no borders stop, from every
@@ -245,23 +272,17 @@ impl Game {
     pub(in crate::game) fn trader_trips(&self, tunnels: &Tunnels) -> BTreeMap<usize, Vec<usize>> {
         let ways = |&door: &u32| {
             let from = door as usize;
-            (from, self.ways_through_where(tunnels, from, |_| true))
+            (from, self.ways_from(tunnels, from))
         };
         let mut trips: BTreeMap<_, _> = tunnels.beside.keys().map(ways).collect();
         trips.retain(|_, ways| !ways.is_empty());
         trips
     }
 
-    /// Where a trip leads from the tile at index `from` through the tunnels
-    /// that are `open`. A tile right beside `from` is left to the ordinary
-    /// step. Nobody goes in from the water or comes out on it: of 81 trips in
-    /// 71 live games none did.
-    fn ways_through_where(
-        &self,
-        tunnels: &Tunnels,
-        from: usize,
-        open: impl Fn(u32) -> bool,
-    ) -> Vec<usize> {
+    /// Where a trip leads from the tile at index `from`. A tile right beside
+    /// `from` is left to the ordinary step. Nobody goes in from the water or
+    /// comes out on it: of 81 trips in 71 live games none did.
+    fn ways_from(&self, tunnels: &Tunnels, from: usize) -> Vec<usize> {
         let Some(holes) = tunnels.beside.get(&(from as u32)) else {
             return Vec::new();
         };
@@ -272,18 +293,17 @@ impl Game {
         }
         let mut ways: Vec<usize> = Vec::new();
         let mut entered: Vec<usize> = Vec::new();
-        for &(hole, range) in holes {
-            if entered.contains(&range) || !open(hole) {
+        for &(_, range) in holes {
+            if entered.contains(&range) {
                 continue;
             }
             entered.push(range);
-            for &(door, hole) in &tunnels.ranges[range].doors {
+            for &(door, _) in &tunnels.ranges[range].doors {
                 let to = door as usize;
                 if to != from
                     && !ways.contains(&to)
                     && !tables.is_water(&tiles[to])
                     && self.wdist_capped(tiles[from].pos, tiles[to].pos, 1) != 1
-                    && open(hole)
                 {
                     ways.push(to);
                 }

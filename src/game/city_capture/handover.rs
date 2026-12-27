@@ -28,6 +28,7 @@ impl Game {
         let works = self.housed_great_works(old).get(&cid).cloned();
         let garrisoned = self.garrisoned_plots(cid);
         let old_walls = self.city_max_wall_hp(&self.cities[&cid]);
+        let rebels = (self.players[new_owner].is_free_city).then(|| Box::new(self.rebels_of(cid)));
         let estate = self.estate_for(cid, new_owner, conquest);
         let taken_from = self.cities[&cid].occupied_from;
         self.settle_lost_occupation(cid, new_owner, conquest);
@@ -36,6 +37,9 @@ impl Game {
         // Who takes a city they once refused has thought better of it.
         let city = self.cities.get_mut(&cid).unwrap();
         city.refused_by.remove(&new_owner);
+        if let Some(disbanded) = std::mem::replace(&mut city.rebels, rebels) {
+            self.disband_rebels(old, &disbanded);
+        }
         if conquest {
             self.occupy(cid, old, taken_from);
         }
@@ -51,8 +55,7 @@ impl Game {
         }
         self.remove_second_industry(cid);
         // A city that changes hands without a conquest lets its units go. What
-        // becomes of the rebels' own when a Free City joins a civilization is
-        // not measured.
+        // becomes of those a Free City trained itself is not measured.
         if conquest || self.players[old].is_free_city {
             self.fall_upon_the_garrison(new_owner, old, &garrisoned, conquest);
         } else {
@@ -82,14 +85,20 @@ impl Game {
     /// the log of their war.
     fn tell_of_handover(&mut self, cid: u32, new_owner: usize, conquest: bool) {
         let city = &self.cities[&cid];
-        let (old, founder, is_capital) = (city.owner, city.original_owner, city.is_capital);
+        let (old, founder) = (city.owner, city.original_owner);
+        let capital = city.is_capital && founder == old;
         let (name, pos, pop) = (city.name.clone(), city.pos, city.pop);
         if self.players[new_owner].is_major() {
-            let last_city = conquest && self.player_city_ids(old).len() == 1;
-            if founder == new_owner {
-                self.add_historic_moment(new_owner, "MOMENT_CITY_TRANSFERRED_TO_ORIGINAL_OWNER");
-            } else if is_capital && !last_city {
-                self.add_historic_moment(new_owner, "MOMENT_CITY_TRANSFERRED_FOREIGN_CAPITAL");
+            // A Free City that joins its founder asks first: `welcome_city`.
+            if founder == new_owner && (conquest || !self.players[old].is_free_city) {
+                self.mark_homecoming(cid);
+            }
+            if self.players[old].is_major() {
+                if self.player_city_ids(old).len() == 1 {
+                    self.add_historic_moment(new_owner, "MOMENT_CITY_TRANSFERRED_PLAYER_DEFEATED");
+                } else if capital {
+                    self.add_historic_moment(new_owner, "MOMENT_CITY_TRANSFERRED_FOREIGN_CAPITAL");
+                }
             }
         }
         let verb = if conquest { "captured" } else { "took over" };
@@ -107,7 +116,6 @@ impl Game {
         self.note(new_owner, "War", message.clone(), Some(pos));
         self.note(old, "War", message, Some(pos));
         if conquest {
-            let capital = is_capital && founder == old;
             self.record_war_city_loss(new_owner, old, &name, capital, pop, pos);
         }
     }
@@ -197,10 +205,12 @@ impl Game {
         } else {
             50.0
         };
+        // Nobody is there to claim back a city taken from the Free Cities (`c5d644`).
+        let occupied = !self.players[old].is_free_city;
         let city = self.cities.get_mut(&cid).unwrap();
         city.captured_from = Some(old);
         city.held_before = taken_from.or(Some(old));
-        city.occupied_from = Some(old);
+        city.occupied_from = occupied.then_some(old);
         city.won_in_war = true;
         city.pop = people_left;
         city.hp = 100;

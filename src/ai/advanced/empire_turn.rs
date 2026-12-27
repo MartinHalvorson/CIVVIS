@@ -1545,6 +1545,7 @@ impl AdvancedAi {
         if self.early_prod_ranker.is_some() || self.forced_early_prod.is_some() {
             self.reassert_early_prod_override(g, pid);
         }
+        self.review_queue_production_cards(g, pid);
         // `fresh-war-holds-the-home`: the majors at peace with us once our
         // own declarations are made. Exact no-op with the gene off.
         self.note_fresh_war_peace(g, pid);

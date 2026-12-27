@@ -408,3 +408,58 @@ fn a_diplomatic_seat_reaches_civil_engineering_without_a_tier_two_civic() {
         "no tier-two civic"
     );
 }
+
+/// Live Game 4 (Utrecht t93-94): `claim_statue_harbor` runs before
+/// `claim_pillaged_repairs`, so claiming a Harbor in a city with a ready
+/// pillaged repair caused repeated `harbor <-> repair` ping-pong across
+/// re-think frames. Planning seats yield to the pillaged repair, while
+/// frozen rivals keep legacy behavior.
+#[test]
+fn statue_harbor_yields_to_ready_pillaged_repair_for_planning_seats() {
+    let (mut g, _) = coastal_empire();
+    let mut ai = seat(VictoryTarget::Diplomacy, true);
+    ai.enable_pillaged_districts_repair_first();
+    let plan = ai.assess(&g, 0);
+    let Some((cid, _, _)) = ai.statue_harbor_item(&g, 0, &plan) else {
+        panic!("fixture: coastal empire has a Statue Harbor candidate");
+    };
+    // Put a pillaged Commercial Hub in that city so `pillaged_repair_item` is ready.
+    let hub_pos = g
+        .nbrs(g.cities[&cid].pos)
+        .into_iter()
+        .find(|pos| g.map.get(*pos).is_some_and(|t| !g.rules.is_water(t)))
+        .expect("land plot");
+    g.map.tiles.get_mut(&hub_pos).unwrap().owner_city = Some(cid);
+    g.map.tiles.get_mut(&hub_pos).unwrap().district = Some(crate::name!("commercial_hub"));
+    g.map.tiles.get_mut(&hub_pos).unwrap().pillaged = true;
+    let city = g.cities.get_mut(&cid).unwrap();
+    if !city.owned_tiles.contains(&hub_pos) {
+        city.owned_tiles.push(hub_pos);
+    }
+    city.districts
+        .insert(crate::name!("commercial_hub"), hub_pos);
+    g.board_written();
+    assert!(
+        ai.pillaged_repair_item(&g, 0, cid).is_some(),
+        "fixture: city has a ready pillaged district repair"
+    );
+
+    let mut live = g.clone();
+    ai.claim_statue_harbor(&mut live, 0, &plan);
+    assert!(
+        live.cities[&cid].queue.is_empty(),
+        "planning seat leaves queue for pillaged-districts-repair-first instead of ping-ponging"
+    );
+
+    let mut frozen_ai = ai.clone();
+    frozen_ai.set_rival_rules_frozen();
+    let mut frozen = g;
+    frozen_ai.claim_statue_harbor(&mut frozen, 0, &plan);
+    assert!(
+        matches!(
+            frozen.cities[&cid].queue.first(),
+            Some(Item::District { district, .. }) if frozen.district_family(*district) == "harbor"
+        ),
+        "frozen rival keeps pre-fix behavior"
+    );
+}

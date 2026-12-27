@@ -66,15 +66,18 @@ impl Game {
         self.settle_resource_commitment(cid, item);
         self.finish_new_unit(pid, cid, placed, formation);
         let class = self.rules.units[unit].class.as_str();
-        if matches!(class, "military" | "support") {
-            self.pay_for_a_trained_unit(pid, cid, item);
+        let pays = matches!(class, "military" | "support");
+        if pays {
+            self.pay_for_a_trained_unit(pid, cid, unit);
         }
-        let single = formation == 0;
-        if (single && self.has_scythian_training_copy(pid, unit)) || self.arsenal_copies(pid, unit)
-        {
+        // A copy is a Corps or an Army where the first is one, and pays as much again.
+        if self.has_scythian_training_copy(pid, unit) || self.arsenal_copies(pid, unit) {
             if let Some(copy) = self.place_city_unit(cid, unit) {
                 self.set_unit_formation(copy, formation);
                 self.apply_training_district_effects(cid, copy);
+            }
+            if pays {
+                self.pay_for_a_trained_unit(pid, cid, unit);
             }
         }
         true
@@ -289,6 +292,7 @@ impl Game {
             self.grant_heavy_cavalry(pid, cid);
         }
         self.first_district_gift(pid, cid, district, spec.specialty);
+        self.put_up_start_buildings(cid, self.district_family(district));
         true
     }
 

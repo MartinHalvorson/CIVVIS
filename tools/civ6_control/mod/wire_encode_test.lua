@@ -1,5 +1,5 @@
--- Exercise the shipped native encoder, comparing both event paths to the
--- old escape order and to the exact byte contracts for small records.
+-- Exercise the shipped native encoder, comparing both event paths to one
+-- escape at a time and to the exact byte contracts for small records.
 local here = arg[0]:match("(.*)/[^/]*$") or ".";
 local function stub()
 	return setmetatable({}, {
@@ -21,8 +21,11 @@ assert(encode(nil) == "null");
 
 local function previousQuote(s)
 	s = s:gsub("\\", "\\\\"):gsub('"', '\\"');
-	return '"' .. s:gsub("\n", "\\n"):gsub("\r", "\\r"):gsub("\t", "\\t") .. '"';
+	s = s:gsub("\n", "\\n"):gsub("\r", "\\r"):gsub("\t", "\\t");
+	-- JSON allows no other control character inside a string either.
+	return '"' .. s:gsub("%c", function(c) return c < " " and string.format("\\u%04x", c:byte()) or nil; end) .. '"';
 end
+assert(encode("a\0b\31c\127") == '"a\\u0000b\\u001fc\127"');
 -- Adjacent escape characters, previous-looking escape sequences, UTF-8 and
 -- every byte the old wire permitted. A token must match when used as a key
 -- and when several nested values share that key's spelling.
@@ -61,6 +64,8 @@ local function original(v)
 		if v == math.floor(v) and v == v and v ~= math.huge and v ~= -math.huge then
 			return string.format("%d", v);
 		end
+		-- No reader of JSON takes "inf" or "nan": one of them costs the board.
+		if v ~= v or v == math.huge or v == -math.huge then return "null"; end
 		return string.format("%.6g", v);
 	end
 	if t == "string" then return previousQuote(v); end

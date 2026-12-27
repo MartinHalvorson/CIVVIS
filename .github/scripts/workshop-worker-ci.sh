@@ -4,7 +4,14 @@
 # Civ VI installation, desktop app, account or downloaded engine is needed.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-jobs=${WORKSHOP_JOBS:-2}
+# The public Linux runner has four cores. The longest recording keeps one
+# Lua process busy per slot, long after the site build finishes. Keep the
+# caller's budget when set and don't grow more than four Lua heaps.
+jobs=${WORKSHOP_JOBS:-}
+if [[ -z "$jobs" ]]; then
+  jobs=$(nproc 2>/dev/null || echo 2)
+  if (( jobs > 4 )); then jobs=4; fi
+fi
 site=${1:?supply a matching browser module or --build-browser}
 shift
 scratch=$(mktemp -d)
@@ -33,6 +40,7 @@ CARGO_PROFILE_RELEASE_OPT_LEVEL=0 CARGO_PROFILE_RELEASE_LTO=off \
 CARGO_PROFILE_RELEASE_CODEGEN_UNITS=128 CIVVIS_WORKSHOP_CARGO_DIR="$worker_target" \
   python3 -u tools/workshop_planner.py --jobs "$jobs" --refresh > "$scratch/planner.json"
 python3 -m unittest discover -s tools -p 'test_workshop_*.py'
+python3 tools/check_workshop_controller.py --ci
 
 # Package the exact certified pages and exercise the release verifier, which
 # checks that no controller, policy or generated page changed in staging.

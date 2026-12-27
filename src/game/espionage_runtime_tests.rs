@@ -42,6 +42,57 @@ fn game_with_spy_cities(seed: u64) -> (Game, u32, u32, Pos) {
     (game, cities[0], target, district)
 }
 
+/// A Spy in a city that turns free keeps every mission, and unrest there makes the city
+/// lean to the Spy's owner.
+#[test]
+fn a_spy_in_a_city_turned_free_wins_it_over() {
+    let (mut game, _, target, _) = game_with_spy_cities(88_131);
+    let (spy, center) = (900, game.cities[&target].pos);
+    game.spies.insert(
+        spy,
+        Spy {
+            id: spy,
+            owner: 0,
+            level: 0,
+            promotions: BTreeSet::new(),
+            city: Some(target),
+            ready_turn: game.turn,
+            mission: None,
+            sources_city: None,
+            sources_until: 0,
+            captured_by: None,
+        },
+    );
+    let offered = |game: &Game| -> BTreeSet<String> {
+        game.spy_operation_actions(&game.spies[&spy], &game.cities[&target])
+            .into_iter()
+            .filter_map(|action| match action {
+                Action::SpyMission { mission, .. } => Some(mission),
+                _ => None,
+            })
+            .collect()
+    };
+    let before = offered(&game);
+    assert!(before.contains("foment_unrest") && before.contains("siphon_funds"));
+
+    let free = game.ensure_free_city_player();
+    game.cities.get_mut(&target).unwrap().owner = free;
+    assert_eq!(offered(&game), before);
+
+    let loyalty = game.cities[&target].loyalty;
+    let mission = SpyMission {
+        kind: "foment_unrest".to_string(),
+        city: target,
+        target: center,
+        started: game.turn,
+        ends: game.turn,
+    };
+    game.apply_spy_mission_effect(spy, &mission, true);
+    let city = &game.cities[&target];
+    assert_eq!(city.loyalty, loyalty - 20.0);
+    assert_eq!(city.free_city_pressure[&0], 100.0);
+}
+
 #[test]
 fn spies_train_to_capacity_assign_run_sources_and_survive_saves() {
     let (mut game, home, target, district) = game_with_spy_cities(774_260);
@@ -345,9 +396,6 @@ fn spy_production_purchase_maintenance_and_promotion_rules_execute() {
 #[test]
 fn every_targeted_spy_operation_has_an_executable_effect() {
     let (mut game, _, target, commercial) = game_with_spy_cities(774_263);
-    // The second seat is Egypt, whose land takes no damage from a flood: a
-    // breached dam would leave the Farm below standing.
-    game.players[1].civ = "Greece".to_string();
     game.turn = 20;
     game.world_era = 6;
     let campus = install_spy_district(&mut game, target, "campus");
@@ -456,8 +504,10 @@ fn every_targeted_spy_operation_has_an_executable_effect() {
     };
 
     let attacker_gold = game.players[0].gold;
+    // One more than the city earns, for each turn the mission took.
+    let hauled = 8.0 * (game.city_yields(target).gold.floor() + 1.0);
     game.apply_spy_mission_effect(spy_id, &mission("siphon_funds", commercial), true);
-    assert!(game.players[0].gold > attacker_gold);
+    assert_eq!(game.players[0].gold, attacker_gold + hauled);
     game.apply_spy_mission_effect(spy_id, &mission("steal_tech_boost", campus), true);
     assert!(game.players[0]
         .boosted_techs
@@ -473,6 +523,7 @@ fn every_targeted_spy_operation_has_an_executable_effect() {
         .values()
         .filter(|unit| unit.owner == barbarian)
         .count();
+    game.players[1].techs.insert(crate::name!("bronze_working"));
     game.apply_spy_mission_effect(spy_id, &mission("recruit_partisans", neighborhood), true);
     assert!(
         game.units
@@ -482,13 +533,13 @@ fn every_targeted_spy_operation_has_an_executable_effect() {
             > partisans_before
     );
     game.apply_spy_mission_effect(spy_id, &mission("foment_unrest", target_center), true);
-    // Shipped -15 base, -5 per Spy level, off a full-Loyalty city.
-    assert_eq!(game.cities[&target].loyalty, 80.0);
+    // Shipped -15 base, -5 per Spy level, off a full-Loyalty city. This Spy has
+    // gained a level and is of the second.
+    assert_eq!(game.cities[&target].loyalty, 75.0);
     game.apply_spy_mission_effect(spy_id, &mission("neutralize_governor", target_center), true);
-    // Shipped ESPIONAGE_NEUTRALIZE_GOVERNOR_BASE_TURNS is a flat 6; unlike
-    // Foment Unrest and Fabricate Scandal it ships no per-level row.
+    // Shipped ESPIONAGE_NEUTRALIZE_GOVERNOR_BASE_TURNS 6, and the Spy's level.
     let pingala = &game.players[1].governor_roster["pingala"];
-    assert_eq!(pingala.disabled_until, game.turn + 6);
+    assert_eq!(pingala.disabled_until, game.turn + 8);
     assert_eq!(pingala.city, None, "he has to be sent back");
     game.cities.get_mut(&target).unwrap().queue = vec![Item::Project {
         project: crate::name!("launch_earth_satellite"),
@@ -502,9 +553,8 @@ fn every_targeted_spy_operation_has_an_executable_effect() {
     );
     game.apply_spy_mission_effect(spy_id, &mission("breach_dam", dam), true);
     assert!(game.map.tiles[&dam].pillaged);
-    // The flood is the worst one: what it reaches is pillaged or destroyed.
-    let flooded = &game.map.tiles[&floodplain];
-    assert!(flooded.pillaged || flooded.improvement.is_none());
+    let valley = &game.map.tiles[&floodplain];
+    assert!(valley.pillaged && valley.improvement == Some(crate::name!("farm")));
 }
 
 #[test]
@@ -575,9 +625,9 @@ fn listening_posts_and_city_state_scandals_change_diplomatic_information() {
     game.spies.get_mut(&spy_id).unwrap().mission = None;
     game.apply_spy_mission_effect(spy_id, &scandal, true);
     // Shipped ESPIONAGE_FABRICATE_SCANDAL_BASE_ENVOYS_REMOVED 2 plus
-    // _LEVEL_ENVOYS_REMOVED 1 per Spy level, taken off the rival holding
-    // the most Envoys there and nobody else.
-    let removed = 2 + game.spies[&spy_id].level.max(0);
+    // _LEVEL_ENVOYS_REMOVED 1 per Spy level, a fresh one being of the first,
+    // taken off the rival holding the most Envoys there.
+    let removed = 3 + game.spies[&spy_id].level.max(0);
     assert_eq!(game.envoys_at(1, minor), 7 - removed);
     assert_eq!(game.envoys_at(0, minor), 3);
 }
@@ -1373,7 +1423,7 @@ fn a_spy_travels_by_the_destinations_best_way_in() {
 }
 
 #[test]
-fn siphoned_gold_is_the_citys_income_over_the_missions_turns() {
+fn siphoned_gold_is_one_more_than_the_citys_income_over_the_missions_turns() {
     let (mut game, _, target, district) = game_with_spy_cities(774_291);
     game.game_speed = crate::setup::GameSpeed::Online;
     game.players[1].gold = 10_000.0;
@@ -1390,7 +1440,10 @@ fn siphoned_gold_is_the_citys_income_over_the_missions_turns() {
             ends: game.turn + turns,
         };
         game.apply_spy_mission_effect(spy, &mission, true);
-        assert_eq!(game.players[0].gold - before, income * f64::from(turns));
+        assert_eq!(
+            game.players[0].gold - before,
+            (income + 1.0) * f64::from(turns)
+        );
     }
 }
 

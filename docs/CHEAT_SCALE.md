@@ -378,10 +378,14 @@ they stand; another number scales them from there):
 
 | Part | Set from |
 | --- | --- |
-| Army: a chair short of the live army upgrades, buys and trains soldiers; one with the live number of soldiers trains no more and drops its weakest (`rival_army`) | the live rivals' mean army and soldiers by turn: 47 games at Deity, 39 at Prince, a straight line between |
+| Army: a chair short of the live army upgrades, buys and trains soldiers; one with the live number of soldiers trains no more and drops its weakest (`rival_army`). Since 2026-12-26, Deity at Online speed among four players or more: it trains the kind it is most short of by the live mix, 12% siege, 22% shooters and the rest the front line (one its city cannot train yet gives way to the next), and drops the weakest of the kind it has most too many of | the live rivals' mean army and soldiers by turn: 47 games at Deity, 39 at Prince, a straight line between; the mix from the rivals' land soldiers in our seat's sight from turn 40 to turn 60, 44 games |
+| The army's technologies (since 2026-12-26, the same games): a chair is handed each of fourteen technologies, with what it lacks on the way, on the turn a draw off the live shares names: Bronze Working, Iron Working, Horseback Riding, Engineering, Machinery, Apprenticeship, Military Engineering, Military Tactics, Stirrups, Gunpowder, Metal Casting, Military Science, Ballistics, Replaceable Parts (`rival_arms`) | the share of the rivals our seat had met that hold each one on eleven turns from 30 to 150: 46 games, 82 rivals on turn 50, 138 on turn 100 |
+| The soldiers our seat kills (since 2026-12-26, the same games): a chair is short the soldiers the measured seats killed, and 8% of what it is short comes back a turn. It wants the live army and is held to the live number of soldiers, both less the share it is short, and never under two fifths of either. The number matters as much as the army: a chair's own play trains soldiers all game and the pace drops the weakest over the number. The kills are the engine's own count of a seat's soldiers lost to each major (`CombatLedger::units_lost_to_seat`; `rival_army::Losses`, `tools/rhai_refill.py`) | a live rival's army over the live curve before, at the end of and ten turns after ten turns in which our seat killed its soldiers, against the rivals it killed none of: 46 games; 18% and 8% under after six or more (12 such decades), 7% and 9% under after three to five (31) |
+| Ships (since 2026-12-26, the same games): a share of a chair's fighters is ships: none before turn 15, 9% by turn 25, 15% by 45, 18% by 55, 20% by 65, 28% by 75 and 31% from turn 85. The siege, shooters and front line share what is left as before. A chair trains the strongest ship its city can when ships are what it is most short of, and a chair whose cities can train none trains soldiers; over the number, it drops ships like any other kind it has too many of. The army and the number of fighters a chair is held to do not change, so its land army is smaller by the ships' share (`rival_army::LIVE_SHIPS`, `tools/rhai_fleet.py`) | the ships among a live rival's military units in our seat's sight, each unit once a game in each ten turns: 46 games, 31 to 44 of them with a rival's unit in sight in each ten turns from turn 20 |
 | Cities (since 2026-12-26, Deity at Online speed among four players or more): a chair behind the live city count of twelve turns ahead trains a Settler, one at a time and only while a landmass of its own has a site, and the pace walks the Settlers of a chair that is behind to the nearest such site out of a raider's reach (`rival_cities`) | the mean cities of a live rival by turn: 46 games, 138 rivals at turn 100 |
 | Eras (since 2026-12-26, the same games): from 15 turns before the countdown to the next era may begin, as many chairs as the countdown still lacks, the nearest ones, study the quickest way to a technology or civic of that era; each game draws once for every era whether it comes on time (`rival_eras`) | the same 46 games: the Medieval era on time in 42 of 45, the Renaissance in 40 of 40, the Industrial in 22 of 34, the Modern in 31 of 31, the Atomic in 21 of 22 |
 | Land assaults on our cities (`RHAI_RATES`) | 35 live games; an assault starts at ×0.2 of the rate read there and goes on at 0.9 |
+| Assaults from the sea (since 2026-12-26): a chair's ships are governed as its land units are, at the same rates (`HostRates::ships`) | 49 live games: a ship with a city of ours in reach struck it at least as often as a land unit of its kind. Melee: 9% when it must move and 31% when it need not, against 8% and 24%. Ranged: 7% and 46%, against 4% and 25%. So the land rates are on the low side for a ranged ship that need not move |
 | Advance on our cities | x1.6: 2.1 soldiers a rival within 3 tiles on a war turn, live 2.06 |
 | War odds a turn (`rhai_logit`, since 2026-12-26): a city of the rival's that our seat has seen within 15 tiles of one of ours x3.1, none seen x1.4; four of its soldiers in our sight within 4 tiles of our cities x7.8, the chair's own count divided by three (`RHAI_SOLDIERS_SEEN`); raw turns 76 to 150 x0.45. No line at 7 tiles, and no roll inside a peace treaty | 47 live games, 145 wars in 8,603 rival-turns in which the rival could declare; `python3 tools/rhai_war_fit.py` fits it again from the ledger |
 | Joint wars: 8% to join a war just opened on us (`JOINS`), and odds x1.6 while another major is at war with us (`RHAI_ALSO`) | 160 live chances to join, 13 taken; the same 145 wars |
@@ -629,8 +633,9 @@ cities without walls, against 41% here.
 
 The chairs hold about half as many cities as live rivals from turn 50,
 make over half again as much Science and win too late. **Ships account for
-too few of their attacks on cities.** Use this field with care
-when judging coastal settlements, fleets or garrisons.
+too few of their attacks on cities**, still so after the change of 2026-12-26
+below. Use this field with care when judging coastal settlements, fleets or
+garrisons.
 
 Count each attack by another major on one of our city centers, including
 repeat shots. Through turn 100 the 35 live games had 12.9 attacks per game
@@ -654,6 +659,21 @@ domain. The keys ending in `through turn 60` and `through turn 100` include
 the named turn. Check `city strikes with known domain` for coverage. A unit
 created and lost within one turn can leave only its ID in the log. The
 older land-unit measures still use their own visibility and war filters.
+
+**Since 2026-12-26 the chairs keep ships and attack with them.** The rows `Ships` and
+`Assaults from the sea` of the table above are the fix, on with `rhai-5-live`. 96 maps
+(seeds 961000000 to 961000095), the Diplomatic seat as deployed, on `dc2a33eae8`:
+
+| | Live | Before | **Now** |
+| --- | ---: | ---: | ---: |
+| A ship's share of the attacks on our city centers, through turn 60 / 100 | 19% / 24% | 2% / 2% | 5% / 9% |
+| Ships among a rival's fighters, turn 50 / 70 / 100 (live: those our seat saw) | 18% / 28% / 31% | 4% / 5% / 9% | 9% / 15% / 22% |
+| Rivals that own no ship, turn 60 / 100 | | 28% / 20% | 5% / 2% |
+| Cities our seat lost a game, turns 1-60 / 61-100 | 0.52 / 1.00 | 0.26 / 1.08 | 0.35 / 1.02 |
+
+Our seat won 55 of the 96 with it and 50 without (z +1.0). **Ships still make under half
+of the live share of the attacks.** A city that can train no ship trains a soldier, and
+nothing makes a chair build on the coast.
 
 **Since 2026-12-26 the chairs settle at the live pace, and the world's eras turn on the live clock.**
 A live RHAI v5 rival at Deity holds 8.3 cities at turn 50, 12.2 at turn 100 and

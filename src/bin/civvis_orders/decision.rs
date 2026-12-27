@@ -118,6 +118,14 @@ fn play_turn<'a>(
     turn.continue_exchanges();
     turn.withhold_refused();
     turn.hold_unready_work(work.bound_work);
+    let held = air_assault::hold_breach_walk(
+        &mut turn.orders,
+        turn.ai,
+        turn.mirror,
+        turn.state,
+        &turn.memory.host_order_refusals,
+    );
+    turn.note("deferred_air_breach_steps", held);
     turn.record_moves(&walks);
     let peace_waits = turn.limit_the_batch();
 
@@ -242,7 +250,7 @@ impl<'a> Turn<'a> {
                 asked: ours.clone(),
             });
 
-        let mut planned = game.clone();
+        let mut planned = game.clone_for_live_orders();
         // A hostile seen as the frame opened stays known while our own units walk out
         // of sight of it. See `Game::rival_unit_sight`.
         planned.mark_observed_by(0);
@@ -271,9 +279,15 @@ impl<'a> Turn<'a> {
         let refusals = &mut memory.host_order_refusals;
         let builder_operations_held =
             tell_refusals(ai, mirror, snapshot, state, refusals, &mut planned);
+        // A plan asks again and again what the same cities yield. Kept for its length,
+        // as for a seat of the simulator. See `Game::keep_rival_yields`.
+        planned.keep_rival_yields(true);
+        planned.keep_own_yields(true);
         let (finishers, planned_from, air_assault_resumed) = memory
             .air_assault_continuation
             .plan_frame(ai, &mut planned, state, &mirror.civ6_of);
+        planned.keep_own_yields(false);
+        planned.keep_rival_yields(false);
         let (before, traders) = if told {
             board_before_the_turn(mirror, logged)
         } else {
@@ -1133,7 +1147,25 @@ impl Turn<'_> {
         let state = self.state;
         let assault = self.ai.planned_air_city_assault();
         let air = &mut self.memory.air_assault_continuation;
-        air.record(state, assault, &self.orders);
+        // The body in a sortie report can be just a spotter. Retain its
+        // host identity only if the observed volley deferred a city attack.
+        let taker = assault.and_then(|plan| {
+            let uid = plan.cavalry?;
+            let attacks = self
+                .planned
+                .log
+                .since(self.planned_from)
+                .any(|(seat, action)| {
+                    *seat == 0
+                        && matches!(action, Action::Attack { unit, target }
+                    if *unit == uid && *target == plan.target)
+                });
+            if !attacks {
+                return None;
+            }
+            self.mirror.civ6_of.get(&uid).copied()
+        });
+        air.record(state, assault, &self.orders, taker);
         let moves = &mut self.memory.host_move_refusals;
         moves.record(&self.orders, state, &walks.first_unknown_steps);
         self.notes.push_count("host_dead_plots", moves.dead.len());
@@ -1230,7 +1262,7 @@ impl Turn<'_> {
     fn hotseat_deals(&mut self, buys_material: bool) -> bool {
         let state = self.state;
         // The mod refuses an ask for equal terms from a human seat unsent.
-        let dropped = hotseat_deals::drop_human_seat_asks(state, &mut self.orders);
+        let (dropped, engine_offers) = hotseat_deals::drop_human_seat_asks(state, &mut self.orders);
         self.note("human_seat_asks_dropped", dropped);
         let answers = self.ai.own_price_answers_the_deal_enabled();
         let proposes = self.ai.own_price_proposes_the_deal_enabled();
@@ -1257,7 +1289,12 @@ impl Turn<'_> {
         let mut deals = replies.orders;
         self.notes.extend(replies.notes);
         if proposes && !replies.invitation {
-            if let Some((order, note)) = hotseat_deals::propose_order(state, target, refusals) {
+            if !answers {
+                solo_passage::replies(mirror, state, &mut deals);
+            }
+            if let Some((order, note)) =
+                hotseat_deals::propose_order(state, target, refusals, &engine_offers)
+            {
                 deals.push(order);
                 self.notes.push(note);
             }
@@ -1285,7 +1322,7 @@ impl Turn<'_> {
     fn one_session_at_a_time(&mut self, buys_material: bool) {
         let held = joint_war::one_session(&mut self.orders, buys_material);
         self.note("joint_war_session_held", held);
-        let dropped = drop_deals_beside_war_or_peace(&mut self.orders);
+        let dropped = drop_deals_beside_war_or_peace(&mut self.orders, self.state);
         self.note("deals_dropped_for_war_or_peace", dropped);
         let waiting = defer_alliances_for_defensive_material(&mut self.orders, buys_material);
         self.note("alliances_deferred_for_upgrade_material", waiting);

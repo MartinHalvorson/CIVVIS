@@ -36,7 +36,10 @@ fn ordinary_purchases_and_failed_material_requests_keep_alliance_priority() {
 #[test]
 fn war_or_peace_precedence_still_removes_the_material_purchase() {
     let mut orders = vec![order("peace"), order("buy")];
-    assert_eq!(drop_deals_beside_war_or_peace(&mut orders), 1);
+    assert_eq!(
+        drop_deals_beside_war_or_peace(&mut orders, &mirror::StateSnapshot::default()),
+        1
+    );
     assert_eq!(defer_alliances_for_defensive_material(&mut orders, true), 0);
     assert!(orders.iter().all(|order| order.kind != "buy"));
 }

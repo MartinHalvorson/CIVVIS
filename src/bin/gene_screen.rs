@@ -1716,6 +1716,13 @@ struct TraceSample {
     /// Older traces omit this field, even for a seat with an army.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     military: Option<f64>,
+    /// The seat's military units with Combat Strength on land or at sea, and
+    /// the ships among them: `tools/rhai_fleet.py` sets a simulated rival's
+    /// share of ships beside a live one's. Absent in older batches.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    fighters: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ships: Option<u32>,
     population: i64,
     production: f64,
     food: f64,
@@ -1770,6 +1777,12 @@ struct TraceSample {
     units_lost: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     units_lost_to_majors: Option<u32>,
+    /// `units_lost_to_majors` by the seat of the major that removed them, one
+    /// count for each player up to the last major
+    /// (`CombatLedger::units_lost_to_seat`): `tools/rhai_refill.py` reads a
+    /// rival's soldiers our seat killed from it. Absent in older batches.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    units_lost_to_seat: Option<Vec<u32>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     units_lost_to_barbarians: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1843,11 +1856,26 @@ impl TraceSample {
                 route_yields.add(g.trade_route_yields(pid, route.dest));
             }
         }
+        let (mut fighters, mut ships) = (0u32, 0u32);
+        for uid in g.player_unit_ids(pid) {
+            let Some(unit) = g.units.get(&uid) else {
+                continue;
+            };
+            let spec = &g.rules.units[unit.kind];
+            let sea = spec.domain.as_deref() == Some("sea");
+            let land = spec.domain.as_deref().is_none_or(|domain| domain == "land");
+            if spec.class == "military" && spec.strength > 0.0 && (sea || land) {
+                fighters += 1;
+                ships += u32::from(sea);
+            }
+        }
         Self {
             turn: g.turn,
             alive: g.players[pid].alive,
             handicapped: !g.is_handicap_exempt(pid),
             military: Some(g.military_power(pid)),
+            fighters: Some(fighters),
+            ships: Some(ships),
             cities: cities.len(),
             population,
             production: yields.production,
@@ -1883,6 +1911,15 @@ impl TraceSample {
             units_killed: Some(g.combat_ledger(pid).units_killed),
             units_lost: Some(g.combat_ledger(pid).units_lost),
             units_lost_to_majors: Some(g.combat_ledger(pid).units_lost_to_majors),
+            units_lost_to_seat: Some({
+                let seats = g
+                    .players
+                    .iter()
+                    .rposition(|player| player.is_major())
+                    .map_or(0, |last| last + 1);
+                let by_seat = g.combat_ledger(pid).units_lost_to_seat;
+                by_seat[..seats.min(by_seat.len())].to_vec()
+            }),
             units_lost_to_barbarians: Some(g.combat_ledger(pid).units_lost_to_barbarians),
             civilians_lost: Some(g.combat_ledger(pid).civilians_lost),
             trade_capacity: Some(g.trade_capacity(pid)),
@@ -11332,6 +11369,8 @@ mod tests {
             handicapped: true,
             cities: 6,
             military: Some(521.5),
+            fighters: None,
+            ships: None,
             population: 45,
             production: 134.5,
             food: 60.0,
@@ -11356,6 +11395,7 @@ mod tests {
             units_killed: Some(3),
             units_lost: Some(5),
             units_lost_to_majors: Some(4),
+            units_lost_to_seat: None,
             units_lost_to_barbarians: Some(1),
             civilians_lost: None,
             trade_capacity: Some(3),
@@ -13013,7 +13053,20 @@ mod tests {
         g.players[0].combat_ledger.units_lost = 2;
         g.players[0].combat_ledger.units_lost_to_barbarians = 2;
         g.players[0].combat_ledger.civilians_lost = 1;
+        g.players[0].combat_ledger.units_lost_to_seat[1] = 3;
+        let fighters = |g: &Game| {
+            let units = g.player_unit_ids(0).into_iter();
+            units
+                .filter(|uid| g.rules.units[g.units[uid].kind].strength > 0.0)
+                .count() as u32
+        };
+        let before = fighters(&g);
+        let home = g.units[&g.player_unit_ids(0)[0]].pos;
+        g.spawn_unit("galley", 0, home);
         let sample = TraceSample::observe(&g, 0);
+        assert_eq!(sample.fighters, Some(before + 1), "a Settler is none");
+        assert_eq!(sample.ships, Some(1));
+        assert_eq!(sample.units_lost_to_seat, Some(vec![0, 3]), "one a major");
         assert_eq!(sample.military, Some(g.military_power(0)));
         assert_eq!(sample.units_killed, Some(4));
         assert_eq!(sample.units_lost, Some(2));

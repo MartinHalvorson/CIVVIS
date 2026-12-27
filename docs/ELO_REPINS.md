@@ -4107,3 +4107,82 @@ The engine before this change measures **17,518 decisions /
 `0xd7c5_71c2_2faa_951b`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v156 (2026-12-26) — camps, volcanoes, storms and antiquity sites follow the shipped library
+
+A Barbarian camp rises where nobody at all is looking, volcanoes wake sooner while the world is
+short of them, a storm strikes half as often on its last turn, and Antiquity Sites and Shipwrecks
+lie where the library puts them, each at its own civic. A visitor listed them (#10766). The rules
+are in `FIDELITY.md`.
+
+The engine before this change measures **17,525 decisions /
+`0xd7c5_71c2_2faa_951b`**. The corrected engine measures **16,687 decisions /
+`0xce24_e101_7c56_1862`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v157 (2026-12-26) — an air strike always lands, and a blow is reckoned in 256ths
+
+An aircraft strikes even when it is shot down, one fighter and one gun at the most meet
+it, and damage, wounds and the fuel penalty round where the installed game's library
+rounds them. Which unit of a tile takes a blow no longer depends on wounds, ground or
+promotions.
+
+The engine before this change measures **16,687 decisions / `0xce24_e101_7c56_1862`**. The
+corrected engine measures **16,896 decisions /
+`0x52e3_7f0d_52d4_e0a2`**. The legacy planning configuration and the five
+anchor profiles are unchanged. This re-pin records a rules boundary and does not establish
+stronger play.
+
+## v158 (2026-12-26) — Spies, raids, growth and an empty treasury follow the shipped library
+
+A Spy's level counts in full in its missions, a raid pays by the raider's own technologies
+or civics, a city grows after its build, a project that can run once runs in one city at a
+time, and an empty treasury costs one unit a turn and not the dearest. A visitor listed them
+(#10766). The rules are in `FIDELITY.md`.
+
+The engine before this change measures **16,896 decisions / `0x52e3_7f0d_52d4_e0a2`**. The
+corrected engine measures **16,753 decisions /
+`0x76e7_4a12_e748_9a70`**. The legacy planning configuration and the five
+anchor profiles are unchanged. This re-pin records a rules boundary and does not establish
+stronger play.
+
+## v159 (2026-12-26) — first meetings, boosts at once and Free City claims follow the shipped library
+
+Who has met whom, the moment a Eureka or Inspiration is paid, the quest to clear a camp and
+which civilization a Free City joins are read as the installed game's library reads them. A
+visitor listed them (#10766). The rules are in `FIDELITY.md`.
+
+The engine before this change measures **16,753 decisions / `0x76e7_4a12_e748_9a70`**. The
+corrected engine measures **17,101 decisions /
+`0x0d9a_b433_9ec5_33c3`**. The legacy planning configuration and the five
+anchor profiles are unchanged. This re-pin records a rules boundary and does not establish
+stronger play.
+
+## v160 (2026-12-26) — a blow on a city is two rolls, and the World Congress breaks its ties as the library does
+
+The city and its walls each take their own roll of a blow. A civilization that says nothing
+in the World Congress votes A, and level options and targets go the library's way. Free
+Cities stand by each other, defend with their founder's best unit and teach little, and
+Kabul's experience joins the other bonuses. Visitors listed them (#10727, #10766). The rules
+are in `FIDELITY.md`.
+
+The engine before this change measures **17,101 decisions / `0x0d9a_b433_9ec5_33c3`**. The
+corrected engine measures **16,988 decisions /
+`0x38ba_ad2c_12a7_6a7e`**. The legacy planning configuration and the five
+anchor profiles are unchanged. This re-pin records a rules boundary and does not establish
+stronger play.
+
+## v161 (2026-12-26) — Free Cities raise their own armies
+
+A city that breaks away stands up units of its own every fifth turn, from what its last
+owner could train there, and they are gone when it joins anybody. The Free Cities inherit
+no technology. A city taken from them is not occupied. New cities take the land the game
+gives them, city-states defend with what they have, carbon is counted in whole points, and
+Historic Moments pay when the game pays them. The rules are in `FIDELITY.md`.
+
+The engine before this change measures **16,988 decisions /
+`0x38ba_ad2c_12a7_6a7e`**. The corrected engine measures **16,856 decisions /
+`0x21f5_3fc5_0f7e_4547`**. The legacy planning
+configuration and the five anchor profiles are unchanged. This re-pin records a rules
+boundary and does not establish stronger play.

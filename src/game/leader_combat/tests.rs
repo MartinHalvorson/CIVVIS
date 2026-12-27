@@ -118,11 +118,12 @@ fn lady_six_sky_fights_better_within_six_tiles_of_her_capital() {
 
 #[test]
 fn ambiorix_counts_the_fighters_beside_his_foot() {
+    // The unit he fights stands beside his own, and counts.
     let mut game = board("Gaul");
-    assert_eq!(edge(&game), [0.0; 4]);
+    assert_eq!(edge(&game), [2.0; 4]);
     game.spawn_test_unit("warrior", 0, (3, 4));
     game.spawn_test_unit("builder", 0, (4, 5));
-    assert_eq!(edge(&game), [2.0; 4]);
+    assert_eq!(edge(&game), [4.0; 4]);
     // `ABILITY_AMBIORIX_NEIGHBOR_COMBAT_BONUS` leaves the cavalry out.
     let knight = game.spawn_test_unit("knight", 0, OURS);
     assert_eq!(game.leader_unit_strength(&game.units[&knight]), 0.0);

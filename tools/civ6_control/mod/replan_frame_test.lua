@@ -119,6 +119,7 @@ local function unitObject(u)
 	return {
 		GetID = function() return u.id end, GetX = function() return u.x end, GetY = function() return u.y end,
 		GetMovesRemaining = function() return u.moves end, GetUnitType = function() return u.kind end,
+		GetAttacksRemaining = function() return u.attacks end,
 		GetType = function() return u.kind end, GetDamage = function() return 0 end,
 		GetGreatPerson = function() return nil end, GetFortifyTurns = function() return 0 end,
 		GetFormationUnitCount = function() return 1 end,
@@ -500,6 +501,249 @@ check("observation request is consumed once", frames.wanted(), false)
 frames.current = 2
 apply(player, PID, 12, {{ kind = "observe", verb = "AIR_ASSAULT" }})
 check("explicit request cannot exceed the advertised cap", frames.wanted(), false)
+
+-- A final queued coastal raid does not open a frame. When a strike or
+-- discovery already requested one, the ship can still show its old moves.
+do
+	local raider = { id = 23, kind = "UNIT_SUBMARINE", x = 1, y = 1, moves = 3 }
+	host.units[23] = raider
+	local checks = 0
+	UnitManager.CanStartOperation = function(unit, hash, _, params)
+		checks = checks + 1
+		assert(unit:GetID() == 23 and hash == "UNITOPERATION_COASTAL_RAID")
+		assert(params.x == 2 and params.y == 1)
+		return true
+	end
+	local function raid()
+		return CivvisWmd.coastalRaid(UnitManager.GetUnit(PID, 23), 23, 2, 1, 12)
+	end
+	frames.reset()
+	check("raid request sent", raid(), true)
+	check("one gate on the requested plot", checks, 1)
+	check("no frame just for a raid", frames.wanted(), false)
+	frames.noteStrike()
+	beginFrame(12)
+	check("old movement does not reach the planner", frames.current, 0)
+	check("waiting preserves the strike", frames.why(), "strike")
+	raider.moves = 0
+	beginFrame(12)
+	check("spent movement releases the next board", frames.current, 1)
+	check("no stale watch left over", frames.pendingSpend, nil)
+
+	frames.reset()
+	raider.moves = 3
+	assert(raid())
+	frames.revealed, frames.movers = 2, 1
+	beginFrame(12)
+	check("first observation remembered", frames.heldFrameReason, "revealed")
+	beginFrame(12)
+	check("an unresolved ship still has a short bound", frames.current, 0)
+	beginFrame(12)
+	check("an unconfirmed raid cannot stall the frame", frames.current, 1)
+	check("the deferred reveal remains visible", has(lastEvent("replan_frame"), '"revealed":2'), true)
+	check("old observation released", frames.heldFrameReason, nil)
+
+	frames.reset()
+	assert(raid())
+	raider.moves = 1
+	frames.noteStrike()
+	beginFrame(12)
+	check("a synchronous raid incurs no delay", frames.current, 1)
+	assert(raid())
+	frames.reset()
+	check("a new turn forgets any outstanding raids", frames.pendingSpend, nil)
+	UnitManager.CanStartOperation = function() return false end
+	check("host can refuse the raid", raid(), false)
+	check("refusals never hold a board", frames.pendingSpend, nil)
+end
+
+-- The combat callback can precede the UI's attack count. Keep the second
+-- shot of a double attack available as soon as the first one is visible.
+do
+	local sub = { id = 25, kind = "UNIT_SUBMARINE", x = 1, y = 1, moves = 3, attacks = 2 }
+	host.units[25] = sub
+	local function shoot()
+		frames.reset()
+		return CivvisApplyOrder(player, PID,
+			{ kind = "unit", subject = 25, verb = "RANGE_ATTACK", x = 2, y = 1 }, 12)
+	end
+	CivvisControlConfig.SoloEmbedded = true
+	check("host refuses a shot", shoot(), false)
+	check("no wait for a refused shot", frames.pendingSpend, nil)
+	UnitManager.CanStartOperation = function(unit, op)
+		return op == "UNITOPERATION_RANGE_ATTACK"
+	end
+	assert(shoot())
+	frames.finishAnonymousCombat(PID, 12)
+	beginFrame(12)
+	check("the old count cannot release the next board", frames.current, 0)
+	sub.attacks = 1
+	beginFrame(12)
+	check("the second attack can still be planned", frames.current, 1)
+	check("the poll budget resets", frames.spendPolls, nil)
+
+	local request = UnitManager.RequestOperation
+	UnitManager.RequestOperation = function()
+		-- CivvisSolo.fought resolves a gameplay receipt by ticket.
+		local ticket = next(CivvisFrames.pendingStrikes)
+		CivvisFrames.finishStrike(ticket)
+	end
+	assert(shoot())
+	beginFrame(12)
+	check("a synchronous gameplay receipt still waits for the UI", frames.current, 0)
+	sub.attacks = 0
+	beginFrame(12)
+	check("the UI caught up to the receipt", frames.current, 1)
+	sub.attacks = 1
+	UnitManager.RequestOperation = request
+
+	assert(shoot())
+	check("a dead target cancels the shot", frames.releaseKilledTarget(12, 2, 1), 1)
+	check("cancelled requests need no attack update", frames.pendingSpend, nil)
+	assert(shoot())
+	CivvisControlConfig.OrderQueueGraceTicks = 1
+	beginFrame(12)
+	check("an expired combat gets no extra wait", frames.current, 1)
+	CivvisControlConfig.OrderQueueGraceTicks = nil
+
+	local now = 100
+	CivvisClock.now = function() return now end
+	assert(shoot())
+	frames.finishStrikeCombat(PID, 25, 12, 2, 1)
+	frames.watchSpend(23, 1, false)
+	for _ = 1, 16 do beginFrame(12) end
+	check("a stalled clock has a finite shared budget", frames.current, 0)
+	beginFrame(12)
+	check("both waits expire together", frames.current, 1)
+	assert(shoot())
+	frames.finishAnonymousCombat(PID, 12)
+	beginFrame(12)
+	now = 100.81
+	beginFrame(12)
+	check("a slow UI reaches the time limit first", frames.current, 1)
+	CivvisClock.now = realNow
+	assert(shoot())
+	frames.finishAnonymousCombat(PID, 12)
+	host.units[25] = nil
+	beginFrame(12)
+	check("a missing attacker cannot hold a frame", frames.current, 1)
+	host.units[25] = sub
+	CivvisControlConfig.SoloEmbedded = nil
+	assert(shoot())
+	frames.finishAnonymousCombat(PID, 12)
+	check("ordinary companion combat keeps its timing", frames.pendingSpend, nil)
+
+	-- A current Single Player app has the same delay between combat
+	-- and the UI as the embedded planner. Keep other controllers separate.
+	local original = ExposedMembers
+	ExposedMembers = { CivvisSoloApp = { others = ",", rest = "," } }
+	assert(shoot())
+	frames.finishAnonymousCombat(PID, 12)
+	check("a non-Solo controller ignores app state", frames.pendingSpend, nil)
+	CivvisControlConfig.SoloSeat = true
+	assert(shoot())
+	frames.finishAnonymousCombat(PID, 12)
+	check("an unnamed controller ignores app state", frames.pendingSpend, nil)
+	CivvisControlConfig.SoloNamed = true
+	assert(shoot())
+	check("a dead target cancels the app shot", frames.releaseKilledTarget(12, 2, 1), 1)
+	check("no wait for a cancelled app shot", frames.pendingSpend, nil)
+	assert(shoot())
+	frames.finishAnonymousCombat(PID, 12)
+	beginFrame(12)
+	check("a named app waits for the shot to be spent", frames.current, 0)
+	sub.attacks = 0
+	beginFrame(12)
+	check("the next app board sees the spent shot", frames.current, 1)
+	sub.attacks = 1
+	assert(shoot())
+	frames.finishStrikeCombat(PID, 25, 12, 2, 1)
+	for _ = 1, 16 do beginFrame(12) end
+	check("app wait shares the same poll bound", frames.current, 0)
+	beginFrame(12)
+	check("a stalled app count is released", frames.current, 1)
+	ExposedMembers.CivvisSoloApp = nil
+	assert(shoot())
+	frames.finishAnonymousCombat(PID, 12)
+	check("a legacy Solo app keeps its timing", frames.pendingSpend, nil)
+	CivvisControlConfig.SoloSeat, CivvisControlConfig.SoloNamed = nil, nil
+	ExposedMembers = original
+end
+
+-- On turn 96 the Horseman received the attack and was immediately
+-- offered a second look with its old health, movement and attack count.
+-- A normal melee move has no ranged or city combat ticket to wait for.
+do
+	local rider = { id = 26, kind = "UNIT_HORSEMAN", x = 1, y = 1, moves = 1, attacks = 1 }
+	host.units[26] = rider
+	local preview, canStart, request = ledger.preview, UnitManager.CanStartOperation, UnitManager.RequestOperation
+	local app = ExposedMembers
+	local accepted, forecast = true, { damage_to_defender = 54 }
+	ledger.preview = function() return forecast end
+	UnitManager.CanStartOperation = function(unit, op)
+		return accepted and op == "UNITOPERATION_MOVE_TO"
+	end
+	local function attack(x)
+		frames.reset()
+		return CivvisApplyOrder(player, PID,
+			{ kind = "unit", subject = 26, verb = "ATTACK", x = x or 2, y = 1 }, 12)
+	end
+	CivvisControlConfig.SoloEmbedded = true
+	assert(attack())
+	beginFrame(12)
+	check("a melee replan waits while the old attack count is visible", frames.current, 0)
+	rider.attacks = 0
+	beginFrame(12)
+	check("the spent attack releases the waiting replan", frames.current, 1)
+	rider.attacks = 2
+	UnitManager.RequestOperation = function(...) rider.attacks = 1; request(...) end
+	assert(attack())
+	beginFrame(12)
+	check("a synchronously spent first attack leaves the second available", frames.current, 1)
+	UnitManager.RequestOperation = request
+	accepted = false
+	check("host refuses the adjacent move", attack(), false)
+	check("no wait on a refused melee request", frames.pendingSpend, nil)
+	accepted = true
+	assert(attack(3))
+	check("no wait on a distant approach", frames.pendingSpend, nil)
+	forecast = nil
+	assert(attack())
+	check("no wait without a combat forecast", frames.pendingSpend, nil)
+	forecast = { damage_to_defender = 54 }
+	-- Turn 97 has a valid melee preview at range one but the route
+	-- puts the first step on turn two. Still request the operation.
+	local annotate, matches = ledger.annotateMeleePath, true
+	ledger.annotateMeleePath = function(unit, x, y, modifiers, payload)
+		annotate(unit, x, y, modifiers, payload)
+		payload.native_move_path_destination_matches_order = matches
+		payload.native_move_path_first_step = { x = x, y = y, turn = 2 }
+		payload.native_move_path_this_turn_end = { x = rider.x, y = rider.y, turn = 1 }
+	end
+	local count = #host.ops
+	assert(attack())
+	check("still request a legal adjacent blow", #host.ops, count + 1)
+	check("no wait for a move quoted next turn", frames.pendingSpend, nil)
+	matches = false
+	assert(attack())
+	beginFrame(12)
+	check("a mismatched quote does not skip the wait", frames.current, 0)
+	ledger.annotateMeleePath = annotate
+	CivvisControlConfig.SoloEmbedded = nil
+	assert(attack())
+	check("a non-Solo melee keeps its timing", frames.pendingSpend, nil)
+	CivvisControlConfig.SoloSeat, CivvisControlConfig.SoloNamed = true, true
+	ExposedMembers = { CivvisSoloApp = { others = ",", rest = "," } }
+	assert(attack())
+	for _ = 1, 16 do beginFrame(12) end
+	check("the named app waits too", frames.current, 0)
+	beginFrame(12)
+	check("a stale melee counter uses the existing bounded wait", frames.current, 1)
+	CivvisControlConfig.SoloSeat, CivvisControlConfig.SoloNamed = nil, nil
+	ExposedMembers = app
+	ledger.preview, UnitManager.CanStartOperation = preview, canStart
+	host.units[26] = nil
+end
 
 if failures > 0 then
 	print(string.format("\n%d check(s) failed", failures))
