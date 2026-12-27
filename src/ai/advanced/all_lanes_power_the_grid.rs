@@ -184,5 +184,9 @@ mod tests {
             dip.grid_plant_claim(&g, 0, c0).is_none(),
             "Diplomacy keeps fossil-power refusal on Coal/Oil plants"
         );
+        assert!(
+            dip.factory_claim_item(&g, 0, c0, &plan).is_none(),
+            "Diplomacy factory claim also refuses Coal/Oil plants"
+        );
     }
 }
