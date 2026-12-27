@@ -292,6 +292,7 @@ impl Game {
             self.grant_heavy_cavalry(pid, cid);
         }
         self.first_district_gift(pid, cid, district, spec.specialty);
+        self.put_up_start_buildings(cid, self.district_family(district));
         true
     }
 
