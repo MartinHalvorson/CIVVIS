@@ -138,6 +138,8 @@ pub(in crate::game) struct NeighborKinds {
     improvements: SpecMap<[Kinds; 2]>,
     /// Those of a kind that some district's rules name.
     districts: SpecMap<Kinds>,
+    /// The kinds that are one district each, without those that stand in its place.
+    alone: SpecMap<Kinds>,
 }
 
 struct Deposit {
@@ -207,44 +209,75 @@ impl NeighborKinds {
             };
             Some((improvement, kinds))
         });
+        let (districts, alone) = Self::named_districts(rules);
         Self {
             terrains: terrains.collect(),
             features: features.collect(),
             resources: resources.collect(),
             improvements: improvements.collect(),
-            districts: Self::named_districts(rules),
+            districts,
+            alone,
         }
     }
 
-    /// A kind of its own for each family that a district's rules name.
-    fn named_districts(rules: &Rules) -> SpecMap<Kinds> {
-        let mut named: Vec<Name> = Vec::new();
-        for key in rules.districts.values().flat_map(|it| it.adjacency.keys()) {
-            if Kinds::of_key(key).is_none() && rules.districts.contains_key(key.as_str()) {
-                let family = rules.district_family_of(Name::new(key));
-                if !named.contains(&family) {
-                    named.push(family);
+    /// A kind of its own for each family that a district's rules name, and for
+    /// each district that some rules name without its replacements.
+    fn named_districts(rules: &Rules) -> (SpecMap<Kinds>, SpecMap<Kinds>) {
+        let mut families: Vec<Name> = Vec::new();
+        let mut alone: Vec<Name> = Vec::new();
+        for spec in rules.districts.values() {
+            for key in spec.adjacency.keys() {
+                if Kinds::of_key(key).is_some() || !rules.districts.contains_key(key.as_str()) {
+                    continue;
+                }
+                let district = Name::new(key);
+                let (named, name) = if spec.adjacency_to_originals {
+                    (&mut alone, district)
+                } else {
+                    (&mut families, rules.district_family_of(district))
+                };
+                if !named.contains(&name) {
+                    named.push(name);
                 }
             }
         }
+        let count = families.len() + alone.len();
         assert!(
-            Kinds::FIRST_NAMED + named.len() <= u64::BITS as usize,
-            "the districts' rules name {} kinds of district",
-            named.len()
+            Kinds::FIRST_NAMED + count <= u64::BITS as usize,
+            "the districts' rules name {count} kinds of district",
         );
+        let bit = |at: usize| Kinds(1 << (Kinds::FIRST_NAMED + at));
+        let by_itself = |district: &Name| {
+            let at = alone.iter().position(|named| named == district)?;
+            Some(bit(families.len() + at))
+        };
         let kind = |&district: &Name| {
             let family = rules.district_family_of(district);
-            let at = named.iter().position(|named| *named == family)?;
-            Some((district, Kinds(1 << (Kinds::FIRST_NAMED + at))))
+            let in_family = families.iter().position(|named| *named == family).map(bit);
+            let kinds = in_family.unwrap_or_default() | by_itself(&district).unwrap_or_default();
+            (kinds != Kinds::NONE).then_some((district, kinds))
         };
-        rules.districts.keys().filter_map(kind).collect()
+        (
+            rules.districts.keys().filter_map(kind).collect(),
+            alone
+                .iter()
+                .filter_map(|district| Some((*district, by_itself(district)?)))
+                .collect(),
+        )
     }
 
-    /// The kind that `key`, one of `DistrictSpec::adjacency`, counts: any
-    /// district's name counts all the standing districts of its family. A key
-    /// the engine does not know counts nothing.
-    pub(super) fn counted_by(&self, key: &str) -> Kinds {
-        let district = || self.districts.get(key).copied();
+    /// The kind that `key`, one of `DistrictSpec::adjacency`, counts. A
+    /// district's name counts all the standing districts of its family, or with
+    /// `originals` that one alone. A key the engine does not know counts nothing.
+    pub(super) fn counted_by(&self, key: &str, originals: bool) -> Kinds {
+        let district = || {
+            if originals {
+                return self.alone.get(key).copied();
+            }
+            // Its family's bit is the lowest: the ones for a district alone follow.
+            let kinds = self.districts.get(key)?;
+            Some(Kinds(kinds.0 & kinds.0.wrapping_neg()))
+        };
         Kinds::of_key(key).or_else(district).unwrap_or_default()
     }
 

@@ -27,8 +27,8 @@ mod offer_tests;
 struct PurchasePrefilter<'a> {
     buyer: Buyer<'a>,
     annexes_tiles: bool,
-    plot_r12_cost: f64,
-    plot_r3_cost: f64,
+    /// What a plot costs in each ring, from the first.
+    plot_costs: [f64; 3],
     /// Canada's Tundra and Snow (`game/city/last_best_west.rs`).
     cold_plots_for_half: bool,
     host_plot_purchases_empty: bool,
@@ -547,19 +547,17 @@ impl Game {
 
     fn purchase_prefilter(&self, pid: usize) -> PurchasePrefilter<'_> {
         let annexes_tiles = self.annexes_tiles_with_own_yields(pid);
-        let (plot_r12_cost, plot_r3_cost) = if annexes_tiles {
-            (
-                self.tile_purchase_cost(pid, 50.0),
-                self.tile_purchase_cost(pid, 75.0),
-            )
-        } else {
-            (f64::INFINITY, f64::INFINITY)
-        };
+        let plot_costs = [1, 2, 3].map(|ring| {
+            if annexes_tiles {
+                self.tile_purchase_cost(pid, ring)
+            } else {
+                f64::INFINITY
+            }
+        });
         PurchasePrefilter {
             buyer: Buyer::of(self, pid),
             annexes_tiles,
-            plot_r12_cost,
-            plot_r3_cost,
+            plot_costs,
             cold_plots_for_half: self.has_last_best_west(pid),
             host_plot_purchases_empty: self.host_plot_purchases.is_empty(),
         }
@@ -628,14 +626,11 @@ impl Game {
                 price
             }
         };
-        if gold + f64::EPSILON < cheapest(prefilter.plot_r12_cost) {
+        let affordable = |price: &&f64| gold + f64::EPSILON >= cheapest(**price);
+        let max_ring = prefilter.plot_costs.iter().filter(affordable).count() as i32;
+        if max_ring == 0 {
             return;
         }
-        let max_ring = if gold + f64::EPSILON >= cheapest(prefilter.plot_r3_cost) {
-            3
-        } else {
-            2
-        };
         let explored = &self.players[pid].explored;
         let tiles = self.map.tiles.values().as_slice();
         let adj = self.map.cached_neighbor_indices();
@@ -648,10 +643,9 @@ impl Game {
             if tile.owner_city.is_some() || !explored.contains(&position) {
                 return;
             }
-            let cost = match self.wdist(city.pos, position) {
-                1 | 2 => prefilter.plot_r12_cost,
-                3 => prefilter.plot_r3_cost,
-                _ => return,
+            let ring = self.wdist(city.pos, position);
+            let Some(&cost) = prefilter.plot_costs.get((ring - 1) as usize) else {
+                return;
             };
             let cost = if prefilter.cold_plots_for_half {
                 Self::last_best_west_plot_price(cost, tile.terrain)
@@ -1195,15 +1189,7 @@ impl Game {
             }
             if spec.class == "military" && !embarked && u.moves_left > 0.0 {
                 for target_unit in self.unit_ids_at(u.pos) {
-                    let target = &self.units[target_unit];
-                    if target.owner != pid
-                        && self.rules.units[target.kind].class == "religious"
-                        && !self.founded_the_faith_of(pid, target)
-                        && (self.is_at_war(pid, target.owner)
-                            || target.religion.as_deref().is_some_and(|religion| {
-                                self.congress_effect_active("world_religion", "B", religion)
-                            }))
-                    {
+                    if self.is_heretic_to(pid, &self.units[target_unit]) {
                         acts.push(Action::CondemnHeretic {
                             unit: uid,
                             target_unit: *target_unit,
