@@ -571,3 +571,54 @@ fn mature_science_idle_queues_catch_up_culture_and_protect_pop10_amenities_befor
         "Pop-10+ Science empire with negative Amenities builds regional Zoo before CRG"
     );
 }
+
+#[test]
+fn economy_people_call_the_projects_chases_watt_and_is_noop_when_off() {
+    let (mut g, city) = seat(monument(), 180.0);
+    g.players[0].techs.remove(&crate::name!("rocketry"));
+    offer(&mut g, "engineer", "james_watt", 180.0);
+    let p = StrategicPlan {
+        strategy: GrandStrategy::Culture,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 4,
+        assessed_turn: 0,
+    };
+
+    let mut off_g = g.clone();
+    let mut off = AdvancedAi::targeting(VictoryTarget::Culture);
+    assert!(!off.economy_people_call_the_projects);
+    off.claim_queues_for_the_space_people(&mut off_g, 0, &p);
+    assert_eq!(
+        off_g.cities[&city].queue.first(),
+        Some(&monument()),
+        "gene off leaves Monument untouched for James Watt"
+    );
+
+    let mut on_g = g.clone();
+    let mut on = AdvancedAi::targeting(VictoryTarget::Culture);
+    on.enable_economy_people_call_the_projects();
+    on.claim_queues_for_the_space_people(&mut on_g, 0, &p);
+    assert_eq!(
+        on_g.cities[&city].queue.first(),
+        Some(&logistics()),
+        "gene on runs Industrial Zone Logistics to claim James Watt"
+    );
+    assert!(
+        on.space_person_project_holds(&on_g, 0, city, &p, &logistics()),
+        "claimed economy-person project holds against governor rescoring"
+    );
+
+    let recovery = StrategicPlan {
+        strategy: GrandStrategy::Recovery,
+        ..p
+    };
+    let mut rec_g = g;
+    on.claim_queues_for_the_space_people(&mut rec_g, 0, &recovery);
+    assert_eq!(
+        rec_g.cities[&city].queue.first(),
+        Some(&monument()),
+        "Recovery stands down economy-person project claims"
+    );
+}

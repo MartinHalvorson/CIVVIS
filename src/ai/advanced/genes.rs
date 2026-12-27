@@ -4200,6 +4200,12 @@ pub const GENES: &[Gene] = &[
     // `advanced/charge_spent_at_the_gate.rs`.
     Gene { tag: "charge-spent-at-the-gate", field: "charge_spent_at_the_gate", kind: Kind::OptIn, enable: AdvancedAi::enable_charge_spent_at_the_gate, disable: AdvancedAi::disable_charge_spent_at_the_gate },
     // ---- append: e-f ------------------------------------------------
+    // `economy-people-call-the-projects`: when a compounding empire-multiplier
+    // Great Engineer or Great Scientist (Watt, Tesla, Einstein, Newton,
+    // Hypatia, da Vinci) is offered within 360 points, up to two productive
+    // clear cities run the matching district project to claim them and deny
+    // rivals. See `advanced/space_people_call_the_projects.rs`.
+    Gene { tag: "economy-people-call-the-projects", field: "economy_people_call_the_projects", kind: Kind::OptIn, enable: AdvancedAi::enable_economy_people_call_the_projects, disable: AdvancedAi::disable_economy_people_call_the_projects },
     // `every-plaza-seats-the-ministry`: the Foreign Ministry (3 Diplomatic
     // Favor a turn) is the second Plaza building on every lane while the
     // Diplomatic victory is open, and a Domination seat builds a Plaza too.

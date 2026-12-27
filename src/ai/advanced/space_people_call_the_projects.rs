@@ -78,6 +78,23 @@ const SPACE_PEOPLE: [(&str, &str, &str); 5] = [
 /// The doublings at the head of [`SPACE_PEOPLE`]; a lump grant waits for them.
 const SPACE_PEOPLE_DOUBLINGS: usize = 2;
 
+/// Compounding empire-wide Production and Science Great People chased by
+/// `economy-people-call-the-projects` when offered within reach.
+const ECONOMY_PEOPLE: [(&str, &str, &str); 6] = [
+    ("engineer", "james_watt", "industrial_zone_logistics"),
+    ("engineer", "nikola_tesla", "industrial_zone_logistics"),
+    ("scientist", "albert_einstein", "campus_research_grants"),
+    ("scientist", "isaac_newton", "campus_research_grants"),
+    ("scientist", "hypatia", "campus_research_grants"),
+    ("engineer", "leonardo_da_vinci", "industrial_zone_logistics"),
+];
+
+/// Most cities running projects simultaneously for an economy multiplier person.
+const ECONOMY_PERSON_CITIES: usize = 2;
+
+/// Maximum point gap worth chasing for an economy multiplier person (~6 projects).
+const ECONOMY_PERSON_MAX_MISSING: f64 = 360.0;
+
 /// Most cities on one call at once. Three projects of about 60 points every
 /// four turns plus the class's own income close a typical gap in nine or ten
 /// turns, inside most offer windows.
@@ -102,11 +119,12 @@ const QUEUE_CLAIM_RETRY: u32 = 6;
 /// This gene's name in [`AdvancedAi::note_queue_claim`].
 const SPACE_PERSON_CLAIM: &str = "space-person";
 
-/// One live call for a space-race person.
+/// One live call for a space-race or economy-multiplier person.
 struct SpacePersonCall {
     individual: &'static str,
     project: &'static str,
     missing: f64,
+    max_cities: usize,
 }
 
 impl AdvancedAi {
@@ -176,6 +194,58 @@ impl AdvancedAi {
         }
     }
 
+    /// `economy-people-call-the-projects`: a compounding empire-multiplier
+    /// Great Engineer or Scientist currently offered within reach. Exact no-op
+    /// while the gene is off.
+    fn economy_person_called(
+        &self,
+        g: &Game,
+        pid: usize,
+        plan: &StrategicPlan,
+    ) -> Option<SpacePersonCall> {
+        if !self.economy_people_call_the_projects
+            || self.base.minor
+            || self.base.barb
+            || plan.strategy == GrandStrategy::Recovery
+        {
+            return None;
+        }
+        ECONOMY_PEOPLE
+            .iter()
+            .enumerate()
+            .filter_map(|(rank, &(kind, individual, project))| {
+                if !g.great_person_class_offered_now(pid, kind)
+                    || !offered_individual_matches(g, pid, kind, individual)
+                {
+                    return None;
+                }
+                let points = g.players[pid].gpp.get(kind).copied().unwrap_or(0.0);
+                let missing = (g.gp_cost(pid, kind) - points).max(0.0);
+                if missing <= f64::EPSILON || missing > ECONOMY_PERSON_MAX_MISSING {
+                    return None;
+                }
+                let item = Item::Project {
+                    project: Name::new(project),
+                };
+                let has_city = g
+                    .player_city_ids(pid)
+                    .into_iter()
+                    .any(|cid| Self::space_person_city_is_clear(g, pid, plan, cid, &item));
+                has_city.then_some((
+                    rank,
+                    missing,
+                    SpacePersonCall {
+                        individual,
+                        project,
+                        missing,
+                        max_cities: ECONOMY_PERSON_CITIES,
+                    },
+                ))
+            })
+            .min_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)))
+            .map(|(_, _, call)| call)
+    }
+
     /// The space-race person this seat should earn now, if any. See the module.
     fn space_person_called(
         &self,
@@ -190,65 +260,69 @@ impl AdvancedAi {
                 && (self.science_endgame_lane_committed(g, pid)
                     || (self.active_victory_target(g).is_none()
                         && plan.strategy == GrandStrategy::Science)));
-        if (!self.space_people_call_the_projects && !ext_projects)
+        let space_call = if (!self.space_people_call_the_projects && !ext_projects)
             || !lane_ok
             || plan.strategy == GrandStrategy::Recovery
         {
-            return None;
-        }
-        let has_rocketry = g.players[pid].techs.contains(&crate::name!("rocketry"));
-        let has_industrialization = g.players[pid]
-            .techs
-            .contains(&crate::name!("industrialization"));
-        if !has_rocketry && !has_industrialization {
-            return None;
-        }
-        SPACE_PEOPLE
-            .iter()
-            .enumerate()
-            .filter_map(|(rank, &(kind, individual, project))| {
-                // Goddard is a Modern Era Great Engineer who grants Rocketry's
-                // Eureka plus permanent +20% Space Race Production, so call
-                // him as soon as Industrialization unlocks; the Atomic/Info
-                // four still wait on Rocketry.
-                let tech_ready = if individual == "robert_goddard" {
-                    has_rocketry || has_industrialization
-                } else {
-                    has_rocketry
-                };
-                if !tech_ready {
-                    return None;
-                }
-                let offered = g.great_person_class_offered_now(pid, kind)
-                    && if ext_projects {
-                        offered_individual_matches(g, pid, kind, individual)
-                    } else {
-                        g.live_great_person_offer_individual(pid, kind) == Some(individual)
-                    };
-                if !offered {
-                    return None;
-                }
-                let points = g.players[pid].gpp.get(kind).copied().unwrap_or(0.0);
-                let missing = (g.gp_cost(pid, kind) - points).max(0.0);
-                let tier = if rank < SPACE_PEOPLE_DOUBLINGS {
-                    0u8
-                } else if individual == "robert_goddard" {
-                    2u8
-                } else {
-                    1u8
-                };
-                (missing > f64::EPSILON && missing <= SPACE_PERSON_MAX_MISSING).then_some((
-                    tier,
-                    missing,
-                    SpacePersonCall {
-                        individual,
-                        project,
-                        missing,
-                    },
-                ))
-            })
-            .min_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)))
-            .map(|(_, _, call)| call)
+            None
+        } else {
+            let has_rocketry = g.players[pid].techs.contains(&crate::name!("rocketry"));
+            let has_industrialization = g.players[pid]
+                .techs
+                .contains(&crate::name!("industrialization"));
+            if !has_rocketry && !has_industrialization {
+                None
+            } else {
+                SPACE_PEOPLE
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(rank, &(kind, individual, project))| {
+                        // Goddard is a Modern Era Great Engineer who grants Rocketry's
+                        // Eureka plus permanent +20% Space Race Production, so call
+                        // him as soon as Industrialization unlocks; the Atomic/Info
+                        // four still wait on Rocketry.
+                        let tech_ready = if individual == "robert_goddard" {
+                            has_rocketry || has_industrialization
+                        } else {
+                            has_rocketry
+                        };
+                        if !tech_ready {
+                            return None;
+                        }
+                        let offered = g.great_person_class_offered_now(pid, kind)
+                            && if ext_projects {
+                                offered_individual_matches(g, pid, kind, individual)
+                            } else {
+                                g.live_great_person_offer_individual(pid, kind) == Some(individual)
+                            };
+                        if !offered {
+                            return None;
+                        }
+                        let points = g.players[pid].gpp.get(kind).copied().unwrap_or(0.0);
+                        let missing = (g.gp_cost(pid, kind) - points).max(0.0);
+                        let tier = if rank < SPACE_PEOPLE_DOUBLINGS {
+                            0u8
+                        } else if individual == "robert_goddard" {
+                            2u8
+                        } else {
+                            1u8
+                        };
+                        (missing > f64::EPSILON && missing <= SPACE_PERSON_MAX_MISSING).then_some((
+                            tier,
+                            missing,
+                            SpacePersonCall {
+                                individual,
+                                project,
+                                missing,
+                                max_cities: SPACE_PERSON_CITIES,
+                            },
+                        ))
+                    })
+                    .min_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)))
+                    .map(|(_, _, call)| call)
+            }
+        };
+        space_call.or_else(|| self.economy_person_called(g, pid, plan))
     }
 
     /// Whether a queue claim may take the head from `head`: what a steal Spy
@@ -326,8 +400,8 @@ impl AdvancedAi {
                 .iter()
                 .filter(|cid| g.cities[cid].queue.first() == Some(&item))
                 .count();
-            let wanted = ((call.missing / SPACE_PERSON_PROJECT_POINTS).ceil() as usize)
-                .min(SPACE_PERSON_CITIES);
+            let wanted =
+                ((call.missing / SPACE_PERSON_PROJECT_POINTS).ceil() as usize).min(call.max_cities);
             if running < wanted {
                 let mut open: Vec<(f64, u32)> = cities
                     .into_iter()
