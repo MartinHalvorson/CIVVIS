@@ -70,9 +70,21 @@ impl Game {
     /// However three-way Canal junctures are not allowed and Canals must have a
     /// full land tile on each side of the waterway they create"
     /// (`LOC_DISTRICT_CANAL_DESCRIPTION`): the ways out make exactly two
-    /// stretches. One curved stretch of coast is not a passage.
+    /// stretches. One curved stretch of coast is not a passage. No Canal touches
+    /// another, whoever's it is and whether or not it is finished.
     pub(super) fn canal_fits(&self, pos: Pos) -> bool {
-        self.canal_openings(&self.map.around(pos)).stretches() == 2
+        let around = self.map.around(pos);
+        !self.beside_a_canal(&around) && self.canal_openings(&around).stretches() == 2
+    }
+
+    fn beside_a_canal(&self, around: &[Pos]) -> bool {
+        around.iter().any(|&at| {
+            self.map.get(at).is_some_and(|tile| {
+                let begun = tile.district_foundation.as_ref().map(|it| it.district);
+                let is_canal = |it| self.district_is_family(it, crate::name!("canal"));
+                tile.district.or(begun).is_some_and(is_canal)
+            })
+        })
     }
 
     /// The Panama Canal runs straight through its tile, and on at least one
@@ -133,6 +145,9 @@ impl Game {
             return false;
         }
         let around = self.map.around(pos);
+        if self.beside_a_canal(&around) {
+            return false;
+        }
         let mut open = self.canal_openings(&around);
         if let Some(side) = around.iter().position(|&next| next == from) {
             open = open.with(side);

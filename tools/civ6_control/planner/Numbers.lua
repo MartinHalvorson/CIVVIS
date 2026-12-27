@@ -34,6 +34,16 @@ do
             + O[(e - c) / 256 + (f - d) / 65536] * 65536
             + O[(x - e) / 65536 + (y - f) / 16777216] * 16777216
     end
+    -- (x OR y) AND 0x80808080. Only the top bit of each byte is
+    -- needed. Keep the full numeric result even outside a branch.
+    function N.byte_high_bits(x, y)
+        local r = 0
+        if x >= 2147483648 or y >= 2147483648 then r = 2147483648 end
+        if x % 16777216 >= 8388608 or y % 16777216 >= 8388608 then r = r + 8388608 end
+        if x % 65536 >= 32768 or y % 65536 >= 32768 then r = r + 32768 end
+        if x % 256 >= 128 or y % 256 >= 128 then r = r + 128 end
+        return r
+    end
     function N.bor(x, y)
         if y == 0 then return x end
         if x == 0 then return y end

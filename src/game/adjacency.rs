@@ -291,7 +291,9 @@ mod tests {
         for (district, spec) in &game.rules.districts {
             for key in spec.adjacency.keys() {
                 assert_ne!(
-                    AdjacencyTables::get(&game.rules).kinds.counted_by(key),
+                    AdjacencyTables::get(&game.rules)
+                        .kinds
+                        .counted_by(key, spec.adjacency_to_originals),
                     Kinds::NONE,
                     "{district} adjacency key {key} is neither a counted kind nor a district"
                 );

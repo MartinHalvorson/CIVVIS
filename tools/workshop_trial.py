@@ -94,6 +94,13 @@ Events.LocalPlayerTurnBegin.Add(function()
     end
 end)
 """
+    # The simulated person uses the stock stub, so install._write_mod
+    # leaves the leader screen at its ordinary priority. Load the lab's
+    # handler after Quick Deals too. Otherwise a first meeting can leave
+    # a rival waiting forever for a reply from the unattended seat.
+    info = control / "CivvisControl.modinfo"
+    ordered = install.leader_screen_load_order(info.read_text(encoding="utf-8"))
+    info.write_text(ordered, encoding="utf-8")
     file.write_text(text.replace(guard, "rivals = true").replace(gate, view) + observe, encoding="utf-8")
 
 

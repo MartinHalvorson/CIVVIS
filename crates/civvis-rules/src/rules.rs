@@ -953,6 +953,10 @@ pub struct DistrictSpec {
     pub citizen_yields: Yields,
     #[serde(default)]
     pub adjacency: BTreeMap<String, Yields>,
+    /// The districts that `adjacency` names do not include their replacements:
+    /// a Hansa gains nothing special from a Suguba or a Bath.
+    #[serde(default)]
+    pub adjacency_to_originals: bool,
     /// Great Person points produced by the completed district itself.
     /// Buildings contribute their own points separately.
     #[serde(default)]
