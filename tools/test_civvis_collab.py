@@ -4970,7 +4970,8 @@ class WhatThePolicyCheckAsksGitHubTests(unittest.TestCase):
             self.assertEqual(collab.other_pr_file_rows("o/r", [], "token"), {})
         asked.assert_not_called()
 
-    def check(self, others, *, mine=None, draft=False, graphql=None, commits=None, counts=None):
+    def check(self, others, *, mine=None, draft=False, graphql=None, commits=None, counts=None,
+              comparison=None):
         """Run the whole check on pull request 77 beside `others`, a map of
         number to the rows GitHub gives for that pull request's files. Returns
         the exit code, what was printed and every path asked for. `graphql`
@@ -4986,7 +4987,7 @@ class WhatThePolicyCheckAsksGitHubTests(unittest.TestCase):
         def github(path, token):
             asked.append(path)
             if "/compare/" in path:
-                return {"status": "ahead", "behind_by": 0}
+                return comparison or {"status": "ahead", "behind_by": 0}
             page = int(path.rsplit("page=", 1)[1]) if "page=" in path else 1
             window = slice((page - 1) * 100, page * 100)
             if "/pulls?state=open" in path:
@@ -5036,6 +5037,58 @@ class WhatThePolicyCheckAsksGitHubTests(unittest.TestCase):
     def commit(self, message):
         account = {"login": "martbot-1"}
         return {"author": account, "committer": account, "commit": {"message": message}}
+
+    def comparison(self):
+        rows = [self.commit("claim: docs"), self.commit("work")]
+        for row, oid in zip(rows, ("claim123", "head1234")):
+            row["sha"] = oid
+            for role in ("author", "committer"):
+                row["commit"][role] = {"name": "martbot-1", "email": "author@example.org"}
+        return {"status": "ahead", "behind_by": 0, "ahead_by": 2, "total_commits": 2,
+                "base_commit": {"sha": "base5678"}, "commits": rows}
+
+    def test_a_complete_comparison_already_has_every_credit_and_subject(self):
+        for case in ("clean", "author", "committer", "trailer", "subject"):
+            with self.subTest(case):
+                comparison = self.comparison()
+                first = comparison["commits"][0]
+                if case in ("author", "committer"):
+                    first[case] = None
+                if case == "trailer":
+                    first["commit"]["message"] += "\n\nCo-authored-by: Nobody <nobody@example.org>"
+                if case == "subject":
+                    first["commit"]["message"] = "autosync: docs"
+                code, said, asked = self.check({}, counts={"commits": 2}, comparison=comparison)
+                self.assertEqual(code, 0 if case == "clean" else 1, said)
+                self.assertFalse(any("/commits?" in path for path in asked))
+                self.assertEqual(asked.count("/repos/o/r/compare/base5678...head1234"), 1)
+
+    def test_incomplete_or_stale_comparisons_still_require_the_commit_list(self):
+        for case in ("base", "head", "missing", "duplicate", "total", "ahead", "identity", "raw"):
+            with self.subTest(case):
+                comparison = self.comparison()
+                rows = comparison["commits"]
+                if case == "base":
+                    comparison["base_commit"]["sha"] = "old"
+                elif case == "head":
+                    rows[-1]["sha"] = "old"
+                elif case == "missing":
+                    rows.pop(0)
+                elif case == "duplicate":
+                    rows[0]["sha"] = rows[-1]["sha"]
+                elif case == "total":
+                    del comparison["total_commits"]
+                elif case == "ahead":
+                    comparison["ahead_by"] = 3
+                elif case == "identity":
+                    del rows[0]["author"]
+                else:
+                    del rows[0]["commit"]["committer"]["email"]
+                code, said, asked = self.check(
+                    {}, counts={"commits": 2}, comparison=comparison,
+                    commits=[self.commit("autosync: docs"), self.commit("work")])
+                self.assertEqual(code, 1, said)
+                self.assertEqual(sum("/commits?" in path for path in asked), 1)
 
     def empty_claim(self, **changes):
         def person():

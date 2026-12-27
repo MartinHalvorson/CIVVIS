@@ -349,7 +349,9 @@ impl Game {
         for source in self.cities.values() {
             if Some(source.id) != own {
                 let owner = &self.players[source.owner];
-                if !owner.is_major()
+                // Its own owner's other cities speak for it, the Free Cities' and
+                // a city-state's too (library `2d8074`).
+                if (!owner.is_major() && source.owner != pid)
                     || freed_by == Some(source.owner)
                     || refused_by.is_some_and(|refused| refused.contains(&source.owner))
                 {
@@ -398,11 +400,15 @@ impl Game {
         // A minor civilization projects no pressure onto its neighbours:
         // the shipped population tooltip drops the "also applies to other
         // cities within 9 tiles" clause for minors. Its own Citizens still
-        // speak for the city they live in, and that is the whole domestic
-        // side of a city-state's or Free City's own balance. Skipping them
+        // speak for the city they live in and for its owner's others: Free
+        // Cities hold each other up. Skipping them
         // outright left every city-state comparing 0 against its
         // neighbours and reading a permanent -20.
-        if (owner.is_minor || owner.is_free_city) && Some(source.id) != own {
+        //
+        // Dramatic Ages has Free Cities press on everybody by
+        // `FREE_CITY_INFLUENCE`; without that mode the row is missing and the
+        // library multiplies by 0 (`2d8340`).
+        if (owner.is_minor || owner.is_free_city) && source.owner != pid && Some(source.id) != own {
             return None;
         }
         let (side, weight) = self.who_presses(pid, source.owner)?;
@@ -1081,14 +1087,16 @@ impl Game {
                 (pop_delta, pressure_by_civ)
             };
         // `IDENTITY_PER_TURN_FROM_FREE_CITIES`: a Free City's desire for
-        // independence.
+        // independence. Neither its Amenities nor hunger move it (library
+        // `2cfb38`, `2cfbd0`).
         if self.players[pid].is_free_city {
             delta += 10.0;
-        }
-        delta += self.happiness_loyalty_delta(self.city_amenity_surplus(city));
-        let cannot_starve = city.pop <= 1 && self.a_lone_citizen_is_fed(pid, cpos);
-        if !cannot_starve && self.city_yields(cid).food + f64::EPSILON < 2.0 * city.pop as f64 {
-            delta -= 4.0;
+        } else {
+            delta += self.happiness_loyalty_delta(self.city_amenity_surplus(city));
+            let cannot_starve = city.pop <= 1 && self.a_lone_citizen_is_fed(pid, cpos);
+            if !cannot_starve && self.city_yields(cid).food + f64::EPSILON < 2.0 * city.pop as f64 {
+                delta -= 4.0;
+            }
         }
         delta = self.loyalty_post_starvation_terms(pid, cid, city, cpos, delta, ctx);
 
