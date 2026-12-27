@@ -141,6 +141,20 @@ class RealWorker(unittest.TestCase):
             self.assertEqual(stats["orders"], sum(stats["by_kind"].values()))
             self.assertTrue({"unit", "produce"} <= stats["by_kind"].keys())
 
+    def test_localized_text_and_damaged_names_keep_the_board_playable(self):
+        stamp, data = next(worker.frames(worker.FIXTURE, 1))
+        header = dict(stamp, plan="workshop:siege", format="tsv")
+        field = b'"kind":"state"'
+        self.assertEqual(data.count(field), 1)
+        with worker.Instance(self.wasm) as vm:
+            baseline = vm.ask(header, data)
+            self.assertIn(b"unit\t", baseline)
+            for name in ("Bogotá 東京".encode(), b"C\xffrdoba", b"Montr\xc3", b"\x80city"):
+                with self.subTest(name=name):
+                    vm.reset()
+                    board = data.replace(field, field + b',"name":"' + name + b'"')
+                    self.assertEqual(vm.ask(header, board), baseline)
+
     def test_duplicate_and_wrong_seat_rejected_and_reset_matches_fresh_instance(self):
         ((q, data), (q2, more)) = worker.frames(worker.FIXTURE, 2)
         first = dict(q, plan="workshop:jack", format="tsv")
