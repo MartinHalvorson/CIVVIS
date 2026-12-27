@@ -358,3 +358,103 @@ fn a_district_under_half_built_gives_way_and_one_past_half_keeps_its_queue() {
         "the empire's first Campus keeps its queue"
     );
 }
+
+#[test]
+fn holdable_land_routes_to_magnus_provision_hub_and_settles_through_distant_war() {
+    let (mut game, capital, second) = two_idle_cities();
+    // Give `capital` higher raw production so stock holdable-land picks it,
+    // while `second` holds established Magnus with Provision (0 pop cost).
+    std::sync::Arc::make_mut(&mut game.observed_city_yield_adjustments).insert(
+        capital,
+        crate::rules::Yields {
+            production: 14.0,
+            ..Default::default()
+        },
+    );
+    std::sync::Arc::make_mut(&mut game.observed_city_yield_adjustments).insert(
+        second,
+        crate::rules::Yields {
+            production: 12.0,
+            ..Default::default()
+        },
+    );
+    game.players[0].governor_roster.insert(
+        crate::name!("magnus"),
+        crate::game::GovernorState {
+            city: Some(second),
+            assigned_turn: 0,
+            promotions: std::collections::BTreeSet::from(["provision".to_string()]),
+            disabled_until: 0,
+        },
+    );
+    game.board_written();
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Expansion,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: game.turn,
+    };
+
+    let mut off_g = game.clone();
+    armed().claim_holdable_land_settler(&mut off_g, 0, &plan);
+    assert_eq!(
+        settlers_queued(&off_g),
+        vec![capital],
+        "gene off ignores Magnus Provision and picks the raw-fastest capital"
+    );
+
+    let mut on = AdvancedAi::new();
+    on.enable_holdable_land_routes_to_settler_hub();
+    let mut on_g = game.clone();
+    on.claim_holdable_land_settler(&mut on_g, 0, &plan);
+    assert_eq!(
+        settlers_queued(&on_g),
+        vec![second],
+        "gene on routes the holdable-land Settler to the Magnus Provision hub"
+    );
+
+    // Add a distant at-war rival major with no soldiers within 10 tiles.
+    let mut war_g = Game::new_full(2, 32, 20, 936_221, 200, 0, false);
+    for uid in war_g.units.keys().copied().collect::<Vec<_>>() {
+        war_g.remove_unit(uid);
+    }
+    for tile in war_g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = true;
+        tile.resource = None;
+        tile.river_edges = 0;
+    }
+    let c0 = war_g.found_city_for(0, (4, 6), None);
+    let c1 = war_g.found_city_for(0, (8, 6), None);
+    war_g.found_city_for(1, (26, 14), None);
+    for cid in [c0, c1] {
+        war_g.cities.get_mut(&cid).unwrap().pop = 4;
+        war_g.cities.get_mut(&cid).unwrap().queue.clear();
+    }
+    war_g.turn = war_g.standard_duration(EARLY_SETTLER_FLOOR_STANDARD_TURN);
+    war_g.record_contact(0, 1);
+    war_g.at_war.insert((0, 1));
+    war_g.board_written();
+    let war_plan = StrategicPlan {
+        assessed_turn: war_g.turn,
+        ..plan
+    };
+
+    let mut off_war = war_g.clone();
+    armed().claim_holdable_land_settler(&mut off_war, 0, &war_plan);
+    assert!(
+        settlers_queued(&off_war).is_empty(),
+        "gene off stops all midgame settling during a distant major war"
+    );
+
+    let mut on_war = war_g;
+    on.claim_holdable_land_settler(&mut on_war, 0, &war_plan);
+    assert_eq!(
+        settlers_queued(&on_war).len(),
+        1,
+        "gene on keeps settling holdable home land when the war has no visible enemy within 10 tiles"
+    );
+}

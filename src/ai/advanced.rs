@@ -6579,6 +6579,11 @@ pub struct AdvancedAi {
     /// showed a column beside one of our cities, by (city, rival).
     frontier_massings: BTreeMap<(u32, usize), u32>,
     // ---- append: g-k ------------------------------------------------
+    /// Opt-in gene `holdable-land-routes-to-settler-hub`: route midgame
+    /// holdable-land Settlers to the Magnus Provision / Ancestral Hall hub
+    /// and keep settling home land through distant phony wars; see
+    /// `advanced/holdable_land_keeps_settling.rs`.
+    holdable_land_routes_to_settler_hub: bool,
     /// `idle-army-takes-the-open-city`: on the Science, Culture and Diplomatic
     /// lanes, the army that stands idle takes a neighbour's open city with the Score seat's machinery: no new soldiers, no city-state,
     /// no stronger owner. See `advanced/score_takes_what_pays.rs`. Opt-in.
@@ -11865,6 +11870,7 @@ impl AdvancedAi {
             frontier_walls_read_the_massing: false,
             frontier_massings: BTreeMap::new(),
             // ---- append: g-k ----------------------------------------
+            holdable_land_routes_to_settler_hub: false,
             guards_its_faith: false,
             // ---- append: l-o ----------------------------------------
             nusantara_settles_the_shore: false,

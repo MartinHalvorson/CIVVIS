@@ -4434,6 +4434,12 @@ pub const GENES: &[Gene] = &[
     // `advanced/frontier_walls_before_the_surprise.rs`.
     Gene { tag: "frontier-walls-read-the-massing", field: "frontier_walls_read_the_massing", kind: Kind::OptIn, enable: AdvancedAi::enable_frontier_walls_read_the_massing, disable: AdvancedAi::disable_frontier_walls_read_the_massing },
     // ---- append: g-k ------------------------------------------------
+    // `holdable-land-routes-to-settler-hub`: price holdable-land Settlers with
+    // Settler production multipliers (Ancestral Hall / Colonization), prefer
+    // the Magnus Provision hub (0 pop cost, pop>=2 allowed), and keep settling
+    // home land during distant wars with no visible enemy within 10 tiles.
+    // See `advanced/holdable_land_keeps_settling.rs`.
+    Gene { tag: "holdable-land-routes-to-settler-hub", field: "holdable_land_routes_to_settler_hub", kind: Kind::OptIn, enable: AdvancedAi::enable_holdable_land_routes_to_settler_hub, disable: AdvancedAi::disable_holdable_land_routes_to_settler_hub },
     // In 45 Single Player games of 2026-12-24 five engine rivals declared one
     // war on the person, who held one unwalled city, for 25-29 idle soldiers
     // five to eight tiles away. The same machinery on the Science, Culture and

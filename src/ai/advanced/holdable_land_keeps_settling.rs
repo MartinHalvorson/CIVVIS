@@ -122,6 +122,16 @@ pub(crate) const HOLDABLE_LAND_DISTRICT_DISPLACE_SHARE: f64 = 0.5;
 /// The site-list radius, the one `settler_site_gate` reads.
 const HOLDABLE_LAND_SITE_RADIUS: i32 = 11;
 
+/// `holdable-land-routes-to-settler-hub`: effective turn multiplier when ranking
+/// a city holding Magnus Provision (`settler_no_population`), reflecting the
+/// saved citizen and growth momentum.
+const MAGNUS_PROVISION_SETTLER_TURN_FACTOR: f64 = 0.70;
+
+/// `holdable-land-routes-to-settler-hub`: distance from any own city within
+/// which a visible wartime major military unit marks the war as local rather
+/// than distant.
+const DISTANT_WAR_CLEAR_TILES: i32 = 10;
+
 /// See [`AdvancedAi::holdable_land_threats`].
 #[derive(Debug, Default, Clone)]
 pub(crate) struct HoldableLandThreats {
@@ -137,9 +147,35 @@ impl AdvancedAi {
         // `no-city-limit`: open from the first turn, beside the opening
         // floor; the pay test closes it. See `advanced/no_city_limit.rs`.
         (self.no_city_limit
-            || (self.holdable_land_keeps_settling
+            || ((self.holdable_land_keeps_settling || self.holdable_land_routes_to_settler_hub)
                 && g.turn >= g.standard_duration(EARLY_SETTLER_FLOOR_STANDARD_TURN)))
             && g.turn + g.standard_duration(HOLDABLE_LAND_PAYBACK_STANDARD_TURNS) < g.max_turns
+    }
+
+    fn holdable_land_distant_war_only(g: &Game, pid: usize) -> bool {
+        let city_positions: Vec<Pos> = g
+            .player_city_ids(pid)
+            .into_iter()
+            .map(|cid| g.cities[&cid].pos)
+            .collect();
+        if city_positions.is_empty() {
+            return false;
+        }
+        let visible = g.player_vision_frame(pid);
+        !g.units.values().any(|unit| {
+            unit.owner != pid
+                && unit.hp > 0
+                && g.players
+                    .get(unit.owner)
+                    .is_some_and(|owner| owner.alive && owner.is_major())
+                && g.is_at_war(pid, unit.owner)
+                && g.rules.units[unit.kind].class == "military"
+                && g.sees(&visible, unit.pos)
+                && g.unit_visible_to(unit.id, pid)
+                && city_positions
+                    .iter()
+                    .any(|&pos| g.wdist(pos, unit.pos) <= DISTANT_WAR_CLEAR_TILES)
+        })
     }
 
     /// Whether `cid`'s queued Settler is the floor's and should be kept: the
@@ -545,11 +581,19 @@ impl AdvancedAi {
             return;
         }
         let at_major_war = g.at_war_with_a_major(pid);
+        let distant_war_allowed = self.holdable_land_routes_to_settler_hub
+            && at_major_war
+            && plan.strategy != GrandStrategy::Recovery
+            && plan.threatened_city.is_none()
+            && Self::holdable_land_distant_war_only(g, pid);
         // `no-city-limit`: a war or a Recovery stops the Settlers only while
         // the army is short of a soldier for every city.
         let fighting = at_major_war || plan.strategy == GrandStrategy::Recovery;
         let core_is_settling_in_peace = n_cities >= 5 && walkers > 0 && !fighting;
-        if fighting && (wide.is_none() || self.counts(g, pid).military < n_cities) {
+        if fighting
+            && !distant_war_allowed
+            && (wide.is_none() || self.counts(g, pid).military < n_cities)
+        {
             if want_journal {
                 self.journal_holdable_land_decline(
                     g,
@@ -570,7 +614,7 @@ impl AdvancedAi {
         };
         // `no-city-limit`: at war every visible enemy soldier makes a seat
         // unholdable and keeps the cities near it from training.
-        let war_soldiers = if wide.is_some() && at_major_war {
+        let war_soldiers = if (wide.is_some() || distant_war_allowed) && at_major_war {
             Self::no_city_limit_war_soldiers(g, pid)
         } else {
             Vec::new()
@@ -596,6 +640,13 @@ impl AdvancedAi {
         let mut seat_miss: Option<String> = None;
         for &cid in &city_ids {
             let city = &g.cities[&cid];
+            let has_provision = self.holdable_land_routes_to_settler_hub
+                && g.governor_effect(pid, cid, crate::name!("settler_no_population")) > 0.0;
+            let min_pop = if has_provision {
+                2
+            } else {
+                HOLDABLE_LAND_MIN_POP
+            };
             let skip = if wide.is_some() && !Self::no_city_limit_city_is_clear(g, plan, cid) {
                 Some("at the threatened city")
             } else if Self::no_city_limit_war_at_the_gates(g, &war_soldiers, city.pos) {
@@ -607,7 +658,7 @@ impl AdvancedAi {
                 )
             {
                 Some("already training a Settler")
-            } else if city.pop < HOLDABLE_LAND_MIN_POP {
+            } else if city.pop < min_pop {
                 Some("too small")
             } else if city.last_attacked > 0
                 && g.turn.saturating_sub(city.last_attacked) <= HOLDABLE_LAND_ATTACK_MEMORY
@@ -645,19 +696,30 @@ impl AdvancedAi {
                 }
                 continue;
             }
-            let turns = g.host_production_turns(cid, &item).unwrap_or_else(|| {
-                g.item_cost_for_city(pid, cid, &item) / g.city_yields(cid).production.max(0.5)
-                    // `no-city-limit`: the city's Settler modifiers count, so
-                    // the Ancestral Hall's city and a Colonization empire
-                    // train where the Settler is really cheapest.
-                    / wide.map_or(1.0, |_| g.item_prod_mult(pid, cid, Some(&item)).max(0.1))
+            let raw_turns = g.host_production_turns(cid, &item).unwrap_or_else(|| {
+                g.item_cost_for_city(pid, cid, &item)
+                    / g.city_yields(cid).production.max(0.5)
+                    // `no-city-limit` / `holdable-land-routes-to-settler-hub`:
+                    // the city's Settler modifiers count, so the Ancestral
+                    // Hall's city and a Colonization empire train where the
+                    // Settler is really cheapest.
+                    / if wide.is_some() || self.holdable_land_routes_to_settler_hub {
+                        g.item_prod_mult(pid, cid, Some(&item)).max(0.1)
+                    } else {
+                        1.0
+                    }
             });
-            if turns > max_turns {
+            if raw_turns > max_turns {
                 if want_journal {
                     *passed.entry("too slow").or_default() += 1;
                 }
                 continue;
             }
+            let turns = if has_provision {
+                raw_turns * MAGNUS_PROVISION_SETTLER_TURN_FACTOR
+            } else {
+                raw_turns
+            };
             // The opening floor can keep a paid first Trader, then this
             // claim can revisit the very same city. A walking Settler
             // buys it time to finish while other cities still compete.
