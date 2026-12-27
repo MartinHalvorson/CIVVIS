@@ -256,7 +256,13 @@ class Tape(unittest.TestCase):
             module.names[i] = rust
             if (rust, arguments, result) == (name, 4, I32):
                 known[i] = "json_tape"
-        self.assertEqual(planner.natives(planner.Module.read(bench.finish(module))), known)
+        binary = bench.finish(module)
+        self.assertEqual(planner.natives(planner.Module.read(binary)), known)
+        # Only a module that has the function brings its form for Lua along.
+        for names, wanted in ((module.names, True), ({}, False)):
+            module.names = names
+            loader = planner._render_validated(bench.finish(module))["CivvisPlanner.lua"]
+            self.assertEqual("function X.json_tape(m," in loader, wanted)
 
     @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
     def test_the_form_for_lua_puts_down_the_same_words(self):
@@ -269,7 +275,7 @@ class Tape(unittest.TestCase):
         chunks = "".join("part=function()\n" + "".join(parts[i:i + 50]) + "end\npart()\n"
                          for i in range(0, len(parts), 50))
         program = SETUP + "".join((SOURCE / name).read_text(encoding="utf-8")
-                                  for name in ("Memory.lua", "Natives.lua")) + CHECK + "local part\n" + chunks + LONG
+                                  for name in ("Memory.lua", "Tape.lua")) + CHECK + "local part\n" + chunks + LONG
         run = subprocess.run(["lua5.1", "-"], input=program.encode(), capture_output=True)
         self.assertEqual(run.returncode, 0, run.stderr.decode(errors="replace")[:2000])
 

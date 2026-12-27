@@ -5,7 +5,7 @@
 //! the wrong one for Lua, in which the Workshop's planner runs: a tenth of all
 //! its work was this one text. But Lua has a string library in C, which finds a
 //! whole name or number in one call. So [`lay`] first puts the text down as
-//! words, with a second form written by hand in `Natives.lua`, and serde reads
+//! words, with a second form written by hand in `Tape.lua`, and serde reads
 //! the words.
 //!
 //! A tape never guesses. Whatever is unusual, and every error, makes [`read`]
@@ -81,7 +81,7 @@ fn read_with<T: DeserializeOwned>(text: &str, tape: &mut [u32]) -> Option<T> {
 /// Put the tokens of `text` on the tape: the number of keys, the words of the
 /// object, then the begin and length of every key. Answers how many words that
 /// is, or 0 for a text it does not take. The Workshop package has this one
-/// written by hand, in `Natives.lua`, under this name. Both must put down the
+/// written by hand, in `Tape.lua`, under this name. Both must put down the
 /// same words: `tests/fixtures/json_tape.json` has examples of every kind.
 #[inline(never)]
 fn lay(text: &[u8], tape: &mut [u32]) -> usize {

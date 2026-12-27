@@ -20,7 +20,7 @@ fn compare<T: DeserializeOwned + Debug>(text: &str) -> Option<String> {
     by_tape
 }
 
-/// `Natives.lua` puts down the same words: tools/test_workshop_planner_tape.py.
+/// `Tape.lua` puts down the same words: tools/test_workshop_planner_tape.py.
 #[test]
 fn both_forms_share_their_examples() {
     let rows: Vec<Value> =
@@ -197,7 +197,8 @@ fn silent_fields<T: DeserializeOwned + Debug>(needed: &[(&str, &str)]) -> Vec<&'
         "[[[3,4],[[5,6]]]]",
         "[[[3,4],[\"NAME\"]]]",
         "[{\"x\":1,\"y\":2,\"turn\":3,\"id\":3,\"statement\":\"NAME\"}]",
-        "{\"from\":1,\"turns_left\":2,\"players\":3,\"city_count\":4}",
+        "{\"from\":1,\"turns_left\":2,\"players\":3,\"city_count\":4,\"tier\":5}",
+        "{\"id\":1,\"player\":2,\"x\":3,\"y\":4}",
     ];
     let mut silent = Vec::new();
     for field in fields_of::<T>() {
@@ -245,8 +246,8 @@ struct Point {
 #[test]
 fn every_field_of_a_row_is_found() {
     let at = [("x", "1"), ("y", "2")];
-    // What is worked out from the log and never sent has numbers for keys,
-    // which the tape leaves to the text's own reader.
+    // What is worked out from the log and never sent. Most have numbers or
+    // places for keys, which the tape leaves to the text's own reader.
     let own = [
         "host_district_sites",
         "host_wonder_sites",
@@ -255,6 +256,10 @@ fn every_field_of_a_row_is_found() {
         "refused_wonders",
         "refused_production",
         "refused_purchases",
+        "refused_improvement_names",
+        "refused_builder_sites",
+        "held_builder_steps",
+        "host_previews",
         "previewed_cards",
         "competition_results",
     ];
