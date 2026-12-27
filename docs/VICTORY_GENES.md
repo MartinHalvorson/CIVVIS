@@ -1677,7 +1677,8 @@ civilizations, main `08c984880`):
 |---|---:|---:|---:|---:|---:|
 | Domination | 300 | 73 | **121** | 81 : 33 | +4.5 |
 | Science | 300 | 52 | **100** | 64 : 16 | +5.4 |
-@@TOURROW@@| ProdMaxxer from turn 75 (not in this rule yet) | 300 | 78 | **145** | 99 : 32 | +5.9 |
+| Culture, unless it makes most (not in this rule) | 300 | 97 | 120 | 48 : 25 | +2.7 |
+| ProdMaxxer from turn 75 (not in this rule yet) | 300 | 78 | **145** | 99 : 32 | +5.9 |
 
 **A second seat in the same race takes much of it away.** The same games by how many
 of the other two seats were assigned Diplomacy:
@@ -1686,7 +1687,8 @@ of the other two seats were assigned Diplomacy:
 |---|---:|---:|---:|
 | Domination | 52 to **99** of 189 | 15 to 18 of 90 | 6 to 4 of 21 |
 | Science | 40 to **81** of 195 | 9 to 17 of 94 | 3 to 2 of 11 |
-@@TOURSPLIT@@| ProdMaxxer | 57 to **114** of 199 | 14 to **28** of 88 | 7 to 3 of 13 |
+| Culture | 61 to **85** of 170 | 24 to 27 of 109 | 12 to 8 of 21 |
+| ProdMaxxer | 57 to **114** of 199 | 14 to **28** of 88 | 7 to 3 of 13 |
 
 **It still pays when everybody follows it.** Here the other two seats had the rule
 throughout, and only the tested seat differed. Its other way to play is main's:
@@ -1708,6 +1710,9 @@ throughout, and only the tested seat differed. Its other way to play is main's:
 At turn 75 they lead no more city-states than the others (24% of them lead more than
 the tested seat, 22% of the others), and hold less Favor (55 against 66 to 88), with
 much overlap.
+
+A Culture seat keeps its race for now: its gain is not proven, and it is being measured
+on other maps.
 
 The cost is variety: most of these games are won by Diplomacy. King and above were not
 measured with this rule and keep theirs, and so do larger tables, teams and live boards.
