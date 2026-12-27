@@ -2852,6 +2852,104 @@ do
 	PlayerManager.GetAliveMajorIDs = function() return { PID, 1 } end
 	withdrawal()
 	check("six-player relief stays out of duels", ops(HURT), "")
+
+	-- single-20261224T140811Z-p1 t93f0. Cavalry's row 28 claimed
+	-- (45,11). Rows 59-61 sent the 89 HP Courser there as a stop on
+	-- its way to (46,13). Cavalry arrived first. The host reported
+	-- move_noop no_path, then queue_follow_up_unlanded with the
+	-- Courser still at (44,11) and all five moves left.
+	local LEAD, RIDER = 9895998, 6422542
+	local oldSolo, oldEnd = rawget(_G, "CivvisSolo"), UI.HasSentTurnComplete
+	local oldFlag, oldHot, oldSeat = config.SoloSeat, config.Hotseat, Game.GetLocalPlayer
+	Game.GetLocalPlayer = function() return PID end
+	local oldGet, oldCombat = UnitManager.GetUnit, rawget(_G, "CombatManager")
+	local oldLayer, oldSight = rawget(_G, "Units"), rawget(PlayersVisibility, PID)
+	local mode
+	Units = { GetUnitsInPlotLayerID = function(x, y)
+		if mode == "foreign" and x == 46 and y == 12 then return {{ GetOwner = function() return 2 end }} end
+		return {}
+	end }
+	PlayersVisibility[PID] = { IsVisible = function(_, x, y) return mode ~= "hidden" or x ~= 46 or y ~= 12 end,
+		IsUnitVisible = function() return true end }
+	UnitManager.GetUnit = function(pid, id)
+		local u = oldGet(pid, id)
+		if u then u.GetComponentID = function() return id end end
+		return u
+	end
+	CombatManager = { IsAttackChangeWarState = function(id, x, y)
+		if mode == "war" and id == RIDER and x == 46 and y == 12 then return {2} end
+		return {}
+	end }
+	GameInfo.Units.UNIT_COURSER, GameInfo.Units.UNIT_CAVALRY = GameInfo.Units.UNIT_HORSEMAN, GameInfo.Units.UNIT_HORSEMAN
+	local ground = Map.GetPlotByIndex
+	Map.GetPlotByIndex = function(at)
+		local p = ground(at)
+		p.IsCity = function() return mode == "city" and at == 1246 end
+		return p
+	end
+	CivvisSolo = { seat = PID, person = function() return mode == "human" and PID or 1 end,
+		open = function() return mode ~= "closed" end }
+	UI.HasSentTurnComplete = function() return false end
+	local function march(case)
+		mode = case
+		config.SoloSeat, config.Hotseat = case ~= "ordinary", true
+		reset(); LOG = {}
+		host.units[LEAD] = { id = LEAD, kind = case == "trader" and "UNIT_TRADER" or "UNIT_CAVALRY",
+			x = 48, y = 10, moves = 5 }
+		host.units[RIDER] = { id = RIDER, kind = "UNIT_COURSER", x = 44, y = 11, moves = 5,
+			damage = case == "healthy" and 0 or 11, embarked = case == "embarked" }
+		local steps = {row(LEAD, "MOVE_TO", 45, 11), row(RIDER, "MOVE_TO", 45, 11),
+			row(RIDER, "MOVE_TO", 46, 12), row(RIDER, "MOVE_TO", 46, 13)}
+		if case == "departing" then steps[5] = row(LEAD, "MOVE_TO", 46, 10)
+		elseif case == "ferry" then host.units[LEAD].embarked = true
+		elseif case == "blocked" then host.units[12] = { id = 12, kind = "UNIT_ARCHER", x = 46, y = 13, moves = 2 }
+		elseif case == "declined" then host.refuse[RIDER] = { UNITOPERATION_MOVE_TO = true }
+		elseif case == "interrupted" then table.insert(steps, 3, row(LEAD, "FORTIFY"))
+		elseif case == "attack" then steps[5] = row(RIDER, "ATTACK", 47, 13)
+		elseif case == "refused" then host.refuse[LEAD] = { UNITOPERATION_MOVE_TO = true }
+		elseif case == "future" then table.insert(steps, table.remove(steps, 1))
+		elseif case == "reserved_end" then
+			host.units[12] = { id = 12, kind = "UNIT_ARCHER", x = 47, y = 13, moves = 2 }
+			steps[5] = row(12, "MOVE_TO", 46, 13)
+		end
+		local quotes = 0
+		UnitManager.GetMoveToPathEx = function(unit, target)
+			local from = Map.GetPlotIndex(unit:GetX(), unit:GetY())
+			if unit:GetID() == RIDER and target == 1346 then
+				quotes = quotes + 1
+				local detour = case == "detour" or (case == "changed" and quotes > 1)
+				return { plots = {from, 1145, detour and 1245 or 1246, target},
+					turns = {0, 1, 1, case == "late" and 2 or 1} }
+			end
+			return { plots = {from, target}, turns = {0, 1} }
+		end
+		applyOrders(player, PID, 93, steps)
+	end
+	march()
+	check("t93 cavalry's landing remains reserved", host.units[LEAD].pendingX, 45)
+	check("t93 Courser requests only its eventual destination", host.units[RIDER].pendingY, 13)
+	check("t93 route has one request per actor", #host.ops, 2)
+	check("t93 retains the published destination", field(lastEvent("queue_stationary_route"), "skipped"), 2)
+	host.arrive(LEAD); queue.drain(player, PID, 93)
+	check("t93 one arrival leaves the other watch", queue.pendingCount(), 1)
+	host.arrive(RIDER); queue.drain(player, PID, 93)
+	check("t93 reaches its end without another request", #host.ops, 2)
+	check("t93 no phantom follow-up", queue.pendingCount(), 0)
+	for _, case in ipairs({"human", "closed", "ordinary", "healthy", "embarked", "trader", "refused",
+			"departing", "attack", "future", "reserved_end", "war", "city", "late", "detour", "ferry",
+			"blocked", "declined", "interrupted", "foreign", "hidden"}) do
+		march(case)
+		check("t93 no combined request for " .. case, host.units[RIDER].pendingY == 13, false)
+	end
+	march("changed")
+	check("t93 a changed host route is refused at dispatch", ops(RIDER), "")
+	check("t93 refreshed quote refusal is recorded",
+		(lastEvent("orders") or ""):find("move_waypoint_quote_changed", 1, true) ~= nil, true)
+	CivvisSolo, UI.HasSentTurnComplete = oldSolo, oldEnd
+	UnitManager.GetUnit, CombatManager = oldGet, oldCombat
+	Units, PlayersVisibility[PID] = oldLayer, oldSight
+	Map.GetPlotByIndex, config.SoloSeat, config.Hotseat, Game.GetLocalPlayer = ground, oldFlag, oldHot, oldSeat
+
 	for id = 1, 5 do Players[id] = rivals[id] end
 	player.GetDiplomacy = diplomacy
 
