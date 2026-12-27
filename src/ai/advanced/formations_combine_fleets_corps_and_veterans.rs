@@ -150,9 +150,7 @@ impl AdvancedAi {
                         }
                         if let Some(tile) = g.map.get(s.pos) {
                             if tile.hills
-                                || tile
-                                    .feature
-                                    .is_some_and(|f| f == "forest" || f == "rainforest")
+                                || tile.feature.is_some_and(|f| f == "forest" || f == "jungle")
                             {
                                 orient_bonus += 4.0;
                             }

@@ -24,8 +24,14 @@ fn fleet_board() -> (Game, u32, u32, u32) {
     let center = g.cities[&cid].pos;
     let nbrs: Vec<_> = g.nbrs(center).into_iter().collect();
     let p1 = nbrs[0];
-    let p2 = nbrs[1];
-    let p3 = nbrs[2];
+    let p2 = *nbrs
+        .iter()
+        .find(|&&p| p != p1 && g.wdist(p1, p) == 1)
+        .expect("adjacent ring tile to p1");
+    let p3 = *nbrs
+        .iter()
+        .find(|&&p| p != p1 && p != p2)
+        .expect("third ring tile");
     for pos in [p1, p2, p3] {
         if let Some(tile) = g.map.tiles.get_mut(&pos) {
             tile.terrain = crate::name!("coast");
@@ -33,7 +39,8 @@ fn fleet_board() -> (Game, u32, u32, u32) {
             tile.hills = false;
         }
     }
-    // Mercantilism unlocks naval Fleets before Nationalism!
+    // Spain unlocks naval Fleets at Mercantilism before Nationalism!
+    g.players[0].civ = "Spain".to_string();
     g.players[0].civics.insert(crate::name!("mercantilism"));
     let u1 = g.spawn_unit("frigate", 0, p1);
     let u2 = g.spawn_unit("frigate", 0, p2);
