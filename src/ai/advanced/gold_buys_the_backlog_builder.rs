@@ -492,14 +492,7 @@ impl AdvancedAi {
         // is on), then most unimproved/repair worked tiles, then a city at (or
         // one short of) its housing, then the weakest producer, then the
         // cheapest price, then the lowest id.
-        let mut best: Option<(
-            std::cmp::Reverse<i32>,
-            std::cmp::Reverse<usize>,
-            bool,
-            i64,
-            i64,
-            u32,
-        )> = None;
+        let mut best = None;
         {
             let _memo = g.query_memo();
             let visible = g.player_vision_frame(pid);
