@@ -113,3 +113,21 @@ fn an_idle_city_is_given_work_whatever_the_flag_says() {
     assert!(!game.cities[&home].queue.is_empty());
     assert!(!ai.kept_its_production());
 }
+
+/// A new turn is no replan. Without a unit nothing is seen or hit, so each turn
+/// here is a single frame, and nothing has been ordered since the queue was chosen.
+#[test]
+fn the_first_look_of_a_turn_weighs_production_anew() {
+    let (mut game, mut ai) = planned();
+    for unit in game.player_unit_ids(0) {
+        game.remove_unit(unit);
+    }
+    let home = city(&game);
+    for turn in 0..3 {
+        assert_eq!(game.current, 0);
+        assert!(!game.cities[&home].queue.is_empty(), "turn {turn}");
+        crate::ai::player::take_turn(&mut ai, &mut game, 0);
+        assert!(!ai.kept_its_production(), "turn {turn}");
+        game.apply(1, &Action::EndTurn).expect("the other seat");
+    }
+}
