@@ -3554,6 +3554,10 @@ pub const GENES: &[Gene] = &[
     // `advanced/diplo_statue_harbor.rs`.
     Gene { tag: "science-seat-builds-the-statue", field: "science_seat_builds_the_statue", kind: Kind::OptIn, enable: AdvancedAi::enable_science_seat_builds_the_statue, disable: AdvancedAi::disable_science_seat_builds_the_statue },
     // ---- append: a-b ------------------------------------------------
+    // `builders-harvest-all-near-boosts`: all-lane Builder improvement boost
+    // harvesting for 1-step-left near Eurekas and Inspirations; see
+    // `advanced/builders_harvest_all_near_boosts.rs`.
+    Gene { tag: "builders-harvest-all-near-boosts", field: "builders_harvest_all_near_boosts", kind: Kind::OptIn, enable: AdvancedAi::enable_builders_harvest_all_near_boosts, disable: AdvancedAi::disable_builders_harvest_all_near_boosts },
     // `adaptive-and-diplomat-monuments`: locally-held three-city Monument
     // claim for adaptive (`civvis`) and Diplomatic seats, plus post-Prophet
     // Holy Site discipline for adaptive seats. See

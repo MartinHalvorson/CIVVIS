@@ -80,6 +80,10 @@ impl AdvancedAi {
     // `tools/test_treatment_append_points.py` holds the block below to its size.
     toggles! {
         // ---- append: a-b --------------------------------------------
+        /// Opt-in gene `builders-harvest-all-near-boosts`: reward 1-step-left
+        /// near Eureka/Inspiration Builder improvements across all lanes; see
+        /// `advanced/builders_harvest_all_near_boosts.rs`.
+        builders_harvest_all_near_boosts => enable_builders_harvest_all_near_boosts, disable_builders_harvest_all_near_boosts;
         /// Opt-in gene `adaptive-and-diplomat-monuments`; see
         /// `advanced/adaptive_and_diplomat_monuments.rs`.
         adaptive_and_diplomat_monuments => enable_adaptive_and_diplomat_monuments, disable_adaptive_and_diplomat_monuments;
