@@ -4756,6 +4756,9 @@ pub const GENES: &[Gene] = &[
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "near-home-walk-keeps-out-of-reach", field: "near_home_walk_keeps_out_of_reach", kind: Kind::OptIn, enable: AdvancedAi::enable_near_home_walk_keeps_out_of_reach, disable: AdvancedAi::disable_near_home_walk_keeps_out_of_reach },
     // ---- append: p-r ------------------------------------------------
+    // Review free production cards after the cities set their queues.
+    // See `advanced/queue_production_cards.rs`.
+    Gene { tag: "queue-production-cards", field: "queue_production_cards", kind: Kind::OptIn, enable: AdvancedAi::enable_queue_production_cards, disable: AdvancedAi::disable_queue_production_cards },
     // `racer-spends-its-idle-favor`: a seat that races for the Congress points
     // splits the Favor its World Leader ballot left over the other resolutions
     // and, in a real game, repeats the vote that won one before. In 14 filmed
@@ -5443,6 +5446,12 @@ pub const GENES: &[Gene] = &[
     // open sites, turned back by one caution after another. Opt-in; see
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "settler-founds-close-to-home", field: "settler_founds_close_to_home", kind: Kind::OptIn, enable: AdvancedAi::enable_settler_founds_close_to_home, disable: AdvancedAi::disable_settler_founds_close_to_home },
+    // `settler-founds-close-to-home` waits three Online turns before it turns a
+    // Settler to a site near home. 600 simulated games at Prince, every second
+    // seat without the wait: 0.23 more cities at turn 75 (z 5.2) and 323 wins
+    // against 277. Not on a live Civilization VI board. Opt-in; see
+    // `advanced/settler_founds_close_to_home.rs`.
+    Gene { tag: "settler-turns-home-at-once", field: "settler_turns_home_at_once", kind: Kind::OptIn, enable: AdvancedAi::enable_settler_turns_home_at_once, disable: AdvancedAi::disable_settler_turns_home_at_once },
     // ---- append: t-z ------------------------------------------------
     // `trader-braves-the-far-raid`: live T11 Deity 2026-12-05/06 held a route
     // slot empty with no Trader a median 26 turns before the first route; on
