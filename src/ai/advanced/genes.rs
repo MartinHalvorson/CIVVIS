@@ -3554,6 +3554,12 @@ pub const GENES: &[Gene] = &[
     // `advanced/diplo_statue_harbor.rs`.
     Gene { tag: "science-seat-builds-the-statue", field: "science_seat_builds_the_statue", kind: Kind::OptIn, enable: AdvancedAi::enable_science_seat_builds_the_statue, disable: AdvancedAi::disable_science_seat_builds_the_statue },
     // ---- append: a-b ------------------------------------------------
+    // `all-lanes-slot-builder-charge-cards`: slot Public Works (+30% Builder
+    // Production and +2 charges) or Serfdom (+2 charges on completion) across
+    // all victory lanes and all victory-condition setups whenever a Builder
+    // is queued/finishing. Opt-in; see
+    // `advanced/all_lanes_slot_builder_charge_cards.rs`.
+    Gene { tag: "all-lanes-slot-builder-charge-cards", field: "all_lanes_slot_builder_charge_cards", kind: Kind::OptIn, enable: AdvancedAi::enable_all_lanes_slot_builder_charge_cards, disable: AdvancedAi::disable_all_lanes_slot_builder_charge_cards },
     // `adaptive-and-diplomat-monuments`: locally-held three-city Monument
     // claim for adaptive (`civvis`) and Diplomatic seats, plus post-Prophet
     // Holy Site discipline for adaptive seats. See

@@ -67,6 +67,9 @@ impl AdvancedAi {
     /// protect a previously slotted economic card forever; a ready Builder
     /// needs Serfdom now. No speculative Builder queues or paid research delay.
     pub(super) fn builder_charge_window_card(&self, g: &Game, pid: usize) -> Option<&'static str> {
+        if self.all_lanes_slot_builder_charge_cards {
+            return self.all_lanes_builder_charge_card(g, pid);
+        }
         if !self.builder_charge_window && !self.culture_times_serfdom(g, pid) {
             return None;
         }
@@ -99,6 +102,7 @@ impl AdvancedAi {
         // The Culture review only borrows a production slot. Its Theater,
         // science, amenities and Great Person cards keep their priority.
         if !self.builder_charge_window
+            && !self.all_lanes_slot_builder_charge_cards
             && !matches!(current.as_str(), "colonization" | "urban_planning")
         {
             return false;
