@@ -18775,6 +18775,9 @@ impl AdvancedAi {
                     self.trade_district_claim_holds(g, pid, cid, plan, item)
                         && Self::production_commitment_is_legal(g, pid, cid, item)
                 });
+            let anti_cavalry_defense_commitment = committed
+                .as_ref()
+                .is_some_and(|(_, item)| self.spear_defense_holds(g, pid, cid, plan, item));
             if committed.as_ref().is_some_and(|(value, _)| {
                 !self.victory_planning
                     || (value.is_finite() && *value > -1_000.0)
@@ -18807,6 +18810,7 @@ impl AdvancedAi {
                     || higher_level_builder_commitment
                     || industrial_zone_commitment
                     || commercial_hub_commitment
+                    || anti_cavalry_defense_commitment
             }) && !recovery_preemption
                 && (finish_investment
                     || science_endgame_commitment
@@ -18838,6 +18842,7 @@ impl AdvancedAi {
                     || higher_level_builder_commitment
                     || industrial_zone_commitment
                     || commercial_hub_commitment
+                    || anti_cavalry_defense_commitment
                     || preempt_margin <= 1.0
                     || economic_recovery)
             {

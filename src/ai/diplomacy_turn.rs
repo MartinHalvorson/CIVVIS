@@ -203,7 +203,9 @@ impl BasicAi {
         }
         if let Some(session) = g.congress_session_for(pid) {
             for resolution in session.resolutions {
-                if resolution.ballots.contains_key(&pid) {
+                // A seat may have nothing to choose: Arms Control lists the
+                // civilizations with nuclear weapons, and it has met none.
+                if resolution.ballots.contains_key(&pid) || resolution.choices.is_empty() {
                     continue;
                 }
                 let own_a = format!("A:{pid}");
@@ -767,5 +769,38 @@ fn request_choice(g: &Game, pid: usize, proposal: &EmergencyProposal) -> Option<
         Some("A:support".to_string())
     } else {
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::{CongressResolution, CongressSession};
+
+    #[test]
+    fn a_seat_with_nobody_to_vote_on_skips_the_ballot() {
+        let mut g = Game::new_full(3, 48, 24, 611_216, 250, 0, false);
+        g.record_contact(1, 2);
+        g.turn = 150;
+        g.congress = Some(CongressSession {
+            convened: g.turn,
+            closes: g.turn + 1,
+            resolutions: vec![CongressResolution {
+                id: "arms_control".to_string(),
+                title: "Arms Control".to_string(),
+                // Only civilization 2 has nuclear weapons.
+                choices: vec!["A:2".to_string(), "B:2".to_string()],
+                ballots: BTreeMap::new(),
+            }],
+        });
+        let voted = |g: &Game, pid: usize| {
+            let session = g.congress.as_ref().unwrap();
+            session.resolutions[0].ballots.contains_key(&pid)
+        };
+        for (pid, votes) in [(0, false), (1, true)] {
+            g.current = pid;
+            BasicAi::new().diplomacy(&mut g, pid);
+            assert_eq!(voted(&g, pid), votes, "seat {pid}");
+        }
     }
 }

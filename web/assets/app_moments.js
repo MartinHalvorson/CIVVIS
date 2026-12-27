@@ -177,6 +177,37 @@ function targetWords(pos) {
   return unit ? `${(state.players[unit.owner] || {}).civ || ""} ${titleCase(unit.type)}`.trim()
     : titleCase(tile?.wonder || tile?.district || tile?.improvement || tile?.terrain || "tile");
 }
+// The Grievances each kind of war gives whoever it is declared on (src/game.rs,
+// `casus_belli_profile`; src/game/actions.rs, `add_war_grievances`).
+const WAR_GRIEVANCES = {surprise_war: 150, formal_war: 100, territorial_war: 75, holy_war: 50, colonial_war: 50,
+  retribution_war: 50, ideological_war: 50, golden_age_war: 25, reconquest_war: 0, protectorate_war: 0, liberation_war: 0};
+// Cyrus answers for a surprise war as for a Formal War.
+const surpriseGrievances = () => state.players[0]?.leader === "Cyrus" ? WAR_GRIEVANCES.formal_war : WAR_GRIEVANCES.surprise_war;
+function warWords(kind, target) {
+  if (target.is_minor) {
+    const suzerain = target.suzerain ? state.players[target.suzerain]?.civ : "";
+    return "A surprise war. " + (suzerain
+      ? `Its Suzerain (${suzerain}) gains 100 Grievances against you, and every other civilization with an Envoy there 50`
+      : "Every civilization with an Envoy there gains 50 Grievances against you");
+  }
+  const surprise = surpriseGrievances();
+  if (kind === "surprise_war") return `A surprise war. They gain ${surprise} Grievances against you, ` +
+    "their allies up to half of that and their friends up to a quarter";
+  const cost = WAR_GRIEVANCES[kind];
+  return cost === undefined ? "A war with a cause"
+    : `${cost ? `They gain ${cost} Grievances against you` : "Gives them no Grievances against you"}. A surprise war gives them ${surprise}`;
+}
+function denounceWords() {
+  const wait = {epic: 10, marathon: 15}[state.game_speed] || 5;
+  return `They gain 25 Grievances against you. From ${wait} turns later you may declare a Formal War on them, ` +
+    `which gives them ${WAR_GRIEVANCES.formal_war} Grievances; a surprise war gives ${surpriseGrievances()}`;
+}
+// What a deal trades, where the id is a kind of Great Work.
+function workKindWords(kind, amount = 1) {
+  const s = amount === 1 ? "" : "s";
+  return {writing: `Great Work${s} of Writing`, art: `Great Work${s} of Art`, religious_art: `Great Work${s} of Religious Art`,
+    music: `Great Work${s} of Music`, artifact: `Artifact${s}`, relic: `Relic${s}`}[kind] || titleCase(kind);
+}
 // The turns a technology or civic takes from here, with its Eureka or
 // Inspiration and any earlier work on it already paid.
 const studyBanked = (tree, name) => Number(state.me?.banked_study?.[tree]?.[name]) || 0;
@@ -760,7 +791,7 @@ function congressBallots() {
     const side = letter => {
       const vote = votes.find(other => other.choice === `${letter}:${plain ? letter === "A" ? "support" : "oppose" : target}`);
       return button(vote, plain ? letter === "A"
-        ? `<b>Support</b> It goes ahead if this side wins${request?.target === (state.me || {}).id ? "" : ", and you take part"}.`
+        ? `<b>Support</b> ${escapeAttr(supportWords(id, request))}`
         : "<b>Oppose</b> It does not go ahead if this side wins."
         : `<b>${letter}</b> ${escapeAttr(congressWords(id, letter, target))}`);
     };
