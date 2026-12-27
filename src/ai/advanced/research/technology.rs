@@ -703,6 +703,24 @@ impl AdvancedAi {
         if let Some(pick) = self.capped_fresh_water_engineering_goal(g, pid) {
             return Some(self.capped_engineering_pick(&pick));
         }
+        // Live Series 3 Game 4 p3 SiegeTheDay (t88..t138, 19 Archers, city
+        // strike 25, Iron Working + Machinery = 2-3t of Science) and 20/57
+        // filmed seats hitting Industrial without Machinery: when
+        // `standing_archers_machinery` is already active (which gates on
+        // `plays_planning_rules()`, >= 3 Archers or >= 2 with Engineering,
+        // city strike < 40, Apprenticeship/Engineering/war, and an active
+        // threat) and Machinery is a short detour, take it ahead of long
+        // multi-tech `air_surge` and `Industrialization` chains instead of
+        // starving it in `lane_technology` until the Modern era.
+        let quick_standing_machinery = goals.standing_archers_machinery.is_some_and(|_| {
+            let science = Self::war_science_per_turn(g, pid);
+            let remaining = Self::war_remaining_research_cost(g, pid, crate::name!("machinery"));
+            let turns = (remaining / science).ceil();
+            let archers = Self::archers_for_crossbows(g, pid);
+            turns > 0.0
+                && (turns <= g.game_speed.scale(6.0)
+                    || (archers >= 6 && turns <= g.game_speed.scale(10.0)))
+        });
         // The air surge's beeline. Behind the Taxis religion
         // opening, ahead of everything else: three technologies is
         // the whole appointment, and a lane goal that displaces one
@@ -716,7 +734,22 @@ impl AdvancedAi {
                 goal: ground.map(Name::as_str).or(surge),
             }
         });
+        let air_imminent = air.goal == Some("advanced_flight")
+            && g.available_techs(pid)
+                .contains(&crate::name!("advanced_flight"))
+            && (Self::war_remaining_research_cost(g, pid, crate::name!("advanced_flight"))
+                / Self::war_science_per_turn(g, pid))
+            .ceil()
+                <= 2.0;
         if air.goal.is_some() {
+            if quick_standing_machinery
+                && air.ground.is_none()
+                && !air_imminent
+                && !goals.endgame_preempts_war
+                && goals.standing_army_fuel.is_none()
+            {
+                return goals.standing_archers_machinery;
+            }
             return air.goal;
         }
         // `religion-founder-heads-for-the-ocean`: the whole way to
@@ -786,7 +819,8 @@ impl AdvancedAi {
         // Urban-Defenses lifelines (`Machinery`, `Ballistics`, `Steel`) outrank
         // the long `Industrialization` chain (`Shipbuilding..Industrialization`),
         // while leaving core `Apprenticeship` and `Education` untouched.
-        let lifeline_preempts_long_prod = goals.wartime_defense_lifeline.is_some()
+        let lifeline_preempts_long_prod = (goals.wartime_defense_lifeline.is_some()
+            || goals.standing_archers_machinery.is_some())
             && !goals
                 .production
                 .is_some_and(|tech| matches!(tech.as_str(), "apprenticeship" | "education"));
@@ -806,6 +840,7 @@ impl AdvancedAi {
             .or(goals.religious_crossing.then_some("cartography"))
             .or(goals.modernization)
             .or(goals.wartime_defense_lifeline)
+            .or(goals.standing_archers_machinery)
             .or(goals.production.map(Name::as_str))
             // Once the late launch chain is committed, finish its remaining
             // research before optional economic and bargain detours.
@@ -970,6 +1005,23 @@ impl AdvancedAi {
         self.admit_offered_seasteads(g, pid, Some(goal), available);
     }
 
+    /// Whether a wartime upgrade that needs Steel anyway takes its Steel
+    /// branch first. Steel puts 400 walls round every city for no Production,
+    /// and the upgrade costs the same in either order. `rhai5-ffa-20261227T061532Z`
+    /// seat 5, turn 222: Rifling known, Replaceable Parts and Steel both 670
+    /// toward Advanced Ballistics. Replaceable Parts went first, Steel came at
+    /// 237, and five cities, the capital among them, fell from 230 to 235.
+    fn steel_leads_the_modernization(&self, g: &Game, pid: usize, goal: &str) -> bool {
+        self.plays_planning_rules()
+            && !g.players[pid].techs.contains(&crate::name!("steel"))
+            && self.tech_leads_to(g, "steel", goal)
+            && g.player_city_ids(pid).iter().any(|cid| {
+                !g.cities[cid]
+                    .buildings
+                    .contains(&crate::name!("renaissance_walls"))
+            })
+    }
+
     /// The step to take now toward `goal`, which owns the slot; `None` when
     /// nothing on offer leads there.
     fn step_toward(
@@ -1001,11 +1053,18 @@ impl AdvancedAi {
                     .filter(|tech| Self::host_offers_research(g, pid, *tech))
             });
         let step = direct.or_else(|| {
-            let steps = available
+            let mut steps: Vec<Name> = available
                 .iter()
                 .copied()
-                .filter(|tech| self.tech_leads_to(g, tech, goal));
-            self.next_step(g, pid, plan.strategy, steps.collect(), true)
+                .filter(|tech| self.tech_leads_to(g, tech, goal))
+                .collect();
+            if owns(goals.modernization) && self.steel_leads_the_modernization(g, pid, goal) {
+                let to_steel = |tech: &Name| self.tech_leads_to(g, tech, "steel");
+                if steps.iter().any(to_steel) {
+                    steps.retain(to_steel);
+                }
+            }
+            self.next_step(g, pid, plan.strategy, steps, true)
         });
         // `hidden-goal-opens-the-future-tree`: a future-era goal the live
         // game has not revealed is reached by opening the hidden tree,

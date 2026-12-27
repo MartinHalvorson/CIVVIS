@@ -2,6 +2,7 @@ use super::*;
 use crate::ai::StrategicPlan;
 use crate::game::{Action, Game};
 use crate::Pos;
+use std::collections::BTreeSet;
 
 /// A two-player board with one founded city each on a 200-turn clock.
 fn board() -> (Game, u32, u32) {
@@ -647,6 +648,7 @@ fn science_drive_v2_keeps_a_live_pad_moving_on_its_next_rung() {
 fn science_race_repairs_a_pillaged_spaceport_before_stalling() {
     let (mut g, ours, _) = board();
     let pad = install_pad(&mut g, ours);
+    g.players[0].techs.insert(crate::name!("rocketry"));
     g.map.tiles.get_mut(&pad).unwrap().pillaged = true;
     let project = Item::Project {
         project: crate::name!("launch_earth_satellite"),
@@ -954,14 +956,16 @@ fn before_rocketry_the_production_techs_carry_their_own_value() {
 
 #[test]
 fn two_pads_by_the_earth_satellite_three_by_mars() {
-    let mut none = BTreeSet::new();
-    assert_eq!(AdvancedAi::science_drive_desired_pads(&none), 1);
-    none.insert("launch_earth_satellite".to_string());
-    assert_eq!(AdvancedAi::science_drive_desired_pads(&none), 2);
-    none.insert("launch_moon_landing".to_string());
-    assert_eq!(AdvancedAi::science_drive_desired_pads(&none), 2);
-    none.insert("launch_mars_colony".to_string());
-    assert_eq!(AdvancedAi::science_drive_desired_pads(&none), 3);
+    let (mut g, _, _) = board();
+    let mut pads = |launch: Option<&str>| {
+        let launched = &mut g.players[0].science_projects;
+        launched.extend(launch.map(str::to_string));
+        AdvancedAi::science_drive_desired_pads(&g, 0)
+    };
+    assert_eq!(pads(None), 1);
+    assert_eq!(pads(Some("launch_earth_satellite")), 2);
+    assert_eq!(pads(Some("launch_moon_landing")), 2);
+    assert_eq!(pads(Some("launch_mars_colony")), 3);
 }
 
 #[test]

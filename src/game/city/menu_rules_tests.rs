@@ -435,6 +435,8 @@ fn the_kept_menu_learns_of_a_trader_started_elsewhere() {
 #[test]
 fn a_repair_waits_for_what_it_stands_on() {
     let (mut game, city, pos) = capital();
+    game.players[0].techs.insert(crate::name!("astrology"));
+    game.players[0].civics.insert(crate::name!("theology"));
     let holy_site = crate::name!("holy_site");
     game.map.tiles.get_mut(&pos).unwrap().district = Some(holy_site);
     let held = game.cities.get_mut(&city).unwrap();

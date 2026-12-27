@@ -526,3 +526,45 @@ fn everybody_who_gives_every_building_something_is_known() {
     names.sort_unstable();
     assert_eq!(names, super::GIVE_BUILDINGS);
 }
+
+/// `civvis-t12-20261214T213210Z`: Kenzo Tange used both charges in Ancyra, on turns
+/// 182 and 183, and its Holy Site was finished on turn 184. It paid 5 Faith, 5 Culture
+/// and 5 Production there, and never any Tourism.
+#[test]
+fn the_board_is_told_which_districts_kenzo_tange_reached() {
+    let row = |turn: u32, hub: bool, charges: Option<u32>| {
+        let units = charges.map_or(String::new(), |charges| {
+            format!(
+                r#"{{"great_person":{{"individual":"GREAT_PERSON_INDIVIDUAL_KENZO_TANGE","charges":{charges}}}}}"#
+            )
+        });
+        format!(
+            r#"{{"kind":"state","turn":{turn},"cities":[{{"id":7,"name":"Ancyra","original_owner":0,"districts":[{{"x":3,"y":3,"complete":true}},{{"x":4,"y":3,"complete":{hub}}},{{"x":3,"y":5,"complete":false}}]}}],"units":[{units}]}}"#
+        )
+    };
+    let act = |turn: u32| {
+        format!(
+            r#"{{"kind":"gp","turn":{turn},"action":"activated","individual":"GREAT_PERSON_INDIVIDUAL_KENZO_TANGE","x":3,"y":3}}"#
+        )
+    };
+    let rows = [
+        row(182, false, Some(2)),
+        act(182),
+        row(183, true, Some(1)),
+        act(183),
+        row(184, true, None),
+    ];
+    let mut reader = UsedGreatPeople::default();
+    for line in &rows {
+        reader.observe(line);
+    }
+    let at = crate::hex::offset_to_axial;
+    let told = super::tourist_districts(&reader.used);
+    assert_eq!(
+        told,
+        [
+            (at(3, 3), [at(3, 3)].into()),
+            (at(3, 3), [at(3, 3), at(4, 3)].into())
+        ]
+    );
+}

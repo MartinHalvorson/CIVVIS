@@ -193,6 +193,9 @@ impl AdvancedAi {
     /// Kongo is exempt: Taxis pays it for everyone else's religion, so its
     /// faith economy does not depend on founding one.
     pub(super) fn religion_race_closed_for(&self, g: &Game, pid: usize) -> bool {
+        if self.leaves_the_prophets(g, pid) {
+            return true;
+        }
         self.religion_race_is_closed
             && g.religions_founded() >= g.max_religions()
             && g.players[pid].religion.is_none()
@@ -203,7 +206,7 @@ impl AdvancedAi {
 
     pub(super) fn prophet_race_open_for(&self, g: &Game, pid: usize) -> bool {
         let player = &g.players[pid];
-        if player.religion.is_some() {
+        if player.religion.is_some() || self.leaves_the_prophets(g, pid) {
             return false;
         }
         if player.prophet_pending {

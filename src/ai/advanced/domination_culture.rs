@@ -197,6 +197,9 @@ impl AdvancedAi {
                     || matches!(spec.domain.as_deref(), Some("sea" | "air"))
                     || Self::queued_wall_breaker(g, item)
                     || self.first_capital_training_holds(g, pid, cid, item)
+                    || (self.plays_planning_rules()
+                        && (self.capital_door_defender_holds(g, pid, cid, item)
+                            || self.post_peace_defender_holds(g, pid, item)))
                 {
                     return None;
                 }
@@ -241,15 +244,32 @@ impl AdvancedAi {
             if self.early_settler_floor_holds(g, pid, cid, plan) {
                 continue;
             }
+            if self.plays_planning_rules()
+                && (self.pillaged_repair_item(g, pid, cid).is_some()
+                    || self.paused_district_finish_item(g, pid, cid).is_some())
+            {
+                continue;
+            }
             let head = g.cities[&cid].queue.first().cloned();
             if head.as_ref() == Some(&monument) {
                 continue;
             }
             let passed = match &head {
-                Some(item) => match self.domination_monument_passes(g, pid, cid, item, army) {
-                    Some(passed) => format!("{passed} (it keeps its progress)"),
-                    None => continue,
-                },
+                Some(item) => {
+                    if self.plays_planning_rules()
+                        && (self.near_done_head_holds(g, pid, cid, plan, item)
+                            || self.science_road_build_holds(g, pid, cid, plan, item)
+                            || self.producer_zone_claim_holds(g, pid, cid, plan, item)
+                            || self.factory_claim_holds(g, pid, cid, plan, item)
+                            || self.stuck_trade_slot_market_holds(g, pid, cid, plan, item))
+                    {
+                        continue;
+                    }
+                    match self.domination_monument_passes(g, pid, cid, item, army) {
+                        Some(passed) => format!("{passed} (it keeps its progress)"),
+                        None => continue,
+                    }
+                }
                 // An idle city with a Settler due leaves its queue to the
                 // Settler step.
                 None if self.base.settler_due(g, pid, cid, n_cities, settlers) => continue,
@@ -288,6 +308,7 @@ impl AdvancedAi {
     ) -> bool {
         strategy != GrandStrategy::Recovery
             && self.domination_culture_on(g)
+            && Self::pingala_pays_by_citizen(g)
             && g.players[pid]
                 .governor_roster
                 .get("pingala")

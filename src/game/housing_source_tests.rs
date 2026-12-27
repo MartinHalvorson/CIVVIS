@@ -48,8 +48,9 @@ fn local_building_sources_follow_the_projected_roster_and_damage() {
     city.pillaged_buildings.insert(library);
     check(&g, &city, 0);
     city.pillaged_buildings.remove(&library);
+    // A pillaged Campus takes nothing from a Library that stands whole in it.
     g.map.tiles.get_mut(&campus).unwrap().pillaged = true;
-    check(&g, &city, 0);
+    check(&g, &city, 2);
 }
 
 /// A real game played far enough that cities have districts, buildings and

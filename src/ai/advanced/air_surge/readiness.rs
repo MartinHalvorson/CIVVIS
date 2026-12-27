@@ -174,8 +174,9 @@ impl AdvancedAi {
                     continue;
                 }
                 let turns = g.item_remaining_cost_for_city(pid, cid, &item)
-                    / (g.city_yields(cid).production * g.item_prod_mult(pid, cid, Some(&item)))
-                        .max(0.1);
+                    / (g.city_production_for_item(cid, &item)
+                        * g.item_prod_mult(pid, cid, Some(&item)))
+                    .max(0.1);
                 let Some(value) = self.domination_air_readiness_value(g, pid, cid, &item, turns)
                 else {
                     continue;

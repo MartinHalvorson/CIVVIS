@@ -281,3 +281,27 @@ fn a_score_seat_takes_the_exception_and_other_targets_keep_the_settler() {
         );
     }
 }
+
+#[test]
+fn first_campus_spares_near_done_settler_on_planning_seat() {
+    let (mut g, mut ai, cid, plan, campus) = board();
+    ai.enable_near_done_work_finishes();
+    // Quote the Settler at 2 turns (Game 5 p5 t41 Angkor Thom): `near-done-work-finishes`
+    // would immediately put it back over Campus on the same frame.
+    quote(&mut g, cid, &settler(), 2.0, 85.0);
+    let turns = g.host_production_turns(cid, &campus).unwrap();
+    assert!(
+        ai.near_done_head_holds(&g, 0, cid, &plan, &settler()),
+        "fixture: 2-turn Settler with 20 banked must hold"
+    );
+    assert!(
+        !ai.first_campus_precedes_the_settler(&g, 0, cid, &plan, &campus, turns),
+        "planning seat must not displace a near-done Settler with the first Campus"
+    );
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert!(
+        frozen.first_campus_precedes_the_settler(&g, 0, cid, &plan, &campus, turns),
+        "frozen rival chair stays unchanged"
+    );
+}

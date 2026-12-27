@@ -63,14 +63,6 @@ use crate::reasoning::plain;
 use crate::think;
 use crate::Pos;
 
-const SCIENCE_LAUNCH_GOALS: [&str; 5] = [
-    "rocketry",
-    "satellites",
-    "nanotechnology",
-    "smart_materials",
-    "offworld_mission",
-];
-
 /// The premium on a Builder job that lays a near road technology's counted
 /// improvement: above any ordinary tile improvement and a luxury connection
 /// (14), below a strategic deposit (30) in `improvement_value_with_appeal`;
@@ -148,8 +140,7 @@ impl AdvancedAi {
 
     fn science_launch_road_tech(&self, g: &Game, tech: &str) -> bool {
         g.rules.techs.contains_key(tech)
-            && SCIENCE_LAUNCH_GOALS
-                .iter()
+            && (g.rules.space_race_techs().iter())
                 .any(|goal| g.rules.techs.contains_key(*goal) && self.tech_leads_to(g, tech, goal))
     }
 
@@ -526,8 +517,20 @@ impl AdvancedAi {
                     {
                         return None;
                     }
+                    if self.plays_planning_rules()
+                        && (self.pillaged_repair_item(g, pid, cid).is_some()
+                            || self.paused_district_finish_item(g, pid, cid).is_some())
+                    {
+                        return None;
+                    }
                     if let Some(head) = city.queue.first() {
-                        if !Self::science_road_head_may_defer(g, pid, cid, head, at_major_war) {
+                        if !Self::science_road_head_may_defer(g, pid, cid, head, at_major_war)
+                            || (self.plays_planning_rules()
+                                && ((!Self::near_done_displacer_is_urgent(g, &item)
+                                    && self.near_done_head_holds(g, pid, cid, plan, head))
+                                    || self.capital_door_defender_holds(g, pid, cid, head)
+                                    || self.post_peace_defender_holds(g, pid, head)))
+                        {
                             return None;
                         }
                     }

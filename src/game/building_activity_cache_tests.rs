@@ -44,7 +44,8 @@ fn clear_pillage_flag_skips_the_family_query_entirely() {
     );
 }
 
-/// The pre-optimization scan, retained as an independent oracle.
+/// The pre-optimization scan, retained as an independent oracle. The marks of the
+/// districts do not matter to the buildings in them.
 fn scanned_activity(game: &Game, city: &City, building: Name) -> bool {
     let Some(family) = game.rules.buildings[building].district else {
         return true;
@@ -53,12 +54,7 @@ fn scanned_activity(game: &Game, city: &City, building: Name) -> bool {
         return true;
     }
     let wanted = game.district_family(family);
-    city.districts.iter().any(|(district, position)| {
-        game.district_family(*district) == wanted
-            && !game.map.tiles[position].pillaged
-            && !(game.district_is_family(district, crate::name!("encampment"))
-                && city.encampment_pillaged)
-    })
+    (city.districts.keys()).any(|district| game.district_family(*district) == wanted)
 }
 
 fn board() -> (Game, u32, Vec<Pos>) {
@@ -82,8 +78,7 @@ fn building_activity_matches_scan_for_every_stock_district_and_building() {
     assert!(!districts.is_empty() && !buildings.is_empty());
     for district in districts {
         game.cities.get_mut(&cid).unwrap().districts.clear();
-        // Repeatable placements: a pillaged first instance must not hide an
-        // active second one, nor should a stale answer survive a repair.
+        // Repeatable placements, and every state of repair.
         for &pos in &positions[..2] {
             game.cities
                 .get_mut(&cid)
@@ -119,15 +114,17 @@ fn building_activity_matches_scan_for_every_stock_district_and_building() {
 }
 
 #[test]
-fn a_pillaged_exact_district_still_checks_an_active_replacement() {
+fn a_building_has_its_district_by_name_or_by_replacement() {
     let (mut game, cid, positions) = board();
-    let city = game.cities.get_mut(&cid).unwrap();
-    city.districts.clear();
-    city.districts.insert(crate::name!("campus"), positions[0]);
-    city.districts.insert(crate::name!("seowon"), positions[1]);
-    game.map.tiles.get_mut(&positions[0]).unwrap().pillaged = true;
-    game.map.tiles.get_mut(&positions[1]).unwrap().pillaged = false;
-    assert!(game.building_district_is_active(&game.cities[&cid], crate::name!("library")));
-    game.map.tiles.get_mut(&positions[1]).unwrap().pillaged = true;
-    assert!(!game.building_district_is_active(&game.cities[&cid], crate::name!("library")));
+    let library = crate::name!("library");
+    for (district, housed) in [("campus", true), ("seowon", true), ("harbor", false)] {
+        let city = game.cities.get_mut(&cid).unwrap();
+        city.districts.clear();
+        city.districts.insert(Name::new(district), positions[0]);
+        for pillaged in [false, true] {
+            game.map.tiles.get_mut(&positions[0]).unwrap().pillaged = pillaged;
+            let active = game.building_district_is_active(&game.cities[&cid], library);
+            assert_eq!(active, housed, "{district}");
+        }
+    }
 }

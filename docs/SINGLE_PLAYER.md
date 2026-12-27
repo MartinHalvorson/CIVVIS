@@ -121,7 +121,7 @@ the action from the UI without a debugger.
 | City-states | `send_envoy`, `levy_military` | yes — Empire ▸ City-States |
 | Trade | `trade_route`, `found_corporation`, `move_product` | partial — routes and corporations; `move_product` is still a unit order |
 | Espionage | `assign_spy`, `spy_mission`, `promote_spy` | yes — Empire ▸ Espionage |
-| Diplomacy | `declare_war`, `declare_war_with_casus_belli`, `make_peace`, `denounce`, `send_delegation`, `send_embassy`, `propose_joint_war`, `request_promise`, `demand_gold`, `propose_deal`, `trade` | yes — Diplomacy screen (`L`), plus Quick Deals |
+| Diplomacy | `declare_war`, `declare_war_with_casus_belli`, `make_peace`, `denounce`, `send_delegation`, `send_embassy`, `propose_joint_war`, `request_promise`, `demand_gold`, `propose_deal`, `trade` | yes — Diplomacy screen (`L`), plus Quick Deals. `make_peace` is for a city-state, which agrees at once; a civilization is offered peace with `propose_deal` and may refuse |
 | World Congress | `congress_vote` | yes — Government panel |
 | Ages | `choose_dedication`, `choose_secret_society` | yes — Government panel |
 | Conquest | `keep_city`, `raze_city`, `liberate_city` | yes — modal |
@@ -515,8 +515,13 @@ strengths, the health each side would keep, the range the roll can land in, and
 a plain verdict. `POST /forecast` reads the exchange the resolver itself uses
 (`Game::combat_forecast`), so a forecast cannot drift from the blow. It answers
 only for a strike `legal_actions` offers the seat right now, which is what stops
-it reading a unit through the fog, and it answers nothing for an Encampment
-rather than something approximate.
+it reading a unit through the fog.
+
+An Encampment has the same card, with its own words: a melee unit that breaks in
+pillages it, and one nobody is left in takes no blow at all. On a touch screen
+the first tap shows the card and the second strikes. What a city, or its
+Encampment, can fire itself is asked by the order (`{"action": …}`,
+`Game::city_strike_forecast`), and the answer stands on that strike's button.
 
 ## The city on the map
 

@@ -407,3 +407,128 @@ fn the_claimed_scout_survives_the_governor() {
         );
     }
 }
+
+#[test]
+fn recovery_and_urgent_queues_stop_land_recon_while_frozen_keeps_parity() {
+    let (base, ours) = board();
+    let capital = ours[0];
+    let mut recovery = plan(&base);
+    recovery.strategy = GrandStrategy::Recovery;
+
+    // Under plays_planning_rules(), Recovery stops idle land recon,
+    // working-queue claims, and missing_land_eye_holds (Game 4 p2 t217-221).
+    let mut idle_recovery = base.clone();
+    for cid in &ours {
+        idle_recovery.cities.get_mut(cid).unwrap().queue.clear();
+    }
+    let live = seat();
+    live.reserve_idle_land_recon(&mut idle_recovery, 0, &recovery);
+    assert_eq!(
+        scout_heads(&idle_recovery, &ours),
+        0,
+        "planning seat does not start idle land recon during Recovery"
+    );
+
+    let mut frozen_idle = base.clone();
+    for cid in &ours {
+        frozen_idle.cities.get_mut(cid).unwrap().queue.clear();
+    }
+    let mut frozen = seat();
+    frozen.set_rival_rules_frozen();
+    frozen.reserve_idle_land_recon(&mut frozen_idle, 0, &recovery);
+    assert_eq!(
+        scout_heads(&frozen_idle, &ours),
+        1,
+        "frozen rival keeps legacy Recovery parity on reserve_idle_land_recon"
+    );
+
+    let mut claim_recovery = base.clone();
+    let mut live_claim = seat();
+    live_claim.claim_queue_for_the_missing_land_eye(&mut claim_recovery, 0, &recovery);
+    assert_eq!(
+        scout_heads(&claim_recovery, &ours),
+        0,
+        "planning seat does not claim a working queue for land recon during Recovery"
+    );
+
+    let (hold_game, mut hold_plan, hold_cap) = second_eye();
+    hold_plan.strategy = GrandStrategy::Recovery;
+    assert!(
+        !live.missing_land_eye_holds(&hold_game, 0, hold_cap, &hold_plan, &scout()),
+        "planning seat releases a land eye head during Recovery"
+    );
+    assert!(
+        frozen.missing_land_eye_holds(&hold_game, 0, hold_cap, &hold_plan, &scout()),
+        "frozen rival keeps legacy hold parity during Recovery"
+    );
+
+    // Near-done heads are spared by claim_queue_for_the_missing_land_eye.
+    let mut urgent = base.clone();
+    urgent.players[0].civ = "Gran Colombia".to_string();
+    urgent.players[0].techs.insert(name!("pottery"));
+    let granary = Item::Building {
+        building: name!("granary"),
+    };
+    let granary_cost = urgent.item_cost_for_city(0, capital, &granary);
+    for cid in &ours {
+        let city = urgent.cities.get_mut(cid).unwrap();
+        city.buildings.clear();
+        city.queue = vec![granary.clone()];
+        city.production_progress.insert(
+            Game::item_progress_key(&granary),
+            (granary_cost - 1.0).max(0.0),
+        );
+    }
+    urgent.board_written();
+    let mut near_done_ai = seat();
+    near_done_ai.enable_near_done_work_finishes();
+    let urgent_plan = plan(&urgent);
+    for cid in &ours {
+        assert!(
+            near_done_ai.near_done_head_holds(&urgent, 0, *cid, &urgent_plan, &granary),
+            "fixture: city {cid} holds near-done Granary"
+        );
+    }
+    near_done_ai.claim_queue_for_the_missing_land_eye(&mut urgent, 0, &urgent_plan);
+    assert_eq!(
+        scout_heads(&urgent, &ours),
+        0,
+        "near-done heads are not displaced for a land scout"
+    );
+
+    // Clear queues except pillaged Campus on capital so idle land recon skips capital.
+    let mut repair = base.clone();
+    repair.players[0].techs.insert(name!("writing"));
+    for cid in &ours {
+        repair.cities.get_mut(cid).unwrap().queue.clear();
+    }
+    let cap_pos = repair.cities[&capital].pos;
+    let site = repair
+        .nbrs(cap_pos)
+        .into_iter()
+        .find(|p| {
+            repair
+                .map
+                .get(*p)
+                .is_some_and(|t| t.owner_city == Some(capital))
+        })
+        .expect("capital owns a ring-1 tile");
+    repair
+        .cities
+        .get_mut(&capital)
+        .unwrap()
+        .districts
+        .insert(name!("campus"), site);
+    let tile = repair.map.tiles.get_mut(&site).unwrap();
+    tile.district = Some(name!("campus"));
+    tile.pillaged = true;
+    repair.board_written();
+    let mut repair_ai = seat();
+    repair_ai.enable_pillaged_districts_repair_first();
+    let repair_plan = plan(&repair);
+    repair_ai.reserve_idle_land_recon(&mut repair, 0, &repair_plan);
+    assert!(
+        repair.cities[&capital].queue.is_empty(),
+        "idle land recon skips a city with a ready pillaged repair"
+    );
+}
