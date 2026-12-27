@@ -4382,7 +4382,6 @@ impl BasicAi {
                 self.minor_research(g, pid);
             } else {
                 self.research(g, pid);
-                self.corporations(g, pid);
                 self.diplomacy(g, pid);
                 self.spies(g, pid);
             }

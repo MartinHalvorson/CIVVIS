@@ -198,10 +198,12 @@ local function game(refuse, set, X0)
 		DealAgreementTypes = { JOINT_WAR = 8 },
 		DealProposalAction = { PROPOSED = "proposed", ADJUSTED = "adjusted", CLOSED = "closed", ACCEPTED = "accepted",
 			REJECTED = "rejected", REJECTED_PERMANENT = "never", INSPECT = "inspect" },
-		-- `memory`: what the scripts hold, in MB. 130 of it stay in use.
+		-- `memory`: what the scripts hold, in MB. `stays` of it, 130, stay in use. Civ VI
+		-- gives the lower 32 bits of the bytes, with a sign.
 		collectgarbage = function(what)
-			if what == "count" then return (g.memory or 663) * 1024 end
-			assert(what == "collect"); g.cleared, g.memory = (g.cleared or 0) + 1, 130
+			local bytes = (g.memory or 663) * 2^20 % 2^32
+			if what == "count" then return (bytes < 2^31 and bytes or bytes - 2^32) / 1024 end
+			assert(what == "collect"); g.cleared, g.memory = (g.cleared or 0) + 1, g.stays or 130
 		end,
 		UnitManager = { FinishMoves = function() g.finished = g.finished + 1 end, GetUnit = function() return nil end },
 		Game = { GetCurrentGameTurn = function() return g.turn or 7 end, GetMaxGameTurns = function() return 250 end,
@@ -355,6 +357,22 @@ do
 	assert(h.cleared == 1, "60 MB can wait: a clearing reads all 190")
 	h.memory = 200; h.close(1); h.open(2)
 	assert(h.cleared == 2 and h.memory == 130, "70 MB cannot")
+end
+-- The same at any size: across 2 GB, where the game's count turns negative, above it, and
+-- across 4 GB, where it begins again.
+for _, stays in ipairs({ 1990, 2047, 2048, 3000, 4090, 4096, 6100 }) do
+	local h = game(); h.toFirst()
+	local function round(memory)
+		h.memory = memory
+		for seat = 1, 4 do h.close(seat % 4); h.open((seat + 1) % 4) end
+		return h.cleared
+	end
+	h.stays = 130
+	repeat h.stays = math.min(h.stays + 1000, stays); round(h.stays + 100) until h.stays == stays
+	h.cleared = 0
+	assert(round(stays + 60) == 0, "60 MB can wait beside " .. stays)
+	assert(round(stays + 70) == 1 and h.memory == stays, "70 MB cannot beside " .. stays)
+	assert(round(stays - 500) == 1, "less than was kept is nothing to clear beside " .. stays)
 end
 
 -- Civ VI refuses to end the person's turn, and gives it back to them: the seat after it
