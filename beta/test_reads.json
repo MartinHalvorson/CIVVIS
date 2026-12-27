@@ -41,6 +41,7 @@
   "data/techs.json",
   "tools/"
  ],
+ "comeback_test.py": [],
  "control_times_test.py": [
   "data/performance/busy_games.json",
   "data/performance/fastest_game_videos.json",

@@ -203,6 +203,8 @@ do
 		-- frames shorten the next slice. Keep a hard cap in either case.
 		local slice, limit, charged, draw = 0.024, 512, nil, 0;
 		local lastDraw, priorDraw = 0, 0;
+		local shortSlices, sampling, quietPair = 0, 0, 0;
+		local previousDt, previousLimit;
 		local budget, deadline;
 		local function checkpoint()
 			budget = budget - 1;
@@ -231,11 +233,20 @@ do
 			-- 17 ms would charge the entire 24 ms slice before any work.
 			-- Require three quiet frames to raise the allowance above 60 Hz
 			-- timing, so a pause or a single slow draw cannot inflate it.
-			if not open or (not pending and not charged) then
+			if not open or not pending then shortSlices, sampling = 0, 0; end
+			if sampling > 0 then
+				-- The previous callback can report the last busy draw. Take
+				-- the faster of two complete pairs to reject a lone pause.
+				if sampling == 3 then quietPair = (lastDraw + dt) / 2; end
+				if sampling == 1 then draw = math.min(quietPair, (lastDraw + dt) / 2, 1 / 10); end
+				priorDraw, lastDraw = lastDraw, dt;
+				sampling = sampling - 1;
+			elseif not open or (not pending and not charged) then
 				local quiet = math.min(lastDraw, priorDraw, 1 / 15);
 				draw = math.min(dt, math.max(1 / 60, quiet));
 				priorDraw, lastDraw = lastDraw, dt;
 			end
+			if not charged then previousDt = nil; end
 			if not open then
 				watched, charged = nil, nil;
 				return;
@@ -247,11 +258,35 @@ do
 				-- With a frame-resolution clock, estimate script time from
 				-- the frame following a yield, excluding the normal UI draw.
 				-- A slow refresh rate alone must not starve every later seat.
-				local cost = charged > 0 and charged or math.max(0.001, dt - draw);
+				-- Pair consecutive updates. The host can report a short
+				-- draw and then account for both callbacks in the next one.
+				local cost, target = charged, slice;
+				if charged == 0 then
+					-- Below 21 Hz a 24 ms share leaves too little of the
+					-- turn for work. Allow up to half a draw, at most 36 ms.
+					-- An advancing clock still stops at the 24 ms deadline.
+					target = math.max(slice, math.min(0.036, draw / 2));
+					cost = dt - draw;
+					if previousDt then
+						cost = (dt + previousDt - 2 * draw) * limit / (previousLimit + limit);
+					end
+					previousDt, previousLimit = dt, limit;
+				else
+					previousDt = nil;
+				end
 				-- A refresh cap can hide a whole slice. In that case grow
 				-- by at most 12.5% per frame until the clock sees the work.
-				if charged == 0 and draw > 1 / 60 then cost = math.max(cost, slice * 0.8); end
-				limit = math.max(64, math.min(1536, math.floor(limit * (1 + slice / cost) / 2)));
+				if charged == 0 then cost = math.max(cost, target * 0.8); end
+				limit = math.max(64, math.min(1536, math.floor(limit * (1 + target / cost) / 2)));
+				-- A frame clock cannot separate a slow draw from a slow
+				-- decision. If even small batches keep taking long, measure
+				-- the draw again once during this decision. Allow for a
+				-- one-frame reporting lag before the four quiet frames.
+				if shortSlices ~= nil then
+					local slow = charged == 0 and limit <= 256 and cost >= target * 0.9;
+					shortSlices = slow and shortSlices + 1 or 0;
+					if shortSlices == 6 then shortSlices, sampling = nil, 5; end
+				end
 				charged = nil;
 			end
 			-- A live decision can take more than the turn's idle budget,
@@ -269,6 +304,8 @@ do
 			end
 			if times.last > 0 then times.orders, times.last = times.orders + times.last, 0; end
 			stage = "thinking";
+			-- Sampling is part of the same time and frame allowance.
+			if sampling > 0 then return true; end
 			local begin = clock();
 			budget, deadline = limit, begin + slice * scale;
 			local resumed, result = co.resume(request.thread, request);

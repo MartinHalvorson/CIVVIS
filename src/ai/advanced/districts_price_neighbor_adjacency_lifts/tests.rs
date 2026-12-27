@@ -4,6 +4,7 @@ use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
 fn flat_board(seed: u64) -> (Game, u32) {
     let mut g = Game::new_full(2, 18, 14, seed, 300, 0, false);
     g.current = 0;
+    g.players[0].civ = "Rome".to_string();
     let center = (8, 6);
     for dx in -4..=4 {
         for dy in -4..=4 {
@@ -160,9 +161,7 @@ fn government_plaza_prices_existing_district_cluster_and_rationalism_threshold()
 fn expand_menu_admits_best_neighbor_synergy_plot() {
     let (mut g, cid) = flat_board(44_203);
     g.cities.get_mut(&cid).unwrap().pop = 7;
-    g.players[0]
-        .civics
-        .insert(crate::name!("games_and_recreation"));
+    g.players[0].civics.insert(crate::name!("games_recreation"));
     let theater_pos = (9, 6);
     g.map.tiles.get_mut(&theater_pos).unwrap().district = Some(crate::name!("theater_square"));
     g.cities

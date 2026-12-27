@@ -4205,6 +4205,14 @@ pub const GENES: &[Gene] = &[
     // `advanced/charge_spent_at_the_gate.rs`.
     Gene { tag: "charge-spent-at-the-gate", field: "charge_spent_at_the_gate", kind: Kind::OptIn, enable: AdvancedAi::enable_charge_spent_at_the_gate, disable: AdvancedAi::disable_charge_spent_at_the_gate },
     // ---- append: e-f ------------------------------------------------
+    // `every-plaza-seats-the-ministry`: the Foreign Ministry (3 Diplomatic
+    // Favor a turn) is the second Plaza building on every lane while the
+    // Diplomatic victory is open, and a Domination seat builds a Plaza too.
+    // The Congress decides most of the games every lane wins: 343 wins to 358
+    // of 576 Quick tables, the economy within 1%. Carried by
+    // `plaza-serves-the-scientist-3`, inert without it. See
+    // `advanced/plaza_serves_the_scientist_2.rs`.
+    Gene { tag: "every-plaza-seats-the-ministry", field: "every_plaza_seats_the_ministry", kind: Kind::OptIn, enable: AdvancedAi::enable_every_plaza_seats_the_ministry, disable: AdvancedAi::disable_every_plaza_seats_the_ministry },
     // Live 6P RHAI v5, 2026-12-20..22 (98 games): a Neutral rival at +1 or
     // better turned Friendly on 303 of 328 turns, one met by turn 40 at -5 to
     // 0 on 2 of 24, and an Unfriendly one at +4 to +9 on none of 124 by turn 60.

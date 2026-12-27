@@ -9,7 +9,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import redirect_stdout
+from contextlib import ExitStack, redirect_stdout
 import hashlib
 import json
 import os
@@ -134,12 +134,17 @@ def cpu_sample(data: bytes, agents: list[str], turns: list[int]) -> dict:
 class _LuaCases(worker.Instance):
     """Save the Wasm replies used in the native comparison for the Lua driver."""
 
-    def __init__(self, wasm, stream):
-        super().__init__(wasm)
+    def record(self, events: Path, agents: list[str], stream) -> dict:
         self.stream = stream
         self.genomes = []
         self.turns = []
         self.frames = Counter()
+        stats = worker.verify_worker(self, worker.NATIVE, events, agents, 0, "tsv")
+        if (set(stats) != set(agents) or self.genomes != agents or not all(
+                s["orders"] > 0 and s["replans"] > 0 and self.frames[plan] == s["frames"]
+                for plan, s in stats.items())):
+            raise ValueError(f"incomplete native replay for {events.name}")
+        return stats
 
     def reset(self):
         super().reset()
@@ -163,21 +168,26 @@ class _LuaCases(worker.Instance):
         return expected
 
 
-def replay(directory: Path, wasm: Path, events: Path, agents: list[str], sample: dict | None = None) -> dict:
-    """Compare native and Lua to one Wasm run. Only play a complete native match."""
-    with tempfile.TemporaryFile() as stream:
-        with _LuaCases(wasm, stream) as cases:
-            stats = worker.verify_worker(cases, worker.NATIVE, events, agents, 0, "tsv")
-        if (set(stats) != set(agents) or cases.genomes != agents or not all(
-                s["orders"] > 0 and s["replans"] > 0 and cases.frames[plan] == s["frames"]
-                for plan, s in stats.items())):
-            raise ValueError(f"incomplete native replay for {events.name}")
-        stream.seek(0)
-        driver = "local measure=true\n" + DRIVER if sample is not None else DRIVER
-        result = subprocess.run(["lua5.1", "-e", driver], cwd=directory, stdin=stream,
-                                stdout=subprocess.PIPE, check=True, timeout=3600)
-        if sample is not None:
-            sample.update(cpu_sample(result.stdout, agents, cases.turns))
+def replay(directory: Path, wasm: Path, recordings: tuple[Path, ...], agents: list[str],
+           samples: dict | None = None) -> dict:
+    """Load Wasm once per worker. Each match starts with a reset in verify_worker."""
+    stats = {}
+    with ExitStack() as files:
+        pending = []
+        with _LuaCases(wasm) as cases:
+            for events in recordings:
+                stream = files.enter_context(tempfile.TemporaryFile())
+                stats[events.name] = cases.record(events, agents, stream)
+                pending.append((events.name, stream, cases.turns))
+        # Release Node before loading Lua. A process per recording bounds the
+        # number of large seat arrays its allocator has to make room for.
+        driver = "local measure=true\n" + DRIVER if samples is not None else DRIVER
+        for name, stream, turns in pending:
+            stream.seek(0)
+            result = subprocess.run(["lua5.1", "-e", driver], cwd=directory, stdin=stream,
+                                    stdout=subprocess.PIPE, check=True, timeout=3600)
+            if samples is not None:
+                samples[name] = cpu_sample(result.stdout, agents, turns)
     return stats
 
 
@@ -246,15 +256,16 @@ def compile_and_test(jobs: int, directory: Path, samples: dict | None = None) ->
                        cwd=ROOT, check=True)
         pages, receipt = translating.result() if translating else _translate(wasm, directory, roster)
         receipt["live_replay"] = {}
+        print(f"Comparing native, Wasm and packaged Lua on {len(EVENTS)} recordings", file=sys.stderr, flush=True)
+        rows = [{} if samples is not None else None for _ in range(slots)]
+        checks = [pool.submit(replay, directory, wasm, EVENTS, profiles[i::slots], rows[i]) for i in range(slots)]
+        batches = [check.result() for check in checks]
         for events in EVENTS:
-            print(f"Comparing native, Wasm and packaged Lua on {events.name}", file=sys.stderr, flush=True)
-            rows = [{} if samples is not None else None for _ in range(slots)]
-            checks = [pool.submit(replay, directory, wasm, events, profiles[i::slots], rows[i]) for i in range(slots)]
-            stats = {k: v for check in checks for k, v in check.result().items()}
+            stats = {k: v for batch in batches for k, v in batch[events.name].items()}
             receipt["replay"][events.name] = {name: stats[name] for name in names}
             receipt["live_replay"][events.name] = {name: stats[name] for name in additional}
             if samples is not None:
-                samples[events.name] = rows
+                samples[events.name] = [row[events.name] for row in rows]
     return pages, receipt
 
 
