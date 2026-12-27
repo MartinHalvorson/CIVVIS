@@ -4511,6 +4511,11 @@ pub const GENES: &[Gene] = &[
     // `advanced/holdable_land_outwaits_the_queue.rs`.
     Gene { tag: "holdable-land-outwaits-the-queue", field: "holdable_land_outwaits_the_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_holdable_land_outwaits_the_queue, disable: AdvancedAi::disable_holdable_land_outwaits_the_queue },
     // ---- append: l-o ------------------------------------------------
+    // `liberation-and-disposition-price-suzerains`: price City-State
+    // liberation by Suzerain & Kilwa payoff across all lanes, admit
+    // Action::RestoreCity, and refuse remote Loyalty-doomed asking Free Cities.
+    // Opt-in; see `advanced/liberation_and_disposition_price_suzerains.rs`.
+    Gene { tag: "liberation-and-disposition-price-suzerains", field: "liberation_and_disposition_price_suzerains", kind: Kind::OptIn, enable: AdvancedAi::enable_liberation_and_disposition_price_suzerains, disable: AdvancedAi::disable_liberation_and_disposition_price_suzerains },
     // `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
     // purchases while a standing land combat unit has a legal, resource-ready
     // upgrade within four turns of income, and take city-lifting upgrades

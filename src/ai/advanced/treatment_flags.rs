@@ -595,6 +595,10 @@ impl AdvancedAi {
         /// `advanced/holdable_land_outwaits_the_queue.rs`.
         holdable_land_outwaits_the_queue => enable_holdable_land_outwaits_the_queue, disable_holdable_land_outwaits_the_queue;
         // ---- append: l-o --------------------------------------------
+        /// Opt-in gene `liberation-and-disposition-price-suzerains`: price
+        /// City-State liberation, restoration, and asking-city refusals; see
+        /// `advanced/liberation_and_disposition_price_suzerains.rs`.
+        liberation_and_disposition_price_suzerains => enable_liberation_and_disposition_price_suzerains, disable_liberation_and_disposition_price_suzerains;
         /// Opt-in gene `obsolete-army-holds-its-upgrade-gold`: hold back
         /// discretionary Gold purchases while a standing land combat unit has
         /// a legal, resource-ready upgrade within four turns of income; see
