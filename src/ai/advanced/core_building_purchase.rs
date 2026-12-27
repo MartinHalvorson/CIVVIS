@@ -60,6 +60,10 @@ impl AdvancedAi {
         {
             return None;
         }
+        let cids = g.player_city_ids(pid);
+        if cids.len() < 2 && g.turn < 45 {
+            return None;
+        }
         let _memo = g.query_memo();
         let budget = g.players[pid].gold - self.planning_core_building_gold_floor(g, pid, plan);
         if budget <= 0.0 {
@@ -102,7 +106,7 @@ impl AdvancedAi {
             }
         };
 
-        for cid in g.player_city_ids(pid) {
+        for cid in cids {
             let city = &g.cities[&cid];
             if city.owner != pid
                 || (city.last_attacked > 0
@@ -177,11 +181,10 @@ impl AdvancedAi {
                 consider(&mut best, cid, 5, "factory", CORE_BUILDING_MIN_TURNS);
             }
 
-            // Tier 6: Housing-capped Granaries and slow young-city Monuments.
+            // Tier 6: Housing-capped Granaries.
             if f64::from(city.pop) + 1.0 >= g.city_housing(city) {
                 consider(&mut best, cid, 6, "granary", 4.0);
             }
-            consider(&mut best, cid, 7, "monument", 5.0);
         }
 
         best.map(|((_, _, cid), building, price, turns)| (cid, building, price, turns))

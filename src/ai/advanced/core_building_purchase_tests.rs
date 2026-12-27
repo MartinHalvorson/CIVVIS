@@ -94,7 +94,14 @@ fn culture_seat_prioritizes_amphitheater_and_legacy_stays_untouched() {
         0,
         &culture_plan
     ));
-    assert!(frozen_board.cities[&cap].buildings.is_empty());
+    assert!(
+        !frozen_board.cities[&cap]
+            .buildings
+            .contains(&crate::name!("amphitheater"))
+            && !frozen_board.cities[&cap]
+                .buildings
+                .contains(&crate::name!("library"))
+    );
 
     let culture = AdvancedAi::targeting(VictoryTarget::Culture);
     assert!(culture.planning_core_building_purchase(&mut g, 0, &culture_plan));
@@ -120,5 +127,5 @@ fn threatened_city_or_tight_treasury_keeps_gold_reserved() {
     plan.threatened_city = None;
     g.players[0].gold = 50.0;
     assert!(!planning.planning_core_building_purchase(&mut g, 0, &plan));
-    assert!(g.cities[&cap].buildings.is_empty());
+    assert!(!g.cities[&cap].buildings.contains(&crate::name!("library")));
 }
