@@ -35,7 +35,7 @@ const SPEC = false, turnAdvancePending = false, autoplaying = false, state = {pl
 let sel = null, actionHeadHtml = "", actionOptionsHtml = "", kind = null;
 const civ6Frame = () => true, gameFinished = () => false, escapeAttr = text => text, publishSoloHeight = () => {}, drawTurnLoop = () => {};
 const actionOptionsFor = () => "<button>a choice</button>", send = action => did.push(action.type);
-const closeScreens = () => did.push("screens close");
+const closeScreens = () => did.push("screens close"), endSitePick = () => did.push("tile choice ends");
 const turnBlockers = () => kind ? [{kind, icon: "", label: kind, act: () => did.push("opens")}] : [];
 """
 RUN = """
@@ -64,12 +64,12 @@ class BigButton(unittest.TestCase):
     def test_a_phone_keeps_the_choice_beside_the_button(self) -> None:
         seen = press(phone=True)
         for kind in ("congress", "dedication", "deal"):
-            self.assertEqual(seen[kind], {"asks": True, "did": ["screens close", "actionoptions +section-flash"]}, kind)
+            self.assertEqual(seen[kind], {"asks": True, "did": ["tile choice ends", "screens close", "actionoptions +section-flash"]}, kind)
 
     def test_a_phone_still_opens_the_screens_that_exist(self) -> None:
         seen = press(phone=True)
         for kind in ("research", "units"):
-            self.assertEqual(seen[kind], {"asks": False, "did": ["screens close", "opens"]}, kind)
+            self.assertEqual(seen[kind], {"asks": False, "did": ["tile choice ends", "screens close", "opens"]}, kind)
 
     def test_a_captured_city_waits_and_a_settled_turn_ends(self) -> None:
         seen = press(phone=True)
@@ -79,7 +79,7 @@ class BigButton(unittest.TestCase):
     def test_a_desktop_opens_the_deck_as_before(self) -> None:
         seen = press(phone=False)
         for kind in ("congress", "dedication", "deal", "research"):
-            self.assertEqual(seen[kind]["did"], ["screens close", "opens"], kind)
+            self.assertEqual(seen[kind]["did"], ["tile choice ends", "screens close", "opens"], kind)
 
 
 class PhoneCorner(unittest.TestCase):
@@ -93,6 +93,10 @@ class PhoneCorner(unittest.TestCase):
             "#moments": "top: 8px; z-index: 10",
         }.items():
             self.assertTrue(any(name in key and rule in value for key, value in rules.items()), f"{name}: {found}")
+
+    def test_the_way_back_from_a_choice_of_tile_is_on_the_screen(self) -> None:
+        # The words stood in one line, 842 points wide on a screen of 390.
+        self.assertRegex(PAGE_CSS, r"\n    #site-pick \{ left: 8px; right: 8px;[^}]*white-space: normal; transform: none; \}")
 
     def test_a_units_orders_stand_over_the_shortcuts_and_under_the_choices(self) -> None:
         def layer(selector: str, phone: bool) -> int:
