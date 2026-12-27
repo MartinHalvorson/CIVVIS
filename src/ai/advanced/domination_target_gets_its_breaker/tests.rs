@@ -311,3 +311,38 @@ fn a_ram_walks_to_the_army_before_the_war() {
     g.at_war.insert((0, 1));
     assert_eq!(ai.domination_breaker_step(&mut g, 0, ram, &plan), None);
 }
+
+/// Series 3 Game 6 p2 SiegeTheDay t65 Angkor Thom: under `GrandStrategy::Recovery`
+/// at peace, `domination_breach_target` fell through to the pre-war capital
+/// fallback and queued a `battering_ram` that `advanced_production` immediately
+/// vetoed at `-10000` and replaced with a `settler` on the same frame. Skip the
+/// pre-war fallback during Recovery for planning seats while keeping active war
+/// targets, non-Recovery plans, and frozen/legacy parity intact.
+#[test]
+fn recovery_at_peace_skips_prewar_breaker_fallback_with_frozen_parity() {
+    let (mut g, ai, mut plan, home, target) = case(true);
+    plan.strategy = GrandStrategy::Recovery;
+
+    assert_eq!(ai.domination_breach_target(&g, 0, &plan), None);
+    assert!(ai.claim_domination_breaker(&mut g, 0, &plan).is_none());
+    assert_eq!(head(&g, home), None);
+
+    // An active war target still resolves under Recovery.
+    let mut war_plan = plan.clone();
+    war_plan.target_player = Some(1);
+    war_plan.target_city = Some(target);
+    g.at_war.insert((0, 1));
+    assert_eq!(ai.domination_breach_target(&g, 0, &war_plan), Some(target));
+    g.at_war.clear();
+
+    // Frozen rival chair preserves pre-fix fallback selection.
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert_eq!(frozen.domination_breach_target(&g, 0, &plan), Some(target));
+
+    // Legacy controller preserves pre-fix fallback selection.
+    let mut legacy = AdvancedAi::legacy();
+    legacy.victory_target = Some(VictoryTarget::Domination);
+    legacy.enable_domination_target_gets_its_breaker();
+    assert_eq!(legacy.domination_breach_target(&g, 0, &plan), Some(target));
+}
