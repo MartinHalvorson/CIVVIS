@@ -736,7 +736,9 @@ pub(super) fn drop_human_seat_asks(
     };
     let before = orders.len();
     orders.retain(|order| {
-        if !matches!(order.kind, "sell" | "buy") || !human_counterpart(&board, order.subject) {
+        if !matches!(order.kind, "sell" | "buy")
+            || (!state.seat.computer && !human_counterpart(&board, order.subject))
+        {
             return true;
         }
         if let Some(quote) = peer_offer(state, &board, order) {
@@ -748,8 +750,13 @@ pub(super) fn drop_human_seat_asks(
 }
 
 /// Whether `player` can answer a `sell` or `buy` ask: everyone away from a Hot
-/// Seat table, the computer players at one ([`drop_human_seat_asks`]).
+/// Seat table, the computer players at a Hot Seat human table, and nobody on a
+/// Single Player computer rival (`Seat::computer`, where `CivvisSoloSeat.lua`
+/// cannot evaluate Firaxis AI deals; [`drop_human_seat_asks`]).
 pub(super) fn answers_asks(state: &civvis::mirror::StateSnapshot, player: usize) -> bool {
+    if state.seat.computer {
+        return false;
+    }
     let board = state.deals.as_ref().and_then(DealBoard::from_json);
     !board.is_some_and(|board| human_counterpart(&board, Some(player as i64)))
 }
@@ -771,13 +778,11 @@ pub(super) fn human_counterpart(board: &DealBoard, subject: Option<i64>) -> bool
 /// none), and 33 `order_failed friendship not_friends` in
 /// `selfplay-duel-20261127T0654Z-p1`. Returns how many were dropped.
 ///
-/// A computer player's seat (`Seat::computer`) keeps its friendships and alliances with
-/// another CIVVIS rival: there the script makes them (`CivvisSolo.pact`), once the other
-/// engine has said it would accept ([`pact_welcome`]). Until this, no two rivals had
-/// become friends in any of four long Single Player games. It may ask the person for a
-/// friendship as well: they answer on the leader's screen (`CivvisSolo.befriend`), and
-/// it may send delegations and embassies both to fellow CIVVIS rivals (`SET_DELEGATION` /
-/// `SET_EMBASSY` via `CivvisSolo.act`) and to the person (answered on the leader's screen).
+/// A computer player's seat (`Seat::computer`) keeps its friendships, delegations,
+/// embassies, and alliances toward fellow CIVVIS rivals (`CivvisSolo.pact` /
+/// `CivvisSolo.act`) and the human player (`CivvisSolo.befriend` / `CivvisSoloSpeak`
+/// / locked `ALLIANCE` deals), while dropping session asks toward Firaxis AI seats
+/// in Split games that `CivvisSoloSeat.lua` cannot answer.
 pub(super) fn hold_human_sessions(
     state: &civvis::mirror::StateSnapshot,
     orders: &mut Vec<super::Order>,
@@ -787,20 +792,17 @@ pub(super) fn hold_human_sessions(
     };
     let before = orders.len();
     orders.retain(|order| {
-        !(matches!(order.kind, "friendship" | "delegation" | "alliance")
-            && human_counterpart(&board, order.subject))
-            || (state.seat.computer
-                && (matches!(order.kind, "friendship" | "delegation")
-                    || fellow_rival(&board, order.subject)))
+        if !matches!(order.kind, "friendship" | "delegation" | "alliance") {
+            return true;
+        }
+        let human = human_counterpart(&board, order.subject);
+        if state.seat.computer {
+            human
+        } else {
+            !human
+        }
     });
     before - orders.len()
-}
-
-fn fellow_rival(board: &DealBoard, subject: Option<i64>) -> bool {
-    subject
-        .and_then(|player| usize::try_from(player).ok())
-        .and_then(|player| board.counterparts.get(&player))
-        .is_some_and(|kind| kind == "civvis")
 }
 
 /// Once a turn, the other CIVVIS rivals whose friendship this computer player's seat
@@ -965,8 +967,10 @@ mod tests {
             ask("friendship", 0),
             ask("delegation", 0),
             ask("alliance", 0),
+            ask("friendship", 4),
+            ask("alliance", 4),
         ];
-        assert_eq!(hold_human_sessions(&state, &mut orders), 1);
+        assert_eq!(hold_human_sessions(&state, &mut orders), 2);
         assert_eq!(
             orders
                 .iter()
@@ -978,8 +982,9 @@ mod tests {
                 ("delegation", Some(3)),
                 ("friendship", Some(0)),
                 ("delegation", Some(0)),
+                ("alliance", Some(0)),
             ],
-            "a computer seat keeps friendships and delegations with fellow rivals and the person, plus alliances with fellow rivals"
+            "a computer seat keeps friendships, delegations and alliances with fellow rivals and the person, and drops them for Firaxis AI seats"
         );
         let said = |state: &civvis::mirror::StateSnapshot, yes: bool| {
             pact_welcome(state, |player| yes && player == 3).and_then(|order| order.verb)
@@ -1672,6 +1677,26 @@ mod tests {
             (0, vec![]),
             "off hotseat, nothing changes"
         );
+
+        // Single Player computer rival (`Seat::computer`): drops EQUALIZE asks for Firaxis AI too.
+        let mut solo = ottoman_with_table();
+        solo.seat.computer = true;
+        let mut solo_orders = vec![
+            ask("sell", 0),
+            ask("buy", 3),
+            ask("sell", 7),
+            ask("deal", 3),
+        ];
+        assert_eq!(drop_human_seat_asks(&solo, &mut solo_orders), (3, vec![]));
+        assert_eq!(
+            solo_orders
+                .iter()
+                .map(|o| (o.kind, o.subject))
+                .collect::<Vec<_>>(),
+            [("deal", Some(3))],
+            "SoloSeat drops sell/buy EQUALIZE asks for all counterparts including Firaxis AI in Split games"
+        );
+        assert!(!answers_asks(&solo, 7));
     }
 
     #[test]

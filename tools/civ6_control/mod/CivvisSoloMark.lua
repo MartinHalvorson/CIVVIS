@@ -557,6 +557,14 @@ local function isPeaceDeal(items)
 	end
 	return false;
 end
+local function isAllianceDeal(items)
+	local alliance = DealAgreementTypes and DealAgreementTypes.ALLIANCE;
+	if alliance == nil or type(items) ~= "table" then return false; end
+	for _, term in ipairs(items) do
+		if term.kind == DealItemTypes.AGREEMENTS and term.sub == alliance then return true; end
+	end
+	return false;
+end
 X.CivvisSoloSpeak = function(me)
 	local turn, offered = Game.GetCurrentGameTurn(), false;
 	telling, showing, hearer = {}, nil, me;
@@ -564,13 +572,24 @@ X.CivvisSoloSpeak = function(me)
 		local ask = word(seat, me, turn);
 		if ask ~= nil then
 			local peace = ask.kind == "MAKE_DEAL" and isPeaceDeal(ask.items);
+			local alliance = ask.kind == "MAKE_DEAL" and isAllianceDeal(ask.items);
 			local offer = (ask.kind == "MAKE_DEAL" and not peace)
 				or ask.kind == "DECLARE_FRIEND"
 				or ask.kind == "DIPLOMATIC_DELEGATION"
 				or ask.kind == "RESIDENT_EMBASSY";
 			local last = offers[seat];
 			local wait = offer and (offered or (last ~= nil and turn - last < (tonumber(cfg.SoloOfferTurns) or 6)));
-			if not wait and say(seat, ask) and offer then offered, offers[seat] = true, turn; end
+			if not wait and say(seat, ask) then
+				if offer then offered, offers[seat] = true, turn; end
+				if alliance then
+					local allied = X.CivvisSoloAllied or {};
+					X.CivvisSoloAllied = allied;
+					local prev = allied[seat];
+					if prev == nil or prev.turn ~= turn then
+						allied[seat] = { turn = turn, times = (prev ~= nil and prev.times or 0) + 1 };
+					end
+				end
+			end
 		end
 	end
 end
@@ -1065,7 +1084,7 @@ local function start()
 	X.CivvisSoloSeats, X.CivvisAiFixRest, X.CivvisSoloOpen = {}, nil, nil;
 	X.CivvisSoloLoad = nil;
 	X.CivvisSoloAsks, X.CivvisSoloMail, X.CivvisSoloFights = nil, {}, nil;
-	X.CivvisSoloWelcome, X.CivvisSoloWooed = nil, nil;
+	X.CivvisSoloWelcome, X.CivvisSoloWooed, X.CivvisSoloAllied = nil, nil, nil;
 	if GameConfiguration.IsAnyMultiplayer() then return; end
 	local found, list, others, lineup = rivals();
 	if not found then return "waiting for player"; end
