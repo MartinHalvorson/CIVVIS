@@ -784,10 +784,6 @@ impl AdvancedAi {
         /// near home keeps off the tiles a raider in sight could take next
         /// turn; see `advanced/settler_founds_close_to_home.rs`.
         near_home_walk_keeps_out_of_reach => enable_near_home_walk_keeps_out_of_reach, disable_near_home_walk_keeps_out_of_reach;
-        /// Opt-in gene `one-more-settler-walks`: one Settler more under way
-        /// than the pipeline allows, up to the city target; see
-        /// `advanced/civilians_take_the_risk.rs`.
-        one_more_settler_walks => enable_one_more_settler_walks, disable_one_more_settler_walks;
         // ---- append: p-r --------------------------------------------
         /// Opt-in gene `queue-production-cards`: use free policy changes to
         /// shorten Settler and land unit builds after the final queue choices.

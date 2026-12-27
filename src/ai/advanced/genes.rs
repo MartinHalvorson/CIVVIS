@@ -4760,11 +4760,6 @@ pub const GENES: &[Gene] = &[
     // take next turn, unless it founds there at once. Opt-in; see
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "near-home-walk-keeps-out-of-reach", field: "near_home_walk_keeps_out_of_reach", kind: Kind::OptIn, enable: AdvancedAi::enable_near_home_walk_keeps_out_of_reach, disable: AdvancedAi::disable_near_home_walk_keeps_out_of_reach },
-    // 0.19 more cities at turn 75 won 1.4 points more games (batch 2138,
-    // 2026-12-27), so try the other way to them: one Settler more under way, up
-    // to the city target. Not on a live Civilization VI board. Opt-in; see
-    // `advanced/civilians_take_the_risk.rs`.
-    Gene { tag: "one-more-settler-walks", field: "one_more_settler_walks", kind: Kind::OptIn, enable: AdvancedAi::enable_one_more_settler_walks, disable: AdvancedAi::disable_one_more_settler_walks },
     // ---- append: p-r ------------------------------------------------
     // Review free production cards after the cities set their queues.
     // See `advanced/queue_production_cards.rs`.

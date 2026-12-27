@@ -1,4 +1,4 @@
-//! Three rules for a faster opening in simulated games, each opt-in.
+//! Two rules for a faster opening in simulated games, both opt-in.
 //!
 //! **Why.** The rules that took caution out of civilian moves are among the
 //! strongest the tournament has found: `builders-work-through-raiders` is worth
@@ -11,12 +11,17 @@
 //!   is priced for the Barbarians near it.
 //! - `civilians-ignore-raiders`: no civilian reads a raider's reach, so none
 //!   flees, shelters or waits for a guard on its account.
-//! - `one-more-settler-walks`: the pipeline allows one Settler more under way
-//!   than it does today, never past the city target.
 //!
-//! The first two hold only while no major is at war with the seat: an army that
-//! comes for a Settler is worth a detour. None of the three plays on a live
-//! Civilization VI board, whose Barbarians take far more Settlers.
+//! Both hold only while no major is at war with the seat: an army that comes for
+//! a Settler is worth a detour. Neither plays on a live Civilization VI board,
+//! whose Barbarians take far more Settlers.
+//!
+//! **Not a third rule: one Settler more under way.** Twelve games (2026-12-27)
+//! show the pipeline full in 4 to 10% of the seat-turns from turn 30 to 70, with
+//! four cities held of the ten wanted. The cities start something else: 5 to 12%
+//! of their builds are Settlers, and a rule that made it more (+0.6 cities at
+//! turn 60) won no more games. A Settler is worth about its price, so what pays
+//! is one that founds sooner.
 
 use super::AdvancedAi;
 use crate::game::Game;
@@ -30,21 +35,6 @@ impl AdvancedAi {
     /// `civilians-ignore-raiders`: the seat's civilians read no raider's reach.
     pub(super) fn civilians_take_the_risk(&self, g: &Game, pid: usize) -> bool {
         self.civilians_ignore_raiders && self.only_barbarians_threaten(g, pid)
-    }
-
-    /// `one-more-settler-walks`: the Settlers allowed under way, one more than
-    /// `plain` where the city target still leaves room for it.
-    pub(super) fn one_more_settler(
-        &self,
-        g: &Game,
-        pid: usize,
-        plain: usize,
-        cities_wanted: usize,
-    ) -> usize {
-        if !self.one_more_settler_walks || plain == 0 || self.plays_as_a_live_seat(g, pid) {
-            return plain;
-        }
-        (plain + 1).min(cities_wanted.max(plain))
     }
 
     fn only_barbarians_threaten(&self, g: &Game, pid: usize) -> bool {

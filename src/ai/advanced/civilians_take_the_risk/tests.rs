@@ -94,23 +94,9 @@ fn civilians_read_no_raider_until_a_major_is_at_war_with_them() {
 }
 
 #[test]
-fn one_more_settler_never_passes_the_city_target() {
-    let (game, _, _) = board();
-    let mut wide = AdvancedAi::new();
-    assert_eq!(wide.one_more_settler(&game, 0, 1, 4), 1);
-    wide.enable_one_more_settler_walks();
-    assert_eq!(wide.one_more_settler(&game, 0, 1, 4), 2);
-    assert_eq!(wide.one_more_settler(&game, 0, 2, 2), 2);
-    // A closed pipeline stays closed, and a wider one is not narrowed.
-    assert_eq!(wide.one_more_settler(&game, 0, 0, 4), 0);
-    assert_eq!(wide.one_more_settler(&game, 0, 2, 1), 2);
-}
-
-#[test]
-fn the_three_genes_are_opt_in() {
+fn both_genes_are_opt_in() {
     opt_in_off_in_both_controllers("settlers-walk-through-raiders", |ai| {
         ai.settlers_walk_through_raiders
     });
     opt_in_off_in_both_controllers("civilians-ignore-raiders", |ai| ai.civilians_ignore_raiders);
-    opt_in_off_in_both_controllers("one-more-settler-walks", |ai| ai.one_more_settler_walks);
 }
