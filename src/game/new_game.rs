@@ -19,9 +19,17 @@ impl Game {
     /// frame. Allocate an unobserved cylinder and the selected player slots
     /// directly. The regular constructor generates a throwaway map, units and
     /// cities here, and the native mirror erases them before any order.
+    ///
+    /// `change` gets the board's own rules before anything is worked out from
+    /// them. Changed afterwards, the rules it was made with stayed in memory
+    /// for the whole game, held by what the players keep of them.
     #[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
-    pub(crate) fn empty_mirror(options: GameOptions) -> Game {
-        let (options, rules, majors, city_states) = options.roster_and_rules();
+    pub(crate) fn empty_mirror(
+        options: GameOptions,
+        change: impl FnOnce(&mut crate::rules::RuleSheet),
+    ) -> Game {
+        let (options, mut rules, majors, city_states) = options.roster_and_rules();
+        change(Rules::edit(&mut rules));
         let mut map = WorldMap::new(options.width, options.height);
         let unknown = Name::new("unknown");
         for tile in map.tiles.values_mut() {
@@ -78,12 +86,14 @@ impl Game {
         g.maori_know_the_sea();
         g.open_age_thresholds();
         g.pay_start_era();
-        let known = crate::name!("natural_history");
-        if g.players
-            .iter()
-            .any(|p| p.is_major() && p.civics.contains(&known))
-        {
-            g.lay_antiquities();
+        for civic in ["natural_history", "cultural_heritage"] {
+            let known = Name::new(civic);
+            if g.players
+                .iter()
+                .any(|p| p.is_major() && p.civics.contains(&known))
+            {
+                g.lay_antiquities_for(civic);
+            }
         }
         // Each side of an arena is studying something from its first turn:
         // the arena chooses its own research, identically for both — after
@@ -294,6 +304,7 @@ impl GameOptions {
             treaty_terms: None,
             visibility_batch: VisibilityBatch::default(),
             visibility_suppressed: false,
+            memory_follows: false,
             rng,
             seed: self.seed,
             difficulty: self.difficulty.clone(),
@@ -365,7 +376,9 @@ impl GameOptions {
             barb_next_recruit: CowMap::new(),
             barb_camp_sites: CowMap::new(),
             antiquities: CowMap::new(),
+            past_events: CowMap::new(),
             antiquities_laid: false,
+            wrecks_laid: false,
             routes: Vec::new(),
             route_ways: Vec::new(),
             world_era: self.start_era,

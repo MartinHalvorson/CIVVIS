@@ -49,6 +49,7 @@ pub struct SpecMap<T> {
 /// Ruleset keys are short identifiers, so this is two multiplies for a
 /// typical name — cheaper than the tree descent it replaces. The name
 /// registry hashes with it too (`name::NameHasher`).
+#[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
 #[inline]
 pub fn hash_bytes(state: u64, bytes: &[u8]) -> u64 {
     const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
@@ -61,6 +62,22 @@ pub fn hash_bytes(state: u64, bytes: &[u8]) -> u64 {
         hash = (hash ^ short_word(rest)).wrapping_mul(SEED);
     }
     hash ^ (hash >> 31)
+}
+
+/// See [`crate::residues`]. The tag of a slot is the whole hash.
+#[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
+#[inline]
+pub fn hash_bytes(state: u64, bytes: &[u8]) -> u64 {
+    let mut key = crate::residues::Key::from(state).with(bytes.len() as u64);
+    let (words, rest) = bytes.as_chunks::<8>();
+    for word in words {
+        key = key.with(u64::from_le_bytes(*word));
+    }
+    if !rest.is_empty() {
+        key = key.with(short_word(rest));
+    }
+    let hash = u64::from(key.hash());
+    hash | (hash << 32)
 }
 
 #[inline]
@@ -374,6 +391,16 @@ impl<T> SpecMap<T> {
         self.keys.iter()
     }
 
+    /// The keys that begin with `stem`, in order. A binary search finds the
+    /// first of them, where a walk over [`Self::keys`] reads every one.
+    pub fn keys_beginning<'a>(&'a self, stem: &'a str) -> impl Iterator<Item = &'static str> + 'a {
+        let first = self.texts.partition_point(|text| *text < stem);
+        self.texts[first..]
+            .iter()
+            .copied()
+            .take_while(move |text| text.starts_with(stem))
+    }
+
     #[inline]
     pub fn values(&self) -> std::slice::Iter<'_, T> {
         self.values.iter()
@@ -565,6 +592,22 @@ mod tests {
         let keys: Vec<&str> = map.keys().map(|name| name.as_str()).collect();
         assert_eq!(keys, ["archer", "slinger", "warrior"]);
         assert_eq!(map.values().copied().collect::<Vec<_>>(), [2, 3, 1]);
+    }
+
+    #[test]
+    fn the_keys_of_a_stem_are_those_a_walk_finds() {
+        let words = "a ab ab_ ab_a ab_b aba b government_plaza neighborhood";
+        let map: SpecMap<usize> = (words.split(' ').enumerate())
+            .map(|(value, key)| (key.to_string(), value))
+            .collect();
+        for stem in "a ab ab_ ab_b ab_c abb b c government_ z"
+            .split(' ')
+            .chain([""])
+        {
+            let walked = words.split(' ').filter(|key| key.starts_with(stem));
+            assert!(map.keys_beginning(stem).eq(walked), "{stem:?}");
+        }
+        assert_eq!(SpecMap::<i32>::new().keys_beginning("a").count(), 0);
     }
 
     #[test]

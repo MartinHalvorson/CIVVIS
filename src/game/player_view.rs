@@ -27,7 +27,7 @@ pub(crate) struct TerrainFlagsTable {
     pub(super) impassable_feature: Vec<bool>,
     pub(super) known_resources: Vec<bool>,
     pub(super) resource_non_bonus: Vec<bool>,
-    pub(super) gated_resources: Vec<(Name, Option<Name>, Option<Name>)>,
+    pub(super) gated_resources: Vec<Name>,
     pub(super) strategic_resources: Vec<Name>,
     pub(super) improvement_city_loyalty: Vec<f64>,
     pub(super) improvement_has_power: Vec<bool>,
@@ -119,7 +119,7 @@ impl TerrainFlagsTable {
         }
         let mut known_resources: Vec<bool> = Vec::new();
         let mut resource_non_bonus: Vec<bool> = Vec::new();
-        let mut gated_resources: Vec<(Name, Option<Name>, Option<Name>)> = Vec::new();
+        let mut gated_resources: Vec<Name> = Vec::new();
         let mut strategic_resources: Vec<Name> = Vec::new();
         for (&name, spec) in &rules.resources {
             let id = name.id() as usize;
@@ -134,7 +134,7 @@ impl TerrainFlagsTable {
                 resource_non_bonus[id] = true;
             }
             if spec.tech.is_some() || spec.civic.is_some() {
-                gated_resources.push((name, spec.tech, spec.civic));
+                gated_resources.push(name);
             }
             if spec.class == "strategic" {
                 strategic_resources.push(name);
@@ -1305,6 +1305,7 @@ impl Game {
             treaty_terms: None,
             visibility_batch: self.visibility_batch.clone(),
             visibility_suppressed: self.visibility_suppressed,
+            memory_follows: false,
             // A view plans and never plays, so a blow on it lands at its mean, as
             // on the board a live decision plans on (`mirror::native_base_game`).
             rng: Rng::new(seed).with_mean_blows(),
@@ -1417,7 +1418,9 @@ impl Game {
             // What lies in the ground is nobody's to know before the dig, and
             // a plan made on this view lays no sites of its own.
             antiquities: CowMap::new(),
+            past_events: CowMap::new(),
             antiquities_laid: true,
+            wrecks_laid: true,
             routes: self
                 .routes
                 .iter()
@@ -1844,7 +1847,7 @@ impl Game {
         }
         h.usize(p.attached_modifiers.len());
         for m in &p.attached_modifiers {
-            h.bytes(m.as_bytes());
+            h.bytes(m.as_str().as_bytes());
         }
     }
 
@@ -1901,6 +1904,14 @@ impl Game {
             let (mounds, resorts) = self.amenity_works_abroad(pid);
             h.usize(mounds);
             h.usize(resorts);
+            // Their Housing, by what each is.
+            for tile in self.works_abroad(pid) {
+                h.bytes(
+                    tile.improvement
+                        .map_or("", |built| built.as_str())
+                        .as_bytes(),
+                );
+            }
         }
     }
 
@@ -3323,7 +3334,7 @@ impl Game {
                 ch.u64(city.loyalty.to_bits());
             }
             // What one leader's own rules put on it.
-            ch.u64(self.toqui_loyalty(&toqui, city.pos).to_bits());
+            ch.u64(self.toqui_loyalty(&toqui, city.pos, Some(city)).to_bits());
             ch.u64(self.court_loyalty(&courts, city.pos).to_bits());
             ch.u64(self.radio_oranje_loyalty(pid, cid).to_bits());
             ch.u64(city.freed_by.map_or(u64::MAX, |by| by as u64));

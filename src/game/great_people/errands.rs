@@ -20,7 +20,7 @@ const WAITING_END: &str = "great_person_waiting;";
 impl Game {
     /// Use one charge of a person just recruited, or have them wait.
     pub(super) fn use_great_person(&mut self, pid: usize, id: &str, spec: &GreatPersonSpec) {
-        if !self.act_on_errand(pid, spec) {
+        if !self.act_on_errand(pid, spec, None) {
             *self.players[pid]
                 .counters
                 .entry(format!("{WAITING}{id}"))
@@ -28,7 +28,7 @@ impl Game {
             return;
         }
         self.named_great_person_effect(pid, spec);
-        self.vatican_great_person_pressure(pid);
+        self.vatican_great_person_pressure(pid, None);
     }
 
     /// Everyone still waiting whose place is there by now acts.
@@ -50,27 +50,36 @@ impl Game {
         }
     }
 
-    /// `false` when this person needs a place that is not there.
-    fn act_on_errand(&mut self, pid: usize, spec: &GreatPersonSpec) -> bool {
+    /// `false` when this person needs a place that is not there, or is not the
+    /// one a General or Admiral stands `at`.
+    pub(in crate::game) fn act_on_errand(
+        &mut self,
+        pid: usize,
+        spec: &GreatPersonSpec,
+        at: Option<Pos>,
+    ) -> bool {
         let Some(gifts) = spec.gifts.as_deref() else {
             return true;
         };
         match gifts.errand {
             None => true,
             Some(GreatPersonErrand::OwnDistrict) => self
-                .city_for_keepsakes(pid, gifts)
+                .city_for_keepsakes(pid, gifts, at)
                 .map(|city| self.leave_keepsakes(city, gifts))
                 .is_some(),
-            Some(GreatPersonErrand::AdjacentBarbarians) => self.turn_adjacent_barbarians(pid),
-            Some(GreatPersonErrand::EnemyDistricts) => self.raise_enemy_districts(pid, gifts),
-            Some(GreatPersonErrand::BecomeSuzerain) => self.take_a_city_state_over(pid),
+            Some(GreatPersonErrand::AdjacentBarbarians) => self.turn_adjacent_barbarians(pid, at),
+            Some(GreatPersonErrand::EnemyDistricts) => self.raise_enemy_districts(pid, gifts, at),
+            Some(GreatPersonErrand::BecomeSuzerain) => self.take_a_city_state_over(pid, at),
             Some(GreatPersonErrand::AbsorbCityState) => self.absorb_a_city_state(pid, gifts),
         }
     }
 
-    /// Where the person could be, for one who has no unit of their own: with
+    /// Where the person is, or could be if they have no unit of their own: with
     /// any of the owner's land troops.
-    fn troop_positions(&self, pid: usize) -> BTreeSet<Pos> {
+    fn troop_positions(&self, pid: usize, at: Option<Pos>) -> BTreeSet<Pos> {
+        if let Some(at) = at {
+            return BTreeSet::from([at]);
+        }
         self.units.with_owner_ids(pid, |units| {
             units
                 .iter()
@@ -88,12 +97,12 @@ impl Game {
 
     /// Boudica: every Barbarian unit within one tile of her changes sides. She
     /// goes where most of them are.
-    fn turn_adjacent_barbarians(&mut self, pid: usize) -> bool {
+    fn turn_adjacent_barbarians(&mut self, pid: usize, at: Option<Pos>) -> bool {
         let Some(barbarian) = self.barb_pid.filter(|barbarian| *barbarian != pid) else {
             return false;
         };
         let turned = self
-            .troop_positions(pid)
+            .troop_positions(pid, at)
             .into_iter()
             .map(|at| {
                 self.wdisk(at, 1)
@@ -114,15 +123,24 @@ impl Game {
     /// Tupac Amaru: a unit on each district of an enemy city that has no
     /// defenses and nobody standing on it. He enters with the army, so it is a
     /// city on whose land some of the owner's troops stand.
-    fn raise_enemy_districts(&mut self, pid: usize, gifts: &GreatPersonGifts) -> bool {
+    fn raise_enemy_districts(
+        &mut self,
+        pid: usize,
+        gifts: &GreatPersonGifts,
+        at: Option<Pos>,
+    ) -> bool {
         let Some(unit) = gifts.unit else {
             return false;
         };
         let entered: BTreeSet<u32> = self
-            .troop_positions(pid)
+            .troop_positions(pid, at)
             .into_iter()
             .filter_map(|at| self.map.get(at)?.owner_city)
-            .filter(|city| self.is_at_war(pid, self.cities[city].owner))
+            // A view can keep a razed city's name on a tile: see `retires_at`.
+            .filter(|city| {
+                let owner = self.cities.get(city).map(|city| city.owner);
+                owner.is_some_and(|owner| self.is_at_war(pid, owner))
+            })
             .collect();
         let open = entered
             .into_iter()
@@ -137,7 +155,7 @@ impl Game {
         !open.is_empty()
     }
 
-    fn open_districts(&self, city: &City) -> Vec<Pos> {
+    pub(in crate::game) fn open_districts(&self, city: &City) -> Vec<Pos> {
         city.districts
             .iter()
             .filter(|(district, _)| {
@@ -154,25 +172,27 @@ impl Game {
             .collect()
     }
 
+    pub(in crate::game) fn most_envoys_of_a_rival(&self, pid: usize, minor: usize) -> i64 {
+        self.players
+            .iter()
+            .filter(|player| player.is_major() && player.id != pid)
+            .map(|player| self.envoys_at(player.id, minor))
+            .max()
+            .unwrap_or(0)
+    }
+
     /// Matthew Perry: enough Envoys to be Suzerain, and everybody else's gone.
     /// He goes where a rival has sent the most, so that it costs them most.
-    fn take_a_city_state_over(&mut self, pid: usize) -> bool {
-        let rivals_best = |minor: usize| {
-            self.players
-                .iter()
-                .filter(|player| player.is_major() && player.id != pid)
-                .map(|player| self.envoys_at(player.id, minor))
-                .max()
-                .unwrap_or(0)
-        };
+    fn take_a_city_state_over(&mut self, pid: usize, at: Option<Pos>) -> bool {
         let target = (0..self.players.len())
+            .filter(|&minor| at.is_none_or(|at| self.territory_owner_at(at) == Some(minor)))
             .filter(|&minor| {
                 self.players[minor].is_city_state()
                     && self.has_met_city_state(pid, minor)
                     && !self.is_at_war(pid, minor)
                     && self.suzerain_of(minor) != Some(pid)
             })
-            .map(|minor| (rivals_best(minor), Reverse(minor)))
+            .map(|minor| (self.most_envoys_of_a_rival(pid, minor), Reverse(minor)))
             .max();
         let Some((best, Reverse(minor))) = target else {
             return false;

@@ -80,7 +80,8 @@ CLI / HTTP server / browser / WASM / evaluation tools
   stopwatch, and the player standings' per-city averages and heading
   explanations; all carved out of `app.js` and loaded ahead of it), `web/assets/app_launches.js` (rockets, nuclear strikes and the fallout they leave, each launch and strike played whole at the pace of the world), `web/assets/app_solid.js` (what a world with flat faces draws differently from a ball: where a direction lands on its face, which faces are in view, and the silhouette), `web/assets/app_mobius.js` (a Möbius strip world in three dimensions: an opaque band with its own ground on each side, upright at the front with its twist behind, and the Flip that rolls it over to the other side), `web/assets/app_moments.js` (sound and payoff banners, which only read
   the turn's events, and the result card's per-civ game stats graphs drawn from
-  `/state` `game_stats`) and `web/assets/app_frontdoor.js`, the main menu, Create
+  `/state` `game_stats`), `web/assets/app_touch.js` (a finger that holds a button
+  or taps a figure reads its hover; the site's other pages carry it too) and `web/assets/app_frontdoor.js`, the main menu, Create
   Game and game menu screens that only the published site shows. The site lands
   on the live AI game: the menu opens only at `?menu` or from inside a game. It
   holds no game logic of its own: it writes the same setup controls and calls

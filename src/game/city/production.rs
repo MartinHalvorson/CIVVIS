@@ -44,7 +44,14 @@ impl Game {
         self.game_speed.scale(self.base_item_cost(item)).floor()
     }
 
-    pub(in crate::game) fn base_item_cost(&self, item: &Item) -> f64 {
+    /// What repairing something of this price takes. The game puts it on the menu at
+    /// its price with three quarters of that done, in whole numbers
+    /// (`PILLAGE_BUILDING_REPAIR_PERCENT`).
+    fn left_to_repair(price: f64) -> f64 {
+        price - (price * 0.75).floor()
+    }
+
+    pub(crate) fn base_item_cost(&self, item: &Item) -> f64 {
         match item {
             Item::Formation { unit, formation } => {
                 // UNIT_CORPS_COST_MODIFIER 1.5 and UNIT_ARMY_COST_MODIFIER 2.0.
@@ -237,8 +244,40 @@ impl Game {
         // Nothing was ever paid for a City Center, so its repair is the whole
         // price of one: 27 on Online, on all 392 logged offers.
         if let Item::Repair { repair, pos } = item {
-            if *repair == "district" && *pos == self.cities[&cid].pos {
-                return self.game_speed.scale(CITY_CENTER_REPAIR).floor();
+            let city = &self.cities[&cid];
+            if *repair == "district" {
+                if *pos == city.pos {
+                    return self.game_speed.scale(CITY_CENTER_REPAIR).floor();
+                }
+                // Every other district is on the menu at the price it was placed
+                // at, with three quarters of it done.
+                let paid = city
+                    .district_prices
+                    .iter()
+                    .find(|(district, _)| city.districts.get(district) == Some(pos));
+                let standing = self.map.get(*pos).and_then(|tile| tile.district);
+                let price = match (paid, standing) {
+                    (Some((_, price)), _) => *price,
+                    (None, Some(district)) => self.item_cost(&Item::District {
+                        district,
+                        pos: *pos,
+                    }),
+                    (None, None) => return self.item_cost(item),
+                };
+                return Self::left_to_repair(price);
+            }
+            if self.rules.buildings.contains_key(repair) {
+                let building = Item::Building { building: *repair };
+                let mut whole = self.item_cost_for_city(pid, cid, &building);
+                if !whole.is_finite() {
+                    // Congress forbids new ones.
+                    whole = self.item_cost(&building);
+                }
+                return if city.repaid_buildings.contains(repair) {
+                    whole
+                } else {
+                    Self::left_to_repair(whole)
+                };
             }
         }
         // The Production the whole wall takes. The host's menu asks for half
@@ -293,11 +332,6 @@ impl Game {
                     // A half is rounded up: 15 becomes 8, 45 becomes 23.
                     cost = cost.round();
                 }
-            }
-        }
-        if let Item::Building { building } = item {
-            if self.congress_effect_active("global_energy_treaty", "B", building) {
-                cost *= 0.5;
             }
         }
         cost
@@ -426,7 +460,8 @@ impl Game {
     }
 
     /// Whether a pillage leaves `item` what it needs in `city`: the district it is
-    /// built, run or placed beside, and the buildings it stands on.
+    /// built, run or placed beside, and the buildings it stands on. A one-off project
+    /// another city has finished has nothing left to do either.
     fn order_survives_the_pillage(&self, city: &City, item: &Item) -> bool {
         let stands = |needed: &Name| self.city_has_whole_building(city, *needed);
         let has = |all: &[Name], any: &[Name]| {
@@ -456,7 +491,10 @@ impl Game {
                     && has(spec.requires_building.as_slice(), &[])
             }
             Item::Project { project } => {
-                self.project_has_active_district(city, &self.rules.projects[project])
+                let spec = &self.rules.projects[project];
+                let done = &self.players[city.owner].science_projects;
+                self.project_has_active_district(city, spec)
+                    && (spec.repeatable || !done.contains(project.as_str()))
             }
             _ => true,
         }
@@ -1153,6 +1191,11 @@ impl Game {
         refund: f64,
     ) -> bool {
         Menu::of(self, pid, cid).may_take_over(unit, refund)
+    }
+
+    /// Whether the city may run `project` as soon as the city now at work on it stops.
+    pub(crate) fn could_run_in_its_place(&self, pid: usize, cid: u32, project: Name) -> bool {
+        Menu::of(self, pid, cid).could_run_in_its_place(project)
     }
 
     /// The `Item::Repair`s of [`Game::producible_items`], in its order,

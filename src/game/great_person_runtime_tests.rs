@@ -182,6 +182,7 @@ fn recruit_current_military_person(game: &mut Game, kind: &str) -> String {
     game.players[0].gpp.insert(kind.to_string(), cost);
     game.claim_great_person(0, kind, None).unwrap();
     assert_eq!(game.players[0].great_people.last(), Some(&expected));
+    super::great_commanders::field::tests::retire_wherever_they_can(game, 0, &expected);
     expected
 }
 
@@ -871,8 +872,10 @@ fn named_generals_promote_or_form_exactly_one_land_unit() {
         recruit_current_military_person(&mut game, "general"),
         "napoleon_bonaparte"
     );
-    assert_eq!(game.units[&target].formation, 2);
-    assert_eq!(game.units[&untouched].formation, 0);
+    // He wants a unit that is no Corps yet (`STANDARD_MILITARY_FORMATION`).
+    assert_eq!(game.units[&target].formation, 1);
+    let armies = game.units.values().filter(|unit| unit.formation == 2);
+    assert_eq!(armies.count(), 1);
 }
 
 #[test]
@@ -976,7 +979,10 @@ fn named_admirals_apply_exact_unit_trade_building_and_flanking_effects() {
         recruit_current_military_person(&mut game, "admiral"),
         "santa_cruz"
     );
-    assert_eq!(game.units[&formation_ship].formation, 2);
+    // An Armada of a single ship, and not of the Fleet.
+    assert_eq!(game.units[&formation_ship].formation, 1);
+    let armadas = game.units.values().filter(|unit| unit.formation == 2);
+    assert_eq!(armadas.count(), 1);
 
     let target = game
         .map
@@ -1416,7 +1422,7 @@ fn added_scientists_and_engineers_grant_eurekas_and_wonder_production() {
 /// The Merchants, Generals and Admirals added from the shipped roster fire.
 #[test]
 fn added_merchants_generals_and_admirals_fire_their_exact_effects() {
-    let mut game = Game::new_full(2, 28, 18, 95_013, 300, 0, false);
+    let mut game = Game::new_full(2, 28, 18, 95_018, 300, 0, false);
     let mut cities = Vec::new();
     for pid in 0..2 {
         let settler = game

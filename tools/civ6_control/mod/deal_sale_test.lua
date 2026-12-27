@@ -191,7 +191,11 @@ local function fixture(opts)
 			return {
 				GetType = function() return spec.kind end,
 				GetFromPlayerID = function() return spec.from end,
-				GetDuration = function() return spec.duration or 0 end,
+				GetDuration = function()
+					if spec.unreadable then error("item no longer available") end
+					if spec.unknownDuration then return nil end
+					return spec.duration or 0
+				end,
 				GetAmount = function() return spec.amount or 0 end,
 				GetValueType = function() return spec.valueType end,
 				GetSubType = function() return spec.subType end,
@@ -220,6 +224,7 @@ local function fixture(opts)
 		GetPossibleDealItems = function(owner, other, kind, deal)
 			call("possible")
 			state.possibleArgs = { owner, other }
+			if kind == DealItemTypes.AGREEMENTS then return opts.agreements or {} end
 			local out = {}
 			if kind == DealItemTypes.GREATWORK then
 				-- `opts.possibleWorks` is a list of {ForType = instance,
@@ -270,7 +275,16 @@ local function fixture(opts)
 	}
 	Players = setmetatable({}, {
 		__index = function()
-			return { IsMajor = function() return opts.major ~= false end }
+			return {
+				IsMajor = function() return opts.major ~= false end,
+				IsHuman = opts.agreements and function() return opts.person == true end,
+				GetDiplomacy = function()
+					return { HasOpenBordersFrom = function(_, from)
+						assert(from == 7)
+						return opts.granted == true
+					end }
+				end,
+			}
 		end,
 	})
 	local player = {
@@ -472,6 +486,62 @@ local function reset()
 	SESSION_OPENED = nil
 end
 
+-- The grantor is our seat. A purchase from the other side is independent.
+do
+	local borders = DealAgreementTypes.OPEN_BORDERS
+	local function ask(opts, verb, floor)
+		reset()
+		opts.agreements = opts.agreements or { { SubType = borders, Duration = 30, IsValid = true } }
+		local quote, player = fixture(opts)
+		local sent = sellOrder(7, 3, player, 50, verb or "OPEN_BORDERS", floor or 26)
+		return sent, quote
+	end
+	for _, case in ipairs({
+		{ { person = true } }, { { granted = true } }, { { agreements = {} } },
+		{ { agreements = { { SubType = borders, Duration = 30, IsValid = false } } } },
+		{ { agreements = { { SubType = borders } } } },
+		{ { agreements = { { SubType = DealAgreementTypes.MAKE_PEACE, Duration = 30 } } } },
+		{ { itemValid = false } }, { { dealValid = false } },
+		{ {}, "OPEN_BORDERS,FAVOR=10" }, { {}, "OPEN_BORDERS", 0 },
+	}) do
+		local sent, quote = ask(unpack(case))
+		check("unavailable or bundled passage refused", sent, false)
+		check("nothing sent for a refused grant", quote.sends, nil)
+		check("a refused grant has no pending answer", trade.pending[3], nil)
+	end
+	local function agreement(owner, duration, subtype)
+		return { kind = DealItemTypes.AGREEMENTS, from = owner, subType = subtype or borders, duration = duration }
+	end
+	local function gold(amount, duration)
+		return { kind = DealItemTypes.GOLD, from = 3, amount = amount, duration = duration }
+	end
+	local grant = agreement(7, 30)
+	for _, case in ipairs({
+		{ true, grant, gold(26) }, { true, grant, gold(1, 30), gold(1) },
+		{ false, grant, gold(25) }, { false, grant, gold(2, 1) },
+		{ false, grant, gold(26.5) },
+		{ false, grant, { kind = DealItemTypes.GOLD, from = 3, amount = 80, unknownDuration = true } },
+		{ false, grant, gold(80), { kind = DealItemTypes.FAVOR, from = 7, unreadable = true } },
+		{ false, { kind = DealItemTypes.AGREEMENTS, from = 7, duration = 30 }, gold(80) },
+		{ false, agreement(7, 31), gold(80) }, { false, agreement(1, 30), gold(80) },
+		{ false, agreement(7, 30, DealAgreementTypes.MAKE_PEACE), gold(80) },
+		{ false, grant, grant, gold(80) }, { false, grant, gold(80), agreement(3, 30) },
+		{ false, grant, gold(80), { kind = DealItemTypes.FAVOR, from = 7, amount = 1 } },
+	}) do
+		local sent, quote = ask({ alreadyOpen = true })
+		check("passage at the engine's price is asked", sent, true)
+		check("our side is the grantor", table.concat(quote.possibleArgs, ":"), "7:3")
+		local item = itemOfKind(quote, DealItemTypes.AGREEMENTS)
+		assert(item and item.owner == 7 and item.subType == borders and item.duration == 30)
+		assert(trade.pending[3].gave.OPEN_BORDERS == 1 and trade.pending[3].floor == 26)
+		local accept = table.remove(case, 1)
+		local answer = fixture({ incoming = case })
+		onIncoming(3, 7, DealProposalAction.ADJUSTED)
+		check("only the priced grant closes", answer.copied ~= nil, accept)
+	end
+	reset()
+end
+
 -- A second activation inside the same turn is for Congress. The direct
 -- favor market falls back to a single EQUALIZE when sessions are off.
 do
@@ -560,6 +630,8 @@ check("the accept names both players", answer.sends[1][2] .. ":" .. answer.sends
 check("the answer settles the ask", trade.pending[3], nil)
 check("the close is in the ledger", eventField(lastEvent("deal_closed"), "gold"), "90")
 check("the close records the send", eventField(lastEvent("deal_closed"), "sent"), "true")
+check("the close names the original sale", eventField(lastEvent("deal_closed"), "asked_verb"), "RESOURCE_DYES=1,FAVOR=10")
+check("the close names its original turn", eventField(lastEvent("deal_closed"), "asked_turn"), "50")
 check("the response is in the ledger", eventField(lastEvent("deal_response"), "closable"), "true")
 
 -- After a close the same rival is on cooldown, then free again.
@@ -583,6 +655,8 @@ check("a lowball is not accepted", low.sends, nil)
 check("a lowball clears the outgoing deal", low.clearArgs and low.clearArgs[1], "outgoing")
 check("a lowball settles the ask", trade.pending[3], nil)
 check("the decline is in the ledger", eventField(lastEvent("deal_declined"), "worth"), "20")
+check("the decline names the original sale", eventField(lastEvent("deal_declined"), "asked_verb"), "RESOURCE_DYES=1")
+check("the decline belongs to the new ask", eventField(lastEvent("deal_declined"), "asked_turn"), "53")
 
 -- Per-turn gold counts at 25× — 3 a turn clears a floor of 60.
 reset()
@@ -1073,6 +1147,8 @@ check("the luxury close is in the ledger", eventField(lastEvent("deal_closed"), 
 check("the luxury close knows its direction", eventField(lastEvent("deal_closed"), "direction"), "buy")
 check("the luxury close names the copy", eventField(lastEvent("deal_closed"), "want"), "RESOURCES:3")
 check("the luxury close names the resource", eventField(lastEvent("deal_closed"), "gave"), "RESOURCE_AMBER")
+check("the purchase keeps its original request", eventField(lastEvent("deal_closed"), "asked_verb"), "LUXURY_ANY")
+check("the purchase keeps its original turn", eventField(lastEvent("deal_closed"), "asked_turn"), "160")
 check("the response records their side", eventField(lastEvent("deal_response"), "theirs"), "RESOURCES:3=1x30")
 
 -- Above the ceiling: declined, cleared, settled.

@@ -1587,7 +1587,8 @@ pub(super) fn worked_yield_tables(rules: &crate::rules::Rules) -> &WorkedYieldTa
 /// any `adjacent_yields` feature or `nazca_line` improvement.
 struct AdjYieldMaskData {
     tile_count: usize,
-    rules: Arc<crate::rules::Rules>,
+    /// Not held, or the store below would keep the rules of 32 boards.
+    rules: std::sync::Weak<crate::rules::Rules>,
     has_any: bool,
     has_any_hacienda: bool,
     has_any_outback: bool,
@@ -1789,23 +1790,40 @@ impl Game {
         }
     }
 
-    /// The strength a city strikes with: the one it prints, less its wounds
-    /// (`docs/FIDELITY.md`, "The strength a city strikes with").
+    /// The strength a city strikes with (`docs/FIDELITY.md`, "The strength a city
+    /// strikes with").
     pub fn city_ranged_strength(&self, cid: u32) -> f64 {
-        let hp = self.cities[&cid].hp;
-        (self.city_printed_ranged_strength(cid) - district_wounds(hp, 200)).max(0.0)
+        let city = &self.cities[&cid];
+        self.strike_from_behind_walls(cid, city.wall_hp, self.city_max_wall_hp(city))
     }
 
-    /// The ranged strength a city or its Encampment starts from, wounds aside.
-    /// Prefer the host's own figure, which leaves out Bastions. Otherwise use
-    /// the owner history/model, with the base-three fallback when no ranged
-    /// unit is known.
+    /// The strike of a city or its Encampment behind walls with `wall_hp` left of `max`:
+    /// up to ten less as the walls go, whatever its own health.
+    pub(in crate::game) fn strike_from_behind_walls(
+        &self,
+        cid: u32,
+        wall_hp: i32,
+        max: i32,
+    ) -> f64 {
+        let breached = if max > 0 {
+            district_wounds(wall_hp, max)
+        } else {
+            0.0
+        };
+        // Bastions is in the printed figure, and the game adds it once more to the blow.
+        let cards = self.policy_effect(self.cities[&cid].owner, crate::name!("city_ranged"));
+        (self.city_printed_ranged_strength(cid) + cards - breached).max(0.0)
+    }
+
+    /// The ranged strength the game prints for a city, Bastions in it. Prefer the
+    /// host's own figure. Otherwise use the owner history/model, with the base-three
+    /// fallback when no ranged unit is known.
     pub(crate) fn city_printed_ranged_strength(&self, cid: u32) -> f64 {
+        if let Some(strength) = self.observed_city_ranged_strength.get(&cid) {
+            return *strength;
+        }
         let owner = self.cities[&cid].owner;
         let cards = self.policy_effect(owner, crate::name!("city_ranged"));
-        if let Some(strength) = self.observed_city_ranged_strength.get(&cid) {
-            return *strength + cards;
-        }
         let current = self
             .units
             .values()
@@ -1848,7 +1866,7 @@ impl Game {
         let owner = city.owner;
         let player = &self.players[owner];
         let city_state_bonus = self.city_state_envoy_strength(owner);
-        let mut s = self.militia_or_garrison_strength(owner, city.pos);
+        let mut s = self.militia_or_garrison_strength(city, city.pos);
         if city.wall_hp > 0 {
             // +3 combat strength per standing wall level (Civ 6)
             s += 3.0
@@ -1882,15 +1900,23 @@ impl Game {
     /// half counts aircraft: Đà Lạt read 63 with a Bomber of 85 parked in it
     /// (civvis-20261223T082112Z, turn 152). A Giant Death Robot counts only
     /// where it stands ([`crate::rules::UnitSpec::arms_cities`]).
-    pub(in crate::game) fn militia_or_garrison_strength(&self, owner: usize, pos: Pos) -> f64 {
-        let strongest_built = self.players[owner]
+    ///
+    /// A Free City goes by the units of whoever founded it (library `4e5a84`).
+    pub(in crate::game) fn militia_or_garrison_strength(&self, city: &City, pos: Pos) -> f64 {
+        let owner = city.owner;
+        let trained_by = if self.players[owner].is_free_city {
+            city.original_owner
+        } else {
+            owner
+        };
+        let strongest_built = self.players[trained_by]
             .counters
             .get("strongest_unit_built")
             .map(|v| *v as f64)
             .unwrap_or_else(|| {
                 self.units
                     .values()
-                    .filter(|u| u.owner == owner)
+                    .filter(|u| u.owner == trained_by)
                     .map(|u| &self.rules.units[u.kind])
                     .filter(|spec| spec.arms_cities())
                     .map(|spec| spec.strength)
@@ -2081,9 +2107,7 @@ impl Game {
         let mut reused_data = {
             let borrowed = self.query_memo.adj_yield_neighbors.borrow();
             if let Some(cached) = borrowed.as_ref() {
-                if cached.data.tile_count == tile_count
-                    && Arc::ptr_eq(&cached.data.rules, &self.rules)
-                {
+                if cached.data.tile_count == tile_count && cached.data.rules.as_ptr() == rules_ptr {
                     if cached.epoch == epoch && cached.write_chain == write_chain {
                         return Arc::clone(cached);
                     }
@@ -2243,7 +2267,7 @@ impl Game {
         }
         Arc::new(AdjYieldMaskData {
             tile_count,
-            rules: Arc::clone(&self.rules),
+            rules: Arc::downgrade(&self.rules),
             has_any,
             has_any_hacienda,
             has_any_outback,
@@ -3276,6 +3300,33 @@ impl Game {
         gain
     }
 
+    /// What a job a Builder is offered does: the change in what the tile pays a
+    /// turn, and what a clearing or a harvest pays once.
+    pub(crate) fn builder_job_change(
+        &self,
+        pid: usize,
+        pos: Pos,
+        job: Name,
+    ) -> (Yields, BTreeMap<String, f64>) {
+        let tile = &self.map.tiles[&pos];
+        let mut after = *tile;
+        match job.as_str() {
+            "chop_woods" | "chop_rainforest" | "clear_marsh" => after.feature = None,
+            "harvest_resource" => after.resource = None,
+            "plant_woods" => after.feature = Some(crate::name!("forest")),
+            _ => {
+                return (
+                    self.improvement_yield_change(pid, pos, job),
+                    BTreeMap::new(),
+                )
+            }
+        }
+        let once = self.builder_operation_payout(pid, pos, &job);
+        let mut gain = self.player_tile_yields(pid, pos, &after);
+        gain.add_scaled(self.player_tile_yields(pid, pos, tile), -1.0);
+        (gain, once.into_iter().collect())
+    }
+
     /// CIVVIS's own tile model, before any host correction: what
     /// [`Self::workable_tile_yields`] pays on a native game, and the number the
     /// mirror measures the host's per-plot export against.
@@ -3529,9 +3580,9 @@ impl Game {
     /// answer asks none.
     ///
     /// A clone keeps nothing, and it is off unless a driver turns it on. The
-    /// spectator session does, for the length of one seat's turn; the live
-    /// Civilization VI seat, the gene screen and `simulate` do not, and play
-    /// exactly as they did.
+    /// spectator session does, for the length of one seat's turn, and the live
+    /// Civilization VI seat for the length of one plan; the gene screen and
+    /// `simulate` do not, and play exactly as they did.
     ///
     /// [`Game::audit_rival_yields`] checks the answers: with it on, every
     /// reused yield is derived again and compared. It cannot check for a
@@ -6539,6 +6590,7 @@ impl Game {
                             !self.owns_civ_unique(pid, owner)
                                 && (!can_cs || !self.grants_city_state_unique_bonus(pid, owner))
                         })))
+                    || (t.hills && spec.flat_terrain.contains(&t.terrain))
                     || (spec.requires_flat
                         && t.hills
                         && !seaside_volcanic
@@ -6844,6 +6896,25 @@ impl Game {
         cost > 0.0
             && Self::with_item_progress_key(item, |key| commitments.get(key).copied())
                 .is_some_and(|amount| amount >= cost)
+    }
+
+    /// The strategic resource an offered order would still take: none where a
+    /// paused build of it has paid already. A purchase pays every time.
+    pub(crate) fn resource_still_to_pay(&self, action: &Action) -> f64 {
+        match action {
+            Action::Produce { city, item } if !self.unit_resource_is_committed(*city, item) => {
+                self.unit_resource_cost(*city, item)
+            }
+            Action::Buy {
+                city,
+                unit,
+                formation,
+                ..
+            } => self
+                .purchase_resource(*city, *unit, *formation)
+                .map_or(0.0, |(_, amount)| amount),
+            _ => 0.0,
+        }
     }
 
     /// Commit a unit's or a project's one-time strategic material at
@@ -7152,7 +7223,7 @@ mod adj_yield_mask_tests {
 
     #[test]
     fn city_yields_follow_a_factory_mexico_city_stretches() {
-        let mut game = Game::new_full(2, 28, 20, 781, 250, 2, false);
+        let mut game = Game::new_full(2, 28, 20, 782, 250, 2, false);
         let settler = *game
             .units
             .keys()

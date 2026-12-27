@@ -2,10 +2,33 @@
 """Test a staged AI fix build with the actual macOS game and no companion.
 
     python3 tools/workshop_trial.py STAGE/content --turns 6 --ruleset RULESET_STANDARD
+    python3 tools/workshop_trial.py STAGE/content --turns 5 --opening PRIVATE_DIRECTORY
+    python3 tools/workshop_trial.py STAGE/content --turns 5 --compare-native target/release/civvis_orders
 
-Only seat zero is simulated by a separate test controller. Computer seats
-must run the unmodified staged scripts under their actual mod ID. Steam may
-give an older subscription with that ID precedence, even in a scratch home.
+Cover all seven ranked plans with --map-size MAPSIZE_STANDARD in Gathering
+Storm. Run the same comparison with --map-size MAPSIZE_DUEL --lineup forward
+to exercise the other named plan. The verifier checks the requested strategy
+on every decision, even when another name would give identical orders.
+
+For repeated measurements use the same private opening directory from
+each release checkout. Its first use plays a short setup game and keeps
+the round-two autosave. Every timing run, including the first, reloads
+that save in another clean profile. Only reuse trusted local openings.
+`pace` splits a rival's turn into thinking and waiting (workshop_game.py).
+Civ VI's clock runs three times as fast here as in a person's game, and what
+waits for that clock ends sooner: use --clock 1 to see what a person sees.
+The reported wall times are sampled at the lab's half-second interval.
+Game CPU time includes rendering, the host and all players. An identical
+opening does not guarantee identical later boards.
+
+Only seat zero is simulated by a separate test controller. By default all
+computer seats run the unmodified stage under its actual mod ID. For a
+separate diagnostic, --compare-native logs requests and replies in a
+disposable copy of the UI adapter. After Civ VI exits, the unmodified Lua
+pages and supplied worker must reproduce those decisions. Use normal
+trials for performance measurements and unmodified package checks.
+
+Steam may give an older subscription precedence even in a scratch home.
 Hide that one folder from the child only, leaving the subscription untouched.
 The lab supplies its usual game lock, CPU guard, process and home isolation.
 """
@@ -13,17 +36,20 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import hashlib
 import json
 from pathlib import Path
 import re
 import shutil
 import signal
+import subprocess
 import sys
 import tempfile
+import time
 
 import civ6_lab as lab
 import workshop_game
-from civ6_control import gamelock, install, operator_presence, rivals
+from civ6_control import gamelock, install, operator_presence, rivals, solo
 from civ6_control.rivals.verify import _resolved_setup, verify
 
 RULESETS = ("RULESET_EXPANSION_2", "RULESET_EXPANSION_1", "RULESET_STANDARD")
@@ -44,10 +70,16 @@ def gate_human(control: Path, turns: int) -> None:
     guard = 'rivals = type(cfg.SoloSeats) == "table" and #cfg.SoloSeats > 0'
     gate = "if CivvisSeat.seat == nil then return not CivvisSeat.rivals or Game.GetLocalPlayer() == 0; end"
     files = [(f, f.read_text(encoding="utf-8")) for f in control.glob("*.lua")]
-    matches = [(f, text) for f, text in files if guard in text]
-    if len(matches) != 1 or matches[0][1].count(guard) != 1 or matches[0][1].count(gate) != 1:
+    # A lab can have the source controller or the installer's compact one.
+    # Do not select one if both are present, even in different files.
+    forms = [(guard, gate), (install.installed_lua(guard, compact=True),
+                             install.installed_lua(gate, compact=True))]
+    matches = [(f, text, key, check) for f, text in files for key, check in forms if key in text]
+    if len(matches) != 1:
         raise RuntimeError("cannot isolate the lab controller to the human seat")
-    file, text = matches[0]
+    file, text, guard, gate = matches[0]
+    if text.count(guard) != 1 or text.count(gate) != 1:
+        raise RuntimeError("cannot isolate the lab controller to the human seat")
     view = ("if CivvisSeat.seat == nil then return Game.GetLocalPlayer()==0 "
             f"and (Game.GetCurrentGameTurn() or 0)<={turns}; end")
     # Only this lab's simulated player can see these private receipts. The
@@ -62,6 +94,13 @@ Events.LocalPlayerTurnBegin.Add(function()
     end
 end)
 """
+    # The simulated person uses the stock stub, so install._write_mod
+    # leaves the leader screen at its ordinary priority. Load the lab's
+    # handler after Quick Deals too. Otherwise a first meeting can leave
+    # a rival waiting forever for a reply from the unattended seat.
+    info = control / "CivvisControl.modinfo"
+    ordered = install.leader_screen_load_order(info.read_text(encoding="utf-8"))
+    info.write_text(ordered, encoding="utf-8")
     file.write_text(text.replace(guard, "rivals = true").replace(gate, view) + observe, encoding="utf-8")
 
 
@@ -90,10 +129,28 @@ def available() -> None:
         raise RuntimeError("the desktop is in use")
 
 
+def process_cpu(pid: int) -> float | None:
+    """The game's accumulated CPU time in seconds, independent of the lab process."""
+    try:
+        value = subprocess.run(["ps", "-o", "cputime=", "-p", str(pid)], capture_output=True, text=True,
+                               timeout=2, check=True).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if not re.fullmatch(r"(?:\d+:){1,2}\d+(?:\.\d+)?", value):
+        return None
+    return sum(float(part) * 60**i for i, part in enumerate(reversed(value.split(":"))))
+
+
 class Trial(lab.Game):
-    def __init__(self, content: Path, size: str, lineup: str, ruleset: str, turns: int, *, first: int = 1):
+    def __init__(self, content: Path, size: str, lineup: str, ruleset: str, turns: int, *,
+                 first: int = 1, opening: bytes | None = None, native: Path | None = None,
+                 clock: int = 3, live_rules: bool = False):
         super().__init__(1 if first == 1 else 2, lab.LAB / f"logs-{first}", None, turns)
-        self.first = first
+        self.first, self.opening, self.native, self.clock = first, opening, native, clock
+        self.live_rules = live_rules
+        self.draw = None
+        self.launched = None
+        self.marks = {}
         self.content, self.size, self.lineup, self.ruleset = content, size, lineup, ruleset
         self.label = f"AI fix {lineup} {ruleset}"
 
@@ -114,15 +171,21 @@ class Trial(lab.Game):
         if any(config.get(key) for key in ("Hotseat", "SoloSeats", "FiraxisSelfPlay", "CivvisDecides", "RivalMods")):
             raise RuntimeError("another controller selected")
         config.update(RuleSet=self.ruleset, GameValues={"CIVVIS_LINEUP": self.lineup},
-                      DebugTimeScale=3, AnnouncementSeconds=0.05, EraAnnouncementSeconds=0.05,
+                      DebugTimeScale=self.clock if self.clock > 1 else None, AnnouncementSeconds=0.05, EraAnnouncementSeconds=0.05,
                       MaxTurns=500, OrdersDb=str(self.root / "orders.sqlite"))
+        if self.live_rules:
+            config["GameValues"]["CIVVIS_LIVE_RULES"] = True
         front = {k: config[k] for k in ("RuleSet", "MapScript", "MapSize", "Difficulty", "GameSpeed", "MapSeed",
                                         "GameSeed", "MaxTurns", "GameValues", "Leader", "CivvisDecides")
                  if config.get(k) is not None}
         if self.first > 1:
             saves = Path(lab.DOCUMENTS) / "Saves/Single"
             source = lab.LAB / "homes/1" / saves / "auto" / f"AutoSave_{self.first:04d}.Civ6Save"
-            shutil.copy2(source, self.root / saves / f"{lab.SAVE}.Civ6Save")
+            target = self.root / saves / f"{lab.SAVE}.Civ6Save"
+            if self.opening is None:
+                shutil.copy2(source, target)
+            else:
+                target.write_bytes(self.opening)
             front = {"Save": lab.SAVE}
         mods = self.root / lab.DOCUMENTS / "Mods"
         if any(mods.iterdir()):
@@ -131,15 +194,44 @@ class Trial(lab.Game):
         gate_human(mods / "CivvisControl", self.until)
         staged = shutil.copytree(self.content, mods / "CivvisRivals", symlinks=True)
         verify(staged)
+        if self.native:
+            import workshop_live_replay
+            workshop_live_replay.instrument(lab.LAB, staged, self.content)
 
     def launch_command(self) -> list[str]:
         available()
         sub = lab.env.macos_workshop_dir() / rivals.PUBLIC_ITEM
         start = super().launch_command()
+        self.launched = time.monotonic()
         if not sub.exists():
             return start
         profile = '(version 1)(allow default)(deny file-read* (subpath (param "ITEM")))'
         return ["/usr/bin/sandbox-exec", "-D", f"ITEM={sub.resolve()}", "-p", profile, *start]
+
+    def turn(self) -> int:
+        turn = super().turn()
+        if self.process and self.first <= turn <= self.until + 1 and turn not in self.marks:
+            # Only sample process CPU at the two boundaries. Missing ticks
+            # must not make a two-round interval look like one slow round.
+            now = time.monotonic()
+            cpu = process_cpu(self.process.pid) if turn in (self.first, self.until + 1) else None
+            self.marks[turn] = now, cpu
+        return turn
+
+    def timing(self) -> dict | None:
+        marks = self.marks
+        if self.launched is None or self.first not in marks or self.until + 1 not in marks:
+            return None
+        begin, initial = marks[self.first]
+        end, total = marks[self.until + 1]
+        return {
+            "load_wall_s": round(begin - self.launched, 3),
+            "load_cpu_s": initial,
+            "rounds_wall_s": round(end - begin, 3),
+            "rounds_cpu_s": round(total - initial, 3) if None not in (initial, total) else None,
+            "round_wall_s": [round(marks[n + 1][0] - marks[n][0], 3) if n in marks and n + 1 in marks else None
+                             for n in range(self.first, self.until + 1)],
+        }
 
     def result(self, turn: int) -> str | None:
         return gamelock.operator_halt_description() or super().result(turn)
@@ -161,18 +253,26 @@ class Trial(lab.Game):
         result = workshop_game.verify(self.content, records, expected, self.until - self.first + 1)
         if result["first"] != self.first or result["last"] != self.until or not result["reported_applied"]:
             raise ValueError("incomplete fresh game or no applied orders")
+        if result.get("live_rules", False) is not self.live_rules:
+            raise ValueError("game did not use the requested tactical profile")
         if self.lineup == "site" and self.until >= 2:
             self.draw = draw(records, self.first, self.until, expected)
-        return {**result, "ruleset": self.ruleset, "size": self.size, "lineup": self.lineup}
+        return {**result, "ruleset": self.ruleset, "size": self.size, "lineup": self.lineup,
+                "live_rules": self.live_rules, "clock": self.clock, "timing": self.timing()}
 
     def exercise(self) -> dict:
         try:
             end = self.play()
             if end != f"turn {self.until + 1}":
                 raise RuntimeError(f"incomplete trial ({end})")
-            return self.report()
+            result = self.report()
         finally:
             self.stop()
+        if self.native:
+            import workshop_live_replay
+            result["replay"] = workshop_live_replay.verify(self.out / "Automation.log", self.content,
+                                                            self.native, self.draw, result)
+        return result
 
 
 @contextlib.contextmanager
@@ -188,17 +288,67 @@ def profile():
             lab.LAB, lab.SEAT = old
 
 
+def matched(folder: Path, content: Path, size: str, lineup: str, ruleset: str, rounds: int,
+            clock: int = 3, *, live_rules: bool = False) -> dict:
+    """Start each measurement on the same human turn of the same unmodified game."""
+    requested = {"map_size": size, "lineup": lineup, "ruleset": ruleset}
+    save, info = folder / "AutoSave_0002.Civ6Save", folder / "opening.json"
+    if not folder.exists():
+        with profile():
+            start = Trial(content, size, lineup, ruleset, 3, live_rules=live_rules)
+            start.exercise()
+            body = (start.root / lab.DOCUMENTS / "Saves/Single/auto" / save.name).read_bytes()
+            details = dict(requested, sha256=hashlib.sha256(body).hexdigest(), live_rules=live_rules)
+            if lineup == "site":
+                details["draw_sha256"] = hashlib.sha256(start.draw.encode()).hexdigest()
+        # Do not merge into an existing folder or replace a player's save.
+        folder.mkdir(mode=0o700)
+        save.write_bytes(body)
+        info.write_text(json.dumps(details, indent=2), encoding="utf-8")
+    if folder.is_symlink() or any(not f.is_file() or f.is_symlink() for f in (save, info)):
+        raise ValueError("expected a local trial opening")
+    details = json.loads(info.read_text(encoding="utf-8"))
+    body = save.read_bytes()
+    digest = hashlib.sha256(body).hexdigest()
+    if (not body or not isinstance(details, dict) or digest != details.get("sha256")
+            or details.get("live_rules", False) is not live_rules
+            or any(details.get(k) != v for k, v in requested.items())):
+        raise ValueError("different opening or trial settings")
+    with profile():
+        test = Trial(content, size, lineup, ruleset, rounds + 1, first=2, opening=body, clock=clock, live_rules=live_rules)
+        result = test.exercise()
+        if lineup == "site" and hashlib.sha256(test.draw.encode()).hexdigest() != details.get("draw_sha256"):
+            raise ValueError("the assignment changed from the saved opening")
+        if result["timing"] is None:
+            raise ValueError("missing timing boundaries for the saved opening")
+        return dict(result, opening_sha256=digest)
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("content", type=Path)
     p.add_argument("--turns", type=int, default=6, help="complete rounds, including every expected AI seat")
-    p.add_argument("--reload", action="store_true", help="also reload the penultimate round in another home")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--reload", action="store_true", help="also reload the penultimate round in another home")
+    mode.add_argument("--opening", type=Path, help="create or reuse a private trial directory with a turn-two save")
+    p.add_argument("--compare-native", type=Path, metavar="CIVVIS_ORDERS",
+                   help="compare the actual game, packaged Lua and native worker for the site draw or a named plan")
+    p.add_argument("--clock", type=int, choices=range(1, 5), default=3,
+                   help="speed of the game's own clock; 1 waits as long as a person's game does")
     p.add_argument("--ruleset", choices=RULESETS, default=RULESETS[0])
     p.add_argument("--map-size", choices=SIZES, default="MAPSIZE_TINY")
     p.add_argument("--lineup", choices=(*install.AI_FIX_LINEUPS, "split"), default=install.AI_FIX_DEFAULT)
+    p.add_argument("--live-rules", action="store_true", help="use the experimental tactics option in Single Player")
     args = p.parse_args()
     if sys.platform != "darwin" or not 1 <= args.turns < 500:
         p.error("requires macOS and a trial of 1 to 499 rounds")
+    if args.compare_native:
+        if args.lineup not in {"site", *solo.planner_lanes()} or args.turns < 2 or args.opening:
+            p.error("a recorded comparison requires a fresh site or named lineup and at least two rounds")
+        if not args.compare_native.is_file() or not shutil.which("lua5.1"):
+            p.error("a recorded comparison requires a native worker and lua5.1")
+    if args.opening and args.turns >= 499:
+        p.error("a saved opening allows at most 498 rounds")
     if args.reload and args.turns < 3:
         p.error("reloading requires at least three rounds")
 
@@ -207,11 +357,18 @@ def main() -> None:
 
     signal.signal(signal.SIGTERM, halt)
     verify(args.content)
+    if args.opening:
+        result = matched(args.opening, args.content, args.map_size, args.lineup, args.ruleset, args.turns,
+                         args.clock, live_rules=args.live_rules)
+        print(json.dumps(result, indent=2))
+        return
     with profile():
-        trial = Trial(args.content, args.map_size, args.lineup, args.ruleset, args.turns)
+        trial = Trial(args.content, args.map_size, args.lineup, args.ruleset, args.turns,
+                      native=args.compare_native, clock=args.clock, live_rules=args.live_rules)
         report = trial.exercise()
         if args.reload:
-            resumed = Trial(args.content, args.map_size, args.lineup, args.ruleset, args.turns, first=args.turns - 1)
+            resumed = Trial(args.content, args.map_size, args.lineup, args.ruleset, args.turns,
+                            first=args.turns - 1, native=args.compare_native, clock=args.clock, live_rules=args.live_rules)
             report["resume"] = resumed.exercise()
             if args.lineup == "site" and trial.draw != resumed.draw:
                 raise ValueError("the assignment changed across a reload")

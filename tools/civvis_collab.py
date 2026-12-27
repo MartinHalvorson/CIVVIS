@@ -277,15 +277,29 @@ HELD_UNLESS_RED_ON_MAIN = {
 HELD_WHERE_STARTED = {
     "site-rehearsal": "site-rehearsal / publish",
     # The targeted planner and release PRs must pass the real native,
-    # WebAssembly, packaged Lua and browser replay. Other PRs never start it.
+    # WebAssembly, packaged Lua and browser replay. Other PRs never start it,
+    # and a draft gets it when it is marked ready.
     "wasm-qualify": "wasm-qualify",
+    "archive-parity": "archive-parity",
 }
 
 
 def checks_held_to(rows: Sequence[Dict[str, Any]]) -> Tuple[str, ...]:
     """The checks this pull request has to pass: the required ones, and those
-    of `HELD_WHERE_STARTED` that were started for it."""
-    names = {str(row.get("name") or row.get("context") or "").split(" / ")[0] for row in rows}
+    of `HELD_WHERE_STARTED` that were started for it.
+
+    A draft's job that waits for the pull request to be ready is skipped under
+    a name that says so (`wasm-qualify waits until the pull request is ready`,
+    inside the expression GitHub shows for it). The check it stands for is
+    owed from then on, also in the seconds before the run that marking it
+    ready starts is on the list."""
+    shown = [str(row.get("name") or row.get("context") or "") for row in rows]
+    names = {name.split(" / ")[0] for name in shown}
+    names |= {job for job in HELD_WHERE_STARTED if any(f"{job} waits until " in name for name in shown)}
+    # GitHub adds the comparison only after the platform matrix finishes.
+    # A faster Rust gate must not let a packaging PR merge in that interval.
+    if any(name.startswith("hotseat-bundle (") for name in names):
+        names.add("archive-parity")
     return (*REQUIRED_CHECKS, *(check for job, check in HELD_WHERE_STARTED.items() if job in names))
 
 
@@ -311,11 +325,9 @@ ADVISORY_CHECKS = {
         "success is a prerequisite for hotseat-release. Pull requests skip "
         "it and run wasm-qualify for changes to the planner boundary.",
     "hotseat-bundle":
-        "Builds and runs the hotseat companion download on macOS and Windows "
-        "runners (docs/CIV6_HOTSEAT_RELEASE.md). It runs only when the "
-        "packaging files change, so it cannot be required on every PR; a PR "
-        "that changes them records its passing run before shipping. Its "
-        "Windows job is evidence about the bundle, never about the game.",
+        "The platform jobs feed archive-parity, which requires the Mac and "
+        "Windows x64 builds and checks every available download. The optional "
+        "ARM64 job cannot block a packaging PR by itself.",
     "hotseat-release":
         "A job of the `hotseat-bundle` workflow that only a manual run with "
         "its `release` input set can start (it puts the archives on the "
@@ -326,6 +338,11 @@ ADVISORY_CHECKS = {
         "after the merge, because a moved order is no fault. On a pull request "
         "it runs only when the check itself changes; record that run before "
         "shipping.",
+    "cloudflare-usage":
+        "Reads how many of the day's free Worker requests Cloudflare has "
+        "counted (tools/cloudflare_usage.py). On a pull request it runs only "
+        "when the tool or its workflow changes, touches no issue and is green "
+        "whatever the count: a reading, with nothing in it to pass.",
     "wasm-paired-cost":
         "A manual full-game comparison of pinned qualified engine artifacts, "
         "which can intentionally include an unsuccessful experiment. Its PR "
@@ -1139,6 +1156,29 @@ def drop_pin_only_collisions(
     ]
 
 
+def drop_rebuilt_by_ship(collisions: Sequence[str]) -> List[str]:
+    """Remove the documents `ship` rebuilds by itself from a collision list.
+
+    A document in `REGENERATED_ON_MERGE` is written by a tool from sources in
+    the tree. When two pull requests change its same lines, the one that
+    merges second meets a conflict there, and `settle_merge_conflict` settles
+    it by running the tool on the merged sources: no author decides anything.
+    The same-lines refusal still asked for a note in the other pull request
+    and its number in this body first. On 2026-12-26 one ship of a new rule
+    left that note on four pull requests in a minute, each saying "Nothing to
+    do by hand: `ship` regenerates it", because every change that adds a rule
+    adds a row to the same short table of `docs/GENE_RANKING_EVIDENCE.md`.
+
+    Only those documents. What a generator reads (`docs/gene_ledger.json`,
+    the registry) is a source, a conflict there is the author's, and it is
+    compared as before; so is a set of names (`MERGED_AS_NAME_SETS`), where
+    two changes to which rules are armed are worth each other's notice. And a
+    pull request that collides in such a document and in a source besides is
+    still refused, for the source.
+    """
+    return [path for path in collisions if path not in REGENERATED_ON_MERGE]
+
+
 def as_range_map(
     files: Iterable[str],
     ranges: Optional[Dict[str, Optional[List[Tuple[int, int]]]]],
@@ -1298,9 +1338,19 @@ def validate_pr(
         shared = sorted(set(mine) & set(theirs))
         if not shared:
             continue
-        collisions = drop_pin_only_collisions(
+        on_the_same_lines = drop_pin_only_collisions(
             colliding_paths(mine, theirs), added_lines
         )
+        collisions = drop_rebuilt_by_ship(on_the_same_lines)
+        if not collisions and on_the_same_lines:
+            # See `drop_rebuilt_by_ship`: there is nothing for two authors to
+            # agree on in a document neither of them writes.
+            notes.append(
+                f"PR #{other_number} edits the same lines of "
+                f"{', '.join(on_the_same_lines[:5])}, which `ship` rebuilds from "
+                "the merged sources for whichever merges second, no action needed"
+            )
+            continue
         if not collisions:
             # Same file, disjoint regions. Git merges this cleanly, so it is
             # information for the author, never a gate.
@@ -1663,14 +1713,13 @@ def patch_added_lines(patch: str) -> List[str]:
     ]
 
 
-def pr_added_lines(repository: str, number: int, token: str) -> Dict[str, List[str]]:
+def added_lines_of(rows: Iterable[Dict[str, Any]]) -> Dict[str, List[str]]:
     """Map every changed path to the lines this PR adds to it.
 
     A path with no inlined patch (binary, or a diff too large) maps to an empty
     list: the effect-size gate can only judge text it can see, and silently
     passing an unreadable diff is the correct failure direction for a lint.
     """
-    rows = pr_file_rows(repository, number, token)
     added: Dict[str, List[str]] = {}
     for row in rows:
         patch = row.get("patch")
@@ -1678,11 +1727,110 @@ def pr_added_lines(repository: str, number: int, token: str) -> Dict[str, List[s
     return added
 
 
-def pr_commit_subjects(repository: str, number: int, token: str) -> List[str]:
-    return [
-        str(row["commit"]["message"]).splitlines()[0]
-        for row in pr_commits(repository, number, token)
-    ]
+def commit_subjects_of(commits: Iterable[Dict[str, Any]]) -> List[str]:
+    return [str(row["commit"]["message"]).splitlines()[0] for row in commits]
+
+
+EMPTY_CLAIM_QUERY = """
+query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      headRefOid isDraft changedFiles
+      commits(first: 1) {
+        totalCount
+        nodes {
+          commit {
+            oid message
+            author { name email user { login id: databaseId } }
+            committer { name email user { login id: databaseId } }
+          }
+        }
+      }
+    }
+  }
+}
+"""
+
+
+def empty_claim_commit(
+    repository: str, current: Dict[str, Any], token: str
+) -> Optional[Dict[str, Any]]:
+    """Read a single empty draft commit and its credits in one request.
+
+    The first commit from `start` changes no files. Both REST reads still
+    use the installation's quota, even for an empty file list. Only take
+    this path when the event and the live pull request agree on that head,
+    its size and its empty diff. Otherwise use the ordinary paged reads.
+    """
+    head = (current.get("head") or {}).get("sha")
+    if not (head and current.get("draft") is True and current.get("commits") == 1
+            and current.get("changed_files") == 0):
+        return None
+    owner, name = repository.split("/", 1)
+    try:
+        data = github_graphql(
+            EMPTY_CLAIM_QUERY,
+            {"owner": owner, "name": name, "number": current["number"]},
+            token,
+        )
+        pull = data["repository"]["pullRequest"]
+        if (pull["headRefOid"] != head or pull["isDraft"] is not True
+                or pull["changedFiles"] != 0 or pull["commits"]["totalCount"] != 1):
+            return None
+        (node,) = pull["commits"]["nodes"]
+        commit = node["commit"]
+        if commit["oid"] != head or not commit["message"]:
+            return None
+        # Match pr_commits. Keep both the raw address and the account it
+        # resolves to. A null user is an uncredited address, still checked.
+        row = {"sha": head, "commit": commit}
+        for role in ("author", "committer"):
+            person = commit[role]
+            if not person["email"] or not person["name"]:
+                return None
+            if person["user"] is not None and not person["user"]["login"]:
+                return None
+            row[role] = person["user"]
+        return row
+    except (CommandError, KeyError, TypeError, ValueError):
+        return None
+
+
+def compared_pr_commits(
+    current: Dict[str, Any], comparison: Optional[Dict[str, Any]]
+) -> Optional[List[Dict[str, Any]]]:
+    """Reuse a complete comparison of the event's base and head for credit checks.
+
+    A ready PR already asks for this comparison to measure staleness. Its
+    commits are the same REST records as the separate, rate-limited read
+    that failed on #10974. Fall back to the paged list on any uncertainty.
+    """
+    count = current.get("commits")
+    if not comparison or comparison.get("status") not in ("ahead", "diverged"):
+        return None
+    if type(count) is not int or not 1 <= count < 250:
+        return None
+    try:
+        rows = comparison["commits"]
+        if (comparison["base_commit"]["sha"] != current["base"]["sha"]
+                or comparison["total_commits"] != count or comparison["ahead_by"] != count
+                or not isinstance(rows, list) or len(rows) != count
+                or rows[-1]["sha"] != current["head"]["sha"]
+                or len({row["sha"] for row in rows}) != count):
+            return None
+        for row in rows:
+            if not row["sha"] or not row["commit"]["message"]:
+                return None
+            for role in ("author", "committer"):
+                person = row["commit"][role]
+                if not person["name"] or not person["email"]:
+                    return None
+                # Keep an unlinked account. identity_errors must see it.
+                if row[role] is not None and not row[role]["login"]:
+                    return None
+        return rows
+    except (KeyError, TypeError):
+        return None
 
 
 def pr_commits(repository: str, number: int, token: str) -> List[Dict[str, Any]]:
@@ -1771,6 +1919,25 @@ def from_outside(pr: Dict[str, Any]) -> bool:
     return (head["repo"] or {}).get("full_name") != base["repo"].get("full_name")
 
 
+#: How the title of a pull request that is only an experiment begins
+#: (`docs/VERSION_CONTROL.md`, "An experiment on a runner"; the gate measures
+#: such a draft's cost by the same word, `.github/workflows/speed.yml`).
+EXPERIMENT_TITLE = "Experiment"
+
+
+def experiment_draft(pr: Dict[str, Any]) -> bool:
+    """Whether a pull request is a draft titled as an experiment: made to
+    measure something, and never merged.
+
+    Both must hold. Marked ready it can merge, and without the title it is
+    ordinary work that is not finished yet. The word stands alone: a change to
+    the site's Experiments page is titled `Experiments page: ...` and merges.
+    """
+    draft = pr.get("draft", pr.get("isDraft", False))
+    title = str(pr.get("title") or "")
+    return bool(draft) and re.match(rf"{EXPERIMENT_TITLE}(?![A-Za-z])", title) is not None
+
+
 #: What two pull requests are compared on: for each other one that shares a
 #: path with this one, the lines it rewrites, and the numbers it coordinates with.
 OtherEdits = Tuple[Dict[int, Dict[str, Optional[List[Tuple[int, int]]]]], Dict[int, Set[int]]]
@@ -1783,11 +1950,26 @@ def edits_of_other_prs(
 
     One from outside is not waited for: anybody can open one, and it would
     refuse every change to the lines it names for as long as it stays open.
+
+    Nor is a draft titled as an experiment (`experiment_draft`). It is never
+    merged, so no change of ours will have to merge with its lines, and it
+    stays open for hours over hundreds of files. None of the 56 opened from
+    2026-12-23 to 12-26 merged. On 12-26 two of them (#10498 over 357 files,
+    #10531 over 450) were named by at least 42 refused ships in ten hours,
+    each answered with a note on a pull request nobody will merge and a
+    second ship. When such a pull request is itself checked, it is compared
+    with every other one as before.
     """
+    # A claim commit changes no paths, so the intersection below is empty
+    # for every other PR. Save both the open list and its GraphQL query.
+    if not files:
+        return {}, {}
     others = [
         other
         for other in github_pages(f"/repos/{repository}/pulls?state=open", token)
-        if int(other["number"]) != number and not from_outside(other)
+        if int(other["number"]) != number
+        and not from_outside(other)
+        and not experiment_draft(other)
     ]
     other_rows = other_pr_file_rows(
         repository,
@@ -1812,6 +1994,44 @@ def edits_of_other_prs(
     return other_ranges, other_coordination
 
 
+#: The most neighbours a draft is compared with line by line. The median pull
+#: request shares a file with one other, and is told of the same lines early.
+DRAFT_NEIGHBOURS_READ = 5
+
+
+def crowd_around_a_draft(repository: str, number: int, files: Sequence[str], token: str) -> Optional[str]:
+    """The notice a draft gets in place of a comparison with every open pull
+    request that changes one of its files, or None when they are few enough
+    to compare. It costs a GraphQL point or two and no REST request.
+
+    ★ A DRAFT PAID FOR AN ANSWER THAT COULD NOT REFUSE IT. Whose lines it
+    shares is a notice while a pull request is a draft (`validate_pr`), and
+    finding out takes one request for each neighbour. On 2026-12-27, 95 of 150
+    open pull requests, nearly all of them drafts, each added a rule to the
+    same four files, so a check of any of them read about 98 others. From 05Z
+    to 06Z that was at least 2,688 requests. The repository's hourly allowance
+    ran out before the end of that hour and of the two before it, and this
+    required check then went red on 56 runs with nothing wrong.
+
+    The lines are compared when the pull request is marked ready, which
+    starts this check again, and `ship` asks before that (`what_github_knows`).
+    """
+    if not files:
+        return None
+    try:
+        paths = open_pr_paths(repository, token)
+    except CommandError as exc:
+        return (f"could not ask which open pull requests change the same files ({exc}); "
+                "the check asks again when this one is marked ready")
+    mine = set(files)
+    others = sorted((other for other, theirs in paths.items() if other != number and theirs & mine), reverse=True)
+    if len(others) <= DRAFT_NEIGHBOURS_READ:
+        return None
+    named = ", ".join(f"#{other}" for other in others[:5])
+    return (f"{len(others)} open pull requests change a file this draft changes: {named} and {len(others) - 5} more. "
+            "Whether they are the same lines is compared when it is marked ready, and `ship` asks before that")
+
+
 def check_pr_action(event_path: Path, token: str, repository: str) -> int:
     # A sibling in tools/, which is sys.path[0] whenever this script runs from
     # the repository. Not at module level: see the note below the imports.
@@ -1829,50 +2049,64 @@ def check_pr_action(event_path: Path, token: str, repository: str) -> int:
     current["headRefName"] = current.get("head", {}).get("ref", "")
     current["isDraft"] = current.get("draft", False)
     number = int(current["number"])
-    ranges = pr_file_ranges(repository, number, token)
+    # Two reads of the same pages spent the installation's API allowance
+    # even on draft claims. Keep each answer for this check only, so both
+    # consumers of a patch or a commit see exactly the same rows.
+    claim = empty_claim_commit(repository, current, token)
+    rows = [] if claim else pr_file_rows(repository, number, token)
+    ranges = file_ranges_of(rows)
     files = sorted(ranges)
-    subjects = pr_commit_subjects(repository, number, token)
-    other_ranges, other_coordination = edits_of_other_prs(repository, number, files, token)
+    base_sha = str(current.get("base", {}).get("sha") or "")
+    head_sha = str(current.get("head", {}).get("sha") or "")
+    compare = not current["isDraft"] and bool(base_sha and head_sha)
+    comparison, unmeasured = None, ""
+    if compare:
+        comparison, unmeasured = comparison_or_reason(
+            lambda: github_json(
+                f"/repos/{repository}/compare/{base_sha}...{head_sha}", token
+            )
+        )
+    commits = [claim] if claim else compared_pr_commits(current, comparison)
+    if commits is None:
+        commits = pr_commits(repository, number, token)
     advisories: List[str] = []
+    crowd = crowd_around_a_draft(repository, number, files, token) if current["isDraft"] else None
+    if crowd is None:
+        other_ranges, other_coordination = edits_of_other_prs(repository, number, files, token)
+    else:
+        advisories.append(crowd)
+        other_ranges, other_coordination = {}, {}
     errors = validate_pr(
         current,
         files=files,
-        commit_subjects=subjects,
+        commit_subjects=commit_subjects_of(commits),
         ranges=ranges,
         other_ranges=other_ranges,
         other_coordination=other_coordination,
         advisories=advisories,
-        added_lines=pr_added_lines(repository, number, token),
+        added_lines=added_lines_of(rows),
     )
     # Who GitHub would credit: checked on drafts too, because a draft's
     # commits are already public and its body is the squash message.
     errors.extend(
         commit_identity.identity_errors(
-            pr_commits(repository, number, token),
+            commits,
             str(current.get("body") or ""),
             expected_commits=current.get("commits"),
         )
     )
-    if not current["isDraft"]:
-        base_sha = str(current.get("base", {}).get("sha") or "")
-        head_sha = str(current.get("head", {}).get("sha") or "")
-        if base_sha and head_sha:
-            comparison, unmeasured = comparison_or_reason(
-                lambda: github_json(
-                    f"/repos/{repository}/compare/{base_sha}...{head_sha}", token
-                )
+    if compare:
+        if comparison is None:
+            advisories.append(
+                UNMEASURED_BASE_ADVISORY.format(reason=unmeasured))
+        else:
+            verdict = base_staleness(
+                str(comparison.get("status") or ""),
+                int(comparison.get("behind_by") or 0),
             )
-            if comparison is None:
-                advisories.append(
-                    UNMEASURED_BASE_ADVISORY.format(reason=unmeasured))
-            else:
-                verdict = base_staleness(
-                    str(comparison.get("status") or ""),
-                    int(comparison.get("behind_by") or 0),
-                )
-                if verdict is not None:
-                    kind, message = verdict
-                    (errors if kind == "error" else advisories).append(message)
+            if verdict is not None:
+                kind, message = verdict
+                (errors if kind == "error" else advisories).append(message)
     branch_match = BRANCH_RE.fullmatch(str(current["headRefName"]))
     registry = machine_registry()
     if branch_match and registry is not None:
@@ -3421,6 +3655,53 @@ def keepable_gate(repo: Path, pr: Dict[str, Any], local_head: str) -> Optional[s
     )
 
 
+def shared_rust_type(repo: Path, rollup: Sequence[Dict[str, Any]]) -> Optional[str]:
+    """Look for separate changes to a Rust definition and a use of that type.
+
+    #10743 added a Tile field while #10740 added an exhaustive pattern for
+    Tile in the same file. Git merged them cleanly and main stopped building.
+    Look for that combination in either order, once the gate has finished.
+    This is a hint to retest, limited to named types in diff hunk headings
+    and explicit uses on changed lines. The compiler decides the result.
+    """
+    def paths(span: str) -> Set[str]:
+        return set(git(repo, "diff", "--no-renames", "--name-only", "--diff-filter=M",
+                       span, "--", "*.rs").splitlines())
+
+    ours = paths("origin/main...HEAD")
+    if not ours:
+        return None
+    shared = ours & paths("HEAD...origin/main")
+    if not shared:
+        return None
+
+    def edits(span: str, path: str) -> Tuple[Set[str], Set[str]]:
+        patch = git(repo, "diff", "--no-renames", "--no-color", "--no-ext-diff",
+                    "--no-textconv", "-U0", span, "--", f":(literal){path}")
+        types = set(re.findall(
+            r"^@@ .* @@ (?:pub(?:\([^)]+\))? )?(?:struct|enum)\s+(\w+)", patch, re.M))
+        lines = "\n".join(line[1:] for line in patch.splitlines()
+                          if line.startswith(("+", "-")) and not line[1:].lstrip().startswith("//"))
+        return types, set(re.findall(r"\b([A-Z]\w*)\s*(?:\{|::)", lines))
+
+    # Only ask GitHub for the tested revision when both touched the same
+    # source. Without a notice use the branch point as a conservative bound.
+    runs = [row for row in rollup if row.get("name") == GATE_RUN_CHECK]
+    newest = max(runs, key=lambda r: str(r.get("startedAt") or r.get("started_at") or ""),
+                 default=None)
+    tested = gate_tested_main(rollup, newest) if newest else None
+    span = "HEAD...origin/main"
+    if tested and ref_contains(repo, tested, "origin/main"):
+        span = f"{tested}..origin/main"
+    for path in sorted(shared):
+        definitions, uses = edits("origin/main...HEAD", path)
+        main_definitions, main_uses = edits(span, path)
+        overlap = (definitions & main_uses) | (main_definitions & uses)
+        if overlap:
+            return f"{min(overlap)} in {path}"
+    return None
+
+
 def failed_on_older_main(repo: Path, pr: Dict[str, Any]) -> bool:
     """Whether a required check failed on this head and `main` has moved since.
 
@@ -3921,8 +4202,8 @@ class Shipment:
         # this successful terminal state.
         self.look()
         self.local_head = git(self.root, "rev-parse", "HEAD")
-        # The exception for a head worth keeping is made once: real conflicts
-        # and excessive staleness still return from `watch` to be merged here.
+        # Keep a head once. A conflict, a very old base or an untested
+        # Rust type change brings us back here to take in main.
         if not (first and not self.merge_main and self.keeps_head()):
             merged_main = merge_current_main(self.root)
             if merged_main and git(self.root, "status", "--porcelain"):
@@ -4002,7 +4283,7 @@ class Shipment:
                 # `strict: false` (see `base_staleness`), armed auto-merge
                 # lands a green run even when the head trails the trunk, and
                 # the gate on `main` tests the actual squash result. Only two
-                # cases still need a fresh head:
+                # cases need a fresh head while checks are still running:
                 if str(self.pr.get("mergeStateStatus") or "").upper() == "DIRTY":
                     # A textual conflict. GitHub can neither auto-merge nor
                     # update-branch this; only a real merge in the worktree
@@ -4017,7 +4298,8 @@ class Shipment:
                         return
                     time.sleep(self.poll_seconds)
                     continue
-            self.act_on_checks(registry_blocker)
+            if self.act_on_checks(registry_blocker):
+                return
 
     def stop_watching(self) -> None:
         """Say what the checks have come to now that the time is up.
@@ -4092,8 +4374,8 @@ class Shipment:
 
     # --- What the checks have come to ---------------------------------------
 
-    def act_on_checks(self, registry_blocker: Optional[int]) -> None:
-        """Merge, run a check again, stop, or wait, as the checks stand."""
+    def act_on_checks(self, registry_blocker: Optional[int]) -> Optional[str]:
+        """Merge, wait or stop. Return a reason if a new head is needed."""
         rollup = self.pr.get("statusCheckRollup") or []
         state, names = self.check_state()
         if state == "failed":
@@ -4108,6 +4390,17 @@ class Shipment:
             self.rest(names)
             return
         self.retryable_since.clear()
+        if (state == "success" and not registry_blocker
+                and not self.auto_merge_armed and not self.pr.get("autoMergeRequest")):
+            overlap = shared_rust_type(self.root, rollup)
+            if overlap:
+                if checks_at_work(rollup):
+                    self.deadline = min(self.last_deadline, time.monotonic() + self.budget)
+                    self.rest(["checks before retesting " + overlap])
+                    return None
+                print(f"untested change to the definition and use of {overlap},"
+                      " merging main to test them together")
+                return overlap
         if state == "success":
             if registry_blocker:
                 print(f"waiting for older ready registry PR #{registry_blocker}")

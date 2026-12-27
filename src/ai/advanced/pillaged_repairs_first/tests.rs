@@ -364,3 +364,54 @@ fn later_passes_do_not_take_the_ruins_queue_back() {
     let values = ai.production_values(&game, 0, capital, &items, &plan, counts);
     assert!(values[1] > values[0], "{values:?}");
 }
+
+#[test]
+fn repair_site_threatened_ignores_unseen_fogged_hostiles() {
+    let mut g = Game::new_full(2, 24, 16, 619_101, 250, 0, false);
+    g.units.clear();
+    g.barb_camps.clear();
+    g.found_city_for(0, (4, 4), None);
+    g.found_city_for(1, (18, 10), None);
+    g.at_war.insert((0, 1));
+    // Pick a site at distance 4 from our capital (beyond city vision) and place
+    // an at-war enemy adjacent to it in fog.
+    let site = (8, 4);
+    let enemy_pos = (9, 4);
+    g.spawn_unit("warrior", 1, enemy_pos);
+    let visible = g.player_vision_frame(0);
+    assert!(
+        !g.sees(&visible, enemy_pos),
+        "fixture: enemy must stand outside seat 0's current vision"
+    );
+    assert!(
+        !AdvancedAi::repair_site_threatened(&g, 0, site),
+        "fogged hostile must not be read through fog of war"
+    );
+    // Bring a scout to see the enemy: now it must register as a visible threat.
+    g.spawn_unit("scout", 0, site);
+    assert!(
+        AdvancedAi::repair_site_threatened(&g, 0, site),
+        "visible hostile within repair safety radius must register"
+    );
+}
+
+/// Live Game 3 (Jeddah t141-143): a damaged city under fire training an
+/// emergency defender ping-ponged twice per turn with a non-center district
+/// repair when not at war with a major. A damaged city keeps its military
+/// defender; a ruined City Center still overrides as tested above.
+#[test]
+fn damaged_city_under_fire_keeps_its_defender_over_non_center_repair() {
+    let (mut game, capital, _site) = pillaged_capital();
+    let swordsman = Item::Unit {
+        unit: crate::name!("warrior"),
+    };
+    game.cities.get_mut(&capital).unwrap().hp = 124;
+    game.cities.get_mut(&capital).unwrap().queue = vec![swordsman.clone()];
+    let ai = seat(true);
+    ai.claim_pillaged_repairs(&mut game, 0);
+    assert_eq!(
+        game.cities[&capital].queue.first(),
+        Some(&swordsman),
+        "damaged city must not interrupt its emergency defender for a non-center district repair"
+    );
+}

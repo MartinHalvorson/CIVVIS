@@ -14,6 +14,8 @@ Face computer opponents that change priorities as the game unfolds. Race a rival
 [/list]
 In Gathering Storm, look for Choose AI below Game Modes. In Advanced Setup, it appears above Game Difficulty.
 
+In Single Player or Hot Seat, check [b]Show CIVVIS strategies[/b] below Choose AI. After you meet a CIVVIS rival, hover over their portrait at the top right to see their strategy. Leave it unchecked for the usual tooltips.
+
 [h2]Choose how much help CIVVIS gets[/h2]
 For the base AI, choose [b]Advanced Setup → CIVVIS bonuses → Lv 4 (Prince) - No bonuses[/b] when starting a game. Choose [b]Lv 8 (Deity)[/b] for the full Deity challenge, even if you play on Prince. No app is needed.
 
@@ -40,6 +42,9 @@ In a new LAN, Internet, cross-play or Play by Cloud game, the host changes [b]Ch
 [*]The subscription includes all eight named CIVVIS planners. In Single Player, leave Choose AI on the site lineup or pick a strategy yourself.
 [*]After a rival plays, look for [b]CIVVIS active[/b] in the CIVVIS AI fix report. The built-in planner runs on your computer. You can play offline after downloading.
 [*]Planning takes time, especially on large maps and later turns. Try a smaller map or fewer opponents for shorter waits.
+[*]In Single Player and Hot Seat, CIVVIS Settlers bring a soldier or keep away from your units, even in peace.
+[*]There, a rival's Settler and Builder no longer block each other at a city. Its Settlers also stop walking to and fro when a unit gets in their way.
+[*]CIVVIS rivals no longer sell far below what something is worth to them. Offer too little and they say no. Ask what it would take and they name a price.
 [/list]
 
 [h2]Version 12[/h2]

@@ -96,6 +96,25 @@ fn ordinary_promotions_still_finish_the_units_turn() {
     assert_eq!(game.units[&unit].attacks_left, 0);
 }
 
+/// `EXPERIENCE_PROMOTE_HEALED` asks for a Combat, Ranged or Bombard Strength.
+#[test]
+fn an_apostles_promotion_does_not_heal_it() {
+    let healed = |kind: &str| {
+        let (mut game, unit) = fixture("Rome");
+        let pos = game.units[&unit].pos;
+        game.remove_unit(unit);
+        let unit = game.spawn_test_unit(kind, 0, pos);
+        let ours = game.units.get_mut(&unit).unwrap();
+        (ours.hp, ours.xp) = (26, 15);
+        ours.extra_first_promotion = kind == "apostle";
+        let promotion = game.available_promotions(unit)[0];
+        game.do_promote(0, unit, &promotion).unwrap();
+        game.units[&unit].hp
+    };
+    assert_eq!(healed("warrior"), 76);
+    assert_eq!(healed("apostle"), 26);
+}
+
 #[test]
 fn keeping_movement_cannot_repeat_a_promotion_for_free_healing() {
     let (mut game, unit) = fixture("Gran Colombia");

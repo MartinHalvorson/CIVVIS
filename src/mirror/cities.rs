@@ -336,7 +336,10 @@ pub(super) fn apply_pillaged_buildings(
     let Some(pillaged) = &state.pillaged_buildings else {
         return;
     };
+    let menu = state.buildable.as_deref().unwrap_or(&[]);
+    let row = |native: &str| menu.iter().find(|row| row.t.eq_ignore_ascii_case(native));
     city.pillaged_buildings.clear();
+    city.repaid_buildings.clear();
     city.ruined.clear();
     for civ6 in pillaged {
         if let Some(name) = civvis_node_name(&rules.buildings, civ6, "BUILDING_") {
@@ -347,9 +350,25 @@ pub(super) fn apply_pillaged_buildings(
             let named = crate::name::Name::new(&name);
             if city.buildings.contains(&named) {
                 city.pillaged_buildings.insert(named);
+                // The menu has three quarters of a repair done, or none of it.
+                if row(civ6).is_some_and(|row| row.pr == Some(0.0)) {
+                    city.repaid_buildings.insert(named);
+                }
             }
         } else if let Some(name) = civvis_node_name(&rules.wonders, civ6, "BUILDING_") {
             city.ruined.insert(crate::name::Name::new(&name));
+        }
+    }
+    // A pillaged district is on the menu at the price it was placed at.
+    for broken in (state.districts.iter()).filter(|district| district.complete && district.pillaged)
+    {
+        let priced = row(&broken.kind).filter(|row| row.c.is_finite() && row.c > 0.0);
+        let name = civvis_node_name(&rules.districts, &broken.kind, "DISTRICT_");
+        if let (Some(row), Some(name)) = (priced, name) {
+            let name = crate::name::Name::new(&name);
+            city.district_prices
+                .retain(|(district, _)| *district != name);
+            city.district_prices.push((name, row.c));
         }
     }
 }
@@ -594,13 +613,13 @@ fn apply_city_health(game: &mut crate::game::Game, cid: u32, state: &StateCity) 
     }
 }
 
-/// Restore exact private city facts before deriving host-to-model corrections.
+/// Restore the private city facts and return the acting seat's corrected city total.
 pub(super) fn apply_observed_city_economy(
     game: &mut crate::game::Game,
     state: &StateSnapshot,
     snapshot: Option<&Snapshot>,
     unmapped: &mut Vec<String>,
-) {
+) -> crate::rules::Yields {
     Arc::make_mut(&mut game.observed_city_yield_adjustments).clear();
     // Clear first: the previous correction is part of `city_amenities` and
     // `city_housing`, and using it while deriving this turn's delta would
@@ -812,6 +831,9 @@ pub(super) fn apply_observed_city_economy(
     // foundation and wonder plots (specialists, imported separately) and for
     // any plot the mirror lacks. An export older than the field leaves the map
     // empty and everything below exactly as it was.
+    let mut told = Vec::new();
+    // All of them are priced on the board as it stands.
+    let kept = game.query_memo();
     for observed in &state.cities {
         let pos = crate::hex::offset_to_axial(observed.x, observed.y);
         let Some(_cid) = game.city_at(pos) else {
@@ -844,9 +866,7 @@ pub(super) fn apply_observed_city_economy(
             // / 1 Production floor, and the host's own centre figure already
             // sits at or above that floor, so raw + correction = host survives
             // the floor unchanged.
-            let model = game.modeled_tile_yields(pos);
-            Arc::make_mut(&mut game.observed_tile_yield_adjustments)
-                .insert(pos, delta(host, model));
+            told.push((pos, delta(host, game.modeled_tile_yields(pos))));
         }
         for plot in observed.worked.iter().flatten() {
             let Some(host) = plot.yields.filter(finite) else {
@@ -866,11 +886,11 @@ pub(super) fn apply_observed_city_economy(
             {
                 continue;
             }
-            let model = game.modeled_tile_yields(plot_pos);
-            Arc::make_mut(&mut game.observed_tile_yield_adjustments)
-                .insert(plot_pos, delta(host, model));
+            told.push((plot_pos, delta(host, game.modeled_tile_yields(plot_pos))));
         }
     }
+    drop(kept);
+    Arc::make_mut(&mut game.observed_tile_yield_adjustments).extend(told);
 
     // ...and the same correction for every OTHER plot the sweep read, which is
     // the set a Builder, a Settler and the citizen governor are choosing
@@ -884,12 +904,15 @@ pub(super) fn apply_observed_city_economy(
     // What wars and debt take from our cities: the Luxuries go to whoever that
     // leaves short.
     let positive = |amenities: f64| (amenities > 0.0).then_some(amenities.round() as i64);
-    let weary = state
+    let weary: Vec<(u32, i64)> = state
         .cities
         .iter()
-        .filter_map(|city| positive(city.amenities_war_weariness))
-        .sum();
-    game.observe_war_weariness(0, weary);
+        .filter_map(|city| {
+            let cid = game.city_at(crate::hex::offset_to_axial(city.x, city.y))?;
+            Some((cid, positive(city.amenities_war_weariness)?))
+        })
+        .collect();
+    game.observe_war_weariness(0, &weary);
     game.players[0].bankruptcy_amenity_penalty = state
         .cities
         .iter()
@@ -917,6 +940,9 @@ pub(super) fn apply_observed_city_economy(
     // Calibrate the actual happiness band before deriving yield corrections.
     // The correction is a delta, not a host-value override, so a simulated Arena
     // still supplies its modeled Amenities on top of what Firaxis reported now.
+    // All cities ask about the same allocation of the empire's luxuries.
+    let memo = (state.cities.len() > 1).then(|| game.query_memo());
+    let mut amenities = BTreeMap::new();
     for observed in &state.cities {
         let Some(host_surplus) = host_city_amenity_surplus(observed) else {
             continue;
@@ -926,9 +952,12 @@ pub(super) fn apply_observed_city_economy(
             continue;
         };
         let modeled_surplus = game.city_amenity_surplus(&game.cities[&cid]);
-        Arc::make_mut(&mut game.observed_city_amenity_adjustments)
-            .insert(cid, host_surplus - modeled_surplus);
+        // A second observation of the same city sees its previous delta.
+        let delta = amenities.entry(cid).or_insert(0);
+        *delta = host_surplus - (modeled_surplus + *delta);
     }
+    drop(memo);
+    *Arc::make_mut(&mut game.observed_city_amenity_adjustments) = amenities;
 
     // Housing the same way: the host's ceiling is what the city grows against,
     // and the board showed CIVVIS's own derivation beside the host's population
@@ -948,7 +977,11 @@ pub(super) fn apply_observed_city_economy(
             .insert(cid, host_housing - modeled_housing);
     }
 
-    // What remains is a local correction for host rules CIVVIS has not modeled.
+    // The previous corrections are cleared and the new ones are still local.
+    // Keep each model result through the empire sum, then close the memo
+    // before any caller can see the new corrections.
+    let memo = game.query_memo();
+    let mut adjustments = BTreeMap::new();
     for observed in &state.cities {
         let Some(host) = observed.yields else {
             continue;
@@ -970,7 +1003,7 @@ pub(super) fn apply_observed_city_economy(
         let Some(cid) = game.city_at(pos) else {
             continue;
         };
-        let model = game.city_yields_model(cid);
+        let model = game.city_yields(cid);
         let adjustment = crate::rules::Yields {
             food: host.food - model.food,
             production: host.production - model.production,
@@ -979,8 +1012,23 @@ pub(super) fn apply_observed_city_economy(
             culture: host.culture - model.culture,
             faith: host.faith - model.faith,
         };
-        Arc::make_mut(&mut game.observed_city_yield_adjustments).insert(cid, adjustment);
+        adjustments.insert(cid, adjustment);
     }
+    let mut total = crate::rules::Yields::default();
+    for cid in game.player_city_ids(0) {
+        // Match city_yields after correction, including the order of both
+        // floating point additions. Missing host figures keep the model.
+        let mut yields = game.city_yields(cid);
+        if !game.is_arena() {
+            if let Some(delta) = adjustments.get(&cid) {
+                yields.add(*delta);
+            }
+        }
+        total.add(yields);
+    }
+    drop(memo);
+    *Arc::make_mut(&mut game.observed_city_yield_adjustments) = adjustments;
+    total
 }
 
 /// Keep the banner's religion rows the host showed for this city. They sit
@@ -1176,6 +1224,42 @@ pub(super) fn apply_city_capture(
 #[cfg(test)]
 mod ruined_tests {
     use super::*;
+
+    /// Lisbon's Library kept nothing of its repair after a nuclear strike, and a raid
+    /// leaves three quarters done.
+    #[test]
+    fn the_menu_says_what_a_repair_still_takes() {
+        let mut game = crate::game::Game::new_full(1, 30, 20, 880_147, 120, 0, false);
+        game.game_speed = crate::setup::GameSpeed::Online;
+        let at = game.units.values().next().unwrap().pos;
+        game.found_city_for(0, at, None);
+        let id = game.player_city_ids(0)[0];
+        let [library, market] = ["library", "market"].map(crate::name::Name::new);
+        let campus = crate::name!("campus");
+        let site = game.map.neighbors(at)[0];
+        game.map.tiles.get_mut(&site).unwrap().district = Some(campus);
+        let rules = game.rules.clone();
+        let city = game.cities.get_mut(&id).unwrap();
+        city.buildings.extend([library, market]);
+        city.districts.insert(campus, site);
+        let state: StateCity = serde_json::from_str(
+            r#"{"id":7,"name":"Lisbon","x":5,"y":5,"pop":5,
+                "pillaged_buildings":["BUILDING_LIBRARY","BUILDING_MARKET"],
+                "districts":[{"type":"DISTRICT_CAMPUS","x":6,"y":5,"complete":true,"pillaged":true}],
+                "buildable":[{"t":"BUILDING_LIBRARY","c":45,"p":9,"pr":0},
+                             {"t":"BUILDING_MARKET","c":60,"p":3,"pr":45},
+                             {"t":"DISTRICT_CAMPUS","c":73,"p":4,"pr":54}]}"#,
+        )
+        .unwrap();
+        apply_pillaged_buildings(&rules, city, &state);
+        let asked = |what, pos| {
+            let repair = crate::game::Item::Repair { repair: what, pos };
+            game.item_cost_for_city(0, id, &repair)
+        };
+        assert_eq!(asked(library, site), 45.0);
+        assert_eq!(asked(market, site), 15.0);
+        assert_eq!(asked(crate::name!("district"), site), 19.0);
+    }
 
     #[test]
     fn a_ruined_palace_and_wonder_cross_and_a_repair_clears_them() {

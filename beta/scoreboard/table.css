@@ -133,6 +133,7 @@
      "right now we highlight the +- score uncertainty when under the limit,
      we should highlight the over"); one of 200 or under stays grey. */
   .fair-elo-table td.is-value small.is-unsure { color: #fff; }
+  .fair-elo-result { display: block; color: var(--muted); font-size: 11px; line-height: 1.2; font-weight: 500; letter-spacing: normal; text-shadow: none; }
   .fair-elo-table td.is-value.is-cross { position: relative; font-style: italic; }
   .fair-elo-table td.is-value.is-cross::after {
     content: "↗"; position: absolute; top: 2px; right: 2px;

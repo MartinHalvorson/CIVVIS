@@ -32,6 +32,22 @@ in Gathering Storm with five computer opponents and all victories enabled. If a 
 cannot recruit a Great Prophet, an eligible opponent can take the
 religion opening instead.
 
+To try the extra rules used in CIVVIS test games, check **CIVVIS experimental
+tactics** under **Single Player → Advanced Setup**. The selected rivals keep
+their victory goals. A domination rival with a strong army can go to war
+earlier. The [experimental settings](CIV6_PLANNER.md) run inside the mod
+and can also affect economic decisions. Leave the box unchecked for the
+regular civvis.ai strategies. This setting is independent of **Faster
+CIVVIS turns**.
+
+In Single Player or Hot Seat, check **Show CIVVIS strategies** below
+**Choose AI** to identify opponents as you meet them. Hover over a leader
+portrait at the top right. Below the usual name you’ll see a line like
+**Lv 8 (Deity) CIVVIS HolyRoller 20261224**. The date identifies the mod
+build. The name identifies the assigned strategy even if the rival changes
+its immediate goal. **CIVVIS open playbooks** controls recent decisions
+separately. Leave the box unchecked for the usual tooltips.
+
 Use **Reports → Global → CIVVIS AI fix** after a rival plays. In version 13
 Single Player, **CIVVIS active** confirms the built-in planner answered.
 The mod plans units, cities and deals on your computer. Large empires
@@ -155,6 +171,7 @@ No logs or additional downloads are needed.
 | --- | --- |
 | CIVVIS ready | The planner is waiting for its first turn. |
 | CIVVIS active | The built-in planner has sent orders this session. |
+| CIVVIS partial | One opponent's turn went by without the planner. Civ VI plays that opponent with the Workshop priorities until the planner comes back for it, and the others keep theirs. Nothing to do. |
 | CIVVIS app | A desktop controller was already running when the game loaded. |
 | CIVVIS stopped | Hover for details. Civ VI is giving orders with the Workshop priorities. Reload your save to retry. |
 | AI level unconfirmed | The game has no record of the chosen level. Check for a mod that changes starting units or difficulty and start a new game. |
@@ -435,6 +452,22 @@ Culture victory. The site of the next district is laid out as soon as the
 city has the people for it, because its price is settled on that turn and
 only grows later.
 
+**When you offer a rival a deal**, Civ VI's own AI answers first, as before.
+What it would take, the rival also holds against its own price: what a luxury
+does for its cities, whether the copy is a spare one, what Gold, Diplomatic
+Favor or a Great Work is worth to its plan. This is the price the full engine
+uses. A deal below it is turned down with the game's usual words. Ask what it
+would take and the rival names its terms. It looks at its own cities and
+stock, and of yours only at your Gold and your military strength, which the
+game shows it too. A rival lends up to 50 Gold or a fifth of its treasury; a
+friend or an ally gets any loan that pays.
+
+What Civ VI's AI refuses stays refused. Gifts, peace deals and the offers a
+rival makes you stay as the game has them. A war, an alliance, a city or a
+Corporation's Product has no price here, so the game decides, as long as the
+rest of the deal costs the rival little. Deals made through the mod Quick
+Deals go straight to the game's AI.
+
 ### Research, cards and envoys
 
 A rival that is behind in Science picks its first technologies by its land:
@@ -561,6 +594,37 @@ A null `shared_source_match` means that the sources are unverified.
 A match identifies the common source before browser optimizations.
 It cannot establish identical outcomes in two different games. Also
 check the actual [Single Player handoffs](CIV6_PLANNER.md#isolated-game-check-on-macos).
+
+### Check the installed item after a website update
+
+Keep a trusted copy of the approved release. After a later deployment,
+compare that copy with both Steam's installed files and the public browser
+module. This reads the download in place. It never opens Steam or Civ VI,
+changes the subscription or executes scripts from the installed folder.
+
+```sh
+python3 tools/workshop_status.py STAGE/content
+python3 tools/workshop_status.py STAGE --installed ITEM_FOLDER --site-wasm civvis.wasm
+python3 tools/workshop_status.py STAGE/upload-BUILD.json
+```
+
+The default folder is Steam's macOS copy of item 3859997201. Pass
+`--installed` for another library. The default site is the current
+public `civvis.wasm`. With `--site-wasm` the result covers only the supplied
+artifact. Use trusted inputs. The command runs the approved planner on a
+temporary copy with Lua 5.1 and reads the browser module with Node.js.
+The site's stamped commit must be available in the local Git clone.
+
+`installed.exact` compares every filename and SHA-256. A completed upload
+receipt suffices for this check, including version 12. To compare the
+planner, supply the release directory or its `content` folder.
+`approved_vs_site` separates the picker, enabled settings, tested deals
+and shared source fingerprint. A null field means unverified. Version 12
+and earlier have no built-in planner to compare. Exit zero requires an
+exact installation and all four comparisons to pass. Even then
+`gameplay` is `not_checked`. Use `workshop.py check-subscription` with
+fresh logs to verify what the game loaded, and the isolated game check
+above to verify real orders and handoffs.
 
 ### Publish the existing item
 

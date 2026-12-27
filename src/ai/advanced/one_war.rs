@@ -924,7 +924,8 @@ impl AdvancedAi {
             peak: self.peak_rival_power(g, target),
             steady: self.steady_rival_power(g, target),
             our_production: crate::ai::BasicAi::seat_production_per_turn(g, pid),
-            their_production: crate::ai::BasicAi::seat_production_per_turn(g, target),
+            their_production: Self::rival_production_reading(g, target)
+                .unwrap_or_else(|| crate::ai::BasicAi::seat_production_per_turn(g, target)),
         }
     }
 
@@ -935,7 +936,9 @@ impl AdvancedAi {
     /// cities in view, and its total is the host's public Production, carried
     /// as the production term of `observed_yield_adjustments`; the mirror
     /// leaves that term at zero when the host does not report it, and the
-    /// fogged view never fills it. `None` then: there is no reading.
+    /// fogged view never fills it. The host has not reported it since #10702:
+    /// among several rivals it is then estimated from the figures the game
+    /// shows (`one_war/public_production.rs`). `None` where that fails too.
     pub(crate) fn rival_production_reading(g: &Game, rival: usize) -> Option<f64> {
         let partial = g.observed_public_empire_stats.contains_key(&rival)
             || g.observed_yield_adjustments.contains_key(&rival);
@@ -943,7 +946,9 @@ impl AdvancedAi {
             .observed_yield_adjustments
             .get(&rival)
             .is_some_and(|adjustment| adjustment.production != 0.0);
-        (!partial || reported).then(|| crate::ai::BasicAi::seat_production_per_turn(g, rival))
+        (!partial || reported)
+            .then(|| crate::ai::BasicAi::seat_production_per_turn(g, rival))
+            .or_else(|| public_production::estimate(g, rival))
     }
 
     /// `parity-reads-the-front`: `target`'s Production a turn in its cities
@@ -1485,6 +1490,8 @@ impl AdvancedAi {
         enemies.to_vec()
     }
 }
+
+mod public_production;
 
 #[cfg(test)]
 mod culture_counter_tests;

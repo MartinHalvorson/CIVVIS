@@ -83,11 +83,40 @@ class Routes(unittest.TestCase):
         lines = (BETA / "_redirects").read_text(encoding="utf-8").splitlines()
         forwards = [line.split() for line in lines if line and not line.startswith("#")]
         kept = [rule for rule in ROUTES["exclude"] if rule.startswith("/github")]
+        forwards = [rule for rule in forwards if rule[0].startswith("/github")]
         self.assertEqual(sorted(source for source, _, _ in forwards), sorted(kept))
         for source, target, status in forwards:
             git = ".git" if source.startswith("/github.git") else ""
             rest = "/:splat" if source.endswith("/*") else ""
             self.assertEqual((target, status), (f"https://github.com/__CIVVIS_REPOSITORY__{git}{rest}", "302"))
+
+    def test_pages_answers_what_only_the_worker_knows_when_the_day_is_spent(self):
+        # Past the day's 100,000 runs Pages goes on without the Worker (fail
+        # open). The seven simulator addresses and the ones a page has left
+        # have no file, so without these rules each was a 404 (2026-12-26).
+        lines = (BETA / "_redirects").read_text(encoding="utf-8").splitlines()
+        rules = [tuple(line.split()) for line in lines if line and not line.startswith("#")]
+        moved = dict(re.findall(r'^ +"?([a-z/-]+)"?: "([^"]+)",$',
+                                re.search(r"const MOVED = \{\n(.*?)\n\};", WORKER, re.S).group(1), re.M))
+        self.assertEqual(len(SIMULATOR), 7)
+        self.assertIn("tournaments", moved)
+        wanted = []
+        for lane in ("", "/test"):
+            for name in SIMULATOR:
+                wanted += [(f"{lane}/{name}", f"{lane}/", "200"), (f"{lane}/{name}/", f"{lane}/{name}", "301")]
+            for name in ("charts", *moved):
+                page = moved.get(name, "charts/general")
+                while page in moved:
+                    page = moved[page]
+                wanted += [(f"{lane}/{name}", f"{lane}/{page}/", "302"), (f"{lane}/{name}/", f"{lane}/{page}/", "302")]
+        self.assertEqual(sorted(rule for rule in rules if not rule[0].startswith("/github")), sorted(wanted))
+        # Pages reads the first rule that fits, exact addresses before a `*`.
+        first_star = next(at for at, rule in enumerate(rules) if "*" in rule[0])
+        self.assertTrue(all("*" in rule[0] or rule[0].startswith("/github") for rule in rules[first_star:]))
+
+    def test_a_report_the_worker_never_saw_is_offered_to_github(self):
+        page = (BETA / "landing.html").read_text(encoding="utf-8")
+        self.assertIn("} else if (answer.status >= 500 || !filed.error) {", page)
 
     def test_the_head_lane_leaves_its_copies_of_the_shell_behind(self):
         workflow = (BETA.parent / ".github/workflows/to-test-auto-30.yml").read_text(encoding="utf-8")

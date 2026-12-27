@@ -128,6 +128,14 @@ function nearbyPlots(plot, radius)
     return plots
 end
 
+-- A person who sees a Settler walk alone can declare a surprise war and take it in one turn. One did in a test game, after a
+-- Warrior had kept beside the Settler for four turns of peace. So Settlers also keep from a person's soldiers, unless a
+-- friendship, an alliance or a new treaty rules out that war.
+local function mayStrike(diplo, owner)
+    local other = Players[owner]
+    return other:IsMajor() and other:IsHuman() and not civvisSeat(owner) and diplo:CanDeclareWarOn(owner)
+end
+
 local watch = {}
 local function look(id, own, at, sight, diplo)
     local x, y = at:GetX(), at:GetY()
@@ -136,10 +144,10 @@ local function look(id, own, at, sight, diplo)
     if not units or not units[1] then return end
     for _, unit in ipairs(units) do
         local owner, kind = unit:GetOwner(), GameInfo.Units[unit:GetType()]
-        local wild = owner ~= id and Players[owner]:IsBarbarian()
-        if (wild and kind.PromotionClass ~= "PROMOTION_CLASS_RECON" or owner ~= id and diplo:IsAtWarWith(owner)) and sight:IsUnitVisible(unit)
-            and (kind.Combat > 0 or kind.RangedCombat > 0) then
-            own.last[owner .. "," .. unit:GetID()] = {x = x, y = y, field = kind.Domain, turn = own.turn}
+        if owner ~= id and (kind.Combat > 0 or kind.RangedCombat > 0) and sight:IsUnitVisible(unit) then
+            local foe = Players[owner]:IsBarbarian() and kind.PromotionClass ~= "PROMOTION_CLASS_RECON" or diplo:IsAtWarWith(owner)
+            local calm = not foe and mayStrike(diplo, owner)
+            if foe or calm then own.last[owner .. "," .. unit:GetID()] = {x = x, y = y, field = kind.Domain, turn = own.turn, calm = calm} end
         end
     end
 end
@@ -153,8 +161,9 @@ function holds(player, plot)
     return false
 end
 
--- `guarded`: a fit soldier goes there too.
-function peril(player, plot, guarded)
+-- `guarded`: a fit soldier goes there too. `wary`: soldiers of a person at peace count as well. The second answer is whether
+-- one of those is within four tiles.
+function peril(player, plot, guarded, wary)
     local id, x, y, turn = player:GetID(), plot:GetX(), plot:GetY(), Game.GetCurrentGameTurn()
     local own = watch[id] or {last = {}}
     if own.turn ~= turn then
@@ -175,25 +184,29 @@ function peril(player, plot, guarded)
         end
         own.checked[center] = true
     end
-    if not next(own.last) or plot:IsCity() and plot:GetOwner() == id then return 0 end
-    local field, chance = plot:IsWater() and "DOMAIN_SEA" or "DOMAIN_LAND", 0
-    guarded = guarded or holds(player, plot)
+    if not next(own.last) then return 0, false end
+    local field, chance, watched = plot:IsWater() and "DOMAIN_SEA" or "DOMAIN_LAND", 0, false
+    local home = plot:IsCity() and plot:GetOwner() == id
+    guarded = guarded or not home and holds(player, plot)
     for _, foe in pairs(own.last) do
         local far = foe.field == field and Map.GetPlotDistance(x, y, foe.x, foe.y) or 9
-        if far <= 2 then chance = chance + (far == 2 and (guarded and 0.01 or 0.14) or guarded and 0.12 or 0.5) end
+        watched = watched or foe.calm and far <= 4
+        if far <= 2 and not home and (wary or not foe.calm) then
+            chance = chance + (far == 2 and (guarded and 0.01 or 0.14) or guarded and 0.12 or 0.5)
+        end
     end
-    return math.min(chance, 0.9)
+    return math.min(chance, 0.9), watched
 end
 
 -- Where one of our people in danger goes this turn: the safest tile it reaches, of several the one nearest to `goal`. nil: it is
 -- no safer anywhere. Only one that is at sea looks for a tile there too.
-function refuge(player, unit, busy, goal)
+function refuge(player, unit, busy, goal, wary)
     local here, to = Map.GetPlot(unit:GetX(), unit:GetY()), goal and Map.GetPlotByIndex(goal)
-    local best, least, near = nil, peril(player, here) - 0.05, 99
+    local best, least, near = nil, peril(player, here, false, wary) - 0.05, 99
     for _, index in ipairs(UnitManager.GetReachableMovement(unit) or {}) do
         local plot = Map.GetPlotByIndex(index)
         if not busy[index] and (here:IsWater() or not plot:IsWater()) and not occupied(player:GetID(), plot) then
-            local chance, far = peril(player, plot), Map.GetPlotDistance(plot:GetX(), plot:GetY(), (to or here):GetX(), (to or here):GetY())
+            local chance, far = (peril(player, plot, false, wary)), Map.GetPlotDistance(plot:GetX(), plot:GetY(), (to or here):GetX(), (to or here):GetY())
             if chance < least or chance == least and (far < near or best and far == near and index < best) then best, least, near = index, chance, far end
         end
     end
@@ -209,9 +222,10 @@ local crewOrders
 do
 -- The tiles of the way there that the unit enters this turn, up to the last one where it may stop. It passes our own
 -- people, but does not stop where another civilian stands or will stand, and goes no farther than the first tile where
--- it should not be. nil: there is no such tile.
-local function stepsTo(player, unit, goal, busy)
+-- it should not be. nil: there is no such tile, or one of our people keeps it from `shut`, where it could not go a turn ago.
+local function stepsTo(player, unit, goal, busy, shut)
     local id, route, reach, steps, last = player:GetID(), UnitManager.GetMoveToPathEx(unit, goal), {}, {}, 0
+    if shut and route and route.plots and route.plots[2] == shut and occupied(id, Map.GetPlotByIndex(shut)) then return nil end
     for _, index in ipairs(route and route.plots and UnitManager.GetReachableMovement(unit) or {}) do reach[index] = true end
     for i = 2, #(route and route.plots or {}) do
         local index = route.plots[i]
@@ -266,13 +280,15 @@ end
 -- `ready` are the Builders that still have moves this turn. Returns what each is to do: leave for a safer tile or walk toward
 -- the best one that is near (`steps`), improve a tile (`plot`, `build`), or both. `denied` are the tiles that the game did not
 -- let them improve a turn ago (Work.lua): nobody goes there for ten turns.
-local refused, aims = {}, {}
+local refused, aims, sent = {}, {}, {}
 function crewOrders(id, ready, denied)
     local player, turn, orders, crew, sites, ways = Players[id], Game.GetCurrentGameTurn(), {}, {}, {}, {}
     if not eligible(player) then return orders end
     local closed, aimed, aim = refused[id] or {}, aims[id] or {}, {}
     local fled, flee = {}, behind(player)
-    refused[id], aims[id] = closed, aim
+    -- Where each stood when it was sent, and the first tile of its way. One that still stands there was held up.
+    local before, marks = sent[id] or {}, {}
+    refused[id], aims[id], sent[id] = closed, aim, marks
     for _, index in ipairs(denied or {}) do closed[index] = turn + 10 end
     local function open(index) return turn >= (closed[index] or 0) end
     for _, unit in player:GetUnits():Members() do
@@ -287,7 +303,9 @@ function crewOrders(id, ready, denied)
             local index = plot:GetIndex()
             local build = open(index) and siteWorth(player, plot) > 0 and (offered(unit) or madeOf(player, plot))
             if build then orders[#orders+1] = {unit = uid, plot = index, build = build}
-            else crew[#crew+1] = unit end
+            else
+                crew[#crew+1], marks[uid] = unit, before[uid] and before[uid].from == index and before[uid] or {from = index}
+            end
         end
     end
     if #crew == 0 then return orders end
@@ -313,10 +331,10 @@ function crewOrders(id, ready, denied)
     for _, way in ipairs(ways) do
         local uid = way.unit:GetID()
         if not way.site.taken and (tried[uid] or 0) < 3 and peril(player, way.site.plot) < 0.12 then
-            local steps = stepsTo(player, way.unit, way.site.index, busy)
+            local steps = stepsTo(player, way.unit, way.site.index, busy, marks[uid].first)
             tried[uid] = steps and 3 or (tried[uid] or 0) + 1
             if steps then
-                way.site.taken, busy[steps[#steps]], aim[uid] = true, true, way.site.index
+                way.site.taken, busy[steps[#steps]], aim[uid], marks[uid].first = true, true, way.site.index, steps[1]
                 local there = steps[#steps] == way.site.index
                 orders[#orders+1] = {unit = uid, steps = steps, plot = way.site.index, build = there and madeOf(player, way.site.plot) or nil}
             end

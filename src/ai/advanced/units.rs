@@ -1130,6 +1130,9 @@ impl AdvancedAi {
                     .or_else(|| self.forward_airfield_engineer_step(g, pid, uid, plan))
                     .unwrap_or_else(|| self.base.military_engineer_step(g, pid, uid)),
                 "naturalist" => self.base.naturalist_step(g, pid, uid),
+                "great_general" | "great_admiral" | "comandante_general" => {
+                    self.base.commander_step(g, pid, uid)
+                }
                 // `culture-digs-every-site`: see `advanced/culture_digs_every_site.rs`.
                 "archaeologist" if self.dig_every_site_active(g) => {
                     self.dig_every_site_step(g, pid, uid)
@@ -1696,6 +1699,10 @@ impl AdvancedAi {
                 ai.final_war_bombing(g, pid, &air_assault_units)
             });
             air_assault_units.extend(bombing);
+            let jumping_in = self.owned_pass(g, OrderStep::FallingCity, |ai, g| {
+                ai.final_war_jump_in(g, pid, &air_assault_units)
+            });
+            air_assault_units.extend(jumping_in);
             let walking_in = self.owned_pass(g, OrderStep::FallingCity, |ai, g| {
                 ai.final_war_walk_in(g, pid, &air_assault_units)
             });

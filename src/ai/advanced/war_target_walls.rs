@@ -174,6 +174,46 @@ impl AdvancedAi {
         })
     }
 
+    /// The frontier can change just as the denunciation for the current
+    /// objective matures. A fresh board rebuilds force groups *after* this
+    /// assessment. Use the remapped city and the army actually on its ring
+    /// to recognize that muster, and only on the first reassessment since
+    /// we denounced. A stalled opening must not pin the army indefinitely.
+    fn mustered_formal_target(&self, g: &Game, pid: usize) -> Option<usize> {
+        let plan = self.plan.as_ref()?;
+        let rival = plan.target_player?;
+        let since = *g.players[pid].denounced_since.get(&rival)?;
+        if since < plan.assessed_turn
+            || plan.strategy != super::GrandStrategy::Conquest
+            || !self.campaign_target_legal(g, pid, rival)
+            || g.is_at_war(pid, rival)
+            || !g.denounced_active(pid, rival)
+            || !g.formal_war_open(pid, rival)
+            || g.pact_bars_war(pid, rival)
+            || g.peace_treaty_until(pid, rival).is_some()
+        {
+            return None;
+        }
+        let cid = plan.target_city?;
+        let city = g.cities.get(&cid)?;
+        if city.owner != rival
+            || !Self::city_within_declaration_range(g, pid, city.pos)
+            || Self::seen_wall_pool(g, pid, cid).is_none()
+            || !self.campaign_staged_for_war(g, pid, rival, city.pos, true)
+            || !self.declaration_breaker_at_hand(g, pid, cid)
+            || self
+                .declaration_breach_reading(g, pid, cid)
+                .is_some_and(|(turns, endurance, _)| {
+                    turns > endurance * super::siege_train::DECLARATION_BREACH_SHARE
+                })
+        {
+            return None;
+        }
+        Some(rival)
+    }
+
+    /// A newly legal, mustered campaign keeps precedence over a changed
+    /// elective rival. Diplomacy still decides whether to open the war.
     /// `war-target-prices-the-walls`: at peace, the rival whose capital our
     /// fielded guns take at least [`WALL_PRICE_MARGIN_TURNS`] sooner than
     /// `default`'s, the rival the elective chain would name next. `None`
@@ -198,6 +238,12 @@ impl AdvancedAi {
             )
         }) {
             return None;
+        }
+        if let Some(rival) = self.mustered_formal_target(g, pid) {
+            crate::think!(self.journal(), Strategy, Detail,
+                "War target keeps the mustered campaign against {}", g.players[rival].civ;
+                "Formal War has opened with the army staged at the denounced rival's city");
+            return (Some(rival) != default).then_some(rival);
         }
         // A train already gathering on the plan's objective keeps its war: a
         // land force aimed at it with a member inside the muster radius.

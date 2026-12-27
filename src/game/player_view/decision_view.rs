@@ -22,8 +22,8 @@ impl<'a> LockedResources<'a> {
     fn of(game: &Game, pid: usize, table: &'a TerrainFlagsTable) -> Self {
         let mut names = SmallList::new(ViewNames::get().unknown);
         let mut mask = 0u64;
-        for &(name, tech, civic) in &table.gated_resources {
-            if !game.unlocked(pid, &tech, &civic) && !game.shown_by_a_great_person(pid, name) {
+        for &name in &table.gated_resources {
+            if !game.resource_visible_to(pid, name) {
                 mask |= 1u64 << (name.id() & 63);
                 names.push(name);
             }
@@ -330,6 +330,15 @@ impl Game {
                     hidden_unit_at_home = true;
                 }
             }
+        }
+        // A rival's General helps the soldiers `pid` sees only while `pid` sees
+        // him. The host's have no unit here and are what it shows already.
+        let seen = |commander: &GreatCommander| {
+            commander.unit.is_none_or(|unit| shown.contains_key(&unit))
+        };
+        if !view.great_commanders.iter().all(seen) {
+            let kept = view.great_commanders.iter().copied().filter(seen).collect();
+            view.great_commanders = Arc::new(kept);
         }
         view.units = Units::from_shared_map(shown);
         hidden_unit_at_home

@@ -17,6 +17,7 @@ use crate::rules::ResolutionSide;
 mod ballot_tests;
 #[cfg(test)]
 mod competition_win_tests;
+mod decision;
 #[cfg(test)]
 mod join_the_cast_tests;
 #[cfg(test)]
@@ -25,6 +26,10 @@ mod online;
 mod words;
 
 pub use words::congress_words;
+
+/// The kind of a war an Emergency starts between its target and its members. No row
+/// of `DiplomaticActions` is for it, so no `WarmongerPercent` either.
+const EMERGENCY_WAR: &str = "emergency_war";
 
 /// The most votes [`Game::join_the_cast`] prices a Diplomatic Victory claim
 /// at: far past any bank (40 votes cost 3,120 Favor at Online).
@@ -199,16 +204,15 @@ impl Game {
         choice.split_once(':').unwrap_or(("A", choice))
     }
 
-    /// The host's Online-speed ballot table is (2k(k + 1)), where (k)
-    /// counts paid votes: a thirteen-vote ballot costs 312 Favor. That is
-    /// deliberately not the generic 50%-of-Standard curve (which would be
-    /// 390), so keep the observed live rule explicit rather than silently
-    /// treating it as ordinary production scaling.
-    fn congress_paid_vote_cost_factor(&self) -> f64 {
-        match self.game_speed {
-            GameSpeed::Online => 2.0,
-            _ => 5.0,
-        }
+    /// What the ladder of bought votes is multiplied by: `k` of them cost
+    /// `factor * k * (k + 1)` Favor. It is Standard's 5 scaled and cut to a
+    /// whole number as the game's `AdjustForGameSpeed` does, not the finished
+    /// price scaled. The real game was asked at two speeds: 0, 4, 12, 24, 40
+    /// and 60 on Online, where thirteen votes are 312 Favor and not 390, and
+    /// 0, 6, 18, 36, 60 and 90 on Quick (18 ballots, 2026-12-26). Epic and
+    /// Marathon follow the same rule and have not been read from a game.
+    pub(crate) fn congress_paid_vote_cost_factor(&self) -> f64 {
+        f64::from(self.game_speed.scale_whole(5))
     }
 
     pub(crate) fn congress_vote_cost(&self, votes: u32) -> f64 {
@@ -597,77 +601,27 @@ impl Game {
             return;
         }
         self.join_the_cast(&mut session);
-        // Reconstruct each voter's Favor at the start of the session. Ballots
-        // store vote counts rather than a redundant snapshot, and voting has
-        // already deducted the corresponding escalating cost.
-        let starting_favor: BTreeMap<usize, f64> = self
+        for resolution in &mut session.resolutions {
+            if Self::emergency_id_from_resolution(&resolution.id).is_none()
+                && Self::competition_voted_on(&resolution.id).is_none()
+            {
+                self.vote_for_the_silent(resolution);
+            }
+        }
+        // Every resolution is decided before any of them pays Favor back.
+        let favor: BTreeMap<usize, f64> = self
             .players
             .iter()
-            .map(|player| {
-                let committed = session
-                    .resolutions
-                    .iter()
-                    .filter_map(|resolution| resolution.ballots.get(&player.id))
-                    .map(|(_, votes)| self.congress_vote_cost(*votes))
-                    .sum::<f64>();
-                (player.id, player.diplomatic_favor + committed)
-            })
+            .map(|player| (player.id, player.diplomatic_favor))
             .collect();
         for resolution in session.resolutions {
             if let Some(kind) = Self::competition_voted_on(&resolution.id) {
                 self.resolve_competition_vote(kind, &resolution, session.convened);
                 continue;
             }
-            let tie_break_share = |outcome: &str, target: Option<&str>| {
-                resolution
-                    .ballots
-                    .iter()
-                    .filter(|(_, (choice, _))| {
-                        let (cast_outcome, cast_target) = Self::congress_choice_parts(choice);
-                        cast_outcome == outcome && target.is_none_or(|target| cast_target == target)
-                    })
-                    .map(|(voter, (_, votes))| {
-                        let available = starting_favor.get(voter).copied().unwrap_or(0.0);
-                        if available <= f64::EPSILON {
-                            0.0
-                        } else {
-                            self.congress_vote_cost(*votes) / available
-                        }
-                    })
-                    .max_by(f64::total_cmp)
-                    .unwrap_or(0.0)
-            };
-            let mut outcome_totals: BTreeMap<String, u32> = BTreeMap::new();
-            for (choice, votes) in resolution.ballots.values() {
-                let (outcome, _) = Self::congress_choice_parts(choice);
-                *outcome_totals.entry(outcome.to_string()).or_insert(0) += *votes;
-            }
-            let Some((winning_outcome, _)) = outcome_totals.into_iter().max_by(|left, right| {
-                left.1
-                    .cmp(&right.1)
-                    .then_with(|| {
-                        tie_break_share(&left.0, None).total_cmp(&tie_break_share(&right.0, None))
-                    })
-                    .then_with(|| right.0.cmp(&left.0))
-            }) else {
-                continue;
-            };
-            let mut target_totals: BTreeMap<String, u32> = BTreeMap::new();
-            for (choice, votes) in resolution.ballots.values() {
-                let (outcome, target) = Self::congress_choice_parts(choice);
-                if outcome == winning_outcome {
-                    *target_totals.entry(target.to_string()).or_insert(0) += *votes;
-                }
-            }
-            let Some((winning_target, _)) = target_totals.into_iter().max_by(|left, right| {
-                left.1
-                    .cmp(&right.1)
-                    .then_with(|| {
-                        tie_break_share(&winning_outcome, Some(&left.0))
-                            .total_cmp(&tie_break_share(&winning_outcome, Some(&right.0)))
-                    })
-                    .then_with(|| right.0.cmp(&left.0))
-            }) else {
+            let Some((winning_outcome, winning_target)) =
+                self.congress_decision(&resolution, &favor)
+            else {
                 continue;
             };
 
@@ -1436,7 +1390,12 @@ impl Game {
                 self.players[*voter].diplomatic_favor += self.congress_vote_cost(*votes);
             }
         }
+        let never_began = |game: &mut Self| {
+            let (kind, asked) = (&proposal.kind, proposal.requested);
+            game.lock_out_emergency(kind, proposal.target, asked, &BTreeSet::new());
+        };
         if !passed || !self.emergency_still_stands(&proposal) {
+            never_began(self);
             return;
         }
         let is_a_war = emergency_is_a_war(&proposal.kind);
@@ -1460,6 +1419,7 @@ impl Game {
             .map(|(voter, _)| *voter)
             .collect();
         if members.is_empty() {
+            never_began(self);
             return;
         }
         if is_aid {
@@ -1478,12 +1438,16 @@ impl Game {
                 self.players[proposal.target].friends_until.remove(member);
             }
         }
+        let city = self.emergency_goal(&proposal);
         self.active_emergencies.push(Emergency {
             id,
             kind: proposal.kind,
             target: proposal.target,
-            city: proposal.city,
-            original_owner: proposal.original_owner,
+            city,
+            original_owner: self
+                .cities
+                .get(&city)
+                .map_or(proposal.original_owner, |city| city.original_owner),
             members,
             contributions: BTreeMap::new(),
             started: self.turn,
@@ -1521,7 +1485,7 @@ impl Game {
                     declarer: coalition_leader,
                     target,
                     declared_front: *member == coalition_leader,
-                    casus_belli: None,
+                    casus_belli: Some(EMERGENCY_WAR.to_string()),
                     joint_war_until: None,
                 },
             );

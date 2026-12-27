@@ -38,6 +38,7 @@ impl Action {
                 | Action::Ranged { .. }
                 | Action::AirRebase { .. }
                 | Action::Paradrop { .. }
+                | Action::Jump { .. }
                 | Action::AirStrike { .. }
                 | Action::AirPatrol { .. }
                 | Action::ContributeProject { .. }
@@ -184,12 +185,14 @@ impl Game {
             | Action::ContributeProject { unit, .. }
             | Action::ContributeDistrict { unit, .. }
             | Action::PerformConcert { unit }
+            | Action::RetireGreatPerson { unit }
             | Action::Pillage { unit }
             | Action::RepairImprovement { unit }
             | Action::ClearContamination { unit }
             | Action::CoastalRaid { unit, .. }
             | Action::AirRebase { unit, .. }
             | Action::Paradrop { unit, .. }
+            | Action::Jump { unit, .. }
             | Action::AirStrike { unit, .. }
             | Action::AirPillage { unit, .. }
             | Action::PriorityTarget { unit, .. }
@@ -315,12 +318,14 @@ impl Game {
                 self.do_contribute_district(pid, *unit, *city)
             }
             Action::PerformConcert { unit } => self.do_perform_concert(pid, *unit),
+            Action::RetireGreatPerson { unit } => self.do_retire_great_person(pid, *unit),
             Action::Pillage { unit } => self.do_pillage(pid, *unit),
             Action::RepairImprovement { unit } => self.do_repair_improvement(pid, *unit),
             Action::ClearContamination { unit } => self.do_clear_contamination(pid, *unit),
             Action::CoastalRaid { unit, target } => self.do_coastal_raid(pid, *unit, *target),
             Action::AirRebase { unit, to } => self.do_air_rebase(pid, *unit, *to),
             Action::Paradrop { unit, to } => self.do_paradrop(pid, *unit, *to),
+            Action::Jump { unit, to } => self.do_jump(pid, *unit, *to),
             Action::AirStrike { unit, target } => self.do_air_strike(pid, *unit, *target),
             Action::AirPillage { unit, target } => self.do_air_pillage(pid, *unit, *target),
             Action::PriorityTarget { unit, target } => self.do_priority_target(pid, *unit, *target),
@@ -499,6 +504,7 @@ impl Game {
             Action::WmdStrike { .. } => self.weary_of_launch(pid, blow),
             _ => self.weary_of_city_shot(pid, blow),
         }
+        self.weary_of_being_struck(pid, blow);
     }
 
     /// The action is done: bring up to date what hangs on it, and log it.

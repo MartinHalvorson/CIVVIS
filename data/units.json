@@ -950,7 +950,8 @@
   "warakaq": {
     "class": "military", "cost": 165, "maintenance": 2, "moves": 3, "strength": 20,
     "ranged_strength": 40, "range": 1, "tech": "machinery", "unique_to": "Inca",
-    "replaces": "skirmisher", "promotion_class": "recon", "upgrade_to": "ranger"
+    "replaces": "skirmisher", "promotion_class": "recon", "upgrade_to": "ranger",
+    "effects": {"extra_attacks": 1}
   },
   "jong": {
     "class": "military", "cost": 300, "maintenance": 5, "moves": 5, "strength": 45,
@@ -1215,5 +1216,8 @@
   "rock_band": {
     "class": "civilian", "cost": 300, "cost_per_copy": 50, "moves": 4, "charges": 0,
     "civic": "cold_war", "promotion_class": "rock_band", "builds": ["rock_concert"]
-  }
+  },
+  "great_general": {"class": "civilian", "cost": 1, "moves": 4, "buildable": false},
+  "great_admiral": {"class": "civilian", "domain": "sea", "cost": 1, "moves": 4, "buildable": false},
+  "comandante_general": {"class": "civilian", "cost": 1, "moves": 4, "buildable": false}
 }

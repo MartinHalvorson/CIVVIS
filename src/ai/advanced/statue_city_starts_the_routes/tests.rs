@@ -29,7 +29,7 @@ fn gold(amount: f64) -> Yields {
 }
 
 fn board() -> Board {
-    let mut g = Game::new(3, 24, 16, 914_3565, 250, 0);
+    let mut g = Game::new(3, 24, 16, 9_143_567, 250, 0);
     g.game_speed = GameSpeed::Online;
     for pid in 0..3 {
         let pos = g.units[&g.player_unit_ids(pid)[0]].pos;

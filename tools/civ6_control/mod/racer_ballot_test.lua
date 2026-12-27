@@ -138,6 +138,14 @@ check("congress gate leaves the lane gate", CivvisDiploRacer(science), false)
 check("congress gate off without the tag", CivvisCongressRacer({ VictoryLane = "science" }), false)
 check("congress gate is Science only",
     CivvisCongressRacer({ VictoryLane = "culture", ScienceCongressRacer = true }), false)
+for _, lane in ipairs({ "domination", "civvis" }) do
+    check("congress gate on for " .. lane,
+        CivvisCongressRacer({ VictoryLane = lane, OtherCongressRacer = true }), true)
+    check("congress gate off for " .. lane .. " without the tag",
+        CivvisCongressRacer({ VictoryLane = lane, ScienceCongressRacer = true, LaneCongressRacer = true }), false)
+end
+check("congress gate keeps Science to its own tag",
+    CivvisCongressRacer({ VictoryLane = "science", OtherCongressRacer = true }), false)
 check("congress gate off switch", CivvisCongressRacer({ VictoryLane = "science",
     ScienceCongressRacer = true, DiploRacer = false }), false)
 check("congress gate no config", CivvisCongressRacer(nil), false)

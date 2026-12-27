@@ -4,60 +4,88 @@
 -- stands in the generated code itself. These are the rest.
 do
     local floor, abs, huge, sqrt = math.floor, math.abs, math.huge, math.sqrt
-    local W, SIGN, EXACT = 4294967296, 2147483648, 9007199254740992
     for n = 0, 64 do P[n] = 2 ^ n end
+    for n = 0, 3 do W[n] = 256 ^ n end
 
-    -- One byte of each operand at a time, from a table of 65536 answers.
-    -- Keep the natural index x * 256 + y. Only the zero pair lies
-    -- outside Lua's array part, and no lookup has to add one.
-    local band8 = {[0] = 0}
-    for n = 1, 8 do
-        local half, size, wider = 2 ^ (n - 1), 2 ^ n, {}
-        for x = 0, size - 1 do
-            for y = 0, size - 1 do
-                wider[x * size + y] = band8[floor(x / 2) * half + floor(y / 2)] * 2 + (x % 2) * (y % 2)
+    -- O[a * 256 + b] is a AND b for two bytes. The other bit operations follow:
+    -- a OR b is a + b less that, a XOR b is a + b less twice that. Only the
+    -- zero pair lies outside of the table's array part.
+    -- Start with x=0. Setting the next bit of x copies the lower rows
+    -- and adds that bit only in columns where y has it too.
+    for y = 0, 255 do O[y] = 0 end
+    for n = 0, 7 do
+        local bit = 2 ^ n
+        local row = bit * 256
+        for start = 0, row - 1, 2 * bit do
+            for i = start, start + bit - 1 do
+                O[row + i] = O[i]
+                O[row + i + bit] = O[i + bit] + bit
             end
         end
-        band8 = wider
     end
-    local function band(x, y)
+    -- The two halves of an i64 arrive separately. Many upper words are
+    -- zero, equal, or all ones after sign extension. Handle those before
+    -- splitting a full word into four pairs of bytes.
+    function N.band(x, y)
         if x == 0 or y == 0 then return 0 end
-        local a, b = x % 256, y % 256
-        if y == b or x == a then return band8[a * 256 + b] end
-        local c, d = x % 65536, y % 65536
+        if x == y then return x end
+        if y < 256 then return O[x % 256 * 256 + y] end
+        if x < 256 then return O[x * 256 + y % 256] end
+        local a, b, c, d = x % 256, y % 256, x % 65536, y % 65536
         local e, f = x % 16777216, y % 16777216
-        return band8[a * 256 + b] + band8[(c - a) + (d - b) / 256] * 256
-            + band8[(e - c) / 256 + (f - d) / 65536] * 65536
-            + band8[(x - e) / 65536 + (y - f) / 16777216] * 16777216
+        return O[a * 256 + b] + O[c - a + (d - b) / 256] * 256
+            + O[(e - c) / 256 + (f - d) / 65536] * 65536
+            + O[(x - e) / 65536 + (y - f) / 16777216] * 16777216
     end
-    N.band = band
-    -- Common in either half of a wide integer or a sparse mask.
-    function N.bor(a, b)
-        if a == 0 then return b end
-        if b == 0 then return a end
-        return a + b - band(a, b)
+    -- (x OR y) AND 0x80808080. Only the top bit of each byte is
+    -- needed. Keep the full numeric result even outside a branch.
+    function N.byte_high_bits(x, y)
+        local r = 0
+        if x >= 2147483648 or y >= 2147483648 then r = 2147483648 end
+        if x % 16777216 >= 8388608 or y % 16777216 >= 8388608 then r = r + 8388608 end
+        if x % 65536 >= 32768 or y % 65536 >= 32768 then r = r + 32768 end
+        if x % 256 >= 128 or y % 256 >= 128 then r = r + 128 end
+        return r
     end
-    function N.bxor(a, b)
-        if a == 0 then return b end
-        if b == 0 then return a end
-        if a == b then return 0 end
-        return a + b - 2 * band(a, b)
+    function N.bor(x, y)
+        if y == 0 then return x end
+        if x == 0 then return y end
+        if y < 256 then return x + y - O[x % 256 * 256 + y] end
+        if x < 256 then return x + y - O[x * 256 + y % 256] end
+        local a, b, c, d = x % 256, y % 256, x % 65536, y % 65536
+        local e, f = x % 16777216, y % 16777216
+        return x + y - (O[a * 256 + b] + O[c - a + (d - b) / 256] * 256
+            + O[(e - c) / 256 + (f - d) / 65536] * 65536
+            + O[(x - e) / 65536 + (y - f) / 16777216] * 16777216)
+    end
+    function N.bxor(x, y)
+        if x == y then return 0 end
+        if y == 0 then return x end
+        if x == 0 then return y end
+        if y == 4294967295 then return 4294967295 - x end
+        if x < 256 then return x + y - 2 * O[x * 256 + y % 256] end
+        if y < 256 then return x + y - 2 * O[x % 256 * 256 + y] end
+        local a, b, c, d = x % 256, y % 256, x % 65536, y % 65536
+        local e, f = x % 16777216, y % 16777216
+        return x + y - (O[a * 256 + b] + O[c - a + (d - b) / 256] * 256
+            + O[(e - c) / 256 + (f - d) / 65536] * 65536
+            + O[(x - e) / 65536 + (y - f) / 16777216] * 16777216) * 2
     end
 
     -- 32-bit integers
 
-    local function signed(x) if x >= SIGN then return x - W end return x end
+    local function signed(x) if x >= 2147483648 then return x - 4294967296 end return x end
     local function mul(a, b)
         local p = a * b
-        if p < EXACT then return p % W end
+        if p < 9007199254740992 then return p % 4294967296 end
         local l = a % 65536
-        return (l * b + (a - l) * (b % 65536)) % W
+        return (l * b + (a - l) * (b % 65536)) % 4294967296
     end
     N.mul = mul
     function N.shr_s(a, b)
         a = signed(a)
         local k = P[b % 32]
-        return (a - a % k) / k % W
+        return (a - a % k) / k % 4294967296
     end
     function N.rotl(a, b)
         b = b % 32
@@ -66,8 +94,6 @@ do
         return l * P[b] + (a - l) / q
     end
     function N.rotr(a, b) return N.rotl(a, 32 - b % 32) end
-    function N.extend8(x) return x >= 128 and x + 4294967040 or x end
-    function N.extend16(x) return x >= 32768 and x + 4294901760 or x end
     local function nonzero(low, high)
         if low == 0 and (high or 0) == 0 then error("integer divide by zero") end
     end
@@ -81,18 +107,18 @@ do
     end
     function N.div_s(a, b)
         nonzero(b)
-        if a == SIGN and b == W - 1 then error("integer overflow") end
+        if a == 2147483648 and b == 4294967296 - 1 then error("integer overflow") end
         a, b = signed(a), signed(b)
         local x, y = abs(a), abs(b)
         local q = (x - x % y) / y
         if (a < 0) ~= (b < 0) then q = -q end
-        return q % W
+        return q % 4294967296
     end
     function N.rem_s(a, b)
         nonzero(b)
         a = signed(a)
         local r = abs(a) % abs(signed(b))
-        return (a < 0 and -r or r) % W
+        return (a < 0 and -r or r) % 4294967296
     end
 
     local zeros, ones = {[0] = 8}, {[0] = 0}
@@ -106,7 +132,7 @@ do
         if a < 16777216 then n, a = n + 8, a * 256 end
         if a < 268435456 then n, a = n + 4, a * 16 end
         if a < 1073741824 then n, a = n + 2, a * 4 end
-        if a >= SIGN then return n end
+        if a >= 2147483648 then return n end
         return a == 0 and 32 or n + 1
     end
     local function ctz(a)
@@ -129,25 +155,25 @@ do
     local function mul64(al, ah, bl, bh)
         if ah == 0 and bh == 0 then
             local p = al * bl
-            if p < EXACT then
-                local l = p % W
-                return l, (p - l) / W
+            if p < 9007199254740992 then
+                local l = p % 4294967296
+                return l, (p - l) / 4294967296
             end
         end
         -- Three partial products below 2^53 and what they carry.
         local x, y = al % 65536, bl % 65536
         local u, v = (al - x) / 65536, (bl - y) / 65536
         local p = x * y + (x * v + y * u) * 65536
-        local l = p % W
-        local h = u * v + (p - l) / W
+        local l = p % 4294967296
+        local h = u * v + (p - l) / 4294967296
         if ah ~= 0 then h = h + mul(ah, bl) end
         if bh ~= 0 then h = h + mul(al, bh) end
-        return l, h % W
+        return l, h % 4294967296
     end
     N.mul64 = mul64
     function N.shl64(l, h, n)
         n = n % 64
-        if n >= 32 then return 0, l * P[n - 32] % W end
+        if n >= 32 then return 0, l * P[n - 32] % 4294967296 end
         local q = P[32 - n]
         local low = l % q
         return low * P[n], (h % q) * P[n] + (l - low) / q
@@ -167,11 +193,11 @@ do
         local top = signed(h)
         if n >= 32 then
             local q = P[n - 32]
-            return (top - top % q) / q % W, h >= SIGN and W - 1 or 0
+            return (top - top % q) / q % 4294967296, h >= 2147483648 and 4294967296 - 1 or 0
         end
         local q = P[n]
         local low = top % q
-        return (l - l % q) / q + low * P[32 - n], (top - low) / q % W
+        return (l - l % q) / q + low * P[32 - n], (top - low) / q % 4294967296
     end
     local function rotl64(l, h, n)
         n = n % 64
@@ -183,8 +209,8 @@ do
     N.rotl64 = rotl64
     function N.rotr64(l, h, n) return rotl64(l, h, 64 - n % 64) end
     local function neg64(l, h)
-        if l == 0 then return 0, (W - h) % W end
-        return W - l, W - 1 - h
+        if l == 0 then return 0, (4294967296 - h) % 4294967296 end
+        return 4294967296 - l, 4294967296 - 1 - h
     end
     -- Quotient and remainder of unsigned numbers, two words each.
     local function divide(al, ah, bl, bh)
@@ -207,14 +233,14 @@ do
         end
         -- The quotient fits 32 bits, so a double misses it by one at most.
         -- Start below it: one too many could leave the 64 bits.
-        local q = floor((ah * W + al) / (bh * W + bl)) - 1
+        local q = floor((ah * 4294967296 + al) / (bh * 4294967296 + bl)) - 1
         if q < 0 then q = 0 end
         local pl, ph = mul64(q, 0, bl, bh)
         local l, h = al - pl, ah - ph
-        if l < 0 then l, h = l + W, h - 1 end
+        if l < 0 then l, h = l + 4294967296, h - 1 end
         while h > bh or (h == bh and l >= bl) do
             q, l, h = q + 1, l - bl, h - bh
-            if l < 0 then l, h = l + W, h - 1 end
+            if l < 0 then l, h = l + 4294967296, h - 1 end
         end
         return q, 0, l, h
     end
@@ -227,18 +253,18 @@ do
         return l, h
     end
     function N.div_s64(al, ah, bl, bh)
-        local flip = (ah >= SIGN) ~= (bh >= SIGN)
-        if ah >= SIGN then al, ah = neg64(al, ah) end
-        if bh >= SIGN then bl, bh = neg64(bl, bh) end
+        local flip = (ah >= 2147483648) ~= (bh >= 2147483648)
+        if ah >= 2147483648 then al, ah = neg64(al, ah) end
+        if bh >= 2147483648 then bl, bh = neg64(bl, bh) end
         local l, h = divide(al, ah, bl, bh)
         if flip then return neg64(l, h) end
-        if h >= SIGN then error("integer overflow") end
+        if h >= 2147483648 then error("integer overflow") end
         return l, h
     end
     function N.rem_s64(al, ah, bl, bh)
-        local minus = ah >= SIGN
+        local minus = ah >= 2147483648
         if minus then al, ah = neg64(al, ah) end
-        if bh >= SIGN then bl, bh = neg64(bl, bh) end
+        if bh >= 2147483648 then bl, bh = neg64(bl, bh) end
         local _, _, l, h = divide(al, ah, bl, bh)
         if minus then return neg64(l, h) end
         return l, h
@@ -300,15 +326,15 @@ do
     N.f32 = f32
     function N.bits32(x)
         if x ~= x then return 2143289344 end
-        local sign, a = minus(x) and SIGN or 0, abs(x)
+        local sign, a = minus(x) and 2147483648 or 0, abs(x)
         if a >= LIMIT then return sign + 2139095040 end
         if a < 2 ^ -126 then return sign + a * 2 ^ 149 end
         local fraction, e = frexp(a)
         return sign + (e + 125) * 8388608 + fraction * 16777216
     end
     function N.f32_bits(x)
-        local sign = x >= SIGN
-        if sign then x = x - SIGN end
+        local sign = x >= 2147483648
+        if sign then x = x - 2147483648 end
         local m = x % 8388608
         local e = (x - m) / 8388608
         local v
@@ -318,54 +344,52 @@ do
         if sign then return -v end
         return v
     end
-    local M20, M52, TINY = 1048576, 4503599627370496, 2 ^ -1074
+    -- By sign and exponent, for every ordinary number.
     local scale = {}
-    for e = 1, 2046 do scale[e] = 2 ^ (e - 1075) end
+    for e = 1, 2046 do scale[e], scale[e + 2048] = 2 ^ (e - 1075), -2 ^ (e - 1075) end
     function N.f64(l, h)
         if h == 0 and l == 0 then return 0 end
-        local sign = h >= SIGN
-        if sign then h = h - SIGN end
-        local m = h % M20
-        local e = (h - m) / M20
+        local m = h % 1048576
+        local s = scale[(h - m) / 1048576]
+        if s then return (4503599627370496 + m * 4294967296 + l) * s end
         local v
-        if e == 0 then v = (m * W + l) * TINY
-        elseif e == 2047 then v = m == 0 and l == 0 and huge or 0 / 0
-        else v = (M52 + m * W + l) * scale[e] end
-        if sign then return -v end
+        if h % 2147483648 < 1048576 then v = (m * 4294967296 + l) * 2 ^ -1074
+        else v = m == 0 and l == 0 and huge or 0 / 0 end
+        if h >= 2147483648 then return -v end
         return v
     end
     function N.bits64(x)
-        if x == 0 then return 0, 1 / x < 0 and SIGN or 0 end
+        if x == 0 then return 0, 1 / x < 0 and 2147483648 or 0 end
         if x ~= x then return 0, 2146959360 end
         local sign = 0
-        if x < 0 then sign, x = SIGN, -x end
+        if x < 0 then sign, x = 2147483648, -x end
         if x == huge then return 0, sign + 2146435072 end
         if x < 2 ^ -1022 then
-            x = x / TINY
+            x = x / 2 ^ -1074
         else
             local fraction, e = frexp(x)
-            x, sign = fraction * EXACT, sign + (e + 1021) * M20
+            x, sign = fraction * 9007199254740992, sign + (e + 1021) * 1048576
         end
-        local l = x % W
-        return l, sign + (x - l) / W
+        local l = x % 4294967296
+        return l, sign + (x - l) / 4294967296
     end
 
     -- Between integers and floats
 
-    function N.f64_convert_i64_s(l, h) return signed(h) * W + l end
+    function N.f64_convert_i64_s(l, h) return signed(h) * 4294967296 + l end
     -- One rounding only. From 2^53 on, what a double has no room for becomes
     -- a sticky bit far below the last bit of the result.
     local function single(l, h)
         if h >= 2097152 and l % 4096 ~= 0 then l = l - l % 4096 + 2048 end
-        return f32(h * W + l)
+        return f32(h * 4294967296 + l)
     end
     N.f32_convert_i64_u = single
     function N.f32_convert_i64_s(l, h)
-        if h >= SIGN then return -single(neg64(l, h)) end
+        if h >= 2147483648 then return -single(neg64(l, h)) end
         return single(l, h)
     end
     local function converter(wide, sign, sat)
-        local limit = wide and (sign and 2 ^ 63 or 2 ^ 64) or (sign and SIGN or W)
+        local limit = wide and (sign and 2 ^ 63 or 2 ^ 64) or (sign and 2147483648 or 4294967296)
         local least = sign and -limit or 0
         return function(x)
             local n
@@ -378,16 +402,16 @@ do
                     if not sat then error("integer overflow") end
                     if n >= limit then
                         if not wide then return limit - 1 end
-                        return W - 1, sign and SIGN - 1 or W - 1
+                        return 4294967296 - 1, sign and 2147483648 - 1 or 4294967296 - 1
                     end
                     n = least
                 end
             end
-            if not wide then return n % W end
+            if not wide then return n % 4294967296 end
             local a = abs(n)
-            local l = a % W
-            if n < 0 then return neg64(l, (a - l) / W) end
-            return l, (a - l) / W
+            local l = a % 4294967296
+            if n < 0 then return neg64(l, (a - l) / 4294967296) end
+            return l, (a - l) / 4294967296
         end
     end
     for _, size in ipairs({"i32_", "i64_"}) do

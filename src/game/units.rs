@@ -389,6 +389,9 @@ impl Game {
                 }
             }
             self.occ.remove(&self.map.tiles, u.pos, uid);
+            if !self.great_commanders.is_empty() {
+                self.commander_stands_at(uid, None);
+            }
         }
         for aircraft in carried_aircraft {
             self.remove_unit(aircraft);
@@ -447,7 +450,8 @@ impl Game {
     /// for a Cuirassier was a Cuirassier: same strength, same movement, no
     /// unique. This is the missing half.
     ///
-    /// Civilization VI pushes the loser directly away from its attacker and
+    /// Civilization VI pushes a unit that took more damage than it gave
+    /// (`LOC_ABILITY_PUSHBACK_DESCRIPTION`) directly away from its attacker and
     /// damages it further when it cannot go. "Away" is every neighbour strictly
     /// farther from the attacker than the defender's own tile, which on a hex
     /// board is at most three tiles and on a globe is whatever the sphere says.
@@ -528,6 +532,9 @@ impl Game {
             .unwrap();
         self.occ.remove(&self.map.tiles, old, uid);
         self.occ.push(&self.map.tiles, pos, uid);
+        if !self.great_commanders.is_empty() {
+            self.commander_stands_at(uid, Some(pos));
+        }
         self.visit_wonders(uid);
         if !self.visibility_suppressed {
             let sight = self.unit_sight(uid);

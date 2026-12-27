@@ -122,14 +122,11 @@ impl Shop<'_, '_> {
                     && (unit != crate::name!("inquisitor")
                         || buyer.player.counters.get("inquisition").copied() > Some(0))
             }
+            // The city's religion sells them, whoever founded it; in India any religion with
+            // a follower there does.
             FaithOnly::WarriorMonk => {
-                let in_this_city = || {
-                    // `BBG_PLAYER_ALLOW_MONKS_IN_CITY`: the league gives the unit to every
-                    // city of the religion instead of to its founder.
-                    let effect = crate::name!("warrior_monks_in_city");
-                    game.city_religion_belief_effect(self.city, effect) > 0.0
-                };
-                (buyer.has_warrior_monks() || in_this_city()) && has_its_building()
+                let effect = crate::name!("warrior_monks_in_city");
+                game.city_religion_belief_effect(self.city, effect) > 0.0 && has_its_building()
             }
             FaithOnly::Traveller => true,
         }
@@ -269,6 +266,20 @@ impl Shop<'_, '_> {
     /// Every unit the city sells that its owner can pay for, in the ruleset's order, one
     /// size and one currency after another.
     pub(in crate::game::actions) fn add_units(&self, keep: bool, purchases: &mut Vec<Action>) {
+        // The host quotes single units only. Where the city can sell a
+        // Corps, Army, Fleet or Armada we must still interleave them in
+        // ruleset order, even for units whose single price is absent.
+        if let Some(names) = self.host_offers("unit:") {
+            if !self.menu.allows_formations() {
+                let units = &self.buyer.game.rules.units;
+                for (&unit, _) in names.filter_map(|name| units.get_key_value(name)) {
+                    for currency in Currency::ALL {
+                        purchases.extend(self.unit_purchase(unit, 0, currency, keep));
+                    }
+                }
+                return;
+            }
+        }
         for &unit in self.buyer.game.rules.units.keys() {
             let Some(largest) = self.largest_for_sale(unit) else {
                 continue;

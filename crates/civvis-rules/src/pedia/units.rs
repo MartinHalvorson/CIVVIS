@@ -41,6 +41,7 @@ const WORDS: &[(&str, &str)] = &[
     ("pillage_cost", "Pillages for 1 Movement, where others pay 3"),
     ("heal_after_action", "Heals every turn, even one it moved or attacked in"),
     ("attack_after_move", "Can attack on a turn it has moved, as other siege units cannot"),
+    ("extra_attacks", "Can attack {} more time each turn"),
     ("move_after_attack", "Can move after it attacks, with the Movement it has left"),
     ("advanced_coastal_raid", "Can raid the coast from the water, pillaging land beside it, at no cost in Movement"),
     ("needs_two_citizens", "Only a city with 2 or more Population can train it"),
@@ -114,6 +115,22 @@ fn engine_words(id: &str) -> &'static [&'static str] {
             "Once you have Steam Power, it lays railroads for 1 Iron and 1 Coal a tile. That uses no charge",
         ],
         "naturalist" => &["Creates one National Park, and is used up"],
+        "great_general" => &[
+            "Your land units of this person's era and the next have +5 Combat Strength within 2 tiles, and +1 Movement if they start their turn there",
+            "Retiring them uses a charge, and gives what their own page under Great People says",
+            "Goes back to your nearest city if an enemy walks onto their tile",
+        ],
+        "comandante_general" => &[
+            "Only Simón Bolívar has them: one joins on the first turn of every era from the Classical on, ten in all",
+            "Your land units have +5 Combat Strength within 2 tiles, which adds to a Great General's",
+            "Retiring them uses their charge, and gives what the unit's panel says",
+            "Goes back to your nearest city if an enemy walks onto their tile",
+        ],
+        "great_admiral" => &[
+            "Your ships of this person's era and the next have +5 Combat Strength within 2 tiles, and +1 Movement if they start their turn there",
+            "Retiring them uses a charge, and gives what their own page under Great People says",
+            "Goes back to your nearest city if an enemy sails onto their tile",
+        ],
         "archaeologist" => &[
             "Digs up an Artifact at an Antiquity Site or a Shipwreck, for the museum of the city that trained it",
         ],
@@ -161,7 +178,7 @@ fn engine_words(id: &str) -> &'static [&'static str] {
             "+10 Combat Strength against a unit whose own Combat Strength is higher",
             "+5 Combat Strength when it attacks a city or an Encampment",
         ],
-        "hetairoi" => &["+5 Combat Strength when it attacks or defends within 1 tile of a Great General on the map. A simulated game has none there: a General is used the turn it is recruited"],
+        "hetairoi" => &["+5 Combat Strength when it attacks or defends within 1 tile of a Great General"],
         "highlander" => &["+5 Combat Strength when the fight is on Hills or in Woods"],
         "hulche" => &["+5 Combat Strength when it attacks a wounded unit"],
         "huszar" => &["+3 Combat Strength for each alliance you have"],
@@ -407,6 +424,12 @@ pub(super) fn is_barbarian(id: &str) -> bool {
 fn cost(id: &str, spec: &UnitSpec) -> String {
     if is_barbarian(id) {
         return "None: only Barbarians have it".to_string();
+    }
+    if id == "comandante_general" {
+        return "None: one joins with every era".to_string();
+    }
+    if matches!(id, "great_general" | "great_admiral") {
+        return "Great Person points".to_string();
     }
     let faith = spec.class == "religious"
         || matches!(id, "naturalist" | "rock_band" | "warrior_monk" | "nihang");

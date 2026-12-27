@@ -1,6 +1,6 @@
 //! Food becoming citizens, shared by turn processing and housing forecasts.
 
-use super::{Game, Yields};
+use super::{Game, Item, Yields};
 
 impl Game {
     /// Citizen assignment and growth both read Housing and Amenities. Keep
@@ -19,8 +19,41 @@ impl Game {
         (yields, surplus)
     }
 
-    /// Bank Food once at the population that actually consumes it. A city
-    /// can gain at most one citizen and keeps any fractional overflow.
+    /// What a city banks on the turn it finishes `item`, if that can change it: a Granary
+    /// feeds and houses its city at once, as 785 of 841 logged ones did. `food` is what
+    /// the citizens brought in before. They look for other work only once the city has
+    /// grown, so a new specialist's place takes nobody from a Farm yet.
+    pub(super) fn surplus_with_the_new(
+        &self,
+        pid: usize,
+        cid: u32,
+        item: &Item,
+        food: f64,
+    ) -> Option<f64> {
+        let feeds = match item {
+            Item::Building { building } => {
+                let spec = &self.rules.buildings[building];
+                spec.yields.food != 0.0 || spec.effects.keys().any(|key| key.contains("food"))
+            }
+            Item::Wonder { .. } => true,
+            Item::District { .. } | Item::Repair { .. } => false,
+            _ => return None,
+        };
+        let _memo = self.query_memo();
+        let city = &self.cities[&cid];
+        let food = if feeds {
+            self.city_yields(cid).food
+        } else {
+            food
+        };
+        let (housing, amenities) = (self.city_housing(city), self.city_amenity_surplus(city));
+        Some(self.city_growth_surplus(pid, cid, food, housing, amenities))
+    }
+
+    /// Bank Food once at the population that actually consumes it: a turn's
+    /// surplus, or what a Builder harvested. A city can gain at most one citizen
+    /// and keeps the rest, up to 1 less than the next one needs (`2e8118` in the
+    /// shipped library).
     ///
     /// A city that cannot feed itself loses a citizen, and what is left of its
     /// bank. It then stands one deficit short of growing back, which is why
@@ -32,6 +65,11 @@ impl Game {
         if city.food >= need {
             city.food -= need;
             self.increase_city_population(cid, 1);
+            let next = self.growth_cost(self.cities[&cid].pop);
+            let city = self.cities.get_mut(&cid).unwrap();
+            if city.food > next {
+                city.food = next - 1.0;
+            }
         } else if city.food < 0.0 {
             let left = city.pop - 1;
             if left > 0 {
@@ -79,14 +117,6 @@ impl Game {
         }
         let city = &self.cities[&cid];
         let mut surplus = food - 2.0 * city.pop as f64;
-        // An occupied city does not grow: Civ VI multiplies a positive surplus
-        // by `CITY_GROWTH_OCCUPATION_MULTIPLIER`, which is 0.0, and the city
-        // panel reads "Occupied: no growth" (`CityPanelOverview_Expansion1`).
-        // A deficit still starves it. Peace or the former owner's elimination
-        // ends the occupation.
-        if surplus > 0.0 && city.occupied_from.is_some() {
-            return 0.0;
-        }
         if surplus > 0.0 {
             let headroom = housing - city.pop as f64;
             let hf = Self::housing_growth_mult(headroom);

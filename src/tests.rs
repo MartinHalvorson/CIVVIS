@@ -5,6 +5,8 @@ use crate::name::Name;
 use crate::rules::Rules;
 use std::collections::BTreeSet;
 
+mod odd_orders;
+
 fn options(difficulty: &str, speed: &str, human_seats: &[usize]) -> GameOptions {
     GameOptions {
         difficulty: difficulty.to_string(),
@@ -2256,11 +2258,13 @@ fn great_people() {
     g.players[0]
         .gpp
         .insert("scientist".to_string(), hypatia_cost - 1.0);
-    let boosts_before = g.players[0].boosted_techs.clone();
+    let mut boosts = g.players[0].boosted_techs.clone();
     let science_before = g.city_yields(cid).science;
     round(&mut g);
     assert_eq!(g.players[0].gp_claimed.get("scientist"), Some(&1));
-    assert_eq!(g.players[0].boosted_techs, boosts_before);
+    // Any Great Scientist boosts Education, and hers brings no other.
+    boosts.insert(crate::name!("education"));
+    assert_eq!(g.players[0].boosted_techs, boosts);
     assert!((g.city_yields(cid).science - science_before - 1.0).abs() < 1e-9);
     // The global market advances to the next named Scientist rather than
     // fabricating a generic doubled threshold, at the next Scientist's own
@@ -2639,7 +2643,7 @@ fn leaders_present_and_uniques_gated() {
 
 #[test]
 fn domination_victory() {
-    let mut g = Game::new_full(2, 20, 14, 5, 300, 0, false);
+    let mut g = Game::new_full(2, 20, 14, 6, 300, 0, false);
     g.record_contact(0, 1);
     g.apply(0, &Action::DeclareWar { player: 1 }).unwrap();
     // eliminate player 1 in open combat: seize their last settler

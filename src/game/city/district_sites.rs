@@ -2153,7 +2153,9 @@ impl Game {
     ) -> f64 {
         let names = DistrictSiteNames::get();
         let spec = &self.rules.districts[district];
-        if !spec.specialty || district == names.preserve || district == names.thanh {
+        // The Thanh is discounted like any other, though it is no specialty district and
+        // stays out of the average.
+        if district != names.thanh && (!spec.specialty || district == names.preserve) {
             return 0.0;
         }
         let family = self.district_family(district);

@@ -49,6 +49,26 @@ fn growth_charges_the_whole_threshold_and_keeps_fractional_food() {
     }
 }
 
+/// What is left when a city has grown is cut to 1 less than the next citizen needs,
+/// if it was more.
+#[test]
+fn a_large_harvest_grows_a_city_once_and_leaves_it_one_short() {
+    let (mut g, cid) = board();
+    let (need, next) = (g.growth_cost(3), g.growth_cost(4));
+    for (over, stored) in [
+        (next - 2.0, next - 2.0),
+        (next, next),
+        (next + 0.5, next - 1.0),
+        (500.0, next - 1.0),
+    ] {
+        let city = g.cities.get_mut(&cid).unwrap();
+        (city.pop, city.food) = (3, 1.0);
+        g.bank_city_food(cid, need - 1.0 + over);
+        let city = &g.cities[&cid];
+        assert_eq!((city.pop, city.food), (4, stored), "{over} left over");
+    }
+}
+
 /// Population, Food stored, the deficit and what the next turn showed: five of
 /// 852 logged cities that starved, one of 40 that ended a turn on nothing, and a
 /// lone citizen, who stays.
@@ -163,4 +183,40 @@ fn unrest_still_pays_surplus_logistics() {
     assert_eq!(g.city_growth_surplus(0, cid, 12.0, 4.0, -5), 0.1875);
     g.players[0].pantheon = Some("fertility_rites".to_string());
     assert_eq!(g.city_growth_surplus(0, cid, 9.0, 6.0, -1), 294.0 / 256.0);
+}
+
+/// The build comes before the growth: the new Housing and Food feed the city on the turn
+/// they are there, and a building that brings neither changes nothing.
+#[test]
+fn a_granary_feeds_its_city_on_the_turn_it_is_finished() {
+    let banked = |building: Option<&str>| {
+        let (mut g, cid) = board();
+        if let Some(name) = building {
+            let item = Item::Building {
+                building: crate::name::Name::new(name),
+            };
+            let cost = g.item_cost_for_city(0, cid, &item);
+            let city = g.cities.get_mut(&cid).unwrap();
+            city.queue = vec![item];
+            city.production = cost;
+        }
+        // One place left, at which a city grows at half its rate.
+        let people = g.city_housing(&g.cities[&cid]).floor() as i32 - 1;
+        let city = g.cities.get_mut(&cid).unwrap();
+        (city.pop, city.food) = (people, 0.0);
+        g.board_written();
+        g.process_city(0, cid);
+        let done = building.is_some_and(|name| {
+            let name = crate::name::Name::new(name);
+            g.cities[&cid].buildings.contains(&name)
+        });
+        assert_eq!(done, building.is_some());
+        assert_eq!(g.cities[&cid].pop, people);
+        (g.cities[&cid].food, g.city_turn_yields(0, cid).1)
+    };
+    let (plain, _) = banked(None);
+    let (fed, after) = banked(Some("granary"));
+    assert!(plain > 0.0 && fed > plain);
+    assert_eq!(fed, after);
+    assert_eq!(banked(Some("monument")).0, plain);
 }

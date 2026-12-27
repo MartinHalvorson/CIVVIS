@@ -124,7 +124,7 @@ required-features = ["developer-tools"]
 
 [features]
 # The in-game decision worker starts with an undisclosed map.
-embedded-orders = []
+embedded-orders = ["civvis-foundation/embedded-orders", "civvis-world/embedded-orders"]
 # Opt-in analysis and diagnostic executables under `src/bin/`.
 developer-tools = []
 # Only the downloadable simulator needs to pack the viewer it serves from disk.
@@ -222,3 +222,12 @@ debug-assertions = true
 # target directory; a shared one reuses stale sibling binaries and passes
 # suites the code cannot pass.
 incremental = true
+
+# For playing test games on your own machine: `ci` without the debug
+# assertions, which are for the tests of the gate and cost a whole Deity game
+# a tenth of its time (docs/SIMULATOR_PERFORMANCE.md, 2026-12-26). It plays
+# the same games and builds as quickly. Never build what the gate tests, or
+# the proof that a change plays the same games, with it.
+[profile.games]
+inherits = "ci"
+debug-assertions = false

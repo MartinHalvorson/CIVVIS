@@ -2073,7 +2073,7 @@ impl AdvancedAi {
             else {
                 continue;
             };
-            let Some(forecast) = self.assault_forecast(g, pid, cid, force) else {
+            let Some(forecast) = self.assault_capture_curve(g, pid, cid, force) else {
                 continue;
             };
             let city = &g.cities[&cid];
@@ -3049,7 +3049,7 @@ impl AdvancedAi {
             // arrived), before the force is spent on it.
             if rush && g.turn > declared && window.rush_hopeless_turn != Some(g.turn) {
                 window.rush_hopeless_turn = Some(g.turn);
-                if let Some(forecast) = self.assault_forecast(g, pid, target.city, &force) {
+                if let Some(forecast) = self.assault_capture_curve(g, pid, target.city, &force) {
                     let p = forecast.p();
                     // A low reading while most of the force is still on the
                     // march is about the march, not the city.

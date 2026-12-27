@@ -608,6 +608,11 @@ class Table:
                     db.executemany("INSERT INTO solo_plans VALUES (?, ?, ?)",
                                    [(load_id, seat, AGENT_FOR_GOAL[goal])
                                     for seat, goal in plans.items() if goal in RACES.values()])
+        # Finish selecting and saving the roster before switching workers.
+        # The same goals now take the live lists, including their per-lane rules.
+        if agents and event.get("live_rules") is True:
+            agents = {}
+            self.log(f"CIVVIS experimental tactics by seat {plans}")
         self.brains = hotseat.Brains(self.run_dir, self.tag, seats, self.orders_db, self.binary,
                                      goals, self.log, [] if agents else self.genes, 0.01, wake_stdin=True,
                                      prewarm=True, explain=False)

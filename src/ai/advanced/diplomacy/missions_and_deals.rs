@@ -125,7 +125,9 @@ impl AdvancedAi {
         // `coalition_before_war_2`: an alliance with a neighbour of the war
         // desk's target, ahead of the stock cadence. See
         // `advanced/coalition.rs`.
-        if !site_passage_bought {
+        self.alliance_asks_answered(g, pid);
+        let lane_asks = !site_passage_bought && self.lane_alliances_reach(g);
+        if lane_asks {
             self.coalition_alliance_step(g, pid);
         }
         // `military-alliance-shield-2`: a Military Alliance with the empire
@@ -139,7 +141,7 @@ impl AdvancedAi {
         // `research-alliance-first` runs inside `propose_strategic_alliance`:
         // the kind, the cadence, the ranking's science term and the partner
         // bar. See `advanced/research_alliance.rs`.
-        if !shield_asked && !site_passage_bought {
+        if !shield_asked && lane_asks {
             self.propose_strategic_alliance(g, pid, plan, denied);
         }
     }

@@ -129,10 +129,11 @@ end
 
 -- The Settlers of a rival that is behind go by the measured chances (`peril` in Crew.lua): they walk beside a soldier, and in
 -- danger they go to safety. In 96 test games on Prince that brought half a city more to each rival by turn 100. In 96 on
--- Deity it brought none and cost half a technology, so there a Settler only keeps away from every enemy in sight.
+-- Deity it brought none and cost half a technology, so there a Settler only keeps away from every enemy in sight, until
+-- a person's soldiers come within four tiles of one.
 local led = {}
 local function risk(player, plot, guarded)
-    if led[player:GetID()] then return peril(player, plot, guarded) end
+    if led[player:GetID()] then return (peril(player, plot, guarded, true)) end
     return dangerous(player, plot) and 0.5 or 0
 end
 
@@ -263,9 +264,11 @@ local function joins(soldier, index, turns)
     return steps
 end
 
--- The tiles the Settler enters now: along its way to the last one where it may stand, else to a free tile nearer to its goal.
--- Alone it stands only where no known enemy is within two tiles, beside a fit soldier also where one is next to it.
-local function stepsNow(player, unit, goal, busy, guard)
+-- The tiles the Settler enters now, and the turns of its whole way: along that way to the last tile where it may stand, else to a
+-- free tile nearer to its goal. Alone it stands only where no known enemy is within two tiles, beside a fit soldier also where
+-- one is next to it. `shut`: the tile that it was to enter a turn ago and did not. If one of its own people still stands there,
+-- it steps aside.
+local function stepsNow(player, unit, goal, busy, guard, shut)
     local id, reach, with, route = player:GetID(), {}, {}, UnitManager.GetMoveToPathEx(unit, goal)
     local afloat = Map.GetPlot(unit:GetX(), unit:GetY()):IsWater()
     for _, index in ipairs(UnitManager.GetReachableMovement(unit) or {}) do reach[index] = true end
@@ -274,23 +277,41 @@ local function stepsNow(player, unit, goal, busy, guard)
         local plot = reach[index] and not busy[index] and Map.GetPlotByIndex(index)
         return plot and not occupied(id, plot) and risk(player, plot, with[index]) < 0.14
     end
-    local plots, steps, last = route and route.plots or {}, {}, 0
-    for i = 2, math.min(#plots, 6) do
+    local plots, turns, steps, last = route and route.plots or {}, route and route.turns or {}, {}, 0
+    turns = tonumber(turns[#turns])
+    local aside = shut and plots[2] == shut and occupied(id, Map.GetPlotByIndex(shut))
+    for i = 2, aside and 0 or math.min(#plots, 6) do
         steps[i - 1] = plots[i]
         if open(plots[i]) then last = i - 1 end
     end
     for i = #steps, last + 1, -1 do steps[i] = nil end
-    if last > 0 then return steps end
-    local to = Map.GetPlotByIndex(goal)
-    local far, best = Map.GetPlotDistance(unit:GetX(), unit:GetY(), to:GetX(), to:GetY()), nil
+    if last > 0 then return steps, turns end
+    local to, x, y = Map.GetPlotByIndex(goal), unit:GetX(), unit:GetY()
+    local far, best = Map.GetPlotDistance(x, y, to:GetX(), to:GetY()) + (aside and 1 or 0), nil
     for index in pairs(reach) do
         local plot = Map.GetPlotByIndex(index)
         local rest = Map.GetPlotDistance(plot:GetX(), plot:GetY(), to:GetX(), to:GetY())
-        if (rest < far or best and rest == far and index < best) and (afloat or not plot:IsWater()) and open(index) then far, best = rest, index end
+        if (rest < far or best and rest == far and index < best) and (afloat or not plot:IsWater())
+            and (not aside or Map.GetPlotDistance(x, y, plot:GetX(), plot:GetY()) == 1) and open(index) then far, best = rest, index end
     end
+    if aside then return best and {best} or nil, turns end
     route = best and UnitManager.GetMoveToPathEx(unit, best)
     for i = 2, #(route and route.plots or {}) do steps[i - 1] = route.plots[i] end
-    return steps[1] and steps or nil
+    return steps[1] and steps or nil, turns
+end
+
+-- Whether somebody else's unit that the rival sees stands within two tiles.
+local function company(player, plot)
+    local id, sight = player:GetID(), PlayersVisibility[player:GetID()]
+    for dx = -2, 2 do
+        for dy = -2, 2 do
+            local at = Map.GetPlotXYWithRangeCheck(plot:GetX(), plot:GetY(), dx, dy, 2)
+            for _, unit in ipairs(at and sight:IsVisible(at:GetX(), at:GetY()) and Units.GetUnitsInPlotLayerID(at:GetX(), at:GetY(), MapLayers.ANY) or {}) do
+                if unit:GetOwner() ~= id and sight:IsUnitVisible(unit) then return true end
+            end
+        end
+    end
+    return false
 end
 
 -- `denied`: the places where the game refused a city last turn, say beside one that the rival has not seen.
@@ -310,6 +331,7 @@ function settleOrders(id, denied)
         if GameInfo.Units[unit:GetType()].FoundCity and Map.GetPlot(unit:GetX(), unit:GetY()) then free[#free+1] = unit end
     end
     if #free == 0 then return orders end
+    for _, unit in ipairs(free) do led[id] = led[id] or select(2, peril(player, Map.GetPlot(unit:GetX(), unit:GetY()))) end
     cities = knownCities(player)
     local soldiers = led[id] and freeSoldiers(player) or {}
     table.sort(free, function(a, b)
@@ -317,14 +339,21 @@ function settleOrders(id, denied)
         if x ~= y then return x < y end
         return a:GetID() < b:GetID()
     end)
+    -- Whoever is on the way to a place that is still free keeps it, and one that needs another looks past all of those.
+    local settled = {}
+    for _, unit in ipairs(free) do
+        local goal = held[unit:GetID()]
+        if goal and canSettle(player, Map.GetPlotByIndex(goal), cities, now) then now[unit:GetID()] = goal end
+    end
     for _, unit in ipairs(free) do
         local uid, here = unit:GetID(), Map.GetPlot(unit:GetX(), unit:GetY()):GetIndex()
-        local goal, guard = held[uid], nil
+        local goal, guard = now[uid], nil
+        now[uid] = nil
+        if goal and not canSettle(player, Map.GetPlotByIndex(goal), cities, settled) then goal = nil end
         for _, one in ipairs(soldiers) do
             if one.index == here and not one.taken and (not guard or one.fit and not guard.fit or one.id == before[uid] and one.fit == guard.fit) then guard = one end
         end
         local fit = guard and guard.fit
-        if goal and not canSettle(player, Map.GetPlotByIndex(goal), cities, now) then goal = nil end
         -- The way has been closed for three turns: another place, and neither this one nor those beside it again for a while.
         if goal and (stuck[id][uid] or 0) >= 3 then
             local shun, old = shunned[id][uid] or {}, Map.GetPlotByIndex(goal)
@@ -343,27 +372,38 @@ function settleOrders(id, denied)
         end
         local place = Map.GetPlotByIndex(here)
         local danger = risk(player, place) >= 0.13
-        local steps = goal and here ~= goal and stepsNow(player, unit, goal, busy, guard) or {}
+        -- What it knows of the way to this goal: the tiles where it stood, the turns that were left, and the step it was to take.
+        -- `shut`: it still stands where it stood then, for somebody was in its way.
+        local trail, steps, left = trails[id][uid], nil, nil
+        if not trail or trail.goal ~= goal then trail = {goal = goal} end
+        local shut = trail.from == here and trail.first
+        if goal and here ~= goal then steps, left = stepsNow(player, unit, goal, busy, guard, shut) end
+        steps = steps or {}
+        -- The way has become longer and somebody else is close by: he stands on it, and mostly he moves on. So the Settler waits a turn
+        -- for him before it goes around.
+        local pause = steps[1] and not danger and trail.left and left and left > trail.left and trail.waited ~= turn - 1
+            and company(player, place)
+        if pause then steps, trail.waited = {}, turn else trail.left = left or trail.left end
         -- With the way closed, or an enemy near, a good place right here is better than the one it was sent to.
-        if led[id] and (danger or not steps[1]) and here ~= goal and canSettle(player, place, cities, now) then
+        if led[id] and (danger or not steps[1]) and not pause and here ~= goal and canSettle(player, place, cities, settled) then
             local worth = placeWorth(player, place, cities, {})
             if worth and worth >= 10 and (not goal or worth >= 0.6 * (placeWorth(player, Map.GetPlotByIndex(goal), cities, {}) or 0)) then goal, steps = here, {} end
         end
         if goal or led[id] and danger then
-            now[uid] = goal
+            now[uid], settled[uid] = goal, goal
             local moves = goal and (steps[1] or here == goal)
             -- The tiles where it has stood on its way there. Back on one of them it is no nearer: around an enemy that stays beside
             -- the way it would go to and fro for good.
-            local trail = trails[id][uid]
-            if not trail or trail.goal ~= goal then trail = {goal = goal} end
+            if trail.goal ~= goal then trail = {goal = goal} end
             trail[here], trails[id][uid] = true, trail
             -- With the way closed it waits where it is, or gets out of the enemy's reach, and its soldier with it.
-            if moves then stuck[id][uid] = steps[1] and trail[steps[#steps]] and (stuck[id][uid] or 0) + 1 or 0
+            if moves then stuck[id][uid] = steps[1] and (shut or trail[steps[#steps]]) and (stuck[id][uid] or 0) + 1 or 0
             else
                 stuck[id][uid] = goal and (stuck[id][uid] or 0) + 1 or 0
-                steps = led[id] and danger and refuge(player, unit, busy, goal) or {}
+                steps = led[id] and danger and refuge(player, unit, busy, goal, true) or {}
             end
             if steps[1] then busy[steps[#steps]] = true end
+            if steps[1] or trail.from ~= here then trail.from, trail.first = here, steps[1] end
             local job, to = {unit = uid, steps = steps, goal = goal or here, wait = not moves, lost = not goal}, steps[#steps] or here
             if guard then job.guard, job.way = guard.id, steps
             elseif to ~= goal then

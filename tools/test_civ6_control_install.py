@@ -15,7 +15,7 @@ from unittest.mock import Mock, call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from civ6_control import install  # noqa: E402
+from civ6_control import install, solo  # noqa: E402
 
 
 class InstalledScriptSizeTest(unittest.TestCase):
@@ -28,7 +28,8 @@ class InstalledScriptSizeTest(unittest.TestCase):
     def test_every_installed_script_keeps_sixteen_kib_of_headroom(self) -> None:
         for name in install.SCRIPTS:
             source = (install.MOD_SOURCE / name).read_text()
-            size = len(install.installed_lua(source).encode("utf-8")) + self.PRELUDE_ALLOWANCE
+            body = install.agent_body() if name == "CivvisControlAgent.lua" else install.installed_lua(source)
+            size = len(body.encode("utf-8")) + self.PRELUDE_ALLOWANCE
             self.assertLess(size, install.LUA_SIZE_KNOWN_GOOD - self.HEADROOM,
                             f"{name} installs at ~{size} bytes")
 
@@ -42,6 +43,39 @@ class InstalledScriptSizeTest(unittest.TestCase):
     def test_only_indentation_is_removed_from_code_lines(self) -> None:
         source = '\tif ok then\r\n  \tprint("  a\tb")  -- keep\r\n\t  -- drop\r\n  end'
         self.assertEqual(install.installed_lua(source), 'if ok then\r\nprint("  a\tb")  -- keep\r\nend')
+
+    def test_compact_script_keeps_literals_comments_and_token_boundaries(self) -> None:
+        line = r'''local x, y = "a \" = , ; b", 'c \' ; , = ' ; return x - -y, 1 .. x -- a = b'''
+        want = r'''local x,y="a \" = , ; b",'c \' ; , = ';return x - -y,1 .. x -- a = b'''
+        self.assertEqual(install.installed_lua("\t" + line + "\r\n", compact=True), want + "\r\n")
+        for value in ("[=[a = b]=]", '"x\\\n  y, z"', '"x\\z\n  y, z"'):
+            source = "local text = " + value
+            self.assertEqual(install.installed_lua(source, compact=True), source)
+
+    def test_single_player_body_leaves_room_for_crlf(self) -> None:
+        self.assertEqual(install.agent_body(), solo.body())
+        self.assertLess(len(solo.body().replace("\n", "\r\n").encode("utf-8")) + self.PRELUDE_ALLOWANCE,
+                        install.LUA_SIZE_KNOWN_GOOD - self.HEADROOM)
+
+    def test_script_on_disk_has_the_exact_bytes_checked_for_size(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "seat.lua"
+            script = 'local seat = "São Paulo"\nreturn seat\n'
+            install._write_script(path, script)
+            self.assertEqual(path.read_bytes(), script.encode("utf-8"))
+
+    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    def test_single_player_body_compiles_identically(self) -> None:
+        import subprocess
+
+        def compile_body(text):
+            return subprocess.check_output(
+                ["lua5.1", "-e", 'io.write(string.dump(assert(loadstring(io.read("*a"),"@CivvisSoloBody.lua"))))'],
+                input=text.encode("utf-8"))
+
+        source = (install.MOD_SOURCE / "CivvisControlAgent.lua").read_text(encoding="utf-8")
+        self.assertTrue(compile_body(solo.body()) == compile_body(install.installed_lua(source)),
+                        "compacting the Single Player body changed Lua instructions or line information")
 
     def test_a_separator_inside_a_string_does_not_start_a_lua_line(self) -> None:
         source = '\tlocal label = "first\u2028  second\f-- third"\n'
@@ -68,7 +102,7 @@ class InstalledScriptSizeTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             mod = Path(tmp) / "mod"
             mod.mkdir()
-            big = "local x = 1\n" * (install.LUA_SIZE_KNOWN_GOOD // 12 + 10)
+            big = 'local x="' + "a" * install.LUA_SIZE_KNOWN_GOOD + '"\n'
             (mod / "CivvisControlAgent.lua").write_text(big)
             with patch.object(install, "MOD_SOURCE", mod), \
                     patch.object(install, "check_syntax", return_value=None):
@@ -2847,7 +2881,10 @@ class SwapVerbIsWiredTest(unittest.TestCase):
         self.assertIn("params[UnitOperationTypes.PARAM_X] = x;", block)
         self.assertIn("params[UnitOperationTypes.PARAM_Y] = y;", block)
         self.assertIn("refuseWarStarter", block)
-        self.assertIn("canOperate(unit, hash, params)", block)
+        self.assertIn("if not operate(unit, hash, params) then return false", block)
+        operate = source.split("local function operate(unit, hash, params)", 1)[1].split("\nend\n", 1)[0]
+        self.assertLess(operate.index("if not canOperate(unit, hash, params) then return false"),
+                        operate.index("UnitManager.RequestOperation(unit, hash, params)"))
 
     def test_a_carrier_launch_names_the_weapon_and_the_war_it_would_start(self) -> None:
         """`Base/Assets/UI/WorldInput.lua:2143` and `:2162-2168`."""
@@ -2918,7 +2955,8 @@ class SwapVerbIsWiredTest(unittest.TestCase):
         source = self._agent_source()
         expect = source.split("CivvisQueue.expectFor = function(row)", 1)[1]
         expect = expect.split("end;", 1)[0]
-        self.assertIn('(verb == "MOVE_TO" or verb == "SWAP" or verb == "REBASE")', expect)
+        for verb in ("MOVE_TO", "SWAP", "REBASE", "PARADROP", "MOVE_JUMP"):
+            self.assertIn(f'verb == "{verb}"', expect)
 
     def test_the_branch_costs_no_main_chunk_local(self) -> None:
         """See `AgentChunkLocalLimitTest`: the file has no slots to spend."""

@@ -389,8 +389,9 @@ fn luxuries_go_where_the_recorded_games_sent_them() {
     }
 }
 
-#[test]
-fn a_great_persons_amenity_moves_the_luxuries_on() {
+/// Five cities of 9 citizens, and silk in the first one's center: one luxury,
+/// which four of them have.
+fn five_cities_and_one_silk() -> (Game, Vec<u32>) {
     let mut game = Game::new_full(1, 40, 24, 91_332_501, 250, 0, false);
     let settler = game
         .player_unit_ids(0)
@@ -416,6 +417,12 @@ fn a_great_persons_amenity_moves_the_luxuries_on() {
     }
     game.map.tiles.get_mut(&start).unwrap().resource = Some(crate::name!("silk"));
     game.board_written();
+    (game, cities)
+}
+
+#[test]
+fn a_great_persons_amenity_moves_the_luxuries_on() {
+    let (mut game, cities) = five_cities_and_one_silk();
     // One Luxury reaches four of the five cities. The Palace leaves the
     // capital the least in need, so the other four have it.
     let first = game.luxury_amenity_allocations_uncached(0);
@@ -427,6 +434,40 @@ fn a_great_persons_amenity_moves_the_luxuries_on() {
     let then = game.luxury_amenity_allocations_uncached(0);
     assert_eq!(then[&served], 0, "it needs the silk least now");
     assert_eq!(then[&cities[0]], 1);
+}
+
+/// The game deals the luxuries first and adds the Grand Bazaar's after.
+#[test]
+fn a_grand_bazaars_amenities_leave_its_city_as_needy_as_before() {
+    let (mut game, cities) = five_cities_and_one_silk();
+    let city = cities[1];
+    let first = game.luxury_amenity_allocations_uncached(0);
+    assert_eq!((first[&city], first[&cities[0]]), (1, 0));
+    install_test_district(&mut game, city, "commercial_hub");
+    let center = game.cities[&city].pos;
+    let land = game.nbrs(center).into_iter().find(|at| {
+        let tile = &game.map.tiles[at];
+        tile.owner_city == Some(city) && tile.district.is_none()
+    });
+    let buildings = [crate::name!("market"), crate::name!("grand_bazaar")];
+    let home = game.cities.get_mut(&city).unwrap();
+    home.buildings.extend(buildings);
+    let tile = game.map.tiles.get_mut(&land.unwrap()).unwrap();
+    tile.resource = Some(crate::name!("silk"));
+    tile.improvement = Some(crate::name!("plantation"));
+    game.board_written();
+    let home = &game.cities[&city];
+    assert_eq!(game.amenities_of_a_bazaar(home), 1);
+    let before = game.city_local_amenities(home) + first[&city];
+    let then = game.luxury_amenity_allocations_uncached(0);
+    assert_eq!(then, first, "the silk still goes where it went");
+    assert_eq!(game.city_amenities(home), before);
+
+    // Pillaged, it pays nothing.
+    let home = game.cities.get_mut(&city).unwrap();
+    home.pillaged_buildings.insert(crate::name!("grand_bazaar"));
+    game.board_written();
+    assert_eq!(game.amenities_of_a_bazaar(&game.cities[&city]), 0);
 }
 
 #[test]

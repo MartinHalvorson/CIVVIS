@@ -6,10 +6,12 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 TOOLS = Path(__file__).resolve().parent
 if str(TOOLS) not in sys.path:
@@ -175,6 +177,9 @@ class TestProfilesAndCliArgs(unittest.TestCase):
         self.assertEqual(even[: len(shared)], shared)
         self.assertEqual(shared[shared.index("--rival-peace-rate") + 1], "65")
         self.assertIn("--rival-statue", whole.gene_screen_args)
+        self.assertIn("--assigned-lanes-stay", whole.gene_screen_args, "the seat plays as a live seat")
+        self.assertNotIn("--assigned-lanes-stay", shared)
+        self.assertEqual(shared[shared.index("--rival-victory-pace") + 1], "700")
         self.assertNotIn("diplomatic", even[even.index("--victories") + 1])
         self.assertEqual(even[even.index("--seat-cheat-level") + 1], "2")
 
@@ -214,6 +219,42 @@ class TestProfilesAndCliArgs(unittest.TestCase):
         self.assertIn("rhai-5-live-whole", dgs.short_field_warning(short, 250) or "")
         self.assertIsNone(dgs.short_field_warning(whole, None))
         self.assertIsNone(dgs.short_field_warning(whole, 250))
+
+
+class TestTheBuildThatPlaysTestGames(unittest.TestCase):
+    ROOT = Path(__file__).resolve().parents[1]
+
+    def profile(self, name):
+        manifest = (self.ROOT / "Cargo.toml").read_text(encoding="utf-8")
+        body = manifest.split(f"\n[profile.{name}]\n", 1)[1].split("\n[", 1)[0]
+        lines = [line.split(" = ") for line in body.splitlines() if " = " in line and line[0] != "#"]
+        return dict(lines)
+
+    def test_it_is_the_gates_build_without_the_debug_assertions(self):
+        """And nothing else apart, or it is no longer known to play the same
+        games; and the gate's own keeps them."""
+        self.assertEqual(self.profile("games"), {"inherits": '"ci"', "debug-assertions": "false"})
+        self.assertEqual(self.profile("ci")["debug-assertions"], "true")
+
+    def test_nothing_the_gate_runs_is_built_with_it(self):
+        for workflow in (self.ROOT / ".github" / "workflows").glob("*.yml"):
+            with self.subTest(workflow=workflow.name):
+                self.assertNotRegex(workflow.read_text(encoding="utf-8"), r"profile[ =]games")
+
+    def test_the_newest_build_plays_whichever_profile_made_it(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "tree"
+            env = {k: v for k, v in os.environ.items() if k != "CIVVIS_GENE_SCREEN_BIN"}
+            with mock.patch.object(dgs, "ROOT", root), mock.patch.dict(os.environ, env, clear=True):
+                with self.assertRaisesRegex(FileNotFoundError, "--profile games "):
+                    dgs.discover_gene_screen_binary()
+                for age, profile in enumerate(("release", "ci", "games", "release")):
+                    program = root / "target" / profile / "gene_screen"
+                    program.parent.mkdir(parents=True, exist_ok=True)
+                    program.write_text("")
+                    program.chmod(0o755)
+                    os.utime(program, (1000 + age, 1000 + age))
+                    self.assertEqual(dgs.discover_gene_screen_binary(), program)
 
 
 class TestVersionFamiliesAndGenomes(unittest.TestCase):

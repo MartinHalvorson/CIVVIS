@@ -31,8 +31,8 @@ definitions and flags.
 | Profile | Board & Opponents | Key `gene_screen` Flags | Primary Graded Metrics |
 |---|---|---|---|
 | `rhai-5-live` | Deity 6P Continents (74×46, 9 CS, Online, 120 turns) vs 5 RHAI v5.222 live-combat chairs | `--difficulty deity --rivals firaxis-faithful --handicap rivals --rival-chairs 5 --rival-host-tactics --rival-mod rhai-5-live --rival-war-pace 560 --rival-luxury-sales 60 --rival-live-yields --rival-peace-rate 65 --turns 120 --trace` | `alive_t80_pp`, `alive_t100_pp`, `cities_lost_100`, `score_ratio`, `win_pp` |
-| `rhai-5-live-whole` | The same board and rivals over whole games (250 turns, every victory open) | the flags of `rhai-5-live` with `--rival-victory-pace 480 --rival-statue 100:89-116 --turns 250 --trace` | `win_pp`, `alive_t100_pp`, `cities_lost_100`, `score_ratio` |
-| `rhai-5-live-science` | The same whole games with the Diplomatic victory off and our seat aiming for Science on Emperor's bonuses | the flags of `rhai-5-live-whole` without `--rival-statue`, with `--victories science,culture,religious,domination,score --target-mix science --seat-cheat-level 2` | `win_pp`, `turn_margin`, `score_ratio`, `alive_t100_pp` |
+| `rhai-5-live-whole` | The same board and rivals over whole games (250 turns, every victory open) | the flags of `rhai-5-live` with `--rival-victory-pace 700 --rival-statue 100:89-116 --assigned-lanes-stay --turns 250 --trace` | `win_pp`, `alive_t100_pp`, `cities_lost_100`, `score_ratio` |
+| `rhai-5-live-science` | The same whole games with the Diplomatic victory off and our seat aiming for Science on Emperor's bonuses | the flags of `rhai-5-live-whole` without `--rival-statue` and `--assigned-lanes-stay`, with `--victories science,culture,religious,domination,score --target-mix science --seat-cheat-level 2` | `win_pp`, `turn_margin`, `score_ratio`, `alive_t100_pp` |
 | `deity-no-diplo-religion` | Deity 6P Continents (74×46, 9 CS, Online, 250 turns), Diplomatic & Religious closed, vs 5 calibrated Firaxis chairs | `--difficulty deity --rivals firaxis-faithful --handicap rivals --rival-chairs 5 --rival-rung -2 --rival-pace --rival-live-yields --rival-space-floor 57 --rival-victory-pace 700 --rival-lanes science:100 --rival-host-tactics --rival-war-pace 100 --victories domination,science,culture,score --target-mix science,culture,domination,civvis --turns 250 --trace` | `win_pp`, `turn_margin`, `score_ratio`, `cities_taken`, `t100_production` |
 | `deity-duel-domination` | Deity 2P Pangaea Duel (44×26, 3 CS, Online, 250 turns, Domination/Score) vs 1 handicapped RHAI v5 chair | `--difficulty deity --players 2 --width 44 --height 26 --city-states 3 --map pangaea --rivals firaxis-faithful --handicap rivals --rival-chairs 1 --rival-pace --rival-mod rhai-5 --rival-host-tactics --rival-war-pace 1500 --victories domination,score --target-mix domination,civvis --turns 250 --trace` | `win_pp`, `cities_taken`, `kd_ratio`, `score_ratio` |
 
@@ -74,7 +74,11 @@ win rates. Its rivals are those of #9754 on the yields live ones have
 and 478). The first fit left that switch out and had them make about twice as
 much, 583 and 814. Dearer space projects (`--rival-victory-pace`) then hold their
 finish to that of 29 live Deity games RHAI v5 won by Science (2026-12-12 to 12-24:
-mean turn 174, spread 15). Seats on the live rules, every victory open:
+mean turn 174, spread 15). On 2026-12-26 the chairs grew to the live city count
+(#10695, #10752) and the live wonder count (#10772) and launched sooner, at a
+mean turn 167 where the pass mark starts at 169, so the pace went from 480 to
+620 (#10786) and, once both had been played on the same maps, to 700 (#10793).
+Seats on the live rules, every victory open:
 
 | Settings | Games | Our wins | Our Diplomatic wins, median | Rivals' Science wins, mean | Rivals win by |
 |---|---:|---:|---|---:|---|
@@ -88,6 +92,12 @@ mean turn 174, spread 15). Seats on the live rules, every victory open:
 | **with `--rival-peace-rate 65` (the profile since #9826), those new maps** | **150** | **38%** | **turn 161** | **turn 177** | **Science 79, Diplomacy 10, Culture 2, Religion 2** |
 | the profile on main of 2026-12-25 04:00, the same maps | 150 | 26% | turn 160 | turn 173 | Science 92, Diplomacy 16, Religion 2, Culture 1 |
 | **with the live Congress rules (#9854), the same maps** | **150** | **31%** | **turn 155** | **turn 173** | **Science 83, Diplomacy 17, Religion 2, Culture 1** |
+| `8b76fdd595` of 2026-12-26 without the live era clock and Settler pace, maps 942000000+ | 200 | 46% | turn 157 | turn 172 | Science 95, Diplomacy 11, Religion 3 |
+| **with them (#10695), the same build and maps** | **200** | **52%** | **turn 152** | **turn 169** | **Science 77, Diplomacy 15, Religion 2, Culture 1** |
+| **with the pace walking a short chair's Settlers too (#10752), the same maps** | **200** | **44%** | **turn 153** | **turn 169** | **Science 96, Diplomacy 12, Religion 3** |
+| with the rivals' wonder pace too (#10772), the same maps | 200 | 38% | turn 153 | turn 167 | Science 107, Diplomacy 14, Religion 2 |
+| the same with `--rival-victory-pace 620` (#10786), the same maps | 200 | 48% | turn 153 | turn 171 | Science 84, Diplomacy 15, Religion 4 |
+| **the same with `--rival-victory-pace 700` (the profile since #10793), the same maps** | **200** | **52%** | **turn 153** | **turn 173** | **Science 75, Diplomacy 16, Religion 4, Culture 1** |
 | live, Deity, 2026-12-24, Diplomatic on | 6 | 5 | turn 152 | | none |
 
 The pass marks were written before each simulated row from "pace 480, new maps" on was played:
@@ -122,6 +132,20 @@ What it does not get right:
   What is left is income: 5.4 Favor a turn at turn 111, live 6.8, mostly fewer
   city-states and a Diplomatic Quarter in half the games where all six live ones
   had it. Do not pool Diplomatic wins from before and after.
+- **The Mahabodhi Temple is raced as it is live** (2026-12-26). A rival has
+  finished it by turn 110 in 47% of 200 games and by turn 120 in 61%, live 51% and
+  63% of 14 offers, and our seat wins 17 of 40 races where it founded a religion,
+  live 6 of 13. No flag is needed. `python3 tools/mahabodhi_race.py --rows FILE`
+  checks a batch; [`docs/CHEAT_SCALE.md`](CHEAT_SCALE.md) has the table.
+- **The world's eras turn on the live clock, and the rivals settle at the live
+  pace** (2026-12-26). The eras ran three or four turns late, and the World
+  Congress with them. Now the first Congress sits on turn 52 in 95% of 200
+  games (live 42 of 45) and the vote for a leader opens in the fourth Congress in
+  72% (live 21 of 31). Our seat wins on turn 152 or 153 in 56 of its 105 wins,
+  as live (5 of 7 on turn 152); before, in 12 of 91. No flag is needed.
+  Results from before are on another calendar: do not pool them.
+  `python3 tools/rhai_rival_size.py --rows FILE` checks a batch;
+  [`docs/CHEAT_SCALE.md`](CHEAT_SCALE.md) has the table and what is still off.
 - **One set of 150 maps can be off by a lot.** On maps 936000000 to 149 main of
   2026-12-25 04:00 won 39 where that of 01:30 had won 57 (32 only with the older, 14
   only with the newer, z 2.7). On the next 150 maps both won 35%, with our seat alive
@@ -281,24 +305,29 @@ files; it is in the description of #10636.
 
 ## Usage
 
-**Build the program with `--profile ci`, not `--release`, for a test of under about 2,000 games:**
+**Build the program with `--profile games`, not `--release`, for a test of under about 2,000 games:**
 
 ```sh
-nice -n 10 cargo build --profile ci --features developer-tools --bin gene_screen --jobs 4
+nice -n 10 cargo build --profile games --features developer-tools --bin gene_screen --jobs 4
 ```
 
-It plays the same games. On 2026-12-25 every row of 45 whole `rhai-5-live-whole` games was
-identical, apart from the times. Both builds were made at `c414e0298b` with 8 jobs on an
-18-core Mac under load:
+It plays the same games as the other two builds. `games` is the gate's `ci` build without its
+debug assertions, and those are most of what `ci` lost to `--release`: against `ci` at one
+commit, twelve whole `rhai-5-live-whole` games took 8.8% fewer instructions and 7 to 13% less
+processor time (2026-12-26). Built side by side the two take as long: 324 s against 335 s from
+nothing, 141 s against 140 s after an edit. The first two columns were timed on 2026-12-25 at
+`c414e0298b`, with 8 jobs on an 18-core Mac under load:
 
-| | `--release` | `--profile ci` |
-| --- | ---: | ---: |
-| First build | 10 min 35 s | 2 min 54 s |
-| Build after an edit to one file | not timed; it starts over each time | 2 min 0 s |
-| Processor time for a game | 10.3 s | 11.7 s |
+| | `--release` | `--profile ci` | `--profile games` |
+| --- | ---: | ---: | ---: |
+| First build | 10 min 35 s | 2 min 54 s | as `ci` |
+| Build after an edit to one file | not timed; it starts over each time | 2 min 0 s | as `ci` |
+| Processor time for a game | 10.3 s | 11.7 s | about a tenth under `ci` |
 
-`--profile ci` also keeps the debug assertions on, so a rule that breaks one stops the test
-instead of playing on. Hosted games have a quick build of their own.
+Build with `--profile ci` to play a rule for the first time, to prove that a change plays the same
+games (`tools/compare_games.py`), or to replay a game that went wrong: a rule that breaks a debug
+assertion then stops the game instead of playing on. The gate's own tests always run with them.
+Hosted games have a quick build of their own.
 
 ```sh
 # List profiles and exact gene_screen flags

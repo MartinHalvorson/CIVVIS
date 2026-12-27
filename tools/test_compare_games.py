@@ -20,6 +20,24 @@ echo '{{"won":true,"commit_lost":{lost},"secs":{secs}.5,"cpu_secs":{secs}.4e-1}}
 echo "t9 p0 Policies Slotted {card}" > rows.jsonl.journal.5.txt
 """
 
+#: A build that lists the rules it carries, and plays only a fixed list of them:
+#: the report counts its rules, the rows name them, and each seat's row writes
+#: one `0` or `1` a rule.
+CARRIES = """
+if [ "$1" = "--list" ]; then
+  echo "{count} genes (bit order) · default = the deployment genome"
+{listed}
+  exit 0
+fi
+case " $* " in *" --deployment-genome "*) ;; *) echo "this game drew its rules" >&2; exit 3;; esac
+case " $* " in *" --p-on "*) echo "this game drew its rules" >&2; exit 3;; esac
+echo "build: {commit} (build-tree) · {count} genes sha {commit}06 · binary sha {commit}ff"
+echo "gene screen: 1 games · 0 of {count} genes screened"
+echo '{{"kind":"header","genes":[{names}],"prior":[{prior}],"families":[[{names}]],"build":{{"commit":"{commit}","genes_sha256":"{commit}06"}}}}' > rows.jsonl
+echo '{{"kind":"game","genome":"{genome}","won":true}}' >> rows.jsonl
+echo "t9 p0 Policies Slotted {card}" > rows.jsonl.journal.5.txt
+"""
+
 
 class CompareGamesTest(unittest.TestCase):
     def setUp(self):
@@ -35,6 +53,16 @@ class CompareGamesTest(unittest.TestCase):
 
     def plays(self, name: str, *, secs: int = 1, lost: int = 0, card: str = "bastions") -> str:
         return self.build(name, PLAYS.format(commit=f"c0{name}", secs=secs, lost=lost, card=card))
+
+    def carries(self, name: str, rules: dict[str, str], *, card: str = "bastions") -> str:
+        """A build that carries `rules`, each with the `0` or `1` its seat plays."""
+        listed = "\n".join(
+            f'  echo "{at:>3}  {rule}  {rule.replace("-", "_")}  universe:off stock:off default:off p:0.25"'
+            for at, rule in enumerate(rules))
+        return self.build(name, CARRIES.format(
+            commit=f"c0{name}", count=len(rules), listed=listed, card=card,
+            names=",".join(f'"{rule}"' for rule in rules),
+            prior=",".join("0.5" for _ in rules), genome="".join(rules.values())))
 
     def compare(self, old: str, new: str, *options: str) -> tuple[int, str]:
         said = io.StringIO()
@@ -87,9 +115,87 @@ class CompareGamesTest(unittest.TestCase):
         for options in games:
             seed = options[options.index("--start-seed") + 1]
             self.assertEqual(options[options.index("--journal") + 1], seed)
-        for flag in ("--map", "--p-on", "--live-genome", "--rivals", "--victory-mask"):
+        for flag in ("--map", "--p-on", "--live-genome", "--rivals", "--victory-mask", "--rival-mod"):
             holding = sum(flag in options for options in games)
             self.assertTrue(0 < holding < len(games), f"{flag} in {holding} games")
+
+    def test_some_games_are_against_the_field_the_deity_screens_play(self):
+        from deity_gene_screen import PROFILES
+
+        profile = list(PROFILES["rhai-5-live-whole"].gene_screen_args)
+        # The profile seats rivals that carry a mod's rules: that is what no
+        # other game here does, and what this test would miss if it changed.
+        self.assertEqual(profile[profile.index("--rival-mod") + 1], "rhai-5-live")
+        self.assertEqual(profile[profile.index("--rival-chairs") + 1], "5")
+        at = profile.index("--turns")
+        del profile[at:at + 2]
+        for fixed_rules in (False, True):
+            games = [options for options in compare_games.drawn_games(60, 1, fixed_rules=fixed_rules)
+                     if "--rival-mod" in options]
+            self.assertTrue(3 <= len(games) <= 12, len(games))
+            lengths = set()
+            for options in games:
+                # Every word of the profile, in the profile's order.
+                rest = iter(options)
+                self.assertTrue(all(word in rest for word in profile), options)
+                self.assertEqual(options[options.index("--players") + 1], "6")
+                for once in ("--turns", "--players", "--rivals", "--difficulty"):
+                    self.assertEqual(options.count(once), 1, f"{once} in {options}")
+                self.assertEqual(options.count("--deployment-genome"), int(fixed_rules))
+                lengths.add(options[options.index("--turns") + 1])
+            self.assertTrue(len(lengths) > 1, "the field's games are of more than one length")
+
+    def test_a_build_with_one_more_rule_is_compared_on_a_fixed_list(self):
+        old = self.carries("a", {"walls-first": "1", "scout-early": "0"})
+        more = {"walls-first": "1", "guard-steps-ahead": "0", "scout-early": "0"}
+        status, said = self.compare(old, self.carries("b", more), "--reach", "Slotted bastions")
+        self.assertEqual(status, 0, said)
+        self.assertIn("only NEW carries: guard-steps-ahead", said)
+        self.assertIn("4 of 4 games played, 20 lines: 0 differ", said)
+        # The other way round: a rule taken out.
+        status, said = self.compare(self.carries("c", more), old)
+        self.assertEqual(status, 0, said)
+        self.assertIn("only OLD carries: guard-steps-ahead", said)
+
+    def test_a_changed_game_still_shows_when_the_rules_differ(self):
+        old = self.carries("a", {"walls-first": "1", "scout-early": "0"})
+        more = {"walls-first": "1", "guard-steps-ahead": "0", "scout-early": "0"}
+        status, said = self.compare(old, self.carries("b", more, card="limes"))
+        self.assertEqual(status, 1, said)
+        self.assertIn("in rows.jsonl.journal.5.txt\n", said)
+        # Another rule switched in a seat's row is a difference; the new rule's own place is not.
+        status, said = self.compare(old, self.carries("c", more | {"scout-early": "1"}))
+        self.assertEqual(status, 1, said)
+        self.assertIn("in rows.jsonl\n", said)
+        self.assertIn('"genome":"11"', said)
+
+    def test_builds_of_one_list_still_draw_their_rules_at_random(self):
+        rules = {"walls-first": "1", "scout-early": "0"}
+        status, said = self.compare(self.carries("a", rules), self.carries("b", rules))
+        self.assertEqual(status, 2, said)
+        self.assertIn("not played: this game drew its rules", said)
+        self.assertNotIn("carries", said)
+
+    def test_games_on_a_fixed_list_are_the_same_games_without_the_draw(self):
+        drawn = compare_games.drawn_games(60, 1)
+        fixed = compare_games.drawn_games(60, 1, fixed_rules=True)
+        for options, kept in zip(drawn, fixed):
+            self.assertEqual(kept[-1], "--deployment-genome")
+            self.assertNotIn("--p-on", kept)
+            if "--p-on" in options:
+                at = options.index("--p-on")
+                options = options[:at] + options[at + 2:]
+            self.assertEqual(kept[:-1], options)
+
+    def test_rows_lose_only_what_belongs_to_the_other_builds_rules(self):
+        rows = ('{"kind":"header","genes":["a","new","b"],"prior":[0.25,0.5,0.75],"families":[["new","b"]],"turns":3}\n'
+                '{"kind":"game","genome":"101","label":"new","units":[1,2,3]}\n')
+        self.assertEqual(
+            compare_games.without_the_rules(rows, frozenset({"new"})),
+            '{"kind":"header","genes":["a","b"],"prior":[0.25,0.75],"families":[["b"]],"turns":3}\n'
+            '{"kind":"game","genome":"11","label":"new","units":[1,2,3]}\n')
+        for text in ("t9 p0 Policies Slotted new\n", "", rows.replace("new", "old")):
+            self.assertEqual(compare_games.without_the_rules(text, frozenset({"new"})), text)
 
 
 if __name__ == "__main__":

@@ -374,14 +374,14 @@ const ARTIFACT_RESOURCES = new Set(["antiquity_site", "shipwreck"]);
 // army from what it is protecting. Religious civilians still use theological
 // health; the two capture-only civilian types are named separately below.
 const CIVILIAN_UNITS = new Set(["settler", "builder", "trader", "naturalist",
-  "archaeologist", "rock_band", "spy", "missionary", "apostle", "guru",
-  "inquisitor"]);
+  "archaeologist", "rock_band", "great_general", "great_admiral", "comandante_general", "spy",
+  "missionary", "apostle", "guru", "inquisitor"]);
 // A hostile melee unit captures these by entering their tile. They never take
 // combat damage, so presenting an HP total would imply a fight that cannot
 // occur.
 const CAPTURE_ONLY_CIVILIAN_UNITS = new Set(["settler", "builder"]);
 function unitHasHealth(unit) {
-  return !!unit && !CAPTURE_ONLY_CIVILIAN_UNITS.has(unit.type) && Number.isFinite(unit.hp);
+  return !!unit && !unit.person && !CAPTURE_ONLY_CIVILIAN_UNITS.has(unit.type) && Number.isFinite(unit.hp);
 }
 // The command map uses Civilization VI's own unit glyphs, cut off the install
 // by tools/civ6_unit_glyphs.py. A cell is a unit's place in the **sorted**
@@ -400,11 +400,11 @@ const CIV6_UNIT_ICON_TYPES = [
   "artillery", "at_crew", "barbarian_horse_archer", "barbarian_horseman",
   "barbary_corsair", "battering_ram", "battleship", "berserker", "biplane",
   "bireme", "black_army", "bombard", "bomber", "builder", "caravel", "carolean",
-  "catapult", "cavalry", "conquistador", "cossack", "courser", "crossbowman",
+  "catapult", "cavalry", "comandante_general", "conquistador", "cossack", "courser", "crossbowman",
   "crouching_tiger", "cuirassier", "de_zeven_provincien", "destroyer", "digger",
   "domrey", "dromon", "drone", "eagle_warrior", "field_cannon", "fighter",
   "frigate", "gaesatae", "galley", "garde_imperiale", "giant_death_robot",
-  "guru", "heavy_chariot", "helicopter", "hetairoi", "highlander", "hoplite",
+  "great_admiral", "great_general", "guru", "heavy_chariot", "helicopter", "hetairoi", "highlander", "hoplite",
   "horseman", "hulche", "huszar", "hwacha", "hypaspist", "immortal", "impi",
   "infantry", "inquisitor", "ironclad", "janissary", "jet_bomber", "jet_fighter",
   "jong", "keshig", "khevsureti", "knight", "kongo_shield_bearer", "legion",
@@ -577,6 +577,7 @@ const UNIT_PICTOGRAM = {
   // civilians & specialists
   settler:"camp", builder:"hammer", trader:"caravan", naturalist:"leaf",
   archaeologist:"trowel", rock_band:"guitar", spy:"keyhole",
+  great_general:"medal", great_admiral:"medal", comandante_general:"medal",
   // religious
   missionary:"pilgrim_staff", apostle:"sun_staff", guru:"lotus",
   inquisitor:"flame", warrior_monk:"fist",
@@ -645,8 +646,8 @@ const DISTRICT_COLOR = Object.freeze({
   preserve:"#90ba37",
 });
 // Every unique district is its parent in a local hat — a Seowon is a Campus
-// and an Ikanda an Encampment. Families drive building placement and the two
-// small infrastructure glyphs; color comes only from the exhaustive table.
+// and an Ikanda an Encampment. Families drive building placement and
+// the map symbols; color comes only from the exhaustive table.
 const DISTRICT_FAMILY = {
   campus:"campus", seowon:"campus", observatory:"campus",
   holy_site:"faith", lavra:"faith",
@@ -859,6 +860,7 @@ const INTERFACE_MODE_NOTE = {
   attack: "ATTACK — click the unit or city to strike (Esc to cancel)",
   ranged: "RANGED ATTACK — click a target in range (Esc to cancel)",
   paradrop: "PARADROP — click a lit tile to come down on (Esc to cancel)",
+  jump: "JUMP — click a lit tile to land on, over mountains too (Esc to cancel)",
   airlift: "AIRLIFT — click a lit tile by another Airport or Airstrip (Esc to cancel)",
 };
 // The tiles across a tile's edges, by key: on a globe the next tile can be a
@@ -867,14 +869,14 @@ function besideKeys(pos) {
   const cell = planetMap() && PLANET?.cells?.get(key(pos));
   return cell ? cell.nbrs : DIRS.map(d => key(canonPos([pos[0] + d[0], pos[1] + d[1]])));
 }
-// The selected unit's orders to fly somewhere, for `mode` "paradrop" or
+// The selected unit's orders to fly somewhere, for `mode` "paradrop", "jump" or
 // "airlift"; null for every other mode. An airlift is a move past the next tile.
 function flightOrders(mode) {
-  if (!sel || !state || (mode !== "paradrop" && mode !== "airlift")) return null;
+  if (!sel || !state || !["paradrop", "jump", "airlift"].includes(mode)) return null;
   const beside = new Set(besideKeys(sel.pos));
   return (state.legal_actions || []).filter(action => action.unit === sel.id &&
-    (mode === "paradrop" ? action.type === "paradrop"
-      : action.type === "move" && !beside.has(key(action.to))));
+    (mode === "airlift" ? action.type === "move" && !beside.has(key(action.to))
+      : action.type === mode));
 }
 // The tiles the map lights for the selected unit: where it can walk this turn,
 // or where the flight that is armed can take it.
@@ -2723,7 +2725,7 @@ function closestVictoryTitle(player) {
     (!turnsLabel.endsWith("+") && Number.isFinite(Number(state?.turn))
       ? ` (turn ${Number(state.turn) + Number(turns)})` : "");
   const others = rest.length
-    ? ` · then ${rest.map(([other, count]) => `${titleCase(other)} ${closestVictoryTurnsLabel(count)}`).join(", ")}`
+    ? ` · then ${rest.map(([other, count]) => `${titleCase(other)} in about ${closestVictoryTurnsLabel(count)}`).join(", ")}`
     : "";
   return `${head}${others} · estimated from this board and the pace of past games`;
 }
@@ -2935,7 +2937,7 @@ function playerHudColumnHead(column, _at, shown) {
     return `<span class="hud-head-cell hud-head-identity hud-head-watch" ${attrs}>` +
       `<button type="button" class="spectator-view-link" data-hud-action="spectator" ` +
       `aria-pressed="${state.view_player === null || state.view_player === undefined}" ` +
-      `title="Global view · see everyone with full map visibility" ` +
+      `title="${SPEC ? "Global view · see everyone with full map visibility" : "Stop playing and watch · a Civ AI takes your place, and you see the whole map"}" ` +
       `aria-label="Global view: see everyone with full map visibility">Global</button></span>`;
   }
   let [label, title, extra] = PLAYER_HUD_HEAD_LABELS[column.key];
@@ -4972,6 +4974,7 @@ function nbrTile(pos, d) {
   return cells[row * width + col];
 }
 function whexDist(a, b) {
+  if (state && planetMap()) return globeSteps(a, b);
   if (!state || (!mapWrapsX() && !mapWrapsY())) return hexDist(a, b);
   const cols = mapWrapsX() ? [-state.map.width, 0, state.map.width] : [0];
   const rows = mapWrapsY() ? [-state.map.height, 0, state.map.height] : [0];
@@ -5123,7 +5126,7 @@ function updateCompass() {
   compassButton.disabled = !found && !around && !unlocks;
   const title = mobiusMainIsStrip() ? "Fit the Möbius strip and face north"
     : found ? "Face north"
-    : unlocks ? `Face north · unlocks north-up for this game (${northTechLabel()} would find it)`
+    : unlocks ? `Turn the map to face north, for the rest of this game (your civilization finds north with ${northTechLabel()})`
     : around ? `Square the chart to the world's axis · ${northTechLabel()} finds north`
     : `Bearing unknown · a way round the world squares the chart · ${northTechLabel()} finds north`;
   if (compassButton.title === title) return;
@@ -6659,7 +6662,7 @@ function updateMachineMetricsDisplay() {
   const memoryNear = memory !== null && !memoryOver && memory >= displayResourceCaps.memory * .85;
   panel.classList.toggle("is-unavailable", machineMetrics.status === "unavailable");
   updateDisplayLoadGuidance(cpuOver || cpuNear, memoryOver || memoryNear);
-  const words = machineMetrics.status === "sampling" ? "Sampling the machine serving this viewer…"
+  const words = machineMetrics.status === "sampling" ? "Reading the load of the computer running CIVVIS…"
     : machineMetrics.status === "unavailable" ? "Machine telemetry is unavailable here. Use the display choices below manually."
     : cpuOver && memoryOver ? "CPU and memory are over their warning thresholds. Prefer the Fast preset, then reduce tile layers, animations, or unneeded overlays below."
     : cpuOver ? "CPU is over its warning threshold. Prefer the Fast preset, then reduce yields, resource markers, or rocket and satellite animations below."
@@ -7659,7 +7662,7 @@ function liveTrackerHtml(me) {
     : `<div class="lt-net" title="${escapeAttr("What the slotted cards add together this turn, as the engine measures it: the empire with its deck against the same empire with none. Each card shows its share, and the shares add up to this: what two cards earn together (a percentage on a flat bonus, amenities crossing a mood line) is split between them. A card worth — moves none of these measures this turn (combat against barbarians, spies, experience).")}">` +
       `<span class="lt-k">Net policy effect</span>` +
       `<span class="lt-worth">${ledger.anarchy ? none("cards suspended in Anarchy")
-        : policyWorthHtml(ledger.net) || none("nothing measurable this turn")}</span></div>`;
+        : policyWorthHtml(ledger.net) || none("none this turn")}</span></div>`;
   // Our governors head the box, each under the number of promotions it holds
   // (operator 2026-10-14: "list the governors at the top of this new box …
   // just list the number over the governor"). The tooltip says where it
@@ -9384,8 +9387,8 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
            !cameraFollowManual && !dragState && !touchGesture)
     setObservedPlayersView(true);
   const errEl = document.getElementById("err");
-  if (st.error) { errEl.textContent = st.error; errEl.style.display = "block";
-    setTimeout(() => errEl.style.display = "none", 2500); }
+  if (st.error) { errEl.textContent = refusalWords(st.error); errEl.style.display = "block";
+    setTimeout(() => errEl.style.display = "none", 4000); }
   const w = document.getElementById("winner");
   // A Tactics battle is decided by where the armies stand, and centring the
   // result card would hide exactly that answer. In the arena the verdict
@@ -9473,8 +9476,8 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
     if (w.dataset.signature !== signature) {
       w.dataset.signature = signature;
       const kicker = SPEC || winnerIds.includes(0) ? "Victory" : "Defeat";
-      // Last civ standing plays to the last civilization, so a result that
-      // already left only one has no further turn to offer.
+      // Last civ standing plays until one civilization owns every city, so a
+      // result that already left it so has no further turn to offer.
       const oneMoreTurn = st.last_civ_standing === null || st.last_civ_standing === undefined
         ? oneMoreTurnMarkup(st) : ``;
       // A watched result's answers are one row under its table: watchedResultMenu(), app_standings.js.
@@ -10706,8 +10709,8 @@ function drawFeatureEffects(t, x, y) {
       tri(x + dx - size * .22, y + dy + size * .35, x + dx, y + dy - size * .48, x + dx + size * .22, y + dy + size * .35);
     }
   } else if (burnt) {
-    cx.fillStyle = "#17161188";
-    cx.beginPath(); cx.ellipse(x, y + 4, 22, 11, 0, 0, 7); cx.fill();
+    cx.fillStyle = "#382a2638";
+    cx.beginPath(); cx.ellipse(x, y + 3, 19, 4, 0, 0, 7); cx.fill();
   }
   if (t.feature === "volcano" && t.volcano_state > 0) {
     // One quiet ring communicates activity without competing with the clean
@@ -10789,101 +10792,37 @@ function drawFeatureEffects(t, x, y) {
   }
 }
 
-// Strategic terrain marks are map symbols rather than reduced illustrations.
-// They are large enough to remain visible around a unit token, but the tile
-// pass clips them to their owning hex before they touch the neighbouring map.
-// Marsh is a half-height inverse-hill band — flat enough to read as standing
-// water rather than ground — with a black-outlined clump of reeds rising from
-// each end, so it cannot be mistaken for a fourth kind of tree.
-function drawStrategicMarsh(x, y) {
-  const h = .3;
-  cx.save();
-  cx.lineCap = "round"; cx.lineJoin = "round";
-  cx.fillStyle = "#86cddd";
-  cx.strokeStyle = "#285f79";
-  cx.lineWidth = 1.5;
-  cx.beginPath();
-  cx.moveTo(x - 15, y - 7 * h);
-  cx.bezierCurveTo(x - 13, y - h, x - 12, y + 5 * h, x - 7, y + 5 * h);
-  cx.bezierCurveTo(x - 3.5, y + 5 * h, x - 3, y - h, x, y - h);
-  cx.bezierCurveTo(x + 3, y - h, x + 3.5, y + 5 * h, x + 7, y + 5 * h);
-  cx.bezierCurveTo(x + 12, y + 5 * h, x + 13, y - h, x + 15, y - 7 * h);
-  cx.lineTo(x + 15, y - 2 * h);
-  cx.bezierCurveTo(x + 12.5, y + 5 * h, x + 11, y + 8 * h, x + 7, y + 8 * h);
-  cx.bezierCurveTo(x + 3.5, y + 8 * h, x + 3, y + 2 * h, x, y + 2 * h);
-  cx.bezierCurveTo(x - 3, y + 2 * h, x - 3.5, y + 8 * h, x - 7, y + 8 * h);
-  cx.bezierCurveTo(x - 11, y + 8 * h, x - 12.5, y + 5 * h, x - 15, y - 2 * h);
-  cx.closePath();
-  cx.fill(); cx.stroke();
-  // The reed clumps: four blades rooted in each end of the band, fanning
-  // outward. Deliberately plain black rather than the band's teal, so they
-  // stay legible over any ground colour at survey zoom.
-  cx.strokeStyle = "#000000";
-  cx.lineWidth = 1.0;
-  for (const s of [-1, 1]) {
-    const bx = x + s * 11;
-    cx.beginPath();
-    cx.moveTo(bx - s * 2, y + 1.5);
-    cx.quadraticCurveTo(bx - s * 2.2, y - 2.5, bx - s * 3.6, y - 5.5);
-    cx.moveTo(bx - s * .5, y + 1.2);
-    cx.quadraticCurveTo(bx - s * .2, y - 3.5, bx + s * .9, y - 7.5);
-    cx.moveTo(bx + s * .5, y + 1.6);
-    cx.quadraticCurveTo(bx + s * 1.2, y - 1.5, bx + s * 2.2, y - 3.2);
-    cx.moveTo(bx + s * 1.5, y + 1.5);
-    cx.quadraticCurveTo(bx + s * 2.4, y - 2, bx + s * 4.2, y - 4.5);
-    cx.stroke();
+// Only fixed artwork calls this. The flat board, globe and sprite sheets
+// reuse the same paths at their own scale without parsing them per tile.
+const MAP_SYMBOL_PATHS = new Map();
+function mapSymbolPath(data) {
+  let path = MAP_SYMBOL_PATHS.get(data);
+  if (!path) {
+    path = new Path2D(data);
+    MAP_SYMBOL_PATHS.set(data, path);
   }
+  return path;
+}
+
+function drawStrategicMarsh(x, y) {
+  cx.save();
+  cx.translate(x, y);
+  cx.fillStyle = "#368491";
+  cx.fill(mapSymbolPath("M-15 2Q-8 -2 0 1T15 2Q9 7 1 5T-15 2Z"));
+  cx.fillStyle = "#183f32";
+  cx.fill(mapSymbolPath("M-10 3Q-11 -2 -15 -5Q-10 -5 -9 0L-9 -10H-7V0Q-6 -4 -2 -5Q-5 -2 -6 3ZM6 4Q6 -1 2 -4Q6 -4 8 0V-8H10V0Q12 -4 15 -4Q12 -1 11 4Z"));
+  cx.fillStyle = "#b6e4d9";
+  cx.fillRect(-4, 2, 8, 1.4);
   cx.restore();
 }
 
-// Civ VI's floodplain mark is a small scatter of shallow pools, each carrying
-// a little fallen debris, rather than an extra stripe that competes with the
-// river itself. The wide layout leaves enough of the cluster visible beside a
-// unit token while its dark rims keep it readable over all three floodplain
-// biomes.
-const FLOODPLAIN_WATER = "#5bafd0";
-const FLOODPLAIN_WATER_HIGHLIGHT = "#c5eef0";
-const FLOODPLAIN_RIM = "#173e57";
-const FLOODPLAIN_DEBRIS_RIM = "#2e2820";
-const FLOODPLAIN_DEBRIS = "#765231";
-const FLOODPLAIN_POOLS = [
-  [-9.4, -7.4, 6.1, 2.7, -.18,  .22],
-  [ 4.2, -7.8, 5.5, 2.5,  .14, -.28],
-  [10.5,  1.5, 4.7, 2.2, -.20,  .18],
-  [-9.8,  2.9, 5.5, 2.6,  .13, -.20],
-  [ 0.1,  8.0, 6.2, 2.8, -.18,  .24],
-];
-
+// Shallow pools leave the tile centre available for farms.
 function drawFloodplainPoolCluster(x, y, scale = 1) {
   cx.save();
-  cx.lineCap = "round"; cx.lineJoin = "round";
-  for (const [ox, oy, baseRx, baseRy, angle, debrisAngle] of FLOODPLAIN_POOLS) {
-    const px = x + ox * scale, py = y + oy * scale;
-    const rx = baseRx * scale, ry = baseRy * scale;
-    cx.fillStyle = FLOODPLAIN_WATER;
-    cx.strokeStyle = FLOODPLAIN_RIM;
-    cx.lineWidth = 1.3 * scale;
-    cx.beginPath(); cx.ellipse(px, py, rx, ry, angle, 0, Math.PI * 2);
-    cx.fill(); cx.stroke();
-
-    // A short pale crescent gives every tiny pool a water surface at survey
-    // zoom without filling it with texture.
-    cx.strokeStyle = FLOODPLAIN_WATER_HIGHLIGHT;
-    cx.lineWidth = .68 * scale;
-    cx.beginPath();
-    cx.ellipse(px - rx * .12, py - ry * .08, rx * .6, ry * .55, angle,
-               Math.PI * .86, Math.PI * 1.72);
-    cx.stroke();
-
-    const half = rx * .42;
-    const dx = Math.cos(debrisAngle) * half, dy = Math.sin(debrisAngle) * half;
-    cx.strokeStyle = FLOODPLAIN_DEBRIS_RIM;
-    cx.lineWidth = 1.45 * scale;
-    cx.beginPath(); cx.moveTo(px - dx, py - dy); cx.lineTo(px + dx, py + dy); cx.stroke();
-    cx.strokeStyle = FLOODPLAIN_DEBRIS;
-    cx.lineWidth = .7 * scale;
-    cx.beginPath(); cx.moveTo(px - dx, py - dy); cx.lineTo(px + dx, py + dy); cx.stroke();
-  }
+  cx.translate(x, y); cx.scale(scale, scale);
+  const pools = mapSymbolPath("M-18 -8Q-12 -14 -3 -10Q-6 -5 -18 -8ZM4 -7Q10 -12 18 -8Q15 -2 4 -7ZM-14 10Q-9 5 3 9Q-2 15 -14 10Z");
+  cx.fillStyle = "#70c3cc"; cx.fill(pools);
+  cx.strokeStyle = "#275665"; cx.lineWidth = 1.2; cx.stroke(pools);
   cx.restore();
 }
 
@@ -10905,12 +10844,6 @@ const STRATEGIC_FEATURE_MARKS = new Set([
 // Hills stay seated at the lower edge and improvements retain the unshifted
 // tile centre, so a tile's three information layers never trade places.
 const STRATEGIC_WOODLAND_UPPER_HALF_LIFT = -7;
-// Trees used the shared feature enlargement, which pushed the tallest firs
-// through the far edge of their hex.  Give just woodland a slightly tighter
-// scale and a small inset toward the tile centre; it remains in the upper slot
-// but no longer reads as a canopy stamped across neighbouring terrain.
-const STRATEGIC_WOODLAND_ICON_SCALE = 1.23;
-const STRATEGIC_WOODLAND_CONTENT_INSET = 1.5;
 
 // When a district, wonder or city is built on hills, the two want the same
 // middle of the tile and the building wins it: a district token is 34.6 px
@@ -10945,100 +10878,81 @@ function hillSeatsLow(t, tileKey, cityTiles) {
 }
 
 function drawStrategicHillIcon(x, y, seated = false) {
-  const hillWidth = 1.2, hillHeight = 2.6 * 1.4 * 2;
-  // The lower outside corners of a Strategic hex define the hill's fixed slot.
   const hillBaseY = y + S * YS / 2;
   cx.save();
   if (seated) {
-    // Scaled about the hill's own base and then dropped, so the mound keeps
-    // sitting on a line instead of floating in the lower quarter.
     cx.translate(x, hillBaseY + HILL_SEATED_BASE_DROP);
     cx.scale(HILL_SEATED_SCALE, HILL_SEATED_SCALE);
-    cx.translate(-x, -hillBaseY);
-  }
-  cx.strokeStyle = "#00000080"; cx.lineWidth = 2.4;
-  cx.beginPath();
-  cx.ellipse(x - 7 * hillWidth, hillBaseY,
-             6.5 * hillWidth, hillHeight, 0, Math.PI, 0);
-  cx.ellipse(x + 6 * hillWidth, hillBaseY,
-             6.5 * hillWidth, hillHeight, 0, Math.PI, 0);
-  cx.stroke();
+  } else cx.translate(x, hillBaseY);
+  // Two overlapping slopes. A low shadow lets the biome show through.
+  const slopes = mapSymbolPath("M-16 0Q-9 -13 -1 -3M-3 0Q6 -14 15 0");
+  cx.fillStyle = "rgba(28,39,30,.24)";
+  cx.fill(slopes);
+  cx.strokeStyle = "rgba(25,35,29,.78)";
+  cx.lineWidth = 2.4; cx.lineCap = "round";
+  cx.stroke(slopes);
   cx.restore();
 }
 
 function drawStrategicWoodlandIcon(t, x, y) {
-  const jungle = t.feature.includes("jungle");
-  // Never move woods or rainforest to make room for a hill: their shared
-  // upper-half anchor leaves the lower slot available when a hill is present.
   const lift = STRATEGIC_WOODLAND_UPPER_HALF_LIFT;
   cx.save();
-  cx.translate(x, y);
-  cx.scale(STRATEGIC_WOODLAND_ICON_SCALE, STRATEGIC_WOODLAND_ICON_SCALE);
-  cx.translate(-x, -y);
-  if (jungle) {
-    // Rainforest sweeps up and right, using broad canopies rather than firs.
-    for (const [dx, dy, height, spread] of [[-10, 7, 11, 6.8],
-                                              [-1, 3, 15, 8.5],
-                                              [10, -3, 12, 7.5]]) {
-      const tx = x + dx, base = y + dy + 4 + lift + STRATEGIC_WOODLAND_CONTENT_INSET;
-      cx.strokeStyle = "#4a3a24"; cx.lineWidth = 1.9;
-      cx.beginPath(); cx.moveTo(tx, base); cx.lineTo(tx, base - height); cx.stroke();
-      cx.fillStyle = "#174c2c";
-      cx.beginPath(); cx.ellipse(tx, base - height - 1, spread, 3.8, 0, 0, 7); cx.fill();
-      cx.fillStyle = "#2a7040";
-      cx.beginPath(); cx.ellipse(tx - 1.2, base - height - 2.5,
-                                 spread * .72, 2.35, -.12, 0, 7); cx.fill();
-    }
+  cx.translate(x, y + lift);
+  // Keep both canopies in the same slot, including on hills. Space below
+  // the branches keeps the trunks visible around a mill or a camp.
+  if (t.feature.startsWith("burnt_")) {
+    cx.strokeStyle = "#473831"; cx.lineWidth = 2.5; cx.lineCap = "round";
+    cx.stroke(mapSymbolPath("M-11 9V-7M-11 3L-16 -2M-11 -1L-7 -5M1 8V-14M1 0L-5 -7M1 -3L6 -10M12 10V-5M12 5L17 -1"));
+  } else if (t.feature.includes("jungle")) {
+    cx.fillStyle = "#463721";
+    cx.fill(mapSymbolPath("M-14 -3L-11 10H-8L-9 -3ZM-2 -8L-1 8H2L3 -8ZM10 -3L9 10H12L15 -3Z"));
+    cx.fillStyle = "#114d40";
+    cx.fill(mapSymbolPath("M-21 0Q-20 -10 -10 -9Q-5 -21 6 -16Q11 -14 12 -9Q20 -9 21 -1Q19 5 9 3Q6 3 4 0Q-1 3 -7 0Q-13 6 -21 0Z"));
+    cx.fillStyle = "#35855a";
+    cx.fill(mapSymbolPath("M-19 -3Q-16 -10 -8 -7L-10 -4ZM-8 -9Q-2 -21 8 -12L3 -12Q-2 -8 -8 -9ZM9 -4Q12 -11 18 -5Z"));
   } else {
-    // Woods climb from lower right to upper left. That reversed diagonal keeps
-    // their pointed fir stand distinct from rainforest beneath an army token.
-    for (const [dx, dy, height, spread] of [[-10, -7, 18, 8.5],
-                                              [0, 1, 16, 7.5],
-                                              [10, 9, 13, 6.5]]) {
-      const tx = x + dx, base = y + dy + 4 + lift + STRATEGIC_WOODLAND_CONTENT_INSET;
-      cx.strokeStyle = "#142d1b"; cx.lineWidth = 1.15;
-      cx.beginPath(); cx.moveTo(tx, base + 1); cx.lineTo(tx, base - height * .28); cx.stroke();
-      cx.fillStyle = "#183f23";
-      tri(tx - spread, base, tx, base - height, tx + spread, base);
-      cx.fillStyle = "#2a6634";
-      tri(tx - spread * .68, base - height * .24,
-          tx, base - height * .84, tx + spread * .68, base - height * .24);
-    }
+    cx.fillStyle = "#173c30";
+    cx.fill(mapSymbolPath("M-20 7L-11 -11L-7 -3L0 -19L8 -2L12 -9L21 7H14V11H11V7H2V10H-2V7H-9V11H-13V7Z"));
+    cx.fillStyle = "#397553";
+    cx.fill(mapSymbolPath("M-17 5L-11 -7V5ZM-9 4L0 -15V4ZM7 5L12 -5V5Z"));
   }
   cx.restore();
 }
 
 function drawStrategicReefIcon(x, y) {
-  paintReefShelf(x, y, 1, "#2b8391");
+  cx.save();
+  cx.translate(x, y); cx.lineCap = "round"; cx.lineJoin = "round";
+  cx.fillStyle = "#3c9fa6";
+  cx.beginPath(); cx.ellipse(0, 5, 14, 4, 0, 0, 7); cx.fill();
+  const coral = mapSymbolPath("M0 6V-8M0 2Q-9 2 -9 -5M-5 1V-7M0 -1Q8 -1 8 -9M6 -3Q12 -2 12 -5");
+  cx.strokeStyle = "#173e48"; cx.lineWidth = 4.6; cx.stroke(coral);
+  cx.strokeStyle = "#f0a27f"; cx.lineWidth = 2.5; cx.stroke(coral);
+  cx.restore();
 }
 
 function drawStrategicOasisIcon(x, y) {
   cx.save();
-  cx.translate(x, y); cx.scale(2, 2); cx.translate(-2.5, 1.5);
-  cx.fillStyle = "#3d7aa6"; cx.beginPath();
-  cx.ellipse(0, 3, 8.5, 5.5, 0, 0, 7); cx.fill();
-  cx.font = "13px sans-serif"; cx.fillText("🌴", 7, -5);
+  cx.translate(x, y);
+  cx.fillStyle = "#2d8893";
+  cx.beginPath(); cx.ellipse(-1, 6, 13, 5, 0, 0, 7); cx.fill();
+  cx.fillStyle = "#91d5cc"; cx.fillRect(-9, 5, 8, 1.5);
+  cx.fillStyle = "#634728";
+  cx.fill(mapSymbolPath("M3 5Q8 0 6 -9H8Q10 -2 7 5Z"));
+  cx.fillStyle = "#265b3e";
+  cx.fill(mapSymbolPath("M7 -9Q0 -15 -6 -7Q0 -9 4 -7Q-2 -7 -2 0L7 -6L14 -1Q15 -7 10 -8L16 -9Q12 -14 8 -11Q6 -16 0 -16Z"));
   cx.restore();
 }
 
 function drawStrategicGeothermalFissureIcon(x, y) {
-  const gy = y - 4;
-  cx.fillStyle = "#66b6b3"; cx.strokeStyle = "#286f72"; cx.lineWidth = 1.1;
-  for (const [dx, dy, rx, ry] of [[-7, 5, 7.8, 2.8], [7, 7, 6.5, 2.3]]) {
-    cx.beginPath(); cx.ellipse(x + dx, gy + dy, rx, ry, 0, 0, 7); cx.fill(); cx.stroke();
-  }
-  cx.fillStyle = "#dcece8";
-  cx.strokeStyle = "#8fbfc4"; cx.lineWidth = .9;
-  cx.beginPath(); cx.moveTo(x - 2.2, gy + 3);
-  cx.bezierCurveTo(x - 1.4, gy - 3, x - 1.1, gy - 10, x, gy - 16);
-  cx.bezierCurveTo(x + 1.2, gy - 10, x + 1.6, gy - 3, x + 2.2, gy + 3);
-  cx.closePath(); cx.fill(); cx.stroke();
-  cx.strokeStyle = "#dcece8"; cx.lineWidth = 1.5;
-  cx.beginPath();
-  cx.arc(x, gy - 14, 4.5, 3.55, 5.9);
-  cx.moveTo(x - 1, gy - 12); cx.lineTo(x - 4, gy - 8);
-  cx.moveTo(x + 1, gy - 12); cx.lineTo(x + 4, gy - 8);
-  cx.stroke();
+  cx.save();
+  cx.translate(x, y);
+  cx.fillStyle = "#25677a";
+  cx.beginPath(); cx.ellipse(0, 5, 12, 4, 0, 0, 7); cx.fill();
+  cx.fillStyle = "#6ac9c6";
+  cx.beginPath(); cx.ellipse(0, 5, 9, 2.3, 0, 0, 7); cx.fill();
+  cx.strokeStyle = "#f3f9ed"; cx.lineWidth = 2.4; cx.lineCap = "round";
+  cx.stroke(mapSymbolPath("M-5 1C-9 -3 -2 -4 -5 -9M0 0C-4 -5 4 -7 0 -13M5 1C1 -3 8 -4 5 -9"));
+  cx.restore();
 }
 
 // Sea ice: the sheet's geometry, its painter and the flat board's pass are in
@@ -11686,20 +11600,9 @@ function tri(ax, ay, bx, by, ccx, ccy) {
   cx.closePath(); cx.fill();
 }
 
-// Districts are colored squares — board-game tokens rather than tiny
-// architecture. The exact Civ VI color IS the identity (blue = science,
-// purple = culture, orange = industry), readable from survey zoom without a
-// key, and the token is deliberately flat: solid color, thin outline, no
-// lighting.
-// Completed buildings stand on the token as dark bars; see `drawDistrictBars`.
-//
-// Square, not round, because the other painted piece on a tile is a unit, and
-// a unit's command token is a circle. Two colored discs a tile apart are told
-// apart only by reading their contents; a square beside a circle is told apart
-// by silhouette, at any zoom, before either resolves. It is a true square rather than a projected one, for the same
-// reason the unit token is a true circle: these are pieces set on the board,
-// not paint applied to it. Sized to cover the ground the disc covered —
-// 4·h² ≈ π·(0.56·S)²·YS — so the swap changes shape, not weight.
+// Districts keep their square outline and familiar colours at survey zoom.
+// At play zoom, the silhouette says what the district does and the row
+// underneath counts the completed buildings the viewer knows about.
 const DISTRICT_TOKEN_HALF = S * 0.48;  // 34.6px side ≈ 38% of a hex's area
 
 // The token's outline. Its corners are barely rounded — enough that it reads
@@ -11758,155 +11661,81 @@ function districtBuildingsByTile() {
   return byTile;
 }
 
-// A district's completed buildings are up to three bars standing on the token
-// — a tiny bar chart of how far the district has grown. Slots fill left to
-// right in build order (cheapest first, matching the sort in
-// `districtBuildingsByTile`). A pillaged building's bar falls to a third of
-// its height, and the full bar's ghost outline stays standing over the stub so
-// the fall reads as damage rather than youth.
-//
-// A finished, undamaged building stands the **middle 70% of the token**,
-// leaving 15% clear above and below. They used to be stubs on
-// the lower half — under a third of the token's height — which read as a
-// progress meter printed on a counter rather than as anything standing on the
-// ground. At 70% they are buildings: tall enough that the shape
-// carries at survey zoom, and tall enough that a pillaged bar's fall to a
-// third is a visible collapse rather than a two-pixel difference.
-//
-// The span is stated as a fraction of the token so the two ends cannot drift
-// apart: the baseline is half the bar's own height, which is what centres it.
-// The extra 1.2px between the bars keeps three completed buildings from
-// merging into one dark fence at survey zoom.
-const DISTRICT_BAR_SEAT_SPACING = 8.4;
-const DISTRICT_BAR_SEATS = [-DISTRICT_BAR_SEAT_SPACING, 0, DISTRICT_BAR_SEAT_SPACING];
-// A district that also draws a glyph fills the outer seats first, so the glyph
-// keeps the middle lane to itself. At a third of the token the bars passed
-// under a glyph; at 70% a centre bar would stand straight through
-// the Preserve's fir and split it in two. Nothing is given up by moving over:
-// the only glyph families that can hold a building at all are the Dam (one)
-// and the Preserve (two), so the centre seat is never reached — and if a
-// ruleset ever adds a third, it lands there rather than nowhere.
-const DISTRICT_BAR_SEATS_BESIDE_GLYPH = [
-  -DISTRICT_BAR_SEAT_SPACING, DISTRICT_BAR_SEAT_SPACING, 0
-];
-const DISTRICT_BAR_SPAN = 0.70;
-const DISTRICT_BAR_WIDTH = 4.6;
-const DISTRICT_BAR_HEIGHT = DISTRICT_TOKEN_HALF * 2 * DISTRICT_BAR_SPAN;
-const DISTRICT_BAR_BASELINE = DISTRICT_BAR_HEIGHT / 2;
+// A district's completed buildings sit below its emblem. Keep the emblem
+// inside a 24 by 20 box. Negative space is cut out with the
+// even-odd fill rule, so a window shows the district's own colour. Unique
+// districts share a family emblem unless their function differs.
+const DISTRICT_SYMBOL = {
+  campus: "M-5 -10H5V-7H3V-3L10 7Q11 10 8 10H-8Q-11 10 -10 7L-3 -3V-7H-5ZM-1 -7V-2L-3 1H3L1 -2V-7Z", // flask
+  faith: "M0 -10L3 -3L10 0L3 3L0 10L-3 3L-10 0L-3 -3ZM0 -3L-2 0L0 3L2 0Z",
+  war: "M-10 -9H-6V-5H-2V-9H2V-5H6V-9H10V-2L8 0V9H3V5A3 3 0 0 0 -3 5V9H-8V0L-10 -2Z",
+  trade: "M-8 -9H8L12 -1Q9 4 6 0Q3 4 0 0Q-3 4 -6 0Q-9 4 -12 -1ZM-9 3H-6V6H6V3H9V9H-9Z", // market
+  harbor: "M-2 -1V-2A4.5 4.5 0 1 1 2 -2V-1H6V2H2V6Q6 5 7 2L11 0Q11 7 0 10Q-11 7 -11 0L-7 2Q-6 5 -2 6V2H-6V-1ZM-2 -6A2 2 0 1 0 2 -6A2 2 0 1 0 -2 -6Z",
+  culture: "M-10 -9Q0 -6 10 -9V-2Q10 7 0 10Q-10 7 -10 -2ZM-7 -4L-2 -3V0L-7 -1ZM7 -4L2 -3V0L7 -1ZM-5 2Q0 4 5 2Q0 10 -5 2Z", // mask
+  industry: "M-11 9V-1L-4 -6V-1L3 -6V-1H5L6 -10H10L11 9ZM-7 2V5H-3V2ZM1 2V5H5V2Z",
+  fun: "M-12 1Q-5 -2 -2 -9H2Q5 -2 12 1ZM-10 3H10V9H3L0 4L-3 9H-10Z", // big top
+  water_park: "M-11 1Q-9 -10 4 -9Q0 -6 1 -4Q8 -6 11 1Q4 -2 0 3Q-6 -1 -11 1ZM-11 5Q-6 2 0 5Q6 8 11 5V9Q6 11 0 9Q-6 6 -11 9Z",
+  homes: "M-12 0L0 -10L12 0H9V9H3V2H-3V9H-9V0Z",
+  water: "M-11 -8H11V-5H-11ZM-11 -3H11V9H8V3A3 3 0 0 0 2 3V9H-2V3A3 3 0 0 0 -8 3V9H-11Z",
+  canal: "M-11 -8H11V-4H-11ZM-11 4H11V8H-11ZM-8 -1Q-4 -4 0 -1T8 -1V1Q4 4 0 1T-8 1Z",
+  dam: "M-11 -9Q0 -5 11 -9V-4Q0 0 -11 -4ZM-10 -1L-3 0L-5 8H-11ZM10 -1L3 0L5 8H11ZM-1 1H1L2 9H-2Z",
+  preserve: "M0 -10L8 0H5L10 6H2V10H-2V6H-10L-5 0H-8Z",
+  air: "M-2 -6Q0 -14 2 -6L2 -3L11 2V5L2 2V6L5 8V10L0 9L-5 10V8L-2 6V2L-11 5V2L-2 -3Z",
+  spaceport: "M0 -10Q6 -6 5 1L9 5V10L4 7H-4L-9 10V5L-5 1Q-6 -6 0 -10ZM-2 -2A2 2 0 1 0 2 -2A2 2 0 1 0 -2 -2ZM-2 8H2L0 10Z",
+  civic: "M-12 -3L0 -10L12 -3ZM-9 -1H-5V5H-9ZM-2 -1H2V5H-2ZM5 -1H9V5H5ZM-11 7H11V10H-11Z",
+  diplomatic_quarter: "M-8 10V-10H-5V10ZM-3 -8Q0 -11 4 -8Q7 -6 10 -9V2Q7 5 4 3Q0 0 -3 3Z",
+};
 
-function drawDistrictBars(x, y, buildings, ink, besideGlyph = false) {
-  const seats = besideGlyph ? DISTRICT_BAR_SEATS_BESIDE_GLYPH : DISTRICT_BAR_SEATS;
-  for (const [index, building] of buildings.slice(0, seats.length).entries()) {
-    const entry = typeof building === "string" ? {id:building} : building;
-    const left = x + seats[index] - DISTRICT_BAR_WIDTH / 2;
-    const base = y + DISTRICT_BAR_BASELINE;
-    const height = entry.pillaged ? DISTRICT_BAR_HEIGHT / 3 : DISTRICT_BAR_HEIGHT;
-    if (entry.pillaged) {
-      cx.save(); cx.globalAlpha *= .38;
-      cx.strokeStyle = ink; cx.lineWidth = 1;
-      cx.strokeRect(left, base - DISTRICT_BAR_HEIGHT,
-                    DISTRICT_BAR_WIDTH, DISTRICT_BAR_HEIGHT);
-      cx.restore();
-    }
-    cx.fillStyle = ink;
-    cx.fillRect(left, base - height, DISTRICT_BAR_WIDTH, height);
-    cx.strokeStyle = "rgba(12,16,22,.5)"; cx.lineWidth = .9;
-    cx.strokeRect(left, base - height, DISTRICT_BAR_WIDTH, height);
-  }
+function districtSymbol(district) {
+  const special = district === "copacabana" ? "water_park" : district;
+  return DISTRICT_SYMBOL[special] || DISTRICT_SYMBOL[districtIconFamily(district)];
 }
 
-// Nature and water infrastructure keep a small drawn symbol: a green or
-// water-blue token alone doesn't say aqueduct, canal, dam, or kept woodland
-// the way plain color says science or industry. The glyph sits on the upper
-// half of the token, in the same dark ink as the building bars.
-//
-// Which families draw one is asked in one place, because the bars have to know
-// the same answer: a glyph keeps the token's middle lane and the bars stand
-// beside it. See DISTRICT_BAR_SEATS_BESIDE_GLYPH.
-function districtDrawsGlyph(district) {
-  const fam = districtIconFamily(district);
-  return fam === "water" || fam === "preserve";
-}
-function drawDistrictGlyph(t, x, y, ink) {
-  if (!districtDrawsGlyph(t.district)) return;
-  const fam = districtIconFamily(t.district);
-  const gy = y - 7;
-  cx.save();
-  cx.strokeStyle = ink; cx.fillStyle = ink;
-  cx.lineWidth = 1.9; cx.lineCap = "round"; cx.lineJoin = "round";
-  if (fam === "preserve") {                        // one deliberate fir
-    // Crown at gy-9.6: the tallest thing any glyph draws, and the square token
-    // has a flat top edge where the disc's rim curved away from it.
-    tri(x - 6.2, gy + 5.5, x, gy - 6.5, x + 6.2, gy + 5.5);
-    tri(x - 4.6, gy - 1.5, x, gy - 9.6, x + 4.6, gy - 1.5);
-    cx.fillRect(x - 1.3, gy + 5.5, 2.6, 3.4);
-  } else if (t.district === "canal") {             // straight banks, water between
-    cx.beginPath();
-    cx.moveTo(x - 10, gy - 4.5); cx.lineTo(x + 10, gy - 4.5);
-    cx.moveTo(x - 10, gy + 4.5); cx.lineTo(x + 10, gy + 4.5);
-    cx.stroke();
-    cx.lineWidth = 1.5;
-    cx.beginPath(); cx.moveTo(x - 7, gy);
-    cx.quadraticCurveTo(x - 3.5, gy - 3, x, gy);
-    cx.quadraticCurveTo(x + 3.5, gy + 3, x + 7, gy);
-    cx.stroke();
-  } else if (t.district === "dam") {               // bowed wall, spill below
-    cx.beginPath();
-    cx.moveTo(x - 9.5, gy - 5); cx.quadraticCurveTo(x, gy - .5, x + 9.5, gy - 5);
-    cx.moveTo(x - 9.5, gy); cx.quadraticCurveTo(x, gy + 4.5, x + 9.5, gy);
-    cx.stroke();
-    cx.lineWidth = 1.5;
-    cx.beginPath(); cx.moveTo(x - 5.5, gy + 8);
-    cx.quadraticCurveTo(x - 2.75, gy + 5.5, x, gy + 8);
-    cx.quadraticCurveTo(x + 2.75, gy + 10.5, x + 5.5, gy + 8);
-    cx.stroke();
-  } else {                                         // aqueduct family: an arcade
-    cx.beginPath();
-    cx.moveTo(x - 10.5, gy - 5.5); cx.lineTo(x + 10.5, gy - 5.5); cx.stroke();
-    for (const px of [-5.2, 5.2]) {
-      cx.beginPath();
-      cx.moveTo(x + px - 3.6, gy + 7); cx.lineTo(x + px - 3.6, gy - 1);
-      cx.arc(x + px, gy - 1, 3.6, Math.PI, 0);
-      cx.lineTo(x + px + 3.6, gy + 7);
-      cx.stroke();
+// A compact row leaves the landmark readable with all three buildings.
+// Only draw known buildings. Damage leaves an empty outline and a red foot.
+function drawDistrictBuildings(buildings, ink) {
+  const count = Math.min(buildings.length, 3);
+  for (let i = 0; i < count; i++) {
+    const left = (i - (count - 1) / 2) * 9 - 3;
+    if (buildings[i].pillaged) {
+      cx.strokeStyle = ink; cx.lineWidth = 1.2;
+      cx.strokeRect(left, 8, 6, 5);
+      cx.fillStyle = "#c43225";
+      cx.fillRect(left, 11, 6, 2);
+    } else {
+      cx.fillStyle = ink;
+      cx.fillRect(left, 8, 6, 5);
     }
   }
-  cx.restore();
 }
 
-// A district was a painted terrace with a landmark and miniature buildings,
-// which read beautifully up close and muddily from the survey zoom where a
-// spectator actually lives. It is now a solid color token: the square names
-// the family, the bars count its completed buildings, and a hilltop district
-// lets the hill's crest show above its rim instead of flattening the terrain
-// away.
 function drawDistrict(t, x, y, buildings = []) {
   const col = districtColor(t.district);
-  const hx = DISTRICT_TOKEN_HALF, hy = hx;
-  const ink = districtShade(col, -.55);
+  const light = districtIconFamily(t.district) === "war" || t.district === "aerodrome";
+  const ink = districtShade(col, light ? .92 : -.80);
   cx.save();
+  cx.translate(x, y);
   if (t.pillaged) cx.globalAlpha *= .6;
-  cx.lineJoin = "round";
-  // The hill this district stands on is no longer drawn cresting above the
-  // token's rim. It is the terrain layer's mark, seated in the quarter of the
-  // tile below this token — ground under the building rather than over it.
-  // See HILL_SEATED_SYMBOL_LIFT.
-  //
-  // The token itself: one solid color and a thin ink outline, nothing else —
-  // a printed counter on the board rather than a lit game piece.
   cx.fillStyle = col;
-  districtTokenPath(x, y, hx); cx.fill();
+  districtTokenPath(0, 0, DISTRICT_TOKEN_HALF); cx.fill();
   cx.strokeStyle = districtOutlineColor(t.district, "rgba(13,18,24,.78)");
   cx.lineWidth = 1.6; cx.stroke();
-  drawDistrictGlyph(t, x, y, ink);
-  drawDistrictBars(x, y, buildings, ink, districtDrawsGlyph(t.district));
+  const symbol = districtSymbol(t.district);
+  if (symbol) {
+    cx.save();
+    if (buildings.length) cx.translate(0, -4);
+    else cx.scale(1.15, 1.15);
+    cx.fillStyle = ink;
+    cx.fill(mapSymbolPath(symbol), "evenodd");
+    cx.restore();
+  }
+  if (buildings.length) drawDistrictBuildings(buildings, ink);
   cx.restore();
   if (t.pillaged) {
-    cx.strokeStyle = "#d8443a"; cx.lineWidth = 2.4; cx.lineCap = "round";
-    cx.beginPath();
-    cx.moveTo(x - hx * .7, y + hy * .7); cx.lineTo(x + hx * .7, y - hy * .7);
-    cx.stroke();
-    cx.lineCap = "butt";
+    cx.save();
+    cx.strokeStyle = "#e03f32"; cx.lineWidth = 3; cx.lineCap = "round";
+    cx.beginPath(); cx.moveTo(x - 12, y + 12); cx.lineTo(x + 12, y - 12); cx.stroke();
+    cx.restore();
   }
 }
 
@@ -12791,14 +12620,9 @@ function drawWorldWonderMarker(wonder, x, y, scale = 1) {
   drawWorldWonderWordLabel(wonder, x, y, scale);
 }
 
-// Below this zoom the fine pass inside a motif — furrows, patchwork, doorways —
-// lands at or under a pixel, so it costs a clip and a dozen strokes per tile to
-// draw nothing anyone can see. A developed empire is mostly improvements, so
-// this is the difference between a survey view that flows and one that stutters.
+// Skip fine detail once an individual stroke falls below a pixel.
 const FINE = () => cam.scale >= 0.8;
-// The mill is a compact, busy silhouette at the scale used by the rest of the
-// improvement vocabulary. Give its logs and saw enough visual mass to read as
-// a worked woodland tile rather than another small ground prop.
+// Keep the pale ends of the logs visible against woodland.
 const LUMBER_MILL_ICON_SCALE = 1.3;
 // Keep the solar-farm silhouette comfortably inside the tile while retaining
 // enough area for its two panel banks to read as panels at normal zoom.
@@ -13686,12 +13510,9 @@ function drawImprovement(t, x, y) {
   // `x, y` is always the visual centre of this tile; terrain does not offset
   // improvements, even when woodland or a hill is also painted here.
   cx.save();
-  if (t.pillaged) cx.globalAlpha = 0.62;   // wrecked work, still on the ground
+  if (t.pillaged) cx.globalAlpha *= .62;   // wrecked work, still on the ground
   cx.lineJoin = "round";
-  // Anything standing up gets a contact shadow, for the same reason units do:
-  // a small motif over photographic terrain reads as a decal until something
-  // roots it. Worked ground — fields, groves, panel arrays — is already flat
-  // against the tile and needs none.
+  // Fields, groves and panels sit flush with the tile and need no shadow.
   const dir = -LITF;                      // improvements are drawn in screen space
   const improvementScale = imp === "lumber_mill" ? LUMBER_MILL_ICON_SCALE : 1;
   const solarFarmScale = imp === "solar_farm" ? SOLAR_FARM_ICON_SCALE : 1;
@@ -13705,175 +13526,84 @@ function drawImprovement(t, x, y) {
               4 * improvementScale, .28);
   }
   if (imp === "farm") {
-    // Cultivation should read from across the map, so the field takes most of
-    // the tile and carries its own contrast: on plains and desert a single
-    // gold patch is nearly the color of the ground it sits on.
-    // Size, tilt and crop tone come off the tile hash: identical diamonds in
-    // every hex is the same stamped-motif problem the hills and dunes had.
-    const lot = farmLot(t), h1 = ((lot >> 2) + .5) / 4, h2 = ((lot & 3) + .5) / 4;
-    const fw = 13.6 + h1 * 2.6, fh = 8.2 + h2 * 2.2, tilt = (h2 - 0.5) * 2.4;
-    const field = () => {
-      cx.beginPath();
-      cx.moveTo(x - fw, y + 2 + tilt); cx.lineTo(x, y + 2 - fh);
-      cx.lineTo(x + fw, y + 2 - tilt); cx.lineTo(x, y + 2 + fh); cx.closePath();
-    };
-    field();
-    // Cropland is not one flat gold: the light runs across a field, and the
-    // hedge on the shaded side throws a line of shadow into it. Same ramp the
-    // figures use, sized to the field.
-    cx.fillStyle = matteMat(h1 > 0.5 ? "#d8b854" : "#c8b95a", dir, fw);
-    cx.fill();
-    if (!FINE()) { field(); cx.strokeStyle = "rgba(58,46,16,.8)"; cx.lineWidth = 1.4;
-                   cx.stroke(); cx.restore(); return; }
-    cx.save(); field(); cx.clip();
-    cx.fillStyle = h2 > 0.5 ? "#b99a3c" : "#a89a45";  // second crop, patchwork
-    cx.beginPath();
-    cx.moveTo(x, y - 9); cx.lineTo(x + 17, y + 2); cx.lineTo(x, y + 2);
-    cx.closePath(); cx.fill();
-    cx.beginPath();
-    cx.moveTo(x - 17, y + 2); cx.lineTo(x, y + 2); cx.lineTo(x, y + 13);
-    cx.closePath(); cx.fill();
-    cx.strokeStyle = "#7d6626"; cx.lineWidth = 1;
-    for (let i = -4; i <= 4; i++) {          // furrows follow the long axis
-      cx.beginPath();
-      cx.moveTo(x - 16, y + 3 + i * 2.4); cx.lineTo(x + 16, y - 0.8 + i * 2.4);
-      cx.stroke();
-    }
-    cx.restore();
-    field(); cx.strokeStyle = "rgba(58,46,16,.8)"; cx.lineWidth = 1.4; cx.stroke();
-    cx.save(); field(); cx.clip();              // hedge shadow on the shaded edge
-    cx.strokeStyle = "rgba(38,30,10,.34)"; cx.lineWidth = 3.4;
-    cx.beginPath();
-    cx.moveTo(x - dir * fw, y + 2 - dir * tilt);
-    cx.lineTo(x, y + 2 + fh); cx.stroke();
-    cx.restore();
+    // A few wide furrows survive the survey view. Keep the small variations
+    // in field shape tied to the same lot the sprite atlas keys on.
+    const lot = farmLot(t);
+    cx.translate(x, y);
+    cx.scale(.93 + (lot >> 2) * .05, .9 + (lot & 3) * .06);
+    const field = mapSymbolPath("M-16 0L0 -10L16 0L0 10Z");
+    cx.fillStyle = lot & 8 ? "#edc563" : "#e1b851"; cx.fill(field);
+    cx.strokeStyle = "#94692c"; cx.lineWidth = 1.8;
+    cx.stroke(mapSymbolPath("M-12 2L3 -7M-8 5L7 -4M-4 8L11 -1"));
+    cx.strokeStyle = "#614d28"; cx.lineWidth = 1.6; cx.stroke(field);
   } else if (imp === "pasture") {
-    cx.strokeStyle = "#8a6a3e"; cx.lineWidth = 1.4;
-    cx.strokeRect(x - 11, y - 4, 22, 12);
-    cx.beginPath(); cx.moveTo(x - 11, y + 1.5); cx.lineTo(x + 11, y + 1.5); cx.stroke();
-    if (FINE()) {                              // posts, so the rail reads as a fence
-      cx.strokeStyle = "#6f5330"; cx.lineWidth = 1.2;
-      for (let i = -11; i <= 11; i += 5.5) {
-        cx.beginPath(); cx.moveTo(x + i, y - 4.6); cx.lineTo(x + i, y + 8.6); cx.stroke();
-      }
-    }
-    for (const bx of [-4.5, 4.5]) {            // stock, with a back and a belly
-      const beast = new Path2D();
-      beast.ellipse(x + bx, y + 5, 3.1, 2.1, 0, 0, 7);
-      volume(beast, matteMat("#e6dccb", dir, 3.1), dir, "#fffaf0", "rgba(30,22,12,.6)", .8);
-    }
+    cx.translate(x, y);
+    const fence = mapSymbolPath("M-12 -5H12V-1H-12ZM-12 2H12V6H-12Z");
+    cx.fillStyle = "#ebcf91"; cx.fill(fence);
+    cx.strokeStyle = "#5c4024"; cx.lineWidth = 1.6; cx.stroke(fence);
+    cx.fillStyle = "#61452b"; cx.fillRect(-10, -8, 3, 17); cx.fillRect(7, -8, 3, 17);
   } else if (imp === "plantation") {
-    for (let r = 0; r < 2; r++) for (let c2 = 0; c2 < 3; c2++) {
-      const px = x - 9 + c2 * 9 + r * 4.5, py = y - 2.5 + r * 7;
-      cx.fillStyle = "rgba(18,32,18,.4)";      // the shade each crown throws
-      cx.beginPath(); cx.ellipse(px + SHX * 2, py + 2.6 + SHY * 2, 3.2, 1.3, 0, 0, 7); cx.fill();
-      ball(px, py, 3.2, r ? "#2f6b34" : "#3f8c44", dir, "rgba(14,30,16,.7)", .8);
-    }
-  } else if (imp === "camp") {
-    const sunFace = new Path2D();
-    sunFace.moveTo(x, y - 6); sunFace.lineTo(x + dir * 8, y + 7);
-    sunFace.lineTo(x, y + 7); sunFace.closePath();
-    const shadeFace = new Path2D();
-    shadeFace.moveTo(x, y - 6); shadeFace.lineTo(x - dir * 8, y + 7);
-    shadeFace.lineTo(x, y + 7); shadeFace.closePath();
-    cx.fillStyle = tone("#a97f4e", 1.18); cx.fill(sunFace);
-    cx.fillStyle = tone("#a97f4e", .62); cx.fill(shadeFace);
-    cx.strokeStyle = "rgba(38,28,16,.7)"; cx.lineWidth = 1.1;
+    cx.translate(x, y);
+    cx.fillStyle = "#245336"; cx.strokeStyle = "#193b29"; cx.lineWidth = 1.3;
     cx.beginPath();
-    cx.moveTo(x - 8, y + 7); cx.lineTo(x, y - 6); cx.lineTo(x + 8, y + 7); cx.stroke();
-    cx.fillStyle = "#2e2114";                  // the dark of the doorway
-    cx.beginPath();
-    cx.moveTo(x - 2.2, y + 7); cx.lineTo(x, y - 0.5); cx.lineTo(x + 2.2, y + 7);
-    cx.closePath(); cx.fill();
-    if (FINE()) {                              // poles crossing at the apex
-      cx.strokeStyle = "#5e452a"; cx.lineWidth = 1;
-      cx.beginPath();
-      cx.moveTo(x - 1.6, y - 8.4); cx.lineTo(x + 1.6, y - 4.4);
-      cx.moveTo(x + 1.6, y - 8.4); cx.lineTo(x - 1.6, y - 4.4); cx.stroke();
+    for (const [dx, dy] of [[-10, 4], [0, 4], [10, 4], [-5, -5], [5, -5]]) {
+      cx.moveTo(dx + 4, dy); cx.arc(dx, dy, 4, 0, Math.PI * 2);
     }
-  } else if (imp === "quarry") {
-    for (const [bx, by] of [[-10, 1], [-1.5, -4], [3, 3.5], [-6, 6]]) {
-      const block = new Path2D();
-      block.roundRect(x + bx, y + by, 8, 5.2, 1.2);
-      volume(block, matteMat("#9aa0a8", dir, 4), dir, "#e3e9ee", "rgba(30,34,40,.66)", .9);
-      cx.fillStyle = "rgba(255,255,255,.24)";  // the cut top face catching the sky
-      cx.beginPath(); cx.ellipse(x + bx + 4, y + by + 1.2, 3.4, 1.1, 0, 0, 7); cx.fill();
-    }
-  } else if (imp === "mine") {
-    // The cart now travels across the tile: side-on horizontal rails make its
-    // left-to-right direction explicit instead of pulling the eye forward into
-    // a tiny vanishing point. Lift the whole motif over tall hill arcs, not
-    // behind them.
-    const mineY = y - (t.hills ? 6 : 0);
-    const railStart = -19, railEnd = 19;
-    const railFarY = mineY + 8.8, railNearY = mineY + 14.4;
-    cx.lineCap = "round";
-
-    // Wooden sleepers under two steel rails establish the cart's direction first.
-    cx.strokeStyle = "#4b3424"; cx.lineWidth = 1.8;
-    for (const sleeperX of [-16, -10, -4, 2, 8, 14]) {
-      cx.beginPath();
-      cx.moveTo(x + sleeperX - 1.2, railFarY - .9);
-      cx.lineTo(x + sleeperX + 1.2, railNearY + .9); cx.stroke();
-    }
-    for (const [width, color] of [[3.15, "#252a2c"], [1.1, "#c5c7bd"]]) {
-      cx.strokeStyle = color; cx.lineWidth = width;
-      cx.beginPath();
-      cx.moveTo(x + railStart, railFarY); cx.lineTo(x + railEnd, railFarY);
-      cx.moveTo(x + railStart, railNearY); cx.lineTo(x + railEnd, railNearY);
-      cx.stroke();
-    }
-
-    // A flared ore bin, black load and paired wheels keep the cart legible at
-    // ordinary zoom without relying on a tooltip or a tiny pickaxe badge.
-    const cart = new Path2D();
-    cart.moveTo(x - 9.5, mineY - 5.5); cart.lineTo(x + 9.5, mineY - 5.5);
-    cart.lineTo(x + 6.5, mineY + 4.2); cart.lineTo(x - 6.5, mineY + 4.2);
-    cart.closePath();
-    cx.fillStyle = matteMat("#b55f31", dir, 9.5); cx.fill(cart);
-    cx.strokeStyle = "#43271d"; cx.lineWidth = 1.35; cx.stroke(cart);
-    cx.fillStyle = "#202729"; cx.strokeStyle = "#111719"; cx.lineWidth = 1;
-    cx.beginPath();
-    cx.moveTo(x - 7.6, mineY - 5.1); cx.lineTo(x + 7.6, mineY - 5.1);
-    cx.lineTo(x + 5.7, mineY - 1.6); cx.lineTo(x - 5.7, mineY - 1.6);
-    cx.closePath(); cx.fill(); cx.stroke();
-    cx.beginPath(); cx.moveTo(x - 8.4, mineY - 4.35); cx.lineTo(x + 8.4, mineY - 4.35);
-    cx.strokeStyle = "rgba(255,202,122,.55)"; cx.lineWidth = .85; cx.stroke();
-    cx.fillStyle = "#596164";
-    for (const [ox, oy, r] of [[-4.1, -4.7, 2.0], [0, -5.1, 2.35], [4.1, -4.55, 1.85]]) {
-      cx.beginPath(); cx.arc(x + ox, mineY + oy, r, 0, 7); cx.fill();
-    }
-    cx.strokeStyle = "#4d3021"; cx.lineWidth = 1;
-    cx.beginPath(); cx.moveTo(x - 5.5, mineY + .2); cx.lineTo(x + 5.5, mineY + .2); cx.stroke();
-    for (const wheelX of [-5, 5]) {
-      cx.fillStyle = "#303638"; cx.strokeStyle = "#13191b"; cx.lineWidth = 1.15;
-      cx.beginPath(); cx.arc(x + wheelX, mineY + 6.3, 3.25, 0, 7); cx.fill(); cx.stroke();
-      cx.fillStyle = "#c2aa77"; cx.beginPath(); cx.arc(x + wheelX, mineY + 6.3, .9, 0, 7); cx.fill();
-    }
-  } else if (imp === "lumber_mill") {
-    cx.save();
-    cx.translate(x, y); cx.scale(LUMBER_MILL_ICON_SCALE, LUMBER_MILL_ICON_SCALE);
-    cx.translate(-x, -y);
-    for (const [lx, ly] of [[-8, 4], [-1, 4], [-4.5, -1.5]]) {
-      ball(x + lx, y + ly, 3.4, "#8a6033", dir, "rgba(40,28,14,.7)", .9);
-      cx.strokeStyle = "rgba(60,42,20,.55)"; cx.lineWidth = .7;
-      cx.beginPath(); cx.arc(x + lx, y + ly, 1.7, 0, 7); cx.stroke();
-    }
-    const bladeDisc = new Path2D();                 // saw blade
-    bladeDisc.arc(x + 7.5, y + 1.5, 4.2, 0, 7);
-    volume(bladeDisc, metalMat("#b9c0c8", dir, 4.2), dir, "#f2f8fc", "rgba(28,32,38,.7)", .9);
-    cx.restore();
-  } else if (imp === "fishing_boats" || imp === "fishery" || imp === "seastead") {
-    cx.fillStyle = "#c9b083"; cx.strokeStyle = "#4a3a20"; cx.lineWidth = 1;
-    cx.beginPath();
-    cx.moveTo(x - 9, y + 2); cx.lineTo(x + 9, y + 2);
-    cx.lineTo(x + 5, y + 7); cx.lineTo(x - 5, y + 7); cx.closePath();
     cx.fill(); cx.stroke();
-    cx.beginPath(); cx.moveTo(x, y + 2); cx.lineTo(x, y - 8); cx.stroke();
-    cx.fillStyle = "#eee7d6";
-    cx.beginPath();
-    cx.moveTo(x + 1, y - 8); cx.lineTo(x + 7, y - 1); cx.lineTo(x + 1, y - 1);
-    cx.closePath(); cx.fill(); cx.stroke();
+    cx.fillStyle = "#eac260";
+    cx.fill(mapSymbolPath("M-12 2h3v3h-3ZM-2 2h3v3h-3ZM8 2h3v3h-3ZM-7 -7h3v3h-3ZM3 -7h3v3h-3Z"));
+  } else if (imp === "camp") {
+    cx.translate(x, y);
+    const tent = mapSymbolPath("M-12 7L-1 -9H4L14 7Z");
+    cx.fillStyle = "#edd09a"; cx.fill(tent);
+    cx.fillStyle = "#ac7141"; cx.fill(mapSymbolPath("M-1 -9H4L14 7H8Z"));
+    cx.strokeStyle = "#493322"; cx.lineWidth = 1.6; cx.stroke(tent);
+    cx.fillStyle = "#493322"; tri(-6, 7, -2, -3, 2, 7);
+  } else if (imp === "quarry") {
+    cx.translate(x, y);
+    const blocks = mapSymbolPath("M-6 -9H6V-2H-6ZM-13 0H-1V7H-13ZM1 0H13V7H1Z");
+    cx.fillStyle = "#d7d9cc"; cx.fill(blocks);
+    cx.fillStyle = "#919b9e"; cx.fillRect(-6, -5, 12, 3); cx.fillRect(-13, 4, 26, 3);
+    cx.strokeStyle = "#3e494f"; cx.lineWidth = 1.6; cx.stroke(blocks);
+  } else if (imp === "mine") {
+    // Leave the crest of a hill clear below the cart.
+    cx.translate(x, y - (t.hills ? 5 : 0));
+    cx.fillStyle = "#293233";
+    cx.fill(mapSymbolPath("M-10 -4L-5 -10L0 -8L5 -11L10 -4ZM-9 6A3 3 0 1 0 -3 6A3 3 0 1 0 -9 6ZM3 6A3 3 0 1 0 9 6A3 3 0 1 0 3 6Z"));
+    const cart = mapSymbolPath("M-12 -5H12L9 4H-9Z");
+    cx.fillStyle = "#ce8040"; cx.fill(cart);
+    cx.strokeStyle = "#3e3022"; cx.lineWidth = 1.8; cx.stroke(cart);
+    cx.fillStyle = "#f6be71"; cx.fillRect(-9, -4, 18, 2);
+    cx.fillStyle = "#303535"; cx.fillRect(-15, 9, 30, 2);
+  } else if (imp === "lumber_mill") {
+    cx.translate(x, y + 1); cx.scale(LUMBER_MILL_ICON_SCALE, LUMBER_MILL_ICON_SCALE);
+    cx.strokeStyle = "#462f20"; cx.lineWidth = 1.2;
+    const stack = mapSymbolPath("M-9 1L-5 -5L2 -9L10 -3V3L3 7H-8Z");
+    cx.fillStyle = "#955631"; cx.fill(stack); cx.stroke(stack);
+    cx.fillStyle = "#e8b572";
+    for (const dx of [-8, 0, -4]) {
+      cx.beginPath(); cx.arc(dx, dx === -4 ? -3 : 4, 3.8, 0, 7); cx.fill(); cx.stroke();
+    }
+    cx.beginPath(); cx.moveTo(3, 2); cx.lineTo(10, -2); cx.stroke();
+  } else if (imp === "fishery") {
+    // A floating pen with a net slung between the two posts.
+    cx.translate(x, y);
+    cx.strokeStyle = "#173844"; cx.lineWidth = 4;
+    const net = mapSymbolPath("M-11 -7V7M11 -7V7M-11 -3Q0 17 11 -3M-11 -3Q0 3 11 -3");
+    cx.stroke(net);
+    cx.strokeStyle = "#f5da99"; cx.lineWidth = 2; cx.stroke(net);
+  } else if (imp === "seastead") {
+    cx.translate(x, y);
+    const domes = mapSymbolPath("M-12 3A7 7 0 0 1 2 3ZM3 3A5 5 0 0 1 13 3ZM-14 5H15L12 9H-11Z");
+    cx.fillStyle = "#b5e4e4"; cx.fill(domes);
+    cx.strokeStyle = "#12374c"; cx.lineWidth = 1.6; cx.stroke(domes);
+  } else if (imp === "fishing_boats") {
+    cx.translate(x, y);
+    const sail = mapSymbolPath("M-1 -12V0H-9ZM1 -9L10 0H1Z");
+    cx.fillStyle = "#fff1cc"; cx.fill(sail);
+    cx.strokeStyle = "#173844"; cx.lineWidth = 1.4; cx.stroke(sail);
+    const hull = mapSymbolPath("M-12 2H12L7 8H-7Z");
+    cx.fillStyle = "#cb8049"; cx.fill(hull); cx.stroke(hull);
   } else if (imp === "oil_well" || imp === "offshore_oil_rig") {
     cx.strokeStyle = "#33363d"; cx.lineWidth = 1.5;
     cx.beginPath();
@@ -14169,17 +13899,16 @@ function drawCityNameplate(c, x, y, S) {
     cx.fillStyle = ink; cx.fillText(turns, tx, ty);
   };
   if (counted && c.growth_need) {
-    const surplus = c.yields.food || 0;
-    bannerTurns(surplus > 0
-      ? String(Math.max(1, Math.ceil((c.growth_need - c.food) / surplus))) : "–",
-      bx + 2 + popWidth / 2, statusY + 5.5, surplus > 0 ? "#9be38f" : "#f08b82");
+    const growth = cityGrowth(c);
+    bannerTurns(growth.grows ? String(growth.turns) : "–",
+      bx + 2 + popWidth / 2, statusY + 5.5, growth.grows ? "#9be38f" : "#f08b82");
   }
   if (c.queue && c.queue.length && c.queue_cost) {
     const it = c.queue[0];
     const mx = bx + tw + (minorPlate ? 8 : 10.5);
     const my = by + bannerHeight / 2, mr = minorPlate ? 8.5 : 11;
     if (counted) {
-      const turns = turnsFor(c.queue_cost, c.yields.production || 0, c.production || 0);
+      const turns = buildTurns(c);
       bannerTurns(turns === Infinity ? "–" : String(turns), mx, my + mr + 7, "#f0b070");
     }
     cx.fillStyle = "#1c2418f2";
@@ -15341,6 +15070,9 @@ function drawUnitPictogram(type, x, y, size, color = "#f0ead8") {
     case "guitar":
       cx.beginPath(); cx.ellipse(-3,4,5,6,-.35,0,7); cx.stroke();
       cx.beginPath(); cx.moveTo(0,0); cx.lineTo(8,-9); cx.stroke(); cx.beginPath(); cx.arc(-3,4,1.4,0,7); cx.fill(); break;
+    case "medal":
+      cx.beginPath(); cx.moveTo(-6,-10); cx.lineTo(-1,-1); cx.moveTo(6,-10); cx.lineTo(1,-1); cx.stroke();
+      cx.beginPath(); cx.arc(0,4,5.5,0,7); cx.stroke(); cx.beginPath(); cx.arc(0,4,2,0,7); cx.fill(); break;
     case "keyhole":
       cx.beginPath(); cx.arc(0,-4,4,0,7); cx.fill();
       cx.beginPath(); cx.moveTo(-2,-1); cx.lineTo(-4,8); cx.lineTo(4,8); cx.lineTo(2,-1); cx.closePath(); cx.fill(); break;
@@ -23802,6 +23534,7 @@ function powerLensStatus(city) {
   return {kind:"shortage", fill:"#d85e50", supply, demand, label:"needs power"};
 }
 function loyaltyLensDistance(a, b) {
+  if (state && planetMap()) return tilesWithin(a, 9).get(key(b)) ?? Infinity;
   if (!state || !worldWrapsX()) return hexDist(a, b);
   const bColumn = offsetColumn(b);
   let best = Infinity;
@@ -28217,7 +27950,7 @@ function hudTurnPlate() {
   const meta = [...profile.details, mapLabel, climateLabel].filter(Boolean).join(" · ");
   const identityContext = `${viewLabel}: ${identity.civ} · ${profile.role} · ${meta}` +
     (actor.id !== identity.id ? ` · Acting civilization: ${actor.civ}` : "");
-  const ageLabel = `${titleCase(era)} Age`;
+  const ageLabel = `${titleCase(era)} Era`;
   // A world playing on past its result still has a victor and no turn cap.
   // Name the selected stopping rule so "Playing on" never conceals whether a
   // later victory will finish it.
@@ -28230,7 +27963,7 @@ function hudTurnPlate() {
   const playOnLabel = decided
     ? `Playing on past ${decided.civ || "the winner"}'s ${victoryVerdict(decided.victory_type, decided.victory_label)} on turn ${decided.turn}` +
       (decided.mode === "indefinite" ? " indefinitely"
-        : decided.mode === "last_civ_standing" ? " until one civ remains"
+        : decided.mode === "last_civ_standing" ? " until one civ owns every city"
         : " until the next victory")
     : "";
   const context = identityContext + (playOnLabel ? ` · ${playOnLabel}` : "");
@@ -28473,7 +28206,7 @@ function spectatorIdentity(player) {
       : null;
     return {
       role: `${kind} city-state`,
-      details: [suzerain ? `Suzerain: ${suzerain.civ}` : "Independent"],
+      details: [suzerain ? `Suzerain: ${suzerain.civ}` : "No Suzerain"],
     };
   }
   return {
@@ -28663,8 +28396,8 @@ function playerHudStats(player, rank) {
     ["tourism", "TOUR", player.tourism_per_turn,
       `Tourism: ${exactStat(player.tourism_per_turn)} per turn · ` +
       `${exactStat(player.foreign_tourists)} visiting · ${exactStat(player.domestic_tourists)} domestic`],
-    ["faith", "FPT", y.faith, `Faith: ${exactStat(y.faith)} per turn · ${exactStat(player.faith)} banked`, foundedReligionMarker(player)],
-    ["gold", "GPT", goldPerTurn, `Net Gold: ${exactStat(goldPerTurn)} per turn · ${exactStat(player.gold)} banked`],
+    ["faith", "FPT", y.faith, `Faith: ${exactStat(y.faith)} per turn · ${exactStat(player.faith)} saved`, foundedReligionMarker(player)],
+    ["gold", "GPT", goldPerTurn, `Net Gold: ${exactStat(goldPerTurn)} per turn · ${exactStat(player.gold)} saved`],
     ["units", "UNIT", playerUnitCount(player), unitCountTitle(player)],
     ["military", "MIL", player.military, `Military strength: ${exactStat(player.military)}`],
     ["nukes", "NUK", playerNuclearStockpile(player), nuclearStockpileTitle(player)],
@@ -28975,7 +28708,8 @@ function drawPlayerHud() {
       const stateClass = `${atWar ? "at-war" : ""} ${p.alive ? "" : "dead"}`;
       const stats = statsByPlayer.get(p.id);
       const leads = key => playerHudSortValue(p, key, stats, rankById) === highestByStat.get(key) ? " category-leader" : "";
-      const watchTitle = `Watch ${p.civ} through its fog of war · ${relationSummary}${agendaText}`;
+      const watchTitle = SPEC ? `Watch ${p.civ} through its fog of war · ${relationSummary}${agendaText}`
+        : `Stop playing and watch · a Civ AI takes your place, and you see what ${p.civ} sees`;
       const expanded = hudOpenDossiers.includes(p.id);
       // Which rows actually hold at an edge, and how they stagger, depends on
       // how tall the ribbon is right now; syncPlayerLockPins() settles that
@@ -29096,11 +28830,14 @@ function drawPlayerHud() {
         // <b> its absolute box still counts toward that element's scrollWidth,
         // so the type fitter shrank the number to make room for a mark that
         // is not even in flow. The cell is its own button and still answers
-        // with the watch action the old full-width stats button carried.
+        // with the watch action the old full-width stats button carried. To
+        // somebody playing that is the end of the game (`spectatePlayer`), so
+        // there a figure opens the civilization's dossier.
+        const answers = SPEC ? "watch" : "dossier", does = SPEC ? `Watch ${p.civ}` : `${expanded ? "Close" : "Open"} the ${p.civ} dossier`;
         return `<button class="ribbon-stat ${kind}${isLeader ? " category-leader" : ""}" data-hud-col="${kind}" ` +
-          `data-hud-action="watch" data-hud-civ="${p.id}" ` +
-          `title="${label}${marker ? " · * Founded a religion" : ""}${isLeader ? ` · Category leader${known}` : ""} · Watch ${escapeAttr(p.civ)}" ` +
-          `aria-label="${label}; watch ${escapeAttr(p.civ)}">` +
+          `data-hud-action="${answers}" data-hud-civ="${p.id}" ` +
+          `title="${label}${marker ? " · * Founded a religion" : ""}${isLeader ? ` · Category leader${known}` : ""} · ${escapeAttr(does)}" ` +
+          `aria-label="${label}; ${escapeAttr(does[0].toLowerCase() + does.slice(1))}">` +
           `<b>${kind === "score" ? ribbonScore(value)
             : PLAYER_HUD_AVERAGES.has(kind) ? ribbonAverage(kind, value) : kind === "units" && value === null ? "—" : ribbonStat(value)}</b>${markerHtml}</button>`;
       };
@@ -29846,8 +29583,8 @@ function civDossier(p, rank, relation) {
   const goldPerTurn = Number.isFinite(+p.gold_per_turn) ? +p.gold_per_turn : +(y.gold || 0);
   const projects = (p.science_projects || []).length;
   const ledger =
-    row("Treasury", `${exactStat(p.gold)} (${goldPerTurn >= 0 ? "+" : ""}${exactStat(goldPerTurn)})`, "Gold banked, and net Gold per turn") +
-    row("Faith", `${exactStat(p.faith)} (+${exactStat(y.faith)})`, "Faith banked, and Faith per turn") +
+    row("Treasury", `${exactStat(p.gold)} (${goldPerTurn >= 0 ? "+" : ""}${exactStat(goldPerTurn)})`, "Gold saved, and net Gold per turn") +
+    row("Faith", `${exactStat(p.faith)} (+${exactStat(y.faith)})`, "Faith saved, and Faith per turn") +
     row("Output", `${exactStat(y.production)}⚒ ${exactStat(y.science)}🔬 ${exactStat(y.culture)}🎭`,
       `Production ${exactStat(y.production)} · Science ${exactStat(y.science)} · Culture ${exactStat(y.culture)} · Food ${exactStat(y.food)} per turn`) +
     row("Military", exactStat(p.military), "Total strength of every unit in the field") +
@@ -29872,7 +29609,7 @@ function civDossier(p, rank, relation) {
     `aria-label="Move ${p.civ} dossier; use arrow keys or drag" title="Drag to move · arrow keys also move">` +
     `<span class="dossier-title" id="dossier-title-${p.id}">${p.civ} · ${p.leader || "Unknown leader"}</span>` +
     `<span class="dossier-tags">${tags}</span></div>` +
-    `<button class="dossier-btn" data-hud-action="watch" data-hud-civ="${p.id}">◉ Watch</button>` +
+    `<button class="dossier-btn" data-hud-action="watch" data-hud-civ="${p.id}"${SPEC ? "" : ` title="Stop playing and watch · a Civ AI takes your place"`}>◉ Watch</button>` +
     `<button class="overlay-close" type="button" data-hud-action="dossier" data-hud-civ="${p.id}" ` +
     `aria-label="Close ${p.civ} dossier" title="Close ${p.civ} dossier">✕</button></div>` +
     `<div class="civ-dossier">` + civAbilityLine(p.civ) +
@@ -30438,9 +30175,9 @@ function drawCivTop() {
     (envoys > 0
       ? `<div class="civtop-meter" title="Envoys waiting to be sent to a city-state">` +
         `<span class="civtop-icon">◈</span><b>${envoys}</b></div>` : "") +
-    (favor > 0
-      ? `<div class="civtop-meter" title="Diplomatic Favor — the currency of the World Congress">` +
-        `<span class="civtop-icon">⚖</span><b>${favor}</b></div>` : "");
+    (favor > 0 || me.favor_per_turn
+      ? `<div class="civtop-meter" title="Diplomatic Favor — ${favor} saved, ${soloRate(me.favor_per_turn)} per turn. You vote in the World Congress with it">` +
+        `<span class="civtop-icon">⚖</span><b>${favor}</b><span>${soloRate(me.favor_per_turn)}</span></div>` : "");
   const cap = Number(state.turn_limit ?? state.max_turns) || 0;
   const turnTitle = `Turn ${state.turn}${cap ? ` of ${cap}` : ""} · ` +
     `${titleCase(state.game_speed || "standard")} speed`;
@@ -30454,7 +30191,7 @@ function drawCivTop() {
         `title="${soundButtonLabel()}" aria-label="${soundButtonLabel()}" ` +
         `aria-pressed="${soundEnabled}">${soundEnabled ? "♪" : "∅"}</button>` +
       `<button class="civtop-btn" type="button" onclick="openPedia()" ` +
-        `title="Civilopedia — P" aria-label="Civilopedia">?</button>` +
+        `title="Civilopedia — F9" aria-label="Civilopedia">?</button>` +
       `<button class="civtop-btn" type="button" onclick="openPauseMenu() || togglePanel()" ` +
         `title="Game menu — setup, display settings, saves and logs" aria-label="Game menu">☰</button>` +
     `</div>`;
@@ -30764,13 +30501,8 @@ function empireCities() {
     .map(city => {
       const yields = city.yields || {};
       const governor = cityGovernor(city);
-      const perTurn = yields.production || 0;
-      const current = (city.queue || [])[0];
-      const cost = city.queue_cost || (current ? itemCost(current) : 0);
-      const left = current && perTurn > 0
-        ? Math.max(1, Math.ceil((cost - (city.production || 0)) / perTurn)) : null;
-      const growth = yields.food > 0
-        ? Math.max(1, Math.ceil((city.growth_need - city.food) / yields.food)) : null;
+      const current = (city.queue || [])[0], turns = current ? buildTurns(city) : Infinity;
+      const left = turns === Infinity ? null : turns;
       const trouble = [];
       if (city.hp !== undefined && city.hp < 200) trouble.push("under attack");
       if (city.amenity_surplus < 0) trouble.push(`${-city.amenity_surplus} amenities short`);
@@ -30785,9 +30517,9 @@ function empireCities() {
           `<b>${Math.round(yields.science)}</b> ⌬ <b>${Math.round(yields.culture)}</b> ❦ ` +
           `<b>${Math.round(yields.faith)}</b> ☼</div>` +
           (current
-            ? `Building ${titleCase(itemName(current))}${left ? ` · ${left} turn${left === 1 ? "" : "s"}` : ""}`
+            ? `Building ${itemPlainName(current)}${left ? ` · ${left} turn${left === 1 ? "" : "s"}` : ""}`
             : `<b>Building nothing</b>`) +
-          (growth ? ` · grows in ${growth}` : "") +
+          ` · ${cityGrowth(city).words}` +
           (governor ? `<div class="empire-meter">${governor.title} · ${governorStatus(governor)}</div>` : "") +
           (trouble.length
             ? `<div class="empire-meter" style="color:var(--danger)">${trouble.join(" · ")}</div>` : ""),
@@ -30804,7 +30536,7 @@ function empireCities() {
   return empireGroup("Cities",
     `${mine.length} · ` + Object.entries(totals)
       .map(([kind, amount]) => `${Math.round(amount)} ${YIELD_MARKS[kind] || titleCase(kind)}`)
-      .join(" ") + (idleCount ? ` · ${idleCount} idle` : ""),
+      .join(" ") + " a turn, before upkeep" + (idleCount ? ` · ${idleCount} idle` : ""),
     empireGrid(cards, "You have founded no cities yet."));
 }
 
@@ -30870,10 +30602,10 @@ function empireGovernment() {
     const drop = unslot.get(frame.policy);
     const worth = ledger ? policyWorthHtml(worthOf.get(frame.policy)) : "";
     return empireCard({
-      title: titleCase(frame.policy), kind: `${frame.kind} slot`,
+      title: titleCase(frame.policy), kind: `${titleCase(frame.kind)} slot`,
       cls: `filled empire-slot-${frame.kind}`,
       note: (spec.note || "") + (ledger
-        ? `<div class="policy-worth">Worth now ${worth || `<span class="pw none">nothing measurable</span>`}</div>` : ""),
+        ? `<div class="policy-worth">${worth ? `Worth now ${worth}` : `<span class="pw none">No effect right now</span>`}</div>` : ""),
       actions: drop ? [empireAct(drop, priced("✕ Remove"))] : [],
     });
   });
@@ -30896,7 +30628,7 @@ function empireGovernment() {
       (others ? "You can change government on a turn you finish a civic." : "No other government is unlocked yet."))) +
     empireGroup("Policy slots", `${emptyPolicySlots()} empty of ${frames.length}` +
         (ledger && (me.policies || []).length
-          ? ` · net effect ${ledger.anarchy ? "suspended in Anarchy" : policyWorthHtml(ledger.net) || "nothing measurable"}` : "") + deckNote,
+          ? ` · net effect ${ledger.anarchy ? "suspended in Anarchy" : policyWorthHtml(ledger.net) || "none right now"}` : "") + deckNote,
       empireGrid(frameCards, "This government provides no policy slots.")) +
     empireGroup("Cards in hand", `${inHand} unlocked`,
       empireGrid(slottable, over || (inHand
@@ -30959,6 +30691,7 @@ function empireReligion() {
 
 // What a Great Person does, a line for each thing (src/great_person_words.rs).
 const greatPersonWords = id => (RULES.great_people_words || {})[id] || [];
+const greatPersonName = id => ((RULES.great_people || {})[id] || {}).name || titleCase(id || "");
 function empireGreatPeople() {
   const me = state.me, specs = RULES.great_people || {};
   const recruit = new Map(legalFor("recruit_great_person").map(a => [a.kind, a]));
@@ -30974,6 +30707,13 @@ function empireGreatPeople() {
     const points = Math.round((me.gpp || {})[kind] || 0);
     const claimed = (me.gp_claimed || {})[kind] || 0;
     const offer = offered[kind];
+    // Nobody of this kind is left for this empire: its points pay Faith.
+    if ((me.gpp_as_faith || []).includes(kind) && !recruit.has(kind)) return empireCard({
+      title: `Great ${titleCase(kind)}`, kind: "No more to recruit",
+      note: `<div class="empire-meter">You have recruited <b>${claimed}</b></div>` +
+        `${escapeAttr(((offer || {}).blocked || "every one in the game has been recruited").replace(/^./, c => c.toUpperCase()))}. ` +
+        `Your points toward one, <b>+${Math.round(((me.gpp_per_turn || {})[kind] || 0) * 10) / 10}</b> a turn, now come in as Faith.`,
+    });
     const offers = patronise.filter(a => a.kind === kind).map(a => {
       const currency = a.currency || "gold";
       const price = offer ? offer[currency] : null;
@@ -30982,12 +30722,12 @@ function empireGreatPeople() {
     });
     return empireCard({
       title: offer ? offer.name : `Great ${titleCase(kind)}`,
-      kind: offer ? `Great ${titleCase(kind)} · ${ERA_NAMES[offer.era] || "era " + offer.era}`
+      kind: offer ? `Great ${titleCase(kind)} · ${titleCase(ERA_NAMES[offer.era] || "era " + offer.era)}`
         : `Great ${titleCase(kind)}`,
       cls: recruit.has(kind) ? "filled" : "",
       note: `<div class="empire-meter"><b>${points}</b>` +
-        (offer ? ` of <b>${Math.round(offer.points)}</b> points` : " points") +
-        ` · <b>${claimed}</b> recruited so far</div>` +
+        (offer ? ` of <b>${Math.round(offer.points)}</b> points` : " points") + greatPersonPace(kind, offer) +
+        ` · you have recruited <b>${claimed}</b></div>` +
         (offer && greatPersonWords(offer.id).length
           ? greatPersonWords(offer.id).map(escapeAttr).join("<br>")
           : recruit.has(kind) ? "The next of this kind is yours to claim."
@@ -31013,6 +30753,14 @@ function empireGreatPeople() {
 // What a Governor (`amani`) or a promotion (`amani/emissary`) does, in the
 // Civilopedia's own words (crates/civvis-rules/src/pedia/people.rs).
 const governorWords = key => ((RULES.governor_words || {})[key] || []).join(" · ");
+// The points a kind of Great Person brings in, and the turns until the next
+// one at that pace: whoever has the points first gets them.
+function greatPersonPace(kind, offer) {
+  const pace = Number((state.me.gpp_per_turn || {})[kind]) || 0, left = offer ? offer.points - ((state.me.gpp || {})[kind] || 0) : 0;
+  if (!pace) return "";
+  const turns = Math.ceil(left / pace);
+  return `, <b>+${Math.round(pace * 10) / 10}</b> a turn` + (left > 0 ? ` (${turns} turn${turns === 1 ? "" : "s"}, if no one is faster)` : "");
+}
 function empireGovernors() {
   const me = state.me, specs = RULES.governors || {};
   const appoint = legalFor("appoint_governor");
@@ -31041,7 +30789,7 @@ function empireGovernors() {
       .map(a => empireAct(a, `Move to ${cityName(a.city)}`));
     return empireCard({
       title: spec.name || titleCase(id),
-      kind: mine ? (assignment ? governorStatus(assignment) : "Appointed") : "Available",
+      kind: mine ? (assignment ? governorStatus(assignment) : "Appointed") : "Not appointed",
       cls: mine ? "filled" : "",
       note: postingNote +
         (posting && posting.promotions && posting.promotions.length
@@ -31084,7 +30832,7 @@ function empireCityStates() {
       return empireCard({
         title: player.civ, kind: titleCase(player.cs_type || "city-state"),
         cls: player.suzerain === 0 ? "filled" : "",
-        note: `<div class="empire-meter"><b>${mine}</b> envoy${mine === 1 ? "" : "s"} · ${suzerain}</div>` +
+        note: `<div class="empire-meter">You have <b>${mine}</b> Envoy${mine === 1 ? "" : "s"} here · ${suzerain}</div>` +
           (quests.has(player.id) ? `Quest, for an Envoy: ${escapeAttr(quests.get(player.id))}` : "") +
           cityStateGains(player, mine),
         actions,
@@ -31108,22 +30856,32 @@ function empireTrade() {
       city.pos[0] === trader.pos[0] && city.pos[1] === trader.pos[1]) : null;
     return home ? home.name : null;
   };
-  const offers = legalFor("trade_route").map(a => {
+  // What a route pays is the reason to choose it, so the best stand first. A
+  // city nobody of ours has seen is no choice to put to a player.
+  const pays = a => Object.entries(a.yields || {}).filter(([, much]) => much > 0);
+  const worth = a => pays(a).reduce((sum, [, much]) => sum + much, 0);
+  const choices = legalFor("trade_route"), seen = choices.filter(a => state.cities.some(city => city.id === a.city));
+  const offers = seen.sort((one, other) => worth(other) - worth(one)).map(a => {
+    const home = traderHome(a.unit) || `Trader #${a.unit}`;
     return empireCard({
-      title: `${traderHome(a.unit) || `Trader #${a.unit}`} → ${cityName(a.city)}`, kind: "New route",
-      note: "A Trader is standing by.",
+      title: `${home} → ${cityName(a.city)}`, kind: "New route",
+      note: pays(a).length ? `Pays ${home} ${pays(a).map(([kind, much]) => `+${Math.round(much * 10) / 10} ${titleCase(kind)}`).join(", ")} a turn`
+        : "A Trader is ready to go.",
       actions: [empireAct(a, "Establish", "primary")],
     });
   });
   const corporations = legalFor("found_corporation").map(a => empireCard({
-    title: `Corporation at ${a.pos.join(",")}`, kind: "Corporation",
+    title: [titleCase((TMAP.get(key(a.pos)) || {}).resource || "Corporation"),
+      (state.cities.find(city => (city.owned_tiles || []).some(tile => key(tile) === key(a.pos))) || {}).name].filter(Boolean).join(" near "),
+    kind: "New Corporation",
     note: "Turn a worked luxury into a manufactured product.",
     actions: [empireAct(a, "Found", "primary")],
   }));
   let out = empireGroup("Trade routes",
     `${(me.routes || []).length} of ${me.trade_capacity || 0} capacity used`,
     empireGrid(active, "No route is running."));
-  if (offers.length) out += empireGroup("Available routes", "", empireGrid(offers, ""));
+  if (offers.length) out += empireGroup("Available routes", "the best paid first" + (choices.length > seen.length
+    ? ` · ${choices.length - seen.length} more, to cities you have not seen` : ""), empireGrid(offers, ""));
   const transfers = new Map();
   for (const a of legalFor("transfer_trader")) transfers.set(a.unit, (transfers.get(a.unit) || []).concat(a));
   if (transfers.size) out += empireGroup("Move a Trader", "A route pays the city it starts from",
@@ -31165,7 +30923,7 @@ function empireSpies() {
     });
   });
   return empireGroup("Agents", `${mine.length} in the field`,
-    empireGrid(cards, "You have trained no spies. Build them once Diplomatic Service is in."));
+    empireGrid(cards, "You have no Spies. You can train them once you have the Diplomatic Service civic."));
 }
 
 // ------------------------------------------------------------ great works
@@ -31212,7 +30970,7 @@ function empireGreatWorks() {
       `${pieces.length} work${pieces.length === 1 ? "" : "s"} · ${tourism} tourism per turn`,
       empireGrid(collection, "No Great Works yet. Great Writers, Artists and Musicians " +
         "create them; relics and artifacts are found.")) +
-    empireGroup("Housing", `${housing.length} cit${housing.length === 1 ? "y" : "ies"} with slots`,
+    empireGroup("Where they are kept", `${housing.length} cit${housing.length === 1 ? "y" : "ies"} with slots`,
       empireGrid(housing, "No building with a Great Work slot yet — a Palace, an " +
         "Amphitheater, a Temple or a Museum holds one."));
 }
@@ -31238,7 +30996,7 @@ function empireClimate() {
   const go = pos => `<button onclick='centerOn([${pos.join(",")}]);draw();closeEmpire()'>Go there</button>`;
   const weather = (state.storms || []).map(storm => empireCard({
       title: escapeAttr(titleCase(storm.kind || "storm")), kind: "Storm",
-      note: `Severity ${storm.severity} · at ${(storm.pos || []).join(",")} · until turn ${storm.ends}`,
+      note: `Severity ${storm.severity} · until turn ${storm.ends}`,
       actions: Array.isArray(storm.pos) ? [go(storm.pos)] : []}))
     .concat((state.droughts || []).map(drought => {
       const tiles = Array.isArray(drought.tiles) ? drought.tiles : [];
@@ -31270,7 +31028,7 @@ function empireHistory() {
     const placed = list.find(event => Array.isArray(event.pos));
     return empireCard({title: `Turn ${turn}`,
       kind: list.length === 1 ? escapeAttr(({CityState: "City-states"})[list[0].category] || list[0].category || "Moment")
-        : `${list.length} moments`,
+        : `${list.length} events`,
       note: list.map(event =>
         `${event.icon || NOTICE_ICONS[event.category] || "◆"} ${escapeAttr(event.text)}`).join("<br>"),
       actions: placed
@@ -31279,7 +31037,7 @@ function empireHistory() {
   });
   const score = Math.round(Number(me.era_score) || 0);
   return empireGroup("Timeline",
-    `${events.length} recorded moment${events.length === 1 ? "" : "s"} · era score ${score}`,
+    `your latest ${events.length === 1 ? "event" : `${events.length} events`} · era score ${score}`,
     empireGrid(cards, "Nothing has happened to you yet. Found a city."));
 }
 
@@ -31342,7 +31100,7 @@ function drawEmpire() {
   document.getElementById("empire-tabs").innerHTML = EMPIRE_TABS.map(candidate => {
     const badge = empireBadge(candidate.id);
     return `<button class="${candidate.id === tab.id ? "on" : ""}" onclick="openEmpire('${candidate.id}')">` +
-      `${candidate.icon} ${candidate.name}${badge ? ` · ${badge}` : ""}</button>`;
+      `${candidate.icon} ${candidate.name}${badge ? ` · ${badge} to do` : ""}</button>`;
   }).join("");
   document.querySelector("#empire-tabs .on").scrollIntoView({block: "nearest", inline: "nearest"});
   let body;
@@ -31483,7 +31241,8 @@ function drawDiplomacy() {
         : player.teammate ? teammateWord(player)
         : player.allied ? allianceWord(player)
         : player.friend ? "Friend"
-        : player.is_minor ? (player.suzerain === 0 ? "Your suzerainty" : "Independent")
+        : player.is_minor ? (player.suzerain === 0 ? "You are its Suzerain"
+          : (state.players[player.suzerain] || {}).civ ? `Suzerain: ${state.players[player.suzerain].civ}` : "No Suzerain")
         : relationship === "denounced" ? "Denounced"
         : relationship === "declared_friend" ? "Friend"
         : relationship === "friendly" ? "Friendly"
@@ -31508,8 +31267,8 @@ function drawDiplomacy() {
                 "If accepted, whichever of you is at peace with them declares war, and neither can make peace until the agreement ends");
         }))
         .concat((promises.get(player.id) || []).map(action =>
-          diploButton(action, `⌁ ${PROMISE_WORDS[action.promise] || titleCase(action.promise)}`, "",
-            "Costs 30 Diplomatic Favor, returned if they refuse. Refusing costs them 25 Grievances, " +
+          diploButton(action, `⌁ Ask: ${PROMISE_WORDS[action.promise] || titleCase(action.promise)}`, "",
+            "Asks them to promise this to you. Costs 30 Diplomatic Favor, returned if they refuse. Refusing costs them 25 Grievances, " +
             "doing it again 25 more, and breaking the promise 100")))
         .concat((demands.get(player.id) || []).map(action =>
           diploButton(action, `💰 Demand ${Math.round(action.gold)} Gold`, "",
@@ -31886,6 +31645,17 @@ function itemKey(item) {
 // production list without that is a list of prices.
 const YIELD_MARKS = {food: "🌾", production: "⚙", gold: "💰",
                      science: "⌬", culture: "❦", faith: "☼"};
+// How a city is growing: on the Food left once its Citizens have eaten
+// (`food_surplus`), and not on all the Food it makes, which said 2 turns of a
+// city that needed 5. A city that goes hungry eats its store, then loses a Citizen.
+function cityGrowth(city) {
+  const made = (city.yields || {}).food || 0, store = city.food || 0;
+  const spare = Number.isFinite(city.food_surplus) ? city.food_surplus : made - 2 * city.pop;
+  const grows = spare > 0, hungry = spare < 0 && city.pop > 1;
+  const turns = grows ? Math.max(1, Math.ceil((city.growth_need - store) / spare)) : hungry ? Math.floor(store / -spare) + 1 : null;
+  const when = `${turns} turn${turns === 1 ? "" : "s"}`;
+  return {spare, grows, turns, words: grows ? `grows in ${when}` : hungry ? `starving, loses a Citizen in ${when}` : "not growing"};
+}
 function yieldWords(yields) {
   if (!yields) return [];
   return Object.entries(yields)
@@ -31893,7 +31663,7 @@ function yieldWords(yields) {
     .map(([kind, amount]) => `${amount > 0 ? "+" : ""}${Math.round(amount * 10) / 10} ` +
       `${YIELD_MARKS[kind] || ""}${titleCase(kind)}`);
 }
-function itemNote(item) {
+function itemNote(item, takes = 0) {
   if (!RULES) return "";
   if (item.unit) {
     const spec = RULES.units[item.unit];
@@ -31904,14 +31674,19 @@ function itemNote(item) {
     if (spec.bombard_strength) parts.push(`${Math.round(spec.bombard_strength)} bombard`);
     if (spec.moves) parts.push(`${Math.round(spec.moves)} movement`);
     if (spec.charges) parts.push(`${spec.charges} charges`);
-    if (spec.requires_resource) parts.push(`needs ${titleCase(spec.requires_resource)}`);
+    // What it takes to train, as this city is asked for it, and to keep.
+    const resource = titleCase(spec.requires_resource || "");
+    if (resource) parts.push(`needs ${takes ? `${Math.round(takes)} ` : ""}${resource}`);
+    if (spec.maintenance) parts.push(`${Math.round(spec.maintenance)} Gold upkeep`);
+    if (spec.resource_maintenance) parts.push(`burns ${spec.resource_maintenance} ${resource} a turn`);
     return parts.join(" · ");
   }
   if (item.repair) return "Pillaged. It pays nothing until it is mended.";
   if (item.product) return "A product of this city's corporation.";
   if (item.project) {
     const words = (RULES.project_words || {})[item.project] || [];
-    return words.join(" · ");
+    const resource = titleCase((RULES.projects[item.project] || {}).requires_resource || "");
+    return words.concat(resource && takes ? [`takes ${Math.round(takes)} ${resource}`] : []).join(" · ");
   }
   const spec = item.building ? RULES.buildings[item.building]
     : item.wonder ? RULES.wonders[item.wonder]
@@ -31926,6 +31701,8 @@ function itemNote(item) {
     if (count) parts.push(`${count} ${kind === "any" ? "Great Work" : titleCase(kind)} slot` +
       `${count === 1 ? "" : "s"}`);
   }
+  // What else it does, in the Civilopedia's words.
+  parts.push(...((RULES.build_words || {})[item.building || item.wonder || item.district] || []).map(escapeAttr));
   if (spec.maintenance) parts.push(`${Math.round(spec.maintenance)} Gold upkeep`);
   return parts.join(" · ");
 }
@@ -31934,6 +31711,19 @@ function turnsFor(cost, perTurn, banked = 0) {
   const left = Math.max(0, cost - banked);
   if (left <= 0) return 1;
   return perTurn > 0 ? Math.ceil(left / perTurn) : Infinity;
+}
+// Turns until the city finishes what it is building, with what speeds that build.
+function buildTurns(city) {
+  return turnsFor(city.queue_cost || itemCost(city.queue[0]), ((city.yields || {}).production || 0) * (city.queue_speed ?? 1), city.production || 0);
+}
+// The same of an order on offer, with what is already done of it; and why.
+function orderTurns(action, perTurn) {
+  return turnsFor(orderCost(action), perTurn * (action.speed ?? 1), action.done || 0);
+}
+function orderWords(action) {
+  const more = Math.round(((action.speed ?? 1) - 1) * 100);
+  return (more ? `. ${more > 0 ? "+" : "−"}${Math.abs(more)}% Production toward it here` : "") +
+    (action.done ? `. ${Math.round(action.done)} Production already in it` : "");
 }
 // ------------------------------------------------------ the production queue
 // Civilization VI lets a city be told what to build after what it is
@@ -32129,16 +31919,24 @@ function drawCityScreen() {
   // A server that does not say what the focus is has none to set, and the
   // yields stay plain figures.
   const emphasis = city.citizens && city.citizens.emphasis;
+  const foodWords = () => {
+    const tenth = much => Math.round(much * 10) / 10, {spare} = cityGrowth(city);
+    const left = (yields.food || 0) - 2 * city.pop, eaten = `. Its Citizens eat ${2 * city.pop}`;
+    return left < 0 ? `${eaten}, so it is ${tenth(-left)} short` : left === 0 ? `${eaten}, so nothing is left to grow on`
+      : tenth(spare) === tenth(left) ? `${eaten}, and the other ${tenth(left)} goes to growth`
+      : `${eaten}. The other ${tenth(left)} counts as ${tenth(spare)} toward growth, after Housing, Amenities and bonuses`;
+  };
   const yieldChip = kind => {
+    const each = `${titleCase(kind)} per turn${kind === "food" ? foodWords() : ""}`;
     const body =
       `<i class="city-yield-icon" style="--cell:${CIV6_YIELD_ICON_INDEX.get(kind)};--fill:${YPIP[kind]}"></i>` +
       `<b>${Math.round((yields[kind] || 0) * 10) / 10}</b><span>${titleCase(kind)}</span>`;
     if (!emphasis)
-      return `<div class="city-yield" title="${titleCase(kind)} per turn">${body}</div>`;
+      return `<div class="city-yield" title="${each}">${body}</div>`;
     const stance = cityFocusStance(Number(emphasis[kind]) || 0);
     const favoured = stance === "favoured";
     return `<button type="button" class="city-yield ${stance}" aria-pressed="${stance ? "true" : "false"}" ` +
-      `title="${titleCase(kind)} per turn. ${stance
+      `title="${each}. ${stance
         ? `${titleCase(stance)}: citizens ${favoured ? "work for it first" : "avoid working for it"}. `
         : ""}Press to ${favoured ? "disfavour it" : stance ? "leave it to the governor" : "favour it"}." ` +
       `onclick='cycleCityFocus(${city.id},"${kind}")'>${body}` +
@@ -32149,16 +31947,15 @@ function drawCityScreen() {
     `<b>${note}</b></div>${bar}</div>`;
   const fact = (label, value) =>
     `<div class="city-fact"><span class="small">${label}</span><b>${value}</b></div>`;
-  const growthTurns = yields.food > 0
-    ? Math.max(1, Math.ceil((city.growth_need - city.food) / yields.food)) : null;
+  const growth = cityGrowth(city);
   const queueCost = current ? city.queue_cost || itemCost(current) : 0;
-  const queueTurns = current ? turnsFor(queueCost, perTurn, banked) : null;
+  const queueTurns = current ? buildTurns(city) : null;
   let dossier =
     `<div class="city-yields">${CIV6_YIELD_ICON_KINDS.map(yieldChip).join("")}</div>` +
     (cityFocusNote && cityFocusNote.city === city.id && cityFocusNote.turn === state.turn
       ? `<div class="city-focus-note" role="status">${escapeAttr(cityFocusNote.text)}</div>` : "") +
     `<div class="city-meters">` +
-    meter("Growth", growthTurns ? `${turnsWord(growthTurns)} until growth` : "stalled",
+    meter("Growth", growth.words,
       prog(city.food, city.growth_need, "#76c893")) +
     // A city building nothing has no bar to fill, only what it has banked.
     (current
@@ -32166,7 +31963,7 @@ function drawCityScreen() {
           (queueTurns === Infinity ? "stalled" : turnsWord(queueTurns)),
           prog(banked, queueCost, "#d7b66a"))
       : meter("Production", "nothing",
-          `<span class="small">${Math.round(banked)} ⚙ banked</span>`)) +
+          Math.round(banked) ? `<span class="small">${Math.round(banked)} ⚙ saved for the next build</span>` : "")) +
     `</div><div class="city-facts">` +
     fact("Housing", `${city.pop} of ${Math.round(city.housing * 10) / 10}`) +
     fact("Amenities", `${city.amenities} of ${city.amenities_required} needed`) +
@@ -32296,7 +32093,7 @@ function drawCityScreen() {
       prog(banked, queueCost, "#d7b66a") + `</span></div></div>`;
   } else {
     build += `<div class="city-group"><div class="city-group-head">Producing<span>nothing</span></div>` +
-      `<div class="empty-state">${Math.round(banked)} ⚙ banked and waiting for an order.</div></div>`;
+      `<div class="empty-state">${Math.round(banked) ? `${Math.round(banked)} ⚙ saved for the next build.` : "Choose what to build below."}</div></div>`;
   }
   if (!purchasing) {
     const queued = cityQueueFor(city.id);
@@ -32311,7 +32108,7 @@ function drawCityScreen() {
       `<button type="button" class="build-queue-mode" aria-pressed="${cityQueueMode}" ` +
       `title="While this is on, a row is added after what the city is building instead of replacing it. Shift-click does the same for one row." ` +
       `onclick="toggleCityQueueMode()">☰ ${cityQueueMode
-        ? "Adding to the queue" : "Add to queue"}<small>or Shift-click a row</small></button></div>`;
+        ? "Adding to the queue" : "Add to queue"}<small class="by-mouse">or Shift-click a row</small></button></div>`;
   }
   let listed = 0;
   for (const category of order) {
@@ -32349,7 +32146,7 @@ function drawCityScreen() {
         const itemId = JSON.stringify(itemKey(entry.item));
         const name = escapeAttr(itemPlainName(entry.item));
         const glyph = entry.item.unit ? "⚔" : prodGlyph(entry.item);
-        const note = itemNote(entry.item);
+        const note = itemNote(entry.item, (entry.sites[0] || entry.buys[0])?.takes);
         if (purchasing) {
           const offers = entry.buys.filter(action => paidIn(action) === cityBuildTab);
           // A district is bought onto a tile, and which tile is chosen where
@@ -32368,7 +32165,7 @@ function drawCityScreen() {
         }
         const cost = orderCost(entry.sites[0]);
         const isCurrent = itemKey(entry.item) === currentKey;
-        const turns = turnsFor(cost, perTurn, isCurrent ? banked : 0);
+        const turns = orderTurns(entry.sites[0], perTurn);
         // One site: a plain order. Several: the choice is made on the map,
         // because where a district goes decides what it is worth.
         const several = entry.sites.length > 1;
@@ -32380,8 +32177,7 @@ function drawCityScreen() {
           onclick: several ? `pickSiteFromCity(event,${city.id},${itemId})`
             : `orderFromCity(event,${JSON.stringify(entry.sites[0])})`,
           title: several ? "See where it could go and what each tile would give"
-            : isCurrent ? "Already in production"
-            : cityQueueMode ? `Add ${name} to the queue` : `Produce ${name}`});
+            : (isCurrent ? "Already in production" : cityQueueMode ? `Add ${name} to the queue` : `Produce ${name}`) + orderWords(entry.sites[0])});
       }).join("") + `</div></div>`;
   }
   if (!listed) {
@@ -32434,17 +32230,17 @@ let cityPlotsOpen = false;
 // Settler has no strength to print and a Builder has charges instead.
 function unitPlaque(u, {linked, escortName}) {
   const spec = (RULES && RULES.units && RULES.units[u.type]) || {};
-  const strength = Number(spec.strength) || 0;
-  const ranged = Number(spec.ranged_strength) || 0;
-  const moves = Number(spec.moves) || 0;
+  const strength = Number(spec.strength) || 0, ranged = Number(spec.ranged_strength) || 0;
+  const moves = Math.max(u.max_moves || Number(spec.moves) || 0, u.moves_left);
   const chip = (icon, value, title) =>
     `<span class="ubar-stat" title="${escapeAttr(title)}">${icon}<b>${value}</b></span>`;
   const health = unitHasHealth(u)
     ? `<span class="ubar-health" title="${escapeAttr(`${u.hp} of 100 health`)}">` +
       `<i style="width:${Math.max(0, Math.min(100, u.hp))}%"></i></span>` +
       `<span class="ubar-stat ubar-hp" title="${escapeAttr(`${u.hp} of 100 health`)}">♥<b>${u.hp}</b></span>`
-    : `<span class="ubar-stat ubar-warn" title="A civilian this side of a defender is taken, not killed">⚑<b>capturable</b></span>`;
+    : u.person ? "" : `<span class="ubar-stat ubar-warn" title="A civilian this side of a defender is taken, not killed">⚑<b>capturable</b></span>`;
   const notes = [
+    u.person ? titleCase(u.type) : "",
     u.fortified ? "⛨ Fortified" : "",
     u.formation ? formationName(u.type, u.formation) : "",
     linked ? `🔗 Escort with ${escortName || `#${u.linked_to}`}` : "",
@@ -32453,7 +32249,7 @@ function unitPlaque(u, {linked, escortName}) {
     u.obsolete ? `<span class="obsolete" title="A newer unit has taken its place, so no more can be built">Obsolete</span>` : "",
   ].filter(Boolean);
   return `<div class="ubar-head">` +
-    `<span class="ubar-name">${escapeAttr(titleCase(u.type))}` +
+    `<span class="ubar-name">${escapeAttr(u.person ? greatPersonName(u.person) : titleCase(u.type))}` +
       (u.level > 1 ? `<i class="ubar-level" title="${escapeAttr(`Promotion level ${u.level}`)}">★${u.level}</i>` : "") +
     `</span>` +
     `<span class="ubar-stats">` +
@@ -32464,10 +32260,11 @@ function unitPlaque(u, {linked, escortName}) {
       chip("➤", `${Math.round(u.moves_left * 10) / 10}${moves ? `/${Math.round(moves)}` : ""}`,
         `Movement left this turn${moves ? ` of ${Math.round(moves)}` : ""}`) +
     `</span>` +
-    `<button class="ubar-next" type="button" title="Next unit needing orders — Tab" ` +
+    `<button class="ubar-next" type="button" title="Next unit needing orders — full stop (.)" ` +
       `aria-label="Next unit needing orders" onclick="advanceToNextActionUnit(true)">⇥</button>` +
     `</div>` +
-    (notes.length ? `<div class="ubar-notes">${notes.join(" · ")}</div>` : "");
+    (notes.length ? `<div class="ubar-notes">${notes.join(" · ")}</div>` : "") +
+    (u.person ? `<div class="ubar-deed">${greatPersonWords(u.person).join("<br>")}</div>` : "");
 }
 function drawUbar() {
   syncSettlerLens();
@@ -32489,68 +32286,69 @@ function drawUbar() {
   const linked = u.linked_to !== null && u.linked_to !== undefined;
   const escortPeer = linked && state.units.find(candidate => candidate.id === u.linked_to);
   const escortName = escortPeer ? titleCase(escortPeer.type) : null;
-  let h = unitPlaque(u, {linked, escortName});
+  const noCity = noCityHereWords(u);
+  let h = unitPlaque(u, {linked, escortName}) + (noCity && `<div class="ubar-deed">${escapeAttr(noCity)}</div>`);
   // One button each, and the map asks where to: a drop has hundreds of tiles.
-  if (flightOrders("paradrop").length)
-    h += `<button onclick='setInterfaceMode("paradrop")'>✈ Paradrop</button>`;
-  if (flightOrders("airlift").length)
-    h += `<button onclick='setInterfaceMode("airlift")'>✈ Airlift</button>`;
+  for (const [mode, name] of [["paradrop", "✈ Paradrop"], ["jump", "⤴ Jump"], ["airlift", "✈ Airlift"]])
+    if (flightOrders(mode).length) h += `<button title="Then click on the map where to land" onclick='setInterfaceMode("${mode}")'>${name}</button>`;
   for (const a of state.legal_actions) {
     if (a.unit !== u.id && a.with !== u.id) continue;
     if (a.type === "found_city")
-      h += `<button onclick='send({type:"found_city",unit:${u.id}})'>🏛 Found city</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send({type:"found_city",unit:${u.id}})'>🏛 Found city</button>`;
     if (a.type === "improve")
-      h += `<button onclick='send({type:"improve",unit:${u.id},improvement:"${a.improvement}"})'>⚒ ${titleCase(a.improvement)}</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send({type:"improve",unit:${u.id},improvement:"${a.improvement}"})'>⚒ ${titleCase(a.improvement)}</button>`;
     if (a.type === "improve_beside")
-      h += `<button onclick='send(${JSON.stringify(a)})'>⚒ ${titleCase(a.improvement)} on the next tile, ${targetWords(a.pos)}</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>⚒ ${titleCase(a.improvement)} on the next tile, ${targetWords(a.pos)}</button>`;
     if (a.type === "contribute_project") {
       const city = state.cities.find(candidate => candidate.id === a.city);
-      h += `<button class="primary" onclick='send(${JSON.stringify(a)})'>🚀 Contribute to ${city ? city.name : "project"}</button>`;
+      h += `<button class="primary" title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>🚀 Contribute to ${city ? city.name : "project"}</button>`;
     }
     if (a.type === "perform_concert")
-      h += `<button class="primary" onclick='send(${JSON.stringify(a)})'>♫ Perform concert</button>`;
+      h += `<button class="primary" title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>♫ Perform concert</button>`;
+    if (a.type === "retire_great_person")
+      h += `<button class="primary" title="${escapeAttr(greatPersonWords(u.person).join("\n"))}" onclick='send(${JSON.stringify(a)})'>★ Retire ${escapeAttr(greatPersonName(u.person))} here</button>`;
     if (a.type === "pillage")
-      h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>🔥 Pillage</button>`;
+      h += `<button class="danger" title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>🔥 Pillage</button>`;
     if (a.type === "repair_improvement")
-      h += `<button onclick='send(${JSON.stringify(a)})'>⚒ Repair improvement</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>⚒ Repair improvement</button>`;
     if (a.type === "clear_contamination")
-      h += `<button onclick='send(${JSON.stringify(a)})'>☢ Clear contamination</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>☢ Clear contamination</button>`;
     if (a.type === "coastal_raid")
-      h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>☠ Coastal raid: ${targetWords(a.target)}</button>`;
+      h += `<button class="danger" title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>☠ Coastal raid: ${targetWords(a.target)}</button>`;
     if (a.type === "air_rebase")
-      h += `<button onclick='send(${JSON.stringify(a)})'>✈ Rebase to ${targetWords(a.to)}</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>✈ Rebase to ${targetWords(a.to)}</button>`;
     if (a.type === "air_strike")
-      h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>✈ Air strike: ${targetWords(a.target)}</button>`;
+      h += `<button class="danger" title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>✈ Air strike: ${targetWords(a.target)}</button>`;
     if (a.type === "air_pillage")
-      h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>✈ Air pillage: ${targetWords(a.target)}</button>`;
+      h += `<button class="danger" title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>✈ Air pillage: ${targetWords(a.target)}</button>`;
     if (a.type === "priority_target")
-      h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>⌖ Priority target: ${targetWords(a.target)}</button>`;
+      h += `<button class="danger" title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>⌖ Priority target: ${targetWords(a.target)}</button>`;
     if (a.type === "air_patrol")
-      h += `<button onclick='send(${JSON.stringify(a)})'>✈ Air patrol</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>✈ Air patrol</button>`;
     if (a.type === "swap") {
       const peer = state.units.find(candidate => candidate.id === a.other);
-      h += `<button onclick='send(${JSON.stringify(a)})'>⇄ Swap with ${peer ? titleCase(peer.type) : `#${a.other}`}</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>⇄ Swap with ${peer ? titleCase(peer.type) : `#${a.other}`}</button>`;
     }
     if (a.type === "build_railroad")
-      h += `<button onclick='send(${JSON.stringify(a)})'>⚒ Build railroad</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>⚒ Build railroad</button>`;
     if (a.type === "contribute_district") {
       const city = state.cities.find(candidate => candidate.id === a.city);
-      h += `<button onclick='send(${JSON.stringify(a)})'>⚒ Contribute to ${city ? city.name : "city"}</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>⚒ Contribute to ${city ? city.name : "city"}</button>`;
     }
     if (a.type === "disband_unit")
-      h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>✖ Disband</button>`;
+      h += `<button class="danger" title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>✖ Disband</button>`;
     if (a.type === "fortify")
       h += `<button title="Dig in: stronger in defence until it moves (F)" onclick='send({type:"fortify",unit:${u.id}})'>⛨ Fortify</button>`;
     if (a.type === "upgrade_unit")
-      h += `<button class="primary" onclick='send({type:"upgrade_unit",unit:${u.id}})'>⬆ Upgrade to ${titleCase(u.upgrade.to)} (${Math.round(u.upgrade.gold)} gold)</button>`;
+      h += `<button class="primary" title="${orderTip(a, u)}" onclick='send({type:"upgrade_unit",unit:${u.id}})'>⬆ Upgrade to ${titleCase(u.upgrade.to)} (${Math.round(u.upgrade.gold)} gold)</button>`;
     if (a.type === "promote") {
       const note = RULES.promotions && RULES.promotions[a.promotion] ? RULES.promotions[a.promotion].note : "";
       h += `<button title="${note}" onclick='send(${JSON.stringify(a)})'>⬆ Promote: ${titleCase(a.promotion)}</button>`;
     }
     if (a.type === "upgrade")
-      h += `<button class="primary" onclick='send(${JSON.stringify(a)})'>⬆ Upgrade to ${titleCase(a.to)}</button>`;
+      h += `<button class="primary" title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>⬆ Upgrade to ${titleCase(a.to)}</button>`;
     if (a.type === "combine_units")
-      h += `<button onclick='send(${JSON.stringify(a)})'>⚔ Form ${formationName(u.type, u.formation === 1 ? 2 : 1)} with the ${titleCase(u.type)} beside it</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>⚔ Form ${formationName(u.type, u.formation === 1 ? 2 : 1)} with the ${titleCase(u.type)} beside it</button>`;
     if (a.type === "link_units") {
       const peerId = a.unit === u.id ? a.with : a.unit;
       const peer = state.units.find(candidate => candidate.id === peerId);
@@ -32560,23 +32358,23 @@ function drawUbar() {
     if (a.type === "unlink_units")
       h += `<button title="Let each unit move independently" onclick='send(${JSON.stringify(a)})'>⛓ Unform escort${escortName ? ` with ${escortName}` : ""}</button>`;
     if (a.type === "spread")
-      h += `<button onclick='send(${JSON.stringify(a)})'>☼ Spread religion</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>☼ Spread religion</button>`;
     if (a.type === "theological_attack")
-      h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>☼ Theological attack: ${targetWords(a.target)}</button>`;
+      h += `<button class="danger" title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>☼ Theological attack: ${targetWords(a.target)}</button>`;
     if (a.type === "condemn_heretic")
-      h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>⚔ Condemn Heretic: ${titleCase((state.units.find(unit => unit.id === a.target_unit) || {}).type || "unit")}</button>`;
+      h += `<button class="danger" title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>⚔ Condemn Heretic: ${titleCase((state.units.find(unit => unit.id === a.target_unit) || {}).type || "unit")}</button>`;
     if (a.type === "plunder_trade_route")
       h += `<button class="primary" title="Ends the Trade Route on this tile and takes Gold for it; uses the rest of this unit's turn" onclick='send(${JSON.stringify(a)})'>⚔ Plunder Trade Route</button>`;
     if (a.type === "heal_religious")
-      h += `<button onclick='send(${JSON.stringify(a)})'>✚ Heal religious units</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>✚ Heal religious units</button>`;
     if (a.type === "remove_heresy")
-      h += `<button onclick='send(${JSON.stringify(a)})'>☼ Remove Heresy</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>☼ Remove Heresy</button>`;
     if (a.type === "launch_inquisition")
-      h += `<button onclick='send(${JSON.stringify(a)})'>☼ Launch Inquisition</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>☼ Launch Inquisition</button>`;
     if (a.type === "evangelize_belief")
-      h += `<button onclick='send(${JSON.stringify(a)})'>☼ Evangelize ${titleCase(a.belief)}</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>☼ Evangelize ${titleCase(a.belief)}</button>`;
     if (a.type === "convert_barbarians")
-      h += `<button onclick='send(${JSON.stringify(a)})'>☼ Convert adjacent Barbarians</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>☼ Convert adjacent Barbarians</button>`;
   }
   if ((RULES.units[u.type] || {}).wmd_capable) h += nuclearLaunchButtons();
   // The verb a new player looks for. Right-click is the fast way, and nothing
@@ -32598,9 +32396,9 @@ function drawUbar() {
   if (soldier && standing !== "alert")
     h += `<button title="Stand watch until an enemy comes near (V)" onclick='orderUnit("alert")'>👁 Alert</button>`;
   if (soldier && u.hp < 100 && standing !== "heal")
-    h += `<button title="Fortify and wait out the damage (H)" onclick='healHere()'>✚ Heal</button>`;
+    h += `<button title="Stay here until it is back to full health (H)" onclick='healHere()'>✚ Heal</button>`;
   if (soldier && standing !== "explore")
-    h += `<button title="Walk toward the edge of the known world (E)" onclick='exploreHere()'>🧭 Explore</button>`;
+    h += `<button title="Keep exploring by itself, turn after turn, until you stop it (E)" onclick='exploreHere()'>🧭 Explore</button>`;
   if (standing)
     h += `<button title="Take this unit off standing orders" onclick='unitOrders.delete(${u.id});drawUbar();drawTurnLoop()'>⏻ ${standing === "goto" || standing === "explore" ? "Halt" : "Wake"}</button>`;
   h += `<button onclick='sel=null;draw();drawUbar();drawTurnLoop()'>✕</button>`;
@@ -32696,8 +32494,18 @@ function gameSpeedPercent() {
   const speed = RULES.game_speeds.find(candidate => candidate.id === (state && state.game_speed));
   return speed ? speed.cost_percent : 100;
 }
-function techCost(t) { return RULES ? RULES.techs[t].cost * gameSpeedPercent() / 100 : 100; }
-function civicCost(c) { return RULES ? RULES.civics[c].cost * gameSpeedPercent() / 100 : 100; }
+// A technology or civic of an era before the world's costs a fifth less, and
+// one of a later era a fifth more (`Game::tree_cost`): the engine sends each
+// era's change, and the page read the rulebook's price for every one of them.
+function studyChange(tree, name) {
+  const changes = ((state && state.me || {}).study_price_change || {})[tree];
+  return Number((changes || [])[RULES[tree][name].era]) || 0;
+}
+function studyCost(tree, name) {
+  return RULES ? Math.floor(RULES[tree][name].cost * gameSpeedPercent() * (100 + studyChange(tree, name)) / 10000) : 100;
+}
+function techCost(t) { return studyCost("techs", t); }
+function civicCost(c) { return studyCost("civics", c); }
 // Governor assignments are private player knowledge. The engine attaches the
 // viewer's posting to the city it belongs to; spectator mode deliberately
 // stays with the uncluttered public city presentation.
@@ -33804,6 +33612,16 @@ function drawEvents() {
 // when, what it has cost each side, and the handful of moments that decided
 // it. The engine keeps the ledger so a reload — or a second browser — reads
 // the same war the same way.
+// To somebody playing, a name goes to the capital, where they know it: to
+// watch from another civilization is to give the game up (`spectatePlayer`).
+// A city-state's always does: nobody watches from one ("Player 7 is not a
+// major civilization", said a press on its name in the War Log).
+function warCapitalLink(id, player, suffix) {
+  if (!empireCapital(id)) return `${player.civ}${suffix}`;
+  const goes = `Go to ${civPossessive(player.civ)} capital`, minor = player.is_minor && !player.is_barbarian;
+  return `<button type="button" class="war-entity-link${minor ? " city-state" : ""}" ` +
+    `onclick="focusCapital(${id})" title="${goes}" aria-label="${goes}">${player.civ}${suffix}</button>`;
+}
 function warPartyName(id) {
   const player = (state.players || [])[id];
   if (!player) return `Player ${id}`;
@@ -33811,6 +33629,7 @@ function warPartyName(id) {
 }
 function warEntityLink(id, suffix = "") {
   const player = (state.players || [])[id];
+  if (player && (!SPEC || player.is_minor)) return warCapitalLink(id, player, suffix);
   if (!player) return `${warPartyName(id)}${suffix}`;
   const minor = player.is_minor && !player.is_barbarian;
   const label = `${player.civ}${suffix}`;
@@ -35016,15 +34835,18 @@ function openTree(kind) {
   // actually running. The raw cost stays in the tooltip, because a tree read
   // at a pace that is about to change is worth reading in both units.
   const perTurn = Number((state.me.yields || {})[techs ? "science" : "culture"]) || 0;
-  const speed = gameSpeedPercent() / 100;
-  const nodeTurns = (cost, name) => {
+  const nodeTurns = name => {
     if (perTurn <= 0) return null;
     const banked = name === current ? progress : studyBanked(kind, name);
-    return Math.max(1, Math.ceil((cost * speed - banked) / perTurn));
+    return Math.max(1, Math.ceil((studyCost(kind, name) - banked) / perTurn));
   };
   const turnsText = turns => turns ? `${turns} turn${turns === 1 ? "" : "s"}` : "";
+  const changeWords = name => {
+    const change = known.has(name) ? 0 : studyChange(kind, name);
+    return change ? ` (${Math.abs(change)}% ${change < 0 ? "less, as its era is before the world's" : "more, as its era is after the world's"})` : "";
+  };
   const studied = current ? Math.min(100, Math.round(100 * progress /
-    Math.max(1, specs[current] ? specs[current].cost * speed : 1))) : 0;
+    Math.max(1, specs[current] ? studyCost(kind, current) : 1))) : 0;
   const verb = techs ? "Researching" : "Studying";
   const tally = {done: 0, avail: 0};
   // Switching study is not a client choice to offer: the engine enumerates a
@@ -35042,7 +34864,7 @@ function openTree(kind) {
       if (completed) { doneHere++; tally.done++; } else if (avail) tally.avail++;
       const canPick = avail && !current;
       const planned = plan.indexOf(n);
-      const turns = completed ? null : nodeTurns(s.cost, n);
+      const turns = completed ? null : nodeTurns(n);
       const unlocks = treeUnlocks(s).map(u => titleCase(u.id));
       const why = completed
         ? `Already ${techs ? "researched" : "studied"}`
@@ -35053,7 +34875,7 @@ function openTree(kind) {
             : avail
               ? `Click to study this after ${heldBy}`
               : `Click to plan the path here. Needs ${s.requires.map(r => studyName(kind, r)).join(", ")}`;
-      const tip = `${studyName(kind, n)} — ${why}. Cost ${Math.round(s.cost * speed)}` +
+      const tip = `${studyName(kind, n)} — ${why}. Cost ${studyCost(kind, n)}` + changeWords(n) +
         (unlocks.length ? `. Unlocks ${unlocks.join(", ")}` : "");
       // Studied nodes fold to one line: late in a game they are most of the
       // tree, and what is worth the room is what is still to come.
@@ -35084,12 +34906,12 @@ function openTree(kind) {
       `<div class="tera">${ERA_NAMES[era]} era<span>${doneHere}/${col.length}</span></div>` +
       nodes.join("") + `</div>`;
   });
-  const total = Object.values(specs).filter(s => !s.repeatable).length;
+  const total = Object.keys(specs).length;
   document.getElementById("treetitle").innerHTML =
     `${techs ? "Technology tree" : "Civics tree"}` +
     `<small class="tree-study"><span>` + (current
       ? `${verb} <b>${escapeAttr(studyName(kind, current))}</b> · ${studied}%` +
-        (nodeTurns(specs[current].cost, current) ? ` · ${turnsText(nodeTurns(specs[current].cost, current))}` : "")
+        (nodeTurns(current) ? ` · ${turnsText(nodeTurns(current))}` : "")
       : (tally.avail ? `Nothing under way — pick a gold node` : `Nothing under way`)) +
     `</span><span class="tree-tally">${tally.done} of ${total} done · ${tally.avail} open</span>` +
     (plan.length
@@ -35406,16 +35228,16 @@ const GOVERNMENT_LENS_COLORS = {
   digital_democracy:"#5a9faf", synthetic_technocracy:"#6676b9",
 };
 const MAP_LENS_INFO = {
-  religion:"RELIGION LENS — territory follows its majority faith · city rings show pressure distribution",
-  continent:"CONTINENT LENS — each geographic continent has one color · water remains blue",
+  religion:"RELIGION LENS — land has the color of its city's main religion · the ring on a city shows each religion's share of the pressure there",
+  continent:"CONTINENT LENS — each continent has its own color",
   appeal:"APPEAL LENS — dark green Breathtaking · green Charming · gray Average · orange Uninviting · red Disgusting",
-  settler:"SETTLER — dark green fresh +3 Housing · light green coast +1 · gray dry +0 · red unavailable",
-  government:"GOVERNMENT LENS — territory is grouped by its civilization's current government",
-  political:"POLITICAL LENS — territory uses civilization colors · city-states are dark",
-  tourism:"TOURISM LENS — highlighted tiles show exact current Tourism per turn",
-  empire:"EMPIRE LENS — city borders · districts and adjacency · wonders",
-  loyalty:"LOYALTY LENS — population-pressure arrows · city Loyalty and change per turn",
-  power:"POWER LENS — city generation, demand, and powered status",
+  settler:"SETTLER LENS — tile edges show the water: dark green fresh, +3 Housing · light green coast, +1 · gray none · dashed red: you cannot settle · a dot: a recommended site",
+  government:"GOVERNMENT LENS — land has the color of its owner's government · point at a tile to read which",
+  political:"POLITICAL LENS — land has its civilization's color · city-states are dark",
+  tourism:"TOURISM LENS — the number is the Tourism a tile makes each turn · purple is little, gold the most",
+  empire:"EMPIRE LENS — each civilization's land, with dashed lines between its cities · squares are districts, with their adjacency bonus · wonders",
+  loyalty:"LOYALTY LENS — under a city: its Loyalty and the change each turn · green holds, orange falls, red is in danger · arrows: rival cities pulling on it",
+  power:"POWER LENS — under a city: the Power it gets / the Power it needs · red is short of Power, blue and green have enough",
 };
 
 // District planning is deliberately a client-side reading of the current
@@ -35512,42 +35334,37 @@ function districtLensLabel(yields, includeZero = false) {
 // Civilization VI — so their lenses show legal sites and say so, rather than
 // looking broken.
 function districtLensFamilyHasAdjacency(district) {
-  const family = districtLensFamily(district);
+  // One civilization's list holds the district it builds. Vietnam's Thành has
+  // adjacency, which says nothing of anybody else's Encampment.
+  const family = districtLensFamily(district), all = districtLensOmniscient();
   return Object.keys(RULES?.districts || {}).some(name =>
-    districtLensFamily(name) === family &&
+    (all ? districtLensFamily(name) === family : name === district) &&
     Object.keys(RULES.districts[name]?.adjacency || {}).length > 0);
 }
 function districtLensInfo(district) {
-  const none = districtLensFamilyHasAdjacency(district)
-    ? "" : " · no adjacency bonuses in Civ VI — showing legal sites";
-  if (districtLensOmniscient())
-    return `${titleCase(district)} ADJACENCY — every empire, omniscient view${none}`;
+  const said = `${titleCase(district).toUpperCase()} LENS — ` + (districtLensFamilyHasAdjacency(district)
+    ? "the number is what one would earn from the tiles beside it"
+    : "the lit tiles can take one · it earns nothing from the tiles beside it");
+  if (districtLensOmniscient()) return `${said} · for every civilization`;
   const viewer = districtLensViewer();
   const civ = state?.players?.[viewer]?.civ;
-  return `${titleCase(district)} ADJACENCY — visible map information only` +
-    (civ ? ` · ${civ} perspective` : "") + none;
+  return said + (civ ? ` · counts only the tiles ${civ} knows` : "");
 }
+// The offsets of the tiles within two, on a flat map (`settleDisk`, app_setup.js).
 const SETTLE_DISK = [];
 for (let q = -2; q <= 2; q++) for (let r = -2; r <= 2; r++)
   if (Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r)) <= 2)
     SETTLE_DISK.push([q, r]);
 function settleWaterAccess(t) {
-  if (t.river || DIRS.some(d => {
-    const n = nbrTile(t.pos, d);
-    return n && (n.terrain === "lake" || n.feature === "oasis");
-  })) return "fresh";
-  if (DIRS.some(d => {
-    const n = nbrTile(t.pos, d);
-    return n && (n.terrain === "coast" || n.terrain === "ocean");
-  })) return "coast";
+  const beside = settleDisk(t.pos).filter(([, distance]) => distance === 1).map(([tile]) => tile);
+  if (t.river || beside.some(n => n.terrain === "lake" || n.feature === "oasis")) return "fresh";
+  if (beside.some(n => n.terrain === "coast" || n.terrain === "ocean")) return "coast";
   return "dry";
 }
 function settleValue(pos) {
   let value = 0;
-  for (const dd of SETTLE_DISK) {
-    const t = nbrTile(pos, dd);
-    if (!t || (t.owner !== null && t.owner !== undefined && t.owner !== state.player)) continue;
-    const distance = Math.max(Math.abs(dd[0]), Math.abs(dd[1]), Math.abs(dd[0] + dd[1]));
+  for (const [t, distance] of settleDisk(pos)) {
+    if (t.owner !== null && t.owner !== undefined && t.owner !== state.player) continue;
     const weight = distance <= 1 ? 1 : .45;
     const y = tileYieldFull(t);
     value += weight * (y.food * 2 + y.production * 2.2 + y.gold * .7 +
@@ -35562,7 +35379,7 @@ function settleValue(pos) {
   if (tile && Number.isFinite(tile.appeal)) value += Math.max(-3, tile.appeal) * .7;
   const enemyDistance = Math.min(20, ...state.cities
     .filter(city => city.owner !== state.player && !state.players[city.owner]?.is_barbarian)
-    .map(city => whexDist(pos, city.pos)));
+    .map(city => settleDistance(city.pos, pos)));
   if (enemyDistance < 6) value -= (6 - enemyDistance) * 6;
   return value;
 }
@@ -35594,10 +35411,9 @@ function settlerLensSites() {
     if (settleRecommendationQuality(site, lens) < .68) continue;
     const siteKey = key(site.tile.pos);
     let localBest = true;
-    for (const offset of SETTLE_DISK) {
-      if (offset[0] === 0 && offset[1] === 0) continue;
-      const neighbor = nbrTile(site.tile.pos, offset);
-      const candidate = neighbor && sites.get(key(neighbor.pos));
+    for (const [neighbor, distance] of settleDisk(site.tile.pos)) {
+      if (distance === 0) continue;
+      const candidate = sites.get(key(neighbor.pos));
       if (!candidate) continue;
       if (candidate.value > site.value + 1e-6 ||
           (Math.abs(candidate.value - site.value) <= 1e-6 &&
@@ -36192,7 +36008,7 @@ function syncDistrictLensList() {
     button.type = "button";
     button.dataset.districtLens = district;
     button.setAttribute("aria-pressed", "false");
-    button.title = `${titleCase(district)} adjacency lens — visible map information only`;
+    button.title = `${titleCase(district)} lens — what one would earn on each tile, from the tiles beside it`;
     button.style.setProperty("--district-lens-color", districtColor(district));
     const icon = document.createElement("span");
     icon.className = "map-lens-icon";
@@ -36311,7 +36127,7 @@ function modeline() {
   if (district) m.push(districtLensInfo(district));
   else if (mapLens && MAP_LENS_INFO[mapLens]) m.push(MAP_LENS_INFO[mapLens]);
   if (unitIntel) m.push(unitIntelNote());
-  if (tackMode) m.push("TACK MODE — click to place/remove a 📍 (3 to exit)");
+  if (tackMode) m.push("MAP TACK — click a tile to put a 📍 there or take it away (Shift+A or Esc to stop)");
   if (interfaceMode && INTERFACE_MODE_NOTE[interfaceMode]) m.push(INTERFACE_MODE_NOTE[interfaceMode]);
   const el = document.getElementById("modeline");
   setTextIfChanged(el, m.join("   "));
@@ -37526,6 +37342,9 @@ cv.addEventListener("click", ev => {
 // move or attack. Left click remains a selection gesture unless a map verb is armed.
 let mapPointerType = "mouse";
 cv.addEventListener("pointerdown", event => { mapPointerType = event.pointerType || "mouse"; });
+let mapPressAt = null; // where an order was last given, for the words it gets (`sayAtPress`)
+for (const type of ["pointerdown", "pointerup"])
+  addEventListener(type, event => { mapPressAt = [event.clientX, event.clientY]; }, true);
 function unitCanBeOrderedTo(tile) {
   return (sel.reachable || []).some(reachable => key(reachable) === tile) ||
     state.legal_actions.some(action => action.unit === sel.id && action.target &&
@@ -37538,8 +37357,11 @@ function showMapHint(x, y, text) {
   hint.style.left = `${x}px`;
   hint.style.top = `${y}px`;
   hint.hidden = false;
+  // Whole on the screen, and there for as long as it takes to read.
+  const half = hint.offsetWidth / 2 + 8;
+  hint.style.left = `${Math.max(half, Math.min(innerWidth - half, x))}px`;
   clearTimeout(mapHintTimer);
-  mapHintTimer = setTimeout(() => { hint.hidden = true; }, 1600);
+  mapHintTimer = setTimeout(() => { hint.hidden = true; }, 1000 + text.length * 40);
 }
 function issueSelectedUnitOrder(pos) {
   if (!sel || SPEC || !state) return false;
@@ -37555,10 +37377,12 @@ function issueSelectedUnitOrder(pos) {
   }
   // Civ 6 queues a path beyond the movement remaining this turn. CIVVIS's
   // long-range route order provides the same contract across later turns.
-  if (sel.moves_left > 0 && !TMAP.get(k)?.unknown) {
+  const tile = TMAP.get(k);
+  if (sel.moves_left > 0 && !tile?.unknown) {
     orderTravel(sel.id, [pos[0], pos[1]]);
     return true;
   }
+  sayAtPress(tile && (tile.unknown ? cannotGoWords(sel, tile) : "No Movement left this turn"));
   draw();
   return false;
 }
@@ -37817,7 +37641,7 @@ function tileTipLines(t, pos, tileKey) {
   for (const unit of state.units) {
     if (key(unit.pos) !== tileKey) continue;
     const civ = state.players[unit.owner]?.civ || `Player ${unit.owner}`;
-    const unitStatus = unitHasHealth(unit) ? `${fmtYield(unit.hp)} HP` : "capturable";
+    const unitStatus = unitHasHealth(unit) ? `${fmtYield(unit.hp)} HP` : unit.person ? greatPersonName(unit.person) : "capturable";
     lines.push(`<span class="tip-unit">${civPossessive(civ)} ${titleCase(unit.type)} - ` +
       unitStatus + "</span>");
   }
@@ -37876,15 +37700,14 @@ function tileTipLines(t, pos, tileKey) {
       lines.push(`${water.label} · +${water.housing} Housing from water` +
         (settleSiteIsRecommended(site, lens) ? " · recommended site" : ""));
     }
-    else lines.push("Settlement unavailable");
+    else lines.push("No city can be founded here");
   }
   const selectedDistrict = districtLensDistrict();
   if (selectedDistrict) {
     const reading = districtLensData().values.get(tileKey);
     if (reading) {
-      const kind = reading.kind === "candidate" ? "candidate" : "existing district";
-      lines.push(`${titleCase(selectedDistrict)} ${kind}: ` +
-        `${tileDetailYieldWords(reading.yields, true) || "+0"} visible adjacency`);
+      lines.push(`${titleCase(selectedDistrict)}${reading.kind === "candidate" ? " here" : ""}: ` +
+        `${tileDetailYieldWords(reading.yields, true) || "+0"} from the tiles beside it`);
     }
   }
 
@@ -38085,7 +37908,7 @@ async function showRouteAt(pos) {
       .catch(() => null));
   }
   const answer = await routeCache.get(ask);
-  if (routeAsked !== ask) return;
+  if (routeAsked !== ask || !sel) return;
   const path = answer && Array.isArray(answer.path) && answer.path.length ? answer.path : null;
   routePreview = path ? {unit: sel.id, from, path} : null;
   draw();
@@ -38348,9 +38171,15 @@ function unitTravelOrder(unit) {
   return held && held.order === "goto" ? held : null;
 }
 async function orderTravel(unitId, to) {
+  const at = state.units.find(candidate => candidate.id === unitId), from = at && key(at.pos);
   unitOrders.set(unitId, {order: "goto", to: [to[0], to[1]], turn: state.turn});
   drawUbar(); drawTurnLoop();
-  return walkTravellers([unitId]);
+  const answer = await walkTravellers([unitId]);
+  const unit = state.units.find(candidate => candidate.id === unitId), tile = TMAP.get(key(to));
+  if (!answer || !unit || !tile) return;
+  // No way there: the order is gone already, and this says why.
+  if (answer.walks?.some(walk => walk.unit === unitId && walk.no_route)) sayAtPress(cannotGoWords(unit, tile));
+  else if (key(unit.pos) === from) sayAtPress("Too little Movement left: it goes next turn");
 }
 // How many turns of no progress end a journey. A refused step is usually not
 // a dead end: a unit with one movement point left cannot enter a two-cost
@@ -38392,7 +38221,11 @@ async function walkTravellers(unitIds) {
   for (const {held, unit} of setOut)
     if (unitOrders.get(unit.id) === held && journeyEnds(held, unit, answer))
       unitOrders.delete(unit.id);
+  // The step that ends a turn's walk is refused for want of Movement, and the unit
+  // goes on next turn. It is no failure, and it was shown as a red "unreachable".
+  answer.error = null;
   render(answer);
+  return answer;
 }
 // At the top of a turn every traveller takes its walk, in id order so the
 // same position always produces the same sequence.
@@ -38757,7 +38590,7 @@ function actionOptionsFor(next) {
     return entries.slice(0, ACTION_OPTION_CAP).map(entry => {
       const key = itemKey(entry.item);
       const cost = orderCost(entry.sites[0]);
-      const turns = turnsFor(cost, perTurn, 0);
+      const turns = orderTurns(entry.sites[0], perTurn);
       const several = entry.sites.length > 1;
       const name = itemPlainName(entry.item);
       return actionOption({icon: entry.item.unit ? "⚔" : prodGlyph(entry.item),
@@ -38767,7 +38600,7 @@ function actionOptionsFor(next) {
         onclick: several ? `beginSitePick(${cityId},${JSON.stringify(key)})`
           : `send(${JSON.stringify(entry.sites[0])})`,
         title: several ? "Several tiles could take it — choose one on the map"
-          : `Produce ${name} in ${city ? city.name : "this city"}`});
+          : `Produce ${name} in ${city ? city.name : "this city"}${orderWords(entry.sites[0])}`});
     }).join("") + actionMore(entries.length, screen, `${city ? city.name : "City"} — city screen`);
   }
   if (kind === "units") {
@@ -39055,6 +38888,7 @@ function applyInterfaceMode(pos) {
   if (flights) {
     const flight = flights.find(action => key(action.to) === k);
     if (flight) { send(flight); return true; }
+    sayAtPress("It cannot land there: only on a lit tile");
     draw(); return true;
   }
   if (mode === "attack" || mode === "ranged") {
@@ -39063,6 +38897,7 @@ function applyInterfaceMode(pos) {
     const act = state.legal_actions.find(a => a.unit === sel.id &&
       wanted.includes(a.type) && key(a.target) === k);
     if (act) { send(act); return true; }
+    if (TMAP.has(k)) sayAtPress(cannotStrikeWords(sel, TMAP.get(k)));
     draw(); return true;
   }
   if (key(sel.pos) === k) { draw(); return true; }
@@ -39071,6 +38906,7 @@ function applyInterfaceMode(pos) {
     return true;
   }
   if (sel.moves_left > 0) { orderTravel(sel.id, [pos[0], pos[1]]); return true; }
+  sayAtPress("No Movement left this turn");
   draw(); return true;
 }
 
@@ -39096,40 +38932,55 @@ function healHere() {
 // long-range router the travel orders already use, so exploring is a standing
 // order that re-aims at the nearest edge of the known world each turn and
 // walks there. It ends when there is no frontier left it can reach.
-function exploreFrontier(from) {
+function exploreFrontier(unit, skip = []) {
   if (!state) return null;
-  let best = null, bestDist = Infinity;
-  for (const t of state.map.tiles) {
-    if (t.terrain === "mountain") continue;
-    if (besideKeys(t.pos).every(beside => TMAP.has(beside))) continue;
-    const dist = whexDist(from, t.pos);
-    if (dist > 0 && dist < bestDist) { bestDist = dist; best = t.pos; }
+  // Outward from the unit, a ring at a time, over the tiles it can go on: the nearest
+  // edge as the crow flies was often a coast or a peak, and there Explore ended.
+  const seen = new Set([key(unit.pos)]);
+  for (let ring = [unit.pos]; ring.length;) {
+    const next = [];
+    for (const pos of ring) for (const beside of besideKeys(pos)) {
+      if (seen.has(beside) || !TMAP.has(beside) || !canGoOn(unit, TMAP.get(beside))) continue;
+      seen.add(beside); next.push(beside.split(",").map(Number));
+    }
+    const edge = next.find(pos => !skip.includes(key(pos)) &&
+      besideKeys(pos).some(beside => !TMAP.has(beside)));
+    if (edge) return edge;
+    ring = next;
   }
-  return best;
+  return null;
 }
 async function resumeExplore(unitId) {
   const held = unitOrders.get(unitId);
   if (!held || held.order !== "explore" || SPEC || window.civvisSeatHandsOff) return;
   const unit = state.units.find(candidate => candidate.id === unitId);
-  const target = unit && exploreFrontier(unit.pos);
+  let target = unit && exploreFrontier(unit);
   if (!target) { unitOrders.delete(unitId); return; }
   // One leg at a time: the order stays, so the next turn re-aims rather than
   // walking to a stale frontier.
   let answer;
-  try { answer = await orderAnswer("/travel", {orders: [{unit: unitId, to: target}]}); }
-  catch (error) { return; }
+  // An edge there is no way to after all, behind a cliff or a crowd, is passed over.
+  for (const skip = []; target && skip.length < 4; target = exploreFrontier(unit, skip)) {
+    try { answer = await orderAnswer("/travel", {orders: [{unit: unitId, to: target}]}); }
+    catch (error) { return; }
+    const now = answer.units.find(candidate => candidate.id === unitId);
+    if (!now || key(now.pos) !== key(unit.pos) || !answer.walks?.some(walk => walk.no_route)) break;
+    skip.push(key(target));
+  }
   if (unitOrders.get(unitId) === held) {
     const after = answer.units.find(candidate => candidate.id === unitId);
     // A journey that ends with no ground gained is a unit that has run out of
     // world it can reach; anything else keeps exploring next turn.
-    if (!after || (journeyEnds({to: target}, unit, answer) && key(after.pos) === key(unit.pos)))
+    if (!after || !target || (journeyEnds({to: target}, unit, answer) && key(after.pos) === key(unit.pos)))
       unitOrders.delete(unitId);
     else unitOrders.set(unitId, {order: "explore", turn: answer.turn, hp: after.hp});
   }
+  answer.error = null; // as in walkTravellers
   render(answer);
 }
 function exploreHere() {
   if (!sel || SPEC || !state) return;
+  if (!exploreFrontier(sel)) { sayAtPress("Nothing left to explore from here"); return; }
   const id = sel.id;
   unitOrders.set(id, {order: "explore", turn: state.turn, hp: sel.hp});
   drawUbar(); drawTurnLoop();

@@ -97,6 +97,50 @@ fn unit_upkeep_uses_per_type_formation_and_policy_values() {
     assert_eq!(baseline.players[0].gold - game.players[0].gold, 2.0);
 }
 
+/// `ELITEFORCES_EXTRA_MAINTENANCE` is a discount of -2. The host passes over a
+/// type without an upkeep and prices every other one, a Spy and a support unit
+/// too.
+#[test]
+fn elite_forces_costs_every_unit_with_an_upkeep_two_more() {
+    let (mut game, city) = one_city();
+    let mut other = game.clone();
+    other.players[0]
+        .policies
+        .insert(crate::name!("elite_forces"));
+    let mut both = other.clone();
+    both.players[0]
+        .policies
+        .insert(crate::name!("conscription"));
+    let pos = game.cities[&city].pos;
+    for (kind, formation, alone, elite, with_conscription) in [
+        ("scout", 0, 0.0, 0.0, 0.0),
+        ("warrior", 0, 0.0, 0.0, 0.0),
+        ("warrior", 1, 0.0, 0.0, 0.0),
+        ("builder", 0, 0.0, 0.0, 0.0),
+        ("archer", 0, 1.0, 3.0, 2.0),
+        ("crossbowman", 1, 5.0, 7.0, 6.0),
+        ("crossbowman", 2, 6.0, 8.0, 7.0),
+        ("medic", 0, 5.0, 7.0, 6.0),
+        ("spy", 0, 4.0, 6.0, 5.0),
+    ] {
+        for (board, upkeep) in [
+            (&mut game, alone),
+            (&mut other, elite),
+            (&mut both, with_conscription),
+        ] {
+            let uid = board.spawn_unit(kind, 0, pos);
+            board.units.get_mut(&uid).unwrap().formation = formation;
+            let unit = board.units[&uid].clone();
+            assert_eq!(
+                board.unit_gold_maintenance_cost(0, &unit),
+                upkeep,
+                "{kind}, formation {formation}"
+            );
+            board.remove_unit(uid);
+        }
+    }
+}
+
 #[test]
 fn a_corps_pays_a_whole_gold_for_the_half() {
     let (mut game, city) = one_city();
@@ -233,13 +277,23 @@ fn bankruptcy_thresholds_apply_amenities_disbanding_and_recovery() {
     for unit in game.player_unit_ids(0) {
         game.remove_unit(unit);
     }
+    let warrior = game.spawn_unit("warrior", 0, game.cities[&city].pos);
     let archer = game.spawn_unit("archer", 0, game.cities[&city].pos);
-    let swordsman = game.spawn_unit("swordsman", 0, game.cities[&city].pos);
+    game.spawn_unit("swordsman", 0, game.cities[&city].pos);
     let crossbowman = game.spawn_unit("crossbowman", 0, game.cities[&city].pos);
+    // A Warrior costs nothing to keep, and the Archer has learnt something.
+    let taught = game.units.get_mut(&archer).unwrap();
+    taught.promotions.insert(crate::name!("volley"));
     let amenity_before = game.city_amenity_surplus(&game.cities[&city]);
     // The Gold a civilization starts with would pay for the first bill.
     game.players[0].gold = 0.0;
     let mut twenty_deficit = game.clone();
+    let mut paid_in_part = game.clone();
+    paid_in_part.players[0].gold = 5.0;
+    paid_in_part.settle_gold_budget(0, -10.0);
+    assert_eq!(paid_in_part.players[0].gold, 0.0);
+    assert_eq!(paid_in_part.players[0].bankruptcy_amenity_penalty, 1);
+    assert_eq!(paid_in_part.player_unit_ids(0).len(), 4);
 
     // The Amenity line is 0 and the disband line is -10, so a shallow
     // deficit costs an Amenity everywhere and no unit at all.
@@ -251,7 +305,7 @@ fn bankruptcy_thresholds_apply_amenities_disbanding_and_recovery() {
         game.city_amenity_surplus(&game.cities[&city]),
         amenity_before - 1
     );
-    assert_eq!(game.player_unit_ids(0).len(), 3);
+    assert_eq!(game.player_unit_ids(0).len(), 4);
 
     game.settle_gold_budget(0, -10.0);
     assert_eq!(game.players[0].bankruptcy_amenity_penalty, 2);
@@ -259,16 +313,19 @@ fn bankruptcy_thresholds_apply_amenities_disbanding_and_recovery() {
         game.city_amenity_surplus(&game.cities[&city]),
         amenity_before - 2
     );
-    assert!(game.units.contains_key(&archer));
-    assert!(game.units.contains_key(&swordsman));
-    assert!(
-        !game.units.contains_key(&crossbowman),
-        "the highest-maintenance unit is deterministically disbanded first"
+    assert_eq!(
+        game.player_unit_ids(0),
+        vec![warrior, archer, crossbowman],
+        "the first of those with the fewest promotions goes, not the dearest"
     );
 
+    // Twice the debt costs an Amenity more, and still one unit.
     twenty_deficit.settle_gold_budget(0, -20.0);
     assert_eq!(twenty_deficit.players[0].bankruptcy_amenity_penalty, 3);
-    assert_eq!(twenty_deficit.player_unit_ids(0), vec![archer]);
+    assert_eq!(
+        twenty_deficit.player_unit_ids(0),
+        vec![warrior, archer, crossbowman]
+    );
 
     let encoded = serde_json::to_value(&game).unwrap();
     let mut legacy = encoded.clone();
@@ -332,11 +389,10 @@ fn begin_turn_records_net_gold_and_exposes_bankruptcy_state() {
     game.begin_turn(0);
     assert_eq!(game.players[0].gold, 0.0);
     assert_eq!(game.players[0].gold_per_turn, -25.0);
-    // Three Amenities from the 0 line at -10 steps, two disbands from the
-    // -10 line at the same step: both robots go.
+    // Three Amenities from the 0 line at -10 steps, and one unit a turn.
     assert_eq!(game.players[0].bankruptcy_amenity_penalty, 3);
     assert!(!game.units.contains_key(&robot));
-    assert!(!game.units.contains_key(&escort));
+    assert!(game.units.contains_key(&escort));
 
     let observed = crate::obs::observation(&game, 0);
     assert_eq!(observed["me"]["gold_per_turn"], serde_json::json!(-25.0));

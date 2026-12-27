@@ -8,10 +8,25 @@ do
 	X.CivvisRivalsAppLane = nil;
 	X.CivvisSoloPlanner, X.CivvisRivalsEngine = nil, nil;
 
-	local function diagnostic(reason)
-		X.CivvisRivalsEngine = reason;
+	local function diagnostic(reason, state)
+		X.CivvisRivalsEngine = state or reason;
 		-- Keep board data and errors that might quote it off the player's log.
 		pcall(function() Automation.Log("CIVVIS_SOLO embedded " .. reason .. "\n"); end);
+	end
+
+	-- The planner has no reader for these. Whatever it is sent stays in its
+	-- journal to the end of the game, in memory and in every search of it.
+	-- test_workshop_planner_events.py fails when a reader asks for one.
+	local unread = {};
+	for kind in ([[await blocked build_hint dismissed end_turn_wait
+			escort_cap_unresolved export_timing operation_refused orders
+			orders_queue policy_deck_readback policy_deck_request
+			queue_move_departure_released queue_move_departure_wait
+			queued_paths replan_frame
+			settler_barbarian_combat_capture_hold tiles_delta turn
+			turn_retry_settled wc_ballot_context wc_ballot_verdict
+			wc_outcome]]):gmatch("%S+") do
+		unread[kind] = true;
 	end
 
 	-- A complete batch or no answer at all. Match the brain's SQLite rows,
@@ -82,7 +97,35 @@ do
 		assert(type(code) == "table" and code.version == 1 and type(code.new) == "function");
 
 		local workers, bridge, alive, started = {}, {}, true, false;
+		-- Older saves have no setting. Only an explicit opt-in can skip a look.
+		local quick = GameConfiguration.GetValue("CIVVIS_QUICK_TURNS");
+		local quickTurns = quick == true or quick == 1;
+		-- Resolve the saved deal first. Only the worker profile changes.
+		local extra = GameConfiguration.GetValue("CIVVIS_LIVE_RULES");
+		local liveRules = extra == true or extra == 1;
+		local seats = 0;
 		local pending, watched, idle, working, frames = nil, nil, 0, 0, 0;
+		-- Where a seat's turn goes, in seconds: up to its first board, the
+		-- engine, its orders up to the next board, those after its last answer,
+		-- and from its end turn to the next player. Only an automated game
+		-- keeps the line, and tools/workshop_game.py adds the lines up.
+		local times, stage;
+		local function account(open, dt)
+			if times then
+				times[stage] = times[stage] + dt;
+				times.frames = times.frames + 1;
+			end
+			if open == watched then return; end
+			if times then
+				local t, w = times, workers[watched.seat];
+				pcall(function()
+					Automation.Log(string.format("CIVVIS_SOLO time seat=%d turn=%d looks=%d board=%.3f thinking=%.3f orders=%.3f last=%.3f closing=%.3f frames=%d work=%d\n",
+						watched.seat, watched.turn, t.looks, t.board, t.thinking, t.orders, t.last, t.closing, t.frames,
+						w and w.turn == watched.turn and w.spent or 0));
+				end);
+			end
+			times, stage = open and { looks = 0, board = 0, thinking = 0, orders = 0, last = 0, closing = 0, frames = 0 }, "board";
+		end
 		local function live()
 			return alive and X.CivvisSoloPlanner == bridge;
 		end
@@ -106,14 +149,50 @@ do
 		-- Do not suppress Firaxis plans or Workshop priorities for a
 		-- reserved rival the game actually opened as a computer. A late
 		-- mark cannot give that turn back. Keep the roster for next time.
-		local others, missed = nil, {};
+		local others, missed, now = nil, {}, 0;
+		local function resting(seat)
+			local w = workers[seat];
+			return w ~= nil and w.back ~= nil and now < w.back;
+		end
+		local function rest(unmarked)
+			local list = others;
+			for id in pairs(workers) do
+				if id == unmarked or resting(id) then list = list .. id .. ","; end
+			end
+			X.CivvisAiFixRest = list;
+		end
 		function bridge.turn(unmarked, turn)
 			if not live() or not started then return; end
-			X.CivvisAiFixRest = unmarked and others .. unmarked .. "," or others;
-			if unmarked then
+			now = turn;
+			rest(unmarked);
+			if unmarked and not resting(unmarked) then
 				missed[unmarked] = turn;
 				diagnostic("missed turn");
 			end
+		end
+
+		-- What goes wrong in one rival's turn is that rival's alone. The turn
+		-- ends as it stands, and on its next one the rival has a new engine,
+		-- which gets the whole board as after a load. What the engine could not
+		-- do it may not do again while the board has whatever it was. So a rival
+		-- that fails again is Civ VI's and the Workshop priorities' for 8 turns,
+		-- then for 27, then for 64. Ten good turns wipe the slate clean.
+		local stuck, stuckAt = 0, 0;
+		local function fail(seat, reason, waited)
+			if not live() then return; end
+			local w = workers[seat];
+			-- Each of these kept the person waiting for most of a minute, so
+			-- the third in a row is the last for everybody.
+			if waited then stuck, stuckAt = now - stuckAt > 10 and 1 or stuck + 1, now; end
+			if not started or not w or stuck > 2 then stop(reason); return; end
+			if pending and pending.owner == w then pending = nil; end
+			w.engine, w.answer, w.events, w.bytes = nil, nil, {}, 0;
+			w.failures = (w.back and now - w.back > 10 and 0 or w.failures) + 1;
+			w.back, w.whole, missed[seat] = now + w.failures ^ 3, true, now;
+			rest();
+			diagnostic(string.format("%s seat=%d turn=%d again=%d", reason, seat, now, w.back), "missed turn");
+			-- This leaves another seat's turn alone, and one already closing.
+			pcall(X.CivvisSoloClose, seat, "planner");
 		end
 
 		-- Stop at a regular checkpoint even if the UI clock has only
@@ -139,7 +218,7 @@ do
 		local function advance(open, dt)
 			if not live() then return; end
 			if pending and (pending.open ~= open or open.close or open.turn ~= pending.turn) then
-				stop("turn changed while deciding");
+				fail(pending.open.seat, "turn changed while deciding");
 				return;
 			end
 			-- The harness may speed up the UI clock. The same scaling
@@ -147,6 +226,7 @@ do
 			local scale = tonumber(X.CivvisTimeScale) or 1;
 			if scale < 1 or scale > 4 then scale = 1; end
 			dt = math.max(0, dt or 0) / scale;
+			account(open, dt);
 			-- At 24 Hz a quiet frame costs 42 ms. Subtracting at most
 			-- 17 ms would charge the entire 24 ms slice before any work.
 			-- Require three quiet frames to raise the allowance above 60 Hz
@@ -160,8 +240,8 @@ do
 				watched, charged = nil, nil;
 				return;
 			end
-			if open ~= watched then watched, idle, working, frames, charged = open, 0, 0, 0, nil; end
-			if open.close then return; end
+			if open ~= watched then watched, idle, working, frames, charged, now = open, 0, 0, 0, nil, open.turn; end
+			if open.close then stage = "closing"; return; end
 			frames = frames + 1;
 			if charged then
 				-- With a frame-resolution clock, estimate script time from
@@ -177,18 +257,28 @@ do
 			-- A live decision can take more than the turn's idle budget,
 			-- especially when creating a seat's engine on the first board.
 			-- Bound the whole turn, including replans, even without a clock.
-			local request = pending;
-			if request then working = working + dt; else idle = idle + dt; end
-			if working > 120 or idle > 40 or frames > 15000 then stop("time limit"); return; end
-			if not request then return; end
+			-- No frame takes this long but the one after the computer slept.
+			local request, passed = pending, math.min(dt, 2);
+			if request then working = working + passed; else idle = idle + passed; end
+			-- Two minutes of thinking are a computer too slow for any of them.
+			if working > 120 then stop("time limit"); return; end
+			if idle > 40 or frames > 15000 then fail(open.seat, "time limit", true); return; end
+			if not request then
+				if times.looks > 0 then stage = "last"; end
+				return;
+			end
+			if times.last > 0 then times.orders, times.last = times.orders + times.last, 0; end
+			stage = "thinking";
 			local begin = clock();
 			budget, deadline = limit, begin + slice * scale;
 			local resumed, result = co.resume(request.thread, request);
-			if not resumed then stop("invalid decision"); return; end
+			if not resumed then fail(open.seat, "invalid decision"); return; end
+			request.owner.spent = request.owner.spent + limit - budget;
 			if co.status(request.thread) == "dead" then
 				pending = nil;
-				if X.CivvisSoloOpen ~= open or open.close then stop("late decision"); return; end
+				if X.CivvisSoloOpen ~= open or open.close then fail(open.seat, "late decision"); return; end
 				request.thread, request.rows = nil, result;
+				times.looks = times.looks + 1;
 				request.owner.answer = request;
 			else
 				charged = (clock() - begin) / scale;
@@ -201,16 +291,26 @@ do
 		-- A state closes one frame, even when its answer has no orders.
 		function bridge.connect(seat, config)
 			assert(live() and not started and not workers[seat]);
-			local w = { config = config, events = {}, bytes = 0, seen = {} };
-			workers[seat] = w;
-			local port = { live = live };
+			local w = { config = config, events = {}, bytes = 0, seen = {}, spent = 0, failures = 0 };
+			workers[seat], seats = w, seats + 1;
+			local port = {};
+			-- Not for the rest of a turn its engine failed in, either.
+			function port.live() return live() and not resting(seat); end
 			function port.loaded() w.loaded = true; end
+			-- Whether this seat's next board goes to a new engine, which has
+			-- seen nothing of the map (`exportTiles`).
+			function port.whole() return w.whole == true; end
 			function port.closing(turn)
 				local open = X.CivvisSoloOpen;
 				return open and open.seat == seat and open.turn == turn and open.close == "agent";
 			end
 			function port.emit(kind, payload, line, queued)
 				if not live() or kind == "await" or payload.terminal_snapshot then return; end
+				if kind == "seat" then
+					if payload.local_player ~= seat then stop("wrong seat"); return; end
+					w.seat = line;
+				end
+				if resting(seat) then return; end
 				-- A late queue notification cannot reopen a seat that has
 				-- already requested handoff. Keep receipts for the next turn.
 				if kind == "state" and port.closing(payload.turn) then return; end
@@ -248,9 +348,9 @@ do
 							w.releaseTurn == payload.turn and w.released or 0));
 					end);
 				end
-				if kind == "seat" and payload.local_player ~= seat then stop("wrong seat"); return; end
+				if unread[kind] then return; end
 				w.bytes = w.bytes + #line;
-				if w.bytes > 24 * 1024 * 1024 then stop("board limit"); return; end
+				if w.bytes > 24 * 1024 * 1024 then fail(seat, "board limit"); return; end
 				w.events[#w.events + 1] = line;
 				if kind ~= "state" then return; end
 				local open = X.CivvisSoloOpen;
@@ -259,19 +359,30 @@ do
 						or open.turn ~= payload.turn or open.close or pending
 						or (w.answer and (w.answer.turn > payload.turn
 							or (w.answer.turn == payload.turn and w.answer.frame >= frame))) then
-					stop("unexpected board");
+					fail(seat, "unexpected board");
 					return;
 				end
 				w.answer = nil;
+				-- Who it is and what game this is was said once, at the start.
+				if w.whole and w.seat then table.insert(w.events, 1, w.seat); end
+				w.whole = nil;
 				local current = payload.government;
 				w.government = type(current) == "string" and current ~= "" and current or nil;
 				if w.government then w.seen[w.government] = true; end
-				local head = string.format('{"seat":%d,"turn":%d,"frame":%d,"plan":"workshop:%s","format":"tsv"}',
+				if w.turn ~= open.turn then w.turn, w.spent = open.turn, 0; end
+				local head = string.format('{"seat":%d,"turn":%d,"frame":%d,"plan":"%s","format":"tsv"}',
 					seat, open.turn, frame, w.plan);
 				w.events[0], w.events[#w.events + 1] = head, "";
 				pending = { owner = w, open = open, turn = open.turn, frame = frame, thread = co.create(run),
 					input = table.concat(w.events, "\n", 0) };
 				w.events, w.bytes = {}, 0;
+			end
+			-- Whether a round in which every seat thinks as long as this one
+			-- has on this turn is a long wait: 2.5 seconds of thinking on a
+			-- fast computer. Counted in checkpoints and not by the clock, so
+			-- a game plays the same on every computer.
+			function port.costly(turn)
+				return quickTurns and w.turn == turn and w.spent * seats > 75000;
 			end
 			function port.ready(turn, frame)
 				local a = w.answer;
@@ -302,19 +413,27 @@ do
 				if not w or not w.loaded then stop("missing seat"); return false; end
 				local ok, name, save = pcall(X.CivvisRivalsAgent, id, list);
 				if not ok or not plans[name] then stop("missing plan"); return false; end
-				w.plan, w.config.VictoryLane = name, plans[name];
+				w.config.VictoryLane = plans[name];
+				w.plan = liveRules and plans[name] or "workshop:" .. name;
 				if save and plans[name] ~= "civvis" then assigned[id] = name; end
 			end
 			others = rest or ",";
 			X.CivvisAiFixRest = others;
 			X.CivvisSoloPlans, started = assigned, true;
 			diagnostic("ready");
-			pcall(function() Automation.Log("CIVVIS_SOLO module " .. code.module .. "\n"); end);
+			pcall(function()
+				Automation.Log("CIVVIS_SOLO module " .. code.module .. "\n");
+				Automation.Log("CIVVIS_SOLO tactics " .. (liveRules and "experimental" or "standard") .. "\n");
+			end);
 			return true;
 		end
 		CivvisEmbedded = {
 			start = start,
-			timeout = function() stop("time limit"); end,
+			rests = resting,
+			timeout = function()
+				local open = X.CivvisSoloOpen;
+				if open then fail(open.seat, "time limit", true); end
+			end,
 			advance = function(open, dt)
 				local ok, progressed = pcall(advance, open, dt);
 				if not ok then stop("update error"); return; end

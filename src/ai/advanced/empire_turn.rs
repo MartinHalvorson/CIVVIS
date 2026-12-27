@@ -86,6 +86,9 @@ impl AdvancedAi {
             self.base.take_turn(g, pid);
             return;
         }
+        // `duel-grows-first-then-guards`: no Walls in this turn's builds and
+        // purchases; given back in `close_the_turn`.
+        let early_walls = self.hold_the_early_walls(g, pid);
         self.read_the_board(g, pid, lane);
         self.keep_the_campaigns_current(g, pid);
         self.read_the_rivals(g, pid);
@@ -123,7 +126,7 @@ impl AdvancedAi {
         self.spend_what_is_left(g, pid, plan, lane, defense, acropolis_site);
         self.move_the_units(g, pid, plan);
         self.settle_the_last_heads(g, pid, plan, openings);
-        self.close_the_turn(g, pid, reviews);
+        self.close_the_turn(g, pid, reviews, early_walls);
     }
 
     // ---- what the turn starts from
@@ -1513,7 +1516,13 @@ impl AdvancedAi {
         self.claim_screened_first_campus(g, pid, plan, openings.screened_first_campus);
     }
 
-    fn close_the_turn(&mut self, g: &mut Game, pid: usize, reviews: HostReviews) {
+    fn close_the_turn(
+        &mut self,
+        g: &mut Game,
+        pid: usize,
+        reviews: HostReviews,
+        early_walls: Option<duel_grows_first_then_guards::HeldWalls>,
+    ) {
         if let Some(review) = reviews.builder {
             self.finish_host_builder_review(g, pid, review);
         }
@@ -1529,9 +1538,14 @@ impl AdvancedAi {
         // `outgunned-seat-opens-armed`: the opening's four Archers, after every
         // other writer of the queues. Exact no-op with the gene off.
         self.claim_opening_archer(g, pid);
+        // `duel-grows-first-then-guards`: the Colosseum's three builds, and
+        // the end of the turn's hold on Walls. No-op with the gene off.
+        self.claim_the_colosseum(g, pid);
+        Self::release_the_early_walls(g, early_walls);
         if self.early_prod_ranker.is_some() || self.forced_early_prod.is_some() {
             self.reassert_early_prod_override(g, pid);
         }
+        self.review_queue_production_cards(g, pid);
         // `fresh-war-holds-the-home`: the majors at peace with us once our
         // own declarations are made. Exact no-op with the gene off.
         self.note_fresh_war_peace(g, pid);

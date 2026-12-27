@@ -1,11 +1,13 @@
 //! Bolívar's Comandante Generals, `TRAIT_LEADER_COMANDANTE_GENERAL_GUARANTEE_*`.
 //!
-//! One joins Gran Colombia in its capital on the first turn of every world era
-//! from the Classical on: ten there are, in no order, and none comes twice. In
-//! the host he stands on the map until he retires. The engine keeps no unit for
-//! a Great Person ([`super::great_commanders`]), so here he retires as soon as
-//! there is somebody his deed is for, and waits until then. On a live board
-//! the host brings him, and the bridge plays him.
+//! One joins Gran Colombia on the first turn of every world era from the
+//! Classical on: ten there are, in no order, and none comes twice. He is a unit
+//! like a Great General ([`super::great_commanders::field`]) and appears where
+//! one would. Until he retires every land unit of his player's within 2 tiles
+//! has 5 Strength more, of whatever era. His deed reaches 2 tiles as well: of 31
+//! soldiers two tiles from Mariño or Páez when he retired, 29 fought with his
+//! bonus afterwards. On a live board the host brings him, and the bridge plays
+//! him.
 //!
 //! What one leaves with a unit stays with it: three bits of
 //! [`Unit::wonder_lore`], which `game/wonder_visits.rs` shares.
@@ -18,14 +20,14 @@ use super::*;
 mod tests;
 
 /// `ABILITY_COMMANDANTE_UNIT_STRENGTH_BUFF`.
-const PIAR: u8 = 1 << 5;
+const PIAR: u16 = 1 << 5;
 /// `ABILITY_COMMANDANTE_CAVALRY_BUFF` and `_MELEE_ANTICAV_BUFF`. No unit is of
 /// a class for both.
-const COMRADE: u8 = 1 << 6;
+const COMRADE: u16 = 1 << 6;
 /// `ABILITY_COMMANDANTE_UNIT_STR_VS_DISTRICTS`.
-const MONTILLA: u8 = 1 << 7;
+const MONTILLA: u16 = 1 << 7;
 /// Those that count whatever the unit fights.
-pub(super) const ANYWHERE: u8 = PIAR | COMRADE;
+pub(super) const ANYWHERE: u16 = PIAR | COMRADE;
 
 const PIAR_STRENGTH: f64 = 7.0;
 const COMRADE_STRENGTH: f64 = 4.0;
@@ -36,13 +38,16 @@ const RIBAS_DAMAGE: i32 = 30;
 /// Production: 40 for a Warrior and 180 for a Crossbowman on Online.
 const MACGREGOR_GOLD_PER_PRODUCTION: f64 = 2.0;
 
-/// `player.counters`, by [`Deed::name`]: 1 while he waits, 2 when he retired.
+/// How far a deed and his leadership reach.
+const REACH: i32 = 2;
+
+/// `player.counters`, by [`Deed::name`], for everyone who has joined.
 const COUNTER: &str = "comandante_general:";
-const WAITS: i64 = 1;
-const RETIRED: i64 = 2;
+
+pub(super) const KIND: &str = "comandante_general";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Deed {
+pub(super) enum Deed {
     Marino,
     Macgregor,
     Montilla,
@@ -69,19 +74,28 @@ const DEEDS: [Deed; 10] = [
 ];
 
 impl Deed {
-    fn name(self) -> &'static str {
+    /// His key in [`crate::great_person_words::COMANDANTES`].
+    fn id(self) -> &'static str {
         match self {
-            Self::Marino => "Santiago Mariño",
-            Self::Macgregor => "Gregor MacGregor",
-            Self::Montilla => "Mariano Montilla",
-            Self::Narino => "Antonio Nariño",
-            Self::Paez => "José Antonio Páez",
-            Self::Piar => "Manuel Piar",
-            Self::Ribas => "José Félix Ribas",
-            Self::Santander => "Francisco de Paula Santander",
-            Self::Sucre => "Antonio José de Sucre",
-            Self::Urdaneta => "Rafael Urdaneta",
+            Self::Marino => "santiago_marino",
+            Self::Macgregor => "gregor_macgregor",
+            Self::Montilla => "mariano_montilla",
+            Self::Narino => "antonio_narino",
+            Self::Paez => "jose_antonio_paez",
+            Self::Piar => "manuel_piar",
+            Self::Ribas => "jose_felix_ribas",
+            Self::Santander => "francisco_de_paula_santander",
+            Self::Sucre => "antonio_jose_de_sucre",
+            Self::Urdaneta => "rafael_urdaneta",
         }
+    }
+
+    pub(super) fn of(person: Name) -> Option<Self> {
+        DEEDS.into_iter().find(|deed| person == *deed.id())
+    }
+
+    pub(super) fn name(self) -> String {
+        crate::pedia::title(self.id())
     }
 
     fn counter(self) -> String {
@@ -122,72 +136,186 @@ impl Game {
             return;
         }
         let deed = left[self.rng.below(left.len())];
-        self.players[pid].counters.insert(deed.counter(), WAITS);
+        self.players[pid].counters.insert(deed.counter(), 1);
+        let at = self.commander_station(pid, KIND);
+        if let Some(at) = at {
+            let person = Name::new(deed.id());
+            self.put_a_commander_on_the_map(pid, KIND, at, Leads::EveryLandUnit, person, 1);
+        }
         self.note(
             pid,
             "People",
             format!("Comandante General {} joined", deed.name()),
-            self.home_capital(pid).map(|city| city.pos),
+            at,
         );
     }
 
-    /// Everyone still waiting who has somebody to retire for by now.
-    pub(super) fn comandantes_retire(&mut self, pid: usize) {
-        if !self.has_comandantes(pid) {
-            return;
-        }
-        for deed in DEEDS {
-            let counter = deed.counter();
-            if self.players[pid].counters.get(&counter) != Some(&WAITS) {
-                continue;
+    #[cfg(test)]
+    pub(crate) fn a_comandante_for_a_test(&mut self, id: &str, at: Pos) -> u32 {
+        let leads = Leads::EveryLandUnit;
+        self.put_a_commander_on_the_map(0, KIND, at, leads, Name::new(id), 1);
+        self.great_commanders.last().unwrap().unit.unwrap()
+    }
+
+    fn has_domain(&self, unit: &Unit, domain: Option<&str>) -> bool {
+        self.rules.units[unit.kind].domain.as_deref() == domain
+    }
+
+    /// `CLASS_ALL_COMBAT_UNITS` of `DOMAIN_LAND`.
+    fn fights_on_land(&self, unit: &Unit) -> bool {
+        self.has_domain(unit, None) && self.rules.units[unit.kind].class == "military"
+    }
+
+    /// The units of `pid`'s within reach of `at` that `deed` is for.
+    fn within_reach(&self, pid: usize, deed: Deed, at: Pos) -> Vec<u32> {
+        let wanted = |unit: &Unit| {
+            let class = self.rules.units[unit.kind].promotion_class.as_str();
+            match deed {
+                Deed::Paez => is_cavalry(class),
+                Deed::Marino => is_foot(class),
+                _ => self.fights_on_land(unit),
             }
-            if let Some(at) = self.comandante_acts(pid, deed) {
-                self.players[pid].counters.insert(counter, RETIRED);
-                self.heal_llaneros_beside(pid, at);
+        };
+        self.units.with_owner_ids(pid, |units| {
+            units
+                .iter()
+                .copied()
+                .filter(|unit| {
+                    let unit = &self.units[unit];
+                    self.wdist(unit.pos, at) <= REACH && wanted(unit)
+                })
+                .collect()
+        })
+    }
+
+    /// The soldier on `at` whom MacGregor or Piar can do his deed for.
+    fn pupil(&self, pid: usize, deed: Deed, at: Pos) -> Option<u32> {
+        self.unit_ids_at(at).iter().copied().find(|id| {
+            let unit = &self.units[id];
+            unit.owner == pid
+                && self.fights_on_land(unit)
+                && (deed != Deed::Macgregor || self.has_a_promotion_to_earn(*id))
+        })
+    }
+
+    fn enemies_within_reach(&self, pid: usize, at: Pos) -> Vec<u32> {
+        self.wdisk(at, REACH)
+            .into_iter()
+            .flat_map(|pos| self.units_at(pos))
+            .filter(|unit| {
+                let owner = self.units[unit].owner;
+                owner != pid && self.is_at_war(pid, owner)
+            })
+            .collect()
+    }
+
+    /// The `ActionRequires` columns of the ten.
+    pub(super) fn comandante_retires_at(&self, pid: usize, deed: Deed, at: Pos) -> bool {
+        match deed {
+            Deed::Santander | Deed::Narino => true,
+            Deed::Sucre => !self
+                .unit_ids_at(at)
+                .iter()
+                .any(|unit| self.rules.units[self.units[unit].kind].class == "military"),
+            Deed::Macgregor | Deed::Piar => self.pupil(pid, deed, at).is_some(),
+            Deed::Marino | Deed::Paez | Deed::Montilla | Deed::Urdaneta => {
+                !self.within_reach(pid, deed, at).is_empty()
             }
+            Deed::Ribas => self
+                .enemies_within_reach(pid, at)
+                .iter()
+                .any(|unit| self.rules.units[self.units[unit].kind].class == "military"),
         }
     }
 
-    /// Where `deed` was done, or `None` while there is nobody it is for.
-    fn comandante_acts(&mut self, pid: usize, deed: Deed) -> Option<Pos> {
-        let home = self.home_capital(pid).map(|city| city.pos);
-        match deed {
-            Deed::Santander => {
-                self.add_to_counter(pid, "district_governor_titles");
-                home
+    /// The one of `places` where `deed` is worth the most.
+    pub(super) fn best_comandante_place(
+        &self,
+        pid: usize,
+        deed: Deed,
+        places: &[Pos],
+    ) -> Option<Pos> {
+        let strength = |unit: u32| {
+            let unit = &self.units[&unit];
+            let spec = &self.rules.units[unit.kind];
+            (spec.strength.max(spec.ranged_strength) + self.unit_formation_bonus(unit)).round()
+                as i64
+        };
+        let worth = |at: Pos| match deed {
+            Deed::Santander | Deed::Narino | Deed::Sucre => 0,
+            Deed::Macgregor | Deed::Piar => self.pupil(pid, deed, at).map_or(0, strength),
+            Deed::Ribas => self.enemies_within_reach(pid, at).len() as i64,
+            Deed::Urdaneta => {
+                let spent = |unit: &&u32| self.units[*unit].moves_left <= 0.0;
+                self.within_reach(pid, deed, at)
+                    .iter()
+                    .filter(spent)
+                    .count() as i64
             }
+            Deed::Marino | Deed::Paez | Deed::Montilla => {
+                self.within_reach(pid, deed, at).len() as i64
+            }
+        };
+        places
+            .iter()
+            .map(|&at| (worth(at), Reverse(at)))
+            .max()
+            .filter(|(worth, _)| *worth > 0)
+            .map(|(_, Reverse(at))| at)
+    }
+
+    /// Do `deed` at `at`, where it may be done.
+    pub(super) fn comandante_acts(&mut self, pid: usize, deed: Deed, at: Pos) {
+        match deed {
+            Deed::Santander => self.add_to_counter(pid, "district_governor_titles"),
             Deed::Narino => {
-                self.place_new_unit("trader", pid, home?)?;
+                // `SINGLE_CITY_GRANT_UNIT_IN_NEAREST_CITY`.
+                let nearest = self
+                    .player_city_ids(pid)
+                    .into_iter()
+                    .min_by_key(|city| (self.wdist(self.cities[city].pos, at), *city));
+                if let Some(city) = nearest {
+                    self.place_new_unit("trader", pid, self.cities[&city].pos);
+                }
                 self.add_to_counter(pid, "great_person_trade_capacity");
-                home
             }
             Deed::Sucre => {
-                let raised = self.grant_strongest(pid, home?, is_land_class)?;
-                self.units.get_mut(&raised).unwrap().free_upkeep = true;
-                self.earn_next_promotion(raised);
-                Some(self.units[&raised].pos)
+                if let Some(raised) = self.grant_strongest(pid, at, is_land_class) {
+                    self.units.get_mut(&raised).unwrap().free_upkeep = true;
+                    self.earn_next_promotion(raised);
+                }
             }
             Deed::Macgregor => {
-                let unit = self.best_soldier(pid, 0)?;
-                let price = self.rules.units[self.units[&unit].kind].cost;
-                self.earn_next_promotion(unit);
-                self.players[pid].gold +=
-                    self.game_speed.scale(price) * MACGREGOR_GOLD_PER_PRODUCTION;
-                Some(self.units[&unit].pos)
+                if let Some(unit) = self.pupil(pid, deed, at) {
+                    let price = self.rules.units[self.units[&unit].kind].cost;
+                    self.earn_next_promotion(unit);
+                    self.players[pid].gold +=
+                        self.game_speed.scale(price) * MACGREGOR_GOLD_PER_PRODUCTION;
+                }
             }
             Deed::Piar => {
-                let unit = self.best_soldier(pid, PIAR)?;
-                let unit = self.units.get_mut(&unit).unwrap();
-                unit.wonder_lore |= PIAR;
-                Some(unit.pos)
+                if let Some(unit) = self.pupil(pid, deed, at) {
+                    self.units.get_mut(&unit).unwrap().wonder_lore |= PIAR;
+                }
             }
-            Deed::Marino => self.teach_the_troops(pid, COMRADE, is_foot),
-            Deed::Paez => self.teach_the_troops(pid, COMRADE, is_cavalry),
-            Deed::Montilla => self.teach_the_troops(pid, MONTILLA, is_land_class),
-            Deed::Ribas => self.strike_the_enemies_beside(pid),
-            // He has everybody beside him move again, in the turn they have
-            // moved in. A person without a unit is never there for that.
-            Deed::Urdaneta => home,
+            Deed::Marino | Deed::Paez => self.teach(pid, deed, COMRADE, at),
+            Deed::Montilla => self.teach(pid, deed, MONTILLA, at),
+            Deed::Ribas => {
+                for id in self.enemies_within_reach(pid, at) {
+                    let unit = self.units.get_mut(&id).unwrap();
+                    unit.hp -= RIBAS_DAMAGE;
+                    if unit.hp <= 0 {
+                        self.remove_unit(id);
+                    }
+                }
+            }
+            Deed::Urdaneta => self.have_them_move_again(pid, at),
+        }
+        // `COMMANDANTE_HEAL_LLANERO_ON_RETIRE`, whoever retires.
+        for id in self.within_reach(pid, Deed::Paez, at) {
+            if self.units[&id].kind == "llanero" {
+                self.units.get_mut(&id).unwrap().hp = 100;
+            }
         }
     }
 
@@ -198,106 +326,37 @@ impl Game {
             .or_insert(0) += 1;
     }
 
-    /// The land units `pid` can send a Comandante to.
-    fn soldiers(&self, pid: usize) -> Vec<u32> {
-        self.units.with_owner_ids(pid, |units| {
-            units
-                .iter()
-                .copied()
-                .filter(|unit| {
-                    let unit = &self.units[unit];
-                    is_land_class(&self.rules.units[unit.kind].promotion_class)
-                        && !self.is_embarked(unit)
-                })
-                .collect()
-        })
-    }
-
-    /// The strongest of them that has none of `lore` yet.
-    fn best_soldier(&self, pid: usize, lore: u8) -> Option<u32> {
-        self.soldiers(pid)
-            .into_iter()
-            .filter(|unit| self.units[unit].wonder_lore & lore == 0)
-            .max_by_key(|&id| {
-                let unit = &self.units[&id];
-                let spec = &self.rules.units[unit.kind];
-                let strength = spec.strength.max(spec.ranged_strength);
-                (
-                    (strength + self.unit_formation_bonus(unit)).round() as i64,
-                    Reverse(id),
-                )
-            })
-    }
-
-    /// He goes to the unit with the most of `wanted` on its tile and beside it.
-    fn teach_the_troops(&mut self, pid: usize, lore: u8, wanted: fn(&str) -> bool) -> Option<Pos> {
-        let taught: Vec<(u32, Pos)> = self
-            .soldiers(pid)
-            .into_iter()
-            .map(|id| (id, &self.units[&id]))
-            .filter(|(_, unit)| wanted(&self.rules.units[unit.kind].promotion_class))
-            .map(|(id, unit)| (id, unit.pos))
-            .collect();
-        let beside = |at: Pos| -> Vec<u32> {
-            taught
-                .iter()
-                .filter(|(_, pos)| self.wdist(at, *pos) <= 1)
-                .map(|(id, _)| *id)
-                .collect()
-        };
-        let (_, _, at) = taught
-            .iter()
-            .map(|&(id, pos)| (beside(pos).len(), Reverse(id), pos))
-            .max()?;
-        for id in beside(at) {
+    fn teach(&mut self, pid: usize, deed: Deed, lore: u16, at: Pos) {
+        for id in self.within_reach(pid, deed, at) {
             self.units.get_mut(&id).unwrap().wonder_lore |= lore;
         }
-        Some(at)
     }
 
-    /// He goes to the soldier with the most enemies beside.
-    fn strike_the_enemies_beside(&mut self, pid: usize) -> Option<Pos> {
-        let (_, _, at, struck) = self
-            .soldiers(pid)
+    /// `PLAYER_UNITS_RESET_MOVES` on every unit of `DOMAIN_LAND` within reach.
+    /// Builders, Settlers and Traders moved again too in the logged games, and
+    /// everybody had their whole Movement back.
+    fn have_them_move_again(&mut self, pid: usize, at: Pos) {
+        let near: Vec<u32> = self
+            .player_unit_ids(pid)
             .into_iter()
-            .map(|id| {
-                let at = self.units[&id].pos;
-                let struck: Vec<u32> = self
-                    .wdisk(at, 1)
-                    .into_iter()
-                    .flat_map(|pos| self.units_at(pos))
-                    .filter(|unit| {
-                        let owner = self.units[unit].owner;
-                        owner != pid && self.is_at_war(pid, owner)
-                    })
-                    .collect();
-                (struck.len(), Reverse(id), at, struck)
+            .filter(|unit| {
+                let unit = &self.units[unit];
+                self.has_domain(unit, None) && self.wdist(unit.pos, at) <= REACH
             })
-            .max()
-            .filter(|(enemies, ..)| *enemies > 0)?;
-        for id in struck {
+            .collect();
+        for id in near {
+            let (moves, attacks) = (self.unit_max_moves(id), self.unit_max_attacks(id));
             let unit = self.units.get_mut(&id).unwrap();
-            unit.hp -= RIBAS_DAMAGE;
-            if unit.hp <= 0 {
-                self.remove_unit(id);
-            }
-        }
-        Some(at)
-    }
-
-    /// `COMMANDANTE_HEAL_LLANERO_ON_RETIRE`, whoever retires.
-    fn heal_llaneros_beside(&mut self, pid: usize, at: Pos) {
-        for id in self.soldiers(pid) {
-            let unit = &self.units[&id];
-            if unit.kind == crate::name!("llanero") && self.wdist(unit.pos, at) <= 1 {
-                self.units.get_mut(&id).unwrap().hp = 100;
-            }
+            unit.moves_left = unit.moves_left.max(moves);
+            unit.attacks_left = attacks;
+            unit.acted = false;
+            unit.zoc_stopped = false;
         }
     }
 
     /// What Piar, Páez or Mariño left with `u`, whatever it fights.
     pub(super) fn comandante_strength(u: &Unit) -> f64 {
-        let has = |bit: u8, strength: f64| {
+        let has = |bit: u16, strength: f64| {
             if u.wonder_lore & bit != 0 {
                 strength
             } else {

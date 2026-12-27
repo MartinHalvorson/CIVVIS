@@ -748,8 +748,8 @@ impl Game {
                 yields.production += effect("liang_production").unwrap_or(0.0);
             }
         } else if governor.is_some_and(|governor| governor.city_park) {
-            let total = effect("liang_total_culture").unwrap_or(spec.yields.culture);
-            yields.culture += (total - spec.yields.culture).max(0.0);
+            // `CITY_PARK_GOVERNOR_CULTURE`, on top of the Park's own.
+            yields.culture += effect("liang_culture").unwrap_or(0.0);
         }
     }
 
@@ -947,7 +947,8 @@ impl Game {
         )
     }
 
-    pub(super) fn modeled_tile_yields_uncached(&self, tile: &crate::world::Tile) -> Yields {
+    /// [`Game::modeled_tile_yields`] of `tile`, for a caller that asks once.
+    pub(crate) fn modeled_tile_yields_uncached(&self, tile: &crate::world::Tile) -> Yields {
         let pos = tile.pos;
         let tile = without_pillaged_improvement(tile);
         let city = tile.owner_city.and_then(|city| self.cities.get(&city));

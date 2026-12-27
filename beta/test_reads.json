@@ -136,6 +136,7 @@
   "src/",
   "tools/"
  ],
+ "keep_your_game_test.py": [],
  "lean_page_test.py": [],
  "link_preview_test.py": [],
  "live_check_test.py": [],
@@ -146,6 +147,10 @@
  "order_answer_test.py": [
   "src/routes.rs",
   "src/wasm.rs"
+ ],
+ "orders_and_globe_steps_test.py": [
+  "src/game.rs",
+  "src/game/"
  ],
  "overlay_every_page_test.py": [],
  "page_jump_test.py": [],
@@ -177,6 +182,7 @@
   "tools/path_steps.py"
  ],
  "phone_page_test.py": [],
+ "play_growth_test.py": [],
  "portals_test.py": [],
  "press_shows_first_test.py": [],
  "promotion_test.py": [],
@@ -241,6 +247,7 @@
  "standings_rows_test.py": [],
  "standings_shed_first_test.py": [],
  "standings_type_remembered_test.py": [],
+ "strange_back_test.py": [],
  "strange_boxes_test.py": [],
  "strange_memory_test.py": [],
  "strange_rest_test.py": [],
@@ -253,6 +260,7 @@
  "tile_index_test.py": [],
  "tile_yield_sheet_test.py": [],
  "tiles_in_view_test.py": [],
+ "touch_words_test.py": [],
  "tournaments_page_test.py": [
   "data/tournaments.json"
  ],

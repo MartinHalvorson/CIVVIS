@@ -1080,9 +1080,10 @@ fn an_alliance_is_verified_by_the_alliance_or_the_friendship_it_asked() {
     );
 }
 
-/// Alliance orders cross only on a seat assigned the Diplomatic lane.
+/// Alliance orders cross only on a lane that sends its own
+/// ([`AdvancedAi::lane_alliances_cross`]); the rest of the batch always does.
 #[test]
-fn alliance_orders_cross_on_the_diplomatic_lane_or_an_armed_culture_or_science_seat() {
+fn alliance_orders_cross_only_on_a_lane_that_sends_them() {
     let batch = || {
         vec![
             Order {
@@ -1100,57 +1101,12 @@ fn alliance_orders_cross_on_the_diplomatic_lane_or_an_armed_culture_or_science_s
         ]
     };
     let mut kept = batch();
-    assert_eq!(
-        drop_off_lane_alliances(
-            Some(("expansion", Some("diplomatic"))),
-            false,
-            None,
-            &mut kept
-        ),
-        0
-    );
-    assert_eq!(kept.len(), 2);
-    // `culture-seat-allies`: a Culture seat keeps them while the gene is
-    // armed, and only a Culture seat.
-    let mut kept = batch();
-    assert_eq!(
-        drop_off_lane_alliances(Some(("culture", Some("culture"))), true, None, &mut kept),
-        0
-    );
+    assert_eq!(drop_off_lane_alliances(true, None, &mut kept), 0);
     assert_eq!(kept.len(), 2);
     let mut orders = batch();
-    assert_eq!(
-        drop_off_lane_alliances(
-            Some(("conquest", Some("domination"))),
-            true,
-            None,
-            &mut orders
-        ),
-        1,
-        "the seat genes open the Culture and Science lanes only"
-    );
-    // `science-seat-allies`: a Science seat keeps them while armed.
-    let mut kept = batch();
-    assert_eq!(
-        drop_off_lane_alliances(Some(("science", Some("science"))), true, None, &mut kept),
-        0
-    );
-    assert_eq!(kept.len(), 2);
-    for plan in [
-        None,
-        Some(("diplomacy", None)),
-        Some(("conquest", Some("domination"))),
-        Some(("culture", Some("culture"))),
-    ] {
-        let mut orders = batch();
-        assert_eq!(
-            drop_off_lane_alliances(plan, false, None, &mut orders),
-            1,
-            "{plan:?}"
-        );
-        assert_eq!(orders.len(), 1);
-        assert_eq!(orders[0].kind, "sell");
-    }
+    assert_eq!(drop_off_lane_alliances(false, None, &mut orders), 1);
+    assert_eq!(orders.len(), 1);
+    assert_eq!(orders[0].kind, "sell");
 }
 
 /// `military-alliance-shield-2`: the shield's own `ALLIANCE_MILITARY` ask
@@ -1164,39 +1120,31 @@ fn the_shields_military_alliance_crosses_on_every_lane() {
         verb: Some(verb.to_string()),
         pos: None,
     };
-    for plan in [
-        None,
-        Some(("conquest", Some("domination"))),
-        Some(("science", Some("science"))),
-        Some(("culture", Some("culture"))),
-    ] {
-        let mut orders = vec![
-            alliance(3, "ALLIANCE_MILITARY"),
-            alliance(3, "ALLIANCE_RESEARCH"),
-            alliance(4, "ALLIANCE_MILITARY"),
-        ];
-        assert_eq!(
-            drop_off_lane_alliances(plan, false, Some((3, "ALLIANCE_MILITARY")), &mut orders),
-            2,
-            "{plan:?}"
-        );
-        assert_eq!(orders.len(), 1);
-        assert_eq!(orders[0].subject, Some(3));
-        assert_eq!(orders[0].verb.as_deref(), Some("ALLIANCE_MILITARY"));
-        // No shield ask this turn: every alliance order is held.
-        let mut orders = vec![alliance(3, "ALLIANCE_MILITARY")];
-        assert_eq!(drop_off_lane_alliances(plan, false, None, &mut orders), 1);
-        // `military-alliance-shield-2`: its Economic ask crosses, and only it.
-        let mut orders = vec![
-            alliance(3, "ALLIANCE_ECONOMIC"),
-            alliance(3, "ALLIANCE_MILITARY"),
-        ];
-        assert_eq!(
-            drop_off_lane_alliances(plan, false, Some((3, "ALLIANCE_ECONOMIC")), &mut orders),
-            1
-        );
-        assert_eq!(orders[0].verb.as_deref(), Some("ALLIANCE_ECONOMIC"));
-    }
+    let mut orders = vec![
+        alliance(3, "ALLIANCE_MILITARY"),
+        alliance(3, "ALLIANCE_RESEARCH"),
+        alliance(4, "ALLIANCE_MILITARY"),
+    ];
+    assert_eq!(
+        drop_off_lane_alliances(false, Some((3, "ALLIANCE_MILITARY")), &mut orders),
+        2
+    );
+    assert_eq!(orders.len(), 1);
+    assert_eq!(orders[0].subject, Some(3));
+    assert_eq!(orders[0].verb.as_deref(), Some("ALLIANCE_MILITARY"));
+    // No shield ask this turn: every alliance order is held.
+    let mut orders = vec![alliance(3, "ALLIANCE_MILITARY")];
+    assert_eq!(drop_off_lane_alliances(false, None, &mut orders), 1);
+    // `military-alliance-shield-2`: its Economic ask crosses, and only it.
+    let mut orders = vec![
+        alliance(3, "ALLIANCE_ECONOMIC"),
+        alliance(3, "ALLIANCE_MILITARY"),
+    ];
+    assert_eq!(
+        drop_off_lane_alliances(false, Some((3, "ALLIANCE_ECONOMIC")), &mut orders),
+        1
+    );
+    assert_eq!(orders[0].verb.as_deref(), Some("ALLIANCE_ECONOMIC"));
 }
 
 /// A friendship is verified by the host's own `GetDeclaredFriendshipTurn`
@@ -1279,6 +1227,56 @@ fn renewal_needs_a_declared_friendship_even_when_the_turn_matches() {
         check(&friendship, &before, &after, &[]),
         failed("not_friends")
     );
+}
+
+#[test]
+fn a_trade_requires_the_right_session_and_the_original_request() {
+    use serde_json::json;
+    use std::slice::from_ref;
+
+    let sale = order("sell", Some(2), Some("OPEN_BORDERS"), Some((26, 0)));
+    let buy = order("buy", Some(2), Some("OPEN_BORDERS"), Some((26, 0)));
+    let before = frame(80);
+    let after = frame(81);
+    let verify = |events: &[serde_json::Value]| check(&sale, &before, &after, events);
+    let legacy = json!({"kind":"deal_session", "target":2, "phase":"answered", "turn":80});
+    assert_eq!(verify(from_ref(&legacy)), Verdict::Unverifiable);
+    let reply = json!({
+        "kind":"deal_session", "target":2, "phase":"answered", "turn":81,
+        "asked_turn":80, "session_kind":"sell", "asked_verb":"OPEN_BORDERS"
+    });
+    assert_eq!(verify(from_ref(&reply)), Verdict::Verified);
+    assert_eq!(
+        check(&buy, &before, &after, from_ref(&reply)),
+        failed("no_deal_response")
+    );
+    for (key, different) in [
+        ("target", json!(3)),
+        ("target", json!(null)),
+        ("asked_turn", json!(79)),
+        ("session_kind", json!("alliance")),
+        ("session_kind", json!("peace")),
+        ("asked_verb", json!("RESOURCE_IRON=10")),
+        ("phase", json!("opening")),
+    ] {
+        let mut other = reply.clone();
+        other[key] = different;
+        assert_eq!(verify(&[other]), failed("no_deal_response"), "{key}");
+    }
+    for kind in ["deal_closed", "deal_declined"] {
+        let mut event = json!({"kind":kind, "turn":81, "asked_turn":80, "from":2,
+            "direction":"sell", "asked_verb":"OPEN_BORDERS"});
+        assert_eq!(verify(&[legacy.clone(), event.clone()]), Verdict::Verified);
+        event["direction"] = json!("buy");
+        assert_eq!(verify(from_ref(&event)), failed("no_deal_response"));
+        assert_eq!(
+            check(&buy, &before, &after, from_ref(&event)),
+            Verdict::Verified
+        );
+        event["direction"] = json!("sell");
+        event["asked_verb"] = json!("RESOURCE_IRON=10");
+        assert_eq!(verify(&[event]), failed("no_deal_response"));
+    }
 }
 
 #[test]
@@ -2092,13 +2090,47 @@ fn every_issued_unit_verb_is_checked_or_declared_unverifiable() {
         } else {
             &[]
         };
-        let verdict = check(&probe, &before, &after, evidence);
+        let verdict = if verb == "BUILD_RAILROAD" {
+            // An unobserved tile cannot prove what an Engineer built.
+            let tiles = route_observation(2, "ROUTE_MODERN_ROAD", false);
+            verify_order(&probe, 1, &before, &after, &tiles, evidence)
+        } else {
+            check(&probe, &before, &after, evidence)
+        };
         assert!(
             (verdict != Verdict::Unverifiable) != unverifiable_unit_verb(verb),
             "unit verb {verb:?} is neither checked by `verify_order_later` nor listed in \
                  UNVERIFIABLE_UNIT_VERBS with a reason (got {verdict:?})"
         );
     }
+}
+
+fn route_observation(turn: u32, route: &str, pillaged: bool) -> Snapshot {
+    let chunk = serde_json::from_value(serde_json::json!({
+        "turn": turn, "width": 12, "height": 12,
+        "plots": [{"x": 9, "y": 9, "rt": route, "rp": pillaged}]
+    }))
+    .unwrap();
+    Snapshot::from_chunks(&[chunk])
+}
+
+#[test]
+fn a_railroad_needs_a_fresh_intact_rail_on_the_planned_tile() {
+    let mut before = frame(1);
+    before.units = vec![unit(1, "UNIT_MILITARY_ENGINEER", 9, 9)];
+    let after = frame(2);
+    let rail = order("unit", Some(1), Some("BUILD_RAILROAD"), Some((9, 9)));
+    let verdict = |turn, route, pillaged| {
+        let tiles = route_observation(turn, route, pillaged);
+        verify_order(&rail, 1, &before, &after, &tiles, &[])
+    };
+    assert_eq!(verdict(1, "ROUTE_RAILROAD", false), Verdict::Unverifiable);
+    assert_eq!(
+        verdict(2, "ROUTE_MODERN_ROAD", false),
+        failed("no_railroad")
+    );
+    assert_eq!(verdict(2, "ROUTE_RAILROAD", true), failed("no_railroad"));
+    assert_eq!(verdict(2, "ROUTE_RAILROAD", false), Verdict::Verified);
 }
 
 #[test]
