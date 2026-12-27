@@ -150,6 +150,10 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
+| `builders-price-pantheon-and-cs-improvements` | off (unmeasured) | Opt-in gene `builders-price-pantheon-and-cs-improvements`: price Pantheon improvement yields and City-State / Liang / Seastead bonuses in Builder valuation; see `advanced/builders_price_pantheon_and_cs_improvements.rs`. | 1 \| 1 |
+| `civics-hit-feudalism-guilds-and-enlightenment` | off (unmeasured) | Opt-in gene `civics-hit-feudalism-guilds-and-enlightenment`: route Feudalism, Guilds, all-lane Enlightenment, and wartime Nationalism ahead of long government-ladder marches; see `advanced/civics_hit_feudalism_guilds_and_enlightenment.rs`. | 1 \| 1 |
+| `liberation-and-disposition-price-suzerains` | off (unmeasured) | Opt-in gene `liberation-and-disposition-price-suzerains`: price City-State liberation, restoration, and asking-city refusals; see `advanced/liberation_and_disposition_price_suzerains.rs`. | 1 \| 1 |
+| `projects-price-live-great-people` | off (unmeasured) | Opt-in gene `projects-price-live-great-people`: price live empire-multiplier Great People and special project effects in district_project_value; see `advanced/projects_price_live_great_people.rs`. | 1 \| 1 |
 | `racer-names-the-likely-winner` | off (unmeasured) | Opt-in gene `racer-names-the-likely-winner`: a racing seat that cannot win World Leader casts its free vote for the likely winner; see `CivvisRacerLikelyWinner` in `CivvisControlAgent.lua` and `advanced/diplomacy/live_world_leader.rs`. | 1 \| 1 |
 | `research-parks-at-boost-line` | off (unmeasured) | Opt-in gene `research-parks-at-boost-line`: park an in-progress Technology or Civic at its boost line when its boost is visibly imminent; see `advanced/research_parks_at_boost_line.rs`. | 1 \| 1 |
 | `vanguard-holds-the-opening` | off (unmeasured) | Opt-in gene `vanguard-holds-the-opening` counts ready soldiers already within two tiles of an unwalled campaign objective. | 1 \| 1 |
