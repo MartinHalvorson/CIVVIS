@@ -5062,6 +5062,11 @@ pub const GENES: &[Gene] = &[
     // Eureka or Inspiration is visibly imminent. Opt-in; see
     // `advanced/research_parks_at_boost_line.rs`.
     Gene { tag: "research-parks-at-boost-line", field: "research_parks_at_boost_line", kind: Kind::OptIn, enable: AdvancedAi::enable_research_parks_at_boost_line, disable: AdvancedAi::disable_research_parks_at_boost_line },
+    // `projects-snipe-multiplier-great-people`: boost repeatable District
+    // Projects when claiming or contesting an S-tier permanent empire
+    // multiplier Great Person. Opt-in; see
+    // `advanced/projects_snipe_multiplier_great_people.rs`.
+    Gene { tag: "projects-snipe-multiplier-great-people", field: "projects_snipe_multiplier_great_people", kind: Kind::OptIn, enable: AdvancedAi::enable_projects_snipe_multiplier_great_people, disable: AdvancedAi::disable_projects_snipe_multiplier_great_people },
     // ---- append: s-s ------------------------------------------------
     // Live six-player games of 2026-12-12..24: Science seats gave their first
     // three titles to Magnus in 20 of 22 games. Opt-in; see
