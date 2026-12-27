@@ -151,6 +151,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
 | `anti-air-shields-spaceports-and-hubs` | off (unmeasured) | Opt-in gene `anti-air-shields-spaceports-and-hubs`: proactively train and station fuel-free ground anti-air on Spaceports, capital, and top-Production hub in the air/nuclear era. | 1 \| 1 |
+| `discounted-districts-lock-the-bargain` | off (unmeasured) | Opt-in gene `discounted-districts-lock-the-bargain`: price and lock 40%-discounted core specialty districts before tech/civic inflation closes the bargain window. | 1 \| 1 |
 | `every-plaza-seats-the-ministry` | off (unmeasured) | Opt-in gene `every-plaza-seats-the-ministry`: the Foreign Ministry is the second Plaza building on every lane while the Diplomatic victory is open. | 1 \| 1 |
 | `laser-pads-multiply-exoplanet-speed` | off (unmeasured) | Opt-in gene `laser-pads-multiply-exoplanet-speed`: build admitted 2nd and 3rd Spaceports in high-Production cities for parallel Laser Stations and launch redundancy. | 1 \| 1 |
 | `racer-wastes-no-late-ballot` | off (unmeasured) | Opt-in gene `racer-wastes-no-late-ballot`: near the Diplomatic Victory a racing seat votes against itself only from 19 points; see `CivvisRacerBraces` in `CivvisControlAgent.lua` and `advanced/diplomacy/live_world_leader.rs`. | 1 \| 1 |
