@@ -19,11 +19,11 @@ use std::collections::BTreeMap;
 pub(super) type HousedGreatWorks = BTreeMap<u32, BTreeMap<String, usize>>;
 
 impl AdvancedAi {
-    pub(super) fn governor_payoff_placement_on(&self) -> bool {
+    pub(in crate::ai::advanced) fn governor_payoff_placement_on(&self) -> bool {
         self.plays_planning_rules() && !self.base.minor && !self.base.barb
     }
 
-    pub(super) fn city_curator_great_works(
+    pub(in crate::ai::advanced) fn city_curator_great_works(
         housed_works: Option<&HousedGreatWorks>,
         city_id: u32,
     ) -> usize {
@@ -65,7 +65,11 @@ impl AdvancedAi {
         }
     }
 
-    pub(super) fn regional_iz_sources_in_range(g: &Game, pid: usize, city_id: u32) -> usize {
+    pub(in crate::ai::advanced) fn regional_iz_sources_in_range(
+        g: &Game,
+        pid: usize,
+        city_id: u32,
+    ) -> usize {
         let Some(target) = g.cities.get(&city_id) else {
             return 0;
         };
@@ -209,7 +213,7 @@ impl AdvancedAi {
         }
     }
 
-    pub(super) fn relocate_governors_for_payoff(
+    pub(in crate::ai::advanced) fn relocate_governors_for_payoff(
         &self,
         g: &mut Game,
         pid: usize,
@@ -226,6 +230,9 @@ impl AdvancedAi {
         self.relocate_amani_for_suzerain_flip(g, pid, plan.strategy, &mut occupied);
         self.relocate_curator_pingala(g, pid, plan, &mut occupied);
         self.relocate_vertical_integration_magnus(g, pid, plan, &mut occupied);
+        if self.governors_relocate_to_peak_cities {
+            self.relocate_governors_to_peak_cities(g, pid, plan, &mut occupied);
+        }
     }
 
     fn relocate_amani_for_suzerain_flip(
