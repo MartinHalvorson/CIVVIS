@@ -251,6 +251,51 @@ impl AdvancedAi {
         is_zone_build && g.can_produce(pid, cid, item)
     }
 
+    /// Whether `head` at the front of `cid`'s queue is a Culture Theater
+    /// building that [`Self::claim_culture_theater_buildings`] would
+    /// immediately restore over `zone` later in the same turn. Yielding `cid`
+    /// keeps the Theater building undisturbed and lets the empire's
+    /// one-per-turn Industrial Zone claim go to the next producer city instead
+    /// of ping-ponging back and forth on the same city.
+    fn theater_building_would_reclaim(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        plan: &StrategicPlan,
+        head: &Item,
+        zone: &Item,
+    ) -> bool {
+        if !self.culture_theater_buildings_pass_the_claims {
+            return false;
+        }
+        let Some(next) = self.culture_theater_building_next(g, pid, cid) else {
+            return false;
+        };
+        let is_museum = |item: &Item| {
+            matches!(item, Item::Building { building }
+                if g.building_is_family(*building, crate::name!("art_museum"))
+                    || g.building_is_family(*building, crate::name!("archaeological_museum")))
+        };
+        // `owns_dig_museum` counts a queued Archaeological Museum, so while it
+        // sits at the head `dig_museum_bonus` drops to 0 and
+        // `culture_theater_building_next` flips to Art Museum — only to flip
+        // straight back to Archaeological Museum as soon as `zone` displaces
+        // it (the exact Game 3 p4 Cuenca t129-133 loop).
+        if next != *head && !(is_museum(&next) && is_museum(head)) {
+            return false;
+        }
+        let head_turns = g.host_production_turns(cid, head).unwrap_or_else(|| {
+            let remaining =
+                g.item_cost_for_city(pid, cid, head) - g.item_invested_production(cid, head);
+            remaining.max(0.0) / g.city_yields(cid).production.max(0.5)
+        });
+        self.culture_theater_building_opens(g, pid, cid, plan, head_turns)
+            && self
+                .culture_theater_building_passes(g, pid, cid, zone)
+                .is_some()
+    }
+
     /// See the module: the most productive city the producer step names puts
     /// its Industrial Zone (or Workshop) at the head of its queue, idle or
     /// over a deferrable item. One claim a turn. Exact no-op with the gene
@@ -281,6 +326,7 @@ impl AdvancedAi {
                         || self.backlog_builder_holds(g, pid, cid, plan, item)
                         || self.capped_aqueduct_holds(g, pid, cid, plan, item)
                         || self.trade_district_claim_holds(g, pid, cid, plan, item)
+                        || self.theater_building_would_reclaim(g, pid, cid, plan, item, &zone)
                         || Self::queued_wall_breaker(g, item)
                         || !Self::capped_aqueduct_may_defer(g, pid, cid, item, at_major_war)
                     {
