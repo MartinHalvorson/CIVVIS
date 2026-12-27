@@ -4998,6 +4998,47 @@ before and the turn after our seat gained or lost the city-state.
   stands in for where Vatican City's pressure starts.
 - 🟡 Fez is read from its row, its text and the library alone.
 
+## A taken city waits for its religion's beliefs (2026-12-27)
+
+A follower belief works in every city that follows the religion, but in a city that has
+just changed hands it does nothing at first. Boston came back to its founder following a
+Catholicism with Choral Music, was given a Shrine, and had none of its 2 Culture for the
+22 turns until it was lost again (`civvis-t12-20261216T152740Z`).
+
+The library counts a city's followers anew (`0x32db3c`) and says so to the rest of the game
+only when most of them follow another religion than before, or when the number that follow
+that one is different. A belief asks which cities follow it when it hears that. A city that
+changes hands brings its followers along, so nothing is said.
+
+Three beliefs show on the city screen. In 990 logged games, the turns of cities that came
+to the player from somebody else, with the Holy Site and its buildings whole:
+
+| Belief | Before any such change | After it |
+|---|---|---|
+| Choral Music, a Shrine's Culture | paid on 0 of 15 turns | 202 of 202 |
+| Feed the World, a Shrine's Food | 4 of 38 | 204 of 204 |
+| Work Ethic, a Holy Site's Production | 10 of 168 | 2,830 of 2,844 |
+
+The 14 paid too soon are Qaraqorum and Niani, whose followers may have changed and changed
+back between two rows of the log. The 14 unpaid are all Arkhangelsk and not explained.
+
+- **It is the religion's own followers that count.** La Venta grew by a Zoroastrian and its
+  Buddhist Shrine still gave no Food. It did from the turn an eleventh Buddhist became
+  twelve.
+- **A Holy Site finished in the meantime has its Work Ethic at once.** Caracas, Rapa Nui
+  and Yaroslavl show it.
+- **A city its player founded does not wait.** A change of its majority switches the
+  beliefs the same turn, as CIVVIS has always had it.
+
+`src/game/waiting_beliefs.rs` keeps what a city followed on the day it came.
+
+- 🟡 **By the same rows, not measured:** the other follower beliefs and Holy Waters. Warrior
+  Monks do not wait: that belief is given to the player, not to the city.
+- 🟡 **Not measured:** what India's cities have from religions that are not their majority.
+  Those beliefs do not wait here.
+- 🟡 **The live board does not know when a city came**, so it still expects the beliefs in
+  it at once.
+
 ## Which religion is a player's (2026-12-26)
 
 The game has two: the one a player founded, and the one more than half its cities

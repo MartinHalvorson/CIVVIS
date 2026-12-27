@@ -669,6 +669,9 @@ impl Game {
         if self.players[founder].religion_beliefs.is_empty() {
             return minority;
         }
+        if self.beliefs_wait(city) {
+            return minority;
+        }
         self.founder_belief_effect_named(founder, effect_name) + minority
     }
 

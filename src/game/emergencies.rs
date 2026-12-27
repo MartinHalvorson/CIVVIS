@@ -329,6 +329,7 @@ impl Game {
     /// when its faith is another one (`0x32db3c`), whatever moved it: a Missionary, a
     /// fight between Apostles, a neighbor's cities.
     pub(super) fn cities_turned(&mut self, before: &[(u32, Option<String>)]) {
+        self.wake_beliefs();
         self.award_conversion_era_score(before);
         self.answer_for_turned_holy_cities(before);
     }

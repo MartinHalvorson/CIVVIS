@@ -823,6 +823,9 @@ pub(crate) use visibility::UnitVisionTable;
 /// Vision memo: the stamps and frames that let vision be reused. See
 /// `game/vision_memo.rs`.
 mod vision_memo;
+/// A taken city waits for the beliefs of its religion. See
+/// `game/waiting_beliefs.rs`.
+mod waiting_beliefs;
 /// The war log: war records, fronts, participants, losses and moments.
 /// See `game/war_log.rs`.
 mod war_log;
@@ -14286,6 +14289,7 @@ impl Game {
                 }
             }
             *city.pressure.entry(religion.clone()).or_insert(0.0) += added;
+            self.wake_beliefs();
         }
         let converted = previous_religion.as_deref() != Some(religion.as_str())
             && self.city_religion(&self.cities[&cid]) == Some(religion.as_str());

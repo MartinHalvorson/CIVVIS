@@ -47,6 +47,7 @@ impl Game {
         self.show_the_new_owner(cid);
         self.restore_other_defending_districts(cid);
         self.hand_over_outer_defenses(cid, old_walls);
+        self.put_beliefs_to_sleep(cid);
         self.conquistadors_convert(cid, new_owner);
         self.invalidate_routing_paths();
         self.hand_over_great_works(works, old, new_owner);

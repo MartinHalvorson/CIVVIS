@@ -126,7 +126,10 @@ impl Shop<'_, '_> {
             // a follower there does.
             FaithOnly::WarriorMonk => {
                 let effect = crate::name!("warrior_monks_in_city");
-                game.city_religion_belief_effect(self.city, effect) > 0.0 && has_its_building()
+                let religion = game.city_religion(self.city);
+                let sold = religion.is_some_and(|it| game.religion_belief_effect(it, effect) > 0.0)
+                    || game.minority_follower_belief_effect(self.city, effect) > 0.0;
+                sold && has_its_building()
             }
             FaithOnly::Traveller => true,
         }
