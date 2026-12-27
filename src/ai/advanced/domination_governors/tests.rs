@@ -165,3 +165,49 @@ fn a_score_seat_appoints_pingala_first_and_other_targets_are_unchanged() {
         assert_eq!(opening_roster(&on), opening_roster(&off), "{target:?}");
     }
 }
+
+#[test]
+fn magnus_provision_opens_pingala_spends_title_three_on_pingala() {
+    let mut off_g = two_city_board(3);
+    let plan = opening_plan(&off_g, GrandStrategy::Expansion);
+    let off = AdvancedAi::targeting(VictoryTarget::Science);
+    assert!(!off.magnus_provision_opens_pingala);
+    off.strategic_governors(&mut off_g, 0, &plan);
+    assert!(
+        !off_g.players[0].governor_roster.contains_key("pingala"),
+        "gene off spends Title 3 on Magnus's second promotion instead of Pingala"
+    );
+    assert_eq!(
+        off_g.players[0].governor_roster["magnus"].promotions.len(),
+        2
+    );
+
+    let mut on_g = two_city_board(3);
+    let mut on = AdvancedAi::targeting(VictoryTarget::Science);
+    on.enable_magnus_provision_opens_pingala();
+    on.strategic_governors(&mut on_g, 0, &plan);
+    assert!(
+        on_g.players[0].governor_roster["magnus"]
+            .promotions
+            .contains("provision"),
+        "Title 2 still unlocks Magnus Provision"
+    );
+    assert!(
+        on_g.players[0].governor_roster.contains_key("pingala"),
+        "gene on appoints Pingala with Title 3 immediately after Magnus Provision"
+    );
+    assert!(
+        on.culture_pingala_stays_home(&on_g).is_some(),
+        "gene on protects Pingala from non-emergency Loyalty relocation"
+    );
+
+    let mut five_g = two_city_board(5);
+    on.strategic_governors(&mut five_g, 0, &plan);
+    assert_eq!(
+        five_g.players[0].governor_roster["pingala"]
+            .promotions
+            .len(),
+        2,
+        "Titles 4-5 complete Pingala's Researcher and Connoisseur promotions"
+    );
+}

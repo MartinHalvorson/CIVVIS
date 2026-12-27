@@ -111,13 +111,14 @@ impl AdvancedAi {
         ((self.culture_keeps_pingala_home
             && self.active_victory_target(g) == Some(VictoryTarget::Culture))
             || self.domination_seat_titles_pingala_first(g)
-            || self.science_seat_titles_pingala_first(g))
-        .then(|| {
-            (
-                "pingala",
-                g.standard_duration(PINGALA_LOYALTY_RUNWAY_STANDARD) as f64,
-            )
-        })
+            || self.science_seat_titles_pingala_first(g)
+            || self.magnus_provision_opens_pingala)
+            .then(|| {
+                (
+                    "pingala",
+                    g.standard_duration(PINGALA_LOYALTY_RUNWAY_STANDARD) as f64,
+                )
+            })
     }
 
     /// The plan that orders this frame's Governor titles.
@@ -137,9 +138,11 @@ impl AdvancedAi {
                 .is_none_or(|state| state.promotions.len() < 2);
         if culture_opening || science_opening {
             GrandStrategy::Culture
-        } else if self.domination_titles_follow_science(g, pid, strategy) {
-            // `domination-seat-appoints-pingala-first`: see
-            // `advanced/domination_governors.rs`.
+        } else if self.domination_titles_follow_science(g, pid, strategy)
+            || self.magnus_provision_opens_pingala_ready(g, pid, strategy)
+        {
+            // `domination-seat-appoints-pingala-first` / `magnus-provision-opens-pingala`:
+            // route titles to Pingala and her tier-1 promotions.
             GrandStrategy::Science
         } else {
             strategy
