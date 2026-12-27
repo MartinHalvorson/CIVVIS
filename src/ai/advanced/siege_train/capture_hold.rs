@@ -81,7 +81,9 @@ impl AdvancedAi {
         pid: usize,
         victim: usize,
     ) -> Option<usize> {
-        if !self.elimination_waits_on_the_clock {
+        // The host still reports religious majorities and conversions when
+        // Religious Victory is disabled. They cannot win that game.
+        if !self.elimination_waits_on_the_clock || !g.effective_victory_conditions().religious {
             return None;
         }
         let living: Vec<usize> = g
