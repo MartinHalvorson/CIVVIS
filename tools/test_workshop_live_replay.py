@@ -16,7 +16,10 @@ import workshop_dispatch as dispatch
 import workshop_live_replay as live
 import workshop_trial as trial
 
-STATE = b'{"kind":"state","turn":2}\n'
+BOARD = dict(map="Continents.lua", walled=False, origin=1, start_era="ERA_ANCIENT")
+SETUP = dict(board=BOARD, ruleset=trial.RULESETS[0], size="MAPSIZE_DUEL", modes=[], first=2, last=2)
+STATE = (b'{"kind":"seat","local_player":1,"map":"Continents.lua","size":"MAPSIZE_DUEL",'
+         b'"ruleset":"RULESET_EXPANSION_2","modes":[]}\n{"kind":"state","turn":2}\n')
 ANSWER = b"2\t0\t1\nunit\t15\tFORTIFY\t\t\n"
 HEADER = dict(seat=1, turn=2, frame=0, plan="workshop:jack", format="tsv")
 REQUEST = json.dumps(HEADER, separators=(",", ":")).encode() + b"\n" + STATE
@@ -126,6 +129,34 @@ Automation = {Log=io.write}
             with self.assertRaisesRegex(ValueError, "disagree"):
                 lua.compare(header, state, answer)
 
+    def test_controller_and_planner_must_observe_the_same_board_and_relative_rounds(self):
+        board = dict(origin=208, map="InlandSea.lua", walled=True, start_era="ERA_INFORMATION")
+        report = dict(board=board, size="MAPSIZE_DUEL", first=210, last=211,
+                      ruleset=trial.RULESETS[0], modes=["GAMEMODE_HEROES"])
+        who = dict(kind="seat", local_player=1, map=board["map"], walled=True, size=report["size"],
+                   ruleset=report["ruleset"], modes=report["modes"])
+
+        def observed(seat, turns):
+            stream = []
+            for index, t in enumerate(turns):
+                prefix = [dict(HEADER, turn=t)]
+                if not index and seat:
+                    prefix.append(seat)
+                prefix.append(dict(kind="state", turn=t))
+                stream.append((b"".join(json.dumps(e).encode() + b"\n" for e in prefix), ANSWER))
+            live.check_board(1, stream, report)
+
+        observed(who, [3, 4])
+        for changed in ({"modes": []}, {"local_player": 2}, {"walled": False}, {"map": "Continents.lua"},
+                        {"ruleset": "RULESET_STANDARD"}, {"size": "MAPSIZE_SMALL"}):
+            with self.assertRaisesRegex(ValueError, "board"):
+                observed(who | changed, [3, 4])
+        for turns in ([210, 211], [1, 2], [4, 3], [3]):
+            with self.assertRaisesRegex(ValueError, "round"):
+                observed(who, turns)
+        with self.assertRaisesRegex(ValueError, "board"):
+            observed(None, [3, 4])
+
     def test_ordered_replay_counts_and_checks_receipts(self):
         def worker(lua, native, events, plans, limit, output):
             self.assertEqual(events.read_bytes(), STATE * len(lua.pending))
@@ -136,7 +167,7 @@ Automation = {Log=io.write}
 
         def replay(n):
             return live.verify(self.log, self.content, self.home / "worker", "1=jack",
-                               dict(seats=[1], decisions=n, replans=0, lineup="site", ruleset=trial.RULESETS[0]))
+                               dict(SETUP, seats=[1], decisions=n, replans=0, lineup="site"))
 
         with patch.object(live.ComparedPlanner, "__enter__", lambda lua: lua), \
                 patch.object(live.ComparedPlanner, "__exit__", lambda *_: None), \
@@ -181,7 +212,7 @@ Automation = {Log=io.write}
         self.assertEqual(len(live.expected_plans(saved([*ranked, ranked[0]]), extra)), len(ranked) + 1)
 
     def test_fixed_plan_uses_setup_even_when_the_wrong_strategy_sends_the_same_orders(self):
-        report = dict(lineup="forward", seats=[1], decisions=1, replans=0)
+        report = dict(SETUP, lineup="forward", seats=[1], decisions=1, replans=0)
         for key in live.solo.planner_lanes():
             self.assertEqual(live.expected_plans(None, dict(report, lineup=key)), {1: "workshop:" + key})
         with self.assertRaises(ValueError):

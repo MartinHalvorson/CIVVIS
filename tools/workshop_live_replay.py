@@ -138,6 +138,37 @@ def expected_plans(draw: str | None, report: dict) -> dict[int, str]:
     return {seat: worker_plan(name) for seat, name in plans.items()}
 
 
+def check_board(seat: int, stream, report: dict) -> None:
+    """All workers can agree on bad inputs. Compare each seat with the host."""
+    board = report["board"]
+    first = report["first"] - board["origin"] + 1
+    last = report["last"] - board["origin"] + 1
+    seen = False
+    previous = first - 1
+    for request, _ in stream:
+        header, _, events = request.partition(b"\n")
+        turn = json.loads(header)["turn"]
+        if not first <= turn <= last or turn not in (previous, previous + 1):
+            raise ValueError(f"wrong planner round for seat {seat}")
+        previous = turn
+        for line in events.splitlines():
+            if b'"seat"' not in line:
+                continue
+            event = json.loads(line)
+            if event.get("kind") != "seat":
+                continue
+            if (event.get("local_player") != seat or event.get("map") != board["map"]
+                    or event.get("walled", False) is not board["walled"]
+                    or event.get("size") != report["size"] or event.get("ruleset") != report["ruleset"]
+                    or sorted(event.get("modes") or []) != report["modes"]):
+                raise ValueError(f"wrong board for seat {seat}")
+            seen = True
+        if not seen:
+            raise ValueError(f"missing board for seat {seat}")
+    if previous != last:
+        raise ValueError(f"missing final round for seat {seat}")
+
+
 def verify(log: Path, content: Path, native: Path, draw: str | None, report: dict) -> dict:
     """Every actual request must use its independently selected strategy."""
     plans = expected_plans(draw, report)
@@ -150,6 +181,7 @@ def verify(log: Path, content: Path, native: Path, draw: str | None, report: dic
         events = Path(tmp) / "events.jsonl"
         for seat, plan in plans.items():
             lua.pending = streams[seat]
+            check_board(seat, lua.pending, report)
             with events.open("wb") as out:
                 for request, _ in lua.pending:
                     out.write(request.partition(b"\n")[2])
