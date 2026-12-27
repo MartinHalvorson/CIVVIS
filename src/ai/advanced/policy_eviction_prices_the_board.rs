@@ -157,45 +157,48 @@ mod tests {
     /// When two unwanted Economic cards both earn non-zero yields and a
     /// high-priority strategic card enters, the gene evicts the lower-value
     /// newer card (Medieval `town_charters` on a +1 Commercial Hub) instead of
-    /// the higher-value older card (Classical `natural_philosophy` on a +4
-    /// mountain Campus).
+    /// Board-worth eviction drops the lower-yield newer Economic card
+    /// (Medieval `town_charters` on a single +2 riverside Commercial Hub)
+    /// before the higher-value older card (Ancient `caravansaries` paying
+    /// +2 Gold across four active Trade Routes = +8 Gold/turn).
     #[test]
     fn evicts_lowest_board_value_instead_of_oldest_era() {
         let mut g = standard_game();
         let cap = g.player_city_ids(0)[0];
-        let pos = crate::game::install_test_district(&mut g, cap, "campus");
-        for n in crate::hex::neighbors(pos) {
-            if g.city_at(n).is_none() {
-                if let Some(tile) = g.map.tiles.get_mut(&n) {
-                    if tile.district.is_none() {
-                        tile.terrain = crate::name!("mountain");
-                    }
-                }
-            }
-        }
-        // Also install a Commercial Hub beside the City Center (+1 district/river
-        // adjacency via Harbor or two adjacent districts) so Town Charters earns
-        // a small non-zero Gold yield (thus is NOT in `without_yield`).
+        let c2 = g.found_city_for(0, crate::hex::offset_to_axial(14, 8), None);
+        // Single riverside Commercial Hub (+2 Gold adjacency -> Town Charters
+        // pays +2 Gold/turn, non-zero so NOT in `without_yield`).
         let hub = crate::game::install_test_district(&mut g, cap, "commercial_hub");
         if let Some(tile) = g.map.tiles.get_mut(&hub) {
             tile.riverside = true;
+        }
+        // Four active Trade Routes -> Caravansaries (Ancient, era 0) pays
+        // +8 Gold/turn, 4x more than Medieval Town Charters (+2 Gold/turn).
+        for _ in 0..4 {
+            g.routes.push(crate::game::TradeRoute {
+                owner: 0,
+                origin: cap,
+                dest: c2,
+                ends: g.turn + 30,
+            });
         }
         let player = &mut g.players[0];
         // Classical Republic: 0 Mil, 1 Econ, 1 Dip, 2 Wild.
         player.government = Some("classical_republic".into());
         for civic in [
             "code_of_laws",
+            "foreign_trade",
             "political_philosophy",
-            "recorded_history",
             "guilds",
             "social_media",
         ] {
             player.civics.insert(Name::new(civic));
         }
-        // Seat Classical Natural Philosophy (high Science), Medieval Town
-        // Charters (small Gold), Charismatic Leader, and Survey.
+        // Seat Ancient Caravansaries (+8 Gold/t), Medieval Town Charters
+        // (+2 Gold/t), Charismatic Leader, and Survey. Neither Economic card
+        // is protected for a Culture seat.
         player.policies.clear();
-        player.policies.insert(crate::name!("natural_philosophy"));
+        player.policies.insert(crate::name!("caravansaries"));
         player.policies.insert(crate::name!("town_charters"));
         player.policies.insert(crate::name!("charismatic_leader"));
         player.policies.insert(crate::name!("survey"));
@@ -208,10 +211,10 @@ mod tests {
         let mut on_ai = AdvancedAi::targeting(VictoryTarget::Culture);
         on_ai.enable_policy_eviction_prices_the_board();
 
-        // Online Communities (Economic) enters for Culture. Off, oldest-era
-        // eviction drops Classical Natural Philosophy ahead of Medieval Town
-        // Charters. On, board pricing drops low-value Town Charters and
-        // preserves high-Science Natural Philosophy!
+        // Social Media brings in Online Communities, Collective Activism, and
+        // Communications Office (3 cards into 4 slots). Two replace Survey and
+        // Charismatic Leader; the third must evict either Caravansaries (era 0,
+        // +8 Gold/t) or Town Charters (era 2, +2 Gold/t).
         off_ai.strategic_policies(&mut off_game, 0, GrandStrategy::Culture);
         on_ai.strategic_policies(&mut on_game, 0, GrandStrategy::Culture);
 
@@ -224,22 +227,22 @@ mod tests {
         assert!(
             on_game.players[0]
                 .policies
-                .contains(&crate::name!("natural_philosophy")),
-            "on: keeps high-Science Natural Philosophy over low-Gold Town Charters: {:?}",
+                .contains(&crate::name!("caravansaries")),
+            "on: keeps +8 Gold/t Caravansaries over +2 Gold/t Town Charters: {:?}",
             on_game.players[0].policies
         );
         assert!(
             !on_game.players[0]
                 .policies
                 .contains(&crate::name!("town_charters")),
-            "on: evicts low-Gold Town Charters first: {:?}",
+            "on: evicts +2 Gold/t Town Charters first: {:?}",
             on_game.players[0].policies
         );
         assert!(
             !off_game.players[0]
                 .policies
-                .contains(&crate::name!("natural_philosophy")),
-            "off: baseline oldest-era eviction dropped Classical Natural Philosophy: {:?}",
+                .contains(&crate::name!("caravansaries")),
+            "off: baseline oldest-era eviction dropped Ancient Caravansaries: {:?}",
             off_game.players[0].policies
         );
     }
