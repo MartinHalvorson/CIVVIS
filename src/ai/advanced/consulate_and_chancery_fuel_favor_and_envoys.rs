@@ -43,6 +43,7 @@ impl AdvancedAi {
             Item::Repair { .. }
             | Item::Wonder { .. }
             | Item::Project { .. }
+            | Item::Product { .. }
             | Item::District { .. }
             | Item::Unit { .. }
             | Item::Formation { .. } => true,
