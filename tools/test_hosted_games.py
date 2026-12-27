@@ -7,6 +7,7 @@ import contextlib
 import datetime as dt
 import io
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -418,6 +419,62 @@ class TheTurn(Folder):
             hosted.start("plan", "c" * 40, 10, 4, "gene_screen")
             title = f"games {github.sent['inputs']['batch']}"
             self.assertEqual(hosted.needed_by({"display_title": title}), 4)
+
+
+class TheHoursRequests(unittest.TestCase):
+    """GitHub answers 5,000 requests an hour, for every session together."""
+
+    LIMIT = "gh: API rate limit exceeded for user ID 1. (HTTP 403)"
+
+    def asked(self, *answers, runner=False):
+        """What `gh` gives when GitHub answers so (None: well), and its pauses."""
+        slept, answers = [], iter(answers)
+
+        def run(*_, **__):
+            why = next(answers)
+            return subprocess.CompletedProcess([], 1 if why else 0, "" if why else "rows", why or "")
+
+        with mock.patch.object(hosted.subprocess, "run", run), \
+                mock.patch.object(hosted.time, "sleep", slept.append), \
+                mock.patch.object(hosted, "say") as told, \
+                mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true" if runner else ""}):
+            try:
+                got = hosted.gh("api", "somewhere")
+            except hosted.Refused as why:
+                got = str(why)
+        self.assertLessEqual(told.call_count, 1, "a long wait is said once")
+        return got, slept
+
+    def test_a_batch_waits_for_the_next_hour(self):
+        self.assertEqual(self.asked(*[self.LIMIT] * 9, None), ("rows", [hosted.LIMIT_PAUSE] * 9))
+        self.assertGreater(hosted.LIMIT_PAUSE * hosted.LIMIT_TRIES, 3600, "the count starts again every hour")
+        secondary = "gh: You have exceeded a secondary rate limit. (HTTP 403)"
+        self.assertEqual(self.asked(secondary, None), ("rows", [hosted.LIMIT_PAUSE]))
+
+    def test_it_does_not_wait_for_good_and_never_on_a_runner(self):
+        said, slept = self.asked(*[self.LIMIT] * 99)
+        self.assertIn("rate limit", said)
+        self.assertEqual(len(slept), hosted.LIMIT_TRIES)
+        said, slept = self.asked(self.LIMIT, None, runner=True)
+        self.assertIn("rate limit", said)
+        self.assertEqual(slept, [], "the wait would hold the runner")
+
+    def test_other_refusals_are_as_before(self):
+        self.assertEqual(self.asked("HTTP 502: Bad Gateway", "HTTP 502: Bad Gateway", None), ("rows", [5, 20]))
+        self.assertIn("502", self.asked(*["HTTP 502: Bad Gateway"] * 3)[0])
+        said, slept = self.asked("gh: Not Found (HTTP 404)", None)
+        self.assertIn("404", said)
+        self.assertEqual(slept, [])
+        # A hiccup before the hour ran out leaves the second one its pause.
+        self.assertEqual(self.asked("HTTP 502", self.LIMIT, "HTTP 502", None),
+                         ("rows", [5, hosted.LIMIT_PAUSE, 20]))
+
+    def test_the_look_at_a_long_run_slows_down(self):
+        looks, waited = 0, 0.0
+        while waited < 3600:
+            waited, looks = waited + hosted.next_look(waited), looks + 1
+        self.assertLess(looks, 60)
+        self.assertEqual(hosted.next_look(0), 20)
 
 
 class TheCommit(unittest.TestCase):
