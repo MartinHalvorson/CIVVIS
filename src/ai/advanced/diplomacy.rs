@@ -374,7 +374,8 @@ impl AdvancedAi {
             .into_iter()
             .any(|cid| g.city_amenity_surplus(&g.cities[&cid]) < 3);
         let protect_favor = objective == GrandStrategy::Diplomacy
-            || self.active_victory_target(g) == Some(VictoryTarget::Diplomacy);
+            || self.active_victory_target(g) == Some(VictoryTarget::Diplomacy)
+            || self.racer_keeps_diplomatic_favor(g, pid);
         for _ in 0..Self::MAX_SURPLUS_DEALS_PER_CYCLE {
             let best = g
                 .quick_deals(pid)
@@ -559,9 +560,15 @@ impl AdvancedAi {
             // purchase is available, it may still take the best ordinary
             // mutually beneficial quote.
             if !closed {
+                let protect_favor = self.racer_keeps_diplomatic_favor(g, pid);
                 let best = deals
                     .into_iter()
-                    .filter(|deal| !(deal.category == "great_work" && deal.direction == "sell"))
+                    .filter(|deal| {
+                        !(deal.category == "great_work" && deal.direction == "sell")
+                            && !(protect_favor
+                                && deal.direction == "sell"
+                                && deal.category == "favor")
+                    })
                     .max_by(|left, right| {
                         self.base
                             .deal_objective(left)
@@ -585,7 +592,8 @@ impl AdvancedAi {
         if !self.base.minor && !self.base.barb && trade_turn {
             let protect_favor = self.plays_planning_rules()
                 && (objective == GrandStrategy::Diplomacy
-                    || self.active_victory_target(g) == Some(VictoryTarget::Diplomacy));
+                    || self.active_victory_target(g) == Some(VictoryTarget::Diplomacy)
+                    || self.racer_keeps_diplomatic_favor(g, pid));
             let best = g
                 .quick_deals(pid)
                 .into_iter()

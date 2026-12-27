@@ -73,6 +73,10 @@ mod purchases_and_founds_go_once_a_turn;
 
 /// A soldier in one of our City Centers. See `advanced/city_centre.rs`.
 mod city_centre;
+/// `congress-racers-keep-their-favor`: every Congress-racing lane keeps its
+/// Diplomatic Favor instead of selling it to rivals while Diplomatic Victory is
+/// enabled. See `advanced/congress_racers_keep_their_favor.rs`.
+mod congress_racers_keep_their_favor;
 /// The diplomatic turn: deals, alliances, war openings, the World Congress,
 /// envoys and spies. See `advanced/diplomacy.rs`.
 mod diplomacy;
@@ -4830,6 +4834,11 @@ pub struct AdvancedAi {
     /// ahead of routine non-military work. See
     /// `advanced/plaza_serves_the_scientist_2.rs`. Off by default.
     domination_raises_the_plaza: bool,
+    /// `congress-racers-keep-their-favor`: every Congress-racing lane keeps its
+    /// Diplomatic Favor instead of selling it to rivals while Diplomatic
+    /// Victory is enabled. See `advanced/congress_racers_keep_their_favor.rs`.
+    /// Opt-in.
+    congress_racers_keep_their_favor: bool,
     /// The option and target that won each kind of World Congress resolution
     /// last (`racer-spends-its-idle-favor`).
     congress_results: BTreeMap<String, String>,
@@ -11825,6 +11834,7 @@ impl AdvancedAi {
             banked_settler_resumes: false,
             // ---- append: c-d ----------------------------------------
             domination_raises_the_plaza: false,
+            congress_racers_keep_their_favor: false,
             congress_results: BTreeMap::new(),
             culture_leader_war: None,
             diplomat_founds_for_the_mahabodhi: false,

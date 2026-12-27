@@ -211,6 +211,11 @@ impl AdvancedAi {
         /// Intelligence Agency ahead of routine work; see
         /// `advanced/plaza_serves_the_scientist_2.rs`.
         domination_raises_the_plaza => enable_domination_raises_the_plaza, disable_domination_raises_the_plaza;
+        /// Opt-in gene `congress-racers-keep-their-favor`: every Congress-racing
+        /// lane protects its Diplomatic Favor from bilateral and bridge sales
+        /// while Diplomatic Victory is enabled; see
+        /// `advanced/congress_racers_keep_their_favor.rs`.
+        congress_racers_keep_their_favor => enable_congress_racers_keep_their_favor, disable_congress_racers_keep_their_favor;
         /// At Deity, where Diplomacy settles the lobby, a seat plays the
         /// Religion opening until the Mahabodhi Temple is settled, then
         /// Diplomacy. See

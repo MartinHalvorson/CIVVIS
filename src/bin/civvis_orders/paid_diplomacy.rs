@@ -20,10 +20,18 @@ pub(super) fn favor(
     orders: &mut Vec<Order>,
     note_bits: &mut Vec<String>,
 ) {
-    let held = hold_planner_favor_sales(plan, state, orders);
+    let racer_keeps = ai.keeps_racer_favor_on_bridge(&mirror_state.game, 0)
+        && !diplomatic_victory_off(state)
+        && !drain_sells_the_bank(state);
+    let sale_plan = if racer_keeps {
+        plan.map(|(strategy, _)| (strategy, Some("diplomatic")))
+    } else {
+        plan
+    };
+    let held = hold_planner_favor_sales(sale_plan, state, orders);
     note_bits.push_count("favor_hold:planner_sales_dropped", held);
     let value = mirror_state.game.favor_gold_value(0);
-    match append_favor_sale_order(plan, state, orders, value) {
+    match append_favor_sale_order(sale_plan, state, orders, value) {
         None => note_bits.push("favor_sale=1".to_string()),
         // A bank sitting on a plan that would sell it, with nobody to sell to.
         Some(why @ ("favor_hold:no_buyer" | "favor_hold:contender")) => {
