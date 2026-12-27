@@ -747,9 +747,13 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-26: a City Park has 3 Culture from Liang beside its own 1.
     // 2026-12-26, words only: the Maya's note says what a Farm gives.
     // 2026-12-26, words only: Elite Forces' note says which units pay.
+    // 2026-12-26: an Outback Station stands on no Hills but a Desert's, and a Warak'aq
+    // attacks twice a turn.
+    // 2026-12-26: RHAI v5's extra Strategic resources for its AI seats, as
+    // runtime attachments (`rhai5_strategics*`).
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:c93c62bd76cd8860"
+        "fnv1a64:2db058999587e9bc"
     );
 }
 

@@ -1244,9 +1244,11 @@ const RHAI_LIVE_EDGE: f64 = 3.0;
 /// `rhai-5`, RHAI v5.222 Beta (audit: `docs/CHEAT_SCALE.md`): its Lua gold
 /// purchase discounts (Settlers, Builders, Medieval+ and Modern+ units),
 /// 45%/35% upgrade discounts, -1/-2/-4 unit maintenance, -20% strategic unit
-/// cost, a Corps/Army discount and Siege Move-and-Shoot. The rest of the
-/// audit (free strategics and amenities, Tourism, faith-bought civilians,
-/// free Settlers and Builders from buildings, the gold vault) is not modelled.
+/// cost, a Corps/Army discount and Siege Move-and-Shoot, and since 2026-12-26
+/// the extra Strategic resources from each source a seat works (those that
+/// come with a handicap: [`rival_mod_handicap_bundles`]). The rest of the
+/// audit (amenities, Tourism, faith-bought civilians, free Settlers and
+/// Builders from buildings, the gold vault) is not modelled.
 ///
 /// ⭐ `rhai-5-live` (2026-12-22): those rules, and the chairs fight as live RHAI
 /// does. They keep its army (`rival_army`), attack our cities at its rates
@@ -1261,10 +1263,43 @@ const RHAI_LIVE_EDGE: f64 = 3.0;
 /// `--rival-war-pace` counts from RHAI's own fit: 100 is the live rate.
 fn rival_mod_bundles(name: &str) -> Option<&'static [&'static str]> {
     match name {
-        "rhai-5" | RHAI_LIVE | RHAI_MOODS => {
-            Some(&["rhai5", "rhai5_maintenance_2", "rhai5_maintenance_4"])
-        }
+        "rhai-5" | RHAI_LIVE | RHAI_MOODS => Some(&[
+            "rhai5",
+            "rhai5_maintenance_2",
+            "rhai5_maintenance_4",
+            "rhai5_strategics",
+            "rhai5_strategics_military_engineering",
+            "rhai5_strategics_industrialization",
+            "rhai5_strategics_chemistry",
+            "rhai5_strategics_combined_arms",
+            "rhai5_strategics_nuclear_fusion",
+        ]),
         _ => None,
+    }
+}
+
+/// The bundles of rival mod `name` a chair carries only from a handicap up.
+///
+/// `rhai-5` (`core/Other/RH_Strategics.sql`): from the Classical era an AI
+/// seat draws more Strategic resources from each source and holds more of
+/// them, in three tiers its requirements read as
+/// `REQUIREMENT_PLAYER_HANDICAP_AT_OR_ABOVE` King, Emperor and Immortal. A
+/// Deity seat carries all three: Iron and Horses 3 more a source, Niter 7,
+/// and 70 more of each in the stockpile.
+fn rival_mod_handicap_bundles(name: &str, difficulty: &str) -> &'static [&'static str] {
+    const TIERS: [&str; 3] = [
+        "rhai5_strategics_classical_king",
+        "rhai5_strategics_classical_emperor",
+        "rhai5_strategics_classical_immortal",
+    ];
+    if rival_mod_bundles(name).is_none() {
+        return &[];
+    }
+    match difficulty {
+        "king" => &TIERS[..1],
+        "emperor" => &TIERS[..2],
+        "immortal" | "deity" => &TIERS,
+        _ => &[],
     }
 }
 
@@ -10186,6 +10221,34 @@ mod tests {
             !source.contains(&duplicate),
             "and reads no district spec directly, which would be a second list"
         );
+    }
+
+    /// Every bundle a `rhai-5` chair is seated under is in the rules, and the
+    /// Strategic resource tiers that come with a handicap stack up from King.
+    #[test]
+    fn a_rhai5_chair_carries_the_strategics_of_its_handicap() {
+        let tiers = |difficulty| rival_mod_handicap_bundles("rhai-5", difficulty);
+        assert!(tiers("prince").is_empty());
+        assert_eq!(tiers("king").len(), 1);
+        assert_eq!(tiers("emperor").len(), 2);
+        assert_eq!(tiers("immortal").len(), 3);
+        assert_eq!(tiers("deity"), tiers("immortal"));
+        assert_eq!(tiers("emperor"), &tiers("deity")[..2]);
+        assert!(rival_mod_handicap_bundles("no-such-mod", "deity").is_empty());
+        let rules = civvis::rules::Rules::shared();
+        for mod_name in ["rhai-5", RHAI_LIVE, RHAI_MOODS] {
+            let always = rival_mod_bundles(mod_name).expect("a rival mod of the registry");
+            assert!(always.contains(&"rhai5_strategics"), "{mod_name}");
+            for bundle in always
+                .iter()
+                .chain(rival_mod_handicap_bundles(mod_name, "deity"))
+            {
+                assert!(
+                    rules.modifiers.contains_key(*bundle),
+                    "{mod_name}: {bundle}"
+                );
+            }
+        }
     }
 
     #[test]

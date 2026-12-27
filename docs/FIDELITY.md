@@ -1777,7 +1777,8 @@ missed where the two part.
 | Taught in a training building | `ABILITY_*_TRAINED_UNIT_XP` | The Armory and the Military Academy taught recon and the Giant Death Robot, and the Barracks ranged cavalry. The Ranger (`CLASS_RANGED`), the Keshig (the Ordu's list) and the Basilikoi Paides' Hetairoi and siege units were left out |
 | Sets up before it fires | `ABILITY_NO_MOVE_AND_SHOOT` for `CLASS_SIEGE_SETUP` and `CLASS_FIELD_SETUP` | The Domrey is `CLASS_SIEGE` alone and may move and fire; the Hwacha is `CLASS_FIELD_SETUP` and may not. They were the other way round |
 | Detects a raider at sight | `ABILITY_SEE_HIDDEN` for `CLASS_REVEAL_STEALTH` | The Scout carries it, with the Destroyer and the raiders |
-| The Venetian Arsenal's copy | `VENETIAN_ARSENAL_EXTRANAVALMELEE`, `_EXTRANAVALRANGED`, `_EXTRANAVALCARRIER` | Raiders were copied too, and have no row |
+| The Venetian Arsenal's copy | `VENETIAN_ARSENAL_EXTRANAVALMELEE`, `_EXTRANAVALRANGED`, `_EXTRANAVALCARRIER` | Nothing: every raider is `CLASS_NAVAL_RANGED` as well as `CLASS_NAVAL_RAIDER`, so all ships are copied. From 2026-12-24 to 2026-12-26 we left the raiders out, having read the rows' names and not the units' tags |
+| Attacks a turn | `ABILITY_EXPERT_MARKSMAN` for `CLASS_WARAKAQ` ("+1 additional attack per turn") | The Warak'aq had one attack (2026-12-26) |
 
 The first is confirmed by the host. In 18 logged games a Tank or Modern Armor that
 began its turn on open ground never had fewer than 5 Movement (442 readings), and
@@ -1836,10 +1837,14 @@ improvement). Four things were wrong here.
 The river rows count a unit with all its Movement that steps onto flat, open
 ground. One with 2 Movement shows only that the step took both.
 
-- **A road replaces the ground's cost, not the river's.** `ROUTE_ANCIENT_ROAD`
-  has `SupportsBridges` 0 and every later route has 1. The engine added the
-  river's 2 (`MOVEMENT_RIVER_COST`) and then took the road's cost in place of
-  the sum.
+- **An Ancient Road is no road over a river.** `ROUTE_ANCIENT_ROAD` has
+  `SupportsBridges` 0 and every later route has 1. The engine added the river's 2
+  (`MOVEMENT_RIVER_COST`) and then took the road's cost in place of the sum. From
+  2026-12-24 it charged the road's 1 and the river's 2; since 2026-12-26 it
+  charges the whole ground, because the shipped library looks at the bridge before
+  it looks at the road (`aec2ec`). The 34 steps above went onto open ground, where
+  the two agree. The one step that tells them apart took a Horseman's 4 Movement
+  for Rainforest over a river, and not 3 (`civvis-t12-20261222T152134Z`, turn 88).
 - **A City Center waives the crossing at its own edge**, with or without a road,
   and costs 1 on any ground (`CITY_MOVEMENT_COST`).
 - **A promotion lifts one penalty.** `RANGER_IGNORE_FOREST_MOVEMENT_PENALTY` has
@@ -8015,6 +8020,9 @@ the first lines after a loaded save; a single total per player misses 179.
 
 `(WARMONGER_BASE 16 + Eras.WarmongerPoints x WarmongerPercent) x place`
 
+(the product of the last two cut to a whole number, 4 for a Golden Age War in the
+Renaissance)
+
 with the world era's points and the casus belli's percentage. A Surprise War costs
 34 a blow in the Medieval era, 43 in the Renaissance and 52 from the Industrial.
 
@@ -8025,7 +8033,7 @@ with the world era's points and the casus belli's percentage. A Surprise War cos
 | A city or an Encampment shoots, any land | 2 |
 | The attacker dies of its own blow | 3 more (`PER_UNIT_KILLED`) |
 | The defender dies | nothing more |
-| Being attacked, with or without a loss | 0 |
+| Being attacked, with or without a loss, in a war at 25 percent or more | 0 |
 | Striking a city-state (53 blows); any blow with the Free Cities (43) | 0 |
 
 An air strike that harms nothing still costs its entry. The older fit gave kills
@@ -8061,6 +8069,36 @@ on 1,892, and the older rule on 1,769, all among them. On 3,952 turns with citie
 only both give 3,769. The misses have the right cities and two of them the other way
 round, as the host counts citizens before the turn's growth. A log does not name the
 accounts, so what a captured city pays is taken for its first owner's.
+
+**The side that is attacked** (2026-12-26). The library writes a second entry of each
+fight (`3753b4`), `Getting Attacked`, for the side struck:
+
+`(16 - WarmongerPercent) x place`, if above 0
+
+so 16 for a blow taken on its own land or an ally's and 32 elsewhere, 3 more on the
+place if its unit dies of it, in a war at 0 percent and none in any other: the lowest
+other row is the 25 of a Golden Age War. That is why the seven logs above have none.
+At 0 percent are the Liberation, Reconquest and Protectorate Wars, and every kind of
+war without a row of its own (`92723c`): those of an Emergency and those a Defensive
+Pact brings a third party into. Those counted here as Formal Wars.
+
+One logged game shows both. In `civvis-t12-20261222T152134Z` a Military Emergency was
+called on us on turn 133, our other war ended that turn, and the war with the one
+member went on as the only one:
+
+| Turn | 135 | 137 | 141 | 143 | 145 | 149 | 151 | 153 | 155 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Amenities our cities lost | 0 | 1 | 1 | 2 | 3 | 4 | 5 | 5 | 6 |
+| 16 a blow, given or taken | 0.7 | 1.2 | 1.9 | 2.5 | 3.2 | 3.9 | 4.6 | 4.6 | 5.0 |
+| As a Formal War, ours alone | 0 | 0 | 0 | 0 | 0 | 0.5 | 1.4 | 1.4 | 2.2 |
+
+**The percentages add up.** What the enemy adds (Gandhi's 100), our own cards and
+governments, Alexander's 100 less and Defense of the Motherland make one sum, so
+Alexander's people do tire of Gandhi, and a little under Fascism. The last works on an ally's
+land as on our own, and not for a shot of a city.
+
+**A nuclear strike** weighs 10 (`PER_WMD_LAUNCHED`) on top of the place: 12, where
+CIVVIS charged 10. A bomber's over its own land would weigh 11, which is not modelled.
 
 Not settled: five Protectorate Wars fit 0.75 or more where the shipped percentage
 is 0, and no log holds a nuclear strike. The engine uses the shipped values.
@@ -9321,11 +9359,8 @@ every 10 turns.
 **A Military Emergency is won by taking the city** (`GoalTrigger`
 `EMERGENCY_TRIGGER_TAKE_CITY`). The engine asked its members to liberate it, which
 is the City-State Emergency's goal, and paid the target when a member kept or razed
-the city.
-
-Still missing: more than one request in a Special Session, and the 30 Favor it
-costs to call one. The Religious, Nuclear and Betrayal Emergencies are in "The
-three other Emergencies".
+the city. Who has to take it, and when that counts, is in "How an Emergency is called
+and won", and the other kinds are in "The three other Emergencies".
 
 
 
@@ -9379,7 +9414,8 @@ major compete in it, and ran nothing else beside it.
 | The one that asks may only vote for it, the target of a hostile request only against | `VotingBlockers` | |
 | Nobody votes on a civilization it has not met | `WC_VOTING_BLOCKER_HAVENT_MET_TARGET` | |
 | It runs beside the Congress's competition and beside other requests | | in 149 games, 617 recorded boards show one beside a World's Fair and 57 beside another Send Aid |
-| A target asks again 30 turns after its last request opened, others when they like | `LockoutTime` 30 | after one that passed 2 of about 60 came sooner; 206 for another target after 17 turns |
+| A target asks again 30 turns after its last request ended, others when they like | `LockoutTime` 30 | of 44 repeats in 2,400 games the soonest began 32 turns after the last one ended and 52 after it began; 206 for another target after 17 turns |
+| One that never began counts from the turn it was asked for | library `c1db98` | after a vote that passed with nobody joining the next comes 31 to 34 turns later |
 
 A Gold gift counts for the request of the civilization it went to, and a finished Send Aid
 project for every request its owner takes part in.
@@ -9458,28 +9494,19 @@ was also asked for a Religious one 549 times, a Nuclear one 119 and a Betrayal o
 
 | | Religious | Nuclear | Betrayal |
 |---|---|---|---|
-| Called by | a religious unit's spread that turns another faith's Holy City | a nuclear weapon used on a city | a war on a partner of an Alliance that reached level 2 |
+| Called by | another faith taking a Holy City | a nuclear weapon used on a city | a war on a partner of an Alliance that reached level 2 |
 | Asked to join | founders of a religion | everyone | everyone, the target's friends and allies too |
 | Friends and allies of the target | not asked | not asked | asked |
 | Turns (Online) | 30 (20) | 60 (40) | 60 (40) |
-| Members must | keep the city off the new faith for half the turns | take the target's Capital | take the target's Capital |
+| Members must | keep the city off the new faith for more than half the turns | see the target lose its Capital | see the target lose its Capital |
 | War, open borders, shared sight | no | yes | yes |
 | Meanwhile | nothing | target's units -2 against a member's, +1 Movement in its land | -3, +1 Movement, +2 Production on a route between members |
 | Members who scored win | 100 Favor and a Relic | 100 Favor, and -3 for the target's units from then on | the same as Nuclear, in attacks on cities as well |
 | The target wins | 200 Favor and 250 pressure in every city within 9 | 200 Favor, and members' Citizens press 1 less on Loyalty | 200 Favor and the row below |
 
-**Whom a Military Emergency is called on.** `REQUIREMENT_PLAYER_IS_WINNING_ANY_VICTORY`,
-in the text "leading in some victory type". The engine asked for the lead in score. Of
-220 in the live log 92 were called on the leader in score, and 175 on a leader in some
-lane: score, Diplomatic Victory points, visiting tourists, civilizations converted,
-Capitals taken or the space race (the others at the table led in one 56% of the time).
-🟡 The other 45 led in none that the log can show. Its members need a city on the
-continent of the one that fell (`REQUIRES_EMERGENCY_TARGET_IS_ON_CONTINENT`); the engine
-asked everybody.
-
-**When a Religious one ends.** It is over as soon as it is decided. Of the 17 that
-live games saw to the end, 20 turns each, nine were lost on turn 11, the first that
-leaves fewer than ten, and three on turn 13. The five won ones took 12 to 14 turns.
+**Whom a Military Emergency is called on.** Anybody. See the next section. Its members
+need a city on the continent of the one that fell
+(`REQUIRES_EMERGENCY_TARGET_IS_ON_CONTINENT`); the engine asked everybody.
 
 **Score.** An attack on a city of the target is 5 points and a unit killed 5. The
 engine gave 1 for any blow and 1 more for a kill, so a member that only scratched a
@@ -9495,14 +9522,57 @@ civilization whose land was hit. The live log has 59 strikes by one rival
 that halved one of our cities. In 48 of those turns the Grievances between us did not
 move, and in the other 11 they moved by anything from -147 to 258.
 
-🟡 No row names the city of a Nuclear or Betrayal Emergency. In the four Betrayal
-ones against us it was our Capital. No log shows the inside of a Nuclear one, which is
-read the same way.
-
 🟡 `BACKSTAB_EMERGENCY_TARGET_WAR_WEARINESS_REWARD` is +50. Every row that lessens
 weariness is negative (Propaganda -25), and Fascism's +20 adds to it, so the target
 that holds out tires *faster* at war with a member. The text promises the opposite.
 CIVVIS follows the row.
+
+
+
+## How an Emergency is called and won (2026-12-26)
+
+The rows say what calls an Emergency and who may join. How many must be there, which city
+it is about, when it is called off and when it is won are in the installed game's library
+only (`507d9c` asks, `504560` runs once a turn, `50522c` calls it off, `507630` picks the
+city, `505ce0` pays). An outside reader of CIVVIS found that these differed.
+
+| Rule | The game | The engine had |
+|---|---|---|
+| Who must be there to be asked | two who have met the target, for aid as well; one may then join alone | one, met or not |
+| How many at once | one of a kind for each target, about whichever city, until its lockout is over | one for each city |
+| A Military one while the taker answers for an Emergency of any kind, or takes part in one about the city's owner | none | called |
+| A Military one on whom | anybody | the leader in some victory type |
+| A City-State one | the city-state's own first city | any city it held |
+| A Religious one | whenever another faith takes the Holy City, by pressure too, if its founder still holds it | after a religious unit's spread only |
+| On whom | the civilization that founded the new faith | the one that sent the unit |
+| A Betrayal one | not for a Protectorate War | any war |
+| The city of a Nuclear or Betrayal one | the target's Capital when it begins | when it was asked for |
+| Called off before it begins | the city is back with who founded it or who lost it, or destroyed | whenever the target no longer had it |
+| Won | the target loses the city, to anybody and for however short a time, or is gone | a member takes it |
+| Lost | nobody is left in it, or the time is up | also when the city was destroyed |
+| When it ends | at the start of the next turn | at once |
+| A Religious one on Online | won after 11 turns off the new faith, counted from the second turn, and lost once too few are left | after 10, from the first |
+
+**"Leading in some victory type".** `REQUIREMENT_PLAYER_IS_WINNING_ANY_VICTORY` (`d59cd8`)
+goes through all seven rows of `Victories` and compares each player's progress with the
+others'. One row is `VICTORY_DEFAULT`, being the last civilization standing. Its first
+requirement counts the teams left and has no progress to give (`c7904c` returns nothing),
+so everybody's is 0 of 0. No rival's quotient is then found to be as high as the target's
+own, and the target leads. That settles the 45 of 220 live Military Emergencies whose
+target led in no lane the log can show.
+
+**In the live log.** Never two of a kind on one target in 759 rows. In 900 games the next
+vote of a kind on the same target came 17 turns or more after a refused one, which is the
+spacing of Special Sessions, and the aid requests' 30 turns are in "Aid Requests are voted
+on". (A resumed run logs its last session again, which looks sooner.) All 22 Religious
+ones against our own seat fit: 14 were lost on turn 11, six won on turn 12 and one each on
+13 and 14. Eight Military ones against it ran out after 20 turns.
+
+🟡 Whether pressure alone calls a Religious one is read in the library (`32db3c` raises
+the event at every change of a city's majority). In 260 games our own Holy City was turned
+11 times, all before the log kept the requests.
+
+🟡 What counts toward a request for aid after a disaster is still open.
 
 
 
@@ -9549,7 +9619,9 @@ or in its specialist's district:
 Six agree and two are one short, which a citizen grown on the same turn explains. Half
 was right for two of the seven that lost anybody. `Game::detonate` counts
 them before the first tile is hit, in every city whose land is in the blast. A city
-keeps its last citizen.
+whose every citizen works there loses **none**: the game takes the loss in one piece, and
+its function for that (`2f6498`) does nothing where fewer than 1 would be left. Until
+2026-12-26 CIVVIS left one.
 
 **Work.** `CITY_CENTER_TRAIN_WHEN_CONTAMINATED` is 0, and `NUKES_3` says "Production
 cannot be applied to anything in tiles containing contamination". Here only repairs of
@@ -9596,10 +9668,12 @@ of them ended with the Trader taken.
 | Francis Drake +50%, Ching Shih +60%, Elizabeth +100%, for naval units | `ABILITY_*_PLUNDER_BONUS` | none logged |
 | Safe: a Golden Age with Reform the Coinage; at sea under Mogadishu's Suzerain; within 4 tiles of the owner's Bireme at sea or Mandekalu Cavalry on land | `ADJUST_TRADE_ROUTE_PLUNDER_IMMUNITY` rows | none logged |
 
-The Gold was read on Online only. CIVVIS takes it for the half of a Standard price,
-as for pillaging, so Standard pays 10, 20 and 100. 🟡 It also ends the raider's
-turn, as Condemn Heretic does, which the Civilopedia says "works similarly"; the
-logs do not show the raider's movement left.
+The logs are all Online. The shipped library (`b5a668`) has the other speeds: a point of
+Gold pays half of `TRADE_ROUTE_TURN_DURATION_BASE` 20 at the game's speed, in whole
+numbers (6 on Quick, 10 on Standard, 15 on Epic and 30 on Marathon), a point of another
+yield twice that (`GOLD_EQUIVALENT_OTHER_YIELDS`), and the least is 50 Gold **at every
+speed**. Until 2026-12-26 CIVVIS scaled the least too, to 100 on Standard. The order
+also ends the raider's turn (`b86498` sets its movement to 0).
 
 Gilgamesh's `TRAIT_ADJUST_JOINTWAR_PLUNDER`, which shares pillage with an ally, is in
 "What Poundmaker, Qin, Jadwiga and Gilgamesh were never given".
@@ -10077,6 +10151,14 @@ within two turns. Ours shrank 0 to 5 times in 1,000 turns, over two games.
 
 No log shows a lone citizen starving; here it stays. Only Online was measured, and
 the other speeds use their own growth costs.
+
+**One citizen at a time, and the rest is cut** (2026-12-26). The shipped library puts
+all Food in a city's box through one function (`2e8118`), the turn's surplus and a
+Builder's harvest alike. A full box grows the city by one citizen, and if what is left
+would fill the next growth too it is set to one less than that. So a harvest grows a city
+at once, not at the end of the turn. Two cities of 300 logged games had lost citizens and
+held more than two growths: Pella went from 45 of 12 to 15 of 16, and Arretium from 23
+of 7 to 11 of 12. CIVVIS kept all of it and grew the city turn after turn.
 
 ## Improvements that house more later (2026-12-25)
 
@@ -11276,7 +11358,8 @@ undamaged.)
 
 **To World's End** (Alexander). `TRAIT_TOWORLDSEND_NO_WAR_WEARINESS` is -100%
 of all war weariness: that same game shows none on any of its 22 turns at war,
-where six other logged games show it on 42 to 91 of their turns.
+where six other logged games show it on 42 to 91 of their turns. It is one part of a
+sum (see "War Weariness").
 `TRAIT_TOWORLDSEND_HEAL_ON_WONDER_CAPTURE` heals every military unit when he
 conquers a city with a World Wonder. A Free City's Wonder counts, because that
 row has no such exception.
@@ -11744,6 +11827,37 @@ What is left is mostly in the reading:
   log ends. They can do nothing, and the game still charges their upkeep. We leave
   them off the board, so Hammurabi's unit upkeep reads 6 to 12 Gold low from turn
   227.
+
+## What a repair costs (2026-12-26)
+
+The city menu lists what is pillaged at its whole price with three quarters of the work
+done (`PILLAGE_BUILDING_REPAIR_PERCENT` is 25). First sight of each repair in 500 logged
+games:
+
+| | A quarter left, rounded up | Partly done by then | The whole price |
+|---|---:|---:|---:|
+| a building, in a city whose center no nuclear strike had hit | 5,281 | 63 | 6 |
+| a building, in a city whose center one had hit | 59 | 56 | 348 |
+| a district, either way | 3,689 | 150 | 3 |
+
+**A nuclear strike takes the three quarters away.** The shipped library pillages each
+building of a struck tile as anybody would and then cancels the city's work on it
+(`2b9b54`, called from `37bccc`), and three quarters of a repair is such work. Of the
+buildings that broke on the turn the center was hit, 187 asked the whole price and 6 a
+quarter; we did not see where those six stood in the blast. A building that was already
+pillaged loses its share as well: 19 readings. Five of the six in the first row stood in
+a district that was hit on its own, in Bangalore and Pasargadae; the sixth, a Shrine in
+Tyre, we cannot explain. A ruined Wonder at its full price is the same rule. The strike
+also empties the whole production list of a city whose center it hits (`2a90c4`). In a
+city that changes hands every pillaged building is three quarters done again (361 of
+362).
+
+**A district's price is the one it was placed at**, not what a new one would cost: in all
+2,736 repairs of districts that we had seen under construction, 37 of them in cities we
+had taken.
+
+CIVVIS asked a quarter of the price on the first turn for every repair and cut it down:
+7 for a Monument on Online, and not 8.
 
 ## Nothing new on a pillaged building (2026-12-26)
 
@@ -12958,10 +13072,22 @@ of Cavalry on an Eagle Warrior had 92 where the rule says 100.
   no promotion (`civvis-t9-20261203T004851Z` t161, `civvis-t9-20261203T085120Z`
   t127), so the winner stays where it struck from.
 
-**Assumed:** a unit on land does not take a Sea Dog, and an air strike takes nobody.
-No logged capture had a second enemy on the tile: here a captured fighting unit takes
-a Settler or Builder it stood with, and a Builder made of the beaten unit stands
-beside the tile if another unit is still on it.
+**In the library** (2026-12-26, `36b514` and `adc810`):
+
+- Attacker and loser are of one domain, so a ship makes no Builder of an Eagle
+  Warrior, a unit on land takes no Sea Dog and an aircraft nobody. Before, a ship did.
+- The attacker counts its best strength, Bombard Strength too: a Catapult has 67 in
+  100 against an Eagle Warrior, by its 35 and not its 25.
+- 2.5 a point, cut to whole numbers twice: 8 points are 69, -3 are 42 and -17 are 7,
+  the odds the previews above print. The roll is 0 to 99 and may equal them.
+- Only a loser who is a Barbarian cannot be taken. Barbarians take whom they beat.
+- A unit that escorts another takes nobody in a fight: whoever it takes would have to
+  join the two, which takes standing on their tile.
+- A prisoner that cannot stand where it was beaten is lost: if another enemy unit is
+  still there, a Settler or Builder too, or if a Builder made at sea cannot embark.
+  Before, one stood beside the tile or took what was on it.
+
+No logged capture had a second enemy on the tile.
 
 ## The Ptolemaic Cleopatra's Floodplains (2026-12-24)
 

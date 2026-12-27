@@ -14,6 +14,19 @@
 
 use super::*;
 
+impl WarRecord {
+    /// What the war between `one` and `other` was declared as. `None` if a
+    /// Defensive Pact, a Suzerain or an Emergency brought either of them in:
+    /// the game holds that front as a war of that kind, and not of the kind
+    /// that was declared. A Joint War's second signatory declared it too.
+    pub(super) fn declared_between(&self, one: usize, other: usize) -> Option<&str> {
+        let named = |player: usize| player == self.declarer || player == self.target;
+        (self.joint_war_until.is_some() || named(one) && named(other))
+            .then_some(self.casus_belli.as_deref())
+            .flatten()
+    }
+}
+
 impl Game {
     pub(super) fn allocate_conflict_id(&mut self) -> u32 {
         let id = self.next_id;

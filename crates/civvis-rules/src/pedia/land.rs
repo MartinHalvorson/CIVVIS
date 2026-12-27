@@ -761,7 +761,10 @@ fn ground(spec: &ImprovementSpec) -> Option<String> {
             &spec
                 .terrain
                 .iter()
-                .map(|name| title(name))
+                .map(|name| match spec.flat_terrain.contains(name) {
+                    true => format!("flat {}", title(name)),
+                    false => title(name),
+                })
                 .collect::<Vec<_>>(),
         ),
     };
@@ -1139,6 +1142,10 @@ mod tests {
         assert_eq!(
             facts("farm", "Placement"),
             ["on flat Grassland or Plains, or on Floodplains or Volcanic Soil, or on a tile with one of its resources"]
+        );
+        assert_eq!(
+            facts("outback_station", "Placement"),
+            ["on Desert, flat Grassland or flat Plains"]
         );
         assert_eq!(
             facts("pasture", "Effect"),

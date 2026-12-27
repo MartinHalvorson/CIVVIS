@@ -1205,7 +1205,7 @@ class Testable(unittest.TestCase):
         # The one table says it in self-play, on every page that shows it;
         # ELO Rankings says it over everything as well.
         self.assertIn("Only the strategies Civilization VI can test are listed.", (BETA / "scoreboard" / "table.js").read_text(encoding="utf-8"))
-        self.assertIn("Elo estimates playing strength. Compare strategies we can test in <cite>Civilization VI</cite> within each column. The history chart tracks simulator and game results separately.", PAGE)
+        self.assertIn("Elo estimates playing strength. Compare ratings within a column: each column is one kind of game. The history chart tracks simulator and <cite>Civilization VI</cite> results separately.", PAGE)
         self.assertIn("Two scales, not to be compared: CIVVIS AI by self-play, and the Firaxis AI by 6P Continents games in Civilization VI.</p>", PAGE)
         self.assertNotIn("top 10", PAGE)
 

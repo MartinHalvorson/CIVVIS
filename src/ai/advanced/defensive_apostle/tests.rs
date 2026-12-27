@@ -480,3 +480,23 @@ fn apostle_transit_keeps_the_cover_is_opt_in() {
         |ai| ai.apostle_transit_keeps_the_cover,
     );
 }
+
+#[test]
+fn unseen_spreader_in_fog_does_not_trigger_source_cover() {
+    let (mut g, _, home) = fixture();
+    // City at (4, 4); (4, 8) is 4 tiles away (within RELIGIOUS_HOME_WATCH) and
+    // outside city vision when no friendly unit spots it.
+    let fog_pos = (4, 8);
+    assert!(g.wdist(g.cities[&home].pos, fog_pos) <= RELIGIOUS_HOME_WATCH);
+    let visible = g.player_vision_frame(0);
+    assert!(!g.sees(&visible, fog_pos));
+    approaching_spreader(&mut g, "Orthodoxy", fog_pos);
+    assert!(
+        !AdvancedAi::source_needs_cover(&g, 0, home, "Buddhism"),
+        "spreader hidden in fog must not trigger emergency cover"
+    );
+
+    // Once a friendly scout spots the tile, cover triggers normally.
+    g.spawn_test_unit("scout", 0, (4, 7));
+    assert!(AdvancedAi::source_needs_cover(&g, 0, home, "Buddhism"));
+}

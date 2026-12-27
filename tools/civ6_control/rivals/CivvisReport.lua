@@ -14,6 +14,7 @@ if not civvisGame or not localGame then
         ExposedMembers.CivvisRivalsCrew = nil
         ExposedMembers.CivvisRivalsSettle = nil
         ExposedMembers.CivvisRivalsWarnings = nil
+        ExposedMembers.CivvisRivalsDeal = nil
     end
     if not civvisGame then return end
 end
@@ -133,6 +134,7 @@ if localGame and ExposedMembers then
     ExposedMembers.CivvisRivalsCrew = crewOrders
     ExposedMembers.CivvisRivalsSettle = settleOrders
     ExposedMembers.CivvisRivalsWarnings = warnings
+    ExposedMembers.CivvisRivalsDeal = answerDeal
 end
 
 local books = {
