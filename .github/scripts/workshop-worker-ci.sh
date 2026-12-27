@@ -33,6 +33,7 @@ CARGO_PROFILE_RELEASE_OPT_LEVEL=0 CARGO_PROFILE_RELEASE_LTO=off \
 CARGO_PROFILE_RELEASE_CODEGEN_UNITS=128 CIVVIS_WORKSHOP_CARGO_DIR="$worker_target" \
   python3 -u tools/workshop_planner.py --jobs "$jobs" --refresh > "$scratch/planner.json"
 python3 -m unittest discover -s tools -p 'test_workshop_*.py'
+python3 tools/check_workshop_controller.py --ci
 
 # Package the exact certified pages and exercise the release verifier, which
 # checks that no controller, policy or generated page changed in staging.
