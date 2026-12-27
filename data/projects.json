@@ -125,6 +125,7 @@
       "EMERGENCY_SEND_MILITARY_AID"
     ],
     "competition_score": 200,
+    "gold_to_the_target": 200,
     "repeatable": true
   },
   "train_athletes": {

@@ -1052,6 +1052,124 @@ fn first_in_world_moments_replace_instead_of_stack() {
 }
 
 #[test]
+fn the_first_node_of_an_era_is_a_world_first_while_nobody_else_knows_one() {
+    let learn = |game: &mut Game, pid: usize, technology: bool, node: &str| {
+        game.players[pid].era_score = 0;
+        let known = if technology {
+            &mut game.players[pid].techs
+        } else {
+            &mut game.players[pid].civics
+        };
+        known.insert(Name::new(node));
+        game.note_era_first_tree_node(pid, technology, node);
+        game.players[pid].era_score
+    };
+    let mut game = Game::new_full(2, 40, 30, 11, 300, 0, true);
+    assert_eq!(learn(&mut game, 0, true, "mining"), 0, "the first era");
+    assert_eq!(learn(&mut game, 0, false, "code_of_laws"), 0);
+    // The Barbarians know Shipbuilding.
+    assert_eq!(learn(&mut game, 0, true, "currency"), 1);
+    assert_eq!(learn(&mut game, 0, true, "horseback_riding"), 0);
+    assert_eq!(learn(&mut game, 0, false, "drama_poetry"), 2);
+    assert_eq!(learn(&mut game, 1, false, "political_philosophy"), 1);
+
+    let mut late = game.clone();
+    late.start_era = 2;
+    assert_eq!(learn(&mut late, 0, true, "apprenticeship"), 0);
+    // A player that is gone still knew it.
+    game.players[1].alive = false;
+    assert_eq!(learn(&mut game, 1, true, "apprenticeship"), 2);
+    assert_eq!(learn(&mut game, 0, true, "stirrups"), 1);
+
+    let mut quiet = Game::new_full(2, 40, 30, 11, 300, 0, false);
+    assert_eq!(learn(&mut quiet, 0, true, "currency"), 2);
+}
+
+#[test]
+fn meeting_everybody_pays_in_place_of_meeting_one_more() {
+    let mut game = Game::new_full(4, 40, 30, 11, 300, 0, false);
+    for pid in 0..4 {
+        game.players[pid].met.clear();
+        game.players[pid].era_score = 0;
+    }
+    let scores = |game: &Game| [0, 1, 2, 3].map(|pid: usize| game.players[pid].era_score);
+    game.record_contact(0, 1);
+    game.record_contact(0, 2);
+    assert_eq!(scores(&game), [2, 1, 1, 0]);
+    game.record_contact(0, 3);
+    assert_eq!(scores(&game), [7, 1, 1, 1], "the first to know them all: 5");
+    game.record_contact(1, 2);
+    game.record_contact(3, 1);
+    assert_eq!(
+        scores(&game),
+        [7, 5, 2, 2],
+        "the second: 3, for the last of them"
+    );
+
+    let mut duel = two_player_game();
+    for pid in 0..2 {
+        duel.players[pid].met.clear();
+        duel.players[pid].era_score = 0;
+    }
+    duel.record_contact(0, 1);
+    assert_eq!([0, 1].map(|pid: usize| duel.players[pid].era_score), [5, 5]);
+
+    // A teammate is known from the start.
+    game.players[2].team = Some(7);
+    game.players[3].team = Some(7);
+    let before = game.players[2].era_score;
+    game.record_contact(2, 3);
+    assert_eq!(game.players[2].era_score, before);
+}
+
+#[test]
+fn a_city_on_a_continent_without_another_of_ones_own_pays_each_time() {
+    let mut game = two_player_game();
+    let home = found_capital(&mut game, 0);
+    for tile in game.map.tiles.values_mut() {
+        (tile.continent, tile.feature) = (Some(1), None);
+        tile.terrain = crate::name!("grassland");
+    }
+    let at = game.cities[&home].pos;
+    let (first, second, third) = {
+        let far = |least: i32| {
+            (game.map.tiles.keys().copied())
+                .filter(|&to| game.wdist(at, to) >= least)
+                .min_by_key(|&to| (game.wdist(at, to), to))
+        };
+        (far(6).unwrap(), far(10).unwrap(), far(14).unwrap())
+    };
+    let paid = |game: &Game, moment: &str| {
+        let key = format!("historic_moment_awards:{moment}");
+        game.players[0].counters.get(&key).copied().unwrap_or(0)
+    };
+    let mut settle = |pos: (i32, i32), continent: usize| {
+        game.map.tiles.get_mut(&pos).unwrap().continent = Some(continent);
+        let city = game.place_city(0, pos, None);
+        game.transfer_city(city, 1, true);
+        paid(&game, "MOMENT_CITY_BUILT_NEW_CONTINENT")
+    };
+    assert_eq!(settle(first, 1), 0);
+    assert_eq!(settle(second, 2), 1);
+    assert_eq!(settle(third, 2), 2, "the other one is lost");
+}
+
+#[test]
+fn a_granted_prophet_is_the_one_on_offer() {
+    let mut game = two_player_game();
+    let offered =
+        |game: &Game| (game.current_great_person("prophet")).map(|(id, _)| id.to_string());
+    let first = offered(&game).unwrap();
+    game.world_era = 2;
+    game.grant_great_prophet(0);
+    assert!(game.players[0].prophet_pending);
+    assert!(game.retired_great_people.contains(&first));
+    assert_ne!(offered(&game), Some(first));
+    let old = "historic_moment_awards:MOMENT_GREAT_PERSON_CREATED_PAST_ERA";
+    assert_eq!(game.players[0].counters.get(old), Some(&1));
+}
+
+#[test]
 fn a_natural_wonder_city_site_is_worth_three() {
     let mut game = two_player_game();
     let position = game
@@ -1208,7 +1326,8 @@ fn distinguished_units_and_underdog_kills_pay_their_rows() {
     let position = game.cities[&city].pos;
     let veteran = game.spawn_unit("warrior", 0, position);
     game.players[0].era_score = 0;
-    for expected_level in 2..=4 {
+    for expected_level in 2..=5 {
+        assert_eq!(game.players[0].era_score, 0, "level {expected_level}");
         {
             let unit = game.units.get_mut(&veteran).unwrap();
             unit.xp = 10_000;
@@ -1219,20 +1338,23 @@ fn distinguished_units_and_underdog_kills_pay_their_rows() {
         game.do_promote(0, veteran, &promotion).unwrap();
         assert_eq!(game.units[&veteran].level, expected_level);
     }
-    assert_eq!(game.players[0].era_score, 1, "level four pays exactly +1");
+    assert_eq!(
+        game.players[0].era_score, 1,
+        "the fourth promotion pays exactly +1"
+    );
 
     let attacker = game.units[&veteran].clone();
     let mut victim = attacker.clone();
     victim.owner = 1;
     victim.formation = attacker.formation + 1;
-    victim.promotions.insert(crate::name!("test_veteran_one"));
-    victim.promotions.insert(crate::name!("test_veteran_two"));
+    victim.level = attacker.level + 1;
     game.players[0].era_score = 0;
-    game.note_underdog_kill(0, &attacker, &victim);
-    assert_eq!(
-        game.players[0].era_score, 4,
-        "superior formation +1 and two-more-promotions +3 stack"
-    );
+    game.note_kill_moment(0, &attacker, &victim);
+    assert_eq!(game.players[0].era_score, 1, "a larger formation");
+    victim.level += 1;
+    game.players[0].era_score = 0;
+    game.note_kill_moment(0, &attacker, &victim);
+    assert_eq!(game.players[0].era_score, 3, "two levels up, and only that");
 
     let leads = |person: &str, leads| GreatCommander {
         owner: 0,
@@ -1244,18 +1366,21 @@ fn distinguished_units_and_underdog_kills_pay_their_rows() {
     game.great_commanders = Arc::new(vec![leads("hannibal_barca", Leads::Land(1))]);
     let mut attacker = attacker;
     attacker.kind = crate::name!("swordsman");
+    let mut plain = victim.clone();
+    (plain.formation, plain.level) = (attacker.formation, attacker.level);
     game.players[0].era_score = 0;
-    game.note_great_person_assisted_kill(0, &attacker);
-    game.note_great_person_assisted_kill(0, &attacker);
+    game.note_kill_moment(0, &attacker, &victim);
     assert_eq!(
         game.players[0].era_score, 2,
-        "each Great General pays only for the first land offensive they oversee"
+        "the first for a General goes before the rest"
     );
+    game.note_kill_moment(0, &attacker, &plain);
+    assert_eq!(game.players[0].era_score, 2, "a General pays once");
 
     Arc::make_mut(&mut game.great_commanders).push(leads("gaius_duilius", Leads::Sea(1)));
     let mut galley = attacker.clone();
     galley.kind = crate::name!("quadrireme");
-    game.note_great_person_assisted_kill(0, &galley);
+    game.note_kill_moment(0, &galley, &plain);
     assert_eq!(
         game.players[0].era_score, 4,
         "a Great Admiral independently pays for a naval offensive"
@@ -1263,39 +1388,27 @@ fn distinguished_units_and_underdog_kills_pay_their_rows() {
 }
 
 #[test]
-fn completed_foreign_routes_establish_scoring_trading_posts() {
-    let mut game = two_player_game();
-    let first = found_capital(&mut game, 0);
-    let second = found_capital(&mut game, 1);
-    game.players[0].era_score = 0;
-    game.players[1].era_score = 0;
-
-    game.note_completed_trade_route_moments(
-        0,
-        &TradeRoute {
-            origin: first,
-            dest: second,
-            owner: 0,
-            ends: 1,
-        },
-    );
-    assert_eq!(
-        game.players[0].era_score, 6,
-        "+1 new civilization and +5 world's first posts in every civilization"
-    );
-    game.note_completed_trade_route_moments(
-        0,
-        &TradeRoute {
-            origin: first,
-            dest: second,
-            owner: 0,
-            ends: 2,
-        },
-    );
-    assert_eq!(
-        game.players[0].era_score, 6,
-        "the same trading post is not new"
-    );
+fn a_trading_post_with_everybody_pays_in_place_of_one_more() {
+    let mut game = Game::new_full(3, 40, 30, 11, 300, 0, false);
+    let homes = [0, 1, 2].map(|pid| found_capital(&mut game, pid));
+    let trade = |game: &mut Game, owner: usize, host: usize| {
+        game.players[owner].era_score = 0;
+        game.note_completed_trade_route_moments(
+            owner,
+            &TradeRoute {
+                origin: homes[owner],
+                dest: homes[host],
+                owner,
+                ends: 1,
+            },
+        );
+        game.players[owner].era_score
+    };
+    assert_eq!(trade(&mut game, 0, 1), 1);
+    assert_eq!(trade(&mut game, 0, 1), 0, "the same post");
+    assert_eq!(trade(&mut game, 0, 2), 5, "the first with everybody");
+    assert_eq!(trade(&mut game, 1, 0), 1);
+    assert_eq!(trade(&mut game, 1, 2), 3);
 }
 
 #[test]
@@ -1923,7 +2036,7 @@ fn free_population_unique_buildings_and_prophets_reach_moment_hooks() {
 }
 
 #[test]
-fn repeat_conversions_keep_their_moments_but_not_repeat_dedication_credit() {
+fn a_city_converted_twice_brings_its_moments_and_its_dedication_once() {
     let mut game = two_player_game();
     let _founder_city = found_capital(&mut game, 0);
     let holy_city = found_capital(&mut game, 1);
@@ -1939,31 +2052,26 @@ fn repeat_conversions_keep_their_moments_but_not_repeat_dedication_credit() {
     game.players[0].era_score = 0;
     let before = vec![(holy_city, Some("Second Faith".to_string()))];
 
+    let (mut free, mut ours) = (game.clone(), game.clone());
+
     game.award_conversion_era_score(&before);
     game.award_conversion_era_score(&before);
 
-    assert_eq!(
-        game.players[0].era_score, 14,
-        "war + holy-city Moments pay on each conversion"
-    );
-    assert_eq!(
-        game.players[0].converted_cities.len(),
-        1,
-        "dedication credit stays first-only"
-    );
+    // 3 for an enemy's city and 4 for the Holy City of another religion.
+    assert_eq!(game.players[0].era_score, 7);
+    assert_eq!(game.players[0].converted_cities.len(), 1);
+
+    // No war counts against the Free Cities, and a Holy City is one whoever holds it.
+    free.revolt_to_free_cities(holy_city, 0);
+    free.award_conversion_era_score(&before);
+    assert_eq!(free.players[0].era_score, 4);
+    ours.cities.get_mut(&holy_city).unwrap().owner = 0;
+    ours.award_conversion_era_score(&before);
+    assert_eq!(ours.players[0].era_score, 4);
 }
 
 #[test]
-fn team_contact_final_capitals_and_invalid_casus_belli_do_not_misaward() {
-    let mut team = two_player_game();
-    team.players[0].team = Some(7);
-    team.players[1].team = Some(7);
-    team.note_met_all_majors(0);
-    assert_eq!(
-        team.players[0].era_score, 5,
-        "a known teammate completes the contact table"
-    );
-
+fn final_capitals_and_invalid_casus_belli_do_not_misaward() {
     let mut conquest = two_player_game();
     let _own = found_capital(&mut conquest, 0);
     let foreign = found_capital(&mut conquest, 1);
@@ -1981,6 +2089,63 @@ fn team_contact_final_capitals_and_invalid_casus_belli_do_not_misaward() {
         .do_declare_war_with_casus_belli(0, 1, "golden_age_war")
         .is_err());
     assert_eq!(war.players[0].era_score, 0);
+}
+
+#[test]
+fn only_a_war_with_a_cause_of_its_own_is_a_moment() {
+    let mut game = two_player_game();
+    found_capital(&mut game, 0);
+    found_capital(&mut game, 1);
+    game.players[0].met.insert(1);
+    game.players[1].met.insert(0);
+    game.players[0].civics.insert(crate::name!("mobilization"));
+    game.players[0].era_score = 0;
+    game.do_denounce(0, 1).unwrap();
+    game.turn += 10;
+    game.world_era = 4;
+    game.players[0].dedications.insert("to_arms".to_string());
+    game.players[0].age = "golden".to_string();
+    let after = |cause: &str| {
+        let mut game = game.clone();
+        game.do_declare_war_with_casus_belli(0, 1, cause).unwrap();
+        game.players[0].era_score
+    };
+    assert_eq!(after("formal_war"), 0);
+    assert_eq!(after("golden_age_war"), 2);
+}
+
+#[test]
+fn a_city_scores_for_who_takes_it_from_whom() {
+    let mut game = two_player_game();
+    found_capital(&mut game, 0);
+    let theirs = found_capital(&mut game, 1);
+    let far = (0..40)
+        .flat_map(|q| (0..40).map(move |r| (q, r)))
+        .find(|pos| {
+            game.map
+                .get(*pos)
+                .is_some_and(|tile| game.rules.is_passable(tile) && !game.rules.is_water(tile))
+                && game.city_at(*pos).is_none()
+        })
+        .unwrap();
+    game.place_city(1, far, None);
+    let scored = |game: &mut Game, seat: usize, city: u32, conquest: bool| {
+        game.players[seat].era_score = 0;
+        game.transfer_city(city, seat, conquest);
+        game.players[seat].era_score
+    };
+    // From the Free Cities it is nobody's capital.
+    let mut free = game.clone();
+    free.revolt_to_free_cities(theirs, 0);
+    assert_eq!(scored(&mut free, 0, theirs, true), 0);
+
+    assert_eq!(scored(&mut game, 0, theirs, true), 4, "a foreign capital");
+    assert_eq!(scored(&mut game, 1, theirs, true), 2, "home again");
+    assert_eq!(scored(&mut game, 0, theirs, true), 4);
+    // Whoever gives it back gets nothing, and its founder no second time.
+    game.players[0].era_score = 0;
+    assert_eq!(scored(&mut game, 1, theirs, false), 0);
+    assert_eq!(game.players[0].era_score, 0);
 }
 
 #[test]

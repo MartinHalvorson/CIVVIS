@@ -31,6 +31,8 @@ impl Game {
                     self.map.tiles.get_mut(&pos).unwrap().improvement = None;
                     if paid {
                         self.roll_goody_reward(owner, None, pos);
+                        // As one a unit enters does (`60be24`): 13 of 13 logged ones.
+                        self.add_historic_moment(owner, "MOMENT_GOODY_HUT_TRIGGERED");
                     }
                 }
                 Some("barbarian_camp") => {
