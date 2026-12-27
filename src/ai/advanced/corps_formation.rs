@@ -133,11 +133,15 @@ impl AdvancedAi {
                 .city_at(u.pos)
                 .is_some_and(|cid| g.cities[&cid].owner == pid);
             let front_proximity = focus.map_or(0, |f| -g.wdist(u.pos, f));
+            let active_tie = if focus.is_some() {
+                (u.promotions.len(), u.hp)
+            } else {
+                (0, 0)
+            };
             (
                 in_friendly_city,
                 front_proximity,
-                u.promotions.len(),
-                u.hp,
+                active_tie,
                 std::cmp::Reverse(uid),
             )
         };
@@ -173,7 +177,7 @@ impl AdvancedAi {
 
     pub(super) fn planning_combine_formations(&self, g: &mut Game, pid: usize, native_rules: bool) {
         let city_count = g.player_city_ids(pid).len();
-        let ordinary_reserve = (city_count.min(4) + 2).max(4);
+        let ordinary_reserve = (city_count + 3).clamp(5, 7);
         let relief_reserve = 3usize;
         let military: Vec<u32> = g
             .player_unit_ids(pid)
