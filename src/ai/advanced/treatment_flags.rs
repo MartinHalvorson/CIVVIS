@@ -1169,6 +1169,9 @@ impl AdvancedAi {
         /// `advanced/settler_founds_close_to_home.rs`.
         settler_turns_home_at_once => enable_settler_turns_home_at_once, disable_settler_turns_home_at_once;
         // ---- append: t-z --------------------------------------------
+        /// Opt-in gene `upgrades-modernize-siege-naval-air-and-vets`; see
+        /// `advanced/upgrades_modernize_siege_naval_air_and_vets.rs`.
+        upgrades_modernize_siege_naval_air_and_vets => enable_upgrades_modernize_siege_naval_air_and_vets, disable_upgrades_modernize_siege_naval_air_and_vets;
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.
         trader_braves_the_far_raid => enable_trader_braves_the_far_raid, disable_trader_braves_the_far_raid;
