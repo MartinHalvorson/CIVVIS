@@ -1021,6 +1021,20 @@ impl Game {
             }
         }
 
+        // Land past its free ring can hold what lifts it, or the whole empire: Mother
+        // Russia's tiles took in a luxury somebody had left improved (2026-12-27).
+        if self.opens_on_more_than_its_free_ring(pid, site, |tile| {
+            let left_improved = tile.owner_city.is_none()
+                && tile.resource.is_some()
+                && tile.improvement.is_some()
+                && !tile.pillaged;
+            left_improved
+                || (tile.improvement).is_some_and(|it| tables.improvements.contains_name(it))
+                || (tile.feature).is_some_and(|it| tables.features.get_interned(it).is_some())
+        }) {
+            return None;
+        }
+
         let empire = EmpireAmenities::of(self, pid);
         let garrisoned = self.unit_ids_at(site).iter().any(|id| {
             let unit = &self.units[id];
