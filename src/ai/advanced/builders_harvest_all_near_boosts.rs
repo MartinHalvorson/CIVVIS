@@ -47,7 +47,9 @@ const NEAR_BOOST_BUILDER_CAP: f64 = 18.0;
 impl AdvancedAi {
     fn node_is_near_for_builder_boost(g: &Game, pid: usize, node: Name) -> bool {
         let player = &g.players[pid];
-        if player.research == Some(node) || player.civic == Some(node) {
+        if player.research.as_deref() == Some(node.as_str())
+            || player.civic.as_deref() == Some(node.as_str())
+        {
             return true;
         }
         let max_era = g.world_era + 1;
@@ -58,7 +60,7 @@ impl AdvancedAi {
             let missing = spec
                 .requires
                 .iter()
-                .filter(|req| !player.techs.contains(*req))
+                .filter(|req| !player.techs.contains(req))
                 .count();
             return missing <= 1;
         }
@@ -69,7 +71,7 @@ impl AdvancedAi {
             let missing = spec
                 .requires
                 .iter()
-                .filter(|req| !player.civics.contains(*req))
+                .filter(|req| !player.civics.contains(req))
                 .count();
             return missing <= 1;
         }
@@ -196,7 +198,7 @@ mod tests {
         // Player is currently researching Pottery (NOT Masonry), while Mining
         // is already known so Masonry (Quarry on resource) is immediately next.
         g.players[0].techs.insert(crate::name!("mining"));
-        g.players[0].research = Some(crate::name!("pottery"));
+        g.players[0].research = Some("pottery".to_string());
         g.board_written();
         (g, stone_pos)
     }
