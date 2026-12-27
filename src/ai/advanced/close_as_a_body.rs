@@ -54,6 +54,9 @@ const BODY_PACE_PENALTY: f64 = 2.0;
 /// applies to it — the same two tiles the contact zone and the arrival
 /// profile use.
 pub(super) const CONTACT_RANGE: i32 = 2;
+/// Distance from a friendly city within which an advance is a home-relief
+/// march rather than an expeditionary approach.
+const HOME_RELIEF_RADIUS: i32 = 2;
 
 /// The pace of a force on the march, read once per unit turn.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -93,6 +96,13 @@ impl AdvancedAi {
         }
         let unit = g.units.get(&uid)?;
         if nearest(g, unit.pos, enemies) <= CONTACT_RANGE {
+            return None;
+        }
+        if self.relief_march_breaks_body_pace
+            && g.cities
+                .values()
+                .any(|c| c.owner == unit.owner && g.wdist(c.pos, target) <= HOME_RELIEF_RADIUS)
+        {
             return None;
         }
         let pace = group
@@ -271,5 +281,41 @@ mod tests {
         assert!(ai
             .body_pace(&g, warrior, &group, target, &[enemy])
             .is_none());
+    }
+
+    #[test]
+    fn relief_march_breaks_body_pace_exempts_friendly_city_relief_and_is_opt_in() {
+        crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
+            "relief-march-breaks-body-pace",
+            |ai| ai.relief_march_breaks_body_pace,
+        );
+
+        let mut g = open_field();
+        let _warrior = g.spawn_unit("warrior", 0, at(4, 6));
+        let horse = g.spawn_unit("horseman", 0, at(9, 6));
+        let enemy = at(18, 6);
+        g.spawn_unit("warrior", 1, enemy);
+        let group = advancing(&g, enemy);
+
+        let mut ai = AdvancedAi::new();
+        ai.enable_close_as_a_body();
+        ai.enable_relief_march_breaks_body_pace();
+        assert!(
+            ai.body_pace(&g, horse, &group, enemy, &[enemy]).is_some(),
+            "expeditionary march with no friendly city near target stays paced"
+        );
+
+        g.found_city_for(0, at(19, 6), None);
+        g.board_written();
+        assert!(
+            ai.body_pace(&g, horse, &group, enemy, &[enemy]).is_none(),
+            "on: relief march toward a besieged friendly city breaks body pace"
+        );
+
+        ai.disable_relief_march_breaks_body_pace();
+        assert!(
+            ai.body_pace(&g, horse, &group, enemy, &[enemy]).is_some(),
+            "off: friendly-city relief remains paced under close-as-a-body"
+        );
     }
 }

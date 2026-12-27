@@ -5251,6 +5251,11 @@ pub struct AdvancedAi {
     /// one tile closer to the objective than the force's anchor stood. Opt-in
     /// gene `close-as-a-body`; see `advanced/close_as_a_body.rs`.
     close_as_a_body: bool,
+    /// `relief-march-breaks-body-pace`: drops `close-as-a-body`'s march pace
+    /// holdback when the force is marching to defend one of our own cities, so
+    /// faster defenders sprint to threatened walls at full speed. See
+    /// `advanced/close_as_a_body.rs`. Off by default.
+    relief_march_breaks_body_pace: bool,
     /// `culture-floor`: a culture building is exempt from the Great Work
     /// veto and the Theatre Square is priced while the empire's culture
     /// trails the strongest major's. See `advanced/yield_floors.rs`.
