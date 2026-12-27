@@ -194,7 +194,7 @@ impl AdvancedAi {
                         .get(&pos)
                         .and_then(|tile| tile.resource)
                         .filter(|res| g.resource_visible_to(pid, res.as_str()))
-                        .and_then(|res| g.rules.resources.get(&res).map(|spec| (res, spec)))
+                        .and_then(|res| g.rules.resources.get(res).map(|spec| (res, spec)))
                         .map_or(0, |(res, spec)| match spec.class.as_str() {
                             "strategic" => 2,
                             "luxury" if !owned_luxuries.contains(&res) => 1,
