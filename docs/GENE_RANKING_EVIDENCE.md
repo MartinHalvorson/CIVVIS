@@ -150,6 +150,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
+| `beliefs-price-holy-sites-and-buildings` | off (unmeasured) | Opt-in gene `beliefs-price-holy-sites-and-buildings`: prices Follower (Work Ethic, Feed the World, Choral Music) and Founder (Stewardship, Lay Ministry) belief yields and Housing on districts and Holy Site buildings; see `advanced/beliefs_price_holy_sites_and_buildings.rs`. | 1 \| 1 |
 | `encampment-buildings-price-caps-and-xp` | off (unmeasured) | Opt-in gene `encampment-buildings-price-caps-and-xp`: price Encampment buildings and Seaports for strategic stockpile caps, combat XP, and Corps/Army/Fleet/Armada discounts; see `advanced/encampment_buildings_price_caps_and_xp.rs`. | 1 \| 1 |
 | `near-home-walk-keeps-out-of-reach` | off (unmeasured) | Opt-in gene `near-home-walk-keeps-out-of-reach`: the walk to a site near home keeps off the tiles a raider in sight could take next turn; see `advanced/settler_founds_close_to_home.rs`. | 1 \| 1 |
 | `preserve-groves-and-sanctuaries-price-appeal` | off (unmeasured) | Opt-in gene `preserve-groves-and-sanctuaries-price-appeal`: price Preserve sites, Grove/Sanctuary adjacent unimproved tile yields, and Builder preservation of those tiles; see `advanced/preserve_groves_and_sanctuaries_price_appeal.rs`. | 1 \| 1 |
