@@ -150,10 +150,12 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
+| `gold-buys-missing-luxuries-and-wonders` | off (unmeasured) | Opt-in gene `gold-buys-missing-luxuries-and-wonders`: admit border BuyPlot for unowned Luxuries and Natural Wonders without the +200g surplus delay; see `advanced/gold_buys_missing_luxuries_and_wonders.rs`. | 1 \| 1 |
 | `governor-promotions-read-board-payoffs` | off (unmeasured) | Opt-in gene `governor-promotions-read-board-payoffs`: score available Governor promotions by live board payoffs; see `advanced/governor_promotions_read_board_payoffs.rs`. | 1 \| 1 |
 | `racer-names-the-likely-winner` | off (unmeasured) | Opt-in gene `racer-names-the-likely-winner`: a racing seat that cannot win World Leader casts its free vote for the likely winner; see `CivvisRacerLikelyWinner` in `CivvisControlAgent.lua` and `advanced/diplomacy/live_world_leader.rs`. | 1 \| 1 |
 | `racer-wastes-no-late-ballot` | off (unmeasured) | Opt-in gene `racer-wastes-no-late-ballot`: near the Diplomatic Victory a racing seat votes against itself only from 19 points; see `CivvisRacerBraces` in `CivvisControlAgent.lua` and `advanced/diplomacy/live_world_leader.rs`. | 1 \| 1 |
 | `research-parks-at-boost-line` | off (unmeasured) | Opt-in gene `research-parks-at-boost-line`: park an in-progress Technology or Civic at its boost line when its boost is visibly imminent; see `advanced/research_parks_at_boost_line.rs`. | 1 \| 1 |
+| `techs-price-improvement-and-empire-upgrades` | off (unmeasured) | Opt-in gene `techs-price-improvement-and-empire-upgrades`: price tree_effects.json improvement/global upgrades and civic Governor Titles in tech_value and civic_value; see `advanced/techs_price_improvement_and_empire_upgrades.rs`. | 1 \| 1 |
 | `units-airlift-and-paradrop-to-fronts` | off (unmeasured) | Opt-in gene `units-airlift-and-paradrop-to-fronts`: airlift land units between Airports/Airstrips and paradrop Spec Ops into distant war theaters; see `advanced/units_airlift_and_paradrop_to_fronts.rs`. | 1 \| 1 |
 | `vanguard-holds-the-opening` | off (unmeasured) | Opt-in gene `vanguard-holds-the-opening` counts ready soldiers already within two tiles of an unwalled campaign objective. | 1 \| 1 |
 
