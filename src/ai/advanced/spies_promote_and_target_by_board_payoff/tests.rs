@@ -2,6 +2,15 @@ use super::*;
 
 fn spy_board(seed: u64) -> (Game, u32) {
     let mut g = Game::new_full(2, 24, 16, seed, 200, 0, false);
+    let settlers: Vec<_> = g
+        .units
+        .values()
+        .filter(|u| u.kind == "settler")
+        .map(|u| (u.owner, u.pos))
+        .collect();
+    for (owner, pos) in settlers {
+        g.found_city_for(owner, pos, None);
+    }
     g.record_contact(0, 1);
     let rival_city = g.cities.values().find(|c| c.owner == 1).unwrap().id;
     g.board_written();
@@ -24,32 +33,32 @@ fn home_defender_picks_surveillance_over_offensive_promotions() {
     let legal = vec![
         Action::PromoteSpy {
             spy: 1,
-            promotion: "technologist".to_string(),
+            promotion: crate::name!("technologist"),
         },
         Action::PromoteSpy {
             spy: 1,
-            promotion: "surveillance".to_string(),
+            promotion: crate::name!("surveillance"),
         },
         Action::PromoteSpy {
             spy: 1,
-            promotion: "cat_burglar".to_string(),
+            promotion: crate::name!("cat_burglar"),
         },
     ];
 
-    let off = AdvancedAi::new();
+    let off = AdvancedAi::targeting(VictoryTarget::Science);
     assert_eq!(
         off.board_spy_promotion_choice(&g, 0, 1, true, GrandStrategy::Science, &legal),
         None
     );
 
-    let mut on = AdvancedAi::new();
+    let mut on = AdvancedAi::targeting(VictoryTarget::Science);
     on.enable_spies_promote_and_target_by_board_payoff();
     let pick = on.board_spy_promotion_choice(&g, 0, 1, true, GrandStrategy::Science, &legal);
     assert_eq!(
         pick,
         Some(Action::PromoteSpy {
             spy: 1,
-            promotion: "surveillance".to_string(),
+            promotion: crate::name!("surveillance"),
         })
     );
 }
@@ -61,7 +70,7 @@ fn active_war_boosts_listening_post_and_loyalty_gates_foment_unrest() {
     g.at_war.insert((1, 0));
     g.cities.get_mut(&rival_city).unwrap().loyalty = 45.0;
 
-    let off = AdvancedAi::new();
+    let off = AdvancedAi::targeting(VictoryTarget::Domination);
     assert_eq!(
         off.board_spy_mission_bonus(
             &g,
@@ -74,7 +83,7 @@ fn active_war_boosts_listening_post_and_loyalty_gates_foment_unrest() {
         0.0
     );
 
-    let mut on = AdvancedAi::new();
+    let mut on = AdvancedAi::targeting(VictoryTarget::Domination);
     on.enable_spies_promote_and_target_by_board_payoff();
     let lp = on.board_spy_mission_bonus(
         &g,
