@@ -1,7 +1,9 @@
 //! Whole-empire figures for a Civ VI playtest window. These live on the
 //! server's mirror table, outside both the decision snapshot and the Game.
 
-use super::{civvis_civ_name, host_major_seat_map, latest_state_range, read_events, StateSnapshot};
+use crate::mirror::{
+    civvis_civ_name, host_major_seat_map, latest_state_range, read_events, StateSnapshot,
+};
 use crate::obs::round1;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;

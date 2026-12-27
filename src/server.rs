@@ -49,6 +49,9 @@ pub mod wasm;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod site_bench;
 
+/// Aggregate readings shown only in the playtest window.
+pub mod standings;
+
 /// The simulator debugger: the marks a played game keeps of its own turns,
 /// and the operations that walk them. Its own file because it is one idea,
 /// and a child for the same reason as the two above.
@@ -664,7 +667,7 @@ pub struct MirrorTable {
     /// The AI mod the other majors play with, by the label the page prints.
     pub rivals_mod: Option<String>,
     /// Host readings for the playtest display only.
-    pub standings: crate::mirror::standings::Standings,
+    pub standings: standings::Standings,
 }
 
 /// The world a server opens on.
@@ -674,7 +677,7 @@ pub enum Opening {
     /// A checkpoint, resumed in the mode the launch asked for (`--resume`).
     Resumed(crate::protocol::Saved),
     /// A game of Civilization VI rebuilt for repainting (`--mirror`).
-    Mirror(Game, crate::mirror::standings::Standings),
+    Mirror(Game, standings::Standings),
 }
 
 pub struct Session {
@@ -2483,7 +2486,7 @@ impl Session {
         Self::restore(params, game, Some(table))
     }
 
-    pub(crate) fn mirror_standings(&self) -> Option<&crate::mirror::standings::Standings> {
+    pub(crate) fn mirror_standings(&self) -> Option<&standings::Standings> {
         self.mirror
             .as_ref()
             .map(|table| &table.standings)

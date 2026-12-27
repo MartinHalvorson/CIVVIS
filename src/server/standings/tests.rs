@@ -9,7 +9,7 @@ fn read(events: &[Value], name: &str) -> (Standings, StateSnapshot) {
         .collect::<Vec<_>>()
         .join("\n");
     fs::write(&path, text).unwrap();
-    let state = super::super::state_from_events(&path, None).unwrap();
+    let state = crate::mirror::state_from_events(&path, None).unwrap();
     let table = Standings::from_events(&path, &state, 3);
     fs::remove_file(path).unwrap();
     (table, state)

@@ -1990,7 +1990,7 @@ fn play_command(args: Vec<String>) {
                     if !rebuilt.unmapped.is_empty() {
                         println!("  untranslatable: {}", rebuilt.unmapped.join(","));
                     }
-                    let standings = civvis::mirror::standings::Standings::from_events(
+                    let standings = civvis::server::standings::Standings::from_events(
                         &events,
                         &state,
                         civvis::mirror::modeled_major_player_count(&rebuilt.game),

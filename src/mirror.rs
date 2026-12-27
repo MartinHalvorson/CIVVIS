@@ -102,7 +102,6 @@ pub(crate) use seat::*;
 mod settlement_loyalty;
 mod spy_posting;
 mod stand_ins;
-pub mod standings;
 mod state;
 pub use state::*;
 mod strategic_income;
@@ -1697,7 +1696,10 @@ fn latest_state_line(raw: &str, turn: Option<u32>) -> Option<usize> {
 
 /// The byte range of the state record [`state_from_events`] selects, and its
 /// `(turn, frame)`; found among the lines naming `"state"` only.
-fn latest_state_range(raw: &str, turn: Option<u32>) -> Option<((usize, usize), (u32, u32))> {
+pub(crate) fn latest_state_range(
+    raw: &str,
+    turn: Option<u32>,
+) -> Option<((usize, usize), (u32, u32))> {
     let Some(turn) = turn else {
         return latest_state_range_bounded(raw);
     };

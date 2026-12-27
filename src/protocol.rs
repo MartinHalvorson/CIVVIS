@@ -130,14 +130,14 @@ pub fn write_save(game: &Game, rivals: Option<&str>, out: &mut Vec<u8>) -> serde
 /// reads the extra field. It is never a member of Game.
 pub(crate) fn write_mirror_save(
     game: &Game,
-    standings: &crate::mirror::standings::Standings,
+    standings: &crate::server::standings::Standings,
     out: &mut Vec<u8>,
 ) -> serde_json::Result<()> {
     #[derive(Serialize)]
     struct Frame<'a> {
         #[serde(flatten)]
         game: &'a Game,
-        mirror_standings: &'a crate::mirror::standings::Standings,
+        mirror_standings: &'a crate::server::standings::Standings,
     }
     let frame = Frame {
         game,
