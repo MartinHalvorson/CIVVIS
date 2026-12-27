@@ -288,6 +288,7 @@ impl AdvancedAi {
     ) -> bool {
         strategy != GrandStrategy::Recovery
             && self.domination_culture_on(g)
+            && Self::pingala_pays_by_citizen(g)
             && g.players[pid]
                 .governor_roster
                 .get("pingala")

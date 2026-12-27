@@ -265,7 +265,7 @@ fn an_idle_conquest_is_left_from_turn_75() {
     let (mut g, ai) = level(74);
     assert_eq!(lane(&g, &ai), VictoryTarget::Domination, "too early");
     g.turn = 75;
-    assert_eq!(lane(&g, &ai), VictoryTarget::Culture);
+    assert_eq!(lane(&g, &ai), VictoryTarget::Diplomacy);
     let off = AdvancedAi::targeting(VictoryTarget::Domination);
     assert_eq!(lane(&g, &off), VictoryTarget::Domination, "gene off");
 
@@ -287,9 +287,10 @@ fn an_idle_conquest_is_left_from_turn_75() {
     let mut later = g.clone();
     later.turn = 125;
     assert_eq!(lane(&later, &filmed), VictoryTarget::Science, "as filmed");
-    assert_eq!(lane(&later, &ai), VictoryTarget::Culture);
+    assert_eq!(lane(&later, &ai), VictoryTarget::Diplomacy);
     let mut closed = g.clone();
     closed.victory_conditions.culture = false;
+    closed.victory_conditions.diplomatic = false;
     assert_eq!(lane(&closed, &ai), VictoryTarget::Science);
 
     let mut campaign = ai.clone();
@@ -297,12 +298,16 @@ fn an_idle_conquest_is_left_from_turn_75() {
     assert_eq!(lane(&g, &campaign), VictoryTarget::Domination, "a campaign");
 }
 
-/// A conquest given up with three players goes to Diplomacy where that is won
-/// first, and to Culture or Science elsewhere.
+/// A conquest given up with three to six players goes to Diplomacy where that is
+/// won first, and to Culture or Science elsewhere.
 #[test]
-fn with_three_players_it_is_left_for_the_congress() {
-    let (four, ai) = level_among(4, 75);
-    assert_eq!(lane(&four, &ai), VictoryTarget::Culture, "four players");
+fn with_three_to_six_players_it_is_left_for_the_congress() {
+    for players in [4, 5, 6] {
+        let (g, ai) = level_among(players, 75);
+        assert_eq!(lane(&g, &ai), VictoryTarget::Diplomacy, "{players} players");
+    }
+    let (eight, ai) = level_among(8, 75);
+    assert_eq!(lane(&eight, &ai), VictoryTarget::Culture, "eight players");
     let (mut g, ai) = level_among(3, 75);
     assert_eq!(lane(&g, &ai), VictoryTarget::Diplomacy);
     g.turn = 74;
@@ -397,13 +402,13 @@ fn an_idle_duel_on_level_terms_is_left_for_diplomacy() {
 }
 
 #[test]
-fn a_conquest_under_way_waits_for_the_usual_clock_and_then_plays_culture() {
+fn a_conquest_under_way_waits_for_the_usual_clock() {
     let (g, ai) = level(75);
     let mut war = g.clone();
     war.at_war.insert((0, 1));
     assert_eq!(lane(&war, &ai), VictoryTarget::Domination, "at war");
     war.turn = 125;
-    assert_eq!(lane(&war, &ai), VictoryTarget::Culture);
+    assert_eq!(lane(&war, &ai), VictoryTarget::Diplomacy);
 
     // A city a rival founded is a foothold, capital or not.
     let mut foothold = g.clone();

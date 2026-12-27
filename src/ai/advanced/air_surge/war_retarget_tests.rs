@@ -380,8 +380,10 @@ fn a_surge_from_a_later_campaign_still_ends_after_the_handover() {
 
 #[test]
 fn off_the_live_clock_the_handover_ends_the_surge() {
-    let (g, mut ai) = conquest_at_the_handover();
+    let (mut g, mut ai) = conquest_at_the_handover();
     ai.keeps_its_assignment = false;
+    // With Religion closed the seat goes back to a race of its own, Culture.
+    g.victory_conditions.religious = false;
     ai.hand_over_a_stalled_conquest(&g, 0);
     assert_eq!(ai.conquest_surge_appointed, None);
     ai.maintain_air_surge(&g, 0);
