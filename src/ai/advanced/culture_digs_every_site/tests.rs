@@ -259,6 +259,31 @@ fn a_barred_site_is_passed_over() {
     );
 }
 
+/// The nearest site stands in closed land: it is passed over for the next one, and stays open
+/// for the day the borders do.
+#[test]
+fn a_site_no_road_leads_to_is_passed_over_and_not_barred() {
+    let (mut ai, mut g, cities) = fixture(true);
+    let sites = bury(&mut g, &cities[..1], 2);
+    let at = g.cities[&cities[0]].pos;
+    let uid = g.spawn_test_unit("archaeologist", 0, at);
+    g.current = 0;
+    // Mountains all around the first site; the way to the second stays open.
+    for pos in g.nbrs(sites[0]) {
+        if pos != at && pos != sites[1] {
+            let tile = g.map.tiles.get_mut(&pos).unwrap();
+            tile.terrain = crate::name!("mountain");
+        }
+    }
+    let site = g.map.tiles.get_mut(&sites[0]).unwrap();
+    site.terrain = crate::name!("mountain");
+    assert_eq!(g.route_step(uid, sites[0], 0), None);
+    assert!(g.route_step(uid, sites[1], 0).is_some());
+    assert!(ai.dig_every_site_step(&mut g, 0, uid));
+    assert_ne!(g.units[&uid].pos, at, "it is on its way");
+    assert!(ai.dig_dead_sites.is_empty());
+}
+
 #[test]
 fn a_partial_budget_does_not_cool_down_a_site_for_a_fresh_digger() {
     let (mut ai, mut g, cities) = fixture(true);

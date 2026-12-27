@@ -76,14 +76,14 @@ use civvis::setup::{
 /// catching everything, which is how it stopped being read. The targeted
 /// `*_cannot_reach_the_frozen_anchor` tests below remain the second line.
 #[cfg(test)]
-const ANCHOR_BEHAVIOUR_FNV: u64 = 0xe430_7440_eb29_4129;
+const ANCHOR_BEHAVIOUR_FNV: u64 = 0x681a_ad8b_db4c_6418;
 
 /// How many actions the anchor applies across `ANCHOR_PROFILES`. Pinned beside
 /// the hash because a fingerprint that moved tells you nothing about how far,
 /// and "9,256 decisions rather than 8,959" is a much better first sentence of a
 /// diagnosis than a changed 64-bit number.
 #[cfg(test)]
-const ANCHOR_DECISIONS: usize = 16_322;
+const ANCHOR_DECISIONS: usize = 17_869;
 
 fn arg(args: &[String], key: &str, default: i64) -> i64 {
     args.iter()
@@ -2001,7 +2001,7 @@ fn play_command(args: Vec<String>) {
                 }
             }
         });
-    let resumed: Option<Game> = args
+    let resumed: Option<civvis::protocol::Saved> = args
         .iter()
         .position(|value| value == "--resume")
         .and_then(|index| args.get(index + 1))
@@ -2014,10 +2014,11 @@ fn play_command(args: Vec<String>) {
                 eprintln!("cannot load checkpoint {path}: {error}");
                 std::process::exit(2);
             });
-            let game: Game = civvis::protocol::game_from_save(value).unwrap_or_else(|error| {
+            let saved = civvis::protocol::saved_from(value).unwrap_or_else(|error| {
                 eprintln!("cannot load checkpoint {path}: {error}");
                 std::process::exit(2);
             });
+            let game = &saved.game;
             // A save records the mods it was played under. Resuming
             // under a different set silently changes the rules
             // mid-game, so say so rather than pretend otherwise.
@@ -2041,7 +2042,7 @@ fn play_command(args: Vec<String>) {
                 );
                 std::process::exit(2);
             }
-            game
+            saved
         });
     let seed = {
         let s = arg(&args, "--seed", -1);
@@ -2133,7 +2134,7 @@ fn play_command(args: Vec<String>) {
         },
         match (mirrored, resumed) {
             (Some(game), _) => civvis::server::Opening::Mirror(game),
-            (None, Some(game)) => civvis::server::Opening::Resumed(game),
+            (None, Some(saved)) => civvis::server::Opening::Resumed(saved),
             (None, None) => civvis::server::Opening::Generated,
         },
         args.iter().any(|a| a == "--paused"),

@@ -476,7 +476,7 @@ fn save_by_name(sh: &Shared, body: &Value) -> Value {
         return json!({"error": "a save name is letters, digits, - and _"});
     };
     let session = lock_or_recover(&sh.session);
-    match write_save(&session.game, &path) {
+    match write_save(&session, &path) {
         Ok(()) => json!({"error": Value::Null, "name": name, "turn": session.game.turn}),
         Err(error) => json!({"error": format!("cannot write {name}: {error}")}),
     }
@@ -512,9 +512,9 @@ fn load_uploaded(sh: &Shared, body: &Value) -> Value {
 fn load_by_name(sh: &Shared, name: &str) -> Value {
     let read = read_save(name);
     ask_in_full(sh, |session| {
-        let result = read.map(|game| {
+        let result = read.map(|saved| {
             let params = session.params.clone();
-            *session = Session::from_saved_game(params, game);
+            *session = Session::from_save(params, saved);
             adopt_loaded(sh, session);
         });
         let mut out = session.state();
@@ -524,8 +524,8 @@ fn load_by_name(sh: &Shared, name: &str) -> Value {
 }
 
 /// The game in one of this process's saves.
-fn read_save(name: &str) -> Result<Game, String> {
-    let game = save_path(name)
+fn read_save(name: &str) -> Result<crate::protocol::Saved, String> {
+    let saved = save_path(name)
         .ok_or_else(|| "a save name is letters, digits, - and _".to_string())
         .and_then(|path| {
             std::fs::read(&path).map_err(|error| format!("cannot read {name}: {error}"))
@@ -534,19 +534,19 @@ fn read_save(name: &str) -> Result<Game, String> {
             serde_json::from_slice::<Value>(&raw)
                 .map_err(|error| format!("{name} is not JSON: {error}"))
         })
-        .and_then(crate::protocol::game_from_save)
+        .and_then(crate::protocol::saved_from)
         .map_err(|error| format!("{name} is not a save: {error}"))?;
     // A save records the mods it was played under. Loading it
     // under a different set silently changes the rules
     // mid-game, so refuse rather than pretend otherwise.
     let active = crate::mods::active_names();
-    if game.mods != active {
+    if saved.game.mods != active {
         return Err(format!(
             "that save was played with mods {:?}, this server has {:?}",
-            game.mods, active
+            saved.game.mods, active
         ));
     }
-    Ok(game)
+    Ok(saved)
 }
 
 /// What this server keeps beside the world, for the world that was just loaded.
@@ -698,7 +698,7 @@ fn action(sh: &Shared, body: &Value) -> Value {
     if autosave {
         let turn = session.game.turn;
         let path = std::path::Path::new(SAVE_DIR).join(format!("autosave-t{turn}.save.json"));
-        if write_save(&session.game, &path).is_ok() {
+        if write_save(&session, &path).is_ok() {
             prune_autosaves();
             out["autosaved"] = json!(turn);
         }

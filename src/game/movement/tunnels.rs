@@ -250,6 +250,19 @@ impl Game {
         })
     }
 
+    /// Where a road of `uid` can begin: what it can enter beside it, or by a tunnel from here.
+    pub(crate) fn first_steps(&self, uid: u32) -> Vec<Pos> {
+        let from = &self.units[&uid];
+        let mut steps = self.nbrs(from.pos).to_vec();
+        if let (Some(tunnels), Some(at)) = (self.tunnels(), self.map.tiles.index_of(from.pos)) {
+            let tiles = self.map.tiles.values().as_slice();
+            let ways = self.ways_through(&tunnels, from, at);
+            steps.extend(ways.into_iter().map(|to| tiles[to].pos));
+        }
+        steps.retain(|&to| self.can_enter(uid, from.pos, to));
+        steps
+    }
+
     /// The tiles one trip takes `unit` to from the tile at index `from`, in
     /// map order. It says nothing of what stands there: ask that as of a
     /// neighbour. Whose mountains the tunnels are in does not matter.

@@ -302,6 +302,7 @@ impl HostMoveRefusals {
                         | "SWAP"
                         | "REBASE"
                         | "PATROL"
+                        | "PRIORITY_TARGET"
                         // A queued rail already names its destination. Repeating
                         // the same request on three boards of turn 181 invoked
                         // a ten-turn cooldown after a single turn of refusals.
@@ -350,7 +351,7 @@ impl HostMoveRefusals {
                     }
                 }
             } else if order.kind == "unit"
-                && matches!(
+                && (matches!(
                     verb,
                     "SPREAD_RELIGION"
                         | "CONDEMN_HERETIC"
@@ -358,16 +359,21 @@ impl HostMoveRefusals {
                         | "REMOVE_HERESY"
                         | "LAUNCH_INQUISITION"
                         | "CONVERT_BARBARIANS"
-                )
+                        | "ACTIVATE_GREAT_PERSON"
+                        | "TOURISM_BOMB"
+                ) || verb.starts_with("EVANGELIZE_BELIEF:"))
             {
                 // Parameterless turn-ending operations (`UnitOperations.xml:104`
                 // `SPREAD_RELIGION`, `UnitCommands.xml:47` `CONDEMN_HERETIC`,
-                // etc.) act on the tile the unit stands on or walks onto in this
-                // frame. Re-sending them on a later replan frame for the same
-                // effective site — or after their preceding `MOVE_TO` was just
-                // suppressed — only hits `cannot_SPREAD_RELIGION` / `unit_gone`
-                // or cancels an in-flight `CONDEMN_HERETIC` ledger witness. A
-                // fresh `MOVE_TO` to a different plot stays eligible.
+                // `UNITCOMMAND_ACTIVATE_GREAT_PERSON`, `UNITOPERATION_TOURISM_BOMB`,
+                // `UNITOPERATION_EVANGELIZE_BELIEF`, etc.) act on the tile the
+                // unit stands on or walks onto in this frame. Re-sending them
+                // on a later replan frame for the same effective site — or after
+                // their preceding `MOVE_TO` was just suppressed — only hits
+                // `cannot_SPREAD_RELIGION` / `ACTIVATE_GREAT_PERSON` (moves 0) /
+                // `religion_choice_pending` / `unit_gone` or cancels an in-flight
+                // `CONDEMN_HERETIC` ledger witness. A fresh `MOVE_TO` to a
+                // different plot stays eligible.
                 if suppressed_move_units.contains(&unit) {
                     dropped += 1;
                     return false;
@@ -376,8 +382,13 @@ impl HostMoveRefusals {
                     .pos
                     .or_else(|| planned_move_dest.get(&unit).copied())
                     .or_else(|| own_unit(state, unit).map(|actor| (actor.x, actor.y)));
+                let dedup_verb = if verb.starts_with("EVANGELIZE_BELIEF:") {
+                    "EVANGELIZE_BELIEF"
+                } else {
+                    verb
+                };
                 let key = HostUnitOrderKey {
-                    verb: verb.to_string(),
+                    verb: dedup_verb.to_string(),
                     pos: site,
                     builder_charges: None,
                 };
@@ -1542,5 +1553,135 @@ mod production_focus_tests {
             assert_eq!(send(1, city(21, true, food), "RELEASE_PRODUCTION"), 0);
             assert_eq!(send(2, city(21, false, 4.0), "FAVOR_PRODUCTION"), 0);
         }
+    }
+
+    #[test]
+    fn turn_ending_unit_activations_and_priority_target_do_not_replay_same_turn() {
+        let mut memory = HostMoveRefusals::default();
+        let mut ours = std::collections::BTreeMap::new();
+        let make_state = |turn, frame, uid, x, y| StateSnapshot {
+            turn,
+            frame,
+            units: vec![civvis::mirror::StateUnit {
+                id: uid,
+                x,
+                y,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let unit_order = |uid, verb: &str, pos| Order {
+            kind: "unit",
+            subject: Some(uid),
+            verb: Some(verb.to_string()),
+            pos,
+        };
+
+        // ACTIVATE_GREAT_PERSON (Series 3 Games 1 & 3, 12x moves=0 frame 1/2 refusals)
+        let mut orders = vec![unit_order(3670035, "ACTIVATE_GREAT_PERSON", None)];
+        assert_eq!(
+            memory.suppress_same_turn_replays(
+                &mut orders,
+                &make_state(111, 0, 3670035, 30, 24),
+                &mut ours
+            ),
+            0
+        );
+        assert_eq!(orders.len(), 1);
+        let mut replay = vec![unit_order(3670035, "ACTIVATE_GREAT_PERSON", None)];
+        assert_eq!(
+            memory.suppress_same_turn_replays(
+                &mut replay,
+                &make_state(111, 1, 3670035, 30, 24),
+                &mut ours
+            ),
+            1
+        );
+        assert!(replay.is_empty());
+
+        // TOURISM_BOMB does not replay on frame 1 at the same site.
+        let mut concert0 = vec![unit_order(8001, "TOURISM_BOMB", None)];
+        assert_eq!(
+            memory.suppress_same_turn_replays(
+                &mut concert0,
+                &make_state(111, 0, 8001, 10, 12),
+                &mut ours
+            ),
+            0
+        );
+        let mut concert1 = vec![unit_order(8001, "TOURISM_BOMB", None)];
+        assert_eq!(
+            memory.suppress_same_turn_replays(
+                &mut concert1,
+                &make_state(111, 1, 8001, 10, 12),
+                &mut ours
+            ),
+            1
+        );
+
+        // EVANGELIZE_BELIEF suppresses same-turn replays even if belief name shifts while popup is pending.
+        let mut ev0 = vec![unit_order(
+            4194333,
+            "EVANGELIZE_BELIEF:BELIEF_DEFENDER_OF_FAITH",
+            None,
+        )];
+        assert_eq!(
+            memory.suppress_same_turn_replays(
+                &mut ev0,
+                &make_state(111, 0, 4194333, 6, 32),
+                &mut ours
+            ),
+            0
+        );
+        let mut ev1 = vec![unit_order(4194333, "EVANGELIZE_BELIEF:BELIEF_MOSQUE", None)];
+        assert_eq!(
+            memory.suppress_same_turn_replays(
+                &mut ev1,
+                &make_state(111, 1, 4194333, 6, 32),
+                &mut ours
+            ),
+            1
+        );
+
+        // PRIORITY_TARGET suppresses same-turn duplicate for the same target plot, allows different target.
+        let mut pt0 = vec![unit_order(9109545, "PRIORITY_TARGET", Some((20, 32)))];
+        assert_eq!(
+            memory.suppress_same_turn_replays(
+                &mut pt0,
+                &make_state(111, 0, 9109545, 23, 23),
+                &mut ours
+            ),
+            0
+        );
+        let mut pt1 = vec![unit_order(9109545, "PRIORITY_TARGET", Some((20, 32)))];
+        assert_eq!(
+            memory.suppress_same_turn_replays(
+                &mut pt1,
+                &make_state(111, 1, 9109545, 23, 23),
+                &mut ours
+            ),
+            1
+        );
+        let mut pt_other = vec![unit_order(9109545, "PRIORITY_TARGET", Some((21, 32)))];
+        assert_eq!(
+            memory.suppress_same_turn_replays(
+                &mut pt_other,
+                &make_state(111, 1, 9109545, 23, 23),
+                &mut ours
+            ),
+            0
+        );
+
+        // On the next turn, all operations are eligible again.
+        let mut next_turn = vec![unit_order(3670035, "ACTIVATE_GREAT_PERSON", None)];
+        assert_eq!(
+            memory.suppress_same_turn_replays(
+                &mut next_turn,
+                &make_state(112, 0, 3670035, 30, 24),
+                &mut ours
+            ),
+            0
+        );
+        assert_eq!(next_turn.len(), 1);
     }
 }
