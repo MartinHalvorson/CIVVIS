@@ -86,8 +86,7 @@ impl Game {
             for &source in &cities {
                 self.press_from(source, &religion, &cities);
             }
-            self.award_conversion_era_score(&before);
-            self.answer_for_turned_holy_cities(&before);
+            self.cities_turned(&before);
         }
         self.check_religious_victory();
     }

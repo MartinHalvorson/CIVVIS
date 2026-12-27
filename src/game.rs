@@ -14214,31 +14214,9 @@ impl Game {
         let converted = previous_religion.as_deref() != Some(religion.as_str())
             && self.city_religion(&self.cities[&cid]) == Some(religion.as_str());
         if converted {
-            // Indulgence Vendor: 100 Gold when the unit "converts a city to
-            // your Religion for the first time".
-            let indulgence = self.promotion_effect(&u, crate::name!("gold_per_conversion"));
-            if indulgence > 0.0 {
-                let key = format!("indulgence_first_conversion:{cid}");
-                if self.players[pid].counters.insert(key, 1).is_none() {
-                    self.players[pid].gold += indulgence;
-                }
-            }
+            self.reward_a_first_conversion(pid, &u, cid, &religion);
             self.break_promises_on_conversion(pid, target_owner);
-            self.call_religious_emergency(cid, &religion);
-            if self.grants_city_state_unique_bonus(pid, "Fez")
-                && self.players[pid].religion.as_deref() == Some(religion.as_str())
-            {
-                let key = format!("fez_first_conversion:{cid}");
-                if self.players[pid].counters.insert(key, 1).is_none() {
-                    let population = self.cities[&cid].pop as f64;
-                    let science = self
-                        .rules
-                        .abilities
-                        .minor_civ_fez_initiation_science_population
-                        * population;
-                    self.players[pid].research_overflow += self.game_speed.scale(science);
-                }
-            }
+            self.cities_turned(&[(cid, previous_religion)]);
         }
         let mu = self.units.get_mut(&uid).unwrap();
         mu.charges -= 1;
@@ -17151,7 +17129,7 @@ impl Game {
                             .or_insert(0.0) += pressure;
                     }
                 }
-                self.answer_for_turned_holy_cities(&before);
+                self.cities_turned(&before);
                 self.check_religious_victory();
             }
         }

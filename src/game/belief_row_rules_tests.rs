@@ -393,3 +393,32 @@ fn an_inquisition_starts_and_a_belief_is_evangelized_anywhere_on_own_land() {
         }
     }
 }
+
+/// `0x32db3c` tells the world of a city's new faith whatever turned it, and `0x5baf0c`
+/// pays the founder for the first time. An Apostle's own reward asks the same flag.
+#[test]
+fn a_missionarys_conversion_pays_its_founder_the_first_time_a_city_follows() {
+    let (mut game, home, target) = two_cities(41_020);
+    found_faith(&mut game, home, &[]);
+    game.players[0].age = "normal".to_string();
+    let exodus = "exodus_of_the_evangelists".to_string();
+    game.players[0].dedications.insert(exodus);
+    let at = game.cities[&target].pos;
+    let beside = game.nbrs(at)[0];
+    let convert = |game: &mut Game| {
+        let apostle = faithful(game, "apostle", 0, beside);
+        let vendor = game.units.get_mut(&apostle).unwrap();
+        vendor.promotions.insert(crate::name!("indulgence_vendor"));
+        let city = game.cities.get_mut(&target).unwrap();
+        city.atheist_pressure = 0.0;
+        city.pressure = [("Elsewhere".to_string(), 1.0)].into_iter().collect();
+        let (score, gold) = (game.players[0].era_score, game.players[0].gold);
+        game.apply(0, &Action::Spread { unit: apostle }).unwrap();
+        let faith = game.players[0].religion.clone();
+        assert_eq!(game.city_religion(&game.cities[&target]), faith.as_deref());
+        let player = &game.players[0];
+        (player.era_score - score, player.gold - gold)
+    };
+    assert_eq!(convert(&mut game), (2, 100.0));
+    assert_eq!(convert(&mut game), (0, 0.0), "it followed the faith before");
+}

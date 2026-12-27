@@ -1192,16 +1192,42 @@ impl Game {
         self.players[pid].religion_beliefs = beliefs.to_vec();
         // `RELIGION_SPREAD_HOLY_CITY_PRESSURE_PER_POP` 200. The other faiths'
         // pressure there goes, and that of no faith stays.
+        let before = self.religions_of(&holy_site_cities);
         for cid in holy_site_cities {
             let city = self.cities.get_mut(&cid).unwrap();
             city.pressure.clear();
             city.pressure
                 .insert(name.clone(), 200.0 * f64::from(city.pop));
         }
+        self.cities_turned(&before);
         for belief in beliefs {
             self.share_new_belief(pid, belief);
         }
         Ok(())
+    }
+
+    /// What a unit brings home that turns a city to its `religion`, if the city never
+    /// followed it before by whatever means (`0x32edf0`): 100 Gold for an Indulgence
+    /// Vendor, and 20 Science for each Citizen under Fez. Neither asks whose the
+    /// religion is (`0xfc0cac`).
+    pub(super) fn reward_a_first_conversion(
+        &mut self,
+        pid: usize,
+        unit: &Unit,
+        cid: u32,
+        religion: &str,
+    ) {
+        let followed_it = (self.religion_founder(religion))
+            .is_some_and(|founder| self.players[founder].converted_cities.contains(&cid));
+        if followed_it {
+            return;
+        }
+        self.players[pid].gold += self.promotion_effect(unit, crate::name!("gold_per_conversion"));
+        if self.grants_city_state_unique_bonus(pid, "Fez") {
+            let each = (self.rules.abilities).minor_civ_fez_initiation_science_population;
+            let science = each * f64::from(self.cities[&cid].pop);
+            self.players[pid].research_overflow += self.game_speed.scale(science);
+        }
     }
 
     pub(super) fn religious_combat_pressure(
@@ -1260,7 +1286,7 @@ impl Game {
                     self.break_promises_on_conversion(converter, city_owner);
                 }
             }
-            self.answer_for_turned_holy_cities(&[(cid, previous_religion)]);
+            self.cities_turned(&[(cid, previous_religion)]);
         }
     }
 
@@ -1766,6 +1792,7 @@ impl Game {
         let added = (strength * SPREAD_PER_STRENGTH - lost).max(0.0);
         // Pressure read off a host's banner is a marker, not a sum (`do_spread`).
         let counted = !self.observed_city_religion_markers.contains(&cid);
+        let before = self.religions_of(&[cid]);
         let rows = &mut self.cities.get_mut(&cid).unwrap().pressure;
         for (name, pressure) in rows.iter_mut() {
             if name != religion {
@@ -1774,6 +1801,7 @@ impl Game {
         }
         if counted {
             *rows.entry(religion.to_string()).or_insert(0.0) += added;
+            self.cities_turned(&before);
         }
     }
 

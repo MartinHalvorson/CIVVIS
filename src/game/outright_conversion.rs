@@ -46,6 +46,7 @@ impl Game {
         let citizens = city.pop.max(1);
         let past_half = f64::from(citizens % 2) * (rest + own) / f64::from(citizens);
         let added = (rest + past_half + 1.0) * f64::from(times);
+        let before = self.religions_of(&[cid]);
         *self
             .cities
             .get_mut(&cid)
@@ -53,6 +54,7 @@ impl Game {
             .pressure
             .entry(religion.to_string())
             .or_insert(0.0) += added;
+        self.cities_turned(&before);
     }
 
     /// A city that passes to `owner` with a Conquistador beside it takes the religion
