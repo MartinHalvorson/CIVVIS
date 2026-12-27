@@ -59,8 +59,8 @@ impl AdvancedAi {
                 building_wonder = true;
             }
         }
-        let sci_scale = (campuses as f64).max(3.0).min(12.0);
-        let iz_scale = (izs as f64).max(3.0).min(12.0);
+        let sci_scale = (campuses as f64).clamp(3.0, 12.0);
+        let iz_scale = (izs as f64).clamp(3.0, 12.0);
         let science_lane = strategy == GrandStrategy::Science
             || self.victory_target == Some(VictoryTarget::Science)
             || has_spaceport
