@@ -663,7 +663,9 @@ impl AdvancedAi {
             timed.extend(["public_works", "serfdom", "ilkum"]);
         }
         let committed_slots = usize::from(expansion_active) + usize::from(builder_queued);
-        if g.gov_slots(now.pid).economic.max(0) as usize > committed_slots {
+        let spare_economic_slot = g.gov_slots(now.pid).economic.max(0) as usize > committed_slots;
+        let defer_urban_planning = self.plays_planning_rules() && spare_economic_slot;
+        if spare_economic_slot && !defer_urban_planning {
             timed.push("urban_planning");
         }
         // On a Science seat, keep Five-Year Plan (and paying
@@ -693,6 +695,60 @@ impl AdvancedAi {
             timed.splice(at..at, core);
         }
         deck.cards.splice(0..0, timed);
+        if defer_urban_planning {
+            // Keep `+1 Production/city` Urban Planning behind usable core
+            // lane multipliers (`scripture`, `simultaneum`, `religious_orders`,
+            // `heritage_tourism`, `grand_opera`, `natural_philosophy`,
+            // `craftsmen`, `five_year_plan`, etc.) so training a Settler in a
+            // 2-Economic government never buries +100% district/tourism cards.
+            let is_core_multiplier = |card: &str| {
+                matches!(
+                    card,
+                    "scripture"
+                        | "simultaneum"
+                        | "religious_orders"
+                        | "heritage_tourism"
+                        | "satellite_broadcasts"
+                        | "online_communities"
+                        | "sports_media"
+                        | "grand_opera"
+                        | "aesthetics"
+                        | "five_year_plan"
+                        | "rationalism"
+                        | "natural_philosophy"
+                        | "craftsmen"
+                        | "economic_union"
+                ) && {
+                    let policy = Name::new(card);
+                    g.players[now.pid].policies.contains(&policy)
+                        || g.policy_available(now.pid, policy)
+                }
+            };
+            let after_multipliers = deck
+                .cards
+                .iter()
+                .rposition(|card| is_core_multiplier(card))
+                .map(|idx| idx + 1)
+                .unwrap_or(0);
+            let timed_end = deck
+                .cards
+                .iter()
+                .take_while(|card| {
+                    matches!(
+                        **card,
+                        "expropriation"
+                            | "colonization"
+                            | "public_works"
+                            | "serfdom"
+                            | "ilkum"
+                            | "five_year_plan"
+                            | "rationalism"
+                    )
+                })
+                .count();
+            let at = after_multipliers.max(timed_end).min(deck.cards.len());
+            deck.cards.insert(at, "urban_planning");
+        }
     }
 
     fn relieve_the_upkeep(&self, g: &Game, now: &Outlook, deck: &mut Deck) {
@@ -1405,6 +1461,48 @@ mod yield_protection_tests {
         assert!(
             !war_deck.wants("craftsmen"),
             "Craftsmen must stand down during a major war"
+        );
+    }
+
+    #[test]
+    fn religion_and_culture_multipliers_stay_ahead_of_urban_planning_during_settler_window() {
+        let mut g = two_city_iz_board();
+        for civic in [
+            "early_empire",
+            "theology",
+            "reformed_church",
+            "recorded_history",
+            "opera_and_ballet",
+        ] {
+            if g.rules.civics.contains_key(civic) {
+                g.players[0].civics.insert(Name::new(civic));
+            }
+        }
+        g.players[0].government = Some("theocracy".into());
+        g.players[0].religion = Some("Confucianism".into());
+        let cap = g.player_city_ids(0)[0];
+        crate::game::install_test_district(&mut g, cap, "holy_site");
+        g.cities.get_mut(&cap).unwrap().queue = vec![Item::Unit {
+            unit: crate::name!("settler"),
+        }];
+        g.board_written();
+
+        let mut rel = AdvancedAi::targeting(VictoryTarget::Religion);
+        rel.enable_expansion_scales_with_difficulty();
+        let now = rel.policy_outlook(&g, 0, GrandStrategy::Religion);
+        let deck = rel.wanted_cards(&g, &now);
+        let scripture_pos = deck.cards.iter().position(|c| *c == "scripture");
+        let orders_pos = deck.cards.iter().position(|c| *c == "religious_orders");
+        let urban_pos = deck.cards.iter().position(|c| *c == "urban_planning");
+        assert!(
+            scripture_pos.is_some() && orders_pos.is_some() && urban_pos.is_some(),
+            "missing cards: {:?}",
+            deck.cards
+        );
+        assert!(
+            scripture_pos.unwrap() < urban_pos.unwrap() && orders_pos.unwrap() < urban_pos.unwrap(),
+            "Religion seat training a Settler must keep Scripture and Religious Orders ahead of Urban Planning: {:?}",
+            deck.cards
         );
     }
 }
