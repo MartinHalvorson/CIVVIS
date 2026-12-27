@@ -5873,6 +5873,9 @@ pub struct AdvancedAi {
     /// `spare-charges-hold-the-majority`: this turn's errands of the corps.
     corps_errands: RefCell<spare_charges_hold_the_majority::CorpsErrands>,
     // ---- append: e-f ------------------------------------------------
+    /// Opt-in `feudalism-builder-wave-explodes-production`. Off by default; see
+    /// `advanced/feudalism_builder_wave_explodes_production.rs`.
+    feudalism_builder_wave_explodes_production: bool,
     /// Opt-in gene `every-plaza-seats-the-ministry`: every lane's Plaza takes
     /// the Foreign Ministry (3 Diplomatic Favor a turn) as its second tier.
     /// See `advanced/plaza_serves_the_scientist_2.rs`.
@@ -11861,6 +11864,7 @@ impl AdvancedAi {
             disrupt_from_the_first_landing: false,
             defender_gold_outlasts_the_full_garrison: false,
             // ---- append: e-f ----------------------------------------
+            feudalism_builder_wave_explodes_production: false,
             exalted_goddess_buys_the_coastal_guard: false,
             exalted_goddess_guard_bought: BTreeMap::new(),
             faith_bank_raises_the_chapel: false,
@@ -18787,6 +18791,10 @@ impl AdvancedAi {
             let pillaged_repair_commitment = committed
                 .as_ref()
                 .is_some_and(|(_, item)| self.pillaged_repair_holds(g, pid, cid, item));
+            let feudalism_builder_wave_commitment = committed.as_ref().is_some_and(|(_, item)| {
+                self.feudalism_builder_wave_holds(g, pid, cid, plan, item)
+                    && Self::production_commitment_is_legal(g, pid, cid, item)
+            });
             if committed.as_ref().is_some_and(|(value, _)| {
                 !self.victory_planning
                     || (value.is_finite() && *value > -1_000.0)
@@ -18821,6 +18829,7 @@ impl AdvancedAi {
                     || commercial_hub_commitment
                     || anti_cavalry_defense_commitment
                     || pillaged_repair_commitment
+                    || feudalism_builder_wave_commitment
             }) && !recovery_preemption
                 && (finish_investment
                     || science_endgame_commitment
@@ -18854,6 +18863,7 @@ impl AdvancedAi {
                     || commercial_hub_commitment
                     || anti_cavalry_defense_commitment
                     || pillaged_repair_commitment
+                    || feudalism_builder_wave_commitment
                     || preempt_margin <= 1.0
                     || economic_recovery)
             {
@@ -24677,6 +24687,7 @@ mod native_domination_activation_tests;
 mod builder_job_safety_tests;
 
 mod counterspies_guard_every_pad_and_hub;
+mod feudalism_builder_wave_explodes_production;
 #[cfg(test)]
 mod gold_pass_tests;
 

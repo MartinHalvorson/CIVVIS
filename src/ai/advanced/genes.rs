@@ -4205,6 +4205,11 @@ pub const GENES: &[Gene] = &[
     // `advanced/charge_spent_at_the_gate.rs`.
     Gene { tag: "charge-spent-at-the-gate", field: "charge_spent_at_the_gate", kind: Kind::OptIn, enable: AdvancedAi::enable_charge_spent_at_the_gate, disable: AdvancedAi::disable_charge_spent_at_the_gate },
     // ---- append: e-f ------------------------------------------------
+    // Opt-in `feudalism-builder-wave-explodes-production`: slot Serfdom /
+    // Public Works and launch a bounded peacetime wave of 5-charge Builders
+    // when worked unimproved tiles lag behind. See
+    // `advanced/feudalism_builder_wave_explodes_production.rs`.
+    Gene { tag: "feudalism-builder-wave-explodes-production", field: "feudalism_builder_wave_explodes_production", kind: Kind::OptIn, enable: AdvancedAi::enable_feudalism_builder_wave_explodes_production, disable: AdvancedAi::disable_feudalism_builder_wave_explodes_production },
     // `every-plaza-seats-the-ministry`: the Foreign Ministry (3 Diplomatic
     // Favor a turn) is the second Plaza building on every lane while the
     // Diplomatic victory is open, and a Domination seat builds a Plaza too.
