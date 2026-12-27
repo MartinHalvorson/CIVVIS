@@ -284,3 +284,85 @@ fn assigned_science_drive_claims_labs_over_uninvested_filler_but_keeps_settlers(
         "Walls always keep their queue"
     );
 }
+
+#[test]
+fn campus_building_claim_skips_near_done_head_and_keeps_frozen_parity() {
+    let (mut game, ranked) = with_education("CAMPUSCLAIM", 94_199, 1);
+    let knight = unit("knight");
+    all_queue(&mut game, &ranked, &knight);
+    let first = ranked[0];
+    let second = ranked[1];
+    let cost = game.item_cost_for_city(0, first, &knight);
+    let target_prod = (cost / 2.5).max(12.0);
+    // Keep `first` strictly fastest for frozen parity while ensuring 1.5 turns
+    // remain on its Knight (> 1 turn deferrable, <= 2 turns near-done).
+    {
+        let base_first = game.city_yields(first).production;
+        let base_others: Vec<(u32, f64)> = ranked[1..]
+            .iter()
+            .map(|&cid| (cid, game.city_yields(cid).production))
+            .collect();
+        let adjustments = std::sync::Arc::make_mut(&mut game.observed_city_yield_adjustments);
+        let prev_first = adjustments
+            .get(&first)
+            .map_or(0.0, |yields| yields.production);
+        adjustments.insert(
+            first,
+            crate::rules::Yields {
+                production: prev_first + target_prod - base_first,
+                ..Default::default()
+            },
+        );
+        for (idx, (cid, base)) in base_others.into_iter().enumerate() {
+            let prev = adjustments
+                .get(&cid)
+                .map_or(0.0, |yields| yields.production);
+            let want = if idx == 0 {
+                (target_prod * 0.7).max(9.0)
+            } else {
+                (target_prod * 0.5).max(7.0)
+            };
+            adjustments.insert(
+                cid,
+                crate::rules::Yields {
+                    production: prev + want - base,
+                    ..Default::default()
+                },
+            );
+        }
+    }
+    game.board_written();
+    let prod = game.city_yields(first).production;
+    game.cities.get_mut(&first).unwrap().production = (cost - 1.5 * prod).max(1.0);
+
+    let mut ai = armed();
+    ai.enable_near_done_work_finishes();
+    let plan = ai.assess(&game, 0);
+    assert!(
+        ai.near_done_head_holds(&game, 0, first, &plan, &knight),
+        "fixture: first city's near-done Knight is held by near-done-work-finishes"
+    );
+
+    let mut live = game.clone();
+    ai.claim_campus_building(&mut live, 0, &plan);
+    assert_eq!(
+        head(&live, first),
+        Some(knight),
+        "first city keeps its near-done Knight instead of wasting the 1/turn University claim"
+    );
+    assert_eq!(
+        head(&live, second),
+        Some(building("university")),
+        "second Campus city receives the 1/turn University claim instead"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    let mut frozen_g = game;
+    frozen.claim_campus_building(&mut frozen_g, 0, &plan);
+    assert_eq!(
+        head(&frozen_g, first),
+        Some(building("university")),
+        "frozen rival chair preserves pre-fix University selection"
+    );
+}
