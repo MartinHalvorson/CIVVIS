@@ -13,6 +13,7 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! methods stay public; the code is otherwise unchanged.
 
+use super::emissions::Burner;
 use super::*;
 
 pub(crate) struct TurnUnitLandMilitary {
@@ -432,11 +433,7 @@ impl Game {
         // the same stockpile ceiling as a turn's mining rather than sitting
         // outside it.
         self.process_mass_drivers(pid);
-        let co2_before = self.players[pid].co2_emissions;
-        self.process_strategic_resources(pid);
-        // What this turn's upkeep and power plants emitted: the Climate
-        // Accords score every member against the biggest polluter's.
-        self.players[pid].co2_this_turn = (self.players[pid].co2_emissions - co2_before).max(0.0);
+        self.burn_the_turns_fuel(pid);
         self.process_diplomacy(pid);
         self.reconcile_closed_border_units(Some(pid));
         self.process_routes(pid);
@@ -569,6 +566,7 @@ impl Game {
         if !self.players[pid].is_minor && !self.is_arena() {
             self.earn_boosts_now(pid);
         }
+        self.rebels_rise(pid);
     }
 
     /// Only the turn processing that finished a district holds it back from
@@ -686,6 +684,7 @@ impl Game {
                     .unwrap()
                     .strategic_resource_commitments
                     .insert(target_key.clone(), target_cost);
+                self.give_off_carbon(pid, Name::new(resource), target_cost, Burner::Unit);
             }
             let resumed = self
                 .cities

@@ -1556,6 +1556,10 @@ pub struct ProjectSpec {
     /// legal-production and valuation path.
     #[serde(default)]
     pub competition_score: f64,
+    /// Gold the player who asked for the aid receives when this project completes. The
+    /// sender pays none of it.
+    #[serde(default)]
+    pub gold_to_the_target: f64,
     #[serde(default)]
     pub repeatable: bool,
     /// Per-turn yield conversion percentages while this project is active.

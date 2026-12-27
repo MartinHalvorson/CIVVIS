@@ -739,6 +739,9 @@ pub(crate) mod pathfinding;
 mod policy_cards;
 mod policy_unlock;
 pub use policy_unlock::PolicyClock;
+/// What burning fuel gives off, and when the world counts it. See
+/// `game/emissions.rs`.
+mod emissions;
 /// City power: demand, supply, renewables, and powered yields. See
 /// `game/power.rs`.
 mod power;
@@ -769,6 +772,7 @@ mod pillaged_buildings;
 mod save;
 use save::GameSer;
 /// The extra units a computer player opens with. See `game/start_units.rs`.
+mod start_era;
 mod start_units;
 /// Strategic resources: connections, per-turn income, stockpiles. See
 /// `game/strategic_resources.rs`.
@@ -1355,11 +1359,9 @@ fn casus_belli_profile(id: &str) -> Option<CasusBelliProfile> {
 /// civilization has already run costs this many turns of Anarchy.
 pub const GOVERNMENT_BASE_ANARCHY_TURNS: u32 = 2;
 
-/// Extra damage a defender takes when a `force_retreat` attacker beats it and
-/// it has nowhere to withdraw to. Civilization VI's Winged Hussar deals its
-/// retreat damage in place of the move; cornering the loser is the punishment,
-/// not a reprieve.
-const FORCED_RETREAT_BLOCKED_DAMAGE: i32 = 10;
+/// Shipped `COMBAT_PUSHBACK_STRENGTH_MODIFIER`: how much stronger a `force_retreat`
+/// attacker strikes again at a unit that has nowhere to withdraw to.
+const FORCED_RETREAT_BLOCKED_STRENGTH: f64 = 10.0;
 /// Shipped `Eras_XP1.GameEraMinimumTurns`: every era is held open this many
 /// standard turns before the next one may begin, whatever the field has
 /// researched. It is the same 40 for every era in the table.
@@ -7242,6 +7244,9 @@ pub struct City {
     pub encampment_extra_strikes_used: i32,
     #[serde(default)]
     pub encampment_last_attacked: u32,
+    /// What it fights and builds with while it is a Free City.
+    #[serde(default)]
+    pub rebels: Option<Box<loyalty::rebels::Rebels>>,
     #[serde(default)]
     pub encampment_pillaged: bool,
     /// The City Center itself lies in ruins: it heals nothing, and its
@@ -7818,9 +7823,6 @@ pub enum CompetitionScoreSource {
     /// The eight `WORLDS_FAIR_SCORE_GPP_*` rows, `ScoreAmount="1"` for every
     /// class: one point per Great Person Point generated, each turn.
     GreatPersonPointsPerTurn,
-    /// `NOBEL_PRIZE_PEACE_SCORE_FROM_FAVOR`, `FromFavor="true"`
-    /// `ScoreAmount="1"`: one point per Diplomatic Favor generated, each turn.
-    DiplomaticFavorPerTurn,
     /// `FromDistrict`: `amount` each turn for every city holding the district.
     DistrictPerTurn { district: &'static str, amount: f64 },
     /// `FromBuilding`: `amount` each turn for every city holding the building.
@@ -7829,7 +7831,7 @@ pub enum CompetitionScoreSource {
     /// `ScoreAmount="1"`, "Having CO2 emissions much lower than the biggest
     /// CO2 polluter"): each turn, one point for every unit of CO2 the member
     /// that emitted the most this turn emitted over this one, so the biggest
-    /// polluter scores nothing.
+    /// polluter scores nothing. The library reads the same (`50c294`).
     ///
     /// The data never says how much lower, so it was read off the live
     /// host's own scores (2026-12-15). In the one live Climate Accords whose
@@ -7846,6 +7848,11 @@ pub enum CompetitionScoreSource {
     /// war lost exactly the shipped 30 (Send Aid) or 200 (Send Military Aid) a
     /// turn, from the turn the war began; see `docs/FIDELITY.md`.
     WarWithTargetPerTurn { cost: f64 },
+    /// `FromBadCO2Footprint`, "Generating CO2 will reduce your score": each turn, `cost`
+    /// for every point of CO2 the member emitted over the average civilization, cut to
+    /// a whole number. The row says -400, and the library takes a thousandth of it
+    /// (`50c450`).
+    Co2AboveTheAverage { cost: f64 },
 }
 
 /// The event that seats a native scored competition.
@@ -7878,10 +7885,6 @@ struct NativeCompetitionSpec {
     lockout: u32,
     minimum_world_era: usize,
     maximum_world_era: Option<usize>,
-    /// A civilization ability the game must contain before this competition
-    /// exists at all — the emergency's
-    /// `REQUIREMENT_GAME_HAS_CIVILIZATION_OR_LEADER_TRAIT`.
-    required_civilization_ability: Option<&'static str>,
 }
 
 impl NativeCompetitionSpec {
@@ -9308,15 +9311,22 @@ pub struct Player {
     /// deterministic save/replay diagnostics.
     #[serde(default)]
     pub power_fuel_consumed: CowMap<String, f64>,
-    /// Cumulative CO2 emitted by this civilization's power generation.
+    /// Cumulative CO2 this civilization's fuel gave off, less what it recaptured.
     #[serde(default)]
     pub co2_emissions: f64,
-    /// The CO2 this civilization emitted on its own last turn: strategic
-    /// resource upkeep and power-plant fuel, what `co2_emissions` grew by.
+    /// What `co2_emissions` grew by over the last whole turn of the world, below
+    /// nothing after a recapture (`Game::count_emissions`).
     /// The Climate Accords score a member against the biggest polluter's
     /// (`CompetitionScoreSource::Co2BelowThePolluter`).
     #[serde(default)]
     pub co2_this_turn: f64,
+    /// `co2_emissions` when the world last counted it; none before its first count.
+    #[serde(default)]
+    pub co2_counted: Option<f64>,
+    /// Units of each fuel burnt so far, a unit's at its share: carbon comes in whole
+    /// ones (`Game::give_off_carbon`).
+    #[serde(default)]
+    pub fuel_burnt: BTreeMap<Name, f64>,
     pub explored: crate::explored_set::ExploredSet,
     /// Whether this civilization's own knowledge has ever run the whole way
     /// round the world — see [`Game::update_world_lap`]. Once a people have
@@ -9689,6 +9699,8 @@ impl Player {
             power_fuel_consumed: CowMap::new(),
             co2_emissions: 0.0,
             co2_this_turn: 0.0,
+            co2_counted: None,
+            fuel_burnt: BTreeMap::new(),
             explored: Default::default(),
             aside: SharedAside::default(),
             went_around: false,
@@ -15941,11 +15953,12 @@ impl Game {
         );
         self.players[pid].governor_titles_spent += 1;
         self.sync_governor_cities(pid);
-        // "You have appointed all available Governors."
-        let available = (self.rules.governors.keys())
-            .filter(|&&governor| self.may_have_governor(pid, governor))
-            .count();
-        if self.players[pid].governor_roster.len() == available {
+        // "You have appointed all available Governors." A governor for the courts of others,
+        // Ibrahim, is not asked for (`614124`).
+        let everyone = (self.rules.governors.iter())
+            .filter(|(_, spec)| spec.unique_to.is_none())
+            .all(|(name, _)| (self.players[pid].governor_roster).contains_key(name.as_str()));
+        if everyone {
             self.first_historic_moment(
                 pid,
                 "all_governors_appointed",
@@ -16029,7 +16042,8 @@ impl Game {
                     .keys()
                     .all(|promotion| state.promotions.contains(promotion))
             });
-        if fully_promoted {
+        // Nor does Ibrahim's last promotion pay (`613bcc`).
+        if fully_promoted && self.rules.governors[governor].unique_to.is_none() {
             self.first_historic_moment(
                 pid,
                 "governor_fully_promoted",
@@ -16247,6 +16261,9 @@ impl Game {
                     *self.players[*member].counters.entry(key).or_insert(0) += amount;
                 }
                 self.reward_emergency_member(&emergency, *member);
+            }
+            // The Moment is every member's, whatever they did (`612f84`).
+            for member in &emergency.members {
                 self.add_historic_moment(*member, "MOMENT_EMERGENCY_WON_AS_MEMBER");
             }
         } else {
@@ -16391,44 +16408,50 @@ impl Game {
         self.first_historic_moment(pid, &key, Some(ordinary), Some(world_first));
     }
 
-    /// `MOMENT_TECH_RESEARCHED_IN_ERA_FIRST` (+1) and
-    /// `MOMENT_CIVIC_CULTURVATED_IN_ERA_FIRST` (+1), each doubled to +2 by their
-    /// `_IN_WORLD` variant: the first node a civilization finishes from each era
-    /// of each tree, once per era per tree.
-    ///
-    /// These two are among the highest-frequency Historic Moments in the
-    /// shipped game — every civilization earns up to eight of each over a full
-    /// game — and CIVVIS awarded neither, which is a large part of why 79% of
-    /// its age transitions were Dark.
+    /// The first technology and the first civic of each era a player learns (`616930`,
+    /// `61107c`): `MOMENT_TECH_RESEARCHED_IN_ERA_FIRST` and
+    /// `MOMENT_CIVIC_CULTURVATED_IN_ERA_FIRST`, or `_IN_WORLD` for twice the Era Score while
+    /// nobody else knows one. The era the game starts in pays nothing. The Barbarians know
+    /// Shipbuilding from the start, so with them no Classical technology is a world first.
     fn note_era_first_tree_node(&mut self, pid: usize, technology: bool, node: &str) {
-        // Only a major banks Era Score, and only a major may hold the
-        // first-in-world claim — otherwise a city-state researching ahead
-        // silently downgrades every major's moment from +2 to +1.
         if !self.players[pid].is_major() {
             return;
         }
-        let era = if technology {
-            self.rules.techs.get(node).map(|spec| spec.era)
-        } else {
-            self.rules.civics.get(node).map(|spec| spec.era)
+        let rules = Arc::clone(&self.rules);
+        let era_of = |node: Name| {
+            if technology {
+                rules.techs.get(node).map(|spec| spec.era)
+            } else {
+                rules.civics.get(node).map(|spec| spec.era)
+            }
         };
-        let Some(era) = era else {
+        let Some(era) = era_of(Name::new(node)).filter(|&era| era > self.start_era) else {
             return;
         };
         let tree = if technology { "tech" } else { "civic" };
         let key = format!("era_first:{tree}:{era}");
-        let (ordinary, world_first) = if technology {
-            (
-                "MOMENT_TECH_RESEARCHED_IN_ERA_FIRST",
-                "MOMENT_TECH_RESEARCHED_IN_ERA_FIRST_IN_WORLD",
-            )
-        } else {
-            (
-                "MOMENT_CIVIC_CULTURVATED_IN_ERA_FIRST",
-                "MOMENT_CIVIC_CULTURVATED_IN_ERA_FIRST_IN_WORLD",
-            )
+        if (self.players[pid].counters).contains_key(&format!("historic_moment:{key}")) {
+            return;
+        }
+        let known = self.players.iter().any(|player| {
+            let nodes = if technology {
+                &player.techs
+            } else {
+                &player.civics
+            };
+            player.id != pid && nodes.iter().any(|&node| era_of(node) == Some(era))
+        });
+        let barbarians = (self.players.iter())
+            .any(|player| player.is_barbarian && !player.is_free_city)
+            && technology
+            && (rules.techs.values()).any(|spec| spec.barbarian_free && spec.era == era);
+        let moment = match (technology, known || barbarians) {
+            (true, true) => "MOMENT_TECH_RESEARCHED_IN_ERA_FIRST",
+            (true, false) => "MOMENT_TECH_RESEARCHED_IN_ERA_FIRST_IN_WORLD",
+            (false, true) => "MOMENT_CIVIC_CULTURVATED_IN_ERA_FIRST",
+            (false, false) => "MOMENT_CIVIC_CULTURVATED_IN_ERA_FIRST_IN_WORLD",
         };
-        self.first_historic_moment(pid, &key, Some(ordinary), Some(world_first));
+        self.first_historic_moment(pid, &key, Some(moment), None);
     }
 
     /// Which Normal-Age Dedication triggers a finished building pays out.
@@ -16914,6 +16937,7 @@ impl Game {
             }
             self.turn += 1;
             self.follow_live_yields();
+            self.count_emissions();
             self.process_deforestation();
             let phase = self.climate_phase;
             self.process_climate();

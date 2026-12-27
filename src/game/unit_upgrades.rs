@@ -12,6 +12,7 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! methods stay public; the code is otherwise unchanged.
 
+use super::emissions::Burner;
 use super::*;
 
 impl Game {
@@ -452,6 +453,7 @@ impl Game {
             if resources > 0.0 {
                 let held = self.strategic_stockpile(pid, resource);
                 self.spend_strategic_resource(pid, resource, held.min(resources));
+                self.give_off_carbon(pid, resource, resources, Burner::Unit);
             }
         }
         let keep: Vec<Name> = unit

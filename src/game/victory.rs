@@ -765,7 +765,7 @@ impl Game {
     fn retire_if_out(&mut self, pid: usize, a_settler_counts: bool) {
         // The camp-based Barbarian seat is permanently alive. The separate
         // Free Cities seat becomes dormant again after its last city joins a
-        // civilization, so it must pass through ordinary elimination here.
+        // civilization and its last unit has fallen.
         if !self.players[pid].alive || self.barb_pid == Some(pid) {
             return;
         }
@@ -808,6 +808,13 @@ impl Game {
             return;
         }
         if self.cities.values().any(|c| c.owner == pid) {
+            return;
+        }
+        // What a Free City trained itself outlives it, but holds no world open.
+        if self.players[pid].is_free_city
+            && !self.plays_to_the_last_civ()
+            && self.units.values().any(|u| u.owner == pid)
+        {
             return;
         }
         // A world played to its last civilization is past founding. One Settler

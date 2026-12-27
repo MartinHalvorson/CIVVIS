@@ -154,6 +154,14 @@ fn what_an_expansion_brought_is_not_there_before_it() {
         let pressed = g.city_loyalty_per_turn(&g.cities[&city]) < 0.0;
         assert_eq!(pressed, first, "{base:?}");
 
+        let spy = serde_json::json!({ "id": 900, "owner": 0, "level": 0, "city": rival });
+        let spy: Spy = serde_json::from_value(spy).unwrap();
+        let menu = g.spy_operation_actions(&spy, &g.cities[&rival]);
+        let unrest = menu.iter().any(|action| {
+            matches!(action, Action::SpyMission { mission, .. } if mission == "foment_unrest")
+        });
+        assert_eq!((unrest, menu.is_empty()), (first, false), "{base:?}");
+
         assert_eq!(g.players[0].normal_age_threshold > 0, first, "{base:?}");
         let title = "district_governor_titles".to_string();
         g.players[0].counters.insert(title, 1);
@@ -288,6 +296,34 @@ fn the_third_part_of_the_colony_wins() {
         g.advance_exoplanet(0);
         assert_eq!(g.winner, Some(0), "{base:?}");
         assert_eq!(g.victory_type.as_deref(), Some("science"));
+    }
+}
+
+/// A game may open in any era under these rules too. Where the later table has a unit
+/// that an expansion brought, theirs has an older one.
+#[test]
+fn a_later_start_deals_units_the_rule_set_has() {
+    for base_ruleset in OLDER {
+        for start_era in [3, 4, 7, crate::setup::last_start_era()] {
+            let g = Game::new_with(GameOptions {
+                base_ruleset,
+                start_era,
+                barbarians: false,
+                civs: ["Rome", "Greece"].map(str::to_string).to_vec(),
+                difficulty: "deity".to_string(),
+                ..GameOptions::new(2, 40, 26, 88_201, 300, 2)
+            });
+            let has = |kind: &str| {
+                (g.units.values()).any(|unit| unit.owner == 0 && unit.kind.as_str() == kind)
+            };
+            let scouts = match start_era {
+                3 | 4 => "scout",
+                _ if base_ruleset == BaseRuleset::Standard => "ranger",
+                _ => "spec_ops",
+            };
+            assert!(has("settler"), "{base_ruleset:?} {start_era}");
+            assert!(has(scouts), "{base_ruleset:?} {start_era}");
+        }
     }
 }
 

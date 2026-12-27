@@ -521,6 +521,7 @@ pub(super) fn apply_host_climate(game: &mut crate::game::Game, state: &StateSnap
     let counted = |value: Option<i64>| value.filter(|value| *value >= 0);
     if let Some(ours) = finite(climate.co2_ours) {
         game.players[0].co2_emissions = ours * crate::game::Game::CO2_PER_POINT;
+        game.players[0].co2_counted = None;
     }
     game.observed_climate = Some(crate::game::ObservedClimate {
         temperature: signed(climate.temperature),
