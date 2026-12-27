@@ -19758,7 +19758,11 @@ impl AdvancedAi {
         preview.reapply_confirmed_defense_queue(&mut board, pid, breach_defender.as_ref());
         preview.resite_bulldozing_districts(&mut board, pid);
         let choice = board.cities.get(&city)?.queue.first()?;
-        Some(preview.powered_laser_hint(&board, pid, city, choice))
+        let hint = preview.powered_laser_hint(&board, pid, city, choice);
+        if after_end_turn {
+            g.keep_forecast_routes(&mut board);
+        }
+        Some(hint)
     }
 
     /// The army target, raised while a war is running to account for the enemy
