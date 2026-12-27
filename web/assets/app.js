@@ -32302,6 +32302,7 @@ function unitPlaque(u, {linked, escortName}) {
     (u.person ? `<div class="ubar-deed">${greatPersonWords(u.person).join("<br>")}</div>` : "");
 }
 function drawUbar() {
+  dropStaleForecast();
   syncSettlerLens();
   // The unit panel and the city panel are one corner. Every way of selecting
   // a unit ends here, so this is where a city gives the corner up.
@@ -37268,6 +37269,8 @@ cv.addEventListener("dblclick", ev => {
 cv.addEventListener("click", ev => {
   if (suppressControlClick) { suppressControlClick = false; ev.preventDefault(); return; }
   if (dragMoved) { dragMoved = false; return; }
+  const aimed = tapAim;
+  tapAim = null;
   const r = cv.getBoundingClientRect();
   const sx = ev.clientX - r.left, sy = ev.clientY - r.top;
   // Armed map verbs and tack mode take precedence over the sky's direct-travel
@@ -37343,10 +37346,23 @@ cv.addEventListener("click", ev => {
   // A tile the selected unit could go to or strike, clicked. A mouse orders
   // with the right button, as Civ 6 does, so a stray click cannot march an army;
   // it keeps the selection and says how. A touch screen has no right button, so
-  // a tap there is the order.
+  // a tap there is the order. It has no hover either: the first tap on an enemy
+  // shows what the blow would do, and the card's button or a second tap strikes.
   if (sel && !here.length && !ours && unitCanBeOrderedTo(k)) {
     if (mapPointerType === "touch") {
       clearUnitIntel();
+      const blow = attackAt(k);
+      if (blow && aimed !== aimOf(blow)) {
+        tapAim = aimOf(blow);
+        tapAimAt = pos;
+        // An Encampment and a preacher have no card, so the words come alone.
+        showForecastAt(pos).then(() => forecastCache.get(forecastShown)).then(answer => {
+          if (tapAim === aimOf(blow) && !answer?.forecast)
+            showMapHint(ev.clientX, ev.clientY, "Tap again to attack");
+        });
+        draw(); drawSide(); drawUbar();
+        return;
+      }
       issueSelectedUnitOrder(pos);
     } else {
       showMapHint(ev.clientX, ev.clientY, strikeAt(pos) ? "Right-click to attack" : "Right-click to move here");
@@ -37385,11 +37401,18 @@ cv.addEventListener("pointerdown", event => { mapPointerType = event.pointerType
 let mapPressAt = null; // where an order was last given, for the words it gets (`sayAtPress`)
 for (const type of ["pointerdown", "pointerup"])
   addEventListener(type, event => { mapPressAt = [event.clientX, event.clientY]; }, true);
-function unitCanBeOrderedTo(tile) {
-  return (sel.reachable || []).some(reachable => key(reachable) === tile) ||
-    state.legal_actions.some(action => action.unit === sel.id && action.target &&
-      ["attack", "ranged", "theological_attack"].includes(action.type) && key(action.target) === tile);
+// The blow the selected unit can strike at a tile, if it can.
+function attackAt(tile) {
+  return state.legal_actions.find(action => action.unit === sel.id && action.target &&
+    ["attack", "ranged", "theological_attack"].includes(action.type) && key(action.target) === tile);
 }
+function unitCanBeOrderedTo(tile) {
+  return (sel.reachable || []).some(reachable => key(reachable) === tile) || !!attackAt(tile);
+}
+// The blow a first tap showed, which a second tap strikes. Any other tap, and
+// anything that changes the unit, the turn or its health, asks again.
+let tapAim = null, tapAimAt = null;
+const aimOf = blow => `${blow.unit}|${key(blow.target)}|${state.turn}|${sel?.hp}`;
 let mapHintTimer = null;
 function showMapHint(x, y, text) {
   const hint = document.getElementById("map-hint");
@@ -37407,10 +37430,8 @@ function issueSelectedUnitOrder(pos) {
   if (!sel || SPEC || !state) return false;
   const k = key(pos);
   if (key(sel.pos) === k) { draw(); return false; }
-  const attack = state.legal_actions.find(action => action.unit === sel.id &&
-    ["attack", "ranged", "theological_attack"].includes(action.type) &&
-    key(action.target) === k);
-  if (attack) { send(attack); return true; }
+  const attack = attackAt(k);
+  if (attack) { hideForecast(); send(attack); return true; }
   if ((sel.reachable || []).some(reachable => key(reachable) === k)) {
     send({type: "move_to", unit: sel.id, to: [pos[0], pos[1]]});
     return true;
@@ -37893,7 +37914,25 @@ function paintForecast(answer) {
     forecastSide(forecast.defender_name, forecast.defender_strength, forecast.defender_hp, dealt,
       forecast.dealt_low, forecast.dealt_high, defenderMax) +
     `</div><div class="cf-verdict tone-${verdict[0]}">${escapeAttr(verdict[1])}</div>`;
+  // Under a finger the card stands over the map, so it takes the taps that
+  // land on it, and has the order as a button.
+  const byFinger = mapPointerType === "touch";
+  card.classList.toggle("by-finger", byFinger);
+  if (byFinger) card.insertAdjacentHTML("beforeend", `<button type="button" class="cf-strike">Attack</button>`);
   card.hidden = false;
+}
+document.getElementById("combat-forecast")?.addEventListener("click", event => {
+  if (!event.target.closest(".cf-strike")) return;
+  const blow = sel && tapAimAt && attackAt(key(tapAimAt));
+  const meant = blow && tapAim === aimOf(blow);
+  tapAim = null;
+  if (meant) issueSelectedUnitOrder(tapAimAt); else hideForecast();
+});
+// The card belongs to one unit in one state: another in hand, a new turn or a
+// wound, and it is about a blow nobody is weighing.
+function dropStaleForecast() {
+  if (forecastShown && !(sel && forecastShown.startsWith(`${sel.id}|`) &&
+      forecastShown.endsWith(`|${state?.turn}|${sel.hp}`))) hideForecast();
 }
 async function showForecastAt(pos) {
   const strike = strikeAt(pos);
@@ -38034,7 +38073,11 @@ cv.addEventListener("mousemove", ev => {
     hideRoute();
   }
 });
-cv.addEventListener("mouseleave", () => { hideTileTip(true); hideForecast(); hideRoute(); });
+cv.addEventListener("mouseleave", () => {
+  hideTileTip(true); hideRoute();
+  // A finger on the card has left the map too, and the card must stay under it.
+  if (mapPointerType !== "touch") hideForecast();
+});
 window.addEventListener("blur", () => { hideTileTip(true); hideForecast(); hideRoute(); });
 
 // ----------------------------------------------------------- the turn loop
