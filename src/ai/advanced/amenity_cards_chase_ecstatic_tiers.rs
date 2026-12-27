@@ -137,7 +137,7 @@ mod tests {
             .tiles
             .iter()
             .find(|(&p, t)| {
-                !g.is_water(t)
+                !g.rules.is_water(t)
                     && t.terrain != "mountain"
                     && t.feature.as_deref() != Some("ice")
                     && g.wdist(pos1, p) >= 4
