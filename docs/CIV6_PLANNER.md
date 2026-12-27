@@ -30,8 +30,8 @@ planning in Gathering Storm. Leave it closed to use only the mod.
   newly explored land. The same dispatcher handles orders in both modes.
 * Each engine is told which strategies the CIVVIS rivals drew and which of
   their civilizations can recruit no Great Prophet, and nothing else about them
-  (`table` in the request header). A rival without an assigned victory takes a
-  race that few of the others play for: see
+  (`table` in the request header). A rival without an assigned victory leaves
+  Religion to one that plays for it, and only that one founds a religion: see
   [the Workshop notes](CIV6_WORKSHOP.md#the-full-engine-in-single-player).
 * Civ VI supplies observations, validates orders and owns the final game
   state. Compare the same seat, strategy and sequence of observed events.

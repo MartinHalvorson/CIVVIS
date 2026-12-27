@@ -1,18 +1,24 @@
-//! The computer seats of one table take a race each (2026-12-27).
+//! The computer seats of one table share the races out (2026-12-27).
 //!
 //! On a live Civilization VI board a seat knows nothing of what the others play
 //! for. One without an assigned victory opens on the race that a single seat
 //! wins most often among strangers ([`AdvancedAi::opening_among_strangers`]),
 //! which above Prince is Religion. Among the Workshop's own rivals that is the
-//! wrong table to sit down at. HolyRoller, who plays for Religion, is in nearly
-//! every deal, so JackOfAllTrades ran the same crusade beside it; at Prince it
-//! ran TouristTrap's. With five of them at the table all five ran one race.
+//! wrong one to take. HolyRoller, who plays for Religion, is in nearly every
+//! deal, and two crusades stand in each other's way: each has to win over the
+//! other's cities as well.
 //!
 //! Whoever deals the table knows its seats, and now says so
 //! ([`AdvancedAi::sit_at`]). Each seat works out the same deal from that list
 //! and takes its own part. A seat with an assigned victory keeps it. The others
-//! choose in the order of the seats: the race a single seat does best in while
-//! nobody plays for it, else the one fewest play for.
+//! choose in the order of the seats: each opens as it would alone while that
+//! race has a place left, else on the first of [`LANES`] that has one. If a
+//! seat plays for Religion, the others found none (`one_faith_at_the_table.rs`).
+//!
+//! 1,600 simulated games of six chose it: the same maps and seats with
+//! JackOfAllTrades on Religion, Science and Culture, and with one founder or
+//! several. Deity's rivals won against a stand-in without bonuses at turn 113 on
+//! average, and with this rule at turn 84 (`docs/CIV6_WORKSHOP.md`).
 //!
 //! The list comes from the save, so the deal is the same after a load. An
 //! opening is otherwise chosen in the first tenth of a game only, and a seat
@@ -22,16 +28,26 @@
 use super::adaptive_early_victory::CRUSADE_MAJORS;
 use super::*;
 
-/// The races left to an adaptive seat once another of ours plays for the one it
-/// would open on: the one fewest play for, the first of these among equals.
-/// A second seat hurts Science least: in 1,200 simulated games each of two won
-/// 24%, and of two on Religion 1% (`docs/CIV6_WORKSHOP.md`).
-const RACES: [VictoryTarget; 4] = [
+/// The victories an adaptive seat plays for, in the order in which it looks for
+/// a place beside the others. Diplomacy comes last: Civilization VI casts its
+/// computers' votes in the World Congress itself, so a seat has half a race there.
+const LANES: [VictoryTarget; 4] = [
+    VictoryTarget::Religion,
+    VictoryTarget::Culture,
     VictoryTarget::Science,
     VictoryTarget::Diplomacy,
-    VictoryTarget::Culture,
-    VictoryTarget::Religion,
 ];
+
+/// How many of a table may play for a victory before the next adaptive seat
+/// looks elsewhere. Of two on Religion each won 1% of 1,200 simulated games. A
+/// second one on Culture did better than one on Science; nobody tried a third.
+fn places(lane: VictoryTarget) -> usize {
+    match lane {
+        VictoryTarget::Religion => 1,
+        VictoryTarget::Culture => 2,
+        _ => usize::MAX,
+    }
+}
 
 /// A computer seat of a table of ours, as the others at it know it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,25 +81,17 @@ impl AdvancedAi {
             if races[place].is_some() || seat.names_it_late {
                 continue;
             }
-            let may = |lane: &VictoryTarget| {
-                open(lane) && (*lane != VictoryTarget::Religion || !seat.no_prophet)
-            };
-            let players = |lane: VictoryTarget| {
-                let held = races.iter().filter(|held| **held == Some(lane)).count();
-                // Civilization VI casts its computers' votes in the World
-                // Congress itself, so a seat on Diplomacy has half a race. It
-                // counts as one that somebody plays for already.
-                held + usize::from(lane == VictoryTarget::Diplomacy)
-            };
-            let dealt = Some(Self::best_alone(g))
-                .filter(may)
-                .filter(|&lane| players(lane) == 0)
-                .or_else(|| {
-                    RACES
-                        .into_iter()
-                        .filter(may)
-                        .min_by_key(|&lane| players(lane))
+            let mut lanes = [Self::best_alone(g)]
+                .into_iter()
+                .chain(LANES)
+                .filter(|lane| {
+                    open(lane) && (*lane != VictoryTarget::Religion || !seat.no_prophet)
                 });
+            let has_a_place = |lane: &VictoryTarget| {
+                races.iter().filter(|held| **held == Some(*lane)).count() < places(*lane)
+            };
+            // Where every open race is full, one too many plays for the first.
+            let dealt = lanes.clone().find(has_a_place).or_else(|| lanes.next());
             races[place] = dealt;
         }
         races

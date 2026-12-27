@@ -239,8 +239,8 @@ with an eligible rival.
 
 JackOfAllTrades and ForwardSettle share one place because they use the
 same planner. In Single Player it hears which strategies the other rivals
-drew. It opens on the race a single rival does best in, and on another,
-Science first, when one of them already plays for that
+drew. It leaves Religion to HolyRoller and then plays for Culture, and no
+rival but HolyRoller founds a religion
 ([details](#the-full-engine-in-single-player)). The priority scripts,
 which play in multiplayer and after a fault, go by the computer slot
 instead: on a normal six-player start the last one opens for Diplomacy, the
@@ -1268,21 +1268,45 @@ when another victory is nearer. In the real game (`single-20261225T001615Z`, Dei
 Online) it declared war on two rivals (t84, t91), took two city-states, had the most
 cities (14) and won the game on Science at turn 137.
 
-**An adaptive rival takes a race of its own.** JackOfAllTrades and ForwardSettle are assigned
-no victory, and an engine sees only what a player in its seat sees. At first it took the other
-rivals for strangers and opened on the race that a single seat wins most often. Above Prince
-that is Religion, which HolyRoller already plays for. With five rivals at Prince it is Culture,
-TouristTrap's. Set to JackOfAllTrades, all five ran one race. A game loaded after its first
-tenth lost even that plan. Now the mod and the app name the table to each engine, in seat
-order and with its own seat marked: `tourist,jack:me,holy` (`sit_at` in `src/strategies.rs`).
-From that every engine works out the same deal (`src/ai/advanced/a_race_each.rs`). An assigned
-victory stays. An adaptive rival keeps its old opening while no other rival plays for that
-victory, so one that is alone at the table opens as before. Otherwise it takes the race that
-fewest play for. Among equals that is Science, which a second rival hurts least. Diplomacy
-counts as if one played for it already, because Civilization VI casts every rival's votes in
-the World Congress itself. Religion is only for a civilization that can recruit a Great
-Prophet. The list comes from the save, so a loaded game goes on with the same deal. What a
-person plays for is not in it.
+**One rival runs the crusade.** JackOfAllTrades and ForwardSettle are assigned no victory, and
+an engine sees only what a player in its seat sees. At first it took the other rivals for
+strangers and opened on the race that a single seat wins most often. Above Prince that is
+Religion, which HolyRoller already plays for, and two crusades stand in each other's way. Set
+to JackOfAllTrades, all five rivals ran one. A game loaded after its first tenth lost even that
+plan. Now the mod and the app name the table to each engine, in seat order and with its own
+seat marked: `tourist,jack:me,holy` (`sit_at` in `src/strategies.rs`). From that every engine
+works out the same deal (`src/ai/advanced/a_race_each.rs`):
+
+- An assigned victory stays. An adaptive rival opens as before, unless another plays for
+  Religion. Then it plays for Culture, beside one other at most, and otherwise for Science.
+  Diplomacy comes last, because Civilization VI casts every rival's votes in the World
+  Congress itself.
+- If a rival plays for Religion, the others found none and leave it the Great Prophets.
+- A rival that is alone at the table plays as before. Only a civilization that can recruit a
+  Great Prophet plays for Religion.
+
+The list comes from the save, so a loaded game goes on with the same deal. What a person plays
+for is not in it.
+
+Simulated games chose this (2026-12-27): six players, Online, Continents and Pangaea, five
+rivals by the rules of the mod on the same maps and seats, 320 games a row. The sixth seat
+stood in for the person, in half the games with two bonus steps more than Deity's rivals (one
+more than Prince's), in half with none. The weak one never won. The turn is the mean of the
+rivals' victories against it.
+
+| JackOfAllTrades opens on | Founders | Deity: strong stand-in wins | Rivals win on turn | Prince: strong stand-in wins | Rivals win on turn |
+|---|---|---:|---:|---:|---:|
+| as before (Religion, on Prince Culture) | everybody | 40 of 80 | 113 | 32 of 80 | 123 |
+| Science | everybody | 22 | 96 | 31 | 127 |
+| Culture | everybody | 20 | 92 | 32 | 123 |
+| Science | one rival | 18 | 85 | 15 | 110 |
+| **Culture** | **one rival** | **16** | **84** | **18** | **109** |
+
+The price is variety. Of the games the rivals won, religion decided 128 of 144 on Deity (25 of
+120 before) and 116 of 142 on Prince (68 of 128). How often it does in Civilization VI itself
+is not measured yet. A notice tells the person when a rival's religion has reached a third and
+two thirds of the civilizations. A religion of their own, soldiers against Missionaries or a
+war hold it up, and Religious Victory can be switched off in Advanced Setup.
 
 **A city left open is taken, by you or by anyone else.** A rival on Science, Culture or
 Diplomacy builds no army for a war, but it has soldiers, and it uses them on a neighbour's

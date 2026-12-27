@@ -8978,7 +8978,7 @@ pub struct AdvancedAi {
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     settler_turns_home_at_once: bool,
     // ---- append: t-z ------------------------------------------------
-    /// A person is at the table and one computer seat was dealt Religion, so
+    /// A person is at the table and one computer seat plays for Religion, so
     /// the others leave it to that one. See
     /// `advanced/one_faith_at_the_table.rs`.
     table_has_one_faith: bool,

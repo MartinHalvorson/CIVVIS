@@ -41,16 +41,17 @@ In a new LAN, Internet, cross-play or Play by Cloud game, the host changes [b]Ch
 [list]
 [*]The subscription includes all eight named CIVVIS planners. In Single Player, leave Choose AI on the site lineup or pick a strategy yourself.
 [*]After a rival plays, look for [b]CIVVIS active[/b] in the CIVVIS AI fix report. The built-in planner runs on your computer. You can play offline after downloading.
-[*]Planning takes time, especially on large maps and later turns. Try a smaller map or fewer opponents for shorter waits.
+[*]Planning takes time, most on large maps and late turns. A smaller map or fewer opponents shorten the wait.
 [*]In Single Player and Hot Seat, CIVVIS Settlers bring a soldier or keep away from your units, even in peace.
 [*]There, a rival's Settler and Builder no longer block each other at a city, and Settlers stop walking to and fro.
+[*]Where HolyRoller plays, no other rival founds a religion. A notice warns you early when it spreads.
 [*]The tutorial and the scenarios keep Civ VI's own opponents.
 [*]CIVVIS rivals no longer sell far below what something is worth to them. Offer too little and they say no. Ask what it would take and they name a price.
 [*]In Barbarian Clans, CIVVIS rivals clear Outposts. In Zombie Defense they see the zombies. In Secret Societies they join one. In Heroes and Legends they recruit Heroes.
 [/list]
 
 [h2]Version 12[/h2]
-New games draw from the civvis.ai rankings. The strongest distinct plans take the first places. One rival can try another rated plan, then the seats are shuffled. Larger tables repeat plans. Saves keep the draw.
+New games draw strategies from the civvis.ai rankings and shuffle the seats. Larger tables repeat some. Saves keep the draw.
 
 [h2]Also new since version 9[/h2]
 Cities finish districts and launch projects sooner. Builders improve land, Settlers look for good sites and opponents trade spare luxuries. Choose Lv 4 for no difficulty bonuses or set separate CIVVIS levels in any regular start era. Network hosts can opt in. Older Prince saves keep their bonuses.
@@ -65,7 +66,7 @@ In Gathering Storm Single Player you can also run the same strategies in the des
 [*][b]Firaxis (original AI)[/b] turns off CIVVIS strategies and the report for this game.
 [*][b]CIVVIS + Firaxis[/b] alternates computer opponents in slot order, starting with CIVVIS. Use at least two to face both.
 [/list]
-Choose Strongest for a focus on science and culture. In Single Player with five computer opponents and all victories enabled, one can also race for Religion. JackOfAllTrades and ForwardSettle share an adaptive plan and expand where a new city can pay for itself. ProdMaxxer builds industry before choosing a victory. You can also give every opponent one of these specialties.
+Choose Strongest for a focus on science and culture. In Single Player with five computer opponents and all victories enabled, one can also race for Religion. JackOfAllTrades leaves Religion to HolyRoller. It and ForwardSettle expand where a new city can pay for itself. ProdMaxxer builds industry before choosing a victory. You can also give every opponent one of these specialties.
 [list]
 [*]HolyRoller races for a religion and sends Apostles.
 [*]TouristTrap develops a cultural core and pursues tourism.

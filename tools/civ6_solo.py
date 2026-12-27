@@ -126,8 +126,8 @@ def share_out(seats: list[int], event: dict) -> dict[int, str]:
 
 def told(agents: dict[int, str], seat: int, no_religion=()) -> str:
     """Who else of ours plays, as the engine of `seat` hears it: `tourist,jack:me,holy`.
-    One without a victory of its own takes a race few others play for (src/strategies.rs,
-    `sit_at`). CivvisSoloEmbedded.lua tells the built-in engine the same."""
+    One without a victory of its own leaves Religion to another that plays for it
+    (src/strategies.rs, `sit_at`). CivvisSoloEmbedded.lua tells the built-in engine the same."""
     return ",".join(name + (":no-prophet" if other in no_religion else "") + (":me" if other == seat else "")
                     for other, name in sorted(agents.items()))
 

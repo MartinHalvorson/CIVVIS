@@ -62,9 +62,9 @@
 //! Beside a person the other computer seats leave Religion to the one dealt it,
 //! and it stays (`one_faith_at_the_table.rs`).
 //!
-//! The **Workshop's rivals** are told who else of theirs is at the table, and
-//! those without an assigned victory take a race few others play for
-//! (`a_race_each.rs`).
+//! The **Workshop's rivals** are told who else of theirs is at the table. Those
+//! without an assigned victory leave Religion to one that plays for it, and it
+//! is the only one to found a religion (`a_race_each.rs`).
 //!
 //! A seat leaves the Religion it opened on once a rival it has met holds to a
 //! faith of its own ([`AdvancedAi::leave_a_contested_religion`]). So does a

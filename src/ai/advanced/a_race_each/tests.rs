@@ -36,31 +36,36 @@ fn race(g: &Game, table: &str) -> Option<VictoryTarget> {
 }
 
 #[test]
-fn an_adaptive_seat_takes_the_race_fewest_play_for() {
-    let g = board(1);
+fn an_adaptive_seat_leaves_religion_to_a_seat_that_plays_for_it() {
     for (table, expected) in [
-        ("tourist,holy,jack:me,swing,siege", Science),
-        ("moonshot,holy,jack:me,swing,siege", Culture),
+        // The Workshop's usual table: a second seat on Culture.
+        ("tourist,holy,jack:me,swing,siege", Culture),
+        ("moonshot,swing,forward:me,holy", Culture),
         // Religion is what a single seat opens on here, and nobody has it.
         ("moonshot,swing,jack:me,tourist,siege", Religion),
-        // A seat that can recruit no Prophet leaves it alone. With the others
-        // taken a second one hurts Science least.
-        ("moonshot,swing,jack:me:no-prophet,tourist,siege", Science),
-        ("moonshot,holy,jack:me,tourist,swing", Science),
-        // Better a second one there than the first on Diplomacy, not a third.
-        ("moonshot,holy,jack:me,tourist,siege", Science),
-        ("moonshot,moonshot,holy,jack:me,tourist", Diplomacy),
-        ("moonshot,swing,forward:me,holy", Culture),
+        ("moonshot,swing,jack:me:no-prophet,tourist,siege", Culture),
+        // Two on Culture are enough, and three on Science are better than
+        // one on Diplomacy.
+        ("tourist,holy,jack:me,tourist,swing", Science),
+        ("tourist,holy,moonshot,moonshot,jack:me,tourist", Science),
     ] {
-        assert_eq!(race(&g, table), Some(expected), "{table}");
+        assert_eq!(race(&board(1), table), Some(expected), "{table}");
+        // With six civilizations on level terms a single seat opens on Culture.
+        let level = lobby(6, "prince", 1);
+        let expected = if expected == Religion {
+            Culture
+        } else {
+            expected
+        };
+        assert_eq!(race(&level, table), Some(expected), "{table}, Prince");
     }
 }
 
 #[test]
 fn several_adaptive_seats_share_out_the_races() {
     for (difficulty, dealt) in [
-        ("deity", [Religion, Science, Culture, Science, Diplomacy]),
-        ("prince", [Culture, Science, Religion, Science, Diplomacy]),
+        ("deity", [Religion, Culture, Culture, Science, Science]),
+        ("prince", [Culture, Culture, Religion, Science, Science]),
     ] {
         let g = lobby(6, difficulty, 1);
         let races = (0..5).map(|me| {
@@ -100,29 +105,34 @@ fn an_assigned_victory_stays_and_a_late_choice_stays_open() {
     assert_eq!(race(&g, "foundry:me,tourist,holy,swing"), None);
     // It counts for no race until it has named one.
     let table = "foundry,foundry,tourist,holy,jack:me";
-    assert_eq!(race(&g, table), Some(Science));
+    assert_eq!(race(&g, table), Some(Culture));
 }
 
 #[test]
 fn nobody_plays_for_a_closed_race() {
     let mut g = board(1);
     g.victory_conditions.science = false;
-    assert_eq!(race(&g, "tourist,holy,jack:me,siege"), Some(Diplomacy));
-    // A seat whose own victory is closed takes one like the others.
-    assert_eq!(race(&g, "moonshot,tourist,holy,jack:me"), Some(Culture));
+    assert_eq!(race(&g, "tourist,holy,jack:me,siege"), Some(Culture));
+    // A seat whose own victory is closed takes one like the others, here the
+    // second place on Culture.
+    let table = "moonshot,tourist,holy,jack:me";
+    assert_eq!(race(&g, table), Some(Diplomacy));
+    // With no place left anywhere it plays for the first race that is open.
+    g.victory_conditions.diplomatic = false;
+    assert_eq!(race(&g, table), Some(Religion));
+    g.victory_conditions.religious = false;
+    assert_eq!(race(&g, table), Some(Culture));
     // With all four closed there is nothing to share out: it opens as it does
     // among strangers.
     g.victory_conditions.culture = false;
-    g.victory_conditions.religious = false;
-    g.victory_conditions.diplomatic = false;
-    assert_eq!(race(&g, "tourist,holy,jack:me,siege"), Some(Score));
+    assert_eq!(race(&g, table), Some(Score));
 }
 
 #[test]
 fn the_deal_is_the_same_after_a_load() {
     let table = "tourist,holy,jack:me,swing,siege";
     for turn in [1, 25, 26, 120, 240] {
-        assert_eq!(race(&board(turn), table), Some(Science), "turn {turn}");
+        assert_eq!(race(&board(turn), table), Some(Culture), "turn {turn}");
     }
     // Without a table nobody can say what it played for.
     let (mut ai, _) = planner_named("jack").unwrap();
