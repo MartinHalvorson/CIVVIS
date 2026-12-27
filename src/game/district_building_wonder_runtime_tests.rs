@@ -1757,7 +1757,7 @@ fn concert_promotions_apply_gold_loyalty_religion_and_nearby_tourism() {
     assert!(host_tourism > 0.0);
     assert_eq!(
         game.players[0].targeted_tourism[&nearby_rival],
-        host_tourism * 0.5
+        (host_tourism * 0.5).floor()
     );
     assert_eq!(game.players[0].gold, gold + host_tourism * 0.25);
     assert_eq!(game.cities[&host_city].loyalty, 60.0);
