@@ -8956,6 +8956,11 @@ pub struct AdvancedAi {
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     settler_turns_home_at_once: bool,
     // ---- append: t-z ------------------------------------------------
+    /// `traders-bootstrap-young-cities`: price Food+Production trade routes
+    /// higher out of safe young frontier cities and relocate idle Traders from
+    /// mature cities to bootstrap them across all lanes. See
+    /// `advanced/traders_bootstrap_young_cities.rs`. Opt-in.
+    traders_bootstrap_young_cities: bool,
     /// A Builder prices a unique improvement at what its plot will pay
     /// (`Game::unique_improvement_clauses`). On in every current controller and
     /// off in the frozen anchor, like `BasicAi::adjacent_camp_clear`.
@@ -10738,6 +10743,9 @@ mod stacked_soldiers_step_apart;
 /// `statue-claim-counts-to-twenty`: see
 /// `advanced/statue_claim_counts_to_twenty.rs`.
 mod statue_claim_counts_to_twenty;
+/// `traders-bootstrap-young-cities`: see
+/// `advanced/traders_bootstrap_young_cities.rs`.
+mod traders_bootstrap_young_cities;
 /// `statue-road-takes-celestial-navigation`: see
 /// `advanced/statue_road_takes_celestial_navigation.rs`.
 mod statue_road_takes_celestial_navigation;
@@ -11869,6 +11877,7 @@ impl AdvancedAi {
             science_gold_buys_the_library: false,
             stalled_expansion_hands_over_the_lane: false,
             // ---- append: t-z ----------------------------------------
+            traders_bootstrap_young_cities: false,
             trader_braves_the_far_raid: false,
             wounded_ship_sails_on: false,
             unfriendly_soldiers_make_a_neighbour: false,

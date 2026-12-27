@@ -103,7 +103,7 @@ impl AdvancedAi {
         if let Some(item) = self.city_building_key_wonder(g, pid, city) {
             return self.route_turns_saved_premium(g, pid, city, &item, yields, KEY_WONDER_HORIZON);
         }
-        0.0
+        self.young_city_trade_bootstrap_premium(g, pid, origin, yields)
     }
 
     /// Route value for each standard turn a route's Production takes off
@@ -237,14 +237,18 @@ impl AdvancedAi {
         {
             return None;
         }
-        g.player_city_ids(pid)
+        let space_or_wonder = g
+            .player_city_ids(pid)
             .into_iter()
-            .find(|cid| *cid != from && self.city_calls_production_trader(g, pid, *cid))?;
-        let here = self
-            .best_trade_route_destination(g, pid, from, strategy)
-            .map_or(f64::NEG_INFINITY, |(value, _)| value);
-        self.production_city_calls_the_trader(g, pid, from, here, strategy)
-            .filter(|city| g.can_transfer_trader(pid, uid, *city))
+            .find(|cid| *cid != from && self.city_calls_production_trader(g, pid, *cid))
+            .and_then(|_| {
+                let here = self
+                    .best_trade_route_destination(g, pid, from, strategy)
+                    .map_or(f64::NEG_INFINITY, |(value, _)| value);
+                self.production_city_calls_the_trader(g, pid, from, here, strategy)
+                    .filter(|city| g.can_transfer_trader(pid, uid, *city))
+            });
+        space_or_wonder.or_else(|| self.trader_transfers_to_young_city(g, pid, uid, from, strategy))
     }
 
     /// Live-host origin relocation for an idle Trader standing outside a safe
@@ -293,7 +297,9 @@ impl AdvancedAi {
                 current_target,
                 strategy,
             );
-            return self.production_city_calls_the_trader(g, pid, current, here, strategy);
+            return self
+                .production_city_calls_the_trader(g, pid, current, here, strategy)
+                .or_else(|| self.young_city_calls_the_trader(g, pid, current, here, strategy));
         }
         if !self.trade_production_to_launch
             || !g.victory_conditions.science

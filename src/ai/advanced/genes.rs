@@ -5453,6 +5453,10 @@ pub const GENES: &[Gene] = &[
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "settler-turns-home-at-once", field: "settler_turns_home_at_once", kind: Kind::OptIn, enable: AdvancedAi::enable_settler_turns_home_at_once, disable: AdvancedAi::disable_settler_turns_home_at_once },
     // ---- append: t-z ------------------------------------------------
+    // `traders-bootstrap-young-cities`: internal/allied Food+Production route
+    // bootstrap and idle Trader relocation into safe young frontier cities;
+    // see `advanced/traders_bootstrap_young_cities.rs`.
+    Gene { tag: "traders-bootstrap-young-cities", field: "traders_bootstrap_young_cities", kind: Kind::OptIn, enable: AdvancedAi::enable_traders_bootstrap_young_cities, disable: AdvancedAi::disable_traders_bootstrap_young_cities },
     // `trader-braves-the-far-raid`: live T11 Deity 2026-12-05/06 held a route
     // slot empty with no Trader a median 26 turns before the first route; on
     // 11 of 19 replayed boards the home ring's barbarian alarm (a Scout, a
