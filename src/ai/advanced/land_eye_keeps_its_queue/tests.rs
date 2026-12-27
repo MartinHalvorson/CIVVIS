@@ -163,6 +163,26 @@ fn a_standing_scout_the_opening_and_a_charted_walk_need_no_claim() {
 }
 
 #[test]
+fn the_same_fog_beside_several_paths_and_cities_counts_once() {
+    let (mut g, ours) = board();
+    for tile in g.map.tiles.keys().copied().collect::<Vec<_>>() {
+        g.players[0].explored.insert(tile);
+    }
+    let unseen = at(6, 10);
+    g.players[0].explored.remove(&unseen);
+    let fog = |g: &Game| AdvancedAi::land_fog_within_a_walk(g, 0, LAND_EYE_MIN_FOG);
+    assert_eq!(fog(&g), 1);
+    g.map.tiles.get_mut(&unseen).unwrap().terrain = name!("unknown");
+    assert_eq!(fog(&g), 1);
+    g.map.tiles.get_mut(&unseen).unwrap().terrain = name!("coast");
+    assert_eq!(fog(&g), 0);
+    // A partially observed board can still have a city on unseen ground.
+    let city = g.cities[&ours[0]].pos;
+    g.players[0].explored.remove(&city);
+    assert_eq!(fog(&g), 1);
+}
+
+#[test]
 fn fog_behind_a_shut_border_or_across_water_is_no_frontier() {
     let (mut g, _) = board();
     for tile in g.map.tiles.keys().copied().collect::<Vec<_>>() {

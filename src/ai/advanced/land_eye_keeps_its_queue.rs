@@ -55,7 +55,6 @@
 //! Journal: "to give the empire a land eye". Counter: `land_eye_claims`.
 
 use super::*;
-use crate::fast_map::FastSet;
 use std::collections::VecDeque;
 
 /// The longest a replacement eye may take and still keep or take a queue, in
@@ -126,51 +125,55 @@ impl AdvancedAi {
     fn land_fog_within_a_walk(g: &Game, pid: usize, enough: usize) -> usize {
         let explored = &g.players[pid].explored;
         let owner = |cid: u32| g.cities.get(&cid).map(|city| city.owner);
-        let walkable = |pos: Pos| {
-            explored.contains(&pos)
-                && g.map.get(pos).is_some_and(|tile| {
-                    !g.rules.is_unknown(tile)
-                        && g.rules.is_passable(tile)
-                        && !g.rules.is_water(tile)
-                        && tile.owner_city.and_then(owner).is_none_or(|held| {
-                            held == pid || g.is_at_war(pid, held) || g.has_open_borders(pid, held)
-                        })
-                })
-                && !g.closed_borders.contains(&pos)
-                && g.city_at(pos)
-                    .and_then(owner)
-                    .is_none_or(|held| held == pid)
-        };
-        // Fog a land unit could stand on, as far as the seat can tell: the
-        // live board reads unseen ground as unknown terrain.
-        let fog = |pos: Pos| {
-            !explored.contains(&pos)
-                && g.map.get(pos).is_some_and(|tile| {
-                    g.rules.is_unknown(tile)
-                        || (g.rules.is_passable(tile) && !g.rules.is_water(tile))
-                })
-        };
-        let mut seen = FastSet::<Pos>::default();
-        let mut frontier = FastSet::<Pos>::default();
+        // Which neighbor led here changes neither the ground nor its borders.
+        // Mark even blocked tiles on first sight, and count each fog tile once.
+        let tiles = g.map.tiles.values().as_slice();
+        let mut seen = vec![false; tiles.len()];
+        let mut frontier = 0;
         let mut queue: VecDeque<Pos> = g
             .player_city_ids(pid)
             .into_iter()
             .map(|cid| g.cities[&cid].pos)
             .collect();
-        seen.extend(queue.iter().copied());
+        for &pos in &queue {
+            if let Some(index) = g.map.tiles.index_of(pos) {
+                seen[index] = explored.contains(&pos);
+            }
+        }
         while let Some(at) = queue.pop_front() {
             for next in g.nbrs(at) {
-                if fog(next) {
-                    frontier.insert(next);
-                    if frontier.len() >= enough {
-                        return frontier.len();
+                let Some(index) = g.map.tiles.index_of(next) else {
+                    continue;
+                };
+                if std::mem::replace(&mut seen[index], true) {
+                    continue;
+                }
+                let tile = &tiles[index];
+                let unknown = g.rules.is_unknown(tile);
+                if !unknown && (!g.rules.is_passable(tile) || g.rules.is_water(tile)) {
+                    continue;
+                }
+                if !explored.contains(&next) {
+                    // The live board can leave unseen terrain unknown. A
+                    // Scout can reveal it without assuming a way across it.
+                    frontier += 1;
+                    if frontier >= enough {
+                        return frontier;
                     }
-                } else if walkable(next) && seen.insert(next) {
+                } else if !unknown
+                    && tile.owner_city.and_then(owner).is_none_or(|held| {
+                        held == pid || g.is_at_war(pid, held) || g.has_open_borders(pid, held)
+                    })
+                    && !g.closed_borders.contains(&next)
+                    && g.city_at(next)
+                        .and_then(owner)
+                        .is_none_or(|held| held == pid)
+                {
                     queue.push_back(next);
                 }
             }
         }
-        frontier.len()
+        frontier
     }
 
     /// Whether `head` is Holy Site work a faith claim keeps. For a Religion
