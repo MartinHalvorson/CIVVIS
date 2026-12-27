@@ -598,6 +598,8 @@ impl AdvancedAi {
         /// `advanced/holdable_land_outwaits_the_queue.rs`.
         holdable_land_outwaits_the_queue => enable_holdable_land_outwaits_the_queue, disable_holdable_land_outwaits_the_queue;
         // ---- append: l-o --------------------------------------------
+        /// Opt-in gene `loyalty-governors-save-rebellious-frontier-cities`; see `advanced/loyalty_governors_save_rebellious_frontier_cities.rs`.
+        loyalty_governors_save_rebellious_frontier_cities => enable_loyalty_governors_save_rebellious_frontier_cities, disable_loyalty_governors_save_rebellious_frontier_cities;
         /// Opt-in gene `obsolete-army-holds-its-upgrade-gold`: hold back
         /// discretionary Gold purchases while a standing land combat unit has
         /// a legal, resource-ready upgrade within four turns of income; see

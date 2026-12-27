@@ -1065,6 +1065,7 @@ impl AdvancedAi {
                 }
             }
         }
+        self.stabilize_rebellious_cities_with_governors(g, pid, plan);
     }
 }
 
