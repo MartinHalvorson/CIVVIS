@@ -113,7 +113,7 @@ impl AdvancedAi {
             })
             .collect();
         // Wounded units promote first (receiving +50 HP heal); deterministic tiebreak by uid.
-        candidates.sort_by_key(|&(hp, uid)| (hp, uid));
+        crate::shared_sort::SharedSort::sort_by_shared(&mut candidates, |a, b| a.cmp(b));
 
         for (_, uid) in candidates {
             let offered = g.available_promotions(uid);
