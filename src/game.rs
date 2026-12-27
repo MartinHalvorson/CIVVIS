@@ -9354,8 +9354,17 @@ pub struct Player {
     /// Congress and mod-defined systems use this for Civ VI's
     /// `ATTACH_MODIFIER_TO_PLAYERTYPE`; the IDs resolve through
     /// `rules.modifiers` and survive save/load.
+    ///
+    /// Interned names, in the order of their text: a name is written and read
+    /// as its text and sorts by it, so a save and the order the bundles are
+    /// summed in are what a set of strings gave. What differs is the lookup.
+    /// Every question about a seat's bundles finds each in `rules.modifiers`,
+    /// and by text that hashed and compared the name each time: with the
+    /// five rivals of a `--rival-mod` field carrying bundles it was a fifth of
+    /// a whole Deity game's processor time (`docs/SIMULATOR_PERFORMANCE.md`,
+    /// 2026-12-26). By interned name it is one read of an array.
     #[serde(default)]
-    pub attached_modifiers: CowSet<String>,
+    pub attached_modifiers: CowSet<Name>,
     #[serde(default)]
     pub influence: f64,
     #[serde(default)]

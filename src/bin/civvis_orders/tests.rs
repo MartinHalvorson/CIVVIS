@@ -925,16 +925,98 @@ fn a_deal_is_dropped_beside_a_war_or_peace_with_the_same_rival() {
         order("buy", 3, "LUXURY_ANY"),
         order("peace", 3, "MAKE_PEACE"),
     ];
-    assert_eq!(drop_deals_beside_war_or_peace(&mut orders), 2);
+    assert_eq!(
+        drop_deals_beside_war_or_peace(&mut orders, &StateSnapshot::default()),
+        2
+    );
     let left: Vec<(&str, i64)> = orders
         .iter()
         .map(|order| (order.kind, order.subject.unwrap()))
         .collect();
     assert_eq!(left, vec![("war", 1), ("sell", 2), ("peace", 3)]);
     let mut quiet = vec![order("sell", 2, "FAVOR=20")];
-    assert_eq!(drop_deals_beside_war_or_peace(&mut quiet), 0);
+    assert_eq!(
+        drop_deals_beside_war_or_peace(&mut quiet, &StateSnapshot::default()),
+        0
+    );
     assert_eq!(quiet.len(), 1);
 }
+
+#[test]
+fn own_price_proposals_yield_only_to_their_rivals_war_or_peace() {
+    // single-20261225T001615Z-p3, turn 53. The next frame verified
+    // the declaration and refused the open borders offered beside it.
+    let offer = "PROPOSE;give=OPEN_BORDERS@30;get=OPEN_BORDERS@30";
+    let row = |kind, subject, verb: &str| Order {
+        kind,
+        subject: Some(subject),
+        verb: Some(verb.to_owned()),
+        pos: None,
+    };
+    let mut orders = vec![
+        row("deal", 2, offer),
+        row("war", 2, "DECLARE"),
+        row("deal", 1, offer),
+        row("peace", 0, "MAKE_PEACE"),
+        row("deal", 0, "PROPOSE;give=RESOURCE_HORSES=10;get=GOLD=40"),
+    ];
+    assert_eq!(
+        drop_deals_beside_war_or_peace(&mut orders, &StateSnapshot::default()),
+        2
+    );
+    assert_eq!(
+        orders
+            .iter()
+            .map(|o| (o.kind, o.subject))
+            .collect::<Vec<_>>(),
+        [("war", Some(2)), ("deal", Some(1)), ("peace", Some(0))]
+    );
+}
+
+#[test]
+fn declaring_holds_only_positive_replies_to_a_matching_solo_peer_offer() {
+    // single-20261225T185725Z-p4, turn 93. The same batch declared
+    // on seat 1 and countered that seat's offer for Marble.
+    let counter = "COUNTER;give=GOLD=83@30;get=RESOURCE_MARBLE=1@30,GOLD=39@30";
+    let id = 738729272;
+    let check = |computer, from_kind: &str, target, reply_id, kind, verb: &str| {
+        let mut state = StateSnapshot::default();
+        state.seat.computer = computer;
+        state.deals = Some(serde_json::json!({"v":1, "incoming":[{
+            "from":1, "from_kind":from_kind, "id":id
+        }]}));
+        let mut orders = vec![
+            Order {
+                kind,
+                subject: Some(target),
+                verb: None,
+                pos: None,
+            },
+            Order {
+                kind: "deal",
+                subject: Some(target),
+                verb: Some(verb.to_owned()),
+                pos: Some((reply_id, 0)),
+            },
+        ];
+        let dropped = drop_deals_beside_war_or_peace(&mut orders, &state);
+        assert_eq!(orders[0].kind, kind);
+        dropped
+    };
+    for verb in ["ACCEPT", counter] {
+        assert_eq!(check(true, "civvis", 1, id, "war", verb), 1);
+        assert_eq!(check(true, "civvis", 1, id, "peace", verb), 0);
+        assert_eq!(check(true, "civvis", 1, id + 1, "war", verb), 0);
+        assert_eq!(check(true, "civvis", 3, id, "war", verb), 0);
+        assert_eq!(check(false, "civvis", 1, id, "war", verb), 0);
+        assert_eq!(check(true, "person", 1, id, "war", verb), 0);
+        assert_eq!(check(true, "ai", 1, id, "war", verb), 0);
+    }
+    for verb in ["REJECT", "WITHDRAW"] {
+        assert_eq!(check(true, "civvis", 1, id, "war", verb), 0);
+    }
+}
+
 use civvis::mirror::{
     Plot, Snapshot, StateActivationPlot, StateCity, StateDistrict, StateEmergency,
     StateEmergencyOurs, StateEmergencyScore, StateGovernor, StateGreatPerson, StateGreatWork,

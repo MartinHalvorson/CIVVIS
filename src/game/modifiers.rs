@@ -133,7 +133,7 @@ impl Game {
             .get(pid)
             .into_iter()
             .flat_map(|player| player.attached_modifiers.iter())
-            .filter_map(|name| self.rules.modifiers.get(name))
+            .filter_map(|&name| self.rules.modifiers.get_interned(name))
     }
 
     /// Whether a bundle this seat carries names `effect`, whatever the bundle
@@ -344,8 +344,8 @@ impl Game {
         let context = self.unit_modifier_context(unit);
         civ_mods
             .iter()
-            .chain(player.attached_modifiers.iter())
             .filter_map(|modifier| self.rules.modifiers.get(modifier))
+            .chain(self.attachments(unit.owner))
             .filter(|modifier| modifier.collection == ModifierCollection::PlayerUnits)
             .filter(|modifier| modifier.requirements.matches(&context))
             .filter_map(|modifier| modifier.effects.get(effect))
@@ -469,7 +469,7 @@ impl Game {
         if player
             .attached_modifiers
             .iter()
-            .any(|name| bundle_matches(name))
+            .any(|name| bundle_matches(name.as_str()))
         {
             return true;
         }
@@ -598,7 +598,8 @@ impl Game {
             .players
             .get_mut(pid)
             .ok_or_else(|| format!("unknown player {pid}"))?;
-        let inserted = player.attached_modifiers.insert(modifier.to_string());
+        // The table holds the name, so this finds it and interns nothing new.
+        let inserted = player.attached_modifiers.insert(Name::new(modifier));
         if inserted {
             self.vision.borrow_mut().clear_unit_union(pid);
             if let Some(slot) = self.vision_frames.unit_stamps.borrow_mut().as_mut() {
@@ -612,10 +613,15 @@ impl Game {
 
     /// Remove one named runtime attachment from one player.
     pub fn detach_modifier_from_player(&mut self, pid: usize, modifier: &str) -> bool {
-        let removed = self
-            .players
-            .get_mut(pid)
-            .is_some_and(|player| player.attached_modifiers.remove(modifier));
+        // Found among the seat's own, so a name nobody attached is not interned.
+        let removed = self.players.get_mut(pid).is_some_and(|player| {
+            let held = player
+                .attached_modifiers
+                .iter()
+                .copied()
+                .find(|name| name.as_str() == modifier);
+            held.is_some_and(|name| player.attached_modifiers.remove(&name))
+        });
         if removed {
             self.vision.borrow_mut().clear_unit_union(pid);
             if let Some(slot) = self.vision_frames.unit_stamps.borrow_mut().as_mut() {

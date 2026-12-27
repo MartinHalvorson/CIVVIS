@@ -6435,11 +6435,11 @@ def check_moneyball(bar: Bar, address: str) -> None:
     lit = [seen["heads"][2 + at] for at, (_, top) in enumerate(score[1:]) if top]
     assert lit == [letters["stock"]], (lit, score)
     # Where each column's game ends: the game's last turn.
-    assert all(end.startswith("turn 60") for end in seen["ends"][1:]), seen["ends"]
+    assert all(end.startswith("Nobody wins, turn 60") for end in seen["ends"][1:]), seen["ends"]
     # How long the game will go, and how many picks that is.
     assert "around turn 60" in seen["estimate"] and "about 6 more picks from now" in seen["estimate"], seen
     # What to do, for whoever has not picked twice yet.
-    assert seen["how"].startswith("Each column is an AI player strategy, its name hidden, and shows your empire after it has played your next 10 turns.") and seen["how"].endswith("Letters joined by = came out the same."), seen
+    assert seen["how"].startswith("Each column is an AI player strategy, its name hidden, and shows your empire after it has played your next 10 turns.") and seen["how"].endswith("Letters joined by = come out the same after those turns."), seen
     # A row sorts the columns by it, the most first; again, back.
     drawn = seen["heads"][2:]
     bar.ev("document.querySelector('#mb-table [data-mb-sort=\"score\"]').click(), true")
@@ -6461,7 +6461,7 @@ def check_moneyball(bar: Bar, address: str) -> None:
     after = bar.ev(board)
     assert bar.ev("document.getElementById('autoplaystrategy').value") == "stock"
     stock = bar.ev("debugSearchAgent('stock')")
-    assert after["history"] == [f"Turns {turn}–{turn + 9}: {letters['stock']}, {stock}"], after
+    assert after["history"] == [f"Turns {turn}–{turn + 9}: {letters['stock']}, played by {stock}"], after
     # The seat is played by the picks alone: the left panel's Auto-play is put away.
     assert bar.ev("getComputedStyle(document.getElementById('humanfooter') || document.body).display") == "none"
     assert "about 5 more picks from now" in after["estimate"] and after["how"], after
@@ -6472,7 +6472,7 @@ def check_moneyball(bar: Bar, address: str) -> None:
     bar.ev(f"document.querySelector('#mb-table [data-mb-pick=\"{same[0]}\"]').click(), true")
     bar.until(f"state.turn === {turn + 20} && moneyball.dealt && moneyball.dealt.turn === {turn + 20} && {played_out}",
               "the merged column played ten turns and the board was dealt again")
-    assert bar.ev(board)["history"][1] == f"Turns {turn + 10}–{turn + 19}: {same}, {bar.ev(f'debugSearchAgent({first!r})')}"
+    assert bar.ev(board)["history"][1] == f"Turns {turn + 10}–{turn + 19}: {same}, played by {bar.ev(f'debugSearchAgent({first!r})')}"
     assert bar.ev("document.getElementById('autoplaystrategy').value") == first
     # Turns a pick, and the stats shown, are the person's to choose.
     bar.ev("(() => { const turns = document.getElementById('mb-turns'); turns.value = '20'; turns.dispatchEvent(new Event('change')); return true; })()")
