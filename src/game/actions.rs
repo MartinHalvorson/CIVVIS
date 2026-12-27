@@ -2941,6 +2941,15 @@ impl Game {
         {
             return None;
         }
+        // Respect host-refused REPAIR on this plot (e.g., an active drought
+        // omitted from the live plot export) before planning spends the turn.
+        if self
+            .blocked_improvements
+            .get(&position)
+            .is_some_and(|refused| refused.contains(&crate::name!("repair")))
+        {
+            return None;
+        }
         self.cities.get(&tile.owner_city?).map(|city| city.owner)
     }
 

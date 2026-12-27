@@ -79,6 +79,34 @@ fn refused_harvest_cannot_spend_the_builders_turn_in_speculation() {
 }
 
 #[test]
+fn refused_repair_blocks_only_the_refused_plot() {
+    let (mut game, builder, site, other) = fixture();
+    for pos in [site, other] {
+        let tile = game.map.tiles.get_mut(&pos).unwrap();
+        tile.feature = None;
+        tile.resource = None;
+        tile.improvement = Some(crate::name!("farm"));
+        tile.pillaged = true;
+    }
+    assert_eq!(game.repairable_improvement_owner(site), Some(0));
+    assert_eq!(game.repairable_improvement_owner(other), Some(0));
+
+    std::sync::Arc::make_mut(&mut game.blocked_improvements)
+        .entry(site)
+        .or_default()
+        .insert(crate::name!("repair"));
+    let before = (game.units[&builder].moves_left, game.log.len());
+
+    assert_eq!(game.repairable_improvement_owner(site), None);
+    assert_eq!(game.repairable_improvement_owner(other), Some(0));
+    assert!(game
+        .apply(0, &Action::RepairImprovement { unit: builder })
+        .is_err());
+    assert_eq!((game.units[&builder].moves_left, game.log.len()), before);
+    assert!(game.map.tiles[&site].pillaged);
+}
+
+#[test]
 fn site_refusals_cover_clearing_and_releasing_them_restores_it() {
     let (mut game, builder, site, _) = fixture();
     std::sync::Arc::make_mut(&mut game.blocked_improvement_sites).insert(site);

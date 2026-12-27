@@ -52,3 +52,51 @@ fn the_mask_restores_existing_exclusions_after_a_builders_last_charge() {
     assert!(!g.units.contains_key(&builder));
     assert_eq!(g.blocked_improvements, original);
 }
+
+#[test]
+fn a_refused_repair_sends_this_builder_to_other_work_without_freezing() {
+    let (mut g, mut ai, builder, start, other_tile) = fixture(VictoryTarget::Domination);
+    {
+        let tile = g.map.tiles.get_mut(&start).unwrap();
+        tile.hills = false;
+        tile.improvement = Some(crate::name!("farm"));
+        tile.pillaged = true;
+    }
+    {
+        let tile = g.map.tiles.get_mut(&other_tile).unwrap();
+        tile.feature = None;
+        tile.hills = true;
+    }
+    let mut control = g.clone();
+    assert!(ai
+        .clone()
+        .advanced_builder_step(&mut control, 0, builder, GrandStrategy::Expansion));
+    assert!(
+        !control.map.tiles[&start].pillaged,
+        "unblocked Builder repairs the pillaged Farm under it"
+    );
+    assert_eq!(control.units[&builder].pos, start);
+
+    let original = Arc::clone(&g.blocked_improvements);
+    ai.set_refused_builder_operations(BTreeMap::from([(
+        builder,
+        BTreeMap::from([(Some(start), BTreeSet::from([crate::name!("repair")]))]),
+    )]));
+    assert!(ai.advanced_builder_step(&mut g, 0, builder, GrandStrategy::Expansion));
+    assert!(
+        g.map.tiles[&start].pillaged,
+        "refused repair is skipped before planning spends the Builder's turn"
+    );
+    assert_ne!(
+        g.units[&builder].pos, start,
+        "the Builder moves off the refused plot for other work instead of freezing"
+    );
+    assert_eq!(g.blocked_improvements, original);
+
+    let other_builder = g.spawn_test_unit("builder", 0, start);
+    assert!(ai.advanced_builder_step(&mut g, 0, other_builder, GrandStrategy::Expansion));
+    assert!(
+        !g.map.tiles[&start].pillaged,
+        "another Builder can still repair the plot"
+    );
+}
