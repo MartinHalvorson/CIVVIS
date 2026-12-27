@@ -428,6 +428,7 @@ fn plaza_district_does_not_thrash_with_claimed_campus_buildings() {
         building: crate::name!("library"),
     };
     let (mut g, city) = capital_without_a_plaza(library.clone(), true);
+    g.players[0].techs.insert(crate::name!("writing"));
     g.cities
         .get_mut(&city)
         .unwrap()
