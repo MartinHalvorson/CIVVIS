@@ -137,7 +137,7 @@ impl AdvancedAi {
                     list.push((turns, production, cid, item));
                 }
             }
-            list.sort_by(|(a_t, a_p, a_c, _), (b_t, b_p, b_c, _)| {
+            list.sort_by_shared(|(a_t, a_p, a_c, _), (b_t, b_p, b_c, _)| {
                 a_t.total_cmp(b_t)
                     .then_with(|| b_p.total_cmp(a_p))
                     .then_with(|| a_c.cmp(b_c))
