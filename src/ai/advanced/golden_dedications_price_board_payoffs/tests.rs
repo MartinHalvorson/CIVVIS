@@ -29,6 +29,7 @@ fn golden_age_non_religious_seat_skips_alphabetical_exodus_for_monumentality_or_
         .map(|u| u.pos)
         .expect("settler");
     let _cid = g.found_city_for(0, settler, None);
+    g.world_era = 1;
     g.players[0].civ = "Rome".to_string();
     g.players[0].age = "golden".to_string();
     g.players[0].dedication_choices = 1;
@@ -60,6 +61,7 @@ fn golden_age_non_religious_seat_skips_alphabetical_exodus_for_monumentality_or_
 #[test]
 fn heartbeat_of_steam_outranks_to_arms_for_peaceful_high_adjacency_campuses() {
     let mut g = Game::new_full(2, 24, 16, 7202, 200, 4, false);
+    g.world_era = 4;
     let settler = g
         .units
         .values()
