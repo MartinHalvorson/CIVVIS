@@ -45,7 +45,7 @@ fn diplomacy_seat_pays_mine_eureka_premium_and_claims_second_workshop_while_froz
         t.improvement = Some(name!("mine"));
     }
     g.players[0].techs.insert(name!("mining"));
-    let _builder = g.spawn_unit(0, "builder", (7, 8));
+    let _builder = g.spawn_unit("builder", 0, (7, 8));
     g.board_written();
 
     let mut ai = AdvancedAi::targeting(VictoryTarget::Diplomacy);

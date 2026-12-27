@@ -160,8 +160,8 @@ impl AdvancedAi {
         match head {
             Item::Wonder { .. }
             | Item::Project { .. }
-            | Item::RepairDistrict { .. }
-            | Item::RepairBuilding { .. } => false,
+            | Item::Repair { .. }
+            | Item::Formation { .. } => false,
             Item::Unit { unit } => {
                 !matches!(
                     unit.as_str(),
