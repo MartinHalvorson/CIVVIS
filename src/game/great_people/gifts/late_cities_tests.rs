@@ -130,8 +130,8 @@ fn what_a_city_missed_survives_a_save() {
     assert_eq!(back.cities[&late].keepsakes.missed, missed);
 }
 
-/// Seven cities of the logged games were founded after the Campus where Hypatia was used
-/// had been pillaged, and none ever had her Science. 84 others all did.
+/// In the logged games 37 cities were founded after the Campus where Hypatia or Newton was
+/// used had been pillaged. None ever had the Science the other later cities have.
 #[test]
 fn a_pillaged_district_ends_the_gift_for_cities_founded_later() {
     for (person, counter, district) in [
