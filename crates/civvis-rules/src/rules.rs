@@ -648,6 +648,10 @@ pub struct ImprovementSpec {
     pub hills_or_feature: bool,
     #[serde(default)]
     pub requires_flat: bool,
+    /// Those of `terrain` whose Hills are not in `Improvement_ValidTerrains`, for an
+    /// improvement that may stand on the Hills of another.
+    #[serde(default)]
+    pub flat_terrain: Vec<Name>,
     /// Resource classes at least one adjacent plot must carry. Firaxis's
     /// `RequiresAdjacentBonusOrLuxury` uses both classes for the Mekewap.
     #[serde(default)]
@@ -3557,6 +3561,24 @@ impl DisasterDamage {
         chance * (least + most) / 2.0
     }
 
+    /// The same rows with every chance half, but the one on a coastal lowland.
+    fn halved(self) -> DisasterDamage {
+        let wound = |[own, least, most]: [f64; 3]| [half_a_chance(own), least, most];
+        DisasterDamage {
+            improvement_destroyed: half_a_chance(self.improvement_destroyed),
+            improvement_pillaged: half_a_chance(self.improvement_pillaged),
+            district_pillaged: half_a_chance(self.district_pillaged),
+            building_pillaged: half_a_chance(self.building_pillaged),
+            coastal_lowland_pillaged: self.coastal_lowland_pillaged,
+            civilian_killed: half_a_chance(self.civilian_killed),
+            citizen_killed: half_a_chance(self.citizen_killed),
+            city_garrison: wound(self.city_garrison),
+            city_walls: wound(self.city_walls),
+            land_units: wound(self.land_units),
+            naval_units: wound(self.naval_units),
+        }
+    }
+
     /// The same rows on the outer ring of the worst eruptions, each with
     /// `ExtraRangePercentage` in place of its own chance.
     pub fn on_the_outer_ring(self, chance: f64) -> DisasterDamage {
@@ -3576,6 +3598,11 @@ impl DisasterDamage {
             naval_units: wound(self.naval_units),
         }
     }
+}
+
+/// Half a chance the way the game halves it: in whole percents, rounded down.
+fn half_a_chance(chance: f64) -> f64 {
+    f64::from((chance * 100.0).round() as i32 / 2) / 100.0
 }
 
 /// What an eruption does at a volcano that is a Natural Wonder, by severity from
@@ -3745,6 +3772,25 @@ impl DisasterSpec {
     /// See the field of this name.
     pub fn outer_ring(&self, severity: u8) -> f64 {
         Self::tier(&self.outer_ring, severity)
+    }
+
+    /// A storm's rows on its last turn, when every chance is half.
+    pub fn on_a_storms_last_turn(&self) -> DisasterSpec {
+        let mut spec = self.clone();
+        for rows in &mut spec.damage {
+            *rows = rows.halved();
+        }
+        for chances in [
+            &mut spec.fertility_chance,
+            &mut spec.fertility_production_chance,
+            &mut spec.fertility_science_chance,
+            &mut spec.fertility_culture_chance,
+        ] {
+            for chance in chances {
+                *chance = half_a_chance(*chance);
+            }
+        }
+        spec
     }
 
     /// An eruption's rows at the volcano `feature`: its own where it has them.

@@ -4096,7 +4096,32 @@ The engine before this change measures **15,694 decisions /
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
 
-## v155 (2026-12-26) — a road is the one of fewest turns
+## v155 (2026-12-26) — repairs cost what was paid, and an Ancient Road does not bridge a river
+
+A pillaged building keeps three quarters of its Production towards the repair, one lost to a nuclear
+strike none, a pillaged district is repaired at the price it was placed at, and a step along an
+Ancient Road pays for the river it crosses. The rules are in `FIDELITY.md`.
+
+The engine before this change measures **17,518 decisions /
+`0xf51f_8e1a_e8a7_a0be`**. The corrected engine measures **17,525 decisions /
+`0xd7c5_71c2_2faa_951b`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v156 (2026-12-26) — camps, volcanoes, storms and antiquity sites follow the shipped library
+
+A Barbarian camp rises where nobody at all is looking, volcanoes wake sooner while the world is
+short of them, a storm strikes half as often on its last turn, and Antiquity Sites and Shipwrecks
+lie where the library puts them, each at its own civic. A visitor listed them (#10766). The rules
+are in `FIDELITY.md`.
+
+The engine before this change measures **17,525 decisions /
+`0xd7c5_71c2_2faa_951b`**. The corrected engine measures **16,687 decisions /
+`0xce24_e101_7c56_1862`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v157 (2026-12-26) — a road is the one of fewest turns
 
 A planned road was the one of fewest tiles, and the common march took the neighbour nearest its
 goal in a straight line. Now both take the road that arrives in the fewest turns, priced as the
@@ -4105,8 +4130,8 @@ its road and keeps its errand; that used to read as "no way there", and it was s
 Searches for the nearest of many places, dry roads and roads that avoid danger still count
 tiles. The numbers are in `FIDELITY.md`, "The road of fewest turns".
 
-The engine before this change measures **17,518 decisions /
-`0xf51f_8e1a_e8a7_a0be`**. The corrected engine measures **15,985 decisions /
-`0x8a4e_2470_3329_9e4e`**. The legacy
+The engine before this change measures **16,687 decisions /
+`0xce24_e101_7c56_1862`**. The corrected engine measures **15,852 decisions /
+`0xa612_981d_774d_2cba`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.

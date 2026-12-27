@@ -465,15 +465,14 @@ pub struct Snapshot {
     pub turn: u32,
     pub width: i32,
     pub height: i32,
-    revealed: plot_index::PlotIndex,
-    /// The turn and frame each plot's record was written. `revealed` accumulates and
-    /// never forgets, so a plot last exported forty turns ago still sits in it
-    /// looking exactly like one exported this turn — fine for terrain, which
-    /// does not change, and wrong for anything read as the host's CURRENT
-    /// answer. [`apply_observed_plot_yields`] uses this to refuse a stale
-    /// reading rather than pay a tile what it paid before the sweep that
+    /// Every plot ever exported, with the turn and frame its record was written.
+    /// This accumulates and never forgets, so a plot last exported forty turns ago
+    /// still sits in it looking exactly like one exported this turn — fine for
+    /// terrain, which does not change, and wrong for anything read as the host's
+    /// CURRENT answer. [`apply_observed_plot_yields`] uses the turn to refuse a
+    /// stale reading rather than pay a tile what it paid before the sweep that
     /// dropped it.
-    stamped: BTreeMap<(i32, i32), (u32, u32)>,
+    revealed: plot_index::PlotIndex,
     settlement_loyalty: Option<settlement_loyalty::Observation>,
     band_concerts: Vec<band_concert_history::Played>,
 }
@@ -516,8 +515,9 @@ impl Snapshot {
         self.width = self.width.max(chunk.width);
         self.height = self.height.max(chunk.height);
         for plot in &chunk.plots {
-            self.revealed.insert((plot.x, plot.y), plot.clone());
-            self.stamped.insert((plot.x, plot.y), (chunk.turn, frame));
+            let written = (chunk.turn, frame);
+            self.revealed
+                .insert((plot.x, plot.y), plot.clone(), written);
         }
     }
 
@@ -526,9 +526,9 @@ impl Snapshot {
     /// sweep was missed by it — a truncated chunk, a dropped line — and what it
     /// says about the host right now is a guess.
     pub fn is_current(&self, pos: (i32, i32)) -> bool {
-        self.stamped
-            .get(&pos)
-            .is_some_and(|&(turn, _)| turn >= self.turn)
+        self.revealed
+            .known(&pos)
+            .is_some_and(|known| known.written().0 >= self.turn)
     }
 
     pub fn plot(&self, pos: (i32, i32)) -> Option<&Plot> {
@@ -538,48 +538,45 @@ impl Snapshot {
     /// A plot observation new enough to be evidence for an intervening order.
     /// Unlike `plot`, a cached observation from an earlier turn is not proof.
     pub fn plot_observed_since(&self, pos: (i32, i32), turn: u32) -> Option<&Plot> {
-        self.stamped
-            .get(&pos)
-            .filter(|&&(observed, _)| observed >= turn)
-            .and_then(|_| self.plot(pos))
+        self.revealed
+            .known(&pos)
+            .filter(|known| known.written().0 >= turn)
+            .map(plot_index::Known::plot)
     }
 
     /// Only a later board of this same turn can witness a change before
     /// rollover. An unstamped opening sweep always has frame zero.
     pub fn plot_later_in_turn(&self, pos: (i32, i32), turn: u32, frame: u32) -> Option<&Plot> {
-        let &(observed, board) = self.stamped.get(&pos)?;
-        if observed == turn && board > frame {
-            self.plot(pos)
-        } else {
-            None
-        }
+        self.revealed
+            .known(&pos)
+            .filter(|known| known.written().0 == turn && known.written().1 > frame)
+            .map(plot_index::Known::plot)
     }
 
     /// Record a finished improvement (an `improved` event) on an already revealed
     /// plot. Returns false when the plot is not revealed; the event says nothing
     /// about terrain, so it cannot reveal one.
     pub fn set_improvement(&mut self, pos: (i32, i32), im: &str) -> bool {
-        match self.revealed.get_mut(&pos) {
-            Some(plot) => {
-                if plot.im.as_deref() != Some(im) {
-                    plot.io = None;
-                    // This completion rewrites the type, without a matching
-                    // observation of that improvement's pillage state.
-                    if let Some(stamp) = self.stamped.get_mut(&pos) {
-                        stamp.1 = 0;
-                    }
-                }
-                plot.im = Some(im.to_string());
-                // ⚠ AND THE PLOT'S YIELD READING GOES WITH IT. The tuple was
-                // measured before this improvement existed; keeping it would
-                // make the host-to-model correction below cancel the very Farm
-                // that was just finished, because the model has it and the
-                // reading does not. The next sweep brings a matching pair.
-                plot.yl = None;
-                true
-            }
-            None => false,
+        let Some(plot) = self.revealed.get_mut(&pos) else {
+            return false;
+        };
+        let new = plot.im.as_deref() != Some(im);
+        if new {
+            plot.io = None;
         }
+        plot.im = Some(im.to_string());
+        // ⚠ AND THE PLOT'S YIELD READING GOES WITH IT. The tuple was
+        // measured before this improvement existed; keeping it would
+        // make the host-to-model correction below cancel the very Farm
+        // that was just finished, because the model has it and the
+        // reading does not. The next sweep brings a matching pair.
+        plot.yl = None;
+        // This completion rewrites the type, without a matching
+        // observation of that improvement's pillage state.
+        if let Some(written) = self.revealed.written_mut(&pos).filter(|_| new) {
+            written.1 = 0;
+        }
+        true
     }
 
     /// Every plot this seat has revealed, in offset coordinates.
@@ -993,6 +990,8 @@ struct EventsRead {
     deaths: host_deaths::Kept,
     people: Option<great_people_used::Kept>,
     climate: climate_history::Kept,
+    prizes: Option<competition_prizes::Kept>,
+    dedications: dedication_history::Kept,
     /// The tile reader must validate the selected state even though it only
     /// needs its frame stamp. Hand that decoded board to the state reader
     /// only if it independently read the same bytes and asked for the same
@@ -1018,6 +1017,27 @@ impl EventsRead {
             || hints
                 .iter()
                 .any(|&(start, end)| wanted.iter().any(|want| &raw[start..end] == want))
+    }
+
+    /// The lines of the kept text that contain `needle`.
+    fn lines_with(&mut self, needle: &str) -> std::rc::Rc<Vec<(usize, usize)>> {
+        let raw = self.text.as_str();
+        let found = self
+            .hits
+            .entry(needle.to_string())
+            .or_insert_with(|| NeedleHits {
+                scanned: 0,
+                lines: std::rc::Rc::new(Vec::new()),
+            });
+        if found.scanned < raw.len() {
+            let lines = std::rc::Rc::make_mut(&mut found.lines);
+            #[cfg(target_arch = "wasm32")]
+            let scanned = self.recent.hits(raw, found.scanned, needle, lines);
+            #[cfg(not(target_arch = "wasm32"))]
+            let scanned = line_hits(raw, found.scanned, needle, lines);
+            found.scanned = scanned;
+        }
+        found.lines.clone()
     }
 
     fn is_current_text(&self, raw: &str) -> bool {
@@ -1076,12 +1096,19 @@ pub fn append_embedded_events(path: &std::path::Path, lines: &str, reset: bool) 
                 deaths: Default::default(),
                 people: None,
                 climate: Default::default(),
+                prizes: None,
+                dedications: Default::default(),
                 requested_state: None,
             });
         }
         let read = slot.as_mut().unwrap();
         let text = std::rc::Rc::make_mut(&mut read.text);
         let from = text.len();
+        // Settled turns leave the log, so it soon stops growing. Doubling it
+        // would hold twice the room, and the game never gives memory back.
+        if text.capacity() - from <= lines.len() {
+            text.reserve_exact(lines.len() + (256 << 10));
+        }
         text.push_str(lines);
         if !lines.is_empty() && !lines.ends_with('\n') {
             text.push('\n');
@@ -1093,11 +1120,12 @@ pub fn append_embedded_events(path: &std::path::Path, lines: &str, reset: bool) 
 }
 
 fn read_events_uncaptured(path: &std::path::Path) -> std::io::Result<std::rc::Rc<String>> {
-    #[cfg(target_arch = "wasm32")]
+    // The planner inside the game has no file. Its log is what it was sent.
+    #[cfg(any(target_arch = "wasm32", test))]
     if let Some(text) = EVENTS_READ.with(|cell| {
         cell.borrow()
             .as_ref()
-            .filter(|read| read.path == path)
+            .filter(|read| read.path == path && (cfg!(target_arch = "wasm32") || !path.exists()))
             .map(|read| read.text.clone())
     }) {
         return Ok(text);
@@ -1194,6 +1222,8 @@ fn read_events_uncaptured(path: &std::path::Path) -> std::io::Result<std::rc::Rc
             deaths: Default::default(),
             people: None,
             climate: Default::default(),
+            prizes: None,
+            dedications: Default::default(),
             requested_state: None,
         })
     });
@@ -1242,26 +1272,8 @@ fn line_ranges_containing_rc(raw: &str, needle: &str) -> std::rc::Rc<Vec<(usize,
     EVENTS_READ
         .with(|cell| {
             let mut slot = cell.borrow_mut();
-            let read = slot.as_mut()?;
-            if !std::ptr::eq(read.text.as_ptr(), raw.as_ptr()) || read.text.len() != raw.len() {
-                return None;
-            }
-            let found = read
-                .hits
-                .entry(needle.to_string())
-                .or_insert_with(|| NeedleHits {
-                    scanned: 0,
-                    lines: std::rc::Rc::new(Vec::new()),
-                });
-            if found.scanned < raw.len() {
-                let lines = std::rc::Rc::make_mut(&mut found.lines);
-                #[cfg(target_arch = "wasm32")]
-                let scanned = read.recent.hits(raw, found.scanned, needle, lines);
-                #[cfg(not(target_arch = "wasm32"))]
-                let scanned = line_hits(raw, found.scanned, needle, lines);
-                found.scanned = scanned;
-            }
-            Some(found.lines.clone())
+            let read = slot.as_mut().filter(|read| read.is_current_text(raw))?;
+            Some(read.lines_with(needle))
         })
         .unwrap_or_else(|| {
             let mut lines = Vec::new();
@@ -3529,7 +3541,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "unit_maintenance_total", "building_maintenance_total", "district_maintenance_total",
         "faith", "faith_per_turn",
         "faith_sources", "science",
-        "culture", "public_stats", "score", "dvp", "favor", "congress_dvp",
+        "culture", "public_stats", "score", "dvp", "favor", "request_aid_cost", "congress_dvp",
         "spy_capacity", "spies_travelling", "spies_captured",
         // Consumed since the stockpile import (`seat.strategic_resources`) and
         // absent here until 2026-08-26, so every live state record filed a
@@ -4292,20 +4304,28 @@ fn civvis_node_name<T>(
     // `government_plaza` and nothing else; if two entries shared the stem this refuses
     // rather than picking one, because a confident wrong translation is what this
     // whole file exists to prevent. The boundary check stops `dam` matching `damascus`.
-    let mut matches = table
-        .keys()
-        .filter(|known| {
-            known
-                .as_str()
-                .strip_prefix(base.as_str())
-                .is_some_and(|rest| rest.starts_with('_'))
-        })
-        .map(|known| known.as_str().to_string());
+    let mut stem = base;
+    stem.push('_');
+    let mut matches = table.keys_beginning(&stem);
     let only = matches.next()?;
-    if matches.next().is_some() {
-        return None;
+    matches.next().is_none().then(|| only.to_string())
+}
+
+/// [`civvis_node_name`] for a name out of a list of all that a city can make. It
+/// says of what kind it is, and no table holds the name of another kind.
+fn named_as<T>(
+    table: &crate::specmap::SpecMap<T>,
+    civ6: &str,
+    prefix: &'static str,
+) -> Option<String> {
+    let other_kind = ["UNIT_", "BUILDING_", "DISTRICT_", "PROJECT_"]
+        .iter()
+        .any(|kind| *kind != prefix && civ6.starts_with(kind));
+    if other_kind {
+        None
+    } else {
+        civvis_node_name(table, civ6, prefix)
     }
-    Some(only)
 }
 
 /// What a reconstruction produced, including what it could NOT translate.
@@ -5392,6 +5412,13 @@ fn host_menus_from(
 ) -> HostMenus {
     let reading = |value: f64| (value.is_finite() && value >= 0.0).then_some(value);
     let mut out = HostMenus::default();
+    // Every city is offered much the same, so a row is translated once.
+    let mut keys = crate::fast_map::FastMap::<(&str, Option<u8>), Option<String>>::default();
+    let mut key_of = |row, formation| {
+        keys.entry((row, formation))
+            .or_insert_with(|| host_production_key(rules, row, formation))
+            .clone()
+    };
     for (cid, civ6_id) in city_ids {
         let Some(city) = cities.iter().find(|city| city.id == *civ6_id) else {
             continue;
@@ -5405,7 +5432,7 @@ fn host_menus_from(
             let mut plots: BTreeMap<crate::name::Name, BTreeSet<crate::Pos>> = BTreeMap::new();
             let mut saved = BTreeMap::new();
             for row in menu {
-                let Some(key) = host_production_key(rules, &row.t, row.f) else {
+                let Some(key) = key_of(&row.t, row.f) else {
                     continue;
                 };
                 // Saved work on a paused unit, building or project. A district's
@@ -5480,7 +5507,7 @@ fn host_menus_from(
             let translated: BTreeMap<String, crate::game::HostPurchaseEntry> = menu
                 .iter()
                 .filter_map(|row| {
-                    host_production_key(rules, &row.t, None).map(|key| {
+                    key_of(&row.t, None).map(|key| {
                         (
                             key,
                             crate::game::HostPurchaseEntry {
@@ -6731,17 +6758,17 @@ fn civvis_production_item(
     if civ6.is_empty() {
         return None;
     }
-    if let Some(name) = civvis_node_name(&rules.units, civ6, "UNIT_") {
+    if let Some(name) = named_as(&rules.units, civ6, "UNIT_") {
         return Some(crate::game::Item::Unit {
             unit: crate::name::Name::new(&name),
         });
     }
-    if let Some(name) = civvis_node_name(&rules.buildings, civ6, "BUILDING_") {
+    if let Some(name) = named_as(&rules.buildings, civ6, "BUILDING_") {
         return Some(crate::game::Item::Building {
             building: crate::name::Name::new(&name),
         });
     }
-    if let Some(name) = civvis_node_name(&rules.wonders, civ6, "BUILDING_") {
+    if let Some(name) = named_as(&rules.wonders, civ6, "BUILDING_") {
         return Some(crate::game::Item::Wonder {
             wonder: crate::name::Name::new(&name),
             pos: centre.unwrap_or((0, 0)),
@@ -6773,7 +6800,7 @@ fn civvis_production_item(
     if let Some(name) = project_alias
         .filter(|name| rules.projects.contains_key(name))
         .map(str::to_string)
-        .or_else(|| civvis_node_name(&rules.projects, civ6, "PROJECT_"))
+        .or_else(|| named_as(&rules.projects, civ6, "PROJECT_"))
     {
         return Some(crate::game::Item::Project {
             project: crate::name::Name::new(&name),
@@ -6793,7 +6820,7 @@ fn civvis_production_item(
     // Nothing is invented here: Civilization VI assigns the plot when the district
     // is placed, and the export now carries it. Still None when the plot is absent,
     // because refusing to guess was never the wrong half.
-    if let Some(name) = civvis_node_name(&rules.districts, civ6, "DISTRICT_") {
+    if let Some(name) = named_as(&rules.districts, civ6, "DISTRICT_") {
         let plot = districts
             .iter()
             .find(|d| d.kind.eq_ignore_ascii_case(civ6))
@@ -8080,9 +8107,34 @@ fn step_host_competitions(ctx: &mut HostStepCtx<'_>) {
     apply_host_competitions(ctx.game, ctx.state);
 }
 
+/// The only Special Session a live seat can ask for is its own disaster aid.
+/// The host accepts a player and a discussion type. It supplies no request
+/// number or city. Keep this local id separate from simulated emergencies.
+pub const HOST_AID_REQUEST: u32 = u32::MAX;
+
 fn step_diplomatic_favor(ctx: &mut HostStepCtx<'_>) {
+    let pending = &mut ctx.game.pending_emergencies;
+    pending.retain(|p| p.id != HOST_AID_REQUEST);
     if let Some(favor) = ctx.state.favor.filter(|favor| favor.is_finite()) {
         ctx.game.players[0].diplomatic_favor = favor;
+        if ctx.state.frame == 0
+            && ctx.state.request_aid_cost == Some(crate::game::SPECIAL_SESSION_FAVOR)
+        {
+            // Let requests_open_to and the strategy decide if we can pay.
+            // Never carry an old menu onto a new board or a combat replan.
+            pending.push(crate::game::EmergencyProposal {
+                id: HOST_AID_REQUEST,
+                kind: "send_aid".into(),
+                target: 0,
+                city: 0,
+                original_owner: 0,
+                eligible: BTreeSet::new(),
+                requested: ctx.state.turn,
+                religion: None,
+                called_by: None,
+                taken_from: None,
+            });
+        }
     }
 }
 
@@ -11001,6 +11053,9 @@ mod tests;
 
 #[cfg(test)]
 mod transient_refusal_tests;
+
+#[cfg(test)]
+mod node_names_tests;
 
 #[cfg(test)]
 mod host_fact_tests;

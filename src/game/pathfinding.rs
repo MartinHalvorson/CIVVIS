@@ -320,7 +320,7 @@ fn extract_traversable_from_bits(
 
 const ROUTE_CITY_MASK_WORDS: usize = 8;
 const ROUTE_CITY_MASK_LIMIT: usize = ROUTE_CITY_MASK_WORDS * 64;
-const BOARD_OWNER_CITY_CACHE_CAP: usize = 16;
+const BOARD_OWNER_CITY_CACHE_CAP: usize = super::vision_memo::BOARDS_KEPT;
 const OWNER_CITY_GEN_FAST_SLOTS: usize = 16;
 
 static NEXT_OWNER_CITY_GEN: AtomicU64 = AtomicU64::new(1);
@@ -703,7 +703,7 @@ impl BoardZonesCache {
     }
 }
 
-const BOARD_ZONES_CACHE_CAP: usize = 16;
+const BOARD_ZONES_CACHE_CAP: usize = super::vision_memo::BOARDS_KEPT;
 
 #[cfg(not(test))]
 #[derive(Clone, Copy)]
@@ -2501,10 +2501,8 @@ impl Game {
                             let cur_min_rem = (rem - cur_min_exit).max(0.0);
                             let source = position(cur_tile);
                             let source_is_water = tables.is_water(cur_tile);
-                            let cur_river_check = cur_tile.river_edges != [false; 6]
-                                && !source_is_water
-                                && terms.amphibious <= 0.0
-                                && !terms.ignores_river_movement_cost;
+                            let cur_river_check =
+                                cur_tile.river_edges != [false; 6] && !source_is_water;
                             let cur_is_ggb = cur_tile.wonder == Some(tables.golden_gate_bridge);
                             let cur_dest_only =
                                 dest_only_without_cliff && cur_tile.cliff_edges == [false; 6];
@@ -2771,10 +2769,8 @@ impl Game {
                         let cur_min_rem = (rem - cur_min_exit).max(0.0);
                         let source = position(cur_tile);
                         let source_is_water = tables.is_water(cur_tile);
-                        let cur_river_check = cur_tile.river_edges != [false; 6]
-                            && !source_is_water
-                            && terms.amphibious <= 0.0
-                            && !terms.ignores_river_movement_cost;
+                        let cur_river_check =
+                            cur_tile.river_edges != [false; 6] && !source_is_water;
                         let cur_is_ggb = cur_tile.wonder == Some(tables.golden_gate_bridge);
                         let cur_dest_only =
                             dest_only_without_cliff && cur_tile.cliff_edges == [false; 6];
@@ -3027,10 +3023,7 @@ impl Game {
                 let source = position(cur_tile);
                 let source_is_water = tables.is_water(cur_tile);
                 let cur_road = cur_tile.road;
-                let cur_river_check = cur_tile.river_edges != [false; 6]
-                    && !source_is_water
-                    && terms.amphibious <= 0.0
-                    && !terms.ignores_river_movement_cost;
+                let cur_river_check = cur_tile.river_edges != [false; 6] && !source_is_water;
                 let cur_is_ggb = cur_tile.wonder == Some(tables.golden_gate_bridge);
                 let cur_dest_only = dest_only_without_cliff && cur_tile.cliff_edges == [false; 6];
                 let mut cur_embark_fac: Option<bool> = None;
@@ -5742,10 +5735,7 @@ impl Game {
             let source = position(cur_tile);
             let source_is_water = tables.is_water(cur_tile);
             let cur_road = cur_tile.road;
-            let cur_river_check = cur_tile.river_edges != [false; 6]
-                && !source_is_water
-                && terms.amphibious <= 0.0
-                && !terms.ignores_river_movement_cost;
+            let cur_river_check = cur_tile.river_edges != [false; 6] && !source_is_water;
             let cur_is_ggb = cur_tile.wonder == Some(tables.golden_gate_bridge);
             let mut cur_embark_fac: Option<bool> = None;
             let fresh = cur_index == start_index && rem >= max_moves;

@@ -349,7 +349,12 @@ impl Game {
     pub(super) fn unit_max_attacks(&self, uid: u32) -> i32 {
         self.units
             .get(&uid)
-            .map(|unit| 1 + self.promotion_effect(unit, crate::name!("extra_attacks")) as i32)
+            .map(|unit| {
+                let more = crate::name!("extra_attacks");
+                // The Warak'aq is born with it: `ABILITY_EXPERT_MARKSMAN`.
+                let born = self.rules.units[unit.kind].effects.get_name(more);
+                1 + (born.unwrap_or(0.0) + self.promotion_effect(unit, more)) as i32
+            })
             .unwrap_or(1)
     }
 
@@ -1371,7 +1376,11 @@ impl Game {
                     mark_attack_word(words, min_word, max_word, index);
                     continue;
                 }
-                if fast_road_land && tile.road > 0 {
+                // An Ancient Road is no road over a river.
+                if fast_road_land
+                    && tile.road > 0
+                    && (origin.river_edges == [false; 6] || cur_road.min(tile.road) >= 2)
+                {
                     let route: f64 = match cur_road.min(tile.road) {
                         5 => 0.25,
                         4 => 0.5,
@@ -1385,7 +1394,7 @@ impl Game {
                 }
                 let step = melee_step.get_or_insert_with(|| self.step_on_tile(unit));
                 let source = *source_opt.get_or_insert_with(|| {
-                    cur_river_check = !no_river_penalty && !source_is_water;
+                    cur_river_check = origin.river_edges != [false; 6] && !source_is_water;
                     cur_is_ggb = origin.wonder == Some(tables.golden_gate_bridge);
                     step(origin)
                 });

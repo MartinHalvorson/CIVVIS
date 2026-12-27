@@ -907,7 +907,7 @@ class Drawn(unittest.TestCase):
             self.opened(width)
             self.assertEqual(self.read("document.getElementById('int-genes-say').textContent"),
                              "2 rules clearly add wins and 1 clearly costs them. The other 200 are too near zero to tell, one by one, "
-                             "from rules that do nothing. Each is known to about ±0.39 points.")
+                             "from rules that do nothing. Half of the rules are known to ±0.39 points or better.")
             drawn = json.loads(self.read("""JSON.stringify((() => {
                 const root = document.querySelector("#int-genes-plot svg"), box = root.getBoundingClientRect();
                 const of = (node) => { const r = node.getBoundingClientRect(); return [r.left - box.left, r.top - box.top, r.right - box.left, r.bottom - box.top]; };

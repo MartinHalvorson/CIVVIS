@@ -123,7 +123,8 @@ order, and read the same report on the next games to confirm it.
 - Sharing a file with another PR is normal and is not a violation. You must
   coordinate only when you rewrite the same *lines* as another open PR: agree in
   the older PR, then add its number to `Coordinated with:`. Collisions are
-  reported as notices on drafts and only block once a PR is marked ready. See
+  reported as notices on drafts and only block once a PR is marked ready. A
+  draft titled `Experiment` is never merged and collides with nobody. See
   [docs/collaboration-policy.md](docs/collaboration-policy.md).
 - If work moves to another computer or agent, record an explicit handoff in the
   draft PR, push the current commit, and stop the old writer before the new one
@@ -264,6 +265,19 @@ green; something simply asserts a fact that nothing verifies.
   `python3 tools/compare_games.py OLD NEW`: both play the same random games to
   the end, and every row and reason must be the same. Name a reason the changed
   code gives with `--reach`, or a game that never got there passes for proof.
+  A change that adds a rule, off by default, is compared the same way: the
+  tool sees that NEW carries a rule OLD does not, plays every game on a fixed
+  list and leaves the rule's name and count out of what it compares.
+- **A new rule is pushed with its record that it fires.** The gate runs
+  `python3 tools/gene_fires.py --max 0`, which is red for a rule in the
+  registry that no screen has shown to change a game, whatever else the push
+  holds, and the gate's other jobs compile and test all the same. In six hours
+  of 2026-12-26 that check failed 47 of the 80 red gate runs; in 43 runs its
+  job was the only red one, and those took 18.5 of the gate's 106.8
+  runner-hours while jobs waited nine minutes for a runner. The record needs
+  the local build the rule's own test needs: make it
+  (`docs/GENE_SCREEN.md`, "And since 2026-08-23 a gate says so") before the
+  first push that has the rule in the registry.
 - **A change to the live decider that should not change play is replayed.**
   Build `civvis_orders` before and after it and run
   `python3 tools/compare_deciders.py OLD NEW`, then again with

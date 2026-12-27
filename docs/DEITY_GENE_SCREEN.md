@@ -31,7 +31,7 @@ definitions and flags.
 | Profile | Board & Opponents | Key `gene_screen` Flags | Primary Graded Metrics |
 |---|---|---|---|
 | `rhai-5-live` | Deity 6P Continents (74×46, 9 CS, Online, 120 turns) vs 5 RHAI v5.222 live-combat chairs | `--difficulty deity --rivals firaxis-faithful --handicap rivals --rival-chairs 5 --rival-host-tactics --rival-mod rhai-5-live --rival-war-pace 560 --rival-luxury-sales 60 --rival-live-yields --rival-peace-rate 65 --turns 120 --trace` | `alive_t80_pp`, `alive_t100_pp`, `cities_lost_100`, `score_ratio`, `win_pp` |
-| `rhai-5-live-whole` | The same board and rivals over whole games (250 turns, every victory open) | the flags of `rhai-5-live` with `--rival-victory-pace 620 --rival-statue 100:89-116 --assigned-lanes-stay --turns 250 --trace` | `win_pp`, `alive_t100_pp`, `cities_lost_100`, `score_ratio` |
+| `rhai-5-live-whole` | The same board and rivals over whole games (250 turns, every victory open) | the flags of `rhai-5-live` with `--rival-victory-pace 700 --rival-statue 100:89-116 --assigned-lanes-stay --turns 250 --trace` | `win_pp`, `alive_t100_pp`, `cities_lost_100`, `score_ratio` |
 | `rhai-5-live-science` | The same whole games with the Diplomatic victory off and our seat aiming for Science on Emperor's bonuses | the flags of `rhai-5-live-whole` without `--rival-statue` and `--assigned-lanes-stay`, with `--victories science,culture,religious,domination,score --target-mix science --seat-cheat-level 2` | `win_pp`, `turn_margin`, `score_ratio`, `alive_t100_pp` |
 | `deity-no-diplo-religion` | Deity 6P Continents (74×46, 9 CS, Online, 250 turns), Diplomatic & Religious closed, vs 5 calibrated Firaxis chairs | `--difficulty deity --rivals firaxis-faithful --handicap rivals --rival-chairs 5 --rival-rung -2 --rival-pace --rival-live-yields --rival-space-floor 57 --rival-victory-pace 700 --rival-lanes science:100 --rival-host-tactics --rival-war-pace 100 --victories domination,science,culture,score --target-mix science,culture,domination,civvis --turns 250 --trace` | `win_pp`, `turn_margin`, `score_ratio`, `cities_taken`, `t100_production` |
 | `deity-duel-domination` | Deity 2P Pangaea Duel (44×26, 3 CS, Online, 250 turns, Domination/Score) vs 1 handicapped RHAI v5 chair | `--difficulty deity --players 2 --width 44 --height 26 --city-states 3 --map pangaea --rivals firaxis-faithful --handicap rivals --rival-chairs 1 --rival-pace --rival-mod rhai-5 --rival-host-tactics --rival-war-pace 1500 --victories domination,score --target-mix domination,civvis --turns 250 --trace` | `win_pp`, `cities_taken`, `kd_ratio`, `score_ratio` |
@@ -77,7 +77,8 @@ finish to that of 29 live Deity games RHAI v5 won by Science (2026-12-12 to 12-2
 mean turn 174, spread 15). On 2026-12-26 the chairs grew to the live city count
 (#10695, #10752) and the live wonder count (#10772) and launched sooner, at a
 mean turn 167 where the pass mark starts at 169, so the pace went from 480 to
-620 (#10786). Seats on the live rules, every victory open:
+620 (#10786) and, once both had been played on the same maps, to 700 (#10793).
+Seats on the live rules, every victory open:
 
 | Settings | Games | Our wins | Our Diplomatic wins, median | Rivals' Science wins, mean | Rivals win by |
 |---|---:|---:|---|---:|---|
@@ -95,7 +96,8 @@ mean turn 167 where the pass mark starts at 169, so the pace went from 480 to
 | **with them (#10695), the same build and maps** | **200** | **52%** | **turn 152** | **turn 169** | **Science 77, Diplomacy 15, Religion 2, Culture 1** |
 | **with the pace walking a short chair's Settlers too (#10752), the same maps** | **200** | **44%** | **turn 153** | **turn 169** | **Science 96, Diplomacy 12, Religion 3** |
 | with the rivals' wonder pace too (#10772), the same maps | 200 | 38% | turn 153 | turn 167 | Science 107, Diplomacy 14, Religion 2 |
-| **the same with `--rival-victory-pace 620` (the profile since #10786), the same maps** | **200** | **48%** | **turn 153** | **turn 171** | **Science 84, Diplomacy 15, Religion 4** |
+| the same with `--rival-victory-pace 620` (#10786), the same maps | 200 | 48% | turn 153 | turn 171 | Science 84, Diplomacy 15, Religion 4 |
+| **the same with `--rival-victory-pace 700` (the profile since #10793), the same maps** | **200** | **52%** | **turn 153** | **turn 173** | **Science 75, Diplomacy 16, Religion 4, Culture 1** |
 | live, Deity, 2026-12-24, Diplomatic on | 6 | 5 | turn 152 | | none |
 
 The pass marks were written before each simulated row from "pace 480, new maps" on was played:

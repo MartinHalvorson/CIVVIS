@@ -1659,7 +1659,7 @@
       reelBox.querySelector("[data-rank-note]").textContent = totals.games
         ? (totals.tournaments > 1 ? "All " + totals.tournaments + " tournaments: " : "") + plural(totals.games, "game", "games") + ", "
           + totals.wins + "–" + totals.losses + " (" + (100 * totals.wins / totals.games).toFixed(1) + "% won)."
-          + (data.benchmark ? " The benchmark’s games are counted apart." : "")
+          + (data.benchmark ? " The benchmark’s games and those against AI mods are counted apart." : "")
         : "";
       reelBox.hidden = false;
     }

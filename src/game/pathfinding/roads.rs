@@ -185,14 +185,20 @@ impl Game {
         let day = whole + 12;
         let tunnels = self.tunnels();
         // A trip through the mountains is one step however long it is, so where there are
-        // tunnels no distance says how many steps are left.
-        let furthest = if tunnels.is_some() { 1 } else { i32::MAX };
+        // tunnels the way to one and on from another may be shorter than the way across.
+        let goal = self.map.tiles.index_of(to);
         let per_tile = if self.road_level_for(unit.owner) >= 4 {
             PER_TILE_WITH_MODERN_ROADS
         } else {
             PER_TILE
         };
-        let ahead = |pos: Pos| (self.wdist(pos, to) - range).clamp(0, furthest) as u32 * per_tile;
+        let ahead = |index: usize| {
+            let across = (self.wdist(tiles[index].pos, to) - range).max(0);
+            let steps = tunnels.as_deref().map_or(across, |tunnels| {
+                across.min(goal.map_or(1, |goal| tunnels.fewest_steps(index, goal, range)))
+            });
+            steps as u32 * per_tile
+        };
         let city_slots = self.city_by_pos.slots().as_slice();
         let adjacent = self.map.cached_neighbor_indices();
 
@@ -205,7 +211,7 @@ impl Game {
             before: NONE,
             steps: 0,
         };
-        let kind = ahead(unit.pos) as usize;
+        let kind = ahead(start) as usize;
         roads.held = (kind, kind);
         roads.wait(kind, least, start as u32);
         while let Some((kind, spent, at)) = roads.next() {
@@ -221,10 +227,7 @@ impl Game {
             let left = (day - spent % day) % day;
             let night = spent + left;
             let whole = whole_on(position(from)).min(day - 1);
-            let river = from.river_edges != [false; 6]
-                && !tables.is_water(from)
-                && terms.amphibious <= 0.0
-                && !terms.ignores_river_movement_cost;
+            let river = from.river_edges != [false; 6] && !tables.is_water(from);
             let bridge = from.wonder == Some(tables.golden_gate_bridge);
             let mut facility = None;
             let beside = match adjacent {
@@ -313,7 +316,7 @@ impl Game {
                     before: at as u32,
                     steps,
                 };
-                let kind = after + ahead(tile.pos) - least;
+                let kind = after + ahead(index) - least;
                 roads.wait(kind as usize, after, index as u32);
             }
         }
