@@ -4227,3 +4227,16 @@ The engine before this change measures **16,171 decisions /
 `0xe430_7440_eb29_4129`**. The legacy planning
 configuration and the five anchor profiles are unchanged. This re-pin records a rules
 boundary and does not establish stronger play.
+
+## v165 (2026-12-27) — sea wonders keep well off the Ice, and starting units arm no city
+
+A sea wonder keeps one hex from Ice for every 256 tiles of the map, 24 at most, and a wonder
+that is a lake stands beside no other lake, so some seeds draw another map. The units a player
+or a city-state starts with, and prisoners, no longer count for the Strength of its cities.
+The rules are in `FIDELITY.md`.
+
+The engine before this change measures **16,322 decisions /
+`0xe430_7440_eb29_4129`**. The corrected engine measures **17,849 decisions /
+`0x1a1d_9a7b_536e_78fa`**. The legacy planning
+configuration and the five anchor profiles are unchanged. This re-pin records a rules
+boundary and does not establish stronger play.
