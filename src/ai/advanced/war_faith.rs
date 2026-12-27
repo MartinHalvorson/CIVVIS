@@ -40,13 +40,15 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> bool {
-        self.war_faith_buys_the_army
-            && self.conquest_or_duel_tally_seat(g, pid)
-            && matches!(
-                plan.strategy,
-                GrandStrategy::Conquest | GrandStrategy::Recovery
-            )
-            && g.at_war_with_a_major(pid)
+        let active = self.war_faith_buys_the_army || self.military_faith_defends_every_lane;
+        let lane_ok =
+            self.conquest_or_duel_tally_seat(g, pid) || self.military_faith_defends_every_lane;
+        let posture_ok = matches!(
+            plan.strategy,
+            GrandStrategy::Conquest | GrandStrategy::Recovery
+        ) || (self.military_faith_defends_every_lane
+            && plan.threatened_city.is_some());
+        active && lane_ok && posture_ok && g.at_war_with_a_major(pid)
     }
 
     /// The Faith a war purchase leaves in the bank: the inquisition's reserve

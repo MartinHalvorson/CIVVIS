@@ -7517,6 +7517,11 @@ pub struct AdvancedAi {
     /// sight could take next turn, unless it founds there at once. See
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     near_home_walk_keeps_out_of_reach: bool,
+    /// Opt-in gene `military-faith-defends-every-lane`: opens
+    /// `war-faith-buys-the-army` (Grand Master's Chapel / Lahore Nihangs) to
+    /// every victory lane at war with a major during Conquest, Recovery, or
+    /// while a city is threatened. See `advanced/war_faith.rs`. Off by default.
+    military_faith_defends_every_lane: bool,
     // ---- append: p-r ------------------------------------------------
     /// Read free policy offers again after the cities pick their builds.
     /// See `advanced/queue_production_cards.rs`. Opt-in.
@@ -11889,6 +11894,7 @@ impl AdvancedAi {
             opening_ranged_support: false,
             own_price_answers_the_deal: false,
             own_price_proposes_the_deal: false,
+            military_faith_defends_every_lane: false,
             // ---- append: p-r ----------------------------------------
             racer_names_the_likely_winner: false,
             racer_spends_its_idle_favor: false,

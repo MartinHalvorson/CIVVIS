@@ -4777,6 +4777,11 @@ pub const GENES: &[Gene] = &[
     // take next turn, unless it founds there at once. Opt-in; see
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "near-home-walk-keeps-out-of-reach", field: "near_home_walk_keeps_out_of_reach", kind: Kind::OptIn, enable: AdvancedAi::enable_near_home_walk_keeps_out_of_reach, disable: AdvancedAi::disable_near_home_walk_keeps_out_of_reach },
+    // `military-faith-defends-every-lane`: opens `war-faith-buys-the-army`
+    // (Grand Master's Chapel / Lahore Nihangs ahead of patronage and religious
+    // spending) to every victory lane at war with a major in Recovery,
+    // Conquest, or with a threatened city. Opt-in; see `advanced/war_faith.rs`.
+    Gene { tag: "military-faith-defends-every-lane", field: "military_faith_defends_every_lane", kind: Kind::OptIn, enable: AdvancedAi::enable_military_faith_defends_every_lane, disable: AdvancedAi::disable_military_faith_defends_every_lane },
     // ---- append: p-r ------------------------------------------------
     // Review free production cards after the cities set their queues.
     // See `advanced/queue_production_cards.rs`.

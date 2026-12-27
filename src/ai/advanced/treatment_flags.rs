@@ -794,6 +794,10 @@ impl AdvancedAi {
         /// near home keeps off the tiles a raider in sight could take next
         /// turn; see `advanced/settler_founds_close_to_home.rs`.
         near_home_walk_keeps_out_of_reach => enable_near_home_walk_keeps_out_of_reach, disable_near_home_walk_keeps_out_of_reach;
+        /// Opt-in gene `military-faith-defends-every-lane`: opens
+        /// `war-faith-buys-the-army` to every victory lane in wartime Recovery,
+        /// Conquest, or city threat; see `advanced/war_faith.rs`.
+        military_faith_defends_every_lane => enable_military_faith_defends_every_lane, disable_military_faith_defends_every_lane;
         // ---- append: p-r --------------------------------------------
         /// Opt-in gene `queue-production-cards`: use free policy changes to
         /// shorten Settler and land unit builds after the final queue choices.

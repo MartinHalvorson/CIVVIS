@@ -152,6 +152,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 |---|---|---|---:|
 | `culture-keeps-faith-for-bands-and-parks` | off (unmeasured) | Opt-in gene `culture-keeps-faith-for-bands-and-parks`: protects a Culture seat's Faith for Rock Bands and Naturalists and keeps post-Cold-War Tourism civics active through Recovery; see `advanced/religion_lane.rs` and `advanced/culture_strategy.rs`. | 1 \| 1 |
 | `every-plaza-seats-the-ministry` | off (unmeasured) | Opt-in gene `every-plaza-seats-the-ministry`: the Foreign Ministry is the second Plaza building on every lane while the Diplomatic victory is open. | 1 \| 1 |
+| `military-faith-defends-every-lane` | off (unmeasured) | Opt-in gene `military-faith-defends-every-lane`: opens `war-faith-buys-the-army` to every victory lane in wartime Recovery, Conquest, or city threat; see `advanced/war_faith.rs`. | 1 \| 1 |
 | `racer-wastes-no-late-ballot` | off (unmeasured) | Opt-in gene `racer-wastes-no-late-ballot`: near the Diplomatic Victory a racing seat votes against itself only from 19 points; see `CivvisRacerBraces` in `CivvisControlAgent.lua` and `advanced/diplomacy/live_world_leader.rs`. | 1 \| 1 |
 
 ## Removed from the code
