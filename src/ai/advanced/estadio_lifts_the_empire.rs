@@ -192,7 +192,7 @@ mod tests {
             .tiles
             .iter()
             .filter(|(_, t)| {
-                !g.is_water(t)
+                !g.rules.is_water(t)
                     && t.terrain != "mountain"
                     && t.feature.as_deref() != Some("ice")
                     && t.owner_city.is_none()
