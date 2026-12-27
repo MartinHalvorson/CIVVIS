@@ -3,11 +3,11 @@ use super::*;
 #[test]
 fn builders_price_improvement_housing_is_reversible_and_off_by_default() {
     let mut ai = AdvancedAi::new();
-    assert!(!ai.builders_price_improvement_housing_active());
+    assert!(!ai.builders_price_improvement_housing);
     ai.enable_builders_price_improvement_housing();
-    assert!(ai.builders_price_improvement_housing_active());
+    assert!(ai.builders_price_improvement_housing);
     ai.disable_builders_price_improvement_housing();
-    assert!(!ai.builders_price_improvement_housing_active());
+    assert!(!ai.builders_price_improvement_housing);
 }
 
 #[test]

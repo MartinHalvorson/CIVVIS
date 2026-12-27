@@ -24,13 +24,6 @@
 use super::*;
 
 impl AdvancedAi {
-    /// Whether `builders-price-improvement-housing` is active for this
-    /// controller.
-    #[inline]
-    pub(crate) fn builders_price_improvement_housing_active(&self) -> bool {
-        self.builders_price_improvement_housing
-    }
-
     /// Additive Housing-relief value for an improvement inside the `price`
     /// closure of `src/ai/advanced/builders.rs`. Applied identically to both
     /// standing and candidate improvements so an already-built Farm/Pasture
