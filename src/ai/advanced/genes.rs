@@ -4756,6 +4756,17 @@ pub const GENES: &[Gene] = &[
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "near-home-walk-keeps-out-of-reach", field: "near_home_walk_keeps_out_of_reach", kind: Kind::OptIn, enable: AdvancedAi::enable_near_home_walk_keeps_out_of_reach, disable: AdvancedAi::disable_near_home_walk_keeps_out_of_reach },
     // ---- append: p-r ------------------------------------------------
+    // `renewables-and-hydro-power-the-grid`: price Hydroelectric Dams and
+    // renewable power improvements by unlocked powered city yields, clean
+    // fuel/CO2 displacement, and Biosphere Tourism.
+    // See `advanced/renewables_and_hydro_power_the_grid.rs`.
+    Gene {
+        tag: "renewables-and-hydro-power-the-grid",
+        field: "renewables_and_hydro_power_the_grid",
+        kind: Kind::OptIn,
+        enable: AdvancedAi::enable_renewables_and_hydro_power_the_grid,
+        disable: AdvancedAi::disable_renewables_and_hydro_power_the_grid,
+    },
     // Review free production cards after the cities set their queues.
     // See `advanced/queue_production_cards.rs`.
     Gene { tag: "queue-production-cards", field: "queue_production_cards", kind: Kind::OptIn, enable: AdvancedAi::enable_queue_production_cards, disable: AdvancedAi::disable_queue_production_cards },

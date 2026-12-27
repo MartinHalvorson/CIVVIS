@@ -8112,6 +8112,11 @@ pub struct AdvancedAi {
     /// its boost threshold when its Eureka or Inspiration is visibly imminent.
     /// See `advanced/research_parks_at_boost_line.rs`. Off by default.
     research_parks_at_boost_line: bool,
+    /// `renewables-and-hydro-power-the-grid`: prices Hydroelectric Dams and
+    /// renewable power improvements by powered city yields, clean fuel
+    /// displacement, and Biosphere Tourism. See
+    /// `advanced/renewables_and_hydro_power_the_grid.rs`. Off by default.
+    renewables_and_hydro_power_the_grid: bool,
     // ---- append: s-s ------------------------------------------------
     /// `science-seat-appoints-pingala-first`: a Science target gives its first
     /// Governor titles to Pingala. See `advanced/culture_pingala_first.rs`.
@@ -10672,6 +10677,9 @@ mod passed_person_needs_a_taker;
 mod queue_production_cards;
 pub use passed_person_needs_a_taker::UnwantedPerson;
 mod peacetime_republic;
+/// `renewables-and-hydro-power-the-grid`: see
+/// `advanced/renewables_and_hydro_power_the_grid.rs`.
+mod renewables_and_hydro_power_the_grid;
 /// `research-parks-at-boost-line`: see
 /// `advanced/research_parks_at_boost_line.rs`.
 mod research_parks_at_boost_line;
@@ -11877,6 +11885,7 @@ impl AdvancedAi {
             republican_legacy_claims_its_seat: false,
             racer_spies_steal_while_they_wait: false,
             research_parks_at_boost_line: false,
+            renewables_and_hydro_power_the_grid: false,
             // ---- append: s-s ----------------------------------------
             science_seat_builds_the_statue: false,
             science_seat_races_the_congress: false,
@@ -21671,6 +21680,7 @@ impl AdvancedAi {
                     + nobel_peace_favor
                     + wartime_infrastructure_debt
                     + self.culture_floor_building_bonus(g, pid, spec)
+                    + self.renewable_power_building_bonus(g, pid, city, spec, plan.strategy)
                     + self.dig_museum_bonus(g, pid, *building)
                     + self.base.wrong_museum_tiebreak(
                         g,

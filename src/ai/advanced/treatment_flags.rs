@@ -945,6 +945,9 @@ impl AdvancedAi {
         /// Technology or Civic at its boost line when its boost is visibly
         /// imminent; see `advanced/research_parks_at_boost_line.rs`.
         research_parks_at_boost_line => enable_research_parks_at_boost_line, disable_research_parks_at_boost_line;
+        /// Opt-in gene `renewables-and-hydro-power-the-grid`; see
+        /// `advanced/renewables_and_hydro_power_the_grid.rs`.
+        renewables_and_hydro_power_the_grid => enable_renewables_and_hydro_power_the_grid, disable_renewables_and_hydro_power_the_grid;
         // ---- append: s-s --------------------------------------------
         /// `science-seat-appoints-pingala-first`: see
         /// `advanced/culture_pingala_first.rs`.
