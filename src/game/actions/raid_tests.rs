@@ -254,8 +254,7 @@ fn a_device_spares_its_launcher_and_the_land_of_the_peaceful() {
         .iter()
         .find(|pos| game.wdist(from, **pos) == 6)
         .unwrap();
-    let theirs = game.found_city_for(1, edge, None);
-    game.cities.get_mut(&theirs).unwrap().owner = 2;
+    game.found_city_for(2, edge, None);
     game.players[0].explored.insert(target);
     let refused = game.clone().apply(0, &strike(target)).unwrap_err();
     assert!(refused.contains("at peace"), "{refused}");

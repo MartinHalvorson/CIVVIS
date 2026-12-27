@@ -1419,7 +1419,7 @@ impl Game {
         }
         // An idle Trader may change its origin city with no route slot free.
         for uid in self.player_unit_ids(pid) {
-            if self.units[&uid].kind != "trader" {
+            if self.units[&uid].kind != "trader" || self.noncombat_action_blocked_by_zoc(uid) {
                 continue;
             }
             for city in self.player_city_ids(pid) {
@@ -1430,7 +1430,8 @@ impl Game {
         }
         if self.active_routes(pid) < self.trade_capacity(pid) {
             for uid in self.player_unit_ids(pid) {
-                if self.units[&uid].kind != "trader" {
+                // One that a zone of control stopped has no Movement to set out with (`bce110`).
+                if self.units[&uid].kind != "trader" || self.noncombat_action_blocked_by_zoc(uid) {
                     continue;
                 }
                 let origin = match self.city_at(self.units[&uid].pos) {
