@@ -23,7 +23,7 @@ impl AdvancedAi {
         self.plays_planning_rules() && !self.base.minor && !self.base.barb
     }
 
-    pub(super) fn city_curator_great_works(
+    pub(in crate::ai::advanced) fn city_curator_great_works(
         housed_works: Option<&HousedGreatWorks>,
         city_id: u32,
     ) -> usize {
