@@ -13,6 +13,7 @@
 //! `HostMirror` that is not saved needs none of this.
 
 use super::*;
+use crate::leaders::{self, Leader};
 
 impl Game {
     /// The standalone bridge rebuilds a planning board from the host on every
@@ -58,6 +59,7 @@ impl Game {
     /// The one real constructor. Everything the setup screen can choose lives
     /// in [`GameOptions`]; the older positional constructors delegate here.
     pub fn new_with(options: GameOptions) -> Game {
+        let leaders = options.leaders_by_name();
         let (options, rules, majors, city_states) = options.roster_and_rules();
         let mut rng = Rng::new(options.seed);
         let (map, mut starts) = options.generate_the_world(&rules, &majors, &city_states, &mut rng);
@@ -71,6 +73,7 @@ impl Game {
         g.forest_at_start = g.forest_tiles();
         let stationed = options.players.min(starts.len());
         let (major_starts, minor_starts) = starts.split_at_mut(stationed);
+        g.name_the_leaders(leaders, &majors);
         g.seat_the_majors(&options, &majors, major_starts);
         g.seat_the_city_states(&options, &city_states, major_starts, minor_starts);
         // Rise & Fall always reserves a non-playable Free Cities seat. It is
@@ -126,8 +129,23 @@ impl GameOptions {
         (options, rules, majors, city_states)
     }
 
+    /// The leader of each seat that [`GameOptions::civs`] gives one by name.
+    fn leaders_by_name(&self) -> Vec<(usize, &'static Leader)> {
+        let named = self.civs.iter().take(self.players).enumerate();
+        named
+            .filter_map(|(seat, civ)| Some((seat, leaders::find(civ)?)))
+            .collect()
+    }
+
     /// These options with every value brought into the range the rules have.
     fn settled(mut self, rules: &Rules) -> Self {
+        // From here on a seat has a civilization. `leaders_by_name` kept who
+        // leads it.
+        for civ in &mut self.civs {
+            if let Some(leader) = leaders::find(civ) {
+                *civ = leader.civ.to_string();
+            }
+        }
         let script = self.map_script;
         // Only an arena is handed an economy, and only a sane one. A scenario
         // is handed the one its battle was fought under, whatever was asked
@@ -425,6 +443,19 @@ impl GameOptions {
 }
 
 impl Game {
+    /// The leaders a new game was asked for. The one who plays the civilization
+    /// anyway is left out, so naming Trajan changes nothing about Rome.
+    fn name_the_leaders(&mut self, leaders: Vec<(usize, &'static Leader)>, majors: &[String]) {
+        for (seat, leader) in leaders {
+            let seated = majors.get(seat).is_some_and(|civ| civ == leader.civ);
+            if seated && leaders::who_plays(leader.civ) != Some(leader) {
+                Arc::make_mut(&mut self.observed_leader_types)
+                    .insert(seat, leader.host.to_string());
+                self.leaders_were_picked = true;
+            }
+        }
+    }
+
     /// Gives every major its seat and its start: a Settler and soldiers, or on an
     /// arena its side of the battle.
     fn seat_the_majors(&mut self, options: &GameOptions, majors: &[String], starts: &mut [Pos]) {

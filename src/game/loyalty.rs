@@ -455,8 +455,7 @@ impl Game {
     /// Whether `one` is known not to have met `other`. A live board hears only
     /// whom its own seat has met, so two rivals on it pass for acquainted.
     pub(super) fn known_strangers(&self, one: usize, other: usize) -> bool {
-        !self.has_met(one, other)
-            && (self.observed_leader_types.is_empty() || one == 0 || other == 0)
+        !self.has_met(one, other) && (!self.leaders_come_from_a_host() || one == 0 || other == 0)
     }
 
     pub(super) fn loyalty_change_for_city(&self, pid: usize, cid: u32) -> LoyaltyChange {

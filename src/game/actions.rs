@@ -3475,6 +3475,11 @@ impl Game {
         if !self.has_purchase_resource(cid, unit, formation) {
             return Err("insufficient strategic resources".into());
         }
+        if unit == crate::name!("spy") {
+            *currency.purse_of(&mut self.players[pid]) -= cost;
+            self.grant_spy(pid, cid);
+            return Ok(());
+        }
         let placed = self
             .place_bought_unit(cid, unit)
             .ok_or_else(|| "no space to place unit".to_string())?;

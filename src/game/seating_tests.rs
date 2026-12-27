@@ -189,3 +189,64 @@ fn historical_leaders_are_neutral_even_when_legacy_rules_describe_them() {
     assert!(game.rules.civs[&Name::new("Denmark")].unique_unit.is_none());
     assert!(game.agenda_of(0).is_none());
 }
+
+/// A tournament player picks a leader. Ramses II is one of Egypt's three.
+#[test]
+fn a_seat_may_be_given_a_leader_instead_of_a_civilization() {
+    let start = |civs: &[&str]| {
+        let mut options = GameOptions::new(4, 44, 28, 74_101, 40, 0);
+        options.civs = civs.iter().map(ToString::to_string).collect();
+        Game::new_with(options)
+    };
+    let game = start(&["ramses", "Rome", "Gorgo", "Trajan"]);
+    let civs: Vec<&str> = game.players.iter().map(|p| p.civ.as_str()).collect();
+    assert_eq!(civs[..4], ["Egypt", "Rome", "Greece", "Rome"]);
+    let leaders: Vec<_> = (game.observed_leader_types.iter())
+        .map(|(seat, leader)| (*seat, leader.as_str()))
+        .collect();
+    // Trajan leads Rome anyway.
+    assert_eq!(leaders, [(0, "LEADER_RAMSES"), (2, "LEADER_GORGO")]);
+    assert!(!game.leaders_come_from_a_host());
+    // The Queen of the Nile and the Delian League are other leaders' agendas.
+    let agendas: Vec<bool> = (0..4).map(|pid| game.agenda_of(pid).is_some()).collect();
+    assert_eq!(agendas, [false, true, false, true]);
+
+    let saved = serde_json::to_string(&game).unwrap();
+    let kept: Game = serde_json::from_str(&saved).unwrap();
+    assert_eq!(kept.observed_leader_types, game.observed_leader_types);
+    assert!(kept.leaders_were_picked);
+
+    // The leaders a civilization has anyway make the game it would have been.
+    let plain = serde_json::to_string(&start(&["Egypt", "Rome"])).unwrap();
+    let named = serde_json::to_string(&start(&["Cleopatra", "Trajan"])).unwrap();
+    assert!(plain == named);
+    assert!(!plain.contains("leaders_were_picked"));
+}
+
+/// Gorgo leads Greece without Pericles' Surrounded by Glory, and Theodora leads
+/// Byzantium without Basil's Tagma.
+#[test]
+fn a_picked_leader_plays_by_his_or_her_own_rules() {
+    let led = |leader: &str| {
+        let mut options = GameOptions::new(2, 44, 28, 74_101, 40, 0);
+        options.civs = vec![leader.to_string()];
+        Game::new_with(options)
+    };
+    assert!(led("Pericles").surrounded_by_glory(0));
+    assert!(!led("Gorgo").surrounded_by_glory(0));
+    // Sparta is the first of her cities, and Athens the second.
+    let mut gorgo = led("Gorgo");
+    let found = |game: &mut Game| {
+        let site = game.map.tiles.values();
+        let site = site.filter(|tile| game.rules.is_passable(tile) && !game.rules.is_water(tile));
+        let site = site.map(|tile| tile.pos).last().unwrap();
+        let city = game.place_city(0, site, None);
+        game.cities[&city].name.clone()
+    };
+    assert_eq!(found(&mut gorgo), "Sparta");
+    assert_eq!(gorgo.next_city_name(0), "Athens");
+    assert_eq!(led("Pericles").next_city_name(0), "Athens");
+    let knight = crate::name!("knight");
+    assert_eq!(led("Basil II").player_unit_replacement(0, knight), "tagma");
+    assert_eq!(led("Theodora").player_unit_replacement(0, knight), "knight");
+}
