@@ -31,6 +31,7 @@ Where the mod goes is established by measurement, and there are two places:
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import io
 import json
@@ -47,7 +48,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import civ6_env as env  # noqa: E402
-from civ6_control import player_mods, rival_mods  # noqa: E402
+from civ6_control import lua_names, player_mods, rival_mods  # noqa: E402
 
 MOD_SOURCE = Path(__file__).resolve().parent / "mod"
 MOD_NAME = "CivvisControl"
@@ -109,7 +110,8 @@ def lua_value(value) -> str:
 # agent had only 390 bytes left before the test limit. Indentation alone
 # took up about 70 KiB. On 2026-12-27 it had 150 bytes left again, so the
 # agent also loses trailing comments, the spaces around operators and most
-# of its line ends (`agent_body`): 42 KB.
+# of its line ends (`agent_body`): 42 KB. Heroes and later start eras took
+# 16 KB of that the same day, so its local variables have short names too: 35 KB.
 LUA_SIZE_KNOWN_GOOD = 1_046_538
 _LONG_BRACKET = re.compile(r"\[=*\[")
 # Consume complete short strings, then trailing comments, before considering
@@ -161,10 +163,32 @@ def installed_lua(source: str, *, compact: bool = False) -> str:
     return code if "\r" in code else _join_lua_lines(code)
 
 
+# No local variable of the installed agent has a longer name. The next letter less is
+# worth another 16 KB, and the one after that 22 KB.
+AGENT_NAME_LETTERS = 6
+# What the trial tools look up in the shipped script or name in what they add to it
+# (tools/workshop_dispatch.py).
+AGENT_NAMES_KEPT = frozenset({"applyOrders", "awaiting"})
+
+
+@functools.lru_cache(maxsize=1)
+def _short_agent(source: str) -> tuple[str, dict[str, str]]:
+    code, names = lua_names.short_names(source, AGENT_NAME_LETTERS, AGENT_NAMES_KEPT)
+    return installed_lua(code, compact=True), names
+
+
+def _agent_source() -> str:
+    return (MOD_SOURCE / "CivvisControlAgent.lua").read_text(encoding="utf-8")
+
+
 def agent_body() -> str:
     """Use the same rendered controller for the app, live seats and Workshop."""
-    source = (MOD_SOURCE / "CivvisControlAgent.lua").read_text(encoding="utf-8")
-    return installed_lua(source, compact=True)
+    return _short_agent(_agent_source())[0]
+
+
+def agent_names() -> dict[str, str]:
+    """What the installed agent's short names stand for: to read its error messages."""
+    return dict(_short_agent(_agent_source())[1])
 
 
 def prelude(config: dict) -> str:

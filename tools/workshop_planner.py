@@ -11,6 +11,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, redirect_stdout
 import hashlib
+from itertools import combinations
 import json
 import os
 from pathlib import Path
@@ -314,6 +315,21 @@ def validate_replay(report: dict, agents: list[str], *, require_live: bool = Tru
                 if not isinstance(actions, list) or not all(isinstance(a, str) for a in actions):
                     raise ValueError(f"invalid battle actions for {name} on {event.name}")
                 worker.require_battle(event.name, name, set(actions))
+
+    # A common fallback in every worker can pass cross-build comparison.
+    # Two plans may agree on any one board. Require a witness somewhere in
+    # the recordings, separately for ranked and experimental opponents.
+    for key, names in groups:
+        orders = {name: tuple(report[key][e.name][name]["orders_sha256"] for e in EVENTS) for name in names}
+        for left, right in combinations(names, 2):
+            same = orders[left] == orders[right]
+            # The ranked deal skips ForwardSettle because it plays Jack's plan.
+            if {left, right} == {"workshop:jack", "workshop:forward"}:
+                if not same:
+                    raise ValueError("ForwardSettle differs from JackOfAllTrades. Review the ranked lineup.")
+            elif same:
+                raise ValueError(f"{left} and {right} issued identical orders across all recordings. "
+                                 "Check the selected plans or add a recording that distinguishes them.")
 
 
 def read_cache(archive: Path, source: str) -> tuple[dict[str, str], dict] | None:

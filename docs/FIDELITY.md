@@ -10550,6 +10550,31 @@ No log shows a refusal. The engine sends the city back as it does any that rebel
 with two defenders 🟡, and the refusal holds until that civilization takes the city
 itself 🟡.
 
+## Peace takes both sides (2026-12-27)
+
+Peace with a civilization is a deal, and every leader has a line for turning it down
+(`LOC_DIPLO_MAKE_PEACE_AI_REFUSE_DEAL_*`). Only a city-state's own screen has a button that
+makes peace (`CityStates.lua:811`, `DIPLOMACY_MAKE_PEACE`).
+
+| Asked for peace | Logged | CIVVIS had |
+|---|---|---|
+| a civilization, 2,340 turns with a request in 330 games | at peace the next turn on 360 | always at peace |
+| a city-state we had declared on, 990 games | 4 of 4 at peace the same turn | the same |
+
+`Action::MakePeace` ended any war at once, on the word of one side. The page had it as a
+button and the baseline computer player (`BasicAi`) used it whenever it was losing. Now it
+is for a city-state alone, and a civilization is offered peace with `propose_deal`, which
+is on the menu with nothing paid by either side. The other side answers on its own turn.
+
+**A city-state does not ask.** Its computer player used the same order, so a weak one ended
+a siege after the ten turns a war has to last. Of our own 15 wars on a city-state in 990
+logged games none ended without our asking or their Suzerain's doing, and three ended with
+the city-state gone. 🟡 Few cases, and we did not ask in most of them.
+
+`AdvancedAi` always made offers. The chairs that stand in for RHAI (`rival_war_pace.rs`)
+end their wars with each other at the same measured rate as before, by an offer the other
+chair signs.
+
 ## Joining a war that is already running (2026-12-24)
 
 `DiplomaticActions` has two agreements to fight a third civilization together:
@@ -11590,6 +11615,29 @@ So the engine has it right. The defensible districts stop a unit, over a river t
 they stand; other districts do not, whatever `Districts.ZOC` says; and a unit's zone ends
 at a river. The 56 are mostly units seen a moment too late: the list of enemies is from
 before the step.
+
+## A unit nobody sees bends no path (2026-12-27)
+
+`game/unseen_units.rs`. The game's test for a zone of control (`aeb988`) goes over the
+enemy units beside a plot and counts one only if the mover's side sees the plot it stands
+on (`a7e050`) and, for a unit that hides, has found it out. So a move is planned as if an
+enemy in the fog were not there. The walk stops beside them once they are seen. A
+district's zone counts in the game's test whether or not anybody sees it, and here too:
+only units are left out.
+
+CIVVIS planned on the whole board. The tiles offered to a person stopped short of an enemy
+nobody had seen, which told them where it stood, and an order past it was refused as
+"unreachable". Now the page's `reachable` and `reach_steps`, and `MoveTo`, leave out the
+foreign units the seat does not see, at peace or at war, and the walk itself meets whoever
+is there. The report was issue #10766, point 7.
+
+**`MoveTo` is an order for one turn** (point 11 there). The game takes an order to a far
+tile and goes on next turn. Here that is the page's `/travel`, which walks this turn's
+stretch and is asked again; `MoveTo` to a tile further than this turn's Movement is an
+error.
+
+🟡 The computer players still read `reachable` and `path_to` off the whole board when they
+choose a move.
 
 ## The Giant Death Robot's own class, and the last level (2026-12-25)
 

@@ -106,8 +106,10 @@ makes of each mode:
 * **Tech and Civic Shuffle.** It plans on the real prerequisites of every
   technology the game has revealed. A civic is chosen from the ordinary tree,
   and Civ VI's own route leads there.
-* **Monopolies and Corporations.** It builds Industries. It founds no
-  Corporation and makes no Products.
+* **Monopolies and Corporations.** It builds Industries. A city with a
+  Corporation can make its luxury's Product when the project is available.
+  The rival can move a specific copy to another city's empty Product slot.
+  A transfer shares the turn's allowance for moving Great Works.
 * **Secret Societies.** It joins one with its first free Governor Title and pays
   for the later phases that work by themselves (`CivvisK.leadSociety` in the
   agent): the Voidsingers with a cultural or religious plan, the Owls of Minerva

@@ -3196,6 +3196,32 @@ fn museum_swap_requires_both_native_inventory_slots_not_a_request() {
 }
 
 #[test]
+fn a_product_transfer_needs_the_original_copy_in_the_new_city() {
+    let work = civvis::mirror::StateGreatWork {
+        kind: "GREATWORK_PRODUCT_SILK_4".into(),
+        object: "GREATWORKOBJECT_PRODUCT".into(),
+        instance: Some(42),
+        ..Default::default()
+    };
+    let transfer = order("move_product", Some(7), Some(&work.kind), Some((9, 42)));
+    let mut before = frame(81);
+    before.cities = vec![city(7, 1, 2, None), city(9, 4, 6, None)];
+    before.cities[0].great_works = Some(vec![work.clone()]);
+    before.cities[1].great_works = Some(vec![]);
+    let mut after = before.clone();
+    after.turn += 1;
+    after.cities[1].great_works = Some(vec![work.clone()]);
+    let verdict = |after: &StateSnapshot| check(&transfer, &before, after, &[]);
+    assert_eq!(verdict(&after), failed("product_not_moved"));
+    after.cities[0].great_works = Some(vec![]);
+    assert_eq!(verdict(&after), Verdict::Verified);
+    after.cities[1].great_works.as_mut().unwrap()[0].instance = Some(43);
+    assert_eq!(verdict(&after), failed("product_not_moved"));
+    after.cities[1].great_works = None;
+    assert_eq!(verdict(&after), Verdict::Unverifiable);
+}
+
+#[test]
 fn writing_evacuation_requires_source_empty_and_exact_destination_inventory() {
     let writing = civvis::mirror::StateGreatWork {
         kind: "GREATWORK_CERVANTES_1".into(),
