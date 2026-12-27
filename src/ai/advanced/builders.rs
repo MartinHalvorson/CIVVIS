@@ -942,6 +942,13 @@ impl AdvancedAi {
                 .apply(pid, &Action::RepairImprovement { unit: uid })
                 .is_ok();
         }
+        // `builders-repair-before-spending-charges`: walk to nearby safe
+        // pillaged own improvements for zero-charge repairs before spending
+        // charges. Exact no-op while off. See
+        // `advanced/builders_repair_before_spending_charges.rs`.
+        if let Some(acted) = self.free_repair_builder_step(g, pid, uid, strategy) {
+            return acted;
+        }
         // `production-first`: the opening's own round of jobs. `None` with the
         // gene off. See `advanced/production_first/crews.rs`.
         if let Some(acted) = self.production_first_builder_step(g, pid, uid) {
