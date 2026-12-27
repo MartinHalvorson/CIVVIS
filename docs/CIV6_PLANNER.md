@@ -117,9 +117,9 @@ makes of each mode:
   Holy Site conversion projects (`PROJECT_CONVERT_ZOMBIES_SCIENCE`,
   `PROJECT_CONVERT_ZOMBIES_RELIGIOUS`) and has Builders and Military Engineers
   on threatened approaches build Traps and Barricades.
-* **Tech and Civic Shuffle.** It plans on the real prerequisites of every
-  technology the game has revealed. A civic is chosen from the ordinary tree,
-  and Civ VI's own route leads there.
+* **Tech and Civic Shuffle.** It plans on the real prerequisites and live
+  eligibility of every technology (`research_tree`) and civic (`civic_tree`)
+  the game has revealed, without inferring hidden shuffled nodes.
 * **Monopolies and Corporations.** It builds Industries. When the planner
   chooses a Corporation, the rival recruits a Great Merchant and sends that
   individual to the chosen Industry. The Merchant resumes ordinary work
@@ -293,6 +293,11 @@ integers, no bit operators and no `goto`. Five rules keep the result fast:
   and `link_words` routines in `Natives.lua`. A missing name or a changed
   signature leaves that search in ordinary translated Lua. Check `search_helpers` in the build receipt to
   see which routines were selected. Only the generated scripts go into the mod.
+* The board of a turn is JSON text. `Tape.lua` turns it into numbers, one for
+  most names and values, with Lua's own string search, and `src/mirror/json_tape.rs`
+  reads the board from those. A name keeps its number from one board to the
+  next. Both forms must write down the same numbers:
+  `tools/test_workshop_planner_tape.py` and the Rust tests share their examples.
 
 Time follows the number of instructions Lua executes: a table read costs only
 a little more than an addition, a call about as much as ten of them. Compare

@@ -9033,6 +9033,42 @@ CivvisMenus.research_tree = function(techs)
 	end);
 end
 
+-- CivilopediaPage_Civic.lua:15/45 reads the live civic graph, whose future-era
+-- or Tech & Civic Shuffle prerequisites can differ from the database. Observe
+-- only revealed nodes and revealed prerequisites without leaking hidden civics.
+CivvisMenus.civic_tree = function(culture)
+	if culture == nil then return nil; end
+	return try(function()
+		local nodes = Game.GetCulture():GetActiveCivicNodes();
+		if type(nodes) ~= "table" then return nil; end
+		local out = {};
+		for _, node in ipairs(nodes) do
+			local row = GameInfo.Civics[node.CivicType];
+			if row ~= nil and culture:IsCivicRevealed(row.Index) == true
+				and type(node.PrereqCivicTypes) == "table" then
+				local prereqs, complete = {}, true;
+				for _, index in ipairs(node.PrereqCivicTypes) do
+					local prereq = GameInfo.Civics[index];
+					if prereq == nil or culture:IsCivicRevealed(prereq.Index) ~= true then
+						complete = false;
+						break;
+					end
+					prereqs[#prereqs + 1] = prereq.CivicType;
+				end
+				if complete then
+					table.sort(prereqs);
+					local can = try(function() return culture:CanProgress(row.Index); end);
+					local record = { t = row.CivicType, requires = prereqs };
+					if type(can) == "boolean" then record.can_progress = can; end
+					out[#out + 1] = record;
+				end
+			end
+		end
+		table.sort(out, function(a, b) return a.t < b.t; end);
+		return out;
+	end);
+end
+
 -- `AdjacencyBonusSupport.lua:280`: the engine's own placement offer for a
 -- district. Returns the count and up to sixteen of the plots.
 CivvisMenus.plots = function(city, param, hash)
@@ -13340,6 +13376,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 		research_tree = CivvisMenus.research_tree(ptechs),
 		civic = civic,
 		civic_progress = civic_progress,
+		civic_tree = CivvisMenus.civic_tree(pculture),
 		government = government,
 		used_governments = used_governments,
 		pantheon = pantheon,

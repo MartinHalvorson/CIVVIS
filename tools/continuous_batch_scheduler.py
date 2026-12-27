@@ -4676,6 +4676,8 @@ def tick(state_root: Path, state_pathname: Path, state: dict[str, Any], *, repo:
                     # A child launched by a previous daemon is still ours to govern.
                     governor.govern(positive_int(
                         live.get("process_group", pid), name="live reservation process group"))
+                # And its successor's source is still built ahead of the boundary.
+                poll_prebuilder(state_root, state, prebuilder)
                 return "active_segment"
             if governor is not None:
                 governor.release()
