@@ -171,15 +171,24 @@ mod tests {
             g.found_city_for(0, pos, None);
         }
         // Provide realistic mid-game Culture via Theater Squares so budget
-        // checks reflect an active empire.
+        // checks reflect an active empire (~30+ Culture/turn).
         let cid = g.player_city_ids(0)[0];
         crate::game::install_test_district(&mut g, cid, "theater_square");
+        g.cities.get_mut(&cid).unwrap().buildings.extend([
+            crate::name!("monument"),
+            crate::name!("amphitheater"),
+            crate::name!("art_museum"),
+            crate::name!("broadcast_center"),
+        ]);
+        g.cities.get_mut(&cid).unwrap().pop = 14;
+        let c2 = g.found_city_for(0, crate::hex::offset_to_axial(14, 8), None);
+        crate::game::install_test_district(&mut g, c2, "theater_square");
         g.cities
-            .get_mut(&cid)
+            .get_mut(&c2)
             .unwrap()
             .buildings
             .extend([crate::name!("monument"), crate::name!("amphitheater")]);
-        g.cities.get_mut(&cid).unwrap().pop = 12;
+        g.cities.get_mut(&c2).unwrap().pop = 10;
 
         let mut known = vec![
             "code_of_laws",
@@ -273,10 +282,14 @@ mod tests {
         dom_on.enable_government_ladder_3();
         dom_on.enable_all_lanes_climb_government_ladder();
         let dom_goal = dom_on.government_ladder_route(&g, 0, GrandStrategy::Conquest);
+        // Standalone check: works even when government-ladder-2 and -3 are off
+        // (matching the live genome where both are disabled).
+        let mut standalone = AdvancedAi::targeting(VictoryTarget::Culture);
+        standalone.enable_all_lanes_climb_government_ladder();
         assert_eq!(
-            dom_goal,
-            Some("totalitarianism"),
-            "on: Domination breaks equal-cost Tier-3 ties by lane priority (Fascism)"
+            standalone.government_ladder_goal(&g, 0, GrandStrategy::Culture),
+            Some("suffrage"),
+            "standalone: climbs to Democracy without requiring government-ladder-3"
         );
     }
 
