@@ -648,6 +648,10 @@ pub struct ImprovementSpec {
     pub hills_or_feature: bool,
     #[serde(default)]
     pub requires_flat: bool,
+    /// Those of `terrain` whose Hills are not in `Improvement_ValidTerrains`, for an
+    /// improvement that may stand on the Hills of another.
+    #[serde(default)]
+    pub flat_terrain: Vec<Name>,
     /// Resource classes at least one adjacent plot must carry. Firaxis's
     /// `RequiresAdjacentBonusOrLuxury` uses both classes for the Mekewap.
     #[serde(default)]

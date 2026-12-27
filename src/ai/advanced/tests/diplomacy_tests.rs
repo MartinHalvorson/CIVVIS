@@ -1776,6 +1776,7 @@ fn advanced_ai_votes_in_special_sessions_and_liberates_emergency_objectives() {
         requested: vote_game.turn,
         religion: None,
         called_by: None,
+        taken_from: None,
     }];
     vote_game.congress = Some(crate::game::CongressSession {
         convened: vote_game.turn,
@@ -1853,7 +1854,8 @@ fn advanced_ai_votes_in_special_sessions_and_liberates_emergency_objectives() {
     }
     ai.resolve_city_dispositions(&mut conquest, 2, GrandStrategy::Science);
     assert_eq!(conquest.cities[&objective].owner, 1);
-    assert!(conquest.active_emergencies.is_empty());
+    // The target has lost the city: the Emergency ends with the turn.
+    assert_eq!(conquest.active_emergencies[0].turns_held, 1);
 }
 
 #[test]

@@ -235,3 +235,38 @@ fn buys_with_monumentality_faith_first_and_prefers_liang_city_and_counts_charges
         "must stop buying once staged charges reach target"
     );
 }
+
+#[test]
+fn city_safe_for_royal_society_ignores_fogged_enemies() {
+    let mut g = Game::new_full(2, 24, 16, 619_202, 250, 0, false);
+    g.units.clear();
+    g.barb_camps.clear();
+    let cid = g.found_city_for(0, (4, 4), None);
+    g.found_city_for(1, (18, 10), None);
+    g.at_war.insert((0, 1));
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 3,
+        assessed_turn: g.turn,
+    };
+    let enemy_pos = (8, 4);
+    g.spawn_unit("warrior", 1, enemy_pos);
+    let visible = g.player_vision_frame(0);
+    assert!(
+        !g.sees(&visible, enemy_pos),
+        "fixture: enemy within ROYAL_SOCIETY_THREAT_RADIUS must be in fog"
+    );
+    assert!(
+        city_safe_for_royal_society(&g, 0, cid, &plan),
+        "fogged enemy must not block Royal Society Builder safety check"
+    );
+    // Once a friendly scout reveals the enemy, the city is no longer safe.
+    g.spawn_unit("scout", 0, (7, 4));
+    assert!(
+        !city_safe_for_royal_society(&g, 0, cid, &plan),
+        "visible enemy within threat radius must mark the city unsafe"
+    );
+}

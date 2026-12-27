@@ -77,12 +77,15 @@ use super::*;
 pub(super) const REPAIR_SAFE_TILES: i32 = 2;
 
 impl AdvancedAi {
-    /// Whether a hostile land or naval soldier stands within
+    /// Whether a visible hostile land or naval soldier stands within
     /// [`REPAIR_SAFE_TILES`] of `pos`: a barbarian, or a major at war with us.
     pub(super) fn repair_site_threatened(g: &Game, pid: usize, pos: Pos) -> bool {
+        let visible = g.player_vision_frame(pid);
         g.units.values().any(|unit| {
             unit.owner != pid
                 && g.wdist_capped(unit.pos, pos, REPAIR_SAFE_TILES) <= REPAIR_SAFE_TILES
+                && g.sees(&visible, unit.pos)
+                && g.unit_visible_to(unit.id, pid)
                 && g.rules.units[unit.kind].class == "military"
                 && g.players.get(unit.owner).is_some_and(|owner| {
                     owner.is_barbarian || (!owner.is_minor && g.is_at_war(pid, unit.owner))

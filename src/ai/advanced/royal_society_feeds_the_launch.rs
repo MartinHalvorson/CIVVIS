@@ -133,10 +133,13 @@ fn city_safe_for_royal_society(g: &Game, pid: usize, cid: u32, plan: &StrategicP
     {
         return false;
     }
+    let visible = g.player_vision_frame(pid);
     !g.units.values().any(|unit| {
         unit.owner != pid
             && g.players[unit.owner].is_major()
             && g.is_at_war(pid, unit.owner)
+            && g.sees(&visible, unit.pos)
+            && g.unit_visible_to(unit.id, pid)
             && g.rules.units[unit.kind].class == "military"
             && g.wdist(unit.pos, city.pos) <= ROYAL_SOCIETY_THREAT_RADIUS
     })
