@@ -756,6 +756,7 @@ impl AdvancedAi {
             && (objective == GrandStrategy::Science
                 || self.victory_target == Some(VictoryTarget::Science));
         let planning_tier3 = self.plays_planning_rules()
+            && self.victory_target.is_some()
             && (6..8).contains(&ours)
             && (objective != GrandStrategy::Religion
                 || !g.victory_conditions.religious
