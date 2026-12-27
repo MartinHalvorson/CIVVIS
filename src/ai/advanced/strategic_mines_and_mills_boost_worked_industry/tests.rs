@@ -42,6 +42,7 @@ fn iz_builder_board() -> (Game, u32, Pos, Pos) {
         .unwrap()
         .districts
         .insert(name!("industrial_zone"), iz_pos);
+    g.cities.get_mut(&cid).unwrap().pop = 3;
     g.board_written();
     (g, cid, iz_hill, far_hill)
 }
