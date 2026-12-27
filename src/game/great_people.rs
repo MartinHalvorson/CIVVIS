@@ -983,7 +983,9 @@ impl Game {
         kind: &str,
         currency: &str,
     ) -> Option<f64> {
-        if !self.great_person_class_offered_now(pid, kind) {
+        if !self.great_person_class_offered_now(pid, kind)
+            || self.live_great_person_offer_passed(pid, kind)
+        {
             return None;
         }
         let cost = if let Some(slot) = gp_kind_slot(kind) {
@@ -1696,6 +1698,16 @@ impl Game {
             .map(String::as_str)
     }
 
+    /// Whether the host reports that `pid` has already passed the current
+    /// Great Person offer in `kind` (Civ VI exports `i32::MAX` patronage costs
+    /// and rejects further `gp_pass` / `gp_recruit` orders for that individual).
+    /// Always false on native boards and older exports.
+    pub fn live_great_person_offer_passed(&self, pid: usize, kind: &str) -> bool {
+        self.players[pid]
+            .live_great_person_offer_passed
+            .contains(kind)
+    }
+
     /// The normalized named individual presently offered by the host for a
     /// Great Person class. Unlike [`Self::current_great_person`], this is
     /// host authority rather than CIVVIS's native roster, so an AI can value
@@ -1926,6 +1938,9 @@ impl Game {
         if !self.great_person_class_offered_now(pid, kind) {
             return Err("Great Person class is not currently offered by the live game".into());
         }
+        if self.live_great_person_offer_passed(pid, kind) {
+            return Err("Great Person offer has already been passed in the live game".into());
+        }
         let (id, spec) = self
             .current_great_person(kind)
             .map(|(id, spec)| (id.to_string(), spec.clone()))
@@ -2014,6 +2029,7 @@ impl Game {
         );
         self.dedication_trigger(pid, "great_person", 1);
         bump(&mut self.players[pid], "great_people");
+        self.quest_is_met(pid, "recruit_great_person_class", kind);
         self.award_nobel_favor(pid);
         if self.takes_the_field(pid, kind) {
             self.field_commander(pid, &id, &spec);

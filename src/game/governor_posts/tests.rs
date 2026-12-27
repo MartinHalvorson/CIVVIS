@@ -355,3 +355,46 @@ fn the_moments_of_governors_leave_ibrahim_out() {
         assert_eq!((earned(&game, all), earned(&game, full)), (1, 0), "{civ}");
     }
 }
+
+/// The turns until `governor`, sent to `city` on `turn`, is established there.
+fn settles_in(game: &mut Game, governor: &str, city: u32, turn: u32) -> u32 {
+    game.turn = turn;
+    game.do_reassign_governor(0, governor, city).unwrap();
+    while game.established_governor_city(0, governor) != Some(city) {
+        game.turn += 1;
+    }
+    let took = game.turn - turn;
+    game.turn = turn;
+    took
+}
+
+/// `709f94`: a turn away takes back one turn of those served, and of 427 returns
+/// in the logs 424 went so.
+#[test]
+fn a_governor_who_comes_back_soon_is_established_sooner() {
+    let Table {
+        mut game,
+        home,
+        second,
+        ..
+    } = table();
+    game.do_appoint_governor(0, "pingala", home).unwrap();
+    // Ten turns at home count for the five it takes. Away for two of them.
+    assert_eq!(settles_in(&mut game, "pingala", second, 60), 5);
+    assert_eq!(settles_in(&mut game, "pingala", home, 62), 2);
+    // Two turns in the second city, one away: one is left.
+    assert_eq!(settles_in(&mut game, "pingala", second, 63), 4);
+    // Four at home by then, and all forgotten after as many turns.
+    assert_eq!(settles_in(&mut game, "pingala", home, 67), 5);
+    // Whoever is turned out by another keeps the same memory.
+    game.turn = 75;
+    game.do_appoint_governor(0, "magnus", home).unwrap();
+    assert_eq!(game.players[0].governor_roster["pingala"].city, None);
+    assert_eq!(settles_in(&mut game, "pingala", home, 76), 1);
+    // A city that has been another's is a new one.
+    game.turn = 80;
+    game.do_reassign_governor(0, "pingala", second).unwrap();
+    game.transfer_city(home, 1, true);
+    game.transfer_city(home, 0, true);
+    assert_eq!(settles_in(&mut game, "pingala", home, 81), 5);
+}
