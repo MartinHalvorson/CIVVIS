@@ -161,6 +161,8 @@ Plot.IsFreshWater, Plot.IsRoutePillaged, Plot.GetRouteType = constant(true), con
 function Plot:GetWorkerCount() return (self.x + self.y) % 3 > 0 and 1 or 0 end
 function Plot:IsRiverCrossingToPlot(to) return (self.index + to.index) % 7 == 0 end
 function Plot:GetMovementCost() return 1 + (self:IsHills() and 1 or 0) + (self.feature and not self.sea and 1 or 0) end
+-- What it takes to enter: a city costs one, whatever it stands on.
+local function entering(plot) return plot.city and 1 or plot:GetMovementCost() end
 function Plot:GetYield(index) return byIndex("Yields", index, "GetYield").YieldType == "YIELD_FOOD" and 2 or (self.index + index) % 3 == 0 and 1 or 0 end
 function Plot:GetAdjacencyYield(_, _, district, yield)
     byIndex("Districts", district, "GetAdjacencyYield")
@@ -253,7 +255,7 @@ local function way(unit, goal)
         x, y = x + right, y + up
         local plot = plotAt(x, y)
         if plot:IsImpassable() or plot.sea ~= (unit.kind.Domain == "DOMAIN_SEA") then return nil end
-        spent = spent + plot:GetMovementCost()
+        spent = spent + entering(plot)
         plots[#plots+1], turns[#turns+1] = plot.index, math.ceil(spent / unit:GetMaxMoves())
     end
     return {plots = plots, turns = turns}
@@ -273,7 +275,7 @@ local function moveUnit(unit, x, y)
     for _, other in ipairs(standing(plot)) do
         if other.owner ~= unit.owner or other.kind.FormationClass == unit.kind.FormationClass then return end
     end
-    unit.x, unit.y, unit.left = x, y, math.max(0, unit.left - plot:GetMovementCost())
+    unit.x, unit.y, unit.left = x, y, math.max(0, unit.left - entering(plot))
     occupants = nil
     players[unit.owner]:look(unit)
     count("walk", unit.kind.UnitType .. " to " .. plot.index)

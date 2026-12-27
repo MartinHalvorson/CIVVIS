@@ -430,6 +430,9 @@ pub struct PacedSeat {
     answered: BTreeSet<usize>,
     /// [`Pace::live_army`]: the city-state this chair went to war to take.
     prey: Option<usize>,
+    /// [`Pace::live_army`]: what this chair is short of the live army for the
+    /// soldiers the measured seats killed. See [`rival_army::Losses`].
+    pub losses: rival_army::Losses,
     /// Friendships, alliances and pacts the knob turned down or withdrew.
     pub refused: u32,
     /// Wall builds `--rival-walls` turned into a soldier.
@@ -464,6 +467,7 @@ impl PacedSeat {
             rivals_attacked: BTreeSet::new(),
             answered: BTreeSet::new(),
             prey: None,
+            losses: rival_army::Losses::default(),
             refused: 0,
             vetoed_walls: 0,
             footing: None,
@@ -812,7 +816,7 @@ impl Ai for PacedSeat {
                     // Ahead of the army: it trains what the chair can build.
                     rival_arms::keep(g, pid, pace.seed);
                 }
-                rival_army::keep(g, pid, pace.seed);
+                rival_army::keep(g, pid, pace.seed, &mut self.losses, &pace.targets);
                 rival_wonders::keep(g, pid, &pace.targets);
             }
             // A measured seat's own declaration is answered on the same

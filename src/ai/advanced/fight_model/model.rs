@@ -353,6 +353,12 @@ impl<'b> Sim<'b> {
         (rolled.round() as i32).clamp(1, crate::game::CITY_BLOW_CAP) as i16
     }
 
+    /// `blow_on_a_city`: one roll for the city, one for its walls.
+    fn blow_on_a_city(&mut self, att: f32, def: f32, unit: usize) -> (i16, i16) {
+        let city = self.damage_to_city(att, def, unit);
+        (city, self.damage_to_city(att, def, unit))
+    }
+
     #[inline]
     fn adjacent_friends(&self, side: u8, tile: u16, exclude: usize) -> u32 {
         let mut count = 0;
@@ -605,7 +611,8 @@ impl<'b> Sim<'b> {
     }
 
     /// `city_take_damage`: a Siege Tower's blow (`bypass`) passes the walls.
-    fn city_takes(&mut self, c: usize, dmg: i16, wall_mult: f32, bypass: bool) {
+    fn city_takes(&mut self, c: usize, blow: (i16, i16), wall_mult: f32, bypass: bool) {
+        let (dmg, on_walls) = blow;
         let (wall, max) = (self.s.city_wall[c], self.b.cities[c].wall_max);
         if wall > 0 && max > 0 {
             let through = if bypass {
@@ -614,9 +621,9 @@ impl<'b> Sim<'b> {
                 crate::game::Game::city_damage_through_walls(dmg as i32, wall as i32, max as i32)
                     as i16
             };
-            let hit = ((dmg as f32 * wall_mult).round() as i16).max(1);
+            let hit = crate::game::Game::wall_loss(on_walls as i32, wall_mult as f64) as i16;
             self.s.city_wall[c] = (wall - hit).max(0);
-            self.s.city_hp[c] -= through.max(1);
+            self.s.city_hp[c] -= through;
         } else {
             self.s.city_hp[c] -= dmg;
         }
@@ -644,8 +651,8 @@ impl<'b> Sim<'b> {
             self.s.units[i].hp as i32,
         );
         let def = self.city_strength(c);
-        let out = self.damage_to_city(att, def, i);
         let back = self.damage(def, att, i);
+        let out = self.blow_on_a_city(att, def, i);
         // A Battering Ram beside the city: full damage to the walls.
         let (ram, tower) = self.wall_support(i, c);
         self.city_takes(c, out, if ram { 1.0 } else { 0.15 }, tower);
@@ -669,7 +676,7 @@ impl<'b> Sim<'b> {
         );
         let def = self.city_strength(c);
         let was = self.s.city_hp[c];
-        let dmg = self.damage_to_city(att, def, i);
+        let dmg = self.blow_on_a_city(att, def, i);
         let siege = self.s.units[i].has(F_SIEGE);
         self.city_takes(c, dmg, if siege { 1.0 } else { 0.5 }, false);
         self.s.city_hp[c] = if was <= 0 || (self.s.city_hp[c] <= 0 && siege) {

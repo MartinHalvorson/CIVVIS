@@ -267,7 +267,7 @@ impl AdvancedAi {
             let base_gene_round = self.campus_building_claims_the_queue && !science_first_only;
             match g.cities[&cid].queue.first() {
                 Some(item) => {
-                    if *item == building {
+                    if *item == building || self.science_road_build_holds(g, pid, cid, plan, item) {
                         continue;
                     }
                     let may_defer = (base_gene_round

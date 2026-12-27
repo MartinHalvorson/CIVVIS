@@ -14,6 +14,31 @@ import civ6_embedded_orders as worker  # noqa: E402
 
 
 class Transport(unittest.TestCase):
+    def test_package_option_requires_every_test_profile_in_addition_to_the_named_replay(self):
+        import workshop_planner as release
+        lanes = {"jack": "civvis", "forward": "civvis", "siege": "domination"}
+        plans = ["workshop:" + name for name in lanes]
+
+        def checked(_, native, event, profiles, count, mode):
+            self.assertEqual(profiles, plans + ["civvis", "domination"])
+            frames = [h for h, _ in worker.frames(event, 0)]
+            return {p: dict(frames=len(frames), replans=sum(h["frame"] > 0 for h in frames),
+                            orders=2, by_kind=dict(unit=1, produce=1), orders_sha256="a" * 64,
+                            genome_sha256="b" * 64) for p in profiles}
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(worker, "PackagedPlanner") as lua, \
+                mock.patch.object(release.solo, "planner_lanes", return_value=lanes), \
+                mock.patch.object(worker, "verify_worker", side_effect=checked) as check:
+            folder = Path(tmp)
+            (folder / "CivvisSetup.sql").write_text("CIVVIS_LIVE_RULES")
+            lua.return_value.__enter__.return_value.roster.return_value = lanes
+            scores = worker.replay_packaged(folder, folder / "native", list(lanes))
+            self.assertEqual(check.call_count, len(release.EVENTS))
+            self.assertTrue(all(list(row) == plans for row in scores.values()))
+            check.side_effect = lambda *a: dict.fromkeys(plans)
+            with self.assertRaisesRegex(ValueError, "incomplete packaged profiles"):
+                worker.replay_packaged(folder, folder / "native", list(lanes))
+
     def test_frames_keep_the_exact_published_bytes_and_only_the_fresh_suffix(self):
         rows = [
             b'{"kind":"seat","local_player":2}\n',
@@ -140,6 +165,20 @@ class RealWorker(unittest.TestCase):
             self.assertTrue(stats["replans"])
             self.assertEqual(stats["orders"], sum(stats["by_kind"].values()))
             self.assertTrue({"unit", "produce"} <= stats["by_kind"].keys())
+
+    def test_localized_text_and_damaged_names_keep_the_board_playable(self):
+        stamp, data = next(worker.frames(worker.FIXTURE, 1))
+        header = dict(stamp, plan="workshop:siege", format="tsv")
+        field = b'"kind":"state"'
+        self.assertEqual(data.count(field), 1)
+        with worker.Instance(self.wasm) as vm:
+            baseline = vm.ask(header, data)
+            self.assertIn(b"unit\t", baseline)
+            for name in ("Bogotá 東京".encode(), b"C\xffrdoba", b"Montr\xc3", b"\x80city"):
+                with self.subTest(name=name):
+                    vm.reset()
+                    board = data.replace(field, field + b',"name":"' + name + b'"')
+                    self.assertEqual(vm.ask(header, board), baseline)
 
     def test_duplicate_and_wrong_seat_rejected_and_reset_matches_fresh_instance(self):
         ((q, data), (q2, more)) = worker.frames(worker.FIXTURE, 2)

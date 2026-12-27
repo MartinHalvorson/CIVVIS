@@ -380,7 +380,7 @@ class TheTurn(Folder):
         self.assertEqual(self.waited(4, [None]), 0, "a batch that does not say counts as one")
 
     def test_a_large_batch_does_not_wait_for_good(self):
-        longest = hosted.LONGEST_WAIT // 30
+        longest = hosted.LONGEST_WAIT // hosted.LOOK_SECONDS
         self.assertEqual(self.waited(4, *[[2]] * (longest + 9)), longest + 1)
         self.assertEqual(self.waited(4, *[[1, 1, 1]] * (longest + 9), [1, 1]), longest + 9, "but for a place it does")
 
@@ -418,6 +418,46 @@ class TheTurn(Folder):
             hosted.start("plan", "c" * 40, 10, 4, "gene_screen")
             title = f"games {github.sent['inputs']['batch']}"
             self.assertEqual(hosted.needed_by({"display_title": title}), 4)
+
+
+class TheLimit(unittest.TestCase):
+    """What a request GitHub refuses does to a batch that has waited hours."""
+
+    USED_UP = "gh: API rate limit exceeded for user ID 1. (HTTP 403)"
+
+    def asked(self, *refusals, **flags):
+        """`gh` with one refusal after another, then an answer: what it said
+        and how long it waited between."""
+        answers = [subprocess.CompletedProcess([], 1, "", text) for text in refusals]
+        answers.append(subprocess.CompletedProcess([], 0, "the answer", ""))
+        with mock.patch.object(hosted.subprocess, "run", side_effect=answers), \
+                mock.patch.object(hosted.time, "sleep") as slept, \
+                mock.patch.object(hosted, "say") as said, \
+                mock.patch.object(hosted, "IN_THE_WORKFLOW", flags.get("there", False)):
+            try:
+                answer = hosted.gh("api", "x")
+            except hosted.Refused as why:
+                answer = str(why)
+        return answer, [call.args[0] for call in slept.call_args_list], said.call_count
+
+    def test_a_used_up_hour_is_waited_out_and_said_once(self):
+        self.assertEqual(self.asked(*[self.USED_UP] * 12), ("the answer", [hosted.LIMIT_WAIT] * 12, 1))
+
+    def test_a_limit_that_outlasts_the_hour_or_holds_a_runner_ends_it(self):
+        most = hosted.LIMIT_PATIENCE // hosted.LIMIT_WAIT
+        answer, slept, _ = self.asked(*[self.USED_UP] * (most + 1))
+        self.assertIn("rate limit", answer)
+        self.assertEqual(len(slept), most)
+        answer, slept, _ = self.asked(self.USED_UP, there=True)
+        self.assertIn("rate limit", answer)
+        self.assertEqual(slept, [])
+
+    def test_a_hiccup_is_asked_again_twice_and_a_wrong_request_never(self):
+        self.assertEqual(self.asked("HTTP 502", "HTTP 502"), ("the answer", [5, 20], 0))
+        self.assertIn("HTTP 502", self.asked(*["HTTP 502"] * 3)[0])
+        answer, slept, _ = self.asked("gh: Not Found (HTTP 404)")
+        self.assertIn("404", answer)
+        self.assertEqual(slept, [])
 
 
 class TheCommit(unittest.TestCase):

@@ -222,9 +222,10 @@ local crewOrders
 do
 -- The tiles of the way there that the unit enters this turn, up to the last one where it may stop. It passes our own
 -- people, but does not stop where another civilian stands or will stand, and goes no farther than the first tile where
--- it should not be. nil: there is no such tile.
-local function stepsTo(player, unit, goal, busy)
+-- it should not be. nil: there is no such tile, or one of our people keeps it from `shut`, where it could not go a turn ago.
+local function stepsTo(player, unit, goal, busy, shut)
     local id, route, reach, steps, last = player:GetID(), UnitManager.GetMoveToPathEx(unit, goal), {}, {}, 0
+    if shut and route and route.plots and route.plots[2] == shut and occupied(id, Map.GetPlotByIndex(shut)) then return nil end
     for _, index in ipairs(route and route.plots and UnitManager.GetReachableMovement(unit) or {}) do reach[index] = true end
     for i = 2, #(route and route.plots or {}) do
         local index = route.plots[i]
@@ -279,13 +280,15 @@ end
 -- `ready` are the Builders that still have moves this turn. Returns what each is to do: leave for a safer tile or walk toward
 -- the best one that is near (`steps`), improve a tile (`plot`, `build`), or both. `denied` are the tiles that the game did not
 -- let them improve a turn ago (Work.lua): nobody goes there for ten turns.
-local refused, aims = {}, {}
+local refused, aims, sent = {}, {}, {}
 function crewOrders(id, ready, denied)
     local player, turn, orders, crew, sites, ways = Players[id], Game.GetCurrentGameTurn(), {}, {}, {}, {}
     if not eligible(player) then return orders end
     local closed, aimed, aim = refused[id] or {}, aims[id] or {}, {}
     local fled, flee = {}, behind(player)
-    refused[id], aims[id] = closed, aim
+    -- Where each stood when it was sent, and the first tile of its way. One that still stands there was held up.
+    local before, marks = sent[id] or {}, {}
+    refused[id], aims[id], sent[id] = closed, aim, marks
     for _, index in ipairs(denied or {}) do closed[index] = turn + 10 end
     local function open(index) return turn >= (closed[index] or 0) end
     for _, unit in player:GetUnits():Members() do
@@ -300,7 +303,9 @@ function crewOrders(id, ready, denied)
             local index = plot:GetIndex()
             local build = open(index) and siteWorth(player, plot) > 0 and (offered(unit) or madeOf(player, plot))
             if build then orders[#orders+1] = {unit = uid, plot = index, build = build}
-            else crew[#crew+1] = unit end
+            else
+                crew[#crew+1], marks[uid] = unit, before[uid] and before[uid].from == index and before[uid] or {from = index}
+            end
         end
     end
     if #crew == 0 then return orders end
@@ -326,10 +331,10 @@ function crewOrders(id, ready, denied)
     for _, way in ipairs(ways) do
         local uid = way.unit:GetID()
         if not way.site.taken and (tried[uid] or 0) < 3 and peril(player, way.site.plot) < 0.12 then
-            local steps = stepsTo(player, way.unit, way.site.index, busy)
+            local steps = stepsTo(player, way.unit, way.site.index, busy, marks[uid].first)
             tried[uid] = steps and 3 or (tried[uid] or 0) + 1
             if steps then
-                way.site.taken, busy[steps[#steps]], aim[uid] = true, true, way.site.index
+                way.site.taken, busy[steps[#steps]], aim[uid], marks[uid].first = true, true, way.site.index, steps[1]
                 local there = steps[#steps] == way.site.index
                 orders[#orders+1] = {unit = uid, steps = steps, plot = way.site.index, build = there and madeOf(player, way.site.plot) or nil}
             end

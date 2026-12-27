@@ -7,15 +7,54 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from civ6_control import planner  # noqa: E402
+from civ6_control.planner.lower import negate  # noqa: E402
 import test_workshop_planner as bench  # noqa: E402
 
 
 class Arithmetic(unittest.TestCase):
+    def test_call_operands_keep_their_precedence_and_result_count(self):
+        same = "f(m,(g()),(...),(x+y)*z,x/(y+z),(x^y)^z,(x+y)%z)"
+        self.assertEqual(planner._shorten(same), same)
+        self.assertEqual(planner._shorten("f(m,(x+12),(m[y+5]*2),(x-y))"),
+                         "f(m,x+12,m[y+5]*2,x-y)")
+
+    def test_only_complete_memory_indexes_with_a_word_offset(self):
+        same = "m[(x+32)/4],m[(v80+3)/4],m[(v80+8)/4+1],r[(v80+8)/4],m[(v80+8)%4]"
+        self.assertEqual(planner._shorten(same), same)
+        self.assertEqual(planner._shorten("m[(v80+24)/4]=m[(s92+65536)/4]"),
+                         "m[v80/4+6]=m[s92/4+16384]")
+        self.assertEqual(planner._shorten("m[(r[1]+24)/4]=m[(r[127]+7)/4]"),
+                         "m[r[1]/4+6]=m[(r[127]+7)/4]")
+
+    @unittest.skipUnless(shutil.which("lua5.1"), "needs lua5.1")
+    def test_word_indexes_do_not_wrap_at_the_end_of_the_address_space(self):
+        body = "return m[(v80+4)/4],m[(v80+4294967292)/4]"
+        shortened = planner._shorten(body)
+        self.assertLess(len(shortened), len(body))
+        source = f"""
+local m=setmetatable({{}},{{__index=function(_,i) return i end}})
+local function a(v80) {body} end
+local function b(v80) {shortened} end
+for _,x in ipairs({{0,1,2,3,4,65532,16777216,4294967292,4294967295}}) do
+  local p,q=a(x)
+  local r,s=b(x)
+  assert(p==r and q==s)
+end
+"""
+        subprocess.run(["lua5.1", "-"], input=source, text=True, check=True, timeout=10)
+
     def test_only_entire_integer_tokens(self):
         same = ("a2147483648,42949672960,12147483648,2147483648.0,0.4294967296,"
-                "4294967296^y,2147483648 ^ y")
+                "4294967296^y,2147483648 ^ y,65536^2,65536.5,0.16777216,a65536,167772160")
         self.assertEqual(planner._shorten(same), same)
         self.assertEqual(planner._shorten("x=(y+2147483648)%4294967296"), "x=(y+2^31)%2^32")
+        self.assertEqual(planner._shorten("x=(y%16777216)/65536"), "x=(y%2^24)/2^16")
+
+    def test_negate_a_word_comparison_without_inverting_a_float_or_nested_test(self):
+        self.assertEqual(negate("m[q0+14]~=1"), "m[q0+14]==1")
+        self.assertEqual(negate("m[(v1+4)/4]==m[q2]"), "m[(v1+4)/4]~=m[q2]")
+        for expression in ("(m[q1]<v0)", "m[q1]==v0 or v1==0", "m[q1]<(v1>0 and 1 or 0)"):
+            self.assertEqual(negate(expression), f"not({expression})")
 
     def test_grouping_and_multiple_results(self):
         same = 'x=(a+b)*(c+d)\nx=(a+b)%f(m)\nx,y=(f(m))\nreturn (f(m))\nx=(")")\n'
@@ -30,8 +69,10 @@ class Arithmetic(unittest.TestCase):
 
         source = """local x,y,m,f=...
 x=((x+y)%4294967296)
+x=(x%16777216)/65536
 y=(x<2147483648 and x or x-4294967296)
 m[x+4]=(y/4294967296)
+f(m,(x+12),(m[y+5]*2),(x-y))
 x=(f(m))
 return (x+2147483648)%4294967296,y
 """

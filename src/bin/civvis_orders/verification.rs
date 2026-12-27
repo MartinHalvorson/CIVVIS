@@ -112,7 +112,7 @@ pub(super) fn judge_turn(frames: &[PendingOrders], answer: &HostAnswer) -> Vec<V
 
     let judge = |frame| {
         let later = LaterFrames::of(frame, frames, answer);
-        judge_frame(frame, &later, &orders, &formed, answer)
+        judge_frame(frame, &later, &orders, frames, &formed, answer)
     };
     frames.iter().map(judge).collect()
 }
@@ -121,6 +121,7 @@ fn judge_frame(
     frame: &PendingOrders,
     later: &LaterFrames,
     same_turn_orders: &[IssuedOrder],
+    frames: &[PendingOrders],
     formed: &native_formation_receipts::Resolved,
     answer: &HostAnswer,
 ) -> Vec<OrderCheck> {
@@ -132,7 +133,7 @@ fn judge_frame(
             after: answer.after,
             tiles: answer.tiles,
             evidence: answer.evidence,
-            later: later.about(order, frame, same_turn_orders, answer),
+            later: later.about(order, frame, same_turn_orders, frames, answer),
         };
         readback.verdict()
     };
@@ -186,6 +187,7 @@ impl LaterFrames {
         order: &IssuedOrder,
         frame: &PendingOrders,
         same_turn_orders: &'a [IssuedOrder],
+        frames: &'a [PendingOrders],
         answer: &HostAnswer<'a>,
     ) -> Later<'a> {
         let states = answer.states;
@@ -203,6 +205,7 @@ impl LaterFrames {
         Later {
             states,
             same_turn_orders,
+            frames,
             great_person: recruits && states.iter().any(person_seen),
             fortified: of_ours(&self.fortified),
             moved: of_ours(&self.moved),
@@ -304,6 +307,7 @@ pub(super) fn judge_alone(
         frame,
         &later,
         same_turn_orders,
+        std::slice::from_ref(frame),
         &Default::default(),
         &answer,
     )

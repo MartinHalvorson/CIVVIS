@@ -898,6 +898,7 @@ impl Game {
             self.roll_goody_reward(owner, Some(uid), pos);
         }
         bump(&mut self.players[owner], "camps");
+        self.a_camp_was_cleared(owner, pos);
         true
     }
 

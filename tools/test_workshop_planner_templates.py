@@ -1,6 +1,7 @@
 """Closure creation must leave every function's constants and call sites intact."""
 from pathlib import Path
 import re
+import subprocess
 import sys
 import unittest
 from unittest.mock import patch
@@ -16,6 +17,27 @@ def functions(expr):
 
 
 class Templates(unittest.TestCase):
+    @bench.TOOLS
+    def test_chunks_share_code_without_mixing_constants_or_frame_slots(self):
+        def chunk(i, j, k):
+            return (f"L[{i}][{j}]=function(m,r,p)\n"
+                    + f"r[1]=r[1]+{k}\n" * 20 + "return p\nend\n")
+
+        parts = [chunk(2, 31, 7), chunk(23, 1, 8), chunk(2, 3, 9), chunk(23, 3, 9)]
+        common = "function(m,r,p)\n" + "r[2]=r[2]-1\n" * 10 + "return p\nend\n"
+        parts.extend(["L[2][0]=" + common, "L[23][0]=" + common])
+        out = share_bodies(parts, 5000)
+        self.assertIn("D.make2_31=function(", out[0])
+        self.assertEqual(out[-1], "L[23][0]=L[2][0]\n")
+        lua = "local D,L={},{[2]={},[23]={}}\n" + "".join(out) + """
+        local r={1,50}
+        assert(L[2][31]({},r,70)==70 and r[1]==141)
+        assert(L[23][1]({},r,1)==1 and r[1]==301)
+        assert(L[23][3]({},r,7)==7 and r[1]==481)
+        assert(L[23][0]({},r,8)==8 and r[2]==40)
+        """
+        subprocess.run(["lua5.1", "-"], input=lua, text=True, check=True, timeout=10)
+
     def test_entire_numbers_repeat_only_when_every_copy_agrees(self):
         sources = functions(lambda i: f"v78+{i}*F[{i}](m,v)+1.25e-{i}+{i if i % 2 else 47}")
         out = share_bodies(sources, 5000)
@@ -40,10 +62,48 @@ class Templates(unittest.TestCase):
             self.assertEqual(share_bodies(parts, 3000), parts)
 
     @bench.TOOLS
+    def test_closure_can_use_every_page_binding_and_the_full_constant_allowance(self):
+        bindings = ["D", "F", "J", "L", "M", "N", "O", "P", "W", "floor", *planner._ALIASES]
+        chunks = functions(lambda i: ",".join([*bindings, *(str(i + n) for n in range(CAPTURES))]))
+        shared = share_bodies(chunks, 5000)
+        self.assertIn("D.make20=function(", shared[0])
+        program = "CivvisPlannerImage={F={},M={},N={}}\n" + planner.BIND + "".join(shared)
+        program += f"""
+            for i=20,55 do
+                assert(debug.getupvalue(F[i],{len(bindings) + CAPTURES}))
+                local values={{F[i]({{}},0)}}
+                for n=1,{CAPTURES} do assert(values[{len(bindings)}+n]==i+n-1) end
+            end
+        """
+        subprocess.run(["lua5.1", "-"], input=program, text=True, check=True, timeout=10)
+
+    @bench.TOOLS
+    def test_void_fallthrough_preserves_early_returns_and_values(self):
+        module = bench.Builder()
+        # Return while the caller's argument is zero. Otherwise write it
+        # to the answer's second word pair and fall through.
+        write = module.add((bench.I32,), 0, [],
+                           bench.get(0) + b"\x45\x04\x40\x0f\x0b" + bench.get(0) + b"\x24\x01")
+        root = module.add(bench.ROOT, bench.I64, [],
+                          bench.get(0) + b"\x10" + bench.leb(write) + bench.get(0) + b"\xad")
+        binary = bench.finish(module)
+        page = next(iter(planner.render(binary).values()))
+        body = page.split(f"F[{write}]=function(", 1)[1].split(f"F[{root}]=", 1)[0]
+        self.assertEqual(body.count("return \n"), 1)
+        self.assertFalse(body.endswith("return \nend\n"))
+        inputs = [(0, (root + 1).to_bytes(4, "little") + n.to_bytes(4, "little") + bytes(24))
+                  for n in (0, 12, 0, 24, 0)]
+        replies = bench.compare(binary, inputs)
+        self.assertNotIn("trap", replies)
+        self.assertEqual(len(set(replies)), len(inputs))
+
+    @bench.TOOLS
     def test_cross_page_indirect_calls_with_two_memories(self):
         module = bench.Builder()
         roots = []
-        for i in range(73, 915):
+        # The compact indirect table comes after the factories. Make the
+        # bindings alone span pages, including more than two link batches.
+        for i in range(73, 2450):
             # Read an address from the request, add a distinct constant,
             # write through that address, and return the updated word.
             data = bench.get(0) + bench.access(0x28, 2) + bench.i32(i) + b"\x6a"

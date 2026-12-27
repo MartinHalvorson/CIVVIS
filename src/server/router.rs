@@ -22,7 +22,8 @@ use serde_json::{json, Value};
 
 use super::files::{file, index_html};
 use super::http::{
-    control_request_line, request_path, respond, respond_json, viewer_path, Request,
+    control_request_line, page_of_the_site, request_path, respond, respond_elsewhere, respond_json,
+    viewer_path, Request,
 };
 use super::{
     decorate, held_frame, list_saves, lock_or_recover, machine_metrics_json, panes,
@@ -73,6 +74,10 @@ pub(super) fn handle(stream: &mut TcpStream, sh: &Shared) {
         }
         if let Some((kind, bytes)) = file(path) {
             respond(stream, "200 OK", kind, &bytes);
+            return;
+        }
+        if let Some(address) = page_of_the_site(path) {
+            respond_elsewhere(stream, &address);
             return;
         }
     }

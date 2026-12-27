@@ -143,6 +143,35 @@ fn a_canal_joins_two_separate_waters() {
     assert!(!on(&[2, 4]), "a junction of three");
 }
 
+#[test]
+fn two_canals_never_touch() {
+    let (mut game, city, pos) = capital();
+    game.players[0].techs.insert(crate::name!("steam_power"));
+    let around = game.map.around(pos);
+    let center = game.cities[&city].pos;
+    let home = around.iter().position(|&side| side == center).unwrap();
+    for (side, at) in around.iter().enumerate().filter(|(side, _)| *side != home) {
+        let tile = game.map.tiles.get_mut(at).unwrap();
+        let owner_city = tile.owner_city;
+        *tile = Tile::new(*at);
+        tile.owner_city = owner_city;
+        tile.terrain = if (side + around.len() - home) % around.len() == 3 {
+            crate::name!("coast")
+        } else {
+            crate::name!("plains")
+        };
+    }
+    let canal = crate::name!("canal");
+    let fits = |game: &Game| game.clone().district_sites(city, canal).contains(&pos);
+    assert!(fits(&game));
+    let beside = around[(home + 1) % around.len()];
+    game.map.tiles.get_mut(&beside).unwrap().district = Some(canal);
+    assert!(!fits(&game), "finished");
+    let tile = game.map.tiles.get_mut(&beside).unwrap();
+    tile.district = Some(crate::name!("campus"));
+    assert!(fits(&game), "any other district");
+}
+
 /// The coast straight across from the city, with nothing but Masonry known.
 #[test]
 fn qin_is_offered_a_canal_before_steam_power() {

@@ -48,11 +48,17 @@
 //! taken for a later one. A new host turn starts the memory again. Off,
 //! nothing is read or kept.
 //!
+//! A queued ATTACK that the host explicitly discarded before dispatch is
+//! not a strike. See [`arrival`] for the narrow proof on a fresh board.
+//!
 //! The same memory, for another unit verb that names its plot, is
 //! `keep_once_of`: `purchases-and-founds-go-once-a-turn` keeps a second one
 //! for FOUND_CITY (`purchases_and_founds_once_a_turn`).
 
 use super::*;
+
+#[path = "attack_once_a_turn/arrival.rs"]
+mod arrival;
 
 /// What a sent unit order is remembered by: the host unit and the plot the
 /// order names (the plot an ATTACK struck, the site a FOUND_CITY founds on).

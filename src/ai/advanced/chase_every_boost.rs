@@ -191,28 +191,14 @@ impl AdvancedAi {
         0.0
     }
 
-    /// The trigger key an item advances, in the chase table's own spelling.
-    /// A wonder advances the tree-agnostic `wonders` trigger (Drama and
-    /// Poetry's inspiration); projects and repairs advance nothing.
-    fn item_trigger_key(g: &Game, item: &Item) -> Option<String> {
-        Some(match item {
-            Item::Unit { unit } => format!("units_of:{unit}"),
-            Item::Building { building } => format!("building:{building}"),
-            Item::District { district, .. } => {
-                format!("district:{}", g.district_family(*district))
-            }
-            Item::Wonder { .. } => "wonders".to_string(),
-            _ => return None,
-        })
-    }
-
-    /// The deliberately smaller item surface that version two may price.
-    /// Wonders remain a v1-only global chase: their shared trigger is too
-    /// broad for a city-local, already-active-study tiebreak.
-    fn v2_item_trigger_key(g: &Game, item: &Item) -> Option<String> {
+    /// Compare the trigger prefix and interned name without allocating for
+    /// every production candidate. Wonders remain a v1-only global chase.
+    fn v2_item_trigger_key(g: &Game, item: &Item) -> Option<(&'static str, &'static str)> {
         match item {
-            Item::Unit { .. } | Item::Building { .. } | Item::District { .. } => {
-                Self::item_trigger_key(g, item)
+            Item::Unit { unit } => Some(("units_of:", unit.as_str())),
+            Item::Building { building } => Some(("building:", building.as_str())),
+            Item::District { district, .. } => {
+                Some(("district:", g.district_family(*district).as_str()))
             }
             _ => None,
         }
@@ -228,32 +214,30 @@ impl AdvancedAi {
         pid: usize,
         node: &str,
         techs: bool,
-    ) -> Option<(String, f64, f64)> {
+        key: (&str, &str),
+    ) -> Option<(f64, f64)> {
         let player = &g.players[pid];
-        let (boost, progress, cost, base_cost) = if techs {
+        let (boost, progress, base_cost) = if techs {
             let spec = g.rules.techs.get(node)?;
-            (
-                spec.boost.as_ref()?,
-                player.research_progress,
-                g.tech_cost(node),
-                spec.cost,
-            )
+            (spec.boost.as_ref()?, player.research_progress, spec.cost)
         } else {
             let spec = g.rules.civics.get(node)?;
-            (
-                spec.boost.as_ref()?,
-                player.civic_progress,
-                g.civic_cost(node),
-                spec.cost,
-            )
+            (spec.boost.as_ref()?, player.civic_progress, spec.cost)
         };
-        if Self::boost_in_hand(g, pid, node, techs) {
+        if boost.trigger.strip_prefix(key.0) != Some(key.1)
+            || Self::boost_in_hand(g, pid, node, techs)
+        {
             return None;
         }
         let (have, need) = g.boost_progress(pid, boost);
         if need.saturating_sub(have) != 1 {
             return None;
         }
+        let cost = if techs {
+            g.tech_cost(node)
+        } else {
+            g.civic_cost(node)
+        };
         let study_left = (cost - progress).max(0.0);
         if study_left <= 0.0 {
             return None;
@@ -262,7 +246,7 @@ impl AdvancedAi {
         let study_turns = study_left / Self::research_rate(g, pid, techs);
         // A boost can only save the research still outstanding. Near the end
         // of a study the nominal 40% is not a reason to buy a costly trigger.
-        Some((boost.trigger.clone(), payout.min(study_left), study_turns))
+        Some((payout.min(study_left), study_turns))
     }
 
     /// `chase-every-boost-2`: reward only a current study's final city
@@ -282,12 +266,23 @@ impl AdvancedAi {
         let Some(key) = Self::v2_item_trigger_key(g, item) else {
             return 0.0;
         };
+        // Most items cannot advance either study. Only a live match needs
+        // queue scans, city yields, production modifiers and build time.
+        let active = [
+            (g.players[pid].research.as_deref(), true),
+            (g.players[pid].civic.as_deref(), false),
+        ]
+        .map(|(node, techs)| self.active_study_production_trigger(g, pid, node?, techs, key));
+        if active.iter().all(Option::is_none) {
+            return 0.0;
+        }
         let claimed_elsewhere = g.cities.values().any(|city| {
             city.owner == pid
                 && city.id != cid
-                && city.queue.first().is_some_and(|queued| {
-                    Self::v2_item_trigger_key(g, queued).as_deref() == Some(key.as_str())
-                })
+                && city
+                    .queue
+                    .first()
+                    .is_some_and(|queued| Self::v2_item_trigger_key(g, queued) == Some(key))
         });
         if claimed_elsewhere {
             return 0.0;
@@ -295,16 +290,11 @@ impl AdvancedAi {
         let production =
             (g.city_yields(cid).production * g.item_prod_mult(pid, cid, Some(item))).max(1.0);
         let build_turns = g.item_remaining_cost_for_city(pid, cid, item) / production;
-        let active = [
-            (g.players[pid].research.as_deref(), true),
-            (g.players[pid].civic.as_deref(), false),
-        ];
         let payout: f64 = active
             .into_iter()
-            .filter_map(|(node, techs)| node.map(|node| (node, techs)))
-            .filter_map(|(node, techs)| self.active_study_production_trigger(g, pid, node, techs))
-            .filter(|(trigger, _, study_turns)| trigger == &key && build_turns <= *study_turns)
-            .map(|(_, payout, _)| payout)
+            .flatten()
+            .filter(|(_, study_turns)| build_turns <= *study_turns)
+            .map(|(payout, _)| payout)
             .sum();
         (payout * CHASE_V2_PRODUCTION_VALUE_PER_POINT).min(CHASE_V2_PRODUCTION_VALUE_CAP)
     }

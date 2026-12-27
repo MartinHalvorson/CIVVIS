@@ -272,12 +272,14 @@ green; something simply asserts a fact that nothing verifies.
   `python3 tools/gene_fires.py --max 0`, which is red for a rule in the
   registry that no screen has shown to change a game, whatever else the push
   holds, and the gate's other jobs compile and test all the same. In six hours
-  of 2026-12-26 that check failed 47 of the 80 red gate runs; in 43 runs its
-  job was the only red one, and those took 18.5 of the gate's 106.8
-  runner-hours while jobs waited nine minutes for a runner. The record needs
-  the local build the rule's own test needs: make it
+  of 2026-12-26 that check failed 47 of the 80 red gate runs; in 36 of them
+  nothing else failed, and those took 15.7 of the gate's 89.1 runner-hours
+  while the last job of a run waited four minutes for a runner, twelve by the
+  evening (`python3 tools/ci_runners.py gate` counts it again). The record
+  needs the local build the rule's own test needs: make it
   (`docs/GENE_SCREEN.md`, "And since 2026-08-23 a gate says so") before the
-  first push that has the rule in the registry.
+  first push that has the rule in the registry. The pre-push hook names a rule
+  that lacks it and the commands that make it; the push goes on.
 - **A change to the live decider that should not change play is replayed.**
   Build `civvis_orders` before and after it and run
   `python3 tools/compare_deciders.py OLD NEW`, then again with

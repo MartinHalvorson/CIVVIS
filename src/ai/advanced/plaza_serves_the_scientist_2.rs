@@ -297,6 +297,11 @@ impl AdvancedAi {
                 Self::spy_displaces(g, head)
                     && !Self::plaza_protected_lane_head(g, head, lane)
                     && !self.chapel_claim_holds(g, pid, cid, plan, head)
+                    && !self.campus_building_claim_holds(g, pid, cid, plan, head)
+                    && !(self.plays_planning_rules()
+                        && (self.idle_route_trader_holds(g, pid, cid, plan, head)
+                            || self.stuck_trade_slot_market_holds(g, pid, cid, plan, head)
+                            || self.paused_district_finish_item(g, pid, cid).is_some()))
             })
     }
 
@@ -417,18 +422,9 @@ impl AdvancedAi {
         let claim = g.player_city_ids(pid).into_iter().find_map(|cid| {
             let item = BasicAi::plaza_tier_from(g, pid, cid, lane_plan.tiers)?;
             let city = &g.cities[&cid];
-            let attacked = city.last_attacked > 0
-                && g.turn.saturating_sub(city.last_attacked) <= PLAZA_TIER_ATTACK_MEMORY;
             (!city.queue.contains(&item)
-                && plan.threatened_city != Some(cid)
-                && !attacked
                 && !Self::plaza_city_owes_its_first_campus(g, cid)
-                && city.queue.first().is_none_or(|head| {
-                    Self::spy_displaces(g, head)
-                        && !Self::plaza_protected_lane_head(g, head, lane_plan)
-                        && !self.chapel_claim_holds(g, pid, cid, plan, head)
-                        && !self.campus_building_claim_holds(g, pid, cid, plan, head)
-                })
+                && self.plaza_may_claim(g, pid, plan, cid, lane_plan)
                 && g.can_produce(pid, cid, &item))
             .then_some((cid, item))
         });

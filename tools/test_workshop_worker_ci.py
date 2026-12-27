@@ -1,5 +1,7 @@
 """The real planner replay runs on release, including failures in staged output."""
 from pathlib import Path
+import inspect
+import io
 import os
 import re
 import shutil
@@ -7,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -14,6 +17,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import _common  # noqa: E402
 import civvis_collab as collab  # noqa: E402
 CHECK = Path(".github/scripts/workshop-worker-ci.sh")
+CONTROLLER = "tools/check_workshop_controller.py"
 FLOWS = ROOT / ".github/workflows"
 
 
@@ -38,6 +42,88 @@ def planner_splits(root, only):
 
 
 class WorkshopCertification(unittest.TestCase):
+    def test_assembled_controller_is_required_on_release_and_relevant_pull_requests(self):
+        script = (ROOT / CHECK).read_text()
+        command = f"python3 {CONTROLLER} --ci"
+        self.assertIn(f"\n{command}\n", script)
+        job = (FLOWS / "tests.yml").read_text().partition("\n  repository-ratchets:")[2]
+        job = re.split(r"\n  [\w-]+:", job, maxsplit=1)[0]
+        self.assertIn(f'run: {command} --changes "$RUNNER_TEMP/controller-files"', job)
+        self.assertIn('git diff --name-only -z --no-renames "$base" HEAD > "$RUNNER_TEMP/controller-files"', job)
+
+    def test_controller_scope_covers_the_rendered_seats_and_skips_unrelated_work(self):
+        import check_workshop_controller as controller
+
+        for path in ("tools/civ6_control/mod/CivvisControlAgent.lua", "tools/civ6_control/solo.py",
+                     "tools/civ6_control/rivals/Plan.lua", "tools/civ6_solo.py",
+                     "tools/test_civ6_solo_draw.py", "tools/test_civ6_solo_embedded.py",
+                     "src/strategies.rs", "deploy/live-mod-arms.txt", CONTROLLER):
+            with self.subTest(path=path):
+                self.assertTrue(controller.relevant({path}))
+        self.assertTrue(controller.relevant(None))  # missing comparison
+        self.assertFalse(controller.relevant({"src/game/map.rs", "README.md"}))
+
+    def test_lane_loaders_invalidate_cached_replays_and_trigger_qualification(self):
+        import check_workshop_controller as controller
+        import civ6_hotseat as hotseat
+        import workshop_planner as planner
+
+        flow = (FLOWS / "wasm-qualify.yml").read_text()
+        paths = flow.partition("  pull_request:")[2].partition("  workflow_dispatch:")[0].splitlines()
+        # Exercise the cache key without writing to the checkout or reading all
+        # the game data. Only one native loader's contents change at a time.
+        edits = {}
+        with patch.object(Path, "read_bytes", lambda file: edits.get(file, b"unchanged")):
+            baseline = planner.source_id()
+            for read in (hotseat.lane_force.read, hotseat.play.read_policy_value):
+                file = Path(inspect.getsourcefile(read)).resolve()
+                name = file.relative_to(ROOT).as_posix()
+                with self.subTest(path=name), patch.dict(edits, {file: b"changed"}):
+                    self.assertNotEqual(planner.source_id(), baseline)
+                    self.assertIn("      - " + name, paths)
+                    self.assertTrue(controller.relevant({name}))
+
+    def test_missing_lua_wheel_fails_the_gate_only_where_required(self):
+        import check_workshop_controller as controller
+
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = Path(tmp) / "controller-files"
+            with patch.object(sys, "argv", [CONTROLLER, "--ci", "--changes", str(paths)]), \
+                    patch.object(subprocess, "run", side_effect=subprocess.CalledProcessError(1, "pip")) as install:
+                paths.write_bytes(b"README.md\0")
+                self.assertEqual(controller.main(), 0)
+                install.assert_not_called()
+                paths.write_bytes(b"tools/civ6_control/mod/CivvisSoloEmbedded.lua\0")
+                with self.assertRaises(subprocess.CalledProcessError):
+                    controller.main()
+                self.assertTrue(install.call_args.kwargs["check"])
+
+    def test_skipped_or_missing_controller_case_cannot_pass_on_the_rest(self):
+        import check_workshop_controller as controller
+
+        key = "test_civ6_solo_embedded.EmbeddedController.test_generated_mark_and_seats"
+        self.assertIn(key, controller.REQUIRED)
+
+        class Case(unittest.TestCase):
+            def __init__(self, name, skip):
+                super().__init__()
+                self.name, self.skip = name, skip
+
+            def id(self):
+                return self.name
+
+            def runTest(self):
+                if self.skip:
+                    self.skipTest("Lua unavailable")
+
+        for omitted, skipped, good in [(None, None, True), (key, None, False), (None, key, False)]:
+            suite = unittest.TestSuite(Case(name, name == skipped) for name in controller.REQUIRED
+                                       if name != omitted)
+            output = io.StringIO()
+            self.assertEqual(controller.check(suite, output), good)
+            if not good:
+                self.assertIn(key, output.getvalue())
+
     def test_target_specific_paths_trigger_a_full_replay(self):
         site = (FLOWS / "wasm-qualify.yml").read_text()
         section = site.partition("  pull_request:")[2].partition("  workflow_dispatch:")[0]
@@ -111,7 +197,38 @@ class WorkshopCertification(unittest.TestCase):
                              ("failed", ["archive-parity"]))
         self.assertEqual(collab.required_check_state(packaging + [row("archive-parity")]), ("success", []))
 
-    def exercise(self, site, fail="", publish=False):
+    def test_a_draft_is_built_when_it_is_ready_and_ship_waits_for_it(self):
+        site = (FLOWS / "wasm-qualify.yml").read_text()
+        trigger = site.partition("  pull_request:")[2].partition("    paths:")[0]
+        # Without the transition no draft would ever be built.
+        self.assertEqual(trigger.strip(), "types: [opened, synchronize, reopened, ready_for_review]")
+        draft = "github.event.pull_request.draft"
+        experiment = "startsWith(github.event.pull_request.title, 'Experiment')"
+        shown = (f"{draft} && !{experiment} && 'wasm-qualify waits until the pull request is ready' "
+                 "|| 'wasm-qualify'")
+        job = site.partition("\n  wasm-qualify:\n")[2].partition("\n    steps:")[0]
+        self.assertIn(f"    name: ${{{{ {shown} }}}}\n", job)
+        self.assertEqual(re.findall(r"(?m)^    if: (.*)$", job), [f"${{{{ !{draft} || {experiment} }}}}"])
+
+        def row(name, conclusion="SUCCESS", status="COMPLETED", at="02:00"):
+            return {"name": name, "status": status, "conclusion": conclusion, "startedAt": f"2026-12-27T{at}:00Z"}
+
+        # GitHub shows a skipped job by its name's expression, unevaluated.
+        # That is no pass and no failure: the check is owed.
+        head = [row(name) for name in collab.REQUIRED_CHECKS] + [row(shown, "SKIPPED")]
+        for rows, verdict in (
+            ([], ("pending", ["wasm-qualify"])),
+            ([row("wasm-qualify", "", "QUEUED", "02:05")], ("pending", ["wasm-qualify"])),
+            ([row("wasm-qualify", "FAILURE", at="02:05")], ("failed", ["wasm-qualify"])),
+            ([row("wasm-qualify", at="02:05")], ("success", [])),
+        ):
+            with self.subTest(rows=rows):
+                self.assertEqual(collab.required_check_state(head + rows), verdict)
+        # `paired-cost` waits under the same words and is no reason for this one.
+        other = [row(name) for name in collab.REQUIRED_CHECKS] + [row(shown.replace("wasm-qualify", "paired-cost"), "SKIPPED")]
+        self.assertEqual(collab.required_check_state(other), ("success", []))
+
+    def exercise(self, site, fail="", publish=False, jobs="2", cores=4):
         # Run the actual CI script under a temporary checkout. Only the tools
         # invoked by the script are stand-ins. No caller's cache can satisfy it.
         with tempfile.TemporaryDirectory() as temp:
@@ -149,7 +266,10 @@ fi
 echo '{}'
 """)
                 tool.chmod(0o755)
-            env = dict(os.environ, PATH=temp + os.pathsep + os.environ["PATH"], FAIL=fail, WORKSHOP_JOBS="2",
+            probe = root / "nproc"
+            probe.write_text("#!/bin/sh\n" + (f"echo {cores}\n" if cores else "exit 1\n"))
+            probe.chmod(0o755)
+            env = dict(os.environ, PATH=temp + os.pathsep + os.environ["PATH"], FAIL=fail, WORKSHOP_JOBS=jobs,
                        CARGO_TARGET_DIR="restored-site-target",
                        OVERLAP="yes" if publish else "no")
             build = ["publisher", "--symbols-out", "output folder"] if publish else []
@@ -159,6 +279,13 @@ echo '{}'
             self.assertEqual(sorted(p.name for p in (root / "workshop-reports").glob("*.json")),
                              [] if fail else ["parity.json", "planner.json"])
             return (root / "calls").read_text()
+
+    @unittest.skipUnless(shutil.which("bash"), "requires the Linux runner shell")
+    def test_replay_uses_the_available_cores_up_to_four_unless_given_a_budget(self):
+        for cores, jobs, expected in ((1, "", 1), (4, "", 4), (32, "", 4), (0, "", 2), (4, "1", 1)):
+            with self.subTest(cores=cores, jobs=jobs):
+                calls = self.exercise("qualification/civvis.wasm", cores=cores, jobs=jobs, publish=True)
+                self.assertIn(f"workshop_planner.py --jobs {expected} --refresh", calls)
 
     @unittest.skipUnless(shutil.which("bash"), "requires the Linux runner shell")
     def test_jobs_overlap_and_both_must_finish_before_comparison(self):
@@ -190,7 +317,7 @@ echo '{}'
 
     @unittest.skipUnless(shutil.which("bash"), "requires the Linux runner shell")
     def test_failed_replay_staging_or_browser_check_cannot_produce_a_receipt(self):
-        for failing in ("workshop_planner.py", "workshop.py build", "workshop.py verify",
+        for failing in (CONTROLLER, "workshop_planner.py", "workshop.py build", "workshop.py verify",
                         "rustc --lib", "workshop_parity.mjs"):
             with self.subTest(failing=failing):
                 calls = self.exercise("--build-browser", failing)

@@ -225,7 +225,8 @@ impl Game {
             .as_deref()
             .is_none_or(|domain| domain == "land")
             && unit.kind != crate::name!("trader")
-            && unit.kind != crate::name!("spy");
+            && unit.kind != crate::name!("spy")
+            && self.commander_person(uid).is_none();
         if !by_land
             || unit.moves_left <= 0.0
             || self.tree_effect(pid, "airport_transfer") <= 0.0

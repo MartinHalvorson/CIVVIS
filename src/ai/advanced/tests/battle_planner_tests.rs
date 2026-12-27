@@ -440,8 +440,7 @@ fn legacy_controller_keeps_battlefront_observation_off() {
     assert!(!AdvancedAi::legacy().battlefront_observation);
 }
 
-#[test]
-fn advanced_formations_link_breach_support_to_a_military_escort() {
+fn support_formation_ground() -> (Game, Pos) {
     let mut game = Game::new_full(1, 20, 14, 71_001, 30, 0, false);
     for unit in game.units.keys().copied().collect::<Vec<_>>() {
         game.remove_unit(unit);
@@ -453,23 +452,76 @@ fn advanced_formations_link_breach_support_to_a_military_escort() {
         .find(|(_, tile)| game.rules.is_passable(tile) && !game.rules.is_water(tile))
         .map(|(position, _)| position)
         .unwrap();
-    let ram = game.spawn_test_unit("battering_ram", 0, position);
-    let cavalry = game.spawn_test_unit("heavy_chariot", 0, position);
-    let spear = game.spawn_test_unit("spearman", 0, position);
+    (game, position)
+}
 
-    let ai = AdvancedAi::new();
+#[test]
+fn advanced_formations_keep_breach_support_with_eligible_infantry() {
+    let mut ai = AdvancedAi::new();
+    ai.enable_siege_train();
+    ai.enable_siege_needs_a_breaker();
+    for (equipment, escort) in [("battering_ram", "spearman"), ("siege_tower", "warrior")] {
+        let (mut game, pos) = support_formation_ground();
+        let support = game.spawn_test_unit(equipment, 0, pos);
+        let cavalry = game.spawn_test_unit("knight", 0, pos);
+        let infantry = game.spawn_test_unit(escort, 0, pos);
+        ai.advanced_formations(&mut game, 0);
+        assert_eq!(game.units[&support].linked_to, Some(infantry));
+        assert_eq!(game.units[&infantry].linked_to, Some(support));
+        assert_eq!(game.units[&cavalry].linked_to, None);
+    }
+}
+
+#[test]
+fn advanced_formations_release_a_scout_carrying_the_ram_before_the_war() {
+    // India t41 frame 1: a Scout and a Ram share a plot. The next board
+    // reports the two linked. A Man-at-Arms is still on the staging line.
+    let (mut game, pos) = support_formation_ground();
+    let scout = game.spawn_test_unit("scout", 0, pos);
+    let ram = game.spawn_test_unit("battering_ram", 0, pos);
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    ai.enable_domination_target_gets_its_breaker();
     ai.advanced_formations(&mut game, 0);
+    assert_eq!(game.units[&ram].linked_to, None);
+    game.apply(
+        0,
+        &Action::LinkUnits {
+            unit: scout,
+            with: ram,
+        },
+    )
+    .unwrap();
+    ai.advanced_formations(&mut game, 0);
+    assert_eq!(game.units[&ram].linked_to, Some(scout), "no replacement");
+    let infantry = game.spawn_test_unit("man_at_arms", 0, pos);
+    ai.advanced_formations(&mut game, 0);
+    assert_eq!(game.units[&scout].linked_to, None);
+    assert_eq!(game.units[&ram].linked_to, None);
+    ai.advanced_formations(&mut game, 0);
+    assert_eq!(game.units[&ram].linked_to, Some(infantry));
+    assert_eq!(game.units[&infantry].linked_to, Some(ram));
+}
 
-    let escort = game.units[&ram]
-        .linked_to
-        .expect("the support unit is paired with an available military escort");
-    assert!(
-        [cavalry, spear].contains(&escort),
-        "the generic support rule selects one of the available military escorts"
-    );
-    assert_eq!(game.units[&escort].linked_to, Some(ram));
-    let unpaired = if escort == cavalry { spear } else { cavalry };
-    assert_eq!(game.units[&unpaired].linked_to, None);
+#[test]
+fn advanced_formations_preserve_other_support_and_the_disabled_policy() {
+    for (equipment, enabled) in [
+        ("medic", true),
+        ("observation_balloon", true),
+        ("battering_ram", false),
+    ] {
+        let (mut game, pos) = support_formation_ground();
+        let scout = game.spawn_test_unit("scout", 0, pos);
+        let support = game.spawn_test_unit(equipment, 0, pos);
+        let mut ai = AdvancedAi::new();
+        if enabled {
+            ai.enable_siege_train();
+            ai.enable_siege_needs_a_breaker();
+        }
+        ai.advanced_formations(&mut game, 0);
+        ai.advanced_formations(&mut game, 0);
+        assert_eq!(game.units[&support].linked_to, Some(scout));
+        assert_eq!(game.units[&scout].linked_to, Some(support));
+    }
 }
 
 /// The same separation applies on land, where the current live game was
@@ -1721,6 +1773,9 @@ fn interleaved_site_scans_follow_a_changed_city_roster_on_the_same_ground() {
     let mut seen = Game::new_full(2, 24, 16, 91_332_024, 250, 0, false);
     let capital = seen.found_city_for(1, (10, 8), None);
     let site = (14, 8);
+    // Seat 0 has walked past the capital.
+    let scout = seen.spawn_test_unit("scout", 0, (12, 8));
+    seen.remove_unit(scout);
     let mut hidden = seen.clone();
     hidden.cities.remove(&capital);
     assert!(seen.map.tiles.shares_tiles_with(&hidden.map.tiles));
@@ -8366,4 +8421,110 @@ fn a_default_live_bound_guard_rejoins_before_healing() {
         game.units[&guard].hp, 30,
         "the guard did not spend the turn healing"
     );
+}
+
+/// Only the Archer five tiles out counted at Amboise on turn 36, with
+/// three Warriors two tiles from the unwalled city. Keep the normal ring
+/// as the march destination but hold soldiers who can already strike.
+#[test]
+fn the_vanguard_stays_in_place_and_counts_for_the_same_city() {
+    let (mut g, _, cid) = timed_war_fixture(7_114);
+    let at = g.cities[&cid].pos;
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    for pos in g.wdisk(at, 5) {
+        let tile = g.map.tiles.get_mut(&pos).unwrap();
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+        tile.river_edges = [false; 6];
+        if pos != at {
+            tile.owner_city = None;
+        }
+    }
+    let spots = |distance| {
+        g.wring(at, distance)
+            .into_iter()
+            .filter(|p| g_is_open_land(&g, *p))
+            .collect::<Vec<_>>()
+    };
+    let near = spots(2);
+    let far = spots(5)[0];
+    let rear = g.spawn_test_unit("archer", 0, far);
+    let sword = g.spawn_test_unit("swordsman", 0, near[0]);
+    let bow = g.spawn_test_unit("crossbowman", 0, near[3]);
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Conquest,
+        target_player: Some(1),
+        target_city: Some(cid),
+        threatened_city: None,
+        desired_cities: 3,
+        assessed_turn: g.turn,
+    };
+    assert_eq!(ai.staged_campaign_units(&g, 0, 1, at), vec![rear]);
+    assert!(!ai.campaign_staged_for_war(&g, 0, 1, at, true));
+    let prepares_war = |mut commander: AdvancedAi| {
+        let mut game = g.clone();
+        commander.advanced_diplomacy(&mut game, 0, &plan);
+        game.players[0]
+            .denounced_until
+            .get(&1)
+            .is_some_and(|turn| *turn > game.turn)
+    };
+    assert!(!prepares_war(ai.clone()));
+    let mut old = g.clone();
+    assert_eq!(
+        ai.campaign_staging_step(&mut old, 0, sword, &plan),
+        Some(true)
+    );
+    assert!(old.wdist(old.units[&sword].pos, at) >= 3);
+
+    ai.enable_vanguard_holds_the_opening();
+    assert!(prepares_war(ai.clone()));
+    assert_eq!(ai.staged_campaign_units(&g, 0, 1, at).len(), 3);
+    assert!(ai.campaign_staged_for_war(&g, 0, 1, at, true));
+    assert!(!ai.campaign_staging_position(&g, 0, 1, rear, at, near[5]));
+    // The deployment also waits for a first-turn strike. An army too
+    // weak to do that should keep moving. With the same ground and
+    // troops, an already battered city presents a real opening.
+    ai.enable_unwalled_target_declares_into_the_strike();
+    assert_eq!(ai.staged_campaign_units(&g, 0, 1, at), vec![rear]);
+    assert!(!prepares_war(ai.clone()));
+    let mut opportunity = g.clone();
+    opportunity.cities.get_mut(&cid).unwrap().hp = 20;
+    assert!(ai.campaign_staged_for_war(&opportunity, 0, 1, at, true));
+    let mut commander = ai.clone();
+    commander.advanced_diplomacy(&mut opportunity, 0, &plan);
+    assert!(opportunity.players[0].denounced_until.contains_key(&1));
+    g.cities.get_mut(&cid).unwrap().hp = 20;
+    assert_eq!(
+        ai.campaign_staging_step(&mut g, 0, sword, &plan),
+        Some(false)
+    );
+    assert_eq!(g.units[&sword].pos, near[0]);
+    assert!(g.units[&sword].fortified);
+    assert!(!g.is_at_war(0, 1));
+
+    // The closer line is no licence to open with shooters alone, to
+    // count a unit due to be expelled or to cross a blocked approach.
+    g.units.get_mut(&sword).unwrap().hp = 40;
+    assert!(!ai.campaign_staged_for_war(&g, 0, 1, at, true));
+    g.units.get_mut(&sword).unwrap().hp = 100;
+    g.map.tiles.get_mut(&near[0]).unwrap().owner_city = Some(cid);
+    assert!(!ai.campaign_staged_for_war(&g, 0, 1, at, true));
+    g.map.tiles.get_mut(&near[0]).unwrap().owner_city = None;
+    g.cities.get_mut(&cid).unwrap().wall_hp = 100;
+    assert_eq!(ai.staged_campaign_units(&g, 0, 1, at), vec![rear]);
+    g.cities.get_mut(&cid).unwrap().wall_hp = 0;
+    for slot in g.nbrs(at) {
+        if g.wdist(slot, near[0]) == 1 {
+            g.spawn_test_unit("warrior", 1, slot);
+        }
+    }
+    assert!(!ai.campaign_staging_position(&g, 0, 1, sword, at, near[0]));
+    assert!(ai.campaign_staging_position(&g, 0, 1, bow, at, near[3]));
+    ai.disable_vanguard_holds_the_opening();
+    assert_eq!(ai.staged_campaign_units(&g, 0, 1, at), vec![rear]);
 }

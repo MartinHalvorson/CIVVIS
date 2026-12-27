@@ -139,8 +139,11 @@ class FairPlay(unittest.TestCase):
     def test_a_rival_declares_only_a_war_the_game_allows(self):
         turns = code(MOD / "CivvisSolo.lua")
         self.assertEqual(turns.count("DeclareWarOn("), 2, "the question and the declaration")
-        self.assertIn("if war ~= nil and diplomacy:CanDeclareWarOn(order.Target) then "
-                      "diplomacy:DeclareWarOn(order.Target, war, true)", turns)
+        # Check the same target and cause the game will receive. The bare
+        # target check can reject a legal Formal War after denouncement.
+        self.assertIn("local target = order.Target;", turns)
+        self.assertIn("if war ~= nil and diplomacy:CanDeclareWarOn(target, war, true) == true then "
+                      "diplomacy:DeclareWarOn(target, war, true); end", " ".join(turns.split()))
 
     def test_a_rival_makes_a_deal_alone_only_with_a_rival_whose_engine_agreed(self):
         # ACCEPTED settles a deal whatever the other side says, so it answers the mailbox

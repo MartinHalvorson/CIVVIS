@@ -1775,7 +1775,8 @@ def history(source: pathlib.Path) -> dict | None:
     - `readings`: the stop's own readings, every one of them. A stop that
       follows a ledger of runs shows every run there, and its pace is kept
       over the records among them, so a slower run is drawn and not counted
-      as a step back.
+      as a step back. A reading that was `worked` out is drawn and no pace is
+      kept from it once the stop has been timed.
     - `days`, in place of `readings` on a stop that reads a benchmark, where
       the clone holds its record: the middle game of every day of the record
       (`beta/control_times.py` draws a day from three games up). One day is
@@ -1842,7 +1843,11 @@ def history(source: pathlib.Path) -> dict | None:
                 kept = pace([point(reading) for reading in best])
             else:
                 every = readings(source, stop)
-                kept = pace([point(reading) for reading in every])
+                # A figure that was worked out is no speed the stop ever had,
+                # so no pace is kept from it to the timing that replaced it
+                # (`began`).
+                timed = [reading for reading in every if not reading.get("worked")]
+                kept = pace([point(reading) for reading in timed or every])
             lines = [{"kind": "readings", "points": [point(reading) for reading in every], "pace": kept}]
             if record and record.get("days"):
                 points = [{"taken": one["day"], "seconds": one["p"][1], "time": clock(one["p"][1]), "games": one["games"]} for one in record["days"]]

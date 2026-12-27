@@ -1970,7 +1970,17 @@ fn city_inside(g: &Game, city: &City, out: &mut Fields) -> CityObsMetrics {
     out.put("power_supply", power_supply);
     out.put("powered", powered);
     out.put("growth_need", g.growth_cost(city.pop));
+    // What is left to grow on once the Citizens have eaten, below 0 where they
+    // go hungry. The page divided by all the Food the city makes instead.
+    let surplus = g.city_growth_surplus(city.owner, city.id, yields.food, housing, amenity_surplus);
+    out.put("food_surplus", (surplus * 100.0).round() / 100.0);
     out.put("queue_cost", queue_cost);
+    // How many times its Production goes into the build at hand, where a
+    // policy, a wonder or a trait makes it more or less than once.
+    let speed = g.item_prod_mult(city.owner, city.id, city.queue.first());
+    if speed != 1.0 {
+        out.put("queue_speed", (speed * 100.0).round() / 100.0);
+    }
     out.put("loyalty", round1(city.loyalty));
     out.put("loyalty_per_turn", round1(loyalty_per_turn));
     out.put("defense", round1(g.city_strength(city.id)));

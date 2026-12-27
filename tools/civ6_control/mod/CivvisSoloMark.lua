@@ -35,11 +35,12 @@ local function plans()
 end
 local function standIn()
 	if rest == nil then return; end
-	X.CivvisAiFixRest = CivvisSoloLive() and rest or nil;
+	local app = X.CivvisSoloApp;
+	X.CivvisAiFixRest = CivvisSoloLive() and (app and app.rest or rest) or nil;
 end
 local function mark(pid, human)
 	standIn();
-	if human and not CivvisSoloLive() then return false; end
+	if human and (not CivvisSoloLive() or (cfg.SoloEmbedded == true and CivvisEmbedded.rests(pid))) then return false; end
 	if human then pcall(plans); end
 	PlayerConfigurations[pid]:SetSlotStatus(human and SlotStatus.SS_TAKEN or SlotStatus.SS_COMPUTER);
 	Network.BroadcastPlayerInfo(pid);
@@ -184,6 +185,7 @@ if ContextPtr.SetShutdown then
 		endView();
 		if X.CivvisSoloMark == thisMark then
 			if cfg.SoloEmbedded == true then CivvisEmbedded.shutdown(); end
+			X.CivvisSoloApp = nil;
 			X.CivvisRivalsEngine, X.CivvisRivalsAppLane = nil, nil;
 			X.CivvisHandicapReports, X.CivvisHandicapRelayed = nil, nil;
 		end
@@ -299,7 +301,8 @@ local function ready(open)
 	open.marked = X.CivvisSoloAfter(open.seat) or false;
 	if open.marked then
 		local marked = X.CivvisSoloMark(open.marked, true);
-		open.retryMark = cfg.SoloEmbedded == true and marked == false;
+		open.retryMark = marked == false and (cfg.SoloEmbedded == true
+			or (X.CivvisSoloApp ~= nil and open.close == "agent"));
 	end
 	return open.marked ~= false;
 end
@@ -329,6 +332,7 @@ end
 local function waitForPerson(open, dt)
 	local session = talking();
 	if session == nil then talked, unseen, woken = 0, 0, 0; return false; end
+	open.checkingMark = nil;
 	open.ending = 0;
 	talked = talked + dt;
 	if cfg.RequireHarness ~= true and talked > (tonumber(cfg.SoloTalkSeconds) or 5) then
@@ -678,10 +682,28 @@ local function finish(open, dt)
 	if open.marked == nil then
 		if open.ending < 0.5 then return; end
 		open.ending = 0;
-		if ready(open) then return; end
+		if ready(open) then
+			if cfg.SoloEmbedded == true and open.close == "agent" and not open.retryMark then
+				open.checkingMark = open.marked;
+			end
+			return;
+		end
 	elseif open.ending < 0.15 then
-		return;
+		-- On the six opening turns of a Tiny save the core confirmed all
+		-- twelve marks in about 25 ms each. Ask once, on a later frame.
+		-- A dropped check never holds up the original 150 ms deadline.
+		if not open.checkingMark then return; end
+		if not open.askedMark then
+			open.askedMark = true;
+			pcall(function()
+				UI.RequestPlayerOperation(open.seat, PlayerOperations.EXECUTE_SCRIPT,
+					{ OnStart = "CivvisSoloCheckMark", Turn = open.turn, Target = open.checkingMark });
+			end);
+			return;
+		end
+		if not open.markConfirmed or UI.IsGameCoreBusy() or UI.IsProcessingMessages() then return; end
 	end
+	open.checkingMark = nil;
 	-- A pending offer may have cleared during the handoff delay. Check
 	-- once more before the first End Turn, without answering the offer
 	-- or marking anyone after their turn could already have started.
@@ -737,8 +759,13 @@ end
 -- frames are the clock an open turn needs: the core publishes almost nothing
 -- while it waits, and the agent acts on what is published. With no seat to play it
 -- stays hidden (`show`), and costs a game without the program nothing at all.
-local since, seat, peeked, pulsed = nil, nil, 0, 0;
+local since, seat, peeked, pulsed, drawn = nil, nil, 0, 0, 0;
 ContextPtr:SetUpdate(function(dt)
+	-- No frame takes longer than five seconds but the one after the computer
+	-- slept. What it slept is not this seat's waiting.
+	local now = clock();
+	if since ~= nil and now - drawn > 5 then since = since + now - drawn - 5; end
+	drawn = now;
 	local busy = released(dt);
 	local open = X.CivvisSoloOpen;
 	updateView(open);
@@ -951,6 +978,8 @@ local function announce(list, lineup, agents)
 	-- In brackets: a save from before the setting has no value at all for it, not nil,
 	-- and `tostring()` of that is an error (single-20261225T164154Z t64).
 	local bonuses = tostring((GameConfiguration.GetValue("CIVVIS_BONUSES")));
+	local extra = GameConfiguration.GetValue("CIVVIS_LIVE_RULES");
+	if extra == true or extra == 1 then races = races .. ',"live_rules":true'; end;
 	-- Announce the request separately. Each rival reports what the game
 	-- actually gave it when it takes its turn.
 	local requested = bonuses == "fair4" and 4 or tonumber((bonuses:match("^ai([1-8])$") or bonuses:match("^lv(%d+)$")));
@@ -1006,7 +1035,7 @@ local function announce(list, lineup, agents)
 	end);
 end
 local function start()
-	planLoad, X.CivvisSoloPlans = nil, nil;
+	planLoad, X.CivvisSoloPlans, X.CivvisSoloApp = nil, nil, nil;
 	-- An earlier game may have been left in the middle of a rival's turn.
 	X.CivvisSoloSeats, X.CivvisAiFixRest, X.CivvisSoloOpen = {}, nil, nil;
 	X.CivvisSoloLoad = nil;
@@ -1081,6 +1110,13 @@ local function start()
 	X.CivvisSoloSeats, rest = found, others;
 	standIn();
 	announce(list, lineup, agents);
+	-- Only the verified Workshop package has the deployment lanes.
+	-- An app that understands the whole deal can use its turn handling
+	-- too. Older apps and app-only helpers keep their existing protocol.
+	if #list > 0 and cfg.SoloSharedDeal == true and cfg.SoloNamed == true
+			and type(cfg.SoloDeploymentLanes) == "table" then
+		X.CivvisSoloApp = { others = others, rest = others };
+	end
 	return #list > 0;
 end
 -- Our own trial games name their seats beforehand; a person's game is looked at once.

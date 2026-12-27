@@ -1,10 +1,11 @@
 -- What one tile of a way costs, at the game's own prices: the ground and what grows on it, less between two tiles with
--- a road, two more over a river without a bridge.
+-- a road, two more over a river without a bridge. A city costs one whatever it stands on, and at a city no river counts.
 local function stepCost(from, to)
     local cost, one, two = math.max(1, to:GetMovementCost()), GameInfo.Routes[from:GetRouteType()], GameInfo.Routes[to:GetRouteType()]
     local road = one and two and not from:IsRoutePillaged() and not to:IsRoutePillaged()
+    if to:IsCity() then cost = tonumber(GlobalParameters.CITY_MOVEMENT_COST) or 1 end
     if road then cost = math.min(cost, math.max(one.MovementCost, two.MovementCost)) end
-    if from:IsRiverCrossingToPlot(to) and not (road and one.SupportsBridges and two.SupportsBridges) then
+    if from:IsRiverCrossingToPlot(to) and not from:IsCity() and not to:IsCity() and not (road and one.SupportsBridges and two.SupportsBridges) then
         cost = cost + GlobalParameters.MOVEMENT_RIVER_COST
     end
     return cost
@@ -22,7 +23,8 @@ end
 -- Walks a unit along the game's own route for as long as its moves last. MoveUnit goes a single tile and takes all the
 -- moves the unit has left, so what the tile does not cost comes back. Going on board or ashore takes all of them.
 -- Where its own people stand a unit may pass but not stop: it goes on to the next free tile if its moves reach that far.
-local function walk(unit, steps)
+-- `sure`: they do, by the game's own word, for the interface script has asked it (GetReachableMovement) for the last of these tiles.
+local function walk(unit, steps, sure)
     local at = 1
     while steps[at] do
         local from, to, had = Map.GetPlot(unit:GetX(), unit:GetY()), Map.GetPlotByIndex(steps[at]), unit:GetMovesRemaining()
@@ -40,9 +42,9 @@ local function walk(unit, steps)
                 to = Map.GetPlotByIndex(steps[at])
                 cost = cost + stepCost(before, to)
                 free = #(Units.GetUnitsInPlot(to) or {}) == 0
-                if cost > had or to:IsWater() ~= afloat or before:IsWater() ~= afloat then break end
+                if cost > had and not sure or to:IsWater() ~= afloat or before:IsWater() ~= afloat then break end
             end
-            if free and cost <= had and to:IsWater() == afloat then UnitManager.PlaceUnit(unit, to:GetX(), to:GetY()) end
+            if free and (sure or cost <= had) and to:IsWater() == afloat then UnitManager.PlaceUnit(unit, to:GetX(), to:GetY()) end
             if unit:GetX() == from:GetX() and unit:GetY() == from:GetY() then cost = 0 end
         end
         local due = math.max(0, had - cost) - unit:GetMovesRemaining()
@@ -78,7 +80,7 @@ local function putToWork(player)
         if unit and not Map.GetPlot(unit:GetX(), unit:GetY()) then unit = nil end
         local plot = unit and job.build and Map.GetPlotByIndex(job.plot)
         if unit and job.steps then
-            walk(unit, job.steps)
+            walk(unit, job.steps, true)
             -- It builds with what is left of its moves. Otherwise they must not take it elsewhere.
             if plot and (unit:GetX() ~= plot:GetX() or unit:GetY() ~= plot:GetY() or unit:GetMovesRemaining() <= 0) then plot = nil end
             if not plot and unit:GetMovesRemaining() > 0 then UnitManager.FinishMoves(unit) end
@@ -160,7 +162,7 @@ local function leadSettlers(player)
     barred[id] = now
     for _, job in ipairs(ask and ask(id, before) or {}) do
         local unit = player:GetUnits():FindID(job.unit)
-        if unit then walk(unit, job.steps) end
+        if unit then walk(unit, job.steps, true) end
         local guard = unit and job.guard and player:GetUnits():FindID(job.guard)
         if guard then
             local way, at = {}, Map.GetPlot(unit:GetX(), unit:GetY())

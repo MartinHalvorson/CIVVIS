@@ -16,7 +16,7 @@ do
     function M.trap() error("planner trapped") end
     function M.indirect(idx,signature)
         if signatures[idx] ~= signature then error("planner indirect call mismatch") end
-        return F[targets[idx]]
+        return targets[idx]
     end
     local function decide(self,request,tick)
         local m = self.memory

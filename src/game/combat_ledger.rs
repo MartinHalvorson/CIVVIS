@@ -23,16 +23,22 @@
 //! **Who killed it.** The seat whose unit, city or district struck. A loss is
 //! split by who that seat is: a major civilization, a city-state, or the
 //! barbarians. Free Cities also carry `is_barbarian`, so a unit they take is
-//! in `units_lost` and in none of the three.
+//! in `units_lost` and in none of the three. A loss to a major is also
+//! counted under that major's seat (`units_lost_to_seat`), so a record can
+//! say whose soldiers a seat killed.
 //!
 //! **Military only for the headline.** `units_killed` and `units_lost` count
 //! units of class `military`; `civilians_taken` and `civilians_lost` count
 //! `civilian` and `support` units (Settlers, Builders, Traders, Battering
 //! Rams, Medics…), captured or destroyed.
 //!
-//! It observes only: nothing reads the ledger to decide anything. It is saved
-//! with the player and left out of a save while it is empty, so a save from a
-//! game nobody fought in is byte for byte what it was.
+//! It observes only: no rule of the game and no seat of ours reads the ledger
+//! to decide anything. One reader outside them does: the army's pace of the
+//! simulated RHAI rivals (`rival_war_pace::rival_army::Losses`) reads
+//! `units_lost_to_seat` to know how many of a rival's soldiers the measured
+//! seats killed. It is saved with the player and left out of a save while it
+//! is empty, so a save from a game nobody fought in is byte for byte what it
+//! was.
 //!
 //! **The edge ledger** (`EdgeLedger`, 2026-11-13) rides on the same record:
 //! every unit-on-unit blow, binned by how far apart the two sides stood. The
@@ -50,6 +56,14 @@
 
 use super::*;
 
+/// The seats [`CombatLedger::units_lost_to_seat`] tells apart. A game seats its
+/// majors first and no table has this many.
+pub const KILLER_SEATS: usize = 16;
+
+fn no_seat_counted(seats: &[u32; KILLER_SEATS]) -> bool {
+    seats.iter().all(|&count| count == 0)
+}
+
 /// Units one player killed and lost in combat, and civilians it took and
 /// lost. See the module header for exactly what counts.
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -64,6 +78,10 @@ pub struct CombatLedger {
     /// `units_lost` to a major civilization.
     #[serde(default)]
     pub units_lost_to_majors: u32,
+    /// `units_lost_to_majors` by the seat of the major that removed them, for
+    /// the first [`KILLER_SEATS`] seats: whose soldiers each major killed.
+    #[serde(default, skip_serializing_if = "no_seat_counted")]
+    pub units_lost_to_seat: [u32; KILLER_SEATS],
     /// `units_lost` to a city-state.
     #[serde(default)]
     pub units_lost_to_city_states: u32,
@@ -242,6 +260,16 @@ impl Game {
             .unwrap_or_default()
     }
 
+    /// The military units of `pid` that the major in seat `killer` removed.
+    /// Nothing for a seat past [`KILLER_SEATS`].
+    pub fn units_lost_to_seat(&self, pid: usize, killer: usize) -> u32 {
+        self.combat_ledger(pid)
+            .units_lost_to_seat
+            .get(killer)
+            .copied()
+            .unwrap_or(0)
+    }
+
     /// Tally the unit `uid`, which `killer`'s blow is about to remove. Call
     /// it before the removal: afterwards there is nothing left to read.
     pub(crate) fn tally_combat_death(&mut self, killer: usize, uid: u32) {
@@ -282,6 +310,9 @@ impl Game {
             lost.units_lost += 1;
             if major {
                 lost.units_lost_to_majors += 1;
+                if let Some(count) = lost.units_lost_to_seat.get_mut(killer) {
+                    *count += 1;
+                }
             } else if minor {
                 lost.units_lost_to_city_states += 1;
             } else if barbarian {
@@ -414,6 +445,7 @@ mod tests {
             ledger.units_lost_to_city_states += 1;
         } else if seat.is_major() {
             ledger.units_lost_to_majors += 1;
+            ledger.units_lost_to_seat[killer] += 1;
         }
     }
 
@@ -450,6 +482,10 @@ mod tests {
         assert!(!g.units.contains_key(&victim));
         assert!(g.units.contains_key(&warrior));
         one_unit_changed_hands(&g, &before, 0, 1);
+        // Under the seat that killed it, and under no other.
+        assert_eq!(g.units_lost_to_seat(1, 0), 1);
+        assert_eq!(g.units_lost_to_seat(0, 1), 0);
+        assert_eq!(g.units_lost_to_seat(1, KILLER_SEATS), 0);
         assert_eq!(g.players[0].counters.get("kills").copied(), Some(1));
     }
 

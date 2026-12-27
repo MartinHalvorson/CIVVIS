@@ -17,9 +17,7 @@
 
 use super::*;
 use crate::effect_map::EffectRows;
-use crate::rules::{
-    BUILDING_YIELD_EFFECT_PREFIX, GRANT_ABILITY_EFFECT_PREFIX, UNIT_PURCHASE_EFFECT_PREFIX,
-};
+use crate::rules::EffectFamily;
 use std::cell::Cell;
 
 /// What a player's cards and attachments add of `N` effects
@@ -126,37 +124,91 @@ impl Game {
     /// wholesale when a resolution installs a bundle, so an indexed answer
     /// about it could be stale. Every collection path that consults the index
     /// also asks the seat's own bundles, which are few: most seats carry none,
-    /// and each rival of a `--rival-mod` field carries three.
+    /// and each rival of a `--rival-mod` field carries six.
     #[inline]
     fn attachments(&self, pid: usize) -> impl Iterator<Item = &crate::rules::ModifierSpec> {
         self.players
             .get(pid)
             .into_iter()
             .flat_map(|player| player.attached_modifiers.iter())
-            .filter_map(|name| self.rules.modifiers.get(name))
+            .filter_map(|&name| self.rules.modifiers.get_interned(name))
+    }
+
+    /// [`Self::attachments`], and of them only the bundles that name `effect`:
+    /// the ones a sum of it is made of, in the order the seat holds them.
+    #[inline]
+    fn attachments_naming(
+        &self,
+        pid: usize,
+        effect: impl crate::specmap::SpecKey,
+    ) -> impl Iterator<Item = &crate::rules::ModifierSpec> {
+        let index = self.rules.bundle_index();
+        index.effect(effect).into_iter().flat_map(move |effect| {
+            self.players
+                .get(pid)
+                .into_iter()
+                .flat_map(|player| player.attached_modifiers.iter())
+                .filter_map(|&name| self.rules.modifiers.position_of(name))
+                .filter(move |&bundle| index.names(bundle, effect))
+                .filter_map(|bundle| self.rules.modifiers.value_at(bundle))
+        })
     }
 
     /// Whether a bundle this seat carries names `effect`, whatever the bundle
     /// requires. Where none does, the index alone answers for the seat.
+    ///
+    /// This is asked behind nearly every effect lookup of a seat that
+    /// carries bundles, and the answer is nearly always no. The rules know
+    /// what each of their bundles names ([`crate::rules::BundleIndex`]): an
+    /// effect none of them names ends here, before the seat's are looked at.
     #[inline]
-    fn attachments_carry(&self, pid: usize, effect: &str) -> bool {
-        self.attachments(pid)
-            .any(|modifier| modifier.effects.contains_key(effect))
+    fn attachments_carry(&self, pid: usize, effect: impl crate::specmap::SpecKey) -> bool {
+        self.attachments_carry_what(pid, |index| index.effect(effect))
+    }
+
+    /// [`Self::attachments_carry`] for the effect `find` finds in the index.
+    /// Nothing is looked for on behalf of a seat that carries no bundle.
+    #[inline]
+    fn attachments_carry_what(
+        &self,
+        pid: usize,
+        find: impl FnOnce(&crate::rules::BundleIndex) -> Option<usize>,
+    ) -> bool {
+        let Some(player) = self.players.get(pid) else {
+            return false;
+        };
+        if player.attached_modifiers.is_empty() {
+            return false;
+        }
+        let index = self.rules.bundle_index();
+        let Some(effect) = find(index) else {
+            return false;
+        };
+        player.attached_modifiers.iter().any(|&name| {
+            self.rules
+                .modifiers
+                .position_of(name)
+                .is_some_and(|bundle| index.names(bundle, effect))
+        })
     }
 
     /// [`Self::attachments_carry`] for a whole namespaced effect family.
     #[inline]
-    fn attachments_carry_family(&self, pid: usize, prefix: &str) -> bool {
-        use std::ops::Bound::{Included, Unbounded};
-        self.attachments(pid).any(|modifier| {
-            // The keys are sorted, so the first one from the prefix on tells.
-            let from = modifier
-                .effects
-                .range::<str, _>((Included(prefix), Unbounded));
-            from.into_iter()
-                .next()
-                .is_some_and(|(key, _)| key.starts_with(prefix))
-        })
+    fn attachments_carry_family(&self, pid: usize, family: EffectFamily) -> bool {
+        let Some(player) = self.players.get(pid) else {
+            return false;
+        };
+        if player.attached_modifiers.is_empty() {
+            return false;
+        }
+        let index = self.rules.bundle_index();
+        index.family_is_named(family)
+            && player.attached_modifiers.iter().any(|&name| {
+                self.rules
+                    .modifiers
+                    .position_of(name)
+                    .is_some_and(|bundle| index.names_family(bundle, family))
+            })
     }
 
     fn modifier_player_type(player: &Player) -> &'static str {
@@ -280,13 +332,18 @@ impl Game {
     }
 
     /// Whether `pid` carries any runtime or civilization-level contextual
-    /// modifier that can alter a unit's `effect` value.
+    /// modifier that can alter a unit's `effect` value: a bundle that names it.
+    ///
+    /// A seat that only carried bundles used to answer yes. Each rival of a
+    /// `--rival-mod` field carries some, none of which speaks of units, so its
+    /// sight was put together unit by unit on every look, past the union kept
+    /// for a seat whose units see as their kind does.
     #[inline]
     pub(super) fn player_has_unit_effect_modifiers(&self, pid: usize, effect: &str) -> bool {
-        let Some(player) = self.players.get(pid) else {
+        if self.players.get(pid).is_none() {
             return false;
-        };
-        if !player.attached_modifiers.is_empty() {
+        }
+        if self.attachments_carry(pid, effect) {
             return true;
         }
         if !self.uses_civ6_content(pid) {
@@ -341,12 +398,19 @@ impl Game {
         if civ_mods.is_empty() && player.attached_modifiers.is_empty() {
             return 0.0;
         }
-        let context = self.unit_modifier_context(unit);
-        civ_mods
+        let mut naming = civ_mods
             .iter()
-            .chain(player.attached_modifiers.iter())
             .filter_map(|modifier| self.rules.modifiers.get(modifier))
+            .filter(|modifier| modifier.effects.contains_key(effect))
+            .chain(self.attachments_naming(unit.owner, effect))
             .filter(|modifier| modifier.collection == ModifierCollection::PlayerUnits)
+            .peekable();
+        // What the unit is and does is read only for a bundle that asks.
+        if naming.peek().is_none() {
+            return 0.0;
+        }
+        let context = self.unit_modifier_context(unit);
+        naming
             .filter(|modifier| modifier.requirements.matches(&context))
             .filter_map(|modifier| modifier.effects.get(effect))
             .sum()
@@ -469,7 +533,7 @@ impl Game {
         if player
             .attached_modifiers
             .iter()
-            .any(|name| bundle_matches(name))
+            .any(|name| bundle_matches(name.as_str()))
         {
             return true;
         }
@@ -576,12 +640,25 @@ impl Game {
         collections: &[ModifierCollection],
     ) -> f64 {
         let context = self.modifier_context(pid);
-        self.attachments(pid)
+        self.attachments_naming(pid, effect)
             .filter(|modifier| collections.contains(&modifier.collection))
             .filter_map(|modifier| Some((modifier, modifier.effects.get(effect)?)))
             .filter(|(modifier, _)| modifier.requirements.matches(&context))
             .map(|(_, value)| value)
             .sum()
+    }
+
+    /// Drop what is kept of `pid`'s sight: its bundles changed, and one may say
+    /// how far its units see, which no unit's move tells. Every seat's frame is
+    /// asked for again, for another seat may look through these units.
+    fn forget_kept_sight(&mut self, pid: usize) {
+        self.vision.borrow_mut().clear_unit_union(pid);
+        if let Some(slot) = self.vision_frames.unit_stamps.borrow_mut().as_mut() {
+            if let Some(stamp) = slot.1.get_mut(pid) {
+                *stamp = 0;
+            }
+        }
+        *self.vision_frames.input_stamps.borrow_mut() = None;
     }
 
     /// Attach one named modifier to one player. Repeating the same attachment
@@ -598,31 +675,27 @@ impl Game {
             .players
             .get_mut(pid)
             .ok_or_else(|| format!("unknown player {pid}"))?;
-        let inserted = player.attached_modifiers.insert(modifier.to_string());
+        // The table holds the name, so this finds it and interns nothing new.
+        let inserted = player.attached_modifiers.insert(Name::new(modifier));
         if inserted {
-            self.vision.borrow_mut().clear_unit_union(pid);
-            if let Some(slot) = self.vision_frames.unit_stamps.borrow_mut().as_mut() {
-                if let Some(stamp) = slot.1.get_mut(pid) {
-                    *stamp = 0;
-                }
-            }
+            self.forget_kept_sight(pid);
         }
         Ok(inserted)
     }
 
     /// Remove one named runtime attachment from one player.
     pub fn detach_modifier_from_player(&mut self, pid: usize, modifier: &str) -> bool {
-        let removed = self
-            .players
-            .get_mut(pid)
-            .is_some_and(|player| player.attached_modifiers.remove(modifier));
+        // Found among the seat's own, so a name nobody attached is not interned.
+        let removed = self.players.get_mut(pid).is_some_and(|player| {
+            let held = player
+                .attached_modifiers
+                .iter()
+                .copied()
+                .find(|name| name.as_str() == modifier);
+            held.is_some_and(|name| player.attached_modifiers.remove(&name))
+        });
         if removed {
-            self.vision.borrow_mut().clear_unit_union(pid);
-            if let Some(slot) = self.vision_frames.unit_stamps.borrow_mut().as_mut() {
-                if let Some(stamp) = slot.1.get_mut(pid) {
-                    *stamp = 0;
-                }
-            }
+            self.forget_kept_sight(pid);
         }
         removed
     }
@@ -634,7 +707,7 @@ impl Game {
     #[inline]
     pub fn policy_effect(&self, pid: usize, effect: impl crate::effect_map::EffectKey) -> f64 {
         let player = self.players.get(pid);
-        let no_attachments = !self.attachments_carry(pid, effect.text());
+        let no_attachments = !self.attachments_carry(pid, effect);
         let tracing = self.query_memo.policy_reads_on.get();
         if no_attachments && !tracing {
             let Some(p) = player else {
@@ -660,14 +733,20 @@ impl Game {
         rows: &'a EffectRows<N>,
     ) -> CardEffects<'a, N> {
         let player = &self.players[pid];
-        let only_cards =
-            player.attached_modifiers.is_empty() && !self.query_memo.policy_reads_on.get();
-        let known = if !only_cards {
+        let known = if self.query_memo.policy_reads_on.get() {
             [const { Cell::new(None) }; N]
-        } else if player.anarchy_turns > 0 {
-            [const { Cell::new(Some(0.0)) }; N]
         } else {
-            (rows.sum(&player.policies)).map(|worth| Cell::new(Some(worth)))
+            let worth = if player.anarchy_turns > 0 {
+                [0.0; N]
+            } else {
+                rows.sum(&player.policies)
+            };
+            // Only the cards add to an effect none of the seat's bundles names.
+            let none_attached = player.attached_modifiers.is_empty();
+            std::array::from_fn(|at| {
+                let only_cards = none_attached || !self.attachments_carry(pid, rows.effects()[at]);
+                Cell::new(only_cards.then_some(worth[at]))
+            })
         };
         CardEffects {
             game: self,
@@ -767,7 +846,7 @@ impl Game {
         // all six, so it is dropped before a key is built for it — but only
         // where the index speaks for every source, which excludes a seat whose
         // runtime attachments name one.
-        if !self.attachments_carry_family(city.owner, BUILDING_YIELD_EFFECT_PREFIX) {
+        if !self.attachments_carry_family(city.owner, EffectFamily::BuildingYield) {
             let mut kept = 0usize;
             for idx in 0..len {
                 let selector = selectors[idx];
@@ -810,7 +889,7 @@ impl Game {
             selectors[len] = replaced.as_str();
             len += 1;
         }
-        if !self.attachments_carry_family(city.owner, UNIT_PURCHASE_EFFECT_PREFIX) {
+        if !self.attachments_carry_family(city.owner, EffectFamily::UnitPurchase) {
             let mut kept = 0usize;
             for idx in 0..len {
                 let selector = selectors[idx];
@@ -836,7 +915,7 @@ impl Game {
         // Assembling the key allocates, and this is asked behind every
         // `has_ability` call, so rule the question out on the borrowed name.
         if !self.rules.effect_index.grants_ability(ability)
-            && !self.attachments_carry_family(pid, GRANT_ABILITY_EFFECT_PREFIX)
+            && !self.attachments_carry_what(pid, |index| index.ability(ability))
         {
             return false;
         }

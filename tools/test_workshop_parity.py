@@ -164,7 +164,12 @@ CivvisPlanner = {new=function() return {memory={size=1}, decide=decide} end}
 `);
 const agents = roster.slice(0, 2);
 const replay = releaseReplay(true, app, folder, agents);
-for (const fixture of ['live_mirror_events.jsonl', 'live_mirror_midgame_events.jsonl']) {
+import {readdirSync} from 'node:fs';
+const fixtures = readdirSync('../tests/fixtures/differential')
+  .filter(name => name.startsWith('live_mirror') && name.endsWith('events.jsonl')).sort();
+assert.ok(fixtures.length);
+assert.deepEqual(Object.keys(replay).sort(), fixtures);
+for (const fixture of fixtures) {
   assert.deepEqual(Object.keys(replay[fixture]).sort(), ['workshop:left','workshop:right']);
   for (const row of Object.values(replay[fixture])) {
     assert.ok(row.replans && row.orders === 2 * row.frames);

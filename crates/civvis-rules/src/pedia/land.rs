@@ -722,6 +722,13 @@ pub(super) fn district_facts(rules: &Rules, id: &str, spec: &DistrictSpec) -> Fa
             "The city can build the space projects that win a Science Victory".to_string(),
         );
     }
+    if id == "lavra" {
+        say(
+            "Effect",
+            "A religious unit of the city's religion defends better on or beside it, by its Faith and that of its buildings"
+                .to_string(),
+        );
+    }
     for line in lines(rules, DISTRICTS, id, &spec.effects) {
         say("Effect", line);
     }
@@ -1127,6 +1134,7 @@ mod tests {
         // Its specialists are those of the district it replaces.
         assert_eq!(facts("seowon", "Each specialist"), ["+2 Science"]);
         assert_eq!(facts("dam", "How many"), ["One on each river"]);
+        assert!(facts("lavra", "Effect")[0].starts_with("A religious unit"));
         assert_eq!(
             facts("mine", "Helps"),
             ["+1 Production for an Industrial Zone beside 2 Mines"]

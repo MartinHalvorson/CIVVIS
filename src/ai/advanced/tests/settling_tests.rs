@@ -741,6 +741,7 @@ fn frontier_loyalty_retires_a_live_target_off_the_science_seat() {
     let cities_before = game.player_city_ids(0).len();
     let mut live = AdvancedAi::new();
     live.enable_live_bridge();
+    live.disable_settler_turns_home_at_once();
     assert!(
         live.frontier_loyalty,
         "the live deployment ships the frontier guard"
@@ -773,6 +774,7 @@ fn frontier_loyalty_retires_a_live_target_off_the_science_seat() {
     game.units.get_mut(&settler).unwrap().pos = target;
     let mut arriving = AdvancedAi::new();
     arriving.enable_live_bridge();
+    arriving.disable_settler_turns_home_at_once();
     assert!(arriving.frontier_loyalty);
     arriving.settler_targets.insert(settler, target);
     assert!(
@@ -1938,6 +1940,7 @@ fn a_settler_short_of_movement_waits_and_keeps_its_site() {
     let settler = game.spawn_test_unit("settler", 0, source);
     let mut ai = AdvancedAi::new();
     ai.enable_live_bridge();
+    ai.disable_settler_turns_home_at_once();
     ai.enable_settler_never_idles();
     assert!(
         ai.settler_target_hysteresis_on(),
@@ -2007,6 +2010,7 @@ fn settler_target_hysteresis_v2_keeps_guarded_routes_available_to_other_settlers
     let mut ai = AdvancedAi::new();
     ai.enable_live_bridge();
     ai.enable_settler_guard_holds();
+    ai.disable_settler_turns_home_at_once();
     ai.settler_targets.insert(unguarded, target);
     ai.settler_targets.insert(guarded, target);
     ai.settler_guards.insert(guarded, guard);
@@ -2135,6 +2139,7 @@ fn a_settler_threat_detour_uses_a_safe_runner_up_then_reopens_the_site() {
         ai.enable_live_bridge();
         ai.disable_frontier_loyalty();
         ai.disable_settler_never_idles();
+        ai.disable_settler_turns_home_at_once();
         {
             // Mirror the live bridge's conservative host hold: the native
             // scorer may see a guard on the Settler's tile, but the host still

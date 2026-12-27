@@ -40,7 +40,7 @@ use super::*;
 pub(super) struct HostUnitOrderKey {
     pub(super) verb: String,
     pub(super) pos: Option<(i32, i32)>,
-    // A district contribution is a different action only after a new
+    // A production contribution is a different action only after a new
     // authoritative charge count, not merely another same-turn frame.
     pub(super) builder_charges: Option<i32>,
 }
@@ -302,14 +302,23 @@ impl HostMoveRefusals {
                         | "SWAP"
                         | "REBASE"
                         | "PATROL"
+                        // A queued rail already names its destination. Repeating
+                        // the same request on three boards of turn 181 invoked
+                        // a ten-turn cooldown after a single turn of refusals.
+                        | "BUILD_RAILROAD"
                         | "CONTRIBUTE_DISTRICT"
+                        | "CONTRIBUTE_BUILDING"
+                        | "CONTRIBUTE_WONDER"
                 )
             {
-                let district = verb == "CONTRIBUTE_DISTRICT";
+                let contribution = matches!(
+                    verb,
+                    "CONTRIBUTE_DISTRICT" | "CONTRIBUTE_BUILDING" | "CONTRIBUTE_WONDER"
+                );
                 let key = HostUnitOrderKey {
                     verb: verb.to_string(),
                     pos: order.pos,
-                    builder_charges: if district {
+                    builder_charges: if contribution {
                         state
                             .units
                             .iter()
@@ -327,7 +336,7 @@ impl HostMoveRefusals {
                 let retry = verb == "MOVE_TO"
                     && duplicate
                     && self.release_chained_move(unit, order.pos, state);
-                if (frame > 0 || district) && duplicate && !retry {
+                if (frame > 0 || contribution) && duplicate && !retry {
                     if verb == "MOVE_TO" {
                         suppressed_move_units.insert(unit);
                     }
@@ -1315,6 +1324,95 @@ fn builder_work_was_refused(
     }
     civvis::mirror::BuilderWorkVerb::from_wire(verb)
         .is_some_and(|op| state.refused_builder_sites.contains(&(unit, offset, op)))
+}
+
+#[cfg(test)]
+mod railroad_tests {
+    use super::*;
+    use civvis::mirror::StateSnapshot;
+
+    const ENGINEER: i64 = 10_092_580;
+    const SITE: (i32, i32) = (44, 24);
+
+    fn rail(unit: i64, site: (i32, i32)) -> Order {
+        Order {
+            kind: "unit",
+            subject: Some(unit),
+            verb: Some("BUILD_RAILROAD".into()),
+            pos: Some(site),
+        }
+    }
+
+    fn filter(memory: &mut HostMoveRefusals, turn: u32, frame: u32, orders: &mut Vec<Order>) {
+        let state = StateSnapshot {
+            turn,
+            frame,
+            ..Default::default()
+        };
+        memory.suppress_same_turn_replays(orders, &state, &mut Default::default());
+    }
+
+    #[test]
+    fn rail_replans_cannot_trigger_a_ten_turn_cooldown_on_one_refusal() {
+        let mut memory = HostMoveRefusals::default();
+        let mut failures = HostOrderRefusals::default();
+        let request = || rail(ENGINEER, SITE);
+        // Turn 180 paired the build with a walk from (44,25).
+        // The following turn offered three looks at the same Modern Road.
+        for (turn, frames) in [(180, 2), (181, 3), (182, 1)] {
+            assert_eq!(failures.withheld(&request(), turn), None);
+            let mut checks = Vec::new();
+            for frame in 0..frames {
+                let mut orders = vec![request()];
+                if (turn, frame) == (180, 0) {
+                    orders.insert(
+                        0,
+                        Order {
+                            verb: Some("MOVE_TO".into()),
+                            ..request()
+                        },
+                    );
+                }
+                filter(&mut memory, turn, frame, &mut orders);
+                if (turn, frame) == (180, 0) {
+                    assert_eq!(orders.remove(0).verb.as_deref(), Some("MOVE_TO"));
+                }
+                for order in orders {
+                    checks.push(OrderCheck {
+                        order: IssuedOrder {
+                            kind: order.kind.into(),
+                            subject: order.subject,
+                            verb: order.verb,
+                            pos: order.pos,
+                        },
+                        verdict: Verdict::Failed("no_railroad".into()),
+                    });
+                }
+            }
+            assert_eq!(checks.len(), 1, "turn {turn}");
+            failures.observe(&checks, turn);
+        }
+        assert_eq!(failures.withheld(&request(), 183), Some("no_railroad"));
+        assert_eq!(failures.withheld(&request(), 192), None);
+    }
+
+    #[test]
+    fn rail_suppression_requires_the_same_session_engineer_and_site() {
+        let mut memory = HostMoveRefusals::default();
+        let send = |memory: &mut HostMoveRefusals, frame, order| {
+            let mut orders = vec![order];
+            filter(memory, 181, frame, &mut orders);
+            !orders.is_empty()
+        };
+        assert!(send(&mut memory, 0, rail(ENGINEER, SITE)));
+        assert!(!send(&mut memory, 1, rail(ENGINEER, SITE)));
+        assert!(send(&mut memory, 1, rail(ENGINEER, (45, 24))));
+        assert!(send(&mut memory, 1, rail(2, SITE)));
+        // A fresh opening board or a new worker starts with a usable request.
+        assert!(send(&mut memory, 0, rail(ENGINEER, SITE)));
+        let mut reloaded = HostMoveRefusals::default();
+        assert!(send(&mut reloaded, 1, rail(ENGINEER, SITE)));
+    }
 }
 
 /// Lugudunon, turn 151: the governor moved the city from +9 Food to −2,

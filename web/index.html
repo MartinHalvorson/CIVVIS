@@ -961,6 +961,9 @@
   .sim-guide summary { padding: 10px 4px 0; color: var(--gold-bright); cursor: pointer; font-weight: 650; }
   .sim-guide summary:focus-visible, .sim-guide a:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
   .sim-guide p { margin: 7px 4px 0; }
+  /* Words for a finger, and words for a mouse with a keyboard. */
+  @media (hover: hover) { .by-finger { display: none; } }
+  @media (hover: none) { .by-mouse { display: none; } }
   .sim-guide b { color: var(--text); }
   .sim-guide a { color: #a8d8f5; text-underline-offset: 3px; }
   /* The command card (Pause/Restart while watching, End turn while playing)
@@ -7621,7 +7624,7 @@
   <div id="hooksbar" aria-label="World reports and foreign affairs">
     <button class="launch launch-rankings" id="rankingsbtn" aria-pressed="false"
       onclick="toggleRankingsReport()"
-      title="Rankings — every civilization's standing, the way Civ 6 keeps it behind a report"
+      title="Rankings — how every civilization is doing"
       aria-label="Rankings">☗</button>
     <div class="launch-rule" aria-hidden="true"></div>
     <button class="launch" id="diplomacybtn"
@@ -7865,12 +7868,14 @@
       <summary>AI vs. AI · How to watch</summary>
       <p>CIVVIS runs this game in your browser. AI controls every civilization.</p>
       <p>Press <b>Pause</b>, then open <b>AI strategy</b> and pick a civilization to see its plan. <b>Game setup</b> lets you start a new world.</p>
+      <p class="by-finger">Press and hold a button to read what it does.</p>
       <p><a href="debugger" target="_top">Try a strategy yourself</a> or <a href="/home" target="_top">learn about CIVVIS</a>.</p>
     </details>
     <details class="sim-guide play">
       <summary>AI Debugger · First steps</summary>
       <p>Choose a strategy under <b>Civ AI</b>. Pick a turn on the timeline to let it play your civilization up to that point.</p>
       <p>Go back to an earlier turn and choose <b>Branch</b> to compare two strategies from the same position.</p>
+      <p class="by-finger">Press and hold a button to read what it does.</p>
       <p><a href="./" target="_top">Watch an AI game instead</a></p>
     </details>
     <div class="side-actions" aria-label="Simulation controls">
@@ -8623,29 +8628,29 @@
               <div class="performance-stat-row"><span class="performance-stat-name">Render</span><output class="performance-stat-value" id="performance-render-value">Sampling…</output></div>
               <div class="performance-stat-row"><span class="performance-stat-name">Slow frames</span><output class="performance-stat-value" id="performance-slow-value">Sampling…</output></div>
               <div class="performance-stat-row"><span class="performance-stat-name">Effects</span><output class="performance-stat-value" id="performance-effects-value" title="Lean leaves out the blur behind the panels, which a slow graphics processor pays for on every frame, has the minimap follow a turning world once a second, and stamps each unit's flag from a picture of it. Add ?fx=full to the address for the full page, or ?fx=lean for the lean one.">Full</output></div>
-              <div class="performance-stat-row performance-stat-band"><span class="performance-stat-name">Turn cost</span><output class="performance-stat-value" id="performance-simulation-value">Not available</output></div>
-              <div class="performance-stat-row"><span class="performance-stat-name">Full sim</span><output class="performance-stat-value" id="performance-fullsim-value">Not available</output></div>
-              <div class="performance-stat-row"><span class="performance-stat-name">This sim</span><output class="performance-stat-value" id="performance-thissim-value">Waiting for a world…</output></div>
-              <div class="performance-stat-row"><span class="performance-stat-name">Last sim</span><output class="performance-stat-value" id="performance-lastsim-value">None finished yet</output></div>
-              <div class="performance-stat-row"><span class="performance-stat-name">Finished</span><output class="performance-stat-value" id="performance-simcount-value">None yet this session</output></div>
+              <div class="performance-stat-row performance-stat-band"><span class="performance-stat-name">One turn</span><output class="performance-stat-value" id="performance-simulation-value">Not available</output></div>
+              <div class="performance-stat-row"><span class="performance-stat-name">Whole game</span><output class="performance-stat-value" id="performance-fullsim-value">Not available</output></div>
+              <div class="performance-stat-row"><span class="performance-stat-name">This game</span><output class="performance-stat-value" id="performance-thissim-value">Waiting for a world…</output></div>
+              <div class="performance-stat-row"><span class="performance-stat-name">Last game</span><output class="performance-stat-value" id="performance-lastsim-value">None finished yet</output></div>
+              <div class="performance-stat-row"><span class="performance-stat-name">Games finished</span><output class="performance-stat-value" id="performance-simcount-value">None yet this session</output></div>
               <div class="performance-stat-note" id="performance-recommendation" role="status" aria-live="polite">Measuring viewer performance…</div>
             </div>
             <details class="performance-host-telemetry" id="host-resource-details" data-advanced-settings="display-host">
-              <summary><span class="advanced-settings-summary">Host telemetry<small>Native server only · optional context</small></span></summary>
-              <div class="machine-loads" id="machine-loads" aria-label="Host resource usage">
+              <summary><span class="advanced-settings-summary">Computer load<small>Only when CIVVIS runs from your own computer</small></span></summary>
+              <div class="machine-loads" id="machine-loads" aria-label="Computer load">
                 <div class="machine-load-row" id="cpu-load-row">
-                  <span class="machine-load-name" id="cpu-load-name" title="Host-wide CPU usage on the machine serving this viewer">CPU</span>
+                  <span class="machine-load-name" id="cpu-load-name" title="How busy the processor of the computer running CIVVIS is, with everything on it">CPU</span>
                   <div class="machine-load-meter" id="cpu-load-meter" role="progressbar" aria-labelledby="cpu-load-name" aria-valuemin="0" aria-valuemax="100"><span id="cpu-load-fill"></span></div>
                   <output class="machine-load-value" id="cpu-load-value">Sampling…</output>
                   <label class="machine-load-cap"><span>Warn</span><select id="cpu-load-cap" aria-label="CPU usage warning threshold"><option value="10">10%</option><option value="20">20%</option><option value="30">30%</option><option value="40">40%</option><option value="50">50%</option><option value="60">60%</option><option value="70" selected>70%</option><option value="80">80%</option><option value="90">90%</option></select></label>
                 </div>
                 <div class="machine-load-row" id="memory-load-row">
-                  <span class="machine-load-name" id="memory-load-name" title="Host-wide memory usage on the machine serving this viewer">Memory</span>
+                  <span class="machine-load-name" id="memory-load-name" title="How much memory of the computer running CIVVIS is in use, by everything on it">Memory</span>
                   <div class="machine-load-meter" id="memory-load-meter" role="progressbar" aria-labelledby="memory-load-name" aria-valuemin="0" aria-valuemax="100"><span id="memory-load-fill"></span></div>
                   <output class="machine-load-value" id="memory-load-value">Sampling…</output>
                   <label class="machine-load-cap"><span>Warn</span><select id="memory-load-cap" aria-label="Memory usage warning threshold"><option value="10">10%</option><option value="20">20%</option><option value="30">30%</option><option value="40">40%</option><option value="50">50%</option><option value="60">60%</option><option value="70" selected>70%</option><option value="80">80%</option><option value="90">90%</option></select></label>
                 </div>
-                <div class="display-load-advice" id="display-load-advice" role="status" aria-live="polite">Sampling the machine serving this viewer…</div>
+                <div class="display-load-advice" id="display-load-advice" role="status" aria-live="polite">Reading the load of the computer running CIVVIS…</div>
               </div>
             </details>
           </div>
@@ -8819,6 +8824,7 @@
 <script src="/assets/app_setup.js"></script>
 <script src="/assets/app_moments.js"></script>
 <script src="/assets/app_frontdoor.js"></script>
+<script src="/assets/app_touch.js"></script>
 <script data-lazy-script="/assets/app_debugger.js">
 (() => {
   const src = document.currentScript.getAttribute("data-lazy-script");

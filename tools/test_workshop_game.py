@@ -23,6 +23,16 @@ def seat(who=1, turn=7, first=True, follow=False):
 
 
 class Receipts(unittest.TestCase):
+    def test_tactics_come_from_the_loaded_planner(self):
+        for choice in ("standard", "experimental"):
+            mode = "CIVVIS_SOLO tactics " + choice + "\n"
+            report = game.inspect((START + mode + seat()).splitlines(), MODULE, [1], 1)
+            self.assertIs(report["live_rules"], choice == "experimental")
+            for bad in (START + mode + mode + seat(), START + seat() + mode,
+                        START + mode.replace(choice, "other") + seat()):
+                with self.assertRaisesRegex(ValueError, "tactical profile"):
+                    game.inspect(bad.splitlines(), MODULE, [1], 1)
+
     def test_trial_is_isolated_from_a_subscribed_copy(self):
         rounds = START + seat(follow=True) + seat(3, first=False) + seat(1, 8, False) + seat(3, 8, False)
         expected = dict(module=MODULE, seats=[1, 3], first=7, last=8, turns=4, decisions=5,

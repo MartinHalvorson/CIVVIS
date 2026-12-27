@@ -5,11 +5,12 @@ local file = assert(io.open(here .. "/CivvisControlAgent.lua"))
 local source = file:read("*a"); file:close()
 local entries = assert(source:match("(\n\t\tdvp = .-)\n\t\t%-%- The World Congress standing"))
 local points = assert(source:match("(function CivvisK%.diplomaticPoints%(player%).-\nend)"))
-local function snapshot(player, menu, frame, eventKind)
- local chunk = assert(loadstring(points .. "\nreturn {" .. entries .. "\n}"))
+local ledger = assert(source:match("(CivvisK%.ledgerText = function%(text, most%).-\nend;)"))
+local function snapshot(player, menu, frame, eventKind, embedded)
+ local chunk = assert(loadstring(points .. "\n" .. ledger .. "\nreturn {" .. entries .. "\n}"))
  setfenv(chunk, setmetatable({
   CivvisK = {},
-  cfg = { CivvisDecides = menu ~= nil },
+  cfg = { CivvisDecides = menu ~= nil, SoloEmbedded = embedded },
   CivvisCongressAvailable = menu,
   pid = 2, turn = 80, frame = frame, eventKind = eventKind,
   player = player,
@@ -66,4 +67,9 @@ row = snapshot(player(4, nil))
 assert(row.favor_per_turn == 4 and row.favor_sources == nil)
 row = snapshot(player(4, string.rep("x", 2000)))
 assert(#row.favor_sources == 1600, "bound diagnostic text in every exported frame")
+p = player(4, "+8 Government")
+p.GetFavorPerTurnToolTip = function() error("asked for a text nobody reads") end
+row = snapshot(p, nil, nil, nil, true)
+assert(row.favor == 227 and row.favor_per_turn == 4 and row.favor_sources == nil,
+ "the engine inside the mod reads the rate and does without the text")
 print("native Favor readback: signed/zero/unknown rates, independent failures and bounded sources passed")

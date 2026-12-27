@@ -24,7 +24,6 @@ pub(super) struct Buyer<'a> {
     player: &'a Player,
     monumentality: OnceCell<bool>,
     faith_buys_soldiers: OnceCell<bool>,
-    warrior_monks: OnceCell<bool>,
     lahore: OnceCell<bool>,
     ngazargamu: OnceCell<bool>,
     valletta: OnceCell<bool>,
@@ -102,7 +101,6 @@ impl<'a> Buyer<'a> {
             player: &game.players[pid],
             monumentality: OnceCell::new(),
             faith_buys_soldiers: OnceCell::new(),
-            warrior_monks: OnceCell::new(),
             lahore: OnceCell::new(),
             ngazargamu: OnceCell::new(),
             valletta: OnceCell::new(),
@@ -133,12 +131,6 @@ impl<'a> Buyer<'a> {
         *self
             .faith_buys_soldiers
             .get_or_init(|| self.game.faith_buys_land_soldiers(self.pid))
-    }
-
-    fn has_warrior_monks(&self) -> bool {
-        *self
-            .warrior_monks
-            .get_or_init(|| self.game.player_has_warrior_monks_belief(self.pid))
     }
 
     fn government_discount(&self, currency: Currency) -> f64 {

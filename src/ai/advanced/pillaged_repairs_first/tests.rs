@@ -394,3 +394,24 @@ fn repair_site_threatened_ignores_unseen_fogged_hostiles() {
         "visible hostile within repair safety radius must register"
     );
 }
+
+/// Live Game 3 (Jeddah t141-143): a damaged city under fire training an
+/// emergency defender ping-ponged twice per turn with a non-center district
+/// repair when not at war with a major. A damaged city keeps its military
+/// defender; a ruined City Center still overrides as tested above.
+#[test]
+fn damaged_city_under_fire_keeps_its_defender_over_non_center_repair() {
+    let (mut game, capital, _site) = pillaged_capital();
+    let swordsman = Item::Unit {
+        unit: crate::name!("warrior"),
+    };
+    game.cities.get_mut(&capital).unwrap().hp = 124;
+    game.cities.get_mut(&capital).unwrap().queue = vec![swordsman.clone()];
+    let ai = seat(true);
+    ai.claim_pillaged_repairs(&mut game, 0);
+    assert_eq!(
+        game.cities[&capital].queue.first(),
+        Some(&swordsman),
+        "damaged city must not interrupt its emergency defender for a non-center district repair"
+    );
+}

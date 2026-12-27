@@ -947,6 +947,12 @@ passed, and one that cannot reach the `civvis` program (tests, `src/bin/`) is
 not measured. `tools/engine_change.py` decides both, and says how to have a
 change measured again.
 
+`wasm-qualify`, which only a change near the engine's boundary gets (the
+workflow lists the files), lets drafts off in the same way: marking the pull
+request ready starts it and `ship` waits for it. To have a draft built, run
+`gh workflow run wasm-qualify.yml --ref <its branch>`, or begin its title with
+`Experiment`.
+
 Both gates compare a pull request with the `main` it is merged with: the
 first parent of the merge commit GitHub checks out, which
 `tools/ci_merged_base.py` reads. That is the baseline `paired-cost` races

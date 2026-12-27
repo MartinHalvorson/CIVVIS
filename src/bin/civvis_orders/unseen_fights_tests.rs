@@ -218,3 +218,134 @@ fn the_log_reader_keeps_one_sign_a_turn() {
     std::fs::remove_file(&file).unwrap();
     assert_eq!(evidence, [own_move(6, false), sent(), own_move(7, false)]);
 }
+
+// single-20261225T185725Z-p4, turn 106. Dumbarton lost one city and
+// fifteen wall HP. Only the second of the Bombard's two requests failed.
+fn twice_at_the_city(evidence: &[serde_json::Value]) -> Vec<Verdict> {
+    let mut before = StateSnapshot {
+        turn: 106,
+        units: vec![StateUnit {
+            id: 7_602_188,
+            kind: "UNIT_BOMBARD".into(),
+            attacks_remaining: Some(1),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    before.rivals.push(civvis::mirror::StateRival {
+        player: 1,
+        cities: vec![civvis::mirror::StateCity {
+            x: 25,
+            y: 27,
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    let frames = [0, 1].map(|frame| PendingOrders {
+        turn: before.turn,
+        frame,
+        before: StateSnapshot {
+            frame,
+            ..before.clone()
+        },
+        orders: vec![IssuedOrder {
+            kind: "unit".into(),
+            subject: Some(7_602_188),
+            verb: Some("RANGE_ATTACK".into()),
+            pos: Some((25, 27)),
+        }],
+    });
+    let mut after = before;
+    after.turn += 1;
+    after.rivals[0].cities[0].damage = 1.0;
+    after.rivals[0].cities[0].wall_damage = 15.0;
+    let answer = HostAnswer {
+        after: &after,
+        tiles: &Snapshot::from_chunks(&[]),
+        evidence,
+        states: &[],
+        arrivals: &Default::default(),
+    };
+    judge_turn(&frames, &answer)
+        .into_iter()
+        .flatten()
+        .map(|check| check.verdict)
+        .collect()
+}
+
+fn repeated_shot() -> Vec<serde_json::Value> {
+    let strike =
+        json!({"kind":"strike","turn":106,"unit":7_602_188,"verb":"RANGE_ATTACK","x":25,"y":27});
+    vec![
+        own_move(106, false),
+        strike.clone(),
+        strike,
+        json!({"kind":"range_attack_refused","turn":106,"unit":7_602_188,"x":25,"y":27,
+            "attacks":0,"why":"can_start=false,no_reasons [p4r]"}),
+        json!({"kind":"order_refused","ctx":"agent","turn":106,"frame":1,"unit":7_602_188,
+            "verb":"RANGE_ATTACK","why":"RANGE_ATTACK","x":25,"y":27}),
+    ]
+}
+
+#[test]
+fn the_refusal_of_a_second_shot_does_not_fail_the_first() {
+    assert_eq!(
+        twice_at_the_city(&repeated_shot()),
+        [Verdict::Unverifiable, failed("host_refused_strike")]
+    );
+}
+
+#[test]
+fn combat_for_the_first_shot_cannot_credit_a_refused_second_shot() {
+    let mut events = repeated_shot();
+    events.push(
+        json!({"kind":"combat","turn":106,"attacker":{"id":7_602_188},
+        "defender":{"x":25,"y":27}}),
+    );
+    assert_eq!(
+        twice_at_the_city(&events),
+        [Verdict::Verified, failed("host_refused_strike")]
+    );
+}
+
+#[test]
+fn a_refused_first_shot_does_not_take_credit_for_the_retry() {
+    let mut events = repeated_shot();
+    events.last_mut().unwrap()["frame"] = json!(0);
+    let second = events.remove(2);
+    events.push(second);
+    events.push(
+        json!({"kind":"combat","turn":106,"attacker":{"id":7_602_188},
+        "defender":{"x":25,"y":27}}),
+    );
+    assert_eq!(
+        twice_at_the_city(&events),
+        [failed("host_refused_strike"), Verdict::Verified]
+    );
+}
+
+#[test]
+fn ambiguous_or_unrelated_receipts_do_not_clear_a_refusal() {
+    let failed_twice = [failed("host_refused_strike"), failed("host_refused_strike")];
+    for (key, value) in [
+        ("frame", json!(null)),
+        ("frame", json!(2)),
+        ("turn", json!(105)),
+        ("unit", json!(12)),
+        ("verb", json!("ATTACK")),
+        ("ctx", json!("ui")),
+        ("why", json!("ATTACK")),
+        ("x", json!(24)),
+        ("y", json!(28)),
+    ] {
+        let mut events = repeated_shot();
+        events.last_mut().unwrap()[key] = value;
+        assert_eq!(twice_at_the_city(&events), failed_twice, "{key}");
+    }
+    let mut double = repeated_shot();
+    double.push(double[3].clone());
+    assert_eq!(twice_at_the_city(&double), failed_twice);
+    let mut no_second_send = repeated_shot();
+    no_second_send.remove(2);
+    assert_eq!(twice_at_the_city(&no_second_send), failed_twice);
+}

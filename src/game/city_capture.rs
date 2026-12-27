@@ -15,6 +15,7 @@ use super::*;
 /// What passes to a city's new owner, and what does not. See `city_capture/handover.rs`.
 mod handover;
 mod league;
+mod shown_through_fog;
 
 impl Game {
     /// Begin a military conquest. Ownership changes immediately so the melee
@@ -46,7 +47,7 @@ impl Game {
         }
         let city = &self.cities[&cid];
         let max = self.city_max_wall_hp(city);
-        let steel = self.tree_effect(city.owner, crate::name!("urban_defenses")) > 0.0;
+        let steel = self.has_urban_defenses(city);
         let handed_over = |wall_hp: i32| {
             if steel {
                 (max - (old_max - wall_hp).max(0)).max(0)
@@ -222,16 +223,6 @@ impl Game {
     ) -> f64 {
         let grievances = self.city_fate_grievances(conqueror, defeated, cid, razed);
         bump(&mut self.players[conqueror], "captures");
-        if self.players[defeated].is_major()
-            && !self.cities.values().any(|other| other.owner == defeated)
-        {
-            self.first_historic_moment(
-                conqueror,
-                &format!("civilization_defeated:{defeated}"),
-                Some("MOMENT_CITY_TRANSFERRED_PLAYER_DEFEATED"),
-                None,
-            );
-        }
         // The last city is charged with every major instead, once its owner has
         // fallen: `last_city_grievances`.
         let last_city = !self.cities.values().any(|other| other.owner == defeated);
@@ -426,6 +417,7 @@ impl Game {
         }
         self.city_by_pos.remove(&self.map.tiles, city.pos);
         self.cities.remove(&cid);
+        self.take_down_the_banner(cid);
         self.players[city.owner]
             .empty_roster_places
             .push(city.roster_place);
@@ -534,6 +526,7 @@ impl Game {
             state.wall_hp = 0;
         }
         self.palace_after_handover(cid, pid, had_palace);
+        self.show_the_new_owner(cid);
         self.invalidate_routing_paths();
         // The liberator's own soldiers go too.
         self.turn_out_the_garrison(cid, &self.garrisoned_plots(cid));
@@ -558,7 +551,6 @@ impl Game {
             .entry("cities_liberated".to_string())
             .and_modify(|count| *count += 1)
             .or_insert(1);
-        self.add_historic_moment(pid, "MOMENT_CITY_TRANSFERRED_TO_ORIGINAL_OWNER");
         self.leader_freed_a_city(pid);
         if self.players[original_owner].is_minor {
             // Shipped `Eras_XP1.LiberatedEnvoys`, which is 2 in the Ancient

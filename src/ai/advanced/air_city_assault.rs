@@ -94,7 +94,17 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> BTreeSet<u32> {
-        let reserved = self.plan_coordinated_air_city_assault(g, pid, plan);
+        self.plan_air_assault_with_taker(g, pid, plan, None)
+    }
+
+    pub(super) fn plan_air_assault_with_taker(
+        &mut self,
+        g: &mut Game,
+        pid: usize,
+        plan: &StrategicPlan,
+        taker: Option<u32>,
+    ) -> BTreeSet<u32> {
+        let reserved = self.plan_coordinated_air_city_assault(g, pid, plan, taker);
         if reserved.is_empty() {
             self.deliver_air_surge_opening(g, pid, plan)
         } else {
@@ -107,6 +117,7 @@ impl AdvancedAi {
         g: &mut Game,
         pid: usize,
         plan: &StrategicPlan,
+        deferred: Option<u32>,
     ) -> BTreeSet<u32> {
         self.air_city_assault = None;
         let mut reserved = BTreeSet::new();
@@ -146,7 +157,27 @@ impl AdvancedAi {
                     g.cities[&cid].hp, AIR_ASSAULT_TAKER_REACH);
                 continue;
             }
-            let Some((taker, actions)) = self.air_assault_best_capture(g, pid, cid, &takers) else {
+            // Kutaisi, single-20261224T140811Z-p1, turns 127–129. Replanning
+            // after each airstrike traded the adjacent cavalry's capture for
+            // armor three tiles away. The host refused its first move each time.
+            // Retest the deferred attack on this board. Any need to move,
+            // exposure or failed hold leaves the usual search in charge.
+            let direct = deferred
+                .filter(|uid| {
+                    Some(cid) == plan.target_city
+                        && takers.contains(uid)
+                        && g.wdist(g.units[uid].pos, target) == 1
+                })
+                .and_then(|uid| {
+                    let actions = self.air_assault_capture(g, pid, uid, cid)?;
+                    (matches!(actions.as_slice(), [Action::Attack { .. }])
+                        && self.capture_holdable(g, pid, cid, uid))
+                    .then_some((uid, actions))
+                });
+            let hold_checked = direct.is_some();
+            let Some((taker, actions)) =
+                direct.or_else(|| self.air_assault_best_capture(g, pid, cid, &takers))
+            else {
                 // ★★ THE BREACH WAS GUARDED, NOT FAR. Live King
                 // 20260930T211803Z, Edirne at one health turns 188-191: the
                 // approach tiles stood in 200-459 danger from the Ottoman
@@ -211,7 +242,7 @@ impl AdvancedAi {
                 continue;
             };
             // `capture-holds-the-ring`: see `capture_holdable`.
-            if !self.capture_holdable(g, pid, cid, taker) {
+            if !hold_checked && !self.capture_holdable(g, pid, cid, taker) {
                 crate::think!(self.journal(), Military, Decision,
                     "Holding off the capture of {}", g.cities[&cid].name;
                     "a hostile that can retake it stands within two tiles and too few of ours could end the turn beside it";

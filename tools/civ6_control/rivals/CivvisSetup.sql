@@ -21,7 +21,9 @@ INSERT INTO Parameters
    SupportsInternetMultiplayer, SupportsPlayByCloud)
 VALUES
   ('CivvisQuickTurns', 'Faster CIVVIS turns', 'On long turns the built-in AI can skip a third look at newly explored land. Leave off for full planning. Attacks can still trigger another look. The desktop app always uses full planning.',
-   'bool', 0, 'Game', 'CIVVIS_QUICK_TURNS', 'GameOptions', 217, 0, 0, 0, 0);
+   'bool', 0, 'Game', 'CIVVIS_QUICK_TURNS', 'GameOptions', 217, 0, 0, 0, 0),
+  ('CivvisLiveRules', 'CIVVIS experimental tactics', 'Use the extra strategy and combat rules from CIVVIS test games. A strong army may attack earlier. Rivals keep their chosen victory goals. Leave off for the settings used on civvis.ai.',
+   'bool', 0, 'Game', 'CIVVIS_LIVE_RULES', 'GameOptions', 218, 0, 0, 0, 0);
 
 -- Like GameSpeeds in SetupParameters.xml, two mutually exclusive rows
 -- write the same game setting. A network host opts in. In the staging
@@ -44,7 +46,9 @@ VALUES
   ('CivvisOpenBook', 'Game', 'WORLD_BUILDER', 'NotEquals', 1),
   ('CivvisOpenBook', 'Game', 'CIVVIS_LINEUP', 'NotEquals', 'firaxis'),
   ('CivvisQuickTurns', 'Game', 'WORLD_BUILDER', 'NotEquals', 1),
-  ('CivvisQuickTurns', 'Game', 'CIVVIS_LINEUP', 'NotEquals', 'firaxis');
+  ('CivvisQuickTurns', 'Game', 'CIVVIS_LINEUP', 'NotEquals', 'firaxis'),
+  ('CivvisLiveRules', 'Game', 'WORLD_BUILDER', 'NotEquals', 1),
+  ('CivvisLiveRules', 'Game', 'CIVVIS_LINEUP', 'NotEquals', 'firaxis');
 
 INSERT INTO DomainValues (Domain, Value, Name, Description, SortIndex) VALUES
   ('CivvisLineups', 'mixed',    'CIVVIS - Mixed AI Strategies', 'Computer opponents start with different top-rated CIVVIS strategies and adapt to the victories available.', 10),

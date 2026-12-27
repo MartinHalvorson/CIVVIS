@@ -3360,6 +3360,15 @@ impl Game {
         result
     }
 
+    /// Ask for any number of this unit's paths on this one immutable board.
+    /// The first destination that needs a movement flood computes it, and
+    /// only a requested path is traced back through its parents.
+    #[cfg(any(test, feature = "embedded-orders"))]
+    pub(crate) fn candidate_paths(&self, uid: u32) -> impl FnMut(Pos) -> Option<Vec<Pos>> + '_ {
+        let mut flood = None;
+        move |to| self.path_to_in(uid, to, &mut flood)
+    }
+
     /// [`Game::path_to`], keeping the unit's flood in `flood` for the next
     /// target. The flood covers the unit's whole remaining movement and
     /// does not depend on the target, so a caller asking one unit on one

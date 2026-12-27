@@ -352,3 +352,58 @@ fn science_seat_yields_extra_zone_claim_to_research_lab_but_not_first_zone() {
         "once an Industrial Zone exists, a buildable Research Lab goes ahead of another zone"
     );
 }
+
+#[test]
+fn culture_theater_building_keeps_queue_and_passes_zone_claim_to_next_producer() {
+    let (mut game, ranked) = producer_empire("ZONECLAIM", 93_110, 1);
+    let top = ranked[0];
+    let second = ranked[1];
+    game.players[0]
+        .civics
+        .extend(["drama_poetry", "humanism", "natural_history"].map(Name::new));
+    for cid in &ranked {
+        let city = game.cities.get_mut(cid).unwrap();
+        city.pop = 10;
+        city.queue = vec![unit("knight")];
+    }
+    crate::game::install_test_district(&mut game, top, "theater_square");
+    crate::game::install_test_district(&mut game, top, "industrial_zone");
+    game.cities
+        .get_mut(&top)
+        .unwrap()
+        .buildings
+        .push(crate::name!("amphitheater"));
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    ai.enable_industrial_zone_claims_the_producer_queue();
+    ai.enable_culture_theater_buildings_pass_the_claims();
+    let museum = ai
+        .culture_theater_building_next(&game, 0, top)
+        .expect("top producer has a Museum to build");
+    game.cities.get_mut(&top).unwrap().queue = vec![museum.clone()];
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Culture,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: game.turn,
+    };
+
+    ai.claim_producer_zone(&mut game, 0, &plan);
+    assert_eq!(
+        head(&game, top),
+        Some(museum.clone()),
+        "top producer's held Museum is not overwritten by a Workshop that would ping-pong back"
+    );
+    assert!(
+        is_zone(&game, &head(&game, second)),
+        "the empire's one-per-turn Industrial Zone claim passes to the next producer city, got {:?}",
+        head(&game, second)
+    );
+    ai.claim_culture_theater_buildings(&mut game, 0, &plan);
+    assert_eq!(
+        head(&game, top),
+        Some(museum),
+        "Museum remains undisturbed after the Theater building pass"
+    );
+}
