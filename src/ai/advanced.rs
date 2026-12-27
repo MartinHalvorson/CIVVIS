@@ -71,8 +71,11 @@ mod native_capital_workshop_commitment;
 /// `advanced/purchases_and_founds_go_once_a_turn.rs`.
 mod purchases_and_founds_go_once_a_turn;
 
-/// A soldier in one of our City Centers. See `advanced/city_centre.rs`.
 mod city_centre;
+/// A soldier in one of our City Centers. See `advanced/city_centre.rs`.
+/// `claim-empire-multiplier-wonders`: see
+/// `advanced/claim_empire_multiplier_wonders.rs`.
+mod claim_empire_multiplier_wonders;
 /// The diplomatic turn: deals, alliances, war openings, the World Congress,
 /// envoys and spies. See `advanced/diplomacy.rs`.
 mod diplomacy;
@@ -4825,6 +4828,12 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// `claim-empire-multiplier-wonders`: disciplined peacetime queue claim
+    /// and scorer alignment for S-tier permanent empire-multiplier wonders
+    /// (Kilwa Kisiwani, Forbidden City, Pyramids, Mausoleum at Halicarnassus,
+    /// Big Ben, Ruhr Valley, Oxford University, Oracle, Casa de Contratación).
+    /// See `advanced/claim_empire_multiplier_wonders.rs`. Off by default.
+    claim_empire_multiplier_wonders: bool,
     /// The option and target that won each kind of World Congress resolution
     /// last (`racer-spends-its-idle-favor`).
     congress_results: BTreeMap<String, String>,
@@ -9972,14 +9981,14 @@ mod duel_capital_calls_the_garrisons_tests;
 mod duel_capital_ring_holds_the_one_blow;
 #[cfg(test)]
 mod duel_capital_ring_holds_the_one_blow_tests;
-/// `duel-lead-hands-over-the-lane`: a two-civilization Domination seat
-/// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
-/// `advanced/duel_lead_hands_over_the_lane.rs`.
-mod duel_lead_hands_over_the_lane;
 /// `duel-grows-first-then-guards`: no early Walls, the Colosseum in the
 /// middle game, then an army close to the rival's. One opt-in gene; see
 /// `advanced/duel_grows_first_then_guards.rs`.
 mod duel_grows_first_then_guards;
+/// `duel-lead-hands-over-the-lane`: a two-civilization Domination seat
+/// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
+/// `advanced/duel_lead_hands_over_the_lane.rs`.
+mod duel_lead_hands_over_the_lane;
 /// `duel-lead-holds-the-handed-lane`: the duel hand-over to the lane
 /// holds while the lead stays above a tenth. One opt-in gene; see
 /// `advanced/duel_lead_holds_the_handed_lane.rs`.
@@ -11806,6 +11815,7 @@ impl AdvancedAi {
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
             // ---- append: c-d ----------------------------------------
+            claim_empire_multiplier_wonders: false,
             congress_results: BTreeMap::new(),
             culture_leader_war: None,
             diplomat_founds_for_the_mahabodhi: false,

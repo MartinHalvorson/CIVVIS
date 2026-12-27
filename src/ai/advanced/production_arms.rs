@@ -973,7 +973,9 @@ impl AdvancedAi {
         // the cost bar and then handed +1 220 by the live race. One
         // qualification, used for both.
         let strategic_value = if self.strategic_wonders {
-            let value = self.strategic_wonder_value(g, pid, cid, spec, strategic_lane);
+            let value = self
+                .strategic_wonder_value(g, pid, cid, spec, strategic_lane)
+                .max(self.empire_multiplier_wonder_score_bonus(g, pid, cid, spec));
             if value >= STRATEGIC_WONDER_MIN_VALUE
                 && value >= spec.cost * STRATEGIC_WONDER_VALUE_PER_COST
             {
@@ -982,7 +984,7 @@ impl AdvancedAi {
                 0.0
             }
         } else {
-            0.0
+            self.empire_multiplier_wonder_score_bonus(g, pid, cid, spec)
         };
         // The same development guards the live race earned the hard
         // way: three cities, three buildings in this one, and one

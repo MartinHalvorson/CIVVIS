@@ -251,6 +251,11 @@ impl AdvancedAi {
         // Exact no-op while the gene is off. See
         // `advanced/duel_peace_takes_the_bargain_wonders.rs`.
         self.claim_duel_bargain_wonder(g, pid, plan);
+        // `claim-empire-multiplier-wonders`: one peacetime S-tier permanent
+        // empire-multiplier wonder in a strong developed city across all
+        // lanes. Exact no-op while the gene is off. See
+        // `advanced/claim_empire_multiplier_wonders.rs`.
+        self.claim_empire_multiplier_wonder(g, pid, plan);
         // `prophet-builds-its-site`: the Holy Site a Prophet founds on
         // goes first. Exact no-op while the gene is off.
         self.reserve_prophet_site(g, pid, plan);
