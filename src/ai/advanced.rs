@@ -6581,6 +6581,8 @@ pub struct AdvancedAi {
     /// showed a column beside one of our cities, by (city, rival).
     frontier_massings: BTreeMap<(u32, usize), u32>,
     // ---- append: g-k ------------------------------------------------
+    /// Opt-in gene `killer-blow-defenders-target-capturers-and-rams`: Elevate wall_threat_scale on enemy Battering Rams/Siege Towers and land/naval melee capturers pressing damaged or coastal cities. See `advanced/killer_blow_defenders_target_capturers_and_rams.rs`.
+    killer_blow_defenders_target_capturers_and_rams: bool,
     /// `idle-army-takes-the-open-city`: on the Science, Culture and Diplomatic
     /// lanes, the army that stands idle takes a neighbour's open city with the Score seat's machinery: no new soldiers, no city-state,
     /// no stronger owner. See `advanced/score_takes_what_pays.rs`. Opt-in.
@@ -11097,6 +11099,7 @@ mod forward_airfield_project;
 mod four_faces_bars_the_surprise;
 mod frontier_walls_before_the_surprise;
 mod fuel_units_wait_for_the_income;
+mod killer_blow_defenders_target_capturers_and_rams;
 /// `mobilization-hears-the-declaration`: the surprise mobilization's window
 /// opens on a declaration the host announced. See
 /// `advanced/mobilization_hears_the_declaration.rs`.
@@ -11871,6 +11874,7 @@ impl AdvancedAi {
             frontier_walls_read_the_massing: false,
             frontier_massings: BTreeMap::new(),
             // ---- append: g-k ----------------------------------------
+            killer_blow_defenders_target_capturers_and_rams: false,
             guards_its_faith: false,
             // ---- append: l-o ----------------------------------------
             nusantara_settles_the_shore: false,

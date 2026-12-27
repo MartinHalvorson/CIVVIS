@@ -4436,6 +4436,8 @@ pub const GENES: &[Gene] = &[
     // `advanced/frontier_walls_before_the_surprise.rs`.
     Gene { tag: "frontier-walls-read-the-massing", field: "frontier_walls_read_the_massing", kind: Kind::OptIn, enable: AdvancedAi::enable_frontier_walls_read_the_massing, disable: AdvancedAi::disable_frontier_walls_read_the_massing },
     // ---- append: g-k ------------------------------------------------
+    // `killer-blow-defenders-target-capturers-and-rams`: Elevate wall_threat_scale on enemy Battering Rams/Siege Towers and land/naval melee capturers pressing damaged or coastal cities. Opt-in; see `advanced/killer_blow_defenders_target_capturers_and_rams.rs`.
+    Gene { tag: "killer-blow-defenders-target-capturers-and-rams", field: "killer_blow_defenders_target_capturers_and_rams", kind: Kind::OptIn, enable: AdvancedAi::enable_killer_blow_defenders_target_capturers_and_rams, disable: AdvancedAi::disable_killer_blow_defenders_target_capturers_and_rams },
     // In 45 Single Player games of 2026-12-24 five engine rivals declared one
     // war on the person, who held one unwalled city, for 25-29 idle soldiers
     // five to eight tiles away. The same machinery on the Science, Culture and

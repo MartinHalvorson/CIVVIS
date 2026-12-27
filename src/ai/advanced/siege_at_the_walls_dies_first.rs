@@ -277,7 +277,9 @@ impl AdvancedAi {
                 && !g.rules.units[unit.kind].has_ranged_attack()
                 && threatens_our_walls(g, pid, enemy)
         });
-        let scale = scale.max(open_city_pressure(g, pid, enemy));
+        let scale = scale
+            .max(open_city_pressure(g, pid, enemy))
+            .max(self.capturer_and_ram_wall_scale(g, pid, enemy));
         if taker {
             scale.max(1.0)
         } else {
