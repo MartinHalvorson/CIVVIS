@@ -462,9 +462,17 @@ fn all_lanes_return_obsolete_units_to_upgrade_moves_science_archer_home_and_is_n
     peace_plan.strategy = GrandStrategy::Culture;
     peace_plan.target_player = None;
     peace_g.at_war.clear();
+    peace_g.players[0].gold = 300.0;
     peace_g.record_contact(0, 1);
-    peace_g.spawn_test_unit("knight", 1, (19, 8));
-    peace_g.spawn_test_unit("knight", 1, (18, 8));
+    for col in 16..20 {
+        peace_g.spawn_test_unit("knight", 1, (col, 8));
+    }
+    assert!(
+        peace_g.military_power(1) >= 1.25 * peace_g.military_power(0),
+        "fixture: rival must outgun us at peace ({} vs {})",
+        peace_g.military_power(1),
+        peace_g.military_power(0)
+    );
     let mut peace_off = peace_g.clone();
     assert_eq!(
         peace_ai.domination_upgrade_return_step(&mut peace_off, 0, peace_uid, &peace_plan),
