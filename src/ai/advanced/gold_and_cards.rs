@@ -510,6 +510,85 @@ impl AdvancedAi {
             }
             return true;
         }
+        if !self.surplus_gold_buys_housing_and_production_core {
+            return false;
+        }
+        // `surplus-gold-buys-housing-and-production-core`: buy a Granary in a
+        // calm housing-bound city, else a Water Mill in a calm river city,
+        // weakest producer first, leaving `reserve` untouched.
+        let granary = crate::name!("granary");
+        let granary_price = |cid| {
+            let city = &g.cities[&cid];
+            let attacked = city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4;
+            if attacked
+                || (city.pop as f64) + 1.0 < g.city_housing(city)
+                || city
+                    .buildings
+                    .iter()
+                    .any(|&owned| g.building_is_family(owned, granary))
+            {
+                return None;
+            }
+            g.building_purchase_cost(pid, cid, "granary", "gold")
+        };
+        for (_, city, price) in offers(g, &Item::Building { building: granary }, &granary_price) {
+            let action = Action::BuyBuilding {
+                city,
+                building: granary,
+                currency: "gold".to_string(),
+            };
+            if g.apply(pid, &action).is_err() {
+                continue;
+            }
+            if self.journal().wants(crate::reasoning::Level::Decision) {
+                let name = &g.cities[&city].name;
+                let left = g.players[pid].gold - reserve;
+                think!(self.journal(), Economy, Decision,
+                    "Buying a granary for {name}";
+                    "surplus-gold-buys-housing-and-production-core: {price:.0} Gold for a \
+                     housing-bound city; {left:.0} left above a working reserve of {reserve:.0}");
+            }
+            return true;
+        }
+        let water_mill = crate::name!("water_mill");
+        let water_mill_price = |cid| {
+            let city = &g.cities[&cid];
+            let attacked = city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4;
+            if attacked
+                || city
+                    .buildings
+                    .iter()
+                    .any(|&owned| g.building_is_family(owned, water_mill))
+            {
+                return None;
+            }
+            g.building_purchase_cost(pid, cid, "water_mill", "gold")
+        };
+        for (_, city, price) in offers(
+            g,
+            &Item::Building {
+                building: water_mill,
+            },
+            &water_mill_price,
+        ) {
+            let action = Action::BuyBuilding {
+                city,
+                building: water_mill,
+                currency: "gold".to_string(),
+            };
+            if g.apply(pid, &action).is_err() {
+                continue;
+            }
+            if self.journal().wants(crate::reasoning::Level::Decision) {
+                let name = &g.cities[&city].name;
+                let left = g.players[pid].gold - reserve;
+                think!(self.journal(), Economy, Decision,
+                    "Buying a water mill for {name}";
+                    "surplus-gold-buys-housing-and-production-core: {price:.0} Gold for a \
+                     river city; {left:.0} left above a working reserve of {reserve:.0}");
+            }
+            return true;
+        }
         false
     }
 }
