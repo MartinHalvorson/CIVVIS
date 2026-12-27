@@ -320,14 +320,19 @@ mod tests {
             .strategic_resources
             .insert(crate::name!("coal"), 40.0);
         let cap_pos = g.cities[&cap].pos;
-        for nbr in g.nbrs(cap_pos) {
-            if let Some(tile) = g.map.tiles.get_mut(&nbr) {
-                if tile.district.is_none() && !g.rules.terrains[tile.terrain].water {
-                    tile.owner_city = Some(cap);
+        for pos in g.wdisk(cap_pos, 2) {
+            if pos == cap_pos {
+                continue;
+            }
+            if let Some(tile) = g.map.tiles.get_mut(&pos) {
+                if tile.district.is_none() {
+                    tile.terrain = crate::name!("plains");
+                    tile.feature = None;
                     tile.hills = true;
+                    tile.owner_city = Some(cap);
                     tile.improvement = Some(crate::name!("mine"));
-                    if !g.cities[&cap].owned_tiles.contains(&nbr) {
-                        g.cities.get_mut(&cap).unwrap().owned_tiles.push(nbr);
+                    if !g.cities[&cap].owned_tiles.contains(&pos) {
+                        g.cities.get_mut(&cap).unwrap().owned_tiles.push(pos);
                     }
                 }
             }
