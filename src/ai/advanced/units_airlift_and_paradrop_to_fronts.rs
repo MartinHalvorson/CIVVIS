@@ -313,7 +313,7 @@ mod tests {
         let (mut g, rear, _, enemy) = airborne_fixture();
         let aero = g.cities[&rear]
             .districts
-            .get(&crate::name!("aerodrome"))
+            .get(crate::name!("aerodrome"))
             .copied()
             .unwrap();
         let soldier = g.spawn_unit("infantry", 0, aero);
@@ -331,12 +331,12 @@ mod tests {
         let (mut g, rear, front, enemy) = airborne_fixture();
         let rear_aero = g.cities[&rear]
             .districts
-            .get(&crate::name!("aerodrome"))
+            .get(crate::name!("aerodrome"))
             .copied()
             .unwrap();
         let front_aero = g.cities[&front]
             .districts
-            .get(&crate::name!("aerodrome"))
+            .get(crate::name!("aerodrome"))
             .copied()
             .unwrap();
         let soldier = g.spawn_unit("infantry", 0, rear_aero);
