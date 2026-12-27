@@ -91,9 +91,9 @@ pub fn save_value_against(game: &Game, rivals: Option<&str>) -> serde_json::Resu
 
 /// What goes around the world in a save.
 #[derive(Serialize)]
-struct SaveEnvelope<'a> {
+struct SaveEnvelope<'a, G> {
     format: &'static str,
-    game: &'a Game,
+    game: &'a G,
     protocol: &'static str,
     protocol_version: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -101,8 +101,8 @@ struct SaveEnvelope<'a> {
     save_format_version: u32,
 }
 
-impl<'a> SaveEnvelope<'a> {
-    fn of(game: &'a Game, rivals: Option<&'a str>) -> Self {
+impl<'a, G> SaveEnvelope<'a, G> {
+    fn of(game: &'a G, rivals: Option<&'a str>) -> Self {
         SaveEnvelope {
             format: SAVE_FORMAT_NAME,
             game,
@@ -122,6 +122,28 @@ impl<'a> SaveEnvelope<'a> {
 /// top of every turn.
 pub fn write_save(game: &Game, rivals: Option<&str>, out: &mut Vec<u8>) -> serde_json::Result<()> {
     serde_json::to_writer(out, &SaveEnvelope::of(game, rivals))
+}
+
+/// The follower passes the inner game of a mirror save to the visible
+/// server. Stream its standings alongside the game fields without allocating
+/// a second copy of the entire world as a JSON tree. Only a mirror load
+/// reads the extra field. It is never a member of Game.
+pub(crate) fn write_mirror_save(
+    game: &Game,
+    standings: &crate::server::standings::Standings,
+    out: &mut Vec<u8>,
+) -> serde_json::Result<()> {
+    #[derive(Serialize)]
+    struct Frame<'a> {
+        #[serde(flatten)]
+        game: &'a Game,
+        mirror_standings: &'a crate::server::standings::Standings,
+    }
+    let frame = Frame {
+        game,
+        mirror_standings: standings,
+    };
+    serde_json::to_writer(out, &SaveEnvelope::of(&frame, None))
 }
 
 fn version_field(object: &Map<String, Value>, field: &str, expected: u32) -> Result<(), String> {
