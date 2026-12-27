@@ -2,9 +2,11 @@
 
 (Previously called CIVVIS Rivals. Your subscription and saves carry over.)
 
-Face computer opponents that change priorities as the game unfolds. Race a rival to the first Great Prophet, contest its Great Works, or prepare for an army while another civilization builds toward space. In Single Player, the same CIVVIS planners that compete on civvis.ai choose city production, research, deals, tactics and individual unit moves. The game checks and executes orders. [b]No app is needed.[/b]
+In Single Player, CIVVIS rivals plan their economy, research, diplomacy and individual moves. Civ VI checks each order. [b]No app is needed.[/b]
 
-[b]How strong are they?[/b] We tested version 8 against the original Firaxis AI. CIVVIS won 3 of 6 games on Deity and 3 of 6 on Prince. Each game used a fresh Continents map. Both sides got the same difficulty bonuses and the human slot ran on autoplay. These small samples don’t predict how often a person will win.
+[b]CIVVIS competition tactics[/b] is on in new Single Player games. Rivals use the same strategy settings as our competition seats. Turn it off in Advanced Setup for the civvis.ai settings. Either way, rivals keep their assigned goals.
+
+[b]How strong are they?[/b] Version 8 beat the original Firaxis AI in 3 of 6 games on Deity and 3 of 6 on Prince. Both sides had the same bonuses on fresh Continents maps with the human slot on autoplay. Those small samples do not predict your games.
 
 [h2]Start playing[/h2]
 [list]

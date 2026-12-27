@@ -112,6 +112,20 @@ class ChooseAI(unittest.TestCase):
         self.assertEqual(set(self.goals("jack", victory="score").values()), {"score"})
         self.assertEqual(set(self.goals("strong", victory="domination").values()), {"domination"})
 
+    def test_competition_uses_the_same_force_lists_as_a_live_table(self):
+        import civ6_embedded_orders as worker
+
+        # Keep this independent of the current roster or any local overrides.
+        # An extra roster-only rule would otherwise pass app-to-Lua parity.
+        def live(table, binary, run, log, *, roster=()):
+            table.treatments = ["shared", *roster]
+            table.lane_treatments = {"science": ["for-science"]}
+
+        with mock.patch.object(solo.hotseat, "live_genome", side_effect=live):
+            plans = ["workshop:jack", "civvis", "science"]
+            settings = worker.live_profiles(Path("/bin"), Path("/game"), plans)
+        self.assertEqual(settings, {"civvis": ["shared"], "science": ["shared", "for-science"]})
+
     def test_the_deployment_openings_reach_their_workers(self):
         source = (Path(__file__).resolve().parents[1] / "src/strategies.rs").read_text(encoding="utf-8")
         chassis = re.search(r"const DEPLOYMENT_CHASSIS_GENES: .*? = &\[(.*?)\];", source, re.S)
