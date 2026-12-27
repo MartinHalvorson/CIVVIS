@@ -192,9 +192,9 @@ impl Game {
                     state.pillaged = true;
                     self.set_defending_district_state(city_id, state);
                 }
-                self.pillage_every_building(city_id, district);
+                self.pillage_every_building(city_id, district, position);
             } else if building_falls {
-                self.pillage_dearest_building(city_id, district);
+                self.pillage_dearest_building(city_id, district, position);
             }
         }
         let units = self.units_at(position);
@@ -240,7 +240,7 @@ impl Game {
 
     /// The buildings of this district that still stand, the dearest last. A
     /// building nothing pillages is among them.
-    fn standing_buildings(&self, city_id: u32, district: Name) -> Vec<Name> {
+    fn standing_buildings(&self, city_id: u32, district: Name, ground: Pos) -> Vec<Name> {
         let city = &self.cities[&city_id];
         let mut standing: Vec<Name> = city
             .buildings
@@ -252,6 +252,7 @@ impl Game {
                     .is_some_and(|family| self.district_is_family(district, family))
             })
             .copied()
+            .filter(|building| !self.stands_elsewhere(city, *building, ground))
             .collect();
         standing.sort_by_key_shared(|building| {
             (self.rules.buildings[building].cost.to_bits(), *building)
@@ -261,8 +262,13 @@ impl Game {
 
     /// A district that falls at one blow, to a disaster or to the unit that
     /// storms an Encampment, takes every building in it.
-    pub(in crate::game) fn pillage_every_building(&mut self, city_id: u32, district: Name) {
-        let mut fallen = self.standing_buildings(city_id, district);
+    pub(in crate::game) fn pillage_every_building(
+        &mut self,
+        city_id: u32,
+        district: Name,
+        ground: Pos,
+    ) {
+        let mut fallen = self.standing_buildings(city_id, district, ground);
         fallen.retain(|building| !self.rules.buildings[building].not_pillaged());
         self.pillage_buildings(city_id, fallen);
     }
@@ -270,11 +276,11 @@ impl Game {
     /// `BUILDING_PILLAGED` takes one building, the dearest that stands. Where
     /// that is one nothing pillages, the blow is spent, and so it is on a
     /// district with hit points of its own.
-    fn pillage_dearest_building(&mut self, city_id: u32, district: Name) {
+    fn pillage_dearest_building(&mut self, city_id: u32, district: Name, ground: Pos) {
         if self.district_has_defenses(district) {
             return;
         }
-        let dearest = self.standing_buildings(city_id, district).pop();
+        let dearest = self.standing_buildings(city_id, district, ground).pop();
         if let Some(building) = dearest.filter(|b| !self.rules.buildings[b].not_pillaged()) {
             self.pillage_buildings(city_id, [building]);
         }
@@ -399,6 +405,9 @@ impl Game {
                     spec.district
                         .is_some_and(|family| self.district_is_family(district, family))
                         && !(spares && spec.not_pillaged())
+                })
+                .filter(|building| {
+                    !self.stands_elsewhere(&self.cities[&city_id], **building, position)
                 })
                 .cloned()
                 .collect();

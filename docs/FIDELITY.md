@@ -12688,6 +12688,40 @@ look for other work only after the city has grown. CIVVIS banked the Food first 
 only a Settler go before it. It now takes the new Housing, Amenities and the Food the
 building itself brings, and leaves who works where for the next turn.
 
+## A building renamed by its new owner stands whole (2026-12-27)
+
+Saladin's Thăng Long, taken from Vietnam, had a pillaged Campus and a pillaged Library,
+and its Madrasa paid 5 Science for the 16 turns the log goes on. Two things that CIVVIS
+had otherwise:
+
+- **A change of name loses the mark.** When a city changes hands the library
+  (`320840`) first gives every building the new owner's name for it, and only then
+  copies the "pillaged" marks, by name. A University that becomes a Madrasa has none to
+  copy. In 990 logged games, of the buildings some civilization has an own version of, 75
+  stood in a pillaged district under the name they had before: all 75 pillaged. Three had
+  a new name, two Marae that were Amphitheaters now and a Stave Church that was a Temple:
+  all three whole. Those of the City Center are pillaged by the conquest itself, after
+  that, whatever their name. CIVVIS carried the mark over.
+- **A building stops by its own mark alone.** The library asks for the district's as well in
+  two places: whether something may be built there (`2aa78c`), and how many Citizens fit
+  (`2c0568`). Yields, Amenities, Housing, Power and the rest read the building's. The
+  logged games paid all four whole buildings that stood in a city's only district of the
+  kind while it was pillaged. CIVVIS paid them nothing. Everything else that pillages a
+  district pillages its buildings with it, there and here, so nothing but a change of name
+  shows the difference.
+
+## A Shopping Mall stands in one Neighborhood (2026-12-27)
+
+A city can have several Neighborhoods (Mbanzas) and Dams. An order without a plot puts the
+building in the first of them in the city's list that is complete (`2ae454`, `2e086c`),
+and there it stays: 18 of 18 Shopping Malls and Food Markets in 1,650 logged games whose
+city had two or more ready. Another one of the city's Neighborhoods can be pillaged without
+it, and was, in 7 of 40 cases. CIVVIS pillaged the building with whichever Neighborhood was
+hit, by a raid, a storm, a bomb or Recruit Partisans, and offered its repair in each.
+
+🟡 The game's list is in the order the districts were placed, ours in the order they were
+finished. The game also lets a person choose the plot; CIVVIS does not ask.
+
 ## Nothing new on a pillaged building (2026-12-26)
 
 The city menu of 240 logged games, wherever something was pillaged:
