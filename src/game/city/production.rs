@@ -44,6 +44,13 @@ impl Game {
         self.game_speed.scale(self.base_item_cost(item)).floor()
     }
 
+    /// What repairing something of this price takes. The game puts it on the menu at
+    /// its price with three quarters of that done, in whole numbers
+    /// (`PILLAGE_BUILDING_REPAIR_PERCENT`).
+    fn left_to_repair(price: f64) -> f64 {
+        price - (price * 0.75).floor()
+    }
+
     pub(in crate::game) fn base_item_cost(&self, item: &Item) -> f64 {
         match item {
             Item::Formation { unit, formation } => {
@@ -237,8 +244,40 @@ impl Game {
         // Nothing was ever paid for a City Center, so its repair is the whole
         // price of one: 27 on Online, on all 392 logged offers.
         if let Item::Repair { repair, pos } = item {
-            if *repair == "district" && *pos == self.cities[&cid].pos {
-                return self.game_speed.scale(CITY_CENTER_REPAIR).floor();
+            let city = &self.cities[&cid];
+            if *repair == "district" {
+                if *pos == city.pos {
+                    return self.game_speed.scale(CITY_CENTER_REPAIR).floor();
+                }
+                // Every other district is on the menu at the price it was placed
+                // at, with three quarters of it done.
+                let paid = city
+                    .district_prices
+                    .iter()
+                    .find(|(district, _)| city.districts.get(district) == Some(pos));
+                let standing = self.map.get(*pos).and_then(|tile| tile.district);
+                let price = match (paid, standing) {
+                    (Some((_, price)), _) => *price,
+                    (None, Some(district)) => self.item_cost(&Item::District {
+                        district,
+                        pos: *pos,
+                    }),
+                    (None, None) => return self.item_cost(item),
+                };
+                return Self::left_to_repair(price);
+            }
+            if self.rules.buildings.contains_key(repair) {
+                let building = Item::Building { building: *repair };
+                let mut whole = self.item_cost_for_city(pid, cid, &building);
+                if !whole.is_finite() {
+                    // Congress forbids new ones.
+                    whole = self.item_cost(&building);
+                }
+                return if city.repaid_buildings.contains(repair) {
+                    whole
+                } else {
+                    Self::left_to_repair(whole)
+                };
             }
         }
         // The Production the whole wall takes. The host's menu asks for half
