@@ -55,8 +55,6 @@ const ECONOMIC_FALLBACKS: &[&str] = &[
 ];
 
 const MILITARY_FALLBACKS: &[&str] = &[
-    "levee_en_masse",
-    "conscription",
     "retainers",
     "bastions",
     "logistics",
