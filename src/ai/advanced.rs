@@ -7505,6 +7505,11 @@ pub struct AdvancedAi {
     /// Read free policy offers again after the cities pick their builds.
     /// See `advanced/queue_production_cards.rs`. Opt-in.
     queue_production_cards: bool,
+    /// `policy-eviction-prices-the-board`: price seated and incoming policy
+    /// cards on standard Gathering Storm boards and evict the lowest-value
+    /// replaceable card instead of the oldest-era card. See
+    /// `advanced/policy_eviction_prices_the_board.rs`. Opt-in.
+    policy_eviction_prices_the_board: bool,
     /// `racer-spends-its-idle-favor`: a seat that races for the Congress points
     /// splits the Favor its World Leader ballot left over the session's other
     /// resolutions and repeats the vote that won one before. Live only, like
@@ -9979,14 +9984,14 @@ mod duel_capital_calls_the_garrisons_tests;
 mod duel_capital_ring_holds_the_one_blow;
 #[cfg(test)]
 mod duel_capital_ring_holds_the_one_blow_tests;
-/// `duel-lead-hands-over-the-lane`: a two-civilization Domination seat
-/// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
-/// `advanced/duel_lead_hands_over_the_lane.rs`.
-mod duel_lead_hands_over_the_lane;
 /// `duel-grows-first-then-guards`: no early Walls, the Colosseum in the
 /// middle game, then an army close to the rival's. One opt-in gene; see
 /// `advanced/duel_grows_first_then_guards.rs`.
 mod duel_grows_first_then_guards;
+/// `duel-lead-hands-over-the-lane`: a two-civilization Domination seat
+/// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
+/// `advanced/duel_lead_hands_over_the_lane.rs`.
+mod duel_lead_hands_over_the_lane;
 /// `duel-lead-holds-the-handed-lane`: the duel hand-over to the lane
 /// holds while the lead stays above a tenth. One opt-in gene; see
 /// `advanced/duel_lead_holds_the_handed_lane.rs`.
@@ -10656,6 +10661,9 @@ mod passed_person_needs_a_taker;
 mod queue_production_cards;
 pub use passed_person_needs_a_taker::UnwantedPerson;
 mod peacetime_republic;
+/// `policy-eviction-prices-the-board`: see
+/// `advanced/policy_eviction_prices_the_board.rs`.
+mod policy_eviction_prices_the_board;
 mod revealed_launch_research;
 /// `satellite-holds-the-pad`: see `advanced/satellite_holds_the_pad.rs`.
 mod satellite_holds_the_pad;

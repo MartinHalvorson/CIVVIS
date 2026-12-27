@@ -785,6 +785,11 @@ impl AdvancedAi {
         /// shorten Settler and land unit builds after the final queue choices.
         /// See `advanced/queue_production_cards.rs`.
         queue_production_cards => enable_queue_production_cards, disable_queue_production_cards;
+        /// Opt-in gene `policy-eviction-prices-the-board`: price seated and
+        /// incoming policy cards on standard Gathering Storm boards and evict
+        /// the lowest-value replaceable card instead of the oldest era; see
+        /// `advanced/policy_eviction_prices_the_board.rs`.
+        policy_eviction_prices_the_board => enable_policy_eviction_prices_the_board, disable_policy_eviction_prices_the_board;
         /// Opt-in gene `racer-spends-its-idle-favor`: a seat racing for the
         /// Congress points spends its Favor on every resolution and repeats
         /// the vote that won one before; see `CivvisRacerIdleVotes` in

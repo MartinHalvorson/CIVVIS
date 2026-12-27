@@ -4759,6 +4759,11 @@ pub const GENES: &[Gene] = &[
     // Review free production cards after the cities set their queues.
     // See `advanced/queue_production_cards.rs`.
     Gene { tag: "queue-production-cards", field: "queue_production_cards", kind: Kind::OptIn, enable: AdvancedAi::enable_queue_production_cards, disable: AdvancedAi::disable_queue_production_cards },
+    // `policy-eviction-prices-the-board`: extend counterfactual policy pricing
+    // (with player-level income) to standard Gathering Storm boards and sort
+    // replaceable cards by lowest board worth instead of oldest era. See
+    // `advanced/policy_eviction_prices_the_board.rs`.
+    Gene { tag: "policy-eviction-prices-the-board", field: "policy_eviction_prices_the_board", kind: Kind::OptIn, enable: AdvancedAi::enable_policy_eviction_prices_the_board, disable: AdvancedAi::disable_policy_eviction_prices_the_board },
     // `racer-spends-its-idle-favor`: a seat that races for the Congress points
     // splits the Favor its World Leader ballot left over the other resolutions
     // and, in a real game, repeats the vote that won one before. In 14 filmed
