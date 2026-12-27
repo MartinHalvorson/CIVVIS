@@ -2389,11 +2389,19 @@ impl Game {
     ) -> Option<(Pos, usize)> {
         const UNREACHED: i32 = i32::MAX;
         const NO_PARENT: u32 = u32::MAX;
-        // A trip through the mountains is one step however long it is, so
-        // where there are tunnels no distance says how many steps are left.
-        // What a search did not reach is kept by what lies beside what it did.
-        let farthest = if tunnels.is_some() { 1 } else { i32::MAX };
+        // What a search did not reach is kept by what lies beside what it did,
+        // which says nothing of a trip through the mountains.
         let neg_key = neg_key.filter(|_| tunnels.is_none());
+        // No fewer steps than this are left from a tile that far from `to`. A
+        // trip is one step however long it is, so where there are tunnels the
+        // way to one and on from another may be shorter than the way across.
+        let to_at = to_index.or_else(|| self.map.tiles.index_of(to));
+        let steps_left = |index: usize, away: i32| {
+            let across = (away - range).max(0);
+            tunnels.map_or(across, |tunnels| {
+                across.min(to_at.map_or(1, |to_at| tunnels.fewest_steps(index, to_at, range)))
+            })
+        };
         let map_tiles = self.map.tiles.values().as_slice();
         let tile_count = map_tiles.len();
         let mut game_guard = self.route_scratch.borrow_mut();
@@ -2513,7 +2521,7 @@ impl Game {
                             .and_then(|row| row.distance_from(n))
                             .unwrap_or_else(|| self.wdist(n, to))
                     };
-                    let estimate = next_distance + (to_go - range).clamp(0, farthest);
+                    let estimate = next_distance + steps_left(index, to_go);
                     astar_frontier.push(estimate, next_distance, index);
                 }
             } else {
@@ -2558,7 +2566,7 @@ impl Game {
                                 .unwrap_or_else(|| self.wdist(n, to))
                         }
                     };
-                    let estimate = next_distance + (to_go - range).clamp(0, farthest);
+                    let estimate = next_distance + steps_left(index, to_go);
                     astar_frontier.push(estimate, next_distance, index);
                 }
             }
