@@ -478,9 +478,7 @@ fn one_more_turn_plays_on_until_one_civ_remains() {
         assert!(game.is_at_war(first, second), "{first} and {second} at war");
         assert!(game.wars.contains_key(&(first, second)), "war is on record");
         assert!(game.peace_available_at(first, second).is_some());
-        assert!(game
-            .apply(first, &Action::MakePeace { player: second })
-            .is_err());
+        assert!(game.apply(first, &Action::offer_peace(second)).is_err());
     }
     assert!(!game.are_friends(0, 1));
     assert!(!game.are_allied(1, 2));

@@ -1185,6 +1185,34 @@ fn baseline_diplomacy_skips_an_unmet_major_and_reaches_a_known_one() {
     assert!(game.pending_deals[0].friendship);
 }
 
+/// A losing war is not over because one side has had enough of it.
+#[test]
+fn baseline_diplomacy_offers_peace_and_a_city_state_never_does() {
+    let mut game = Game::new_full(2, 24, 16, 90_735, 120, 1, false);
+    let minor = (0..game.players.len())
+        .find(|&pid| game.players[pid].is_city_state())
+        .unwrap();
+    for (one, other) in [(0, 1), (1, minor)] {
+        game.record_contact(one, other);
+        game.at_war.insert((one, other));
+    }
+    let camp = game.units[&game.player_unit_ids(1)[0]].pos;
+    for _ in 0..6 {
+        game.spawn_test_unit("swordsman", 1, camp);
+    }
+    game.turn = 60;
+
+    game.current = minor;
+    let mut court = BasicAi::new();
+    court.minor = true;
+    court.diplomacy(&mut game, minor);
+    assert!(game.is_at_war(1, minor));
+
+    game.current = 0;
+    BasicAi::new().diplomacy(&mut game, 0);
+    assert!(game.is_at_war(0, 1) && game.peace_offer_waits(0, 1));
+}
+
 /// The single-turn reversal ban cannot see a round trip that takes two
 /// turns to complete, and every step of one is individually the best move
 /// available. Only the unit's own recent history gives the loop away.
