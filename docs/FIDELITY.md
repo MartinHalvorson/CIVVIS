@@ -10704,6 +10704,14 @@ board read from a live game does not say how many tiles a city has taken since i
 one that somebody else founded counts none there, and a city of ours lost and taken back is
 still thought to have what our Great People left 🟡.
 
+**The space race.** One handler attaches the effects of every finished project to the city that
+finished it (`d9ae20`), so the light year a turn of the launch, of a Lagrange station and of a
+Terrestrial one is gone with that city, and its new owner gets none. #11229 saw it for the
+launch in `rhai5-ffa-20261227T061532Z` (1 a turn, then 0 from the turn after the city fell).
+CIVVIS kept the Lagrange stations' for good, and gave the other two back to whoever retook the
+city. 🟡 No log shows a Lagrange station's city falling, nor a launch city retaken: both rest
+on the code.
+
 ## What a city keeps when it changes hands (2026-12-25)
 
 Read off the frame each city first appears in as ours, 158 of them in 330 logged

@@ -415,6 +415,8 @@ impl Game {
             // `Game::terrestrial_laser_stations_in`.
             if project == "terrestrial_laser_station" {
                 bump(&mut self.players[pid], &terrestrial_laser_key(cid));
+            } else if project == "lagrange_laser_station" {
+                bump(&mut self.players[pid], &lagrange_laser_key(cid));
             }
         } else {
             let player = &mut self.players[pid];

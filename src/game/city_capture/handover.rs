@@ -138,6 +138,7 @@ impl Game {
         // the like never comes to this one.
         let missed = self.great_person_building_yields(owner);
         self.move_to_the_list_of(cid, owner);
+        self.ground_the_ship_of(cid);
         let city = self.cities.get_mut(&cid).unwrap();
         city.owner = owner;
         // What Great People left here was for the old city and its districts,
