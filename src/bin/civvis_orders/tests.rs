@@ -4479,7 +4479,7 @@ fn a_launch_crosses_as_the_call_its_platform_needs() {
         thermonuclear: true,
     };
     let silo = translate(&thermo, &mirror, &state).expect("a silo launches");
-    let (x, y) = civvis::hex::axial_to_offset(target.0, target.1);
+    let (x, y) = civvis::hex::axial_to_offset(home.0, home.1);
     assert_eq!(silo.kind, "wmd_strike");
     assert_eq!(silo.subject, Some(host_city));
     assert_eq!(
