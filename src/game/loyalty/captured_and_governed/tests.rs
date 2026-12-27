@@ -40,9 +40,9 @@ fn assign(g: &mut Game, cid: u32) {
 /// Toqui's part of a city's Loyalty, asked both ways the game asks.
 fn toqui(g: &Game, cid: u32) -> f64 {
     let city = &g.cities[&cid];
-    let direct = g.toqui_loyalty(&g.toqui_reaches(city.owner), city.pos);
+    let direct = g.toqui_loyalty(&g.toqui_reaches(city.owner), city.pos, Some(city));
     let ctx = g.loyalty_empire_ctx(city.owner);
-    assert_eq!(direct, g.toqui_loyalty(&ctx.toqui, city.pos));
+    assert_eq!(direct, g.toqui_loyalty(&ctx.toqui, city.pos, Some(city)));
     let with = g.loyalty_change_for_city_with_ctx(city.owner, cid, None, false, Some(&ctx));
     let without = g.loyalty_change_for_city_with_ctx(city.owner, cid, None, false, None);
     assert_eq!(with.delta.to_bits(), without.delta.to_bits());
