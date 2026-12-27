@@ -163,7 +163,7 @@ impl Game {
         city.wonder_works(&name)
             || city.buildings.contains(&name)
                 && !city.pillaged_buildings.contains(&name)
-                && self.building_district_is_active(city, &name)
+                && self.building_district_is_active(city, name)
     }
 
     /// Whatever stopped working is asked again when it works again, and so is a tile that
