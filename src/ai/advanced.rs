@@ -8108,7 +8108,10 @@ pub struct AdvancedAi {
     /// city for its Spaceport steals from it at good odds instead of planting
     /// a Listening Post. See `advanced/racer_spies_steal.rs`. Off by default.
     racer_spies_steal_while_they_wait: bool,
-<<<<<<< HEAD
+    /// `research-parks-at-boost-line`: parks an in-progress Tech or Civic at
+    /// its boost threshold when its Eureka or Inspiration is visibly imminent.
+    /// See `advanced/research_parks_at_boost_line.rs`. Off by default.
+    research_parks_at_boost_line: bool,
     /// `price-favor-and-clean-power-buildings`: price Diplomatic Favor
     /// buildings (`foreign_ministry`, `pagoda`, Monarchy `renaissance_walls`),
     /// Diplomatic Quarter Influence buildings (`consulate`, `chancery`), and
@@ -8116,12 +8119,6 @@ pub struct AdvancedAi {
     /// `production_value_with_ctx`. See
     /// `advanced/price_favor_and_clean_power_buildings.rs`. Off by default.
     price_favor_and_clean_power_buildings: bool,
-=======
-    /// `research-parks-at-boost-line`: parks an in-progress Tech or Civic at
-    /// its boost threshold when its Eureka or Inspiration is visibly imminent.
-    /// See `advanced/research_parks_at_boost_line.rs`. Off by default.
-    research_parks_at_boost_line: bool,
->>>>>>> origin/main
     // ---- append: s-s ------------------------------------------------
     /// `science-seat-appoints-pingala-first`: a Science target gives its first
     /// Governor titles to Pingala. See `advanced/culture_pingala_first.rs`.
@@ -11882,11 +11879,8 @@ impl AdvancedAi {
             religion_founder_heads_for_the_ocean: false,
             republican_legacy_claims_its_seat: false,
             racer_spies_steal_while_they_wait: false,
-<<<<<<< HEAD
-            price_favor_and_clean_power_buildings: false,
-=======
             research_parks_at_boost_line: false,
->>>>>>> origin/main
+            price_favor_and_clean_power_buildings: false,
             // ---- append: s-s ----------------------------------------
             science_seat_builds_the_statue: false,
             science_seat_races_the_congress: false,
