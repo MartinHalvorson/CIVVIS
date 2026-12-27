@@ -217,16 +217,43 @@ pub fn keep(g: &mut Game, pid: usize, seed: u64) {
     } else {
         (live_army(order, g.turn), live_soldiers(order, g.turn))
     };
-    if hold_to(g, pid, most) && army(g, pid) >= want {
+    let mix = super::rival_cities::follows(g);
+    if hold_to(g, pid, most, mix) && army(g, pid) >= want {
         upgrade_the_oldest(g, pid);
     } else {
-        raise_to(g, pid, seed, want);
+        raise_to(g, pid, seed, want, mix);
     }
 }
 
-/// Disband the weakest of the chair's soldiers over `most`, its Scouts last.
-/// Whether it now has that many.
-fn hold_to(g: &mut Game, pid: usize, most: usize) -> bool {
+/// The share of a live rival's land soldiers that is siege, shooters and the
+/// front line: what our seat saw of them from turn 40 to turn 60 in 44 live
+/// Deity games (Catapults 8% then 15% of them, Crossbowmen, Archers and
+/// Skirmishers 23% then 17%).
+const LIVE_MIX: [f64; 3] = [0.12, 0.22, 0.66];
+
+/// Which of [`LIVE_MIX`] a unit is.
+fn part(spec: &crate::rules::UnitSpec) -> usize {
+    if spec.siege {
+        0
+    } else if spec.ranged_strength > 0.0 {
+        1
+    } else {
+        2
+    }
+}
+
+/// Disband the chair's soldiers over `most`, its Scouts last. Whether it now
+/// has that many.
+///
+/// The weakest go first, by the stronger of a unit's two ratings. With `mix`
+/// (a game of the live curves) the weakest of the part it has most too many
+/// of by [`LIVE_MIX`] goes first: by rating alone a chair dropped its Warriors
+/// before its Archers and its Catapults before its Swordsmen, and stood on
+/// turn 50 with 45% shooters and 2% siege.
+fn hold_to(g: &mut Game, pid: usize, most: usize, mix: bool) -> bool {
+    if mix {
+        return hold_the_mix_to(g, pid, most);
+    }
     let mut soldiers: Vec<(bool, f64, u32)> = g
         .player_unit_ids(pid)
         .into_iter()
@@ -245,7 +272,50 @@ fn hold_to(g: &mut Game, pid: usize, most: usize) -> bool {
     soldiers.len() >= most
 }
 
-fn raise_to(g: &mut Game, pid: usize, seed: u64, want: f64) {
+/// [`hold_to`] for a game of the live curves.
+fn hold_the_mix_to(g: &mut Game, pid: usize, most: usize) -> bool {
+    // Scout, part, rating, unit.
+    let mut kept: Vec<(bool, usize, f64, u32)> = g
+        .player_unit_ids(pid)
+        .into_iter()
+        .filter_map(|uid| {
+            let spec = &g.rules.units[g.units.get(&uid)?.kind];
+            let scout = spec.promotion_class == "recon";
+            let best = spec.strength.max(spec.ranged_strength);
+            (spec.strength > 0.0).then_some((scout, part(spec), best, uid))
+        })
+        .collect();
+    let total = kept.len();
+    for _ in 0..total.saturating_sub(most) {
+        let mut counts = [0usize; 3];
+        for soldier in kept.iter().filter(|soldier| !soldier.0) {
+            counts[soldier.1] += 1;
+        }
+        let fighters: usize = counts.iter().sum();
+        let over = |part: usize| counts[part] as f64 - LIVE_MIX[part] * fighters as f64;
+        // The front line on a tie: it is what the chair can train again.
+        let too_many = (0..3)
+            .filter(|&part| counts[part] > 0)
+            .max_by(|&a, &b| over(a).total_cmp(&over(b)).then(a.cmp(&b)));
+        let goes = kept
+            .iter()
+            .enumerate()
+            .filter(|(_, soldier)| match too_many {
+                Some(part) => !soldier.0 && soldier.1 == part,
+                None => true,
+            })
+            .min_by(|a, b| a.1 .2.total_cmp(&b.1 .2).then(a.1 .3.cmp(&b.1 .3)))
+            .map(|(at, _)| at);
+        let Some(at) = goes else {
+            break;
+        };
+        let (_, _, _, unit) = kept.remove(at);
+        let _ = g.apply(pid, &Action::DisbandUnit { unit });
+    }
+    total >= most
+}
+
+fn raise_to(g: &mut Game, pid: usize, seed: u64, want: f64, mix: bool) {
     if army(g, pid) >= want {
         return;
     }
@@ -254,7 +324,7 @@ fn raise_to(g: &mut Game, pid: usize, seed: u64, want: f64) {
         if army(g, pid) >= want {
             return;
         }
-        let picks = soldiers(g, pid, city, roll(seed, g.turn, pid, index));
+        let picks = soldiers(g, pid, city, roll(seed, g.turn, pid, index), mix);
         for &unit in picks.iter().take(3) {
             if g.players[pid].gold < RESERVE {
                 break;
@@ -302,9 +372,32 @@ fn upgrade_the_oldest(g: &mut Game, pid: usize) {
 
 /// The land soldiers `city` can train, strongest first, of the kind `draw`
 /// (in `[0, 1)`) names: siege one time in five, a shooter two, a front-liner
-/// two.
-fn soldiers(g: &Game, pid: usize, city: u32, draw: f64) -> Vec<Name> {
-    let slot = (draw * 5.0) as u32;
+/// two. With `mix` (a game of the live curves) the draw follows [`LIVE_MIX`],
+/// and a kind the city cannot train yet is a front-liner: without that a
+/// chair before Engineering trained nothing one time in five.
+fn soldiers(g: &Game, pid: usize, city: u32, draw: f64, mix: bool) -> Vec<Name> {
+    if !mix {
+        let wanted = [0, 1, 1, 2, 2][((draw * 5.0) as usize).min(4)];
+        return soldiers_of(g, pid, city, wanted, false);
+    }
+    let part = if draw < LIVE_MIX[0] {
+        0
+    } else if draw < LIVE_MIX[0] + LIVE_MIX[1] {
+        1
+    } else {
+        2
+    };
+    let picks = soldiers_of(g, pid, city, part, true);
+    if picks.is_empty() && part != 2 {
+        return soldiers_of(g, pid, city, 2, true);
+    }
+    picks
+}
+
+/// The land soldiers of one kind (0 siege, 1 shooters, 2 the front line) that
+/// `city` can train, strongest first. A siege unit has no ranged rating, and
+/// without `mix` it stands among the front-liners too, as it always did.
+fn soldiers_of(g: &Game, pid: usize, city: u32, wanted: usize, mix: bool) -> Vec<Name> {
     let mut picks: Vec<(Name, f64)> = g
         .rules
         .units
@@ -313,10 +406,10 @@ fn soldiers(g: &Game, pid: usize, city: u32, draw: f64) -> Vec<Name> {
             let land = spec.domain.as_deref().is_none_or(|domain| domain == "land");
             spec.class == "military" && land && spec.strength > 0.0
         })
-        .filter(|(_, spec)| match slot {
+        .filter(|(_, spec)| match wanted {
             0 => spec.siege,
-            1 | 2 => spec.ranged_strength > 0.0 && !spec.siege,
-            _ => spec.ranged_strength <= 0.0,
+            1 => spec.ranged_strength > 0.0 && !spec.siege,
+            _ => spec.ranged_strength <= 0.0 && !(mix && spec.siege),
         })
         .map(|(name, spec)| (*name, spec.strength.max(spec.ranged_strength)))
         .filter(|(name, _)| g.can_produce(pid, city, &Item::Unit { unit: *name }))
@@ -437,8 +530,78 @@ mod tests {
         assert_eq!(count(&g, "scout"), 3, "Scouts go last");
         assert_eq!(count(&g, "swordsman"), 3);
         assert_eq!(count(&g, "warrior") + count(&g, "slinger"), 0);
-        assert!(hold_to(&mut g, 1, 6), "it has the live number");
-        assert!(!hold_to(&mut g, 1, 7), "it is one short");
+        assert!(hold_to(&mut g, 1, 6, false), "it has the live number");
+        assert!(!hold_to(&mut g, 1, 7, false), "it is one short");
+    }
+
+    #[test]
+    fn at_the_live_curves_a_chair_drops_what_it_has_too_many_of() {
+        let mut g = chair_with_a_city(1);
+        let home = g.cities[&g.player_city_ids(1)[0]].pos;
+        for (kind, many) in [("scout", 3), ("warrior", 4), ("archer", 6), ("catapult", 1)] {
+            for _ in 0..many {
+                g.spawn_unit(kind, 1, home);
+            }
+        }
+        let count = |g: &Game, kind: &str| {
+            g.units
+                .values()
+                .filter(|unit| unit.owner == 1 && unit.kind == kind)
+                .count()
+        };
+        let soldiers = |g: &Game| {
+            g.units
+                .values()
+                .filter(|unit| unit.owner == 1 && g.rules.units[unit.kind].strength > 0.0)
+                .count()
+        };
+        let (warriors, most) = (count(&g, "warrior"), soldiers(&g) - 4);
+        // By rating alone the four that go are Warriors: an Archer's stronger
+        // rating is 25 and a Catapult's 25, a Warrior's 20.
+        let mut by_rating = g.clone();
+        assert!(hold_to(&mut by_rating, 1, most, false));
+        assert_eq!(count(&by_rating, "warrior"), warriors - 4);
+        assert_eq!(count(&by_rating, "archer"), 6);
+        // By the live mix they are Archers: six shooters among eleven or
+        // twelve is more than twice the live share.
+        assert!(hold_to(&mut g, 1, most, true));
+        assert_eq!(count(&g, "archer"), 2);
+        assert_eq!(count(&g, "warrior"), warriors);
+        assert_eq!(count(&g, "catapult"), 1);
+        assert_eq!(count(&g, "scout"), 3, "Scouts go last");
+        assert_eq!(soldiers(&g), most);
+        assert!(!hold_to(&mut g, 1, most + 1, true), "it is one short");
+    }
+
+    #[test]
+    fn at_the_live_curves_a_kind_the_city_cannot_train_is_a_front_liner() {
+        let mut g = chair_with_a_city(50);
+        let city = g.player_city_ids(1)[0];
+        let front = soldiers(&g, 1, city, 0.9, true);
+        assert!(!front.is_empty());
+        // No Engineering: a siege draw trained nothing.
+        assert!(soldiers(&g, 1, city, 0.05, false).is_empty());
+        assert_eq!(soldiers(&g, 1, city, 0.05, true), front);
+        g.players[1].techs.insert(Name::new("engineering"));
+        assert_eq!(
+            soldiers(&g, 1, city, 0.05, true),
+            vec![Name::new("catapult")]
+        );
+        // The draws follow the live mix: 12% siege, 22% shooters, the rest
+        // the front line, which a Catapult is not part of.
+        assert_eq!(
+            soldiers(&g, 1, city, 0.119, true),
+            vec![Name::new("catapult")]
+        );
+        let shooters = soldiers(&g, 1, city, 0.12, true);
+        assert!(shooters
+            .iter()
+            .all(|unit| g.rules.units[*unit].ranged_strength > 0.0));
+        assert_eq!(soldiers(&g, 1, city, 0.339, true), shooters);
+        assert_eq!(soldiers(&g, 1, city, 0.34, true), front);
+        assert!(!front.contains(&Name::new("catapult")));
+        // Off the live curves a Catapult still stands among the front-liners.
+        assert!(soldiers(&g, 1, city, 0.9, false).contains(&Name::new("catapult")));
     }
 
     #[test]
@@ -472,7 +635,7 @@ mod tests {
         g.players[1].gold = 1_000.0;
         let before = g.player_unit_ids(1).len();
         let has = army(&g, 1);
-        raise_to(&mut g, 1, 7, has);
+        raise_to(&mut g, 1, 7, has, false);
         assert_eq!(g.player_unit_ids(1).len(), before);
         assert_eq!(g.players[1].gold, 1_000.0);
         keep(&mut g, 1, front_line_seed());
