@@ -362,25 +362,24 @@ fn factory_claim_skips_paused_district_finish_and_keeps_frozen_parity() {
     ai.claim_factory(&mut probe, 0, &plan);
     let first = factory_heads(&probe, &ranked)[0];
 
-    game.players[0].techs.insert(crate::name!("writing"));
     game.cities.get_mut(&first).unwrap().pop = 10;
     let site = game
-        .district_sites(first, crate::name!("campus"))
+        .district_sites(first, crate::name!("commercial_hub"))
         .into_iter()
         .next()
-        .expect("fixture: first zone city has a Campus site");
-    let campus = Item::District {
-        district: crate::name!("campus"),
+        .expect("fixture: first zone city has a Commercial Hub site");
+    let hub = Item::District {
+        district: crate::name!("commercial_hub"),
         pos: site,
     };
     game.apply(
         0,
         &Action::Produce {
             city: first,
-            item: campus.clone(),
+            item: hub.clone(),
         },
     )
-    .expect("fixture: place Campus foundation");
+    .expect("fixture: place Commercial Hub foundation");
     let knight = unit("knight");
     game.apply(
         0,
@@ -399,12 +398,12 @@ fn factory_claim_skips_paused_district_finish_and_keeps_frozen_parity() {
     city.hp = CITY_MAX_HP;
     city.wall_hp = max_wall;
     city.production_progress
-        .insert(Game::item_progress_key(&campus), 40.0);
+        .insert(Game::item_progress_key(&hub), 40.0);
     std::sync::Arc::make_mut(&mut game.host_buildable).insert(
         first,
         [
             (
-                Game::production_block_key(&campus),
+                Game::production_block_key(&hub),
                 crate::game::HostMenuEntry {
                     cost: Some(60.0),
                     turns: Some(2.0),
@@ -430,7 +429,7 @@ fn factory_claim_skips_paused_district_finish_and_keeps_frozen_parity() {
     );
     assert!(
         ai.paused_district_finish_item(&game, 0, first).is_some(),
-        "fixture: paused Campus is ready to finish within 2 turns"
+        "fixture: paused Commercial Hub is ready to finish within 2 turns"
     );
 
     let mut live = game.clone();
