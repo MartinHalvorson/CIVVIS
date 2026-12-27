@@ -981,3 +981,47 @@ fn besieged_pad_keeps_active_siege_defense_ahead_of_laser_station() {
         frozen_g.cities[&a].queue.first()
     );
 }
+
+#[test]
+fn endgame_science_beelines_from_rocketry_is_opt_in_off_in_both_controllers() {
+    crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
+        "endgame-science-beelines-from-rocketry",
+        |ai| ai.endgame_science_beelines_from_rocketry,
+    );
+}
+
+#[test]
+fn endgame_science_beelines_from_rocketry_keeps_space_techs_before_moon_landing() {
+    let mut g = Game::new_full(2, 24, 16, 77_311, 250, 0, false);
+    g.current = 0;
+    g.found_city_for(0, (6, 6), None);
+    g.found_city_for(1, (16, 6), None);
+    g.players[0].techs.insert(crate::name!("rocketry"));
+    g.players[0].techs.insert(crate::name!("satellites"));
+
+    let sci_off = AdvancedAi::targeting(VictoryTarget::Science);
+    assert_eq!(
+        sci_off.science_endgame_research_goal(&g, 0),
+        None,
+        "off: without science-victory-drive-2 or Moon Landing, endgame research goal is None"
+    );
+
+    let mut sci_on = AdvancedAi::targeting(VictoryTarget::Science);
+    sci_on.enable_endgame_science_beelines_from_rocketry();
+    assert_eq!(
+        sci_on.science_endgame_research_goal(&g, 0),
+        Some("nanotechnology"),
+        "on: beelines Nanotechnology immediately after Rocketry + Satellites"
+    );
+
+    g.players[0].techs.insert(crate::name!("nanotechnology"));
+    assert_eq!(
+        sci_on.science_endgame_research_goal(&g, 0),
+        Some("smart_materials")
+    );
+    g.players[0].techs.insert(crate::name!("smart_materials"));
+    assert_eq!(
+        sci_on.science_endgame_research_goal(&g, 0),
+        Some("offworld_mission")
+    );
+}
