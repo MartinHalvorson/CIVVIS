@@ -3156,7 +3156,7 @@ impl AdvancedAi {
         let forecast = (self.assault_forecast_read()
             && (self.siege_goes_on_the_forecast
                 || self.journal().wants(crate::reasoning::Level::Decision)))
-        .then(|| self.assault_forecast(g, pid, cid, &force))
+        .then(|| self.siege_forecast(g, pid, cid, &force))
         .flatten();
         if let Some(reading) = &forecast {
             self.journal_assault_forecast(g, cid, reading);

@@ -454,17 +454,17 @@ class Output:
             yield from aux
         head = f"F[{f.index}]=function({','.join(['m'] + self.given)})\n"
         names = [n for n in sorted(f.names, key=lambda n: (n[0], int(n[1:]))) if n not in self.given]
-        temps = "local x,y,z\n" if f.temps or any(b.switch for b in self.blocks) else ""
+        temps = ["x", "y", "z"] if f.temps or any(b.switch for b in self.blocks) else []
         loops = any(b.loop for b in f.blocks)
         if len(code) > 120_000:
             # A round may leave its chunk and come back with a fresh counter.
-            temps += "local n=0\n" if loops else ""
+            chunk_locals = f"local {','.join(temps)}\n" if temps else ""
+            chunk_locals += "local n=0\n" if loops else ""
             where = {n: i + 1 for i, n in enumerate(self.given + names)}
             head += "local r={" + ",".join(self.given) + "}\n"
             head += "".join(f"r[{where[n]}]=0\n" for n in self.zeros)
-            yield from self.chunked(head, parts, where, temps)
+            yield from self.chunked(head, parts, where, chunk_locals)
             return
-        temps += "local n=7\n" if loops else ""
         if len(self.given) + len(names) > 150:
             # The registers used most stay registers.
             used = Counter(REGISTER.findall(code))
@@ -474,17 +474,20 @@ class Output:
             code = frame(code, where)
             names = [n for n in names if n in keep]
         zero = [n for n in self.zeros if n in names]
-        rest = [n for n in names if n not in zero]
+        rest = [n for n in names if n not in zero] + temps
         if zero:
             head += f"local {','.join(zero)}=" + ",".join("0" for _ in zero) + "\n"
         if rest:
             head += "local " + ",".join(rest) + "\n"
-        head += temps
+        if loops:
+            head += "local n=7\n"
         if parts:
             code = "local p=0\nwhile true do\n" + code + "end\n"
         elif re.search(r"\bp[<>=]", code):
             code = "local p=0\n" + code
-        yield head + code + "end\n"
+        # Falling off a Lua function returns no values. Do this last, so
+        # every return inside a loop, branch or chunk still exits it.
+        yield head + code.removesuffix("return \n") + "end\n"
 
     def chunked(self, head: str, parts: list[tuple[int, str, int]], where: dict, temps: str):
         """Split at join points. A nil counter means the whole function returned."""
