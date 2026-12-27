@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 
 use super::city::parks::is_unimproved;
 use super::Game;
+use crate::shared_sort::SharedSort;
 use crate::world::Tile;
 use crate::Pos;
 
@@ -134,7 +135,7 @@ impl Game {
 
         let mut chosen = self.places_for_antiquities(at_sea, wanted);
         // The best first, and the first on the map where they are level.
-        chosen.sort_by_key(|place| std::cmp::Reverse(place.score));
+        chosen.sort_by_key_shared(|place| std::cmp::Reverse(place.score));
         chosen.truncate(wanted);
         let mut named = vec![0; self.players.len()];
         for left in chosen.iter().filter_map(|place| place.left) {
@@ -161,7 +162,7 @@ impl Game {
             .filter(|((_, sunk), _)| *sunk == at_sea)
             .map(|((pos, _), event)| (*pos, *event))
             .collect();
-        events.sort_by_key(|(_, event)| event.turn);
+        events.sort_by_key_shared(|(_, event)| event.turn);
 
         let mut places: BTreeMap<usize, Candidate> = BTreeMap::new();
         for (pos, event) in events {
