@@ -310,16 +310,18 @@ mod tests {
         // Found a fresh pop-1 non-capital expansion city without a free
         // Monument (e.g. if civ 0 is Rome) so it faces a real Monument build.
         let fresh = g.found_city_for(0, crate::hex::offset_to_axial(14, 8), None);
-        g.cities
-            .get_mut(&cap)
-            .unwrap()
-            .buildings
-            .insert(crate::name!("monument"));
+        if !g.cities[&cap].buildings.contains(&crate::name!("monument")) {
+            g.cities
+                .get_mut(&cap)
+                .unwrap()
+                .buildings
+                .push(crate::name!("monument"));
+        }
         g.cities
             .get_mut(&fresh)
             .unwrap()
             .buildings
-            .remove(&crate::name!("monument"));
+            .retain(|b| *b != crate::name!("monument"));
         g.board_written();
         let mut plan = StrategicPlan {
             strategy: GrandStrategy::Expansion,
