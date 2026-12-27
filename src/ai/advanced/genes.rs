@@ -5067,6 +5067,12 @@ pub const GENES: &[Gene] = &[
     // Eureka or Inspiration is visibly imminent. Opt-in; see
     // `advanced/research_parks_at_boost_line.rs`.
     Gene { tag: "research-parks-at-boost-line", field: "research_parks_at_boost_line", kind: Kind::OptIn, enable: AdvancedAi::enable_research_parks_at_boost_line, disable: AdvancedAi::disable_research_parks_at_boost_line },
+    // Grove and Sanctuary store all yields in charming/breathtaking adjacent
+    // tile effects rather than spec.yields, scoring 0.0 in stock Item::Building,
+    // while Preserve sites went unpriced outside Culture and Builders paved over
+    // unimproved Preserve neighbors. Opt-in; see
+    // `advanced/preserve_groves_and_sanctuaries_price_appeal.rs`.
+    Gene { tag: "preserve-groves-and-sanctuaries-price-appeal", field: "preserve_groves_and_sanctuaries_price_appeal", kind: Kind::OptIn, enable: AdvancedAi::enable_preserve_groves_and_sanctuaries_price_appeal, disable: AdvancedAi::disable_preserve_groves_and_sanctuaries_price_appeal },
     // ---- append: s-s ------------------------------------------------
     // Live six-player games of 2026-12-12..24: Science seats gave their first
     // three titles to Magnus in 20 of 22 games. Opt-in; see

@@ -945,6 +945,11 @@ impl AdvancedAi {
         /// Technology or Civic at its boost line when its boost is visibly
         /// imminent; see `advanced/research_parks_at_boost_line.rs`.
         research_parks_at_boost_line => enable_research_parks_at_boost_line, disable_research_parks_at_boost_line;
+        /// Opt-in gene `preserve-groves-and-sanctuaries-price-appeal`: price
+        /// Preserve sites, Grove/Sanctuary adjacent unimproved tile yields, and
+        /// Builder preservation of those tiles; see
+        /// `advanced/preserve_groves_and_sanctuaries_price_appeal.rs`.
+        preserve_groves_and_sanctuaries_price_appeal => enable_preserve_groves_and_sanctuaries_price_appeal, disable_preserve_groves_and_sanctuaries_price_appeal;
         // ---- append: s-s --------------------------------------------
         /// `science-seat-appoints-pingala-first`: see
         /// `advanced/culture_pingala_first.rs`.
