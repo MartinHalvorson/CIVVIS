@@ -794,6 +794,9 @@ impl AdvancedAi {
         /// turn; see `advanced/settler_founds_close_to_home.rs`.
         near_home_walk_keeps_out_of_reach => enable_near_home_walk_keeps_out_of_reach, disable_near_home_walk_keeps_out_of_reach;
         // ---- append: p-r --------------------------------------------
+        /// Opt-in gene `power-grid-claims-all-fuels-and-high-iz`; see
+        /// `advanced/industrial_zone_claims_the_factory.rs`.
+        power_grid_claims_all_fuels_and_high_iz => enable_power_grid_claims_all_fuels_and_high_iz, disable_power_grid_claims_all_fuels_and_high_iz;
         /// Opt-in gene `queue-production-cards`: use free policy changes to
         /// shorten Settler and land unit builds after the final queue choices.
         /// See `advanced/queue_production_cards.rs`.

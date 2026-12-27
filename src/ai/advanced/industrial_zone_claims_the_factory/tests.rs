@@ -481,3 +481,103 @@ fn factory_claim_skips_paused_district_finish_and_keeps_frozen_parity() {
         "frozen rival chair preserves pre-fix Factory selection"
     );
 }
+
+#[test]
+fn power_grid_claims_all_fuels_and_high_iz_covers_non_science_oil_and_spaceport_factory() {
+    // 1. A Culture (non-Science) seat with Oil and no Coal leaves a dark
+    // Factory/Research Lab unpowered off, and claims/holds Oil Power Plant on.
+    let (mut game, ranked) = industrial_empire(94_109);
+    let host = ranked[0];
+    let lab_city = ranked[1];
+    game.cities
+        .get_mut(&host)
+        .unwrap()
+        .buildings
+        .push(crate::name!("factory"));
+    let origin = game.cities[&host].pos;
+    game.cities.get_mut(&lab_city).unwrap().pos = (origin.0 + 3, origin.1);
+    install_test_district(&mut game, lab_city, "campus");
+    game.cities.get_mut(&lab_city).unwrap().buildings.extend([
+        crate::name!("library"),
+        crate::name!("university"),
+        crate::name!("research_lab"),
+    ]);
+    game.players[0].city_power.insert(host, 10.0);
+    game.players[0].techs.extend([
+        crate::name!("electricity"),
+        crate::name!("refining"),
+        crate::name!("nuclear_fission"),
+    ]);
+    game.players[0]
+        .strategic_resources
+        .insert(crate::name!("oil"), 10.0);
+
+    let mut off = AdvancedAi::targeting(VictoryTarget::Culture);
+    off.enable_industrial_zone_claims_the_factory();
+    assert!(!off.power_grid_claims_all_fuels_and_high_iz);
+    let plan = off.assess(&game, 0);
+    assert!(
+        off.factory_claim_item(&game, 0, host, &plan).is_none(),
+        "gene off restricts Oil Power Plant fallback to driving Science"
+    );
+
+    let mut on = off.clone();
+    on.enable_power_grid_claims_all_fuels_and_high_iz();
+    let (item, reach, _) = on
+        .factory_claim_item(&game, 0, host, &plan)
+        .expect("gene on claims Oil Power Plant for Culture seat");
+    assert_eq!(item, building("oil_power_plant"));
+    assert_eq!(reach, 1);
+    assert!(on.factory_claim_holds(&game, 0, host, &plan, &item));
+
+    // 2. Diplomatic seat still refuses Oil Power Plant, but claims Nuclear with Uranium.
+    let mut dip_game = game.clone();
+    dip_game.players[0]
+        .strategic_resources
+        .insert(crate::name!("uranium"), 10.0);
+    let mut dip_on = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+    dip_on.enable_industrial_zone_claims_the_factory();
+    dip_on.enable_power_grid_claims_all_fuels_and_high_iz();
+    let dip_plan = dip_on.assess(&dip_game, 0);
+    let (dip_item, _, _) = dip_on
+        .factory_claim_item(&dip_game, 0, host, &dip_plan)
+        .expect("Diplomatic seat skips Oil and claims Nuclear Power Plant with Uranium");
+    assert_eq!(dip_item, building("nuclear_power_plant"));
+
+    // 3. Spaceport city already covered by a neighbor Factory claims its own Factory on.
+    let (mut sp_game, sp_ranked) = industrial_empire(94_110);
+    let covered = sp_ranked[0];
+    let neighbor = sp_ranked[1];
+    // Give every city except `covered` a Factory and place `covered` within
+    // regional range of `neighbor`'s Industrial Zone so `factory_new_reach == 0`.
+    let neighbor_origin = industry_origin(&sp_game, &sp_game.cities[&neighbor]);
+    for &cid in &sp_ranked {
+        if cid != covered {
+            sp_game
+                .cities
+                .get_mut(&cid)
+                .unwrap()
+                .buildings
+                .push(crate::name!("factory"));
+        }
+    }
+    sp_game.cities.get_mut(&covered).unwrap().pos = neighbor_origin;
+    sp_game.players[0].techs.insert(crate::name!("rocketry"));
+    install_test_district(&mut sp_game, covered, "spaceport");
+    assert_eq!(
+        AdvancedAi::factory_new_reach(&sp_game, 0, covered),
+        0,
+        "fixture: neighbor Factory already covers the Spaceport city"
+    );
+    let sp_plan = off.assess(&sp_game, 0);
+    assert!(off
+        .factory_claim_item(&sp_game, 0, covered, &sp_plan)
+        .is_none());
+    let (sp_item, sp_reach, _) = on
+        .factory_claim_item(&sp_game, 0, covered, &sp_plan)
+        .expect("gene on lets Spaceport city claim its own Factory");
+    assert_eq!(sp_item, building("factory"));
+    assert_eq!(sp_reach, 1);
+
+    assert!(!AdvancedAi::legacy().power_grid_claims_all_fuels_and_high_iz);
+}
