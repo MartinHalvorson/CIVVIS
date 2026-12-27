@@ -350,6 +350,17 @@ impl AdvancedAi {
     /// to this empire, adds more production than Colonization's +50% adds to
     /// the cities whose queue opens with a Settler.
     fn urban_planning_outearns_colonization(g: &Game, pid: usize, city_ids: &[u32]) -> bool {
+        Self::urban_planning_outearns_colonization_weighted(g, pid, city_ids, 1.0)
+    }
+
+    /// Weighted variant used under `plays_planning_rules()` so active Settler
+    /// production reflects the compounding value of founding cities earlier.
+    pub(super) fn urban_planning_outearns_colonization_weighted(
+        g: &Game,
+        pid: usize,
+        city_ids: &[u32],
+        settler_weight: f64,
+    ) -> bool {
         // One memo for the whole sweep; see `Game::query_memo`.
         let _memo = g.query_memo();
         let planning = Name::new("urban_planning");
@@ -378,7 +389,7 @@ impl AdvancedAi {
             })
             .sum();
         let planning_gain = pct(&planning, "city_production") * city_ids.len() as f64;
-        planning_gain > settler_gain
+        planning_gain > settler_gain * settler_weight
     }
 
     /// See `colonization_earns_its_slot_2`: whether Urban Planning, available

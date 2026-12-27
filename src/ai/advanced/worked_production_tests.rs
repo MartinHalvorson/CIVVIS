@@ -338,11 +338,102 @@ fn science_campus_city_below_pop_15_prices_farm_housing_food_and_feudalism_adjac
         "Pop-15 Campus city no longer pays the Pop-15 Farm growth premium"
     );
 
-    // Non-Science seats keep zero Farm premium in worked_production_premium.
+    // Frozen legacy non-Science seats keep zero Farm premium; planning
+    // non-Science seats also price Pop 10..14 Farm triangles & tight housing.
     g.cities.get_mut(&capital).unwrap().pop = 12;
-    let dom = governor(true);
+    let mut legacy_dom = governor(true);
+    legacy_dom.rival_rules_frozen = true;
     assert_eq!(
-        dom.worked_production_premium(&g, 0, flat, "farm", GrandStrategy::Conquest),
+        legacy_dom.worked_production_premium(&g, 0, flat, "farm", GrandStrategy::Conquest),
         0.0
+    );
+    let dom = governor(true);
+    assert!(
+        dom.worked_production_premium(&g, 0, flat, "farm", GrandStrategy::Conquest) > 2.0,
+        "planning Pop-12 Conquest city should price Feudalism Farm triangle & housing relief"
+    );
+}
+
+#[test]
+fn resource_housing_relief_lifts_tight_housing_pastures_across_all_lanes() {
+    let (mut g, capital, _hill, flat) = capital_with_a_hill_and_a_flat("grassland");
+    let housing = g.city_housing(&g.cities[&capital]);
+    g.cities.get_mut(&capital).unwrap().pop = (housing.floor() as i32).max(3);
+    g.map.tiles.get_mut(&flat).unwrap().resource = Some(crate::name!("sheep"));
+    g.board_written();
+
+    let mut culture = AdvancedAi::targeting(VictoryTarget::Culture);
+    culture.enable_builders_improve_the_worked_for_production();
+    assert!(
+        culture.worked_production_premium(&g, 0, flat, "pasture", GrandStrategy::Culture) > 1.0,
+        "tight-housing Culture city should boost +0.5 Housing resource Pastures"
+    );
+
+    let mut frozen = culture.clone();
+    frozen.rival_rules_frozen = true;
+    assert_eq!(
+        frozen.worked_production_premium(&g, 0, flat, "pasture", GrandStrategy::Culture),
+        0.0,
+        "frozen rival chair keeps legacy pricing"
+    );
+}
+
+#[test]
+fn multi_slot_and_weighted_colonization_keeps_settler_card_active() {
+    let mut g = Game::new_full(2, 32, 20, 94_411, 250, 0, false);
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    g.barb_camps.clear();
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("plains");
+        tile.hills = false;
+        tile.feature = None;
+        tile.resource = None;
+    }
+    g.current = 0;
+    for (idx, pos) in [(4, 8), (10, 8), (16, 8), (22, 8)].into_iter().enumerate() {
+        let s = g.spawn_test_unit("settler", 0, pos);
+        g.apply(0, &Action::FoundCity { unit: s }).unwrap();
+        let cid = g.player_city_ids(0)[idx];
+        g.cities.get_mut(&cid).unwrap().pop = 2;
+    }
+    let cities = g.player_city_ids(0);
+    g.players[0].civics.extend(
+        [
+            "code_of_laws",
+            "craftsmanship",
+            "early_empire",
+            "political_philosophy",
+        ]
+        .map(Name::new),
+    );
+    // Classical Republic (2 Economic slots) with 1 city training a Settler:
+    // even with 4 cities, Colonization must not be suppressed by Urban Planning.
+    g.players[0].government = Some("classical_republic".into());
+    g.cities.get_mut(&cities[0]).unwrap().queue = vec![Item::Unit {
+        unit: crate::name!("settler"),
+    }];
+    g.board_written();
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_expansion_scales_with_difficulty();
+    ai.enable_colonization_earns_its_slot_2();
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Expansion,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 8,
+        assessed_turn: g.turn,
+    };
+    ai.advanced_policies(&mut g, 0, &plan);
+    assert!(
+        g.has_policy(0, "colonization"),
+        "Classical Republic with 2 Economic slots should slot Colonization alongside Urban Planning"
+    );
+    assert!(
+        g.has_policy(0, "urban_planning"),
+        "Urban Planning should stay slotted in the second Economic slot"
     );
 }

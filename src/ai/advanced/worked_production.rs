@@ -255,6 +255,88 @@ impl AdvancedAi {
         bonus
     }
 
+    /// All-lane housing-cap relief and Pop-10+ Farm triangle pricing guarded on
+    /// `self.plays_planning_rules()`.
+    ///
+    /// Live Series 3 logs showed 32-54% of city-turns housing-capped
+    /// (`housing - pop <= 1`), slashing growth by 50-75%. Previously, only
+    /// Science Pop 10..14 University/Lab cities credited Feudalism/Replaceable
+    /// Parts Farm adjacency and tight-housing relief. This extends:
+    /// 1. Resource-tile `+0.5` Housing relief (Pastures, Camps, Fishing Boats,
+    ///    Plantations, resource Farms) to any Pop >= 3 housing-capped city
+    ///    across all lanes without lifting idle bare flat Farms above worked
+    ///    Hill Mines.
+    /// 2. Feudalism/Replaceable Parts Farm adjacency Food and housing-cap
+    ///    relief to all content Pop >= 10 core cities across every lane.
+    #[allow(clippy::too_many_arguments)]
+    fn all_lane_housing_growth_premium_with_ctx(
+        &self,
+        g: &Game,
+        pid: usize,
+        pos: Pos,
+        city: &crate::game::City,
+        spec: &crate::rules::ImprovementSpec,
+        strategy: GrandStrategy,
+        city_ctx: &mut builders::BuilderCityCtx,
+    ) -> f64 {
+        if !self.plays_planning_rules()
+            || city.pop < 3
+            || g.city_amenity_surplus(city) < -1
+            || g.wdist_capped(city.pos, pos, crate::game::CITY_WORK_RANGE)
+                > crate::game::CITY_WORK_RANGE
+        {
+            return 0.0;
+        }
+        let headroom = city_ctx.housing_headroom(g, city);
+        let has_resource = g.map.get(pos).is_some_and(|t| t.resource.is_some());
+        let mut bonus = 0.0;
+
+        // Leg 1: Resource improvements with Housing (Pastures, Camps, Fishing
+        // Boats, Plantations, Wheat/Rice/Maize Farms) lift housing-capped
+        // cities out of the 50%/75% growth penalty without ever diverting
+        // Builders to unworked bare flat Farms.
+        if has_resource && spec.housing > 0.0 && headroom < 2.0 {
+            let weight = if headroom <= 1.0 { 5.5 } else { 3.5 };
+            bonus += spec.housing * weight;
+        }
+
+        // Leg 2: Content Pop 10..14 core cities across all lanes price real
+        // Feudalism/Replaceable Parts Farm adjacency Food and break mid/late
+        // housing ceilings to reach Pop 15 (unlocking Tier-2 policy multipliers
+        // and district slots).
+        if city.pop >= 10
+            && (city.pop as f64) < g.rules.abilities.requires_city_has_high_population
+            && g.city_amenity_surplus(city) >= 0
+        {
+            let is_farm = spec.yields.food > 0.0
+                && spec.yields.production == 0.0
+                && spec.housing > 0.0
+                && spec.resources.iter().any(|r| r.as_str() == "wheat");
+            let adj_food = if is_farm {
+                Self::farm_adjacency_food_gain(g, pid, pos)
+            } else {
+                0.0
+            };
+            if adj_food > 0.0 {
+                bonus += self.yield_value(
+                    Yields {
+                        food: adj_food,
+                        ..Yields::default()
+                    },
+                    strategy,
+                );
+            }
+            if !has_resource && spec.housing > 0.0 && headroom < 2.0 {
+                bonus += spec.housing * 5.0;
+            }
+            let added_food = spec.yields.food + adj_food;
+            if added_food > 0.0 && headroom >= 1.0 && city_ctx.food_surplus(g) < 6.0 {
+                bonus += added_food * 1.25;
+            }
+        }
+        bonus
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) fn worked_production_premium_with_ctx(
         &self,
@@ -271,8 +353,15 @@ impl AdvancedAi {
         if !self.builders_improve_the_worked_for_production {
             return 0.0;
         }
-        let growth_bonus =
+        let sci_growth_bonus =
             self.science_pop15_growth_premium_with_ctx(g, pid, pos, city, spec, strategy, city_ctx);
+        let growth_bonus = if sci_growth_bonus > 0.0 {
+            sci_growth_bonus
+        } else {
+            self.all_lane_housing_growth_premium_with_ctx(
+                g, pid, pos, city, spec, strategy, city_ctx,
+            )
+        };
         let production = spec.yields.production + tree_prod;
         if production <= 0.0
             || !*tile_worked.get_or_init(|| self.city_works_the_tile(g, pid, city.id, pos))

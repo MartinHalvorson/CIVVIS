@@ -634,10 +634,25 @@ impl AdvancedAi {
                 && city_ids.len() + now.settlers < now.city_goal);
         // `colonization-earns-its-slot`: an expansion phase with no
         // Settler worth half Urban Planning's yield in production leaves
-        // the slot to Urban Planning this turn.
-        let expansion_active = expansion_active
-            && !((self.colonization_earns_its_slot || self.colonization_earns_its_slot_2)
-                && Self::urban_planning_outearns_colonization(g, now.pid, city_ids));
+        // the slot to Urban Planning this turn. Under planning rules, when the
+        // government has >= 2 Economic slots (e.g. Classical/Merchant Republic)
+        // and a Settler is actively training, both Colonization and Urban
+        // Planning fit side-by-side without crowding each other out; on a
+        // single Economic slot, weight active Settler production by 1.5x to
+        // reflect the compounding value of founding a city turns sooner.
+        let planning_settler_active = self.plays_planning_rules() && training("settler");
+        let multi_econ_slots = g.gov_slots(now.pid).economic >= 2;
+        let blocked_by_urban_planning = (self.colonization_earns_its_slot
+            || self.colonization_earns_its_slot_2)
+            && if planning_settler_active {
+                !multi_econ_slots
+                    && Self::urban_planning_outearns_colonization_weighted(
+                        g, now.pid, city_ids, 1.5,
+                    )
+            } else {
+                Self::urban_planning_outearns_colonization(g, now.pid, city_ids)
+            };
+        let expansion_active = expansion_active && !blocked_by_urban_planning;
         // Version 2: and a queued Builder only for a charge card or an
         // Ilkum that out-produces Urban Planning.
         let builder_queued = training("builder")
