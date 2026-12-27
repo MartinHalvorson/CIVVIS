@@ -903,6 +903,9 @@ impl AdvancedAi {
         if let Some(acted) = self.chop_feeds_the_long_build_step(g, pid, uid, strategy) {
             return acted;
         }
+        if let Some(acted) = self.magnus_harvest_burst_step(g, pid, uid) {
+            return acted;
+        }
         // `edge-unit-takes-the-soft-city`: a source of the edge unit's
         // resource inside our borders is improved first while its window is
         // open and nothing supplies it. `None` with the gene off.

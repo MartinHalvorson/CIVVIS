@@ -4434,6 +4434,11 @@ pub const GENES: &[Gene] = &[
     // `advanced/frontier_walls_before_the_surprise.rs`.
     Gene { tag: "frontier-walls-read-the-massing", field: "frontier_walls_read_the_massing", kind: Kind::OptIn, enable: AdvancedAi::enable_frontier_walls_read_the_massing, disable: AdvancedAi::disable_frontier_walls_read_the_massing },
     // ---- append: g-k ------------------------------------------------
+    // `harvests-with-magnus-burst-growth-and-builds`: harvest non-hill
+    // Stone/Deer/Forest/Rainforest under Magnus (+50%) into Wonders, Districts,
+    // Spaceports, and Settlers, and clear Marsh / Magnus Food at population
+    // breakpoints; see `advanced/harvests_with_magnus_burst_growth_and_builds.rs`.
+    Gene { tag: "harvests-with-magnus-burst-growth-and-builds", field: "harvests_with_magnus_burst_growth_and_builds", kind: Kind::OptIn, enable: AdvancedAi::enable_harvests_with_magnus_burst_growth_and_builds, disable: AdvancedAi::disable_harvests_with_magnus_burst_growth_and_builds },
     // In 45 Single Player games of 2026-12-24 five engine rivals declared one
     // war on the person, who held one unwalled city, for 25-29 idle soldiers
     // five to eight tiles away. The same machinery on the Science, Culture and
