@@ -8,7 +8,7 @@
 -- screen that does not answer is answered with the shipped "accept", and one
 -- that still does not close is closed; the hold always ends; the net for
 -- orphaned sessions leaves an open visit alone; and a single-player game, a
--- stand-in and `OpenForeignMissions = false` do none of it.
+-- Single Player rival, a stand-in and `OpenForeignMissions = false` do none of it.
 --
 -- Run: lua5.1 tools/civ6_control/mod/foreign_missions_test.lua
 
@@ -246,7 +246,9 @@ cfg.CivvisDecides = false
 check("a stand-in", trade.missionHolds(79), false)
 cfg.CivvisDecides, cfg.Hotseat = true, nil
 check("a single-player game", trade.missionHolds(79), false)
-cfg.Hotseat = true
+cfg.Hotseat, cfg.SoloSeat = true, true
+check("a Single Player rival", trade.missionHolds(79), false)
+cfg.SoloSeat = nil
 check("nothing opened", logged("activate:31:true"), 0)
 
 -- The end turn itself waits for the visit.

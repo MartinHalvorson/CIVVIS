@@ -246,11 +246,24 @@ impl AdvancedAi {
                 continue;
             }
             // Live Game 4: `claim_bound_granaries` runs before
-            // `claim_pillaged_repairs` and `claim_near_done_work_finishes`.
-            // Leave planning seats to complete a ready pillaged repair or a
-            // near-done invested head (<= 2 turns, e.g. Nicomedia t60 3x
-            // `granary <-> archer`) instead of ping-ponging the queue.
-            if self.plays_planning_rules() && self.pillaged_repair_item(g, pid, cid).is_some() {
+            // `claim_pillaged_repairs`, `claim_paused_district_finishes`,
+            // `claim_near_done_work_finishes`, and `claim_domination_monuments`.
+            // Leave planning seats to complete ready repairs, paused districts,
+            // or cities where `domination-seat-raises-its-culture` would
+            // immediately overwrite the Granary on the same frame (Chengdu t47,
+            // Changsha t52-54, Shendu t69).
+            if self.plays_planning_rules()
+                && (self.pillaged_repair_item(g, pid, cid).is_some()
+                    || self.paused_district_finish_item(g, pid, cid).is_some()
+                    || (self.endgame_army_clock(g, pid).is_none()
+                        && !self.early_settler_floor_holds(g, pid, cid, plan)
+                        && self
+                            .domination_monument_item(g, pid, cid, plan)
+                            .is_some_and(|(_, _, army)| {
+                                self.domination_monument_passes(g, pid, cid, &granary, army)
+                                    .is_some()
+                            })))
+            {
                 continue;
             }
             match &head {
@@ -268,6 +281,9 @@ impl AdvancedAi {
                                 && rem_turns <= super::near_done_work_finishes::NEAR_DONE_MAX_TURNS
                         };
                     if near_done_head
+                        || (self.plays_planning_rules()
+                            && (self.capital_door_defender_holds(g, pid, cid, item)
+                                || self.post_peace_defender_holds(g, pid, item)))
                         || self.charting_hull_holds(g, pid, cid, plan, item)
                         || self.first_capital_training_holds(g, pid, cid, item)
                         // `campus-and-library-before-the-claims`: its first

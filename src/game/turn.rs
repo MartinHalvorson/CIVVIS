@@ -186,8 +186,13 @@ impl Game {
             )
     }
 
-    #[inline(never)]
+    #[cfg(test)]
     pub(super) fn reset_player_units_for_turn(&mut self, pid: usize) {
+        self.reset_player_units_after_income(pid, false);
+    }
+
+    #[inline(never)]
+    fn reset_player_units_after_income(&mut self, pid: usize, lacked_iron: bool) {
         let fortify_turn_max = self.rules.parameters.fortify_turn_max;
         let mut updates = UNIT_RESET_SCRATCH.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
         updates.clear();
@@ -253,6 +258,7 @@ impl Game {
                         };
                         let acted = u.acted;
                         let heal = if u.hp < 100
+                            && !(lacked_iron && self.needs_iron_for_healing(u))
                             && (!acted
                                 || (u.attacks_left < attacks
                                     && self.promotion_effect(u, heal_after_attack_name) > 0.0)
@@ -433,6 +439,9 @@ impl Game {
         // the same stockpile ceiling as a turn's mining rather than sitting
         // outside it.
         self.process_mass_drivers(pid);
+        // Newly mined Iron cannot heal last turn's wounds. Other fuels
+        // still use the balance after paying this turn's upkeep.
+        let lacked_iron = self.lacks_iron_for_healing(pid);
         self.burn_the_turns_fuel(pid);
         self.process_diplomacy(pid);
         self.reconcile_closed_border_units(Some(pid));
@@ -449,7 +458,7 @@ impl Game {
         self.irradiate_units(pid);
         let has_units = self.units.with_owner_ids(pid, |ids| !ids.is_empty());
         if has_units {
-            self.reset_player_units_for_turn(pid);
+            self.reset_player_units_after_income(pid, lacked_iron);
         }
         let mut stack_cids = [0u32; 32];
         let mut heap_cids: Vec<u32> = Vec::new();
@@ -886,6 +895,7 @@ impl Game {
                 city.leftover_production = city.production;
             }
         }
+        self.leave_a_held_site(cid);
         let completion_ready = {
             let city = &self.cities[&cid];
             match city.queue.first() {

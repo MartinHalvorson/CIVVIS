@@ -263,11 +263,31 @@ impl AdvancedAi {
             {
                 continue;
             }
+            if self.plays_planning_rules()
+                && (self.pillaged_repair_item(g, pid, cid).is_some()
+                    || self.paused_district_finish_item(g, pid, cid).is_some()
+                    || (self.trade_district_claims_open(g, pid)
+                        && !self.early_settler_floor_holds(g, pid, cid, plan)
+                        && self.trade_claim_item(g, pid, cid, plan).is_some_and(
+                            |(_, kind, _)| {
+                                kind == super::trade_district_follows_the_campus::TradeClaim::Building
+                                    && self.trade_claim_may_pass(g, pid, cid, plan, &building, kind)
+                            },
+                        )))
+            {
+                continue;
+            }
             let mut passed = None;
             let base_gene_round = self.campus_building_claims_the_queue && !science_first_only;
             match g.cities[&cid].queue.first() {
                 Some(item) => {
-                    if *item == building || self.science_road_build_holds(g, pid, cid, plan, item) {
+                    if *item == building
+                        || self.science_road_build_holds(g, pid, cid, plan, item)
+                        || (self.plays_planning_rules()
+                            && (self.near_done_head_holds(g, pid, cid, plan, item)
+                                || self.stuck_trade_slot_market_holds(g, pid, cid, plan, item)
+                                || self.capital_door_defender_holds(g, pid, cid, item)))
+                    {
                         continue;
                     }
                     let may_defer = (base_gene_round

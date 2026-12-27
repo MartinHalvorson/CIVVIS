@@ -185,15 +185,24 @@ impl Game {
         actions
     }
 
-    /// Original Capitals, former city-states, a civilization's own recaptured
-    /// cities, and cities founded by its active ally cannot be razed in Civ VI.
-    /// The latter two cases matter most after a Loyalty revolt or a third-party
-    /// occupation, where ownership immediately before capture is misleading.
+    /// The game's own `CanRaze` (`af0d1c`) of a city just taken: not a major's original
+    /// Capital, and not a city that `pid` or an ally of theirs founded or held before the
+    /// occupation. A city-state's only city can go.
     pub(super) fn city_can_be_razed_by(&self, pid: usize, city: &City) -> bool {
-        !city.is_capital
-            && !self.players[city.original_owner].is_minor
-            && city.original_owner != pid
-            && !self.are_allied(pid, city.original_owner)
+        self.razable(pid, city, city.held_before)
+    }
+
+    /// The same of a city `pid` has yet to take.
+    pub(crate) fn city_could_be_razed_by(&self, pid: usize, city: &City) -> bool {
+        self.razable(pid, city, city.occupied_from.or(Some(city.owner)))
+    }
+
+    fn razable(&self, pid: usize, city: &City, held_before: Option<usize>) -> bool {
+        let founder = city.original_owner;
+        let ours = |player: usize| player == pid || self.are_allied(pid, player);
+        !(city.is_capital && self.players[founder].is_major())
+            && !ours(founder)
+            && !held_before.is_some_and(ours)
     }
 
     /// Whether a unit we are at peace with spares this plot from a blow.
@@ -4903,20 +4912,21 @@ impl Game {
     /// The game asks one player after the other, and the aggrieved one's own charge is
     /// booked at its turn. So who comes before it is asked about the balance as it was,
     /// and who comes after it about the balance with the charge
-    /// (`docs/FIDELITY.md`, "What a taken city costs").
+    /// (`docs/FIDELITY.md`, "What a taken city costs"). Returns what each was charged.
     pub(super) fn add_war_grievances(
         &mut self,
         aggrieved: usize,
         offender: usize,
         amount: f64,
         provoked: impl Fn(f64) -> bool,
-    ) {
+    ) -> BTreeMap<usize, f64> {
+        let mut booked = BTreeMap::new();
         if aggrieved == offender
             || aggrieved >= self.players.len()
             || offender >= self.players.len()
             || amount <= 0.0
         {
-            return;
+            return booked;
         }
         let observers: Vec<(usize, f64)> = self
             .players
@@ -4941,6 +4951,7 @@ impl Game {
             .collect();
         let before = provoked(self.grievance_balance(aggrieved, offender));
         self.add_direct_grievances(aggrieved, offender, amount);
+        booked.insert(aggrieved, amount);
         let after = provoked(self.grievance_balance(aggrieved, offender));
         for (observer, share) in observers {
             let felt = if observer < aggrieved { before } else { after };
@@ -4949,8 +4960,11 @@ impl Game {
             } else {
                 amount
             };
-            self.add_direct_grievances(observer, offender, (amount * share).floor());
+            let amount = (amount * share).floor();
+            self.add_direct_grievances(observer, offender, amount);
+            booked.insert(observer, amount);
         }
+        booked
     }
 
     /// What `holder` holds against `against`, less what that one holds against it.
@@ -6423,26 +6437,14 @@ impl Game {
 
     pub(super) fn transfer_city_items(&mut self, owner: usize, receiver: usize, items: &DealItems) {
         for city_id in &items.cities {
-            let returned_grievance = self.cities.get(city_id).and_then(|city| {
-                (city.owner == owner && city.occupied_from == Some(receiver)).then(|| {
-                    city.occupation_grievance
-                        .unwrap_or_else(|| self.city_capture_base_grievances(*city_id))
-                })
-            });
-            if self
-                .cities
-                .get(city_id)
-                .is_some_and(|city| city.owner == owner)
-            {
-                self.evacuate_peaceful_city_transfer(*city_id, owner);
-                self.transfer_city(*city_id, receiver, false);
-                // Returning an occupied city is distinct from liberation:
-                // it removes the capture grievance with its former owner,
-                // rather than granting the global goodwill of a liberation.
-                if let Some(grievance) = returned_grievance {
-                    self.relieve_direct_grievances(receiver, owner, grievance);
-                }
-            }
+            let theirs = |city: &&City| city.owner == owner;
+            let Some(city) = self.cities.get(city_id).filter(theirs) else {
+                continue;
+            };
+            let charges = city.occupation_charges.clone();
+            self.evacuate_peaceful_city_transfer(*city_id, owner);
+            self.transfer_city(*city_id, receiver, false);
+            self.refund_occupation(*city_id, owner, charges);
         }
     }
 

@@ -462,6 +462,11 @@ reconciliation and audit (3,060 lines) was read on its own afterwards:
 The yields kept inside one read-only pass and across passes of one turn
 (`query_memo`, `keep_rival_yields`, `keep_own_yields`) are unchanged.
 
+**The district store is gone too (2026-12-27).** `DISTRICT_YIELD_CACHE` answered
+22 of 512 reads in a whole Deity game and 135 to 341 of 2,048 to 4,096 among
+eight of our own seats. Without it (322 lines) six games take between -0.10% and
++0.16% of the instructions, and play the same.
+
 **The two sight tables are gone as well.** `TLS_RAYS_FROM` (2,048 sets of four
 rays a thread) and `VISION_FRAME_TLS` (256 sets of eight whole frames) stood in
 front of tables every board already keeps for itself: rays by where they were

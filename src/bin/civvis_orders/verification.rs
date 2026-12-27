@@ -147,6 +147,9 @@ fn judge_frame(
     answer
         .arrivals
         .credit_raids(frame, same_turn_orders, &mut checks);
+    answer
+        .arrivals
+        .credit_walks(frame, answer.states, &mut checks);
     checks
 }
 

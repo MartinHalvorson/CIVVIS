@@ -2710,21 +2710,19 @@ def ship_pr_errors(pr: Dict[str, Any], branch: str) -> List[str]:
 def branch_file_rows(repo: Path) -> List[Dict[str, Any]]:
     """What this branch changes, as GitHub lists a pull request's files: a
     name, and the patch from its first `@@` (none for a binary file)."""
+    # We discard the index lines. Let Git print the full object names there
+    # instead of searching the object store for unique abbreviations.
     text = git(repo, "-c", "core.quotepath=off", "-c", "diff.noprefix=false",
                "-c", "diff.mnemonicPrefix=false", "diff", "-M", "--no-color", "--no-ext-diff",
-               "--unified=3", "origin/main...HEAD")
+               "--full-index", "--unified=3", "origin/main...HEAD")
     rows: List[Dict[str, Any]] = []
-    in_patch = False
-    for line in text.split("\n"):
-        if line.startswith("diff --git a/"):
-            # Until a line below says better: a new mode or a binary has none.
-            rows.append({"filename": line.rsplit(" b/", 1)[-1], "patch": None})
-            in_patch = False
-        elif not rows:
-            continue
-        elif in_patch or line.startswith("@@ "):
-            in_patch = True
-            rows[-1]["patch"] = line if rows[-1]["patch"] is None else rows[-1]["patch"] + "\n" + line
+    # A line inside a hunk always has a prefix, even if its contents look
+    # like a file header. Slice each patch once, including all later hunks.
+    for section in ("\n" + text).split("\ndiff --git a/")[1:]:
+        header = section.split("\n", 1)[0]
+        start = section.find("\n@@ ")
+        rows.append({"filename": header.rsplit(" b/", 1)[-1],
+                     "patch": section[start + 1:] if start >= 0 else None})
     return rows
 
 

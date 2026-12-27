@@ -115,13 +115,34 @@
 //!   buildings, and Prayers from displacement.
 //! - **Score / Adaptive (`None`)** (`Ancestral Hall` -> `Intelligence Agency`):
 //!   waits for the capital's Campus and matches Science's espionage second tier.
-//! - **Domination** keeps its military queues untouched.
+//! - **Domination** keeps its military queues untouched (but see the next
+//!   section).
 //!
 //! To avoid delaying 2nd/3rd-city openings or wartime survival, the Plaza
 //! *district* claim on these new lanes requires at least
 //! [`NEW_LANE_PLAZA_MIN_CITIES`] cities and peace with majors, while tier
 //! buildings still build in an existing Plaza at peace or war (Ancestral Hall
 //! and Grand Master's Chapel both pay off during defense).
+//!
+//! ## `every-plaza-seats-the-ministry`: the Foreign Ministry on every lane
+//!
+//! Only the Diplomatic seat's Plaza took the Ministry. The Congress decides
+//! the game for every lane, though: of 174 games our seats won on 288 Quick
+//! tables of six, 116 were Diplomatic victories, 75 of them won by a seat
+//! that aims at something else. Favor buys the votes, and filmed seats earn
+//! about 4 a turn at turn 125; the Ministry alone pays 3. Of the first 12
+//! filmed Series 3 seats, 5 took the Chapel, 2 the Agency and 3 the Ministry.
+//!
+//! With the gene on and the Diplomatic victory open, the second tier is the
+//! Foreign Ministry on every lane, and a Domination seat claims a Plaza by
+//! the rule of the other new lanes: at least [`NEW_LANE_PLAZA_MIN_CITIES`]
+//! cities and peace with every major. A Plaza that already holds another
+//! second-tier building keeps it. With the Diplomatic victory closed, or the
+//! gene off, nothing changes.
+//!
+//! Measured on 576 Quick tables with the filmed seats' votes: 343 wins to 358
+//! (95 gained, 80 lost), Favor a turn +2.9 from turn 150, and Science,
+//! Culture and cities within 1% at every mark.
 
 use super::*;
 
@@ -130,6 +151,9 @@ use super::*;
 const DIPLOMAT_PLAZA_TIERS: [&str; 2] = ["ancestral_hall", "foreign_ministry"];
 const SCIENCE_PLAZA_TIERS: [&str; 2] = ["ancestral_hall", "intelligence_agency"];
 const FAITH_PLAZA_TIERS: [&str; 2] = ["ancestral_hall", "grand_masters_chapel"];
+
+/// The Ministry as the journal names it.
+const MINISTRY_DESC: &str = "Foreign Ministry (3 Diplomatic Favor a turn)";
 
 /// Minimum city count before non-Science/non-Diplomacy lanes claim the
 /// Government Plaza district, matching the opening-expansion floor so 1-2 city
@@ -163,7 +187,30 @@ impl AdvancedAi {
         self.plaza_serves_the_scientist_3 && self.victory_target == Some(VictoryTarget::Diplomacy)
     }
 
+    /// `every-plaza-seats-the-ministry`: whether every lane's second tier is
+    /// the Foreign Ministry. See the module's last section.
+    fn ministry_serves_every_lane(&self, g: &Game) -> bool {
+        self.every_plaza_seats_the_ministry && g.victory_conditions.diplomatic
+    }
+
     fn plaza_lane_plan(&self, g: &Game, pid: usize, is_district: bool) -> Option<PlazaLanePlan> {
+        let own = self.plaza_lane_plan_of_its_own(g, pid, is_district);
+        if !self.ministry_serves_every_lane(g) {
+            return own;
+        }
+        own.map(|lane| PlazaLanePlan {
+            tiers: DIPLOMAT_PLAZA_TIERS,
+            second_tier_desc: MINISTRY_DESC,
+            ..lane
+        })
+    }
+
+    fn plaza_lane_plan_of_its_own(
+        &self,
+        g: &Game,
+        pid: usize,
+        is_district: bool,
+    ) -> Option<PlazaLanePlan> {
         if !self.plaza_serves_the_scientist_3 || self.base.minor || self.base.barb {
             return None;
         }
@@ -184,7 +231,7 @@ impl AdvancedAi {
             Some(VictoryTarget::Diplomacy) => Some(PlazaLanePlan {
                 lane: "Diplomatic",
                 tiers: DIPLOMAT_PLAZA_TIERS,
-                second_tier_desc: "Foreign Ministry (3 Diplomatic Favor a turn)",
+                second_tier_desc: MINISTRY_DESC,
                 wait_for_theater: false,
                 wait_for_holy_site: false,
                 keep_theater_chain: false,
@@ -236,7 +283,17 @@ impl AdvancedAi {
                     keep_holy_chain: false,
                 })
             }
-            Some(VictoryTarget::Domination) => None,
+            Some(VictoryTarget::Domination) => (self.ministry_serves_every_lane(g)
+                && !skip_new_district)
+                .then_some(PlazaLanePlan {
+                    lane: "Domination",
+                    tiers: DIPLOMAT_PLAZA_TIERS,
+                    second_tier_desc: MINISTRY_DESC,
+                    wait_for_theater: false,
+                    wait_for_holy_site: false,
+                    keep_theater_chain: false,
+                    keep_holy_chain: false,
+                }),
         }
     }
 
@@ -316,6 +373,8 @@ impl AdvancedAi {
                             || self.bound_granary_holds(g, pid, cid, plan, head)
                             || self.trade_district_claim_holds(g, pid, cid, plan, head)
                             || self.culture_monument_holds(g, pid, cid, plan, head)
+                            || self.capital_door_defender_holds(g, pid, cid, head)
+                            || self.post_peace_defender_holds(g, pid, head)
                             || near_done_head(head)))
             })
     }
