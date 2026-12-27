@@ -493,7 +493,10 @@ impl Game {
             .collect();
         for declarer in &answerable {
             let charged = self.war_profile_of(*declarer, profile);
-            self.add_grievances(other, *declarer, charged.declaration_grievances());
+            // `SHARE_WAR_GRIEVANCES_DEFENSIVE_PERCENT`, for a victim that holds
+            // Grievances against the declarer.
+            let amount = charged.declaration_grievances();
+            self.add_war_grievances(other, *declarer, amount, |balance| balance >= 1.0);
         }
         if self.players[other].is_minor {
             self.city_state_declaration_grievances(other, &answerable);

@@ -4748,6 +4748,13 @@ pub const GENES: &[Gene] = &[
     // Production +10%, alive at t80 .74 -> .77 (z 2.4). Deity only. Opt-in;
     // see `advanced/outgunned_seat_opens_armed.rs`.
     Gene { tag: "outgunned-seat-opens-armed", field: "outgunned_seat_opens_armed", kind: Kind::OptIn, enable: AdvancedAi::enable_outgunned_seat_opens_armed, disable: AdvancedAi::disable_outgunned_seat_opens_armed },
+    // `settler-founds-close-to-home` stops its walk only for a soldier beside
+    // the next tile. Paired on 77 Deity whole-game maps (2026-12-26) the seat
+    // lost 0.44 Settlers a game to barbarians with it and 0.22 without. Under
+    // this gene the walk takes no step onto a tile a raider in sight could
+    // take next turn, unless it founds there at once. Opt-in; see
+    // `advanced/settler_founds_close_to_home.rs`.
+    Gene { tag: "near-home-walk-keeps-out-of-reach", field: "near_home_walk_keeps_out_of_reach", kind: Kind::OptIn, enable: AdvancedAi::enable_near_home_walk_keeps_out_of_reach, disable: AdvancedAi::disable_near_home_walk_keeps_out_of_reach },
     // ---- append: p-r ------------------------------------------------
     // `royal-society-feeds-the-launch`: claims the Government Plaza chain
     // through Royal Society for Science-committed seats, reserves Builder
