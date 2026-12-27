@@ -1118,7 +1118,17 @@ impl Game {
                 total += points.max(0.0);
             }
         }
-        total
+        total + self.unused_project_points(pid)
+    }
+
+    /// The same of the points finished projects brought last turn: part of that turn's
+    /// rate in the game, so they turn into Faith on the next.
+    fn unused_project_points(&self, pid: usize) -> f64 {
+        let brought = self.players[pid].project_points.iter();
+        brought
+            .filter(|(kind, _)| !self.great_person_class_earnable(pid, kind))
+            .map(|(_, points)| points)
+            .sum()
     }
 
     /// Great Person points this empire earns per turn, by class, after every
@@ -1648,6 +1658,10 @@ impl Game {
             *self.players[pid].gpp.entry(t).or_insert(0.0) += amt;
         }
         self.score_great_person_point_competition(pid, generated);
+        if !anarchy {
+            self.players[pid].faith += self.unused_project_points(pid);
+        }
+        self.players[pid].project_points.clear();
         // A person at the board is asked first (`great_people/passing.rs`).
         if !self.is_human_seat(pid) {
             self.recruit_the_great_people_due(pid);

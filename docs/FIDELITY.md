@@ -14910,6 +14910,14 @@ one-turn jump shows it. Jumps with one project of the class running:
 | Patronage, more points | 7 | 7 | 0 |
 | Pingala's Grants in that city | 18 | 15 | 2 at twice |
 
+**They are the turn's points in every way** (2026-12-27). Once a class has nobody left, its
+points turn into Faith, and the award with them: it is in the Faith the game shows for the
+turn on which the project ends, and in the bank on the next. After 226 logged finishes of a
+class we could no longer earn, the bank grew on the next turn by the whole rate 160 times,
+by more 22 times, by less 43 times (as when Faith is spent), and by the rate without the
+award never. CIVVIS banked the points and paid no Faith. They count toward the World's Fair too, as all points
+do (library `993280` adds the turn's points in one sum).
+
 What a player holds steps by the same amount in 128,802 of 129,899 readings. Not known: a
 project finished while Patronage stops the class. None is logged, and it still pays none.
 

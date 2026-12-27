@@ -9472,6 +9472,9 @@ pub struct Player {
     pub envoys_free: i64,
     #[serde(default)]
     pub gpp: BTreeMap<String, f64>, // great person points by type
+    /// Those of them that projects have brought since the turn's own were counted.
+    #[serde(default)]
+    pub project_points: BTreeMap<String, f64>,
     #[serde(default)]
     pub gp_claimed: CowMap<String, i64>,
     /// Named Great People this player has passed on, for good.
@@ -9787,6 +9790,7 @@ impl Player {
             envoys_free: 0,
             gpp: BTreeMap::new(),
             gp_claimed: CowMap::new(),
+            project_points: BTreeMap::new(),
             great_people_passed: BTreeSet::new(),
             great_people_held: BTreeSet::new(),
             great_people: Vec::new(),
