@@ -985,7 +985,7 @@ end
 function CivvisK.surpriseWars(pid, turn, rivals)
 	if cfg.SoloSeat ~= true then return; end
 	local open = ExposedMembers.CivvisSoloOpen;
-	if type(open) ~= "table" or open.seat ~= pid or open.turn ~= turn
+	if type(open) ~= "table" or open.seat ~= pid or CivvisK.turnHere(open.turn) ~= turn
 			or type(open.surprises) ~= "table" then return; end
 	for _, rival in ipairs(rivals) do
 		local from = rival.player;
@@ -1146,6 +1146,14 @@ local function try(fn, fallback)
 	if ok then return result; end
 	CivvisK.noteError(result, "try");
 	return fallback;
+end
+
+-- A turn the game names, as this copy counts them. A Single Player rival's
+-- counts from the start of the game, and a later start era does not begin at
+-- turn 1 (CivvisSoloSeat.lua). -1 for "never" stays.
+function CivvisK.turnHere(turn)
+	if cfg.SoloSeat ~= true or CivvisSolo == nil or CivvisSolo.counted == nil then return turn; end
+	return CivvisSolo.counted(turn);
 end
 
 -- Standard Rules has no ages. Leave unavailable readings unknown and
@@ -1855,6 +1863,12 @@ local function survey()
 			try(function() return GameConfiguration.GetHandicapType(); end)) or "?",
 		speed = typeName(GameInfo.GameSpeeds,
 			try(function() return GameConfiguration.GetGameSpeedType(); end)) or "?",
+		-- What a later start gives lasts all game: a new city comes with buildings,
+		-- districts are cheaper. Read as in LoadScreen.lua:256.
+		start_era = try(function()
+			local era = GameConfiguration.GetStartEra and GameInfo.Eras[GameConfiguration.GetStartEra()];
+			return era and era.EraType or nil;
+		end, nil),
 		-- ★★★★★ WHICH GAME THIS IS. The harness SETS `RULESET_EXPANSION_2` and
 		-- nothing ever read it back, so every other setting on this survey was
 		-- verified from inside the game and the one that decides which rules
@@ -2543,7 +2557,7 @@ function CivvisK.unitLevy(unit, turn)
 		local started, duration = unit:GetProperty("LEVY_TURN"), unit:GetProperty("LEVY_DURATION");
 		local left;
 		if type(started) == "number" and type(duration) == "number" and duration > 0 then
-			left = started + duration - turn;
+			left = CivvisK.turnHere(started) + duration - turn;
 		else
 			local source = Players[original];
 			local influence = source and source:GetInfluence();
@@ -4106,7 +4120,7 @@ CivvisBusySpy = function(unit, turn)
 		if activity == nil or UnitManager.GetActivityType(unit) ~= activity then return false; end
 		local operation = unit:GetSpyOperation();
 		if type(operation) ~= "number" or operation < 0 then return false; end
-		local ends = unit:GetSpyOperationEndTurn();
+		local ends = CivvisK.turnHere(unit:GetSpyOperationEndTurn());
 		return type(ends) == "number" and ends > turn;
 	end);
 	return ok and busy == true;
@@ -7919,7 +7933,7 @@ function CivvisMuseumSwaps.read(city, building)
             if data == nil or type(data.CreatorName) ~= "string" or data.CreatorName == "" then
                 return nil, "creator";
             end
-            local created = tonumber(blds:GetTurnFromIndex(index));
+            local created = CivvisK.turnHere(tonumber(blds:GetTurnFromIndex(index)));
             if created == nil then return nil, "created"; end
             slots[slot + 1] = { index = index, kind = info.GreatWorkType,
                 object = info.GreatWorkObjectType, creator = data.CreatorName, created = created,
@@ -8108,7 +8122,7 @@ function CivvisPalaceRehang.attempt(player, pid, row, turn)
         local home = object ~= nil and CivvisPalaceRehang.HOME[object] or nil;
         if index == nil or home == nil then return false, "palace_rehang_work_changed"; end
         if home == "BUILDING_MUSEUM_ART" then
-            local made = tonumber(a:GetTurnFromIndex(index));
+            local made = CivvisK.turnHere(tonumber(a:GetTurnFromIndex(index)));
             local lock = tonumber(GlobalParameters.GREATWORK_ART_LOCK_TIME) or 10;
             if made == nil or made + lock > turn then return false, "palace_rehang_art_locked"; end
         end
@@ -10663,7 +10677,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 							-- art lock (GreatWorksOverview.lua:782-799): the
 							-- decider holds a swap back until it has run out.
 							local made = tonumber(try(function()
-								return blds:GetTurnFromIndex(workIndex);
+								return CivvisK.turnHere(blds:GetTurnFromIndex(workIndex));
 							end, nil));
 							if made ~= nil then
 								greatWorkTurns = greatWorkTurns or {};
@@ -11208,7 +11222,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 				if op == nil or op == -1 then return; end
 				local opRow = GameInfo.UnitOperations[op];
 				spyOperation = opRow ~= nil and opRow.OperationType or tostring(op);
-				spyEnds = unit:GetSpyOperationEndTurn();
+				spyEnds = CivvisK.turnHere(unit:GetSpyOperationEndTurn());
 			end);
 			if spyOperation == nil then
 				-- See `CivvisSpyMenu.read`: the names and, beside them, each
@@ -11662,13 +11676,13 @@ local function exportState(player, pid, turn, frame, eventKind)
 					return diplomacy:GetAllianceTurnsUntilExpiration(otherId);
 				end, nil),
 				our_denounce_turn = try(function()
-					return diplomacy:GetDenounceTurn(otherId);
+					return CivvisK.turnHere(diplomacy:GetDenounceTurn(otherId));
 				end, nil),
 				their_denounce_turn = try(function()
-					return other:GetDiplomacy():GetDenounceTurn(pid);
+					return CivvisK.turnHere(other:GetDiplomacy():GetDenounceTurn(pid));
 				end, nil),
 				friendship_turn = try(function()
-					return diplomacy:GetDeclaredFriendshipTurn(otherId);
+					return CivvisK.turnHere(diplomacy:GetDeclaredFriendshipTurn(otherId));
 				end, nil),
 				denounce_time_limit = try(function()
 					return Game.GetGameDiplomacy():GetDenounceTimeLimit();
@@ -18451,7 +18465,9 @@ CivvisTrade.aiPeaceLocked = function(player, subject, turn)
 	local diplomacy = try(function() return player:GetDiplomacy(); end, nil);
 	if diplomacy == nil then return nil; end
 	if try(function() return diplomacy:IsAtWarWith(subject); end, false) ~= true then return nil; end
-	local since = tonumber(try(function() return diplomacy:GetAtWarChangeTurn(subject); end, nil));
+	local since = tonumber(try(function()
+		return CivvisK.turnHere(diplomacy:GetAtWarChangeTurn(subject));
+	end, nil));
 	if since ~= nil and (since < 0 or since > turn) then since = nil; end
 	local can = try(function() return diplomacy:CanMakePeaceWith(subject); end, nil);
 	local need = tonumber(cfg.HotseatAiPeaceLockTurns) or 10;
@@ -20640,7 +20656,7 @@ CivvisLedger.spyMissionRow = function(player, missionId, mission, pid)
 	local succeeded, fate = CivvisLedger.spyOutcome(op, initial, escape);
 	local row = {
 		turn = tonumber(try(function() return Game.GetCurrentGameTurn(); end, -1)) or -1,
-		completion_turn = tonumber(mission.CompletionTurn),
+		completion_turn = CivvisK.turnHere(tonumber(mission.CompletionTurn)),
 		player = tonumber(player), mission_id = tonumber(missionId),
 		ours = tonumber(player) == pid,
 		operation = op or tostring(mission.Operation),
@@ -21976,7 +21992,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		if try(function() return diplomacy:IsAtWarWith(subject); end, false) then
 			return false, "denounce_at_war";
 		end
-		local since = try(function() return diplomacy:GetDenounceTurn(subject); end, -1) or -1;
+		local since = try(function() return CivvisK.turnHere(diplomacy:GetDenounceTurn(subject)); end, -1) or -1;
 		local limit = try(function() return Game.GetGameDiplomacy():GetDenounceTimeLimit(); end, 0) or 0;
 		if since >= 0 and (turn - since) < limit then
 			return false, "denounce_already";
@@ -30614,12 +30630,59 @@ CivvisQueue.cityApproach = function(player, pid, unit, row)
 	return { x = step.x, y = step.y, fromX = start.x, fromY = start.y, city = owner };
 end;
 
-CivvisQueue.cityDepartureWait = function(player, pid, row)
-	if row.verb ~= "ATTACK" or cfg.SoloSeat ~= true or cfg.CivvisDecides ~= true
+-- India T52. A Knight stopped to fight on the first step of a wounded
+-- Man-at-Arms and ram. The host dropped both legs just before the Knight
+-- advanced. Require two explicit steps and refresh each at dispatch.
+CivvisQueue.escortStep = function(pid, unit, row, crossing, first, dispatch)
+	return try(function()
+		local x = first and crossing.fromX or crossing.x;
+		local y = first and crossing.fromY or crossing.y;
+		local person = CivvisSolo.person();
+		if crossing.pid ~= pid or CivvisSolo.seat ~= pid or CivvisSolo.open() ~= true or Game.GetLocalPlayer() ~= pid
+				or type(person) ~= "number" or person < 0 or person == pid or UI.HasSentTurnComplete() ~= false
+				or Game.GetCurrentGameTurn() ~= crossing.turn or unit:GetX() ~= x or unit:GetY() ~= y
+				or unit:GetMovesRemaining() <= 0 or unit:IsEmbarked() ~= false or unit:GetFormationUnitCount() ~= 2
+				or GameInfo.Units[unit:GetUnitType()].FormationClass ~= "FORMATION_CLASS_LAND_COMBAT"
+				or PlayersVisibility[pid]:IsVisible(row.x, row.y) ~= true then return nil; end
+		local partner = liveUnit(pid, crossing.partner);
+		if partner == nil or partner:GetMovesRemaining() <= 0 then return nil; end
+		local kind = unitTypeName(partner);
+		if (kind ~= "UNIT_BATTERING_RAM" and kind ~= "UNIT_SIEGE_TOWER") or partner:GetFormationUnitCount() ~= 2
+				or partner:GetX() ~= x or partner:GetY() ~= y then return nil; end
+		local transit = { Map.GetPlotIndex(x, y), Map.GetPlotIndex(row.x, row.y) };
+		if not CivvisQueue.pathLandsThisTurn(unit, row.x, row.y, transit) then return nil; end
+		for _, occupant in ipairs(Units.GetUnitsInPlotLayerID(row.x, row.y, MapLayers.ANY)) do
+			if occupant:GetOwner() == pid or PlayersVisibility[pid]:IsUnitVisible(occupant) ~= false then return nil; end
+		end
+		if dispatch then row._civvis_stationary_exact, row._civvis_transit = true, transit; end
+		return true;
+	end, nil);
+end;
+
+CivvisQueue.approachWait = function(player, pid, row, rows, index, ordered, turn)
+	local walk = row.verb == "MOVE_TO";
+	if (not walk and row.verb ~= "ATTACK") or cfg.SoloSeat ~= true or cfg.CivvisDecides ~= true
 			or row._civvis_strike_group ~= nil or next(CivvisQueue.departing) == nil then return nil; end
+	local tail = rows[index + 1];
+	if walk and (cfg.CapMovesToReach == false or not tail or tail.kind ~= "unit" or tail.verb ~= "MOVE_TO"
+			or tonumber(tail.subject) ~= tonumber(row.subject) or ordered[index + 1]
+			or row._civvis_escort_shadow or tail._civvis_escort_shadow or CivvisBoard.civilianHoldReason(tail)) then return nil; end
 	return try(function()
 		local unit = liveUnit(pid, tonumber(row.subject));
-		local wait = CivvisQueue.cityApproach(player, pid, unit, row);
+		local wait;
+		if walk then
+			if not unit or unit:GetDamage() <= 0 or unit:GetFormationUnitCount() ~= 2
+					or Map.GetPlotDistance(unit:GetX(), unit:GetY(), row.x, row.y) ~= 1
+					or Map.GetPlotDistance(row.x, row.y, tail.x, tail.y) ~= 1
+					or (unit:GetX() == tail.x and unit:GetY() == tail.y) then return nil; end
+			local fromX, fromY = unit:GetX(), unit:GetY();
+			local stack = CivvisQueue.holdersAt(player, fromX, fromY);
+			if not stack or #stack ~= 2 then return nil; end
+			local partner = stack[1].id == unit:GetID() and stack[2].id or stack[1].id;
+			wait = { x = row.x, y = row.y, fromX = fromX, fromY = fromY, pid = pid, turn = turn, partner = partner };
+		else
+			wait = CivvisQueue.cityApproach(player, pid, unit, row);
+		end
 		if wait == nil then return nil; end
 		for _, id in ipairs(CivvisQueue.order) do
 			local peer = CivvisQueue.pending[id];
@@ -30634,6 +30697,23 @@ CivvisQueue.cityDepartureWait = function(player, pid, row)
 				local other = liveUnit(pid, id);
 				if other and other:IsEmbarked() == false
 						and GameInfo.Units[other:GetUnitType()].FormationClass == "FORMATION_CLASS_LAND_COMBAT" then
+					if walk then
+						if #peer.rows ~= 1 or peer.approach_order or PlayersVisibility[pid]:IsVisible(tail.x, tail.y) ~= true
+								or PlayersVisibility[pid]:IsVisible(strike.x, strike.y) ~= true
+								or other:GetAttacksRemaining() <= 0
+								or not CivvisQueue.escortStep(pid, unit, row, wait, true, false)
+								or CivvisQueue.warPending(player, pid, row, turn)
+								or CivvisQueue.warPending(player, pid, tail, turn) then return nil; end
+						-- No third claimant, reserved endpoint or intervening order.
+						for i, plan in ipairs(rows) do
+							if plan.kind == "unit" and i ~= index and i ~= index + 1 then
+								local actor = tonumber(plan.subject);
+								if actor == wait.partner or actor == tonumber(row.subject) or (actor == id and i > index)
+										or (actor ~= id and plan.x == row.x and plan.y == row.y)
+										or (plan.x == tail.x and plan.y == tail.y) then return nil; end
+							end
+						end
+					end
 					wait.id, wait.peer, wait.strike = id, peer, strike;
 					peer.approach_order = strike;
 					return wait;
@@ -30647,7 +30727,7 @@ end;
 -- attack proves departure. Observe it on the far side and read the live
 -- visible stack (WorldInput.lua:1039-1042). The normal applyOrder still
 -- checks the attack itself, including war, survival and CanStartOperation.
-CivvisQueue.cityDepartureState = function(player, pid, unit, row, wait)
+CivvisQueue.approachState = function(player, pid, unit, row, wait)
 	if wait.peer.approach_sent ~= true then
 		if CivvisQueue.pending[wait.id] == wait.peer and wait.peer.rows[wait.peer.next] == wait.strike then return "wait"; end
 		return "refused";
@@ -30656,6 +30736,7 @@ CivvisQueue.cityDepartureState = function(player, pid, unit, row, wait)
 		local other = liveUnit(pid, wait.id);
 		if other == nil then return "missing"; end
 		if other:GetX() ~= wait.strike.x or other:GetY() ~= wait.strike.y then return "wait"; end
+		if wait.partner then return "clear"; end -- escortStep checks the live stack at dispatch.
 		local route = CivvisQueue.cityApproach(player, pid, unit, row);
 		if not route or route.city ~= wait.city or route.fromX ~= wait.fromX or route.fromY ~= wait.fromY
 				or route.x ~= wait.x or route.y ~= wait.y then return "changed"; end
@@ -31074,13 +31155,14 @@ CivvisQueue.drain = function(player, pid, turn)
 						ready = false;
 					end
 				end
-				if ready and entry.departure_wait ~= nil and entry.departure_wait.city ~= nil then
-					local status = CivvisQueue.cityDepartureState(player, pid, unit, entry.rows[entry.next], entry.departure_wait);
+				if ready and entry.departure_wait ~= nil and entry.departure_wait.strike then
+					local status = CivvisQueue.approachState(player, pid, unit, entry.rows[entry.next], entry.departure_wait);
 					if status == "clear" then
 						entry.departure_wait = nil;
 					else
 						if status ~= "wait" or entry.wait >= grace then
-							CivvisQueue.refuseRest(subject, entry, "queue_city_approach_" .. (status == "wait" and "timeout" or status));
+							local name = entry.crossing and "queue_escort_approach_" or "queue_city_approach_";
+							CivvisQueue.refuseRest(subject, entry, name .. (status == "wait" and "timeout" or status));
 						end
 						ready = false;
 					end
@@ -31232,6 +31314,10 @@ CivvisQueue.drain = function(player, pid, turn)
 							entry.concert_waits = (entry.concert_waits or 0) + 1;
 						elseif CivvisPace.holds(pid, subject, row, ux, uy) then
 							-- `--watch`: a later tick (the camera first, one action at a time).
+						elseif entry.crossing and (turn ~= entry.crossing.turn
+								or not CivvisQueue.escortStep(pid, unit, row, entry.crossing, entry.next == 1, true)) then
+							-- Validate before even cancelling a stale operation on this seat.
+							CivvisQueue.refuseRest(subject, entry, "queue_escort_approach_changed");
 						else
 							-- See `CivvisQueue.firstOrder`: a first order goes out as
 							-- `applyOrders` sends one, behind a cancel of its unit's
@@ -35104,7 +35190,7 @@ local function applyOrders(player, pid, turn, rows)
 				if exchange == nil then
 					departureWait = CivvisQueue.rangedDepartureWait(player, pid, row, rows, index, firstRefused)
 						or CivvisQueue.moveDepartureWait(player, pid, row, rows, index)
-						or CivvisQueue.cityDepartureWait(player, pid, row);
+						or CivvisQueue.approachWait(player, pid, row, rows, index, ordered, turn);
 					if departureWait == nil and row.verb == "FORTIFY" then
 						sentryWake = CivvisQueue.beginSentryFortify(liveUnit(pid, subject), subject, turn);
 					elseif row.verb == "ENTER_FORMATION" then
@@ -35177,9 +35263,10 @@ local function applyOrders(player, pid, turn, rows)
 				CivvisQueue.firstOrder(subject);
 				firstRun[subject] = { expect = nil };
 				if departureWait ~= nil then
-					if departureWait.city ~= nil then
+					if departureWait.strike then
 						CivvisQueue.pending[subject].paced_first = true;
-						emit("queue_city_approach_wait", { turn = turn, unit = subject,
+						if departureWait.partner then CivvisQueue.pending[subject].crossing = departureWait; end
+						emit(departureWait.partner and "queue_escort_approach_wait" or "queue_city_approach_wait", { turn = turn, unit = subject,
 							at = { departureWait.x, departureWait.y }, ahead = departureWait.id });
 					else
 						emit(departureWait.move and "queue_move_departure_wait" or "queue_ranged_departure_wait", {
