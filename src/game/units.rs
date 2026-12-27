@@ -129,6 +129,35 @@ impl Player {
 }
 
 impl Game {
+    /// Run `arrive`, whose units arm none of `pid`'s cities. The game remembers a
+    /// unit's Strength where a city makes it, where a Great Person brings it and
+    /// where it is upgraded (library `a2c6c8`, `a2cc54`), and nowhere else: not
+    /// those a player starts with, nor a prisoner.
+    pub(super) fn arming_no_city<T>(
+        &mut self,
+        pid: usize,
+        arrive: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        let (melee, ranged) = self.start_strengths(pid);
+        let records = [
+            ("strongest_unit_built", melee),
+            ("strongest_ranged_built", ranged),
+        ]
+        .map(|(record, start)| {
+            let counters = &self.players[pid].counters;
+            let known = counters.get(record).copied();
+            (record, known.unwrap_or(start as i64))
+        });
+        let arrived = arrive(self);
+        for (record, strength) in records {
+            let counters = &mut self.players[pid].counters;
+            counters.insert(record.to_string(), strength);
+        }
+        arrived
+    }
+}
+
+impl Game {
     /// Charges a Builder trained by this player would carry today: the
     /// ruleset base plus building, wonder, policy and Dynastic Cycle
     /// bonuses. `spawn_unit` applies exactly this sum, so a production
