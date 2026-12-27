@@ -3554,6 +3554,11 @@ pub const GENES: &[Gene] = &[
     // `advanced/diplo_statue_harbor.rs`.
     Gene { tag: "science-seat-builds-the-statue", field: "science_seat_builds_the_statue", kind: Kind::OptIn, enable: AdvancedAi::enable_science_seat_builds_the_statue, disable: AdvancedAi::disable_science_seat_builds_the_statue },
     // ---- append: a-b ------------------------------------------------
+    // `audience-chamber-lifts-tall-housing`: prefer Audience Chamber (+4 Housing
+    // and +2 Amenities per Governor city) over Ancestral Hall once the core
+    // expansion is settled or crowded; see
+    // `advanced/audience_chamber_lifts_tall_housing.rs`.
+    Gene { tag: "audience-chamber-lifts-tall-housing", field: "audience_chamber_lifts_tall_housing", kind: Kind::OptIn, enable: AdvancedAi::enable_audience_chamber_lifts_tall_housing, disable: AdvancedAi::disable_audience_chamber_lifts_tall_housing },
     // `adaptive-and-diplomat-monuments`: locally-held three-city Monument
     // claim for adaptive (`civvis`) and Diplomatic seats, plus post-Prophet
     // Holy Site discipline for adaptive seats. See
