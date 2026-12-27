@@ -4756,6 +4756,11 @@ pub const GENES: &[Gene] = &[
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "near-home-walk-keeps-out-of-reach", field: "near_home_walk_keeps_out_of_reach", kind: Kind::OptIn, enable: AdvancedAi::enable_near_home_walk_keeps_out_of_reach, disable: AdvancedAi::disable_near_home_walk_keeps_out_of_reach },
     // ---- append: p-r ------------------------------------------------
+    // `policy-eviction-prices-the-board`: extend counterfactual policy pricing
+    // (with player-level income) to standard Gathering Storm boards and sort
+    // replaceable cards by lowest board worth instead of oldest era. See
+    // `advanced/policy_eviction_prices_the_board.rs`.
+    Gene { tag: "policy-eviction-prices-the-board", field: "policy_eviction_prices_the_board", kind: Kind::OptIn, enable: AdvancedAi::enable_policy_eviction_prices_the_board, disable: AdvancedAi::disable_policy_eviction_prices_the_board },
     // `royal-society-feeds-the-launch`: claims the Government Plaza chain
     // through Royal Society for Science-committed seats, reserves Builder
     // `ContributeProject` for Space Race launches and Laser Stations, and

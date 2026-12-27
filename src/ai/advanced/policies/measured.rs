@@ -28,16 +28,19 @@ const FAITH: f64 = 0.4;
 const INFLUENCE: f64 = 1.5;
 
 impl AdvancedAi {
-    /// Measures the cards that `outearns_the_claim` compares.
+    /// Measures the cards that `outearns_the_claim` (and, under
+    /// `policy-eviction-prices-the-board`, `least_missed_first`) compares.
     pub(super) fn measure_the_league_deck(&self, g: &mut Game, now: &Outlook, deck: &mut Deck) {
-        if g.base_ruleset != BaseRuleset::Bbg {
+        if g.base_ruleset != BaseRuleset::Bbg && !self.policy_eviction_prices_the_board {
             return;
         }
         let mut cards: Vec<Name> = g.players[now.pid]
             .policies
             .iter()
             .copied()
-            .filter(|card| !deck.protected.contains(card.as_str()))
+            .filter(|card| {
+                self.policy_eviction_prices_the_board || !deck.protected.contains(card.as_str())
+            })
             .collect();
         if cards.is_empty() {
             return;
@@ -73,8 +76,11 @@ impl AdvancedAi {
                 }
             }
         }
-        // Upkeep counts, or a discount on it would measure as nothing.
-        let player_income = self.base.deck_reads_player_income;
+        // Upkeep counts, or a discount on it would measure as nothing. Under
+        // `policy-eviction-prices-the-board`, player-level income (Merchant
+        // Confederation, Raj) also counts so high-income Envoy cards are seen.
+        let player_income =
+            self.base.deck_reads_player_income || self.policy_eviction_prices_the_board;
         measured_worth(g, now.pid, &worth, true, player_income, cards)
             .into_iter()
             .collect()
@@ -107,6 +113,108 @@ impl AdvancedAi {
         }
         let asking = measured.get(&Name::new(card)).copied();
         *worth > asking.unwrap_or(0.0)
+    }
+
+    /// Guard used by `gives_way`: under `policy-eviction-prices-the-board`,
+    /// exempt non-yield Tourism/Religious/Victory cards so they can always
+    /// claim an unwanted seat; off, delegates unchanged to `outearns_the_claim`.
+    pub(super) fn card_outearns_claim(
+        &self,
+        now: &Outlook,
+        deck: &Deck,
+        card: &str,
+        current: Name,
+    ) -> bool {
+        if self.policy_eviction_prices_the_board && Self::board_eviction_exempt_claim(card) {
+            return false;
+        }
+        Self::outearns_the_claim(now, deck, card, current)
+    }
+
+    /// Re-order `replaceable` by lowest board worth (`deck.measured`, filled on
+    /// demand for any unmeasured candidate) instead of oldest era, preserving
+    /// slot-kind match, zero-yield priority, and core-Science protections.
+    pub(super) fn price_replaceable_for_eviction(
+        &self,
+        g: &mut Game,
+        now: &Outlook,
+        deck: &Deck,
+        card: &'static str,
+        replaceable: &mut [Name],
+    ) {
+        use crate::shared_sort::SharedSort;
+        if !self.policy_eviction_prices_the_board || replaceable.len() < 2 {
+            return;
+        }
+        let missing: Vec<Name> = replaceable
+            .iter()
+            .copied()
+            .filter(|candidate| !deck.measured.contains_key(candidate))
+            .collect();
+        let extra = if missing.is_empty() {
+            BTreeMap::new()
+        } else {
+            self.worth_beside_the_deck(g, now, &missing)
+        };
+        let worth_of = |candidate: &Name| -> f64 {
+            deck.measured
+                .get(candidate)
+                .or_else(|| extra.get(candidate))
+                .copied()
+                .unwrap_or(0.0)
+        };
+        let for_core_science =
+            deck.science_core && matches!(card, "five_year_plan" | "rationalism");
+        PolicyRulesTable::with_rules(&g.rules, |tbl| {
+            let slot = tbl.slot_of(Name::new(card), &g.rules);
+            let outer_key = |current: &Name| {
+                let name = current.as_str();
+                let science = for_core_science.then(|| {
+                    let does_some_good = matches!(
+                        name,
+                        "natural_philosophy"
+                            | "urban_planning"
+                            | "conscription"
+                            | "levee_en_masse"
+                            | "new_deal"
+                            | "liberalism"
+                            | "civil_prestige"
+                            | "retainers"
+                            | "gov_classical_republic"
+                            | "medina_quarter"
+                            | "insulae"
+                    );
+                    let rank = deck.cards.iter().position(|wanted| *wanted == name);
+                    (
+                        does_some_good,
+                        std::cmp::Reverse(rank.unwrap_or(usize::MAX)),
+                    )
+                });
+                (
+                    tbl.slot_of(*current, &g.rules) != slot,
+                    !deck.without_yield.contains(name),
+                    science,
+                )
+            };
+            replaceable.sort_by_shared(|first, second| {
+                outer_key(first)
+                    .cmp(&outer_key(second))
+                    .then_with(|| {
+                        let a = worth_of(first);
+                        let b = worth_of(second);
+                        if (a - b).abs() <= 1e-6 {
+                            std::cmp::Ordering::Equal
+                        } else {
+                            a.total_cmp(&b)
+                        }
+                    })
+                    .then_with(|| {
+                        tbl.era_of(*first, &g.rules)
+                            .cmp(&tbl.era_of(*second, &g.rules))
+                    })
+                    .then_with(|| first.cmp(second))
+            });
+        });
     }
 }
 

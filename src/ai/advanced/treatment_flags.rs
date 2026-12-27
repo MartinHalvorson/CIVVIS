@@ -781,6 +781,11 @@ impl AdvancedAi {
         /// turn; see `advanced/settler_founds_close_to_home.rs`.
         near_home_walk_keeps_out_of_reach => enable_near_home_walk_keeps_out_of_reach, disable_near_home_walk_keeps_out_of_reach;
         // ---- append: p-r --------------------------------------------
+        /// Opt-in gene `policy-eviction-prices-the-board`: price seated and
+        /// incoming policy cards on standard Gathering Storm boards and evict
+        /// the lowest-value replaceable card instead of the oldest era; see
+        /// `advanced/policy_eviction_prices_the_board.rs`.
+        policy_eviction_prices_the_board => enable_policy_eviction_prices_the_board, disable_policy_eviction_prices_the_board;
         /// Opt-in gene `royal-society-feeds-the-launch`; see
         /// `advanced/royal_society_feeds_the_launch.rs`.
         royal_society_feeds_the_launch => enable_royal_society_feeds_the_launch, disable_royal_society_feeds_the_launch;

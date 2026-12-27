@@ -205,7 +205,7 @@ impl AdvancedAi {
 
     /// Whether the card in the seat gives it up to the one that asks.
     fn gives_way(&self, g: &Game, now: &Outlook, deck: &Deck, pass: &Pass, claim: &Claim) -> bool {
-        if Self::outearns_the_claim(now, deck, claim.card, claim.current) {
+        if self.card_outearns_claim(now, deck, claim.card, claim.current) {
             return false;
         }
         Self::rule_of_legacy_and_walls(g, now, deck, pass, claim)
@@ -660,6 +660,9 @@ impl AdvancedAi {
             };
             replaceable.sort_by_shared(|first, second| key(first).cmp(&key(second)));
         });
+        // `policy-eviction-prices-the-board`: break ties among replaceable
+        // cards by lowest board worth rather than oldest era.
+        self.price_replaceable_for_eviction(g, now, deck, card, replaceable);
         if deck.medina.is_some() && card == "medina_quarter" {
             Self::medina_quarter_weakest_first(g, &deck.cards, replaceable);
         }
