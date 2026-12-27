@@ -16,7 +16,9 @@ fn founder_with_unconverted_towns() -> (Game, AdvancedAi, u32, Pos) {
         tile.terrain = crate::name!("grassland");
         tile.feature = None;
         tile.resource = None;
+        tile.hills = false;
     }
+    g.map.clear_rivers();
     for x in [2, 8, 14, 20] {
         g.found_city_for(0, (x, 8), None);
     }

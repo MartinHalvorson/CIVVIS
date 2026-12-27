@@ -472,14 +472,24 @@ impl AdvancedAi {
                 return true;
             }
         }
-        let building = crate::name!("monument");
+        // The Voidsingers raise their Obelisk in its place.
+        let monument = crate::name!("monument");
+        let voidsingers = g.players[pid].secret_society.as_deref() == Some("voidsingers");
+        let building = if voidsingers {
+            crate::name!("old_god_obelisk")
+        } else {
+            monument
+        };
         let price = |cid| {
             let city = &g.cities[&cid];
-            let has_one = city.buildings.iter().any(|owned| owned == "monument");
+            let has_one = city
+                .buildings
+                .iter()
+                .any(|&owned| g.building_is_family(owned, monument));
             if has_one {
                 return None;
             }
-            g.building_purchase_cost(pid, cid, "monument", "gold")
+            g.building_purchase_cost(pid, cid, building.as_str(), "gold")
         };
         for (_, city, price) in offers(g, &Item::Building { building }, &price) {
             let action = Action::BuyBuilding {

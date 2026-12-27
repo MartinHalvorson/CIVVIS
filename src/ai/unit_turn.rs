@@ -3021,10 +3021,11 @@ impl BasicAi {
         let previous = self.patrol_targets.get(&uid).copied();
         if let Some(target) = previous {
             if target != current && self.patrol_tile(g, pid, uid, target) {
-                if let Some(next) = g
-                    .route_step(uid, target, 0)
-                    .filter(|pos| g.can_move(uid, *pos))
-                {
+                let next = g.route_step(uid, target, 0);
+                if next.is_some_and(|next| self.waits_for_tomorrow(g, uid, next)) {
+                    return true;
+                }
+                if let Some(next) = next.filter(|pos| g.can_move(uid, *pos)) {
                     // A dense frontier can offer two adjacent posts, and a
                     // unit that keeps swapping between them is pacing, not
                     // patrolling. `path_move` declines the retread, which
@@ -3062,12 +3063,18 @@ impl BasicAi {
             if target == current || self.retreads_a_loop(uid, target) {
                 continue;
             }
-            let Some(next) = g
-                .route_step_with_unreachable(uid, target, 0, &mut reachable_component)
-                .filter(|pos| g.can_move(uid, *pos))
+            let Some(next) =
+                g.route_step_with_unreachable(uid, target, 0, &mut reachable_component)
             else {
                 continue;
             };
+            if self.waits_for_tomorrow(g, uid, next) {
+                self.patrol_targets.insert(uid, target);
+                return true;
+            }
+            if !g.can_move(uid, next) {
+                continue;
+            }
             if !self.path_move(g, pid, uid, next) {
                 continue;
             }

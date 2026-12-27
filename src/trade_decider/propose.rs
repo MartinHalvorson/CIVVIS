@@ -470,6 +470,11 @@ pub fn propose_where(
 #[derive(Clone, Debug, PartialEq)]
 pub enum EngineOffer {
     GrantPassage(i32),
+    SellGreatWork {
+        name: String,
+        instance: u32,
+        floor: i32,
+    },
     BuyLuxury {
         name: String,
         cash: i32,
@@ -479,19 +484,35 @@ pub enum EngineOffer {
 
 impl EngineOffer {
     fn terms(&self, position: &Position, partner: &StateRival) -> Option<Terms> {
+        let sell = |item, floor: i32| {
+            let annuity = position.annuity(DEAL_TURNS).clamp(1.0, 25.0);
+            Some(Terms {
+                give: vec![item],
+                get: payment(
+                    f64::from(floor),
+                    annuity,
+                    partner.gold.floor() as i64,
+                    partner.gold_per_turn.floor() as i64,
+                )?,
+            })
+        };
         match self {
             Self::GrantPassage(floor) if partner.open_borders_granted == Some(false) => {
-                let annuity = position.annuity(DEAL_TURNS).clamp(1.0, 25.0);
-                Some(Terms {
-                    give: vec![open_borders()],
-                    get: payment(
-                        f64::from(*floor),
-                        annuity,
-                        partner.gold.floor() as i64,
-                        partner.gold_per_turn.floor() as i64,
-                    )?,
-                })
+                sell(open_borders(), *floor)
             }
+            Self::SellGreatWork {
+                name,
+                instance,
+                floor,
+            } => sell(
+                BoardItem {
+                    kind: "GREATWORK".into(),
+                    name: Some(name.clone()),
+                    instance: Some(i64::from(*instance)),
+                    ..BoardItem::default()
+                },
+                *floor,
+            ),
             Self::BuyLuxury {
                 name,
                 cash,

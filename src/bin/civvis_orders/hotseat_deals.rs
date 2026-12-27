@@ -466,7 +466,11 @@ pub(super) fn withheld_deal_orders(
     held
 }
 
-fn peer_offer(board: &DealBoard, order: &super::Order) -> Option<(usize, EngineOffer)> {
+fn peer_offer(
+    state: &civvis::mirror::StateSnapshot,
+    board: &DealBoard,
+    order: &super::Order,
+) -> Option<(usize, EngineOffer)> {
     let peer = usize::try_from(order.subject?).ok()?;
     if board.counterparts.get(&peer)? != "civvis" {
         return None;
@@ -474,6 +478,25 @@ fn peer_offer(board: &DealBoard, order: &super::Order) -> Option<(usize, EngineO
     let (price, cash) = order.pos?;
     let offer = match (order.kind, order.verb.as_deref()?) {
         ("sell", "OPEN_BORDERS") => EngineOffer::GrantPassage(price),
+        ("sell", verb) if verb.starts_with("GREATWORK_") && cash == 0 && price > 0 => {
+            let name = verb.strip_suffix("=1")?;
+            let instance = super::work_sale::instance(state, name)?;
+            // A pending sale or a reply on this board can already have
+            // promised the spare. Wait for a fresh inventory.
+            let incoming = board.incoming.iter().flat_map(|d| &d.terms.give);
+            let outgoing = board.outgoing.iter().flat_map(|d| &d.terms.give);
+            if incoming
+                .chain(outgoing)
+                .any(|item| item.kind == "GREATWORK")
+            {
+                return None;
+            }
+            EngineOffer::SellGreatWork {
+                name: name.into(),
+                instance,
+                floor: price,
+            }
+        }
         ("buy", verb) if verb.starts_with("RESOURCE_") => {
             let (name, gpt) = verb.split_once(";GPT_CAP=")?;
             let per_turn = gpt.parse::<i32>().ok()?;
@@ -513,7 +536,7 @@ pub(super) fn drop_human_seat_asks(
         if !matches!(order.kind, "sell" | "buy") || !human_counterpart(&board, order.subject) {
             return true;
         }
-        if let Some(quote) = peer_offer(&board, order) {
+        if let Some(quote) = peer_offer(state, &board, order) {
             engine_offers.push(quote);
         }
         false
@@ -1304,6 +1327,50 @@ mod tests {
             propose_order(&state, None, &Default::default(), &[]).and_then(|(order, _)| order.verb);
         assert_eq!(proposal(&state), ordinary);
         assert!(!ordinary.is_some_and(|verb| verb.contains("RESOURCE_TEA")));
+    }
+
+    #[test]
+    fn a_peer_buys_the_actual_spare_instance_or_receives_no_quote() {
+        let mut state = ottoman_with_table();
+        state.rivals = vec![civvis::mirror::StateRival {
+            player: 3,
+            gold: 550.0,
+            our_tradeable_resources: Some(Default::default()),
+            ..Default::default()
+        }];
+        state.cities[0].great_works = Some(crate::work_sale::writings());
+        let proposal = |state: &_, seat| {
+            let mut orders = vec![super::super::Order {
+                kind: "sell",
+                subject: Some(seat),
+                verb: Some("GREATWORK_LI_BAI_1=1".to_string()),
+                pos: Some((450, 0)),
+            }];
+            let (dropped, quotes) = drop_human_seat_asks(state, &mut orders);
+            assert_eq!(dropped, 1);
+            assert!(orders.is_empty());
+            if quotes.is_empty() {
+                return None;
+            }
+            propose_order(state, None, &Default::default(), &quotes)
+                .and_then(|(order, _)| order.verb)
+        };
+        assert_eq!(
+            proposal(&state, 3).as_deref(),
+            Some("PROPOSE;give=GREATWORK#17;get=GOLD=450")
+        );
+        assert_eq!(proposal(&state, 0), None);
+        state.cities[0].great_works.as_mut().unwrap()[0].instance = None;
+        assert_eq!(proposal(&state, 3), None);
+        state.cities[0].great_works.as_mut().unwrap()[0].instance = Some(18);
+        assert_eq!(proposal(&state, 3), None);
+        state.cities[0].great_works.as_mut().unwrap()[0].instance = Some(17);
+        state.deals.as_mut().unwrap()["incoming"] = serde_json::json!([{
+            "from":0, "from_kind":"person", "id":6, "pending_turns":0,
+            "give":[{"type":"GREATWORK","instance":17,"name":"GREATWORK_LI_BAI_1"}],
+            "get":[{"type":"GOLD","amount":450,"duration":0}]
+        }]);
+        assert_eq!(proposal(&state, 3), None);
     }
 
     #[test]
