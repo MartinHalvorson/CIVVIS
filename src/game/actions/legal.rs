@@ -200,19 +200,18 @@ impl Game {
         if u.kind == "inquisitor"
             && u.charges > 0
             && u.moves_left > 0.0
-            && self
-                .city_at(u.pos)
-                .is_some_and(|cid| self.cities[&cid].owner == pid)
+            && self.heresy_city(pid, u.pos).is_some()
         {
             acts.push(Action::RemoveHeresy { unit: uid });
         }
-        if self.may_launch_an_inquisition(u) && self.is_an_inquisition_seat(pid, u.pos) {
+        if self.may_launch_an_inquisition(u) && self.stands_on_own_land(u) {
             acts.push(Action::LaunchInquisition { unit: uid });
         }
         if u.kind == "apostle"
             && u.moves_left > 0.0
             && u.religion == p.religion
             && u.charges >= crate::game::religion::APOSTLE_UNSPENT_CHARGES
+            && self.stands_on_own_land(u)
             && self.religion_belief_count(pid) < 4
         {
             let taken = |belief: Name| {
