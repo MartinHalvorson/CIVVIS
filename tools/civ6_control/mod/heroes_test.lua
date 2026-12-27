@@ -34,16 +34,18 @@ local function rows_of(list)
 end
 local heroes, units, projects, commands = {}, {}, {}, {}
 for i, name in ipairs(LIST) do
-    heroes[i] = { name = "HEROCLASS_" .. name, HeroClassType = "HEROCLASS_" .. name, Index = i - 1, Hash = 700 + i,
-        UnitType = "UNIT_HERO_" .. name, CreationProjectType = "PROJECT_CREATE_HERO_" .. name }
-    units[i] = { name = "UNIT_HERO_" .. name, UnitType = "UNIT_HERO_" .. name, Index = 40 + i, Hash = 4000 + i,
+    local class, kind = "HEROCLASS_" .. name, string.format("UNIT_HERO_%s", name)
+    local project = string.format("PROJECT_CREATE_HERO_%s", name)
+    heroes[i] = { name = class, HeroClassType = class, Index = i - 1, Hash = 700 + i,
+        UnitType = kind, CreationProjectType = project }
+    units[i] = { name = kind, UnitType = kind, Index = 40 + i, Hash = 4000 + i,
         Combat = name == "HERCULES" and 36 or name == "HIMIKO" and 0 or 30, RangedCombat = name == "ANANSI" and 30 or 0 }
-    projects[i] = { name = "PROJECT_CREATE_HERO_" .. name, ProjectType = "PROJECT_CREATE_HERO_" .. name,
-        Index = 60 + i, Hash = 6000 + i }
+    projects[i] = { name = project, ProjectType = project, Index = 60 + i, Hash = 6000 + i }
 end
 projects[#projects + 1] = { name = "PROJECT_DISCOVER_NEXT_HERO", ProjectType = "PROJECT_DISCOVER_NEXT_HERO",
     Index = 90, Hash = 6090 }
-projects[#projects + 1] = { name = "PROJECT_SPACE", ProjectType = "PROJECT_SPACE", Index = 91, Hash = 6091 }
+projects[#projects + 1] = { name = "PROJECT_LAUNCH_EARTH_SATELLITE", ProjectType = "PROJECT_LAUNCH_EARTH_SATELLITE",
+    Index = 91, Hash = 6091 }
 for i, name in ipairs({ "UNIT_WARRIOR", "UNIT_KNIGHT", "UNIT_SETTLER", "UNIT_SWORDSMAN" }) do
     units[#units + 1] = { name = name, UnitType = name, Index = i, Hash = 4100 + i,
         Combat = ({ 20, 50, 0, 35 })[i], RangedCombat = 0 }

@@ -23510,9 +23510,8 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		-- while an enemy stands before a city without walls.
 		if not immediateThreat and CivvisK.heroProject(current) ~= nil then
 			CivvisK.heroes.next[cityId] = row2.Hash;
-			civvisBuild[cityId] = resolved;
-			civvisBuild[tostring(cityId) .. ":next"] = nil;
-			civvisBuild[tostring(cityId) .. ":next-plot"] = nil;
+			civvisBuild[cityId], civvisBuild[tostring(cityId) .. ":next"],
+				civvisBuild[tostring(cityId) .. ":next-plot"] = resolved, nil, nil;
 			return true, "after_the_hero";
 		end
 		-- An opening Settler is a commitment, not a provisional queue suggestion.
@@ -28227,7 +28226,7 @@ function CivvisK.heroProject(hash)
 	if GameInfo.HeroClasses == nil or hash == nil or hash == 0 then return nil; end
 	local row = try(function() return GameInfo.Projects[hash]; end);
 	local kind = row ~= nil and tostring(row.ProjectType) or "";
-	if string.find(kind, "PROJECT_CREATE_HERO_", 1, true)
+	if string.find(kind, "^PROJECT_CREATE_HERO_")
 			or kind == "PROJECT_DISCOVER_NEXT_HERO" then return kind; end
 	return nil;
 end
