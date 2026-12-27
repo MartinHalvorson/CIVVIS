@@ -219,7 +219,7 @@ impl AdvancedAi {
                 .plan
                 .as_ref()
                 .is_some_and(|plan| Self::upkeep_city_threatened(g, cid, plan))
-                || self.city_under_fire_for_the_hold(g, pid, cid))
+                || self.city_under_active_attack(g, pid, cid))
         {
             return true;
         }
@@ -236,6 +236,29 @@ impl AdvancedAi {
             spec.resource_cost.max(0.0) * units
         };
         self.guns_keep_the_oil_allows(g, pid, unit, cost, spec.resource_maintenance.max(0.0))
+    }
+
+    /// Whether `cid` is genuinely under attack right now: city HP damaged,
+    /// standing walls damaged (ignoring uninitialized 0-HP Urban Defenses
+    /// after Steel is inserted into a fixture), or a visible at-war land enemy
+    /// within [`super::defence_holds::DEFENCE_HOLD_TILES`].
+    pub(super) fn city_under_active_attack(&self, g: &Game, pid: usize, cid: u32) -> bool {
+        let Some(city) = g.cities.get(&cid) else {
+            return false;
+        };
+        if city.hp < CITY_MAX_HP || (city.wall_hp > 0 && city.wall_hp < g.city_max_wall_hp(city)) {
+            return true;
+        }
+        g.units.values().any(|unit| {
+            let spec = &g.rules.units[unit.kind];
+            unit.owner != pid
+                && unit.hp > 0
+                && spec.class == "military"
+                && matches!(spec.domain.as_deref(), None | Some("land"))
+                && g.is_at_war(pid, unit.owner)
+                && g.wdist(unit.pos, city.pos) <= super::defence_holds::DEFENCE_HOLD_TILES
+                && self.battlefront_unit_visible(g, pid, unit.id)
+        })
     }
 
     /// When an under-fire city picks a fuel-burning defender (such as Infantry

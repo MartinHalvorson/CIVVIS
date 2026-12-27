@@ -481,6 +481,7 @@ fn domination_monument_skips_pillaged_repair_and_keeps_frozen_parity() {
                 .is_some_and(|tile| !game.rules.is_water(tile) && tile.owner_city == Some(cid))
         })
         .expect("fixture: owned land tile beside city");
+    game.players[0].techs.insert(crate::name!("writing"));
     game.cities
         .get_mut(&cid)
         .unwrap()
