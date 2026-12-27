@@ -2288,6 +2288,8 @@ impl AdvancedAi {
             ),
             None => self.napoleon_site_credit(g, pid, pos),
         };
+        // `settlers-price-new-luxuries-and-plains-hills`: zero with the gene off.
+        value += self.settler_new_resource_and_center_credit(g, pid, pos);
         match scan {
             Some((threats, _)) if !threats.is_menelik => value,
             _ => value + Self::menelik_hill_site_credit(g, pid, pos),

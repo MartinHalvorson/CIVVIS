@@ -8986,6 +8986,11 @@ pub struct AdvancedAi {
     /// starts on the Settler's first turn. See
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     settler_turns_home_at_once: bool,
+    /// `settlers-price-new-luxuries-and-plains-hills`: credit settle sites for
+    /// 2P/3F cleared City Center floors, distinct first-copy Luxuries (+4
+    /// Amenities), and missing era-relevant Strategic deposits. See
+    /// `advanced/settlers_price_new_luxuries_and_plains_hills.rs`. Opt-in.
+    settlers_price_new_luxuries_and_plains_hills: bool,
     // ---- append: t-z ------------------------------------------------
     /// A Builder prices a unique improvement at what its plot will pay
     /// (`Game::unique_improvement_clauses`). On in every current controller and
@@ -11000,6 +11005,9 @@ mod settler_walk_deadline;
 /// bar its fast foundings and threat detours are judged by. See
 /// `advanced/settler_walk_standard.rs`.
 mod settler_walk_standard;
+/// `settlers-price-new-luxuries-and-plains-hills`: see
+/// `advanced/settlers_price_new_luxuries_and_plains_hills.rs`.
+mod settlers_price_new_luxuries_and_plains_hills;
 /// A barbarian ring on a city's doorstep is answered before anything else
 /// is built, and a Settler's guard cuts down the raider pinning it. Two
 /// genes; see `advanced/siege_response.rs`.
@@ -11911,6 +11919,7 @@ impl AdvancedAi {
             science_campus_and_library_pass_the_claims: false,
             science_gold_buys_the_library: false,
             stalled_expansion_hands_over_the_lane: false,
+            settlers_price_new_luxuries_and_plains_hills: false,
             // ---- append: t-z ----------------------------------------
             trader_braves_the_far_raid: false,
             wounded_ship_sails_on: false,

@@ -1168,6 +1168,11 @@ impl AdvancedAi {
         /// home starts on the Settler's first turn; see
         /// `advanced/settler_founds_close_to_home.rs`.
         settler_turns_home_at_once => enable_settler_turns_home_at_once, disable_settler_turns_home_at_once;
+        /// Opt-in gene `settlers-price-new-luxuries-and-plains-hills`: credit
+        /// settle sites for 2P/3F cleared City Center floors, first-copy
+        /// Luxuries, and missing Strategic deposits; see
+        /// `advanced/settlers_price_new_luxuries_and_plains_hills.rs`.
+        settlers_price_new_luxuries_and_plains_hills => enable_settlers_price_new_luxuries_and_plains_hills, disable_settlers_price_new_luxuries_and_plains_hills;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.
