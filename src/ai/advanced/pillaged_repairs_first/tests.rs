@@ -420,7 +420,10 @@ fn damaged_city_under_fire_keeps_its_defender_over_non_center_repair() {
 #[test]
 fn pillaged_repair_holds_through_advanced_production_on_safe_city() {
     let (mut game, capital, site) = pillaged_capital();
-    let rep = repair(site);
+    let rep = Item::Repair {
+        repair: crate::name!("district"),
+        pos: site,
+    };
     let mut ai = seat(true);
     ai.victory_planning = true;
     ai.claim_pillaged_repairs(&mut game, 0);

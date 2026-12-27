@@ -214,6 +214,11 @@ impl AdvancedAi {
                         <= g.city_yields(cid).production
                 } else if city_under_fire && defending {
                     true
+                } else if self.plays_planning_rules()
+                    && matches!(item, Item::District { district, .. } if *district == "spaceport")
+                    && self.every_pad_holds_city(g, pid, cid)
+                {
+                    true
                 } else {
                     !Self::culture_theater_may_defer(g, pid, cid, item, at_major_war)
                 };
