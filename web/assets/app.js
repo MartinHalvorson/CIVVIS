@@ -2804,7 +2804,7 @@ function playerHudCityWonderCount(city) {
 
 function playerHudCityProduction(city) {
   const current = (city.queue || [])[0];
-  return current ? titleCase(itemName(current)) : null;
+  return current ? itemPlainName(current) : null;
 }
 
 // A city's reading of a standings fact, for the sort — null where a city has
@@ -8845,11 +8845,11 @@ function eventMatchesFilters(event) {
 // text names them, but a name is not a handle, and two civilizations share one
 // line whenever a city changes hands.
 function addEvent(icon, text, turn, st, important = false, value = 2, tone = "",
-                  category = "General", subjects = []) {
+                  category = "General", subjects = [], pos = null) {
   const viewKey = eventViewKey(st);
   const events = eventLogs.get(viewKey) || [];
   events.unshift({ id: nextEventId++, icon, text, turn, important, value, tone,
-                   category, subjects: subjects.filter(id => id !== null && id !== undefined),
+                   category, subjects: subjects.filter(id => id !== null && id !== undefined), pos,
                    at: performance.now() });
   // The panel is as tall as the deck allows now, so the log keeps enough
   // history to fill a large screen. When it overflows, retire the least
@@ -8927,7 +8927,7 @@ function chronicleServer(next) {
     addEvent(SERVER_EVENT_ICONS[event.category] || "✦", text, event.turn,
       next, important, SERVER_EVENT_VALUES[event.category] ?? 2,
       event.category === "Nuclear" ? "nuclear" : "",
-      event.category, [event.player ?? eventViewPlayer(next), ...about]);
+      event.category, [event.player ?? eventViewPlayer(next), ...about], event.pos || null);
   }
   if (seenServerEvents.size > 1200) {
     seenServerEventsPrev = seenServerEvents;
@@ -29542,7 +29542,9 @@ function civDossier(p, rank, relation) {
         : `<div class="dossier-note"><span class="dossier-empty">No coordinated forces in the field</span></div>`) +
       row("Settlement goal", `${p.cities} of ${plan.desired_cities}`, "Cities held against the cities this plan wants") +
       row("Reassessed", planAge === 0 ? "This turn" : `Turn ${plan.assessed_turn} · ${planAge} ago`)
-    : `<div class="dossier-empty">No published plan. The hierarchical AI reports one from its first turn of a spectated game.</div>`);
+    : `<div class="dossier-empty">${isPerson ? "You decide what this civilization is after."
+      : SPEC ? "No plan yet. A Civ AI reports one from its first turn."
+      : "A rival's plan is hidden while you play. Watch the game to see it."}</div>`);
 
   // --- the victory tracker, at the width the topbar cannot spare
   const tracks = VICTORY_TRACKS
@@ -29562,21 +29564,25 @@ function civDossier(p, rank, relation) {
     : p.open_borders_to_me ? "They granted"
     : p.my_open_borders_to_them ? `${whom === "you" ? "You" : whom} granted`
     : "Closed";
-  const opinion = +p.opinion_of_me || 0;
+  // The figure of the Diplomacy screen. The agenda's part alone stood here under
+  // the same name: -3 of somebody at war, and -100 there.
+  const agendaOpinion = +p.opinion_of_me || 0, opinion = +(p.relationship_opinion_of_me ?? agendaOpinion) || 0;
   const diplomacy =
     row("Government", p.government ? titleCase(p.government) : "None yet") +
     row("Standing", relation) +
     row("Agenda", p.agenda ? p.agenda.name : "Unrevealed", p.agenda ? p.agenda.description : "") +
     (!toward ? "" :
       row(`Opinion of ${whom}`, `${opinion > 0 ? "+" : ""}${exactStat(opinion)}`,
-        `From +15 they approve of ${whom}, from -15 they disapprove`) +
+        `From -100 to +100, all told: war or friendship, Grievances, an embassy, and ${agendaOpinion > 0 ? "+" : ""}${exactStat(agendaOpinion)} from their agenda. ` +
+        `From +15 on that agenda they approve of ${whom}, from -15 they disapprove`) +
       row("Grievances", `${exactStat(p.my_grievances)} ↔ ${exactStat(p.grievances_against_me)}`,
         `Grievances ${whom} ${whom === "you" ? "hold" : "holds"} against them ↔ grievances they hold against ${whom}`) +
       row("Open borders", borders)) +
     (wars.length
       ? `<div class="dossier-note">${wars.slice(0, 3).map(war =>
-          `<span class="force-chip engage" title="${war.aggressor ? "Declared war on" : "Was attacked by"} ${civName(war.enemy)} ${war.turns} turns ago · ` +
-          `${war.units} units and ${war.cities} cities lost">⚔ ${civName(war.enemy)} · ${war.turns}t</span>`).join("")}</div>`
+          `<span class="force-chip engage" title="${war.aggressor ? "Declared war on" : "Was attacked by"} ${civName(war.enemy)} ${war.turns} turn${war.turns === 1 ? "" : "s"} ago · ` +
+          `lost ${war.units} unit${war.units === 1 ? "" : "s"} and ${war.cities} cit${war.cities === 1 ? "y" : "ies"}">⚔ ${civName(war.enemy)} · ${war.turns} turn${war.turns === 1 ? "" : "s"}</span>`).join("")}` +
+          `${wars.length > 3 ? ` <span class="dossier-empty">+${wars.length - 3} more</span>` : ""}</div>`
       : `<div class="dossier-note"><span class="dossier-empty">At peace with the world</span></div>`);
 
   // --- the empire behind the ribbon's four-glyph columns
@@ -30416,6 +30422,7 @@ function leaderRibbonMarkup() {
       !player.is_barbarian && !player.is_free_city && (player.id === 0 || player.met));
     // Before anyone is met there is nobody to show, and a ribbon of one is
     // only the player looking at themselves.
+    const civs = leaders.map(player => player.civ);
     if (leaders.length > 1) html = leaders.map(player => {
       const mine = player.id === 0;
       const stance = mine ? {tone: "", mark: "", word: "you"} : ribbonStance(player);
@@ -30433,7 +30440,7 @@ function leaderRibbonMarkup() {
         `<svg class="ribbon-bust" viewBox="0 0 36 36" aria-hidden="true">` +
         `<circle cx="18" cy="13.2" r="6.4"/>` +
         `<path d="M4.5 36c0-9.4 6-14 13.5-14s13.5 4.6 13.5 14z"/></svg>` +
-        `<span class="ribbon-crest">${escapeAttr(fdMonogram(player.civ))}</span>` +
+        `<span class="ribbon-crest">${escapeAttr(ribbonTag(player.civ, civs))}</span>` +
         (stance.mark ? `<span class="ribbon-mark">${stance.mark}</span>` : "") + `</button>`;
     }).join("");
   }
@@ -30605,7 +30612,8 @@ function empireGovernment() {
       title: titleCase(frame.policy), kind: `${titleCase(frame.kind)} slot`,
       cls: `filled empire-slot-${frame.kind}`,
       note: (spec.note || "") + (ledger
-        ? `<div class="policy-worth">${worth ? `Worth now ${worth}` : `<span class="pw none">No effect right now</span>`}</div>` : ""),
+        ? `<div class="policy-worth" title="What this card adds to your empire right now. ` +
+          `Citizens may change jobs with it, so one yield can go down while others go up.">${worth ? `Worth now ${worth}` : `<span class="pw none">No effect right now</span>`}</div>` : ""),
       actions: drop ? [empireAct(drop, priced("✕ Remove"))] : [],
     });
   });
@@ -30741,13 +30749,18 @@ function empireGreatPeople() {
         .concat(offers),
     });
   });
+  // A General or an Admiral is a unit until retired; the others act at once.
+  const serving = new Set(state.units.filter(unit => unit.owner === 0 && unit.person).map(unit => unit.person));
   const earned = (me.great_people || []).map(person => empireCard({
-    title: (specs[person] || {}).name || titleCase(person), kind: "In your service",
-    cls: "filled", note: greatPersonWords(person).map(escapeAttr).join("<br>"),
+    title: (specs[person] || {}).name || titleCase(person),
+    kind: `Great ${titleCase((specs[person] || {}).kind || "person")} · ${serving.has(person) ? "on the map" : "retired"}`,
+    cls: "filled", note: greatPersonWords(person)
+      .filter(line => serving.has(person) || !line.startsWith("Retires ")).map(escapeAttr).join("<br>"),
   }));
   return empireGroup("Recruitment", "points accrue from districts and buildings",
     empireGrid(cards, "No Great Person points yet.")) +
-    empireGroup("Your Great People", `${earned.length} recruited`, empireGrid(earned, "None yet."));
+    empireGroup("Your Great People", `${earned.length} recruited · Generals and Admirals serve on the map, the others act at once`,
+      empireGrid(earned, "None yet."));
 }
 
 // What a Governor (`amani`) or a promotion (`amani/emissary`) does, in the
@@ -30824,7 +30837,7 @@ function empireCityStates() {
     .map(player => {
       const mine = envoys.get(player.id) || player.my_envoys || 0;
       const suzerain = player.suzerain === null || player.suzerain === undefined
-        ? "No suzerain" : player.suzerain === 0 ? "You are suzerain"
+        ? "No Suzerain" : player.suzerain === 0 ? "You are its Suzerain"
         : `Suzerain: ${(state.players[player.suzerain] || {}).civ || "another"}`;
       const actions = [];
       if (envoyOffers.has(player.id)) actions.push(empireAct(envoyOffers.get(player.id), "◈ Send envoy", "primary"));
@@ -30901,14 +30914,15 @@ function empireSpies() {
   const missions = legalFor("spy_mission");
   const promote = legalFor("promote_spy");
   const cards = mine.map(spy => {
-    const posted = spy.city === null || spy.city === undefined ? "unposted" : cityName(spy.city);
+    const there = state.cities.find(city => city.id === spy.city), whose = there && there.owner !== 0 && state.players[there.owner];
+    const posted = spy.city === null || spy.city === undefined ? "unposted"
+      : cityName(spy.city) + (whose && !whose.is_minor ? ` (${whose.civ})` : "");
     const busy = spy.mission
       ? `Running ${titleCase(spy.mission.kind)} in ${cityName(spy.mission.city)} until turn ${spy.mission.ends}.`
       : spy.captured_by !== null && spy.captured_by !== undefined
         ? `Captured by ${(state.players[spy.captured_by] || {}).civ || "a rival"}.`
         : spy.ready_turn > state.turn ? `In transit until turn ${spy.ready_turn}.` : "Idle.";
-    const actions = assign.filter(a => a.spy === spy.id)
-      .map(a => empireAct(a, `Post to ${cityName(a.city)}`))
+    const actions = spyPosts(assign.filter(a => a.spy === spy.id))
       .concat(missions.filter(a => a.spy === spy.id)
         .map(spyMissionRow))
       .concat(promote.filter(a => a.spy === spy.id)
@@ -30918,11 +30932,12 @@ function empireSpies() {
       kind: `${spyRank(spy)}${(spy.promotions || []).length
         ? " · " + spy.promotions.map(titleCase).join(", ") : ""}`,
       cls: spy.mission ? "filled" : "",
-      note: `Posted in ${posted}. ${busy}`,
+      note: `${posted === "unposted" ? "Not posted anywhere" : `Posted in ${posted}`}. ${busy}`,
       actions,
     });
   });
-  return empireGroup("Agents", `${mine.length} in the field`,
+  const held = mine.filter(spy => spy.captured_by !== null && spy.captured_by !== undefined).length;
+  return empireGroup("Agents", `${mine.length} Sp${mine.length === 1 ? "y" : "ies"}${held ? ` · ${held} captured` : ""}`,
     empireGrid(cards, "You have no Spies. You can train them once you have the Diplomatic Service civic."));
 }
 
@@ -30942,10 +30957,19 @@ function empireGreatWorks() {
   const tourism = Math.round(Number(player.tourism_per_turn) || 0);
   const collection = kinds.map(([kind, count]) => {
     const own = pieces.filter(piece => piece.kind === kind);
-    const lines = own.slice(0, 6).map(piece =>
-      `${escapeAttr(((RULES.great_people || {})[piece.creator] || {}).name || titleCase(piece.creator || "unknown"))} · ` +
-      `${titleCase(ERA_NAMES[piece.era] || "ancient")} era`);
-    if (own.length > 6) lines.push(`+${own.length - 6} more`);
+    // A maker is a name already ("Miguel de Cervantes"), which `titleCase` spoils;
+    // works alike share a line.
+    const alike = new Map();
+    for (const piece of own) {
+      const maker = piece.creator || "unknown";
+      const line = `${escapeAttr(((RULES.great_people || {})[maker] || {}).name || (/^[a-z0-9_]+$/.test(maker) ? titleCase(maker) : maker))} · ` +
+        `${titleCase(ERA_NAMES[piece.era] || "ancient")} era` +
+        `${piece.object ? ` · ${escapeAttr(titleCase(piece.object))}` : ""}`;
+      alike.set(line, (alike.get(line) || 0) + 1);
+    }
+    const lines = [...alike].slice(0, 6).map(([line, works]) => works > 1 ? `${line} · ${works} works` : line);
+    const rest = [...alike.values()].slice(6).reduce((sum, works) => sum + works, 0);
+    if (rest) lines.push(`+${rest} more`);
     return empireCard({title: `${tradeItemIcon(kind)} ${escapeAttr(titleCase(kind))}`,
       kind: `${count} held`, note: lines.join("<br>")});
   });
@@ -30989,7 +31013,8 @@ function empireClimate() {
   const fuel = Math.round(Number(me.power_fuel_consumed) || 0);
   const overview = [
     empireCard({title: `Phase ${phase}`, kind: "Climate change",
-      note: `${points} climate point${points === 1 ? "" : "s"} so far; more of them bring the next phase · disaster intensity ${intensity}`}),
+      note: `${points} climate point${points === 1 ? "" : "s"} so far; ${phase >= 7 ? "this is the last phase"
+        : points >= phase + 2 ? "the next phase comes next turn" : `the next phase comes at ${phase + 2}`} · disaster intensity ${intensity}`}),
     empireCard({title: `${compactStat(world)} CO₂`, kind: "Lifetime emissions, every civilization",
       note: `${compactStat(mine)} of it yours (${share}%) · ${fuel} fuel burned for power`}),
   ];
@@ -31025,15 +31050,20 @@ function empireHistory() {
     byTurn.get(event.turn).push(event);
   }
   const cards = [...byTurn.entries()].slice(0, 60).map(([turn, list]) => {
-    const placed = list.find(event => Array.isArray(event.pos));
+    // One event needs no more than "Go there"; of several, each names its city or
+    // says what happened.
+    const own = String((state.players[eventViewPlayer(state) ?? 0] || {}).civ);
+    const placed = list.filter(event => Array.isArray(event.pos));
+    const whither = event => list.length === 1 ? "Go there"
+      : `⌖ ${escapeAttr((state.cities.find(city => key(city.pos) === key(event.pos)) || {}).name ||
+        (event.text.startsWith(own) ? event.text.slice(own.length).replace(/^:? /, "") : event.text))}`;
     return empireCard({title: `Turn ${turn}`,
       kind: list.length === 1 ? escapeAttr(({CityState: "City-states"})[list[0].category] || list[0].category || "Moment")
         : `${list.length} events`,
       note: list.map(event =>
         `${event.icon || NOTICE_ICONS[event.category] || "◆"} ${escapeAttr(event.text)}`).join("<br>"),
-      actions: placed
-        ? [`<button onclick='centerOn([${placed.pos.join(",")}]);draw();closeEmpire()'>Go there</button>`]
-        : []});
+      actions: placed.map(event => `<button title="Show the place on the map" ` +
+        `onclick='centerOn([${event.pos.join(",")}]);draw();closeEmpire()'>${whither(event)}</button>`)});
   });
   const score = Math.round(Number(me.era_score) || 0);
   return empireGroup("Timeline",
@@ -31158,7 +31188,9 @@ function dealWords(action, theirs = false) {
     if (amount > 0) parts.push(`${ours ? "you pay them" : "they pay you"} ${Math.round(amount)} Gold${per}`);
   };
   if (action.peace) parts.push("peace");
-  if (action.friendship) parts.push("a declaration of friendship");
+  // An alliance between friends renews the friendship; it is not one more offer.
+  const other = state.players[theirs ? action.from : action.player] || {};
+  if (action.friendship && !(action.alliance && other.friend)) parts.push("a declaration of friendship");
   if (action.alliance) parts.push(`${boostArticle(action.alliance)} ${titleCase(action.alliance)} alliance`);
   if (action.joint_war_target !== undefined && action.joint_war_target !== null) {
     const target = state.players[action.joint_war_target] || {};
@@ -31331,11 +31363,10 @@ function drawDiplomacy() {
     });
 
   // Barbarians are permanently at war with everyone and are not a power.
-  const atWarCount = state.players.filter(player =>
-    player.at_war_with_me && player.alive && !player.is_barbarian).length;
-  document.getElementById("diplomacy-subtitle").textContent = atWarCount
-    ? `At war with ${atWarCount} ${atWarCount === 1 ? "power" : "powers"}`
-    : "At peace with the world";
+  const enemies = state.players.filter(player =>
+    player.at_war_with_me && player.alive && !player.is_barbarian);
+  document.getElementById("diplomacy-subtitle").textContent = enemies.length
+    ? `At war with ${enemiesInWords(enemies)}` : "At peace with the world";
   document.getElementById("diplomacy-body").innerHTML = inbox +
     (cards.length ? `<div class="diplo-grid">${cards.join("")}</div>`
       : `<div class="empty-state">You have met no other civilization yet.</div>`);
@@ -31668,16 +31699,16 @@ function itemNote(item, takes = 0) {
   if (item.unit) {
     const spec = RULES.units[item.unit];
     if (!spec) return "";
-    const parts = [];
-    if (spec.strength) parts.push(`${Math.round(spec.strength)} strength`);
-    if (spec.ranged_strength) parts.push(`${Math.round(spec.ranged_strength)} ranged`);
-    if (spec.bombard_strength) parts.push(`${Math.round(spec.bombard_strength)} bombard`);
+    const parts = [], more = item.formation ? formationStrength(item.unit, item.formation) : 0;
+    if (spec.strength) parts.push(`${Math.round(spec.strength + more)} strength`);
+    if (spec.ranged_strength) parts.push(`${Math.round(spec.ranged_strength + more)} ranged`);
+    if (spec.bombard_strength) parts.push(`${Math.round(spec.bombard_strength + more)} bombard`);
     if (spec.moves) parts.push(`${Math.round(spec.moves)} movement`);
     if (spec.charges) parts.push(`${spec.charges} charges`);
     // What it takes to train, as this city is asked for it, and to keep.
     const resource = titleCase(spec.requires_resource || "");
     if (resource) parts.push(`needs ${takes ? `${Math.round(takes)} ` : ""}${resource}`);
-    if (spec.maintenance) parts.push(`${Math.round(spec.maintenance)} Gold upkeep`);
+    if (spec.maintenance) parts.push(`${Math.round(item.formation ? formationUpkeep(spec.maintenance, item.formation) : spec.maintenance)} Gold upkeep`);
     if (spec.resource_maintenance) parts.push(`burns ${spec.resource_maintenance} ${resource} a turn`);
     return parts.join(" · ");
   }
@@ -31695,7 +31726,7 @@ function itemNote(item, takes = 0) {
   const parts = yieldWords(spec.yields).concat(yieldWords(spec.citizen_yields).map(word =>
     `${word} per specialist`));
   if (spec.housing) parts.push(`+${Math.round(spec.housing)} Housing`);
-  if (spec.amenity) parts.push(`+${Math.round(spec.amenity)} Amenities`);
+  if (spec.amenity) parts.push(`+${Math.round(spec.amenity)} ${Math.round(spec.amenity) === 1 ? "Amenity" : "Amenities"}`);
   // Great Work slots are a map of what each slot takes, not a count.
   for (const [kind, count] of Object.entries(spec.great_work_slots || {})) {
     if (count) parts.push(`${count} ${kind === "any" ? "Great Work" : titleCase(kind)} slot` +
@@ -32230,7 +32261,9 @@ let cityPlotsOpen = false;
 // Settler has no strength to print and a Builder has charges instead.
 function unitPlaque(u, {linked, escortName}) {
   const spec = (RULES && RULES.units && RULES.units[u.type]) || {};
-  const strength = Number(spec.strength) || 0, ranged = Number(spec.ranged_strength) || 0;
+  const more = u.formation ? formationStrength(u.type, u.formation, u.owner) : 0;
+  const [strength, ranged, bombard] = [spec.strength, spec.ranged_strength, spec.bombard_strength]
+    .map(own => Number(own) > 0 ? Number(own) + more : 0);
   const moves = Math.max(u.max_moves || Number(spec.moves) || 0, u.moves_left);
   const chip = (icon, value, title) =>
     `<span class="ubar-stat" title="${escapeAttr(title)}">${icon}<b>${value}</b></span>`;
@@ -32256,6 +32289,8 @@ function unitPlaque(u, {linked, escortName}) {
       health +
       (strength ? chip("⚔", Math.round(strength), `Combat strength ${Math.round(strength)}`) : "") +
       (ranged ? chip("➹", Math.round(ranged), `Ranged strength ${Math.round(ranged)}` +
+        (spec.range ? `, range ${spec.range}` : "")) : "") +
+      (bombard ? chip("➹", Math.round(bombard), `Bombard strength ${Math.round(bombard)}` +
         (spec.range ? `, range ${spec.range}` : "")) : "") +
       chip("➤", `${Math.round(u.moves_left * 10) / 10}${moves ? `/${Math.round(moves)}` : ""}`,
         `Movement left this turn${moves ? ` of ${Math.round(moves)}` : ""}`) +
@@ -32448,9 +32483,14 @@ function itemName(it) {
   }
   return (it.unit || it.building || it.project || (it.wonder ? it.wonder + " @" + it.pos : it.district + " @" + it.pos)).replaceAll("_", " ");
 }
-// A name with no tile in it, for when the tile is the thing being chosen.
+// A name with no tile in it, for when the tile is the thing being chosen. The id
+// goes to `titleCase` as it is: in words it is in no list of names, and the
+// AT Crew was an "At Crew".
 function itemPlainName(it) {
-  return titleCase(it.wonder || it.district || itemName(it));
+  if (it.repair) return `Repair ${repairedThing(it)}`;
+  if (it.product) return titleCase(itemName(it));
+  if (it.unit && it.formation) return `${titleCase(it.unit)} ${formationName(it.unit, it.formation)}`;
+  return titleCase(it.wonder || it.district || it.unit || it.building || it.project);
 }
 function prodGlyph(it) {
   if (it.repair) return "🛠";

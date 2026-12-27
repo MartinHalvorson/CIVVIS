@@ -21,7 +21,7 @@ impl Game {
         };
         let district = family
             .and_then(|family| self.city_active_district_family_position(city, family))
-            .filter(|pos| !self.fallout_at(*pos));
+            .filter(|pos| !self.fallout_at(*pos) && !self.enemy_holds(city.owner, *pos));
         let center = if self.fallout_at(city.pos) {
             kind == crate::name!("builder")
         } else {

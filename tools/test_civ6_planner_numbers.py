@@ -114,7 +114,11 @@ class Numbers(unittest.TestCase):
                  # Complement either half, or both. Equal upper words can
                  # have completely different partners in the low half.
                  0xFFFFFFFFFFFFFFFF, 0xFFFFFFFF12345678, 0x12345678FFFFFFFF,
-                 0x12345678ABCDEF00, 0x1234567800000000]
+                 0x12345678ABCDEF00, 0x1234567800000000,
+                 # Carry across each byte of the paired sums, including
+                 # an upper sum with two full words near the limit.
+                 0xFE00FF01, 0xFFFF00FF, 0xFFEA7BFF, 0xFFFFDF81,
+                 0xFFFFFFFEFFFFDF81, 0xAABBCCDDFFEA7BFF]
         module = bench.Builder()
         second = bench.i32(bench.REQUEST) + bench.access(0x29, 3, 16) + put(4)
         asked = []
