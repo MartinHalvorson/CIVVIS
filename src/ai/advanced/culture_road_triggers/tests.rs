@@ -162,10 +162,25 @@ fn claim_culture_road_triggers_skips_near_done_head_and_routes_to_second_city() 
     };
     crate::game::install_test_district(&mut g, second, "commercial_hub");
     g.cities.get_mut(&second).unwrap().queue.clear();
-    std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+    // Fix exact city productions (20 in cap, 12 in second) so cap is strictly
+    // faster than second for Market, while a Granary with 30 production left
+    // takes 1.5 turns (> 1 turn so frozen chairs defer it, <= 2 turns so
+    // `near_done_head_holds` protects it on planning seats).
+    std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).clear();
+    let cap_base = g.city_yields(cap).production;
+    let second_base = g.city_yields(second).production;
+    let adj = std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments);
+    adj.insert(
+        cap,
+        crate::rules::Yields {
+            production: 20.0 - cap_base,
+            ..Default::default()
+        },
+    );
+    adj.insert(
         second,
         crate::rules::Yields {
-            production: 15.0,
+            production: 12.0 - second_base,
             ..Default::default()
         },
     );
@@ -177,13 +192,14 @@ fn claim_culture_road_triggers_skips_near_done_head_and_routes_to_second_city() 
         .unwrap()
         .buildings
         .retain(|b| *b != "granary");
-    // 1.5 turns remaining against cap's 20+ production: > 1 turn (so
-    // `culture_theater_may_defer` defers it on frozen chairs), <= 2 turns (so
-    // `near_done_head_holds` protects it on planning seats).
     let prod = g.city_yields(cap).production;
+    let granary_cost = g.item_cost_for_city(0, cap, &granary);
     g.cities.get_mut(&cap).unwrap().queue = vec![granary.clone()];
-    g.cities.get_mut(&cap).unwrap().production =
-        (g.item_cost_for_city(0, cap, &granary) - prod * 1.5).max(1.0);
+    g.cities.get_mut(&cap).unwrap().production = (granary_cost - prod * 1.5).max(1.0);
+    assert!(
+        AdvancedAi::culture_theater_may_defer(&g, 0, cap, &granary, false),
+        "fixture: frozen chair must consider 1.5-turn Granary deferrable"
+    );
 
     let mut planning_board = g.clone();
     let plan = ai.assess(&planning_board, 0);
