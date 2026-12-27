@@ -147,7 +147,8 @@ impl AdvancedAi {
     ) -> Option<(Item, f64, f64)> {
         let max_turns = g.standard_duration(MIDGAME_DETERRENCE_MAX_STANDARD_TURNS) as f64;
         let gpt = g.players[pid].gold_per_turn;
-        let mut best: Option<(u8, i64, std::cmp::Reverse<i64>, Item, f64, f64)> = None;
+        type UnitKey = (u8, i64, std::cmp::Reverse<i64>);
+        let mut best: Option<(UnitKey, Item, f64, f64)> = None;
         for (uname, spec) in &g.rules.units {
             if !Self::deterrence_land_unit(g, uname) {
                 continue;
@@ -182,11 +183,11 @@ impl AdvancedAi {
                 (strength * 10.0).round() as i64,
                 std::cmp::Reverse((turns * 10.0).round() as i64),
             );
-            if best.as_ref().is_none_or(|cur| key > (cur.0, cur.1, cur.2)) {
-                best = Some((key.0, key.1, key.2, item, turns, strength));
+            if best.as_ref().is_none_or(|cur| key > cur.0) {
+                best = Some((key, item, turns, strength));
             }
         }
-        best.map(|(_, _, _, item, turns, strength)| (item, turns, strength))
+        best.map(|(_, item, turns, strength)| (item, turns, strength))
     }
 
     /// Claim at most one midgame peacetime deterrent land defender per turn
@@ -233,14 +234,8 @@ impl AdvancedAi {
         }
         let want_ranged = total_land == 0 || ranged_land * 100 < total_land * 45;
 
-        let mut best: Option<(
-            std::cmp::Reverse<i64>,
-            i64,
-            std::cmp::Reverse<u32>,
-            u32,
-            Item,
-            f64,
-        )> = None;
+        type ClaimKey = (std::cmp::Reverse<i64>, i64, std::cmp::Reverse<u32>);
+        let mut best: Option<(ClaimKey, u32, Item, f64)> = None;
         for cid in g.player_city_ids(pid) {
             let city = &g.cities[&cid];
             if plan.threatened_city == Some(cid)
@@ -265,11 +260,11 @@ impl AdvancedAi {
                 (strength * 10.0).round() as i64,
                 std::cmp::Reverse(cid),
             );
-            if best.as_ref().is_none_or(|cur| key > (cur.0, cur.1, cur.2)) {
-                best = Some((key.0, key.1, key.2, cid, item, turns));
+            if best.as_ref().is_none_or(|cur| key > cur.0) {
+                best = Some((key, cid, item, turns));
             }
         }
-        let Some((_, _, _, cid, item, turns)) = best else {
+        let Some((_, cid, item, turns)) = best else {
             return;
         };
         let name = g.cities[&cid].name.clone();
