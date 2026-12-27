@@ -8951,6 +8951,10 @@ pub struct AdvancedAi {
     settler_founds_close_to_home: bool,
     /// The site each Settler holds under `settler-founds-close-to-home`.
     settler_home_sites: BTreeMap<u32, Pos>,
+    /// `settler-turns-home-at-once`: the walk of `settler-founds-close-to-home`
+    /// starts on the Settler's first turn. See
+    /// `advanced/settler_founds_close_to_home.rs`. Off by default.
+    settler_turns_home_at_once: bool,
     // ---- append: t-z ------------------------------------------------
     /// A Builder prices a unique improvement at what its plot will pay
     /// (`Game::unique_improvement_clauses`). On in every current controller and

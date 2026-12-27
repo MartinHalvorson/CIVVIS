@@ -5446,6 +5446,12 @@ pub const GENES: &[Gene] = &[
     // open sites, turned back by one caution after another. Opt-in; see
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "settler-founds-close-to-home", field: "settler_founds_close_to_home", kind: Kind::OptIn, enable: AdvancedAi::enable_settler_founds_close_to_home, disable: AdvancedAi::disable_settler_founds_close_to_home },
+    // `settler-founds-close-to-home` waits three Online turns before it turns a
+    // Settler to a site near home. 600 simulated games at Prince, every second
+    // seat without the wait: 0.23 more cities at turn 75 (z 5.2) and 323 wins
+    // against 277. Not on a live Civilization VI board. Opt-in; see
+    // `advanced/settler_founds_close_to_home.rs`.
+    Gene { tag: "settler-turns-home-at-once", field: "settler_turns_home_at_once", kind: Kind::OptIn, enable: AdvancedAi::enable_settler_turns_home_at_once, disable: AdvancedAi::disable_settler_turns_home_at_once },
     // ---- append: t-z ------------------------------------------------
     // `trader-braves-the-far-raid`: live T11 Deity 2026-12-05/06 held a route
     // slot empty with no Trader a median 26 turns before the first route; on

@@ -156,6 +156,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `obsolete-army-holds-its-upgrade-gold` | off (unmeasured) | Opt-in gene `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold purchases while a standing land combat unit has a legal, resource-ready upgrade within four turns of income; see `advanced/obsolete_army_holds_its_upgrade_gold.rs`. | 1 \| 1 |
 | `queue-production-cards` | off (unmeasured) | Opt-in gene `queue-production-cards`: use free policy changes to shorten Settler and land unit builds after the final queue choices. | 1 \| 1 |
 | `racer-spends-its-idle-favor` | off (unmeasured) | Opt-in gene `racer-spends-its-idle-favor`: a seat racing for the Congress points spends its Favor on every resolution and repeats the vote that won one before; see `CivvisRacerIdleVotes` in `CivvisControlAgent.lua` and `advanced/diplomacy/live_world_leader.rs`. | 1 \| 1 |
+| `settler-turns-home-at-once` | off (unmeasured) | Opt-in gene `settler-turns-home-at-once`: the walk to a site near home starts on the Settler's first turn; see `advanced/settler_founds_close_to_home.rs`. | 1 \| 1 |
 
 ## Removed from the code
 

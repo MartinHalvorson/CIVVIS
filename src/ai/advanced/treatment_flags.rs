@@ -1140,6 +1140,10 @@ impl AdvancedAi {
         /// site near our cities. See
         /// `advanced/settler_founds_close_to_home.rs`.
         settler_founds_close_to_home => enable_settler_founds_close_to_home, disable_settler_founds_close_to_home;
+        /// Opt-in gene `settler-turns-home-at-once`: the walk to a site near
+        /// home starts on the Settler's first turn; see
+        /// `advanced/settler_founds_close_to_home.rs`.
+        settler_turns_home_at_once => enable_settler_turns_home_at_once, disable_settler_turns_home_at_once;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.
