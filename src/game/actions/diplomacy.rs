@@ -160,7 +160,7 @@ impl Game {
         let near = |mine: &&u32| {
             theirs
                 .iter()
-                .any(|city| self.wdist(at(*mine), at(city)) <= 10)
+                .any(|city| self.wdist(at(mine), at(city)) <= 10)
         };
         self.player_city_ids(pid).iter().filter(near).count() >= 2
     }
@@ -600,9 +600,6 @@ impl Game {
             };
         let profile = casus_belli_profile("joint_war").unwrap();
         self.start_war(declarer, target, profile, partner)?;
-        for signatory in [Some(declarer), partner].into_iter().flatten() {
-            self.add_historic_moment(signatory, "MOMENT_WAR_DECLARED_USING_CASUS_BELLI");
-        }
         if let Some(fighting) = fighting {
             let until = self.turn + self.standard_duration(STANDARD_DEAL_TURNS);
             if let Some(war) = self.wars.get_mut(&pair(fighting, target)) {
@@ -683,7 +680,10 @@ impl Game {
             return Err("casus belli requirements are not met".into());
         }
         self.start_war(pid, other, profile, None)?;
-        self.add_historic_moment(pid, "MOMENT_WAR_DECLARED_USING_CASUS_BELLI");
+        // A Formal War, a Surprise War and a Joint War have no cause to be told (`60c1c4`).
+        if !matches!(profile.id, "formal_war" | "surprise_war" | "joint_war") {
+            self.add_historic_moment(pid, "MOMENT_WAR_DECLARED_USING_CASUS_BELLI");
+        }
         Ok(())
     }
 

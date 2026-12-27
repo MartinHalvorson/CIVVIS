@@ -369,9 +369,9 @@ impl Game {
             }
             for boost in self.opening_era().boosts {
                 let node = Name::new(boost);
-                if self.rules.techs.contains_key(&node) {
+                if self.rules.techs.contains_key(node) {
                     self.grant_eureka(pid, node);
-                } else if self.rules.civics.contains_key(&node) {
+                } else if self.rules.civics.contains_key(node) {
                     self.grant_civic_inspiration(pid, node);
                 }
             }
@@ -392,7 +392,7 @@ impl Game {
                 let its = spec.district.map(|it| self.rules.district_family_of(it));
                 its == Some(family)
             };
-            if !self.rules.buildings.get(&building).is_some_and(is_here) {
+            if !self.rules.buildings.get(building).is_some_and(is_here) {
                 continue;
             }
             let theirs = city::Menu::of(self, owner, cid).buildings().find(|&own| {

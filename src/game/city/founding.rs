@@ -325,17 +325,17 @@ impl Game {
         }) {
             self.add_historic_moment(pid, "MOMENT_CITY_BUILT_NEAR_OTHER_CIV_CITY");
         }
-        if self.on_foreign_continent(pid, pos) {
-            if let Some(continent) = self.map.tiles[&pos].continent {
-                self.first_historic_moment(
-                    pid,
-                    &format!("settlement_on_continent:{continent}"),
-                    Some("MOMENT_CITY_BUILT_NEW_CONTINENT"),
-                    None,
-                );
-            }
+        // `60f0c8`: none of the player's other cities is on this continent.
+        let continent_of = |at: Pos| self.map.tiles[&at].continent;
+        let cities = self.player_city_ids(pid);
+        let elsewhere = (cities.iter())
+            .map(|cid| self.cities[cid].pos)
+            .filter(|&other| other != pos)
+            .all(|other| continent_of(other) != continent_of(pos));
+        if cities.len() > 1 && elsewhere {
+            self.add_historic_moment(pid, "MOMENT_CITY_BUILT_NEW_CONTINENT");
         }
-        let city_count = self.player_city_ids(pid).len();
+        let city_count = cities.len();
         let largest_other = self
             .players
             .iter()

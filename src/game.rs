@@ -16232,6 +16232,9 @@ impl Game {
                     *self.players[*member].counters.entry(key).or_insert(0) += amount;
                 }
                 self.reward_emergency_member(&emergency, *member);
+            }
+            // The Moment is every member's, whatever they did (`612f84`).
+            for member in &emergency.members {
                 self.add_historic_moment(*member, "MOMENT_EMERGENCY_WON_AS_MEMBER");
             }
         } else {
@@ -16376,44 +16379,50 @@ impl Game {
         self.first_historic_moment(pid, &key, Some(ordinary), Some(world_first));
     }
 
-    /// `MOMENT_TECH_RESEARCHED_IN_ERA_FIRST` (+1) and
-    /// `MOMENT_CIVIC_CULTURVATED_IN_ERA_FIRST` (+1), each doubled to +2 by their
-    /// `_IN_WORLD` variant: the first node a civilization finishes from each era
-    /// of each tree, once per era per tree.
-    ///
-    /// These two are among the highest-frequency Historic Moments in the
-    /// shipped game — every civilization earns up to eight of each over a full
-    /// game — and CIVVIS awarded neither, which is a large part of why 79% of
-    /// its age transitions were Dark.
+    /// The first technology and the first civic of each era a player learns (`616930`,
+    /// `61107c`): `MOMENT_TECH_RESEARCHED_IN_ERA_FIRST` and
+    /// `MOMENT_CIVIC_CULTURVATED_IN_ERA_FIRST`, or `_IN_WORLD` for twice the Era Score while
+    /// nobody else knows one. The era the game starts in pays nothing. The Barbarians know
+    /// Shipbuilding from the start, so with them no Classical technology is a world first.
     fn note_era_first_tree_node(&mut self, pid: usize, technology: bool, node: &str) {
-        // Only a major banks Era Score, and only a major may hold the
-        // first-in-world claim — otherwise a city-state researching ahead
-        // silently downgrades every major's moment from +2 to +1.
         if !self.players[pid].is_major() {
             return;
         }
-        let era = if technology {
-            self.rules.techs.get(node).map(|spec| spec.era)
-        } else {
-            self.rules.civics.get(node).map(|spec| spec.era)
+        let rules = Arc::clone(&self.rules);
+        let era_of = |node: Name| {
+            if technology {
+                rules.techs.get(node).map(|spec| spec.era)
+            } else {
+                rules.civics.get(node).map(|spec| spec.era)
+            }
         };
-        let Some(era) = era else {
+        let Some(era) = era_of(Name::new(node)).filter(|&era| era > self.start_era) else {
             return;
         };
         let tree = if technology { "tech" } else { "civic" };
         let key = format!("era_first:{tree}:{era}");
-        let (ordinary, world_first) = if technology {
-            (
-                "MOMENT_TECH_RESEARCHED_IN_ERA_FIRST",
-                "MOMENT_TECH_RESEARCHED_IN_ERA_FIRST_IN_WORLD",
-            )
-        } else {
-            (
-                "MOMENT_CIVIC_CULTURVATED_IN_ERA_FIRST",
-                "MOMENT_CIVIC_CULTURVATED_IN_ERA_FIRST_IN_WORLD",
-            )
+        if (self.players[pid].counters).contains_key(&format!("historic_moment:{key}")) {
+            return;
+        }
+        let known = self.players.iter().any(|player| {
+            let nodes = if technology {
+                &player.techs
+            } else {
+                &player.civics
+            };
+            player.id != pid && nodes.iter().any(|&node| era_of(node) == Some(era))
+        });
+        let barbarians = (self.players.iter())
+            .any(|player| player.is_barbarian && !player.is_free_city)
+            && technology
+            && (rules.techs.values()).any(|spec| spec.barbarian_free && spec.era == era);
+        let moment = match (technology, known || barbarians) {
+            (true, true) => "MOMENT_TECH_RESEARCHED_IN_ERA_FIRST",
+            (true, false) => "MOMENT_TECH_RESEARCHED_IN_ERA_FIRST_IN_WORLD",
+            (false, true) => "MOMENT_CIVIC_CULTURVATED_IN_ERA_FIRST",
+            (false, false) => "MOMENT_CIVIC_CULTURVATED_IN_ERA_FIRST_IN_WORLD",
         };
-        self.first_historic_moment(pid, &key, Some(ordinary), Some(world_first));
+        self.first_historic_moment(pid, &key, Some(moment), None);
     }
 
     /// Which Normal-Age Dedication triggers a finished building pays out.

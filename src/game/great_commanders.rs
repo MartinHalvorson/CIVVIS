@@ -146,7 +146,8 @@ impl Game {
         } else {
             "MOMENT_UNIT_KILLED_ASSISTED_BY_GENERAL"
         };
-        self.first_historic_moment(pid, &key, Some(moment), None)
+        self.first_historic_moment(pid, &key, Some(moment), None);
+        true
     }
 }
 

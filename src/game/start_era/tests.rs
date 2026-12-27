@@ -52,14 +52,14 @@ fn every_unit_building_and_boost_of_the_table_exists() {
         let units = era.units.iter().map(|(kind, _, _)| kind);
         let more = [&era.soldier, &era.city_state_soldier];
         for kind in units.chain(era.city_state_units).chain(more) {
-            assert!(rules.units.contains_key(&Name::new(kind)), "{kind}");
+            assert!(rules.units.contains_key(Name::new(kind)), "{kind}");
         }
         for building in era.buildings {
-            let spec = rules.buildings.get(&Name::new(building));
+            let spec = rules.buildings.get(Name::new(building));
             assert!(spec.is_some_and(|it| it.district.is_some()), "{building}");
         }
         for boost in era.boosts.iter().map(|boost| Name::new(boost)) {
-            let known = rules.techs.contains_key(&boost) || rules.civics.contains_key(&boost);
+            let known = rules.techs.contains_key(boost) || rules.civics.contains_key(boost);
             assert!(known, "{boost}");
         }
     }

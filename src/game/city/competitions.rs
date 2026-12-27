@@ -771,7 +771,6 @@ impl Game {
                     if kind == "EMERGENCY_SPACE_STATION" {
                         self.award_station_flight(pid, self.turn);
                     }
-                    self.add_historic_moment(pid, "MOMENT_PLAYER_EARNED_DIPLOMATIC_VICTORY_POINT");
                 }
                 if kind == "EMERGENCY_SPACE_STATION" {
                     self.award_station_production(pid, finish.tier);

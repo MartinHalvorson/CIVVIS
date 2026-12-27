@@ -1691,14 +1691,17 @@ impl Game {
             let (era, origin) = self.dig_up(pid, improvement_position);
             self.grant_great_work(pid, "artifact", era, &origin);
             self.break_promises_on_excavating(pid, improvement_position);
-            self.add_historic_moment(pid, "MOMENT_ARTIFACT_EXTRACTED");
-            if imp == "shipwreck_excavation" {
+            // The first shipwreck's Moment takes the place of the plain one (`60d650`).
+            let wrecks = "historic_moment:shipwreck_excavated";
+            if imp == "shipwreck_excavation" && !self.players[pid].counters.contains_key(wrecks) {
                 self.first_historic_moment(
                     pid,
                     "shipwreck_excavated",
                     Some("MOMENT_ARTIFACT_EXTRACTED_SHIPWRECK_FIRST"),
                     Some("MOMENT_ARTIFACT_EXTRACTED_SHIPWRECK_FIRST_IN_WORLD"),
                 );
+            } else {
+                self.add_historic_moment(pid, "MOMENT_ARTIFACT_EXTRACTED");
             }
             self.dedication_trigger(pid, "artifact", 1);
         } else if national_park.is_none() {
@@ -4046,7 +4049,8 @@ impl Game {
             unit.acted = true;
             unit.fortified = false;
             unit.fortify_turns = 0;
-            !rock_band && unit.level == 4
+            // The fourth promotion makes level 5: 13 of 13 logged ones paid, and 0 of 69 thirds.
+            !rock_band && unit.level == 5
         };
         if distinguished {
             let counter = self.players[pid]
