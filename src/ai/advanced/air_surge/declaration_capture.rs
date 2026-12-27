@@ -2,7 +2,8 @@
 
 use super::*;
 use crate::ai::advanced::{
-    assault_forecast::AirVolley, declaration_needs_a_capture::WALLED_WINDOW, CITY_MAX_HP,
+    assault_forecast::AirVolley, declaration_needs_a_capture::WALLED_WINDOW,
+    duel_lead_keeps_the_offensive::two_major_world, CITY_MAX_HP,
 };
 use std::collections::BTreeMap;
 
@@ -20,6 +21,10 @@ impl AdvancedAi {
     /// turn and the army took it three turns later. A prepared wing may show
     /// its own city can fall, but cannot waive the declaration's cash runway
     /// or substitute distant planes and a distant army for an actual force.
+    ///
+    /// Outside the Domination lane only a duel's wing may show it. In six of nine
+    /// real duels whose two Bombers stood at peace for 15 turns or more, the seat
+    /// was in the Score lane and the land forecast read 0% on walls of 400.
     pub(super) fn air_surge_proves_capture(
         &self,
         g: &Game,
@@ -34,7 +39,8 @@ impl AdvancedAi {
             false
         };
         if !self.air_surge_2
-            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
+            || !(self.active_victory_target(g) == Some(VictoryTarget::Domination)
+                || two_major_world(g, pid))
             || plan.phase != AirSurgePhase::Strike
             || !Self::air_surge_fronts(g, pid).is_empty()
             || !matches!(
@@ -224,7 +230,13 @@ mod tests {
     const TARGET: Pos = (18, 8);
 
     fn front() -> (Game, AdvancedAi, u32, Vec<u32>, Vec<u32>) {
-        let mut g = Game::new_full(2, 36, 22, 4176, 250, 0, false);
+        front_of(2, VictoryTarget::Domination)
+    }
+
+    /// The front with `majors` of them, any third one unmet and without a city,
+    /// and our seat in `lane`.
+    fn front_of(majors: usize, lane: VictoryTarget) -> (Game, AdvancedAi, u32, Vec<u32>, Vec<u32>) {
+        let mut g = Game::new_full(majors, 36, 22, 4176, 250, 0, false);
         for uid in g.units.keys().copied().collect::<Vec<_>>() {
             g.remove_unit(uid);
         }
@@ -268,7 +280,7 @@ mod tests {
             .into_iter()
             .map(|pos| g.spawn_test_unit("modern_armor", 0, pos))
             .collect();
-        let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+        let mut ai = AdvancedAi::targeting(lane);
         ai.enable_air_surge_2();
         ai.enable_declaration_needs_a_capture();
         ai.air_surge_plan = Some(AirSurge {
@@ -307,6 +319,28 @@ mod tests {
             g.cities[&cid].wall_hp, 400,
             "only the actual declaration is emitted"
         );
+    }
+
+    /// A Score seat's wing shows its capture in a duel, and only there.
+    #[test]
+    fn outside_the_domination_lane_only_a_duels_wing_proves_its_declaration() {
+        let (mut g, mut ai, cid, _, _) = front_of(2, VictoryTarget::Score);
+        assert_ne!(
+            ai.active_victory_target(&g),
+            Some(VictoryTarget::Domination)
+        );
+        assert!(
+            ai.declaration_lacks_a_capture(&g, 0, 1),
+            "land alone cannot"
+        );
+        assert!(proves(&g, &ai));
+        assert!(ai.air_surge_opening(&mut g, 0, 1));
+        assert!(g.is_at_war(0, 1));
+        assert_eq!(g.cities[&cid].wall_hp, 400);
+        let (g, ai, ..) = front_of(3, VictoryTarget::Score);
+        assert!(!proves(&g, &ai), "three civilizations");
+        let (g, ai, ..) = front_of(3, VictoryTarget::Domination);
+        assert!(proves(&g, &ai), "the Domination lane needs no duel");
     }
 
     #[test]

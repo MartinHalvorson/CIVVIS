@@ -362,8 +362,9 @@ pub struct FeaturePlacement {
     /// Woods, Ik-Kil wants Rainforest).
     #[serde(default)]
     pub adjacent_feature: Vec<Name>,
-    /// `Feature_NotNearFeatures`: no neighbour may carry one of these. Every
-    /// shipped row names Sea Ice, keeping the water wonders out of the pack.
+    /// `Feature_NotNearFeatures`: none of these may lie near, and near is a
+    /// distance that grows with the map. Every shipped row names Sea Ice,
+    /// keeping the water wonders in warm seas.
     #[serde(default)]
     pub avoid_feature: Vec<Name>,
     /// `NoAdjacentFeatures`: no neighbour may carry *any* feature.
@@ -5272,6 +5273,11 @@ impl RuleSheet {
                     .collect()
             })
             .collect();
+    }
+
+    /// Take every civic's ancestry again after replacing observed prerequisites.
+    pub fn index_civic_ancestors(&mut self) {
+        self.civic_ancestors = ancestry(&self.civics);
     }
 
     /// Build the one authoritative unlock list from each content object's

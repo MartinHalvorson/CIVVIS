@@ -1348,20 +1348,20 @@ impl Game {
                 };
                 let mut cultural_alliance_route: Option<bool> = None;
                 let has_oracle = !c.wonders.is_empty() && c.wonders.contains_key(&oracle_name);
-                // Track active district families once during the district walk so the
+                // Track district families once during the district walk so the
                 // building pass below checks `building_district_is_active` in O(1) without
                 // re-walking `c.districts` / `c.defending_districts` / `self.map.tiles`.
-                let mut active_fams = SmallList::<Name, 16>::new(holy_site_name);
-                let record_active_fams = !c.buildings.is_empty();
+                let mut families = SmallList::<Name, 16>::new(holy_site_name);
+                let record_families = !c.buildings.is_empty();
                 for (d, position) in &c.districts {
-                    if !self.district_is_active(c, d, *position) {
-                        continue;
-                    }
                     let dinfo_opt = idx.district(*d);
-                    if record_active_fams {
+                    if record_families {
                         let dfam =
                             dinfo_opt.map_or_else(|| self.district_family(*d), |di| di.family);
-                        active_fams.push_new(dfam);
+                        families.push_new(dfam);
+                    }
+                    if !self.district_is_active(c, d, *position) {
+                        continue;
                     }
                     if let Some(dinfo) = dinfo_opt {
                         if dinfo.gpp_len > 0 {
@@ -1445,7 +1445,7 @@ impl Game {
                             continue;
                         }
                         if let Some(req_fam) = binfo.district_family {
-                            if !active_fams.contains(&req_fam) {
+                            if !families.contains(&req_fam) {
                                 continue;
                             }
                         }
@@ -2030,6 +2030,7 @@ impl Game {
         );
         self.dedication_trigger(pid, "great_person", 1);
         bump(&mut self.players[pid], "great_people");
+        self.quest_is_met(pid, "recruit_great_person_class", kind);
         self.award_nobel_favor(pid);
         if self.takes_the_field(pid, kind) {
             self.field_commander(pid, &id, &spec);

@@ -266,12 +266,9 @@ impl<'a> Menu<'a> {
                 is_open_here()
                     && game.can_produce_repair(self.pid, self.cid, self.city, item, repair, pos)
             }
-            Item::Project { project } => {
-                is_open_here()
-                    && tables
-                        .project(rules, project)
-                        .is_some_and(|project| self.may_run(&project))
-            }
+            Item::Project { project } => tables
+                .project(rules, project)
+                .is_some_and(|project| is_open_here() && self.may_run(&project)),
             Item::Product { product } => is_open_here() && self.may_make(product),
             Item::District { district, pos } => {
                 self.is_free_ground(pos)
@@ -725,7 +722,9 @@ impl<'a> Menu<'a> {
             return false;
         }
         if spec.is_wall() {
-            if city.wall_hp < game.city_max_wall_hp(city) {
+            // The most damage to the wall of any of its districts (`2c1588`): a
+            // broken one of the Encampment stops the next tier as well.
+            if game.broken_wall(city) > 0 {
                 return false;
             }
             // STEEL_UNLOCK_URBAN_DEFENSES closes new starts. The

@@ -49,6 +49,9 @@ pub mod wasm;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod site_bench;
 
+/// Aggregate readings shown only in the playtest window.
+pub mod standings;
+
 /// The simulator debugger: the marks a played game keeps of its own turns,
 /// and the operations that walk them. Its own file because it is one idea,
 /// and a child for the same reason as the two above.
@@ -663,6 +666,8 @@ pub struct MirrorTable {
     pub lane: Option<crate::strategies::LiveLane>,
     /// The AI mod the other majors play with, by the label the page prints.
     pub rivals_mod: Option<String>,
+    /// Host readings for the playtest display only.
+    pub standings: standings::Standings,
 }
 
 /// The world a server opens on.
@@ -670,9 +675,9 @@ pub enum Opening {
     /// One generated from the launch parameters.
     Generated,
     /// A checkpoint, resumed in the mode the launch asked for (`--resume`).
-    Resumed(Game),
+    Resumed(crate::protocol::Saved),
     /// A game of Civilization VI rebuilt for repainting (`--mirror`).
-    Mirror(Game),
+    Mirror(Game, standings::Standings),
 }
 
 pub struct Session {
@@ -2448,6 +2453,24 @@ impl Session {
         Self::from_game(params, game)
     }
 
+    /// [`Session::from_saved_game`], against the rivals the save names. A save
+    /// says nothing of what an agent was planning, and what it is called only
+    /// where a person picked it: until 2026-12-27 a reload seated the house
+    /// fleet over that choice and did not say so.
+    pub fn from_save(params: Params, saved: crate::protocol::Saved) -> Session {
+        let mut session = Self::from_saved_game(params, saved.game);
+        session.seat_saved_rivals(saved.rivals);
+        session
+    }
+
+    /// Seat the rivals a save names. An agent this build no longer has leaves
+    /// the house fleet in its place, which the lobby then shows.
+    fn seat_saved_rivals(&mut self, rivals: Option<String>) {
+        if let Some(name) = rivals {
+            let _ = self.seat_rivals(&name);
+        }
+    }
+
     /// Restore an interrupted match and rebuild only the AIs' transient plans.
     /// The serialized game retains the authoritative RNG and world state.
     pub fn from_game(params: Params, game: Game) -> Session {
@@ -2461,6 +2484,13 @@ impl Session {
     /// TouristTrap at their site ratings (live, 2026-11-13).
     pub fn from_mirror(params: Params, game: Game, table: MirrorTable) -> Session {
         Self::restore(params, game, Some(table))
+    }
+
+    pub(crate) fn mirror_standings(&self) -> Option<&standings::Standings> {
+        self.mirror
+            .as_ref()
+            .map(|table| &table.standings)
+            .filter(|s| !s.is_empty())
     }
 
     fn restore(mut params: Params, mut game: Game, mirror: Option<MirrorTable>) -> Session {
@@ -2959,7 +2989,10 @@ impl Session {
             let Some(id) = player["id"].as_u64().map(|id| id as usize) else {
                 continue;
             };
-            if player["met"] == json!(false)
+            if let Some(table) = &self.mirror {
+                table.standings.apply(self.game.turn, player);
+            }
+            if (player["met"] == false && player["mirror_standing"] != true)
                 || !self
                     .game
                     .players
@@ -3776,13 +3809,14 @@ fn save_path(name: &str) -> Option<std::path::PathBuf> {
 /// Write a save whole or not at all. A game interrupted mid-write is exactly
 /// the game most likely to be reloaded, and a half-written save reads as a
 /// corrupt one.
-fn write_save(game: &Game, path: &std::path::Path) -> std::io::Result<()> {
+fn write_save(session: &Session, path: &std::path::Path) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
     let temporary = path.with_extension("writing");
     let mut bytes = Vec::new();
-    crate::protocol::write_save(game, &mut bytes).map_err(std::io::Error::other)?;
+    crate::protocol::write_save(&session.game, session.rival_strategy_name(), &mut bytes)
+        .map_err(std::io::Error::other)?;
     std::fs::write(&temporary, bytes)?;
     std::fs::rename(&temporary, path)
 }
@@ -4950,7 +4984,7 @@ pub fn serve_with_game(
     game: Option<Game>,
     initially_paused: bool,
 ) {
-    let opening = game.map_or(Opening::Generated, Opening::Resumed);
+    let opening = game.map_or(Opening::Generated, |game| Opening::Resumed(game.into()));
     serve_opening(port, open_browser, params, opening, initially_paused);
 }
 
@@ -4996,10 +5030,21 @@ fn serve_opening_at_pace(
     let url = format!("http://127.0.0.1:{actual}/");
     let mut session = match opening {
         Opening::Generated => Session::new(params),
-        Opening::Resumed(game) => Session::from_game(params, game),
+        Opening::Resumed(saved) => {
+            let mut session = Session::from_game(params, saved.game);
+            session.seat_saved_rivals(saved.rivals);
+            session
+        }
         // The seat is the host's human slot, which the rebuild always puts
         // first; the follower names the lane with its first frame.
-        Opening::Mirror(game) => Session::from_mirror(params, game, MirrorTable::default()),
+        Opening::Mirror(game, standings) => Session::from_mirror(
+            params,
+            game,
+            MirrorTable {
+                standings,
+                ..MirrorTable::default()
+            },
+        ),
     };
     session.spectator_paused = initially_paused;
     println!("CIVVIS — playing at {url}");

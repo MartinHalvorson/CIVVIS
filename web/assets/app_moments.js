@@ -281,6 +281,26 @@ function rivalMoments() {
 // before a Science one and 3 to 40 before a Diplomatic one. Culture can come at
 // a jump, so it is told from half way: 3 to 15.
 // Only leaders the player has met are named, as in the rankings.
+// The religion that is taking the player's own cities. Half of the games lost to
+// one had lost their own cities to it 9 to 66 turns before it led in most of the
+// world, and once all are lost a civilization can buy no Missionaries of its own.
+function foreignFaith(me, rivals) {
+  const mine = (state.cities || []).filter(city => city.owner === 0), counts = new Map();
+  // Who founded it is not said of a city, so an ally's cannot be told from a rival's.
+  if (state.players.some(player => player.id !== 0 && onTeam(me) && player.team === me.team && player.founded_religion_exists)) return null;
+  for (const {religion} of mine) if (religion && religion !== state.me?.religion) counts.set(religion, (counts.get(religion) || 0) + 1);
+  const [name, cities] = [...counts].sort((a, b) => b[1] - a[1])[0] || [];
+  if (!name) return null;
+  const founders = rivals.filter(rival => rival.founded_religion_exists), needs = Math.floor(mine.length / 2) + 1;
+  const strangers = state.players.some(player => player.id !== 0 && !player.is_minor && !player.is_barbarian && player.met === false);
+  return {name, cities, of: mine.length, needs, leads: cities >= needs, founder: founders.length === 1 && !strangers ? founders[0] : null, help: foreignFaith.help()};
+}
+foreignFaith.help = () => {
+  const own = state.me?.religion, faithful = (state.cities || []).filter(city => city.owner === 0 && own && city.religion === own);
+  if (faithful.length) return `Missionaries from a city that still follows ${own} can win cities back.` +
+    (faithful.some(city => (city.buildings || []).includes("shrine")) ? " Buy them there with Faith." : " One with a Shrine sells them for Faith.");
+  return "Missionaries of another religion can win cities back, and in a war your soldiers can condemn its own.";
+};
 const RACE_WORDS = {religious: "Religious", science: "Science", culture: "Culture", diplomatic: "Diplomatic", domination: "Domination"};
 function victoryThreats() {
   // A decided game that is played on has nothing left to lose, nor has a watcher,
@@ -295,6 +315,13 @@ function victoryThreats() {
   const tell = (lane, rival, last, rank, label, detail) => {
     if (on(lane) && !(nearest.get(lane)?.rank >= rank)) nearest.set(lane, {lane, rival: rival.id, last, rank, label, detail});
   };
+  const faith = foreignFaith(me, rivals);
+  if (faith && on("religious") && (faith.leads || faith.cities + 1 === faith.needs)) {
+    const {name, cities, of, needs, leads, founder, help} = faith, whose = founder ? `${founder.civ}'s` : "its founder's";
+    nearest.set("faith", {lane: "faith", rival: name, subject: founder?.id, last: leads, passing: true, kicker: "A rival's religion spreads",
+      label: leads ? `${name} leads in your civilization` : `${name} is one city from leading in your civilization`,
+      detail: `${cities} of your ${of} cities follow${cities === 1 ? "s" : ""} it. ${leads ? "You now count" : `With ${needs} you count`} toward ${whose} Religious Victory. ${help}`});
+  }
   for (const rival of rivals) {
     const {religious, science, culture, diplomatic, domination} = rival.victories, name = rival.civ;
     const nears = lane => `${name} nears a ${RACE_WORDS[lane]} Victory`;
@@ -303,7 +330,13 @@ function victoryThreats() {
     const converted = religious.converted, abroad = converted - (onTeam(rival) ? 0 : 1);
     if (abroad > 0 && converted < religious.target && 3 * converted >= 2 * religious.target) {
       const last = converted === religious.target - 1;
-      tell("religious", rival, last, converted / religious.target, last ? `${name} needs one more civilization` : nears("religious"),
+      // Every other civilization has fallen, and no foreign faith leads here.
+      if (last && !onTeam(me) && !faith?.leads && (state.cities || []).some(city => city.owner === 0)) {
+        const {cities, of, needs, help} = faith?.founder === rival ? faith : {help: foreignFaith.help()};
+        nearest.delete("faith");
+        tell("religious", rival, true, 1, `Only your cities stand in ${name}'s way`,
+          `Its religion leads in every other civilization. ${cities ? `${cities} of your ${of} cities follow${cities === 1 ? "s" : ""} it, and with ${needs}` : "When it leads in yours too,"} it ${wins}. ${help}`);
+      } else tell("religious", rival, last, converted / religious.target, last ? `${name} needs one more civilization` : nears("religious"),
         `Its religion leads in ${converted} of ${religious.target} civilizations and ${wins} when it leads in all of them. Missionaries of another religion, Inquisitors or a war can stop it.`);
     }
     const left = science.project_target - science.projects, far = science.distance_target - science.distance;
@@ -339,13 +372,13 @@ let racesTold = new Set(), racesWorld = null;
 function raceMoments() {
   if (racesWorld !== state.seed) { racesWorld = state.seed; racesTold = new Set(); }
   const fresh = victoryThreats().filter(({lane, rival, last}) => !racesTold.has(`${lane}:${rival}:${last}`) && !racesTold.has(`${lane}:${rival}:true`));
-  for (const {lane, rival, last, label, detail} of fresh) {
+  for (const {lane, rival, subject = rival, last, label, detail} of fresh) {
     racesTold.add(`${lane}:${rival}:${last}`);
-    addEvent("⚠", `${label}: ${detail}`, state.turn, state, true, 5, "", "General", [rival]);
+    addEvent("⚠", `${label}: ${detail}`, state.turn, state, true, 5, "", "General", [subject]);
   }
   if (fresh.length) drawEvents();
-  return fresh.map(({last, label, detail}) => ({kicker: last ? "One step from winning" : "A rival is close to winning",
-    sound: "war", big: last, slow: true, name: label, note: detail, pos: null}));
+  return fresh.map(({last, label, detail, kicker, passing}) => ({kicker: kicker || (last ? "One step from winning" : "A rival is close to winning"),
+    sound: "war", big: last && !passing, slow: true, name: label, note: detail, pos: null}));
 }
 // A boost lands mid-turn with no event of its own, and it is the best news a
 // study can get: a player's scout or quarry just saved them turns of research.
@@ -440,7 +473,7 @@ function seatLosses(was, now) {
     if (!(route.ends > now.turn) || now.routes.some(({origin, dest, ends}) => origin === route.origin && dest === route.dest && ends === route.ends)) continue;
     if (named(route.origin) && named(route.dest)) tell("⇄", `Trade Route from ${named(route.origin)} to ${named(route.dest)} lost`, "Plundered, or closed by a war");
   }
-  for (const [old, city] of kept) if (old.making.wonder && city.making.wonder !== old.making.wonder && !(city.wonders || []).includes(old.making.wonder))
+  for (const [old, city] of kept) if (old.making.wonder && city.making.wonder !== old.making.wonder && !city.wonders?.[old.making.wonder])
     tell("★", `Another civilization finished ${titleCase(old.making.wonder)}`, `${city.name} was building it`, city.pos);
   const leaders = new Map(now.players.map(player => [player.id, player]));
   for (const old of was.players) {
@@ -1184,6 +1217,10 @@ const ORDER_TIPS = {
   air_patrol: "Guard the sky here against enemy aircraft that come near. Ends this unit's turn",
   swap: "The two units change places",
   build_railroad: "The fastest way over land. Takes 1 Iron and 1 Coal",
+  build_road: "Units walk faster along roads. Uses 1 charge",
+  pillage_road: "Wreck the road on this tile, so that it speeds nobody until it is repaired. Brings no loot",
+  repair_road: "Mend the road that was pillaged here. Uses no charge",
+  remove_improvement: "Clear away what is built on this tile and leave the land bare. Uses no charge",
   contribute_district: "Puts 20% of its cost into what is being built here, or 15% into a wonder. Uses 1 charge",
   contribute_project: "Puts Production into the project this city runs. Uses up the Builder, and counts each charge it has left",
   disband_unit: "Removes this unit for good. You get nothing for it",

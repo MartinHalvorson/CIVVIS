@@ -1,6 +1,6 @@
 use super::*;
 
-fn game_with_spy_cities(seed: u64) -> (Game, u32, u32, Pos) {
+pub(super) fn game_with_spy_cities(seed: u64) -> (Game, u32, u32, Pos) {
     let mut game = Game::new_full(2, 24, 16, seed, 250, 0, false);
     // Nobody spies on, or ransoms an operative back from, an empire they
     // have never met.
@@ -207,7 +207,8 @@ fn counterspies_reduce_operation_odds_and_successful_siphons_transfer_gold() {
     let attacker_gold = game.players[0].gold;
     game.apply_spy_mission_effect(attacker, &mission, true);
     assert!(game.players[0].gold > attacker_gold);
-    assert!(game.players[1].gold < 200.0);
+    assert_eq!(game.players[1].gold, 200.0);
+    assert!(game.cities[&target].siphoned.owed > 0);
     assert_eq!(game.spies[&attacker].city, Some(target));
     assert_eq!(game.cities[&home].owner, 0);
 }
@@ -816,7 +817,7 @@ fn espionage_pact_uses_its_stock_era_window_and_operation_effects() {
 ///
 /// `level` matches the number of promotions held, so `spy_needs_promotion` is
 /// false and `legal_spy_actions` offers missions rather than promotion cards.
-fn spy_with(game: &mut Game, owner: usize, city: u32, promotion: &str) -> u32 {
+pub(super) fn spy_with(game: &mut Game, owner: usize, city: u32, promotion: &str) -> u32 {
     let id = game.next_id;
     game.next_id += 1;
     game.spies.insert(

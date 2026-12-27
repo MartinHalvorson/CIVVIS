@@ -206,9 +206,10 @@ fn native_identity_survives_met_roster_reordering_and_nonzero_local_seat() {
     let mut current = board(&snapshot, &state);
     history.observe_and_apply(&mut current, &state);
     assert_eq!(fire(&current), 60.0);
-    assert!(!current.game.players[1]
-        .counters
-        .contains_key("strongest_ranged_built"));
+    // Persia, now in that seat, has only what every player starts with.
+    let persia = &current.game.players[1].counters;
+    let known = persia.get("strongest_ranged_built").copied();
+    assert!(known.unwrap_or(0) < 60, "{known:?}");
 }
 
 #[test]

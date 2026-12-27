@@ -170,6 +170,11 @@ impl Game {
             let Some(founder) = self.religion_founder(&now) else {
                 continue;
             };
+            let city = &self.cities[cid];
+            if self.players[city.owner].is_city_state() && self.city_has_palace(city) {
+                let convert = "convert_capital_to_religion";
+                self.quest_is_met_by(founder, city.owner, convert);
+            }
             if self.players[founder].converted_cities.insert(*cid) {
                 self.dedication_trigger(founder, "city_converted", 1);
             }

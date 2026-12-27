@@ -92,7 +92,7 @@ fn a_wonder_the_host_will_not_place_is_blocked_in_that_city_only() {
     );
 }
 
-fn emergency_game_with_capitals(players: usize, seed: u64, max_turns: u32) -> Game {
+pub(super) fn emergency_game_with_capitals(players: usize, seed: u64, max_turns: u32) -> Game {
     let mut game = Game::new_full(players, 26, 16, seed, max_turns, 0, false);
     for player in 0..players {
         let settler = game
@@ -779,6 +779,7 @@ fn pillaged_district_disables_its_building_yields_points_and_route_capacity() {
     active.process_great_people(0);
     assert_eq!(active.players[0].gpp.get("scientist"), Some(&2.0));
     game.map.tiles.get_mut(&position).unwrap().pillaged = true;
+    game.pillage_buildings(city, [crate::name!("library")]);
     let inactive_yields = game.city_yields(city);
     game.process_great_people(0);
     assert_eq!(game.players[0].gpp.get("scientist"), None);
@@ -823,6 +824,7 @@ fn pillaged_district_disables_its_building_yields_points_and_route_capacity() {
     // the building; it has no route-capacity modifier in the shipped rules.
     assert_eq!(game.trade_capacity(0), 2);
     assert_eq!(game.route_yields(city, false).gold, 6.0);
+    game.pillage_buildings(city, [crate::name!("market")]);
     game.map.tiles.get_mut(&commercial).unwrap().pillaged = true;
     assert_eq!(game.trade_capacity(0), 1);
     // The route row is for the district's existence, not its working

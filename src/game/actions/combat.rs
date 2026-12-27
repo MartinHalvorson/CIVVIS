@@ -762,7 +762,7 @@ impl Game {
         state.pillaged = true;
         self.set_defending_district_state(cid, state);
         self.map.tiles.get_mut(&target).unwrap().pillaged = true;
-        self.pillage_every_building(cid, state.kind);
+        self.pillage_every_building(cid, state.kind, target);
         // As after any fight: a unit we are at peace with may hold the tile.
         if self.can_stop(uid, target) {
             self.enter_tile(uid, target);
@@ -1185,30 +1185,28 @@ impl Game {
     }
 
     pub(in crate::game) fn enter_tile(&mut self, uid: u32, pos: Pos) {
-        let linked = self
-            .units
-            .get(&uid)
-            .and_then(|unit| unit.linked_to)
-            .filter(|_| self.is_linked_leader(uid));
+        let mut linked = if self.is_linked_leader(uid) {
+            self.formation_of(uid).split_off(1)
+        } else {
+            Vec::new()
+        };
         self.resolve_entered_units(uid, pos);
         // A civilian taken here fills the place of one that came along. The
         // winner goes in all the same: all 22 with a unit linked to them did in
         // 598 live games. The other stays behind, and the link ends.
-        if let Some(peer) = linked.filter(|peer| !self.can_stop(*peer, pos)) {
-            for unit in [uid, peer] {
-                self.units.get_mut(&unit).unwrap().linked_to = None;
+        for &peer in &linked {
+            if !self.can_stop(peer, pos) {
+                self.unlink(peer);
             }
         }
         self.relocate(uid, pos);
-        let linked = linked.filter(|peer| {
+        linked.retain(|peer| {
+            let owner = self.units.get(&uid).map(|unit| unit.owner);
             self.units
-                .get(&uid)
-                .is_some_and(|unit| unit.linked_to == Some(*peer))
-                && self.units.get(peer).is_some_and(|unit| {
-                    unit.linked_to == Some(uid) && unit.owner == self.units[&uid].owner
-                })
+                .get(peer)
+                .is_some_and(|unit| unit.linked_to == Some(uid) && Some(unit.owner) == owner)
         });
-        if let Some(peer) = linked {
+        for &peer in &linked {
             self.relocate(peer, pos);
             let peer_max = self.unit_max_moves(peer);
             self.units.get_mut(&peer).unwrap().moves_left =
@@ -1218,7 +1216,7 @@ impl Game {
         self.units.get_mut(&uid).unwrap().moves_left = self.units[&uid].moves_left.min(unit_max);
         if self.formation_enters_enemy_zoc(uid, pos) {
             self.stop_unit_by_zoc(uid);
-            if let Some(peer) = linked {
+            for peer in linked {
                 self.stop_unit_by_zoc(peer);
             }
         }
@@ -1462,6 +1460,39 @@ impl Game {
         unit.owner == pid
             && self.ground_pillage_cost(unit).is_some()
             && self.pillageable_at(pid, unit.pos)
+    }
+
+    /// `UNITOPERATION_PILLAGE_ROUTE` (`bd3ad0`): any unit that pillages wrecks a road too,
+    /// for the same Movement: an enemy's or nobody's, and none that a district stands on.
+    pub(in crate::game) fn can_pillage_road(&self, pid: usize, unit: &Unit) -> bool {
+        let tile = &self.map.tiles[&unit.pos];
+        let spec = &self.rules.units[unit.kind];
+        let price = self.pillage_price(unit).min(self.unit_max_moves(unit.id));
+        unit.owner == pid
+            && spec.class == "military"
+            && spec.domain.as_deref() != Some("air")
+            && !self.is_embarked(unit)
+            && unit.moves_left > 0.0
+            && unit.moves_left + 1e-9 >= price
+            && tile.road > 0
+            && tile.district.is_none()
+            && self.city_at(unit.pos).is_none()
+            && (self.territory_owner_at(unit.pos))
+                .is_none_or(|owner| owner != pid && self.is_at_war(pid, owner))
+    }
+
+    /// It brings no loot, and the road is there to be repaired (`bd3c58`).
+    pub(in crate::game) fn do_pillage_road(&mut self, pid: usize, uid: u32) -> Result<(), String> {
+        let unit = self.own_unit(pid, uid)?;
+        if !self.can_pillage_road(pid, &unit) {
+            return Err("the unit cannot pillage a road here".into());
+        }
+        let price = self.pillage_price(&unit);
+        self.map.tiles.get_mut(&unit.pos).unwrap().pillage_road();
+        let unit = self.units.get_mut(&uid).unwrap();
+        unit.moves_left = (unit.moves_left - price).max(0.0);
+        unit.acted = true;
+        Ok(())
     }
 
     pub(in crate::game) fn do_pillage(&mut self, pid: usize, uid: u32) -> Result<(), String> {
