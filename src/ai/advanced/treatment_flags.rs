@@ -2587,6 +2587,9 @@ impl AdvancedAi {
         /// Opt-in gene `near-done-work-finishes`; see
         /// `advanced/near_done_work_finishes.rs`.
         near_done_work_finishes => enable_near_done_work_finishes, disable_near_done_work_finishes;
+        /// Opt-in gene `city-state-quests-price-tier-and-industry`; see
+        /// `advanced/city_state_quests.rs`.
+        city_state_quests_price_tier_and_industry => enable_city_state_quests_price_tier_and_industry, disable_city_state_quests_price_tier_and_industry;
         /// Opt-in gene `outclassed-siege-stands-down`; see
         /// [`Self::outclassed_siege_stands_down`].
         outclassed_siege_stands_down => enable_outclassed_siege_stands_down, disable_outclassed_siege_stands_down;

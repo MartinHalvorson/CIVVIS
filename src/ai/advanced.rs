@@ -6736,6 +6736,11 @@ pub struct AdvancedAi {
     /// at the head of its queue over a deferrable head. See
     /// `advanced/industrial_zone_claims_the_factory.rs`. Off by default.
     industrial_zone_claims_the_factory: bool,
+    /// `city-state-quests-price-tier-and-industry`: weights city-state quests
+    /// higher for Industrial city-states, lane-matching city-states, and Envoy
+    /// tier thresholds (1st, 3rd, 6th Envoy). See
+    /// `advanced/city_state_quests.rs`. Off by default.
+    city_state_quests_price_tier_and_industry: bool,
     /// `inquisition-defends-the-diplomat`: a Diplomatic seat prepares and
     /// funds the defensive Inquisition as a Domination seat does. See
     /// `advanced/defensive_apostle.rs`. Off by default.
