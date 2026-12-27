@@ -584,12 +584,11 @@ fn sports_media_pays_the_city_of_a_stadium() {
     let amenities = |g: &Game| g.city_local_amenities(&g.cities[&cid]);
     let card = |game: &mut Game| {
         let before = amenities(game);
-        game.players[0]
-            .policies
-            .insert(crate::name!("sports_media"));
+        let sports_media = crate::name!("sports_media");
+        game.players[0].policies.insert(sports_media);
         game.board_written();
         let after = amenities(game);
-        game.players[0].policies.remove("sports_media");
+        game.players[0].policies.remove(&sports_media);
         game.board_written();
         after - before
     };
