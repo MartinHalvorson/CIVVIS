@@ -211,6 +211,11 @@ impl AdvancedAi {
         /// `advanced/builders_price_pantheon_and_cs_improvements.rs`.
         builders_price_pantheon_and_cs_improvements => enable_builders_price_pantheon_and_cs_improvements, disable_builders_price_pantheon_and_cs_improvements;
         // ---- append: c-d --------------------------------------------
+        /// Opt-in gene `civics-hit-feudalism-guilds-and-enlightenment`: route
+        /// Feudalism, Guilds, all-lane Enlightenment, and wartime Nationalism
+        /// ahead of long government-ladder marches; see
+        /// `advanced/civics_hit_feudalism_guilds_and_enlightenment.rs`.
+        civics_hit_feudalism_guilds_and_enlightenment => enable_civics_hit_feudalism_guilds_and_enlightenment, disable_civics_hit_feudalism_guilds_and_enlightenment;
         /// At Deity, where Diplomacy settles the lobby, a seat plays the
         /// Religion opening until the Mahabodhi Temple is settled, then
         /// Diplomacy. See

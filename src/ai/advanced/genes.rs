@@ -3703,6 +3703,12 @@ pub const GENES: &[Gene] = &[
     // `advanced/builders_price_pantheon_and_cs_improvements.rs`.
     Gene { tag: "builders-price-pantheon-and-cs-improvements", field: "builders_price_pantheon_and_cs_improvements", kind: Kind::OptIn, enable: AdvancedAi::enable_builders_price_pantheon_and_cs_improvements, disable: AdvancedAi::disable_builders_price_pantheon_and_cs_improvements },
     // ---- append: c-d ------------------------------------------------
+    // `civics-hit-feudalism-guilds-and-enlightenment`: route Feudalism
+    // (Serfdom +2 Builder charges), Guilds (Craftsmen +100% IZ / Town Charters
+    // +100% Hub), all-lane Enlightenment (Rationalism/Free Market/Grand Opera),
+    // and wartime Nationalism Corps ahead of long government-ladder marches.
+    // Opt-in; see `advanced/civics_hit_feudalism_guilds_and_enlightenment.rs`.
+    Gene { tag: "civics-hit-feudalism-guilds-and-enlightenment", field: "civics_hit_feudalism_guilds_and_enlightenment", kind: Kind::OptIn, enable: AdvancedAi::enable_civics_hit_feudalism_guilds_and_enlightenment, disable: AdvancedAi::disable_civics_hit_feudalism_guilds_and_enlightenment },
     // Live Deity games of 2026-12-08..26 with the Diplomatic victory on: a
     // Diplomatic-point wonder built, 17 of 18 won; none, 17 of 68. The
     // Diplomatic lane founded no religion in 16. 192 paired simulated games:
