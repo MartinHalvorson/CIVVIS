@@ -173,3 +173,26 @@ fn does_not_trade_four_turns_of_urban_planning_for_a_sliver_of_production() {
     ai.review_queue_production_cards(&mut g, 0);
     assert!(g.players[0].policies.contains(&Name::new("urban_planning")));
 }
+
+#[test]
+fn classical_republic_can_move_an_idle_economic_wildcard_to_agoge() {
+    let (mut g, cid, ai) = board("archer", "agoge");
+    let p = &mut g.players[0];
+    p.government = Some("classical_republic".into());
+    p.civics.insert(Name::new("political_philosophy"));
+    p.policies = [
+        "charismatic_leader",
+        "god_king",
+        "urban_planning",
+        "colonization",
+    ]
+    .map(Name::new)
+    .into();
+    g.board_written();
+    let before = multiplier(&g, 0, cid);
+    ai.review_queue_production_cards(&mut g, 0);
+    assert!(g.players[0].policies.contains(&Name::new("agoge")));
+    assert!(g.players[0].policies.contains(&Name::new("urban_planning")));
+    assert!(!g.players[0].policies.contains(&Name::new("colonization")));
+    assert!(multiplier(&g, 0, cid) > before);
+}

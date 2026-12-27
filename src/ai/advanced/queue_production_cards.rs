@@ -102,10 +102,10 @@ impl AdvancedAi {
                 continue;
             }
             for &old in g.players[pid].policies.iter() {
-                if g.rules.policies[old].slot != g.rules.policies[card].slot
-                    || !(g.is_queue_card(old)
-                        || (old == "urban_planning" && card == "colonization"))
-                {
+                // A Classical Republic can use its wildcard for Agoge even
+                // if it currently holds a third economic card. Let SlotPolicy
+                // check the whole deck, including any wildcard it needs.
+                if !g.is_queue_card(old) && old != "urban_planning" {
                     continue;
                 }
                 let mut trial = g.speculative_clone();
