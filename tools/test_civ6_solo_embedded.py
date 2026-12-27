@@ -74,6 +74,8 @@ class EmbeddedController(unittest.TestCase):
             self.assertEqual(set(armed), (set(live) | set(app.hotseat.hotseat_treatments())) - deployed)
             desktop = solo.seat_sets(app.persons_own(settings), {})
         base = solo._embedded_settings()
+        self.assertTrue(base["WcJoinCompetitions"])
+        self.assertTrue(desktop[1]["WcJoinCompetitions"])
         self.assertEqual(base["SoloCongressLanes"], {lane: True for lane, _ in keys})
         self.assertEqual(desktop[1]["SoloCongressLanes"], base["SoloCongressLanes"])
         solo.workshop.rows_for(desktop[1], 1)  # the app's settings transport only accepts flat tables

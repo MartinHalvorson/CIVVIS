@@ -487,6 +487,13 @@ mod tests {
         }));
         let picked = choose(&state, false, |_| false).expect("Firaxis rival remains eligible");
         assert_eq!(picked.player, 4);
+        let mut solo = state.clone();
+        solo.seat.computer = true;
+        assert_eq!(
+            choose(&solo, false, |_| false),
+            Err("friend_gift_hold:none_in_reach"),
+            "Single Player SoloSeat rivals skip Firaxis AI opinion tributes too"
+        );
         state.rivals.pop();
         assert_eq!(
             choose(&state, false, |_| false),
