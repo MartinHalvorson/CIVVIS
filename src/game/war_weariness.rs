@@ -193,14 +193,12 @@ impl Game {
         let Some(war) = self.wars.get(&pair(pid, foe)) else {
             return 100.0;
         };
-        let Some(casus_belli) = war.casus_belli.as_deref() else {
+        if war.casus_belli.is_none() {
             return 100.0;
-        };
-        let named = |player: usize| player == war.declarer || player == war.target;
-        let signed = casus_belli == "joint_war" && [pid, foe].contains(&war.target);
-        if !signed && !(named(pid) && named(foe)) {
-            return 0.0;
         }
+        let Some(casus_belli) = war.declared_between(pid, foe) else {
+            return 0.0;
+        };
         casus_belli_profile(casus_belli).map_or(0.0, |profile| {
             100.0 * self.war_profile_of(pid, profile).declaration_multiplier
         })

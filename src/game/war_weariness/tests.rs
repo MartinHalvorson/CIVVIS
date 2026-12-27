@@ -202,6 +202,19 @@ fn a_war_joined_by_a_pact_is_not_the_one_that_was_declared() {
     assert_eq!(cost(&game, 0, greece), 32.0);
 }
 
+/// A Joint War is declared by both who signed it. An ally of its target is
+/// brought in by the pact.
+#[test]
+fn both_who_sign_a_joint_war_declared_it() {
+    let (mut game, _) = board();
+    at_war(&mut game, 1, 2, "joint_war");
+    let war = game.wars.get_mut(&pair(1, 2)).unwrap();
+    (war.declarer, war.target) = (0, 2);
+    assert_eq!(war.declared_between(1, 2), None);
+    war.joint_war_until = Some(30);
+    assert_eq!(war.declared_between(1, 2), Some("joint_war"));
+}
+
 /// 12 for a nuclear strike: 10 (`PER_WMD_LAUNCHED`) on top of a blow abroad.
 #[test]
 fn a_nuclear_strike_weighs_twelve() {

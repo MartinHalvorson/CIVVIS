@@ -171,15 +171,9 @@ impl Game {
         let record = self
             .war_sides(conqueror, defeated)
             .and_then(|(first, second)| self.wars.get(&pair(first, second)));
-        let declared = record.and_then(|war| {
-            let named = |player: usize| player == war.declarer || player == war.target;
-            let casus = war.casus_belli.as_deref()?;
-            // Whoever a Defensive Pact, a Suzerain or an Emergency brought in fights
-            // a war of that kind and not the one that was declared.
-            (casus == "joint_war" || named(conqueror) && named(defeated))
-                .then(|| casus_belli_profile(casus))
-                .flatten()
-        });
+        let declared = record
+            .and_then(|war| war.declared_between(conqueror, defeated))
+            .and_then(casus_belli_profile);
         match declared {
             None if founded && !razed => None,
             None => Some(formal),
