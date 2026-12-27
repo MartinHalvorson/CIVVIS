@@ -84,6 +84,142 @@ impl AdvancedAi {
         Some(over)
     }
 
+    /// `aqueduct-places-for-industry`: pick the legal Aqueduct (or Bath) tile
+    /// for `cid`. With the gene off, preserves the historical coordinate
+    /// `.min()`. With it on, ranks legal sites by adjacent standing/queued
+    /// Industrial Zones (+2/+4/+8 Production), adjacent legal future IZ sites,
+    /// Geothermal Fissures (+1 Amenity), neighboring specialty districts,
+    /// saved progress, and preserved tile yields/improvements/non-lowlands.
+    pub(super) fn best_aqueduct_site(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        district: Name,
+    ) -> Option<Pos> {
+        let sites: Vec<Pos> = g
+            .district_sites(cid, district)
+            .into_iter()
+            .filter(|pos| {
+                g.can_produce(
+                    pid,
+                    cid,
+                    &Item::District {
+                        district,
+                        pos: *pos,
+                    },
+                )
+            })
+            .collect();
+        if !self.aqueduct_places_for_industry {
+            return sites.into_iter().min();
+        }
+        let city = g.cities.get(&cid)?;
+        let city_has_iz = g.city_has_district_family(city, crate::name!("industrial_zone"));
+        let queued_iz_sites: Vec<Pos> = g
+            .player_city_ids(pid)
+            .into_iter()
+            .filter_map(|other| {
+                g.cities[&other].queue.iter().find_map(|item| match item {
+                    Item::District { district: d, pos }
+                        if g.district_family(*d) == "industrial_zone" =>
+                    {
+                        Some(*pos)
+                    }
+                    _ => None,
+                })
+            })
+            .collect();
+        let score_site = |pos: Pos| -> f64 {
+            let mut score = 0.0;
+            let item = Item::District { district, pos };
+            if g.item_invested_production(cid, &item) > 0.0 {
+                score += 8.0;
+            }
+            let mut adj_iz = 0usize;
+            let mut has_future_iz = false;
+            let mut has_geothermal = false;
+            let mut adj_specialty = 0usize;
+            for nb in g.nbrs(pos) {
+                let Some(tile) = g.map.tiles.get(&nb) else {
+                    continue;
+                };
+                if tile.feature.as_deref() == Some("geothermal_fissure") {
+                    has_geothermal = true;
+                }
+                let friendly = tile
+                    .owner_city
+                    .and_then(|owner_cid| g.cities.get(&owner_cid))
+                    .is_some_and(|owner_city| owner_city.owner == pid);
+                let standing_or_founded = tile
+                    .district
+                    .or_else(|| tile.district_foundation.as_ref().map(|f| f.district));
+                let is_iz = (friendly
+                    && standing_or_founded
+                        .is_some_and(|d| g.district_family(d) == "industrial_zone"))
+                    || queued_iz_sites.contains(&nb);
+                if is_iz {
+                    adj_iz += 1;
+                } else if friendly
+                    && standing_or_founded
+                        .and_then(|d| g.rules.districts.get(&d))
+                        .is_some_and(|spec| spec.specialty)
+                {
+                    adj_specialty += 1;
+                } else if !city_has_iz
+                    && tile.owner_city == Some(cid)
+                    && nb != city.pos
+                    && !g.rules.is_water(tile)
+                    && tile.terrain != crate::name!("mountain")
+                    && tile.district.is_none()
+                    && tile.district_foundation.is_none()
+                    && tile.wonder.is_none()
+                    && tile.resource.as_ref().is_none_or(|res| {
+                        matches!(g.rules.resources[res].class.as_str(), "bonus" | "artifact")
+                    })
+                {
+                    has_future_iz = true;
+                }
+            }
+            score += 12.0 * adj_iz as f64;
+            if adj_iz == 0 && has_future_iz {
+                score += 6.0;
+            }
+            if has_geothermal {
+                score += 6.0;
+            }
+            score += 1.5 * adj_specialty as f64;
+            if let Some(tile) = g.map.tiles.get(&pos) {
+                let y = g.player_tile_yields(pid, pos, tile);
+                score -= 2.5 * y.production
+                    + 1.2 * y.food
+                    + 0.8 * (y.science + y.culture + y.faith)
+                    + 0.4 * y.gold;
+                if tile.improvement.is_some() {
+                    score -= 6.0;
+                }
+                if tile.resource.is_some() {
+                    score -= 3.0;
+                }
+                if tile.coastal_lowland > 0 {
+                    score -= 3.0;
+                }
+            }
+            score
+        };
+        let mut best: Option<(f64, Pos)> = None;
+        for pos in sites {
+            let s = score_site(pos);
+            let better = best.as_ref().is_none_or(|(best_s, best_p)| {
+                s.total_cmp(best_s).is_gt() || (s.total_cmp(best_s).is_eq() && pos < *best_p)
+            });
+            if better {
+                best = Some((s, pos));
+            }
+        }
+        best.map(|(_, pos)| pos)
+    }
+
     /// The Aqueduct `cid` would claim, how long it takes, and how far over
     /// its housing the city stands: an unthreatened city within one of its
     /// housing, with its Granary built or unbuildable and no Aqueduct, whose
@@ -97,20 +233,7 @@ impl AdvancedAi {
     ) -> Option<(Item, f64, f64)> {
         let over = self.capped_aqueduct_city_need(g, pid, cid, plan)?;
         let aqueduct = BasicAi::civ_district(g, pid, "aqueduct");
-        let pos = g
-            .district_sites(cid, aqueduct)
-            .into_iter()
-            .filter(|pos| {
-                g.can_produce(
-                    pid,
-                    cid,
-                    &Item::District {
-                        district: aqueduct,
-                        pos: *pos,
-                    },
-                )
-            })
-            .min()?;
+        let pos = self.best_aqueduct_site(g, pid, cid, aqueduct)?;
         let item = Item::District {
             district: aqueduct,
             pos,

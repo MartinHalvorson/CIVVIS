@@ -635,3 +635,92 @@ fn capped_aqueduct_skips_near_done_head_and_keeps_frozen_parity() {
         "frozen rival chair preserves pre-fix Aqueduct selection"
     );
 }
+
+#[test]
+fn aqueduct_places_for_industry_prefers_iz_neighbor_and_spares_mines() {
+    let mut g = Game::new_full(2, 24, 16, 515_001, 200, 0, false);
+    for pid in 0..2 {
+        for uid in g.player_unit_ids(pid) {
+            g.remove_unit(uid);
+        }
+    }
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.hills = false;
+        tile.feature = None;
+        tile.resource = None;
+        tile.improvement = None;
+        tile.district = None;
+        tile.district_foundation = None;
+        tile.wonder = None;
+        tile.coastal_lowland = 0;
+        tile.river_edges = 0;
+    }
+    let center = (10, 8);
+    let city = g.found_city_for(0, center, None);
+    for tech in ["pottery", "the_wheel", "engineering", "apprenticeship"] {
+        g.players[0].techs.insert(Name::new(tech));
+    }
+    // Give every ring-1 tile a river edge so multiple Aqueduct sites are legal.
+    let ring1: Vec<Pos> = g.nbrs(center);
+    for &p in &ring1 {
+        if let Some(tile) = g.map.tiles.get_mut(&p) {
+            tile.owner_city = Some(city);
+            tile.river_edges = 1;
+        }
+    }
+    g.board_written();
+    let aqueduct = BasicAi::civ_district(&g, 0, "aqueduct");
+    let mut sites: Vec<Pos> = g
+        .district_sites(city, aqueduct)
+        .into_iter()
+        .filter(|pos| {
+            g.can_produce(
+                0,
+                city,
+                &Item::District {
+                    district: aqueduct,
+                    pos: *pos,
+                },
+            )
+        })
+        .collect();
+    sites.sort();
+    assert!(sites.len() >= 2, "fixture needs >=2 legal Aqueduct sites");
+    let min_site = sites[0];
+    let better_site = *sites.last().unwrap();
+    // Place an improvement on min_site and an Industrial Zone next to better_site
+    // (not next to min_site).
+    let iz_pos = g
+        .nbrs(better_site)
+        .into_iter()
+        .find(|p| *p != center && *p != min_site && !g.nbrs(min_site).contains(p))
+        .expect("fixture: ring-2 tile beside better_site only");
+    {
+        let t_min = g.map.tiles.get_mut(&min_site).unwrap();
+        t_min.hills = true;
+        t_min.improvement = Some(crate::name!("mine"));
+        let t_iz = g.map.tiles.get_mut(&iz_pos).unwrap();
+        t_iz.owner_city = Some(city);
+        t_iz.district = Some(crate::name!("industrial_zone"));
+    }
+    g.cities
+        .get_mut(&city)
+        .unwrap()
+        .districts
+        .insert(crate::name!("industrial_zone"), iz_pos);
+    g.board_written();
+
+    let mut ai = armed();
+    assert_eq!(
+        ai.best_aqueduct_site(&g, 0, city, aqueduct),
+        Some(min_site),
+        "off: keeps historical coordinate .min()"
+    );
+    ai.enable_aqueduct_places_for_industry();
+    assert_eq!(
+        ai.best_aqueduct_site(&g, 0, city, aqueduct),
+        Some(better_site),
+        "on: places Aqueduct adjacent to Industrial Zone and spares improved Mine"
+    );
+}

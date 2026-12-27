@@ -205,6 +205,11 @@ impl AdvancedAi {
         /// Governor we can send, and it goes at once; see
         /// `ai/pressed_site_sends_the_governor.rs`.
         base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
+        /// Opt-in gene `aqueduct-places-for-industry`: rank Aqueduct and Bath
+        /// sites for Industrial Zone adjacency, Geothermal Amenity, and tile
+        /// preservation instead of coordinate `.min()`; see
+        /// `advanced/aqueduct_claims_the_capped_queue.rs`.
+        aqueduct_places_for_industry => enable_aqueduct_places_for_industry, disable_aqueduct_places_for_industry;
         // ---- append: c-d --------------------------------------------
         /// At Deity, where Diplomacy settles the lobby, a seat plays the
         /// Religion opening until the Mahabodhi Temple is settled, then

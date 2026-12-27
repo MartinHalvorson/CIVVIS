@@ -4825,6 +4825,12 @@ pub struct AdvancedAi {
     /// building branches stand down, so the Gold is kept for the war. See
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
+    /// `aqueduct-places-for-industry`: rank legal Aqueduct/Bath sites by
+    /// Industrial Zone adjacency (+2/+4/+8 Production), Geothermal Fissure
+    /// Amenity (+1), minor district adjacency, and preserved tile yields
+    /// instead of coordinate `.min()`. See
+    /// `advanced/aqueduct_claims_the_capped_queue.rs`. Opt-in.
+    aqueduct_places_for_industry: bool,
     // ---- append: c-d ------------------------------------------------
     /// The option and target that won each kind of World Congress resolution
     /// last (`racer-spends-its-idle-favor`).
@@ -11837,6 +11843,7 @@ impl AdvancedAi {
             adaptive_and_diplomat_monuments: false,
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
+            aqueduct_places_for_industry: false,
             // ---- append: c-d ----------------------------------------
             congress_results: BTreeMap::new(),
             culture_leader_war: None,

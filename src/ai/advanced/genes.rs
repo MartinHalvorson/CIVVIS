@@ -3696,6 +3696,12 @@ pub const GENES: &[Gene] = &[
     // Builders and Traders bought into the besieged capital. See
     // `advanced/besieged_capital_holds_the_chest.rs`.
     Gene { tag: "besieged-capital-holds-the-chest", field: "besieged_capital_holds_the_chest", kind: Kind::OptIn, enable: AdvancedAi::enable_besieged_capital_holds_the_chest, disable: AdvancedAi::disable_besieged_capital_holds_the_chest },
+    // `aqueduct-places-for-industry`: rank legal Aqueduct/Bath sites by
+    // Industrial Zone adjacency (+2/+4/+8 Production), Geothermal Fissure
+    // Amenity (+1), minor district adjacency, and preserved tile yields
+    // instead of coordinate `.min()`. See
+    // `advanced/aqueduct_claims_the_capped_queue.rs`.
+    Gene { tag: "aqueduct-places-for-industry", field: "aqueduct_places_for_industry", kind: Kind::OptIn, enable: AdvancedAi::enable_aqueduct_places_for_industry, disable: AdvancedAi::disable_aqueduct_places_for_industry },
     // ---- append: c-d ------------------------------------------------
     // Live Deity games of 2026-12-08..26 with the Diplomatic victory on: a
     // Diplomatic-point wonder built, 17 of 18 won; none, 17 of 68. The
