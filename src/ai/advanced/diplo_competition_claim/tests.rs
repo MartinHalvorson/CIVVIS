@@ -569,3 +569,33 @@ fn competition_claim_spares_held_factory_and_keeps_frozen_parity() {
         "frozen rival keeps pre-fix competition-claim parity"
     );
 }
+
+#[test]
+fn competition_claim_stands_down_during_recovery_and_keeps_frozen_parity() {
+    let game = games_board(1_000);
+    let recovery = wonder_plan(GrandStrategy::Recovery, game.turn);
+    let mut seat = AdvancedAi::targeting(VictoryTarget::Science);
+    seat.enable_racer_seat_claims_the_competition();
+
+    let mut live = game.clone();
+    seat.claim_diplo_competition(&mut live, 0, &recovery);
+    assert!(
+        holders(&live).is_empty(),
+        "live planning seat must not claim World Games during Recovery"
+    );
+    let cid = game.player_city_ids(0)[0];
+    assert!(
+        !seat.diplo_competition_holds(&game, 0, cid, &recovery, &project("train_athletes")),
+        "live planning seat releases held competition project on entering Recovery"
+    );
+
+    let mut frozen_g = game.clone();
+    let mut frozen = seat.clone();
+    frozen.set_rival_rules_frozen();
+    frozen.claim_diplo_competition(&mut frozen_g, 0, &recovery);
+    assert_eq!(
+        holders(&frozen_g).len(),
+        1,
+        "frozen rival retains pre-fix Recovery competition claim parity"
+    );
+}
