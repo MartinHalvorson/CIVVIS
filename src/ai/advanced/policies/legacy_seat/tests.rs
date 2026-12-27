@@ -139,3 +139,45 @@ fn a_card_that_drives_the_victory_keeps_its_seat() {
     }];
     assert!(!takes(&science, &mut g, GrandStrategy::Science, cell));
 }
+
+#[test]
+fn legacy_protects_active_serfdom_and_stops_same_turn_thrash_with_off_list_cards() {
+    let mut g = one_amenity_short("serfdom");
+    let cid = g.player_city_ids(0)[0];
+    g.players[0].civics.insert(crate::name!("feudalism"));
+    g.players[0].civics.insert(crate::name!("recorded_history"));
+    g.cities.get_mut(&cid).unwrap().queue = vec![Item::Unit {
+        unit: crate::name!("builder"),
+    }];
+    g.board_written();
+
+    let mut diplo = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+    diplo.enable_republican_legacy_claims_its_seat();
+    diplo.enable_expansion_scales_with_difficulty();
+
+    let now = diplo.policy_outlook(&g, 0, GrandStrategy::Diplomacy);
+    let mut deck = diplo.wanted_cards(&g, &now);
+    assert!(
+        deck.wants("serfdom"),
+        "fixture: Diplomacy deck wants serfdom while a Builder is queued; got {:?}",
+        deck.cards
+    );
+    diplo.measure_the_legacy(&mut g, &now, &mut deck);
+    assert!(
+        !AdvancedAi::legacy_takes_the_seat(&deck, "serfdom").unwrap(),
+        "Republican Legacy must not evict active Serfdom (+2 Builder charges) as a 0-yield card"
+    );
+
+    // Verify off-list wanted cards (`natural_philosophy` on Diplomacy) obey
+    // `outearns_the_claim` symmetrically against Republican Legacy so the
+    // pass cannot swap them out and immediately back in on the same turn.
+    deck.cards.push("natural_philosophy");
+    let legacy = Name::new(LEGACY);
+    let legacy_worth = deck.beside_the_legacy[&legacy];
+    deck.beside_the_legacy
+        .insert(crate::name!("natural_philosophy"), legacy_worth - 1.0);
+    assert!(
+        AdvancedAi::outearns_the_claim(&now, &deck, "natural_philosophy", legacy),
+        "Republican Legacy must block an off-list wanted card worth less than it so the deck does not thrash"
+    );
+}
