@@ -39,7 +39,7 @@ local function standIn()
 end
 local function mark(pid, human)
 	standIn();
-	if human and not CivvisSoloLive() then return false; end
+	if human and (not CivvisSoloLive() or (cfg.SoloEmbedded == true and CivvisEmbedded.rests(pid))) then return false; end
 	if human then pcall(plans); end
 	PlayerConfigurations[pid]:SetSlotStatus(human and SlotStatus.SS_TAKEN or SlotStatus.SS_COMPUTER);
 	Network.BroadcastPlayerInfo(pid);

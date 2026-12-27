@@ -635,17 +635,39 @@ for _, fail in ipairs({false, true}) do
 	h.ending = nil
 	h.frame(0.1)
 	if fail then
-		assert(open.close=="planner" and h.hooks.plays[1](1) and not h.agent.CivvisSolo.open())
+		assert(open.close=="planner" and h.hooks.plays[1](1) and not h.agent.CivvisSolo.open() and not port.live())
+		setting.response = open.turn.."\t0\t0\n"
 	else
 		assert(port.ready(open.turn, 0) == 0)
 		h.agent.UI.RequestAction("end")
 	end
 	frames(h, 30)
-	assert(h.over and #h.sent == 2 and h.slot[2] == (fail and 1 or 3))
+	assert(h.over and #h.sent == 2 and h.slot[2] == 3)
 	h.close(1)
 	h.open(2)
 	assert(h.slot[1] == 1 and h.localPlayer == 0)
-	if fail then assert(not h.X.CivvisSoloOpen and not h.hooks.plays[1](1) and not h.hooks.plays[1](2)) end
+	if fail then
+		-- The next rival has its engine. This one waits for its next turn.
+		local X, plays = h.X, h.hooks.plays[1]
+		assert(X.CivvisSoloOpen.seat == 2 and plays(2) and not plays(1) and X.CivvisRivalsEngine == "missed turn")
+		h.ports[2].emit("state", {turn=7}, "{}")
+		h.frame(0.1)
+		assert(h.ports[2].ready(7, 0) == 0 and h.ports[2].live())
+		for seat = 2, 5 do
+			assert(X.CivvisSoloOpen.seat == seat)
+			X.CivvisSoloClose(seat, "agent")
+			frames(h, 30)
+			h.close(seat)
+			if seat < 5 then h.open(seat + 1) end
+		end
+		h.turn = 8
+		h.toFirst()
+		assert(X.CivvisSoloOpen.seat == 1 and plays(1) and port.live() and port.whole() and h.agent.CivvisSolo.open())
+		setting.response = "8\t0\t0\n"
+		port.emit("state", {turn=8}, "{}")
+		h.frame(0.1)
+		assert(port.ready(8, 0) == 0 and not port.whole())
+	end
 	h.shutdown()
 	assert(not h.X.CivvisSoloPlanner)
 end
@@ -735,20 +757,20 @@ for _, mode in ipairs({"split", "mixed"}) do
 end
 
 -- A real-time watchdog can run out before the frame clock catches up.
--- Release this seat through the normal handshake and do not reserve more.
+-- Release this seat through the normal handshake. The next has its engine.
 do
 	local h = game(0, {embedded=true, lineup="site"})
 	fire(h.hooks.loaded)
 	h.toFirst()
 	h.now = 0; h.frame(0.01); h.now = 46; h.frame(0.01)
-	assert(h.X.CivvisSoloOpen.close == "timeout" and h.X.CivvisRivalsEngine == "time limit")
-	assert(not h.ports[1].live() and not h.agent.CivvisSolo.open() and h.X.CivvisAiFixRest == nil)
+	assert(h.X.CivvisSoloOpen.close == "timeout" and h.X.CivvisRivalsEngine == "missed turn")
+	assert(not h.ports[1].live() and not h.agent.CivvisSolo.open() and h.X.CivvisAiFixRest == ",1,")
 	frames(h, 8)
-	assert(h.over and #h.sent == 1 and h.sent[1].as == 1 and h.slot[2] == 1)
-	assert(h.hooks.plays[1](1) and not h.hooks.plays[1](2), "no second pass while closing")
+	assert(h.over and #h.sent == 1 and h.sent[1].as == 1 and h.slot[2] == 3)
+	assert(h.hooks.plays[1](1) and h.hooks.plays[1](2), "no second pass while closing")
 	h.close(1); h.open(2)
-	assert(not h.X.CivvisSoloOpen and not h.hooks.plays[1](1) and not h.hooks.plays[1](2) and h.localPlayer == 0)
-	assert(h.X.CivvisRivalsEngine == "time limit" and h.X.CivvisAiFixRest == nil)
+	assert(h.X.CivvisSoloOpen.seat == 2 and not h.hooks.plays[1](1) and h.hooks.plays[1](2) and h.localPlayer == 0)
+	assert(h.X.CivvisRivalsEngine == "missed turn" and h.ports[2].live() and not h.ports[2].whole())
 end
 
 -- A deal of theirs still waiting at such a seat keeps them in their turn for good. It is
