@@ -2793,6 +2793,12 @@ impl WorldMap {
         WorldMap::from_parts(TileGrid::new(width, height), Topology::Rectangle, None)
     }
 
+    /// The same ground with a wall in the east and in the west, for a world
+    /// that ends there. Whatever was laid over the tiles is not carried along.
+    pub fn walled(&self) -> WorldMap {
+        WorldMap::from_parts(self.tiles.clone(), Topology::Rectangle, None)
+    }
+
     /// A Möbius strip: `width` columns are both faces of the band, end to end,
     /// and wrap east to west as [`Self::new`]'s do. A strip has an odd number
     /// of rows (see [`Topology::Mobius`]); an even `height` is built one row
