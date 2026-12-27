@@ -7502,6 +7502,12 @@ pub struct AdvancedAi {
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     near_home_walk_keeps_out_of_reach: bool,
     // ---- append: p-r ------------------------------------------------
+    /// `patronize-empire-multiplier-great-people`: properly price permanent
+    /// empire-wide multiplier Great People (Hypatia, Newton, Einstein, Watt,
+    /// Marco Polo, Adam Smith, etc.) in `advanced_great_people` and relax the
+    /// patronage closeness gate to snipe them above Gold/Faith reserves. See
+    /// `advanced/patronize_empire_multiplier_great_people.rs`. Off by default.
+    patronize_empire_multiplier_great_people: bool,
     /// `racer-spends-its-idle-favor`: a seat that races for the Congress points
     /// splits the Favor its World Leader ballot left over the session's other
     /// resolutions and repeats the vote that won one before. Live only, like
@@ -9732,6 +9738,9 @@ mod early_route_production;
 /// `embassy-finds-the-capital`: see `advanced/embassy_capital.rs`.
 mod embassy_capital;
 
+/// `patronize-empire-multiplier-great-people`: see
+/// `advanced/patronize_empire_multiplier_great_people.rs`.
+mod patronize_empire_multiplier_great_people;
 /// `racer-chart-buys-the-passage`: see
 /// `advanced/racer_chart_buys_the_passage.rs`.
 mod racer_chart_buys_the_passage;
@@ -9972,14 +9981,14 @@ mod duel_capital_calls_the_garrisons_tests;
 mod duel_capital_ring_holds_the_one_blow;
 #[cfg(test)]
 mod duel_capital_ring_holds_the_one_blow_tests;
-/// `duel-lead-hands-over-the-lane`: a two-civilization Domination seat
-/// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
-/// `advanced/duel_lead_hands_over_the_lane.rs`.
-mod duel_lead_hands_over_the_lane;
 /// `duel-grows-first-then-guards`: no early Walls, the Colosseum in the
 /// middle game, then an army close to the rival's. One opt-in gene; see
 /// `advanced/duel_grows_first_then_guards.rs`.
 mod duel_grows_first_then_guards;
+/// `duel-lead-hands-over-the-lane`: a two-civilization Domination seat
+/// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
+/// `advanced/duel_lead_hands_over_the_lane.rs`.
+mod duel_lead_hands_over_the_lane;
 /// `duel-lead-holds-the-handed-lane`: the duel hand-over to the lane
 /// holds while the lead stays above a tenth. One opt-in gene; see
 /// `advanced/duel_lead_holds_the_handed_lane.rs`.
@@ -11836,6 +11845,7 @@ impl AdvancedAi {
             own_price_answers_the_deal: false,
             own_price_proposes_the_deal: false,
             // ---- append: p-r ----------------------------------------
+            patronize_empire_multiplier_great_people: false,
             racer_spends_its_idle_favor: false,
             plaza_waits_for_the_backlog_builder: false,
             praetorium_holds_until_loyal: false,
@@ -15696,7 +15706,12 @@ impl AdvancedAi {
             if affinity < 0.0 {
                 continue;
             }
-            let effect_value = person.effects.values().sum::<f64>() * 12.0;
+            let (effect_value, is_s_tier_multiplier) =
+                if self.patronize_empire_multiplier_great_people {
+                    self.empire_multiplier_great_person_score(g, pid, strategy, person)
+                } else {
+                    (person.effects.values().sum::<f64>() * 12.0, false)
+                };
             for (currency, bank, reserve) in [
                 ("gold", g.players[pid].gold, gold_reserve),
                 ("faith", g.players[pid].faith, faith_reserve),
@@ -15711,7 +15726,7 @@ impl AdvancedAi {
                 let ordinary_limit = if currency == "faith" && idle_faith {
                     1.0
                 } else {
-                    limit
+                    self.empire_multiplier_patronage_limit(is_s_tier_multiplier, currency, limit)
                 };
                 // Preserve the cheap original rejection outside v2's short
                 // deadline window; those seats need no price or simulation.
@@ -15750,8 +15765,11 @@ impl AdvancedAi {
                 // Faith bank exists for; capping the opportunity discount at
                 // 0.35 prevents a cheap off-lane Admiral/General from beating
                 // a decisive lane Great Person that uses most of the bank.
-                let penalty = if currency == "faith" && affinity >= 500.0 {
+                let penalty = if currency == "faith" && (affinity >= 500.0 || is_s_tier_multiplier)
+                {
                     (opportunity * 0.35).min(0.35)
+                } else if is_s_tier_multiplier {
+                    (opportunity * 0.55).min(0.55)
                 } else {
                     opportunity.min(0.95)
                 };

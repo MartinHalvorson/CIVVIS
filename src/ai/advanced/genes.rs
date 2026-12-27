@@ -4756,6 +4756,13 @@ pub const GENES: &[Gene] = &[
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "near-home-walk-keeps-out-of-reach", field: "near_home_walk_keeps_out_of_reach", kind: Kind::OptIn, enable: AdvancedAi::enable_near_home_walk_keeps_out_of_reach, disable: AdvancedAi::disable_near_home_walk_keeps_out_of_reach },
     // ---- append: p-r ------------------------------------------------
+    // `patronize-empire-multiplier-great-people`: replace the raw
+    // `effects.values().sum() * 12` Great Person patronage formula (where
+    // one-shot 60-Gold Crassus outscored Newton 15x and Hypatia/Watt 30x)
+    // with structured permanent empire-multiplier valuation and relaxed
+    // Gold/Faith patronage closeness limits above normal reserves. Opt-in;
+    // see `advanced/patronize_empire_multiplier_great_people.rs`.
+    Gene { tag: "patronize-empire-multiplier-great-people", field: "patronize_empire_multiplier_great_people", kind: Kind::OptIn, enable: AdvancedAi::enable_patronize_empire_multiplier_great_people, disable: AdvancedAi::disable_patronize_empire_multiplier_great_people },
     // `racer-spends-its-idle-favor`: a seat that races for the Congress points
     // splits the Favor its World Leader ballot left over the other resolutions
     // and, in a real game, repeats the vote that won one before. In 14 filmed

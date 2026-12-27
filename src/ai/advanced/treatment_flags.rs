@@ -781,6 +781,9 @@ impl AdvancedAi {
         /// turn; see `advanced/settler_founds_close_to_home.rs`.
         near_home_walk_keeps_out_of_reach => enable_near_home_walk_keeps_out_of_reach, disable_near_home_walk_keeps_out_of_reach;
         // ---- append: p-r --------------------------------------------
+        /// Opt-in gene `patronize-empire-multiplier-great-people`; see
+        /// `advanced/patronize_empire_multiplier_great_people.rs`.
+        patronize_empire_multiplier_great_people => enable_patronize_empire_multiplier_great_people, disable_patronize_empire_multiplier_great_people;
         /// Opt-in gene `racer-spends-its-idle-favor`: a seat racing for the
         /// Congress points spends its Favor on every resolution and repeats
         /// the vote that won one before; see `CivvisRacerIdleVotes` in
