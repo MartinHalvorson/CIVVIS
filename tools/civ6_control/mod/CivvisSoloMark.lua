@@ -379,6 +379,7 @@ local function sameTerms(a, b)
 			if not used[i] and item.from == term.from and item.kind == term.kind
 					and item.sub == term.sub and item.value == term.value
 					and item.war_type == term.war_type
+					and item.locked == term.locked
 					and item.amount == term.amount and item.duration == term.duration then
 				used[i], found = true, true;
 				break;
@@ -398,6 +399,7 @@ local function readTerms(from, to, expected)
 		local owner, kind = item:GetFromPlayerID(), item:GetType();
 		if (owner ~= from and owner ~= to) or kind == nil then return nil; end
 		local term = { from = owner, kind = kind, amount = item:GetAmount(), duration = item:GetDuration() or 0 };
+		if item.IsLocked ~= nil and item:IsLocked() == true then term.locked = true; end
 		if kind ~= DealItemTypes.GOLD and kind ~= DealItemTypes.FAVOR then
 			term.sub, term.value = item:GetSubType(), item:GetValueType();
 			if kind == DealItemTypes.AGREEMENTS and DealAgreementTypes and DealAgreementTypes.JOINT_WAR
@@ -432,6 +434,7 @@ local function lay(from, to, items)
 		end
 		item:SetDuration(term.duration);
 		if term.war_type ~= nil then item:SetParameterValue("WarType", term.war_type); end
+		if term.locked and item.SetLocked ~= nil then item:SetLocked(true); end
 		if (term.amount or 0) > 0 then
 			item:SetAmount(term.amount);
 			if item:GetAmount() ~= term.amount then return false; end
@@ -761,6 +764,8 @@ end
 -- stays hidden (`show`), and costs a game without the program nothing at all.
 local since, seat, peeked, pulsed, drawn = nil, nil, 0, 0, 0;
 ContextPtr:SetUpdate(function(dt)
+	-- Load Game can replace the shared turn before this context shuts down.
+	if X.CivvisSoloMark ~= thisMark then return; end
 	-- No frame takes longer than five seconds but the one after the computer
 	-- slept. What it slept is not this seat's waiting.
 	local now = clock();
@@ -895,7 +900,7 @@ local function rivals()
 		end
 	end
 	table.sort(order);
-	local lineup = GameConfiguration.GetValue("CIVVIS_LINEUP");
+	local lineup = CivvisSoloLineup();
 	local found, list, others = {}, {}, ",";
 	for i, id in ipairs(order) do
 		if lineup ~= "firaxis" and (lineup ~= "split" or i % 2 == 1) and id <= (tonumber(cfg.SoloMaxSeat) or 11) then
@@ -1014,8 +1019,11 @@ local function announce(list, lineup, agents)
 		end
 		local ok, alive = pcall(aliveSeats, list);
 		if not ok then alive = table.concat(list, ","); end
+		-- As the seats count it: from the start of the game (CivvisSoloSeat.lua).
+		local start = GameConfiguration.GetStartTurn and tonumber(GameConfiguration.GetStartTurn()) or 1;
 		Automation.Log(string.format('CIVVISJSON {"ctx":"solo","kind":"solo_game","run":"%s","turn":%d,"alive_seats":[%s],"seats":[%s],'
-			.. '"lineup":"%s","person":%d,"max_turns":%d%s}\n', tostring(cfg.RunTag), Game.GetCurrentGameTurn(),
+			.. '"lineup":"%s","person":%d,"max_turns":%d%s}\n', tostring(cfg.RunTag),
+			Game.GetCurrentGameTurn() - math.max(1, start) + 1,
 			alive, table.concat(list, ","), tostring(lineup or ""), Game.GetLocalPlayer(), Game.GetMaxGameTurns() or 0, races));
 		Automation.Log("CIVVIS_SOLO .\n");
 		if #list == 0 then return; end

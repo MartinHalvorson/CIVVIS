@@ -754,9 +754,13 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-26: Warrior Monks go by the city's religion, and the Hansa and the
     // Acropolis count the districts their rows name and no replacement.
     // 2026-12-26: the Send Aid project carries 200 Gold for whoever asked for it.
+    // 2026-12-27: Disguise takes the time to settle in off a Spy's trip abroad.
+    // 2026-12-27, words only: Seduction, Surveillance, three Dedications, Kabul, Persia
+    // and Sweden say what the week's rules made of them.
+    // 2026-12-27: Persia's words say that its better roads are those on its land.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:0146fb201662865a"
+        "fnv1a64:eb3e56ead126d761"
     );
 }
 

@@ -64,25 +64,54 @@ pub fn validate_request(value: &Value) -> Result<(), String> {
     Ok(())
 }
 
-/// Serialize a game in the durable save format.
-pub fn save_value(game: &Game) -> serde_json::Result<Value> {
-    Ok(json!({
-        "format": SAVE_FORMAT_NAME,
-        "protocol": PROTOCOL_NAME,
-        "protocol_version": PROTOCOL_VERSION,
-        "save_format_version": SAVE_FORMAT_VERSION,
-        "game": serde_json::to_value(game)?,
-    }))
+/// What a save holds: the world, and who a person chose to play it against.
+pub struct Saved {
+    pub game: Game,
+    /// The Civ AI Agent every rival was seated with (`Session::seat_rivals`).
+    /// `None` for the house fleet, and in every save written before
+    /// 2026-12-27, which lost the choice.
+    pub rivals: Option<String>,
 }
 
-/// The envelope [`save_value`] builds, for writing out.
+impl From<Game> for Saved {
+    fn from(game: Game) -> Self {
+        Saved { game, rivals: None }
+    }
+}
+
+/// Serialize a game in the durable save format.
+pub fn save_value(game: &Game) -> serde_json::Result<Value> {
+    save_value_against(game, None)
+}
+
+/// [`save_value`], naming the agent the rivals were seated with.
+pub fn save_value_against(game: &Game, rivals: Option<&str>) -> serde_json::Result<Value> {
+    serde_json::to_value(SaveEnvelope::of(game, rivals))
+}
+
+/// What goes around the world in a save.
 #[derive(Serialize)]
 struct SaveEnvelope<'a> {
     format: &'static str,
     game: &'a Game,
     protocol: &'static str,
     protocol_version: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rivals: Option<&'a str>,
     save_format_version: u32,
+}
+
+impl<'a> SaveEnvelope<'a> {
+    fn of(game: &'a Game, rivals: Option<&'a str>) -> Self {
+        SaveEnvelope {
+            format: SAVE_FORMAT_NAME,
+            game,
+            protocol: PROTOCOL_NAME,
+            protocol_version: PROTOCOL_VERSION,
+            rivals,
+            save_format_version: SAVE_FORMAT_VERSION,
+        }
+    }
 }
 
 /// Write a game in the durable save format at the end of `out`.
@@ -91,15 +120,8 @@ struct SaveEnvelope<'a> {
 /// 126 turns is 5 MB of text, and every number and key of it was allocated on
 /// its own to be written out once and dropped. A played game does this at the
 /// top of every turn.
-pub fn write_save(game: &Game, out: &mut Vec<u8>) -> serde_json::Result<()> {
-    let envelope = SaveEnvelope {
-        format: SAVE_FORMAT_NAME,
-        game,
-        protocol: PROTOCOL_NAME,
-        protocol_version: PROTOCOL_VERSION,
-        save_format_version: SAVE_FORMAT_VERSION,
-    };
-    serde_json::to_writer(out, &envelope)
+pub fn write_save(game: &Game, rivals: Option<&str>, out: &mut Vec<u8>) -> serde_json::Result<()> {
+    serde_json::to_writer(out, &SaveEnvelope::of(game, rivals))
 }
 
 fn version_field(object: &Map<String, Value>, field: &str, expected: u32) -> Result<(), String> {
@@ -120,6 +142,12 @@ fn version_field(object: &Map<String, Value>, field: &str, expected: u32) -> Res
 /// Decode either a current save envelope or the raw `Game` JSON written by
 /// older CIVVIS builds.
 pub fn game_from_save(value: Value) -> Result<Game, String> {
+    saved_from(value).map(|saved| saved.game)
+}
+
+/// [`game_from_save`], with whom it was played against.
+pub fn saved_from(value: Value) -> Result<Saved, String> {
+    let mut rivals = None;
     let payload = match value {
         Value::Object(mut object)
             if object.contains_key("save_format_version")
@@ -131,6 +159,10 @@ pub fn game_from_save(value: Value) -> Result<Game, String> {
             }
             version_field(&object, "protocol_version", PROTOCOL_VERSION)?;
             version_field(&object, "save_format_version", SAVE_FORMAT_VERSION)?;
+            rivals = object
+                .get("rivals")
+                .and_then(Value::as_str)
+                .map(str::to_string);
             object
                 .remove("game")
                 .ok_or_else(|| "that save has no game payload".to_string())?
@@ -145,8 +177,15 @@ pub fn game_from_save(value: Value) -> Result<Game, String> {
         value => value,
     };
 
-    serde_json::from_value(payload).map_err(|error| format!("that is not a save: {error}"))
+    serde_json::from_value(payload)
+        .map(|game| Saved { game, rivals })
+        .map_err(|error| format!("that is not a save: {error}"))
 }
+
+#[cfg(test)]
+mod plays_on_tests;
+#[cfg(test)]
+mod released_saves_tests;
 
 #[cfg(test)]
 mod tests {
@@ -172,7 +211,7 @@ mod tests {
             let _ = game.apply(game.current, &crate::game::Action::EndTurn);
         }
         let mut text = b"kept".to_vec();
-        write_save(&game, &mut text).expect("the game is written");
+        write_save(&game, None, &mut text).expect("the game is written");
         assert_eq!(&text[..4], b"kept", "it is added to what is there");
         // Compared as the games they load as: a number kept in 32 bits is
         // written with fewer digits than the tree, which holds it in 64, does.

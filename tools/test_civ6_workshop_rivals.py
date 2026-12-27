@@ -52,7 +52,19 @@ class RivalsBuild(unittest.TestCase):
         self.assertNotEqual(mod.get("id"), workshop.MOD_ID)
         self.assertEqual(mod.findtext("Properties/EnabledByDefault"), "1")
         self.assertIsNone(mod.find("Dependencies"))
-        self.assertIsNone(mod.find(".//ReplaceUIScript"))
+        # Only optional Quick Deals contexts are replaced, and only when Quick Deals is in use.
+        # No stock Civ VI UI screen is ever replaced.
+        replaces = mod.findall(".//ReplaceUIScript")
+        self.assertEqual(
+            {(r.get("criteria"), r.findtext("Properties/LuaContext"), r.findtext("Properties/LuaReplace"))
+             for r in replaces},
+            {("CivvisQuickDealsActive", ctx, rivals.QUICK_DEALS_SCREEN) for ctx in rivals.QUICK_DEALS_CONTEXTS},
+        )
+        qd_criteria = mod.find("./ActionCriteria/Criteria[@id='CivvisQuickDealsActive']")
+        self.assertIsNotNone(qd_criteria)
+        self.assertEqual(qd_criteria.findtext("ModInUse"), install.QUICK_DEALS_MOD_ID)
+        refs = {m.get("id") for m in mod.findall("./References/Mod")}
+        self.assertIn(install.QUICK_DEALS_MOD_ID, refs)
         listed = {p.text for p in mod.findall("Files/File")}
         self.assertEqual(listed, {p.name for p in self.content.iterdir()} - {manifest.name})
         actions = mod.findall("./FrontEndActions/*/File") + mod.findall("./InGameActions/*/File")
@@ -233,7 +245,9 @@ class RivalsBuild(unittest.TestCase):
             self.assertIn("local siteRanks = " + install.lua_value(expected), payload["CivvisRivals.lua"])
             # A leader's votes hold for every computer player: only for all-CIVVIS games.
             votes, = [a for a in mod.findall("./InGameActions/UpdateDatabase") if a.findtext("File") == "CivvisVotes.sql"]
-            rule, picked, opening = mod.findall("./ActionCriteria/Criteria")
+            rule, picked, opening, quick_deals = mod.findall("./ActionCriteria/Criteria")
+            self.assertEqual(quick_deals.get("id"), "CivvisQuickDealsActive")
+            self.assertEqual(quick_deals.findtext("ModInUse"), install.QUICK_DEALS_MOD_ID)
             self.assertEqual((votes.get("criteria"), rule.get("any")), (rule.get("id"), "1"))
             self.assertEqual({tuple(x.text for x in match) for match in rule},
                              {("Game", "CIVVIS_LINEUP", mode) for mode, _ in modes if mode not in ("firaxis", "split")})
@@ -264,6 +278,12 @@ class RivalsBuild(unittest.TestCase):
                           list(db.execute("SELECT * FROM ParameterDependencies")))
             self.assertIn(("CivvisOpenBook", "Game", "CIVVIS_LINEUP", "NotEquals", "firaxis"),
                           list(db.execute("SELECT * FROM ParameterDependencies")))
+            # The tutorial and the scenarios show the same setup rows. Their opponents are not ours.
+            self.assertEqual(list(db.execute("""
+                SELECT ParameterId FROM Parameters WHERE ParameterId GLOB 'Civvis*' AND ParameterId NOT IN (
+                    SELECT ParameterId FROM ParameterDependencies
+                    WHERE ConfigurationId='RULESET' AND Operator='Exists'
+                      AND ConfigurationValue='RULESET_STANDARD,RULESET_EXPANSION_1,RULESET_EXPANSION_2')""")), [])
 
     def test_bonus_check_reads_the_actual_package_before_replaying_sql(self):
         payload = rivals.bonuses()

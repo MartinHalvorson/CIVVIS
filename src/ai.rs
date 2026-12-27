@@ -1651,6 +1651,9 @@ pub struct BasicAi {
     /// Set per turn from `AdvancedAi::take_turn_inner` by the gene
     /// `enter-the-prophet-race-2`, and only while `prophet_race_open_for` holds.
     pub(crate) enter_prophet_race: bool,
+    /// Another computer seat plays for Religion beside a person, so this one
+    /// founds none. See `advanced/one_faith_at_the_table.rs`.
+    pub(crate) founds_no_religion: bool,
     /// While `enter_prophet_race` holds and the empire has no Holy Site,
     /// built or queued, the Campus or Theater Square a campus-first or
     /// culture-defense step returns becomes this city's Holy Site
@@ -4138,6 +4141,7 @@ impl BasicAi {
             lane_charting_gap: false,
             skip_prophet_race: false,
             enter_prophet_race: false,
+            founds_no_religion: false,
             prophet_race_takes_a_district_slot: false,
             victor_first_for_a_short_runway: false,
             science_building_first: false,
@@ -4378,7 +4382,6 @@ impl BasicAi {
                 self.minor_research(g, pid);
             } else {
                 self.research(g, pid);
-                self.corporations(g, pid);
                 self.diplomacy(g, pid);
                 self.spies(g, pid);
             }
@@ -7060,6 +7063,14 @@ impl BasicAi {
                 .legal_actions_within(pid, ActionFamilies::FORMATIONS)
                 .into_iter()
                 .find(|action| match action {
+                    // A pair is all it makes.
+                    Action::LinkUnits { unit, with }
+                        if [unit, with]
+                            .iter()
+                            .any(|id| g.units[id].linked_to.is_some()) =>
+                    {
+                        false
+                    }
                     Action::LinkUnits { unit, with } => {
                         let a = &g.rules.units[g.units[unit].kind];
                         let b = &g.rules.units[g.units[with].kind];
@@ -7890,6 +7901,9 @@ impl BasicAi {
         uid: u32,
         lengths: &RouteLengths,
     ) -> Vec<Pos> {
+        // Every stage asks each civilization's tourists again, and nothing
+        // here changes the board.
+        let _memo = g.query_memo();
         if self.bands_draw_from_the_bar {
             Self::rock_band_career_ranking(g, uid, lengths, |position| {
                 g.rock_concert_bar_value(pid, uid, position)

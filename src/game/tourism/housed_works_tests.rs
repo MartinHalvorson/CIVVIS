@@ -411,3 +411,26 @@ fn any_two_pillaged_theater_squares_change_the_slot_key() {
         }
     }
 }
+
+/// The two slots of Giovanni de' Medici's Bank were in what the slots are kept under and
+/// not in what the placing is. Two copies of a board that had written to its cities as
+/// often shared one placing, with his slots or without: 1 of 260 whole games (2026-12-27).
+#[test]
+fn a_kept_placing_follows_the_bank_of_a_medici() {
+    let (mut game, cities) = museum_towns(51_918);
+    let music = "great_work:music".to_string();
+    game.players[0].counters.insert(music, 90);
+    let housed = [0, 2, 0].map(|works| {
+        let mut board = game.clone();
+        let city = board.cities.get_mut(&cities[3]).unwrap();
+        city.buildings.push(crate::name!("bank"));
+        city.keepsakes.bank_works = works;
+        let housed = board.housed_great_works(0);
+        assert_eq!(*housed, board.housed_great_works_uncached(0), "{works}");
+        housed
+            .values()
+            .flat_map(|city| city.values())
+            .sum::<usize>()
+    });
+    assert_eq!(housed[1], housed[0] + 2);
+}

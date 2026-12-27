@@ -779,6 +779,7 @@ fn pillaged_district_disables_its_building_yields_points_and_route_capacity() {
     active.process_great_people(0);
     assert_eq!(active.players[0].gpp.get("scientist"), Some(&2.0));
     game.map.tiles.get_mut(&position).unwrap().pillaged = true;
+    game.pillage_buildings(city, [crate::name!("library")]);
     let inactive_yields = game.city_yields(city);
     game.process_great_people(0);
     assert_eq!(game.players[0].gpp.get("scientist"), None);
@@ -823,6 +824,7 @@ fn pillaged_district_disables_its_building_yields_points_and_route_capacity() {
     // the building; it has no route-capacity modifier in the shipped rules.
     assert_eq!(game.trade_capacity(0), 2);
     assert_eq!(game.route_yields(city, false).gold, 6.0);
+    game.pillage_buildings(city, [crate::name!("market")]);
     game.map.tiles.get_mut(&commercial).unwrap().pillaged = true;
     assert_eq!(game.trade_capacity(0), 1);
     // The route row is for the district's existence, not its working
@@ -4114,7 +4116,7 @@ fn cultural_religious_and_economic_alliance_levels_execute() {
         ends: religion.turn + 30,
     });
     let pressure_before = religion.cities[&own_city].pressure["Allied"];
-    religion.process_pressure(0);
+    religion.process_pressure(1);
     assert_eq!(
         religion.cities[&own_city].pressure["Allied"],
         pressure_before
@@ -4543,6 +4545,7 @@ fn a_pending_offer_cannot_settle_a_war_before_its_minimum_turns() {
         joint_war_target: None,
         promise: None,
         demand: false,
+        trade: None,
         expires: earliest + 5,
     });
 
@@ -4598,6 +4601,7 @@ fn emergency_combat_qualifies_a_remote_member_and_blocks_deal_peace() {
         joint_war_target: None,
         promise: None,
         demand: false,
+        trade: None,
         expires: game.turn + 10,
     });
     assert!(game.do_accept_deal(1, 902).is_err());

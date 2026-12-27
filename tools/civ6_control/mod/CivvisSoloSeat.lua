@@ -56,7 +56,21 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	function CivvisSolo.over(shipped, ours)
 		return setmetatable(ours, { __index = function(_, key) return shipped[key]; end });
 	end
+	-- A game that starts in a later era does not begin at turn 1: at Online speed one of
+	-- the Information era opens on turn 208, and its 250 turns count from there. The engine
+	-- counts from 1, and so does this copy of the agent (`TopPanel.lua:390` takes the start
+	-- off as well). `counted` is for a turn that the game itself names. What CivvisSolo
+	-- keeps for the other scripts stays in the game's own turns.
+	function CivvisSolo.counted(turn)
+		local known, start = pcall(CivvisSolo.shipped.GameConfiguration.GetStartTurn);
+		start = known and tonumber(start) or 1;
+		if start <= 1 or type(turn) ~= "number" or turn < 0 then return turn; end
+		return math.max(0, turn - start + 1);
+	end
 	Game = CivvisSolo.over(Game, {
+		GetCurrentGameTurn = function()
+			return CivvisSolo.counted(CivvisSolo.shipped.Game.GetCurrentGameTurn());
+		end,
 		GetLocalPlayer = function()
 			if CivvisSolo.mine() then return CivvisSolo.seat; end
 			-- CivvisSeat.mine admits the matching local player. The person's
@@ -149,6 +163,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			items[i] = setmetatable({ GetFromPlayerID = function() return term.from; end,
 				GetType = function() return term.kind; end, GetSubType = function() return term.sub; end,
 				GetValueType = function() return term.value; end, GetAmount = function() return term.amount; end,
+				IsLocked = function() return term.locked; end,
 				GetParameterValue = function(_, name) if name == "WarType" then return term.war_type; end end,
 				GetDuration = function() return term.duration; end }, quiet);
 		end
@@ -161,6 +176,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	-- Only what the shipped screen would let a person choose
 	-- (DiplomacyStatementSupport.lua:167).
 	function CivvisSolo.act(to, kind, choice)
+		if DiplomacyActionTypes == nil or DiplomacyActionTypes[kind] == nil then return false; end
 		local valid, why = Players[CivvisSolo.seat]:GetDiplomacy():IsDiplomaticActionValid(choice, to, true);
 		if valid ~= true then
 			-- The game's own reasons, for our log (DiplomacyStatementSupport.lua:176 shows a person them).
@@ -272,6 +288,14 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			end
 			local war = string.find(tostring(kind), "^DECLARE_.*WAR") ~= nil;
 			if kind == "DENOUNCE" and not CivvisSolo.act(to, kind, "DIPLOACTION_DENOUNCE") then return; end
+			if kind == "DIPLOMATIC_DELEGATION" and to ~= CivvisSolo.person() and CivvisSolo.fellow(to) then
+				CivvisSolo.act(to, "SET_DELEGATION", "DIPLOACTION_DIPLOMATIC_DELEGATION");
+				return;
+			end
+			if kind == "RESIDENT_EMBASSY" and to ~= CivvisSolo.person() and CivvisSolo.fellow(to) then
+				CivvisSolo.act(to, "SET_EMBASSY", "DIPLOACTION_RESIDENT_EMBASSY");
+				return;
+			end
 			if kind == "DECLARE_FRIEND" and CivvisSolo.fellow(to) then CivvisSolo.pact(to); return; end
 			if kind == "MAKE_DEAL" then
 				-- Answered at once: the agent has one session at a time, and turned down
@@ -432,7 +456,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			-- A shot at a garrison, or a late receipt from this unit's
 			-- last turn, does not settle a blow against a city center.
 			if shot.player == fight.player and shot.unit == fight.unit
-					and (shot.city_blow_at == nil or (shot.turn == fight.turn and shot.city_owner == fight.victim
+					and (shot.city_blow_at == nil or (shot.turn == CivvisSolo.counted(fight.turn) and shot.city_owner == fight.victim
 						and shot.city_district ~= nil and shot.city_district == fight.district))
 					and (first == nil or ticket < first) then
 				first, struck = ticket, shot;

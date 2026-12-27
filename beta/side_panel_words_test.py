@@ -32,7 +32,8 @@ class SidePanelWords(unittest.TestCase):
             "let SPEC = false;",
             'const titleCase = word => String(word).replaceAll("_", " ").replace(/\\b\\w/g, c => c.toUpperCase());',
             'const state = {turn: 200, players: [{civ: "Rome"}, {civ: "Zulu"}, {civ: "Maya"}]};',
-            cut(APP, "const COMPETITION_NAMES", "\n};\n"), cut(APP, "function compactStat("),
+            cut(APP, "const COMPETITION_NAMES", "\n};\n"), cut(APP, "const REQUEST_NAMES", "\n};\n"),
+            cut(APP, "function escapeAttr("), cut(APP, "function compactStat("),
             cut(APP, "function warPartyIntervals("), cut(APP, "function warParticipationNote("),
             cut(SETUP, "function seatOwn(", "// The markup of one entry of the AI strategy log"),
             'const words = html => html.replace(/<[^>]+>/g, "|").replace(/[|]+/g, "|");',
@@ -61,10 +62,19 @@ class SidePanelWords(unittest.TestCase):
     def test_an_emergency_counts_a_members_score(self):
         got = self.run_page("""
           const war = {kind: "military", target: 1, started: 190, ends: 220, members: [0], contributions: {0: 4}};
-          return [emergencyRow(war, 0), emergencyRow(war, 2)].map(words);
+          state.cities = [{id: 7, name: "Ostia"}];
+          const faith = {...war, kind: "religious", city: 7, religion: "islam", turns_held: 3};
+          return [emergencyRow(war, 0), emergencyRow(war, 2), emergencyRow({...war, city: 7}, 1), emergencyRow(faith, 0)].map(words);
         """)
+        self.assertIn("Military Emergency", got[0])
         self.assertIn("Zulu · 20 turns left · your score 4", got[0])
-        self.assertNotIn("score", got[1])
+        self.assertIn("5 for each attack on its cities", got[0])
+        self.assertIn("any score above 0 earns 100 Favor", got[0])
+        self.assertNotIn("score", got[1].lower())
+        self.assertIn("Its members win if Zulu loses Ostia in time. If they do not, you earn 200 Favor.", got[2])
+        # The engine asks for one turn more than half.
+        self.assertIn("3 of 16 turns done", got[3])
+        self.assertIn("once Ostia has spent 16 turns in all without Islam as its religion", got[3])
 
     def test_a_belligerents_comings_and_goings_stay_short(self):
         got = self.run_page("""

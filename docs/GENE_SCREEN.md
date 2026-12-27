@@ -3569,6 +3569,12 @@ gene_screen --players 2 --width 44 --height 26 --city-states 3 --map pangaea \
   --difficulty king --trace --out rows.jsonl
 ```
 
+**The rival's wars, 2026-12-27.** In a duel the chair opens wars on a clock
+fitted on the 64 live duels against v5, and 120 plays it as it stands
+([the numbers](gene_screens/rival_war_pace.md#a-duel-has-its-own-clock-2026-12-27)).
+Before, King duels saw almost no war opened in turns 110 to 139. Rows from
+before that day are another field: do not pair them with new ones.
+
 **Corrected on 2026-12-25.** The recipe here before had neither
 `--rival-live-yields` nor the live army, and its rival made about twice what a
 real one does. Medians at Emperor, 40 games a column against the 28 live RHAI
@@ -3581,6 +3587,33 @@ duels of December (these screen games had the goal `civvis`):
 | The rival's military strength, turn 100 | 1,070 | not read | 1,014 |
 | First war, turn | 86 | 58 | 76 |
 | Our wins | 0 of 28 | 0 of 40 | 1 of 40 |
+
+**Corrected again on 2026-12-27: read this first.** Half of the 128 "live RHAI
+duels" the duel's rival was fitted to were against RHAI 3.2.8 (`rival_mods`
+says `rhai`), half against v5 (`rhai-5`), and v5 is far stronger. The rival's
+army is now read from the 64 v5 duels alone. It also settles at their pace,
+where it stopped at ten cities, and makes their Production and Culture a citizen
+(`rival_army`'s `DUEL_ARMY`, `rival_cities`' `DUEL_CITIES`, `rival_yield_curve`'s
+`RHAI_IN_A_DUEL`; `tools/rhai_rival_size.py --duels`). Means at Emperor, 100
+games a column on the same maps, against 13 live duels, 10 of them still played
+at turn 150:
+
+| Emperor, turn 100 / 150 | Live v5 | Before | Now |
+|---|---:|---:|---:|
+| The rival's cities | 14.2 / 18.6 | 10.2 / 11.6 | 12.0 / 16.2 |
+| The rival's army | 1,349 / 2,121 | 1,040 / 1,856 | 1,272 / 1,990 |
+| The rival's Production | 299 / 1,018 | 293 / 548 | 293 / 875 |
+| The rival's Science | 114 / 286 | 111 / 219 | 106 / 237 |
+| Our wins | 0 of 13 | 15 of 100 | 14 of 100 |
+
+At Deity (40 games against 24 duels) the rival holds 14.4 cities at turn 100 and
+20.3 at turn 150 (live 16.3 and 21.9, before 10.9 and 12.7) and makes 1,687
+Production at turn 150 (live 1,657, before 1,025). At King, where only 7 duels
+were read, it runs ahead: 177 Production at turn 100 against 147.
+
+Rows from before and after this must not be compared, and every "live" figure of
+a duel further down is a mean over both versions. Against v5 alone the live seat
+won 3 of 7 at Prince, 2 of 7 at King and none of 50 from Emperor up.
 
 **The rival's army and wonders (2026-12-26).** In a two-player game
 `rhai-5-live` now keeps the army of a live duel's rival and races for wonders as
@@ -3665,9 +3698,8 @@ conquest; 38 went the other way.
 - At Prince the seat wins 50 of 60, live 9 of 15.
 - At King 367 of its 520 losses are conquests (71%), live 2 of 10. Do not judge
   a rule that defends the capital at King.
-- At Emperor the rival holds 12 cities at turn 150, live 17, and its Score at
-  the turn limit is 1,198, live 1,922. So the seat wins 15 of the 32 games that
-  go to the tally, live 0 of 6.
+- At Emperor the rival still holds two cities fewer than a live v5 at turns 100
+  and 150, and four fewer at turn 175 (17.4 against 21.8).
 - Give the goal `domination`, as the live duels had. `civvis` and `science`
   turn into Score here, and a Score seat orders 2.2 Holy Sites by turn 60,
   where 105 live duels for Domination had 0.01.

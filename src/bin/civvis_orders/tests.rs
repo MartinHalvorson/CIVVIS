@@ -2528,6 +2528,111 @@ fn the_next_production_hint_survives_the_seat_having_ended_its_turn() {
     assert!(inactive.is_empty() && untouched_ledger.is_empty());
 }
 
+/// What the host does with a look's orders that this board shows: the city builds what
+/// it was told to, and the research and the civic run.
+fn carry_out(reply: &serde_json::Value, state: &mut StateSnapshot) {
+    for order in reply["orders"].as_array().unwrap() {
+        let verb = order["verb"].as_str().map(str::to_string);
+        match order["kind"].as_str().unwrap() {
+            "produce" => state.cities[0].producing = verb,
+            "research" => state.research = verb,
+            "civic" => state.civic = verb,
+            _ => {}
+        }
+    }
+}
+
+/// A Workshop rival looks at a turn up to three times. A later look keeps the queues and
+/// the hint of the look before, as a simulated seat does. A new turn, another city, an
+/// idle queue or one the rival did not choose has production planned again, and the
+/// ladder's seat plans it in every look.
+#[test]
+fn a_later_look_of_a_workshop_rival_keeps_the_production_it_chose() {
+    let (snapshot, state) = production_board();
+    let mut settled = state;
+    settled.cities[0].production = 8.0;
+    settled.cities[0].production_cost = 40.0;
+    settled.cities[0].production_progress = 36.0;
+    settled.cities[0].production_turns = 1.0;
+    let look = |ai: &mut civvis::ai::AdvancedAi,
+                memory: &mut DecisionMemory,
+                state: &StateSnapshot,
+                rival: bool| {
+        let mut mirror = civvis::mirror::LiveMirror::new(&snapshot, state, 2, 1, 500, 0);
+        let arm = DecisionArm {
+            roster_plan: rival,
+            ..default_decision_arm()
+        };
+        let reply = decide(&mut mirror, ai, &snapshot, state, arm, memory);
+        let reply: serde_json::Value = serde_json::from_str(&reply).unwrap();
+        let ordered = |kind: &str| {
+            let orders = reply["orders"].as_array().unwrap();
+            orders.iter().any(|order| order["kind"] == kind)
+        };
+        let (made, hinted) = (ordered("produce"), ordered("produce_next"));
+        (reply, made, hinted)
+    };
+    for rival in [true, false] {
+        let mut ai = civvis::ai::AdvancedAi::new();
+        ai.enable_live_bridge();
+        let mut memory = DecisionMemory::default();
+        let mut state = settled.clone();
+        let mut hints = 0;
+        // Looks at one turn until the queue, the research and the civic have settled.
+        for frame in 0..4 {
+            state.frame = frame;
+            let (reply, made, hinted) = look(&mut ai, &mut memory, &state, rival);
+            carry_out(&reply, &mut state);
+            hints += usize::from(hinted);
+            assert!(frame > 0 || !ai.kept_its_production(), "the first look");
+            assert!(!ai.kept_its_production() || rival, "the ladder's seat");
+            assert!(!ai.kept_its_production() || !made, "{frame}: {reply}");
+        }
+        assert_eq!(ai.kept_its_production(), rival, "a settled turn");
+        if !rival {
+            continue;
+        }
+        assert_eq!(hints, 1, "the city finishes its work and is told once");
+
+        let kept = memory.ours.clone();
+        // Each of these opens production again: what the seat did not ask for, nothing
+        // at all, another city, another turn.
+        let mut foreign = state.clone();
+        foreign.cities[0].producing = Some("UNIT_SLINGER".to_string());
+        foreign.cities[0].production_progress = 4.0;
+        foreign.cities[0].production_turns = 5.0;
+        let mut idle = state.clone();
+        idle.cities[0].producing = None;
+        let mut grown = state.clone();
+        grown.cities.push(StateCity {
+            id: 8,
+            name: "Toronto".to_string(),
+            x: 1,
+            y: 1,
+            ..state.cities[0].clone()
+        });
+        let mut later = state.clone();
+        (later.turn, later.frame) = (state.turn + 1, 0);
+        for (what, other) in [
+            ("a foreign queue", foreign),
+            ("an idle city", idle),
+            ("a new city", grown),
+            ("a new turn", later),
+        ] {
+            let mut ai = ai.clone();
+            let mut memory = DecisionMemory {
+                ours: kept.clone(),
+                last_look: memory.last_look.clone(),
+                ..DecisionMemory::default()
+            };
+            look(&mut ai, &mut memory, &other, true);
+            assert!(!ai.kept_its_production(), "{what}");
+        }
+        look(&mut ai, &mut memory, &state, true);
+        assert!(ai.kept_its_production(), "the same look once more");
+    }
+}
+
 fn released_queue_progress_board(producing: Option<&str>) -> (Snapshot, StateSnapshot) {
     let (snapshot, mut state) = production_board();
     state.cities[0].producing = producing.map(str::to_string);
@@ -4333,9 +4438,11 @@ fn a_launch_crosses_as_the_call_its_platform_needs() {
     let mut mirror = civvis::mirror::LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
     let (host_city, city) = mirror.cid_of.iter().next().map(|(h, c)| (*h, *c)).unwrap();
     let home = mirror.game.cities[&city].pos;
+    // Five plots off: no blast may reach the one that fires.
+    let target = civvis::hex::offset_to_axial(9, 4);
     let strike = Action::WmdStrike {
         city,
-        target: home,
+        target,
         thermonuclear: false,
     };
     assert!(
@@ -4355,7 +4462,7 @@ fn a_launch_crosses_as_the_call_its_platform_needs() {
     assert_eq!(flown.verb.as_deref(), Some("WMD_NUCLEAR_DEVICE"));
     assert_eq!(
         flown.pos,
-        Some(civvis::hex::axial_to_offset(home.0, home.1))
+        Some(civvis::hex::axial_to_offset(target.0, target.1))
     );
 
     mirror.game.units.get_mut(&unit).unwrap().attacks_left = 0;
@@ -4368,7 +4475,7 @@ fn a_launch_crosses_as_the_call_its_platform_needs() {
     }
     let thermo = Action::WmdStrike {
         city,
-        target: home,
+        target,
         thermonuclear: true,
     };
     let silo = translate(&thermo, &mirror, &state).expect("a silo launches");

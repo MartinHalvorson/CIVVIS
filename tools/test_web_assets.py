@@ -2040,7 +2040,8 @@ class TheDedicatedDisplayFollowsTheActiveArea(unittest.TestCase):
 @unittest.skipUnless(NODE, "no node on this host; CI runners have one")
 class PangaeaOverviewFraming(unittest.TestCase):
     def test_overview_centres_on_connected_land_without_replacing_a_seat_view(self):
-        source = (ASSETS / "app_camera.js").read_text(encoding="utf-8")
+        # The camera, without the zoom that stands below it in the file.
+        source = (ASSETS / "app_camera.js").read_text(encoding="utf-8").split("// ------------------------------------------------ what a zoom")[0]
         block = source[source.index("function unwrapPointAxis("):]
         stubs = r"""
 const S = 25, SQ3 = Math.sqrt(3), MAPW = 1100, MAPH = 780;
@@ -3052,6 +3053,14 @@ state.players.push({id: 1, civ: "Zanzibar", is_minor: true, alive: true, cs_type
 assert.match(empireCityStates(), /1 envoy unspent[^]*Quest, for an Envoy: Train an Archer\./);
 assert.match(empireCityStates(), /cs-gain has[^]*✓ 1 Envoy:[^]*\+2 Gold[^]*>3 Envoys:[^]*>As Suzerain:/);
 assert.doesNotMatch(empireCityStates(), /✓ 3 Envoys|✓ As Suzerain|How to be Suzerain/);
+// The Envoys that count are the engine's figure, the Governor Amani included,
+// and the card says how many there are to beat.
+Object.assign(state.players.at(-1), {my_envoys: 6, rival_envoys: 14, suzerain: 0});
+assert.match(empireCityStates(), /You have <b>6<\/b> Envoys here · You are its Suzerain · the next has 14</);
+state.players.at(-1).suzerain = null;
+assert.match(empireCityStates(), /No Suzerain · the most anyone else has is 14</);
+assert.equal(suzerainWords({suzerain: 1, rival_envoys: 14}), "Suzerain: Zanzibar, with 14");
+assert.equal(suzerainWords({suzerain: 0, rival_envoys: 0}, true), "you");
 // With every slot full, the cards in hand are not said to be slotted.
 const gameFinished = () => over, currentPolicyLedger = () => null, emptyPolicySlots = () => 0;
 const policySlotOf = () => "military", policySpec = () => ({}), policyWorthHtml = () => "";
@@ -3104,6 +3113,21 @@ assert.equal(spyPosts([7, 9, 8, 5].map(city => ({city}))).join("|").replace(/<[^
 // Whom you are at war with, and the letters that tell two leaders apart.
 assert.equal(enemiesInWords([{civ: "Mapuche"}, {civ: "Granada", is_minor: true}, {civ: "Nan Madol", is_minor: true}]), "Mapuche and 2 city-states");
 assert.equal(enemiesInWords([{civ: "Granada", is_minor: true}]), "Granada");
+// Who is on a team, in a team game and in a free-for-all.
+{
+  const seats = ["Khmer", "Russia", "Japan", "America", "Portugal"].map((civ, id) => ({id, civ, team: id < 4 ? 0 : 1}));
+  const before = state.players;
+  state.players = seats;
+  assert.equal(listInWords(teamOf(seats[0])), "Russia, Japan and America");
+  assert.equal(listInWords(teamOf(seats[4])), "");
+  assert.equal(trackLabel({id: "score", label: "Score"}, seats[1]), "Team score");
+  assert.equal(trackLabel({id: "culture", label: "Culture"}, seats[1]), "Culture");
+  assert.equal(trackLabel({id: "score", label: "Score"}, {id: 1, team: null}), "Score");
+  state.players = before;
+}
+// A running Trade Route says what it pays, in the words of one on offer.
+assert.equal(routePays({yields: {food: 0, production: 2.04, gold: 6}}, "Susa"), "Pays Susa +2 Production, +6 Gold a turn. ");
+assert.equal(routePays({yields: null}, "Susa"), "");
 const civs = ["Korea", "Kongo", "Rome", "Austria", "Australia"];
 assert.deepEqual(civs.map(civ => ribbonTag(civ, civs)), ["KOR", "KON", "RO", "AUSTRI", "AUSTRA"]);
 // The last phase has no next one.
@@ -3130,6 +3154,15 @@ console.log("late screen checks passed");
 class PlayerScreens(unittest.TestCase):
     """The empire screens draw, and say what the game says (2026-12-25)."""
 
+    def test_a_spy_s_missions_take_what_the_engine_takes(self):
+        words = (ASSETS / "app_moments.js").read_text(encoding="utf-8")
+        engine = (REPO / "src/game/espionage.rs").read_text(encoding="utf-8")
+        # A fresh Spy counts as level 1 (`Spy::level_shown`).
+        base, each = map(int, re.search(r"city\.loyalty - (\d+)\.0 - (\d+)\.0 \* level", engine).groups())
+        self.assertIn(f"This city loses {base + each} Loyalty, and {each} more for each level above the first.", words)
+        base = int(re.search(r"spread_a_scandal\(spy\.owner, defender, (\d+) \+ spy\.level_shown\(\)\)", engine)[1])
+        self.assertIn(f"loses {base + 1}, and 1 more for each level above the first.", words)
+
     def test_the_works_the_names_and_the_governors(self):
         source = "\n".join((ASSETS / name).read_text(encoding="utf-8") for name in ("app.js", "app_moments.js"))
 
@@ -3148,9 +3181,11 @@ class PlayerScreens(unittest.TestCase):
             ["1 Envoy", "+2 Gold"], ["3 Envoys", "+4 Gold"], ["6 Envoys", "+6 Gold"],
             ["As Suzerain", "Cinnamon and Cloves"], ["How to be Suzerain", "Have 3 Envoys"]]}
         lines = [next(line for line in source.splitlines() if line.startswith(start))
-                 for start in ("function titleCase(", "const governorWords = ")]
+                 for start in ("function titleCase(", "const governorWords = ", "const POLICY_KINDS = ",
+                               "const fitsPolicySlot = ")]
         code = "\n".join(lines + [block("function " + name + "(") for name in (
-            "studyName", "empireGreatWorks", "empireCityStates", "cityStateGains", "empireGovernment")])
+            "studyName", "empireGreatWorks", "empireCityStates", "suzerainWords", "cityStateGains", "emptySlotCard",
+            "empireGovernment")])
         script = (PLAYER_SCREEN_SCENARIOS.replace("__RULES__", json.dumps(catalog))
                   .replace("__CODE__", code))
         done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=60)
@@ -3169,15 +3204,34 @@ class PlayerScreens(unittest.TestCase):
         code = "\n".join([cut("const ERA_NAMES = ", ";\n"), cut("function titleCase(", "\n")] + [
             cut("function " + name + "(", "\n}\n") for name in (
                 "repairedThing", "itemName", "itemPlainName", "formationName", "itemNote", "yieldWords",
-                "formationStrength", "formationUpkeep", "empireGreatWorks", "spyPosts", "enemiesInWords",
+                "formationStrength", "formationUpkeep", "empireGreatWorks", "spyPosts", "routeYields", "routePays", "listInWords", "onTeam", "teamOf", "trackLabel", "enemiesInWords",
                 "fdMonogram", "ribbonTag", "empireClimate", "dealWords", "empireHistory")])
         done = subprocess.run([NODE, "-e", LATE_SCREEN_SCENARIOS.replace("__CODE__", code)],
                               capture_output=True, text=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr.strip()[-3000:])
         self.assertIn("late screen checks passed", done.stdout)
 
+    def test_the_figures_a_choice_names_are_the_engine_s(self):
+        page = "\n".join((ASSETS / name).read_text(encoding="utf-8") for name in ("app_moments.js", "app_setup.js"))
+
+        def table(name):
+            text = page[page.index(f"const {name} = {{"):]
+            return text[:text.index("};")]
+
+        engine = (REPO / "src/game.rs").read_text(encoding="utf-8")
+        engine = engine[engine.index("fn casus_belli_profile("):]
+        wars = {kind: round(100 * float(part)) for kind, part in re.findall(
+            r'id: "(\w+)",\s*declaration_multiplier: ([\d.]+)', engine[:engine.index("Some(profile)")])}
+        del wars["joint_war"]  # agreed with a partner, never declared from this list
+        self.assertEqual({kind: int(cost) for kind, cost in re.findall(r"(\w+): (\d+)", table("WAR_GRIEVANCES"))}, wars)
+        rules = (REPO / "src/game/city/competitions.rs").read_text(encoding="utf-8")
+        points = dict(re.findall(r'kind: "(EMERGENCY_\w+)",\s*diplomatic_victory_points: (\d+)', rules))
+        self.assertEqual(len(points), 6)
+        self.assertEqual(dict(re.findall(r'(EMERGENCY_\w+): \[".*", (\d+)\]', table("COMPETITION_SCORES"))), points)
+
     def test_a_choice_says_what_it_does_and_costs(self):
         source = "\n".join((ASSETS / name).read_text(encoding="utf-8") for name in ("app.js", "app_moments.js"))
+        setup = (ASSETS / "app_setup.js").read_text(encoding="utf-8")
 
         def block(start):
             text = source[source.index(start):]
@@ -3193,6 +3247,11 @@ class PlayerScreens(unittest.TestCase):
         code = "\n".join([line("function titleCase("), block("function escapeAttr("), block("function boostArticle("),
                           block("function dealWords("), line("const congressTarget"), block("function congressWords("),
                           line("const congressPicks"), block("function pickBallot("), block("function congressBallots("),
+                          source[source.index("const WAR_GRIEVANCES"):source.index("// The turns a technology or civic takes")],
+                          block("function tradeItemIcon("), block("function dealTerms("),
+                          setup[setup.index("// One more than half"):setup.index("function emergencyRow(")],
+                          setup[setup.index("// What calling a Special Session"):setup.index("// What each World Congress competition")],
+                          setup[setup.index("// What each World Congress competition"):setup.index("function competitionRow(")],
                           block("function congressLaws("), block("function dedicationWords("),
                           source[source.index("const SPY_RANKS"):]])
         done = subprocess.run([NODE, "-e", CHOICE_SCENARIOS.replace(
@@ -3207,7 +3266,7 @@ const RULES = __RULES__;
 let drawn = 0;
 const drawSide = () => { drawn++; }, drawTurnLoop = () => { drawn++; };
 const vote = (resolution, choice, votes, cost) => ({type: "congress_vote", resolution, choice, votes, cost});
-const state = {turn: 61, me: {id: 0, age: "heroic"}, players: [{civ: "Rome"}, {civ: "Mali"}],
+const state = {turn: 61, player: 0, me: {age: "heroic"}, players: [{civ: "Rome"}, {civ: "Mali"}], cities: [{id: 4, name: "Gao"}],
   pending_emergencies: [{id: 7, kind: "send_aid", target: 1}],
   congress: {resolutions: [{id: "patronage", title: "Patronage"}, {id: "border_control_treaty", title: "Border Control Treaty"},
     {id: "emergency:7", title: "Aid Request"}]},
@@ -3217,7 +3276,7 @@ const state = {turn: 61, me: {id: 0, age: "heroic"}, players: [{civ: "Rome"}, {c
     .concat(["A:0", "A:1", "B:0", "B:1"].map(c => vote("border_control_treaty", c, 3, 30)),
       ["A:support", "B:oppose"].map(c => vote("emergency:7", c, 3, 30)))};
 const legalFor = type => state.legal_actions.filter(action => action.type === type);
-const PROMISE_WORDS = {};
+const PROMISE_WORDS = {}, RESOURCE_PICTOGRAM = {}, compactStat = String;
 const key = pos => pos.join(","), TMAP = new Map([["3,4", {district: "campus"}], ["3,5", {}]]);
 const empireAct = (action, label) => `<button>${label}</button>`;
 __CODE__
@@ -3241,6 +3300,17 @@ eq(dealWords({demand: true, request_gold: 120}, true),
   "a demand, with nothing in return · you pay them 120 Gold", "a rival's demand");
 eq(dealWords({request_gpt: 4, open_borders: true}, true),
   "their borders open to your units · you pay them 4 Gold a turn for 30 turns", "gold per turn");
+// What a war costs in Grievances, from the engine's own figures.
+has(warWords("surprise_war", {id: 1}), "They gain 150 Grievances against you, their allies up to half");
+eq(warWords("formal_war", {id: 1}), "They gain 100 Grievances against you. A surprise war gives them 150", "a Formal War");
+has(warWords("liberation_war", {id: 1}), "no Grievances against you");
+has(warWords("surprise_war", {is_minor: true, suzerain: 1}), "Its Suzerain (Mali) gains 100 Grievances against you");
+has(warWords("surprise_war", {is_minor: true, suzerain: null}), "Every civilization with an Envoy there gains 50");
+has(denounceWords(), "From 5 turns later you may declare a Formal War");
+// One luxury for 30 turns, never "1 Amber x30"; a Great Work by its own name.
+const terms = dealTerms({gold_per_turn: 5, resources: {amber: 1}, great_works: {writing: 2, relic: 1}, open_borders: true}, "get").join("");
+has(terms, "5 Gold a turn for 30 turns"); has(terms, "1 Amber for 30 turns"); has(terms, "2 Great Works of Writing");
+has(terms, "1 Relic<"); has(terms, "Open Borders for 30 turns");
 // A ballot says what each side does and what the votes cost, and starts free.
 let ballots = congressBallots();
 has(ballots, "Double points toward every Great General.");
@@ -3248,6 +3318,18 @@ has(ballots, "No points toward any Great General.");
 has(ballots, "Each new district of Rome takes the land around it");
 has(ballots, "1 vote · free"); has(ballots, "2 votes · 10 Favor"); has(ballots, "3 votes · 30 Favor");
 has(ballots, "Aid Request: Mali"); has(ballots, "<b>Support</b> It goes ahead");
+has(ballots, "and you take part. Score: 200 for each Send Aid project"); has(ballots, "earns 2 Diplomatic Victory Points.");
+// A vote for an Emergency says it means war, and how that war is won.
+const asked = (kind, more) => supportWords("emergency:9", {id: 9, kind, target: 1, city: 4, ...more});
+eq(asked("military"), "It goes ahead if this side wins. You then go to war with Mali, unless a peace treaty holds, " +
+  "and win if Mali loses Gao in time.", "a Military Emergency");
+has(asked("nuclear"), "win if Mali loses its Capital, Gao, in time.");
+has(sessionWords({kind: "betrayal", target: 1, city: 4}), "go to war with Mali and win if Mali loses its Capital, Gao, in time.");
+has(sessionWords({kind: "send_aid", target: 0}), "compete to send you Gold.");
+eq(asked("religious", {religion: "islam"}), "It goes ahead if this side wins, and you take part. " +
+  "You win once Gao has spent more than half of the time without Islam as its religion.", "a Religious Emergency");
+eq(asked("send_aid", {target: 0}), "It goes ahead if this side wins.", "a request of one's own");
+has(supportWords("competition:EMERGENCY_WORLD_GAMES"), "50 for each Train Athletes project");
 has(ballots, "&quot;votes&quot;:1"); eq(ballots.includes("&quot;votes&quot;:3"), false, "no vote spends Favor unasked");
 pickBallot("patronage", "target", "admiral"); pickBallot("patronage", "votes", "3");
 ballots = congressBallots();
@@ -3403,6 +3485,15 @@ eq(victoryMeterFill("domination", {capitals:1, target:6, cities:0, city_total:0,
 eq(victoryMeterFill("domination", {capitals:3, target:6, progress:50}), 50, "an older frame");
 eq(victoryDescription("domination", {capitals:3, target:6}),
    "3 of 6 original capitals controlled, their own counted", "an older frame's hover");
+// A team wins together, and these three figures are the whole team's.
+eq(victoryDescription("domination", metric, true),
+   "9 of 36 cities on the map · 2 of 6 original capitals held by its team, its own included", "a team's capitals");
+eq(victoryDescription("religious", religion, true),
+   "8 of 36 cities follow its religion · 1 of 4 rival civilizations converted by its team", "a team's conversions");
+eq(victoryDescription("score", {points:1700}, true).split(" wins")[0],
+   "1.7k points for its whole team · the highest team score at the turn limit", "a team's score");
+eq(victoryDescription("score", {points:571}).split(" wins")[0],
+   "571 points · the highest score at the turn limit", "and one civilization's");
 // Every other path's meter is its progress, as before.
 eq(victoryMeterFill("religious", religion), 25, "religious meter still tracks converted civilizations");
 eq(victoryMeterFill("score", {points:400, progress:61.5}), 61.5, "score");
@@ -5808,7 +5899,7 @@ class TheSolarSystemIsUnderTheRealEarthOnly(unittest.TestCase):
     """
 
     def setUp(self):
-        self.source = (ASSETS / "app.js").read_text(encoding="utf-8")
+        self.source = "".join((ASSETS / name).read_text(encoding="utf-8") for name in ("app.js", "app_camera.js"))
         self.palette = (ASSETS / "app_palette.js").read_text(encoding="utf-8")
         self.launches = (ASSETS / "app_launches.js").read_text(encoding="utf-8")
 

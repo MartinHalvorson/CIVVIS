@@ -459,6 +459,19 @@ To run the whole suite yourself all the same (GitHub is down, or the change
 is to the build itself):
 
 ```bash
+python3 tools/harness_share.py --only src
+```
+
+That is every test of the library, built with the light settings `--changed`
+uses. From nothing the build took 674 s of processor time on
+`mbp-m5-pro-64`, where a plain `cargo test --profile ci --lib` took 1,853
+(2026-12-27, the same tree). All 11,673 tests passed with either, and running
+them took 291 s. Builds are the largest load on a shared fleet Mac: games and
+self-play wait while they run.
+
+To test the binaries as well, or a build at the optimisation the release has:
+
+```bash
 CARGO_PROFILE_CI_LTO=off CARGO_PROFILE_CI_CODEGEN_UNITS=256 cargo test --profile ci --locked
 ```
 
@@ -900,6 +913,13 @@ time and eleven later pull requests merged through it. Every pull request
 is held, a change to tooling too: the site's tests import from `tools/` and
 read files there. For a change to documents or tooling that is three minutes
 where the gate took one.
+
+`control-mod`, the Lua checks and tests of the Steam mod, is held the same way
+and takes a minute. It runs every `tools/civ6_control/mod/*_test.lua`, whatever
+the ones before said, and names those that failed. It was advisory until
+2026-12-27, when a pull request merged with it red for its own change (#11468):
+the job ended at that failure, so for 14 minutes the mod tests after it in the
+alphabet ran for nobody.
 
 When the second line is yours, `why` prints the tests that failed.
 `beta/run_tests.py` has already run each failed test a second time by

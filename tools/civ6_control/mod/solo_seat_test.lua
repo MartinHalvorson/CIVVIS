@@ -115,7 +115,10 @@ local function game(refuse, set, X0)
 				end,
 				GetCivilizationShortDescription = function() return "Civ " .. id end }
 		end }),
-		DiplomacyActionTypes = { DENOUNCE = "denounces", DECLARE_FRIEND = "befriends" },
+		DiplomacyActionTypes = {
+			DENOUNCE = "denounces", DECLARE_FRIEND = "befriends",
+			SET_DELEGATION = "delegates", SET_EMBASSY = "embassies",
+		},
 		WarTypes = { SURPRISE_WAR = "surprise", GOLDEN_AGE_WAR = "golden", WAR_OF_RETRIBUTION = "retribution" },
 		Network = { BroadcastPlayerInfo = function(id) g.told = id end },
 		PlayerManager = {
@@ -186,6 +189,8 @@ local function game(refuse, set, X0)
 					function item:GetValueType() return self.value end
 					function item:GetAmount() return self.amount end
 					function item:GetDuration() return self.duration end
+					function item:IsLocked() return self.locked end
+					function item:SetLocked(v) self.locked = v end
 					function item:SetSubType(v) self.sub = v end
 					function item:SetValueType(v) self.value = v end
 					function item:SetDuration(v) self.duration = v end
@@ -198,10 +203,12 @@ local function game(refuse, set, X0)
 		DealAgreementTypes = { JOINT_WAR = 8 },
 		DealProposalAction = { PROPOSED = "proposed", ADJUSTED = "adjusted", CLOSED = "closed", ACCEPTED = "accepted",
 			REJECTED = "rejected", REJECTED_PERMANENT = "never", INSPECT = "inspect" },
-		-- `memory`: what the scripts hold, in MB. 130 of it stay in use.
+		-- `memory`: what the scripts hold, in MB. `stays` of it, 130, stay in use. Civ VI
+		-- gives the lower 32 bits of the bytes, with a sign.
 		collectgarbage = function(what)
-			if what == "count" then return (g.memory or 663) * 1024 end
-			assert(what == "collect"); g.cleared, g.memory = (g.cleared or 0) + 1, 130
+			local bytes = (g.memory or 663) * 2^20 % 2^32
+			if what == "count" then return (bytes < 2^31 and bytes or bytes - 2^32) / 1024 end
+			assert(what == "collect"); g.cleared, g.memory = (g.cleared or 0) + 1, g.stays or 130
 		end,
 		UnitManager = { FinishMoves = function() g.finished = g.finished + 1 end, GetUnit = function() return nil end },
 		Game = { GetCurrentGameTurn = function() return g.turn or 7 end, GetMaxGameTurns = function() return 250 end,
@@ -215,6 +222,7 @@ local function game(refuse, set, X0)
 					if set and set.liveRules ~= nil then return set.liveRules end
 					return
 				end
+				if key == "RULESET" then return set and set.rules or "RULESET_EXPANSION_2" end
 				if key == "CIVVIS_LINEUP" or key == "CIVVIS_BONUSES" then
 					local value = set and set[key == "CIVVIS_LINEUP" and "lineup" or "bonuses"]
 					if value ~= nil then return value end
@@ -355,6 +363,22 @@ do
 	assert(h.cleared == 1, "60 MB can wait: a clearing reads all 190")
 	h.memory = 200; h.close(1); h.open(2)
 	assert(h.cleared == 2 and h.memory == 130, "70 MB cannot")
+end
+-- The same at any size: across 2 GB, where the game's count turns negative, above it, and
+-- across 4 GB, where it begins again.
+for _, stays in ipairs({ 1990, 2047, 2048, 3000, 4090, 4096, 6100 }) do
+	local h = game(); h.toFirst()
+	local function round(memory)
+		h.memory = memory
+		for seat = 1, 4 do h.close(seat % 4); h.open((seat + 1) % 4) end
+		return h.cleared
+	end
+	h.stays = 130
+	repeat h.stays = math.min(h.stays + 1000, stays); round(h.stays + 100) until h.stays == stays
+	h.cleared = 0
+	assert(round(stays + 60) == 0, "60 MB can wait beside " .. stays)
+	assert(round(stays + 70) == 1 and h.memory == stays, "70 MB cannot beside " .. stays)
+	assert(round(stays - 500) == 1, "less than was kept is nothing to clear beside " .. stays)
 end
 
 -- Civ VI refuses to end the person's turn, and gives it back to them: the seat after it
@@ -1737,6 +1761,12 @@ assert(not table.concat(g.log):find("requested_difficulty"))
 -- stood still at t64: its seats were marked and the context that ends their turns hidden).
 g = game(0, { age = 1, lineup = "mixed" }); fire(g.hooks.loaded)
 assert(g.hidden == false and table.concat(g.log):find('"kind":"solo_game"', 1, true))
+-- A later start era does not open on turn 1. The seats count from the start, and so
+-- does this row, which gives the app the number their own rows go on from.
+g = game(0, { age = 1, lineup = "mixed" }); g.turn = 210
+g.shared.GameConfiguration.GetStartTurn = function() return 208 end
+fire(g.hooks.loaded)
+assert(table.concat(g.log):find('"kind":"solo_game","run":"[^"]*","turn":3,'), table.concat(g.log))
 -- And a look that fails leaves no seat marked: Civ VI and the mod's own AI play on.
 do
 	local h = game(0, { age = 1, lineup = "mixed" })
@@ -1788,8 +1818,11 @@ do
 	local _, rosters = table.concat(late.log):gsub('"kind":"solo_alive"', "")
 	assert(games == 1 and rosters == 3 and original == late.X.CivvisSoloSeats)
 end
-g = game(0, { age = 1, lineup = "firaxis" }); fire(g.hooks.loaded); g.open(0); g.close(0)
-assert(g.slot[1] == 1, "the original AI's game is left alone")
+for _, left in ipairs({ { age = 1, lineup = "firaxis" }, { age = 1, lineup = "site", rules = "RULESET_SCENARIO_POLAND" },
+		{ age = 1, lineup = "mixed", rules = "RULESET_TUTORIAL" } }) do
+	g = game(0, left); fire(g.hooks.loaded); g.open(0); g.close(0)
+	assert(g.slot[1] == 1 and g.hidden == nil, "the original AI's game, a scenario and the tutorial are left alone")
+end
 
 -- Without the program nothing is marked, whether it was never there, came after the
 -- game loaded, or went away: Civ VI and the mod's own AI play on.
@@ -1929,6 +1962,47 @@ do
 	old.toFirst(); assert(old.X.CivvisSoloOpen.seat == 1)
 end
 
+-- A delayed update can see the new game's open turn through ExposedMembers.
+-- The seat and turn numbers can even be the same in both games.
+for _, settings in ipairs({ { app = true, age = 1, lineup = "mixed" }, { embedded = true, lineup = "mixed" } }) do
+	local function first(shared)
+		local h = game(0, settings, shared)
+		fire(h.hooks.loaded)
+		h.toFirst()
+		h.frame(0.01)
+		return h
+	end
+	local function tick(h, seconds)
+		for t = 1, seconds do h.now = t; h.frame(1) end
+	end
+	local old = first()
+	if settings.app then tick(old, 43) end
+	local previous = old.X.CivvisSoloOpen
+	local current = first(old.X)
+	local open = current.X.CivvisSoloOpen
+	assert(previous ~= open and previous.seat == open.seat and previous.turn == open.turn)
+	local peeks = 0
+	old.hooks.peek[#old.hooks.peek+1] = function() peeks = peeks + 1 end
+	if settings.app then
+		old.now = 46
+		old.frame(3)
+		assert(not open.close, "the old watchdog timed out a new turn")
+		tick(current, 46)
+		assert(open.close == "timeout", "the current watchdog must still close a stalled turn")
+	else
+		current.sessions["1>0"] = 17
+		current.agent.UI.RequestAction("end")
+		old.frame(0.03)
+		assert(not open.marked and current.slot[2] == 1, "the old clock reserved the new game's next seat")
+		current.frame(0.03)
+		assert(not open.marked and current.slot[2] == 1, "the person is still talking")
+		current.sessions["1>0"] = nil
+		frames(current, 60)
+		assert(open.marked == 2 and current.slot[2] == 3, "the current clock owns the handoff")
+	end
+	assert(peeks == 0, "the old clock woke a seat after reload")
+end
+
 -- A reload can keep ExposedMembers alive even when the next game uses
 -- the default difficulty and no bonus script runs. Leave reports for
 -- both scripts available until the old game has actually closed.
@@ -1951,10 +2025,13 @@ assert(same.CivvisHandicapReports == nil)
 -- In Single Player, load the agent for a full seat or a seat whose roster
 -- details have yet to arrive. The game mode is already known.
 local seats = { [1] = { true, 1 }, [6] = { false, 1 }, [7] = { true, 2 } }
-local multi, lineup = false, "mixed"
+local multi, lineup, rules = false, "mixed", "RULESET_EXPANSION_2"
 local asked = setmetatable({ CivilizationLevelTypes = { CIVILIZATION_LEVEL_FULL_CIV = 1 },
 	GameConfiguration = { IsAnyMultiplayer = function() return multi end,
-		GetValue = function(key) assert(key == "CIVVIS_LINEUP"); return lineup end },
+		GetValue = function(key)
+			if key == "RULESET" then return rules end
+			assert(key == "CIVVIS_LINEUP"); return lineup
+		end },
 	PlayerConfigurations = setmetatable({}, { __index = function(_, seat)
 		return seats[seat] and { IsParticipant = function() return seats[seat][1] end,
 			GetCivilizationLevelTypeID = function() return seats[seat][2] end } or nil end }) },
@@ -1973,6 +2050,13 @@ lineup = "split"
 assert(asked.CivvisSoloSeated(1), "CIVVIS + Firaxis still needs agents")
 lineup = nil
 assert(asked.CivvisSoloSeated(1), "the default without a picker")
+for set, ours in pairs({ none = true, RULESET_STANDARD = true, RULESET_EXPANSION_1 = true, RULESET_TUTORIAL = false,
+		RULESET_SCENARIO_VIKINGS = false, RULESET_OF_A_MOD = false }) do
+	for _, picked in ipairs({ "site", "split" }) do
+		rules, lineup = set ~= "none" and set or nil, picked
+		assert(asked.CivvisSoloLineup() == (ours and picked or "firaxis") and asked.CivvisSoloSeated(1) == ours, set)
+	end
+end
 -- The Workshop can find an old app database while the current control
 -- seat is playing. Even the first probe must leave its orders alias free.
 local function heartbeat(age, missing, windows)
@@ -2053,4 +2137,77 @@ for _, result in ipairs({ "failed", "occupied", "wrong file", "no list", "throws
 	assert(not env.CivvisSoloLive() and other == 0, result)
 	assert(asked == ((result == "failed" or result == "wrong file") and 1 or 0), result)
 end
+-- Locked deal items (MAKE_PEACE / ALLIANCE) survive mail and re-laying, and
+-- dropping the lock during validation rejects the deal.
+do
+	g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01); local two = g.other(2)
+	for _, seat in ipairs({ 1, 2 }) do
+		local agent = seat == 1 and g.agent or two
+		if seat == 2 then
+			local incoming = agent.DealManager.GetWorkingDeal("out", 1, 2)
+			for term in incoming:Items() do assert(term:IsLocked() == true, "locked flag crosses mail") end
+		end
+		local side = agent.DealManager.GetWorkingDeal("out", seat, 3 - seat)
+		for _, from in ipairs({ seat, 3 - seat }) do
+			local peace = side:AddItemOfType("agreement", from)
+			peace:SetSubType(4); peace:SetDuration(10); peace:SetLocked(true)
+		end
+		put(g, agent, seat, 3 - seat, seat == 1 and "proposed" or "accepted")
+		if seat == 1 then second(g) end
+	end
+	local sawLocked = 0
+	g.validate = function(items)
+		for _, it in ipairs(items) do if it.locked == true then sawLocked = sawLocked + 1 end end
+	end
+	frames(g, 12)
+	assert(sawLocked == 2 and g.deals[1] == "2>1 accepted 2x0+1x0 marked", "locked peace items restored before Validate")
+
+	-- Tampering with locked flag fails sameTerms validation.
+	g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01); two = g.other(2)
+	for _, seat in ipairs({ 1, 2 }) do
+		local agent = seat == 1 and g.agent or two
+		local side = agent.DealManager.GetWorkingDeal("out", seat, 3 - seat)
+		local peace = side:AddItemOfType("agreement", seat)
+		peace:SetSubType(4); peace:SetDuration(10); peace:SetLocked(true)
+		put(g, agent, seat, 3 - seat, seat == 1 and "proposed" or "accepted")
+		if seat == 1 then second(g) end
+	end
+	g.validate = function(items) items[1].locked = nil end
+	frames(g, 12)
+	assert(#g.deals == 0, "dropping locked flag cancels deal")
+end
+
+-- Inter-AI Delegations and Embassies go through SendAction at End Turn for
+-- fellow CIVVIS rivals, while asks to the person still open their leader screen.
+do
+	g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
+	g.agent.DiplomacyManager.RequestSession(1, 2, "DIPLOMATIC_DELEGATION")
+	g.agent.DiplomacyManager.RequestSession(1, 2, "RESIDENT_EMBASSY")
+	assert(#g.acts == 0 and #g.talks == 0, "inter-AI missions wait until seat is local at End Turn")
+	g.agent.UI.RequestAction("end"); frames(g, 20)
+	assert(table.concat(g.acts, ",") == "1>2 delegates,1>2 embassies", "both inter-AI missions sent via SendAction")
+
+	-- To the person: never SendAction; opens the leader screen via CivvisSoloSpeak.
+	g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
+	g.agent.DiplomacyManager.RequestSession(1, 0, "DIPLOMATIC_DELEGATION")
+	assert(#g.acts == 0 and #g.talks == 0)
+	theirs(g)
+	assert(#g.acts == 0 and g.talks[1] == "1>0 DIPLOMATIC_DELEGATION", "human player answers delegation on screen")
+
+	-- Blocked by IsDiplomaticActionValid (seat 5): neither sends nor opens a session.
+	g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
+	g.agent.DiplomacyManager.RequestSession(1, 5, "DIPLOMATIC_DELEGATION")
+	g.agent.UI.RequestAction("end"); frames(g, 20)
+	assert(#g.acts == 0 and #g.talks == 0, "invalid delegation refused")
+end
+
+-- World Congress blocker under SoloSeat votes immediately without waiting for
+-- CivvisControlAutoClose (which is never loaded in Single Player).
+do
+	local agentSrc = read(here .. "/CivvisControlAgent.lua")
+	local wcBlock = assert(agentSrc:match('if name == "ENDTURN_BLOCKING_WORLD_CONGRESS_SESSION"(.-)local parked = UNIT_BLOCKERS'))
+	assert(wcBlock:find("elseif cfg.SoloSeat == true then", 1, true), "SoloSeat casts WC ballot on first blocker cycle")
+	assert(wcBlock:find('source = "solo_blocker"', 1, true), "SoloSeat WC ballot identifies its source")
+end
+
 print("solo_seat_test: ok")

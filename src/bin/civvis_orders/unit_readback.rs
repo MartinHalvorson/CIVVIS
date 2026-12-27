@@ -146,6 +146,22 @@ impl<'a> UnitReadback<'a> {
             "REPAIR" => {
                 verify_builder_repair(turn, before.frame, self.id, order.pos, tiles, evidence)
             }
+            // A Merchant can also disappear by using its normal effect.
+            // Only the requested upgrade proves the Corporation was founded.
+            "IMPROVE" if self.arg == "IMPROVEMENT_CORPORATION" => {
+                let Some(site) = order.pos else {
+                    return Verdict::failed("no_destination");
+                };
+                match tiles
+                    .plot_later_in_turn(site, turn, before.frame)
+                    .or_else(|| tiles.plot_observed_since(site, turn.saturating_add(1)))
+                {
+                    Some(plot) => {
+                        Verdict::of(plot.im.as_deref() == Some(self.arg), "no_improvement")
+                    }
+                    None => Verdict::Unverifiable,
+                }
+            }
             "IMPROVE"
             | "DESIGNATE_PARK"
             | "EXCAVATE"

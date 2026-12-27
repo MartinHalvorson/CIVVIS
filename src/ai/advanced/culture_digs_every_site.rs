@@ -210,6 +210,12 @@ impl AdvancedAi {
             let Some((digger, turns)) = self.dig_archaeologist_item(g, pid, cid, plan) else {
                 continue;
             };
+            if self.plays_planning_rules()
+                && (self.pillaged_repair_item(g, pid, cid).is_some()
+                    || self.paused_district_finish_item(g, pid, cid).is_some())
+            {
+                continue;
+            }
             let head = g.cities[&cid].queue.first().cloned();
             if head.as_ref() == Some(&digger) {
                 return None;
@@ -222,6 +228,10 @@ impl AdvancedAi {
                     || self.idle_route_trader_holds(g, pid, cid, plan, item)
                     || self.backlog_builder_holds(g, pid, cid, plan, item)
                     || self.capped_aqueduct_holds(g, pid, cid, plan, item)
+                    || (self.plays_planning_rules()
+                        && (self.near_done_head_holds(g, pid, cid, plan, item)
+                            || self.capital_door_defender_holds(g, pid, cid, item)
+                            || self.post_peace_defender_holds(g, pid, item)))
                     || !Self::culture_theater_may_defer(g, pid, cid, item, at_major_war)
                 {
                     continue;
@@ -376,13 +386,17 @@ impl AdvancedAi {
                 .into_iter()
                 .map(|(site, _)| site)
                 .filter(|site| !self.dig_dead_sites.contains_key(site))
-                .filter(|site| g.route_step(uid, *site, 0).is_some())
                 .map(|site| Self::dig_site_rank(g, pid, current, site))
                 .collect()
         };
         sites.sort_unstable();
         let barred_for = g.standard_duration(DEAD_SITE_STANDARD_TURNS).max(1);
         for (_, _, site) in sites {
+            // A road is planned only to the site whose turn it is: the first one mostly is the
+            // one it goes to. A site no road leads to is passed over and not barred.
+            if g.route_step(uid, site, 0).is_none() {
+                continue;
+            }
             if self.base.step_toward(g, pid, uid, site) {
                 return true;
             }

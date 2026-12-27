@@ -806,10 +806,9 @@ impl Game {
                 if refund > 0.0 {
                     if let Some(resource) = self.rules.units[unit].requires_resource {
                         let held = self.strategic_stockpile(pid, resource);
-                        let capacity = self.strategic_stockpile_capacity(pid);
                         self.players[pid]
                             .strategic_resources
-                            .insert(Name::new(&resource), (held + refund).min(capacity));
+                            .insert(Name::new(&resource), held + refund);
                     }
                 }
             }
@@ -930,10 +929,10 @@ impl Game {
             .turns
     }
 
-    /// Whether the host menu is asked about this kind of item at all. Repairs
-    /// and Corporation products are not among the exported families.
+    /// Repairs have no separate menu row. Corporation Products appear as
+    /// projects, so a missing Product on a known menu is a real denial.
     pub(in crate::game) fn host_menu_gates(item: &Item) -> bool {
-        !matches!(item, Item::Repair { .. } | Item::Product { .. })
+        !matches!(item, Item::Repair { .. })
     }
 
     /// The host's purchase price for an item in this city in a currency, when
@@ -1133,6 +1132,7 @@ impl Game {
             (false, false) => {
                 !tile.pillaged
                     && city.pillaged_buildings.contains(&repair)
+                    && !self.stands_elsewhere(city, repair, pos)
                     && !self.stands_on_a_broken_building(city, repair)
             }
         };
@@ -1210,6 +1210,15 @@ impl Game {
     /// AI production choice and every client menu asks this.
     pub fn can_produce(&self, pid: usize, cid: u32, item: &Item) -> bool {
         !(self.is_arena() && self.tactics.production == 0) && Menu::of(self, pid, cid).offers(item)
+    }
+
+    /// Whether an active live-host strategic-resource unit (or formation) head
+    /// may continue after Civ VI deducted its upfront resource at queue start
+    /// and omitted it from `host_buildable`. Always false outside live mirrored
+    /// boards (`host_observed` empty).
+    pub fn can_continue_live_paid_unit(&self, pid: usize, cid: u32, item: &Item) -> bool {
+        !(self.is_arena() && self.tactics.production == 0)
+            && Menu::of(self, pid, cid).offers_live_paid_unit(item)
     }
 
     /// [`Self::can_produce`] for one unit after another, asked of one menu.

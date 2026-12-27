@@ -370,6 +370,8 @@ impl Game {
         for (slot, cid) in turn_city_ids.iter().copied().enumerate() {
             let (ys, city_upkeep, upkeep_updates) =
                 self.process_city_carrying(pid, cid, carried.as_mut());
+            // Beside the income and not off it: the rate a player is shown stays whole.
+            self.players[pid].gold -= self.gold_kept_from_its_owner(cid, ys.gold);
             totals.science += ys.science;
             totals.culture += ys.culture;
             totals.gold += ys.gold;
@@ -420,6 +422,7 @@ impl Game {
 
     pub(super) fn begin_turn(&mut self, pid: usize) {
         self.forget_districts_finished(pid);
+        self.ask_sunk_land_again(pid);
         self.process_anarchy(pid);
         self.process_levies(pid);
         self.show_city_state_maps(pid);
@@ -434,7 +437,7 @@ impl Game {
         if self.is_arena() {
             self.arena_auto_research(pid);
         }
-        self.process_trade_deals(pid);
+        self.process_trade_deals();
         // Before the ordinary accumulation, so a turn's cargo is subject to
         // the same stockpile ceiling as a turn's mining rather than sitting
         // outside it.
@@ -445,6 +448,7 @@ impl Game {
         self.burn_the_turns_fuel(pid);
         self.process_diplomacy(pid);
         self.reconcile_closed_border_units(Some(pid));
+        self.lose_what_an_enemy_stands_on(pid);
         self.process_routes(pid);
         self.process_great_people(pid);
         // Districts and buildings score a competition for being *maintained*,

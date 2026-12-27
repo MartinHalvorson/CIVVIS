@@ -15,7 +15,7 @@ import unittest
 
 ASSETS = Path(__file__).resolve().parents[1] / "web" / "assets"
 FILES = {name: (ASSETS / name).read_text(encoding="utf-8")
-         for name in ("app.js", "app_palette.js", "app_setup.js")}
+         for name in ("app.js", "app_camera.js", "app_palette.js", "app_setup.js")}
 
 
 def function(file, name):
@@ -46,9 +46,10 @@ SOURCE = "\n".join([
     between("app.js", "const PLANET_CHART_ANTIPODE_CELLS =", "function planetPath("),
     between("app_palette.js", "const PLANET_CORNER_CACHE =", "function planetCellInradiusFromCache("),
     *(function("app.js", name) for name in (
-        "planetViewBasis", "pointInsidePlanetCell", "planetCells", "planetCellEntry", "planetStageReach",
+        "planetViewBasis", "pointInsidePlanetCell", "planetCells", "planetCellEntry",
         "planetGpuMapFaceCoords", "planetGpuMapStage", "planetGpuMapOnStage", "planetGpuMapStageHolds",
         "planetHitCellAt")),
+    function("app_camera.js", "planetStageReach"),
     between("app_setup.js", "const PLANET_GPU_MAP_SQUARE =", "function planetGpuMapPaintSquare("),
     between("app_setup.js", "const PLANET_GPU_MAP_NEARLY_DUE =", "function planetGpuMapIsCurrent("),
     between("app_setup.js", "// Nine points of a square", "function planetGpuCloseMake("),

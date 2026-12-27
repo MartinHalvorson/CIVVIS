@@ -53,9 +53,10 @@ fn indexed_building_effects_match_a_scan_of_each_roster() {
     check(&game, &city);
     assert_eq!(game.city_building_effect(&city, "coast_tile_food"), 0.0);
     city.pillaged_buildings.remove(&lighthouse);
+    // The Harbor's own mark is none of the Lighthouse's.
     game.map.tiles.get_mut(&harbor).unwrap().pillaged = true;
     check(&game, &city);
-    assert_eq!(game.city_building_effect(&city, "coast_tile_food"), 0.0);
+    assert_eq!(game.city_building_effect(&city, "coast_tile_food"), 2.0);
 }
 
 #[test]

@@ -334,6 +334,8 @@ impl AdvancedAi {
                     .filter(|cid| {
                         let head = g.cities[cid].queue.first();
                         head != Some(&item)
+                            && !(self.plays_planning_rules()
+                                && self.launch_pad_holds_city(g, pid, *cid))
                             && head.is_none_or(|head| Self::queue_claim_may_displace(g, head))
                             && self.queue_claim_open(g, SPACE_PERSON_CLAIM, *cid)
                             && Self::space_person_city_is_clear(g, pid, plan, *cid, &item)

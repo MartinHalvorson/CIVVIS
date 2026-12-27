@@ -359,6 +359,7 @@ impl AdvancedAi {
                 }
         };
         plan.threatened_city != Some(cid)
+            && !(self.plays_planning_rules() && plan.strategy == GrandStrategy::Recovery)
             && !attacked
             && city.queue.first().is_none_or(|head| {
                 Self::spy_displaces(g, head)
@@ -373,6 +374,8 @@ impl AdvancedAi {
                             || self.bound_granary_holds(g, pid, cid, plan, head)
                             || self.trade_district_claim_holds(g, pid, cid, plan, head)
                             || self.culture_monument_holds(g, pid, cid, plan, head)
+                            || self.capital_door_defender_holds(g, pid, cid, head)
+                            || self.post_peace_defender_holds(g, pid, head)
                             || near_done_head(head)))
             })
     }
@@ -475,6 +478,48 @@ impl AdvancedAi {
         !g.city_has_district_family(city, crate::name!("campus"))
             && matches!(city.queue.first(), Some(Item::District { district, .. })
                 if g.district_family(*district) == "campus")
+    }
+
+    /// Whether `item` at the head of `cid` is a Government Plaza or Plaza tier
+    /// building claimed by `plaza-serves-the-scientist-2/3` that routine
+    /// `advanced_production` rescoring should keep on safe cities outside
+    /// `GrandStrategy::Recovery`. Always false for legacy / frozen rival chairs.
+    pub(super) fn plaza_claim_holds(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        plan: &StrategicPlan,
+        item: &Item,
+    ) -> bool {
+        if !self.plays_planning_rules()
+            || !self.plaza_serves_the_scientist_3
+            || plan.strategy == GrandStrategy::Recovery
+            || plan.threatened_city == Some(cid)
+        {
+            return false;
+        }
+        let Some(city) = g.cities.get(&cid) else {
+            return false;
+        };
+        if city.owner != pid
+            || (city.last_attacked > 0
+                && g.turn.saturating_sub(city.last_attacked) <= PLAZA_TIER_ATTACK_MEMORY)
+            || !g.can_produce(pid, cid, item)
+        {
+            return false;
+        }
+        match item {
+            Item::Building { .. } => self.plaza_lane_plan(g, pid, false).is_some_and(|lane| {
+                BasicAi::plaza_tier_from(g, pid, cid, lane.tiers).as_ref() == Some(item)
+            }),
+            Item::District { district, .. }
+                if g.district_family(*district) == "government_plaza" =>
+            {
+                self.plaza_lane_plan(g, pid, true).is_some()
+            }
+            _ => false,
+        }
     }
 
     /// See the module: the Plaza city's next tier building, from the lane's
