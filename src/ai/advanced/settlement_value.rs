@@ -569,7 +569,7 @@ impl AdvancedAi {
     ///
     /// The least a City Center has is of its own ground, so what `read` finds
     /// beside it comes on top.
-    fn founding_yields(
+    pub(super) fn founding_yields(
         g: &Game,
         mut tile: crate::world::Tile,
         read: impl FnOnce(&crate::world::Tile) -> Yields,
@@ -1522,6 +1522,16 @@ impl AdvancedAi {
         if !fresh && !coastal {
             value += Self::early_city_water_adjustment(g, pid, pos);
         }
+        value += self.inner_ring_and_aqueduct_site_bonus(
+            g,
+            pid,
+            pos,
+            fresh,
+            coastal,
+            center_idx,
+            positions_indexed,
+            map_tiles,
+        );
         if !other_cities.is_empty() {
             let ruler = g.map.ruler(pos);
             let mut enemy_distance = 6;

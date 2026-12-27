@@ -946,6 +946,9 @@ impl AdvancedAi {
         /// imminent; see `advanced/research_parks_at_boost_line.rs`.
         research_parks_at_boost_line => enable_research_parks_at_boost_line, disable_research_parks_at_boost_line;
         // ---- append: s-s --------------------------------------------
+        /// Opt-in gene `settlements-price-inner-ring-and-aqueduct-water`; see
+        /// `advanced/settlements_price_inner_ring_and_aqueduct_water.rs`.
+        settlements_price_inner_ring_and_aqueduct_water => enable_settlements_price_inner_ring_and_aqueduct_water, disable_settlements_price_inner_ring_and_aqueduct_water;
         /// `science-seat-appoints-pingala-first`: see
         /// `advanced/culture_pingala_first.rs`.
         science_seat_appoints_pingala_first => enable_science_seat_appoints_pingala_first, disable_science_seat_appoints_pingala_first;

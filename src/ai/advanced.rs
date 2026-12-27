@@ -8114,6 +8114,11 @@ pub struct AdvancedAi {
     /// See `advanced/research_parks_at_boost_line.rs`. Off by default.
     research_parks_at_boost_line: bool,
     // ---- append: s-s ------------------------------------------------
+    /// `settlements-price-inner-ring-and-aqueduct-water`: price 2+ Production
+    /// City Centers, Ring-1 workable Production tiles, distinct new empire
+    /// Luxuries, and Aqueduct-viable non-fresh-water sites. See
+    /// `advanced/settlements_price_inner_ring_and_aqueduct_water.rs`. Opt-in.
+    settlements_price_inner_ring_and_aqueduct_water: bool,
     /// `science-seat-appoints-pingala-first`: a Science target gives its first
     /// Governor titles to Pingala. See `advanced/culture_pingala_first.rs`.
     /// Off by default.
@@ -9702,6 +9707,7 @@ mod policies;
 /// What a settle site is worth: its growth forecast, static and atlas values,
 /// risk, and the site search. See `advanced/settlement_value.rs`.
 mod settlement_value;
+mod settlements_price_inner_ring_and_aqueduct_water;
 /// `settler-card-needs-a-settler`: see `advanced/settler_card_needs_a_settler.rs`.
 mod settler_card_needs_a_settler;
 /// Settling: site choice, the walk there, escorts and guards, and the Settler
@@ -11879,6 +11885,7 @@ impl AdvancedAi {
             racer_spies_steal_while_they_wait: false,
             research_parks_at_boost_line: false,
             // ---- append: s-s ----------------------------------------
+            settlements_price_inner_ring_and_aqueduct_water: false,
             science_seat_builds_the_statue: false,
             science_seat_races_the_congress: false,
             science_chain_crosses_window: false,
