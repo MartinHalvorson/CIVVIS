@@ -1,23 +1,33 @@
 use super::*;
-use crate::ai::Controller;
 
 fn setup_modern_spaceport_game() -> (Game, u32, StrategicPlan) {
-    let mut g = Game::new_with_seed(910_101, 2, 24, 16);
+    let mut g = Game::new_full(2, 24, 16, 910_101, 250, 0, false);
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    g.cities.clear();
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+        tile.mountain = false;
+        tile.owner_city = None;
+        tile.district = None;
+        tile.improvement = None;
+        tile.wonder = None;
+    }
     g.world_era = 6;
     g.players[0].techs.insert(crate::name!("guidance_systems"));
     g.players[0].techs.insert(crate::name!("rocketry"));
-    let cid = g.player_city_ids(0)[0];
-    let pad_pos = g
-        .nbrs(g.cities[&cid].pos)
-        .into_iter()
-        .find(|p| g.map.get(*p).is_some_and(|t| !t.is_water() && !t.mountain))
-        .unwrap();
+    let cid = g.found_city_for(0, (6, 6), Some("Launch".to_string()));
+    let pad_pos = (7, 6);
     g.cities
         .get_mut(&cid)
         .unwrap()
         .districts
         .insert(crate::name!("spaceport"), pad_pos);
     g.cities.get_mut(&cid).unwrap().pop = 12;
+    g.cities.get_mut(&cid).unwrap().loyalty = 100.0;
     let plan = StrategicPlan {
         strategy: GrandStrategy::Science,
         target_player: None,
