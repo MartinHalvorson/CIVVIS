@@ -922,6 +922,9 @@ impl AdvancedAi {
         if self.housing_cards_lift_early_growth {
             self.apply_early_housing_cards(g, now.pid, &mut timely);
         }
+        if self.trade_policies_price_active_routes {
+            self.apply_active_trade_route_cards(g, now.pid, now.objective, &mut timely);
+        }
         deck.cards.splice(0..0, timely);
         // ★★★★ THE FAITH THAT BUYS THE PANTHEON COMES FROM ONE CARD, AND THE
         // PLAN THREW IT AWAY. See `expansion_pantheon`: God-King is the live

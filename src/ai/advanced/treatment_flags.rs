@@ -1234,6 +1234,11 @@ impl AdvancedAi {
         /// Opt-in gene `vanguard-holds-the-opening` counts ready soldiers
         /// already within two tiles of an unwalled campaign objective.
         vanguard_holds_the_opening => enable_vanguard_holds_the_opening, disable_vanguard_holds_the_opening;
+        /// Opt-in gene `trade-policies-price-active-routes`: evaluate
+        /// `wisselbanken`, `trade_confederation`, and `triangular_trade`
+        /// against active trade routes; see
+        /// `advanced/trade_policies_price_active_routes.rs`.
+        trade_policies_price_active_routes => enable_trade_policies_price_active_routes, disable_trade_policies_price_active_routes;
     }
 
     toggles! {
