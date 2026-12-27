@@ -32,14 +32,15 @@ const noticeDismissed = new Set(), NOTICE_LIFE = 3, NOTICE_ICONS = {}, NOTICE_TO
 const nothing = () => {}, congressLaws = () => [], titleCase = text => text, debuggerView = () => false;
 const refreshSaves = nothing, playSound = nothing, drawTurnLoop = nothing, restoreCityQueues = nothing;
 const resumeAllTravel = nothing, resumeCityQueues = nothing, followStudyPlan = nothing;
-const momentUnlocks = () => "", rivalMoments = () => [], boostMoments = () => [];
+const tellLosses = () => [], momentUnlocks = () => "", rivalMoments = () => [], boostMoments = () => [];
 const showNextMoment = () => { while (momentQueue.length) { const m = momentQueue.shift(); shown.push([m.kicker, m.name, m.note]); } };
 const setTimeout = nothing;
 """,
     cut(MOMENTS, "const MOMENT_PER_TURN", "const SOUND_PREFERENCE_KEY"),
     cut(MOMENTS, "const MOMENT_KINDS = [", "// What a technology or civic unlocks"),
     cut(MOMENTS, "function momentFrom(event) {", "// Who the player has met"),
-    cut(MOMENTS, "let eventsHeard", "let momentsShowing"),
+    cut(MOMENTS, "let eventsHeard", "// What rivals, storms and unrest did"),
+    cut(MOMENTS, "const momentQueue", "let momentsShowing"),
     cut(MOMENTS, "function announceMoments(events) {", "// The game in figures."),
     cut(APP, "function captureTurnNotices() {", "function focusSection(id) {"),
     cut(APP, "function openTurnIfNew() {", "function togglePanel("),
