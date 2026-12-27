@@ -28,6 +28,21 @@ planning in Gathering Storm. Leave it closed to use only the mod.
   can all change what happens next. Matching planned orders alone cannot
   prove an order was executed or predict the winner of a game.
 
+For the experimental rules used in CIVVIS test games, select **Single
+Player → Advanced Setup → CIVVIS experimental tactics** before starting a
+game. This option is off by default. It keeps the saved lineup and each
+rival's victory goal, then runs the test settings for that goal. For example,
+SiegeTheDay can switch from expansion to conquest when it has a strong
+army and an exposed target. The two all-rounders share the adaptive
+test settings. These rules may also change economic choices. They have
+no established win-rate advantage. Leave this option off to compare
+with the website's named strategies.
+
+The experimental rules ship with the mod. They do not need a live connection
+or the app. If using the app, use a companion built from the same revision.
+Older companions can ignore the option. The separate turn-speed option
+controls when to ask for another decision and leaves the selected rules intact.
+
 For shorter turns, use **Single Player → Advanced Setup → Faster CIVVIS
 turns**. On busy turns this lets the built-in planner defer a third look
 at newly explored land until next turn. A unit may miss a chance to use its
@@ -98,6 +113,8 @@ verification and live site check before a Steam upload.
    Macedon's last city and the city falls to zero health with Religious
    Victory disabled. Compare the planner settings and every ordered action
    between the native process and the memory entry point, including replans.
+   Test every named strategy and every distinct experimental profile. Store
+   the results separately in each build receipt under `replay` and `live_replay`.
    These are recorded boards. The next observation comes from the recording,
    so a matched attack order alone cannot prove that Civ VI took the city.
 3. Load the actual generated pages in Lua 5.1. Replay identical requests and
@@ -176,6 +193,11 @@ cover every numeric and memory instruction one by one. Together they take
 a few seconds, and they find a fault long before the recorded games do.
 
 ### Checking a build in the game
+
+The lab accepts `--live-rules` to turn on experimental tactics. Use
+`--compare-native` to check the active profile for every decision on each
+seat. The trial checks the loaded setting even on a reload and refuses
+to compare timings from an opening saved with a different setting.
 
 The recorded frames check translation and decision output on fixed boards.
 Also run a fresh in-game trial without the app. Confirm the ruleset, opened
