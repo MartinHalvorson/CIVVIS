@@ -261,3 +261,53 @@ fn balloon_and_drone_siege_support_build_and_escort_siege_guns() {
     let balloon = g.spawn_unit("observation_balloon", 0, balloon_pos);
     assert!(ai.base.siege_support_step(&mut g, 0, balloon));
 }
+
+#[test]
+fn peace_hub_and_market_serve_every_lane_is_opt_in_off_in_both_controllers() {
+    crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
+        "peace-hub-and-market-serve-every-lane",
+        |ai| ai.peace_hub_and_market_serve_every_lane,
+    );
+}
+
+#[test]
+fn peace_hub_and_market_serve_every_lane_claims_for_culture_and_spares_amphitheater() {
+    let catapult = unit("catapult");
+    let (mut game_off, ranked_off) = empire("PEACEHUBCULT_OFF", &catapult);
+    let mut cult_off = controller(true);
+    cult_off.retarget(VictoryTarget::Culture);
+    cult_off.claim_peace_queue_for_the_commercial_hub(&mut game_off, 0, &plan());
+    assert!(
+        heads(&game_off, &ranked_off)
+            .iter()
+            .all(|h| !is_hub(&game_off, h)),
+        "off: Culture seat does not claim a peace Hub"
+    );
+
+    let (mut game_on, ranked_on) = empire("PEACEHUBCULT_ON", &catapult);
+    let mut cult_on = controller(true);
+    cult_on.retarget(VictoryTarget::Culture);
+    cult_on.enable_peace_hub_and_market_serve_every_lane();
+    cult_on.claim_peace_queue_for_the_commercial_hub(&mut game_on, 0, &plan());
+    let hubs = heads(&game_on, &ranked_on)
+        .iter()
+        .filter(|h| is_hub(&game_on, h))
+        .count();
+    assert_eq!(hubs, 1, "on: Culture seat claims its first Hub at peace");
+
+    // Lane-core Theater Square building (Amphitheater) is spared even when
+    // the city has a standing Commercial Hub ready for a Market.
+    let amp = Item::Building {
+        building: crate::name!("amphitheater"),
+    };
+    let (mut game_amp, ranked_amp) = empire("PEACEHUBAMP", &amp);
+    install_test_district(&mut game_amp, ranked_amp[0], "commercial_hub");
+    install_test_district(&mut game_amp, ranked_amp[0], "theater_square");
+    game_amp.board_written();
+    cult_on.claim_peace_queue_for_the_commercial_hub(&mut game_amp, 0, &plan());
+    assert_eq!(
+        game_amp.cities[&ranked_amp[0]].queue.first(),
+        Some(&amp),
+        "Amphitheater keeps its queue ahead of the Market claim"
+    );
+}

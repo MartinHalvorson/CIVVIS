@@ -8135,6 +8135,12 @@ pub struct AdvancedAi {
     /// its boost threshold when its Eureka or Inspiration is visibly imminent.
     /// See `advanced/research_parks_at_boost_line.rs`. Off by default.
     research_parks_at_boost_line: bool,
+    /// Opt-in gene `peace-hub-and-market-serve-every-lane`: opens
+    /// `commercial-hub-claims-a-peace-queue` to every victory lane while
+    /// preserving lane-core Theater Square, Holy Site, Government Plaza, and
+    /// Diplomatic Quarter buildings. See
+    /// `advanced/commercial_hub_claims_a_peace_queue.rs`. Off by default.
+    peace_hub_and_market_serve_every_lane: bool,
     // ---- append: s-s ------------------------------------------------
     /// `science-seat-appoints-pingala-first`: a Science target gives its first
     /// Governor titles to Pingala. See `advanced/culture_pingala_first.rs`.
@@ -11910,6 +11916,7 @@ impl AdvancedAi {
             republican_legacy_claims_its_seat: false,
             racer_spies_steal_while_they_wait: false,
             research_parks_at_boost_line: false,
+            peace_hub_and_market_serve_every_lane: false,
             // ---- append: s-s ----------------------------------------
             science_seat_builds_the_statue: false,
             science_seat_races_the_congress: false,

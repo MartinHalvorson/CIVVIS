@@ -5095,6 +5095,12 @@ pub const GENES: &[Gene] = &[
     // Eureka or Inspiration is visibly imminent. Opt-in; see
     // `advanced/research_parks_at_boost_line.rs`.
     Gene { tag: "research-parks-at-boost-line", field: "research_parks_at_boost_line", kind: Kind::OptIn, enable: AdvancedAi::enable_research_parks_at_boost_line, disable: AdvancedAi::disable_research_parks_at_boost_line },
+    // `peace-hub-and-market-serve-every-lane`: opens the live peacetime
+    // Commercial Hub and Market queue claim (`commercial-hub-claims-a-peace-queue`)
+    // to every victory lane while sparing Theater Square, Holy Site, Government
+    // Plaza, and Diplomatic Quarter buildings. Opt-in; see
+    // `advanced/commercial_hub_claims_a_peace_queue.rs`.
+    Gene { tag: "peace-hub-and-market-serve-every-lane", field: "peace_hub_and_market_serve_every_lane", kind: Kind::OptIn, enable: AdvancedAi::enable_peace_hub_and_market_serve_every_lane, disable: AdvancedAi::disable_peace_hub_and_market_serve_every_lane },
     // ---- append: s-s ------------------------------------------------
     // Live six-player games of 2026-12-12..24: Science seats gave their first
     // three titles to Magnus in 20 of 22 games. Opt-in; see
