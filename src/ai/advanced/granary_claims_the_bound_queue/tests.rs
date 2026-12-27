@@ -651,6 +651,7 @@ fn granary_skips_held_spaceport_and_keeps_frozen_parity() {
         return;
     };
     g.victory_conditions.science = true;
+    g.max_turns = 100_000;
     g.players[0].techs.insert(crate::name!("rocketry"));
     let center = g.cities[&capital].pos;
     let pad_plot = g.cities[&capital]
