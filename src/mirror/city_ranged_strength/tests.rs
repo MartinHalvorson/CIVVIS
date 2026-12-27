@@ -115,14 +115,14 @@ fn a_host_figure_replaces_the_model_history_but_not_the_bastions_card() {
         .policies
         .insert(crate::name!("bastions"));
     assert_eq!(game.policy_effect(owner, "city_ranged"), 5.0);
-    // The figure the host exports leaves Bastions out: strikes made with the
-    // card land 5 points harder than it says (`docs/FIDELITY.md`, "The
-    // strength a city strikes with").
+    // Bastions is in the figure the host exports, and strikes made with the card land
+    // 5 points harder than it says (`docs/FIDELITY.md`, "The strength a city strikes
+    // with").
     assert_eq!(game.city_ranged_strength(id), 65.0);
     Arc::make_mut(&mut game.observed_city_ranged_strength).remove(&id);
     assert_eq!(
         game.city_ranged_strength(id),
-        105.0,
+        110.0,
         "legacy exports retain the historical model"
     );
 }

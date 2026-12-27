@@ -1983,10 +1983,47 @@ pub(super) fn place_starts_and_finish(
     }
     let occupied: BTreeSet<Pos> = spawns.iter().copied().collect();
     if by_the_script {
-        // `__TryToRemoveBonusResource`. Whatever grows on the site stays until
-        // the city is founded, and so does a luxury or strategic resource
-        // under a start that had nowhere better.
-        for site in &occupied {
+        let majors = num_major_spawns.min(spawns.len());
+        let undealt: Vec<Pos> = spawns[..majors]
+            .iter()
+            .filter(|start| !region_order.contains(start))
+            .copied()
+            .collect();
+        region_order.extend(undealt);
+        // A site that passed every test is returned at once, with two gifts on
+        // the way: `__TryToRemoveBonusResource`, and for a major
+        // `__AddBonusFoodProduction`. One that is only the best of a region
+        // with none (`pFallback`) is returned as it lies.
+        let clear = |site: Pos, others: &[Pos], buffer: i32| {
+            others
+                .iter()
+                .all(|other| wm.distance(site, *other) > buffer)
+        };
+        let passed_majors: Vec<Pos> = (0..region_order.len())
+            .filter(|dealt| {
+                let site = region_order[*dealt];
+                major_standing.get(&site) == Some(&MAJOR_TESTS)
+                    && clear(site, &region_order[..*dealt], MAJOR_START_BUFFER)
+            })
+            .map(|dealt| region_order[dealt])
+            .collect();
+        let from_a_major = MINOR_MAJOR_BUFFER - i32::from(water_map);
+        let passed_minors = (majors..spawns.len())
+            .filter(|dealt| {
+                let site = spawns[*dealt];
+                minor_standing.get(&site) == Some(&MINOR_TESTS)
+                    && clear(site, &spawns[..majors], from_a_major)
+                    && clear(site, &spawns[majors..*dealt], MINOR_MINOR_BUFFER)
+            })
+            .map(|dealt| spawns[dealt]);
+        // A true start is where history put it: nothing was tested, and the
+        // resource under it goes as it would under any other city.
+        let cleared: Vec<Pos> = if script.is_true_start() {
+            occupied.iter().copied().collect()
+        } else {
+            passed_majors.iter().copied().chain(passed_minors).collect()
+        };
+        for site in &cleared {
             let tile = wm.tiles.get_mut(site).unwrap();
             if tile
                 .resource
@@ -1995,22 +2032,10 @@ pub(super) fn place_starts_and_finish(
                 tile.resource = None;
             }
         }
-        // `__AddBonusFoodProduction`, which only a site that passed every
-        // test is given. A true start is where history put it, as found.
         if !script.is_true_start() {
-            for site in &spawns[..num_major_spawns.min(spawns.len())] {
-                if major_standing.get(site) == Some(&MAJOR_TESTS) {
-                    resources::top_up_production(&mut wm, rules, *site, rng);
-                }
+            for site in &passed_majors {
+                resources::top_up_production(&mut wm, rules, *site, rng);
             }
-            region_order.extend(
-                spawns
-                    .iter()
-                    .take(num_major_spawns)
-                    .filter(|start| !region_order.contains(start))
-                    .copied()
-                    .collect::<Vec<_>>(),
-            );
             gifts::add_resources(&mut wm, rules, options, &region_order, &occupied, rng);
         }
     } else {
@@ -2022,14 +2047,16 @@ pub(super) fn place_starts_and_finish(
     }
 
     // An Oasis is rolled where nothing stands beside it
-    // (`NoAdjacentFeatures`), but a world that arrives with its oases already
-    // drawn, or a later pass that plants beside one, can still leave one
-    // that is not legal. Retire those once generation is final.
+    // (`NoAdjacentFeatures`), and the scripts never look at one again. A world
+    // that arrives with its oases already drawn can still leave one that is
+    // not legal. Retire those once generation is final.
     let invalid_oases: Vec<Pos> = wm
         .tiles
         .iter()
         .filter(|(position, tile)| {
-            tile.feature.as_deref() == Some("oasis") && !placed_oasis_is_valid(&wm, **position)
+            script.is_fixed_geography()
+                && tile.feature.as_deref() == Some("oasis")
+                && !placed_oasis_is_valid(&wm, **position)
         })
         .map(|(position, _)| *position)
         .collect();
