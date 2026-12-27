@@ -92,7 +92,7 @@ impl AdvancedAi {
                         ..Yields::default()
                     },
                     strategy,
-                ) * 4.2;
+                ) * 9.0;
                 let eureka_bonus =
                     if matches!(strategy, GrandStrategy::Science | GrandStrategy::Conquest) {
                         95.0
@@ -123,7 +123,7 @@ impl AdvancedAi {
                         ..Yields::default()
                     },
                     strategy,
-                ) * 4.8;
+                ) * 10.0;
                 let wonder_bonus =
                     if matches!(strategy, GrandStrategy::Culture | GrandStrategy::Diplomacy) {
                         55.0
@@ -152,7 +152,7 @@ impl AdvancedAi {
                         ..Yields::default()
                     },
                     strategy,
-                ) * 3.8;
+                ) * 8.5;
                 let insp_bonus = if strategy == GrandStrategy::Culture {
                     95.0
                 } else {
@@ -175,7 +175,7 @@ impl AdvancedAi {
                         ..Yields::default()
                     },
                     strategy,
-                ) * 3.0;
+                ) * 7.5;
                 gold_val + if at_war { 45.0 } else { 20.0 }
             }
             // +50% World Wonder Tourism in Governor cities & +100% National Park Tourism.
