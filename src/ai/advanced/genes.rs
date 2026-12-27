@@ -4434,6 +4434,11 @@ pub const GENES: &[Gene] = &[
     // `advanced/frontier_walls_before_the_surprise.rs`.
     Gene { tag: "frontier-walls-read-the-massing", field: "frontier_walls_read_the_massing", kind: Kind::OptIn, enable: AdvancedAi::enable_frontier_walls_read_the_massing, disable: AdvancedAi::disable_frontier_walls_read_the_massing },
     // ---- append: g-k ------------------------------------------------
+    // `gold-buys-late-and-charged-builders`: lifts the standard turn 225 cutoff
+    // on Gold backlog Builder purchases, counts pillaged tile repairs, allows
+    // buying in cities with active Builder policy cards, and prefers Liang
+    // cities for extra charges. See `advanced/gold_buys_the_backlog_builder.rs`.
+    Gene { tag: "gold-buys-late-and-charged-builders", field: "gold_buys_late_and_charged_builders", kind: Kind::OptIn, enable: AdvancedAi::enable_gold_buys_late_and_charged_builders, disable: AdvancedAi::disable_gold_buys_late_and_charged_builders },
     // In 45 Single Player games of 2026-12-24 five engine rivals declared one
     // war on the person, who held one unwalled city, for 25-29 idle soldiers
     // five to eight tiles away. The same machinery on the Science, Culture and

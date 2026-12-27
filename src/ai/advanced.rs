@@ -6579,6 +6579,11 @@ pub struct AdvancedAi {
     /// showed a column beside one of our cities, by (city, rival).
     frontier_massings: BTreeMap<(u32, usize), u32>,
     // ---- append: g-k ------------------------------------------------
+    /// `gold-buys-late-and-charged-builders`: lifts the turn-225 cutoff on Gold
+    /// backlog Builder purchases, counts pillaged repairs, keeps purchases open
+    /// under Builder cards, and prefers Liang cities. See
+    /// `advanced/gold_buys_the_backlog_builder.rs`. Opt-in.
+    gold_buys_late_and_charged_builders: bool,
     /// `idle-army-takes-the-open-city`: on the Science, Culture and Diplomatic
     /// lanes, the army that stands idle takes a neighbour's open city with the Score seat's machinery: no new soldiers, no city-state,
     /// no stronger owner. See `advanced/score_takes_what_pays.rs`. Opt-in.
@@ -11867,6 +11872,7 @@ impl AdvancedAi {
             frontier_walls_read_the_massing: false,
             frontier_massings: BTreeMap::new(),
             // ---- append: g-k ----------------------------------------
+            gold_buys_late_and_charged_builders: false,
             guards_its_faith: false,
             // ---- append: l-o ----------------------------------------
             nusantara_settles_the_shore: false,
