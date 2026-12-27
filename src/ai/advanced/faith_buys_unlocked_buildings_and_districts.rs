@@ -149,8 +149,16 @@ impl AdvancedAi {
                             pos: *pos,
                         };
                         let family = g.district_family(*district);
-                        let tempo_bonus = if family == "spaceport" {
-                            2_500.0
+                        let needs_first_spaceport = family == "spaceport"
+                            && g.victory_conditions.science
+                            && !g.cities.values().any(|c| {
+                                c.owner == pid
+                                    && g.city_has_district_family(c, crate::name!("spaceport"))
+                            });
+                        let tempo_bonus = if needs_first_spaceport {
+                            30_000.0
+                        } else if family == "spaceport" {
+                            4_000.0
                         } else if matches!(
                             family.as_str(),
                             "campus" | "industrial_zone" | "theater_square" | "government_plaza"
