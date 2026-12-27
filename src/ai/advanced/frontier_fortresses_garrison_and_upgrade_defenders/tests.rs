@@ -21,6 +21,7 @@ fn fortress_board() -> (Game, u32, u32) {
         tile.feature = None;
         tile.resource = None;
     }
+    g.board_written();
     let cid = g.found_city_for(0, (6, 6), None);
     let _rival_cid = g.found_city_for(1, (14, 6), None);
     g.players[0].met.insert(1);
@@ -60,8 +61,15 @@ fn frontier_fortresses_upgrades_archer_and_garrisons_frontier_city() {
     assert_eq!(ai.frontier_fortress_upgrade_defenders(&mut g, 0, &plan), 1);
     assert_eq!(g.units[&archer].kind, "crossbowman");
 
-    // Restore moves on a fresh turn and verify garrisoning into the empty frontier city.
-    g.units.get_mut(&archer).unwrap().moves_left = 2.0;
+    // Restore full fresh-turn action state after upgrading and verify garrisoning.
+    {
+        let u = g.units.get_mut(&archer).unwrap();
+        u.moves_left = 2.0;
+        u.attacks_left = 1;
+        u.acted = false;
+        u.moved = false;
+    }
+    g.board_written();
     let mut field = ai.danger_field(&g, 0, false);
     assert!(ai.garrison_frontier_fortresses(&mut g, 0, &plan, &mut field));
     assert_eq!(g.units[&archer].pos, g.cities[&cid].pos);
