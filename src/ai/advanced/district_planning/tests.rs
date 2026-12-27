@@ -3,7 +3,7 @@ use crate::game::Game;
 
 fn flat_board() -> Game {
     let mut g = Game::new_full(2, 24, 16, 8_149, 300, 0, false);
-    g.players[0].civ = crate::name!("Rome");
+    g.players[0].civ = "Rome".to_string();
     let settler = g
         .player_unit_ids(0)
         .into_iter()
@@ -83,8 +83,7 @@ fn coastal_harbor_gets_shipyard_production_credit_and_menu_floor() {
     }
     g.board_written();
 
-    let mut off = AdvancedAi::new();
-    off.enable_district_planning();
+    let off = AdvancedAi::new();
     let mut on = off.clone();
     on.enable_district_plan_prices_compounding_industry();
 
