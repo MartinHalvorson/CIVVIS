@@ -558,6 +558,10 @@ impl AdvancedAi {
         /// city start its Walls at any power ratio. See
         /// `advanced/frontier_walls_before_the_surprise.rs`.
         frontier_walls_read_the_massing => enable_frontier_walls_read_the_massing, disable_frontier_walls_read_the_massing;
+        /// Opt-in gene `endgame-science-beelines-from-rocketry`: keeps Space
+        /// Race milestone research active from Rocketry onward on any
+        /// Science-committed seat; see `advanced/science_endgame.rs`.
+        endgame_science_beelines_from_rocketry => enable_endgame_science_beelines_from_rocketry, disable_endgame_science_beelines_from_rocketry;
         // ---- append: g-k --------------------------------------------
         /// Opt-in `idle-army-takes-the-open-city`; see
         /// `advanced/score_takes_what_pays.rs`.

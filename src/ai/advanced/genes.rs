@@ -4433,6 +4433,13 @@ pub const GENES: &[Gene] = &[
     // fell inside 30 turns and 5 of 60 with their first Walls. Opt-in; see
     // `advanced/frontier_walls_before_the_surprise.rs`.
     Gene { tag: "frontier-walls-read-the-massing", field: "frontier_walls_read_the_massing", kind: Kind::OptIn, enable: AdvancedAi::enable_frontier_walls_read_the_massing, disable: AdvancedAi::disable_frontier_walls_read_the_massing },
+    // `endgame-science-beelines-from-rocketry`: keeps Space Race tech
+    // milestones (`satellites` -> `nanotechnology` -> `smart_materials` ->
+    // `offworld_mission`) prioritized immediately once Rocketry is known on
+    // any Science-committed seat, without waiting for Moon Landing to be
+    // queued or dropping for a minor border threat. Opt-in; see
+    // `advanced/science_endgame.rs`.
+    Gene { tag: "endgame-science-beelines-from-rocketry", field: "endgame_science_beelines_from_rocketry", kind: Kind::OptIn, enable: AdvancedAi::enable_endgame_science_beelines_from_rocketry, disable: AdvancedAi::disable_endgame_science_beelines_from_rocketry },
     // ---- append: g-k ------------------------------------------------
     // In 45 Single Player games of 2026-12-24 five engine rivals declared one
     // war on the person, who held one unwalled city, for 25-29 idle soldiers

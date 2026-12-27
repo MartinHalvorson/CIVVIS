@@ -6578,6 +6578,12 @@ pub struct AdvancedAi {
     /// `frontier-walls-read-the-massing`: the last turn a peaceful rival
     /// showed a column beside one of our cities, by (city, rival).
     frontier_massings: BTreeMap<(u32, usize), u32>,
+    /// Opt-in gene `endgame-science-beelines-from-rocketry`: keeps
+    /// `science_endgame_research_goal` beelining Space Race milestones
+    /// immediately once Rocketry is known on any Science-committed seat,
+    /// without waiting for `launch_moon_landing` or dropping on a minor
+    /// border threat. See `advanced/science_endgame.rs`. Off by default.
+    endgame_science_beelines_from_rocketry: bool,
     // ---- append: g-k ------------------------------------------------
     /// `idle-army-takes-the-open-city`: on the Science, Culture and Diplomatic
     /// lanes, the army that stands idle takes a neighbour's open city with the Score seat's machinery: no new soldiers, no city-state,
@@ -11866,6 +11872,7 @@ impl AdvancedAi {
             founding_raider_holds: BTreeMap::new(),
             frontier_walls_read_the_massing: false,
             frontier_massings: BTreeMap::new(),
+            endgame_science_beelines_from_rocketry: false,
             // ---- append: g-k ----------------------------------------
             guards_its_faith: false,
             // ---- append: l-o ----------------------------------------
