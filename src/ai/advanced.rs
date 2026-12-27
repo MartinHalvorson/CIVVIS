@@ -8118,6 +8118,8 @@ pub struct AdvancedAi {
     /// See `advanced/research_parks_at_boost_line.rs`. Off by default.
     research_parks_at_boost_line: bool,
     // ---- append: s-s ------------------------------------------------
+    /// Opt-in gene `settlers-keep-escort-near-hostiles-and-camps`: Hold an unstacked Settler up to 2 turns for a catching-up guard (2-3 tiles back) near explored camps or unfriendly majors. See `advanced/settlers_keep_escort_near_hostiles_and_camps.rs`.
+    settlers_keep_escort_near_hostiles_and_camps: bool,
     /// `science-seat-appoints-pingala-first`: a Science target gives its first
     /// Governor titles to Pingala. See `advanced/culture_pingala_first.rs`.
     /// Off by default.
@@ -11112,6 +11114,7 @@ mod research;
 /// asks for a Research Alliance, ranked by science, and feeds its level with
 /// routes. Opt-in gene `research-alliance-first`.
 mod research_alliance;
+mod settlers_keep_escort_near_hostiles_and_camps;
 /// `solvent-or-hold` and `bankruptcy-exits-the-drain`: the bankruptcy spiral's
 /// two opt-in genes. See `advanced/solvency.rs`.
 mod solvency;
@@ -11890,6 +11893,7 @@ impl AdvancedAi {
             racer_spies_steal_while_they_wait: false,
             research_parks_at_boost_line: false,
             // ---- append: s-s ----------------------------------------
+            settlers_keep_escort_near_hostiles_and_camps: false,
             science_seat_builds_the_statue: false,
             science_seat_races_the_congress: false,
             science_chain_crosses_window: false,

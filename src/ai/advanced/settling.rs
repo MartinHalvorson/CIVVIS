@@ -4343,7 +4343,9 @@ impl AdvancedAi {
                 // risk, keeps the hold and the fallback exactly as they were.
                 self.guard_wait.remove(&uid);
                 return None;
-            } else if self.escort_cap_holds {
+            } else if self.escort_cap_holds
+                && !self.settler_holds_for_nearby_guard(g, pid, current, guard_pos, waited)
+            {
                 // ⭐ `escort-cap-holds`, second half: A ZERO RISK READING IS
                 // NOT QUIET GROUND, IT IS AN EMPTY VISION FRAME.
                 // `settlement_tile_risk` prices what the seat can SEE, and the

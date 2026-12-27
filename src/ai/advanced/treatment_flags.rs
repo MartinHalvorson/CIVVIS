@@ -950,6 +950,8 @@ impl AdvancedAi {
         /// imminent; see `advanced/research_parks_at_boost_line.rs`.
         research_parks_at_boost_line => enable_research_parks_at_boost_line, disable_research_parks_at_boost_line;
         // ---- append: s-s --------------------------------------------
+        /// Opt-in gene `settlers-keep-escort-near-hostiles-and-camps`: Hold an unstacked Settler up to 2 turns for a catching-up guard (2-3 tiles back) near explored camps or unfriendly majors. See `advanced/settlers_keep_escort_near_hostiles_and_camps.rs`.
+        settlers_keep_escort_near_hostiles_and_camps => enable_settlers_keep_escort_near_hostiles_and_camps, disable_settlers_keep_escort_near_hostiles_and_camps;
         /// `science-seat-appoints-pingala-first`: see
         /// `advanced/culture_pingala_first.rs`.
         science_seat_appoints_pingala_first => enable_science_seat_appoints_pingala_first, disable_science_seat_appoints_pingala_first;

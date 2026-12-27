@@ -5077,6 +5077,8 @@ pub const GENES: &[Gene] = &[
     // `advanced/research_parks_at_boost_line.rs`.
     Gene { tag: "research-parks-at-boost-line", field: "research_parks_at_boost_line", kind: Kind::OptIn, enable: AdvancedAi::enable_research_parks_at_boost_line, disable: AdvancedAi::disable_research_parks_at_boost_line },
     // ---- append: s-s ------------------------------------------------
+    // `settlers-keep-escort-near-hostiles-and-camps`: Hold an unstacked Settler up to 2 turns for a catching-up guard (2-3 tiles back) near explored camps or unfriendly majors. Opt-in; see `advanced/settlers_keep_escort_near_hostiles_and_camps.rs`.
+    Gene { tag: "settlers-keep-escort-near-hostiles-and-camps", field: "settlers_keep_escort_near_hostiles_and_camps", kind: Kind::OptIn, enable: AdvancedAi::enable_settlers_keep_escort_near_hostiles_and_camps, disable: AdvancedAi::disable_settlers_keep_escort_near_hostiles_and_camps },
     // Live six-player games of 2026-12-12..24: Science seats gave their first
     // three titles to Magnus in 20 of 22 games. Opt-in; see
     // `advanced/culture_pingala_first.rs`.
