@@ -11945,7 +11945,7 @@ of `data/civs.json`. Now `--civs "Ramses II,Rome,Gorgo"` and the server's `civs`
 leader's name, or its type (`LEADER_RAMSES`), wherever they take a civilization's. A seat
 with no leader named plays as it did.
 
-- The names and pairs are the shipped `CivilizationLeaders` and the English text's.
+- The pairs are the shipped `CivilizationLeaders`, the names those of the game's leader list.
 - **The first city is the leader's** (`CapitalName`): Gorgo opens with Sparta and
   Ludwig II with Munich, 12 of 12 logged games each. Our lists have the older names of
   Seoul, Tokyo and Delhi, and keep them.

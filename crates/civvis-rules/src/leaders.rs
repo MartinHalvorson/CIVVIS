@@ -5,9 +5,10 @@
 //! civilization, and nineteen of the fifty have more than one. This table is
 //! what a seat may be given instead: [`find`] reads a name or a host type.
 //!
-//! The pairs are `CivilizationLeaders` of the shipped tables, the names the
-//! English text's. Eleanor and Kublai Khan lead two civilizations each, and the
-//! game keeps a type for either.
+//! The pairs are `CivilizationLeaders` of the shipped tables. The names are those
+//! of the game's own leader list (`data/civ6_leader_picker_labels.json`), but for
+//! the first leader of a civilization the one in `data/civs.json`. Eleanor and
+//! Kublai Khan lead two civilizations each, and the game keeps a type for either.
 
 use crate::leader_roster::{self, LeaderPool};
 
@@ -30,7 +31,11 @@ const fn leader(civ: &'static str, host: &'static str, name: &'static str) -> Le
 /// nobody is named.
 pub const LEADERS: [Leader; 77] = [
     leader("America", "LEADER_ABRAHAM_LINCOLN", "Abraham Lincoln"),
-    leader("America", "LEADER_T_ROOSEVELT", "Teddy Roosevelt"),
+    leader(
+        "America",
+        "LEADER_T_ROOSEVELT",
+        "Teddy Roosevelt (Bull Moose)",
+    ),
     leader(
         "America",
         "LEADER_T_ROOSEVELT_ROUGHRIDER",
@@ -132,6 +137,18 @@ pub const LEADERS: [Leader; 77] = [
     leader("Zulu", "LEADER_SHAKA", "Shaka"),
 ];
 
+/// What a leader is called elsewhere in the game, where that is not `name`.
+const ALSO_CALLED: [(&str, &str); 8] = [
+    ("LEADER_CLEOPATRA", "Cleopatra (Egyptian)"),
+    ("LEADER_HARDRADA", "Harald Hardrada (Konge)"),
+    ("LEADER_LADY_TRIEU", "Bà Triệu"),
+    ("LEADER_QIN", "Qin (Mandate of Heaven)"),
+    ("LEADER_SALADIN", "Saladin (Vizier)"),
+    ("LEADER_SULEIMAN", "Suleiman (Kanuni)"),
+    ("LEADER_T_ROOSEVELT", "Teddy Roosevelt"),
+    ("LEADER_VICTORIA", "Victoria (Age of Empire)"),
+];
+
 /// The leader with this host type.
 pub fn of_type(host: &str) -> Option<&'static Leader> {
     LEADERS.iter().find(|leader| leader.host == host)
@@ -141,6 +158,9 @@ pub fn of_type(host: &str) -> Option<&'static Leader> {
 /// without its `LEADER_` (`ramses`). Capitals do not matter.
 pub fn find(asked: &str) -> Option<&'static Leader> {
     let asked = asked.trim();
+    let mut others = ALSO_CALLED.iter();
+    let other = others.find(|(_, name)| name.eq_ignore_ascii_case(asked));
+    let asked = other.map_or(asked, |(host, _)| *host);
     LEADERS.iter().find(|leader| {
         let short = leader.host.trim_start_matches("LEADER_");
         [leader.name, leader.host, short]
@@ -194,6 +214,21 @@ mod tests {
         }
         for entry in LeaderPool::Civ6.entries() {
             assert!(who_plays(&entry.civ).is_some(), "{}", entry.civ);
+        }
+    }
+
+    /// The game's own list has the same 77, and each of its names finds its leader.
+    #[test]
+    fn the_games_own_list_of_leaders_is_this_one() {
+        let shipped = include_str!("../../../data/civ6_leader_picker_labels.json");
+        let shipped: serde_json::Value = serde_json::from_str(shipped).unwrap();
+        let shipped = shipped["leaders"].as_object().unwrap();
+        assert_eq!(shipped.len(), LEADERS.len());
+        for (host, row) in shipped {
+            let leader = of_type(host).unwrap();
+            let civ = row["civilization_name"].as_str().unwrap();
+            assert_eq!(leader.civ, civ.replace('ā', "a"));
+            assert_eq!(find(row["label"].as_str().unwrap()), Some(leader), "{host}");
         }
     }
 
