@@ -311,3 +311,80 @@ fn a_ram_walks_to_the_army_before_the_war() {
     g.at_war.insert((0, 1));
     assert_eq!(ai.domination_breaker_step(&mut g, 0, ram, &plan), None);
 }
+
+/// Angkor Thom on turn 55 (`rhai5-ffa-20261227T182221Z`): two enemy soldiers
+/// at our capital's door, and our own Warriors within reach of the target.
+#[test]
+fn a_besieged_capital_buys_no_breaker() {
+    let mut g = Game::new_full(2, 32, 20, 936_221, 200, 0, false);
+    let settler = g
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|uid| g.units[uid].kind == "settler")
+        .unwrap();
+    g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    let capital = g.player_city_ids(0)[0];
+    let home = g.cities[&capital].pos;
+    let land = |g: &Game, from: Pos, gap: std::ops::RangeInclusive<i32>| {
+        let mut tiles: Vec<Pos> = g
+            .map
+            .tiles
+            .iter()
+            .filter(|(pos, tile)| gap.contains(&g.wdist(**pos, from)) && !g.rules.is_water(tile))
+            .map(|(pos, _)| *pos)
+            .collect();
+        tiles.sort();
+        tiles
+    };
+    let site = land(&g, home, 9..=12)[0];
+    g.place_city(1, site, None);
+    let target = g.player_city_ids(1)[0];
+    let city = g.cities.get_mut(&target).unwrap();
+    city.wall_hp = 100;
+    city.buildings.push(crate::name!("walls"));
+    g.players[0].met.insert(1);
+    g.players[1].met.insert(0);
+    g.players[0].techs.insert(crate::name!("masonry"));
+    g.players[0].gold = 500.0;
+    g.players[0].gold_per_turn = 10.0;
+    g.at_war.insert((0, 1));
+    g.turn = 60;
+    g.host_observed = Arc::new(g.wdisk(home, 9).into_iter().collect());
+    let front = land(&g, site, 2..=2)[0];
+    g.spawn_unit("warrior", 0, front);
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    ai.enable_domination_target_gets_its_breaker();
+    ai.enable_besieged_capital_holds_the_chest();
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Conquest,
+        target_player: Some(1),
+        target_city: Some(target),
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: g.turn,
+    };
+
+    let mut besieged = g.clone();
+    for at in land(&g, home, 2..=2).into_iter().take(2) {
+        besieged.spawn_unit("warrior", 1, at);
+    }
+    assert!(!ai.buy_domination_breaker(&mut besieged, 0, &plan));
+    assert_eq!(besieged.players[0].gold, 500.0);
+
+    // It is the hold on the chest that stops it, not the soldiers themselves.
+    let mut unheld = AdvancedAi::targeting(VictoryTarget::Domination);
+    unheld.enable_domination_target_gets_its_breaker();
+    assert!(unheld.buy_domination_breaker(&mut besieged, 0, &plan));
+
+    // The same war with nobody at the door still buys the Ram.
+    assert!(ai.buy_domination_breaker(&mut g, 0, &plan));
+    assert!(g.players[0].gold < 500.0);
+    assert!(g
+        .units
+        .values()
+        .any(|unit| unit.owner == 0 && unit.kind == "battering_ram"));
+}
