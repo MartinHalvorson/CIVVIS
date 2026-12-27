@@ -5091,6 +5091,11 @@ pub const GENES: &[Gene] = &[
     // `advanced/research_parks_at_boost_line.rs`.
     Gene { tag: "research-parks-at-boost-line", field: "research_parks_at_boost_line", kind: Kind::OptIn, enable: AdvancedAi::enable_research_parks_at_boost_line, disable: AdvancedAi::disable_research_parks_at_boost_line },
     // ---- append: s-s ------------------------------------------------
+    // Opt-in `siege-auras-bring-balloons-drones-and-convoys`: claim range
+    // spotters (Drone/Observation Balloon) and field healers
+    // (Supply Convoy/Medic) for active campaigns and link spotters to siege
+    // units. See `advanced/siege_auras_bring_balloons_drones_and_convoys.rs`.
+    Gene { tag: "siege-auras-bring-balloons-drones-and-convoys", field: "siege_auras_bring_balloons_drones_and_convoys", kind: Kind::OptIn, enable: AdvancedAi::enable_siege_auras_bring_balloons_drones_and_convoys, disable: AdvancedAi::disable_siege_auras_bring_balloons_drones_and_convoys },
     // Live six-player games of 2026-12-12..24: Science seats gave their first
     // three titles to Magnus in 20 of 22 games. Opt-in; see
     // `advanced/culture_pingala_first.rs`.

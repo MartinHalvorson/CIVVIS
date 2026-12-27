@@ -8130,6 +8130,9 @@ pub struct AdvancedAi {
     /// See `advanced/research_parks_at_boost_line.rs`. Off by default.
     research_parks_at_boost_line: bool,
     // ---- append: s-s ------------------------------------------------
+    /// Opt-in `siege-auras-bring-balloons-drones-and-convoys`. Off by default;
+    /// see `advanced/siege_auras_bring_balloons_drones_and_convoys.rs`.
+    siege_auras_bring_balloons_drones_and_convoys: bool,
     /// `science-seat-appoints-pingala-first`: a Science target gives its first
     /// Governor titles to Pingala. See `advanced/culture_pingala_first.rs`.
     /// Off by default.
@@ -10303,6 +10306,7 @@ mod slow_siege_yields_to_frontier_wall;
 /// `siege-at-the-walls-dies-first`: a gun at our walls is the first target.
 /// See `advanced/siege_at_the_walls_dies_first.rs`.
 mod siege_at_the_walls_dies_first;
+mod siege_auras_bring_balloons_drones_and_convoys;
 
 /// The assault census: what a named corps reads against every foreign city
 /// in reach, for `civvis_orders --explain-assault`. Read-only. See
@@ -11905,6 +11909,7 @@ impl AdvancedAi {
             racer_spies_steal_while_they_wait: false,
             research_parks_at_boost_line: false,
             // ---- append: s-s ----------------------------------------
+            siege_auras_bring_balloons_drones_and_convoys: false,
             science_seat_builds_the_statue: false,
             science_seat_races_the_congress: false,
             science_chain_crosses_window: false,
@@ -23233,10 +23238,13 @@ impl AdvancedAi {
             if let Some(peer) = equipment.linked_to {
                 if needs_infantry {
                     super::siege_support::release_ineligible_escort(g, pid, with, peer);
+                } else {
+                    let _ = self.release_non_siege_spotter_escort(g, pid, with, peer);
                 }
                 continue;
             }
-            let pos = g.units[&with].pos;
+            let equipment = &g.units[&with];
+            let pos = equipment.pos;
             let escort = g
                 .unit_ids_at(pos)
                 .iter()
@@ -23248,14 +23256,7 @@ impl AdvancedAi {
                         && (!needs_infantry
                             || super::siege_support::eligible_attacker(&g.rules.units[unit.kind]))
                 })
-                .max_by_key(|unit| {
-                    let unit = &g.units[unit];
-                    (
-                        !g.rules.units[unit.kind].has_ranged_attack(),
-                        g.unit_strength(unit, true) as i64,
-                        std::cmp::Reverse(unit.id),
-                    )
-                });
+                .max_by_key(|unit| self.siege_aura_escort_key(g, equipment, &g.units[unit]));
             if let Some(unit) = escort {
                 let _ = g.apply(pid, &Action::LinkUnits { unit: *unit, with });
             }
