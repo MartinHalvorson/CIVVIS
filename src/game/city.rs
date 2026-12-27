@@ -9,6 +9,7 @@
 //! This is the same inherent `impl Game`, in a child module: nothing about
 //! the rules moved, only the text.  See `docs/VERSION_CONTROL.md`.
 
+use super::emissions::Burner;
 use super::*;
 
 type ImprovementFilter<'a> = &'a dyn Fn(Name, Option<&crate::rules::ImprovementSpec>) -> bool;
@@ -1750,10 +1751,21 @@ impl Game {
             return (*max).max(0);
         }
         let built = self.city_built_wall_hp(city);
-        if self.tree_effect(city.owner, crate::name!("urban_defenses")) > 0.0 {
+        if self.has_urban_defenses(city) {
             built.max(self.rules.abilities.steel_unlock_urban_defenses as i32)
         } else {
             built
+        }
+    }
+
+    /// Whether `city` stands behind the Urban Defenses of Steel. The Free Cities study
+    /// nothing: each keeps what its owner had as it left (`5600b8` and `2c1490` in the
+    /// installed library).
+    pub(in crate::game) fn has_urban_defenses(&self, city: &City) -> bool {
+        if self.players[city.owner].is_free_city {
+            (city.rebels.as_ref()).is_some_and(|rebels| rebels.urban_defenses)
+        } else {
+            self.tree_effect(city.owner, crate::name!("urban_defenses")) > 0.0
         }
     }
 
@@ -1790,28 +1802,53 @@ impl Game {
         }
     }
 
+    /// What part of its wounds `owner`'s unit feels: half under National Identity.
+    fn share_of_wounds_felt(&self, owner: usize) -> f64 {
+        let spared = self.policy_effect(owner, crate::name!("wounded_penalty_reduction_pct"));
+        1.0 - spared / 100.0
+    }
+
+    /// What part of a district's wounds count against it. The unit that holds it lends
+    /// it National Identity, for its walls as for its health (`ad8bcc`, `ada5a8` and
+    /// `4e5ad4` in the installed library). A Samurai's own rule is another and is not
+    /// lent.
+    pub(in crate::game) fn share_of_district_wounds_felt(&self, owner: usize, pos: Pos) -> f64 {
+        let held = self.unit_ids_at(pos).iter().any(|id| {
+            let unit = &self.units[id];
+            let spec = &self.rules.units[unit.kind];
+            unit.owner == owner && spec.class == "military" && spec.domain.as_deref() != Some("air")
+        });
+        if held {
+            self.share_of_wounds_felt(owner)
+        } else {
+            1.0
+        }
+    }
+
     /// The strength a city strikes with (`docs/FIDELITY.md`, "The strength a city
     /// strikes with").
     pub fn city_ranged_strength(&self, cid: u32) -> f64 {
         let city = &self.cities[&cid];
-        self.strike_from_behind_walls(cid, city.wall_hp, self.city_max_wall_hp(city))
+        self.strike_from_behind_walls(cid, city.pos, city.wall_hp, self.city_max_wall_hp(city))
     }
 
-    /// The strike of a city or its Encampment behind walls with `wall_hp` left of `max`:
+    /// The strike of a city or its Encampment at `pos` behind walls with `wall_hp` left of `max`:
     /// up to ten less as the walls go, whatever its own health.
     pub(in crate::game) fn strike_from_behind_walls(
         &self,
         cid: u32,
+        pos: Pos,
         wall_hp: i32,
         max: i32,
     ) -> f64 {
+        let owner = self.cities[&cid].owner;
         let breached = if max > 0 {
-            district_wounds(wall_hp, max)
+            district_wounds(wall_hp, max) * self.share_of_district_wounds_felt(owner, pos)
         } else {
             0.0
         };
         // Bastions is in the printed figure, and the game adds it once more to the blow.
-        let cards = self.policy_effect(self.cities[&cid].owner, crate::name!("city_ranged"));
+        let cards = self.policy_effect(owner, crate::name!("city_ranged"));
         (self.city_printed_ranged_strength(cid) + cards - breached).max(0.0)
     }
 
@@ -1837,6 +1874,7 @@ impl Game {
             .get("strongest_ranged_built")
             .map(|v| *v as f64)
             .unwrap_or(current)
+            .max(self.start_strengths(owner).1)
             .max(3.0);
         base + cards
     }
@@ -1850,7 +1888,8 @@ impl Game {
         (self.city_banner_strength(cid)
             + self.tile_defense_bonus(city.pos)
             + self.handicap_combat_strength(city.owner)
-            - district_wounds(city.hp, 200))
+            - district_wounds(city.hp, 200)
+                * self.share_of_district_wounds_felt(city.owner, city.pos))
         .max(0.0)
     }
 
@@ -1866,7 +1905,7 @@ impl Game {
         let owner = city.owner;
         let player = &self.players[owner];
         let city_state_bonus = self.city_state_envoy_strength(owner);
-        let mut s = self.militia_or_garrison_strength(owner, city.pos);
+        let mut s = self.militia_or_garrison_strength(city, city.pos);
         if city.wall_hp > 0 {
             // +3 combat strength per standing wall level (Civ 6)
             s += 3.0
@@ -1900,20 +1939,29 @@ impl Game {
     /// half counts aircraft: Đà Lạt read 63 with a Bomber of 85 parked in it
     /// (civvis-20261223T082112Z, turn 152). A Giant Death Robot counts only
     /// where it stands ([`crate::rules::UnitSpec::arms_cities`]).
-    pub(in crate::game) fn militia_or_garrison_strength(&self, owner: usize, pos: Pos) -> f64 {
-        let strongest_built = self.players[owner]
+    ///
+    /// A Free City goes by the units of whoever founded it (library `4e5a84`).
+    pub(in crate::game) fn militia_or_garrison_strength(&self, city: &City, pos: Pos) -> f64 {
+        let owner = city.owner;
+        let trained_by = if self.players[owner].is_free_city {
+            city.original_owner
+        } else {
+            owner
+        };
+        let strongest_built = self.players[trained_by]
             .counters
             .get("strongest_unit_built")
             .map(|v| *v as f64)
             .unwrap_or_else(|| {
                 self.units
                     .values()
-                    .filter(|u| u.owner == owner)
+                    .filter(|u| u.owner == trained_by)
                     .map(|u| &self.rules.units[u.kind])
                     .filter(|spec| spec.arms_cities())
                     .map(|spec| spec.strength)
                     .fold(20.0, f64::max)
-            });
+            })
+            .max(self.start_strengths(trained_by).0);
         let garrison = self
             .unit_ids_at(pos)
             .iter()
@@ -1923,7 +1971,10 @@ impl Game {
                 (u.owner == owner
                     && spec.class == "military"
                     && spec.domain.as_deref() != Some("air"))
-                .then(|| spec.strength + self.unit_formation_bonus(u) - wounded_penalty(u.hp))
+                .then(|| {
+                    spec.strength + self.unit_formation_bonus(u)
+                        - wounded_penalty(u.hp) * self.share_of_wounds_felt(owner)
+                })
             })
             .fold(0.0, f64::max);
         (strongest_built - 10.0).max(garrison).max(10.0)
@@ -3290,6 +3341,33 @@ impl Game {
         let mut gain = self.player_tile_yields(pid, pos, &after);
         gain.add_scaled(self.player_tile_yields(pid, pos, &before), -1.0);
         gain
+    }
+
+    /// What a job a Builder is offered does: the change in what the tile pays a
+    /// turn, and what a clearing or a harvest pays once.
+    pub(crate) fn builder_job_change(
+        &self,
+        pid: usize,
+        pos: Pos,
+        job: Name,
+    ) -> (Yields, BTreeMap<String, f64>) {
+        let tile = &self.map.tiles[&pos];
+        let mut after = *tile;
+        match job.as_str() {
+            "chop_woods" | "chop_rainforest" | "clear_marsh" => after.feature = None,
+            "harvest_resource" => after.resource = None,
+            "plant_woods" => after.feature = Some(crate::name!("forest")),
+            _ => {
+                return (
+                    self.improvement_yield_change(pid, pos, job),
+                    BTreeMap::new(),
+                )
+            }
+        }
+        let once = self.builder_operation_payout(pid, pos, &job);
+        let mut gain = self.player_tile_yields(pid, pos, &after);
+        gain.add_scaled(self.player_tile_yields(pid, pos, tile), -1.0);
+        (gain, once.into_iter().collect())
     }
 
     /// CIVVIS's own tile model, before any host correction: what
@@ -6863,6 +6941,25 @@ impl Game {
                 .is_some_and(|amount| amount >= cost)
     }
 
+    /// The strategic resource an offered order would still take: none where a
+    /// paused build of it has paid already. A purchase pays every time.
+    pub(crate) fn resource_still_to_pay(&self, action: &Action) -> f64 {
+        match action {
+            Action::Produce { city, item } if !self.unit_resource_is_committed(*city, item) => {
+                self.unit_resource_cost(*city, item)
+            }
+            Action::Buy {
+                city,
+                unit,
+                formation,
+                ..
+            } => self
+                .purchase_resource(*city, *unit, *formation)
+                .map_or(0.0, |(_, amount)| amount),
+            _ => 0.0,
+        }
+    }
+
     /// Commit a unit's or a project's one-time strategic material at
     /// construction start. Pausing and later resuming the same item retains
     /// that commitment.
@@ -6895,6 +6992,11 @@ impl Game {
             .unwrap()
             .strategic_resource_commitments
             .insert(Self::item_progress_key(item), cost);
+        let by = match item {
+            Item::Project { .. } => Burner::Project,
+            _ => Burner::Unit,
+        };
+        self.give_off_carbon(pid, resource, cost, by);
         true
     }
 

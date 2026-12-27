@@ -679,3 +679,77 @@ fn a_second_airfield_rises_during_the_beeline_for_half_the_launch_wing() {
         "the second airfield: {queued:?}"
     );
 }
+
+#[test]
+fn air_surge_skips_damaged_second_front_city_for_safe_bomber_city() {
+    let (mut g, mut ai, _, first, second) = stealth_fixture();
+    ai.victory_target = Some(crate::ai::advanced::VictoryTarget::Domination);
+    // Make `first` faster than `second` so `air_surge_fast_claim` would prefer
+    // `first` unless it is held as damaged.
+    let first_centre = g.cities[&first].pos;
+    let mut ring: Vec<_> = g.cities[&first]
+        .owned_tiles
+        .iter()
+        .copied()
+        .filter(|pos| g.wdist(first_centre, *pos) == 1 && g.map.tiles[pos].district.is_none())
+        .collect();
+    ring.sort_unstable();
+    for (index, pos) in ring.into_iter().enumerate() {
+        let tile = g.map.tiles.get_mut(&pos).unwrap();
+        tile.terrain = name!("plains");
+        tile.hills = true;
+        tile.improvement = Some(name!("mine"));
+        if index == 0 {
+            tile.resource = Some(name!("aluminum"));
+        }
+    }
+    let second_centre = g.cities[&second].pos;
+    if let Some(pos) = g.cities[&second]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|pos| g.wdist(second_centre, *pos) == 1 && g.map.tiles[pos].district.is_none())
+    {
+        let tile = g.map.tiles.get_mut(&pos).unwrap();
+        tile.terrain = name!("plains");
+        tile.hills = true;
+        tile.improvement = Some(name!("mine"));
+    }
+    let defender = Item::Unit {
+        unit: name!("infantry"),
+    };
+    let bomber = Item::Unit {
+        unit: name!("jet_bomber"),
+    };
+    g.cities.get_mut(&first).unwrap().queue = vec![defender.clone()];
+    g.cities.get_mut(&first).unwrap().hp = 140;
+    g.cities.get_mut(&second).unwrap().queue.clear();
+    ai.air_surge_status = ai.air_surge_status(&g, 0, ai.air_surge_plan.as_ref().unwrap());
+    assert!(g.can_produce(0, first, &bomber));
+    assert!(g.can_produce(0, second, &bomber));
+
+    let mut live_g = g.clone();
+    let mut live_ai = ai.clone();
+    assert!(live_ai.air_surge_production_keeping_defense(&mut live_g, 0, None));
+    assert_eq!(
+        live_g.cities[&first].queue.first(),
+        Some(&defender),
+        "damaged second-front city keeps its defender instead of ping-ponging to a Bomber"
+    );
+    assert_eq!(
+        live_g.cities[&second].queue.first(),
+        Some(&bomber),
+        "safe rear city takes the Bomber claim instead"
+    );
+
+    // Frozen rival chairs keep their historical pre-fix behavior.
+    let mut frozen_g = g;
+    let mut frozen_ai = ai;
+    frozen_ai.set_rival_rules_frozen();
+    assert!(frozen_ai.air_surge_production_keeping_defense(&mut frozen_g, 0, None));
+    assert_eq!(
+        frozen_g.cities[&first].queue.first(),
+        Some(&bomber),
+        "frozen rival chair stays bit-identical"
+    );
+}

@@ -2069,6 +2069,35 @@ fn a_contact_that_changes_in_sight_is_recorded_again() {
     assert_eq!(game.players[0].turn_units.len(), 2);
 }
 
+/// The attacker that dies takes its sight with it. What it did to the unit it
+/// struck is still what the seat last saw: the page drew a Warrior at 71 that
+/// the blow had left at 49.
+#[test]
+fn a_fatal_attack_is_remembered_with_the_damage_it_did() {
+    let (mut game, origin) = controlled_game(91_007);
+    game.set_fog_memory(true);
+    let near = along(&game, origin, 1);
+    let attacker = game.spawn_unit("warrior", 0, origin);
+    let struck = game.spawn_unit("warrior", 1, near);
+    game.units.get_mut(&attacker).unwrap().hp = 1;
+    game.at_war.insert((0, 1));
+    game.current = 0;
+    game.refresh_player_visibility(0);
+    game.apply(
+        0,
+        &Action::Attack {
+            unit: attacker,
+            target: near,
+        },
+    )
+    .expect("the attack is legal");
+    assert!(!game.units.contains_key(&attacker));
+    let left = game.units[&struck].hp;
+    assert!(left < 100, "the blow landed");
+    assert!(!game.player_visibility(0).contains(&near));
+    assert_eq!(game.players[0].turn_units[&struck].hp, left);
+}
+
 /// A City Center's vantage raises what a viewer standing there sees, not how
 /// tall the tile stands to anyone else. The host refused every range-2 shot a
 /// flat archer took at a Hills city across a Hills tile (`can_start=false`),
@@ -2681,4 +2710,35 @@ fn a_hills_city_never_shoots_over_mountains_or_wooded_hills() {
         !game.unit_has_line_of_sight(ranger, target),
         "even a Ranger in a Hills City Center cannot fire through a Mountain"
     );
+}
+
+/// `bee710`: the ground alone stops one, whatever grows on it or is it.
+#[test]
+fn a_sentry_sees_past_every_feature() {
+    let (mut game, origin) = controlled_game(91_020);
+    let blocker = along(&game, origin, 1);
+    let target = along(&game, origin, 2);
+    let scout = game.spawn_unit("scout", 0, origin);
+    let sentry = game.spawn_unit("scout", 0, origin);
+    let learned = &mut game.units.get_mut(&sentry).unwrap().promotions;
+    learned.insert(crate::name!("sentry"));
+    for feature in ["forest", "jungle", "yosemite"] {
+        game.map.tiles.get_mut(&blocker).unwrap().feature = Some(Name::new(feature));
+        let mut game = game.clone();
+        game.board_written();
+        assert!(
+            !game.unit_visible_tiles(scout).contains(&target),
+            "{feature}"
+        );
+        assert!(
+            game.unit_visible_tiles(sentry).contains(&target),
+            "{feature}"
+        );
+        game.map.tiles.get_mut(&blocker).unwrap().hills = true;
+        game.board_written();
+        assert!(
+            !game.unit_visible_tiles(sentry).contains(&target),
+            "{feature} on a Hill"
+        );
+    }
 }

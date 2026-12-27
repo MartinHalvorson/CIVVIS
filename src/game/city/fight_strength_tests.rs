@@ -84,18 +84,76 @@ fn a_garrison_counts_its_strength_and_formation_less_its_wounds() {
         .counters
         .insert("strongest_unit_built".into(), 20);
     let knight = game.rules.units["knight"].strength;
-    let militia = game.militia_or_garrison_strength(1, pos);
+    let militia = game.militia_or_garrison_strength(&game.cities[&city], pos);
     assert_eq!(militia, knight);
     game.units.get_mut(&garrison).unwrap().hp = 45;
     let wounds = crate::game::wounded_penalty(45);
-    assert_eq!(game.militia_or_garrison_strength(1, pos), knight - wounds);
+    assert_eq!(
+        game.militia_or_garrison_strength(&game.cities[&city], pos),
+        knight - wounds
+    );
     game.units.get_mut(&garrison).unwrap().formation = 1;
     assert_eq!(
-        game.militia_or_garrison_strength(1, pos),
+        game.militia_or_garrison_strength(&game.cities[&city], pos),
         knight + 10.0 - wounds
     );
     game.remove_unit(garrison);
     assert_eq!(game.city_banner_strength(city), empty);
+}
+
+/// The unit that holds a city lends it National Identity: half of what its health and
+/// its walls cost it, and half of the unit's own.
+#[test]
+fn national_identity_holds_a_garrisoned_city_up() {
+    let (mut game, city, pos) = rival_city("prince");
+    game.cities.get_mut(&city).unwrap().hp = 100;
+    let hurt_and_empty = game.city_strength(city);
+    game.players[1]
+        .counters
+        .insert("strongest_ranged_built".into(), 40);
+    game.players[1]
+        .policies
+        .insert(crate::name!("national_identity"));
+    game.board_written();
+    assert_eq!(game.city_strength(city), hurt_and_empty, "nobody holds it");
+
+    let garrison = game.spawn_test_unit("knight", 1, pos);
+    game.units.get_mut(&garrison).unwrap().hp = 60;
+    let (with, strike) = (
+        game.city_strength(city),
+        game.strike_from_behind_walls(city, pos, 50, 100),
+    );
+    game.players[1].policies.clear();
+    game.board_written();
+    let (without, bare) = (
+        game.city_strength(city),
+        game.strike_from_behind_walls(city, pos, 50, 100),
+    );
+    // The game keeps a wound's cost in 256ths.
+    assert!((with - without - (2.5 + 2.0)).abs() < 0.01);
+    assert_eq!(strike - bare, 2.5);
+}
+
+/// `4e5a84`: the strongest unit its founder trained arms a Free City, not one the
+/// Free Cities themselves have.
+#[test]
+fn a_free_city_is_armed_by_its_founder() {
+    let (mut game, city, pos) = rival_city("prince");
+    let mut built = |pid: usize, strength: i64| {
+        let strongest = "strongest_unit_built".to_string();
+        game.players[pid].counters.insert(strongest, strength);
+    };
+    built(1, 48);
+    built(0, 90);
+    let free = game.ensure_free_city_player();
+    game.players[free]
+        .counters
+        .insert("strongest_unit_built".into(), 70);
+    game.cities.get_mut(&city).unwrap().owner = free;
+    let militia = |game: &Game| game.militia_or_garrison_strength(&game.cities[&city], pos);
+    assert_eq!(militia(&game), 38.0);
+    game.cities.get_mut(&city).unwrap().original_owner = 0;
+    assert_eq!(militia(&game), 80.0);
 }
 
 #[test]

@@ -187,6 +187,62 @@ class EmbeddedController(unittest.TestCase):
 
 
     @unittest.skipIf(LuaRuntime is None, "requires Lua 5.1 via lupa")
+    def test_only_the_unattended_agent_confirms_quit(self):
+        lua = LuaRuntime()
+        with patch.object(solo.workshop, "loader", return_value=""):
+            lua.globals().files = lua.table_from(solo.payload(embedded=True))
+        lua.execute(r"""
+            local function check(mode)
+                local function quiet() end
+                local hooks, confirmations = {}, 0
+                local events = setmetatable({
+                    UserConfirmedClose=function() confirmations=confirmations+1 end,
+                }, {__index=function(_,name) return {Add=function(f) hooks[name]=f end} end})
+                local X = {CivvisSoloPlanner={
+                    wants=function(id) return id==1 end,
+                    connect=function() return {live=function() return true end,emit=quiet,loaded=quiet} end,
+                }}
+                local config = {Play=true}
+                if mode=="companion" then
+                    config = {RequireHarness=true, HarnessRun="live", OrdersDb="test", RunTag="live-p1",
+                        SoloSeat=true, Hotseat=true, HotseatSeat=1, SoloNamed=true, Play=true}
+                end
+                local env = {
+                    CivvisControlConfig=config, Events=events, LuaEvents=events, ExposedMembers=X,
+                    CivvisStatic={attach=function() return true end}, DB={Query=function() return {{age=1}} end},
+                    Game={GetLocalPlayer=function() return 0 end}, ContextPtr={}, UI={}, print=quiet,
+                    GameConfiguration={IsAnyMultiplayer=function() return false end,GetValue=function() return "siege" end},
+                    PlayerConfigurations={[1]={IsParticipant=function() return true end,
+                        GetCivilizationLevelTypeID=function() return 3 end}},
+                    CivilizationLevelTypes={CIVILIZATION_LEVEL_FULL_CIV=3},
+                }
+                setmetatable(env,{__index=_G})
+                function env.include(name) setfenv(assert(loadstring(files[name..".lua"],name)),env)() end
+                if mode=="unattended" then
+                    env.include("CivvisSoloBody")
+                    hooks.UserRequestClose()
+                    assert(confirmations==1)
+                    return
+                end
+                env.include("CivvisSoloAgent1")
+                if mode=="embedded" then hooks.CivvisSoloPlannerReady() end
+                hooks.UserRequestClose()
+                assert(confirmations==0 and not env.CivvisSeat.mine())
+                X.CivvisSoloOpen={seat=1,turn=5,person=0}
+                hooks.PlayerTurnActivated(1)
+                assert(env.CivvisSeat.mine(), "the rival must actually be playing")
+                hooks.UserRequestClose()
+                assert(confirmations==0, mode.." confirmed quit during a rival turn")
+                X.CivvisSoloOpen.close="agent"
+                hooks.UserRequestClose()
+                assert(confirmations==0, mode.." confirmed quit during handoff")
+            end
+            check("unattended")
+            check("companion")
+            check("embedded")
+        """)
+
+    @unittest.skipIf(LuaRuntime is None, "requires Lua 5.1 via lupa")
     def test_selected_agents_on_load_and_reload(self):
         # Use generated Mark and agent wrappers with a fresh or expired
         # heartbeat. Count includes without compiling a planner or running a map.
@@ -200,7 +256,7 @@ class EmbeddedController(unittest.TestCase):
                 Add=function(f) listeners[#listeners+1]=f end,
                 Remove=quiet -- exercise stale listeners after a reload
             }, {__call=function() for _,f in ipairs(listeners) do f() end end})
-            local function game(mode, age, expected, planners, missing, expired)
+            local function game(mode, age, expected, planners, missing, expired, shared)
                 local events, slots, majors, contexts, bodies, includes = {}, {}, {}, {}, {}, 0
                 local active, callbacks, announced, received = -1, {}, nil, {}
                 local function loaded()
@@ -219,7 +275,7 @@ class EmbeddedController(unittest.TestCase):
                 local function context(id)
                     local cfg={RequireHarness=true, HarnessRun="live", OrdersDb="test", RunTag="live-p"..id,
                         SoloSeat=id~=0, Hotseat=id~=0, HotseatSeat=id, HotseatSeats={1,2,4,5},
-                        SoloNamed=true, SoloRoster=true}
+                        SoloNamed=true, SoloRoster=true, SoloSharedDeal=(id==0 and shared)}
                     local env={
                         CivvisControlConfig=cfg, CivvisStatic={attach=function() return true end},
                         DB={Query=function() return {{age=expired==id and active==0 and 60 or age}} end}, ExposedMembers=X,
@@ -263,6 +319,9 @@ class EmbeddedController(unittest.TestCase):
                 active=0
                 loaded(); loaded(); invited()
                 assert(not X.CivvisSoloSplitWanted)
+                if shared and age==1 and not missing and not expired and (mode=="split" or mode=="mixed") then
+                    assert(X.CivvisSoloApp and X.CivvisSoloApp.others==(mode=="split" and ",2,5," or ","))
+                else assert(not X.CivvisSoloApp,mode) end
                 assert(includes==planners, mode)
                 assert(table.concat(bodies,",")==expected,mode.." opened "..table.concat(bodies,","))
                 if mode=="split" then
@@ -278,20 +337,22 @@ class EmbeddedController(unittest.TestCase):
                         assert(not seat.fellow(0) and not seat.fellow(2) and not seat.fellow(5))
                         if age==1 then
                             assert(table.concat(received,",")==expected, "app heard the wrong bodies")
-                            assert(announced:find('"seats":[1,4],"lineup":"site"',1,true))
+                            local name = shared and "split" or "site"
+                            assert(announced:find('"seats":[1,4],"lineup":"'..name..'"',1,true))
                         else assert(not announced) end
                     end
                 end
                 for _,c in pairs(contexts) do if c.ContextPtr.stop then c.ContextPtr.stop() end end
+                assert(not X.CivvisSoloApp)
             end
             game("split",1,"1,4",0)
-            game("split",1,"1,4",0,4)
-            game("split",1,"1",0,nil,4)
-            game("split",60,"1,4",1)
-            game("split",1,"1,4",0)
-            game("mixed",1,"1,2,4,5",0)
-            game("firaxis",1,"",0)
-            game("mp",1,"",0)
+            game("split",1,"1,4",0,4,nil,true)
+            game("split",1,"1",0,nil,4,true)
+            game("split",60,"1,4",1,nil,nil,true)
+            game("split",1,"1,4",0,nil,nil,true)
+            game("mixed",1,"1,2,4,5",0,nil,nil,true)
+            game("firaxis",1,"",0,nil,nil,true)
+            game("mp",1,"",0,nil,nil,true)
             game("firaxis",60,"",0)
             game("mp",60,"",0)
         """)

@@ -17,6 +17,27 @@ def functions(expr):
 
 
 class Templates(unittest.TestCase):
+    @bench.TOOLS
+    def test_chunks_share_code_without_mixing_constants_or_frame_slots(self):
+        def chunk(i, j, k):
+            return (f"L[{i}][{j}]=function(m,r,p)\n"
+                    + f"r[1]=r[1]+{k}\n" * 20 + "return p\nend\n")
+
+        parts = [chunk(2, 31, 7), chunk(23, 1, 8), chunk(2, 3, 9), chunk(23, 3, 9)]
+        common = "function(m,r,p)\n" + "r[2]=r[2]-1\n" * 10 + "return p\nend\n"
+        parts.extend(["L[2][0]=" + common, "L[23][0]=" + common])
+        out = share_bodies(parts, 5000)
+        self.assertIn("D.make2_31=function(", out[0])
+        self.assertEqual(out[-1], "L[23][0]=L[2][0]\n")
+        lua = "local D,L={},{[2]={},[23]={}}\n" + "".join(out) + """
+        local r={1,50}
+        assert(L[2][31]({},r,70)==70 and r[1]==141)
+        assert(L[23][1]({},r,1)==1 and r[1]==301)
+        assert(L[23][3]({},r,7)==7 and r[1]==481)
+        assert(L[23][0]({},r,8)==8 and r[2]==40)
+        """
+        subprocess.run(["lua5.1", "-"], input=lua, text=True, check=True, timeout=10)
+
     def test_entire_numbers_repeat_only_when_every_copy_agrees(self):
         sources = functions(lambda i: f"v78+{i}*F[{i}](m,v)+1.25e-{i}+{i if i % 2 else 47}")
         out = share_bodies(sources, 5000)

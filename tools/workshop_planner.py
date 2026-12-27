@@ -68,6 +68,8 @@ def source_id() -> str:
     files.extend([Path(__file__).resolve(), Path(workshop_sources.__file__).resolve(), *EVENTS, rivals.SOURCE / "CivvisSetup.sql",
                   ROOT / "tools/civ6_brain.py", ROOT / "tools/civ6_hotseat.py",
                   ROOT / "tools/civ6_solo.py", ROOT / "tools/hotseat_options.py",
+                  # The native reference resolves lane overrides and their switch in Python.
+                  ROOT / "tools/lane_force.py", ROOT / "tools/verification_policy.py",
                   ROOT / "tools/civ6_control/solo.py", ROOT / "tools/civ6_control/mod/CivvisSoloEmbedded.lua"])
     for pattern in ("*.py", "*.lua"):
         files.extend(planner.HERE.glob(pattern))
@@ -259,6 +261,7 @@ def has_actions(row: dict) -> bool:
 
 def validate_replay(report: dict, agents: list[str], *, require_live: bool = True) -> None:
     groups = [("replay", agents)]
+    genomes = {}
     if require_live:
         groups.append(("live_replay", sorted(set(solo.planner_lanes().values()))))
     for event in EVENTS:
@@ -270,6 +273,12 @@ def validate_replay(report: dict, agents: list[str], *, require_live: bool = Tru
                     or any(row["frames"] != frames or row["replans"] != replans or not has_actions(row)
                            for row in stats.values())):
                 raise ValueError(f"incomplete planner coverage for {event.name} ({key})")
+            for name, row in stats.items():
+                for field in ("orders_sha256", "genome_sha256"):
+                    if not re.fullmatch(r"[0-9a-f]{64}", str(row.get(field, ""))):
+                        raise ValueError(f"missing {field} for {name} on {event.name}")
+                if genomes.setdefault(name, row["genome_sha256"]) != row["genome_sha256"]:
+                    raise ValueError(f"{name} changed settings on {event.name}")
 
 
 def read_cache(archive: Path, source: str) -> tuple[dict[str, str], dict] | None:

@@ -76,7 +76,26 @@ impl Game {
             + self.ground_strength(attacker, target)
             + self.vs_bonus(attacker, defender.owner);
         if self.is_embarked(attacker) && unamphibious {
-            att_base -= 10.0;
+            // All 230 recorded landings with an amphibious penalty had
+            // salt water beside the target, including eight from a lake.
+            // Inland, the turn 90 Pike and Shot Corps kept its +10 vs
+            // cavalry on top of the era's 50 and its +10 formation.
+            // Swap only the base so the usual attack modifiers still apply.
+            let inland_landing = self
+                .map
+                .get(attacker.pos)
+                .is_some_and(|tile| tile.terrain == crate::name!("lake"))
+                && self
+                    .map
+                    .get(target)
+                    .is_some_and(|tile| !self.rules.is_water(tile))
+                && !self.plot_borders(target, |tile| self.makes_a_coast(tile));
+            if inland_landing {
+                att_base += self.embarked_strength_of(attacker.owner)
+                    - self.rules.units[attacker.kind].strength.max(1.0);
+            } else {
+                att_base -= 10.0;
+            }
         }
         let attack = strength_in_a_blow(att_base, attacker.hp);
         if let Some(afloat) = self.struck_afloat(defender) {
@@ -777,8 +796,8 @@ impl Game {
             defense += 5.0;
         }
         let attack = strength_in_a_blow(attack_base, attacker.hp);
-        let dealt = damage(attack, defense, &self.rules.parameters, &mut self.rng);
         let received = damage(defense, attack, &self.rules.parameters, &mut self.rng);
+        let dealt = self.blow_on_an_encampment(attack, defense);
         let (ram, tower) = self.siege_support_effects(pid, cid, target, &spec.promotion_class);
         self.defending_district_take_damage(
             cid,
@@ -799,11 +818,11 @@ impl Game {
             return Ok(());
         }
         if self.defending_district_state(cid, target).unwrap().hp <= 0 {
-            self.award_initiated_combat_xp(uid, 10.0);
+            self.award_initiated_combat_xp(uid, defender, 10.0);
             self.tally_kill_with(pid, attacker.kind.as_str());
             self.pillage_encampment(uid, cid, target);
         } else {
-            self.award_initiated_combat_xp(uid, 3.0);
+            self.award_initiated_combat_xp(uid, defender, 3.0);
         }
         Ok(())
     }
@@ -812,7 +831,7 @@ impl Game {
     /// Shared by combat and AI equipment selection, including unique walls.
     pub(crate) fn city_allows_siege_support(&self, cid: u32, kind: &str) -> bool {
         let city = &self.cities[&cid];
-        if self.tree_effect(city.owner, "urban_defenses") > 0.0 {
+        if self.has_urban_defenses(city) {
             return false;
         }
         let immunity = match kind {
@@ -889,12 +908,8 @@ impl Game {
             + self.siege_trait_bonus(&attacker)
             - self.ranged_district_penalty(&attacker);
         let attack = strength_in_a_blow(attack_base, attacker.hp);
-        let dealt = damage(
-            attack,
-            self.defending_district_strength(cid, target),
-            &self.rules.parameters,
-            &mut self.rng,
-        );
+        let dealt =
+            self.blow_on_an_encampment(attack, self.defending_district_strength(cid, target));
         let share = self.ranged_wall_share(&attacker);
         self.defending_district_take_damage(cid, target, dealt, share, false);
         self.consume_unit_attack(uid);
@@ -910,6 +925,20 @@ impl Game {
             self.award_shot_at_district_xp(uid, defender, target, 3.0);
         }
         Ok(())
+    }
+
+    /// Write what a blow left of `struck` into the picture its attacker's seat
+    /// has of this turn, before the attacker, which fell, takes its sight along.
+    /// With nobody else to see it the picture kept the health of before the
+    /// blow: a Warrior at 49 was drawn at 71. Only what a seat is shown reads it.
+    fn picture_the_struck(&mut self, pid: usize, struck: u32) {
+        if !self.players[pid].turn_units.contains_key(&struck) {
+            return;
+        }
+        if let Some(unit) = self.units.get(&struck).cloned() {
+            let memory = self.players.sight_mut(pid).memory();
+            memory.turn_units.insert(struck, unit);
+        }
     }
 
     pub(in crate::game) fn do_attack(
@@ -1048,11 +1077,11 @@ impl Game {
             if !d_dead {
                 self.award_unit_combat_xp(did, &attacker, false, false, attacker_dead);
             }
-            // A survivor a Winged Hussar did more damage to than it took is pushed
-            // off its tile.
-            // Cornered, it pays for the retreat it could not make. That can
-            // finish it, so the death is handled by the same path every other
-            // kill takes rather than a second copy of it here.
+            // A survivor a Winged Hussar did more damage to than it took is pushed off its
+            // tile, and the Hussar follows onto it. Cornered, it is struck once more as by
+            // a stronger Hussar, and what that does beyond the first blow is added. The
+            // Hussar then stays where it is, even if the unit falls (`374c4c`).
+            let mut cornered = false;
             if !d_dead
                 && !attacker_dead
                 && dmg_out > dmg_in
@@ -1062,16 +1091,22 @@ impl Game {
                     .copied()
                     .unwrap_or(0.0)
                     > 0.0
-                && !self.force_retreat(did, attacker.pos)
             {
-                self.apply_unit_damage(uid, did, FORCED_RETREAT_BLOCKED_DAMAGE);
+                cornered = !self.force_retreat(did, attacker.pos);
+                if cornered {
+                    let att = att + FORCED_RETREAT_BLOCKED_STRENGTH;
+                    let again = damage(att, ds, &self.rules.parameters, &mut self.rng);
+                    self.apply_unit_damage(uid, did, again - dmg_out);
+                } else if self.can_stop(uid, target) {
+                    self.enter_tile(uid, target);
+                }
             }
+            let d_dead = self.units[&did].hp <= 0;
             let prisoner = (d_dead && !attacker_dead)
                 .then(|| self.takes_prisoner(&attacker, &d))
                 .flatten();
             if d_dead {
-                self.note_underdog_kill(pid, &attacker, &d);
-                self.note_great_person_assisted_kill(pid, &attacker);
+                self.note_kill_moment(pid, &attacker, &d);
                 self.record_kill(pid, Some(&attacker.kind), &d);
                 self.note_barbarian_kill(uid);
                 self.kill_rewards(&attacker, &d);
@@ -1083,8 +1118,8 @@ impl Game {
             }
             if attacker_dead {
                 if self.units.contains_key(&uid) {
-                    self.note_underdog_kill(downer, &d, &attacker);
                     self.record_kill(downer, Some(&d.kind), &attacker);
+                    self.picture_the_struck(pid, did);
                     self.remove_unit(uid);
                     self.on_unit_lost(pid);
                 }
@@ -1095,7 +1130,7 @@ impl Game {
                     let o = &self.units[id];
                     o.owner != pid && self.rules.units[o.kind].class == "military"
                 });
-                if !enemy_military_left {
+                if !enemy_military_left && !cornered {
                     let city_blocks = match city_id {
                         Some(cid) => self.cities.get(&cid).map(|c| c.hp > 0).unwrap_or(false),
                         None => false,
@@ -1118,8 +1153,8 @@ impl Game {
                 self.record_war_city_garrison_participation(cid, attacker.owner);
                 self.record_emergency_attack_on_city(pid, defender);
                 self.leave_a_battle(target, pid, defender, false);
-                let dmg_out = damage_to_city(att, cs, &self.rules.parameters, &mut self.rng);
                 let dmg_in = damage(cs, att, &self.rules.parameters, &mut self.rng);
+                let dmg_out = blow_on_a_city(att, cs, &self.rules.parameters, &mut self.rng);
                 // battering ram: full melee damage vs ancient walls;
                 // siege tower: only melee/anti-cavalry pour through the walls
                 let (ram, tower) =
@@ -1137,17 +1172,17 @@ impl Game {
                 }
                 if self.cities[&cid].hp <= 0 {
                     if self.players[pid].is_barbarian {
-                        self.award_initiated_combat_xp(uid, 3.0);
+                        self.award_initiated_combat_xp(uid, defender, 3.0);
                         self.cities.get_mut(&cid).unwrap().hp = 1;
                     } else {
-                        self.award_initiated_combat_xp(uid, 10.0);
+                        self.award_initiated_combat_xp(uid, defender, 10.0);
                         self.tally_kill_with(pid, attacker.kind.as_str());
                         self.capture_city(cid, pid);
                         self.apply_capture_formation_upgrade(pid, uid);
                         self.enter_tile(uid, target);
                     }
                 } else {
-                    self.award_initiated_combat_xp(uid, 3.0);
+                    self.award_initiated_combat_xp(uid, defender, 3.0);
                 }
             } else if self.players[pid].is_barbarian {
                 self.cities.get_mut(&cid).unwrap().hp = 1;
@@ -1339,8 +1374,7 @@ impl Game {
                 self.award_unit_combat_xp(did, &attacker, true, false, false);
             }
             if defender_dead {
-                self.note_underdog_kill(pid, &attacker, &defender);
-                self.note_great_person_assisted_kill(pid, &attacker);
+                self.note_kill_moment(pid, &attacker, &defender);
                 self.record_kill(pid, Some(&attacker.kind), &defender);
                 self.note_barbarian_kill(uid);
                 self.kill_rewards(&attacker, &defender);
@@ -1366,7 +1400,7 @@ impl Game {
             self.record_emergency_attack_on_city(pid, defender);
             self.leave_a_battle(target, pid, defender, false);
             let (att, cs) = self.ranged_city_strengths(uid, cid).unwrap();
-            let dmg = damage_to_city(att, cs, &self.rules.parameters, &mut self.rng);
+            let dmg = blow_on_a_city(att, cs, &self.rules.parameters, &mut self.rng);
             let mult = self.ranged_wall_share(&self.units[&uid]);
             self.city_take_damage(pid, cid, dmg, mult, false);
             if starting_hp <= 0 {
@@ -2117,10 +2151,13 @@ impl Game {
 }
 
 #[cfg(test)]
+mod lake_landing_tests;
+
+#[cfg(test)]
 mod closed_border_and_stack_combat_tests {
     use super::*;
 
-    fn flat_combat_game(players: usize) -> Game {
+    pub(super) fn flat_combat_game(players: usize) -> Game {
         let mut game = Game::new_full(players, 24, 18, 19, 250, 0, true);
         for uid in game.units.keys().copied().collect::<Vec<_>>() {
             game.remove_unit(uid);

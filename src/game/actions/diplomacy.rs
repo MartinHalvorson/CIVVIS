@@ -151,24 +151,18 @@ impl Game {
         tier == 0 || self.highest_government_tier(pid) >= tier
     }
 
+    /// Whether two of `pid`'s cities have a city of `other`'s within ten tiles, the same
+    /// one if need be (`DIPLOMACY_ADJACENT_EMPIRE_CITIES_REQUIRED` and `_RANGE`; `920ecc`
+    /// in the installed library).
     pub(in crate::game) fn territorial_war_available(&self, pid: usize, other: usize) -> bool {
-        let mine = self.player_city_ids(pid);
         let theirs = self.player_city_ids(other);
-        theirs.iter().any(|first_theirs| {
-            mine.iter().any(|first_mine| {
-                self.wdist(self.cities[first_theirs].pos, self.cities[first_mine].pos) <= 10
-                    && theirs.iter().any(|second_theirs| {
-                        second_theirs != first_theirs
-                            && mine.iter().any(|second_mine| {
-                                second_mine != first_mine
-                                    && self.wdist(
-                                        self.cities[second_theirs].pos,
-                                        self.cities[second_mine].pos,
-                                    ) <= 10
-                            })
-                    })
-            })
-        })
+        let at = |cid: &u32| self.cities[cid].pos;
+        let near = |mine: &&u32| {
+            theirs
+                .iter()
+                .any(|city| self.wdist(at(mine), at(city)) <= 10)
+        };
+        self.player_city_ids(pid).iter().filter(near).count() >= 2
     }
 
     /// May `pid` declare a Formal War on `other` now?
@@ -606,9 +600,6 @@ impl Game {
             };
         let profile = casus_belli_profile("joint_war").unwrap();
         self.start_war(declarer, target, profile, partner)?;
-        for signatory in [Some(declarer), partner].into_iter().flatten() {
-            self.add_historic_moment(signatory, "MOMENT_WAR_DECLARED_USING_CASUS_BELLI");
-        }
         if let Some(fighting) = fighting {
             let until = self.turn + self.standard_duration(STANDARD_DEAL_TURNS);
             if let Some(war) = self.wars.get_mut(&pair(fighting, target)) {
@@ -689,7 +680,10 @@ impl Game {
             return Err("casus belli requirements are not met".into());
         }
         self.start_war(pid, other, profile, None)?;
-        self.add_historic_moment(pid, "MOMENT_WAR_DECLARED_USING_CASUS_BELLI");
+        // A Formal War, a Surprise War and a Joint War have no cause to be told (`60c1c4`).
+        if !matches!(profile.id, "formal_war" | "surprise_war" | "joint_war") {
+            self.add_historic_moment(pid, "MOMENT_WAR_DECLARED_USING_CASUS_BELLI");
+        }
         Ok(())
     }
 
@@ -1198,43 +1192,6 @@ impl Game {
             && !deal.demand
     }
 
-    /// Favor a turn `pid`'s emissions cost: 1 for each 3 points it emitted on
-    /// its last turn above the average civilization, at most 20
-    /// (`FAVOR_CO2_DIVISOR`, `FAVOR_CO2_MINIMUM`). Last turn's and not the
-    /// lifetime total, and the average counts the civilizations that have
-    /// fallen as emitting nothing. Of 69 logged turns where ours were the
-    /// world's only emissions the live host charged exactly this on 54, and 1
-    /// more on 15 where the log rounds what we emitted.
-    ///
-    /// A mirrored rival burns nothing on our board, so there the rivals' share
-    /// is what the host's world total grew by without us.
-    pub(crate) fn carbon_favor_penalty(&self, pid: usize) -> f64 {
-        let majors = self.players.iter().filter(|player| player.is_major());
-        let (mut civilizations, mut emitted) = (0, 0.0);
-        for player in majors {
-            civilizations += 1;
-            if player.alive {
-                emitted += player.co2_this_turn;
-            }
-        }
-        if civilizations == 0 {
-            return 0.0;
-        }
-        if let Some(rivals) = self
-            .observed_climate
-            .as_ref()
-            .and_then(|climate| climate.co2_rivals_per_turn)
-        {
-            emitted = self.players[0].co2_this_turn + rivals;
-        }
-        let average = emitted / civilizations as f64;
-        let pollution_points_above_average =
-            (self.players[pid].co2_this_turn - average) / Self::CO2_PER_POINT;
-        (pollution_points_above_average / 3.0)
-            .floor()
-            .clamp(0.0, 20.0)
-    }
-
     /// Favor a turn the grievances held against `pid` cost, less those `pid`
     /// holds against other civilizations: nothing up to 200, then 1 for each 50
     /// more, at most 10 (`FAVOR_GRIEVANCES_START`, `_DIVISOR` and `_MINIMUM` of
@@ -1453,6 +1410,17 @@ impl Game {
         if !self.players[pid].is_major() {
             return;
         }
+        let favor = self.favor_per_turn(pid);
+        self.players[pid].diplomatic_favor = (self.players[pid].diplomatic_favor + favor).max(0.0);
+        *self.players[pid]
+            .counters
+            .entry("diplomatic_favor".to_string())
+            .or_insert(0) += favor.max(0.0).floor() as i64;
+    }
+
+    /// The Diplomatic Favor a civilization makes a turn, below 0 where
+    /// Grievances, capitals it holds and Carbon cost more than it earns.
+    pub(crate) fn favor_per_turn(&self, pid: usize) -> f64 {
         let government_favor = self.players[pid]
             .government
             .as_deref()
@@ -1476,7 +1444,7 @@ impl Game {
         let alliance_favor = self.players[pid]
             .alliances
             .values()
-            .filter(|alliance| alliance.ends > turn)
+            .filter(|alliance| alliance.ends > self.turn)
             .map(|alliance| alliance.level as f64)
             .sum::<f64>();
         let suzerain_multiplier = self.suzerain_diplomatic_favor_per_turn(pid);
@@ -1514,7 +1482,7 @@ impl Game {
                 })
                 .count() as f64
         };
-        let favor = government_favor
+        government_favor
             + wildcard_favor
             + walled_favor * walled_cities
             + suzerains * suzerain_multiplier
@@ -1532,13 +1500,7 @@ impl Game {
                         self.city_has_active_building_family(city, crate::name!("broadcast_center"))
                     })
                     .count() as f64
-            - diplomatic_penalty;
-        self.players[pid].diplomatic_favor = (self.players[pid].diplomatic_favor + favor).max(0.0);
-        *self.players[pid]
-            .counters
-            .entry("diplomatic_favor".to_string())
-            .or_insert(0) += favor.max(0.0).floor() as i64;
-        self.score_favor_competition(pid, favor.max(0.0));
+            - diplomatic_penalty
     }
 
     pub(in crate::game) fn cancel_trade_deals_with(&mut self, first: usize, second: usize) {

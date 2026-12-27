@@ -768,7 +768,7 @@ impl Game {
     fn retire_if_out(&mut self, pid: usize, a_settler_counts: bool) {
         // The camp-based Barbarian seat is permanently alive. The separate
         // Free Cities seat becomes dormant again after its last city joins a
-        // civilization, so it must pass through ordinary elimination here.
+        // civilization and its last unit has fallen.
         if !self.players[pid].alive || self.barb_pid == Some(pid) {
             return;
         }
@@ -811,6 +811,13 @@ impl Game {
             return;
         }
         if self.cities.values().any(|c| c.owner == pid) {
+            return;
+        }
+        // What a Free City trained itself outlives it, but holds no world open.
+        if self.players[pid].is_free_city
+            && !self.plays_to_the_last_civ()
+            && self.units.values().any(|u| u.owner == pid)
+        {
             return;
         }
         // A world played to its last civilization is past founding. One Settler
@@ -868,46 +875,35 @@ impl Game {
             return;
         }
         for candidate in majors.iter().copied().filter(|p| self.victory_eligible(*p)) {
-            if self.players[candidate].team.is_some() {
-                let team = self.team_members(candidate);
-                let team_holds_its_capitals = team.iter().all(|member| {
-                    self.cities.values().any(|capital| {
-                        capital.is_capital
-                            && capital.original_owner == *member
-                            && capital.owner == *member
-                    })
-                });
-                let every_opponent_lost_their_capital = majors
-                    .iter()
-                    .copied()
-                    .filter(|original_owner| {
-                        *original_owner != candidate && !self.same_team(candidate, *original_owner)
-                    })
-                    .all(|original_owner| {
-                        self.cities
-                            .values()
-                            .find(|capital| {
-                                capital.is_capital && capital.original_owner == original_owner
-                            })
-                            .is_none_or(|capital| capital.owner != original_owner)
-                    });
-                if team_holds_its_capitals && every_opponent_lost_their_capital {
-                    self.set_winner(candidate, "domination");
-                    return;
-                }
-                continue;
+            if self.holds_every_original_capital(candidate, |capital| capital.owner) {
+                self.set_winner(candidate, "domination");
+                return;
             }
-            // "To win a Domination victory, you must capture all original
-            // civilization Capitals" — all of them, the candidate's own
-            // included. A civilization that has lost its own Capital cannot
-            // win this way until it takes it back, which is exactly the rule
-            // the team branch above spells out for a whole side.
-            let controls_every_original_capital = majors.iter().copied().all(|original_owner| {
-                match self
+        }
+    }
+
+    /// "To win a Domination victory, you must capture all original
+    /// civilization Capitals": whether `candidate` or someone on its team
+    /// holds every one of them, its own included. A civilization that has
+    /// lost its own Capital cannot win this way until its side has it back,
+    /// and an opponent's that changed hands to another opponent does not
+    /// count (`REQUIREMENT_TEAM_DOMINATION_VICTORY`, `d68d70`). `holder` says
+    /// whose a Capital is, for a caller who asks about a capture to come.
+    pub(crate) fn holds_every_original_capital(
+        &self,
+        candidate: usize,
+        holder: impl Fn(&City) -> usize,
+    ) -> bool {
+        let ours = |player: usize| player == candidate || self.same_team(candidate, player);
+        self.players
+            .iter()
+            .filter(|player| player.is_major())
+            .all(|founder| {
+                let capital = self
                     .cities
                     .values()
-                    .find(|c| c.is_capital && c.original_owner == original_owner)
-                {
+                    .find(|city| city.is_capital && city.original_owner == founder.id);
+                match capital {
                     // On an arena a side can fall with its city still
                     // standing in its own name — its last unit gone and no
                     // grant to field another — and a battle is decided by
@@ -915,22 +911,14 @@ impl Game {
                     // the lane the way a defeated seat with no city does
                     // below. A world never reaches this: a civilization that
                     // owns a city is by definition still in the game.
-                    Some(capital) => {
-                        capital.owner == candidate
-                            || (self.is_arena() && !self.players[original_owner].alive)
-                    }
+                    Some(capital) => ours(holder(capital)) || (self.is_arena() && !founder.alive),
                     // The engine begins with settlers, so a Capital can be
                     // missing rather than lost. Defeating a civ before it
                     // founds one satisfies that seat, and a candidate that
                     // has never founded its own has none to have lost.
-                    None => original_owner == candidate || !self.players[original_owner].alive,
+                    None => founder.id == candidate || !founder.alive,
                 }
-            });
-            if controls_every_original_capital {
-                self.set_winner(candidate, "domination");
-                return;
-            }
-        }
+            })
     }
 
     /// Whether the game has been asked to carry on past a decided result.

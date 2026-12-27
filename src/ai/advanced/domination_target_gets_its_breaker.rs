@@ -32,7 +32,8 @@
 //!   with that major; otherwise, from
 //!   [`BREACH_TARGET_FROM_STANDARD`] standard turns (turn 35 Online), the
 //!   nearest original capital of a met major on our capital's landmass within
-//!   [`BREACH_TARGET_REACH`] tiles of a city of ours.
+//!   [`BREACH_TARGET_REACH`] tiles of a city of ours. Neither route starts
+//!   preparing a siege against friends, allies or a seat sharing the win.
 //! - **Breaker** ([`AdvancedAi::domination_breaker_fits`]): a Battering Ram
 //!   or Siege Tower while one works on those walls (`city_allows_siege_support`:
 //!   a Ram on Ancient Walls or none yet, a Tower on Medieval), else a land
@@ -102,11 +103,15 @@ impl AdvancedAi {
         if !self.domination_breaker_active(g) {
             return None;
         }
+        // The nearest capital can belong to a new ally. On the observed
+        // turn 63 Mumbai reserved a Ram against Rome two turns after the
+        // Research Alliance. Check both the saved objective and the fallback
+        // before ordering production, purchases or a support march.
         let major = |owner: usize| {
-            owner != pid
-                && g.players.get(owner).is_some_and(|player| {
-                    player.alive && player.is_major() && !g.same_team(pid, owner)
-                })
+            g.players.get(owner).is_some_and(|player| player.is_major())
+                && !g.same_team(pid, owner)
+                && self.campaign_target_legal(g, pid, owner)
+                && (g.is_at_war(pid, owner) || !g.pact_bars_war(pid, owner))
         };
         if let Some(city) = plan
             .target_city

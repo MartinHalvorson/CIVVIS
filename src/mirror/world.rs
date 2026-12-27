@@ -458,23 +458,16 @@ pub(super) fn apply_host_quest(
             host_target.to_ascii_lowercase()
         }
     };
-    let (pos, mark) = match kind.as_str() {
-        "clear_barbarian_camp" => (
-            game.camps_near_city_state(owner).into_iter().next(),
-            game.players[0].counters.get("camps").copied().unwrap_or(0),
-        ),
-        "recruit_great_person_class" => (
-            None,
-            game.players[0]
-                .gp_claimed
-                .get(&target)
-                .copied()
-                .unwrap_or(0),
-        ),
+    let mark = match kind.as_str() {
+        "recruit_great_person_class" => game.players[0]
+            .gp_claimed
+            .get(&target)
+            .copied()
+            .unwrap_or(0),
         // What stands already does not count: the host asks for a new one.
-        "train_unit_type" => (None, game.quest_unit_count(0, &target)),
-        "zone_district_type" => (None, game.quest_district_count(0, &target)),
-        _ => (None, 0),
+        "train_unit_type" => game.quest_unit_count(0, &target),
+        "zone_district_type" => game.quest_district_count(0, &target),
+        _ => 0,
     };
     game.players[0].quests.insert(
         owner,
@@ -482,7 +475,6 @@ pub(super) fn apply_host_quest(
             kind,
             target,
             era: game.world_era,
-            pos,
             mark,
         },
     );
@@ -519,6 +511,7 @@ pub(super) fn apply_host_climate(game: &mut crate::game::Game, state: &StateSnap
     let counted = |value: Option<i64>| value.filter(|value| *value >= 0);
     if let Some(ours) = finite(climate.co2_ours) {
         game.players[0].co2_emissions = ours * crate::game::Game::CO2_PER_POINT;
+        game.players[0].co2_counted = None;
     }
     game.observed_climate = Some(crate::game::ObservedClimate {
         temperature: signed(climate.temperature),

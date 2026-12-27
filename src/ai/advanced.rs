@@ -7494,8 +7494,6 @@ pub struct AdvancedAi {
     neighbour_campaign: Option<lane_takes_the_weak_neighbour::NeighbourCampaign>,
     /// The turn from which it may leave again.
     neighbour_campaign_rests_until: u32,
-    /// The neighbour it builds soldiers for, until it can attack it.
-    neighbour_to_arm_for: Option<String>,
     /// `near-home-walk-keeps-out-of-reach`: the walk of
     /// `settler-founds-close-to-home` takes no step onto a tile a raider in
     /// sight could take next turn, unless it founds there at once. See
@@ -7518,6 +7516,11 @@ pub struct AdvancedAi {
     /// `advanced/diplomacy/live_world_leader.rs`.
     #[allow(dead_code)]
     racer_spends_its_idle_favor: bool,
+    /// `racer-wastes-no-late-ballot`: a racing seat near the Diplomatic
+    /// Victory votes against itself only from 19 points. Live only, like the
+    /// two above. See `advanced/diplomacy/live_world_leader.rs`.
+    #[allow(dead_code)]
+    racer_wastes_no_late_ballot: bool,
     /// Opt-in gene `royal-society-feeds-the-launch`: claims the Government
     /// Plaza chain through Royal Society for Science-committed seats, reserves
     /// Builder `ContributeProject` for Space Race launches and Laser Stations,
@@ -11862,6 +11865,7 @@ impl AdvancedAi {
             // ---- append: p-r ----------------------------------------
             racer_names_the_likely_winner: false,
             racer_spends_its_idle_favor: false,
+            racer_wastes_no_late_ballot: false,
             plaza_waits_for_the_backlog_builder: false,
             praetorium_holds_until_loyal: false,
             racer_seat_statue_civic_first: false,
@@ -19488,7 +19492,7 @@ impl AdvancedAi {
     /// return the item it would start.  The caller carries that item as a
     /// deferred hint; no authoritative game or controller state is mutated.
     pub fn preview_live_production(&self, g: &Game, pid: usize, city: u32) -> Option<Item> {
-        self.preview_production_on_seat(g, pid, city, g.current, None)
+        self.preview_production_on_seat(g, pid, city, false, None)
     }
 
     /// The native host can still need a queue after its planning board has
@@ -19500,7 +19504,7 @@ impl AdvancedAi {
         pid: usize,
         city: u32,
     ) -> Option<Item> {
-        self.preview_production_on_seat(g, pid, city, pid, None)
+        self.preview_production_on_seat(g, pid, city, true, None)
     }
 
     /// Exclude an authoritative, non-repeatable finishing head from this
@@ -19512,7 +19516,7 @@ impl AdvancedAi {
         city: u32,
         finishing_key: &str,
     ) -> Option<Item> {
-        self.preview_production_on_seat(g, pid, city, pid, Some(finishing_key))
+        self.preview_production_on_seat(g, pid, city, true, Some(finishing_key))
     }
 
     fn preview_production_on_seat(
@@ -19520,14 +19524,19 @@ impl AdvancedAi {
         g: &Game,
         pid: usize,
         city: u32,
-        current: usize,
+        after_end_turn: bool,
         finishing_key: Option<&str>,
     ) -> Option<Item> {
         let plan = self.plan.clone()?;
         g.cities.get(&city)?;
         let mut preview = self.clone();
-        let mut board = g.clone();
-        board.current = current;
+        let mut board = if after_end_turn {
+            let mut board = g.clone_for_live_orders();
+            board.current = pid;
+            board
+        } else {
+            g.clone()
+        };
         if let Some(key) = finishing_key {
             std::sync::Arc::make_mut(&mut board.blocked_production)
                 .entry(city)
@@ -20764,12 +20773,6 @@ impl AdvancedAi {
         } else {
             desired_military
         };
-        // `lane-takes-the-weak-neighbour`: `None` unless the seat is arming.
-        let desired_military = self
-            .soldiers_for_the_neighbour()
-            .map_or(desired_military, |a_city| {
-                desired_military.max((a_city * city_count as f64).ceil() as usize)
-            });
         let desired_military = self.enemy_weighted_army_target(g, pid, desired_military);
         // See `last_civ_standing`: a final war raises the land target.
         let desired_military = self.final_war_army_target(g, pid, city_count, desired_military);
@@ -23745,48 +23748,16 @@ impl AdvancedAi {
                 return false;
             }
         }
-        let majors: Vec<_> = g
-            .players
-            .iter()
-            .filter(|player| player.is_major())
-            .collect();
-        if majors.len() < 2 {
+        if g.players.iter().filter(|player| player.is_major()).count() < 2 {
             return false;
         }
-        let owner_after = |capital: &crate::game::City| {
+        // An undiscovered Capital of a living opponent is not held by us, so
+        // safety is never waived on a guess.
+        g.holds_every_original_capital(pid, |capital| {
             if capital.id == city_id {
                 pid
             } else {
                 capital.owner
-            }
-        };
-        if g.players[pid].team.is_some() {
-            return g.team_members(pid).iter().all(|member| {
-                g.cities.values().any(|capital| {
-                    capital.is_capital
-                        && capital.original_owner == *member
-                        && owner_after(capital) == *member
-                })
-            }) && majors
-                .iter()
-                .filter(|player| player.id != pid && !g.same_team(pid, player.id))
-                .all(|player| {
-                    g.cities
-                        .values()
-                        .find(|capital| capital.is_capital && capital.original_owner == player.id)
-                        // An undiscovered capital is not evidence a living
-                        // opponent lost it. Never waive safety on that guess.
-                        .map_or(!player.alive, |capital| owner_after(capital) != player.id)
-                });
-        }
-        majors.iter().all(|player| {
-            match g
-                .cities
-                .values()
-                .find(|capital| capital.is_capital && capital.original_owner == player.id)
-            {
-                Some(capital) => owner_after(capital) == pid || (g.is_arena() && !player.alive),
-                None => player.id == pid || !player.alive,
             }
         })
     }

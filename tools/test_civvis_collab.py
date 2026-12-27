@@ -4970,7 +4970,8 @@ class WhatThePolicyCheckAsksGitHubTests(unittest.TestCase):
             self.assertEqual(collab.other_pr_file_rows("o/r", [], "token"), {})
         asked.assert_not_called()
 
-    def check(self, others, *, mine=None, draft=False, graphql=None, commits=None, counts=None):
+    def check(self, others, *, mine=None, draft=False, graphql=None, commits=None, counts=None,
+              comparison=None):
         """Run the whole check on pull request 77 beside `others`, a map of
         number to the rows GitHub gives for that pull request's files. Returns
         the exit code, what was printed and every path asked for. `graphql`
@@ -4986,7 +4987,7 @@ class WhatThePolicyCheckAsksGitHubTests(unittest.TestCase):
         def github(path, token):
             asked.append(path)
             if "/compare/" in path:
-                return {"status": "ahead", "behind_by": 0}
+                return comparison or {"status": "ahead", "behind_by": 0}
             page = int(path.rsplit("page=", 1)[1]) if "page=" in path else 1
             window = slice((page - 1) * 100, page * 100)
             if "/pulls?state=open" in path:
@@ -5036,6 +5037,116 @@ class WhatThePolicyCheckAsksGitHubTests(unittest.TestCase):
     def commit(self, message):
         account = {"login": "martbot-1"}
         return {"author": account, "committer": account, "commit": {"message": message}}
+
+    def comparison(self):
+        rows = [self.commit("claim: docs"), self.commit("work")]
+        for row, oid in zip(rows, ("claim123", "head1234")):
+            row["sha"] = oid
+            for role in ("author", "committer"):
+                row["commit"][role] = {"name": "martbot-1", "email": "author@example.org"}
+        return {"status": "ahead", "behind_by": 0, "ahead_by": 2, "total_commits": 2,
+                "base_commit": {"sha": "base5678"}, "commits": rows}
+
+    def test_a_complete_comparison_already_has_every_credit_and_subject(self):
+        for case in ("clean", "author", "committer", "trailer", "subject"):
+            with self.subTest(case):
+                comparison = self.comparison()
+                first = comparison["commits"][0]
+                if case in ("author", "committer"):
+                    first[case] = None
+                if case == "trailer":
+                    first["commit"]["message"] += "\n\nCo-authored-by: Nobody <nobody@example.org>"
+                if case == "subject":
+                    first["commit"]["message"] = "autosync: docs"
+                code, said, asked = self.check({}, counts={"commits": 2}, comparison=comparison)
+                self.assertEqual(code, 0 if case == "clean" else 1, said)
+                self.assertFalse(any("/commits?" in path for path in asked))
+                self.assertEqual(asked.count("/repos/o/r/compare/base5678...head1234"), 1)
+
+    def text_comparison(self):
+        row = {"filename": "docs/X.md", "patch": self.LINES_10_TO_12,
+               "status": "modified", "additions": 1, "deletions": 1, "changes": 2}
+        return dict(self.comparison(), merge_base_commit={"sha": "base5678"}, files=[row])
+
+    def test_one_comparison_supplies_the_commit_list_and_our_actual_hunks(self):
+        counts = dict(commits=2, changed_files=1, additions=1, deletions=1)
+        clean, said, asked = self.check({}, counts=counts, comparison=self.text_comparison())
+        self.assertEqual(clean, 0, said)
+        self.assertFalse(any("/pulls/77/" in path for path in asked), asked)
+        with mock.patch.object(collab, "validate_pr", wraps=collab.validate_pr) as validate:
+            code, said, asked = self.check(
+                {80: self.other(self.LINES_10_TO_12)}, counts=counts,
+                comparison=self.text_comparison())
+        self.assertEqual(code, 1, said)
+        self.assertEqual(self.files_asked(asked), [80])
+        self.assertFalse(any("/pulls/77/" in path for path in asked), asked)
+        self.assertEqual(validate.call_args.kwargs["ranges"], {"docs/X.md": [(10, 12)]})
+        self.assertEqual(validate.call_args.kwargs["added_lines"], {"docs/X.md": ["new"]})
+
+    def test_an_incomplete_patch_or_uncertain_revision_reads_the_pr_files(self):
+        for case in ("behind", "base", "head", "missing", "renamed", "truncated", "totals",
+                     "count", "binary", "duplicate", "limit", "malformed", "no_changes"):
+            with self.subTest(case):
+                counts = dict(commits=2, changed_files=1, additions=1, deletions=1)
+                diff = self.text_comparison()
+                row = diff["files"][0]
+                if case == "behind":
+                    diff.update(status="diverged", behind_by=1)
+                elif case == "base":
+                    diff["merge_base_commit"]["sha"] = "old"
+                elif case == "head":
+                    diff["commits"][-1]["sha"] = "old"
+                elif case == "missing":
+                    del diff["files"]
+                elif case == "renamed":
+                    row["status"] = "renamed"
+                elif case == "truncated":
+                    row["patch"] = "@@ -10,3 +10,3 @@ fn f()\n-old"
+                elif case == "totals":
+                    counts["deletions"] = 2
+                elif case == "count":
+                    del counts["changed_files"]
+                elif case == "binary":
+                    del row["patch"]
+                elif case == "malformed":
+                    row["additions"] = True
+                elif case == "no_changes":
+                    row.update(patch="@@ -1 +1 @@\n ctx", additions=0, deletions=0, changes=0)
+                    counts.update(additions=0, deletions=0)
+                else:
+                    n = 2 if case == "duplicate" else 300
+                    counts.update(changed_files=n, additions=n, deletions=n)
+                    diff["files"] = [dict(row, filename="docs/X.md" if n == 2 else str(i))
+                                     for i in range(n)]
+                _, _, asked = self.check({}, counts=counts, comparison=diff)
+                self.assertEqual(sum("/pulls/77/files?" in path for path in asked), 1, asked)
+
+    def test_incomplete_or_stale_comparisons_still_require_the_commit_list(self):
+        for case in ("base", "head", "missing", "duplicate", "total", "ahead", "identity", "raw"):
+            with self.subTest(case):
+                comparison = self.comparison()
+                rows = comparison["commits"]
+                if case == "base":
+                    comparison["base_commit"]["sha"] = "old"
+                elif case == "head":
+                    rows[-1]["sha"] = "old"
+                elif case == "missing":
+                    rows.pop(0)
+                elif case == "duplicate":
+                    rows[0]["sha"] = rows[-1]["sha"]
+                elif case == "total":
+                    del comparison["total_commits"]
+                elif case == "ahead":
+                    comparison["ahead_by"] = 3
+                elif case == "identity":
+                    del rows[0]["author"]
+                else:
+                    del rows[0]["commit"]["committer"]["email"]
+                code, said, asked = self.check(
+                    {}, counts={"commits": 2}, comparison=comparison,
+                    commits=[self.commit("autosync: docs"), self.commit("work")])
+                self.assertEqual(code, 1, said)
+                self.assertEqual(sum("/commits?" in path for path in asked), 1)
 
     def empty_claim(self, **changes):
         def person():
@@ -5133,6 +5244,39 @@ class WhatThePolicyCheckAsksGitHubTests(unittest.TestCase):
         self.assertEqual(code, 0, said)
         self.assertIn("::notice::edits collide with PR #80 on the same lines of docs/X.md", said)
 
+    def test_a_draft_in_a_crowd_reads_none_of_its_neighbours(self):
+        """Ten checks of a new rule's draft, at 98 requests each, spent what
+        every check of the repository shares for an hour."""
+        crowd = {number: self.other(self.LINES_10_TO_12) for number in range(80, 180)}
+        crowd[300] = self.other(self.LINES_10_TO_12, "docs/Y.md")
+        code, said, asked = self.check(crowd, draft=True)
+        self.assertEqual(code, 0, said)
+        self.assertEqual(asked, [f"/repos/o/r/pulls/{self.MINE}/{key}?per_page=100&page=1"
+                                 for key in ("files", "commits")])
+        self.assertEqual(said.count("::notice::"), 1)
+        self.assertIn("::notice::100 open pull requests change a file this draft changes: "
+                      "#179, #178, #177, #176, #175 and 95 more.", said)
+        # Marked ready it is compared with every one of them, and refused.
+        code, said, asked = self.check(crowd)
+        self.assertEqual(code, 1, said)
+        self.assertEqual(said.count("::error::edits collide with PR #"), 100)
+        self.assertEqual(len([path for path in asked if "/files?" in path]), 101)
+
+    def test_a_draft_with_a_few_neighbours_is_still_told_of_the_lines(self):
+        few = {80 + n: self.other(self.LINES_10_TO_12) for n in range(collab.DRAFT_NEIGHBOURS_READ)}
+        code, said, _ = self.check(few, draft=True)
+        self.assertEqual(code, 0, said)
+        self.assertEqual(said.count("::notice::edits collide with PR #"), len(few))
+
+    def test_a_draft_reads_nobody_when_the_one_question_gets_no_answer(self):
+        def refused(*_):
+            raise collab.CommandError("GitHub GraphQL failed: limited")
+        code, said, asked = self.check(
+            {n: self.other(self.LINES_10_TO_12) for n in range(80, 90)}, draft=True, graphql=refused)
+        self.assertEqual(code, 0, said)
+        self.assertEqual(len(asked), 2)
+        self.assertIn("::notice::could not ask which open pull requests change the same files", said)
+
     def test_one_on_other_lines_of_the_file_is_still_only_mentioned(self):
         code, said, _ = self.check({80: self.other(self.LINES_90_TO_92)})
         self.assertEqual(code, 0, said)
@@ -5142,6 +5286,65 @@ class WhatThePolicyCheckAsksGitHubTests(unittest.TestCase):
         code, said, _ = self.check({80: self.other(self.LINES_10_TO_12, "docs/Y.md")})
         self.assertEqual(code, 0, said)
         self.assertNotIn("#80", said)
+
+    @staticmethod
+    def index_node(number, **changes):
+        return {"number": number, "isDraft": False, "isCrossRepository": False,
+                "title": "One change", "body": "", "files": {
+                    "totalCount": 1, "nodes": [{"path": "docs/X.md"}]}, **changes}
+
+    @staticmethod
+    def index_page(nodes, total, more=None):
+        return {"repository": {"pullRequests": {
+            "totalCount": total, "nodes": nodes,
+            "pageInfo": {"hasNextPage": bool(more), "endCursor": more}}}}
+
+    def test_the_open_list_also_gives_the_paths_and_the_coordination(self):
+        for draft in (True, False):
+            with self.subTest(draft):
+                graphql = mock.Mock(side_effect=[
+                    self.index_page([self.index_node(self.MINE), self.index_node(80, isCrossRepository=True),
+                                     self.index_node(81, title="Experiment A", isDraft=True)], 5, "next"),
+                    self.index_page([self.index_node(82, body="- Coordinated with: #77"),
+                                     self.index_node(83, title="Experiment B")], 5)])
+                with mock.patch.object(collab, "validate_pr", wraps=collab.validate_pr) as validated:
+                    code, said, asked = self.check(
+                        {n: self.other(self.LINES_10_TO_12) for n in range(80, 84)},
+                        graphql=graphql, draft=draft)
+                self.assertEqual(code, 0 if draft else 1, said)
+                self.assertIn("edits collide with PR #83", said)
+                self.assertEqual(sorted(self.files_asked(asked)), [82, 83])
+                self.assertEqual(validated.call_args.kwargs["other_coordination"], {82: {77}, 83: set()})
+                self.assertFalse(any("/pulls?state=open" in path for path in asked))
+                self.assertEqual([c.args[1]["after"] for c in graphql.call_args_list], [None, "next"])
+
+    def test_unreliable_open_list_still_asks_rest_and_finds_the_conflict(self):
+        mine = self.index_node(self.MINE)
+        for page in (
+            self.index_page([mine], 2),
+            self.index_page([mine, mine], 2),
+            self.index_page([mine], 1, "next"),
+            self.index_page([mine, self.index_node(80, body=None)], 2),
+            self.index_page([mine, self.index_node(80, isCrossRepository="false")], 2),
+            self.index_page([mine, self.index_node(80, isDraft=None)], 2),
+        ):
+            with self.subTest(page=page):
+                code, said, asked = self.check({80: self.other(self.LINES_10_TO_12)},
+                                                graphql=mock.Mock(return_value=page))
+                self.assertEqual(code, 1, said)
+                self.assertIn("edits collide with PR #80", said)
+                self.assertTrue(any("/pulls?state=open" in path for path in asked))
+
+    def test_one_incomplete_path_list_does_not_make_the_open_list_incomplete(self):
+        for files in (None, {"totalCount": 101, "nodes": [{"path": "docs/Y.md"}]},
+                      {"totalCount": 1, "nodes": [{"path": None}]}):
+            with self.subTest(files=files):
+                page = self.index_page([self.index_node(self.MINE), self.index_node(80, files=files)], 2)
+                code, said, asked = self.check({80: self.other(self.LINES_10_TO_12)},
+                                                graphql=mock.Mock(return_value=page))
+                self.assertEqual(code, 1, said)
+                self.assertIn("edits collide with PR #80", said)
+                self.assertFalse(any("/pulls?state=open" in path for path in asked))
 
     def test_only_the_ones_that_share_a_path_are_compared_line_by_line(self):
         with mock.patch.object(collab, "validate_pr", wraps=collab.validate_pr) as validated:
@@ -5809,7 +6012,7 @@ class APullRequestFromOutside(unittest.TestCase):
         ours, theirs = self.pull("o/r", 8), self.pull("stranger/r", 9)
         rows = [{"filename": "docs/X.md", "patch": "@@ -1 +1 @@\n-a\n+b"}]
         with mock.patch.object(collab, "github_pages", return_value=[ours, theirs]), \
-                mock.patch.object(collab, "prs_that_may_share_a_path", side_effect=lambda _r, numbers, *_: numbers), \
+                mock.patch.object(collab, "open_pr_index", return_value=(None, {})), \
                 mock.patch.object(collab, "other_pr_file_rows", side_effect=lambda _r, numbers, _t: {n: rows for n in numbers}):
             ranges, _ = collab.edits_of_other_prs("o/r", 1, ["docs/X.md"], "token")
         self.assertEqual(list(ranges), [8])
@@ -5837,7 +6040,7 @@ class AnExperimentIsNotForMerge(unittest.TestCase):
     def compared_with(self, number, *pulls):
         rows = [{"filename": "docs/X.md", "patch": "@@ -1 +1 @@\n-a\n+b"}]
         with mock.patch.object(collab, "github_pages", return_value=list(pulls)), \
-                mock.patch.object(collab, "prs_that_may_share_a_path", side_effect=lambda _r, numbers, *_: numbers), \
+                mock.patch.object(collab, "open_pr_index", return_value=(None, {})), \
                 mock.patch.object(collab, "other_pr_file_rows", side_effect=lambda _r, numbers, _t: {n: rows for n in numbers}):
             ranges, _ = collab.edits_of_other_prs("o/r", number, ["docs/X.md"], "token")
         return sorted(ranges)

@@ -1619,8 +1619,12 @@ OPEN_PR_PATHS_QUERY = """
 query($owner: String!, $name: String!, $after: String) {
   repository(owner: $owner, name: $name) {
     pullRequests(states: OPEN, first: 100, after: $after) {
+      totalCount
       pageInfo { hasNextPage endCursor }
-      nodes { number files(first: 100) { totalCount nodes { path } } }
+      nodes {
+        number isCrossRepository isDraft title body
+        files(first: 100) { totalCount nodes { path } }
+      }
     }
   }
 }
@@ -1649,55 +1653,59 @@ def github_graphql(query: str, variables: Dict[str, Any], token: str) -> Any:
     return answer["data"]
 
 
-def open_pr_paths(repository: str, token: str) -> Dict[int, Set[str]]:
-    """Every open pull request's changed paths, where GitHub gave all of them.
+def open_pr_index(
+    repository: str, token: str
+) -> Tuple[Optional[List[Dict[str, Any]]], Dict[int, Set[str]]]:
+    """The open list and each complete set of paths from the same pages.
 
-    A pull request that changes more files than one answer lists is left out,
-    so its caller reads it the long way.
+    The ownership check needs the title and draft state for experiments,
+    the repository relationship for forks, and the body for coordination.
+    Asking REST for that list as well cost two requests per check with 163
+    open pull requests. Use it only if the GraphQL list is incomplete.
+    A missing or truncated set of paths still means reading that PR in full.
     """
     owner, name = repository.split("/", 1)
+    entries: Dict[int, Dict[str, Any]] = {}
     paths: Dict[int, Set[str]] = {}
-    after = None
+    complete = True
+    after = total = None
     for _ in range(GITHUB_PAGES):
         data = github_graphql(
             OPEN_PR_PATHS_QUERY, {"owner": owner, "name": name, "after": after}, token
         )
         try:
             page = data["repository"]["pullRequests"]
+            count = page.get("totalCount")
+            if type(count) is not int or (total is not None and total != count):
+                complete = False
+            total = count
             for node in page["nodes"]:
+                number = node["number"]
+                if type(number) is not int or number <= 0:
+                    raise CommandError("GitHub GraphQL gave an invalid pull request number")
+                if number in entries:
+                    complete = False
+                    paths.pop(number, None)
+                    continue
+                entries[number] = node
+                if (type(node.get("isCrossRepository")) is not bool or type(node.get("isDraft")) is not bool
+                        or not isinstance(node.get("title"), str) or not isinstance(node.get("body"), str)):
+                    complete = False
                 files = node.get("files")
-                if files and files["totalCount"] == len(files["nodes"]):
-                    paths[int(node["number"])] = {str(row["path"]) for row in files["nodes"]}
-            if not page["pageInfo"]["hasNextPage"]:
+                if (files and type(files.get("totalCount")) is int
+                        and isinstance(files.get("nodes"), list) and files["totalCount"] == len(files["nodes"])):
+                    names = {row["path"] for row in files["nodes"]}
+                    if len(names) == len(files["nodes"]) and all(isinstance(p, str) and p for p in names):
+                        paths[number] = names
+            info = page["pageInfo"]
+            if info["hasNextPage"] is False:
+                return (list(entries.values()) if complete and len(entries) == total else None), paths
+            if info["hasNextPage"] is not True or not info.get("endCursor") or info["endCursor"] == after:
                 break
-            after = page["pageInfo"]["endCursor"]
-        except (KeyError, TypeError) as exc:
+            after = info["endCursor"]
+        except (AttributeError, KeyError, TypeError) as exc:
             raise CommandError(f"GitHub GraphQL gave an unreadable answer: {exc!r}") from exc
-    return paths
-
-
-def prs_that_may_share_a_path(
-    repository: str, numbers: Sequence[int], files: Iterable[str], token: str
-) -> List[int]:
-    """Those of `numbers` whose files have to be read to compare them.
-
-    ★ THE CHECK SPENT THE FLEET'S HOURLY ALLOWANCE. It read the files of every
-    open pull request, one request each: 78 of them on 2026-12-22, on every
-    push and every edit of a pull request. The job then failed with "API rate
-    limit exceeded for installation" on changes that had nothing wrong with
-    them (#8368 twice, #8389). One GraphQL answer names every open pull
-    request's paths, and the median pull request shares one with a single other.
-
-    A pull request the answer does not cover is read as before, and all of
-    them are when there is no answer.
-    """
-    mine = set(files)
-    try:
-        paths = open_pr_paths(repository, token)
-    except CommandError as exc:
-        print(f"collaboration policy: reading every open pull request in turn ({exc})")
-        return list(numbers)
-    return [number for number in numbers if number not in paths or paths[number] & mine]
+    return None, paths
 
 
 def patch_added_lines(patch: str) -> List[str]:
@@ -1793,6 +1801,82 @@ def empty_claim_commit(
             row[role] = person["user"]
         return row
     except (CommandError, KeyError, TypeError, ValueError):
+        return None
+
+
+def compared_pr_commits(
+    current: Dict[str, Any], comparison: Optional[Dict[str, Any]]
+) -> Optional[List[Dict[str, Any]]]:
+    """Reuse a complete comparison of the event's base and head for credit checks.
+
+    A ready PR already asks for this comparison to measure staleness. Its
+    commits are the same REST records as the separate, rate-limited read
+    that failed on #10974. Fall back to the paged list on any uncertainty.
+    """
+    count = current.get("commits")
+    if not comparison or comparison.get("status") not in ("ahead", "diverged"):
+        return None
+    if type(count) is not int or not 1 <= count < 250:
+        return None
+    try:
+        rows = comparison["commits"]
+        if (comparison["base_commit"]["sha"] != current["base"]["sha"]
+                or comparison["total_commits"] != count or comparison["ahead_by"] != count
+                or not isinstance(rows, list) or len(rows) != count
+                or rows[-1]["sha"] != current["head"]["sha"]
+                or len({row["sha"] for row in rows}) != count):
+            return None
+        for row in rows:
+            if not row["sha"] or not row["commit"]["message"]:
+                return None
+            for role in ("author", "committer"):
+                person = row["commit"][role]
+                if not person["name"] or not person["email"]:
+                    return None
+                # Keep an unlinked account. identity_errors must see it.
+                if row[role] is not None and not row[role]["login"]:
+                    return None
+        return rows
+    except (KeyError, TypeError):
+        return None
+
+
+def compared_pr_files(
+    current: Dict[str, Any], comparison: Dict[str, Any]
+) -> Optional[List[Dict[str, Any]]]:
+    """Reuse patches only for a checked commit list based directly on the event's base."""
+    # GitHub's first comparison page stops at 300 files. Require a complete
+    # text diff for every path, with totals matching the pull request event.
+    count = current.get("changed_files")
+    if (type(count) is not int or not 1 <= count < 300
+            or comparison.get("status") != "ahead" or comparison.get("behind_by") != 0):
+        return None
+    try:
+        rows = comparison["files"]
+        if (comparison["merge_base_commit"]["sha"] != current["base"]["sha"]
+                or not isinstance(rows, list) or len(rows) != count
+                or len({row["filename"] for row in rows}) != count):
+            return None
+        if type(current["additions"]) is not int or type(current["deletions"]) is not int:
+            return None
+        added = removed = 0
+        for row in rows:
+            patch = row["patch"]
+            if (not isinstance(row["filename"], str) or not row["filename"]
+                    or row["status"] not in ("added", "modified", "removed")
+                    or not isinstance(patch, str) or not patch.startswith("@@ ")):
+                return None
+            plus, minus = patch.count("\n+"), patch.count("\n-")
+            if (any(type(row[k]) is not int for k in ("additions", "deletions", "changes"))
+                    or plus != row["additions"] or minus != row["deletions"]
+                    or plus + minus != row["changes"] or plus + minus == 0):
+                return None
+            added += plus
+            removed += minus
+        if added != current["additions"] or removed != current["deletions"]:
+            return None
+        return rows
+    except (KeyError, TypeError):
         return None
 
 
@@ -1907,7 +1991,8 @@ OtherEdits = Tuple[Dict[int, Dict[str, Optional[List[Tuple[int, int]]]]], Dict[i
 
 
 def edits_of_other_prs(
-    repository: str, number: int, files: Sequence[str], token: str
+    repository: str, number: int, files: Sequence[str], token: str,
+    *, draft_notices: Optional[List[str]] = None,
 ) -> OtherEdits:
     """The open pull requests of ours that share a path with `number`'s `files`.
 
@@ -1927,20 +2012,31 @@ def edits_of_other_prs(
     # for every other PR. Save both the open list and its GraphQL query.
     if not files:
         return {}, {}
+    try:
+        listing, paths = open_pr_index(repository, token)
+    except CommandError as exc:
+        if draft_notices is not None:
+            draft_notices.append(f"could not ask which open pull requests change the same files ({exc}). "
+                                 "The check asks again when this one is marked ready")
+            return {}, {}
+        print(f"collaboration policy: reading every open pull request in turn ({exc})")
+        listing, paths = None, {}
+    if draft_notices is not None:
+        crowd = crowd_around_a_draft(number, files, paths)
+        if crowd:
+            draft_notices.append(crowd)
+            return {}, {}
+    if listing is None or not any(pr["number"] == number for pr in listing):
+        listing = github_pages(f"/repos/{repository}/pulls?state=open", token)
+    mine = set(files)
     others = [
-        other
-        for other in github_pages(f"/repos/{repository}/pulls?state=open", token)
+        other for other in listing
         if int(other["number"]) != number
         and not from_outside(other)
         and not experiment_draft(other)
+        and (int(other["number"]) not in paths or paths[int(other["number"])] & mine)
     ]
-    other_rows = other_pr_file_rows(
-        repository,
-        prs_that_may_share_a_path(
-            repository, [int(other["number"]) for other in others], files, token
-        ),
-        token,
-    )
+    other_rows = other_pr_file_rows(repository, [int(other["number"]) for other in others], token)
     # Only PRs that share at least one path can collide, so those alone are
     # compared line by line.
     other_ranges: Dict[int, Dict[str, Optional[List[Tuple[int, int]]]]] = {}
@@ -1948,13 +2044,44 @@ def edits_of_other_prs(
     for other in others:
         other_number = int(other["number"])
         rows = other_rows.get(other_number, [])
-        if {str(row["filename"]) for row in rows} & set(files):
+        if {str(row["filename"]) for row in rows} & mine:
             other_ranges[other_number] = file_ranges_of(rows)
             other_claims = parse_claims(str(other.get("body") or ""))
             other_coordination[other_number] = split_coordination(
                 other_claims.get("coordinated", "")
             )
     return other_ranges, other_coordination
+
+
+#: The most neighbours a draft is compared with line by line. The median pull
+#: request shares a file with one other, and is told of the same lines early.
+DRAFT_NEIGHBOURS_READ = 5
+
+
+def crowd_around_a_draft(number: int, files: Sequence[str], paths: Dict[int, Set[str]]) -> Optional[str]:
+    """The notice a draft gets in place of a comparison with every open pull
+    request that changes one of its files, or None when they are few enough
+    to compare. It costs a GraphQL point or two and no REST request.
+
+    ★ A DRAFT PAID FOR AN ANSWER THAT COULD NOT REFUSE IT. Whose lines it
+    shares is a notice while a pull request is a draft (`validate_pr`), and
+    finding out takes one request for each neighbour. On 2026-12-27, 95 of 150
+    open pull requests, nearly all of them drafts, each added a rule to the
+    same four files, so a check of any of them read about 98 others. From 05Z
+    to 06Z that was at least 2,688 requests. The repository's hourly allowance
+    ran out before the end of that hour and of the two before it, and this
+    required check then went red on 56 runs with nothing wrong.
+
+    The lines are compared when the pull request is marked ready, which
+    starts this check again, and `ship` asks before that (`what_github_knows`).
+    """
+    mine = set(files)
+    others = sorted((other for other, theirs in paths.items() if other != number and theirs & mine), reverse=True)
+    if len(others) <= DRAFT_NEIGHBOURS_READ:
+        return None
+    named = ", ".join(f"#{other}" for other in others[:5])
+    return (f"{len(others)} open pull requests change a file this draft changes: {named} and {len(others) - 5} more. "
+            "Whether they are the same lines is compared when it is marked ready, and `ship` asks before that")
 
 
 def check_pr_action(event_path: Path, token: str, repository: str) -> int:
@@ -1978,12 +2105,30 @@ def check_pr_action(event_path: Path, token: str, repository: str) -> int:
     # even on draft claims. Keep each answer for this check only, so both
     # consumers of a patch or a commit see exactly the same rows.
     claim = empty_claim_commit(repository, current, token)
-    rows = [] if claim else pr_file_rows(repository, number, token)
+    base_sha = str(current.get("base", {}).get("sha") or "")
+    head_sha = str(current.get("head", {}).get("sha") or "")
+    compare = not current["isDraft"] and bool(base_sha and head_sha)
+    comparison, unmeasured = None, ""
+    if compare:
+        comparison, unmeasured = comparison_or_reason(
+            lambda: github_json(
+                f"/repos/{repository}/compare/{base_sha}...{head_sha}", token
+            )
+        )
+    commits = [claim] if claim else compared_pr_commits(current, comparison)
+    rows = [] if claim else None
+    if not claim and commits is not None and comparison:
+        rows = compared_pr_files(current, comparison)
+    if rows is None:
+        rows = pr_file_rows(repository, number, token)
     ranges = file_ranges_of(rows)
     files = sorted(ranges)
-    commits = [claim] if claim else pr_commits(repository, number, token)
-    other_ranges, other_coordination = edits_of_other_prs(repository, number, files, token)
+    if commits is None:
+        commits = pr_commits(repository, number, token)
     advisories: List[str] = []
+    other_ranges, other_coordination = edits_of_other_prs(
+        repository, number, files, token, draft_notices=advisories if current["isDraft"] else None
+    )
     errors = validate_pr(
         current,
         files=files,
@@ -2003,26 +2148,18 @@ def check_pr_action(event_path: Path, token: str, repository: str) -> int:
             expected_commits=current.get("commits"),
         )
     )
-    if not current["isDraft"]:
-        base_sha = str(current.get("base", {}).get("sha") or "")
-        head_sha = str(current.get("head", {}).get("sha") or "")
-        if base_sha and head_sha:
-            comparison, unmeasured = comparison_or_reason(
-                lambda: github_json(
-                    f"/repos/{repository}/compare/{base_sha}...{head_sha}", token
-                )
+    if compare:
+        if comparison is None:
+            advisories.append(
+                UNMEASURED_BASE_ADVISORY.format(reason=unmeasured))
+        else:
+            verdict = base_staleness(
+                str(comparison.get("status") or ""),
+                int(comparison.get("behind_by") or 0),
             )
-            if comparison is None:
-                advisories.append(
-                    UNMEASURED_BASE_ADVISORY.format(reason=unmeasured))
-            else:
-                verdict = base_staleness(
-                    str(comparison.get("status") or ""),
-                    int(comparison.get("behind_by") or 0),
-                )
-                if verdict is not None:
-                    kind, message = verdict
-                    (errors if kind == "error" else advisories).append(message)
+            if verdict is not None:
+                kind, message = verdict
+                (errors if kind == "error" else advisories).append(message)
     branch_match = BRANCH_RE.fullmatch(str(current["headRefName"]))
     registry = machine_registry()
     if branch_match and registry is not None:

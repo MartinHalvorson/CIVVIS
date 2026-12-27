@@ -115,6 +115,11 @@ verification and live site check before a Steam upload.
    between the native process and the memory entry point, including replans.
    Test every named strategy and every distinct experimental profile. Store
    the results separately in each build receipt under `replay` and `live_replay`.
+   Each profile has a settings digest and a digest of its complete sequence
+   of turns, frames and order rows. This includes the acting unit, the verb,
+   both coordinates and any empty frames. The companion release checks each
+   unpacked platform worker against these results. A different destination
+   on a single replan fails the check even if every order count matches.
    These are recorded boards. The next observation comes from the recording,
    so a matched attack order alone cannot prove that Civ VI took the city.
 3. Load the actual generated pages in Lua 5.1. Replay identical requests and
@@ -198,6 +203,16 @@ The lab accepts `--live-rules` to turn on experimental tactics. Use
 `--compare-native` to check the active profile for every decision on each
 seat. The trial checks the loaded setting even on a reload and refuses
 to compare timings from an opening saved with a different setting.
+
+In the private profile the trial also records the rows that enter
+`applyOrders`. After the game exits, it checks the seat, turn, frame and row
+sequence, including empty batches. The desktop government's anarchy guard
+runs on the recorded boards separately for each seat. The remaining orders
+must reach the dispatcher in exactly the same order with the same subjects,
+verbs and coordinates. `replay.dispatch` reports the number of rows delivered
+and the number of government switches held back. Only the lab copy contains
+this diagnostic. Dispatch occurs before the game's legality checks and the
+unit queue, so a matching row can still be refused by the host.
 
 The recorded frames check translation and decision output on fixed boards.
 Also run a fresh in-game trial without the app. Confirm the ruleset, opened

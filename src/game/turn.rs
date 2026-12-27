@@ -13,6 +13,7 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! methods stay public; the code is otherwise unchanged.
 
+use super::emissions::Burner;
 use super::*;
 
 /// Points of wall one point of Production mends, at every game speed: the
@@ -436,11 +437,7 @@ impl Game {
         // the same stockpile ceiling as a turn's mining rather than sitting
         // outside it.
         self.process_mass_drivers(pid);
-        let co2_before = self.players[pid].co2_emissions;
-        self.process_strategic_resources(pid);
-        // What this turn's upkeep and power plants emitted: the Climate
-        // Accords score every member against the biggest polluter's.
-        self.players[pid].co2_this_turn = (self.players[pid].co2_emissions - co2_before).max(0.0);
+        self.burn_the_turns_fuel(pid);
         self.process_diplomacy(pid);
         self.reconcile_closed_border_units(Some(pid));
         self.process_routes(pid);
@@ -563,71 +560,17 @@ impl Game {
         self.settle_gold_budget(pid, gold);
         self.players[pid].faith += faith;
         self.study_with_science(pid, sci);
-        let mut completed_tech = None;
-        if let Some(cost) = self.players[pid]
-            .research
-            .as_deref()
-            .map(|tech| self.tech_cost(tech))
-        {
-            let p = &mut self.players[pid];
-            if p.research_progress >= cost {
-                let tech = p.research.take().expect("checked research is Some");
-                let first = p.techs.insert(Name::new(&tech));
-                p.research_overflow += p.research_progress - cost;
-                p.research_progress = 0.0;
-                completed_tech = Some((tech, first));
-            }
-        }
-        let tech_finished = completed_tech.is_some();
-        if let Some((node, first)) = completed_tech {
-            self.note(
-                pid,
-                "Science",
-                format!("researched {}", pretty(&node)),
-                None,
-            );
-            self.apply_tree_completion(pid, true, &node, first);
-            if first {
-                self.share_team_technology_boost(pid, &node);
-            }
-            for city in turn_city_ids.iter().copied() {
-                self.modernize_unit_queue(pid, city);
-            }
-            self.drop_obsolete_production(pid);
-        }
+        let tech_finished = self.finish_paid_technology(pid);
         self.study_with_culture(pid, cul);
-        let mut completed_civic = None;
-        if let Some(cost) = self.players[pid]
-            .civic
-            .as_deref()
-            .map(|cv| self.civic_cost(cv))
-        {
-            let p = &mut self.players[pid];
-            if p.civic_progress >= cost {
-                let cv = p.civic.take().expect("checked civic is Some");
-                let first = p.civics.insert(Name::new(&cv));
-                p.civic_overflow += p.civic_progress - cost;
-                p.civic_progress = 0.0;
-                completed_civic = Some((cv, first));
-            }
-        }
-        let civic_finished = completed_civic.is_some();
-        if let Some((node, first)) = completed_civic {
-            self.note(
-                pid,
-                "Culture",
-                match crate::pedia::title_in("civics", &node) {
-                    name if name.starts_with("The ") => format!("completed {name} civic"),
-                    name => format!("completed the {name} civic"),
-                },
-                None,
-            );
-            self.apply_tree_completion(pid, false, &node, first);
-        }
+        let civic_finished = self.finish_paid_civic(pid);
         if self.players[pid].is_city_state() {
             self.city_state_learns(pid, tech_finished, civic_finished);
         }
         self.forget_districts_finished(pid);
+        if !self.players[pid].is_minor && !self.is_arena() {
+            self.earn_boosts_now(pid);
+        }
+        self.rebels_rise(pid);
     }
 
     /// Only the turn processing that finished a district holds it back from
@@ -742,6 +685,7 @@ impl Game {
                     .unwrap()
                     .strategic_resource_commitments
                     .insert(target_key.clone(), target_cost);
+                self.give_off_carbon(pid, Name::new(resource), target_cost, Burner::Unit);
             }
             let resumed = self
                 .cities
@@ -903,6 +847,7 @@ impl Game {
                 if self.wall_repair_on_offer(&self.cities[&cid]) {
                     let whole = self.city_max_wall_hp(&self.cities[&cid]);
                     let broken = self.broken_wall(&self.cities[&cid]);
+                    let price = self.wall_repair_price(&self.cities[&cid]);
                     let forts: Vec<_> = self.defending_districts(&self.cities[&cid]).collect();
                     let city = self.cities.get_mut(&cid).unwrap();
                     city.production += produced;
@@ -916,8 +861,12 @@ impl Game {
                     let mended = mendable.min(broken);
                     let mend = |wall_hp: i32| wall_hp + mended.min((whole - wall_hp).max(0));
                     city.wall_hp = mend(city.wall_hp);
-                    city.production -= f64::from(mended) / WALL_MENDED_PER_PRODUCTION;
+                    // Whole points of wall, and what is short of one is lost.
+                    city.production = 0.0;
                     if mended == broken {
+                        let plain = base_produced * production_multiplier.min(1.0);
+                        city.production = Self::production_left_over(0.0, plain, price);
+                        city.leftover_production = city.production;
                         city.queue.remove(0);
                         mutated_yield_inputs = true;
                     }
