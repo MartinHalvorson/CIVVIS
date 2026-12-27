@@ -51,6 +51,7 @@ fn raider_pillages_enemy_spaceport_and_campus_while_sparing_frozen_controller() 
         .districts
         .insert(crate::name!("spaceport"), pad_pos);
 
+    g.record_contact(0, 1);
     g.apply(0, &Action::DeclareWar { player: 1 }).unwrap();
     let raider = g.spawn_unit("cavalry", 0, pad_pos);
     if let Some(u) = g.units.get_mut(&raider) {
