@@ -35,6 +35,7 @@ fn science_seat_under_attack_appoints_and_promotes_victor_in_threatened_city() {
     g.players[0]
         .civics
         .insert(crate::name!("defensive_tactics"));
+    g.record_contact(0, 1);
     g.apply(0, &Action::DeclareWar { player: 1 }).unwrap();
     let plan = test_plan(&g, GrandStrategy::Science, Some(cid));
 
