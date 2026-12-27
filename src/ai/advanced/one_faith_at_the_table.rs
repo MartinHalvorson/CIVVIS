@@ -26,8 +26,9 @@
 //!
 //! In a game among computers a seat that founds nothing hands the game to
 //! another, so there it is off. With Religion closed, in teams, where no computer
-//! seat is dealt Religion and on a live Civilization VI board nothing changes. A
-//! seat with a religion already keeps it.
+//! seat is dealt Religion and on a live Civilization VI board nothing changes,
+//! unless the seats are told that they are all ours (`a_race_each.rs`). A seat
+//! with a religion already keeps it.
 
 use super::*;
 

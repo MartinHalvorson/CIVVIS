@@ -22,6 +22,8 @@ use crate::Pos;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::sync::Arc;
+mod a_race_each;
+pub use a_race_each::TableSeat;
 /// `acropolis-before-the-deterrent`: see `advanced/acropolis_before_the_deterrent.rs`.
 mod acropolis_before_the_deterrent;
 /// `adaptive-and-diplomat-monuments`: see `advanced/adaptive_and_diplomat_monuments.rs`.
@@ -2242,9 +2244,12 @@ pub struct AdvancedAi {
     /// `player::policy_window`.
     pub(crate) policy_window: crate::ai::player::policy_window::PolicyWindow,
     /// Whether the last frame of this turn left every queue it chose
-    /// standing. Written only by `ai::player::take_turn`, and used up by the
-    /// frame that reads it. See `advanced/standing_production.rs`.
+    /// standing. Written only by `ai::player::take_turn` and the live bridge,
+    /// and used up by the frame that reads it. See
+    /// `advanced/standing_production.rs`.
     pub(crate) production_stands: bool,
+    /// Whether that frame kept them.
+    production_kept: bool,
     /// Whether this seat's planning views keep city yields between passes,
     /// and how many they have answered that way; see `player::ViewYields`.
     pub(crate) view_yields: crate::ai::player::ViewYieldKeeping,
@@ -7532,6 +7537,8 @@ pub struct AdvancedAi {
     /// and supplies the Spaceport with Gold-bought and nearby-trained Builders.
     /// See `advanced/royal_society_feeds_the_launch.rs`. Off by default.
     royal_society_feeds_the_launch: bool,
+    /// This seat among `table_seats`.
+    place_at_the_table: usize,
     /// `plaza-waits-for-the-backlog-builder`: the Science Plaza's claims leave
     /// a city's queue to the worked backlog's held Builder. See
     /// `advanced/plaza_waits_for_the_backlog_builder.rs`. Off by default.
@@ -7645,6 +7652,9 @@ pub struct AdvancedAi {
     /// `extra` (`rival_pace::city_cap`). `None` everywhere but a calibrated
     /// rival chair. See `advanced/rival_pace.rs`.
     rival_city_pace: Option<usize>,
+    /// The most cities a simulated rival plans for this turn, set by its pace
+    /// (`rival_war_pace::rival_cities`) in a game of the filmed kind.
+    rival_city_cap: Option<usize>,
     /// `gene_screen --rivals firaxis-faithful`: this chair never builds the
     /// Statue of Liberty, as the live Deity field does not. `false`
     /// everywhere but a calibrated rival chair, which no gene and no
@@ -8992,6 +9002,9 @@ pub struct AdvancedAi {
     /// soldier or camp within three tiles of its origin, not the home ring's
     /// alarm. See `advanced/trader_braves_the_far_raid.rs`. Off by default.
     trader_braves_the_far_raid: bool,
+    /// The computer seats of a table we dealt ourselves, in their order. See
+    /// `advanced/a_race_each.rs`.
+    table_seats: Vec<TableSeat>,
     /// `wounded-ship-sails-on`: a wounded sea scout with no healing water in
     /// reach keeps charting instead of fortifying where it can never recover.
     /// See `advanced/wounded_ship_sails_on.rs`. Off by default.
@@ -9353,6 +9366,8 @@ pub struct AdvancedAi {
     /// `vanguard-holds-the-opening` counts an unwalled city's ready
     /// attackers where they stand. See `Self::vanguard_in_position`.
     vanguard_holds_the_opening: bool,
+    /// A named Workshop rival uses the same sea opening as its simulated seat.
+    workshop_sea_opening: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.
@@ -9766,6 +9781,11 @@ mod early_route_production;
 /// `embassy-finds-the-capital`: see `advanced/embassy_capital.rs`.
 mod embassy_capital;
 
+/// All-lane Golden and Heroic Age dedication mastery: see
+/// `advanced/golden_dedications.rs`.
+mod golden_dedications;
+#[cfg(test)]
+mod golden_dedications_tests;
 /// `racer-chart-buys-the-passage`: see
 /// `advanced/racer_chart_buys_the_passage.rs`.
 mod racer_chart_buys_the_passage;
@@ -12160,6 +12180,12 @@ impl AdvancedAi {
         self.rival_city_pace = Some(extra);
     }
 
+    /// Hold this seat's plan to `cap` cities, or to those it has. For a
+    /// simulated rival only; see `rival_war_pace::rival_cities`.
+    pub fn set_rival_city_cap(&mut self, cap: usize) {
+        self.rival_city_cap = Some(cap);
+    }
+
     /// The cities over the live curve this seat may plan for, when paced.
     pub fn rival_city_pace(&self) -> Option<usize> {
         self.rival_city_pace
@@ -14080,7 +14106,7 @@ impl AdvancedAi {
         if !self.plan_city_target && !self.rapid_city_expansion_2 {
             // `delegated-settler-asks-the-walker`: `None` with it off.
             self.base.settler_seat_caps = self.delegated_settler_seat_caps(g, pid);
-            self.culture_budgeted_base_cities(g, pid);
+            self.delegated_base_cities(g, pid, plan);
             self.base.settler_seat_caps = None;
             self.base.delegated_wanderer_hold = restore_wanderer_hold;
             self.base.reserve_floor = restore_reserve_floor;
@@ -14125,7 +14151,7 @@ impl AdvancedAi {
         }
         // `delegated-settler-asks-the-walker`: `None` with it off.
         self.base.settler_seat_caps = self.delegated_settler_seat_caps(g, pid);
-        self.culture_budgeted_base_cities(g, pid);
+        self.delegated_base_cities(g, pid, plan);
         self.base.settler_seat_caps = None;
         self.base.delegated_wanderer_hold = restore_wanderer_hold;
         self.base.reserve_floor = restore_reserve_floor;
@@ -14140,6 +14166,12 @@ impl AdvancedAi {
         self.base.w.faith_builder = restore_faith_builder;
         self.base.lent_military_floor_base = None;
         self.base.plan_threatened_city = None;
+    }
+
+    fn delegated_base_cities(&mut self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
+        let held_fuel = self.reserve_delegated_fuel_production(g, pid, plan);
+        self.culture_budgeted_base_cities(g, pid);
+        Self::restore_delegated_fuel_production(g, held_fuel);
     }
 
     /// The delegated governor's standing army is `mil_per_city * cities` (1.0
@@ -18824,6 +18856,13 @@ impl AdvancedAi {
             let plaza_claim_commitment = committed
                 .as_ref()
                 .is_some_and(|(_, item)| self.plaza_claim_holds(g, pid, cid, plan, item));
+            // `domination-target-gets-its-breaker`: keep a claimed pre-war or
+            // wartime wall breaker ahead of same-frame `advanced_production`
+            // rescoring (before war opens, `support_unit_value` prices Rams
+            // and Towers at -10,000 and immediately evicts the claim).
+            let domination_breaker_commitment = committed.as_ref().is_some_and(|(_, item)| {
+                self.domination_breaker_claim_holds(g, pid, cid, plan, item)
+            });
             if committed.as_ref().is_some_and(|(value, _)| {
                 !self.victory_planning
                     || (value.is_finite() && *value > -1_000.0)
@@ -18859,6 +18898,7 @@ impl AdvancedAi {
                     || anti_cavalry_defense_commitment
                     || pillaged_repair_commitment
                     || plaza_claim_commitment
+                    || domination_breaker_commitment
             }) && !recovery_preemption
                 && (finish_investment
                     || science_endgame_commitment
@@ -18893,6 +18933,7 @@ impl AdvancedAi {
                     || anti_cavalry_defense_commitment
                     || pillaged_repair_commitment
                     || plaza_claim_commitment
+                    || domination_breaker_commitment
                     || preempt_margin <= 1.0
                     || economic_recovery)
             {
@@ -21389,6 +21430,25 @@ impl AdvancedAi {
                         return -2_000.0;
                     }
                     if unit == "scout" && counts.scouts >= 1 {
+                        return -2_000.0;
+                    }
+                    // Live Game 7 (`rhai5-ffa-20261227T211101Z`, seat 3, T78):
+                    // while losing a major war to Vietnam (power 80 vs 512)
+                    // with Konya falling and enemy troops at Istanbul's gates,
+                    // `scout` collected combat premiums (`role_gap`, `force_gap`,
+                    // `threatened`, `outmatched_war_unit_premium`) at half an
+                    // Archer's cost, causing Istanbul to switch into a
+                    // 10-strength Scout (`worth 60` vs Archer `54`). Never score
+                    // a 10-strength Scout as a combat defender during major war,
+                    // city threat, or barbarian defense; peaceful exploration
+                    // remains unchanged. Guarded on `self.plays_planning_rules()`.
+                    if self.plays_planning_rules()
+                        && unit == "scout"
+                        && (threatened
+                            || barbarian_defense_gap > 0
+                            || barbarian_threat
+                            || g.at_war_with_a_major(pid))
+                    {
                         return -2_000.0;
                     }
                     let power = spec.strength.max(spec.ranged_attack_strength());

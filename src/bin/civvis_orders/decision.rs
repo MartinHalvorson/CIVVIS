@@ -40,6 +40,8 @@ pub(super) struct DecisionMemory {
     pub(super) host_order_refusals: HostOrderRefusals,
     pub(super) air_assault_continuation: air_assault_continuation::Continuation,
     pub(super) governor_exchange: governor_exchange::Continuation,
+    /// The turn of the last look, and the cities it settled the queues of.
+    pub(super) last_look: Option<(u32, BTreeSet<i64>)>,
 }
 
 pub(super) fn decide(
@@ -96,6 +98,15 @@ fn play_turn<'a>(
     if ai.unseen_capital_is_unseen() {
         mirror::refresh_city_memory(&mut mirror_state.game);
     }
+
+    // A Workshop rival looks at a turn up to three times. Like a simulated seat, it
+    // keeps what the look before chose for the same cities, while none stands idle.
+    let look = Some((
+        state.turn,
+        state.cities.iter().map(|city| city.id).collect(),
+    ));
+    ai.expect_standing_production(arm.roster_plan && memory.last_look == look);
+    memory.last_look = look;
 
     let mut turn = Turn::plan(mirror_state, ai, snapshot, state, memory, told);
     let work = turn.cross_the_plan(arm.withheld);
@@ -570,6 +581,10 @@ impl Turn<'_> {
             append_next_production_hints(self.ai, &self.planned, mirror, state, orders, ours);
         let repairs = native_industrial_repair::prioritize(mirror, state, orders, ours);
         let lijia = native_yongle_lijia::prioritize(mirror, state, orders, ours);
+        self.note(
+            "production_kept",
+            usize::from(self.ai.kept_its_production()),
+        );
         self.note("production_next_hints", hints);
         self.note("production_next_consumed", self.opening.hints_consumed);
         self.note("production_next_expired", self.opening.hints_expired);
@@ -1285,10 +1300,13 @@ impl Turn<'_> {
         let refusals = &self.memory.host_order_refusals;
         // Strategic agreements use the receiver's plan, even for a named
         // seat that has not opted into pricing resource and gold trades.
-        let replies =
-            hotseat_deals::answer_orders_with_invitations(state, target, answers, |from, rival| {
-                joint_war::welcome(ai, mirror, state, from, rival)
-            });
+        let replies = hotseat_deals::answer_orders_with_invitations(
+            state,
+            target,
+            answers,
+            refusals,
+            |from, rival| joint_war::welcome(ai, mirror, state, from, rival),
+        );
         let mut deals = replies.orders;
         self.notes.extend(replies.notes);
         if proposes && !replies.invitation {
@@ -1310,6 +1328,8 @@ impl Turn<'_> {
             self.notes
                 .push(format!("own_price_deal_withheld={count} [{withheld}]"));
         }
+        let held_sessions = hotseat_deals::keep_one_hotseat_session(state, &mut deals);
+        self.note("hotseat_deal_sessions_held", held_sessions);
         let replying = replies.invitation && !deals.is_empty();
         if replying && !joint_war::reserve_reply(&mut self.orders, buys_material) {
             self.note("joint_war_reply_held", 1);

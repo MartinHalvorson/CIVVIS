@@ -63,15 +63,20 @@ from deity_gene_screen import PROFILES
 THE_DEITY_FIELD = PROFILES["rhai-5-live-whole"].gene_screen_args
 
 #: What differs between two runs of one build, or two builds of one program:
-#: the clocks, the build's own name, and how often a cache answered.
+#: the clocks and the build's own name.
 PASSING = tuple(re.compile(pattern, re.MULTILINE) for pattern in (
     r'"(?:cpu_)?secs":[-\d.e]+',
     r'"(?:commit|commit_source|dirty|binary_sha256)":(?:"[^"]*"|\w+)',
     r"^build: .*? · ",
     r"binary sha \w+",
     r"in \d+s \([\d.]+ games/s\)",
-    r"\d+ answered from what a view kept",
 ))
+
+# Both counters measure work, which can change even when every order is
+# identical. Keep the selected mode and compare the journals in full.
+YIELD_WORK = re.compile(
+    r"^(city yields on the planning views \([^()\n]+\): )"
+    r"\d+ answered from what a view kept, \d+ derived$", re.MULTILINE)
 
 #: What two builds that do not carry the same rules write differently in the
 #: report of one game: how many rules there are, and what the list hashes to.
@@ -182,7 +187,7 @@ def play(binary: Path, options: list[str], only_here: frozenset[str] | None = No
     with tempfile.TemporaryDirectory() as folder:
         done = subprocess.run([str(binary), *options], cwd=folder, capture_output=True, text=True)
         written = {path.name: path.read_text(encoding="utf-8") for path in sorted(Path(folder).iterdir())}
-    written["the report"] = done.stdout
+    written["the report"] = YIELD_WORK.sub(r"\1# answered from what a view kept, # derived", done.stdout)
     return Played(done.returncode,
                   {name: lasting(text, only_here) for name, text in written.items()},
                   done.stderr.strip()[-300:])

@@ -111,9 +111,9 @@ the action from the UI without a debugger.
 | Area | Engine actions | Client |
 |------|----------------|--------|
 | Turn loop | `end_turn` | yes — blockers, notifications, unit cycling |
-| Unit orders | `move`, `move_to`, `attack`, `ranged`, `fortify`, `promote`, `upgrade`, `improve`, `pillage`, `repair_improvement`, `clear_contamination`, air ops, religious ops | yes — contextual unit bar |
+| Unit orders | `move`, `move_to`, `attack`, `ranged`, `fortify`, `promote`, `upgrade`, `improve`, `pillage`, `repair_improvement`, `remove_improvement`, `build_road`, `pillage_road`, `repair_road`, `clear_contamination`, air ops, religious ops | yes — contextual unit bar |
 | Research | `research`, `civic` | yes — cards and both trees |
-| Cities | `produce`, `buy`, `buy_building`, `buy_district` | yes — the city's panels on the map, with prices on purchases, a production queue the page keeps, a yield focus (`POST /city-focus`) and citizens placed by hand (`POST /city-citizen`) |
+| Cities | `produce`, `buy`, `buy_building`, `buy_district` | yes — the city's panels on the map, with prices on purchases, a production queue the page keeps, a yield focus (`POST /city-focus`) citizens placed by hand (`POST /city-citizen`) and tiles taken from another city of the player's (`swap_tile`) |
 | Government | `government`, `slot_policy`, `unslot_policy` | yes — Empire ▸ Government |
 | Religion | `choose_pantheon`, `found_religion`, `evangelize_belief` | yes — Empire ▸ Religion |
 | Great People | `recruit_great_person`, `patronize_great_person` | yes — Empire ▸ Great People, naming the person on offer and why they cannot be claimed |
@@ -121,7 +121,7 @@ the action from the UI without a debugger.
 | City-states | `send_envoy`, `levy_military` | yes — Empire ▸ City-States |
 | Trade | `trade_route`, `found_corporation`, `move_product` | partial — routes and corporations; `move_product` is still a unit order |
 | Espionage | `assign_spy`, `spy_mission`, `promote_spy` | yes — Empire ▸ Espionage |
-| Diplomacy | `declare_war`, `declare_war_with_casus_belli`, `make_peace`, `denounce`, `send_delegation`, `send_embassy`, `propose_joint_war`, `request_promise`, `demand_gold`, `propose_deal`, `trade` | yes — Diplomacy screen (`L`), plus Quick Deals. `make_peace` is for a city-state, which agrees at once; a civilization is offered peace with `propose_deal` and may refuse |
+| Diplomacy | `declare_war`, `declare_war_with_casus_belli`, `make_peace`, `denounce`, `send_delegation`, `send_embassy`, `propose_joint_war`, `request_promise`, `demand_gold`, `propose_deal`, `peace_terms`, `trade` | yes — Diplomacy screen (`L`), plus Quick Deals. `make_peace` is for a city-state, which agrees at once; a civilization is offered peace with `propose_deal`, or with `peace_terms` when a city goes back, and may refuse |
 | World Congress | `congress_vote` | yes — Government panel |
 | Ages | `choose_dedication`, `choose_secret_society` | yes — Government panel |
 | Conquest | `keep_city`, `raze_city`, `liberate_city` | yes — modal |
@@ -515,8 +515,13 @@ strengths, the health each side would keep, the range the roll can land in, and
 a plain verdict. `POST /forecast` reads the exchange the resolver itself uses
 (`Game::combat_forecast`), so a forecast cannot drift from the blow. It answers
 only for a strike `legal_actions` offers the seat right now, which is what stops
-it reading a unit through the fog, and it answers nothing for an Encampment
-rather than something approximate.
+it reading a unit through the fog.
+
+An Encampment has the same card, with its own words: a melee unit that breaks in
+pillages it, and one nobody is left in takes no blow at all. On a touch screen
+the first tap shows the card and the second strikes. What a city, or its
+Encampment, can fire itself is asked by the order (`{"action": …}`,
+`Game::city_strike_forecast`), and the answer stands on that strike's button.
 
 ## The city on the map
 
@@ -585,6 +590,9 @@ arranges everyone else around them (`Player::citizen_locks`, written only by
 `POST /city-citizen`). A placed citizen is not moved even to cover
 consumption, as in Civilization VI, and a city cannot have more placed than
 it has citizens.
+
+A tile marked ⇄ belongs to another city of the player's and could be this
+one's. Pressing it takes the tile over (`Action::SwapTile`), for nothing.
 
 A district with specialist slots is part of the same mode. It shows how many
 of its slots are filled, and each press seats one more specialist there and

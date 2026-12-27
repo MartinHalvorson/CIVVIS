@@ -291,6 +291,54 @@ impl<'a> Menu<'a> {
             .is_some_and(|unit| self.is_open(&unit) && self.is_fit_for(&unit, refund))
     }
 
+    /// Whether an active live-host queue head for a strategic-resource unit (or
+    /// formation) still meets every non-resource legality check.
+    ///
+    /// Live Civ VI's `BuildQueue:CanProduce(arg, false, true)` asks whether a
+    /// *new* copy can be started from the *remaining* stockpile. Once a city
+    /// starts a strategic-resource unit (Man-at-Arms, Knight, Musketman,
+    /// Bombard, Frigate, Cavalry, Line Infantry, Cuirassier, Tank, etc.), Civ
+    /// VI deducts its upfront resource at queue start and omits the unit from
+    /// `city.buildable` (`host_buildable`) whenever remaining stock falls below
+    /// its cost, even while the city is legally building it. Explicit host
+    /// refusals (`blocked_production`), fallout, enemies on the city,
+    /// obsolescence, open successors, and missing city/district/building
+    /// prerequisites still reject the queue. Always false outside live mirrored
+    /// boards (`host_observed` empty).
+    pub(super) fn offers_live_paid_unit(&self, item: &Item) -> bool {
+        let (game, rules, tables) = (self.game, self.rules, self.tables);
+        if game.host_observed.is_empty()
+            || self.city.queue.first() != Some(item)
+            || !self.allows(item)
+            || (game.city_has_fallout(self.city) && game.contamination_stops(self.city, item))
+            || game.enemy_stops(self.city, item)
+        {
+            return false;
+        }
+        match *item {
+            Item::Unit { unit } => tables.unit(rules, unit).is_some_and(|u| {
+                u.spec.requires_resource.is_some()
+                    && self.is_open(&u)
+                    && !self.is_obsolete(&u)
+                    && !self.successor_is_open(&u)
+                    && self.is_fit_but_for_its_resource(&u)
+            }),
+            Item::Formation { unit, formation } => tables.unit(rules, unit).is_some_and(|u| {
+                let ready = || {
+                    let tier = usize::from(formation).checked_sub(1)?;
+                    self.formations_of(&u).get(tier).copied()
+                };
+                u.spec.requires_resource.is_some()
+                    && self.is_open(&u)
+                    && !self.is_obsolete(&u)
+                    && !self.successor_is_open(&u)
+                    && self.is_fit_but_for_its_resource(&u)
+                    && ready() == Some(true)
+            }),
+            _ => false,
+        }
+    }
+
     /// Whether the arena, and the host's own menu, let the city build this. An arena
     /// builds what fights and nothing else.
     #[inline]
@@ -677,7 +725,9 @@ impl<'a> Menu<'a> {
             return false;
         }
         if spec.is_wall() {
-            if city.wall_hp < game.city_max_wall_hp(city) {
+            // The most damage to the wall of any of its districts (`2c1588`): a
+            // broken one of the Encampment stops the next tier as well.
+            if game.broken_wall(city) > 0 {
                 return false;
             }
             // STEEL_UNLOCK_URBAN_DEFENSES closes new starts. The

@@ -817,7 +817,7 @@ def build(repo: Path, quiet: bool = False, line_tables: bool = False) -> Path:
 def simulate_command(binary: Path, seed: int, turns: int,
                      shape: Dict[str, str]) -> List[str]:
     command = [str(binary), "simulate", "--seed", str(seed), "--jobs", "1",
-               "--turns", str(turns), "--speed", "online"]
+               "--turns", str(turns), "--speed", "online", "--genome", "stock"]
     for flag, value in shape.items():
         command += ["--" + flag, str(value)]
     return command

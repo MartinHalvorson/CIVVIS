@@ -464,18 +464,24 @@ def record_input_capture(run_dir: Path, binary: Path, turn: int,
     return valid
 
 
-def plan_flags(plan: str) -> list[str]:
-    """Both the persistent worker and one-turn recovery need the same planner."""
+def plan_flags(plan: str, table: str | None = None) -> list[str]:
+    """Both the persistent worker and one-turn recovery need the same planner.
+
+    `table` names who else of ours plays, as `civ6_solo.told` writes it.
+    """
+    told = ["--table", table] if table else []
     if plan.startswith("workshop:"):
-        return ["--workshop-agent", plan.removeprefix("workshop:")]
-    return ["--victory", "civvis", "--industry-first"] if plan == "production" else ["--victory", plan]
+        return ["--workshop-agent", plan.removeprefix("workshop:"), *told]
+    if plan == "production":
+        return ["--victory", "civvis", "--industry-first", *told]
+    return ["--victory", plan, *told]
 
 
 def civvis_orders(binary: Path, run_dir: Path, turn: int, victory: str,
                   strategy: str | None = None, civ: str | None = None,
                   without: list[str] | None = None,
                   with_: list[str] | None = None,
-                  capture_inputs: bool = False) -> list[tuple]:
+                  capture_inputs: bool = False, table: str | None = None) -> list[tuple]:
     """Ask CIVVIS. Its stdout is a JSON array of orders; anything else is an error.
 
     ⚠ A non-zero exit or unparseable stdout returns NO orders rather than a guess.
@@ -485,7 +491,7 @@ def civvis_orders(binary: Path, run_dir: Path, turn: int, victory: str,
     capture_directory = None
     try:
         command = [str(binary), "--mirror", str(run_dir), "--turn", str(turn),
-                   *plan_flags(victory)]
+                   *plan_flags(victory, table)]
         if strategy:
             command.extend(["--strategy", strategy])
         if civ:
@@ -699,10 +705,11 @@ class Decider:
                  war_from_plan: bool = False, strategy: str | None = None,
                  without: list[str] | None = None, with_: list[str] | None = None,
                  capture_inputs: bool = False, explain: bool = True,
-                 ask_timeout_s: float | None = None):
+                 ask_timeout_s: float | None = None, table: str | None = None):
         self.binary = binary
         self.run_dir = run_dir
         self.victory = victory
+        self.table = table
         # See the `--strategy` note in main(). Empty means the built-in AdvancedAi,
         # which is what every run before this used without anyone choosing it.
         self.strategy = strategy
@@ -737,7 +744,7 @@ class Decider:
                    "--fresh-board"]
         if self.explain:
             command.append("--explain")
-        command.extend(plan_flags(self.victory))
+        command.extend(plan_flags(self.victory, self.table))
         if self.strategy:
             command.extend(["--strategy", self.strategy])
         if self.civ:
@@ -1474,6 +1481,8 @@ def main() -> int:
                          "⚠ domination is unreachable while no rival city is ever "
                          "revealed -- see the note above; pass it deliberately, "
                          "never by default")
+    ap.add_argument("--table", help="the agents of every rival of ours in a Single Player game, "
+                                    "in seat order, this one marked: tourist,jack:me,holy")
     # ★★★★ WHICH STRATEGY ACTUALLY PLAYS, which nothing ever chose.
     #
     # `civvis_orders` has taken `--strategy` for a while and NO harness script passed
@@ -1578,7 +1587,7 @@ def main() -> int:
     decider = (Decider(binary, run_dir, args.victory, args.war_from_plan, strategy,
                        without=args.without, with_=args.with_,
                        capture_inputs=args.capture_inputs,
-                       explain=args.explain)
+                       explain=args.explain, table=args.table)
                if args.mode == "civvis" and args.server else None)
     if decider is not None and args.prewarm:
         try:
@@ -1852,7 +1861,7 @@ def main() -> int:
             else:
                 rows = civvis_orders(binary, run_dir, turn, args.victory, strategy,
                                      seat_civ, args.without, args.with_,
-                                     capture_inputs=args.capture_inputs)
+                                     capture_inputs=args.capture_inputs, table=args.table)
             rows, government_blocks = guard_government_orders(
                 event, rows, seen_governments
             )

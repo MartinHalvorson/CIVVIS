@@ -199,6 +199,9 @@ pub(crate) struct QueryTables {
     pub(in crate::game) tourism: Table<usize, Arc<[tourism::CityTourism]>>,
     /// `domestic_tourists`: every seat's victory tracker reads every rival's.
     pub(in crate::game) domestic_tourists: Table<usize, i64>,
+    /// `foreign_tourists`: cultural dominance asks it for every pair of cities a
+    /// Trader might join.
+    pub(in crate::game) foreign_tourists: Table<usize, i64>,
     /// `player_yield_extras`: the standings read every rival's for each seat.
     pub(in crate::game) yield_extras: Table<usize, Yields>,
 
@@ -312,6 +315,7 @@ impl QueryTables {
             wonder_effects: CITY | NEXT_CITY | ANY_DECK,
             tourism: ALL,
             domestic_tourists: ALL,
+            foreign_tourists: ALL,
             yield_extras: ALL,
         }
     }

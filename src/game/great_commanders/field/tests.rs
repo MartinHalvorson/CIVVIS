@@ -227,3 +227,31 @@ fn only_a_ship_keeps_an_admiral_from_retiring() {
     game.spawn_test_unit("galley", 0, sea);
     assert!(!game.retires_at(0, &admiral, sea));
 }
+
+/// With every tile about their port taken, a new Admiral starts on the nearest free water.
+#[test]
+fn a_new_admiral_joins_no_other_civilian() {
+    let game = Game::new_full(1, 32, 20, 95_019, 250, 0, false);
+    let (mut game, city) = offer_in(game, "themistocles", &[]);
+    for unit in game.player_unit_ids(0) {
+        game.remove_unit(unit);
+    }
+    let home = game.cities[&city].pos;
+    for near in game.wdisk(home, 4) {
+        let tile = game.map.tiles.get_mut(&near).unwrap();
+        tile.terrain = crate::name!("coast");
+        tile.feature = None;
+        tile.hills = false;
+        tile.resource = None;
+    }
+    game.map.tiles.get_mut(&home).unwrap().terrain = crate::name!("grassland");
+    game.board_written();
+    for near in game.wdisk(home, 1) {
+        game.spawn_test_unit("builder", 0, near);
+    }
+    recruit(&mut game, "themistocles");
+    let admiral = commander(&game, "themistocles").unwrap();
+    let at = game.units[&admiral].pos;
+    assert_eq!(game.unit_ids_at(at), [admiral]);
+    assert_eq!(game.wdist(home, at), 2);
+}

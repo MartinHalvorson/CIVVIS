@@ -10,6 +10,7 @@ use civvis::game::{
     DEFAULT_DISASTER_INTENSITY, GAME_MODES,
 };
 use civvis::leader_roster;
+use civvis::leaders;
 use civvis::rules::Rules;
 use civvis::setup::{
     self, BaseRuleset, GameSpeed, MapPoles, MapScript, MapSize, MapTopology, StartPosition,
@@ -75,14 +76,14 @@ use civvis::setup::{
 /// catching everything, which is how it stopped being read. The targeted
 /// `*_cannot_reach_the_frozen_anchor` tests below remain the second line.
 #[cfg(test)]
-const ANCHOR_BEHAVIOUR_FNV: u64 = 0x85f0_ae91_eab0_a51b;
+const ANCHOR_BEHAVIOUR_FNV: u64 = 0x681a_ad8b_db4c_6418;
 
 /// How many actions the anchor applies across `ANCHOR_PROFILES`. Pinned beside
 /// the hash because a fingerprint that moved tells you nothing about how far,
 /// and "9,256 decisions rather than 8,959" is a much better first sentence of a
 /// diagnosis than a changed 64-bit number.
 #[cfg(test)]
-const ANCHOR_DECISIONS: usize = 16_171;
+const ANCHOR_DECISIONS: usize = 17_869;
 
 fn arg(args: &[String], key: &str, default: i64) -> i64 {
     args.iter()
@@ -357,7 +358,12 @@ fn match_contenders(args: &[String], players: i64, chosen: &[String]) -> Vec<Str
             .filter(|record| record.available)
             .map(|record| civvis::name::Name::new(&record.civ)),
     );
-    civvis::game::seat_civs(players.max(1) as usize, chosen, &known, leader_pool(args))
+    // The match keeps its score by civilization, so a leader stands for his or hers.
+    let chosen: Vec<String> = (chosen.iter())
+        .map(|asked| leaders::find(asked).map_or(asked.as_str(), |leader| leader.civ))
+        .map(str::to_string)
+        .collect();
+    civvis::game::seat_civs(players.max(1) as usize, &chosen, &known, leader_pool(args))
 }
 
 /// An on/off flag that keeps its default when absent, and reads the usual
@@ -586,7 +592,8 @@ fn game_options(
         // Who the player is. `--civ Egypt` seats Egypt at seat 0; `--civs
         // Egypt,Rome` names the leading seats in order. Anything unnamed
         // falls back to the selected stock roster, and a name outside that
-        // roster is refused here rather than silently ignored downstream.
+        // roster is refused here rather than silently ignored downstream. A
+        // leader's name works too: `--civs "Ramses II,Gorgo"`.
         civs: {
             let named = arg_text(args, "--civs", &arg_text(args, "--civ", ""));
             let chosen: Vec<String> = named
@@ -595,16 +602,14 @@ fn game_options(
                 .filter(|civ| !civ.is_empty())
                 .collect();
             for civ in &chosen {
-                if !leader_roster::entry(civ)
-                    .is_some_and(|entry| entry.available && entry.pool == leader_pool)
-                {
+                if !leaders::offered_in(civ, leader_pool) {
                     let mut known: Vec<&str> = leader_pool
                         .entries()
                         .map(|entry| entry.civ.as_str())
                         .collect();
                     known.sort_unstable();
                     eprintln!(
-                        "civilization {civ:?} is not available in {}: choose one of {known:?}",
+                        "{civ:?} is not available in {}: choose one of {known:?}, or a leader of one",
                         leader_pool.name()
                     );
                     std::process::exit(2);
@@ -1087,6 +1092,20 @@ fn site_bench_command(args: Vec<String>) {
     standings(&report.session.game);
 }
 
+/// Seat what civvis.ai seats, unless `--genome stock` asks for the bare controller. Until
+/// 2026-12-27 `simulate` and `soak` had only that one, so whoever tried the simulator from
+/// the command line watched a much weaker AI than the website's.
+fn seat_the_shipped_ai(args: &[String], g: &Game, ais: &mut [AdvancedAi]) {
+    match arg_text(args, "--genome", "deployment").as_str() {
+        "stock" => {}
+        "deployment" => AdvancedAi::enable_site_deployment_for_all(g, ais),
+        other => {
+            eprintln!("--genome takes deployment or stock, got {other:?}");
+            std::process::exit(2);
+        }
+    }
+}
+
 /// `civvis simulate`: play one game and print the standings.
 fn simulate_command(args: Vec<String>) {
     let players = arg(&args, "--players", 4);
@@ -1112,10 +1131,12 @@ fn simulate_command(args: Vec<String>) {
     let census = if g.turn_structure == setup::TurnStructure::Simultaneous {
         let jobs = jobs_arg(&args);
         let mut ais = AdvancedAi::fleet(&g);
+        seat_the_shipped_ai(&args, &g, &mut ais);
         civvis::simultaneous::run_structured_jobs(&mut g, &mut ais, jobs)
     } else {
         let jobs = single_simulation_jobs_arg(&args);
         let mut ais = AdvancedAi::fleet_parallel(&g, jobs);
+        seat_the_shipped_ai(&args, &g, &mut ais);
         civvis::simultaneous::run_structured(&mut g, &mut ais)
     };
     println!("[{:.3}s]", g0.elapsed().as_secs_f64());
@@ -1240,6 +1261,7 @@ fn soak_command(args: Vec<String>) {
             }
             let mut g = Game::new_with(options);
             let mut ais = AdvancedAi::fleet(&g);
+            seat_the_shipped_ai(&args, &g, &mut ais);
             let simultaneous = if g.turn_structure == setup::TurnStructure::Simultaneous {
                 // Spread a non-divisible budget across the first live
                 // games; later replacements get the base share, so
@@ -1857,7 +1879,7 @@ fn play_command(args: Vec<String>) {
     // Unrevealed ground remains explicit `unknown` terrain underneath
     // the fog; see `mirror::rebuild_game` for the separate traversable
     // frontier prior used by the live decider.
-    let mirrored: Option<Game> = args
+    let mirrored = args
         .iter()
         .position(|value| value == "--mirror")
         .and_then(|index| args.get(index + 1))
@@ -1968,18 +1990,26 @@ fn play_command(args: Vec<String>) {
                     if !rebuilt.unmapped.is_empty() {
                         println!("  untranslatable: {}", rebuilt.unmapped.join(","));
                     }
-                    rebuilt.game
+                    let standings = civvis::server::standings::Standings::from_events(
+                        &events,
+                        &state,
+                        civvis::mirror::modeled_major_player_count(&rebuilt.game),
+                    );
+                    (rebuilt.game, standings)
                 }
                 // No `state` event means the run is not exporting one; terrain
                 // alone is still worth showing, and saying so beats implying
                 // the empty empire is real.
                 None => {
                     println!("  no `state` event: terrain only, no cities or units");
-                    civvis::mirror::rebuild_game(&snapshot, players as usize, 1)
+                    (
+                        civvis::mirror::rebuild_game(&snapshot, players as usize, 1),
+                        Default::default(),
+                    )
                 }
             }
         });
-    let resumed: Option<Game> = args
+    let resumed: Option<civvis::protocol::Saved> = args
         .iter()
         .position(|value| value == "--resume")
         .and_then(|index| args.get(index + 1))
@@ -1992,10 +2022,11 @@ fn play_command(args: Vec<String>) {
                 eprintln!("cannot load checkpoint {path}: {error}");
                 std::process::exit(2);
             });
-            let game: Game = civvis::protocol::game_from_save(value).unwrap_or_else(|error| {
+            let saved = civvis::protocol::saved_from(value).unwrap_or_else(|error| {
                 eprintln!("cannot load checkpoint {path}: {error}");
                 std::process::exit(2);
             });
+            let game = &saved.game;
             // A save records the mods it was played under. Resuming
             // under a different set silently changes the rules
             // mid-game, so say so rather than pretend otherwise.
@@ -2019,7 +2050,7 @@ fn play_command(args: Vec<String>) {
                 );
                 std::process::exit(2);
             }
-            game
+            saved
         });
     let seed = {
         let s = arg(&args, "--seed", -1);
@@ -2110,8 +2141,8 @@ fn play_command(args: Vec<String>) {
             disaster_frequency: chaos_arg(&args),
         },
         match (mirrored, resumed) {
-            (Some(game), _) => civvis::server::Opening::Mirror(game),
-            (None, Some(game)) => civvis::server::Opening::Resumed(game),
+            (Some((game, standings)), _) => civvis::server::Opening::Mirror(game, standings),
+            (None, Some(saved)) => civvis::server::Opening::Resumed(saved),
             (None, None) => civvis::server::Opening::Generated,
         },
         args.iter().any(|a| a == "--paused"),
@@ -2302,11 +2333,12 @@ fn usage() -> &'static str {
               [--victories science,culture,religious,diplomatic,domination,score] \
               [--start-era ancient|classical|medieval|renaissance|industrial|modern|atomic|information|future|random] \
               [--future-era classic|modified] [--ruleset civ6|bbg] \
-              [--civs Rome,Egypt (the seats in order; --civ is the same)] \
+              [--civs Rome,\"Ramses II\" (civilizations or leaders, the seats in order; --civ is the same)] \
               [--cheat-levels 5 or 0,5,-,6 (every AI seat, or seat by seat)] \
               [--tactics-cities N] [--tactics-production N] [--tactics-gold N] [--tactics-turns-per-tech N] \
               [--tactics-turn-limit N] [--tactics-best-of N] [--tactics-unique-units on|off] \
               [--tactics-fog on|off] [--tactics-flag on|off] [--tactics-heal on|off] \
+              [--genome deployment|stock (simulate, soak: the AI the website seats, or the bare one)] \
               [--jobs N (games at once, or a single game's workers)] \
               [--start-seed N (the first seed of soak, chaos-monkey and odds-audit)] \
               [--spectate (play; --watch is the same)] [--paused (play)] [--supervised] \

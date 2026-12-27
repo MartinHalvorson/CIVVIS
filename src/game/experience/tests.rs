@@ -172,12 +172,32 @@ fn living_through_a_citys_shot_pays_two_whatever_the_bonus() {
 #[test]
 fn only_a_scout_learns_from_a_tribal_village() {
     let (mut game, center, ring) = plain();
-    game.players[0].government = Some("oligarchy".to_string());
+    game.human_seats.insert(0);
     let scout = game.spawn_unit("scout", 0, center);
     let warrior = game.spawn_unit("warrior", 0, ring[0]);
     game.award_village_xp(scout);
     game.award_village_xp(warrior);
     assert_eq!((game.units[&scout].xp, game.units[&warrior].xp), (5, 0));
+    for (card, xp) in [(None, 5), (Some(crate::name!("survey")), 10)] {
+        game.players[0].policies = card.into_iter().collect();
+        let scout = game.spawn_unit("scout", 0, ring[1]);
+        game.award_village_xp(scout);
+        assert_eq!(game.units[&scout].xp, xp, "{card:?}");
+        game.remove_unit(scout);
+    }
+}
+
+#[test]
+fn a_computer_players_scout_learns_nothing_from_a_village() {
+    let (mut game, center, _) = plain();
+    game.difficulty = "deity".to_string();
+    for (person, xp) in [(false, 0), (true, 5)] {
+        game.human_seats = person.then_some(0).into_iter().collect();
+        let scout = game.spawn_unit("scout", 0, center);
+        game.award_village_xp(scout);
+        assert_eq!(game.units[&scout].xp, xp, "a person: {person}");
+        game.remove_unit(scout);
+    }
 }
 
 #[test]
