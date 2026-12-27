@@ -71,11 +71,11 @@ fn a_blast_kills_the_citizens_at_work_in_it_and_no_others() {
     assert_eq!(game.cities[&city].pop, 8);
     assert!(game.cities[&city].center_pillaged);
 
-    // Everything they work: the last one lives.
+    // Everything they work: the game takes no loss that would leave nobody.
     let mut game = start.clone();
     let everywhere = start.wdisk(start.cities[&city].pos, 3);
     game.detonate(&everywhere, 110, None);
-    assert_eq!(game.cities[&city].pop, 1);
+    assert_eq!(game.cities[&city].pop, 8);
 }
 
 #[test]
@@ -336,6 +336,38 @@ fn a_strike_pillages_every_building_of_the_city_center() {
         "the Campus stands"
     );
     assert_eq!((struck.wall_hp, game.city_max_wall_hp(struck)), (0, walls));
+}
+
+/// A strike cancels the city's work on each building it breaks, and three quarters of a
+/// repair is such work. A building out of its reach keeps them.
+#[test]
+fn what_a_strike_breaks_is_paid_for_in_full() {
+    let (mut game, city, campus) = town(774_605);
+    game.game_speed = GameSpeed::Online;
+    let center = game.cities[&city].pos;
+    let [library, monument] = ["library", "monument"].map(Name::new);
+    let held = game.cities.get_mut(&city).unwrap();
+    held.buildings
+        .retain(|have| ![library, monument].contains(have));
+    held.buildings.extend([library, monument]);
+    held.queue = vec![building("granary"), unit("warrior")];
+    game.pillage_buildings(city, [library, monument]);
+    let price =
+        |game: &Game, name: &str, pos: Pos| game.item_cost_for_city(0, city, &repair(name, pos));
+    assert_eq!(price(&game, "library", campus), 12.0);
+    assert_eq!(price(&game, "monument", center), 8.0);
+
+    game.detonate(&[center], 110, None);
+    assert_eq!(price(&game, "library", campus), 12.0, "out of reach");
+    assert_eq!(price(&game, "monument", center), 30.0);
+    assert!(game.cities[&city].queue.is_empty(), "the list is dropped");
+    game.detonate(&[campus], 110, None);
+    assert_eq!(price(&game, "library", campus), 45.0);
+
+    // Repaired and broken once more by anybody else, it is a quarter again.
+    assert!(game.complete_item(0, city, &repair("library", campus)));
+    game.pillage_buildings(city, [library]);
+    assert_eq!(price(&game, "library", campus), 12.0);
 }
 
 /// Only a storm or a flood passes over what `Buildings_XP2.Pillage` keeps.

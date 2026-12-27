@@ -590,6 +590,11 @@ impl AdvancedAi {
         /// `advanced/holdable_land_outwaits_the_queue.rs`.
         holdable_land_outwaits_the_queue => enable_holdable_land_outwaits_the_queue, disable_holdable_land_outwaits_the_queue;
         // ---- append: l-o --------------------------------------------
+        /// Opt-in gene `obsolete-army-holds-its-upgrade-gold`: hold back
+        /// discretionary Gold purchases while a standing land combat unit has
+        /// a legal, resource-ready upgrade within four turns of income; see
+        /// `advanced/obsolete_army_holds_its_upgrade_gold.rs`.
+        obsolete_army_holds_its_upgrade_gold => enable_obsolete_army_holds_its_upgrade_gold, disable_obsolete_army_holds_its_upgrade_gold;
         /// Opt-in gene `luxury-asks-twice-a-week`: a second Gold round for a
         /// luxury three turns after the first; see
         /// `bin/civvis_orders/luxury_second_round.rs`.
@@ -771,7 +776,16 @@ impl AdvancedAi {
         /// Classical Republic and four early Archers; see
         /// `advanced/outgunned_seat_opens_armed.rs`.
         outgunned_seat_opens_armed => enable_outgunned_seat_opens_armed, disable_outgunned_seat_opens_armed;
+        /// Opt-in gene `near-home-walk-keeps-out-of-reach`: the walk to a site
+        /// near home keeps off the tiles a raider in sight could take next
+        /// turn; see `advanced/settler_founds_close_to_home.rs`.
+        near_home_walk_keeps_out_of_reach => enable_near_home_walk_keeps_out_of_reach, disable_near_home_walk_keeps_out_of_reach;
         // ---- append: p-r --------------------------------------------
+        /// Opt-in gene `racer-spends-its-idle-favor`: a seat racing for the
+        /// Congress points spends its Favor on every resolution and repeats
+        /// the vote that won one before; see `CivvisRacerIdleVotes` in
+        /// `CivvisControlAgent.lua` and `advanced/diplomacy/live_world_leader.rs`.
+        racer_spends_its_idle_favor => enable_racer_spends_its_idle_favor, disable_racer_spends_its_idle_favor;
         /// Opt-in gene `royal-society-feeds-the-launch`; see
         /// `advanced/royal_society_feeds_the_launch.rs`.
         royal_society_feeds_the_launch => enable_royal_society_feeds_the_launch, disable_royal_society_feeds_the_launch;

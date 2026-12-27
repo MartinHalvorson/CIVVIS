@@ -1284,7 +1284,11 @@ fn rock_bands_are_faith_bought_and_perform_at_local_venues() {
         .unwrap();
     }
     assert_eq!(game.units[&band].pos, position);
-    assert_eq!(game.rock_concert_tourism(0, band), Some(750.0));
+    assert_eq!(
+        game.rock_concert_tourism(0, band),
+        Some(1_000.0),
+        "both of its buildings"
+    );
     let concert = game.log.len();
     game.apply(0, &Action::PerformConcert { unit: band })
         .unwrap();
@@ -1299,8 +1303,11 @@ fn rock_bands_are_faith_bought_and_perform_at_local_venues() {
         6 => (3.0, 200, true),
         _ => unreachable!(),
     };
-    assert_eq!(game.players[0].tourism_lifetime, 750.0 * multiplier);
-    assert_eq!(game.players[0].targeted_tourism[&rival], 750.0 * multiplier);
+    assert_eq!(game.players[0].tourism_lifetime, 1_000.0 * multiplier);
+    assert_eq!(
+        game.players[0].targeted_tourism[&rival],
+        1_000.0 * multiplier
+    );
     assert_eq!(game.units.contains_key(&band), survives);
     if survives {
         assert_eq!(game.units[&band].album_sales, albums);
@@ -1750,7 +1757,7 @@ fn concert_promotions_apply_gold_loyalty_religion_and_nearby_tourism() {
     assert!(host_tourism > 0.0);
     assert_eq!(
         game.players[0].targeted_tourism[&nearby_rival],
-        host_tourism * 0.5
+        (host_tourism * 0.5).floor()
     );
     assert_eq!(game.players[0].gold, gold + host_tourism * 0.25);
     assert_eq!(game.cities[&host_city].loyalty, 60.0);

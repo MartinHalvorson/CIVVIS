@@ -131,6 +131,17 @@ fn unit_sight_key(
 }
 
 impl Game {
+    /// Whether what a seat saw of each tile is written down for later. The
+    /// throwaway boards of a search leave it out, and so does the planner that
+    /// runs inside Civilization VI: the host keeps the fog there, and nothing
+    /// that plans asks what a tile looked like when it was last in sight. The
+    /// switch is in this file because a change here replays whole games
+    /// against the app (`wasm-qualify.yml`).
+    pub(crate) fn keeps_tile_memory(&self) -> bool {
+        self.planning_role != PlanningRole::Seat
+            && !cfg!(all(target_arch = "wasm32", feature = "embedded-orders"))
+    }
+
     /// A number that changes whenever anything a sweep reads could have
     /// changed: the map itself, and the cities whose centers and Encampments
     /// look out over it.

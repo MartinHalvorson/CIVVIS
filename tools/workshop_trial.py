@@ -70,10 +70,16 @@ def gate_human(control: Path, turns: int) -> None:
     guard = 'rivals = type(cfg.SoloSeats) == "table" and #cfg.SoloSeats > 0'
     gate = "if CivvisSeat.seat == nil then return not CivvisSeat.rivals or Game.GetLocalPlayer() == 0; end"
     files = [(f, f.read_text(encoding="utf-8")) for f in control.glob("*.lua")]
-    matches = [(f, text) for f, text in files if guard in text]
-    if len(matches) != 1 or matches[0][1].count(guard) != 1 or matches[0][1].count(gate) != 1:
+    # A lab can have the source controller or the installer's compact one.
+    # Do not select one if both are present, even in different files.
+    forms = [(guard, gate), (install.installed_lua(guard, compact=True),
+                             install.installed_lua(gate, compact=True))]
+    matches = [(f, text, key, check) for f, text in files for key, check in forms if key in text]
+    if len(matches) != 1:
         raise RuntimeError("cannot isolate the lab controller to the human seat")
-    file, text = matches[0]
+    file, text, guard, gate = matches[0]
+    if text.count(guard) != 1 or text.count(gate) != 1:
+        raise RuntimeError("cannot isolate the lab controller to the human seat")
     view = ("if CivvisSeat.seat == nil then return Game.GetLocalPlayer()==0 "
             f"and (Game.GetCurrentGameTurn() or 0)<={turns}; end")
     # Only this lab's simulated player can see these private receipts. The

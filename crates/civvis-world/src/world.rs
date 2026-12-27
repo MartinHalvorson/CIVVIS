@@ -272,6 +272,7 @@ impl Tile {
             flooded,
             submerged,
             still_walked,
+            second_growth,
             fallout_until,
             storm
         )

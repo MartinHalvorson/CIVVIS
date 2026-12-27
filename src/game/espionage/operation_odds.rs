@@ -70,19 +70,23 @@ pub(super) enum Escape {
     Killed,
 }
 
-/// `ESPIONAGE_ESCAPE_BASE_CHANCE`: a fresh Spy must roll above it.
+/// `ESPIONAGE_ESCAPE_BASE_CHANCE`: a fresh Spy escapes on it.
 const ESCAPE_BASE: i64 = 10;
+
+/// `ESPIONAGE_ESCAPE_POLICE_CORRECT_MODIFIER`: what it costs a Spy that the police
+/// wait at the way out it took.
+const POLICE_AT_THE_EXIT: i64 = 4;
 
 /// The roll a Spy needs to escape. `ESPIONAGE_ESCAPE_LEVEL_BOOST` takes one off
 /// for each level gained, and Ace Driver takes its four.
-fn escape_roll(levels: i64) -> i64 {
-    ESCAPE_BASE + 1 - levels
+fn escape_roll(levels: i64, police: bool) -> i64 {
+    ESCAPE_BASE - levels + if police { POLICE_AT_THE_EXIT } else { 0 }
 }
 
 /// The escape one roll gives: the two rolls just short of it are captured, and
 /// anything lower is killed.
-pub(super) fn escape(levels: i64, roll: i64) -> Escape {
-    let needed = escape_roll(levels);
+pub(super) fn escape(levels: i64, police: bool, roll: i64) -> Escape {
+    let needed = escape_roll(levels, police);
     if roll >= needed {
         Escape::Escaped
     } else if roll >= needed - 2 {
@@ -95,8 +99,8 @@ pub(super) fn escape(levels: i64, roll: i64) -> Escape {
 /// The odds that a detected Spy escapes. The rules roll [`escape`]; the tests
 /// read the odds behind it.
 #[cfg(test)]
-pub(super) fn escape_chance(levels: i64) -> f64 {
-    f64::from(at_least(escape_roll(levels))) / 216.0
+pub(super) fn escape_chance(levels: i64, police: bool) -> f64 {
+    f64::from(at_least(escape_roll(levels, police))) / 216.0
 }
 
 #[cfg(test)]

@@ -99,6 +99,7 @@
       "commercial-hub-claims-a-peace-queue",
       "commitment-owner-acts",
       "competition-victory-points",
+      "congress-cartography-leads-the-beeline",
       "congress-guards-the-leader",
       "connect-the-luxury",
       "contender-at-peace-is-the-target",
@@ -275,6 +276,7 @@
       "military-alliance-shield-2",
       "missionary-last-charge-explores",
       "modernize-before-spending",
+      "napoleon-a-well-organised-system",
       "napoleon-arms-support-each-other",
       "napoleon-camps-protect-each-other",
       "napoleon-establishments-before-the-army",
@@ -503,41 +505,38 @@
       "air-fire-counts-on-the-city",
       "air-surge-2",
       "air-surge-holds-its-queue",
-      "air-surge-strikes-through-urgency",
+      "air-surge-needs-the-edge",
+      "air-volley-needs-a-road",
       "amenity-project-preemption",
-      "amenity-stages-match-the-shortage",
       "anvil-follows-the-defense",
       "anvil-spares-the-one-blow",
-      "apostle-evangelizes-unspent",
       "apostle-promotion-by-role",
       "asks-go-once-a-turn",
       "assault-forecast-is-read",
       "astrology-before-the-second-city",
-      "attack-goes-once-a-turn",
       "backlog-builder-takes-the-queue",
       "band-bank-bars-people-under-fire",
-      "band-plays-the-stage-at-hand",
       "banked-settler-resumes",
       "barbarian-ranged-answer",
       "barbarian-research-prices-the-field",
-      "barbarian-scouts-are-scouts",
-      "beeline-orders-by-value",
       "befriend-the-strongest",
-      "besieged-capital-holds-the-chest",
       "board-ignores-the-faith-war",
       "boost-wait-research-2",
       "breach-support-reads-the-wall-tier",
       "breaker-before-the-war",
       "builder-before-the-army",
-      "buildings-before-projects",
-      "byzantium-plays-its-lane",
+      "builder-prices-travel-in-turns",
+      "camp-stall-goes-home",
       "camps-close-the-age-3",
       "campus-above-the-sea",
+      "campus-unlock-every-lane",
       "capital-breach-reads-wing-and-robot",
       "capital-prey-opens-a-front",
+      "capped-city-leans-on-production",
+      "capture-go-or-stand-down",
       "chain-payback-window-2",
       "chase-every-boost-2",
-      "city-campaign-3",
+      "city-state-harvest",
       "city-strike-takes-the-gun",
       "close-as-a-body",
       "coalition-before-war-2",
@@ -545,27 +544,29 @@
       "commercial-hub-claims-a-peace-queue",
       "competition-victory-points",
       "contender-at-peace-is-the-target",
-      "corps-comes-home-alive",
-      "counter-culture-by-conquest",
       "counterfaith-leaves-two-holdouts",
-      "culture-and-religion-build-the-statue",
+      "culture-bank-holds-the-counterweight",
       "culture-banks-for-the-bands",
       "culture-building-catchup-3",
       "culture-building-debt",
       "culture-cold-war-window",
-      "culture-digs-every-site",
       "culture-digs-one-museum",
       "culture-faith-opens-at-the-theaters",
       "culture-faith-site-per-theater-2",
       "culture-faith-site-per-theater-3",
       "culture-finish-at-the-observed-bar",
+      "culture-gold-buys-the-shrines",
       "culture-keeps-pingala-home",
       "culture-reads-the-engine-clock",
       "culture-seat-builds-past-the-deterrent",
       "culture-seat-drama-first",
+      "culture-trade-district-follows-the-theater",
       "deals-for-our-gain",
       "decisive-window",
       "deck-follows-the-queue",
+      "deck-prices-growth",
+      "declaration-needs-production-parity",
+      "declaration-waits-for-the-breaker",
       "defeated-majors-leave-the-board",
       "defence-holds-under-fire",
       "defend-force-holds-the-city-2",
@@ -574,6 +575,7 @@
       "deterrence-trusts-a-friend",
       "dialogue-never-declares-war",
       "diplo-match-point-beelines-the-points",
+      "diplo-seat-claims-the-competition",
       "diplo-seat-statue-civic-first",
       "diplo-seat-statue-harbor-2",
       "diplo-wonder-leans-on-production",
@@ -582,31 +584,30 @@
       "disrupt-from-the-first-landing",
       "district-coverage",
       "domination-capital-focus",
-      "domination-seat-raises-its-culture",
+      "domination-finish-holds-the-front",
       "domination-target-gets-its-breaker",
       "doomed-capture-reads-the-host",
-      "duel-capital-ring-holds-the-one-blow",
       "duel-lead-hands-over-the-lane",
       "duel-lead-holds-the-handed-lane",
       "duel-lead-keeps-the-offensive",
       "dvp-leader-is-the-front",
       "early-archers",
-      "early-settler-floor",
       "education-follows-the-library",
       "elective-war-in-reach",
       "elective-war-yields-to-a-lane",
       "elimination-waits-on-the-clock",
-      "elimination-yields-to-a-launch",
+      "emptied-camp-is-taken",
       "engineering-for-capped-fresh-water",
       "enter-the-prophet-race-2",
       "escort-cap-holds",
       "escort-unstick",
+      "every-pad-holds-its-queue",
       "exalted-goddess-buys-the-coastal-guard",
       "expansion-best-idle-city-2",
       "expansion-hall-district",
       "expansion-scales-with-difficulty",
       "expansion-schedule",
-      "faith-counter-needs-the-edge",
+      "faith-bank-raises-the-chapel",
       "faith-war-before-the-flip-2",
       "faith-war-needs-the-edge",
       "faith-war-on-a-small-world",
@@ -614,15 +615,11 @@
       "fire-plan",
       "first-launch-keeps-research",
       "fog-yields-to-a-stranded-settler-2",
-      "food-focus-grows-the-small-city",
-      "founder-converts-its-own-cities",
       "founding-waits-out-the-raiders",
-      "four-faces-bars-the-surprise",
       "friendship-ends-at-the-race",
       "friendship-keeps-the-peace",
       "frontier-walls-before-the-surprise",
-      "fuel-units-wait-for-the-income",
-      "garrison-under-fire",
+      "generals-lead-the-army",
       "granary-before-the-army-2",
       "gun-queues-behind-the-column",
       "guns-keep-the-oil",
@@ -632,12 +629,12 @@
       "housing-bound-city-builds-its-granary",
       "housing-cap-builds-the-aqueduct",
       "idle-faith-patronage",
-      "idle-sea-scout-within-reach",
       "improvement-upgrades-count",
+      "industrial-hub",
       "industrial-zone-claims-the-factory",
       "industrial-zone-claims-the-producer-queue",
+      "industrial-zone-in-the-producers",
       "industry-before-the-army",
-      "inquisition-defends-the-diplomat",
       "korea-mines-beside-the-seowon",
       "land-army-asks-the-host-price",
       "lane-release-when-hopeless",
@@ -648,7 +645,6 @@
       "losing-war-skips-expansion",
       "luxury-buy-asks",
       "magnus-follows-settlers",
-      "maintenance-aware-deck",
       "match-point-interception-ignores-power",
       "medina-quarter-houses-the-districts",
       "medina-yields-to-the-amenities",
@@ -658,34 +654,35 @@
       "napoleon-camps-protect-each-other",
       "napoleon-fortresses-spare-the-army",
       "napoleon-frontier-rests-on-nature",
-      "napoleon-keeps-one-line",
       "napoleon-leaves-no-intervals",
       "napoleon-marches-to-meet-it",
-      "napoleon-objects-to-the-lost-blow",
       "napoleon-rallies-in-the-rear",
+      "napoleon-reserves-every-chance",
       "napoleon-sallies-from-the-lines",
       "napoleon-studies-the-great-captains",
       "napoleon-sustains-the-offensive",
+      "nearly-built-keeps-its-queue",
       "one-upgrade-lifts-every-city",
       "opening-defense-spares-the-holy-site",
       "opening-warrior-recon-2",
       "outclassed-siege-stands-down",
-      "overdue-clock-counts-the-held-turns",
       "overdue-settler-founds-what-it-reaches",
       "palace-makes-room-for-the-music",
       "pantheon-board",
       "pass-picket-2",
       "paused-district-finishes",
       "peace-waits-for-the-host-minimum",
-      "peacetime-classical-republic",
       "pingala-earns-the-launch",
       "pingala-follows-research",
+      "pingala-runway-reads-the-rate",
       "plaza-waits-for-the-backlog-builder",
       "policy-deck-hysteresis",
       "policy-swap-keeps-the-army-paid",
       "praetorium-holds-until-loyal",
+      "prey-reads-a-steady-power",
       "price-the-suzerainty",
       "promote-when-wounded",
+      "prophet-builds-its-site",
       "prophet-race-earns-its-points",
       "prophet-race-takes-a-district-slot",
       "quest-camp-errand",
@@ -701,7 +698,7 @@
       "religion-finishes-majorities",
       "religion-seat-builds-the-worship-house",
       "religion-seat-charts-the-rivals",
-      "religion-seat-counts-the-pressure",
+      "religion-seat-claims-the-mahabodhi",
       "religion-seat-earns-its-prophet",
       "religion-seat-enhances-before-the-inquisition",
       "religion-seat-founds-first",
@@ -713,20 +710,17 @@
       "religion-seat-third-city-first",
       "religious-seat-dedicates-to-the-evangelists",
       "retainers-leads-an-amenity-crisis",
+      "retainers-prices-the-coming-garrisons",
       "revealed-launch-tech-takes-the-slot",
-      "royal-society-feeds-the-launch",
       "runaway-expander-counter",
       "russia-settles-the-tundra",
       "safest-stand",
-      "saved-work-is-seen",
       "science-campus-before-repeat-settler",
-      "science-chain-crosses-window",
       "science-denial-every-pad",
       "science-denounce-names-the-leader",
       "science-denounce-waits-for-the-race",
+      "science-gold-buys-the-library",
       "science-lane-outlasts-the-futile-counter",
-      "science-road-builds-its-eurekas",
-      "science-seat-builds-the-statue",
       "science-seat-monuments",
       "science-specializes-earlier",
       "science-suppression-hits-the-pads",
@@ -734,7 +728,10 @@
       "score-seat-holds-its-faith-strikes",
       "score-seat-keeps-friends",
       "score-seat-takes-what-pays-2",
+      "scout-first-opening",
+      "sea-scout-claims-the-queue-2",
       "settlement-gap-target",
+      "settler-backlog-brake",
       "settler-claims-ask-the-site-gate",
       "settler-fallback-takes-seen-ground",
       "settler-founds-under-raiders",
@@ -742,17 +739,18 @@
       "settler-shelters-from-the-war-2",
       "settler-shelters-from-the-war-3",
       "settler-stall-counts-turns",
+      "shooters-man-the-capital",
       "siege-at-the-walls-dies-first",
       "siege-budget-counts-the-ram",
+      "siege-buys-the-gun-resource",
       "siege-counts-posted-shooters",
       "siege-guns-take-a-reachable-post",
       "siege-holds-a-breach",
-      "siege-is-progress-2",
       "siege-members-use-their-moves",
+      "siege-positive-damage-budget",
       "siege-promotions-open-the-walls",
       "siege-rally-holds",
       "solvency-first-trade-slot",
-      "solvent-or-hold",
       "space-denial-spies-from-rocketry",
       "space-person-is-worth-the-wait",
       "spared-soldiers-come-to-every-city-2",
@@ -760,16 +758,19 @@
       "spies-price-the-science-head",
       "spreaders-spread-before-they-chart",
       "stacked-shooter-steps-out",
+      "stacked-soldiers-step-apart",
       "staging-column-passes-through",
       "stall-waits-for-the-breach",
       "stalled-settler-keeps-its-safe-site",
       "stalled-settler-takes-a-safe-site",
       "statue-city-starts-the-routes",
       "statue-claim-counts-to-twenty",
+      "statue-outranks-the-lost-race",
       "statue-starts-the-day-it-can",
       "stranded-scientist-frees-the-queue",
       "stranded-scientist-passes-the-claim-2",
       "strategic-wonders",
+      "strike-reach",
       "tagma-timing-needs-the-edge",
       "taken-settler-is-retaken",
       "the-giant-gets-the-peace-offer",
@@ -777,7 +778,6 @@
       "theology-fights-count-the-host-edge",
       "threatened-city-buys-its-defender-2",
       "threatened-city-reserve",
-      "tier-gap-reads-the-fielded-line",
       "tourism-land-reservation",
       "trade-district-follows-the-campus",
       "trade-growth-to-district",
@@ -785,4228 +785,4237 @@
       "trade-route-network",
       "treasury-at-work-2",
       "tribute-buys-the-friendship",
+      "unbreachable-capital-yields-the-front",
       "unseen-capital-is-unseen",
       "upkeep-reserve",
       "upkeep-waits-for-the-income",
-      "urgent-denial-needs-the-edge",
       "wall-sortie-skips-the-encampment",
-      "walls-for-the-war-front",
       "wanted-deposit-outruns-the-near-job",
-      "war-faith-buys-the-army",
       "watched-capital-trains-its-defender",
       "whole-turn-backtrack-guard",
       "wing-capital-spotting",
+      "wonder-adjacent-sites-2",
       "wonder-score-tally",
       "world-religion-condemns-the-faith-2",
       "wounded-taker-finishes-the-breach",
       "wounded-walks-home-to-heal"
     ],
-    "retained_selection_note": "Evidence-floor reselection (operator 2026-11-13: include beneficial genes, exclude harmful ones, no drastic changes): the recorded +3 latest-three reselection proposed +61/-61; over the newest 20 reports (200,000 games) this publication turns on only flips with window win z >= 2 (0 on; z read from win and score share together), and turns off only flips with z <= -2 or a family swap to a sibling at z >= 2 (0 off). On: none. Off: none. Compute charge (operator 2026-11-22): a gene whose window compute cost is resolved at z >= 2 is charged 0.25 pp of win per 1% of compute per seat before those tests (94 genes charged), and an incumbent costing at least 1% per seat whose charged z is <= -2 is ripped out, at most 2 a publication (0 this time). North-star guard (operator 2026-12-11, the live Lv 8 kind: diplomatic+religious closed): 0 ON held for reading harmful there (z <= -2), 0 incumbent kept for reading helpful there (z >= 2), 0 incumbent turned off for reading harmful there beyond doubt (z <= -3) while not helpful over every mask (at most 2 a publication). No drastic change: over 90% of the genome that shipped before stays on, and a gene that only the live game acts on (tools/live_only_genes.json) stays as it ships.",
+    "retained_selection_note": "Evidence-floor reselection (operator 2026-11-13: include beneficial genes, exclude harmful ones, no drastic changes): the recorded +3 latest-three reselection proposed +56/-65; over the newest 20 reports (200,000 games) this publication turns on only flips with window win z >= 2 (2 on; z read from win and score share together), and turns off only flips with z <= -2 or a family swap to a sibling at z >= 2 (0 off). On: congress-cartography-leads-the-beeline (z +2.00), napoleon-a-well-organised-system (z +2.28). Off: none. Compute charge (operator 2026-11-22): a gene whose window compute cost is resolved at z >= 2 is charged 0.25 pp of win per 1% of compute per seat before those tests (98 genes charged), and an incumbent costing at least 1% per seat whose charged z is <= -2 is ripped out, at most 2 a publication (0 this time). North-star guard (operator 2026-12-11, the live Lv 8 kind: diplomatic+religious closed): 0 ON held for reading harmful there (z <= -2), 0 incumbent kept for reading helpful there (z >= 2), 0 incumbent turned off for reading harmful there beyond doubt (z <= -3) while not helpful over every mask (at most 2 a publication). No drastic change: over 90% of the genome that shipped before stays on, and a gene that only the live game acts on (tools/live_only_genes.json) stays as it ships.",
     "batch_columns": {
       "acropolis-before-the-deterrent": [
-        -3,
+        3,
         -3,
         -3
       ],
       "adaptive-and-diplomat-monuments": [
+        7,
         -6,
-        3,
-        0
+        3
       ],
       "adaptive-early-victory": [
-        -17,
         3,
-        19
+        -17,
+        3
       ],
       "age-closer-2": [
-        -9,
         -6,
-        9
-      ],
-      "air-fire-counts-on-the-city": [
-        -2,
-        7,
+        -9,
         -6
       ],
+      "air-fire-counts-on-the-city": [
+        3,
+        -2,
+        7
+      ],
       "air-surge-2": [
+        -5,
         -7,
-        12,
-        -14
+        12
       ],
       "air-surge-holds-its-queue": [
+        0,
         -10,
-        1,
-        8
+        1
       ],
       "air-surge-needs-the-edge": [
         3,
-        -1,
-        15
+        3,
+        -1
       ],
       "air-surge-strikes-through-urgency": [
+        20,
         -1,
-        3,
-        -11
+        3
       ],
       "air-volley-needs-a-road": [
         0,
-        9,
-        6
-      ],
-      "air-wing-grows-with-the-aluminum": [
-        6,
-        -6,
-        -7
-      ],
-      "alliance-remembers-the-refusal": [
-        -1,
-        -9,
-        0
-      ],
-      "amenity-district-path": [
-        5,
-        11,
-        -7
-      ],
-      "amenity-project-preemption": [
-        -4,
-        -7,
-        3
-      ],
-      "amenity-project-preemption-2": [
-        -2,
-        18,
-        0
-      ],
-      "amenity-stages-match-the-shortage": [
-        -5,
-        4,
-        -6
-      ],
-      "anvil": [
-        15,
-        -3,
-        14
-      ],
-      "anvil-follows-the-defense": [
-        -3,
-        7,
-        -1
-      ],
-      "anvil-spares-the-one-blow": [
-        -6,
-        -9,
-        8
-      ],
-      "apostle-evangelizes-unspent": [
-        3,
-        4,
-        -14
-      ],
-      "apostle-promotion-by-role": [
-        2,
         0,
-        -6
-      ],
-      "apostle-transit-keeps-the-cover": [
-        -1,
-        -17,
         9
       ],
+      "air-wing-grows-with-the-aluminum": [
+        -4,
+        6,
+        -6
+      ],
+      "alliance-remembers-the-refusal": [
+        -3,
+        -1,
+        -9
+      ],
+      "amenity-district-path": [
+        6,
+        5,
+        11
+      ],
+      "amenity-project-preemption": [
+        10,
+        -4,
+        -7
+      ],
+      "amenity-project-preemption-2": [
+        1,
+        -2,
+        18
+      ],
+      "amenity-stages-match-the-shortage": [
+        10,
+        -5,
+        4
+      ],
+      "anvil": [
+        10,
+        15,
+        -3
+      ],
+      "anvil-follows-the-defense": [
+        -2,
+        -3,
+        7
+      ],
+      "anvil-spares-the-one-blow": [
+        -1,
+        -6,
+        -9
+      ],
+      "apostle-evangelizes-unspent": [
+        4,
+        3,
+        4
+      ],
+      "apostle-promotion-by-role": [
+        1,
+        2,
+        0
+      ],
+      "apostle-transit-keeps-the-cover": [
+        -2,
+        -1,
+        -17
+      ],
       "aqueduct-claims-the-capped-queue": [
+        -3,
         -9,
-        -13,
-        -8
+        -13
       ],
       "army-edge-raids-the-neighbour": [
+        -3,
         8,
-        -7,
-        -5
+        -7
       ],
       "army-target-weighs-enemy": [
+        11,
         -6,
-        -7,
-        8
+        -7
       ],
       "army-upgrade-materials": [
+        -9,
         -3,
-        12,
-        -5
+        12
       ],
       "asks-go-once-a-turn": [
         0,
-        -2,
-        5
-      ],
-      "assault-forecast-is-read": [
         0,
-        1,
-        7
-      ],
-      "astrology-before-the-second-city": [
-        2,
-        -8,
-        0
-      ],
-      "attack-goes-once-a-turn": [
-        9,
-        -1,
-        0
-      ],
-      "backlog-builder-takes-the-queue": [
-        5,
-        -11,
         -2
       ],
-      "band-bank-bars-people-under-fire": [
-        -8,
-        -2,
-        10
-      ],
-      "band-plays-at-level-three": [
-        -2,
-        -4,
+      "assault-forecast-is-read": [
+        4,
+        0,
         1
       ],
+      "astrology-before-the-second-city": [
+        -7,
+        2,
+        -8
+      ],
+      "attack-goes-once-a-turn": [
+        2,
+        9,
+        -1
+      ],
+      "backlog-builder-takes-the-queue": [
+        1,
+        5,
+        -11
+      ],
+      "band-bank-bars-people-under-fire": [
+        -12,
+        -8,
+        -2
+      ],
+      "band-plays-at-level-three": [
+        6,
+        -2,
+        -4
+      ],
       "band-plays-its-stage": [
+        25,
         32,
-        27,
         27
       ],
       "band-plays-the-stage-at-hand": [
+        6,
         -1,
-        7,
-        -2
+        7
       ],
       "band-plays-what-it-can-reach": [
+        4,
         7,
-        8,
-        3
+        8
       ],
       "band-stall-bars-no-host": [
+        -10,
         -6,
-        3,
-        0
+        3
       ],
       "bands-draw-from-the-bar": [
+        -2,
         0,
-        -3,
-        3
+        -3
       ],
       "bands-wait-at-the-door": [
+        -9,
         0,
-        1,
-        7
+        1
       ],
       "banked-settler-resumes": [
+        -10,
         -1,
-        -6,
-        3
+        -6
       ],
       "bankruptcy-exits-the-drain": [
+        4,
         -1,
-        -3,
-        2
+        -3
       ],
       "bankruptcy-exits-the-drain-2": [
+        10,
         -4,
-        6,
-        -8
-      ],
-      "barbarian-bargain": [
-        -3,
-        7,
-        -1
-      ],
-      "barbarian-ranged-answer": [
-        5,
-        -11,
         6
       ],
+      "barbarian-bargain": [
+        5,
+        -3,
+        7
+      ],
+      "barbarian-ranged-answer": [
+        -1,
+        5,
+        -11
+      ],
       "barbarian-research-prices-the-field": [
+        -1,
         -9,
-        7,
-        -2
+        7
       ],
       "barbarian-scouts-are-scouts": [
+        12,
         2,
-        -2,
-        5
+        -2
       ],
       "barbarian-settler-capture": [
+        5,
         1,
-        4,
-        7
+        4
       ],
       "battle-planner": [
         6,
-        13,
-        6
+        6,
+        13
       ],
       "battle-planner-2": [
+        -1,
         4,
-        -3,
-        2
+        -3
       ],
       "battle-planner-3": [
+        21,
         1,
-        23,
-        14
+        23
       ],
       "beeline-orders-by-value": [
+        19,
         9,
-        -7,
-        5
+        -7
       ],
       "befriend-the-strongest": [
+        -7,
         2,
-        -8,
-        8
+        -8
       ],
       "besieged-capital-holds-the-chest": [
+        14,
         -9,
-        6,
-        3
+        6
       ],
       "bleeding-capital-loyalty": [
+        5,
         4,
-        2,
-        4
+        2
       ],
       "blind-objective-strength": [
+        -16,
         5,
-        -1,
-        8
+        -1
       ],
       "blind-objective-units": [
+        4,
         -1,
-        5,
-        12
+        5
       ],
       "board-ignores-the-faith-war": [
+        -5,
         -3,
-        -7,
-        -4
+        -7
       ],
       "bombed-city-raises-its-anti-air": [
+        -2,
         11,
-        -12,
-        -1
+        -12
       ],
       "bombers-fly-on-a-small-stock": [
+        6,
         -3,
-        7,
-        -2
+        7
       ],
       "bombers-open-the-siege-walls": [
-        7,
-        4,
-        3
-      ],
-      "boost-first-research": [
-        11,
-        12,
-        8
-      ],
-      "boost-wait-research-2": [
-        -3,
-        -6,
-        0
-      ],
-      "boosted-bargain-first-2": [
-        -2,
-        12,
-        9
-      ],
-      "border-cities-wall-against-the-stronger": [
-        -2,
-        2,
-        1
-      ],
-      "bounded-recovery": [
-        7,
-        4,
-        5
-      ],
-      "breach-assault": [
-        1,
-        5,
-        1
-      ],
-      "breach-assault-closes-in": [
-        6,
-        -6,
-        -1
-      ],
-      "breach-counts-nearby-guns": [
-        11,
-        4,
-        0
-      ],
-      "breach-reads-the-air": [
-        -6,
-        2,
-        -6
-      ],
-      "breach-support-reads-the-wall-tier": [
-        -1,
-        3,
-        -1
-      ],
-      "breaker-before-the-war": [
-        3,
-        -7,
-        3
-      ],
-      "breaker-reads-the-march": [
-        3,
-        2,
-        5
-      ],
-      "breaker-research-first": [
-        5,
-        -11,
-        -6
-      ],
-      "breaker-to-the-fastest": [
-        0,
-        2,
-        -9
-      ],
-      "breakers-match-the-walls": [
         8,
-        -2,
-        1
-      ],
-      "build-what-cards-boost": [
-        14,
-        3,
-        -2
-      ],
-      "builder-before-the-army": [
-        0,
-        -7,
-        11
-      ],
-      "builder-before-the-army-2": [
-        1,
-        6,
-        -11
-      ],
-      "builder-charge-window": [
-        6,
-        4,
-        11
-      ],
-      "builder-prices-travel-in-turns": [
-        -1,
         7,
         4
+      ],
+      "boost-first-research": [
+        6,
+        11,
+        12
+      ],
+      "boost-wait-research-2": [
+        3,
+        -3,
+        -6
+      ],
+      "boosted-bargain-first-2": [
+        9,
+        -2,
+        12
+      ],
+      "border-cities-wall-against-the-stronger": [
+        -8,
+        -2,
+        2
+      ],
+      "bounded-recovery": [
+        11,
+        7,
+        4
+      ],
+      "breach-assault": [
+        7,
+        1,
+        5
+      ],
+      "breach-assault-closes-in": [
+        -5,
+        6,
+        -6
+      ],
+      "breach-counts-nearby-guns": [
+        -4,
+        11,
+        4
+      ],
+      "breach-reads-the-air": [
+        -3,
+        -6,
+        2
+      ],
+      "breach-support-reads-the-wall-tier": [
+        5,
+        -1,
+        3
+      ],
+      "breaker-before-the-war": [
+        -3,
+        3,
+        -7
+      ],
+      "breaker-reads-the-march": [
+        -8,
+        3,
+        2
+      ],
+      "breaker-research-first": [
+        1,
+        5,
+        -11
+      ],
+      "breaker-to-the-fastest": [
+        -2,
+        0,
+        2
+      ],
+      "breakers-match-the-walls": [
+        5,
+        8,
+        -2
+      ],
+      "build-what-cards-boost": [
+        -15,
+        14,
+        3
+      ],
+      "builder-before-the-army": [
+        4,
+        0,
+        -7
+      ],
+      "builder-before-the-army-2": [
+        -1,
+        1,
+        6
+      ],
+      "builder-charge-window": [
+        -3,
+        6,
+        4
+      ],
+      "builder-prices-travel-in-turns": [
+        -4,
+        -1,
+        7
       ],
       "builder-supply-floor": [
         5,
-        -3,
-        -4
-      ],
-      "builder-workforce-recovery": [
-        10,
-        7,
-        12
-      ],
-      "builders-cover-the-worked-backlog": [
-        17,
-        13,
-        -10
-      ],
-      "builders-dodge-the-war-reach": [
         5,
-        -13,
-        -2
-      ],
-      "builders-improve-the-worked-for-production": [
-        1,
-        3,
-        8
-      ],
-      "builders-route-around-mountains": [
-        -7,
-        -10,
         -3
       ],
-      "builders-work-through-raiders": [
-        38,
-        50,
-        43
-      ],
-      "buildings-before-projects": [
-        -3,
-        8,
-        3
-      ],
-      "byzantium-plays-its-lane": [
-        -2,
+      "builder-workforce-recovery": [
         4,
-        -7
-      ],
-      "camp-party": [
-        0,
-        4,
-        3
-      ],
-      "camp-stall-goes-home": [
-        11,
-        0,
-        11
-      ],
-      "camp-tile-buyout": [
-        -1,
-        12,
+        10,
         7
       ],
-      "campaign-weighs-the-tourism-leader": [
+      "builders-cover-the-worked-backlog": [
         -1,
+        17,
+        13
+      ],
+      "builders-dodge-the-war-reach": [
+        -6,
+        5,
+        -13
+      ],
+      "builders-improve-the-worked-for-production": [
+        7,
         1,
+        3
+      ],
+      "builders-route-around-mountains": [
+        12,
+        -7,
+        -10
+      ],
+      "builders-work-through-raiders": [
+        47,
+        38,
+        50
+      ],
+      "buildings-before-projects": [
+        12,
+        -3,
+        8
+      ],
+      "byzantium-plays-its-lane": [
+        12,
+        -2,
+        4
+      ],
+      "camp-party": [
+        -2,
+        0,
+        4
+      ],
+      "camp-stall-goes-home": [
+        -4,
+        11,
+        0
+      ],
+      "camp-tile-buyout": [
+        -5,
+        -1,
+        12
+      ],
+      "campaign-weighs-the-tourism-leader": [
+        -2,
+        -1,
         1
       ],
       "camps-close-the-age-3": [
+        5,
         -2,
-        -3,
-        -5
+        -3
       ],
       "campus-above-the-sea": [
         -8,
-        6,
-        10
+        -8,
+        6
       ],
       "campus-adjacency-threshold": [
+        -2,
         -4,
-        -10,
-        4
+        -10
       ],
       "campus-adjacency-threshold-2": [
+        -2,
         8,
-        4,
-        2
+        4
       ],
       "campus-before-the-army-2": [
+        -1,
         2,
-        -17,
-        1
+        -17
       ],
       "campus-building-claims-the-queue": [
+        -9,
         -2,
-        -3,
-        -6
+        -3
       ],
       "campus-buildings-first": [
+        1,
         -5,
-        9,
-        -11
+        9
       ],
       "campus-unlock-every-lane": [
+        -4,
         1,
-        10,
-        0
+        10
       ],
       "capital-archers-before-the-surprise-2": [
+        0,
         -1,
-        -13,
-        -8
+        -13
       ],
       "capital-breach-reads-wing-and-robot": [
+        -4,
         -8,
-        5,
-        0
+        5
       ],
       "capital-campaign-router": [
-        0,
-        -4,
-        -18
-      ],
-      "capital-campus-before-the-plaza": [
-        -8,
+        1,
         0,
         -4
       ],
+      "capital-campus-before-the-plaza": [
+        -15,
+        -8,
+        0
+      ],
       "capital-defense-holds": [
+        -1,
         9,
-        1,
-        2
+        1
       ],
       "capital-founds-before-it-flees": [
+        -1,
         11,
-        1,
-        -11
+        1
       ],
       "capital-leaves-the-frost": [
+        5,
         -1,
-        -1,
-        -3
+        -1
       ],
       "capital-prey-opens-a-front": [
+        5,
         -3,
-        0,
         0
       ],
       "capital-prey-opens-a-front-2": [
+        -1,
         2,
-        4,
         4
       ],
       "capital-prey-scales-the-walls": [
+        5,
         -1,
-        2,
-        6
+        2
       ],
       "capital-settler-after-completion": [
+        4,
         12,
-        9,
         9
       ],
       "capital-walls-at-any-ratio": [
+        3,
         -2,
-        18,
-        3
+        18
       ],
       "capital-walls-before-the-surprise": [
+        -2,
         1,
+        1
+      ],
+      "capped-city-leans-on-production": [
+        2,
+        6,
+        0
+      ],
+      "captives-come-home": [
+        6,
         1,
         0
       ],
-      "capped-city-leans-on-production": [
-        6,
-        0,
-        3
-      ],
-      "captives-come-home": [
-        1,
-        0,
-        5
-      ],
       "captives-come-home-2": [
+        0,
         5,
-        -11,
-        -5
+        -11
       ],
       "capture-go-or-stand-down": [
         1,
-        4,
-        7
+        1,
+        4
       ],
       "capture-hold-chain": [
+        2,
         3,
-        3,
-        0
+        3
       ],
       "capture-holds-the-ring": [
+        -4,
         0,
-        9,
         9
       ],
       "chain-payback-window": [
+        -1,
         -4,
-        1,
-        3
+        1
       ],
       "chain-payback-window-2": [
+        -8,
         10,
-        -14,
-        -10
+        -14
       ],
       "charge-spent-at-the-gate": [
+        -9,
         2,
-        -15,
-        4
+        -15
       ],
       "chase-every-boost-2": [
+        2,
         1,
-        -1,
-        -5
+        -1
       ],
       "chemistry-before-the-rocket": [
+        -4,
         7,
-        7,
-        -2
+        7
       ],
       "chop-feeds-the-long-build": [
+        -8,
         -1,
-        -3,
-        3
-      ],
-      "chop-feeds-the-space-race": [
-        -6,
-        1,
         -3
       ],
+      "chop-feeds-the-space-race": [
+        -7,
+        -6,
+        1
+      ],
       "chop-spares-the-worked-tile": [
-        5,
+        -2,
         5,
         5
       ],
       "city-campaign-2": [
+        2,
         5,
-        9,
-        1
+        9
       ],
       "city-campaign-3": [
+        6,
         8,
-        -2,
-        0
+        -2
       ],
       "city-state-harvest": [
+        1,
         13,
-        -7,
-        5
-      ],
-      "city-strike-takes-the-gun": [
-        -2,
-        -2,
         -7
       ],
+      "city-strike-takes-the-gun": [
+        1,
+        -2,
+        -2
+      ],
       "civic-awaits-its-inspiration": [
+        0,
         6,
-        7,
-        8
+        7
       ],
       "close-as-a-body": [
+        2,
         0,
-        -1,
         -1
       ],
       "coalition-before-war-2": [
+        5,
         -7,
-        7,
-        5
+        7
       ],
       "coastal-city-sites-2": [
+        0,
         -10,
-        1,
-        -7
-      ],
-      "cold-war-before-conservation": [
-        13,
-        13,
-        -8
-      ],
-      "cold-war-then-heritage": [
-        -7,
-        -1,
-        -6
-      ],
-      "colonization-earns-its-slot": [
-        2,
-        2,
-        -8
-      ],
-      "colonization-earns-its-slot-2": [
-        -5,
-        1,
-        3
-      ],
-      "come-ashore": [
-        -10,
-        -14,
-        -12
-      ],
-      "commercial-hub-and-traders": [
-        -4,
-        -2,
-        4
-      ],
-      "commercial-hub-claims-a-peace-queue": [
-        -2,
-        -6,
-        0
-      ],
-      "commercial-hub-in-the-strategic-queue": [
-        -7,
-        -15,
         1
       ],
-      "commitment-owner-acts": [
-        12,
-        10,
-        -2
+      "cold-war-before-conservation": [
+        6,
+        13,
+        13
       ],
-      "competition-victory-points": [
-        -6,
-        -4,
-        -6
-      ],
-      "congress-cartography-leads-the-beeline": [
-        4,
-        10,
+      "cold-war-then-heritage": [
+        7,
+        -7,
         -1
       ],
-      "congress-cartography-outranks-the-plan": [
-        -11,
-        9,
+      "colonization-earns-its-slot": [
+        4,
+        2,
+        2
+      ],
+      "colonization-earns-its-slot-2": [
+        4,
+        -5,
+        1
+      ],
+      "come-ashore": [
+        -25,
+        -10,
+        -14
+      ],
+      "commercial-hub-and-traders": [
+        1,
+        -4,
+        -2
+      ],
+      "commercial-hub-claims-a-peace-queue": [
+        6,
+        -2,
+        -6
+      ],
+      "commercial-hub-in-the-strategic-queue": [
+        -2,
+        -7,
+        -15
+      ],
+      "commitment-owner-acts": [
+        -2,
+        12,
+        10
+      ],
+      "competition-victory-points": [
+        -7,
+        -6,
         -4
       ],
+      "congress-cartography-leads-the-beeline": [
+        15,
+        4,
+        10
+      ],
+      "congress-cartography-outranks-the-plan": [
+        10,
+        -11,
+        9
+      ],
       "congress-guards-the-leader": [
+        -1,
         11,
-        8,
         8
       ],
       "congress-seat-charts-the-rivals": [
+        -1,
         3,
-        -7,
-        -6
-      ],
-      "connect-the-luxury": [
-        27,
-        5,
-        18
-      ],
-      "connect-the-luxury-2": [
-        -9,
-        11,
         -7
       ],
+      "connect-the-luxury": [
+        5,
+        27,
+        5
+      ],
+      "connect-the-luxury-2": [
+        6,
+        -9,
+        11
+      ],
       "contact-fleet": [
+        6,
         -3,
-        -3,
-        6
-      ],
-      "contender-at-peace-is-the-target": [
-        -2,
-        7,
-        3
-      ],
-      "conversion-majority-alarm": [
-        18,
-        0,
         -3
       ],
+      "contender-at-peace-is-the-target": [
+        2,
+        -2,
+        7
+      ],
+      "conversion-majority-alarm": [
+        3,
+        18,
+        0
+      ],
       "conversion-majority-alarm-2": [
+        -2,
         -9,
-        -1,
-        -2
+        -1
       ],
       "corps-comes-home-alive": [
+        1,
         6,
-        6,
-        -4
+        6
       ],
       "counter-culture-by-conquest": [
+        7,
         11,
-        -1,
-        -8
+        -1
       ],
       "counterfaith-leaves-two-holdouts": [
+        -3,
         1,
-        -1,
-        -6
+        -1
       ],
       "counterweight-finishes-one-shrine": [
+        16,
         -5,
-        -4,
-        -10
+        -4
       ],
       "counterweight-from-the-first-convert": [
+        -6,
         1,
-        4,
         4
       ],
       "culture-and-religion-build-the-statue": [
+        12,
         -2,
-        7,
-        -1
+        7
       ],
       "culture-and-religion-race-the-congress": [
+        -2,
         8,
-        -4,
-        -1
+        -4
       ],
       "culture-bank-holds-the-counterweight": [
+        -4,
         6,
+        -2
+      ],
+      "culture-bank-opens-at-nationalism": [
+        10,
+        9,
+        11
+      ],
+      "culture-banks-for-the-bands": [
+        17,
+        -7,
+        -4
+      ],
+      "culture-building-catchup-3": [
+        -4,
+        -8,
+        -6
+      ],
+      "culture-building-debt": [
+        -6,
+        5,
+        -7
+      ],
+      "culture-cold-war-window": [
+        5,
+        -10,
+        5
+      ],
+      "culture-core-ends-expansion": [
+        0,
         -2,
         11
       ],
-      "culture-bank-opens-at-nationalism": [
-        9,
-        11,
-        15
-      ],
-      "culture-banks-for-the-bands": [
-        -7,
-        -4,
-        9
-      ],
-      "culture-building-catchup-3": [
-        -8,
-        -6,
-        3
-      ],
-      "culture-building-debt": [
-        5,
-        -7,
-        -8
-      ],
-      "culture-cold-war-window": [
-        -10,
-        5,
-        8
-      ],
-      "culture-core-ends-expansion": [
-        -2,
-        11,
-        -11
-      ],
       "culture-counter-declares": [
+        -4,
         2,
-        -7,
-        -6
+        -7
       ],
       "culture-digs-every-site": [
+        7,
         -2,
-        5,
-        2
+        5
       ],
       "culture-digs-one-museum": [
         -1,
-        4,
-        0
+        -1,
+        4
       ],
       "culture-faith-braves-the-barbarians": [
+        -5,
         3,
-        -6,
-        -1
+        -6
       ],
       "culture-faith-opens-at-the-theaters": [
+        -6,
         -5,
-        -1,
-        0
+        -1
       ],
       "culture-faith-patronizes-the-creators": [
         2,
-        -3,
-        5
+        2,
+        -3
       ],
       "culture-faith-site-per-theater-2": [
+        0,
         3,
-        -7,
-        6
+        -7
       ],
       "culture-faith-site-per-theater-3": [
-        -5,
         -2,
-        11
+        -5,
+        -2
       ],
       "culture-finish-at-the-observed-bar": [
+        7,
         -6,
-        3,
-        7
+        3
       ],
       "culture-floor": [
         5,
-        0,
-        6
+        5,
+        0
       ],
       "culture-gold-buys-the-shrines": [
+        8,
         -4,
-        2,
-        12
+        2
       ],
       "culture-keeps-every-border-open": [
+        11,
         10,
-        28,
-        18
+        28
       ],
       "culture-keeps-every-border-open-2": [
+        -5,
         -1,
-        -2,
         -2
       ],
       "culture-keeps-its-aesthetics": [
+        4,
         11,
-        1,
-        6
+        1
       ],
       "culture-keeps-pingala-home": [
+        -7,
         -11,
-        1,
-        7
+        1
       ],
       "culture-reads-the-engine-clock": [
+        6,
         -5,
-        -4,
-        -7
+        -4
       ],
       "culture-road-builds-its-triggers": [
+        5,
         -3,
-        0,
-        5
+        0
       ],
       "culture-road-earns-its-inspirations": [
+        -3,
         8,
-        -8,
-        9
-      ],
-      "culture-road-takes-the-unique-first": [
-        2,
-        -1,
         -8
       ],
-      "culture-routes-reach-every-rival": [
+      "culture-road-takes-the-unique-first": [
         3,
-        -8,
-        1
+        2,
+        -1
+      ],
+      "culture-routes-reach-every-rival": [
+        2,
+        3,
+        -8
       ],
       "culture-seat-allies": [
+        -8,
         -4,
-        8,
-        -9
-      ],
-      "culture-seat-appoints-pingala-first": [
-        -1,
-        9,
-        12
-      ],
-      "culture-seat-builds-past-the-deterrent": [
-        -14,
-        4,
-        -2
-      ],
-      "culture-seat-drama-before-government": [
-        -2,
-        1,
-        0
-      ],
-      "culture-seat-drama-first": [
-        -12,
-        -10,
-        7
-      ],
-      "culture-seat-monuments": [
-        -4,
-        2,
-        -6
-      ],
-      "culture-seat-theater-first-2": [
-        71,
-        90,
-        88
-      ],
-      "culture-theater-buildings-pass-the-claims": [
-        20,
-        4,
-        11
-      ],
-      "culture-trade-district-follows-the-theater": [
-        15,
-        0,
-        7
-      ],
-      "deals-at-the-ceiling": [
-        7,
-        2,
-        13
-      ],
-      "deals-for-our-gain": [
-        -9,
-        3,
-        1
-      ],
-      "decisive-window": [
-        -11,
-        1,
-        -2
-      ],
-      "deck-follows-the-queue": [
-        -1,
-        3,
-        4
-      ],
-      "deck-prices-growth": [
-        -3,
-        4,
-        21
-      ],
-      "declaration-needs-a-capture": [
-        1,
-        -1,
-        2
-      ],
-      "declaration-needs-production-parity": [
-        2,
-        4,
-        3
-      ],
-      "declaration-waits-for-the-breach": [
-        -1,
-        2,
-        -5
-      ],
-      "declaration-waits-for-the-breaker": [
-        10,
-        -1,
-        11
-      ],
-      "defeated-majors-leave-the-board": [
-        11,
-        -3,
-        0
-      ],
-      "defence-holds-under-fire": [
-        -9,
-        -1,
-        4
-      ],
-      "defend-force-holds-the-city-2": [
-        -3,
-        2,
-        -1
-      ],
-      "defend-where-you-stand": [
-        -14,
-        2,
         8
       ],
-      "defender-gold-outlasts-the-full-garrison": [
-        -5,
-        -4,
-        -7
-      ],
-      "defenders-hold-the-walls": [
-        -5,
-        -11,
-        2
-      ],
-      "defenders-keep-the-city-in-reach": [
-        -4,
-        9,
-        -5
-      ],
-      "deity-culture-lane-takes-science": [
-        3,
-        -3,
+      "culture-seat-appoints-pingala-first": [
+        10,
+        -1,
         9
       ],
-      "delegated-settler-asks-the-walker": [
-        11,
+      "culture-seat-builds-past-the-deterrent": [
         8,
-        10
+        -14,
+        4
       ],
-      "delegations-reach-every-rival": [
+      "culture-seat-drama-before-government": [
+        10,
+        -2,
+        1
+      ],
+      "culture-seat-drama-first": [
+        0,
+        -12,
+        -10
+      ],
+      "culture-seat-monuments": [
         -5,
-        -6,
-        7
+        -4,
+        2
       ],
-      "denial-charts-the-racer": [
-        -1,
+      "culture-seat-theater-first-2": [
+        81,
+        71,
+        90
+      ],
+      "culture-theater-buildings-pass-the-claims": [
+        -4,
+        20,
+        4
+      ],
+      "culture-trade-district-follows-the-theater": [
+        -7,
+        15,
+        0
+      ],
+      "deals-at-the-ceiling": [
+        4,
         7,
-        -2
+        2
       ],
-      "denial-keeps-its-rival": [
-        1,
+      "deals-for-our-gain": [
+        3,
+        -9,
+        3
+      ],
+      "decisive-window": [
+        -6,
+        -11,
+        1
+      ],
+      "deck-follows-the-queue": [
+        -6,
+        -1,
+        3
+      ],
+      "deck-prices-growth": [
         5,
+        -3,
+        4
+      ],
+      "declaration-needs-a-capture": [
+        -3,
+        1,
         -1
       ],
-      "denial-nearest-finish": [
+      "declaration-needs-production-parity": [
+        -9,
+        2,
+        4
+      ],
+      "declaration-waits-for-the-breach": [
+        2,
+        -1,
+        2
+      ],
+      "declaration-waits-for-the-breaker": [
+        -3,
+        10,
+        -1
+      ],
+      "defeated-majors-leave-the-board": [
+        -3,
+        11,
+        -3
+      ],
+      "defence-holds-under-fire": [
+        -5,
+        -9,
+        -1
+      ],
+      "defend-force-holds-the-city-2": [
+        3,
+        -3,
+        2
+      ],
+      "defend-where-you-stand": [
+        -7,
+        -14,
+        2
+      ],
+      "defender-gold-outlasts-the-full-garrison": [
+        -12,
+        -5,
+        -4
+      ],
+      "defenders-hold-the-walls": [
+        10,
+        -5,
+        -11
+      ],
+      "defenders-keep-the-city-in-reach": [
         1,
-        -2,
-        6
+        -4,
+        9
+      ],
+      "deity-culture-lane-takes-science": [
+        1,
+        3,
+        -3
+      ],
+      "delegated-settler-asks-the-walker": [
+        -3,
+        11,
+        8
+      ],
+      "delegations-reach-every-rival": [
+        -3,
+        -5,
+        -6
+      ],
+      "denial-charts-the-racer": [
+        -3,
+        -1,
+        7
+      ],
+      "denial-keeps-its-rival": [
+        -7,
+        1,
+        5
+      ],
+      "denial-nearest-finish": [
+        -6,
+        1,
+        -2
       ],
       "denial-needs-a-road": [
+        6,
         -10,
-        10,
-        -7
+        10
       ],
       "denial-spies-count-their-losses": [
+        12,
         4,
-        1,
         1
       ],
       "denial-spies-cover-every-racer": [
+        3,
         -1,
-        -12,
-        3
+        -12
       ],
       "denial-spies-fill-every-slot-3": [
+        -4,
         2,
-        -13,
-        13
+        -13
       ],
       "denial-spies-skip-the-upkeep-wait": [
+        1,
         -4,
-        -4,
-        5
-      ],
-      "denounce-only-to-declare": [
-        -1,
-        10,
-        1
-      ],
-      "deterrence-trusts-a-friend": [
-        0,
-        -3,
-        1
-      ],
-      "dialogue-never-declares-war": [
-        5,
-        3,
         -4
       ],
-      "diplo-match-point-beelines-the-points": [
-        -6,
-        4,
-        -1
-      ],
-      "diplo-seat-claims-the-competition": [
-        3,
-        -5,
-        12
-      ],
-      "diplo-seat-statue-civic-first": [
-        -8,
-        2,
-        6
-      ],
-      "diplo-seat-statue-harbor-2": [
+      "denounce-only-to-declare": [
+        0,
         -1,
-        -3,
-        3
-      ],
-      "diplo-seat-statue-is-the-finisher": [
-        -5,
-        1,
-        4
-      ],
-      "diplo-seat-wonder-claim": [
-        -4,
-        17,
-        -3
-      ],
-      "diplo-wonder-leans-on-production": [
-        -8,
-        6,
-        5
-      ],
-      "diplo-wonder-takes-skyscrapers": [
-        4,
-        -11,
-        2
-      ],
-      "diplo-wonder-takes-the-chops": [
-        1,
-        -3,
-        1
-      ],
-      "diplomacy-lane-outlasts-the-denial": [
-        -1,
-        -1,
-        -2
-      ],
-      "diplomat-budgets-the-congress": [
-        8,
-        35,
-        23
-      ],
-      "diplomatic-contender-eliminated": [
-        17,
-        5,
-        -2
-      ],
-      "disrupt-before-the-sources": [
-        -2,
-        -17,
-        -1
-      ],
-      "disrupt-from-the-first-landing": [
-        -6,
-        -2,
-        7
-      ],
-      "disrupt-waits-for-the-match-point": [
-        18,
-        -8,
-        8
-      ],
-      "district-coverage": [
-        6,
-        -7,
-        -8
-      ],
-      "district-planning-3": [
-        3,
-        -6,
-        2
-      ],
-      "districts-price-the-improvement": [
-        12,
-        -7,
-        5
-      ],
-      "districts-protect-seowon-science": [
-        11,
-        -2,
         10
       ],
-      "domination-capital-focus": [
-        -7,
-        10,
-        2
-      ],
-      "domination-charts-every-capital": [
+      "deterrence-trusts-a-friend": [
         2,
-        14,
+        0,
+        -3
+      ],
+      "dialogue-never-declares-war": [
+        -7,
+        5,
+        3
+      ],
+      "diplo-match-point-beelines-the-points": [
+        11,
+        -6,
         4
       ],
-      "domination-finish-holds-the-front": [
+      "diplo-seat-claims-the-competition": [
+        -3,
+        3,
+        -5
+      ],
+      "diplo-seat-statue-civic-first": [
+        -15,
+        -8,
+        2
+      ],
+      "diplo-seat-statue-harbor-2": [
+        -5,
+        -1,
+        -3
+      ],
+      "diplo-seat-statue-is-the-finisher": [
+        -6,
+        -5,
+        1
+      ],
+      "diplo-seat-wonder-claim": [
+        15,
+        -4,
+        17
+      ],
+      "diplo-wonder-leans-on-production": [
+        7,
+        -8,
+        6
+      ],
+      "diplo-wonder-takes-skyscrapers": [
+        -1,
         4,
+        -11
+      ],
+      "diplo-wonder-takes-the-chops": [
+        6,
+        1,
+        -3
+      ],
+      "diplomacy-lane-outlasts-the-denial": [
+        1,
+        -1,
+        -1
+      ],
+      "diplomat-budgets-the-congress": [
+        43,
+        8,
+        35
+      ],
+      "diplomat-founds-for-the-mahabodhi": [
+        -10,
+        null,
+        null
+      ],
+      "diplomatic-contender-eliminated": [
+        3,
+        17,
+        5
+      ],
+      "disrupt-before-the-sources": [
+        1,
+        -2,
+        -17
+      ],
+      "disrupt-from-the-first-landing": [
+        5,
+        -6,
+        -2
+      ],
+      "disrupt-waits-for-the-match-point": [
+        11,
+        18,
+        -8
+      ],
+      "district-coverage": [
+        2,
+        6,
+        -7
+      ],
+      "district-planning-3": [
+        -4,
+        3,
+        -6
+      ],
+      "districts-price-the-improvement": [
+        6,
+        12,
+        -7
+      ],
+      "districts-protect-seowon-science": [
+        0,
+        11,
+        -2
+      ],
+      "domination-capital-focus": [
+        0,
+        -7,
+        10
+      ],
+      "domination-charts-every-capital": [
+        8,
+        2,
+        14
+      ],
+      "domination-finish-holds-the-front": [
+        -4,
         4,
         4
       ],
       "domination-ignores-city-states": [
+        -2,
         8,
-        4,
-        9
+        4
       ],
       "domination-joins-the-race": [
+        2,
         14,
-        7,
         7
       ],
       "domination-lane-hands-over": [
+        0,
         2,
-        -2,
-        -5
+        -2
       ],
       "domination-seat-appoints-pingala-first": [
+        2,
         9,
-        1,
-        0
+        1
       ],
       "domination-seat-raises-its-culture": [
+        13,
         -4,
-        2,
-        10
+        2
       ],
       "domination-specializes-earlier": [
+        -8,
         -3,
-        6,
-        -12
+        6
       ],
       "domination-target-gets-its-breaker": [
+        1,
         -7,
-        -6,
         -6
       ],
       "doomed-blow-veto": [
+        13,
         -4,
-        7,
-        16
+        7
       ],
       "doomed-blow-veto-2": [
+        -9,
         0,
-        -6,
-        -8
+        -6
       ],
       "doomed-capture-reads-the-host": [
+        5,
         3,
-        1,
-        2
-      ],
-      "duel-capital-calls-the-garrisons": [
-        1,
-        3,
-        7
-      ],
-      "duel-capital-keeps-the-guard": [
-        -7,
-        9,
         1
       ],
-      "duel-capital-ring-holds-the-one-blow": [
-        -6,
+      "duel-capital-calls-the-garrisons": [
+        6,
         1,
-        2
-      ],
-      "duel-lead-hands-over-the-lane": [
-        -3,
-        9,
-        -6
-      ],
-      "duel-lead-holds-the-handed-lane": [
-        -1,
-        -2,
-        2
-      ],
-      "duel-lead-keeps-the-offensive": [
-        -2,
-        2,
-        -2
-      ],
-      "duel-peace-takes-the-bargain-wonders": [
-        -9,
-        8,
-        -4
-      ],
-      "duel-scout-charts-the-rival": [
-        6,
-        7,
-        0
-      ],
-      "duel-war-learns-the-castle": [
-        2,
-        8,
-        6
-      ],
-      "duel-war-learns-the-castle-3": [
-        -4,
-        -7,
-        4
-      ],
-      "dvp-leader-is-the-front": [
-        -6,
-        4,
-        -3
-      ],
-      "early-archers": [
-        5,
-        -11,
-        -1
-      ],
-      "early-project-restraint": [
-        2,
-        5,
-        -2
-      ],
-      "early-route-feeds-production": [
-        -1,
-        5,
-        16
-      ],
-      "early-settler-floor": [
-        0,
-        7,
-        0
-      ],
-      "edge-unit-rushes-from-the-capital": [
-        -9,
-        7,
-        5
-      ],
-      "education-follows-the-library": [
-        -6,
-        6,
-        -6
-      ],
-      "elective-war-in-reach": [
-        11,
-        -8,
-        4
-      ],
-      "elective-war-yields-to-a-lane": [
-        5,
-        5,
-        -2
-      ],
-      "elimination-waits-on-the-clock": [
-        -4,
-        3,
-        5
-      ],
-      "elimination-yields-to-a-launch": [
-        -3,
-        -3,
-        -1
-      ],
-      "elimination-yields-to-a-launch-2": [
-        -2,
-        -7,
-        -5
-      ],
-      "embassy-finds-the-capital": [
-        -3,
-        -2,
         3
       ],
-      "embassy-finds-the-capital-2": [
-        4,
-        0,
-        -4
+      "duel-capital-keeps-the-guard": [
+        9,
+        -7,
+        9
       ],
-      "emptied-camp-is-taken": [
-        7,
-        2,
-        4
+      "duel-capital-ring-holds-the-one-blow": [
+        14,
+        -6,
+        1
       ],
-      "encampment-seals-the-pass": [
-        1,
-        3,
+      "duel-lead-hands-over-the-lane": [
+        -5,
+        -3,
+        9
+      ],
+      "duel-lead-holds-the-handed-lane": [
+        -4,
+        -1,
         -2
       ],
-      "endgame-army-takes-the-queue": [
-        -7,
-        14,
-        -12
+      "duel-lead-keeps-the-offensive": [
+        0,
+        -2,
+        2
       ],
-      "engine-faith-price": [
-        15,
-        14,
-        11
+      "duel-peace-takes-the-bargain-wonders": [
+        2,
+        -9,
+        8
       ],
-      "engineering-for-capped-fresh-water": [
-        5,
-        -13,
+      "duel-scout-charts-the-rival": [
+        -1,
+        6,
         7
       ],
-      "enter-the-prophet-race-2": [
-        -1,
-        -9,
+      "duel-war-learns-the-castle": [
+        5,
+        2,
+        8
+      ],
+      "duel-war-learns-the-castle-3": [
+        4,
+        -4,
+        -7
+      ],
+      "dvp-leader-is-the-front": [
+        -7,
+        -6,
+        4
+      ],
+      "early-archers": [
+        2,
+        5,
         -11
+      ],
+      "early-project-restraint": [
+        -4,
+        2,
+        5
+      ],
+      "early-route-feeds-production": [
+        13,
+        -1,
+        5
+      ],
+      "early-settler-floor": [
+        4,
+        0,
+        7
+      ],
+      "edge-unit-rushes-from-the-capital": [
+        -5,
+        -9,
+        7
+      ],
+      "education-follows-the-library": [
+        3,
+        -6,
+        6
+      ],
+      "elective-war-in-reach": [
+        -2,
+        11,
+        -8
+      ],
+      "elective-war-yields-to-a-lane": [
+        -2,
+        5,
+        5
+      ],
+      "elimination-waits-on-the-clock": [
+        -5,
+        -4,
+        3
+      ],
+      "elimination-yields-to-a-launch": [
+        17,
+        -3,
+        -3
+      ],
+      "elimination-yields-to-a-launch-2": [
+        -22,
+        -2,
+        -7
+      ],
+      "embassy-finds-the-capital": [
+        0,
+        -3,
+        -2
+      ],
+      "embassy-finds-the-capital-2": [
+        -3,
+        4,
+        0
+      ],
+      "emptied-camp-is-taken": [
+        -7,
+        7,
+        2
+      ],
+      "encampment-seals-the-pass": [
+        9,
+        1,
+        3
+      ],
+      "endgame-army-takes-the-queue": [
+        -2,
+        -7,
+        14
+      ],
+      "engine-faith-price": [
+        18,
+        15,
+        14
+      ],
+      "engineering-for-capped-fresh-water": [
+        -7,
+        5,
+        -13
+      ],
+      "enter-the-prophet-race-2": [
+        -10,
+        -1,
+        -9
       ],
       "envoy-building-dividends": [
         7,
-        10,
-        12
+        7,
+        10
       ],
       "escort-cap-holds": [
+        4,
         2,
-        -5,
-        9
+        -5
       ],
       "escort-unstick": [
+        10,
         -9,
-        -1,
-        15
+        -1
       ],
       "eureka-chasing-builder-2": [
+        4,
         -8,
-        -6,
         -6
       ],
       "every-pad-holds-its-queue": [
+        -1,
         0,
-        7,
-        12
+        7
       ],
       "every-shooter-at-the-walls": [
+        0,
         7,
-        -8,
-        1
+        -8
       ],
       "exalted-goddess-buys-the-coastal-guard": [
+        -4,
         -13,
-        7,
-        3
+        7
       ],
       "expansion-best-idle-city-2": [
+        7,
         -8,
-        5,
-        -5
-      ],
-      "expansion-hall-district": [
-        -6,
-        1,
-        2
-      ],
-      "expansion-scales-with-difficulty": [
-        0,
-        -7,
-        3
-      ],
-      "expansion-schedule": [
-        -8,
-        0,
-        1
-      ],
-      "faith-bank-raises-the-chapel": [
-        3,
-        6,
         5
       ],
-      "faith-counter-needs-the-edge": [
-        3,
+      "expansion-hall-district": [
+        -17,
+        -6,
+        1
+      ],
+      "expansion-scales-with-difficulty": [
+        -8,
+        0,
+        -7
+      ],
+      "expansion-schedule": [
         6,
-        -1
+        -8,
+        0
+      ],
+      "faith-bank-raises-the-chapel": [
+        0,
+        3,
+        6
+      ],
+      "faith-counter-needs-the-edge": [
+        2,
+        3,
+        6
       ],
       "faith-counter-waits-for-match-point": [
+        -2,
         -6,
-        13,
-        8
+        13
       ],
       "faith-strike-at-a-quiet-parity": [
+        -8,
         10,
-        -5,
-        -11
+        -5
       ],
       "faith-strike-wipes-the-spreaders": [
+        5,
         -6,
-        0,
-        -3
+        0
       ],
       "faith-war-at-match-point": [
+        -5,
         11,
-        -4,
-        -6
+        -4
       ],
       "faith-war-at-match-point-2": [
+        -1,
         -4,
-        3,
         3
       ],
       "faith-war-before-the-flip-2": [
+        4,
         -2,
-        -3,
-        8
+        -3
       ],
       "faith-war-needs-the-edge": [
+        -4,
         7,
-        -1,
-        1
-      ],
-      "faith-war-on-a-small-world": [
-        3,
-        2,
         -1
       ],
-      "falling-city-calls-the-takers": [
-        10,
-        -5,
-        15
-      ],
-      "falling-city-outranks-the-heal": [
-        1,
-        -1,
-        0
-      ],
-      "favor-bought-before-congress": [
-        -5,
-        -14,
+      "faith-war-on-a-small-world": [
+        -3,
+        3,
         2
       ],
+      "falling-city-calls-the-takers": [
+        4,
+        10,
+        -5
+      ],
+      "falling-city-outranks-the-heal": [
+        -8,
+        1,
+        -1
+      ],
+      "favor-bought-before-congress": [
+        -2,
+        -5,
+        -14
+      ],
       "favor-spares-the-surprise-war": [
+        5,
         9,
-        -10,
-        -8
+        -10
       ],
       "find-the-capital": [
+        13,
         4,
-        -3,
         -3
       ],
       "fire-plan": [
-        -6,
-        4,
-        -3
-      ],
-      "first-builder-reserve": [
-        -5,
-        15,
-        -2
-      ],
-      "first-builder-reserve-2": [
-        8,
-        -4,
-        -11
-      ],
-      "first-campus-before-the-settler": [
-        -4,
-        0,
-        -11
-      ],
-      "first-district-first": [
-        -2,
-        -9,
-        6
-      ],
-      "first-granary-reserve": [
-        12,
-        15,
-        16
-      ],
-      "first-launch-keeps-research": [
-        2,
-        -9,
-        5
-      ],
-      "first-luxury-first-2": [
-        9,
-        2,
-        -11
-      ],
-      "first-pad-calls-the-builders": [
-        6,
         7,
+        -6,
         4
       ],
-      "first-pad-in-the-forge": [
-        11,
-        8,
-        6
-      ],
-      "first-ship-closes-the-dark-age": [
-        3,
-        -2,
-        1
-      ],
-      "flipped-capital-finishes": [
-        -5,
-        -5,
-        0
-      ],
-      "fog-yields-to-a-stranded-settler": [
-        -5,
-        -10,
-        6
-      ],
-      "fog-yields-to-a-stranded-settler-2": [
-        7,
-        8,
-        -16
-      ],
-      "food-focus-grows-the-small-city": [
-        9,
-        -6,
-        -7
-      ],
-      "foreign-site-buys-the-open-border": [
-        -4,
+      "first-builder-reserve": [
         -8,
-        10
-      ],
-      "formations-heed-refusals": [
-        2,
-        3,
-        -3
-      ],
-      "fortify-waits-a-turn": [
-        12,
-        3,
-        -6
-      ],
-      "forward-airfield-project": [
-        5,
-        10,
-        7
-      ],
-      "found-against-a-rival-faith": [
-        -18,
-        4,
-        -6
-      ],
-      "founder-converts-its-own-cities": [
-        -4,
-        14,
-        -2
-      ],
-      "founder-defends-its-cities": [
-        1,
-        6,
-        2
-      ],
-      "founder-funds-the-inquisition": [
-        -2,
         -5,
-        -7
+        15
       ],
-      "founder-holds-the-holy-city": [
-        -7,
-        -8,
-        2
-      ],
-      "founder-keeps-two-sources": [
-        -2,
-        3,
-        6
-      ],
-      "founder-spreads-only-its-faith": [
-        14,
-        -1,
-        -3
-      ],
-      "founding-voyage-2": [
-        -12,
-        2,
-        -15
-      ],
-      "founding-voyage-3": [
-        7,
-        2,
-        3
-      ],
-      "founding-waits-out-the-raiders": [
-        -13,
-        -2,
-        -6
-      ],
-      "four-faces-bars-the-surprise": [
-        -2,
-        4,
-        -5
-      ],
-      "free-shot-is-taken": [
-        4,
-        5,
-        8
-      ],
-      "fresh-war-holds-the-home": [
-        15,
-        -4,
-        0
-      ],
-      "friend-gift-grants-borders": [
-        1,
+      "first-builder-reserve-2": [
         0,
-        6
+        8,
+        -4
       ],
-      "friendship-asks-the-neutral": [
+      "first-campus-before-the-settler": [
         -3,
-        1,
-        -9
-      ],
-      "friendship-ends-at-the-race": [
-        -5,
-        -5,
-        6
-      ],
-      "friendship-keeps-the-peace": [
-        2,
-        -5,
-        -9
-      ],
-      "friendship-only-with-the-stronger": [
-        -11,
-        12,
-        -12
-      ],
-      "friendship-spares-the-converter": [
-        -5,
-        -1,
-        3
-      ],
-      "front-weighted-floor": [
-        3,
-        16,
+        -4,
         0
       ],
-      "frontier-walls-before-the-surprise": [
-        -11,
-        12,
-        -2
-      ],
-      "frontier-walls-read-the-massing": [
-        4,
-        8,
-        0
-      ],
-      "fuel-units-wait-for-the-income": [
-        0,
-        10,
-        -15
-      ],
-      "futile-siege-stands-down": [
-        0,
+      "first-district-first": [
         -5,
-        2
-      ],
-      "garrison-under-fire": [
-        15,
         -2,
-        -12
+        -9
       ],
-      "generals-lead-the-army": [
-        3,
-        -1,
-        14
-      ],
-      "gold-buys-the-backlog-builder": [
-        5,
-        10,
-        11
-      ],
-      "gold-buys-the-idle-trader": [
-        18,
-        23,
-        25
-      ],
-      "gold-buys-the-opening-builder": [
-        2,
-        2,
-        0
-      ],
-      "gold-buys-the-production-tile": [
-        44,
-        47,
-        51
-      ],
-      "gold-unit-buys-read-the-host-quote": [
-        2,
-        5,
-        3
-      ],
-      "golden-dedication-serves-the-conquest": [
-        17,
+      "first-granary-reserve": [
+        0,
         12,
         15
       ],
-      "good-land-lifts-the-city-target": [
-        0,
-        -4,
-        -4
+      "first-launch-keeps-research": [
+        6,
+        2,
+        -9
       ],
-      "government-ladder-2": [
-        8,
-        11,
-        22
+      "first-luxury-first-2": [
+        -3,
+        9,
+        2
       ],
-      "government-ladder-3": [
+      "first-pad-calls-the-builders": [
         7,
+        6,
+        7
+      ],
+      "first-pad-in-the-forge": [
+        -8,
+        11,
+        8
+      ],
+      "first-ship-closes-the-dark-age": [
+        0,
+        3,
+        -2
+      ],
+      "flipped-capital-finishes": [
+        -7,
+        -5,
+        -5
+      ],
+      "fog-yields-to-a-stranded-settler": [
+        0,
+        -5,
+        -10
+      ],
+      "fog-yields-to-a-stranded-settler-2": [
+        -7,
+        7,
+        8
+      ],
+      "food-focus-grows-the-small-city": [
+        12,
+        9,
+        -6
+      ],
+      "foreign-site-buys-the-open-border": [
+        -1,
+        -4,
+        -8
+      ],
+      "formations-heed-refusals": [
+        -10,
         2,
         3
       ],
-      "granary-before-the-army-2": [
-        -9,
-        -5,
-        -8
+      "fortify-waits-a-turn": [
+        -4,
+        12,
+        3
       ],
-      "granary-claims-the-bound-queue": [
+      "forward-airfield-project": [
         -8,
-        -16,
-        5
+        5,
+        10
       ],
-      "great-person-housing": [
-        4,
-        24,
-        13
+      "found-against-a-rival-faith": [
+        3,
+        -18,
+        4
       ],
-      "great-works-never-wait": [
-        -7,
-        7,
-        1
+      "founder-converts-its-own-cities": [
+        0,
+        -4,
+        14
       ],
-      "growth-to-settle": [
-        -5,
-        -15,
-        -8
-      ],
-      "gun-queue-follows-the-road": [
-        -9,
+      "founder-defends-its-cities": [
+        6,
         1,
         6
       ],
-      "gun-queues-behind-the-column": [
-        10,
-        -6,
+      "founder-funds-the-inquisition": [
+        -10,
+        -2,
+        -5
+      ],
+      "founder-holds-the-holy-city": [
+        5,
+        -7,
+        -8
+      ],
+      "founder-keeps-two-sources": [
+        -11,
+        -2,
+        3
+      ],
+      "founder-spreads-only-its-faith": [
+        5,
+        14,
+        -1
+      ],
+      "founding-voyage-2": [
+        -7,
+        -12,
+        2
+      ],
+      "founding-voyage-3": [
+        -13,
+        7,
+        2
+      ],
+      "founding-waits-out-the-raiders": [
+        -1,
+        -13,
+        -2
+      ],
+      "four-faces-bars-the-surprise": [
+        8,
+        -2,
+        4
+      ],
+      "free-shot-is-taken": [
+        11,
+        4,
+        5
+      ],
+      "fresh-war-holds-the-home": [
+        18,
+        15,
+        -4
+      ],
+      "friend-gift-grants-borders": [
+        1,
+        1,
+        0
+      ],
+      "friendship-asks-the-neutral": [
+        -1,
+        -3,
         1
       ],
-      "guns-grind-the-walls": [
-        -7,
+      "friendship-ends-at-the-race": [
         -10,
-        11
+        -5,
+        -5
       ],
-      "guns-keep-the-oil": [
-        0,
-        -4,
+      "friendship-keeps-the-peace": [
+        2,
+        2,
+        -5
+      ],
+      "friendship-only-with-the-stronger": [
+        4,
+        -11,
+        12
+      ],
+      "friendship-spares-the-converter": [
+        6,
+        -5,
+        -1
+      ],
+      "front-weighted-floor": [
+        1,
+        3,
+        16
+      ],
+      "frontier-walls-before-the-surprise": [
+        8,
+        -11,
+        12
+      ],
+      "frontier-walls-read-the-massing": [
+        12,
+        4,
         8
       ],
-      "guns-stay-out-of-reach-3": [
-        -9,
-        -6,
+      "fuel-units-wait-for-the-income": [
+        8,
+        0,
+        10
+      ],
+      "futile-siege-stands-down": [
+        -2,
+        0,
+        -5
+      ],
+      "garrison-under-fire": [
+        1,
+        15,
+        -2
+      ],
+      "generals-lead-the-army": [
+        4,
+        3,
         -1
+      ],
+      "gold-buys-the-backlog-builder": [
+        4,
+        5,
+        10
+      ],
+      "gold-buys-the-idle-trader": [
+        13,
+        18,
+        23
+      ],
+      "gold-buys-the-opening-builder": [
+        -2,
+        2,
+        2
+      ],
+      "gold-buys-the-production-tile": [
+        36,
+        44,
+        47
+      ],
+      "gold-unit-buys-read-the-host-quote": [
+        3,
+        2,
+        5
+      ],
+      "golden-dedication-serves-the-conquest": [
+        31,
+        17,
+        12
+      ],
+      "good-land-lifts-the-city-target": [
+        6,
+        0,
+        -4
+      ],
+      "government-ladder-2": [
+        3,
+        8,
+        11
+      ],
+      "government-ladder-3": [
+        6,
+        7,
+        2
+      ],
+      "granary-before-the-army-2": [
+        5,
+        -9,
+        -5
+      ],
+      "granary-claims-the-bound-queue": [
+        -1,
+        -8,
+        -16
+      ],
+      "great-person-housing": [
+        14,
+        4,
+        24
+      ],
+      "great-works-never-wait": [
+        1,
+        -7,
+        7
+      ],
+      "growth-to-settle": [
+        -8,
+        -5,
+        -15
+      ],
+      "gun-queue-follows-the-road": [
+        5,
+        -9,
+        1
+      ],
+      "gun-queues-behind-the-column": [
+        -4,
+        10,
+        -6
+      ],
+      "guns-grind-the-walls": [
+        -8,
+        -7,
+        -10
+      ],
+      "guns-keep-the-oil": [
+        4,
+        0,
+        -4
+      ],
+      "guns-stay-out-of-reach-3": [
+        10,
+        -9,
+        -6
       ],
       "guru-heals-the-corps-2": [
         -3,
-        -11,
-        7
+        -3,
+        -11
       ],
       "guru-walks-to-the-wounded": [
-        5,
         -8,
-        -5
+        5,
+        -8
       ],
       "heritage-tourism-takes-the-held-art": [
+        7,
         3,
-        2,
-        13
+        2
       ],
       "hidden-border-yields-to-our-pressure": [
+        6,
         9,
-        4,
         4
       ],
       "hidden-goal-opens-the-future-tree": [
+        15,
         14,
-        22,
-        10
+        22
       ],
       "hint-runs-the-claims": [
+        -14,
         -17,
-        1,
-        6
+        1
       ],
       "holdable-land-keeps-settling": [
+        9,
         2,
-        11,
-        0
+        11
       ],
       "holdable-land-outwaits-the-queue": [
+        8,
         0,
-        0,
-        2
+        0
       ],
       "hopeless-duel-plays-for-score": [
-        1,
+        -4,
         1,
         1
       ],
       "housing-bound-city-builds-its-granary": [
+        10,
         -6,
-        -5,
-        -7
+        -5
       ],
       "housing-cap-builds-the-aqueduct": [
+        -15,
         -8,
-        -4,
-        2
-      ],
-      "idle-army-takes-the-open-city": [
-        -8,
-        -3,
-        -5
-      ],
-      "idle-faith-patronage": [
-        -4,
-        0,
-        8
-      ],
-      "idle-sea-scout-within-reach": [
-        -7,
-        10,
-        3
-      ],
-      "immortal-skips-the-prophet-race": [
-        10,
-        5,
-        7
-      ],
-      "improvement-upgrades-count": [
-        -7,
-        2,
         -4
       ],
+      "idle-army-takes-the-open-city": [
+        -5,
+        -8,
+        -3
+      ],
+      "idle-faith-patronage": [
+        8,
+        -4,
+        0
+      ],
+      "idle-sea-scout-within-reach": [
+        6,
+        -7,
+        10
+      ],
+      "immortal-skips-the-prophet-race": [
+        -5,
+        10,
+        5
+      ],
+      "improvement-upgrades-count": [
+        -1,
+        -7,
+        2
+      ],
       "industrial-hub": [
+        -15,
         4,
-        1,
-        22
+        1
       ],
       "industrial-zone-claims-the-factory": [
+        6,
         2,
-        -1,
-        -6
+        -1
       ],
       "industrial-zone-claims-the-producer-queue": [
+        -1,
         12,
-        -4,
-        -5
+        -4
       ],
       "industrial-zone-in-the-producers": [
         -3,
-        5,
-        10
-      ],
-      "industry-before-the-army": [
-        2,
-        -6,
+        -3,
         5
       ],
-      "industry-before-the-army-3": [
-        -10,
-        3,
+      "industry-before-the-army": [
+        11,
+        2,
         -6
       ],
+      "industry-before-the-army-3": [
+        -8,
+        -10,
+        3
+      ],
       "industry-in-the-district-list": [
+        5,
         8,
-        0,
-        2
+        0
       ],
       "inquisition-answers-a-rival-majority": [
+        8,
         0,
-        -1,
-        1
+        -1
       ],
       "inquisition-defends-the-diplomat": [
+        6,
         10,
-        -4,
-        2
+        -4
       ],
       "invest-keeps-its-cavalry": [
+        2,
         -3,
-        -10,
-        7
+        -10
       ],
       "korea-mines-beside-the-seowon": [
+        -1,
         7,
-        0,
         0
       ],
       "kristina-builds-the-bibliotheque": [
+        7,
         8,
-        8,
-        -1
+        8
       ],
       "kristina-fills-to-theme": [
+        5,
         3,
-        8,
-        3
+        8
       ],
       "land-army-asks-the-host-price": [
-        10,
-        5,
-        -17
-      ],
-      "lane-delegates-production-2": [
-        84,
-        73,
-        57
-      ],
-      "lane-great-people": [
-        0,
-        -1,
-        11
-      ],
-      "lane-release-when-hopeless": [
-        -8,
-        1,
-        -6
-      ],
-      "lane-space-race": [
-        -11,
-        8,
-        -4
-      ],
-      "lane-takes-the-weak-neighbour": [
-        -22,
-        -17,
-        -23
-      ],
-      "lane-votes-its-favor": [
-        1,
-        -1,
-        3
-      ],
-      "last-capital-war-kept": [
         -7,
-        2,
-        0
-      ],
-      "last-charge-joins-the-army": [
-        -9,
-        8,
-        2
-      ],
-      "launch-pad-holds-its-queue": [
-        3,
-        -12,
+        10,
         5
       ],
-      "launch-pad-keeps-its-rung": [
-        -6,
-        -3,
+      "lane-delegates-production-2": [
+        61,
+        84,
+        73
+      ],
+      "lane-great-people": [
+        1,
+        0,
         -1
       ],
-      "launched-racer-yields-the-capital": [
-        14,
-        7,
-        -8
+      "lane-release-when-hopeless": [
+        6,
+        -8,
+        1
       ],
-      "launcher-war-fights-the-faster-racer": [
+      "lane-space-race": [
+        1,
+        -11,
+        8
+      ],
+      "lane-takes-the-weak-neighbour": [
+        -15,
+        -22,
+        -17
+      ],
+      "lane-votes-its-favor": [
         3,
-        5,
-        4
+        1,
+        -1
       ],
-      "launcher-war-ignores-the-edge": [
-        -1,
-        -5,
-        0
+      "last-capital-war-kept": [
+        0,
+        -7,
+        2
       ],
-      "launcher-war-serves-every-lane": [
-        16,
-        -3,
+      "last-charge-joins-the-army": [
+        -12,
+        -9,
+        8
+      ],
+      "launch-pad-holds-its-queue": [
+        7,
+        3,
+        -12
+      ],
+      "launch-pad-keeps-its-rung": [
+        -9,
+        -6,
+        -3
+      ],
+      "launched-racer-yields-the-capital": [
+        -11,
+        14,
         7
       ],
+      "launcher-war-fights-the-faster-racer": [
+        -12,
+        3,
+        5
+      ],
+      "launcher-war-ignores-the-edge": [
+        0,
+        -1,
+        -5
+      ],
+      "launcher-war-serves-every-lane": [
+        3,
+        16,
+        -3
+      ],
       "liberation-funds-the-congress": [
+        -2,
         5,
-        2,
-        -2
+        2
       ],
       "losing-war-skips-expansion": [
+        -2,
         -6,
-        5,
-        -4
+        5
       ],
       "luxury-asks-pay-in-strategics": [
+        12,
         4,
-        16,
-        15
+        16
       ],
       "luxury-asks-pay-in-strategics-2": [
+        -3,
         -8,
-        -7,
         -7
       ],
       "luxury-asks-twice-a-week": [
+        -6,
         2,
-        -10,
-        -7
+        -10
       ],
       "luxury-buy-asks": [
+        -8,
         4,
-        -5,
-        -13
+        -5
       ],
       "luxury-swap-asks": [
+        -6,
         -11,
-        -8,
-        10
+        -8
       ],
       "luxury-swap-asks-2": [
+        0,
         7,
-        10,
-        -3
+        10
       ],
       "magnus-follows-settlers": [
+        -3,
         -8,
-        8,
-        0
+        8
       ],
       "maintenance-aware-deck": [
+        0,
         -1,
-        12,
-        -12
-      ],
-      "march-uses-its-moves": [
-        6,
-        3,
         12
       ],
+      "march-uses-its-moves": [
+        15,
+        6,
+        3
+      ],
       "match-point-interception-ignores-power": [
+        -3,
         2,
-        -8,
-        1
+        -8
       ],
       "medina-quarter-houses-the-districts": [
+        -3,
         -2,
-        -10,
-        -5
+        -10
       ],
       "medina-spares-the-lane-multipliers": [
         0,
-        12,
+        0,
         12
       ],
       "medina-yields-to-the-amenities": [
+        -5,
         -2,
-        8,
-        -8
+        8
       ],
       "merchant-confederation-earns-its-slot": [
-        3,
-        2,
-        1
-      ],
-      "merchant-confederation-earns-its-slot-2": [
-        8,
-        -12,
-        1
-      ],
-      "military-alliance-shield-2": [
-        11,
-        17,
-        6
-      ],
-      "missionary-evades-raiders": [
-        1,
-        13,
-        11
-      ],
-      "missionary-last-charge-explores": [
-        8,
-        -11,
-        -8
-      ],
-      "mobilization-hears-the-declaration": [
-        -3,
+        -4,
         3,
         2
+      ],
+      "merchant-confederation-earns-its-slot-2": [
+        4,
+        8,
+        -12
+      ],
+      "military-alliance-shield-2": [
+        0,
+        11,
+        17
+      ],
+      "missionary-evades-raiders": [
+        -2,
+        1,
+        13
+      ],
+      "missionary-last-charge-explores": [
+        11,
+        8,
+        -11
+      ],
+      "mobilization-hears-the-declaration": [
+        1,
+        -3,
+        3
       ],
       "modernize-before-spending": [
         -1,
-        -7,
-        0
+        -1,
+        -7
       ],
       "monument-first": [
+        -21,
         -35,
-        -29,
-        -22
+        -29
       ],
       "napoleon-a-well-organised-system": [
-        4,
         8,
-        -4
-      ],
-      "napoleon-arms-support-each-other": [
-        8,
-        -9,
-        -8
-      ],
-      "napoleon-camps-away-from-the-enemy": [
-        20,
-        -11,
-        -7
-      ],
-      "napoleon-camps-protect-each-other": [
-        -15,
-        2,
-        -1
-      ],
-      "napoleon-carries-the-entrenching-tool": [
-        -6,
-        6,
-        -5
-      ],
-      "napoleon-checks-the-report": [
-        -3,
-        -2,
-        -6
-      ],
-      "napoleon-collects-when-surrounded": [
-        -8,
-        0,
-        -3
-      ],
-      "napoleon-cool-head": [
-        -4,
-        6,
-        13
-      ],
-      "napoleon-determined-courage": [
-        -7,
-        -4,
-        -2
-      ],
-      "napoleon-establishments-before-the-army": [
-        3,
-        17,
-        14
-      ],
-      "napoleon-flank-premortem": [
-        -7,
-        -3,
-        -7
-      ],
-      "napoleon-fortresses-spare-the-army": [
-        9,
-        7,
-        -18
-      ],
-      "napoleon-frontier-rests-on-nature": [
-        -3,
-        0,
-        5
-      ],
-      "napoleon-inferior-avoids-the-battle": [
-        -1,
-        -3,
-        -6
-      ],
-      "napoleon-keeps-one-line": [
         4,
-        1,
-        -4
-      ],
-      "napoleon-keeps-pushing": [
-        9,
-        7,
-        -5
-      ],
-      "napoleon-leaves-no-intervals": [
-        1,
-        -9,
-        -1
-      ],
-      "napoleon-makes-no-flank-march": [
-        -14,
-        -1,
-        -14
-      ],
-      "napoleon-marches-to-meet-it": [
-        3,
-        -7,
-        3
-      ],
-      "napoleon-masses-before-the-walls": [
-        6,
-        1,
         8
       ],
-      "napoleon-objects-to-the-lost-blow": [
-        6,
-        4,
-        -3
-      ],
-      "napoleon-one-chief": [
-        6,
-        7,
-        1
-      ],
-      "napoleon-rallies-in-the-rear": [
-        -2,
-        -5,
-        11
-      ],
-      "napoleon-refuses-prepared-ground": [
-        -1,
-        6,
-        1
-      ],
-      "napoleon-reserves-every-chance": [
+      "napoleon-arms-support-each-other": [
+        0,
         8,
-        -5,
-        11
+        -9
       ],
-      "napoleon-sallies-from-the-lines": [
+      "napoleon-camps-away-from-the-enemy": [
+        1,
+        20,
+        -11
+      ],
+      "napoleon-camps-protect-each-other": [
+        -2,
+        -15,
+        2
+      ],
+      "napoleon-carries-the-entrenching-tool": [
+        -8,
+        -6,
+        6
+      ],
+      "napoleon-checks-the-report": [
+        4,
+        -3,
+        -2
+      ],
+      "napoleon-collects-when-surrounded": [
+        8,
+        -8,
+        0
+      ],
+      "napoleon-cool-head": [
+        -2,
         -4,
-        3,
+        6
+      ],
+      "napoleon-determined-courage": [
+        2,
+        -7,
         -4
       ],
-      "napoleon-studies-the-great-captains": [
-        6,
-        -5,
+      "napoleon-establishments-before-the-army": [
+        -7,
+        3,
+        17
+      ],
+      "napoleon-flank-premortem": [
+        -3,
+        -7,
         -3
       ],
-      "napoleon-sustains-the-offensive": [
+      "napoleon-fortresses-spare-the-army": [
+        -11,
+        9,
+        7
+      ],
+      "napoleon-frontier-rests-on-nature": [
+        -2,
+        -3,
+        0
+      ],
+      "napoleon-inferior-avoids-the-battle": [
+        4,
+        -1,
+        -3
+      ],
+      "napoleon-keeps-one-line": [
+        6,
+        4,
+        1
+      ],
+      "napoleon-keeps-pushing": [
+        -2,
+        9,
+        7
+      ],
+      "napoleon-leaves-no-intervals": [
+        14,
+        1,
+        -9
+      ],
+      "napoleon-makes-no-flank-march": [
+        -18,
+        -14,
+        -1
+      ],
+      "napoleon-marches-to-meet-it": [
+        -1,
+        3,
+        -7
+      ],
+      "napoleon-masses-before-the-walls": [
+        -8,
+        6,
+        1
+      ],
+      "napoleon-objects-to-the-lost-blow": [
+        7,
+        6,
+        4
+      ],
+      "napoleon-one-chief": [
+        2,
+        6,
+        7
+      ],
+      "napoleon-rallies-in-the-rear": [
         0,
+        -2,
+        -5
+      ],
+      "napoleon-refuses-prepared-ground": [
+        3,
+        -1,
+        6
+      ],
+      "napoleon-reserves-every-chance": [
+        5,
+        8,
+        -5
+      ],
+      "napoleon-sallies-from-the-lines": [
+        -1,
         -4,
         3
       ],
-      "napoleon-turns-to-the-attack-with-care": [
-        18,
-        6,
-        11
-      ],
-      "napoleon-war-needs-its-objective": [
-        6,
-        7,
-        -2
-      ],
-      "native-emergency-purchase-2": [
+      "napoleon-studies-the-great-captains": [
         1,
-        -1,
+        6,
         -5
       ],
-      "naval-crossing-keeps-going": [
-        -12,
-        2,
-        5
-      ],
-      "naval-recon": [
-        0,
+      "napoleon-sustains-the-offensive": [
         12,
-        -2
+        0,
+        -4
       ],
-      "naval-recon-2": [
+      "napoleon-turns-to-the-attack-with-care": [
+        9,
+        18,
+        6
+      ],
+      "napoleon-war-needs-its-objective": [
         5,
-        11,
-        -2
+        6,
+        7
       ],
-      "naval-recon-3": [
+      "native-emergency-purchase-2": [
         -2,
-        -1,
-        9
-      ],
-      "naval-threat-triage": [
-        11,
-        -3,
+        1,
         -1
       ],
-      "near-done-work-finishes": [
-        8,
-        9,
-        -7
+      "naval-crossing-keeps-going": [
+        3,
+        -12,
+        2
       ],
-      "near-rival-deterrence": [
+      "naval-recon": [
         2,
-        -11,
-        -9
-      ],
-      "near-rival-deterrence-opens-early": [
-        -1,
-        6,
-        11
-      ],
-      "nearly-built-keeps-its-queue": [
-        9,
         0,
         12
       ],
-      "never-an-empty-queue-2": [
-        -7,
-        -6,
+      "naval-recon-2": [
+        -1,
+        5,
+        11
+      ],
+      "naval-recon-3": [
+        9,
+        -2,
         -1
       ],
+      "naval-threat-triage": [
+        2,
+        11,
+        -3
+      ],
+      "near-done-work-finishes": [
+        -3,
+        8,
+        9
+      ],
+      "near-rival-deterrence": [
+        6,
+        2,
+        -11
+      ],
+      "near-rival-deterrence-opens-early": [
+        5,
+        -1,
+        6
+      ],
+      "nearly-built-keeps-its-queue": [
+        -7,
+        9,
+        0
+      ],
+      "never-an-empty-queue-2": [
+        8,
+        -7,
+        -6
+      ],
       "no-city-limit": [
+        -23,
         -15,
-        -32,
         -32
       ],
       "nuclear-goal-needs-a-launcher": [
+        -1,
         9,
-        6,
-        8
+        6
       ],
       "nusantara-settles-the-shore": [
+        3,
         -5,
-        -3,
-        1
+        -3
       ],
       "objective-board": [
+        -11,
         -7,
-        -4,
-        -9
+        -4
       ],
       "one-launch-pad": [
         9,
-        4,
-        -1
+        9,
+        4
       ],
       "one-upgrade-lifts-every-city": [
+        2,
         4,
-        0,
-        -2
+        0
       ],
       "open-city-is-the-objective": [
+        4,
         9,
-        -20,
-        -6
+        -20
       ],
       "opening-defense-preempts-once": [
-        6,
         -7,
-        6
-      ],
-      "opening-defense-spares-the-holy-site": [
-        3,
-        -12,
-        3
-      ],
-      "opening-escort-stays-with-the-settler": [
-        8,
-        0,
-        -8
-      ],
-      "opening-ranged-support": [
-        -5,
-        -5,
-        -12
-      ],
-      "opening-warrior-recon-2": [
-        -10,
-        -4,
-        18
-      ],
-      "opportunistic-war": [
-        -3,
-        2,
+        6,
         -7
       ],
-      "opportunistic-war-2": [
-        -7,
-        0,
-        8
-      ],
-      "outclassed-siege-stands-down": [
-        -3,
-        -5,
-        2
-      ],
-      "outgrown-hold-lets-the-first-campus-through": [
-        -10,
-        -6,
-        3
-      ],
-      "outgunned-seat-opens-armed": [
+      "opening-defense-spares-the-holy-site": [
+        5,
         3,
-        -7,
-        -9
+        -12
       ],
-      "outmatched-war-prices-the-army": [
-        -7,
-        4,
-        1
-      ],
-      "overdue-clock-counts-the-held-turns": [
-        -9,
+      "opening-escort-stays-with-the-settler": [
         7,
-        6
+        8,
+        0
       ],
-      "overdue-settler-founds-what-it-reaches": [
-        5,
-        5,
+      "opening-ranged-support": [
+        -2,
+        -5,
+        -5
+      ],
+      "opening-warrior-recon-2": [
+        -3,
+        -10,
         -4
       ],
+      "opportunistic-war": [
+        -4,
+        -3,
+        2
+      ],
+      "opportunistic-war-2": [
+        -5,
+        -7,
+        0
+      ],
+      "outclassed-siege-stands-down": [
+        0,
+        -3,
+        -5
+      ],
+      "outgrown-hold-lets-the-first-campus-through": [
+        1,
+        -10,
+        -6
+      ],
+      "outgunned-seat-opens-armed": [
+        -7,
+        3,
+        -7
+      ],
+      "outmatched-war-prices-the-army": [
+        -16,
+        -7,
+        4
+      ],
+      "overdue-clock-counts-the-held-turns": [
+        12,
+        -9,
+        7
+      ],
+      "overdue-settler-founds-what-it-reaches": [
+        -7,
+        5,
+        5
+      ],
       "overwhelming-power-declares": [
+        8,
         4,
-        7,
-        -2
+        7
       ],
       "own-column-is-not-a-refusal": [
+        5,
         15,
-        8,
         8
       ],
       "own-price-answers-the-deal": [
         -8,
-        2,
-        11
+        -8,
+        2
       ],
       "own-price-proposes-the-deal": [
+        17,
         10,
-        8,
-        -2
+        8
       ],
       "palace-makes-room-for-the-music": [
+        4,
         -2,
-        1,
-        -4
+        1
       ],
       "pantheon-board": [
+        -2,
         7,
-        2,
-        -6
+        2
       ],
       "parity-reads-the-front": [
+        -2,
         10,
-        -5,
-        0
+        -5
       ],
       "parity-upgrades-before-it-buys-2": [
+        7,
         2,
-        4,
-        5
+        4
       ],
       "pass-picket-2": [
+        -6,
         -3,
-        -2,
-        7
+        -2
       ],
       "passage-waits-past-the-opening": [
-        3,
-        3,
-        -1
-      ],
-      "paused-district-finishes": [
-        4,
-        1,
-        2
-      ],
-      "peace-asks-a-city": [
-        10,
-        1,
-        11
-      ],
-      "peace-waits-for-the-host-minimum": [
-        -9,
-        7,
-        -2
-      ],
-      "peacetime-classical-republic": [
-        4,
-        1,
-        2
-      ],
-      "person-units-threaten-civilians": [
-        2,
-        16,
-        7
-      ],
-      "phantom-capture-keeps-the-siege": [
-        -5,
-        -6,
-        7
-      ],
-      "pillaged-districts-repair-first": [
-        22,
-        18,
-        19
-      ],
-      "pingala-earns-the-launch": [
-        -4,
-        -3,
-        -14
-      ],
-      "pingala-follows-research": [
-        0,
-        -7,
-        -1
-      ],
-      "pingala-runway-reads-the-rate": [
-        1,
         -1,
-        10
-      ],
-      "plant-reads-the-grid": [
-        5,
-        -6,
-        -9
-      ],
-      "plaza-serves-the-scientist-3": [
-        29,
         3,
-        25
-      ],
-      "plaza-waits-for-the-backlog-builder": [
-        1,
-        -3,
         3
       ],
-      "policy-deck-hysteresis": [
+      "paused-district-finishes": [
         -6,
-        -11,
-        -14
+        4,
+        1
       ],
-      "policy-deck-hysteresis-2": [
-        0,
-        20,
-        2
+      "peace-asks-a-city": [
+        8,
+        10,
+        1
       ],
-      "policy-swap-keeps-the-army-paid": [
+      "peace-waits-for-the-host-minimum": [
+        -16,
+        -9,
+        7
+      ],
+      "peacetime-classical-republic": [
+        8,
+        4,
+        1
+      ],
+      "person-units-threaten-civilians": [
+        1,
         2,
-        -2,
+        16
+      ],
+      "phantom-capture-keeps-the-siege": [
+        5,
+        -5,
+        -6
+      ],
+      "pillaged-districts-repair-first": [
+        12,
+        22,
+        18
+      ],
+      "pingala-earns-the-launch": [
+        11,
+        -4,
         -3
       ],
+      "pingala-follows-research": [
+        -3,
+        0,
+        -7
+      ],
+      "pingala-runway-reads-the-rate": [
+        -2,
+        1,
+        -1
+      ],
+      "plant-reads-the-grid": [
+        2,
+        5,
+        -6
+      ],
+      "plaza-serves-the-scientist-3": [
+        10,
+        29,
+        3
+      ],
+      "plaza-waits-for-the-backlog-builder": [
+        -3,
+        1,
+        -3
+      ],
+      "policy-deck-hysteresis": [
+        10,
+        -6,
+        -11
+      ],
+      "policy-deck-hysteresis-2": [
+        -8,
+        0,
+        20
+      ],
+      "policy-swap-keeps-the-army-paid": [
+        4,
+        2,
+        -2
+      ],
       "power-the-laboratory-2": [
+        -4,
         -9,
-        -16,
-        19
+        -16
       ],
       "praetorium-holds-until-loyal": [
+        -5,
         -6,
-        -11,
-        -8
+        -11
       ],
       "pressed-site-sends-the-governor": [
+        2,
         -12,
-        11,
-        -2
+        11
       ],
       "prey-reads-a-steady-power": [
         7,
-        -6,
-        16
+        7,
+        -6
       ],
       "prey-war-is-kept": [
+        3,
         -7,
-        4,
-        -2
+        4
       ],
       "price-the-suzerainty": [
+        0,
         6,
-        -4,
-        -5
+        -4
       ],
       "prod-tiles-call-the-builders": [
+        14,
         -4,
-        -7,
-        2
+        -7
       ],
       "production-first": [
-        69,
         64,
-        71
+        69,
+        64
       ],
       "promote-when-wounded": [
+        -5,
         -7,
-        1,
-        -8
+        1
       ],
       "prophet-builds-its-site": [
+        -2,
         16,
-        -9,
-        9
+        -9
       ],
       "prophet-race-earns-its-points": [
         -2,
-        -23,
-        -3
+        -2,
+        -23
       ],
       "prophet-race-holds-the-queue": [
+        -14,
         7,
-        13,
-        -5
+        13
       ],
       "prophet-race-takes-a-district-slot": [
+        -9,
         -10,
-        4,
-        -3
+        4
       ],
       "prophet-race-takes-divine-spark": [
+        -8,
         -1,
-        1,
-        -11
+        1
       ],
       "purchases-and-founds-go-once-a-turn": [
+        0,
         6,
-        -14,
-        3
+        -14
       ],
       "quest-camp-errand": [
+        -10,
         -9,
-        2,
-        3
+        2
       ],
       "quest-production": [
+        5,
         -5,
-        1,
-        -12
+        1
       ],
       "quest-trade-route": [
+        -6,
         3,
-        -1,
         -1
       ],
       "racer-blocker-declares": [
+        6,
         0,
-        2,
-        -1
+        2
       ],
       "racer-chart-buys-the-passage": [
-        3,
-        8,
-        -9
-      ],
-      "racer-keeps-the-spies": [
-        9,
-        -1,
-        -9
-      ],
-      "racer-seat-claims-the-competition": [
-        -3,
-        -2,
-        7
-      ],
-      "racer-seat-statue-civic-first": [
-        -12,
-        7,
-        3
-      ],
-      "racer-spies-search-for-the-pad": [
         -4,
-        2,
-        3
-      ],
-      "raid-pillage-prizes": [
-        -4,
-        -2,
-        -3
-      ],
-      "raided-city-builds-its-walls": [
-        -3,
-        0,
-        -9
-      ],
-      "raiders-holding-a-settler-are-hunted": [
-        -2,
-        -6,
-        0
-      ],
-      "raids-cut-tourism": [
-        -1,
-        -5,
-        -6
-      ],
-      "ranged-before-melee": [
-        -10,
-        -2,
-        -4
-      ],
-      "ranged-hp-reserve": [
-        -2,
-        4,
-        -7
-      ],
-      "rapid-city-expansion-2": [
-        30,
-        27,
-        28
-      ],
-      "raze-a-doomed-capture": [
         3,
-        -10,
-        2
-      ],
-      "recon-replacement": [
-        9,
-        10,
-        1
-      ],
-      "recorded-tactical-step": [
-        9,
-        -1,
-        0
-      ],
-      "recovery-holds-the-muster": [
-        9,
-        2,
         8
       ],
-      "recovery-keeps-a-winning-war": [
-        -10,
-        -6,
-        -6
-      ],
-      "recovery-needs-the-deficit": [
-        13,
-        6,
-        12
-      ],
-      "recovery-peace-waits": [
-        2,
-        4,
-        4
-      ],
-      "recovery-reads-the-war": [
+      "racer-keeps-the-spies": [
         1,
-        6,
-        -5
-      ],
-      "refused-friendship-waits": [
-        -3,
-        -2,
-        -4
-      ],
-      "relief-column-marches": [
-        7,
-        6,
-        0
-      ],
-      "relief-targets-the-siege": [
-        -2,
-        -1,
+        9,
         -1
       ],
-      "religion-finishes-majorities": [
-        -1,
-        3,
-        2
-      ],
-      "religion-founder-heads-for-the-ocean": [
-        -4,
-        10,
-        3
-      ],
-      "religion-lane-hands-over": [
-        2,
-        5,
-        3
-      ],
-      "religion-lane-spreads-from-founding": [
-        19,
-        5,
-        14
-      ],
-      "religion-race-is-closed": [
-        4,
-        1,
-        -7
-      ],
-      "religion-seat-builds-holy-sites": [
-        23,
-        16,
-        22
-      ],
-      "religion-seat-builds-the-worship-house": [
-        4,
-        -14,
-        2
-      ],
-      "religion-seat-charts-the-rivals": [
-        -12,
-        0,
-        -5
-      ],
-      "religion-seat-claims-the-mahabodhi": [
-        16,
-        -5,
-        3
-      ],
-      "religion-seat-counts-the-pressure": [
-        10,
-        -4,
-        -11
-      ],
-      "religion-seat-defends-its-faith": [
-        2,
-        -1,
-        3
-      ],
-      "religion-seat-earns-its-prophet": [
-        0,
-        -5,
-        0
-      ],
-      "religion-seat-enhances-before-the-inquisition": [
-        3,
-        -6,
-        0
-      ],
-      "religion-seat-fields-apostles": [
-        -3,
-        10,
-        6
-      ],
-      "religion-seat-first-shrine": [
-        5,
-        9,
-        -3
-      ],
-      "religion-seat-founds-first": [
-        -4,
-        1,
-        5
-      ],
-      "religion-seat-guards-the-race": [
-        2,
-        -12,
-        -2
-      ],
-      "religion-seat-keeps-the-guard": [
-        5,
-        -15,
-        -2
-      ],
-      "religion-seat-presses-the-campaign": [
-        -10,
-        3,
-        -5
-      ],
-      "religion-seat-second-city-first": [
-        -3,
+      "racer-seat-claims-the-competition": [
         7,
-        5
+        -3,
+        -2
       ],
-      "religion-seat-seeks-the-unseen-rival": [
-        3,
-        -5,
+      "racer-seat-statue-civic-first": [
+        -2,
+        -12,
         7
       ],
-      "religion-seat-slots-the-orders": [
-        -15,
-        3,
-        2
-      ],
-      "religion-seat-spends-the-bank": [
-        40,
-        26,
-        31
-      ],
-      "religion-seat-takes-the-debater": [
-        1,
-        2,
-        6
-      ],
-      "religion-seat-takes-the-faith-beliefs": [
-        0,
-        13,
-        -1
-      ],
-      "religion-seat-third-city-first": [
-        4,
-        -12,
-        -17
-      ],
-      "religion-sues-peace": [
+      "racer-spies-search-for-the-pad": [
         -6,
-        0,
-        -8
-      ],
-      "religious-defence-scales": [
-        1,
-        5,
-        -2
-      ],
-      "religious-match-point-defence": [
-        12,
-        2,
-        1
-      ],
-      "religious-seat-dedicates-to-the-evangelists": [
-        -9,
-        7,
-        0
-      ],
-      "religious-veto-defence": [
-        -7,
-        3,
+        -4,
         2
       ],
-      "religious-veto-defence-2": [
-        9,
-        6,
-        16
-      ],
-      "republican-legacy-claims-its-seat": [
-        5,
+      "racer-spies-steal-while-they-wait": [
+        8,
         null,
         null
       ],
-      "research-alliance-first": [
-        9,
-        -1,
-        8
-      ],
-      "retainers-garrison-the-short-cities": [
-        -2,
-        -6,
-        7
-      ],
-      "retainers-leads-an-amenity-crisis": [
-        -6,
-        3,
-        3
-      ],
-      "retainers-prices-the-coming-garrisons": [
-        1,
-        2,
-        13
-      ],
-      "revealed-launch-tech-takes-the-slot": [
-        -7,
-        -2,
-        14
-      ],
-      "royal-society-feeds-the-launch": [
-        11,
+      "raid-pillage-prizes": [
+        -12,
         -4,
-        -1
-      ],
-      "runaway-expander-counter": [
-        1,
-        1,
-        -9
-      ],
-      "russia-settles-the-tundra": [
-        -10,
-        -10,
-        3
-      ],
-      "safe-capital-yields-the-falling-city": [
-        -1,
-        -5,
-        2
-      ],
-      "safest-stand": [
-        -2,
-        -7,
-        -8
-      ],
-      "sanctuary-yields-a-held-queue": [
-        12,
-        -1,
-        -8
-      ],
-      "satellite-holds-the-pad": [
-        -1,
-        4,
-        5
-      ],
-      "saved-envoys-work-the-takeover": [
-        -6,
-        -9,
         -2
       ],
-      "saved-work-is-seen": [
+      "raided-city-builds-its-walls": [
+        -3,
+        -3,
+        0
+      ],
+      "raiders-holding-a-settler-are-hunted": [
+        3,
+        -2,
+        -6
+      ],
+      "raids-cut-tourism": [
+        -1,
+        -1,
+        -5
+      ],
+      "ranged-before-melee": [
+        -9,
+        -10,
+        -2
+      ],
+      "ranged-hp-reserve": [
+        -4,
+        -2,
+        4
+      ],
+      "rapid-city-expansion-2": [
+        27,
+        30,
+        27
+      ],
+      "raze-a-doomed-capture": [
+        -1,
+        3,
+        -10
+      ],
+      "recon-replacement": [
         5,
+        9,
+        10
+      ],
+      "recorded-tactical-step": [
+        -3,
+        9,
+        -1
+      ],
+      "recovery-holds-the-muster": [
+        -1,
+        9,
+        2
+      ],
+      "recovery-keeps-a-winning-war": [
+        -11,
+        -10,
+        -6
+      ],
+      "recovery-needs-the-deficit": [
+        3,
+        13,
+        6
+      ],
+      "recovery-peace-waits": [
+        4,
+        2,
+        4
+      ],
+      "recovery-reads-the-war": [
+        -1,
+        1,
+        6
+      ],
+      "refused-friendship-waits": [
+        0,
+        -3,
+        -2
+      ],
+      "relief-column-marches": [
+        -2,
+        7,
+        6
+      ],
+      "relief-targets-the-siege": [
+        -15,
+        -2,
+        -1
+      ],
+      "religion-finishes-majorities": [
+        -3,
+        -1,
+        3
+      ],
+      "religion-founder-heads-for-the-ocean": [
+        0,
+        -4,
+        10
+      ],
+      "religion-lane-hands-over": [
+        -7,
+        2,
+        5
+      ],
+      "religion-lane-spreads-from-founding": [
+        -4,
+        19,
+        5
+      ],
+      "religion-race-is-closed": [
+        -5,
+        4,
+        1
+      ],
+      "religion-seat-builds-holy-sites": [
+        18,
+        23,
+        16
+      ],
+      "religion-seat-builds-the-worship-house": [
+        10,
+        4,
+        -14
+      ],
+      "religion-seat-charts-the-rivals": [
+        -8,
+        -12,
+        0
+      ],
+      "religion-seat-claims-the-mahabodhi": [
+        -16,
+        16,
+        -5
+      ],
+      "religion-seat-counts-the-pressure": [
+        5,
+        10,
+        -4
+      ],
+      "religion-seat-defends-its-faith": [
+        12,
+        2,
+        -1
+      ],
+      "religion-seat-earns-its-prophet": [
+        -11,
+        0,
+        -5
+      ],
+      "religion-seat-enhances-before-the-inquisition": [
+        -4,
+        3,
+        -6
+      ],
+      "religion-seat-fields-apostles": [
+        2,
+        -3,
+        10
+      ],
+      "religion-seat-first-shrine": [
+        -3,
+        5,
+        9
+      ],
+      "religion-seat-founds-first": [
+        -3,
+        -4,
+        1
+      ],
+      "religion-seat-guards-the-race": [
+        0,
+        2,
+        -12
+      ],
+      "religion-seat-keeps-the-guard": [
+        3,
         5,
         -15
       ],
-      "science-building-first": [
-        -7,
-        -8,
+      "religion-seat-presses-the-campaign": [
+        13,
+        -10,
+        3
+      ],
+      "religion-seat-second-city-first": [
+        0,
+        -3,
+        7
+      ],
+      "religion-seat-seeks-the-unseen-rival": [
+        -1,
+        3,
+        -5
+      ],
+      "religion-seat-slots-the-orders": [
+        0,
+        -15,
+        3
+      ],
+      "religion-seat-spends-the-bank": [
+        26,
+        40,
+        26
+      ],
+      "religion-seat-takes-the-debater": [
+        -13,
+        1,
         2
       ],
-      "science-campus-and-library-pass-the-claims": [
-        -4,
-        -18,
-        -10
+      "religion-seat-takes-the-faith-beliefs": [
+        -5,
+        0,
+        13
       ],
-      "science-campus-before-repeat-settler": [
-        -3,
-        1,
-        -11
-      ],
-      "science-chain-alarm": [
+      "religion-seat-third-city-first": [
         3,
-        13,
-        1
-      ],
-      "science-chain-crosses-window": [
         4,
-        7,
-        -9
+        -12
       ],
-      "science-denial-every-pad": [
+      "religion-sues-peace": [
+        5,
         -6,
-        -1,
         0
       ],
-      "science-denial-spy-reads-the-leader": [
+      "religious-defence-scales": [
+        0,
+        1,
+        5
+      ],
+      "religious-match-point-defence": [
+        -1,
+        12,
+        2
+      ],
+      "religious-seat-dedicates-to-the-evangelists": [
+        9,
+        -9,
+        7
+      ],
+      "religious-veto-defence": [
         11,
+        -7,
+        3
+      ],
+      "religious-veto-defence-2": [
+        -1,
+        9,
+        6
+      ],
+      "republican-legacy-claims-its-seat": [
+        -1,
+        5,
+        null
+      ],
+      "research-alliance-first": [
+        -2,
+        9,
+        -1
+      ],
+      "retainers-garrison-the-short-cities": [
+        0,
+        -2,
+        -6
+      ],
+      "retainers-leads-an-amenity-crisis": [
         -4,
+        -6,
+        3
+      ],
+      "retainers-prices-the-coming-garrisons": [
+        -3,
+        1,
+        2
+      ],
+      "revealed-launch-tech-takes-the-slot": [
+        4,
+        -7,
+        -2
+      ],
+      "royal-society-feeds-the-launch": [
+        9,
+        11,
+        -4
+      ],
+      "runaway-expander-counter": [
+        6,
+        1,
+        1
+      ],
+      "russia-settles-the-tundra": [
+        1,
+        -10,
+        -10
+      ],
+      "safe-capital-yields-the-falling-city": [
+        -8,
+        -1,
+        -5
+      ],
+      "safest-stand": [
+        9,
+        -2,
+        -7
+      ],
+      "sanctuary-yields-a-held-queue": [
+        5,
+        12,
+        -1
+      ],
+      "satellite-holds-the-pad": [
+        -8,
+        -1,
         4
       ],
-      "science-denial-trains-spies": [
-        8,
+      "saved-envoys-work-the-takeover": [
         -6,
-        -2
+        -6,
+        -9
+      ],
+      "saved-work-is-seen": [
+        8,
+        5,
+        5
+      ],
+      "science-building-first": [
+        -1,
+        -7,
+        -8
+      ],
+      "science-campus-and-library-pass-the-claims": [
+        -13,
+        -4,
+        -18
+      ],
+      "science-campus-before-repeat-settler": [
+        1,
+        -3,
+        1
+      ],
+      "science-chain-alarm": [
+        -5,
+        3,
+        13
+      ],
+      "science-chain-crosses-window": [
+        3,
+        4,
+        7
+      ],
+      "science-denial-every-pad": [
+        0,
+        -6,
+        -1
+      ],
+      "science-denial-spy-reads-the-leader": [
+        4,
+        11,
+        -4
+      ],
+      "science-denial-trains-spies": [
+        -1,
+        8,
+        -6
       ],
       "science-denounce-names-the-leader": [
         -6,
-        1,
-        6
+        -6,
+        1
       ],
       "science-denounce-waits-for-the-race": [
+        1,
         0,
-        -1,
-        7
+        -1
       ],
       "science-drive-answers-from-the-pad-2": [
+        -2,
         -3,
-        -8,
-        -9
+        -8
       ],
       "science-drive-answers-the-launch": [
+        8,
         21,
-        19,
-        2
+        19
       ],
       "science-drive-leads-beside-the-lane": [
+        7,
         -6,
-        11,
-        8
-      ],
-      "science-expansion-phase": [
-        -11,
-        -3,
-        -8
-      ],
-      "science-gold-buys-the-library": [
-        4,
-        3,
         11
       ],
-      "science-heads-keep-their-queue": [
-        -6,
-        -12,
+      "science-expansion-phase": [
+        0,
+        -11,
         -3
       ],
-      "science-ladder-takes-the-merchant-republic": [
-        3,
-        9,
-        4
-      ],
-      "science-lane-outlasts-the-futile-counter": [
-        6,
-        -10,
-        -4
-      ],
-      "science-multiplier-payoff": [
+      "science-gold-buys-the-library": [
         1,
-        -2,
-        -9
-      ],
-      "science-power-buys-fuel": [
-        1,
-        -8,
-        -2
-      ],
-      "science-road-builds-its-eurekas": [
         4,
-        8,
-        -8
-      ],
-      "science-road-earns-its-eurekas": [
-        -9,
-        -5,
-        0
-      ],
-      "science-seat-allies": [
-        -2,
-        -7,
-        -13
-      ],
-      "science-seat-appoints-pingala-first": [
-        -1,
-        1,
         3
       ],
-      "science-seat-builds-the-statue": [
+      "science-heads-keep-their-queue": [
         11,
-        3,
-        -11
+        -6,
+        -12
       ],
-      "science-seat-campus-before-the-settler": [
-        2,
-        9,
+      "science-ladder-takes-the-merchant-republic": [
+        -3,
+        3,
+        9
+      ],
+      "science-lane-outlasts-the-futile-counter": [
+        -4,
+        6,
+        -10
+      ],
+      "science-multiplier-payoff": [
+        -2,
+        1,
         -2
       ],
-      "science-seat-monuments": [
-        -8,
+      "science-power-buys-fuel": [
+        3,
+        1,
+        -8
+      ],
+      "science-road-builds-its-eurekas": [
         -1,
-        -11
+        4,
+        8
+      ],
+      "science-road-earns-its-eurekas": [
+        -5,
+        -9,
+        -5
+      ],
+      "science-seat-allies": [
+        -8,
+        -2,
+        -7
+      ],
+      "science-seat-appoints-pingala-first": [
+        3,
+        -1,
+        1
+      ],
+      "science-seat-builds-the-statue": [
+        2,
+        11,
+        3
+      ],
+      "science-seat-campus-before-the-settler": [
+        8,
+        2,
+        9
+      ],
+      "science-seat-monuments": [
+        0,
+        -8,
+        -1
       ],
       "science-seat-races-the-congress": [
         -6,
-        3,
-        -6
+        -6,
+        3
       ],
       "science-seat-writes-first": [
         4,
-        6,
-        -16
+        4,
+        6
       ],
       "science-specializes-earlier": [
+        2,
         -2,
-        -1,
-        8
-      ],
-      "science-suppression-hits-the-pads": [
-        4,
-        4,
-        -6
-      ],
-      "science-threat-denial": [
-        -6,
-        7,
-        -6
-      ],
-      "science-victory-drive": [
-        29,
-        26,
-        8
-      ],
-      "science-victory-drive-2": [
-        3,
-        -5,
-        22
-      ],
-      "score-seat-builds-the-bath": [
-        4,
-        3,
         -1
       ],
+      "science-suppression-hits-the-pads": [
+        -8,
+        4,
+        4
+      ],
+      "science-threat-denial": [
+        0,
+        -6,
+        7
+      ],
+      "science-victory-drive": [
+        5,
+        29,
+        26
+      ],
+      "science-victory-drive-2": [
+        16,
+        3,
+        -5
+      ],
+      "score-seat-builds-the-bath": [
+        -9,
+        4,
+        3
+      ],
       "score-seat-fills-its-district-slots": [
+        -23,
         -12,
-        1,
-        -7
+        1
       ],
       "score-seat-founds-early": [
+        6,
         9,
-        11,
-        19
+        11
       ],
       "score-seat-holds-its-faith-strikes": [
+        -1,
         1,
-        -12,
-        9
+        -12
       ],
       "score-seat-keeps-friends": [
+        5,
         0,
-        -1,
-        5
+        -1
       ],
       "score-seat-raises-wonders-2": [
+        -4,
         -7,
-        5,
-        -17
+        5
       ],
       "score-seat-takes-what-pays": [
+        -3,
         7,
-        2,
         2
       ],
       "score-seat-takes-what-pays-2": [
+        -1,
         -11,
-        5,
         5
       ],
       "scout-first-opening": [
+        -2,
         -10,
-        2,
-        18
+        2
       ],
       "sea-scout-claims-the-queue": [
+        5,
         2,
-        1,
-        -6
+        1
       ],
       "sea-scout-claims-the-queue-2": [
+        -14,
         3,
-        5,
-        6
+        5
       ],
       "second-city-closes-the-book": [
+        19,
         4,
-        3,
-        21
+        3
       ],
       "seen-pad-starts-the-denial": [
+        -10,
         5,
-        2,
-        -9
+        2
       ],
       "settle-sooner": [
+        7,
         1,
-        1,
-        -7
+        1
       ],
       "settlement-gap-target": [
+        11,
         2,
-        -6,
         -6
       ],
       "settler-backlog-brake": [
+        0,
         3,
-        5,
-        3
+        5
       ],
       "settler-before-the-navy": [
+        7,
         1,
-        1,
-        -9
+        1
       ],
       "settler-brake-counts-the-wanderer": [
+        4,
         14,
-        10,
-        6
+        10
       ],
       "settler-brake-counts-the-wanderer-2": [
+        5,
         -17,
-        -2,
-        4
+        -2
       ],
       "settler-card-needs-a-settler": [
+        7,
         10,
-        9,
-        17
+        9
       ],
       "settler-claims-ask-the-site-gate": [
+        -2,
         3,
-        -3,
-        3
+        -3
       ],
       "settler-detour-stays-near": [
+        -6,
         16,
-        2,
-        17
+        2
       ],
       "settler-factory-coordination": [
+        -4,
         -2,
-        6,
-        -5
+        6
       ],
       "settler-fallback-takes-seen-ground": [
+        11,
         -5,
-        -2,
-        4
+        -2
       ],
       "settler-founds-close-to-home": [
         28,
-        20,
-        null
+        28,
+        20
       ],
       "settler-founds-under-raiders": [
+        3,
         -9,
-        -4,
-        3
+        -4
       ],
       "settler-guard-holds": [
+        -4,
         2,
-        -3,
-        1
+        -3
       ],
       "settler-keeps-its-named-site": [
+        12,
         14,
-        6,
-        12
+        6
       ],
       "settler-never-idles": [
+        7,
         31,
-        18,
-        26
+        18
       ],
       "settler-pump-leans-on-production": [
+        10,
         1,
-        -9,
-        -2
+        -9
       ],
       "settler-shelters-from-the-war-2": [
+        -2,
         3,
-        2,
-        -2
+        2
       ],
       "settler-shelters-from-the-war-3": [
+        -4,
         -6,
-        1,
-        -6
+        1
       ],
       "settler-stall-counts-turns": [
-        2,
         -6,
-        13
-      ],
-      "settler-walk-deadline": [
-        -7,
-        -1,
-        0
-      ],
-      "settler-walks-to-the-better-site": [
         2,
-        -8,
         -6
       ],
-      "shared-danger": [
-        -9,
-        5,
-        -13
-      ],
-      "shooters-man-the-capital": [
-        -7,
-        2,
-        15
-      ],
-      "siege-at-the-walls-dies-first": [
-        -3,
+      "settler-walk-deadline": [
+        3,
         -7,
         -1
       ],
-      "siege-budget-counts-the-ram": [
+      "settler-walks-to-the-better-site": [
+        -2,
+        2,
+        -8
+      ],
+      "shared-danger": [
+        6,
+        -9,
+        5
+      ],
+      "shooters-man-the-capital": [
         -6,
-        1,
-        11
+        -7,
+        2
+      ],
+      "siege-at-the-walls-dies-first": [
+        -11,
+        -3,
+        -7
+      ],
+      "siege-budget-counts-the-ram": [
+        10,
+        -6,
+        1
       ],
       "siege-budget-counts-what-fires": [
+        0,
         4,
-        1,
-        -5
+        1
       ],
       "siege-buys-the-gun-resource": [
+        1,
         0,
-        2,
-        8
+        2
       ],
       "siege-commitment": [
-        3,
         1,
-        -3
+        3,
+        1
       ],
       "siege-counts-posted-shooters": [
+        -2,
         -3,
-        0,
-        7
+        0
       ],
       "siege-force-keeps-its-members": [
         2,
-        -5,
-        -1
+        2,
+        -5
       ],
       "siege-goes-on-the-forecast": [
+        18,
         11,
-        7,
-        15
+        7
       ],
       "siege-guns-take-a-reachable-post": [
+        10,
         -2,
-        -9,
-        11
+        -9
       ],
       "siege-holds-a-breach": [
+        -7,
         2,
-        7,
-        -19
+        7
       ],
       "siege-is-progress-2": [
-        -3,
         8,
-        1
+        -3,
+        8
       ],
       "siege-is-progress-3": [
+        -7,
         1,
-        -6,
         -6
       ],
       "siege-members-use-their-moves": [
         -2,
         -2,
-        -3
+        -2
       ],
       "siege-needs-a-breaker": [
+        0,
         9,
-        5,
-        13
+        5
       ],
       "siege-positive-damage-budget": [
+        -5,
         -1,
-        10,
-        8
+        10
       ],
       "siege-promotions-open-the-walls": [
+        -5,
         1,
-        0,
         0
       ],
       "siege-rally-holds": [
+        0,
         3,
-        -1,
-        -2
+        -1
       ],
       "siege-target-needs-a-road": [
+        4,
         -1,
-        5,
-        0
+        5
       ],
       "siege-train": [
+        1,
         -2,
-        -4,
-        7
-      ],
-      "siege-train-upgrades-first": [
-        8,
-        2,
-        -5
-      ],
-      "slot-kind-tiebreak": [
-        6,
-        9,
-        16
-      ],
-      "slots-survive-the-roll": [
-        -6,
-        3,
-        11
-      ],
-      "solvency-first-trade-slot": [
-        -6,
-        4,
-        -3
-      ],
-      "solvent-or-hold": [
-        3,
-        6,
-        -2
-      ],
-      "space-city-leans-on-production": [
-        -6,
-        8,
-        3
-      ],
-      "space-denial-spies-from-rocketry": [
-        -18,
-        -9,
-        9
-      ],
-      "space-people-call-the-projects": [
-        -3,
-        -8,
         -4
       ],
-      "space-person-is-worth-the-wait": [
-        0,
-        -1,
+      "siege-train-upgrades-first": [
+        -7,
+        8,
+        2
+      ],
+      "slot-kind-tiebreak": [
+        14,
+        6,
+        9
+      ],
+      "slots-survive-the-roll": [
+        -4,
+        -6,
         3
+      ],
+      "solvency-first-trade-slot": [
+        10,
+        -6,
+        4
+      ],
+      "solvent-or-hold": [
+        1,
+        3,
+        6
+      ],
+      "space-city-leans-on-production": [
+        -4,
+        -6,
+        8
+      ],
+      "space-denial-spies-from-rocketry": [
+        -2,
+        -18,
+        -9
+      ],
+      "space-people-call-the-projects": [
+        -1,
+        -3,
+        -8
+      ],
+      "space-person-is-worth-the-wait": [
+        -1,
+        0,
+        -1
       ],
       "spaceport-above-the-sea": [
         2,
-        -3,
-        -4
+        2,
+        -3
       ],
       "spare-charges-hold-the-majority": [
+        1,
         4,
-        0,
-        8
+        0
       ],
       "spared-soldiers-come-to-every-city-2": [
-        4,
-        -4,
-        2
-      ],
-      "spared-soldiers-come-to-the-capital": [
-        0,
-        15,
-        6
-      ],
-      "spears-answer-the-horse": [
-        -10,
-        0,
-        -4
-      ],
-      "spies-mass-on-the-leading-racer": [
-        7,
-        0,
-        10
-      ],
-      "spies-price-the-science-head": [
-        -6,
-        9,
-        -7
-      ],
-      "spreader-steps-out-of-the-apostle": [
-        6,
-        8,
-        4
-      ],
-      "spreaders-spread-before-they-chart": [
         -7,
         4,
+        -4
+      ],
+      "spared-soldiers-come-to-the-capital": [
+        11,
+        0,
+        15
+      ],
+      "spears-answer-the-horse": [
+        5,
+        -10,
+        0
+      ],
+      "spies-mass-on-the-leading-racer": [
+        3,
+        7,
+        0
+      ],
+      "spies-price-the-science-head": [
+        2,
+        -6,
+        9
+      ],
+      "spreader-steps-out-of-the-apostle": [
+        0,
+        6,
         8
+      ],
+      "spreaders-spread-before-they-chart": [
+        -5,
+        -7,
+        4
       ],
       "stacked-great-people-step-apart": [
         1,
-        -8,
-        -7
+        1,
+        -8
       ],
       "stacked-shooter-steps-out": [
+        5,
         1,
-        -1,
-        5
+        -1
       ],
       "stacked-soldiers-step-apart": [
+        -13,
         2,
-        7,
         7
       ],
       "staged-siege-keeps-its-breakers": [
+        4,
         1,
-        1,
-        -2
-      ],
-      "staging-column-passes-through": [
-        -5,
-        2,
         1
       ],
-      "staging-gun-reads-the-shared-danger": [
-        3,
-        6,
-        3
-      ],
-      "staging-gun-remembers-hostiles": [
-        -7,
+      "staging-column-passes-through": [
         -4,
+        -5,
+        2
+      ],
+      "staging-gun-reads-the-shared-danger": [
+        2,
+        3,
         6
       ],
-      "staging-gun-trusts-its-escort": [
-        -4,
-        -6,
+      "staging-gun-remembers-hostiles": [
+        -10,
+        -7,
         -4
       ],
+      "staging-gun-trusts-its-escort": [
+        -3,
+        -4,
+        -6
+      ],
       "staging-gun-trusts-its-escort-2": [
+        -4,
         -2,
-        -1,
-        2
+        -1
       ],
       "staging-reaches-the-border": [
         4,
-        0,
-        7
+        4,
+        0
       ],
       "stale-swap-reads-the-march": [
-        6,
         2,
-        -4
+        6,
+        2
       ],
       "stall-rebases-on-new-walls": [
+        -11,
         -8,
-        0,
-        -6
+        0
       ],
       "stall-waits-for-the-breach": [
+        3,
         -2,
-        -13,
-        -4
+        -13
       ],
       "stalled-conquest-takes-science": [
+        29,
         38,
-        31,
-        33
+        31
       ],
       "stalled-expansion-hands-over-the-lane": [
+        -5,
         -6,
-        -4,
-        -5
+        -4
       ],
       "stalled-peace-spares-the-counter": [
+        13,
         12,
-        -4,
-        -10
+        -4
       ],
       "stalled-settler-keeps-its-safe-site": [
+        -2,
         -1,
-        -4,
-        7
+        -4
       ],
       "stalled-settler-takes-a-safe-site": [
+        5,
         1,
-        -8,
-        3
+        -8
       ],
       "stalled-spreader-braves-the-march": [
+        -1,
         -2,
-        -5,
-        1
+        -5
       ],
       "stalled-surge-takes-the-peace": [
+        0,
         3,
-        -11,
-        -7
+        -11
       ],
       "standing-still-is-a-risk": [
+        -16,
         -6,
-        -8,
-        6
+        -8
       ],
       "statue-city-starts-the-routes": [
+        3,
         0,
-        4,
-        -2
+        4
       ],
       "statue-civic-before-the-match-point": [
+        -18,
         4,
-        -1,
         -1
       ],
       "statue-civic-skips-the-tier-two-wait": [
+        -4,
         -7,
-        0,
-        -2
+        0
       ],
       "statue-claim-counts-to-twenty": [
         1,
-        4,
-        -8
-      ],
-      "statue-outranks-the-lost-race": [
-        0,
-        5,
-        13
-      ],
-      "statue-road-takes-celestial-navigation": [
-        2,
-        -2,
-        7
-      ],
-      "statue-starts-the-day-it-can": [
-        -4,
-        2,
-        -3
-      ],
-      "stranded-scientist-frees-the-queue": [
-        -8,
-        1,
-        14
-      ],
-      "stranded-scientist-passes-the-claim-2": [
-        -7,
-        -1,
-        9
-      ],
-      "stranded-settler-discount": [
-        9,
-        1,
-        -3
-      ],
-      "stranded-settler-leaves-the-corridor": [
-        0,
-        -1,
-        -6
-      ],
-      "strategic-deposit-prey": [
-        -4,
-        10,
-        -5
-      ],
-      "strategic-wonders": [
-        -2,
-        -1,
-        5
-      ],
-      "strike-reach": [
-        15,
-        5,
-        2
-      ],
-      "stuck-trade-slot-reclaims-the-market": [
-        3,
         1,
         4
       ],
-      "surge-arm-yields-to-the-capture": [
-        -1,
-        -9,
+      "statue-outranks-the-lost-race": [
+        2,
+        0,
         5
       ],
-      "surprise-war-mobilization": [
-        2,
+      "statue-road-takes-celestial-navigation": [
+        7,
         2,
         -2
       ],
-      "swap-rotation": [
-        -1,
-        -3,
-        4
-      ],
-      "sweden-builds-open-air-museums": [
-        -3,
-        6,
-        4
-      ],
-      "tagma-timing-needs-the-edge": [
-        7,
-        -6,
-        -17
-      ],
-      "taken-settler-is-retaken": [
-        -1,
-        1,
-        3
-      ],
-      "the-giant-gets-the-peace-offer": [
-        -9,
-        11,
-        4
-      ],
-      "the-worked-backlog-gets-its-builder-first": [
-        6,
-        -8,
-        5
-      ],
-      "theology-fights-count-the-host-edge": [
-        3,
-        -3,
+      "statue-starts-the-day-it-can": [
+        -11,
+        -4,
         2
       ],
-      "theology-fights-only-to-win": [
+      "stranded-scientist-frees-the-queue": [
+        0,
         -8,
-        12,
-        -5
+        1
+      ],
+      "stranded-scientist-passes-the-claim-2": [
+        11,
+        -7,
+        -1
+      ],
+      "stranded-settler-discount": [
+        3,
+        9,
+        1
+      ],
+      "stranded-settler-leaves-the-corridor": [
+        -4,
+        0,
+        -1
+      ],
+      "strategic-deposit-prey": [
+        4,
+        -4,
+        10
+      ],
+      "strategic-wonders": [
+        2,
+        -2,
+        -1
+      ],
+      "strike-reach": [
+        -13,
+        15,
+        5
+      ],
+      "stuck-trade-slot-reclaims-the-market": [
+        5,
+        3,
+        1
+      ],
+      "surge-arm-yields-to-the-capture": [
+        7,
+        -1,
+        -9
+      ],
+      "surprise-war-mobilization": [
+        -3,
+        2,
+        2
+      ],
+      "swap-rotation": [
+        0,
+        -1,
+        -3
+      ],
+      "sweden-builds-open-air-museums": [
+        -2,
+        -3,
+        6
+      ],
+      "tagma-timing-needs-the-edge": [
+        3,
+        7,
+        -6
+      ],
+      "taken-settler-is-retaken": [
+        -5,
+        -1,
+        1
+      ],
+      "the-giant-gets-the-peace-offer": [
+        -4,
+        -9,
+        11
+      ],
+      "the-worked-backlog-gets-its-builder-first": [
+        -5,
+        6,
+        -8
+      ],
+      "theology-fights-count-the-host-edge": [
+        6,
+        3,
+        -3
+      ],
+      "theology-fights-only-to-win": [
+        -7,
+        -8,
+        12
       ],
       "threatened-city-buys-its-defender-2": [
+        -4,
         3,
-        5,
-        -4
+        5
       ],
       "threatened-city-reserve": [
+        -6,
         -2,
-        3,
         3
       ],
       "tier-gap-priced-once": [
+        -2,
         -13,
-        4,
-        1
+        4
       ],
       "tier-gap-reads-the-fielded-line": [
+        13,
         -6,
-        8,
-        5
+        8
       ],
       "tourism-land-reservation": [
+        1,
         3,
-        2,
-        -7
+        2
       ],
       "tower-assault": [
+        -12,
         1,
-        7,
-        3
+        7
       ],
       "trade-building-before-bankruptcy-2": [
+        9,
         -14,
-        8,
-        -18
+        8
       ],
       "trade-district-before-the-library": [
+        8,
         14,
-        4,
-        3
+        4
       ],
       "trade-district-follows-the-campus": [
+        5,
         2,
-        -4,
-        -1
+        -4
       ],
       "trade-growth-to-district": [
+        -6,
         -3,
-        -18,
-        -3
+        -18
       ],
       "trade-production-to-launch": [
         -7,
-        6,
-        -13
-      ],
-      "trade-quotes-pay-the-lump": [
-        -4,
-        -1,
-        -2
-      ],
-      "trade-route-network": [
-        -12,
-        -5,
-        -2
-      ],
-      "trader-braves-the-far-raid": [
-        6,
-        5,
-        15
-      ],
-      "trader-fills-the-idle-route": [
-        19,
-        19,
-        30
-      ],
-      "treasury-at-work-2": [
-        -2,
-        5,
-        4
-      ],
-      "tribute-and-friendship-land": [
-        1,
-        -1,
+        -7,
         6
       ],
+      "trade-quotes-pay-the-lump": [
+        1,
+        -4,
+        -1
+      ],
+      "trade-route-network": [
+        -2,
+        -12,
+        -5
+      ],
+      "trader-braves-the-far-raid": [
+        3,
+        6,
+        5
+      ],
+      "trader-fills-the-idle-route": [
+        13,
+        19,
+        19
+      ],
+      "treasury-at-work-2": [
+        1,
+        -2,
+        5
+      ],
+      "tribute-and-friendship-land": [
+        10,
+        1,
+        -1
+      ],
       "tribute-buys-the-friendship": [
-        11,
         -14,
-        -12
+        11,
+        -14
       ],
       "tribute-buys-the-friendship-2": [
+        -2,
         -13,
-        9,
-        4
+        9
       ],
       "tribute-warms-the-neighbour": [
+        3,
         -10,
-        -4,
-        2
+        -4
       ],
       "unbreachable-capital-yields-the-front": [
+        -7,
         10,
-        -2,
-        8
+        -2
       ],
       "unchosen-war-takes-the-first-peace": [
         4,
-        12,
-        -6
+        4,
+        12
       ],
       "unfriendly-soldiers-make-a-neighbour": [
+        0,
         8,
-        3,
-        -1
+        3
       ],
       "unique-improvement-closes-the-dark-age": [
+        -4,
         5,
-        -13,
-        3
+        -13
       ],
       "unique-unit-preference": [
+        -11,
         1,
-        4,
-        -6
-      ],
-      "unit-cost-efficiency": [
-        8,
-        3,
-        2
-      ],
-      "unseen-capital-is-unseen": [
-        0,
-        7,
-        -3
-      ],
-      "unwalled-target-declares-into-the-strike": [
-        5,
-        13,
         4
       ],
-      "upkeep-reserve": [
-        -2,
+      "unit-cost-efficiency": [
+        3,
         8,
-        -2
-      ],
-      "upkeep-spares-the-amenity-repair": [
-        2,
-        9,
         3
       ],
+      "unseen-capital-is-unseen": [
+        -7,
+        0,
+        7
+      ],
+      "unwalled-target-declares-into-the-strike": [
+        -5,
+        5,
+        13
+      ],
+      "upkeep-reserve": [
+        -6,
+        -2,
+        8
+      ],
+      "upkeep-spares-the-amenity-repair": [
+        4,
+        2,
+        9
+      ],
       "upkeep-waits-for-the-income": [
+        -7,
         8,
-        -11,
-        5
+        -11
       ],
       "urban-planning-fills-the-slot": [
+        3,
         16,
-        2,
-        1
+        2
       ],
       "urgent-denial-needs-the-edge": [
+        18,
         -4,
-        -3,
-        0
+        -3
       ],
       "veterans-withdraw-early": [
         5,
-        10,
-        -1
+        5,
+        10
       ],
       "wall-sortie-skips-the-encampment": [
+        -5,
         -2,
-        0,
-        -3
+        0
       ],
       "walls-after-districts": [
+        -3,
         -6,
-        -8,
-        7
+        -8
       ],
       "walls-for-the-war-front": [
+        14,
         4,
-        -3,
-        3
-      ],
-      "wanted-deposit-outruns-the-near-job": [
-        7,
-        1,
         -3
       ],
-      "war-bill-prices-the-tier-gap": [
-        3,
-        4,
-        5
-      ],
-      "war-defense-spends-the-runway": [
-        16,
-        -2,
-        -4
-      ],
-      "war-economy": [
-        -1,
-        0,
+      "wanted-deposit-outruns-the-near-job": [
+        -7,
+        7,
         1
       ],
+      "war-bill-prices-the-tier-gap": [
+        -1,
+        3,
+        4
+      ],
+      "war-defense-spends-the-runway": [
+        -5,
+        16,
+        -2
+      ],
+      "war-economy": [
+        -13,
+        -1,
+        0
+      ],
       "war-faith-buys-the-army": [
+        0,
         7,
-        10,
-        -18
+        10
       ],
       "war-in-hand-buys-the-gun-resource": [
         2,
+        2,
+        -7
+      ],
+      "war-kills-the-bands-2": [
+        1,
+        3,
+        7
+      ],
+      "war-learns-the-castle": [
+        -5,
+        6,
+        -4
+      ],
+      "war-policy-via-board": [
+        0,
+        -1,
+        2
+      ],
+      "war-raids-the-pads": [
+        1,
         -7,
         2
       ],
-      "war-kills-the-bands-2": [
-        3,
-        7,
-        3
-      ],
-      "war-learns-the-castle": [
-        6,
-        -4,
-        4
-      ],
-      "war-policy-via-board": [
-        -1,
-        2,
-        -6
-      ],
-      "war-raids-the-pads": [
-        -7,
-        2,
-        0
-      ],
       "war-reinforcement": [
+        7,
         9,
-        -5,
-        12
+        -5
       ],
       "war-target-prices-the-walls": [
+        0,
         -5,
-        -3,
-        8
+        -3
       ],
       "watched-capital-keeps-its-defender-gold": [
+        0,
         -2,
-        7,
-        -9
+        7
       ],
       "watched-capital-trains-its-defender": [
+        7,
         -12,
-        4,
-        -9
+        4
       ],
       "weather-damage-is-not-a-siege": [
-        13,
         7,
-        24
+        13,
+        7
       ],
       "whole-turn-backtrack-guard": [
+        5,
         -1,
-        1,
-        -5
+        1
       ],
       "wide-map-capacity": [
         24,
-        15,
-        19
+        24,
+        15
       ],
       "wing-capital-spotting": [
+        10,
         0,
-        -5,
-        3
+        -5
       ],
       "wonder-adjacent-sites-2": [
+        -3,
         -2,
-        12,
-        11
+        12
       ],
       "wonder-ring-recon": [
+        2,
         -10,
-        4,
-        -7
+        4
       ],
       "wonder-score-tally": [
+        4,
         -6,
-        0,
-        -16
+        0
       ],
       "world-religion-condemns-the-faith-2": [
+        -10,
         -9,
-        1,
-        2
+        1
       ],
       "wounded-ship-sails-on": [
+        -2,
         3,
-        -4,
-        17
+        -4
       ],
       "wounded-spreader-spends-far-from-home": [
+        3,
         -1,
-        12,
-        5
+        12
       ],
       "wounded-taker-finishes-the-breach": [
+        6,
         -2,
-        -8,
-        -3
+        -8
       ],
       "wounded-walks-home-to-heal": [
+        -5,
         -12,
-        9,
-        3
+        9
       ]
     },
     "batch_decisions": {
@@ -5018,18 +5027,18 @@
       "air-surge-2": "off",
       "air-surge-holds-its-queue": "off",
       "air-surge-needs-the-edge": "off",
-      "air-surge-strikes-through-urgency": "off",
+      "air-surge-strikes-through-urgency": "on",
       "air-volley-needs-a-road": "off",
       "air-wing-grows-with-the-aluminum": "off",
       "alliance-remembers-the-refusal": "off",
-      "amenity-district-path": "off",
+      "amenity-district-path": "on",
       "amenity-project-preemption": "off",
       "amenity-project-preemption-2": "off",
       "amenity-stages-match-the-shortage": "off",
       "anvil": "on",
       "anvil-follows-the-defense": "off",
       "anvil-spares-the-one-blow": "off",
-      "apostle-evangelizes-unspent": "off",
+      "apostle-evangelizes-unspent": "on",
       "apostle-promotion-by-role": "off",
       "apostle-transit-keeps-the-cover": "off",
       "aqueduct-claims-the-capped-queue": "off",
@@ -5081,18 +5090,18 @@
       "breach-reads-the-air": "off",
       "breach-support-reads-the-wall-tier": "off",
       "breaker-before-the-war": "off",
-      "breaker-reads-the-march": "on",
+      "breaker-reads-the-march": "off",
       "breaker-research-first": "off",
       "breaker-to-the-fastest": "off",
       "breakers-match-the-walls": "off",
       "build-what-cards-boost": "off",
       "builder-before-the-army": "off",
       "builder-before-the-army-2": "off",
-      "builder-charge-window": "on",
+      "builder-charge-window": "off",
       "builder-prices-travel-in-turns": "off",
       "builder-supply-floor": "off",
       "builder-workforce-recovery": "on",
-      "builders-cover-the-worked-backlog": "off",
+      "builders-cover-the-worked-backlog": "on",
       "builders-dodge-the-war-reach": "off",
       "builders-improve-the-worked-for-production": "on",
       "builders-route-around-mountains": "off",
@@ -5100,13 +5109,13 @@
       "buildings-before-projects": "off",
       "byzantium-plays-its-lane": "off",
       "camp-party": "off",
-      "camp-stall-goes-home": "on",
+      "camp-stall-goes-home": "off",
       "camp-tile-buyout": "off",
       "campaign-weighs-the-tourism-leader": "off",
       "camps-close-the-age-3": "off",
       "campus-above-the-sea": "off",
       "campus-adjacency-threshold": "off",
-      "campus-adjacency-threshold-2": "on",
+      "campus-adjacency-threshold-2": "off",
       "campus-before-the-army-2": "off",
       "campus-building-claims-the-queue": "off",
       "campus-buildings-first": "off",
@@ -5115,11 +5124,11 @@
       "capital-breach-reads-wing-and-robot": "off",
       "capital-campaign-router": "off",
       "capital-campus-before-the-plaza": "off",
-      "capital-defense-holds": "on",
+      "capital-defense-holds": "off",
       "capital-founds-before-it-flees": "off",
       "capital-leaves-the-frost": "off",
       "capital-prey-opens-a-front": "off",
-      "capital-prey-opens-a-front-2": "on",
+      "capital-prey-opens-a-front-2": "off",
       "capital-prey-scales-the-walls": "off",
       "capital-settler-after-completion": "on",
       "capital-walls-at-any-ratio": "off",
@@ -5128,7 +5137,7 @@
       "captives-come-home": "off",
       "captives-come-home-2": "off",
       "capture-go-or-stand-down": "on",
-      "capture-hold-chain": "off",
+      "capture-hold-chain": "on",
       "capture-holds-the-ring": "off",
       "chain-payback-window": "off",
       "chain-payback-window-2": "off",
@@ -5137,18 +5146,18 @@
       "chemistry-before-the-rocket": "off",
       "chop-feeds-the-long-build": "off",
       "chop-feeds-the-space-race": "off",
-      "chop-spares-the-worked-tile": "on",
+      "chop-spares-the-worked-tile": "off",
       "city-campaign-2": "on",
       "city-campaign-3": "off",
       "city-state-harvest": "off",
       "city-strike-takes-the-gun": "off",
-      "civic-awaits-its-inspiration": "on",
+      "civic-awaits-its-inspiration": "off",
       "close-as-a-body": "off",
       "coalition-before-war-2": "off",
       "coastal-city-sites-2": "off",
-      "cold-war-before-conservation": "off",
+      "cold-war-before-conservation": "on",
       "cold-war-then-heritage": "off",
-      "colonization-earns-its-slot": "off",
+      "colonization-earns-its-slot": "on",
       "colonization-earns-its-slot-2": "off",
       "come-ashore": "off",
       "commercial-hub-and-traders": "off",
@@ -5156,9 +5165,9 @@
       "commercial-hub-in-the-strategic-queue": "off",
       "commitment-owner-acts": "off",
       "competition-victory-points": "off",
-      "congress-cartography-leads-the-beeline": "off",
+      "congress-cartography-leads-the-beeline": "on",
       "congress-cartography-outranks-the-plan": "off",
-      "congress-guards-the-leader": "on",
+      "congress-guards-the-leader": "off",
       "congress-seat-charts-the-rivals": "off",
       "connect-the-luxury": "on",
       "connect-the-luxury-2": "off",
@@ -5166,11 +5175,11 @@
       "contender-at-peace-is-the-target": "off",
       "conversion-majority-alarm": "off",
       "conversion-majority-alarm-2": "off",
-      "corps-comes-home-alive": "off",
+      "corps-comes-home-alive": "on",
       "counter-culture-by-conquest": "off",
       "counterfaith-leaves-two-holdouts": "off",
       "counterweight-finishes-one-shrine": "off",
-      "counterweight-from-the-first-convert": "on",
+      "counterweight-from-the-first-convert": "off",
       "culture-and-religion-build-the-statue": "off",
       "culture-and-religion-race-the-congress": "off",
       "culture-bank-holds-the-counterweight": "off",
@@ -5207,15 +5216,15 @@
       "culture-seat-drama-first": "off",
       "culture-seat-monuments": "off",
       "culture-seat-theater-first-2": "on",
-      "culture-theater-buildings-pass-the-claims": "on",
-      "culture-trade-district-follows-the-theater": "on",
+      "culture-theater-buildings-pass-the-claims": "off",
+      "culture-trade-district-follows-the-theater": "off",
       "deals-at-the-ceiling": "on",
       "deals-for-our-gain": "off",
       "decisive-window": "off",
       "deck-follows-the-queue": "off",
-      "deck-prices-growth": "on",
+      "deck-prices-growth": "off",
       "declaration-needs-a-capture": "off",
-      "declaration-needs-production-parity": "on",
+      "declaration-needs-production-parity": "off",
       "declaration-waits-for-the-breach": "off",
       "declaration-waits-for-the-breaker": "off",
       "defeated-majors-leave-the-board": "off",
@@ -5226,7 +5235,7 @@
       "defenders-hold-the-walls": "off",
       "defenders-keep-the-city-in-reach": "off",
       "deity-culture-lane-takes-science": "off",
-      "delegated-settler-asks-the-walker": "on",
+      "delegated-settler-asks-the-walker": "off",
       "delegations-reach-every-rival": "off",
       "denial-charts-the-racer": "off",
       "denial-keeps-its-rival": "off",
@@ -5244,13 +5253,14 @@
       "diplo-seat-statue-civic-first": "off",
       "diplo-seat-statue-harbor-2": "off",
       "diplo-seat-statue-is-the-finisher": "off",
-      "diplo-seat-wonder-claim": "off",
+      "diplo-seat-wonder-claim": "on",
       "diplo-wonder-leans-on-production": "off",
       "diplo-wonder-takes-skyscrapers": "off",
       "diplo-wonder-takes-the-chops": "off",
       "diplomacy-lane-outlasts-the-denial": "off",
       "diplomat-budgets-the-congress": "on",
-      "diplomatic-contender-eliminated": "off",
+      "diplomat-founds-for-the-mahabodhi": "off",
+      "diplomatic-contender-eliminated": "on",
       "disrupt-before-the-sources": "off",
       "disrupt-from-the-first-landing": "off",
       "disrupt-waits-for-the-match-point": "off",
@@ -5260,11 +5270,11 @@
       "districts-protect-seowon-science": "off",
       "domination-capital-focus": "off",
       "domination-charts-every-capital": "on",
-      "domination-finish-holds-the-front": "on",
-      "domination-ignores-city-states": "on",
+      "domination-finish-holds-the-front": "off",
+      "domination-ignores-city-states": "off",
       "domination-joins-the-race": "on",
       "domination-lane-hands-over": "off",
-      "domination-seat-appoints-pingala-first": "off",
+      "domination-seat-appoints-pingala-first": "on",
       "domination-seat-raises-its-culture": "off",
       "domination-specializes-earlier": "off",
       "domination-target-gets-its-breaker": "off",
@@ -5295,8 +5305,8 @@
       "elimination-yields-to-a-launch-2": "off",
       "embassy-finds-the-capital": "off",
       "embassy-finds-the-capital-2": "off",
-      "emptied-camp-is-taken": "on",
-      "encampment-seals-the-pass": "off",
+      "emptied-camp-is-taken": "off",
+      "encampment-seals-the-pass": "on",
       "endgame-army-takes-the-queue": "off",
       "engine-faith-price": "on",
       "engineering-for-capped-fresh-water": "off",
@@ -5312,8 +5322,8 @@
       "expansion-hall-district": "off",
       "expansion-scales-with-difficulty": "off",
       "expansion-schedule": "off",
-      "faith-bank-raises-the-chapel": "on",
-      "faith-counter-needs-the-edge": "off",
+      "faith-bank-raises-the-chapel": "off",
+      "faith-counter-needs-the-edge": "on",
       "faith-counter-waits-for-match-point": "off",
       "faith-strike-at-a-quiet-parity": "off",
       "faith-strike-wipes-the-spreaders": "off",
@@ -5336,7 +5346,7 @@
       "first-launch-keeps-research": "off",
       "first-luxury-first-2": "off",
       "first-pad-calls-the-builders": "on",
-      "first-pad-in-the-forge": "on",
+      "first-pad-in-the-forge": "off",
       "first-ship-closes-the-dark-age": "off",
       "flipped-capital-finishes": "off",
       "fog-yields-to-a-stranded-settler": "off",
@@ -5345,7 +5355,7 @@
       "foreign-site-buys-the-open-border": "off",
       "formations-heed-refusals": "off",
       "fortify-waits-a-turn": "off",
-      "forward-airfield-project": "on",
+      "forward-airfield-project": "off",
       "found-against-a-rival-faith": "off",
       "founder-converts-its-own-cities": "off",
       "founder-defends-its-cities": "on",
@@ -5354,20 +5364,20 @@
       "founder-keeps-two-sources": "off",
       "founder-spreads-only-its-faith": "off",
       "founding-voyage-2": "off",
-      "founding-voyage-3": "on",
+      "founding-voyage-3": "off",
       "founding-waits-out-the-raiders": "off",
       "four-faces-bars-the-surprise": "off",
       "free-shot-is-taken": "on",
-      "fresh-war-holds-the-home": "off",
+      "fresh-war-holds-the-home": "on",
       "friend-gift-grants-borders": "off",
       "friendship-asks-the-neutral": "off",
       "friendship-ends-at-the-race": "off",
       "friendship-keeps-the-peace": "off",
       "friendship-only-with-the-stronger": "off",
       "friendship-spares-the-converter": "off",
-      "front-weighted-floor": "off",
+      "front-weighted-floor": "on",
       "frontier-walls-before-the-surprise": "off",
-      "frontier-walls-read-the-massing": "off",
+      "frontier-walls-read-the-massing": "on",
       "fuel-units-wait-for-the-income": "off",
       "futile-siege-stands-down": "off",
       "garrison-under-fire": "off",
@@ -5397,17 +5407,17 @@
       "hidden-border-yields-to-our-pressure": "on",
       "hidden-goal-opens-the-future-tree": "on",
       "hint-runs-the-claims": "off",
-      "holdable-land-keeps-settling": "off",
+      "holdable-land-keeps-settling": "on",
       "holdable-land-outwaits-the-queue": "off",
-      "hopeless-duel-plays-for-score": "on",
+      "hopeless-duel-plays-for-score": "off",
       "housing-bound-city-builds-its-granary": "off",
       "housing-cap-builds-the-aqueduct": "off",
       "idle-army-takes-the-open-city": "off",
       "idle-faith-patronage": "off",
       "idle-sea-scout-within-reach": "off",
-      "immortal-skips-the-prophet-race": "on",
+      "immortal-skips-the-prophet-race": "off",
       "improvement-upgrades-count": "off",
-      "industrial-hub": "on",
+      "industrial-hub": "off",
       "industrial-zone-claims-the-factory": "off",
       "industrial-zone-claims-the-producer-queue": "off",
       "industrial-zone-in-the-producers": "off",
@@ -5418,7 +5428,7 @@
       "inquisition-defends-the-diplomat": "off",
       "invest-keeps-its-cavalry": "off",
       "korea-mines-beside-the-seowon": "off",
-      "kristina-builds-the-bibliotheque": "off",
+      "kristina-builds-the-bibliotheque": "on",
       "kristina-fills-to-theme": "on",
       "land-army-asks-the-host-price": "off",
       "lane-delegates-production-2": "on",
@@ -5432,7 +5442,7 @@
       "launch-pad-holds-its-queue": "off",
       "launch-pad-keeps-its-rung": "off",
       "launched-racer-yields-the-capital": "off",
-      "launcher-war-fights-the-faster-racer": "on",
+      "launcher-war-fights-the-faster-racer": "off",
       "launcher-war-ignores-the-edge": "off",
       "launcher-war-serves-every-lane": "off",
       "liberation-funds-the-congress": "off",
@@ -5448,17 +5458,17 @@
       "march-uses-its-moves": "on",
       "match-point-interception-ignores-power": "off",
       "medina-quarter-houses-the-districts": "off",
-      "medina-spares-the-lane-multipliers": "on",
+      "medina-spares-the-lane-multipliers": "off",
       "medina-yields-to-the-amenities": "off",
-      "merchant-confederation-earns-its-slot": "on",
+      "merchant-confederation-earns-its-slot": "off",
       "merchant-confederation-earns-its-slot-2": "off",
       "military-alliance-shield-2": "on",
-      "missionary-evades-raiders": "on",
+      "missionary-evades-raiders": "off",
       "missionary-last-charge-explores": "off",
       "mobilization-hears-the-declaration": "off",
       "modernize-before-spending": "off",
       "monument-first": "remove",
-      "napoleon-a-well-organised-system": "off",
+      "napoleon-a-well-organised-system": "on",
       "napoleon-arms-support-each-other": "off",
       "napoleon-camps-away-from-the-enemy": "off",
       "napoleon-camps-protect-each-other": "off",
@@ -5467,18 +5477,18 @@
       "napoleon-collects-when-surrounded": "off",
       "napoleon-cool-head": "off",
       "napoleon-determined-courage": "off",
-      "napoleon-establishments-before-the-army": "on",
+      "napoleon-establishments-before-the-army": "off",
       "napoleon-flank-premortem": "off",
       "napoleon-fortresses-spare-the-army": "off",
       "napoleon-frontier-rests-on-nature": "off",
       "napoleon-inferior-avoids-the-battle": "off",
-      "napoleon-keeps-one-line": "off",
+      "napoleon-keeps-one-line": "on",
       "napoleon-keeps-pushing": "off",
       "napoleon-leaves-no-intervals": "off",
       "napoleon-makes-no-flank-march": "off",
       "napoleon-marches-to-meet-it": "off",
-      "napoleon-masses-before-the-walls": "on",
-      "napoleon-objects-to-the-lost-blow": "off",
+      "napoleon-masses-before-the-walls": "off",
+      "napoleon-objects-to-the-lost-blow": "on",
       "napoleon-one-chief": "on",
       "napoleon-rallies-in-the-rear": "off",
       "napoleon-refuses-prepared-ground": "off",
@@ -5487,7 +5497,7 @@
       "napoleon-studies-the-great-captains": "off",
       "napoleon-sustains-the-offensive": "off",
       "napoleon-turns-to-the-attack-with-care": "on",
-      "napoleon-war-needs-its-objective": "off",
+      "napoleon-war-needs-its-objective": "on",
       "native-emergency-purchase-2": "off",
       "naval-crossing-keeps-going": "off",
       "naval-recon": "off",
@@ -5500,10 +5510,10 @@
       "nearly-built-keeps-its-queue": "off",
       "never-an-empty-queue-2": "off",
       "no-city-limit": "remove",
-      "nuclear-goal-needs-a-launcher": "on",
+      "nuclear-goal-needs-a-launcher": "off",
       "nusantara-settles-the-shore": "off",
       "objective-board": "off",
-      "one-launch-pad": "off",
+      "one-launch-pad": "on",
       "one-upgrade-lifts-every-city": "off",
       "open-city-is-the-objective": "off",
       "opening-defense-preempts-once": "off",
@@ -5519,17 +5529,17 @@
       "outmatched-war-prices-the-army": "off",
       "overdue-clock-counts-the-held-turns": "off",
       "overdue-settler-founds-what-it-reaches": "off",
-      "overwhelming-power-declares": "off",
+      "overwhelming-power-declares": "on",
       "own-column-is-not-a-refusal": "on",
       "own-price-answers-the-deal": "off",
-      "own-price-proposes-the-deal": "off",
+      "own-price-proposes-the-deal": "on",
       "palace-makes-room-for-the-music": "off",
       "pantheon-board": "off",
       "parity-reads-the-front": "off",
       "parity-upgrades-before-it-buys-2": "on",
       "pass-picket-2": "off",
       "passage-waits-past-the-opening": "off",
-      "paused-district-finishes": "on",
+      "paused-district-finishes": "off",
       "peace-asks-a-city": "on",
       "peace-waits-for-the-host-minimum": "off",
       "peacetime-classical-republic": "on",
@@ -5543,7 +5553,7 @@
       "plaza-serves-the-scientist-3": "on",
       "plaza-waits-for-the-backlog-builder": "off",
       "policy-deck-hysteresis": "off",
-      "policy-deck-hysteresis-2": "on",
+      "policy-deck-hysteresis-2": "off",
       "policy-swap-keeps-the-army-paid": "off",
       "power-the-laboratory-2": "off",
       "praetorium-holds-until-loyal": "off",
@@ -5569,6 +5579,7 @@
       "racer-seat-claims-the-competition": "off",
       "racer-seat-statue-civic-first": "off",
       "racer-spies-search-for-the-pad": "off",
+      "racer-spies-steal-while-they-wait": "on",
       "raid-pillage-prizes": "off",
       "raided-city-builds-its-walls": "off",
       "raiders-holding-a-settler-are-hunted": "off",
@@ -5579,7 +5590,7 @@
       "raze-a-doomed-capture": "off",
       "recon-replacement": "on",
       "recorded-tactical-step": "off",
-      "recovery-holds-the-muster": "on",
+      "recovery-holds-the-muster": "off",
       "recovery-keeps-a-winning-war": "off",
       "recovery-needs-the-deficit": "on",
       "recovery-peace-waits": "on",
@@ -5589,8 +5600,8 @@
       "relief-targets-the-siege": "off",
       "religion-finishes-majorities": "off",
       "religion-founder-heads-for-the-ocean": "off",
-      "religion-lane-hands-over": "on",
-      "religion-lane-spreads-from-founding": "on",
+      "religion-lane-hands-over": "off",
+      "religion-lane-spreads-from-founding": "off",
       "religion-race-is-closed": "off",
       "religion-seat-builds-holy-sites": "on",
       "religion-seat-builds-the-worship-house": "off",
@@ -5610,35 +5621,35 @@
       "religion-seat-seeks-the-unseen-rival": "off",
       "religion-seat-slots-the-orders": "off",
       "religion-seat-spends-the-bank": "on",
-      "religion-seat-takes-the-debater": "on",
+      "religion-seat-takes-the-debater": "off",
       "religion-seat-takes-the-faith-beliefs": "off",
       "religion-seat-third-city-first": "off",
       "religion-sues-peace": "off",
       "religious-defence-scales": "off",
-      "religious-match-point-defence": "on",
+      "religious-match-point-defence": "off",
       "religious-seat-dedicates-to-the-evangelists": "off",
       "religious-veto-defence": "off",
-      "religious-veto-defence-2": "on",
+      "religious-veto-defence-2": "off",
       "republican-legacy-claims-its-seat": "off",
       "research-alliance-first": "off",
       "retainers-garrison-the-short-cities": "off",
       "retainers-leads-an-amenity-crisis": "off",
-      "retainers-prices-the-coming-garrisons": "on",
+      "retainers-prices-the-coming-garrisons": "off",
       "revealed-launch-tech-takes-the-slot": "off",
       "royal-society-feeds-the-launch": "off",
-      "runaway-expander-counter": "off",
+      "runaway-expander-counter": "on",
       "russia-settles-the-tundra": "off",
       "safe-capital-yields-the-falling-city": "off",
       "safest-stand": "off",
       "sanctuary-yields-a-held-queue": "off",
       "satellite-holds-the-pad": "off",
       "saved-envoys-work-the-takeover": "off",
-      "saved-work-is-seen": "off",
+      "saved-work-is-seen": "on",
       "science-building-first": "off",
       "science-campus-and-library-pass-the-claims": "off",
       "science-campus-before-repeat-settler": "off",
-      "science-chain-alarm": "on",
-      "science-chain-crosses-window": "off",
+      "science-chain-alarm": "off",
+      "science-chain-crosses-window": "on",
       "science-denial-every-pad": "off",
       "science-denial-spy-reads-the-leader": "off",
       "science-denial-trains-spies": "off",
@@ -5650,7 +5661,7 @@
       "science-expansion-phase": "off",
       "science-gold-buys-the-library": "on",
       "science-heads-keep-their-queue": "off",
-      "science-ladder-takes-the-merchant-republic": "on",
+      "science-ladder-takes-the-merchant-republic": "off",
       "science-lane-outlasts-the-futile-counter": "off",
       "science-multiplier-payoff": "off",
       "science-power-buys-fuel": "off",
@@ -5658,11 +5669,11 @@
       "science-road-earns-its-eurekas": "off",
       "science-seat-allies": "off",
       "science-seat-appoints-pingala-first": "off",
-      "science-seat-builds-the-statue": "off",
-      "science-seat-campus-before-the-settler": "off",
+      "science-seat-builds-the-statue": "on",
+      "science-seat-campus-before-the-settler": "on",
       "science-seat-monuments": "off",
       "science-seat-races-the-congress": "off",
-      "science-seat-writes-first": "off",
+      "science-seat-writes-first": "on",
       "science-specializes-earlier": "off",
       "science-suppression-hits-the-pads": "off",
       "science-threat-denial": "off",
@@ -5674,22 +5685,22 @@
       "score-seat-holds-its-faith-strikes": "off",
       "score-seat-keeps-friends": "off",
       "score-seat-raises-wonders-2": "off",
-      "score-seat-takes-what-pays": "on",
+      "score-seat-takes-what-pays": "off",
       "score-seat-takes-what-pays-2": "off",
       "scout-first-opening": "off",
-      "sea-scout-claims-the-queue": "off",
-      "sea-scout-claims-the-queue-2": "on",
+      "sea-scout-claims-the-queue": "on",
+      "sea-scout-claims-the-queue-2": "off",
       "second-city-closes-the-book": "on",
       "seen-pad-starts-the-denial": "off",
-      "settle-sooner": "off",
+      "settle-sooner": "on",
       "settlement-gap-target": "off",
-      "settler-backlog-brake": "on",
-      "settler-before-the-navy": "off",
+      "settler-backlog-brake": "off",
+      "settler-before-the-navy": "on",
       "settler-brake-counts-the-wanderer": "on",
       "settler-brake-counts-the-wanderer-2": "off",
       "settler-card-needs-a-settler": "on",
       "settler-claims-ask-the-site-gate": "off",
-      "settler-detour-stays-near": "on",
+      "settler-detour-stays-near": "off",
       "settler-factory-coordination": "off",
       "settler-fallback-takes-seen-ground": "off",
       "settler-founds-close-to-home": "on",
@@ -5709,7 +5720,7 @@
       "siege-budget-counts-the-ram": "off",
       "siege-budget-counts-what-fires": "off",
       "siege-buys-the-gun-resource": "off",
-      "siege-commitment": "off",
+      "siege-commitment": "on",
       "siege-counts-posted-shooters": "off",
       "siege-force-keeps-its-members": "off",
       "siege-goes-on-the-forecast": "on",
@@ -5718,7 +5729,7 @@
       "siege-is-progress-2": "off",
       "siege-is-progress-3": "off",
       "siege-members-use-their-moves": "off",
-      "siege-needs-a-breaker": "on",
+      "siege-needs-a-breaker": "off",
       "siege-positive-damage-budget": "off",
       "siege-promotions-open-the-walls": "off",
       "siege-rally-holds": "off",
@@ -5728,7 +5739,7 @@
       "slot-kind-tiebreak": "on",
       "slots-survive-the-roll": "off",
       "solvency-first-trade-slot": "off",
-      "solvent-or-hold": "off",
+      "solvent-or-hold": "on",
       "space-city-leans-on-production": "off",
       "space-denial-spies-from-rocketry": "off",
       "space-people-call-the-projects": "off",
@@ -5736,23 +5747,23 @@
       "spaceport-above-the-sea": "off",
       "spare-charges-hold-the-majority": "off",
       "spared-soldiers-come-to-every-city-2": "off",
-      "spared-soldiers-come-to-the-capital": "off",
+      "spared-soldiers-come-to-the-capital": "on",
       "spears-answer-the-horse": "off",
       "spies-mass-on-the-leading-racer": "off",
       "spies-price-the-science-head": "off",
-      "spreader-steps-out-of-the-apostle": "on",
+      "spreader-steps-out-of-the-apostle": "off",
       "spreaders-spread-before-they-chart": "off",
       "stacked-great-people-step-apart": "off",
       "stacked-shooter-steps-out": "off",
-      "stacked-soldiers-step-apart": "on",
-      "staged-siege-keeps-its-breakers": "off",
+      "stacked-soldiers-step-apart": "off",
+      "staged-siege-keeps-its-breakers": "on",
       "staging-column-passes-through": "off",
       "staging-gun-reads-the-shared-danger": "on",
       "staging-gun-remembers-hostiles": "off",
       "staging-gun-trusts-its-escort": "off",
       "staging-gun-trusts-its-escort-2": "off",
       "staging-reaches-the-border": "off",
-      "stale-swap-reads-the-march": "off",
+      "stale-swap-reads-the-march": "on",
       "stall-rebases-on-new-walls": "off",
       "stall-waits-for-the-breach": "off",
       "stalled-conquest-takes-science": "on",
@@ -5766,17 +5777,17 @@
       "statue-city-starts-the-routes": "off",
       "statue-civic-before-the-match-point": "off",
       "statue-civic-skips-the-tier-two-wait": "off",
-      "statue-claim-counts-to-twenty": "off",
+      "statue-claim-counts-to-twenty": "on",
       "statue-outranks-the-lost-race": "off",
       "statue-road-takes-celestial-navigation": "off",
       "statue-starts-the-day-it-can": "off",
       "stranded-scientist-frees-the-queue": "off",
       "stranded-scientist-passes-the-claim-2": "off",
-      "stranded-settler-discount": "off",
+      "stranded-settler-discount": "on",
       "stranded-settler-leaves-the-corridor": "off",
       "strategic-deposit-prey": "off",
       "strategic-wonders": "off",
-      "strike-reach": "on",
+      "strike-reach": "off",
       "stuck-trade-slot-reclaims-the-market": "on",
       "surge-arm-yields-to-the-capture": "off",
       "surprise-war-mobilization": "off",
@@ -5792,8 +5803,8 @@
       "threatened-city-reserve": "off",
       "tier-gap-priced-once": "off",
       "tier-gap-reads-the-fielded-line": "off",
-      "tourism-land-reservation": "off",
-      "tower-assault": "on",
+      "tourism-land-reservation": "on",
+      "tower-assault": "off",
       "trade-building-before-bankruptcy-2": "off",
       "trade-district-before-the-library": "on",
       "trade-district-follows-the-campus": "off",
@@ -5809,24 +5820,24 @@
       "tribute-buys-the-friendship-2": "off",
       "tribute-warms-the-neighbour": "off",
       "unbreachable-capital-yields-the-front": "off",
-      "unchosen-war-takes-the-first-peace": "off",
+      "unchosen-war-takes-the-first-peace": "on",
       "unfriendly-soldiers-make-a-neighbour": "off",
       "unique-improvement-closes-the-dark-age": "off",
       "unique-unit-preference": "off",
       "unit-cost-efficiency": "on",
       "unseen-capital-is-unseen": "off",
-      "unwalled-target-declares-into-the-strike": "on",
+      "unwalled-target-declares-into-the-strike": "off",
       "upkeep-reserve": "off",
       "upkeep-spares-the-amenity-repair": "on",
       "upkeep-waits-for-the-income": "off",
       "urban-planning-fills-the-slot": "on",
       "urgent-denial-needs-the-edge": "off",
-      "veterans-withdraw-early": "off",
+      "veterans-withdraw-early": "on",
       "wall-sortie-skips-the-encampment": "off",
       "walls-after-districts": "off",
       "walls-for-the-war-front": "off",
       "wanted-deposit-outruns-the-near-job": "off",
-      "war-bill-prices-the-tier-gap": "on",
+      "war-bill-prices-the-tier-gap": "off",
       "war-defense-spends-the-runway": "off",
       "war-economy": "off",
       "war-faith-buys-the-army": "off",
@@ -5973,6 +5984,7 @@
       "commercial-hub-claims-a-peace-queue",
       "commitment-owner-acts",
       "competition-victory-points",
+      "congress-cartography-leads-the-beeline",
       "congress-guards-the-leader",
       "connect-the-luxury",
       "contender-at-peace-is-the-target",
@@ -6149,6 +6161,7 @@
       "military-alliance-shield-2",
       "missionary-last-charge-explores",
       "modernize-before-spending",
+      "napoleon-a-well-organised-system",
       "napoleon-arms-support-each-other",
       "napoleon-camps-protect-each-other",
       "napoleon-establishments-before-the-army",
@@ -6963,6 +6976,53 @@
   ],
   "reporting_batches": [
     {
+      "path": "docs/gene_screens/2026-12-27-standard-continuous-60000-total-seats-20261226T210754Z-1aeb.json",
+      "shape": "standard",
+      "seats": 60000,
+      "complete_pairs": 30000,
+      "family_wise_z": 4.016,
+      "profile": {
+        "players": 6,
+        "map": "continents",
+        "width": 74,
+        "height": 46,
+        "city_states": 9,
+        "speed": "online",
+        "turns": 250,
+        "victories": "science,culture,religious,diplomatic,domination,score",
+        "all_seats": true,
+        "randomize_civs": true,
+        "baseline": "best",
+        "design": "independent",
+        "start_seed": 20261260400000,
+        "native_competitions": true,
+        "victory_mask": "cycle:none,diplomatic,diplomatic+religious",
+        "difficulty": "prince",
+        "player_contract": "observed-player-v1",
+        "target_mix": "civvis,science,culture,religion,diplomatic,domination,score,production"
+      },
+      "games": 10000,
+      "continuous_batch_timing": {
+        "schema": "continuous_batch_timing/v1",
+        "started_at": "2026-12-26T21:07:54Z",
+        "completed_at": "2026-12-27T00:02:53Z",
+        "elapsed_seconds": 10499,
+        "completed_games": 10000
+      },
+      "build": {
+        "commit": "dce2cb5c6b094909dd201d1c780128f0594347ce",
+        "commit_source": "env",
+        "dirty": false,
+        "genes_sha256": "9fa0483489593bc528cd7aef630ec4f32fcaa719a6f5ae46c3a4ce37bb541316",
+        "binary_sha256": "9e219a77659a4531d4133ba1e0d3cfd1977d2a632fe4ea728f790a23f3932787"
+      },
+      "batch": {
+        "target_seats": 251526,
+        "complete_seats": 60000,
+        "partial": true
+      }
+    },
+    {
       "path": "docs/gene_screens/2026-12-26-standard-continuous-60000-total-seats-20261226T165817Z-c277.json",
       "shape": "standard",
       "seats": 60000,
@@ -7055,60 +7115,13 @@
         "complete_seats": 60000,
         "partial": false
       }
-    },
-    {
-      "path": "docs/gene_screens/2026-12-26-standard-continuous-60000-total-seats-20261226T094738Z-98af.json",
-      "shape": "standard",
-      "seats": 60000,
-      "complete_pairs": 30000,
-      "family_wise_z": 4.015,
-      "profile": {
-        "players": 6,
-        "map": "continents",
-        "width": 74,
-        "height": 46,
-        "city_states": 9,
-        "speed": "online",
-        "turns": 250,
-        "victories": "science,culture,religious,diplomatic,domination,score",
-        "all_seats": true,
-        "randomize_civs": true,
-        "baseline": "best",
-        "design": "independent",
-        "start_seed": 20261260370000,
-        "native_competitions": true,
-        "victory_mask": "cycle:none,diplomatic,diplomatic+religious",
-        "difficulty": "prince",
-        "player_contract": "observed-player-v1",
-        "target_mix": "civvis,science,culture,religion,diplomatic,domination,score,production"
-      },
-      "games": 10000,
-      "continuous_batch_timing": {
-        "schema": "continuous_batch_timing/v1",
-        "started_at": "2026-12-26T09:47:38Z",
-        "completed_at": "2026-12-26T13:24:19Z",
-        "elapsed_seconds": 13001,
-        "completed_games": 10000
-      },
-      "build": {
-        "commit": "4f76a9fa0e70a77a2aa874e22998191a76782e9b",
-        "commit_source": "env",
-        "dirty": false,
-        "genes_sha256": "269ad9c9e4ce6351e5e05b778e2193ce9ec1b21d7c50f42a883c076d5e8d5073",
-        "binary_sha256": "cf3d52fc2324975eaffcaff410b62531242443aea6116f035ef9750a37e5e991"
-      },
-      "batch": {
-        "target_seats": 60000,
-        "complete_seats": 60000,
-        "partial": false
-      }
     }
   ],
   "counts": {
     "helps": 14,
     "hurts": 0,
     "unresolved": 36,
-    "default_on": 465
+    "default_on": 467
   },
   "genes": [
     {

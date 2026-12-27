@@ -1542,7 +1542,7 @@ local function resolveActions()
 	for _, name in ipairs({
 		"UNITCOMMAND_AUTOMATE", "UNITCOMMAND_PROMOTE", "UNITCOMMAND_WAKE",
 		"UNITCOMMAND_UPGRADE", "UNITCOMMAND_DELETE",
-		"UNITCOMMAND_PRIORITY_TARGET", "UNITCOMMAND_PARADROP", "UNITCOMMAND_PLUNDER_TRADE_ROUTE",
+		"UNITCOMMAND_PRIORITY_TARGET", "UNITCOMMAND_PARADROP", "UNITCOMMAND_MOVE_JUMP", "UNITCOMMAND_PLUNDER_TRADE_ROUTE",
 		"UNITCOMMAND_ACTIVATE_GREAT_PERSON", "UNITCOMMAND_ENTER_FORMATION",
 		"UNITCOMMAND_EXIT_FORMATION",
 		-- ★★★ CORPS AND ARMY, THE OTHER CONSOLIDATION AND THE ONLY ONE NEVER
@@ -24248,15 +24248,17 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		end
 		-- WorldInput_Expansion1.lua:36-42,100-106. These are commands
 		-- with plot parameters. An ordinary shot hits the escort instead.
+		-- WorldInput_Expansion2.lua:97-108 sends MOVE_JUMP with the same
+		-- coordinates as a paradrop. Let the host decide if it can land.
 		-- Plunder is the parameterless UnitPanel.lua:471,2513 command.
-		if verb == "PRIORITY_TARGET" or verb == "PARADROP" or verb == "PLUNDER_TRADE_ROUTE" then
+		if verb == "PRIORITY_TARGET" or verb == "PARADROP" or verb == "MOVE_JUMP" or verb == "PLUNDER_TRADE_ROUTE" then
 			local hash = CMD["UNITCOMMAND_" .. verb];
 			if hash == nil then return false, "unknown_cmd_" .. verb; end
 			if x == nil or y == nil then return false, "no_plot_" .. verb; end
 			if verb == "PLUNDER_TRADE_ROUTE" and (unit:GetX() ~= x or unit:GetY() ~= y) then
 				return false, "plunder_position_changed";
 			end
-			if verb ~= "PARADROP" then
+			if verb == "PRIORITY_TARGET" or verb == "PLUNDER_TRADE_ROUTE" then
 				local refusal = CivvisLedger.refuseWarStarter(unit, subject, verb, x, y, turn);
 				if refusal then return false, refusal; end
 			end
@@ -25981,6 +25983,73 @@ CivvisRacerUsualWinner = function(rtype, targets, config, option, selection, lan
 	return option, selection;
 end
 
+-- ★★ A RACER'S IDLE FAVOR BUYS THE RESOLUTIONS, AT EVERY GAME SPEED, AND A
+-- RESOLUTION THAT COMES BACK GETS THE VOTE THAT WON IT BEFORE.
+--
+-- `racer-spends-its-idle-favor` (`RacerSpendsIdleFavor`), off unless armed.
+--
+-- The counts of `CivvisRacerResolutionVotes` were read where a rival casts one
+-- vote, and its 60 Favor cap is six votes at Online prices. At Quick six votes
+-- cost 90, so a Trade Treaty or a Luxury got the free vote whatever the bank
+-- held: at t101 of a six-player Quick game two seats with 127 and 128 Favor
+-- cast one vote on each of two resolutions, and matched neither. In 14
+-- six-player games (237 ballots of ours, 474 votes on ordinary resolutions)
+-- the other seats cast 2 to 6 votes each on average and ours matched 36%.
+-- The same sessions, every other seat's votes held fixed, a tie counted as
+-- lost:
+--   * the Favor left after the Diplomatic Victory ballot, split evenly over
+--     the resolutions still to vote on, up to one vote more than there are
+--     rivals: 49%;
+--   * and, where the kind was voted on earlier in the same game, the option
+--     and target that won it then: 57%. The same option won again in 49 of 53
+--     such resolutions and the same target too in 36.
+--
+-- The second half reads one thing, which option and target passed: the game
+-- announces it to every player. It reads no player's vote.
+--
+-- `CivvisRacerLastWinner` returns the `option, selection` that won the kind
+-- last time, or nil: none on record, a tie, a target no longer offered, a
+-- penalty on ourselves, or a World Religion vote for a rival's faith or
+-- against our own (`CivvisWorldReligionTarget`). `last` is `wc_last_win`.
+CivvisRacerLastWinner = function(rtype, targets, last, pid, config, ownFaith)
+	if not CivvisCongressRacer(config) or config.RacerSpendsIdleFavor ~= true then return nil; end
+	local won = type(last) == "table" and last[tostring(rtype)] or nil;
+	local option = type(won) == "table" and tonumber(won.option) or nil;
+	if option ~= 1 and option ~= 2 then return nil; end
+	local target = tostring(won.target or "");
+	if option == 2 and tonumber(target) ~= nil and tonumber(target) == tonumber(pid) then return nil; end
+	if rtype == "WC_RES_WORLD_RELIGION" then
+		ownFaith = ownFaith or CivvisOwnReligionName(pid);
+		if (option == 1) ~= (target == tostring(ownFaith)) then return nil; end
+	end
+	for idx, offered in pairs(type(targets) == "table" and targets or {}) do
+		if type(idx) == "number" and tostring(offered) == target then return option, idx; end
+	end
+	return nil;
+end
+
+-- The votes, and their price, an even share of the bank buys `current`: `bank`
+-- is the Favor before this resolution's votes, `entries` the ballot's ordered
+-- list. At most one vote more than there are `rivals` (four at a small table);
+-- the rest stays for the next session. nil where `votes` already is as many.
+CivvisRacerIdleVotes = function(entries, current, bank, votes, costs, config, rivals)
+	if not CivvisCongressRacer(config) or config.RacerSpendsIdleFavor ~= true
+			or type(costs) ~= "table" then
+		return nil;
+	end
+	local left, later = 0, false;
+	for _, entry in ipairs(type(entries) == "table" and entries or {}) do
+		if entry == current then later = true; end
+		local rtype = type(entry) == "table" and entry.rtype or entry;
+		if later and rtype ~= "WC_RES_DIPLOVICTORY" then left = left + 1; end
+	end
+	local most = math.max(4, (tonumber(rivals) or 0) + 1);
+	local n = math.min(most, (CivvisCongressVoteBudget((tonumber(bank) or 0) / math.max(1, left),
+		costs, costs.MaxVotes)));
+	if n <= (tonumber(votes) or 1) then return nil; end
+	return n, tonumber(costs[n - 1]) or 0;
+end
+
 -- The government more rivals hold than any other, as the World Ideology
 -- ballot names it (`GameInfo.Governments[...].Name`), or nil: another
 -- resolution, no rival's government read, or two governments level. A
@@ -26227,19 +26296,22 @@ CivvisWorldReligionCondemn = function(rtype, targets, pid, favor, costs, lastA, 
 	return idx, want, price;
 end
 
+-- The name of the religion `pid` founded, as the ballot lists it, or nil.
+CivvisOwnReligionName = function(pid)
+	local created = tonumber(try(function()
+		return Players[pid]:GetReligion():GetReligionTypeCreated();
+	end, -1)) or -1;
+	local row = created >= 0 and GameInfo.Religions[created] or nil;
+	return row and row.Name or nil;
+end
+
 CivvisWorldReligionTarget = function(rtype, targets, pid, config, counts, own)
 	config = type(config) == "table" and config or {};
 	if config.WorldReligionGuard == false or rtype ~= "WC_RES_WORLD_RELIGION"
 		or type(targets) ~= "table" then
 		return nil;
 	end
-	if own == nil then
-		local created = tonumber(try(function()
-			return Players[pid]:GetReligion():GetReligionTypeCreated();
-		end, -1)) or -1;
-		local row = created >= 0 and GameInfo.Religions[created] or nil;
-		own = row and row.Name or false;
-	end
+	if own == nil then own = CivvisOwnReligionName(pid) or false; end
 	counts = counts or CivvisReligionMajorityCounts();
 	local mine, low, lowCount = nil, nil, nil;
 	for i, t in pairs(targets) do
@@ -29080,7 +29152,7 @@ CivvisQueue.expectFor = function(row)
 	local verb = tostring(row.verb or "");
 	local x, y = tonumber(row.x), tonumber(row.y);
 	-- Wait for the unit to reach its destination before acting there.
-	if (verb == "MOVE_TO" or verb == "SWAP" or verb == "REBASE" or verb == "PARADROP")
+	if (verb == "MOVE_TO" or verb == "SWAP" or verb == "REBASE" or verb == "PARADROP" or verb == "MOVE_JUMP")
 			and x ~= nil and y ~= nil then
 		local expected = { x = x, y = y };
 		local requested = row._civvis_move_want;
@@ -29489,7 +29561,8 @@ CivvisQueue.aroundStationaryStack = function(player, pid, turn, rows, index, sub
 				for _, planned in ipairs(rows) do
 					if planned.kind == "unit" and tonumber(planned.subject) == holder.id
 							and (planned.verb == "MOVE_TO" or planned.verb == "SWAP" or planned.verb == "REBASE"
-								or planned.verb == "PARADROP" or planned.verb == "ATTACK" or planned.verb == "CAPTURE"
+								or planned.verb == "PARADROP" or planned.verb == "MOVE_JUMP"
+								or planned.verb == "ATTACK" or planned.verb == "CAPTURE"
 								or planned.verb == "DELETE" or planned.verb == "FORM_CORPS"
 								or planned.verb == "FORM_ARMY") then return nil; end
 				end
@@ -30355,7 +30428,8 @@ CivvisQueue.drain = function(player, pid, turn)
 						local row = entry.rows[entry.next];
 						local verb = tostring(row.verb or "");
 						if spent and (verb == "MOVE_TO" or verb == "CAPTURE" or verb == "SWAP"
-								or verb == "REBASE" or verb == "PATROL" or verb == "PARADROP" or verb == "PLUNDER_TRADE_ROUTE"
+								or verb == "REBASE" or verb == "PATROL" or verb == "PARADROP" or verb == "MOVE_JUMP"
+								or verb == "PLUNDER_TRADE_ROUTE"
 								or CivvisQueue.isStrike(row)) then
 							-- Nothing that needs movement can run; say why, don't ask.
 							CivvisQueue.refuseRest(subject, entry, "queue_no_moves");
@@ -30402,7 +30476,7 @@ CivvisQueue.drain = function(player, pid, turn)
 								end
 								-- A move issued from the queue is under way with no
 								-- entry left to say so; the unit behind it reads this.
-								if verb == "MOVE_TO" or verb == "REBASE" or verb == "PARADROP" then
+								if verb == "MOVE_TO" or verb == "REBASE" or verb == "PARADROP" or verb == "MOVE_JUMP" then
 									q.departing = q.departing or {};
 									q.departing[subject] = true;
 								end
@@ -30829,7 +30903,7 @@ end;
 -- UnitOperationDeactivated, and orders a person would barely look at: shown
 -- in passing, a short lead and half the floor's dwell.
 CivvisPace.WALKS = { MOVE_TO = true, SWAP = true, REBASE = true, PATROL = true, ATTACK = true,
-	CAPTURE = true, PARADROP = true };
+	CAPTURE = true, PARADROP = true, MOVE_JUMP = true };
 CivvisPace.QUIET = { FORTIFY = true, SKIP_TURN = true, SKIP = true, SLEEP = true, ALERT = true,
 	HEAL = true, WAKE = true };
 -- `settleTurn`: whether this tick is the watch's (not counted against the
@@ -34241,7 +34315,8 @@ local function applyOrders(player, pid, turn, rows)
 						transfer = ok and why == "gp_transfer_requested",
 						activates = ok and row.verb == "ACTIVATE_GREAT_PERSON" };
 					if not ok then firstRefused[subject] = true; end
-					if ok and (row.verb == "MOVE_TO" or row.verb == "REBASE" or row.verb == "PARADROP") then
+					if ok and (row.verb == "MOVE_TO" or row.verb == "REBASE"
+							or row.verb == "PARADROP" or row.verb == "MOVE_JUMP") then
 						CivvisQueue.departing[subject] = true;
 					end
 					-- Hold the turn until this walk lands (see CivvisQueue.watch);
@@ -37476,6 +37551,13 @@ local function tick()
 						option, selection = CivvisRacerUsualWinner(rtype, targets, cfg, option, selection,
 							CivvisRivalsGovernment(rtype, candidates, pid, cfg));
 					end
+					-- See `CivvisRacerLastWinner`: the vote that won this kind
+					-- before. A denial that bought its votes stands.
+					if rtype ~= "WC_RES_DIPLOVICTORY" and not racerSlowed and votes == 1 then
+						local wonOption, wonSelection = CivvisRacerLastWinner(rtype, targets,
+							envoyTally.wc_last_win, pid, cfg);
+						if wonOption ~= nil then option, selection = wonOption, wonSelection; end
+					end
 					-- See `CivvisParticipationDenialOption`: against a leader on
 					-- the denial floor, the option its own vote is predicted
 					-- not to take, with three votes when Favor allows. On a
@@ -37528,6 +37610,17 @@ local function tick()
 							votes = want;
 							favor = favor - price;
 							spent = spent + price;
+						end
+					end
+					-- See `CivvisRacerIdleVotes`: the bank's even share, where the
+					-- counts above bought fewer.
+					if rtype ~= "WC_RES_DIPLOVICTORY" and not racerSlowed then
+						local paid = votes > 1 and tonumber(costs[votes - 1]) or 0;
+						local want, price = CivvisRacerIdleVotes(list, entry, favor + paid, votes,
+							costs, cfg, #candidates);
+						if want ~= nil then
+							votes = want;
+							favor, spent = favor + paid - price, spent - paid + price;
 						end
 					end
 					-- See `CivvisWcJoinPlurality`: a racer's Migration Treaty, World

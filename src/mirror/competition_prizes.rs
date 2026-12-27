@@ -10,7 +10,10 @@
 //! everybody's score. A resumed game goes on in a new run, so the logs of the
 //! earlier runs are read too, as in `great_people_used`.
 
-use super::{great_people_used::runs_before, line_ranges_containing, HostStepCtx, StateSnapshot};
+use super::{
+    great_people_used::runs_before, line_ranges_containing_rc, HostStepCtx, StateSnapshot,
+    EVENTS_READ,
+};
 use crate::game::HostResult;
 use crate::shared_sort::SharedSort;
 use serde::Deserialize;
@@ -93,11 +96,37 @@ pub struct CompetitionResults {
     finished: Vec<Finished>,
 }
 
+/// What a prefix of the kept log says. A finished competition is on a board only
+/// while the board is whole, and the Workshop's planner cuts a board down when
+/// its turn is over. So each board is read once, while it is new.
+pub(super) struct Kept {
+    results: CompetitionResults,
+    /// Every board that starts before this byte has been read.
+    pub(super) seen: usize,
+}
+
 /// Those of this log up to the state row that starts at `state_start`, which is
 /// the first to show a new one, after those of the runs it goes on from.
 pub(super) fn through(path: &Path, raw: &str, state_start: usize) -> CompetitionResults {
-    let mut all = CompetitionResults::before(path);
-    all.read(raw, state_start);
+    // Not left in the log meanwhile: the readers below borrow it themselves.
+    let mut kept = EVENTS_READ
+        .with_borrow_mut(|slot| {
+            let read = slot.as_mut().filter(|read| read.is_current_text(raw))?;
+            read.prizes.take()
+        })
+        .filter(|kept| kept.seen <= state_start + 1)
+        .unwrap_or_else(|| Kept {
+            results: CompetitionResults::before(path),
+            seen: 0,
+        });
+    kept.results.read(raw, kept.seen, state_start);
+    kept.seen = state_start + 1;
+    let all = kept.results.clone();
+    EVENTS_READ.with_borrow_mut(|slot| {
+        if let Some(read) = slot.as_mut().filter(|read| read.is_current_text(raw)) {
+            read.prizes = Some(kept);
+        }
+    });
     all
 }
 
@@ -113,12 +142,12 @@ impl CompetitionResults {
         all
     }
 
-    fn read(&mut self, raw: &str, end: usize) {
+    /// The boards that start at byte `from` or later, up to the one at `end`.
+    fn read(&mut self, raw: &str, from: usize, end: usize) {
         for kind in LASTING {
-            for (start, stop) in line_ranges_containing(raw, kind) {
-                if start > end {
-                    break;
-                }
+            let boards = line_ranges_containing_rc(raw, kind);
+            let new = boards.partition_point(|&(start, _)| start < from);
+            for &(start, stop) in boards[new..].iter().take_while(|board| board.0 <= end) {
                 self.observe(&raw[start..stop]);
             }
         }
@@ -169,7 +198,7 @@ fn finished_run(log: &Path) -> Option<Arc<CompetitionResults>> {
             let bytes = std::fs::read(log).ok()?;
             let raw = String::from_utf8_lossy(&bytes);
             let mut run = CompetitionResults::default();
-            run.read(&raw, raw.len());
+            run.read(&raw, 0, raw.len());
             Some(Arc::new(run))
         })
         .clone()
