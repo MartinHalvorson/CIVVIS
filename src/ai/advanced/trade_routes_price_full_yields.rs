@@ -451,7 +451,7 @@ mod tests {
             crate::game::AllianceState {
                 kind: "economic".to_string(),
                 level: 1,
-                xp: 0.0,
+                points: 0.0,
                 ends: 200,
             },
         );
@@ -495,7 +495,7 @@ mod tests {
             crate::game::AllianceState {
                 kind: "research".to_string(),
                 level: 1,
-                xp: 0.0,
+                points: 0.0,
                 ends: 200,
             },
         );
@@ -552,8 +552,10 @@ mod tests {
             .insert(crate::name!("collectivization"));
         g.players[0].techs.insert(crate::name!("masonry"));
         g.players[0].civics.insert(crate::name!("games_recreation"));
+        let wonder_pos = g.nbrs(g.cities[&origin].pos)[0];
         let colosseum = Item::Wonder {
             wonder: crate::name!("pyramids"),
+            pos: wonder_pos,
         };
         g.cities.get_mut(&origin).unwrap().queue = vec![colosseum];
         g.board_written();
