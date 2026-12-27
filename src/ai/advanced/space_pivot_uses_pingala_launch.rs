@@ -101,7 +101,7 @@ impl AdvancedAi {
             || self.base.minor
             || self.base.barb
             || plan.strategy == GrandStrategy::Recovery
-            || g.players[pid].governor_titles == 0
+            || g.governor_titles_available(pid) == 0
             || !self.pingala_launch_lane_ok(g, pid)
             || !self.space_launch_stage_ready(g, pid)
         {
@@ -183,7 +183,9 @@ mod tests {
         g.cities.get_mut(&pad).unwrap().queue = vec![Item::Project {
             project: crate::name!("launch_earth_satellite"),
         }];
-        g.players[0].governor_titles = 2;
+        g.players[0]
+            .counters
+            .insert("district_governor_titles".to_string(), 6);
         g.apply(
             0,
             &Action::AppointGovernor {
