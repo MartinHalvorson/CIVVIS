@@ -9341,6 +9341,11 @@ pub struct AdvancedAi {
     /// `vanguard-holds-the-opening` counts an unwalled city's ready
     /// attackers where they stand. See `Self::vanguard_in_position`.
     vanguard_holds_the_opening: bool,
+    /// `units-airlift-and-paradrop-to-fronts`: airlift land military units
+    /// between friendly Airports/Airstrips and paradrop Spec Ops straight into
+    /// distant war theaters. See
+    /// `advanced/units_airlift_and_paradrop_to_fronts.rs`. Off by default.
+    units_airlift_and_paradrop_to_fronts: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.
@@ -9716,6 +9721,9 @@ mod tactics;
 /// The unit turn: the per-unit step, kill priorities, and the religious,
 /// Trader and explorer steps. See `advanced/units.rs`.
 mod units;
+/// `units-airlift-and-paradrop-to-fronts`: see
+/// `advanced/units_airlift_and_paradrop_to_fronts.rs`.
+mod units_airlift_and_paradrop_to_fronts;
 /// `walls-for-the-war-front`: see `advanced/walls_for_the_war_front.rs`.
 mod walls_for_the_war_front;
 /// `wanted-deposit-outruns-the-near-job`: see
@@ -11891,6 +11899,7 @@ impl AdvancedAi {
             wounded_ship_sails_on: false,
             unfriendly_soldiers_make_a_neighbour: false,
             world_religion_condemns_the_faith_2: false,
+            units_airlift_and_paradrop_to_fronts: false,
             ..Default::default()
         }
     }

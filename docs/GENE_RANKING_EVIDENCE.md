@@ -156,6 +156,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `racer-spends-its-idle-favor` | off (unmeasured) | Opt-in gene `racer-spends-its-idle-favor`: a seat racing for the Congress points spends its Favor on every resolution and repeats the vote that won one before; see `CivvisRacerIdleVotes` in `CivvisControlAgent.lua` and `advanced/diplomacy/live_world_leader.rs`. | 1 \| 1 |
 | `research-parks-at-boost-line` | off (unmeasured) | Opt-in gene `research-parks-at-boost-line`: park an in-progress Technology or Civic at its boost line when its boost is visibly imminent; see `advanced/research_parks_at_boost_line.rs`. | 1 \| 1 |
 | `settler-turns-home-at-once` | off (unmeasured) | Opt-in gene `settler-turns-home-at-once`: the walk to a site near home starts on the Settler's first turn; see `advanced/settler_founds_close_to_home.rs`. | 1 \| 1 |
+| `units-airlift-and-paradrop-to-fronts` | off (unmeasured) | Opt-in gene `units-airlift-and-paradrop-to-fronts`: airlift land units between Airports/Airstrips and paradrop Spec Ops into distant war theaters; see `advanced/units_airlift_and_paradrop_to_fronts.rs`. | 1 \| 1 |
 | `vanguard-holds-the-opening` | off (unmeasured) | Opt-in gene `vanguard-holds-the-opening` counts ready soldiers already within two tiles of an unwalled campaign objective. | 1 \| 1 |
 
 ## Removed from the code
