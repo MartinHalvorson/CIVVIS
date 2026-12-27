@@ -134,7 +134,10 @@ impl AdvancedAi {
                         }
                     }
                 }
-                let per_res = if g.has_tech(pid, crate::name!("industrialization")) {
+                let per_res = if g.players[pid]
+                    .techs
+                    .contains(&crate::name!("industrialization"))
+                {
                     2.0
                 } else {
                     1.0
@@ -145,7 +148,7 @@ impl AdvancedAi {
             }
             "Singapore" => {
                 let mut intl_partners: BTreeSet<usize> = BTreeSet::new();
-                for route in &g.trade_routes {
+                for route in &g.routes {
                     if route.owner == pid {
                         if let Some(dest) = g.cities.get(&route.dest) {
                             if dest.owner != pid {
@@ -170,7 +173,10 @@ impl AdvancedAi {
                         }
                     }
                 }
-                let per_tile = if g.has_tech(pid, crate::name!("industrialization")) {
+                let per_tile = if g.players[pid]
+                    .techs
+                    .contains(&crate::name!("industrialization"))
+                {
                     2.0
                 } else {
                     1.0
@@ -187,7 +193,7 @@ impl AdvancedAi {
                                 if let Some(res) = tile.resource {
                                     if g.rules
                                         .resources
-                                        .get(&res)
+                                        .get(res)
                                         .is_some_and(|spec| spec.class == "strategic")
                                     {
                                         distinct_strategics.insert(res);
@@ -206,7 +212,7 @@ impl AdvancedAi {
                 for &cid in &cids {
                     let city = &g.cities[&cid];
                     for &d in city.districts.keys() {
-                        if g.rules.districts.get(&d).is_some_and(|s| s.specialty) {
+                        if g.rules.districts.get(d).is_some_and(|s| s.specialty) {
                             built_specialty += 1;
                         }
                     }
@@ -261,7 +267,7 @@ impl AdvancedAi {
                                 if let Some(res) = tile.resource {
                                     if g.rules
                                         .resources
-                                        .get(&res)
+                                        .get(res)
                                         .is_some_and(|spec| spec.class == "bonus")
                                     {
                                         distinct_bonus.insert(res);
@@ -327,7 +333,7 @@ impl AdvancedAi {
                             .iter()
                             .filter(|b| {
                                 !city.pillaged_buildings.contains(*b)
-                                    && g.rules.buildings.get(*b).is_some_and(|spec| {
+                                    && g.rules.buildings.get(**b).is_some_and(|spec| {
                                         spec.district == Some(crate::name!("encampment"))
                                     })
                             })
@@ -349,7 +355,7 @@ impl AdvancedAi {
                         g.cities[&cid]
                             .districts
                             .keys()
-                            .filter(|d| g.rules.districts.get(*d).is_some_and(|s| s.specialty))
+                            .filter(|d| g.rules.districts.get(**d).is_some_and(|s| s.specialty))
                             .count()
                     })
                     .sum();
@@ -418,7 +424,7 @@ impl AdvancedAi {
                             .iter()
                             .filter(|b| {
                                 !city.pillaged_buildings.contains(*b)
-                                    && g.rules.buildings.get(*b).is_some_and(|spec| {
+                                    && g.rules.buildings.get(**b).is_some_and(|spec| {
                                         spec.district == Some(crate::name!("harbor"))
                                     })
                             })
