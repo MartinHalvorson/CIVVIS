@@ -39,6 +39,19 @@ impl Game {
         }
     }
 
+    /// Whether this is `pid`'s own view and its list of routes leaves this one
+    /// out. The list is read from the board, the city from the seat's memory: one
+    /// that a rival took out of sight still flies its old flag there. Traders
+    /// asked for a route to such a city turn after turn, 16 in one Deity game,
+    /// and started none. A host's list is cut at twelve, so what it leaves out
+    /// says nothing.
+    pub(in crate::game) fn chooser_leaves_out(&self, pid: usize, origin: u32, dest: u32) -> bool {
+        self.observed_by == Some(pid)
+            && self.host_observed.is_empty()
+            && !self.observed_route_options.is_empty()
+            && !self.observed_route_options.contains_key(&(origin, dest))
+    }
+
     /// The route's own yields and what an alliance adds, which the host's sum
     /// includes and `trade_route_yields_from` leaves to its callers.
     pub(crate) fn quoted_route_yields(&self, pid: usize, origin: u32, dest: u32) -> Yields {

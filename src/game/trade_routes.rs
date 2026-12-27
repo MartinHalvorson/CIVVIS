@@ -508,6 +508,9 @@ impl Game {
         if self.is_at_war(pid, dc.owner) {
             return Err("cannot trade with an enemy");
         }
+        if dc.owner != pid && self.chooser_leaves_out(pid, origin, dest) {
+            return Err("the route chooser does not offer that city");
+        }
         if !self.blocked_trade_routes.is_empty()
             && self
                 .blocked_trade_routes

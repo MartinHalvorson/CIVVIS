@@ -4,8 +4,8 @@ use super::*;
 /// with a Campus and a Commercial Hub, whose owner is six technologies and
 /// three civics ahead.
 fn a_rich_neighbour() -> (Game, u32, u32, u32) {
-    let mut game = Game::new_full(2, 40, 24, 86_941, 200, 0, false);
-    for pid in [0, 1] {
+    let mut game = Game::new_full(3, 40, 24, 86_941, 200, 0, false);
+    for pid in [0, 1, 2] {
         for unit in game.player_unit_ids(pid) {
             game.remove_unit(unit);
         }
@@ -133,4 +133,50 @@ fn a_mirrored_board_keeps_the_hosts_quotes() {
         .player_decision_view(0)
         .observed_route_options
         .is_empty());
+}
+
+/// The neighbour's city falls to a third empire, at war with the seat, on land
+/// the seat no longer sees.
+fn the_neighbour_falls_out_of_sight() -> (Game, u32, u32, u32) {
+    let (mut game, home, second, abroad) = a_rich_neighbour();
+    assert!(!game
+        .player_visibility(0)
+        .contains(&game.cities[&abroad].pos));
+    game.record_contact(0, 2);
+    game.at_war.insert((0, 2));
+    game.cities.get_mut(&abroad).unwrap().owner = 2;
+    (game, home, second, abroad)
+}
+
+#[test]
+fn no_trader_asks_for_a_city_that_changed_hands_out_of_sight() {
+    let (game, home, second, abroad) = a_rich_neighbour();
+    let view = game.player_decision_view(0);
+    assert!(view.trade_route_destinations(0, home).any(|c| c == abroad));
+
+    let (game, _, _, _) = the_neighbour_falls_out_of_sight();
+    let view = game.player_decision_view(0);
+    assert_eq!(view.cities[&abroad].owner, 1, "the seat remembers Rome");
+    assert!(!game.trade_route_destinations(0, home).any(|c| c == abroad));
+    let offered: Vec<u32> = view.trade_route_destinations(0, home).collect();
+    assert_eq!(offered, [second], "and trades at home");
+}
+
+#[test]
+fn a_hosts_list_is_not_taken_for_the_whole_of_it() {
+    let (mut game, home, second, abroad) = a_rich_neighbour();
+    let quote = Yields::default();
+    game.observed_route_options = Arc::new([((home, second), quote)].into_iter().collect());
+    game.host_observed = Arc::new([(8, 12)].into_iter().collect());
+    let view = game.player_decision_view(0);
+    assert_eq!(view.observed_route_options, game.observed_route_options);
+    assert!(!view.chooser_leaves_out(0, home, abroad));
+}
+
+#[test]
+fn a_city_founded_since_the_list_was_read_can_be_traded_with() {
+    let (game, home, _, _) = a_rich_neighbour();
+    let mut view = game.player_decision_view(0);
+    let new = view.place_city(0, (8, 18), None);
+    assert!(view.trade_route_destinations(0, home).any(|c| c == new));
 }
