@@ -1630,7 +1630,7 @@ mod tests {
             .unwrap()
             .at_war = true;
         let (orders, notes) = answer_orders(&state, Some(civvis::ai::VictoryTarget::Science));
-        assert_eq!(orders.len(), 1, "{orders:?}");
+        assert_eq!(orders.len(), 1, "{:?}", rendered(&orders));
         assert_eq!(orders[0].subject, Some(0));
         assert!(
             notes.iter().any(|n| n == "own_price_deal=1:at_war_ignored"),
