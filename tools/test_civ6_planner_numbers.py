@@ -133,6 +133,19 @@ class Numbers(unittest.TestCase):
         bench.compare(bench.finish(module), asked)
 
     @bench.TOOLS
+    def test_whole_doubles_and_the_numbers_immediately_beside_them(self):
+        # Negating a double exercises both reading and writing it. The next
+        # double up has the same high word, but its low word must survive.
+        module = bench.Builder()
+        root = module.add(ROOT, I64, [I64, F32, F64], operand(F64, 1) + b"\x9a" + answer(F64))
+        words = [0, 1 << 63, 1, float_bits(float("inf"), 64)]
+        for n in range(1, 258):
+            bits = float_bits(n, 64)
+            words.extend((bits - 1, bits, bits + 1, bits | (1 << 63)))
+        asked = [(0, struct.pack("<IIQQ", root + 1, 0, w, 0) + bytes(8)) for w in words]
+        bench.compare(bench.finish(module), asked)
+
+    @bench.TOOLS
     def test_every_instruction(self):
         rng = random.Random(0xC1_66)
         module = bench.Builder()
