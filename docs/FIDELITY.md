@@ -1864,6 +1864,13 @@ prints, as for a unit ("The host's blow"). Where the two differ by enough to
 tell, 19 previews miss the fraction by 0.45 of a hit point and the whole number
 by 0.61, which leans that way and does not settle it.
 
+**National Identity holds the city up too (2026-12-26).** The unit that holds a City
+Center or an Encampment lends it the card: half of what its health costs it in a blow,
+half of what its walls cost its strike, and half of the unit's own wounds in the strength
+it gives. An empty city gains nothing. This is from the library alone (`ad8bcc`, `ada5a8`,
+`4e5ad4`, all reading the unit's `+0x7d0`). A Samurai's rule is kept in another place and
+is not lent. CIVVIS gave the card to units in the open and to nothing else.
+
 **City-states start at 25 (2026-12-26).** The first line of the table has a floor:
 `StartEras.StartingMeleeStrength`, 20 for a civilization and 25 for a city-state
 in the Ancient era, counts as the strongest unit built from the first turn. A
@@ -5359,6 +5366,12 @@ many there are: a Stepwell's Faith from a Holy Site and Food from a Farm, and an
 Hockey Rink's 4 Culture from a Stadium. CIVVIS paid for each. 🟡 God of Healing's text
 says "your Holy Site"; the test does not, and CIVVIS now heals beside any.
 
+**What a religious unit heals at a Holy Site (2026-12-26).** On or beside one of its
+owner's it heals 3 for each Faith the district and its buildings yield
+(`RELIGION_HEALING_MULTIPLIER`, `95eb4c`), the best district counting. A district in ruins
+yields none (`4e4098`), nor does a building in ruins (`4e43f4`). CIVVIS had the 3 and
+counted both as if whole.
+
 **Corporate Libertarianism** has two rows, 10% Production for a Commercial Hub and 10%
 for an Encampment (`REQUIREMENT_CITY_HAS_DISTRICT`, which passes over a pillaged one).
 A city with both has 20%. CIVVIS paid 10% once.
@@ -8351,6 +8364,19 @@ fits 51 of the 69 rows above, and 2 or 4 in place of 3 at most 24.
 It is not small: the penalty cost 15 of the 60 games Favor, up to 620 of 786
 earned.
 
+**Whole points, and last turn's (2026-12-26).** The library (`c19510`, `5745f8`) counts
+once for each turn of the world. It takes what every civilization's total, in whole
+points, has grown by since the last count, and the average of those cut to a whole
+number. A third of the difference, cut again, is the charge. That gives every row of the
+table above, and is exact on 1,703 of 1,762 logged turns on which nobody else emitted.
+Without the cuts it is 1,411.
+
+The count comes before the new turn's fuel burns, so the Favor of a turn pays for the
+turn before. On the turns when a coal plant burned more or less than the turn before (28
+where the stock tells), last turn's burn fits the charge on 22 and this turn's on 3. We
+charged this turn's. The CO2 the log shows runs a turn behind the stock in the same way,
+which is why the table reads as if both were the same turn's.
+
 **The climate on the live board.** The host's level counts climate points, and
 sea level rise N takes N + 1 of them, as `RandomEvents` says and our simulator
 had it. In 31 of 32 games the 1 m band first floods on the turn the level reads
@@ -8383,8 +8409,10 @@ turn has its rises on two turns; the engine had both at once. In
 `civvis-t12-20261214T210129Z` the level went from 4 to 6 on turn 163: the 1 m land
 sank that turn and the 3 m land flooded on the next.
 
-Still open: whether Carbon Recapture lowers its owner's own Favor charge for the
-turn. Only rivals have run it.
+**Recapture and Favor (2026-12-26).** Carbon Recapture lowers its owner's charge for the
+turn, since the charge is on what the total grew by and the total takes the recapture
+off. It lowers the average too, so the others pay more that turn. That is from the
+library alone (`575e58`, `5745f8`): only rivals have run the project in our logs.
 
 ## Closed: the Appeal of Mountains, Natural Wonders and water (2026-12-24)
 
@@ -9068,7 +9096,24 @@ by 100 over the speed's cost percentage (`Game::emissions_factor`). The other
 speeds follow from that reading and are not measured.
 
 **Units** burn at half the plant's rate, as before. The host counts whole lumps
-over the game, so one unit reads 6, 0, 7, 0 and we charge 3.28 a turn.
+over the game, so one unit reads 6, 0, 7, 0. So does CIVVIS since 2026-12-26; it
+gave 3.28 a turn.
+
+**Fuel burnt outside a power plant (2026-12-26).** The library has one function for
+carbon (`575788`) and twelve calls to it, each saying what burnt the fuel. We had two:
+upkeep and power plants. The others:
+
+| What burns | Share | Evidence |
+|---|---|---|
+| a unit's price, when its production starts, or when it is bought or upgraded | half | the counts below |
+| a Railroad's Coal | whole | library alone: our seat laid none in 440 logged games |
+| the Uranium of a nuclear device | whole | library alone |
+
+In `civvis-t12-20261215T092536Z` two Ironclads were started on turn 122 and our CO2 went
+from 0 to 6 on turn 123, with neither ship built. On 812 turns of 81 games with coal
+ships and no power plant yet, upkeep alone gives the host's number on 374 and upkeep with
+the prices on 782. Where the two differ it is 19 against 427. Only a major civilization's
+fires count.
 
 **A lump of coal is shared where its plant reaches.** We rounded the empire's
 whole draw up once. The host rounds up at a plant, and what the last lump makes

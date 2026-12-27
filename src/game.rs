@@ -737,6 +737,9 @@ pub(crate) mod pathfinding;
 mod policy_cards;
 mod policy_unlock;
 pub use policy_unlock::PolicyClock;
+/// What burning fuel gives off, and when the world counts it. See
+/// `game/emissions.rs`.
+mod emissions;
 /// City power: demand, supply, renewables, and powered yields. See
 /// `game/power.rs`.
 mod power;
@@ -9280,15 +9283,22 @@ pub struct Player {
     /// deterministic save/replay diagnostics.
     #[serde(default)]
     pub power_fuel_consumed: CowMap<String, f64>,
-    /// Cumulative CO2 emitted by this civilization's power generation.
+    /// Cumulative CO2 this civilization's fuel gave off, less what it recaptured.
     #[serde(default)]
     pub co2_emissions: f64,
-    /// The CO2 this civilization emitted on its own last turn: strategic
-    /// resource upkeep and power-plant fuel, what `co2_emissions` grew by.
+    /// What `co2_emissions` grew by over the last whole turn of the world, below
+    /// nothing after a recapture (`Game::count_emissions`).
     /// The Climate Accords score a member against the biggest polluter's
     /// (`CompetitionScoreSource::Co2BelowThePolluter`).
     #[serde(default)]
     pub co2_this_turn: f64,
+    /// `co2_emissions` when the world last counted it; none before its first count.
+    #[serde(default)]
+    pub co2_counted: Option<f64>,
+    /// Units of each fuel burnt so far, a unit's at its share: carbon comes in whole
+    /// ones (`Game::give_off_carbon`).
+    #[serde(default)]
+    pub fuel_burnt: BTreeMap<Name, f64>,
     pub explored: crate::explored_set::ExploredSet,
     /// Whether this civilization's own knowledge has ever run the whole way
     /// round the world — see [`Game::update_world_lap`]. Once a people have
@@ -9652,6 +9662,8 @@ impl Player {
             power_fuel_consumed: CowMap::new(),
             co2_emissions: 0.0,
             co2_this_turn: 0.0,
+            co2_counted: None,
+            fuel_burnt: BTreeMap::new(),
             explored: Default::default(),
             aside: SharedAside::default(),
             went_around: false,
@@ -16863,6 +16875,7 @@ impl Game {
             }
             self.turn += 1;
             self.follow_live_yields();
+            self.count_emissions();
             self.process_deforestation();
             let phase = self.climate_phase;
             self.process_climate();

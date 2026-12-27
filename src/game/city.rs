@@ -9,6 +9,7 @@
 //! This is the same inherent `impl Game`, in a child module: nothing about
 //! the rules moved, only the text.  See `docs/VERSION_CONTROL.md`.
 
+use super::emissions::Burner;
 use super::*;
 
 type ImprovementFilter<'a> = &'a dyn Fn(Name, Option<&crate::rules::ImprovementSpec>) -> bool;
@@ -1790,28 +1791,53 @@ impl Game {
         }
     }
 
+    /// What part of its wounds `owner`'s unit feels: half under National Identity.
+    fn share_of_wounds_felt(&self, owner: usize) -> f64 {
+        let spared = self.policy_effect(owner, crate::name!("wounded_penalty_reduction_pct"));
+        1.0 - spared / 100.0
+    }
+
+    /// What part of a district's wounds count against it. The unit that holds it lends
+    /// it National Identity, for its walls as for its health (`ad8bcc`, `ada5a8` and
+    /// `4e5ad4` in the installed library). A Samurai's own rule is another and is not
+    /// lent.
+    pub(in crate::game) fn share_of_district_wounds_felt(&self, owner: usize, pos: Pos) -> f64 {
+        let held = self.unit_ids_at(pos).iter().any(|id| {
+            let unit = &self.units[id];
+            let spec = &self.rules.units[unit.kind];
+            unit.owner == owner && spec.class == "military" && spec.domain.as_deref() != Some("air")
+        });
+        if held {
+            self.share_of_wounds_felt(owner)
+        } else {
+            1.0
+        }
+    }
+
     /// The strength a city strikes with (`docs/FIDELITY.md`, "The strength a city
     /// strikes with").
     pub fn city_ranged_strength(&self, cid: u32) -> f64 {
         let city = &self.cities[&cid];
-        self.strike_from_behind_walls(cid, city.wall_hp, self.city_max_wall_hp(city))
+        self.strike_from_behind_walls(cid, city.pos, city.wall_hp, self.city_max_wall_hp(city))
     }
 
-    /// The strike of a city or its Encampment behind walls with `wall_hp` left of `max`:
+    /// The strike of a city or its Encampment at `pos` behind walls with `wall_hp` left of `max`:
     /// up to ten less as the walls go, whatever its own health.
     pub(in crate::game) fn strike_from_behind_walls(
         &self,
         cid: u32,
+        pos: Pos,
         wall_hp: i32,
         max: i32,
     ) -> f64 {
+        let owner = self.cities[&cid].owner;
         let breached = if max > 0 {
-            district_wounds(wall_hp, max)
+            district_wounds(wall_hp, max) * self.share_of_district_wounds_felt(owner, pos)
         } else {
             0.0
         };
         // Bastions is in the printed figure, and the game adds it once more to the blow.
-        let cards = self.policy_effect(self.cities[&cid].owner, crate::name!("city_ranged"));
+        let cards = self.policy_effect(owner, crate::name!("city_ranged"));
         (self.city_printed_ranged_strength(cid) + cards - breached).max(0.0)
     }
 
@@ -1851,7 +1877,8 @@ impl Game {
         (self.city_banner_strength(cid)
             + self.tile_defense_bonus(city.pos)
             + self.handicap_combat_strength(city.owner)
-            - district_wounds(city.hp, 200))
+            - district_wounds(city.hp, 200)
+                * self.share_of_district_wounds_felt(city.owner, city.pos))
         .max(0.0)
     }
 
@@ -1933,7 +1960,10 @@ impl Game {
                 (u.owner == owner
                     && spec.class == "military"
                     && spec.domain.as_deref() != Some("air"))
-                .then(|| spec.strength + self.unit_formation_bonus(u) - wounded_penalty(u.hp))
+                .then(|| {
+                    spec.strength + self.unit_formation_bonus(u)
+                        - wounded_penalty(u.hp) * self.share_of_wounds_felt(owner)
+                })
             })
             .fold(0.0, f64::max);
         (strongest_built - 10.0).max(garrison).max(10.0)
@@ -6905,6 +6935,11 @@ impl Game {
             .unwrap()
             .strategic_resource_commitments
             .insert(Self::item_progress_key(item), cost);
+        let by = match item {
+            Item::Project { .. } => Burner::Project,
+            _ => Burner::Unit,
+        };
+        self.give_off_carbon(pid, resource, cost, by);
         true
     }
 

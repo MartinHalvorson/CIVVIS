@@ -1198,43 +1198,6 @@ impl Game {
             && !deal.demand
     }
 
-    /// Favor a turn `pid`'s emissions cost: 1 for each 3 points it emitted on
-    /// its last turn above the average civilization, at most 20
-    /// (`FAVOR_CO2_DIVISOR`, `FAVOR_CO2_MINIMUM`). Last turn's and not the
-    /// lifetime total, and the average counts the civilizations that have
-    /// fallen as emitting nothing. Of 69 logged turns where ours were the
-    /// world's only emissions the live host charged exactly this on 54, and 1
-    /// more on 15 where the log rounds what we emitted.
-    ///
-    /// A mirrored rival burns nothing on our board, so there the rivals' share
-    /// is what the host's world total grew by without us.
-    pub(crate) fn carbon_favor_penalty(&self, pid: usize) -> f64 {
-        let majors = self.players.iter().filter(|player| player.is_major());
-        let (mut civilizations, mut emitted) = (0, 0.0);
-        for player in majors {
-            civilizations += 1;
-            if player.alive {
-                emitted += player.co2_this_turn;
-            }
-        }
-        if civilizations == 0 {
-            return 0.0;
-        }
-        if let Some(rivals) = self
-            .observed_climate
-            .as_ref()
-            .and_then(|climate| climate.co2_rivals_per_turn)
-        {
-            emitted = self.players[0].co2_this_turn + rivals;
-        }
-        let average = emitted / civilizations as f64;
-        let pollution_points_above_average =
-            (self.players[pid].co2_this_turn - average) / Self::CO2_PER_POINT;
-        (pollution_points_above_average / 3.0)
-            .floor()
-            .clamp(0.0, 20.0)
-    }
-
     /// Favor a turn the grievances held against `pid` cost, less those `pid`
     /// holds against other civilizations: nothing up to 200, then 1 for each 50
     /// more, at most 10 (`FAVOR_GRIEVANCES_START`, `_DIVISOR` and `_MINIMUM` of

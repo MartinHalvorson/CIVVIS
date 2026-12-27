@@ -101,6 +101,38 @@ fn a_garrison_counts_its_strength_and_formation_less_its_wounds() {
     assert_eq!(game.city_banner_strength(city), empty);
 }
 
+/// The unit that holds a city lends it National Identity: half of what its health and
+/// its walls cost it, and half of the unit's own.
+#[test]
+fn national_identity_holds_a_garrisoned_city_up() {
+    let (mut game, city, pos) = rival_city("prince");
+    game.cities.get_mut(&city).unwrap().hp = 100;
+    let hurt_and_empty = game.city_strength(city);
+    game.players[1]
+        .counters
+        .insert("strongest_ranged_built".into(), 40);
+    game.players[1]
+        .policies
+        .insert(crate::name!("national_identity"));
+    game.board_written();
+    assert_eq!(game.city_strength(city), hurt_and_empty, "nobody holds it");
+
+    let garrison = game.spawn_test_unit("knight", 1, pos);
+    game.units.get_mut(&garrison).unwrap().hp = 60;
+    let (with, strike) = (
+        game.city_strength(city),
+        game.strike_from_behind_walls(city, pos, 50, 100),
+    );
+    game.players[1].policies.clear();
+    game.board_written();
+    let (without, bare) = (
+        game.city_strength(city),
+        game.strike_from_behind_walls(city, pos, 50, 100),
+    );
+    assert_eq!(with - without, 2.5 + 2.0);
+    assert_eq!(strike - bare, 2.5);
+}
+
 /// `4e5a84`: the strongest unit its founder trained arms a Free City, not one the
 /// Free Cities themselves have.
 #[test]
