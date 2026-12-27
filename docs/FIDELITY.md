@@ -3524,8 +3524,25 @@ A globe has no side that faces the camera, so a wonder may lie in any heading
 there. A map of Earth still seats each wonder at its real address, and is the
 only one that may change the climate of the ground or shrink a wonder.
 
-Not settled: whether a wonder may replace Woods or Rainforest. CIVVIS says no,
-and nothing in the logs shows the ground before the wonder was laid.
+The script asks `TerrainBuilder.CanHaveFeature` about each hex, and what that tests was
+read in the game's library (`b3d2c0`, 2026-12-27). It confirms the list above and adds:
+
+- **Far from Ice.** `Feature_NotNearFeatures` names Ice for the Great Barrier Reef, the
+  Galápagos, Hạ Long Bay and the Bermuda Triangle, and "near" is a distance: the map's plots
+  times `AVOID_FEATURE_MAX_MULTIPLIER` (0.004, which its fixed point makes 1/256), and
+  `AVOID_FEATURE_MAX_THRESHOLD` (24) at most. That is 4 hexes on a Duel map, 13 on a Small
+  one and 17 on a Standard one. In 660 logged games the nearest of their hexes to any Ice
+  seen was 14 on Small maps (315 hexes) and 5 on Duel ones (108). On Small maps all four
+  came that close, while Reefs and the four wonders of the shore came within 1 to 3. CIVVIS
+  only kept them from touching it.
+- **A lake beside no lake.** The three wonders that are lakes may not stand beside one. None
+  of their 225 logged hexes does; of 773 hexes of eight wonders without the rule, 99 do.
+- **A lake may become Crater Lake**, though its rule names Plains and Tundra: a wonder that
+  is a lake may take over one. With the rule before, only a lake of a single hex will do. 2
+  of 58 logged Crater Lakes still count as a lake, which one laid on dry land does not.
+- **Nothing is cleared.** A hex that holds any feature is refused, so no wonder replaces
+  Woods or Rainforest, which CIVVIS had right. The script's third argument says only to test
+  the one hex and not the whole footprint.
 
 ## Closed: one disaster roll a turn, by river and by volcano
 
