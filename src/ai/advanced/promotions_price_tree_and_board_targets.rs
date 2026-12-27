@@ -58,7 +58,7 @@ impl AdvancedAi {
             if !hostile || !g.unit_visible_to(uid, pid) {
                 continue;
             }
-            let Some(spec) = g.rules.units.get(&u.kind) else {
+            let Some(spec) = g.rules.units.get(u.kind) else {
                 continue;
             };
             if spec.class != "military" {
@@ -112,7 +112,7 @@ impl AdvancedAi {
         strategy: GrandStrategy,
         ctx: PromotionBoardCtx,
     ) -> f64 {
-        let Some(spec) = g.rules.promotions.get(&promo_name) else {
+        let Some(spec) = g.rules.promotions.get(promo_name) else {
             return 0.0;
         };
         let mut delta = 0.0_f64;
@@ -222,7 +222,7 @@ impl AdvancedAi {
         let Some(unit) = g.units.get(&uid) else {
             return base;
         };
-        let Some(spec) = g.rules.promotions.get(&promo_name) else {
+        let Some(spec) = g.rules.promotions.get(promo_name) else {
             return base;
         };
         let ctx = Self::visible_enemy_promotion_context(g, pid, target_city);
