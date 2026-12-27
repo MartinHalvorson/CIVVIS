@@ -36,9 +36,9 @@
 //! `AdvancedAi::legacy()`).
 
 use super::{AdvancedAi, GrandStrategy, VictoryTarget};
-use crate::game::{City, Game, Yields};
+use crate::game::{City, Game};
 use crate::name::Name;
-use crate::rules::BuildingSpec;
+use crate::rules::{BuildingSpec, Yields};
 
 /// Value per Diplomatic Favor/turn on a Diplomacy seat (before horizon scale).
 const DIPLOMACY_FAVOR_RATE: f64 = 160.0;
