@@ -173,6 +173,27 @@ fn a_march_waits_where_the_next_step_costs_more_than_is_left() {
 }
 
 #[test]
+fn a_road_over_water_says_the_turn_it_arrives() {
+    let (mut g, start) = plains();
+    // Two tiles of land, then nothing but sea to the island at the end.
+    let to = (start.0 + 11, start.1);
+    let tiles: Vec<Pos> = g.map.tiles.keys().copied().collect();
+    for pos in tiles
+        .into_iter()
+        .filter(|&pos| pos.0 > start.0 + 1 && pos != to)
+    {
+        g.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("coast");
+    }
+    g.players[0].techs.insert(crate::name!("shipbuilding"));
+    let uid = g.spawn_test_unit("scout", 0, start);
+    rest(&mut g, uid);
+    let aboard = g.unit_base_max_moves_at(uid, (start.0 + 4, start.1));
+    assert!(aboard < g.unit_max_moves(uid), "slower at sea than ashore");
+    let road = g.route_preview(uid, to).unwrap();
+    assert_eq!(march(&mut g, uid, to), Some(road.last().unwrap().1 + 1));
+}
+
+#[test]
 fn a_search_ends_where_open_ground_gives_a_chariot_more_movement() {
     let (mut g, start) = plains();
     // It stands on a hill and the first water tile says nothing of open ground.
@@ -193,7 +214,7 @@ fn a_search_ends_where_open_ground_gives_a_chariot_more_movement() {
 #[test]
 fn no_march_over_a_real_map_takes_longer_than_the_quickest_road() {
     let mut rng = crate::rng::Rng::new(77);
-    let (mut trips, mut slower) = (0, Vec::new());
+    let (mut trips, mut slower, mut misdrawn) = (0, Vec::new(), Vec::new());
     for (seed, script) in [(1, MapScript::Pangaea), (2, MapScript::Continents)] {
         let mut options = GameOptions::new(6, 74, 46, seed, 250, 9);
         options.map_script = script;
@@ -230,9 +251,13 @@ fn no_march_over_a_real_map_takes_longer_than_the_quickest_road() {
                     quickest.is_some(),
                     "{kind} {from:?} {to:?} {road:?}"
                 );
-                if let Some(quickest) = quickest {
+                if let (Some(quickest), Some(road)) = (quickest, road) {
                     trips += 1;
+                    let drawn = road.last().unwrap().1 + 1;
                     let marched = march(&mut g, uid, to).expect("it arrives");
+                    if marched != drawn {
+                        misdrawn.push((kind, from, to, drawn, marched));
+                    }
                     if marched > quickest {
                         slower.push((kind, from, to, marched, quickest));
                     }
@@ -245,4 +270,6 @@ fn no_march_over_a_real_map_takes_longer_than_the_quickest_road() {
     // A turn is planned with the movement of the tile it starts on, land or water, and the
     // game settles that as the turn before it ends.
     assert!(slower.len() * 50 <= trips, "{slower:?}");
+    // The page draws the turn it arrives, over water too.
+    assert!(misdrawn.is_empty(), "{misdrawn:?}");
 }

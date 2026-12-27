@@ -71,6 +71,17 @@ reason. Reload to try again.
 A live companion present at load takes precedence. Closing it during play
 does not transfer its private decision history into the built-in planner.
 
+## Civilizations from other mods
+
+A rival may draw a civilization that another mod added. The planner has no
+rules for it, so on its board that seat has no abilities. The agent hands over
+the seat's own units, districts and buildings by the name of what they replace,
+and turns the planner's orders back into the seat's own
+(`CivvisK.nameOwnKinds`). The game still applies their real strength, price and
+yields; the planner reckons with the ordinary ones and picks a district's place
+by the ordinary rules. A unit, building or improvement that replaces nothing is
+left alone.
+
 ## Optional game modes
 
 The planner plans by the rules of Gathering Storm. A game with one of Civ VI's
