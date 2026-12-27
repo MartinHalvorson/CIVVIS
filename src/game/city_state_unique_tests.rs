@@ -1929,6 +1929,29 @@ fn levying_an_army_costs_gold_once_and_returns_the_units_to_the_minor_bill() {
     assert_close(game.unit_gold_maintenance(0), own);
 }
 
+/// `ba6380` in the installed library: a unit with any strength, or one of the
+/// class SUPPORT, is priced and levied. A Builder is neither.
+#[test]
+fn a_battering_ram_is_hired_with_the_army_and_a_builder_is_not() {
+    let (mut game, _) = game_with_capitals(2, 89_118);
+    game.players[0].gold = 10_000.0;
+    let minor = add_city_state(&mut game, "Geneva");
+    make_suzerain(&mut game, 0, minor);
+    let sites: Vec<_> = (game.map.tiles.keys().copied())
+        .filter(|pos| game.city_at(*pos).is_none() && game.unit_ids_at(*pos).is_empty())
+        .take(3)
+        .collect();
+    let warrior = game.spawn_unit("warrior", minor, sites[0]);
+    let alone = game.levy_cost(0, minor).unwrap();
+    let builder = game.spawn_unit("builder", minor, sites[1]);
+    assert_eq!(game.levy_cost(0, minor), Some(alone));
+    let ram = game.spawn_unit("battering_ram", minor, sites[2]);
+    assert!(game.levy_cost(0, minor).unwrap() > alone);
+    game.do_levy_military(0, minor).unwrap();
+    let owners = [warrior, ram, builder].map(|unit| game.units[&unit].owner);
+    assert_eq!(owners, [0, 0, minor]);
+}
+
 /// The host refuses a second levy while the first runs (52 refusals in 72 live
 /// games, all within the contract's term), also when its units have all died.
 #[test]

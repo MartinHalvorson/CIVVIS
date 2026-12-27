@@ -7648,6 +7648,9 @@ pub struct AdvancedAi {
     /// `extra` (`rival_pace::city_cap`). `None` everywhere but a calibrated
     /// rival chair. See `advanced/rival_pace.rs`.
     rival_city_pace: Option<usize>,
+    /// The most cities a simulated rival plans for this turn, set by its pace
+    /// (`rival_war_pace::rival_cities`) in a game of the filmed kind.
+    rival_city_cap: Option<usize>,
     /// `gene_screen --rivals firaxis-faithful`: this chair never builds the
     /// Statue of Liberty, as the live Deity field does not. `false`
     /// everywhere but a calibrated rival chair, which no gene and no
@@ -12166,6 +12169,12 @@ impl AdvancedAi {
     /// (`gene_screen --rival-pace`); see `advanced/rival_pace.rs`.
     pub fn set_rival_city_pace(&mut self, extra: usize) {
         self.rival_city_pace = Some(extra);
+    }
+
+    /// Hold this seat's plan to `cap` cities, or to those it has. For a
+    /// simulated rival only; see `rival_war_pace::rival_cities`.
+    pub fn set_rival_city_cap(&mut self, cap: usize) {
+        self.rival_city_cap = Some(cap);
     }
 
     /// The cities over the live curve this seat may plan for, when paced.

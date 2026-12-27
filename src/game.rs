@@ -5119,7 +5119,7 @@ pub struct Unit {
     /// are save-compatible and remain empty for ordinary units.
     #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub levied_from: Option<usize>,
-    #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
+    #[serde(default)]
     pub levied_until: u32,
     /// Combat beliefs of a religion its owner did not found
     /// (`game/borrowed_beliefs.rs`).
@@ -7386,6 +7386,10 @@ pub struct City {
     /// bonuses still take them for the land they were.
     #[serde(default, skip_serializing_if = "city::sunk_land::LostLand::is_empty")]
     pub sunk_land: city::sunk_land::LostLand,
+    /// The Gold that Spies took from this city and it has yet to make up, and what those
+    /// at work here have together.
+    #[serde(default, skip_serializing_if = "espionage::siphon::Siphoned::is_empty")]
+    pub siphoned: espionage::siphon::Siphoned,
     /// The City Center and the districts that were finished when Kenzo Tange
     /// acted here, each with how many of his charges reached it. His rows are
     /// `RunOnce`: a district finished later pays no Tourism for its adjacency.
@@ -14117,6 +14121,8 @@ impl Game {
             }
             if should_resolve {
                 self.resolve_spy_mission(spy_id);
+            } else {
+                self.siphon_goes_on(spy_id);
             }
         }
     }
@@ -15909,11 +15915,7 @@ impl Game {
         if !self.may_post_governor(pid, Name::new(governor), cid) {
             return Err("governor cannot be assigned to that city".into());
         }
-        for state in self.players[pid].governor_roster.values_mut() {
-            if state.city == Some(cid) {
-                state.city = None;
-            }
-        }
+        self.governors_leave(pid, cid);
         self.players[pid].governor_roster.insert(
             governor.to_string(),
             GovernorState {
@@ -15954,17 +15956,18 @@ impl Game {
         if self.turn < self.players[pid].governor_roster[governor].disabled_until {
             return Err("governor is neutralized".into());
         }
-        for (name, state) in self.players[pid].governor_roster.iter_mut() {
-            if name != governor && state.city == Some(cid) {
-                state.city = None;
-            }
-        }
-        let state = self.players[pid].governor_roster.get_mut(governor).unwrap();
-        if state.city == Some(cid) {
+        let seat = self.players[pid].governor_roster[governor].city;
+        if seat == Some(cid) {
             return Err("governor is already assigned there".into());
         }
+        if let Some(left) = seat {
+            self.governors_leave(pid, left);
+        }
+        self.governors_leave(pid, cid);
+        let since = self.turn - self.turns_known_there(pid, governor, cid);
+        let state = self.players[pid].governor_roster.get_mut(governor).unwrap();
         state.city = Some(cid);
-        state.assigned_turn = self.turn;
+        state.assigned_turn = since;
         state.disabled_until = 0;
         self.sync_governor_cities(pid);
         Ok(())

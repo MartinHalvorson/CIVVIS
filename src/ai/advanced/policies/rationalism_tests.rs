@@ -69,15 +69,16 @@ fn rationalism_needs_the_building_and_the_threshold_in_the_same_active_city() {
     }
     g.cities.get_mut(&cid).unwrap().pop = 15;
     assert!(slots_rationalism(g.clone(), VictoryTarget::Science));
-    g.map.tiles.get_mut(&site).unwrap().pillaged = true;
-    assert!(!slots_rationalism(g.clone(), VictoryTarget::Science));
-    g.map.tiles.get_mut(&site).unwrap().pillaged = false;
+    // A raid takes the Library before the Campus, and the Campus is mended first.
     let library = crate::name!("library");
     g.cities
         .get_mut(&cid)
         .unwrap()
         .pillaged_buildings
         .insert(library);
+    g.map.tiles.get_mut(&site).unwrap().pillaged = true;
+    assert!(!slots_rationalism(g.clone(), VictoryTarget::Science));
+    g.map.tiles.get_mut(&site).unwrap().pillaged = false;
     assert!(!slots_rationalism(g.clone(), VictoryTarget::Science));
     let city = g.cities.get_mut(&cid).unwrap();
     city.pillaged_buildings.clear();

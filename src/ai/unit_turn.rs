@@ -3056,6 +3056,9 @@ impl BasicAi {
         // If an A* probe exhausts the open set, record the unit's reachable
         // component so remaining unreachable posts skip in O(1).
         let mut reachable_component = None;
+        // Asked once a step is refused: every road starts with one of a few steps, and if this
+        // unit takes none of them, no other post is worth a search.
+        let mut some_step_will_do = None;
         for offset in 0..posts.len().min(24) {
             let target = posts[(start + offset) % posts.len()];
             // A post inside the footprint this unit has been circling is not a
@@ -3072,16 +3075,27 @@ impl BasicAi {
                 self.patrol_targets.insert(uid, target);
                 return true;
             }
-            if !g.can_move(uid, next) {
-                continue;
-            }
-            if !self.path_move(g, pid, uid, next) {
-                continue;
+            if !g.can_move(uid, next) || !self.path_move(g, pid, uid, next) {
+                if *some_step_will_do.get_or_insert_with(|| self.some_first_step_will_do(g, uid)) {
+                    continue;
+                }
+                return false;
             }
             self.patrol_targets.insert(uid, target);
             return true;
         }
         false
+    }
+
+    /// Whether this unit could begin some road today: take its first step, or wait for
+    /// tomorrow to.
+    fn some_first_step_will_do(&self, g: &Game, uid: u32) -> bool {
+        let unit = &g.units[&uid];
+        let waits = |next| unit.moves_left > 0.0 && g.step_movement_shortfall(uid, next).is_some();
+        let goes =
+            |next| self.path_step_allowed(g, uid, unit.pos, next, false) && g.can_move(uid, next);
+        let steps = g.first_steps(uid);
+        steps.into_iter().any(|next| waits(next) || goes(next))
     }
 
     pub(super) fn healing_step(&mut self, g: &mut Game, pid: usize, uid: u32) -> Option<bool> {
