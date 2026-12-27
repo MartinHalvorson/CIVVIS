@@ -155,8 +155,8 @@
   "quartermaster": {"class":"espionage","tier":1,"effects":{"allied_spy_level":1},"note":"While it is a Counterspy, your other Spies work as if 1 level higher."},
   "rocket_scientist": {"class":"espionage","tier":1,"effects":{"mission_level_disrupt_rocketry":2},"note":"+2 levels when disrupting rocketry."},
   "satchel_charges": {"class":"espionage","tier":1,"effects":{"mission_level_breach_dam":2},"note":"+2 levels when breaching a Dam."},
-  "seduction": {"class":"espionage","tier":1,"effects":{"counterspy_defense_level":2},"note":"+2 levels as a Counterspy."},
+  "seduction": {"class":"espionage","tier":1,"effects":{"counterspy_defense_level":2},"note":"As a Counterspy, +2 levels against Spies who steal Great Works or a technology boost, siphon funds, sabotage production, recruit partisans or disrupt rocketry."},
   "smear_campaign": {"class":"espionage","tier":1,"effects":{"mission_level_fabricate_scandal":2},"note":"+2 levels when fabricating a scandal."},
-  "surveillance": {"class":"espionage","tier":1,"effects":{"counterspy_entire_city":1},"note":"As a Counterspy, it guards every district of its city, not only those near it."},
+  "surveillance": {"class":"espionage","tier":1,"effects":{"counterspy_entire_city":1},"note":"As a Counterspy, it guards every district of its city, not only those near it, and works 1 level higher in its own district and those beside it."},
   "technologist": {"class":"espionage","tier":1,"effects":{"mission_level_steal_tech_boost":2},"note":"+2 levels when stealing a technology boost."}
 }

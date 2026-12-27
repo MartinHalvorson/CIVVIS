@@ -22,6 +22,8 @@ def sample(lineup="site", ruleset=trial.RULESETS[0], *, late=False, live=False, 
     seats = trial.seats(size, lineup)
     board = (dict(origin=208, walled=True, map="InlandSea.lua", start_era="ERA_INFORMATION") if late else
              dict(origin=1, walled=False, map="Continents.lua", start_era="ERA_ANCIENT"))
+    board.update(quick_turns=False, speed="GAMESPEED_ONLINE", players=trial.SIZES[size],
+                 victories={"conquest": True, "culture": False})
     n = len(seats) * 2
     game = dict(tested=TESTED.copy(), module=MODULE, ruleset=ruleset, lineup=lineup, live_rules=live,
                 modes=sorted(modes), board=board, seats=seats, size=size, first=board["origin"],
@@ -74,6 +76,35 @@ class TrialCoverage(unittest.TestCase):
         self.assertEqual((result["games"], result["reloads"]), (6, 1))
         self.assertEqual(result["decisions_compared"], 3 * 15 + 3 * 3)
         self.assertEqual(result["rows_dispatched"], 6 * 17)
+        self.assertEqual(result["replans_compared"], 6)
+
+    def test_each_full_draw_needs_a_real_replan_even_with_equal_decisions(self):
+        def opening_only(run):
+            run["decisions"] = run["turns"]
+            run["replans"] = 0
+            run["replay"].update(frames=run["turns"], replans=0)
+            run["replay"]["dispatch"]["frames"] = run["turns"]
+
+        for i, group in enumerate(("ranked", "experimental")):
+            games = examples()
+            opening_only(games[i])
+            result = self.check(games)
+            self.assertFalse(result["complete"])
+            self.assertEqual(result["missing"], [group + " replan"])
+            # An uneventful first game is fine if a different full draw replans.
+            games.append(sample(live=bool(i), late=True))
+            self.assertTrue(self.check(games)["complete"])
+        games = examples()
+        for run in (games[2], games[0]["resume"]):
+            opening_only(run)
+        self.assertTrue(self.check(games)["complete"])
+
+    def test_shortened_turns_cannot_qualify_the_default_game(self):
+        for quick in (None, True, 0):
+            games = examples()
+            games[2]["board"]["quick_turns"] = quick
+            with self.assertRaises(ValueError):
+                self.check(games)
 
     def test_cli_rejects_incomplete_evidence(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(trial, "tested_files", return_value=TESTED):
