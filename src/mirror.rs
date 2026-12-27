@@ -769,9 +769,18 @@ pub fn snapshot_from_events_at(
 }
 
 fn tiles_chunk(line: &str) -> Option<TilesChunk> {
-    serde_json::from_str(line)
+    #[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
+    if let Some(chunk) = json_tape::read(line) {
+        return Some(chunk);
+    }
+    let chunk = serde_json::from_str(line)
         .ok()
-        .or_else(|| Some(odd_rows::read(line, "tiles")?.0))
+        .or_else(|| Some(odd_rows::read(line, "tiles")?.0));
+    #[cfg(test)]
+    if let Some(read) = json_tape::read::<TilesChunk>(line) {
+        assert_eq!(format!("{:?}", Some(read)), format!("{chunk:?}"));
+    }
+    chunk
 }
 
 /// The merged tiles up to some `tiles` line of the log `read_events` holds:
