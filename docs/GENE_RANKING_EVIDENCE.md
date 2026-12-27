@@ -153,6 +153,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `counterspies-guard-every-pad-and-hub` | off (unmeasured) | Opt-in `counterspies-guard-every-pad-and-hub`: extend Counterspy protection to every lane's Spaceports and top home economic hubs. | 1 \| 1 |
 | `every-plaza-seats-the-ministry` | off (unmeasured) | Opt-in gene `every-plaza-seats-the-ministry`: the Foreign Ministry is the second Plaza building on every lane while the Diplomatic victory is open. | 1 \| 1 |
 | `feudalism-builder-wave-explodes-production` | off (unmeasured) | Opt-in `feudalism-builder-wave-explodes-production`: bounded peacetime wave of 5-charge Builders under Serfdom / Public Works. | 1 \| 1 |
+| `production-first-prices-shipyards-traders-and-regions` | off (unmeasured) | Opt-in `production-first-prices-shipyards-traders-and-regions`. | 1 \| 1 |
 | `racer-wastes-no-late-ballot` | off (unmeasured) | Opt-in gene `racer-wastes-no-late-ballot`: near the Diplomatic Victory a racing seat votes against itself only from 19 points; see `CivvisRacerBraces` in `CivvisControlAgent.lua` and `advanced/diplomacy/live_world_leader.rs`. | 1 \| 1 |
 | `vanguard-holds-the-opening` | off (unmeasured) | Opt-in gene `vanguard-holds-the-opening` counts ready soldiers already within two tiles of an unwalled campaign objective. | 1 \| 1 |
 | `veterancy-and-legacy-cards-lift-economy` | off (unmeasured) | Opt-in `veterancy-and-legacy-cards-lift-economy`: slot 7 untapped engine-active Military, Diplomatic, and Legacy policies. | 1 \| 1 |
