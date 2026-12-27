@@ -8628,6 +8628,12 @@ function strangeFate(letter) {
     .filter(Boolean).join("\n");
   return {state, path, head, line, word, wars, seen: share, title};
 }
+// Whether a world's future tells anything of the turns past the open one: it
+// is played from the turn the world was made on, and while time runs fast it
+// is behind the open turn ("Not decided by turn 5", on turn 129).
+function strangeSeesPast(sight, turn) {
+  return !!sight && typeof turn === "number" && typeof sight.turn === "number" && (sight.done === true || sight.turn > turn);
+}
 // A world's predicted path, from the same future as its sign: what it
 // comes to, and where it stands among the others. Best first: the seat
 // wins (sooner is better); no nuclear war and nothing lost (the higher
@@ -8637,7 +8643,7 @@ function strangeOutcome(letter) {
   const pane = debugSplit.panes[letter], sight = strangeSightOf(pane), turn = pane.turn;
   const score = Number((pane.numbers || {}).score) || 0;
   const fate = strangeFate(letter);
-  if (!sight || typeof turn !== "number" || typeof sight.turn !== "number")
+  if (!strangeSeesPast(sight, turn))
     return {rank: [4, 0], outcome: "unknown", head: fate.head, wars: "", title: fate.title};
   const turns = count => `${count} turn${count === 1 ? "" : "s"}`;
   const first = sight.seen.find(seen => seen.kind === "nuclear") || null;
@@ -8665,7 +8671,7 @@ function strangeOutcome(letter) {
 function strangeEndOutcome(letter) {
   const pane = debugSplit.panes[letter], sight = strangeSightOf(pane), turn = pane.turn;
   const told = strangeOutcome(letter);
-  if (!sight || typeof turn !== "number" || typeof sight.turn !== "number") return {...told, text: "Looking ahead…"};
+  if (!strangeSeesPast(sight, turn)) return {...told, text: "Looking ahead…"};
   const end = sight.done ? [...sight.seen].reverse().find(seen => seen.kind === "won" || seen.kind === "over") || null : null;
   const first = sight.seen.find(seen => seen.kind === "nuclear") || null;
   const wars = sight.seen.filter(seen => seen.kind === "war" && seen.turn >= turn).length;

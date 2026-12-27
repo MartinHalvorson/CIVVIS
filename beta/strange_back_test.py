@@ -78,6 +78,16 @@ class Back(unittest.TestCase):
         # A world whose game was over by then comes back with the rest.
         self.assertEqual(out[6], [[["a", 1], ["b", 1], ["c", 1]], 1, cleared(80, 1)])
 
+    def test_a_future_behind_the_open_turn_predicts_nothing(self):
+        said = run("""const strangeFate = () => ({head: "", title: ""}), strangeEndedOn = () => false, strangeSightOf = pane => pane.sight;
+          const pane = {turn: 129, numbers: {score: 5}}, debugSplit = {panes: {a: pane}};
+          """ + "".join(function(DEBUGGER, name) for name in ("strangeSeesPast", "strangeOutcome", "strangeEndOutcome")) + """
+          const told = sight => { pane.sight = sight && {seen: [], ...sight}; return strangeEndOutcome("a").text; };
+          console.log(JSON.stringify([told(null), told({turn: 5}), told({turn: 129}), told({turn: 140}),
+            told({turn: 129, done: true, seen: [{turn: 129, kind: "won", text: "Rome wins the game"}]})]));""")
+        self.assertEqual(said, ["Looking ahead\u2026"] * 3 + ["Not decided by turn 140, no wars so far, no nuclear wars so far",
+                                                              "Rome wins, turn 129, no wars, no nuclear wars"])
+
 
 if __name__ == "__main__":
     unittest.main()
