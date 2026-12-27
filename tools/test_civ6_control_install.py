@@ -44,13 +44,27 @@ class InstalledScriptSizeTest(unittest.TestCase):
         source = '\tif ok then\r\n  \tprint("  a\tb")  -- keep\r\n\t  -- drop\r\n  end'
         self.assertEqual(install.installed_lua(source), 'if ok then\r\nprint("  a\tb")  -- keep\r\nend')
 
-    def test_compact_script_keeps_literals_comments_and_token_boundaries(self) -> None:
-        line = r'''local x, y = "a \" = , ; b", 'c \' ; , = ' ; return x - -y, 1 .. x -- a = b'''
-        want = r'''local x,y="a \" = , ; b",'c \' ; , = ';return x - -y,1 .. x -- a = b'''
+    def test_compact_script_keeps_literals_and_token_boundaries(self) -> None:
+        line = r'''local x, y = "a \" == , ; -- b", 'c \' ; ~= ' ; return x - -y, 1 .. x -- a = b'''
+        want = r'''local x,y="a \" == , ; -- b",'c \' ; ~= ';return x - -y,1 .. x'''
         self.assertEqual(install.installed_lua("\t" + line + "\r\n", compact=True), want + "\r\n")
+        self.assertEqual(install.installed_lua("if ( a ~= b ) and c <= - 1 then t [ {} ] = a * ( b + 2 ) / #c end", compact=True),
+                         "if(a~=b)and c<=- 1 then t [{}]=a*(b+2)/#c end")
         for value in ("[=[a = b]=]", '"x\\\n  y, z"', '"x\\z\n  y, z"'):
             source = "local text = " + value
             self.assertEqual(install.installed_lua(source, compact=True), source)
+
+    def test_compact_script_joins_short_lines_as_words_not_letters(self) -> None:
+        source = ('local n = 5\nif n == 5 then -- five\n\n\treturn\n\t\tn - 1;\nend\nlocal t = { -- list\n'
+                  '\t"a",\n\t"b" };\n')
+        self.assertEqual(install.installed_lua(source, compact=True),
+                         'local n=5 if n==5 then return n - 1;end local t={"a","b"};\n')
+        # No line grows past the limit, a longer one stays by itself, and
+        # nothing is added to a script that ends without a line end.
+        words = "\n".join(["f(" + "x" * 50 + ")"] * 5 + ["g(" + "y" * 200 + ")"] + ["h()"] * 2)
+        packed = install.installed_lua(words, compact=True)
+        self.assertEqual([len(line) for line in packed.split("\n")], [106, 106, 53, 203, 6])
+        self.assertEqual(packed.replace("\n", ""), words.replace("\n", ""))
 
     def test_single_player_body_leaves_room_for_crlf(self) -> None:
         self.assertEqual(install.agent_body(), solo.body())
@@ -64,6 +78,44 @@ class InstalledScriptSizeTest(unittest.TestCase):
             install._write_script(path, script)
             self.assertEqual(path.read_bytes(), script.encode("utf-8"))
 
+    @staticmethod
+    def _without_lines(chunk: bytes) -> tuple[list[bytes], list[bytes]]:
+        """What a compiled Lua 5.1 chunk holds besides line numbers: instructions, constants,
+        inner functions and the reach of each local variable, and then the names of the
+        local variables, in order."""
+        kept, names, at = [], [], 12
+
+        def take(size: int) -> bytes:
+            nonlocal at
+            at += size
+            return chunk[at - size:at]
+
+        def number() -> int:
+            return int.from_bytes(take(4), "little")
+
+        def text() -> bytes:
+            return take(int.from_bytes(take(8), "little"))
+
+        def function() -> None:
+            text(), take(8)  # the source's name, the first and the last line
+            kept.append(take(4))
+            kept.append(take(4 * number()))
+            for _ in range(number()):
+                kind = take(1)
+                kept.append(kind + (text() if kind == b"\4" else take({0: 0, 1: 1, 3: 8}[kind[0]])))
+            for _ in range(number()):
+                function()
+            take(4 * number())  # a line for each instruction
+            for _ in range(number()):
+                names.append(text())
+                kept.append(take(8))
+            for _ in range(number()):
+                names.append(text())
+
+        function()
+        assert at == len(chunk), "read a Lua 5.1 chunk wrongly"
+        return kept, names
+
     @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
     def test_single_player_body_compiles_identically(self) -> None:
         import subprocess
@@ -74,8 +126,16 @@ class InstalledScriptSizeTest(unittest.TestCase):
                 input=text.encode("utf-8"))
 
         source = (install.MOD_SOURCE / "CivvisControlAgent.lua").read_text(encoding="utf-8")
-        self.assertTrue(compile_body(solo.body()) == compile_body(install.installed_lua(source)),
-                        "compacting the Single Player body changed Lua instructions or line information")
+        (whole, long), (packed, short) = (self._without_lines(compile_body(text))
+                                          for text in (install.installed_lua(source), solo.body()))
+        self.assertGreater(len(whole), 10_000)
+        self.assertTrue(packed == whole, "compacting the Single Player body changed Lua instructions")
+        # Each local variable has its own name again when the short ones are looked up.
+        names = {new.encode(): old.encode() for new, old in install.agent_names().items()}
+        self.assertGreater(len(names), 100)
+        self.assertEqual([names.get(name[:-1], name[:-1]) for name in short], [name[:-1] for name in long])
+        changed = compile_body(solo.body().replace("return true", "return false", 1))
+        self.assertFalse(self._without_lines(changed)[0] == whole, "the comparison sees one instruction")
 
     def test_a_separator_inside_a_string_does_not_start_a_lua_line(self) -> None:
         source = '\tlocal label = "first\u2028  second\f-- third"\n'

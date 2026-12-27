@@ -768,10 +768,26 @@ pub(super) fn apply_observed_city_economy(
             })
             .collect();
         by_id.sort_by_key_shared(|(cid, _)| cid.unwrap_or(u32::MAX));
+        let products = game.game_mode("monopolies");
         for (cid, city) in by_id {
+            if products {
+                if let Some(id) = cid.filter(|id| !game.cities[id].products.is_empty()) {
+                    game.cities.get_mut(&id).unwrap().products.clear();
+                }
+            }
             for work in city.great_works.as_deref().unwrap_or_default() {
                 if !seen.insert(work.kind.clone()) {
                     continue;
+                }
+                if products && work.object == "GREATWORKOBJECT_PRODUCT" {
+                    if let (Some(id), Some(resource)) = (cid, product_resource(&game.rules, work)) {
+                        game.cities
+                            .get_mut(&id)
+                            .unwrap()
+                            .products
+                            .push(resource.to_string());
+                        continue;
+                    }
                 }
                 match great_work_kind(&work.object) {
                     Some(kind) => {

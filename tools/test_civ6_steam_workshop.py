@@ -206,6 +206,24 @@ class DownloadTest(unittest.TestCase):
 
 
 class DetailsTest(unittest.TestCase):
+    def test_mac_with_empty_openssl_paths_can_use_the_system_certificate_bundle(self) -> None:
+        with (mock.patch.object(sys, "platform", "darwin"), mock.patch.dict(os.environ, {}, clear=True),
+              mock.patch.object(steam_workshop.ssl, "get_default_verify_paths") as defaults,
+              mock.patch.object(Path, "is_file", return_value=True),
+              mock.patch.object(steam_workshop.ssl, "create_default_context") as context,
+              mock.patch.object(steam_workshop.urllib.request, "urlopen") as opener):
+            defaults.return_value.cafile = defaults.return_value.capath = None
+            steam_workshop._open_details("test", timeout=9)
+            context.assert_called_once_with(cafile="/etc/ssl/cert.pem")
+            opener.assert_called_once_with("test", timeout=9, context=context.return_value)
+            for variable in ("SSL_CERT_FILE", "SSL_CERT_DIR"):
+                with mock.patch.dict(os.environ, {variable: "private"}):
+                    steam_workshop._open_details("test", timeout=9)
+                    opener.assert_called_with("test", timeout=9)
+            defaults.return_value.cafile = "/configured"
+            steam_workshop._open_details("test", timeout=9)
+            opener.assert_called_with("test", timeout=9)
+
     def test_the_open_details_call_is_asked_for_every_item(self) -> None:
         seen = {}
 
@@ -214,6 +232,7 @@ class DetailsTest(unittest.TestCase):
             seen["form"] = urllib.parse.parse_qs(request.data.decode())
             return io.BytesIO(json.dumps({"response": {"publishedfiledetails": [
                 {"publishedfileid": "878717347", "result": 1, "title": "AI+",
+                 "hcontent_file": "1297974185720816025", "file_size": "1794489",
                  "time_updated": 1552608000, "lifetime_subscriptions": 213689,
                  "consumer_app_id": 289070}]}}).encode())
 
@@ -223,6 +242,8 @@ class DetailsTest(unittest.TestCase):
         self.assertEqual(seen["form"]["publishedfileids[1]"], ["3019772473"])
         self.assertEqual(got[878717347]["title"], "AI+")
         self.assertEqual(got[878717347]["subscriptions"], 213689)
+        self.assertEqual(got[878717347]["manifest"], "1297974185720816025")
+        self.assertEqual(got[878717347]["file_size"], "1794489")
 
 
 class CrossPlatformHelperTest(unittest.TestCase):

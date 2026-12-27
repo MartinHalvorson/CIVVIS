@@ -1360,6 +1360,49 @@ order from before: above Prince with four or more civilizations Diplomacy where
 it is open. For its first hours the split reached that seat too and opened it on
 Culture. With Diplomacy closed that order said Science until the next section.
 
+### Beside a person the others leave Religion to its seat (2026-12-27)
+
+The split gives one seat Religion, but the Culture and Diplomacy seats still
+raced for a Prophet for the beliefs, and most of them founded a religion. The
+Religion seat gives its race up once a rival it has met holds to a faith of its
+own. So the table spoiled its own crusade: in 520 six-player games beside a
+strong person that seat was still on Religion at the end in 84, and won 6.
+
+Beside one person the other computer seats now found no religion, and the seat
+dealt Religion plays its race to the end. In a game among computers nothing
+changes. Nor does it in teams, beside two or more people, where Religion is
+closed, where no seat is dealt it, or on a live Civilization VI board.
+
+Measured as before: one seat alone had King's bonuses and counted as the person,
+every victory open, default seats without bonuses, the same maps with the rule
+and without. Games the person won, of 24 on each row:
+
+| Players | It opens on | Without | With |
+|---|---|---:|---:|
+| 6 | Science | 14 | **1** |
+| 6 | Conquest | 17 | **4** |
+| 6 | Diplomacy | 14 | **7** |
+| 6 | Religion | 11 | **1** |
+| 6 | Culture | 5 | **2** |
+| 6 | all five | 61 of 120 | **15 of 120** |
+| 4 | all five | 73 of 120 | **38 of 120** |
+| 3 | all five | 81 of 120 | 75 of 120 |
+
+With three players only the Diplomacy seat is left to stand aside, and the
+difference is within chance.
+
+The Religion seat wins most of those games, around turn 130. A person set on
+conquest or Diplomacy often finishes by Science, which is why Science wins count
+on those rows too.
+
+**The person's own faith is answered at once.** On the first maps the rule alone
+made a person who plays for Religion stronger, 12 of 24 games against 10: with
+fewer founders about, their faith spread faster. So the seats answer it as they
+do a founder with more bonuses (above, "against more bonuses it answers at
+once"): no friendship, soldiers at home against the Missionaries, war at the first
+city that turns. That brought it to 2, and it cost nothing against a person on
+conquest, Culture or Diplomacy: they won 10 games of 72 with it and 18 without.
+
 ### A live seat above Prince opens on Religion when Diplomacy is closed (2026-12-24)
 
 Our space race ends around turn 205 whatever the difficulty. In real six-player

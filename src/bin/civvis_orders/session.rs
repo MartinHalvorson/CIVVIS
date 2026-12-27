@@ -18,6 +18,9 @@ use civvis::reasoning::Journal;
 
 use super::*;
 
+#[path = "session/zone_stops.rs"]
+mod zone_stops;
+
 pub(super) struct Session {
     options: Options,
     ai: AdvancedAi,
@@ -38,6 +41,7 @@ pub(super) struct Session {
 #[derive(Default)]
 struct HostMemory {
     attack_cooldowns: HostCityAttackCooldowns,
+    zone_stops: zone_stops::Stops,
     /// A replan frame can export an empty menu while a queue changes over.
     buildable_menus: HostCityBuildableMenus,
     /// A rival city's fire is exported only while the city is in sight.
@@ -249,6 +253,15 @@ impl Session {
         let moves = &self.memory.host_move_refusals;
         let city_fire = self.options.city_fire_memory;
         self.host.put_on(&mut board, state, moves, city_fire);
+        if self.options.fresh_board {
+            self.host.zone_stops.observe(
+                &mut board,
+                snapshot,
+                self.pending.last(),
+                state,
+                &self.options.recording.events,
+            );
+        }
         (board, verdicts)
     }
 

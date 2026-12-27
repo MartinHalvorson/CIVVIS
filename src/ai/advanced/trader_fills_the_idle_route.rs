@@ -308,7 +308,10 @@ impl AdvancedAi {
             if self.early_settler_floor_holds(g, pid, cid, plan) {
                 continue;
             }
-            if self.plays_planning_rules() && self.pillaged_repair_item(g, pid, cid).is_some() {
+            if self.plays_planning_rules()
+                && (self.pillaged_repair_item(g, pid, cid).is_some()
+                    || self.paused_district_finish_item(g, pid, cid).is_some())
+            {
                 continue;
             }
             match g.cities[&cid].queue.first() {
@@ -320,7 +323,9 @@ impl AdvancedAi {
                         || self.opening_monument_holds(g, pid, cid, plan, item)
                         || (self.plays_planning_rules()
                             && (self.near_done_head_holds(g, pid, cid, plan, item)
-                                || self.stuck_trade_slot_market_holds(g, pid, cid, plan, item)))
+                                || self.stuck_trade_slot_market_holds(g, pid, cid, plan, item)
+                                || self.capital_door_defender_holds(g, pid, cid, item)
+                                || self.post_peace_defender_holds(g, pid, item)))
                         || !Self::idle_route_trader_may_defer(g, pid, cid, item, at_major_war)
                     {
                         continue;

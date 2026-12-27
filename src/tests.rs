@@ -2059,7 +2059,7 @@ fn trade_routes_and_envoys() {
     );
     g.current = 1;
     let peace = g.legal_actions(1);
-    assert!(peace.contains(&Action::MakePeace { player: 0 }));
+    assert!(peace.contains(&Action::offer_peace(0)));
     assert!(!peace.contains(&Action::MakePeace { player: minor }));
     g.current = 0;
     g.at_war.remove(&(0, 1));

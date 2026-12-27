@@ -88,6 +88,24 @@ pub(crate) fn apply_strategic_stockpiles(
     }
 }
 
+/// A Secret Society is a Governor without a city. Each opens a building of its own in
+/// the place of an ordinary one, and until the phase that does so the game goes on
+/// offering the ordinary one. An empty phase is the one that comes with joining.
+/// The Sanguine Pact opens none.
+const SOCIETIES: [(&str, &str, &str); 3] = [
+    ("GOVERNOR_VOIDSINGERS", "voidsingers", ""),
+    (
+        "GOVERNOR_OWLS_OF_MINERVA",
+        "owls_of_minerva",
+        "GOVERNOR_PROMOTION_OWLS_OF_MINERVA_2",
+    ),
+    (
+        "GOVERNOR_HERMETIC_ORDER",
+        "hermetic_order",
+        "GOVERNOR_PROMOTION_HERMETIC_ORDER_2",
+    ),
+];
+
 pub(super) fn apply_governor_state(
     game: &mut crate::game::Game,
     state: &StateSnapshot,
@@ -100,6 +118,14 @@ pub(super) fn apply_governor_state(
     let mut roster = crate::specmap::SpecMap::default();
     let mut assigned_own_cities = Vec::new();
     for observed in governors {
+        if let Some((_, society, phase)) =
+            SOCIETIES.iter().find(|(host, ..)| *host == observed.kind)
+        {
+            if phase.is_empty() || observed.promotions.iter().any(|held| held == phase) {
+                game.players[0].secret_society = Some(society.to_string());
+            }
+            continue;
+        }
         let Some(name) = civvis_governor_name(&observed.kind) else {
             let issue = format!("{}:governor", observed.kind);
             if !unmapped.contains(&issue) {
@@ -261,6 +287,10 @@ pub(super) fn apply_identity(game: &mut crate::game::Game, state: &StateSnapshot
     }
     let mut unmapped = Vec::new();
     let mut known: std::collections::BTreeMap<usize, &'static str> = Default::default();
+    // A civilization from another mod keeps the host's name. The rules have none by it,
+    // so the seat has no abilities and no units of its own. Left with the roster's
+    // default, our seat played as Rome: Legions and Baths no menu of its offers.
+    let mut strangers = Vec::new();
     let mut note = |seat: usize, civ6: &str, unmapped: &mut Vec<String>| {
         if civ6.is_empty() || seat >= game.players.len() {
             return;
@@ -269,7 +299,10 @@ pub(super) fn apply_identity(game: &mut crate::game::Game, state: &StateSnapshot
             Some(name) => {
                 known.insert(seat, name);
             }
-            None => unmapped.push(civ6.to_string()),
+            None => {
+                unmapped.push(civ6.to_string());
+                strangers.push((seat, civ6.to_string()));
+            }
         }
     };
     note(0, &state.seat.civ, &mut unmapped);
@@ -293,6 +326,9 @@ pub(super) fn apply_identity(game: &mut crate::game::Game, state: &StateSnapshot
     }
     for (&seat, &name) in &known {
         game.players[seat].civ = name.to_string();
+    }
+    for (seat, name) in strangers {
+        game.players[seat].civ = name;
     }
 
     // ⚠ MOVE THE DEFAULTS OUT OF THE WAY. Seats we have not met keep CIVVIS's roster

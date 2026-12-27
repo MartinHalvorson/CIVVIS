@@ -533,7 +533,10 @@ struct CachedObservedLoyalty {
     values: Arc<BTreeMap<u32, f64>>,
 }
 
-type PerCityYieldRecord = (u32, u64, i64, crate::rules::Yields);
+/// A city, its signature, the luxuries it had and its yields. `None` is "not
+/// known", which no later share matches: written as 0 it matched a city that
+/// had just lost its last one.
+type PerCityYieldRecord = (u32, u64, Option<i64>, crate::rules::Yields);
 type PartialCitySlot = (u32, u64, i64, Option<crate::rules::Yields>);
 
 struct CachedViewRivalModeled {
@@ -1014,6 +1017,19 @@ impl ViewRatesContext {
                 bh.usize(r.owner);
                 bh.u64(u64::from(r.ends));
                 bh.u64(game.route_share(r.origin, r.dest).into());
+                // A concert or a turn's Tourism is enough to tip it, and it
+                // pays Gold on every route to that empire at once.
+                bh.bool(
+                    dest_owner
+                        .is_some_and(|host| host < n && game.culturally_dominates(r.owner, host)),
+                );
+                // Every technology counts for Peter's, those that pay nothing
+                // of their own too.
+                if let Some(host) = dest_owner.filter(|&host| host < n) {
+                    let (science, culture) = game.grand_embassy_lead(r.owner, host);
+                    bh.usize(science);
+                    bh.usize(culture);
+                }
                 let base_h = bh.finish();
                 let owner_gov_h = if (t1.is_some() || t2.is_some()) && r.owner < n {
                     *self.gov_policy_hash[r.owner].get_or_insert_with(|| {
@@ -1851,6 +1867,15 @@ impl Game {
         }
     }
 
+    /// A city-state sees the resources its Suzerain does, and is paid for them
+    /// ([`Game::resource_visible_to`]).
+    fn hash_a_suzerains_sight(&self, h: &mut StampMix, suzerain: usize) {
+        let seat = &self.players[suzerain];
+        h.usize(seat.techs.len());
+        h.usize(seat.civics.len());
+        h.bool(self.shown_by_a_great_person(suzerain, crate::name!("oil")));
+    }
+
     #[inline]
     pub(crate) fn unit_kind_is_military(&self, kind: Name) -> bool {
         TerrainFlagsTable::get(&self.rules)
@@ -2147,7 +2172,6 @@ impl Game {
         let tf_table = TerrainFlagsTable::get(&self.rules);
         let reg_bldg = &tf_table.building_is_regional_candidate;
         let reg_power = &tf_table.building_is_regional_power;
-        let unit_is_military = &tf_table.unit_is_military;
         let has_any_routes = !ctx.city_routes_stamp.is_empty();
         let owner_player = &self.players[other];
         let has_directives = !owner_player.city_directives.is_empty();
@@ -2343,21 +2367,7 @@ impl Game {
                     }
                 }
                 if need_garrison {
-                    let occupants = self
-                        .map
-                        .tiles
-                        .index_of(c.pos)
-                        .map(|idx| self.occ.get_index(idx))
-                        .unwrap_or(&[]);
-                    let has_garrison = occupants.iter().any(|id| {
-                        let u = &self.units[id];
-                        u.owner == other
-                            && unit_is_military
-                                .get(u.kind.id() as usize)
-                                .copied()
-                                .unwrap_or(false)
-                    });
-                    ch.bool(has_garrison);
+                    ch.bool(self.garrison_formation(c).is_some());
                 }
                 if has_any_routes {
                     if let Some(rs) = ctx.city_routes_stamp.get(&cid) {
@@ -2475,6 +2485,7 @@ impl Game {
         h.u64(ctx.at_war_stamp[other].finish());
         if let Some(s) = suzerain {
             h.u64(ctx.at_war_stamp[s].finish());
+            self.hash_a_suzerains_sight(&mut h, s);
         }
         h.u64(ctx.suzerained_stamp[other].finish());
         h.u64(ctx.deals_stamp[other].finish());
@@ -2746,7 +2757,7 @@ impl Game {
                     for (i, &(cid, csig)) in city_sigs.iter().enumerate() {
                         let cur_lux = lux_alloc.get(&cid).copied().unwrap_or(0);
                         let prev = entry.per_city[i];
-                        if prev.0 == cid && prev.1 == csig && prev.2 == cur_lux {
+                        if prev.0 == cid && prev.1 == csig && prev.2 == Some(cur_lux) {
                             out_y.push((cid, prev.3));
                             if let Some(locals) = prev_locals {
                                 if let Some(&(lcid, lam)) = locals.get(i) {
@@ -2801,7 +2812,7 @@ impl Game {
                     .get(i)
                     .filter(|&&(id, _)| id == cid)
                     .map_or(0, |&(_, s)| s);
-                let lux = lux_ref.and_then(|m| m.get(&cid).copied()).unwrap_or(0);
+                let lux = lux_ref.map(|m| m.get(&cid).copied().unwrap_or(0));
                 (cid, csig, lux, y)
             })
             .collect();
@@ -2911,7 +2922,7 @@ impl Game {
                                 .map(|(i, &(cid, csig))| {
                                     let cur_lux = lux_alloc.get(&cid).copied().unwrap_or(0);
                                     let prev = entry.per_city[i];
-                                    if prev.0 == cid && prev.1 == csig && prev.2 == cur_lux {
+                                    if prev.0 == cid && prev.1 == csig && prev.2 == Some(cur_lux) {
                                         if let Some(locals) = prev_locals {
                                             if let Some(&(lcid, lam)) = locals.get(i) {
                                                 if lcid == cid {
@@ -2940,7 +2951,7 @@ impl Game {
                             (
                                 cid,
                                 csig,
-                                cur_lux,
+                                Some(cur_lux),
                                 cached_y.unwrap_or_else(|| self.city_yields(cid)),
                             )
                         })
@@ -3026,7 +3037,7 @@ impl Game {
                     .get(i)
                     .filter(|&&(id, _)| id == cid)
                     .map_or(0, |&(_, s)| s);
-                let lux = lux_ref.and_then(|m| m.get(&cid).copied()).unwrap_or(0);
+                let lux = lux_ref.map(|m| m.get(&cid).copied().unwrap_or(0));
                 (cid, csig, lux, y)
             })
             .collect();
@@ -4775,7 +4786,6 @@ impl Game {
         view_suzerains_stamp: u64,
         own_rates_stamp: Option<u64>,
         rctx: &ViewRivalStampCtx,
-        unit_is_military: &[bool],
         need_follower_counts: bool,
     ) -> u64 {
         let mut h = StampMix::new(global_stamp);
@@ -4858,6 +4868,7 @@ impl Game {
         h.u64(rctx.at_war_stamp[other].finish());
         if let Some(s) = suzerain {
             h.u64(rctx.at_war_stamp[s].finish());
+            view.hash_a_suzerains_sight(&mut h, s);
         }
         h.u64(rctx.deals_stamp[other].finish());
         h.u64(rctx.routes_stamp[other].finish());
@@ -4873,21 +4884,7 @@ impl Game {
             for &cid in cids {
                 let c = &view.cities[&cid];
                 Self::hash_view_public_city(view, &mut h, c, need_follower_counts);
-                let occupants = view
-                    .map
-                    .tiles
-                    .index_of(c.pos)
-                    .map(|idx| view.occ.get_index(idx))
-                    .unwrap_or(&[]);
-                let has_garrison = occupants.iter().any(|id| {
-                    let u = &view.units[id];
-                    u.owner == other
-                        && unit_is_military
-                            .get(u.kind.id() as usize)
-                            .copied()
-                            .unwrap_or(false)
-                });
-                h.bool(has_garrison);
+                h.bool(view.garrison_formation(c).is_some());
             }
         });
         h.finish()
@@ -4972,7 +4969,6 @@ impl Game {
         self.audit_own_yields(view, pid, &modeled_own, carry_yields);
 
         // 2. Rival modeled yields on `view`
-        let unit_is_military = &TerrainFlagsTable::get(&view.rules).unit_is_military;
         let own_player_stamp = own_resolved_stamps.map(|s| s.player_stamp);
         let mut modeled_others: Vec<(usize, (f64, f64))> = Vec::with_capacity(met_others.len());
         let mut missed_rivals: Vec<(usize, usize, u64)> = Vec::new();
@@ -4995,7 +4991,6 @@ impl Game {
                 view_suzerains_stamp,
                 own_player_stamp,
                 &rctx,
-                unit_is_military,
                 ctx.need_follower_counts(view, other),
             );
             let r_hit = {
@@ -5875,6 +5870,9 @@ mod strategic_income_tests;
 
 #[cfg(test)]
 mod public_yield_tests;
+
+#[cfg(test)]
+mod kept_rates_tests;
 
 #[cfg(test)]
 mod public_city_rates_cache_tests {

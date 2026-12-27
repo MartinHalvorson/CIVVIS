@@ -82,8 +82,10 @@ mod native_city_rules;
 mod odd_rows;
 mod plot_index;
 mod previewed_cards;
+mod products;
 pub use great_people_used::UsedGreatPeople;
 pub use native_builder_denials::BuilderWorkVerb;
+pub use products::product_resource;
 mod policy_windows;
 pub use policy_windows::StatePolicyChange;
 pub mod input_capture;
@@ -1848,6 +1850,7 @@ struct NativeBaseKey {
     seed: u64,
     city_states: usize,
     base_ruleset: BaseRuleset,
+    walled: bool,
 }
 
 thread_local! {
@@ -1869,7 +1872,8 @@ pub(crate) fn native_base_game(
     seed: u64,
     city_states: usize,
 ) -> crate::game::Game {
-    native_base_game_with_rules(players, width, height, seed, city_states, BaseRuleset::Civ6)
+    let civ6 = BaseRuleset::Civ6;
+    native_base_game_with_rules(players, width, height, seed, city_states, civ6, false)
 }
 
 fn native_base_game_with_rules(
@@ -1879,6 +1883,7 @@ fn native_base_game_with_rules(
     seed: u64,
     city_states: usize,
     base_ruleset: BaseRuleset,
+    walled: bool,
 ) -> crate::game::Game {
     let key = NativeBaseKey {
         players: players.max(2),
@@ -1887,6 +1892,7 @@ fn native_base_game_with_rules(
         seed,
         city_states,
         base_ruleset,
+        walled,
     };
     NATIVE_BASE_GAME.with(|cached| {
         let mut cached = cached.borrow_mut();
@@ -1924,6 +1930,9 @@ fn native_base_game_with_rules(
         game.rng = crate::rng::Rng::new(key.seed).with_mean_blows();
         // The host holds the competitions.
         game.native_competitions = false;
+        if key.walled {
+            game.map = game.map.walled();
+        }
         let result = game.clone_for_native_rebuild();
         *cached = Some((key, game));
         result
@@ -1965,17 +1974,7 @@ fn rebuild_game_with_city_states(
     seed: u64,
     city_states: usize,
 ) -> crate::game::Game {
-    rebuild_game_with_rules(snapshot, players, seed, city_states, BaseRuleset::Civ6)
-}
-
-fn rebuild_game_with_rules(
-    snapshot: &Snapshot,
-    players: usize,
-    seed: u64,
-    city_states: usize,
-    base_ruleset: BaseRuleset,
-) -> crate::game::Game {
-    let mut game = rebuild_ground(snapshot, players, seed, city_states, base_ruleset);
+    let mut game = rebuild_ground(snapshot, players, seed, city_states, &Seat::default());
     apply_tile_memory(&mut game, snapshot);
     game
 }
@@ -1986,7 +1985,7 @@ fn rebuild_ground(
     players: usize,
     seed: u64,
     city_states: usize,
-    base_ruleset: BaseRuleset,
+    seat: &Seat,
 ) -> crate::game::Game {
     let mut game = native_base_game_with_rules(
         players,
@@ -1994,7 +1993,8 @@ fn rebuild_ground(
         snapshot.height,
         seed,
         city_states,
-        base_ruleset,
+        seat.base_ruleset(),
+        seat.walled,
     );
     // The embedded template is blank, see `Game::empty_mirror`.
     let blank = cfg!(all(target_arch = "wasm32", feature = "embedded-orders"));
@@ -2864,8 +2864,17 @@ pub struct Seat {
     pub computer: bool,
     #[serde(default)]
     pub speed: String,
+    /// The era the game opened in, `ERA_INFORMATION`: what it gives lasts all game long
+    /// (`step_start_era`). An older mod names none, which reads as the Ancient era.
+    #[serde(default)]
+    pub start_era: Option<String>,
     #[serde(default)]
     pub map: String,
+    /// The map ends in the east and in the west (`Map.IsWrapX`), as on Inland Sea,
+    /// Tilted Axis and the maps of Europe, East Asia and the Mediterranean. Every
+    /// other one closes on itself, and so does one whose export does not say.
+    #[serde(default)]
+    pub walled: bool,
     #[serde(default)]
     pub size: String,
     /// Optional game modes the running host reports as enabled. Older
@@ -2920,6 +2929,18 @@ pub struct Seat {
     pub plot_swap: bool,
 }
 
+impl Seat {
+    /// The width at which the way east comes round again, for [`crate::hex::wdistance`]
+    /// over the host's own plots: the map's, or never on a map that ends there.
+    pub fn lap(&self, width: i32) -> i32 {
+        if self.walled {
+            i32::MAX
+        } else {
+            width
+        }
+    }
+}
+
 /// See [`Seat::victories`]. Each checkbox is independently optional so one
 /// refused `IsVictoryEnabled` read cannot switch the other five off.
 #[derive(Clone, Copy, Debug, Default, serde::Deserialize)]
@@ -2965,11 +2986,22 @@ fn civvis_game_speed(civ6: &str) -> Option<GameSpeed> {
 ///
 /// ★ `civvis play --mirror` used to rebuild every board with a literal 250, which
 /// is Online's limit alone, so a Standard game's page read TURN n/250.
+///
+/// A game can go on after its last turn, and one without a limit has none. A
+/// player who takes it for over builds nothing that has to pay for itself: a
+/// recorded game set to end on turn 40 and played to 130 had no Holy Sites, no
+/// Theater Squares and no Commercial Hubs, thirteen of those with the limit
+/// ahead. So there is always a fifth of the speed's turns to go once the limit
+/// has passed, and at least that where the host reports no limit.
 pub fn host_turn_limit(state: &StateSnapshot) -> Option<u32> {
-    u32::try_from(state.seat.max_turns)
+    let stock = civvis_game_speed(&state.seat.speed).map(GameSpeed::turn_limit);
+    let set = u32::try_from(state.seat.max_turns)
         .ok()
-        .filter(|turns| *turns > 0)
-        .or_else(|| civvis_game_speed(&state.seat.speed).map(GameSpeed::turn_limit))
+        .filter(|turns| *turns > 0);
+    let limit = set.or(stock)?;
+    let more = state.turn.saturating_add(stock.unwrap_or(limit) / 5);
+    let ended = set.is_none_or(|limit| state.turn > limit);
+    Some(if ended { limit.max(more) } else { limit })
 }
 
 /// Civilization VI emits `DIFFICULTY_SETTLER`; CIVVIS uses the rules key `settler`.
@@ -2980,6 +3012,12 @@ fn civvis_difficulty(civ6: &str) -> Option<String> {
         .unwrap_or(civ6.trim())
         .to_ascii_lowercase();
     (!id.is_empty()).then_some(id)
+}
+
+/// Civilization VI emits `ERA_INFORMATION`; CIVVIS's setup names it `information`.
+fn civvis_start_era(civ6: &str) -> Option<usize> {
+    let id = civ6.trim().strip_prefix("ERA_").unwrap_or(civ6.trim());
+    crate::setup::start_era_from_id(&id.to_ascii_lowercase())
 }
 
 /// Civilization VI exports its selected map file, for example `Continents.lua`.
@@ -3332,6 +3370,7 @@ const UNIT_KEYS: &[&str] = &[
     "levy",
     "player",
     "moves",
+    "trader_held",
     "xp",
     "level",
     "rock_band_level",
@@ -4413,7 +4452,8 @@ pub(crate) fn civvis_improvement_name(civ6: &str) -> String {
 /// `UNIT_MAPUCHE_MALON_RAIDER` sitting two tiles from the final city, dropped as
 /// untranslatable — the army that took the empire was invisible on the board.
 /// An approximation understates a unique's strength and says so in
-/// `dropped_units`; absence said nothing at all.
+/// `dropped_units`; absence said nothing at all. When the export tells the unit's
+/// strength, `stand_ins::of_class` comes first and finds the nearest one.
 ///
 /// Candidates are ordered and the first one the LOADED ruleset has wins, so a
 /// trimmed ruleset cannot make this invent a unit kind it does not model.
@@ -6752,6 +6792,10 @@ fn civvis_production_item(
             pos: centre.unwrap_or((0, 0)),
         });
     }
+    if let Some(resource) = civ6.strip_prefix("PROJECT_CREATE_CORPORATION_PRODUCT_") {
+        let product = products::luxury(rules, resource)?;
+        return Some(crate::game::Item::Product { product });
+    }
     // Firaxis's repeatable district grants use implementation names while
     // CIVVIS keeps their player-facing names. The outbound bridge already
     // translates these aliases; mirror the same vocabulary inbound so a
@@ -7762,6 +7806,10 @@ const HOST_STATE_STEPS: &[(HostPhase, &[HostStep])] = &[
     (
         HostPhase::Board,
         &[
+            // After every city is planted, which would else be given what a city
+            // founded now brings, and before the steps that compare the board
+            // with the host's own numbers.
+            ("start_era", REBUILD, step_start_era),
             // ⚠ The trade routes are restored BEFORE the terrain passes on the
             // sync and after `city_memory` on the rebuild. Kept where each pass
             // had them.
@@ -7887,6 +7935,15 @@ fn step_game_speed(ctx: &mut HostStepCtx<'_>) {
         // mathematical one depending on which path reads it first.
         ctx.game.speed = speed.id().to_string();
         ctx.game.game_speed = speed;
+    }
+}
+
+/// What a later start gives a civilization lasts all game long: housing, Amenities and
+/// growth, cheaper districts, and buildings with every city it founds.
+fn step_start_era(ctx: &mut HostStepCtx<'_>) {
+    let named = ctx.state.seat.start_era.as_deref();
+    if let Some(era) = named.and_then(civvis_start_era) {
+        ctx.game.start_era = era;
     }
 }
 
@@ -8460,7 +8517,7 @@ pub fn rebuild_from_state(
                 .filter(|minor| minor.is_city_state())
                 .count(),
         ),
-        state.seat.base_ruleset(),
+        &state.seat,
     );
     // Keep the generated minor player slots, but none of their generated cities
     // or territory describes the Firaxis world being mirrored.
@@ -8965,7 +9022,9 @@ pub fn rebuild_from_state(
             // instead of leaving an invisible army at the gates.
             if !game.rules.units.contains_key(&name) {
                 if let Some(class) = u.class.as_ref().filter(|c| !c.is_empty()) {
-                    if let Some(rep) = class_representative(class, &game.rules) {
+                    let rep = stand_ins::of_class(&game.rules, class, u.combat, u.ranged)
+                        .or_else(|| class_representative(class, &game.rules));
+                    if let Some(rep) = rep {
                         let label = class
                             .strip_prefix("PROMOTION_CLASS_")
                             .unwrap_or(class)
@@ -11128,6 +11187,9 @@ mod improvement_owner_tests;
 
 #[cfg(test)]
 mod native_base_game_tests;
+
+#[cfg(test)]
+mod walled_map_tests;
 
 #[cfg(test)]
 mod native_strike_scan_tests;

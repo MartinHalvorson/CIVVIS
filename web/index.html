@@ -2704,6 +2704,7 @@
   .empire-card-note { color: #c1cfc9; font-size: var(--type-secondary); line-height: 1.5; }
   .empire-card-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: auto; padding-top: 4px; }
   .empire-card-actions button { margin: 0; padding: 6px 9px; font-size: var(--type-secondary); }
+  .empire-act-head { flex: 1 0 100%; margin-top: 6px; color: #aebcb6; font-size: var(--type-secondary); }
   .spy-mission { flex: 1 0 100%; display: grid; gap: 3px; justify-items: start; padding-top: 4px; }
   .spy-mission span { color: #c1cfc9; font-size: var(--type-secondary); line-height: 1.4; }
   .empire-slot-military { --slot: #eb807b; }
@@ -4570,7 +4571,7 @@
   .quick-deal:hover { border-color: #7b8263; background: linear-gradient(135deg, #182d26, #101d19); }
   .deal-icon { width: 42px; height: 42px; display: grid; place-items: center; border-radius: 12px; background: #d7b66a12; border: 1px solid #d7b66a35; font-size: 22px; }
   .deal-main { min-width: 0; }
-  .deal-name { color: #f4eee0; font: 600 15px Georgia, serif; text-transform: capitalize; }
+  .deal-name { color: #f4eee0; font: 600 15px Georgia, serif; }
   .deal-partner { margin-top: 3px; color: var(--muted); font-size: var(--type-small); }
   .deal-terms { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 9px; }
   .term { padding: 4px 7px; border-radius: 6px; color: #dce6df; background: #08120f; border: 1px solid #2c4239; font-size: var(--type-small); }
@@ -7116,6 +7117,8 @@
   .cf-hp { margin-top: 3px; font: 700 12px/1.2 var(--font-ui); font-variant-numeric: tabular-nums; }
   .cf-hp small { color: var(--muted); font-weight: 600; }
   .cf-verdict { margin-top: 7px; text-align: center; font: 700 13px/1.25 var(--font-ui); }
+  #combat-forecast.by-finger { pointer-events: auto; }
+  .cf-strike { display: block; width: 100%; min-height: 44px; margin-top: 9px; font: 700 15px/1.2 var(--font-ui); color: #fff6dc; background: #7c2f27; border: 1px solid #f05a50; border-radius: 9px; }
   .cf-verdict.tone-good { color: #8fe0a0; }
   .cf-verdict.tone-warn { color: #f0d28c; }
   .cf-verdict.tone-bad { color: #ff8a7c; }
@@ -7152,7 +7155,7 @@
       left: 6px; right: 6px; bottom: 6px; width: auto; padding: 6px 8px;
       grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px;
     }
-    body.civ6-frame #actionoptions, body.civ6-frame .action-eyebrow, body.civ6-frame .action-sub { display: none; }
+    body.civ6-frame #actionoptions, body.civ6-frame .action-eyebrow, body.civ6-frame #actionpanel .action-sub { display: none; }
     body.civ6-frame #actionpanel #endturn { width: auto; min-height: 0; padding: 9px 14px; font-size: 13px; }
     body.civ6-frame #actionpanel #endturn .endturn-hint { display: none; }
     body.civ6-frame #ubar {
@@ -7302,7 +7305,7 @@
   html.phone-stage body:not(.playing-solo) #maparea #playerhud .watch-as-link { height: calc(var(--hud-row-height) - 6px); }
   /* A watched table has no leader's opinion to mark, and the place kept for
      the mark is a sixth of the room a phone has for a civ's name. */
-  html.phone-stage body:not(.playing-solo) #maparea #playerhud:not(:has(.agenda-mark:is(.up, .down))) .agenda-mark { display: none; }
+  html.phone-stage body:not(.playing-solo) #maparea #playerhud:not(:has(.agenda-mark:is(.up, .down, .team))) .agenda-mark { display: none; }
   /* Every road at once, in as many columns as its own fitter picks. */
   html.phone-stage body:not(.playing-solo) #maparea #victoryhud { height: 264px; }
   html.phone-stage body:not(.playing-solo) #maparea #victoryhud .hud-rail { overflow: hidden auto; }
@@ -7712,7 +7715,7 @@
   <section id="trade" role="dialog" aria-modal="true" aria-labelledby="tradetitle">
     <div class="trade-head">
       <div><div class="trade-title" id="tradetitle">Quick Deals</div>
-        <div class="trade-subtitle">Every offer listed is one both civilizations accept · agreements last longer at slower game speeds</div></div>
+        <div class="trade-subtitle">Every offer listed is one both civilizations accept</div></div>
       <div class="trade-balance" id="tradebalance"></div>
       <button class="ghost" onclick="closeTrade()">✕ Close</button>
     </div>
