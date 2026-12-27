@@ -564,6 +564,10 @@ impl AdvancedAi {
         // building, ahead of the tile, the Trader and the backlog Builder.
         // See `advanced/science_gold_buys_the_library.rs`.
         self.science_library_purchase(g, pid, plan);
+        // `gold-buys-the-trade-building`: a standing Hub's Market or Harbor's
+        // Lighthouse across every lane, opening +1 trade route immediately.
+        // See `advanced/gold_buys_the_trade_building.rs`.
+        self.trade_building_purchase(g, pid, plan);
         // `chokepoint-claim` + `encampment-seals-the-pass`: buy an unowned
         // ring-2/3 frontier mountain pass tile ahead of generic production
         // tiles at peace while keeping emergency defender, upkeep,

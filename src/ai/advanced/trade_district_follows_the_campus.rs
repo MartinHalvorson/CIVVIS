@@ -254,8 +254,11 @@ impl AdvancedAi {
     pub(super) fn trade_district_claims_open(&self, g: &Game, _pid: usize) -> bool {
         (self.trade_district_follows_the_campus
             || self.culture_trade_district_follows_the_theater
-            || self.trade_district_before_the_library)
-            && (self.trade_claim_anchor(g).is_some() || self.trade_district_before_the_library)
+            || self.trade_district_before_the_library
+            || self.gold_buys_the_trade_building)
+            && (self.trade_claim_anchor(g).is_some()
+                || self.trade_district_before_the_library
+                || self.gold_buys_the_trade_building)
     }
 
     /// Whether `cid` holds a Commercial Hub or Harbor, the foundation of
@@ -513,7 +516,8 @@ impl AdvancedAi {
     ) -> bool {
         (self.trade_district_follows_the_campus
             || self.culture_trade_district_follows_the_theater
-            || self.trade_district_before_the_library)
+            || self.trade_district_before_the_library
+            || self.gold_buys_the_trade_building)
             && self
                 .trade_claim_item(g, pid, cid, plan)
                 .is_some_and(|(claimed, _, _)| claimed == *item)
