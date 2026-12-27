@@ -3034,8 +3034,8 @@ impl AdvancedAi {
                 && g.wdist(g.units[uid].pos, city.pos) <= g.unit_attack_range(*uid).max(1)
         });
 
-        let damage_ready = self.conversion_siege_ready(g, pid, cid, &force);
         let damage_budget = self.conversion_siege_budget_within(g, pid, cid, &force, 5);
+        let damage_ready = self.conversion_siege_budget_is_ready(damage_budget);
         // Entry needs a margin for the first reply. Once the train has
         // invested, a modest dip below that entry margin must not pull its
         // guns back out of firing range every other turn. A force that cannot

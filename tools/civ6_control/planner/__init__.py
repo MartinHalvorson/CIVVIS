@@ -42,10 +42,11 @@ v11 q6 q5 v12 v13 v14 t0 q7 s2 v15 v16 q8 v17 v18""".split()
 _REGISTERS = {prefix + str(n): prefix + suffix
               for prefix in "qstvw" for n, suffix in enumerate(ascii_letters, 10)}
 _REGISTERS.update(zip(_FREQUENT, "loqstuvw_ijkCEHIKQRSTUVXYZabcdefg", strict=True))
-# Lua 5.1 folds these two powers exactly when it compiles the page. Leave
+# Lua 5.1 folds these powers exactly when it compiles the page. Leave
 # decimal fractions and the base of any other exponentiation alone.
-_SHORT = _CALLS | _REGISTERS | {"2147483648": "2^31", "4294967296": "2^32"}
-_TOKEN = re.compile(r"\b(?:[MN]\.\w+\(|[qstvw]\d+\b|(?<!\.)(?:2147483648|4294967296)\b(?!\.|\s*\^))")
+_POWERS = {str(1 << n): f"2^{n}" for n in (16, 24, 31, 32)}
+_SHORT = _CALLS | _REGISTERS | _POWERS
+_TOKEN = re.compile(r"\b(?:[MN]\.\w+\(|[qstvw]\d+\b|(?<!\.)(?:" + "|".join(_POWERS) + r")\b(?!\.|\s*\^))")
 _ASSIGN = re.compile(r"""(?m)^([a-zA-Z_][\w.\[\]+*/%-]*=)(\([^\n"']+\))$""")
 BIND += f"local {','.join(_ALIASES)}={','.join(_HELPERS)}\n"
 

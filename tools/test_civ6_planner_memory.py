@@ -32,6 +32,23 @@ def natural(name: str) -> int:
 
 
 class Memory(unittest.TestCase):
+    @bench.TOOLS
+    def test_aligned_half_words_include_zero_and_sign_bits_in_either_half(self):
+        data = struct.pack("<8H", 0, 0xffff, 0x8000, 0x7fff, 1, 0, 0xffff, 0x8000)
+        module = bench.Builder(data)
+        requests = []
+        for opcode in (0x2e, 0x2f, 0x32, 0x33):  # i32 and i64, signed and unsigned
+            for offset in (0, 2):
+                code = get(0) + access(opcode, 1, offset)
+                if opcode < 0x30:
+                    code += b"\xad"  # i64.extend_i32_u
+                root = module.add(ROOT, I64, [], code)
+                for byte in range(0, len(data), 2):
+                    address = bench.DATA + byte - offset
+                    requests.append((byte // 2 % 2, struct.pack("<II", root + 1, address) + bytes(24)))
+        answers = bench.compare(bench.finish(module), requests)
+        self.assertNotIn("trap", answers)
+
     @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
     def test_new_seats_fill_gaps_and_apply_overlapping_segments_in_order(self):
         from civ6_control import planner
