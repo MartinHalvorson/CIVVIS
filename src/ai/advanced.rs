@@ -54,6 +54,7 @@ mod byzantium_plays_its_lane;
 mod capital_crossbow_watch;
 mod counterfaith_condemnation;
 mod counterfaith_source;
+mod dark_age_cards_price_the_board;
 /// `defender-gold-outlasts-the-full-garrison`: see
 /// `advanced/defender_gold_outlasts_the_full_garrison.rs`.
 mod defender_gold_outlasts_the_full_garrison;
@@ -4825,6 +4826,12 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// `dark-age-cards-price-the-board`: evaluate every Gathering Storm Dark
+    /// Age Wildcard (`collectivism`, `automated_workforce`, `cyber_warfare`,
+    /// `disinformation_campaign`, `flower_power`, `monasticism`,
+    /// `robber_barons`, `isolationism`) against the empire board across all
+    /// victory lanes. See `advanced/dark_age_cards_price_the_board.rs`. Opt-in.
+    dark_age_cards_price_the_board: bool,
     /// The option and target that won each kind of World Congress resolution
     /// last (`racer-spends-its-idle-favor`).
     congress_results: BTreeMap<String, String>,
@@ -11830,6 +11837,7 @@ impl AdvancedAi {
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
             // ---- append: c-d ----------------------------------------
+            dark_age_cards_price_the_board: false,
             congress_results: BTreeMap::new(),
             culture_leader_war: None,
             diplomat_founds_for_the_mahabodhi: false,

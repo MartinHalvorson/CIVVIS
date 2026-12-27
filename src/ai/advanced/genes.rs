@@ -3697,6 +3697,13 @@ pub const GENES: &[Gene] = &[
     // `advanced/besieged_capital_holds_the_chest.rs`.
     Gene { tag: "besieged-capital-holds-the-chest", field: "besieged_capital_holds_the_chest", kind: Kind::OptIn, enable: AdvancedAi::enable_besieged_capital_holds_the_chest, disable: AdvancedAi::disable_besieged_capital_holds_the_chest },
     // ---- append: c-d ------------------------------------------------
+    // `dark-age-cards-price-the-board`: evaluates Gathering Storm Dark Age
+    // Wildcards (`collectivism`, `automated_workforce`, `cyber_warfare`,
+    // `disinformation_campaign`, `flower_power`, counterfactual `monasticism`,
+    // extra-lane `robber_barons`, and zero-route `isolationism` pruning)
+    // against the empire board across all lanes. Opt-in; see
+    // `advanced/dark_age_cards_price_the_board.rs`.
+    Gene { tag: "dark-age-cards-price-the-board", field: "dark_age_cards_price_the_board", kind: Kind::OptIn, enable: AdvancedAi::enable_dark_age_cards_price_the_board, disable: AdvancedAi::disable_dark_age_cards_price_the_board },
     // Live Deity games of 2026-12-08..26 with the Diplomatic victory on: a
     // Diplomatic-point wonder built, 17 of 18 won; none, 17 of 68. The
     // Diplomatic lane founded no religion in 16. 192 paired simulated games:
