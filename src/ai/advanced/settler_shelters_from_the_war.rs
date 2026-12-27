@@ -64,7 +64,41 @@ use super::*;
 /// capture is the step after the move.
 pub(super) const WAR_SHELTER_RADIUS: i32 = 6;
 
+/// `settler-shelters-from-barbarian-raiders`: tiles from an unstacked Settler
+/// inside which a visible Barbarian land raider sends it to shelter.
+pub(super) const BARB_SHELTER_RADIUS: i32 = 3;
+
 impl AdvancedAi {
+    fn settler_is_stacked_with_military(g: &Game, pid: usize, at: Pos) -> bool {
+        g.unit_ids_at(at).iter().any(|id| {
+            g.units.get(id).is_some_and(|unit| {
+                unit.owner == pid
+                    && g.rules.units[unit.kind].class == "military"
+                    && g.rules.units[unit.kind].domain.as_deref() != Some("air")
+            })
+        })
+    }
+
+    fn barb_shelter_threat(&self, g: &Game, pid: usize, at: Pos) -> Option<i32> {
+        g.units
+            .values()
+            .filter(|unit| {
+                let is_barb = Some(unit.owner) == g.barb_pid
+                    || g.players
+                        .get(unit.owner)
+                        .is_some_and(|owner| owner.is_barbarian);
+                if !is_barb || unit.hp <= 0 || !g.unit_visible_to(unit.id, pid) {
+                    return false;
+                }
+                let spec = &g.rules.units[unit.kind];
+                spec.class == "military"
+                    && !matches!(spec.domain.as_deref(), Some("air" | "sea"))
+                    && (spec.promotion_class != "recon" || !self.barbarian_scouts_are_scouts)
+            })
+            .map(|unit| g.wdist(unit.pos, at))
+            .filter(|distance| *distance <= BARB_SHELTER_RADIUS)
+            .min()
+    }
     /// The nearest visible soldier of a living major at war with `pid`
     /// within [`WAR_SHELTER_RADIUS`] of a Settler at `at`: `(owner, distance)`.
     fn war_shelter_threat(g: &Game, pid: usize, at: Pos) -> Option<(usize, i32)> {
@@ -93,11 +127,18 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
     ) -> Option<bool> {
-        if !self.settler_shelters_from_the_war_2 && !self.settler_shelters_from_the_war_3 {
+        let war_shelter_on =
+            self.settler_shelters_from_the_war_2 || self.settler_shelters_from_the_war_3;
+        if !war_shelter_on && !self.settler_shelters_from_barbarian_raiders {
             return None;
         }
         let current = g.units.get(&uid)?.pos;
-        let (mut enemy, mut distance) = Self::war_shelter_threat(g, pid, current)?;
+        if !war_shelter_on {
+            return self.settler_shelters_from_barbarian_step(g, pid, uid, current);
+        }
+        let Some((mut enemy, mut distance)) = Self::war_shelter_threat(g, pid, current) else {
+            return self.settler_shelters_from_barbarian_step(g, pid, uid, current);
+        };
         // Standing on its own site with the city legal: founding is shelter.
         if self.settler_targets.get(&uid) == Some(&current) && g.can_found_city(uid) {
             return None;
@@ -162,6 +203,47 @@ impl AdvancedAi {
         // Holding on safe ground when no step is safe is still this gene's
         // decision for the turn: the march toward the target is what it
         // exists to stop.
+        Some(true)
+    }
+
+    fn settler_shelters_from_barbarian_step(
+        &mut self,
+        g: &mut Game,
+        pid: usize,
+        uid: u32,
+        current: Pos,
+    ) -> Option<bool> {
+        if !self.settler_shelters_from_barbarian_raiders
+            || Self::settler_is_stacked_with_military(g, pid, current)
+        {
+            return None;
+        }
+        if self.settler_targets.get(&uid) == Some(&current) && g.can_found_city(uid) {
+            return None;
+        }
+        let distance = self.barb_shelter_threat(g, pid, current)?;
+        if let Some(city) = g
+            .city_at(current)
+            .filter(|city| g.cities[city].owner == pid)
+        {
+            think!(self.journal(), Expansion, Detail,
+                   "Settler shelters in {} from a Barbarian raider", g.cities[&city].name;
+                   "settler-shelters-from-barbarian-raiders: raider {distance} tiles away"; current);
+            return Some(true);
+        }
+        let shelter = g
+            .player_city_ids(pid)
+            .into_iter()
+            .map(|cid| g.cities[&cid].pos)
+            .min_by_key(|pos| (g.wdist(current, *pos), *pos))?;
+        think!(self.journal(), Expansion, Detail,
+               "Settler heads for shelter at {shelter:?} from a Barbarian raider";
+               "settler-shelters-from-barbarian-raiders: raider {distance} tiles away"; shelter);
+        if self.formationless_settler_escort() && self.settlement_safety {
+            self.settler_step_out_of_reach(g, pid, uid, shelter);
+        } else {
+            self.settler_step_toward_safe(g, pid, uid, shelter);
+        }
         Some(true)
     }
 

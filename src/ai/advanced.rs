@@ -8118,6 +8118,11 @@ pub struct AdvancedAi {
     /// See `advanced/research_parks_at_boost_line.rs`. Off by default.
     research_parks_at_boost_line: bool,
     // ---- append: s-s ------------------------------------------------
+    /// Opt-in gene `settler-shelters-from-barbarian-raiders`: shelter an
+    /// unstacked Settler inside an own city or retreat toward one when a
+    /// visible Barbarian land raider stands within 3 tiles; see
+    /// `advanced/settler_shelters_from_the_war.rs`.
+    settler_shelters_from_barbarian_raiders: bool,
     /// `science-seat-appoints-pingala-first`: a Science target gives its first
     /// Governor titles to Pingala. See `advanced/culture_pingala_first.rs`.
     /// Off by default.
@@ -11888,6 +11893,7 @@ impl AdvancedAi {
             racer_spies_steal_while_they_wait: false,
             research_parks_at_boost_line: false,
             // ---- append: s-s ----------------------------------------
+            settler_shelters_from_barbarian_raiders: false,
             science_seat_builds_the_statue: false,
             science_seat_races_the_congress: false,
             science_chain_crosses_window: false,

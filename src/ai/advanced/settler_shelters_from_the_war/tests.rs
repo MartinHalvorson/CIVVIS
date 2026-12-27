@@ -457,3 +457,37 @@ fn version_three_without_a_site_tests_the_pickers_site_and_stands_aside_at_peace
         None
     );
 }
+
+#[test]
+fn barbarian_shelter_holds_unstacked_settler_and_is_noop_when_off() {
+    let (mut base, home, rival) = board();
+    let barb_pid = base.barb_pid.expect("fixture has barbarian player");
+    let settler = base.spawn_test_unit("settler", 0, home);
+    let raider_pos = toward_rival(&base, home, rival, 2);
+    base.spawn_test_unit("warrior", barb_pid, raider_pos);
+
+    let mut off = version(3);
+    assert!(!off.settler_shelters_from_barbarian_raiders);
+    assert_eq!(
+        off.settler_shelters_from_the_war_step(&mut base.clone(), 0, settler),
+        None,
+        "gene off ignores Barbarian raiders"
+    );
+
+    let mut on = AdvancedAi::new();
+    on.enable_settler_shelters_from_barbarian_raiders();
+    assert_eq!(
+        on.settler_shelters_from_the_war_step(&mut base.clone(), 0, settler),
+        Some(true),
+        "standalone gene on holds an unstacked Settler inside its city when a Barbarian raider is within 3 tiles"
+    );
+
+    // Stacked with a friendly Warrior: does not need to shelter.
+    let mut stacked = base;
+    stacked.spawn_test_unit("warrior", 0, home);
+    assert_eq!(
+        on.settler_shelters_from_the_war_step(&mut stacked, 0, settler),
+        None,
+        "a stacked military guard frees the Settler to march"
+    );
+}
