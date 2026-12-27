@@ -128,9 +128,9 @@ fn is_protected_priority_card(card: &str) -> bool {
 }
 
 /// Marginal Production/turn threshold that earns high-priority slot promotion.
-const MAJOR_PRODUCTION_THRESHOLD: f64 = 6.0;
+const MAJOR_PRODUCTION_THRESHOLD: f64 = 4.0;
 /// Weighted yield score threshold that earns high-priority slot promotion.
-const MAJOR_YIELD_SCORE_THRESHOLD: f64 = 28.0;
+const MAJOR_YIELD_SCORE_THRESHOLD: f64 = 24.0;
 /// Extra compounding weight on Production because Production accelerates every
 /// district, building, wonder, unit, and Space Race project across all lanes.
 const PRODUCTION_COMPOUND_WEIGHT: f64 = 1.5;
@@ -309,14 +309,25 @@ mod tests {
             .get(crate::name!("industrial_zone"))
             .copied()
             .unwrap();
+        let mut placed_aqueduct = false;
         for nbr in g.nbrs(iz_pos) {
             if nbr != center {
                 if let Some(tile) = g.map.tiles.get_mut(&nbr) {
                     tile.owner_city = Some(cap);
-                    tile.hills = true;
-                    tile.improvement = Some(crate::name!("mine"));
                     if !g.cities[&cap].owned_tiles.contains(&nbr) {
                         g.cities.get_mut(&cap).unwrap().owned_tiles.push(nbr);
+                    }
+                    if !placed_aqueduct {
+                        tile.district = Some(crate::name!("aqueduct"));
+                        g.cities
+                            .get_mut(&cap)
+                            .unwrap()
+                            .districts
+                            .insert(crate::name!("aqueduct"), nbr);
+                        placed_aqueduct = true;
+                    } else {
+                        tile.hills = true;
+                        tile.improvement = Some(crate::name!("mine"));
                     }
                 }
             }
