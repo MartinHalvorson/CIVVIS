@@ -114,7 +114,7 @@ fn a_person_meets_only_whom_they_can_see() {
         };
         let border = |game: &Game| {
             let city = game.cities.values().find(|city| city.pos == home).unwrap();
-            city.owned_tiles.iter().copied().collect::<Vec<_>>()
+            city.owned_tiles.to_vec()
         };
         // The first tile east of our city that our sight does not reach.
         let post = (7..14)
