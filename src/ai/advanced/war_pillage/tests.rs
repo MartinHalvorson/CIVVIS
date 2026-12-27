@@ -345,3 +345,116 @@ fn wait_turn_step_raid_skips_tile_near_enemy_city_center() {
         "slow unit must not walk-and-wait on a tile adjacent to an enemy city"
     );
 }
+
+#[test]
+fn battle_planner_positioned_unit_still_pillages_in_place_without_moving() {
+    let (mut g, _, enemy_city) = war_board();
+    let land: Vec<Pos> = g
+        .nbrs(enemy_city)
+        .into_iter()
+        .filter(|p| g.map.get(*p).is_some_and(|t| !g.rules.is_water(t)))
+        .collect();
+    let campus_pos = land[0];
+    let other_pos = land[1];
+    let enemy_cid = g.player_city_ids(1)[0];
+    g.map.tiles.get_mut(&campus_pos).unwrap().district = Some(crate::name!("campus"));
+    g.cities
+        .get_mut(&enemy_cid)
+        .unwrap()
+        .districts
+        .insert(crate::name!("campus"), campus_pos);
+    g.map.tiles.get_mut(&other_pos).unwrap().improvement = Some(crate::name!("mine"));
+
+    let on_campus = g.spawn_unit("knight", 0, campus_pos);
+    let beside_mine = g.spawn_unit("knight", 0, land[2]);
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.battle_planner_ordered.insert(on_campus);
+    ai.battle_planner_ordered.insert(beside_mine);
+    ai.plan_war_pillaging(&mut g, 0, &plan(), &BTreeSet::new());
+
+    assert!(
+        g.map.get(campus_pos).unwrap().pillaged,
+        "battle-planner positioned unit standing on a safe Campus should pillage in place"
+    );
+    assert_eq!(
+        g.units[&beside_mine].pos, land[2],
+        "battle-planner positioned unit must NOT move off its chosen tile to step-raid"
+    );
+}
+
+#[test]
+fn depredation_cavalry_strips_developed_district_in_one_turn_in_sim() {
+    let (mut g, _, enemy_city) = war_board();
+    let campus_pos = g
+        .nbrs(enemy_city)
+        .into_iter()
+        .find(|p| g.map.get(*p).is_some_and(|t| !g.rules.is_water(t)))
+        .unwrap();
+    let enemy_cid = g.player_city_ids(1)[0];
+    g.map.tiles.get_mut(&campus_pos).unwrap().district = Some(crate::name!("campus"));
+    {
+        let city = g.cities.get_mut(&enemy_cid).unwrap();
+        city.districts.insert(crate::name!("campus"), campus_pos);
+        city.buildings.push(crate::name!("library"));
+        city.buildings.push(crate::name!("university"));
+    }
+    let courser = g.spawn_unit("courser", 0, campus_pos);
+    g.units
+        .get_mut(&courser)
+        .unwrap()
+        .promotions
+        .push(crate::name!("depredation"));
+    g.units.get_mut(&courser).unwrap().moves_left = 5.0;
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.plan_war_pillaging(&mut g, 0, &plan(), &BTreeSet::new());
+
+    let city = &g.cities[&enemy_cid];
+    assert!(
+        city.pillaged_buildings
+            .contains(&crate::name!("university")),
+        "Depredation cavalry should strip the University"
+    );
+    assert!(
+        city.pillaged_buildings.contains(&crate::name!("library")),
+        "Depredation cavalry should strip the Library in the same turn"
+    );
+    assert!(
+        g.map.get(campus_pos).unwrap().pillaged,
+        "Depredation cavalry should pillage the Campus district tile in the same turn"
+    );
+}
+
+#[test]
+fn distant_raider_still_pillages_when_far_home_city_is_threatened() {
+    let (mut g, p0_city, enemy_city) = war_board();
+    let land: Vec<Pos> = g
+        .nbrs(enemy_city)
+        .into_iter()
+        .filter(|p| g.map.get(*p).is_some_and(|t| !g.rules.is_water(t)))
+        .collect();
+    let start = land[0];
+    let campus_pos = land[1];
+    let enemy_cid = g.player_city_ids(1)[0];
+    g.map.tiles.get_mut(&campus_pos).unwrap().district = Some(crate::name!("campus"));
+    g.cities
+        .get_mut(&enemy_cid)
+        .unwrap()
+        .districts
+        .insert(crate::name!("campus"), campus_pos);
+    let knight = g.spawn_unit("knight", 0, start);
+
+    // Only run the distance assertion when the spawned capitals are >8 tiles apart.
+    if g.wdist(start, p0_city) > THREATENED_HOME_RAID_GUARD_RADIUS {
+        let mut p = plan();
+        p.threatened_city = Some(g.player_city_ids(0)[0]);
+        let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+        ai.plan_war_pillaging(&mut g, 0, &p, &BTreeSet::new());
+        assert!(
+            g.map.get(campus_pos).unwrap().pillaged,
+            "expeditionary Knight far from a threatened home city should still raid the hostile Campus"
+        );
+        assert_eq!(g.units[&knight].pos, campus_pos);
+    }
+}

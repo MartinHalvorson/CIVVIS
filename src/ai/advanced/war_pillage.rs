@@ -37,20 +37,28 @@ const HEAL_POST_MIN_HP: i32 = 85;
 /// Above this HP, a heal-only tile (e.g. Farm with no bonus yields) is saved
 /// for wounded units rather than burned at full health.
 const HEAL_NEEDED_CEILING: i32 = 85;
-/// Maximum expected incoming danger share of HP for an in-place yield pillage.
-const IN_PLACE_DANGER_SHARE: f64 = 0.25;
+/// Maximum expected incoming danger share of HP for an in-place improvement pillage.
+const IN_PLACE_DANGER_SHARE: f64 = 0.45;
+/// Maximum expected incoming danger share of HP for an in-place enemy district pillage
+/// (also strips enemy city defense strength and yields high-value Science/Culture/Gold).
+const IN_PLACE_DISTRICT_DANGER_SHARE: f64 = 0.55;
 /// Maximum upper-bound danger share of HP for an in-place non-heal pillage.
-const IN_PLACE_UPPER_SHARE: f64 = 0.65;
+const IN_PLACE_UPPER_SHARE: f64 = 0.85;
 /// Maximum expected incoming danger share of post-heal HP for a healing pillage.
-const HEAL_DANGER_SHARE: f64 = 0.50;
+const HEAL_DANGER_SHARE: f64 = 0.65;
 /// Maximum expected incoming danger share of HP for a same-turn step-and-pillage.
-const SAME_TURN_STEP_DANGER_SHARE: f64 = 0.20;
+const SAME_TURN_STEP_DANGER_SHARE: f64 = 0.35;
+/// Maximum expected incoming danger share of HP for a same-turn district or healing raid.
+const SAME_TURN_HIGH_VALUE_DANGER_SHARE: f64 = 0.45;
 /// Maximum upper-bound danger share of HP for a same-turn step-and-pillage.
-const SAME_TURN_STEP_UPPER_SHARE: f64 = 0.50;
+const SAME_TURN_STEP_UPPER_SHARE: f64 = 0.70;
 /// Minimum prize score to hold position or wait a turn on an unguarded tile.
-const HOLD_PRIZE_MIN_VALUE: f64 = 100.0;
+const HOLD_PRIZE_MIN_VALUE: f64 = 85.0;
 /// Minimum net score (after distance penalty) to step onto a reachable tile to raid it.
-const STEP_RAID_MIN_SCORE: f64 = 65.0;
+const STEP_RAID_MIN_SCORE: f64 = 55.0;
+/// Local radius around a threatened city where units stay focused on home defense
+/// instead of diverting to opportunistic raids.
+const THREATENED_HOME_RAID_GUARD_RADIUS: i32 = 8;
 /// Maximum reachable pillageable tiles evaluated per candidate unit.
 const MAX_STEP_TILES: usize = 16;
 
@@ -100,21 +108,22 @@ impl AdvancedAi {
             .threatened_city
             .and_then(|cid| g.cities.get(&cid))
             .map(|city| city.pos);
-        // Never divert spare units on multi-tile step-raids or idle holds
-        // while the empire is in Recovery or actively defending a threatened city.
-        let allow_step_raids =
-            plan.strategy != GrandStrategy::Recovery && plan.threatened_city.is_none();
+        // Never divert spare units on multi-tile step-raids while the empire
+        // is in Recovery; units near a threatened home city are excluded locally
+        // below so distant expeditionary forces can still raid enemy territory.
+        let allow_step_raids = plan.strategy != GrandStrategy::Recovery;
 
         let mut naval_candidates = Vec::new();
         let mut land_candidates = Vec::new();
+        let mut in_place_only = BTreeSet::new();
         for uid in g.player_unit_ids(pid) {
             if claimed.contains(&uid)
-                || self.battle_planner_ordered.contains(&uid)
                 || self.defend_hold_plan.posts.contains_key(&uid)
                 || self.guard_is_bound_to_any_settler(uid)
             {
                 continue;
             }
+            let battle_ordered = self.battle_planner_ordered.contains(&uid);
             let unit = &g.units[&uid];
             if unit.moves_left <= 0.0
                 || unit.acted
@@ -127,15 +136,18 @@ impl AdvancedAi {
             if spec.class != "military" || spec.domain.as_deref() == Some("air") {
                 continue;
             }
-            if threatened_pos.is_some_and(|pos| g.wdist(unit.pos, pos) <= 3) {
+            if threatened_pos
+                .is_some_and(|pos| g.wdist(unit.pos, pos) <= THREATENED_HOME_RAID_GUARD_RADIUS)
+            {
                 continue;
             }
             if Self::is_lone_city_garrison(g, pid, uid, unit.pos) {
                 continue;
             }
             if spec.domain.as_deref() == Some("sea") {
-                if spec.promotion_class == "naval_raider"
-                    || (spec.promotion_class == "naval_melee" && g.has_ability(pid, "knarr"))
+                if !battle_ordered
+                    && (spec.promotion_class == "naval_raider"
+                        || (spec.promotion_class == "naval_melee" && g.has_ability(pid, "knarr")))
                 {
                     naval_candidates.push(uid);
                 }
@@ -143,6 +155,12 @@ impl AdvancedAi {
                 // Never pull a melee capturer away from a breached enemy city.
                 if spec.is_melee_capable() && Self::adjacent_to_capturable_city(g, pid, unit.pos) {
                     continue;
+                }
+                if battle_ordered {
+                    // Units already positioned by the battle planner stay on
+                    // their chosen tile, but may still execute a safe in-place
+                    // pillage if standing on a hostile prize with moves left.
+                    in_place_only.insert(uid);
                 }
                 land_candidates.push(uid);
             }
@@ -163,76 +181,106 @@ impl AdvancedAi {
         let mut step_candidates = Vec::new();
         let mut targeted_tiles = BTreeSet::new();
         for uid in land_candidates {
-            let Some(unit) = g.units.get(&uid) else {
-                continue;
-            };
-            let origin = unit.pos;
-            if Self::major_war_pillageable(g, pid, origin) {
+            let mut pillaged_here = false;
+            // Loop on simulator boards so fast/Depredation units standing on a
+            // developed enemy district strip buildings and district in one turn;
+            // live host frames emit at most one in-place pillage per frame.
+            let max_in_place = if g.host_observed.is_empty() { 4 } else { 1 };
+            for _ in 0..max_in_place {
+                let Some(unit) = g.units.get(&uid) else {
+                    break;
+                };
+                let origin = unit.pos;
+                if !Self::major_war_pillageable(g, pid, origin) {
+                    break;
+                }
                 let score = self.score_war_pillage_tile(g, pid, uid, origin);
-                if score.value > 0.0 {
-                    if g.can_unit_pillage(pid, unit) {
-                        let post_hp = (unit.hp + score.heal).min(100);
-                        let danger_field = self.ensure_war_pillage_field(g, pid, &mut field);
-                        let here = danger_field.danger(origin, uid);
-                        let upper = danger_field.upper_danger(origin, uid);
-                        let is_heal = score.heal > 0 && unit.hp <= HEAL_NEEDED_CEILING;
-                        let share = if is_heal {
-                            HEAL_DANGER_SHARE
-                        } else {
-                            IN_PLACE_DANGER_SHARE
-                        };
-                        let upper_share = if is_heal { 1.0 } else { IN_PLACE_UPPER_SHARE };
-                        let safe = here < f64::from(post_hp) * share
-                            && upper < f64::from(post_hp) * upper_share;
-                        let lifesaver =
-                            is_heal && here >= f64::from(unit.hp) && here < f64::from(post_hp);
-                        if (safe || lifesaver)
-                            && g.apply(pid, &Action::Pillage { unit: uid }).is_ok()
-                        {
-                            targeted_tiles.insert(origin);
-                            if let Some(now) = g.units.get(&uid) {
-                                let score_val = score.value;
-                                let score_heal = score.heal;
-                                think!(self.journal(), Military, Decision,
-                                    "{} pillages {} at {:?}", plain(now.kind.as_str()), Self::pillage_target_name(g, origin), origin;
-                                    "war pillage scores {score_val:.0} (heal {score_heal}, danger {here:.0}/{post_hp} hp)");
-                                if now.moves_left <= 0.0 {
-                                    reserved.insert(uid);
-                                }
-                            } else {
+                if score.value <= 0.0 {
+                    break;
+                }
+                if g.can_unit_pillage(pid, unit) {
+                    let post_hp = (unit.hp + score.heal).min(100);
+                    let danger_field = self.ensure_war_pillage_field(g, pid, &mut field);
+                    let here = danger_field.danger(origin, uid);
+                    let upper = danger_field.upper_danger(origin, uid);
+                    let is_heal = score.heal > 0 && unit.hp <= HEAL_NEEDED_CEILING;
+                    let is_district = g
+                        .map
+                        .get(origin)
+                        .is_some_and(|tile| tile.district.is_some());
+                    let share = if is_heal {
+                        HEAL_DANGER_SHARE
+                    } else if is_district {
+                        IN_PLACE_DISTRICT_DANGER_SHARE
+                    } else {
+                        IN_PLACE_DANGER_SHARE
+                    };
+                    let upper_share = if is_heal { 1.0 } else { IN_PLACE_UPPER_SHARE };
+                    let safe = here < f64::from(post_hp) * share
+                        && upper < f64::from(post_hp) * upper_share;
+                    let lifesaver =
+                        is_heal && here >= f64::from(unit.hp) && here < f64::from(post_hp);
+                    if (safe || lifesaver) && g.apply(pid, &Action::Pillage { unit: uid }).is_ok() {
+                        pillaged_here = true;
+                        targeted_tiles.insert(origin);
+                        if let Some(now) = g.units.get(&uid) {
+                            let score_val = score.value;
+                            let score_heal = score.heal;
+                            think!(self.journal(), Military, Decision,
+                                "{} pillages {} at {:?}", plain(now.kind.as_str()), Self::pillage_target_name(g, origin), origin;
+                                "war pillage scores {score_val:.0} (heal {score_heal}, danger {here:.0}/{post_hp} hp)");
+                            if now.moves_left <= 0.0 {
                                 reserved.insert(uid);
+                                break;
                             }
-                            continue;
-                        }
-                    } else if allow_step_raids
-                        && !g.rules.units[unit.kind].has_ranged_attack()
-                        && !self.active_siege_member(g, pid, uid)
-                        && score.value >= HOLD_PRIZE_MIN_VALUE
-                        && !Self::near_enemy_fortification(g, pid, origin, 2)
-                    {
-                        let danger_field = self.ensure_war_pillage_field(g, pid, &mut field);
-                        let here = danger_field.danger(origin, uid);
-                        let upper = danger_field.upper_danger(origin, uid);
-                        if here <= 0.01 && upper <= 0.01 {
-                            self.base.fortify_or_stop(g, pid, uid);
-                            targeted_tiles.insert(origin);
+                        } else {
                             reserved.insert(uid);
-                            continue;
+                            break;
                         }
+                        continue;
                     }
+                    break;
+                } else if !pillaged_here
+                    && allow_step_raids
+                    && !in_place_only.contains(&uid)
+                    && !g.rules.units[unit.kind].has_ranged_attack()
+                    && !self.active_siege_member(g, pid, uid)
+                    && score.value >= HOLD_PRIZE_MIN_VALUE
+                    && !Self::near_enemy_fortification(g, pid, origin, 2)
+                {
+                    let danger_field = self.ensure_war_pillage_field(g, pid, &mut field);
+                    let here = danger_field.danger(origin, uid);
+                    let upper = danger_field.upper_danger(origin, uid);
+                    if here <= 0.01 && upper <= 0.01 {
+                        self.base.fortify_or_stop(g, pid, uid);
+                        targeted_tiles.insert(origin);
+                        reserved.insert(uid);
+                    }
+                    break;
+                } else {
+                    break;
                 }
             }
-
-            if !allow_step_raids {
+            if pillaged_here
+                || reserved.contains(&uid)
+                || !allow_step_raids
+                || in_place_only.contains(&uid)
+            {
                 continue;
             }
             let Some(unit) = g.units.get(&uid) else {
                 continue;
             };
             let spec = &g.rules.units[unit.kind];
+            // Non-taker siege cavalry (and wounded siege melee seeking a farm
+            // heal) can execute opportunistic raids that strip enemy city
+            // defense (-2 CS per pillaged district) and sustain the assault.
+            let siege_member = self.active_siege_member(g, pid, uid);
+            let siege_taker = self.sieges.values().any(|s| s.taker == Some(uid));
+            let siege_raid_ok = !siege_member || (!siege_taker && (spec.cavalry || unit.hp <= 75));
             if !spec.siege
                 && !spec.has_ranged_attack()
-                && !self.active_siege_member(g, pid, uid)
+                && siege_raid_ok
                 && !self.base.move_refusal_blocked(g, uid)
                 && unit.moves_left > 0.0
                 && unit.hp >= HEAL_STEP_MIN_HP
@@ -378,10 +426,18 @@ impl AdvancedAi {
         tiles.sort_by_key_shared(|pos| (g.wdist(origin, *pos), *pos));
         tiles.truncate(MAX_STEP_TILES);
 
+        let siege_member = self.active_siege_member(g, pid, uid);
         let mut best: Option<(f64, Pos)> = None;
         for tile in tiles {
             let score = self.score_war_pillage_tile(g, pid, uid, tile);
             if score.value <= 0.0 {
+                continue;
+            }
+            let is_district = g.map.get(tile).is_some_and(|t| t.district.is_some());
+            let is_heal = score.heal >= 25 && unit.hp <= HEAL_NEEDED_CEILING;
+            // Active siege members only step-raid for same-turn high-value
+            // districts (weakening city defense) or healing farms.
+            if siege_member && !is_district && !is_heal {
                 continue;
             }
             if hp < STEP_RAID_MIN_HP
@@ -396,6 +452,9 @@ impl AdvancedAi {
                 f64::from(dist) * 1.5
             };
             let likely_same_turn = unit.moves_left - move_spent + 1e-9 >= pillage_cost;
+            if siege_member && !likely_same_turn {
+                continue;
+            }
             if !likely_same_turn
                 && (score.value < HOLD_PRIZE_MIN_VALUE
                     || Self::near_enemy_fortification(g, pid, tile, 2))
@@ -417,8 +476,17 @@ impl AdvancedAi {
             let upper = danger_field.upper_danger(tile, uid);
             let safe = if likely_same_turn {
                 let post_hp = (hp + score.heal).min(100);
-                danger < f64::from(post_hp) * SAME_TURN_STEP_DANGER_SHARE
-                    && upper < f64::from(post_hp) * SAME_TURN_STEP_UPPER_SHARE
+                let d_share = if is_district || is_heal {
+                    SAME_TURN_HIGH_VALUE_DANGER_SHARE
+                } else {
+                    SAME_TURN_STEP_DANGER_SHARE
+                };
+                let u_share = if is_heal {
+                    0.85
+                } else {
+                    SAME_TURN_STEP_UPPER_SHARE
+                };
+                danger < f64::from(post_hp) * d_share && upper < f64::from(post_hp) * u_share
             } else {
                 danger <= 0.01 && upper <= 0.01
             };
