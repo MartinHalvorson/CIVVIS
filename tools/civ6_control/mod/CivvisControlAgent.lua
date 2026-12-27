@@ -1603,7 +1603,7 @@ local function resolveActions()
 		-- light cavalry's pillage-before-combat could not happen on the live
 		-- seat. Parameterless, like FORTIFY: the unit pillages the tile it is on.
 		"UNITOPERATION_PILLAGE", "UNITOPERATION_COASTAL_RAID", "UNITOPERATION_WMD_STRIKE",
-		"UNITOPERATION_BUILD_ROUTE",
+		"UNITOPERATION_BUILD_ROUTE", "UNITOPERATION_PILLAGE_ROUTE", "UNITOPERATION_REPAIR_ROUTE",
 		"UNITOPERATION_HARVEST_RESOURCE", "UNITOPERATION_REST_REPAIR",
 		-- A chop (`chop_woods`, `chop_rainforest`, `clear_marsh`) and a forest
 		-- planting cross as these, parameterless like HARVEST_RESOURCE:
@@ -18506,12 +18506,21 @@ CivvisTrade.seatMirror = function(pid, other, id)
 		if ours == nil then return nil, "deal_no_working_deal"; end
 		for item in theirs:Items() do
 			local kind = item:GetType();
-			local copy = ours:AddItemOfType(kind, item:GetFromPlayerID());
+			local owner = item:GetFromPlayerID();
+			local city = DealItemTypes.CITIES ~= nil and kind == DealItemTypes.CITIES;
+			local sub = not plain[kind] and try(function() return item:GetSubType(); end, nil) or nil;
+			local value = not plain[kind] and try(function() return item:GetValueType(); end, nil) or nil;
+			local copy;
+			if city then
+				if type(sub) ~= "number" or type(value) ~= "number" then return nil, "mirror_item_refused"; end
+				local receiver = owner == pid and other or pid;
+				copy = ours:AddItemOfType(kind, owner, receiver, sub, value);
+			else
+				copy = ours:AddItemOfType(kind, owner);
+			end
 			if copy == nil then return nil, "mirror_item_refused"; end
 			if not plain[kind] then
-				local sub = try(function() return item:GetSubType(); end, nil);
 				if sub ~= nil then copy:SetSubType(sub); end
-				local value = try(function() return item:GetValueType(); end, nil);
 				if value ~= nil then copy:SetValueType(value); end
 				if kind == DealItemTypes.AGREEMENTS and sub ~= nil and sub == DealAgreementTypes.JOINT_WAR then
 					local how = item:GetParameterValue("WarType");
@@ -18519,8 +18528,11 @@ CivvisTrade.seatMirror = function(pid, other, id)
 					copy:SetParameterValue("WarType", how);
 				end
 			end
-			copy:SetDuration(try(function() return item:GetDuration(); end, 0) or 0);
-			local amount = try(function() return item:GetAmount(); end, nil);
+			if not city then copy:SetDuration(try(function() return item:GetDuration(); end, 0) or 0); end
+			if try(function() return item:IsLocked(); end, false) == true and copy.SetLocked ~= nil then
+				copy:SetLocked(true);
+			end
+			local amount = not city and try(function() return item:GetAmount(); end, nil) or nil;
 			if type(amount) == "number" and amount > 0 then copy:SetAmount(amount); end
 		end
 		ours:Validate();
@@ -19179,14 +19191,22 @@ CivvisTrade.aiPeacePropose = function(pid, subject, terms, row)
 		local plain = { [DealItemTypes.GOLD] = true };
 		if DealItemTypes.FAVOR ~= nil then plain[DealItemTypes.FAVOR] = true; end
 		for _, term in ipairs(terms) do
-			local copy = offer:AddItemOfType(term.kind, term.from);
+			local city = DealItemTypes.CITIES ~= nil and term.kind == DealItemTypes.CITIES;
+			local copy;
+			if city then
+				if type(term.sub) ~= "number" or type(term.value) ~= "number" then return "term_refused"; end
+				local receiver = term.from == pid and subject or pid;
+				copy = offer:AddItemOfType(term.kind, term.from, receiver, term.sub, term.value);
+			else
+				copy = offer:AddItemOfType(term.kind, term.from);
+			end
 			if copy == nil then return "term_refused"; end
 			if not plain[term.kind] then
 				if term.sub ~= nil then copy:SetSubType(term.sub); end
 				if term.value ~= nil then copy:SetValueType(term.value); end
 			end
-			copy:SetDuration(term.duration);
-			if type(term.amount) == "number" and term.amount > 0 then copy:SetAmount(term.amount); end
+			if not city then copy:SetDuration(term.duration); end
+			if not city and type(term.amount) == "number" and term.amount > 0 then copy:SetAmount(term.amount); end
 		end
 		offer:Validate();
 		if not offer:IsValid() then return "invalid_deal"; end
@@ -25585,24 +25605,53 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			return CivvisWmd.fromUnit(unit, subject, verb, x, y, turn);
 		end
 		if verb == "COASTAL_RAID" then return CivvisWmd.coastalRaid(unit, subject, x, y, turn); end
-		if verb == "BUILD_RAILROAD" then
+		-- Do not let the generic operation fallback bypass the route
+		-- check, even if a caller sends the underlying operation name.
+		if verb == "BUILD_ROUTE" then return false, "route_unspecified"; end
+		if verb == "BUILD_ROAD" or verb == "BUILD_RAILROAD" then
+			local kind = verb == "BUILD_ROAD" and "road" or "railroad";
 			-- UnitPanel_Expansion2.lua:161 identifies the railroad among the
 			-- routes the Engineer can build. An ordinary road costs a charge.
 			if x == nil or y == nil or unit:GetX() ~= x or unit:GetY() ~= y then
-				return false, "railroad_position_changed";
+				return false, kind .. "_position_changed";
 			end
 			local hash = OP["UNITOPERATION_BUILD_ROUTE"];
 			local route = UnitOperationResults and UnitOperationResults.ROUTE_TYPE;
-			if hash == nil or route == nil then return false, "no_railroad_operation"; end
+			if hash == nil or route == nil then return false, "no_" .. kind .. "_operation"; end
 			local ok, can, results = pcall(function()
 				-- UnitPanel.lua:673-677. Visibility alone can return true
 				-- without a results table. Check this tile's actual offer.
 				return UnitManager.CanStartOperation(unit, hash, nil, false, OperationResultsTypes.NO_TARGETS);
 			end);
-			if not ok or can ~= true or type(results) ~= "table" or results[route] ~= "ROUTE_RAILROAD" then
-				return false, "no_railroad_offered";
+			local offered = ok and can == true and type(results) == "table" and results[route];
+			local road = offered == "ROUTE_ANCIENT_ROAD" or offered == "ROUTE_MEDIEVAL_ROAD"
+				or offered == "ROUTE_INDUSTRIAL_ROAD" or offered == "ROUTE_MODERN_ROAD";
+			if (kind == "road" and not road) or (kind == "railroad" and offered ~= "ROUTE_RAILROAD") then
+				return false, "no_" .. kind .. "_offered";
 			end
 			local sent = operate(unit, hash);
+			return sent, sent and verb or "cannot_" .. verb;
+		end
+		-- UnitOperations.xml:90,96,98. These parameterless operations
+		-- affect the current tile. Never strip a replacement improvement
+		-- or fall back to pillaging the improvement instead of the route.
+		if verb == "PILLAGE_ROUTE" or verb == "REPAIR_ROUTE"
+				or verb == "REMOVE_IMPROVEMENT" or verb:find("^REMOVE_IMPROVEMENT:") then
+			if x == nil or y == nil or unit:GetX() ~= x or unit:GetY() ~= y then
+				return false, "work_position_changed";
+			end
+			local op = verb;
+			if verb ~= "PILLAGE_ROUTE" and verb ~= "REPAIR_ROUTE" then
+				local want = verb:match("^REMOVE_IMPROVEMENT:(IMPROVEMENT_[A-Z0-9_]+)$");
+				local current = try(function()
+					return Map.GetPlot(x, y):GetImprovementType();
+				end, -1);
+				if not want or typeName("Improvements", "ImprovementType", current) ~= want then
+					return false, "improvement_changed";
+				end
+				op = "REMOVE_IMPROVEMENT";
+			end
+			local sent = operate(unit, OP["UNITOPERATION_" .. op]);
 			return sent, sent and verb or "cannot_" .. verb;
 		end
 		-- WorldInput_Expansion1.lua:36-42,100-106. These are commands
