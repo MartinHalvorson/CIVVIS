@@ -267,8 +267,12 @@ local function game(refuse, set, X0)
 	local function context(more) return setmetatable(more or {}, { __index = function(_, k)
 		local v = shared[k]; if v == nil then return _G[k] end; return v
 	end }) end
-	if set and set.embedded then
+	if set and (set.embedded or set.app) then
 		shared.embedded = true
+		if set.app then
+			shared.CivvisControlConfig.SoloNamed, shared.CivvisControlConfig.SoloRoster = true, true
+			shared.CivvisControlConfig.SoloSharedDeal = not set.legacy
+		end
 		shared.CivvisControlConfig.SoloDeploymentLanes = {jack="civvis"}
 		shared.include = function(name)
 			assert(name == "CivvisPlanner")
@@ -276,7 +280,7 @@ local function game(refuse, set, X0)
 				return {decide=function() return set.response end}
 			end}
 		end
-		X.CivvisRivalsAgent = function(id) return "jack" end
+		X.CivvisRivalsAgent = function(id) return "jack", true end
 	end
 	run("CivvisSolo.lua", context())
 	run("CivvisSoloMark.lua", context({ ContextPtr = { SetUpdate = function(_, f) g.frame = function(dt) g.talked = g.asked; f(dt); g.work(dt) end end, SetHide = function(_, hide) g.hidden = hide end,
@@ -759,8 +763,8 @@ end
 
 -- A pending trade can clear while the next mark settles. Retry once
 -- while this rival still has its turn. Never reply on the person's behalf.
-for _, pending in ipairs({"2>0", "0>2"}) do
-	local h = game(0, {embedded=true, lineup="mixed"})
+local function clearDuringHandoff(settings, pending)
+	local h = game(0, settings)
 	fire(h.hooks.loaded)
 	h.toFirst()
 	h.pending = pending
@@ -773,12 +777,17 @@ for _, pending in ipairs({"2>0", "0>2"}) do
 	frames(h, 8)
 	h.close(1); h.open(2)
 	assert(h.X.CivvisSoloOpen.seat == 2 and h.hooks.plays[1](2) and #h.sent == 1)
-	assert(h.X.CivvisRivalsEngine == "ready" and #h.talks == 0 and #h.deals == 0)
+	assert(h.X.CivvisRivalsEngine == (settings.embedded and "ready" or nil))
+	assert(#h.talks == 0 and #h.deals == 0)
+end
+for _, pending in ipairs({"2>0", "0>2"}) do
+	clearDuringHandoff({embedded=true, lineup="mixed"}, pending)
+	clearDuringHandoff({app=true, age=1, lineup="mixed"}, pending)
 end
 
--- An app session keeps its existing transport and handoff rules.
+-- An older named app still owns its earlier handoff protocol.
 do
-	local h = game(0, {age=1, lineup="mixed"})
+	local h = game(0, {app=true, legacy=true, age=1, lineup="mixed"})
 	fire(h.hooks.loaded)
 	h.toFirst()
 	h.pending = "2>0"
@@ -787,6 +796,61 @@ do
 	h.pending = nil
 	frames(h, 8)
 	assert(h.over and h.slot[2] == 1 and h.X.CivvisAiFixRest == "," and not h.X.CivvisRivalsEngine)
+end
+
+-- A live app must leave an unmarked opponent its normal plans. An
+-- early mark of the following seat cannot take those plans away.
+for _, mode in ipairs({"mixed", "split"}) do
+	local h = game(0, {app=true, age=1, lineup=mode})
+	fire(h.hooks.loaded)
+	local X, plays = h.X, h.hooks.plays[1]
+	local id, rest = mode == "split" and 3 or 2, mode == "split" and ",2,4," or ","
+	h.toFirst()
+	h.lenient, h.pending = true, id..">0"
+	h.agent.UI.RequestAction("end")
+	frames(h, 8)
+	assert(h.over and #h.sent == 1 and #h.deals == 0 and h.slot[id] == 1)
+	h.close(1)
+	if mode == "split" then h.open(2); h.close(2); assert(not plays(2)) end
+	h.open(id)
+	assert(not X.CivvisSoloOpen and X.CivvisAiFixRest == rest..id.."," and not plays(id))
+	assert(plays(1) and not plays(0) and h.localPlayer == 0 and h.pending == id..">0")
+	assert(h.slot[id+1] == (mode == "split" and 1 or 3))
+	h.pending = nil
+	h.close(id); h.open(id+1)
+	assert(X.CivvisAiFixRest == rest and plays(id))
+	h.shutdown()
+	assert(not X.CivvisSoloApp)
+end
+
+-- An expired turn must still reach End Turn without reserving a
+-- second seat through the retry path.
+do
+	local h = game(0, {app=true, age=1, lineup="mixed"})
+	fire(h.hooks.loaded)
+	h.toFirst()
+	h.pending = "2>0"
+	h.X.CivvisSoloClose(1, "timeout")
+	h.frame(0.1)
+	h.pending = nil
+	frames(h, 8)
+	assert(h.over and h.slot[2] == 1 and #h.sent == 1 and #h.deals == 0)
+end
+
+-- A cleared offer is no permission to reserve a seat after the app stops.
+do
+	local set = {app=true, age=1, lineup="mixed"}
+	local h = game(0, set)
+	fire(h.hooks.loaded)
+	h.toFirst()
+	h.pending = "2>0"
+	h.agent.UI.RequestAction("end")
+	h.frame(0.1)
+	h.pending, set.age, h.now = nil, 60, 5
+	frames(h, 8)
+	assert(h.over and h.slot[2] == 1 and not h.X.CivvisAiFixRest and #h.deals == 0)
+	h.close(1); h.open(2)
+	assert(not h.X.CivvisSoloOpen and not h.hooks.plays[1](2) and not h.X.CivvisAiFixRest)
 end
 
 -- An unresolved offer to a person leaves this rival's turn to the game.

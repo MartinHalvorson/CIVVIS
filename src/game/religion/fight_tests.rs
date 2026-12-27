@@ -63,6 +63,47 @@ fn only_the_defender_stands_on_holy_ground() {
     assert_eq!(strengths(&game, ours, rival), (110.0, 110.0));
 }
 
+/// The Civilopedia's bonus for a Holy Site is a Lavra's alone, and is its Faith.
+#[test]
+fn a_lavra_adds_its_faith_to_the_defense() {
+    let (mut game, at, ring) = field();
+    let theirs = game.found_city_for(1, at, None);
+    let border = ring[0];
+    let ours = unit(&mut game, "apostle", 0, "A", ring[1]);
+    let rival = unit(&mut game, "apostle", 1, "B", border);
+    follow(&mut game, theirs, "B");
+    let holy_site = crate::game::install_test_district(&mut game, theirs, "holy_site");
+    game.relocate(rival, holy_site);
+    let temple = crate::name!("temple");
+    let city = game.cities.get_mut(&theirs).unwrap();
+    city.buildings.push(crate::name!("shrine"));
+    city.buildings.push(temple);
+    game.board_written();
+    assert_eq!(strengths(&game, ours, rival), (110.0, 115.0));
+
+    game.map.tiles.get_mut(&holy_site).unwrap().district = Some(crate::name!("lavra"));
+    let lavra = crate::name!("lavra");
+    game.cities
+        .get_mut(&theirs)
+        .unwrap()
+        .districts
+        .insert(lavra, holy_site);
+    game.board_written();
+    let site = game.district_yields(lavra, holy_site).faith;
+    assert_eq!(strengths(&game, ours, rival), (110.0, 121.0 + site));
+    // Beside it as well, and the buildings only while they work.
+    game.relocate(rival, at);
+    assert_eq!(strengths(&game, ours, rival), (110.0, 121.0 + site));
+    let city = game.cities.get_mut(&theirs).unwrap();
+    city.pillaged_buildings.insert(temple);
+    game.board_written();
+    assert_eq!(strengths(&game, ours, rival), (110.0, 117.0 + site));
+    // In a city of another faith it is a building like any other.
+    follow(&mut game, theirs, "A");
+    game.board_written();
+    assert_eq!(strengths(&game, ours, rival), (110.0, 110.0));
+}
+
 /// `Improvements.GrantFortification` 2, a Fort's and a Great Wall's, is for
 /// whoever stands there. No religious unit can fortify by itself.
 #[test]
