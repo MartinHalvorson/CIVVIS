@@ -55,7 +55,7 @@ fn magnus_established_city(g: &Game, pid: usize) -> Option<u32> {
     (g.turn.saturating_sub(state.assigned_turn) >= establish).then_some(cid)
 }
 
-fn is_magnus_prod_target_head(g: &Game, head: &Item) -> bool {
+fn is_magnus_prod_target_head(_g: &Game, head: &Item) -> bool {
     match head {
         Item::Wonder { .. } | Item::District { .. } => true,
         Item::Unit { unit } => *unit == "settler",
