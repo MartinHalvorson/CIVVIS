@@ -11339,6 +11339,11 @@ from:
 A stage opens for one building that is not pillaged, or for the band's own bonus
 (`af1bac`), and the pillaged ones then count in the sum. No logged concert shows that.
 
+**A band plays in the land of a civilization at war with its owner too.** The library asks
+only for land of another major (`af1bac`). In 990 logged games 84 of our 1,102 concerts
+were played in such land and paid as elsewhere. CIVVIS refused them, except on a live board
+that had been given the game's own list of plots.
+
 **Flower Power.** The card says "All Civilizations not currently at war receive +100% of
 the Tourism from your Concerts". Its row says 50, and the game (`91de90`) adds it to what
 the host of the concert receives, if that host is at war with no other living
@@ -11610,6 +11615,29 @@ So the engine has it right. The defensible districts stop a unit, over a river t
 they stand; other districts do not, whatever `Districts.ZOC` says; and a unit's zone ends
 at a river. The 56 are mostly units seen a moment too late: the list of enemies is from
 before the step.
+
+## A unit nobody sees bends no path (2026-12-27)
+
+`game/unseen_units.rs`. The game's test for a zone of control (`aeb988`) goes over the
+enemy units beside a plot and counts one only if the mover's side sees the plot it stands
+on (`a7e050`) and, for a unit that hides, has found it out. So a move is planned as if an
+enemy in the fog were not there. The walk stops beside them once they are seen. A
+district's zone counts in the game's test whether or not anybody sees it, and here too:
+only units are left out.
+
+CIVVIS planned on the whole board. The tiles offered to a person stopped short of an enemy
+nobody had seen, which told them where it stood, and an order past it was refused as
+"unreachable". Now the page's `reachable` and `reach_steps`, and `MoveTo`, leave out the
+foreign units the seat does not see, at peace or at war, and the walk itself meets whoever
+is there. The report was issue #10766, point 7.
+
+**`MoveTo` is an order for one turn** (point 11 there). The game takes an order to a far
+tile and goes on next turn. Here that is the page's `/travel`, which walks this turn's
+stretch and is asked again; `MoveTo` to a tile further than this turn's Movement is an
+error.
+
+🟡 The computer players still read `reachable` and `path_to` off the whole board when they
+choose a move.
 
 ## The Giant Death Robot's own class, and the last level (2026-12-25)
 
@@ -12688,6 +12716,39 @@ ruined, what decides is fallout on the district's own plot.
 🟡 Read in the library, not seen in the logs: a Wonder also waits while an enemy stands on
 the city's own district that it needs beside it (`2ab4c0`), and so does a ship in a city
 whose Harbor is its only port (`2acecc`).
+
+## Aircraft that lose their base (2026-12-27)
+
+`game/air_bases.rs`. An aircraft on patrol is listed over the plot it guards, so only those
+that stood on a base of ours are counted.
+
+| | Logged games | CIVVIS had |
+|---|---|---|
+| Where aircraft go when their base is pillaged or their city leaves | the first base with room on 64 of 70, the nearest on 19 of 70 (1,955 games) | the nearest |
+| Aircraft on an Aerodrome where an enemy fighter stands as their owner's turn begins | lost, 31 of 31, all with a free base in reach (21 of 1,980 games); without an enemy 217 of 16,699 were gone | they stayed |
+
+**The first base** is the first in the empire's own list of districts (`aed14c`): the
+capital's City Center, then the next city's. After them come Aircraft Carriers, then
+Airstrips. All must be within twice the aircraft's full Movement. CIVVIS does not keep when
+a district was laid out, so it asks every City Center in the order of the cities and then
+every Aerodrome. In the game a city founded after an Aerodrome comes behind it.
+
+**Under an enemy** they are the first thing to go in their owner's turn, before Movement
+comes back. Whoever can fight counts: tanks, robots, helicopters, a Warrior Monk. The enemy
+need not pillage. 🟡 The library (`aeece4`) and its two notices, "has been forced to
+re-base" and "was unable to re-base itself and has been destroyed", read as if those with a
+free base should get away. None did, and the logs are followed.
+
+A nuclear strike is another matter: 11 of the 13 aircraft that were lost with a pillaged
+base were in a blast that ruined a City Center. A blast kills them here too.
+
+🟡 Read in the library, not seen in the logs:
+
+- A base with an enemy fighter on it takes no aircraft, and a ruined City Center none
+  either (`bd5ab8`, `aed6ec`). CIVVIS gave the ruined center its one slot. No logged
+  aircraft was ever based on one.
+- A Fort, Airstrip, Roman Fort or Pā outside all borders goes to the enemy who stands on it
+  as its owner's turn begins (`aea010`). In CIVVIS it stayed with whoever built it.
 
 ## What a finished build leaves over (2026-12-24)
 

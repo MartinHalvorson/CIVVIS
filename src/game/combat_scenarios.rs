@@ -6049,6 +6049,70 @@ fn a_forecast_brackets_the_blow_the_engine_then_strikes() {
     }
 }
 
+/// Every kind of blow on a city, at every state of its walls: what the card
+/// says the city and the walls lose is what the blow then takes.
+#[test]
+fn a_forecast_of_a_blow_on_a_city_brackets_what_the_city_and_its_walls_lose() {
+    let mut behind_walls = 0;
+    for seed in 0..12 {
+        for (kind, support, ranged) in [
+            ("warrior", None, false),
+            ("warrior", Some("battering_ram"), false),
+            ("warrior", Some("siege_tower"), false),
+            ("knight", None, false),
+            ("archer", None, true),
+            ("catapult", None, true),
+        ] {
+            for walls in [0, 35, 100] {
+                let (mut g, target, ring) = controlled_game(3200 + seed);
+                let cid = g.found_city_for(1, target, None);
+                let city = g.cities.get_mut(&cid).unwrap();
+                city.buildings.push(crate::name!("walls"));
+                city.wall_hp = walls;
+                let attacker = g.spawn_unit(kind, 0, ring[0]);
+                if let Some(support) = support {
+                    g.spawn_unit(support, 0, ring[1]);
+                }
+                g.units.get_mut(&attacker).unwrap().moves_left = 4.0;
+                let forecast = g
+                    .combat_forecast(0, attacker, target, ranged)
+                    .unwrap_or_else(|| panic!("{kind} may strike the city"));
+                assert_eq!(forecast.defender_walls_max, 100, "{kind}");
+                let [health_low, _, health_high] = forecast.health_lost(&g.rules.parameters);
+                let [walls_low, _, walls_high] = forecast.walls_lost(&g.rules.parameters);
+                let before = g.cities[&cid].hp;
+                let blow = if ranged {
+                    Action::Ranged {
+                        unit: attacker,
+                        target,
+                    }
+                } else {
+                    Action::Attack {
+                        unit: attacker,
+                        target,
+                    }
+                };
+                g.apply(0, &blow).unwrap();
+                let (health, stones) = (before - g.cities[&cid].hp, walls - g.cities[&cid].wall_hp);
+                let what = format!("{kind} with {support:?} at walls {walls}, seed {seed}");
+                assert!(
+                    (health_low..=health_high).contains(&health),
+                    "{what}: the city lost {health}, not {health_low} to {health_high}"
+                );
+                assert!(
+                    (walls_low..=walls_high).contains(&stones),
+                    "{what}: the walls lost {stones}, not {walls_low} to {walls_high}"
+                );
+                if walls == 100 && support != Some("siege_tower") {
+                    behind_walls += 1;
+                    assert_eq!(health_high, 1, "{what}: whole walls hold back the blow");
+                }
+            }
+        }
+    }
+    assert_eq!(behind_walls, 60);
+}
+
 #[test]
 fn a_forecast_answers_only_for_a_strike_on_offer() {
     let (g, target, ring) = {
