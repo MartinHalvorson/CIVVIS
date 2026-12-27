@@ -9,7 +9,6 @@
 use super::*;
 use crate::ai::advanced::hint_runs_the_claims::HINT_ATTACK_MEMORY;
 
-const MAUSOLEUM_NAME: &str = "mausoleum_at_halicarnassus";
 const MAUSOLEUM_MAX_TURNS: f64 = 12.0;
 const MAUSOLEUM_REMAINING_SHARE: f64 = 0.45;
 
@@ -31,7 +30,7 @@ impl AdvancedAi {
         let at_major_war = g
             .players
             .iter()
-            .any(|p| p.alive && !p.is_city_state() && p.id != pid && g.is_at_war(pid, p.id));
+            .any(|p| p.alive && p.is_major() && p.id != pid && g.is_at_war(pid, p.id));
         if at_major_war {
             return;
         }
