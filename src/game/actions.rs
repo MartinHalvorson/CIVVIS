@@ -1212,59 +1212,6 @@ impl Game {
         self.remove_unit(oid);
     }
 
-    /// `UnitCaptures` names two units: a Settler and a Builder change sides.
-    fn unit_is_taken_alive(kind: &str) -> bool {
-        matches!(kind, "builder" | "settler")
-    }
-
-    /// Whether what `owner` takes belongs on the barbarians' raid ledger. Free Cities
-    /// carry `is_barbarian` too, and only the true barbarian seat's takings do.
-    fn takes_for_the_camps(&self, owner: usize) -> bool {
-        self.players[owner].is_barbarian && !self.players[owner].is_free_city
-    }
-
-    /// The Settler or Builder `oid` changes sides to `owner`. It has no Movement left:
-    /// 467 of 470 logged ones seen on the turn they were taken had none (`36b514`).
-    fn take_alive(&mut self, owner: usize, oid: u32) {
-        let (old, kind) = (self.units[&oid].owner, self.units[&oid].kind);
-        if self.takes_for_the_camps(owner) {
-            bump(&mut self.players[old], "civilians_lost_to_barbarians");
-            // `lost_to_barbarians:settler` / `:builder`: the live ladder's
-            // `settlers_captured` column, counted natively, so a screen can be set beside
-            // the live seat's 0.61 settlers a Deity game (2026-12).
-            bump(
-                &mut self.players[old],
-                &format!("lost_to_barbarians:{kind}"),
-            );
-        }
-        // `captured:settler` / `captured:builder`: how many of each this seat has taken
-        // from a rival by entering their tile; `rescued:*` is the same take from a
-        // barbarian that had taken it first. An evaluator row can say whether a raid ever
-        // paid, not only that it was declared.
-        let key = if self.players[old].is_barbarian {
-            "rescued"
-        } else {
-            "captured"
-        };
-        bump(&mut self.players[owner], &format!("{key}:{kind}"));
-        self.tally_combat_death(owner, oid);
-        self.transfer_unit_owner(oid, owner);
-        self.units.update_in_place(&oid, |unit| {
-            unit.moves_left = 0.0;
-            unit.acted = true;
-        });
-    }
-
-    /// `oid`, unarmed, is destroyed by a unit of `owner`'s that came upon it.
-    fn lose_to_captor(&mut self, owner: usize, oid: u32) {
-        let old = self.units[&oid].owner;
-        if self.takes_for_the_camps(owner) {
-            bump(&mut self.players[old], "civilians_lost_to_barbarians");
-        }
-        self.tally_combat_death(owner, oid);
-        self.remove_unit(oid);
-    }
-
     /// Resolve undefended units when a combat unit enters their tile.
     /// Settlers and Builders are captured; `CanRetreatWhenCaptured` civilians
     /// (`UNIT_ROCK_BAND`, `UNIT_ARCHAEOLOGIST`, `UNIT_NATURALIST`) retreat to
