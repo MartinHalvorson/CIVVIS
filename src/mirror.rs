@@ -97,6 +97,8 @@ mod json_tape;
 mod religion_state;
 mod research_tree;
 pub use research_tree::StateResearchTreeRow;
+mod civic_tree;
+pub use civic_tree::StateCivicTreeRow;
 mod rivals;
 pub(crate) use rivals::*;
 mod seat;
@@ -1707,7 +1709,10 @@ fn latest_state_line(raw: &str, turn: Option<u32>) -> Option<usize> {
 
 /// The byte range of the state record [`state_from_events`] selects, and its
 /// `(turn, frame)`; found among the lines naming `"state"` only.
-fn latest_state_range(raw: &str, turn: Option<u32>) -> Option<((usize, usize), (u32, u32))> {
+pub(crate) fn latest_state_range(
+    raw: &str,
+    turn: Option<u32>,
+) -> Option<((usize, usize), (u32, u32))> {
     let Some(turn) = turn else {
         return latest_state_range_bounded(raw);
     };
@@ -1899,9 +1904,6 @@ impl NativeBaseKey {
     }
 }
 
-/// The board inside Civilization VI starts blank, see `Game::empty_mirror`.
-const BLANK_BASE: bool = cfg!(all(target_arch = "wasm32", feature = "embedded-orders"));
-
 thread_local! {
     // Only the untouched constructor result is retained. Every observed board
     // starts from its own clone, and a different setup replaces this one slot.
@@ -1949,16 +1951,7 @@ fn native_base_game_for(key: NativeBaseKey) -> crate::game::Game {
             key.city_states,
         );
         options.base_ruleset = key.base_ruleset;
-        #[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
-        let mut game = {
-            let mut game = crate::game::Game::new_with(options);
-            game.edit_rules().enable_unknown_terrain();
-            game
-        };
-        #[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
-        let mut game = crate::game::Game::empty_mirror(options, |rules| {
-            rules.enable_unknown_terrain();
-        });
+        let mut game = crate::game::Game::empty_mirror(options);
         // This board plans and never plays. Every decision starts from this one
         // clone, so whatever the stream holds here is rolled again each time.
         // Up to 2026-12-24 that was what map making had left over: over ten
@@ -1995,14 +1988,9 @@ fn native_base_game_for(key: NativeBaseKey) -> crate::game::Game {
 /// is what the export says and what the operator sees on screen; conversion happens
 /// here, at the boundary, once.
 ///
-/// A generated map arrives full of terrain the seat has never laid eyes on. Left
-/// alone, that terrain is a map generator's invention presented as knowledge, and
-/// anything reading tile yields — `settle_value` reads them directly, with no
-/// visibility filter, because CIVVIS stores no per-player revealed map — would be
-/// planning on ground that does not exist. Every undisclosed coordinate is therefore
-/// rewritten to the zero-yield, impassable `unknown` terrain. [`grow_frontier`] may
-/// separately mark a bounded ring as provisionally traversable; that planning prior
-/// never turns the underlying tile into invented land or water.
+/// Every undisclosed coordinate starts as zero-yield, impassable `unknown`
+/// terrain. [`grow_frontier`] may separately mark a bounded ring as provisionally
+/// traversable. The underlying tile stays unknown until the seat sees it.
 pub fn rebuild_game(snapshot: &Snapshot, players: usize, seed: u64) -> crate::game::Game {
     rebuild_game_with_city_states(snapshot, players, seed, 0)
 }
@@ -2015,27 +2003,17 @@ fn rebuild_game_with_city_states(
 ) -> crate::game::Game {
     let key = NativeBaseKey::of(snapshot, players, seed, city_states, &Seat::default());
     let mut game = native_base_game_for(key);
-    board::lay_terrain(&mut game, snapshot, BLANK_BASE);
+    board::lay_terrain(&mut game, snapshot, true);
     apply_tile_memory(&mut game, snapshot);
     game
 }
 
-/// An untouched board to lay a seat's ground on, and whether it is blank.
-///
-/// The generated minor player slots stay, but none of their generated cities or
-/// territory describes the Firaxis world being mirrored. They leave before the ground
-/// is laid: a pillaged Farm of the host's read as whole where one of them had stood.
+/// A fresh board always has unknown ground. KeptGround reuses that board
+/// on the next look, so release the template while it owns the map.
 fn board_without_cities(key: NativeBaseKey) -> (crate::game::Game, bool) {
-    #[allow(unused_mut)]
-    let mut game = native_base_game_for(key);
-    #[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
-    game.clear_mirror_cities();
-    if BLANK_BASE {
-        // The kept ground is the only board that starts from it there, and a second
-        // map takes memory that the game's Lua is short of.
-        NATIVE_BASE_GAME.take();
-    }
-    (game, BLANK_BASE)
+    let game = native_base_game_for(key);
+    NATIVE_BASE_GAME.take();
+    (game, true)
 }
 
 /// Re-take the seat's city memory from the board as it stands now.
@@ -3610,7 +3588,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "kind", "event", "run", "ctx", "turn", "frame", "t", "utc", "techs", "civics", "research",
         "science_projects", "science_victory_points", "science_victory_points_per_turn",
         "science_victory_points_needed", "boosted_techs", "boosted_civics", "inspiration_progress",
-        "research_progress", "research_quotes", "research_tree", "civic", "civic_progress", "government", "used_governments",
+        "research_progress", "research_quotes", "research_tree", "civic", "civic_progress", "civic_tree", "government", "used_governments",
         "pantheon", "taken_pantheons",
         "founded_religion", "founded_religions", "religion_beliefs",
         "holy_city", "inquisition_launched",
@@ -4178,6 +4156,7 @@ fn apply_host_research(
     }
     apply_research_quotes(game, state, unmapped);
     research_tree::apply(game, state, unmapped);
+    civic_tree::apply(game, state, unmapped);
 }
 
 /// Civilization VI's node name as CIVVIS spells it, or None if CIVVIS has no such node.

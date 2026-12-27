@@ -14,7 +14,7 @@
 //! alone at a table of agents playing on the human's terms. `docs/ELO.md`
 //! says what that does and does not prove.
 use crate::ai::player::scripted::ScriptedSeat;
-use crate::ai::{AdvancedAi, Ai, BasicAi, VictoryTarget};
+use crate::ai::{AdvancedAi, Ai, BasicAi, TableSeat, VictoryTarget};
 use crate::game::Game;
 use crate::shared_sort::SharedSort;
 use serde::Deserialize;
@@ -392,6 +392,34 @@ pub fn build_named(name: &str) -> Result<(Box<dyn Ai + Send>, String), String> {
 pub fn planner_named(name: &str) -> Result<(AdvancedAi, String), String> {
     let named = Named::parse(name)?;
     Ok((named.planner()?, named.written()))
+}
+
+/// Tell `ai` who else of ours is at its table (`ai/advanced/a_race_each.rs`):
+/// `tourist,jack:me,holy:no-prophet` names the agents of the computer seats in
+/// their order, marks this one, and says whose civilization can recruit no Great
+/// Prophet.
+pub fn sit_at(ai: &mut AdvancedAi, table: &str) -> Result<(), String> {
+    let (mut seats, mut place) = (Vec::new(), None);
+    for word in table.split(',') {
+        let mut marks = word.split(':');
+        let named = Named::parse(marks.next().unwrap_or_default())?;
+        let mut seat = TableSeat {
+            victory: named.target.or(named.row.target),
+            names_it_late: named.row.industry_first,
+            no_prophet: false,
+        };
+        for mark in marks {
+            match mark {
+                "me" if place.is_none() => place = Some(seats.len()),
+                "no-prophet" => seat.no_prophet = true,
+                _ => return Err(format!("cannot read {word} in the table {table}")),
+            }
+        }
+        seats.push(seat);
+    }
+    let place = place.ok_or_else(|| format!("no seat of the table {table} is marked :me"))?;
+    ai.sit_at(seats, place);
+    Ok(())
 }
 
 /// A name `build_named` takes, read: the row, the victory target named, and
