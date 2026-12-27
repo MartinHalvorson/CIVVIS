@@ -3697,6 +3697,8 @@ pub const GENES: &[Gene] = &[
     // `advanced/besieged_capital_holds_the_chest.rs`.
     Gene { tag: "besieged-capital-holds-the-chest", field: "besieged_capital_holds_the_chest", kind: Kind::OptIn, enable: AdvancedAi::enable_besieged_capital_holds_the_chest, disable: AdvancedAi::disable_besieged_capital_holds_the_chest },
     // ---- append: c-d ------------------------------------------------
+    // `castles-and-siege-tactics-harden-border-cities`: Climb Ancient -> Medieval -> Renaissance Walls on border cities facing a stronger non-allied neighbor before surprise war. Opt-in; see `advanced/castles_and_siege_tactics_harden_border_cities.rs`.
+    Gene { tag: "castles-and-siege-tactics-harden-border-cities", field: "castles_and_siege_tactics_harden_border_cities", kind: Kind::OptIn, enable: AdvancedAi::enable_castles_and_siege_tactics_harden_border_cities, disable: AdvancedAi::disable_castles_and_siege_tactics_harden_border_cities },
     // Live Deity games of 2026-12-08..26 with the Diplomatic victory on: a
     // Diplomatic-point wonder built, 17 of 18 won; none, 17 of 68. The
     // Diplomatic lane founded no religion in 16. 192 paired simulated games:

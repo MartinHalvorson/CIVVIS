@@ -1346,6 +1346,7 @@ impl AdvancedAi {
         // `border-cities-wall-against-the-stronger`: see
         // `advanced/border_cities_wall_against_the_stronger.rs`.
         self.claim_border_cities_wall_against_the_stronger(g, pid);
+        self.claim_border_wall_tiers(g, pid);
         // 10-turn post-peace defense hold: finish walls and garrisons while
         // lagging neighbors after a routed/outmatched peace treaty.
         self.claim_post_peace_defense_hold(g, pid);
