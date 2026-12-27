@@ -307,7 +307,12 @@ impl AdvancedAi {
                 .any(|cid| g.city_max_wall_hp(&g.cities[cid]) > 0),
             "logistics" => now.military >= 2,
             "merchant_confederation" => {
-                g.players[now.pid].envoys.values().copied().sum::<i64>() >= 2
+                g.players[now.pid]
+                    .envoys
+                    .iter()
+                    .map(|(_, count)| *count)
+                    .sum::<i64>()
+                    >= 2
             }
             "raj" => g.players.iter().any(|other| {
                 other.alive && other.is_city_state() && g.suzerain_of(other.id) == Some(now.pid)

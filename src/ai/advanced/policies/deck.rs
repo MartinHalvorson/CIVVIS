@@ -19,12 +19,12 @@ pub(super) struct Outlook {
     pub(super) objective: GrandStrategy,
     pub(super) cities: Vec<u32>,
     settlers: usize,
-    military: usize,
+    pub(super) military: usize,
     /// How many cities the plan wants.
     city_goal: usize,
     /// The plan has the cities it wants and no Settler is on the way.
     expansion_complete: bool,
-    at_war: bool,
+    pub(super) at_war: bool,
     pub(super) at_major_war: bool,
     pub(super) for_domination: bool,
     /// A conquest with a named living target, declared or not.
