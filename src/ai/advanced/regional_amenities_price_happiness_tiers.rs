@@ -130,17 +130,21 @@ mod tests {
             .tiles
             .iter()
             .find(|(&p, t)| {
-                !t.water && !t.impassable && g.wdist(cap_pos, p) >= 4 && g.wdist(cap_pos, p) <= 6
+                !g.is_water(t)
+                    && t.terrain != "mountain"
+                    && t.feature.as_deref() != Some("ice")
+                    && g.wdist(cap_pos, p) >= 4
+                    && g.wdist(cap_pos, p) <= 6
             })
             .map(|(&p, _)| p)
             .expect("nearby second city plot");
-        let s2 = g.spawn_unit(0, "settler", pos2);
+        let s2 = g.spawn_unit("settler", 0, pos2);
         g.apply(0, &Action::FoundCity { unit: s2 }).unwrap();
 
         for cid in g.player_city_ids(0) {
             let cur = g.city_amenity_surplus(&g.cities[&cid]);
             // Sit at +2 so a +1 Zoo pushes both cities over +3 Happy (+10% yields).
-            g.observed_city_amenity_adjustments.insert(cid, 2 - cur);
+            std::sync::Arc::make_mut(&mut g.observed_city_amenity_adjustments).insert(cid, 2 - cur);
         }
         g.board_written();
         (g, cap)
@@ -212,7 +216,7 @@ mod tests {
                 .get(&cid)
                 .copied()
                 .unwrap_or(0);
-            g.observed_city_amenity_adjustments
+            std::sync::Arc::make_mut(&mut g.observed_city_amenity_adjustments)
                 .insert(cid, prev + (5 - cur));
         }
         g.board_written();
