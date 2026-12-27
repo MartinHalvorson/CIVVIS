@@ -2467,6 +2467,12 @@ struct Row {
     /// lever handed to the seat.
     #[serde(default)]
     neighbour_taken: i64,
+    /// `price-free-army` (#10883): the soldiers the lever fielded.
+    #[serde(default)]
+    army_fielded: i64,
+    /// `price-war-on-the-neighbour` (#10883): the wars the lever declared.
+    #[serde(default)]
+    lever_wars: i64,
     /// `price-racers-charted` (#10664): the space racers' cities the lever
     /// showed the seat that it had not explored.
     #[serde(default)]
@@ -3897,6 +3903,8 @@ fn row_for_seat(
         invaders_removed: counter("price:invaders_removed"),
         city_states_taken: counter("price:city_states_taken"),
         neighbour_taken: counter("price:neighbour_cities_taken"),
+        army_fielded: counter("price:army_units"),
+        lever_wars: counter("price:wars_declared"),
         cities_charted: counter("price:cities_charted"),
         rocketry_disrupted: counter("rocketry_disrupted"),
         commit_made: counter("commit:made"),
@@ -9127,6 +9135,8 @@ mod tests {
             invaders_removed: 0,
             city_states_taken: 0,
             neighbour_taken: 0,
+            army_fielded: 0,
+            lever_wars: 0,
             cities_charted: 0,
             rocketry_disrupted: 0,
             commit_made: 0,

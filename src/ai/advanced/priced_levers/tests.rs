@@ -457,6 +457,108 @@ fn the_neighbour_is_conquered_on_its_turn() {
     assert_eq!(g.player_city_ids(2).len(), 2, "once a game");
 }
 
+/// The border dose takes the neighbour's three cities nearest our capital on
+/// turn 60 and leaves it the rest; the late dose takes them all on turn 100.
+#[test]
+fn the_border_cities_fall_on_turn_sixty_and_the_late_conquest_on_one_hundred() {
+    let grown = || {
+        let mut g = board();
+        for site in [(12, 15), (12, 5), (17, 10), (17, 15)] {
+            g.found_city_for(1, site, None);
+        }
+        assert_eq!(g.player_city_ids(1).len(), 5);
+        g
+    };
+    let mut g = grown();
+    let mut seat = AdvancedAi::new();
+    seat.enable_price_neighbour_three_cities();
+    g.turn = CONQUEST_TURN;
+    seat.pull_the_priced_levers(&mut g, 0);
+    assert_eq!(g.player_city_ids(0).len(), 1 + BORDER_CITIES);
+    let left: Vec<Pos> = g
+        .player_city_ids(1)
+        .iter()
+        .map(|cid| g.cities[cid].pos)
+        .collect();
+    assert_eq!(left.len(), 2, "the neighbour lives on");
+    assert!(
+        left.iter().all(|pos| pos.0 == 17),
+        "its far cities are the ones it keeps: {left:?}"
+    );
+    assert_eq!(
+        g.players[0].counters.get("price:neighbour_cities_taken"),
+        Some(&3)
+    );
+
+    let mut g = grown();
+    let mut seat = AdvancedAi::new();
+    seat.enable_price_neighbour_conquered_late();
+    g.turn = CONQUEST_TURN;
+    seat.pull_the_priced_levers(&mut g, 0);
+    assert_eq!(g.player_city_ids(1).len(), 5, "not on turn 60");
+    g.turn = LATE_CONQUEST_TURN;
+    seat.pull_the_priced_levers(&mut g, 0);
+    assert_eq!(g.player_city_ids(1).len(), 0);
+    assert_eq!(g.player_city_ids(0).len(), 6);
+}
+
+/// The free army stands once, on turn 40, each soldier on its own dry tile
+/// within reach of our capital.
+#[test]
+fn the_free_army_stands_once_around_the_capital() {
+    let mut g = board();
+    let mut seat = AdvancedAi::new();
+    seat.enable_price_free_army();
+    let ours = |g: &Game| -> Vec<Pos> {
+        let mut at: Vec<Pos> = g
+            .units
+            .values()
+            .filter(|unit| unit.owner == 0)
+            .map(|unit| unit.pos)
+            .collect();
+        at.sort_unstable();
+        at
+    };
+    g.turn = ARMY_TURN - 1;
+    seat.pull_the_priced_levers(&mut g, 0);
+    assert!(ours(&g).is_empty(), "not before its turn");
+    g.turn = ARMY_TURN;
+    seat.pull_the_priced_levers(&mut g, 0);
+    let at = ours(&g);
+    assert_eq!(at.len(), ARMY.len());
+    let mut distinct = at.clone();
+    distinct.dedup();
+    assert_eq!(distinct.len(), ARMY.len(), "one soldier a tile");
+    assert!(at
+        .iter()
+        .all(|pos| *pos != OUR_CITY && g.wdist(OUR_CITY, *pos) <= 3));
+    assert_eq!(
+        g.players[0].counters.get("price:army_units"),
+        Some(&(ARMY.len() as i64))
+    );
+    g.turn += 1;
+    seat.pull_the_priced_levers(&mut g, 0);
+    assert_eq!(ours(&g).len(), ARMY.len(), "once a game");
+}
+
+/// The turn after the army's the seat is at war with the nearest rival and
+/// with nobody else.
+#[test]
+fn the_war_on_the_neighbour_is_declared_the_turn_after_the_army() {
+    let mut g = board();
+    let mut seat = AdvancedAi::new();
+    seat.enable_price_war_on_the_neighbour();
+    g.current = 0;
+    g.turn = ARMY_TURN;
+    seat.pull_the_priced_levers(&mut g, 0);
+    assert!(!g.is_at_war(0, 1), "not on the army's turn");
+    g.turn = ARMY_TURN + 1;
+    seat.pull_the_priced_levers(&mut g, 0);
+    assert!(g.is_at_war(0, 1));
+    assert!(!g.is_at_war(0, 2), "the far rival is left alone");
+    assert_eq!(g.players[0].counters.get("price:wars_declared"), Some(&1));
+}
+
 /// A met rival that stands a Spaceport has its cities shown to us on every
 /// fifth turn. A racer we have not met keeps its fog, and so does a met
 /// rival with no pad.

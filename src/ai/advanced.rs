@@ -6897,6 +6897,22 @@ pub struct AdvancedAi {
     /// nearest rival falls to us on turn 60. See
     /// `advanced/priced_levers.rs`. Off by default.
     price_neighbour_conquered: bool,
+    /// `price-neighbour-three-cities`: experiment lever, the three cities of the
+    /// nearest rival nearest our capital fall to us on turn 60. See
+    /// `advanced/priced_levers.rs`. Off by default.
+    price_neighbour_three_cities: bool,
+    /// `price-neighbour-conquered-late`: experiment lever, every city of the nearest
+    /// rival falls to us on turn 100. See
+    /// `advanced/priced_levers.rs`. Off by default.
+    price_neighbour_conquered_late: bool,
+    /// `price-free-army`: experiment lever, ten soldiers stand around our
+    /// capital on turn 40. See
+    /// `advanced/priced_levers.rs`. Off by default.
+    price_free_army: bool,
+    /// `price-war-on-the-neighbour`: experiment lever, the seat declares on the
+    /// nearest rival on turn 41. See
+    /// `advanced/priced_levers.rs`. Off by default.
+    price_war_on_the_neighbour: bool,
     /// `price-city-state-joins`: experiment lever, the city-state city
     /// nearest our capital falls to us on turn 50. See
     /// `advanced/priced_levers.rs`. Off by default.
@@ -11908,6 +11924,10 @@ impl AdvancedAi {
             price_invaders_halved: false,
             price_city_state_joins: false,
             price_neighbour_conquered: false,
+            price_neighbour_three_cities: false,
+            price_neighbour_conquered_late: false,
+            price_free_army: false,
+            price_war_on_the_neighbour: false,
             price_racers_charted: false,
             priced_levers: priced_levers::Pulled::default(),
             outmatched_war_prices_the_army: false,

@@ -65,6 +65,21 @@
 //!   could deliver, for nothing. Every lever before this one handed over
 //!   something small (a Settler, a Builder, one city-state city).
 //!
+//! - `price-neighbour-three-cities`: the same for the three of its cities
+//!   nearest our capital only, so the neighbour lives on. The smaller dose.
+//!
+//! - `price-neighbour-conquered-late`: the whole neighbour on turn
+//!   [`LATE_CONQUEST_TURN`] instead. What waiting for the army costs.
+//!
+//! - `price-free-army`: on turn [`ARMY_TURN`] the soldiers of [`ARMY`] stand
+//!   around our capital, ours, for nothing. What the seat does with an army
+//!   it did not have to build: whether it holds, and whether it takes a city.
+//!
+//! - `price-war-on-the-neighbour`: on turn [`ARMY_TURN`] + 1 the seat
+//!   declares war on the nearest major, as any seat may. With the army lever
+//!   this is the test of feasibility: handed the army and the war, how many
+//!   of the neighbour's cities does the seat take.
+//!
 //! - `price-city-state-joins`: on turn [`CITY_STATE_TURN`] the city-state
 //!   city nearest our capital, if one stands within [`CITY_STATE_REACH`]
 //!   tiles, falls to us and is kept as a conquest would leave it
@@ -117,6 +132,29 @@ pub(super) const BLOCK_THROUGH_TURN: u32 = 60;
 pub(super) const CITY_STATE_TURN: u32 = 50;
 /// The turn the nearest rival's cities fall to us (`price-neighbour-conquered`).
 pub(super) const CONQUEST_TURN: u32 = 60;
+/// The same for `price-neighbour-conquered-late`.
+pub(super) const LATE_CONQUEST_TURN: u32 = 100;
+/// How many of the neighbour's cities `price-neighbour-three-cities` takes.
+pub(super) const BORDER_CITIES: usize = 3;
+/// The turn the free army stands (`price-free-army`); the war of
+/// `price-war-on-the-neighbour` is declared on the turn after.
+pub(super) const ARMY_TURN: u32 = 40;
+/// The free army: what a seat that went for Iron Working and Mathematics
+/// could field by then, had it built nothing else.
+pub(super) const ARMY: [&str; 10] = [
+    "swordsman",
+    "swordsman",
+    "swordsman",
+    "swordsman",
+    "archer",
+    "archer",
+    "archer",
+    "archer",
+    "catapult",
+    "catapult",
+];
+/// How far from our capital the free army may stand.
+const ARMY_REACH: i32 = 3;
 
 /// How far from our capital the city-state city may stand, in tiles: the
 /// reach `raid-takes-the-lone-settler` uses for a prize near home.
@@ -166,6 +204,10 @@ pub(super) struct Pulled {
     city_state_tried: bool,
     /// The nearest rival's cities were taken, on their turn.
     conquest_tried: bool,
+    /// The free army was handed over.
+    army_given: bool,
+    /// The war on the neighbour was declared, or could not be.
+    war_tried: bool,
     /// The last turn the racers' cities were shown to us.
     charted_on: Option<u32>,
     /// How many racers' cities we had not explored were shown to us.
@@ -195,6 +237,10 @@ impl AdvancedAi {
             || self.price_invaders_halved
             || self.price_city_state_joins
             || self.price_neighbour_conquered
+            || self.price_neighbour_three_cities
+            || self.price_neighbour_conquered_late
+            || self.price_free_army
+            || self.price_war_on_the_neighbour
             || self.price_racers_charted)
             || !g.is_handicap_exempt(pid)
         {
@@ -208,6 +254,8 @@ impl AdvancedAi {
         };
         self.take_the_near_city_state(g, pid, home);
         self.conquer_the_neighbour(g, pid, home);
+        self.field_the_free_army(g, pid, home);
+        self.declare_on_the_neighbour(g, pid, home);
         if self.price_free_settler
             && !self.priced_levers.settler_given
             && g.turn >= FREE_SETTLER_TURN
@@ -377,10 +425,10 @@ impl AdvancedAi {
     /// `price-neighbour-conquered`: on its turn every city of the major
     /// nearest `home` falls to us and is kept, its capital last. Once a game.
     fn conquer_the_neighbour(&mut self, g: &mut Game, pid: usize, home: crate::Pos) {
-        if !self.price_neighbour_conquered
-            || self.priced_levers.conquest_tried
-            || g.turn < CONQUEST_TURN
-        {
+        let whole = (self.price_neighbour_conquered && g.turn >= CONQUEST_TURN)
+            || (self.price_neighbour_conquered_late && g.turn >= LATE_CONQUEST_TURN);
+        let border = self.price_neighbour_three_cities && g.turn >= CONQUEST_TURN;
+        if self.priced_levers.conquest_tried || !(whole || border) {
             return;
         }
         self.priced_levers.conquest_tried = true;
@@ -388,12 +436,26 @@ impl AdvancedAi {
             return;
         };
         let capital = capital_of(g, neighbour);
-        let mut cities: Vec<(bool, u32)> = g
-            .cities
-            .values()
-            .filter(|city| city.owner == neighbour)
-            .map(|city| (Some(city.pos) == capital, city.id))
-            .collect();
+        let mut cities: Vec<(bool, u32)> = if whole {
+            g.cities
+                .values()
+                .filter(|city| city.owner == neighbour)
+                .map(|city| (Some(city.pos) == capital, city.id))
+                .collect()
+        } else {
+            // The border dose: its cities nearest our capital.
+            let mut near: Vec<(i32, u32)> = g
+                .cities
+                .values()
+                .filter(|city| city.owner == neighbour)
+                .map(|city| (g.wdist(home, city.pos), city.id))
+                .collect();
+            near.sort();
+            near.into_iter()
+                .take(BORDER_CITIES)
+                .map(|(_, cid)| (Some(g.cities[&cid].pos) == capital, cid))
+                .collect()
+        };
         cities.sort();
         let mut taken = 0;
         for (_, cid) in cities {
@@ -405,6 +467,64 @@ impl AdvancedAi {
             .counters
             .entry("price:neighbour_cities_taken".to_string())
             .or_insert(0) += taken;
+    }
+
+    /// `price-free-army`: on its turn the soldiers of [`ARMY`] stand on the
+    /// free land nearest our capital. Once a game.
+    fn field_the_free_army(&mut self, g: &mut Game, pid: usize, home: crate::Pos) {
+        if !self.price_free_army || self.priced_levers.army_given || g.turn < ARMY_TURN {
+            return;
+        }
+        self.priced_levers.army_given = true;
+        let mut ground: Vec<(i32, crate::Pos)> = g
+            .map
+            .tiles
+            .iter()
+            .filter(|(pos, tile)| {
+                g.wdist(home, **pos) <= ARMY_REACH
+                    && !g.rules.is_water(tile)
+                    && tile.terrain != "mountain"
+                    && g.city_at(**pos).is_none()
+                    && g.units_at(**pos).is_empty()
+            })
+            .map(|(pos, _)| (g.wdist(home, *pos), *pos))
+            .collect();
+        ground.sort();
+        let mut fielded = 0;
+        for (kind, (_, pos)) in ARMY.iter().zip(ground) {
+            g.spawn_unit(kind, pid, pos);
+            fielded += 1;
+        }
+        *g.players[pid]
+            .counters
+            .entry("price:army_units".to_string())
+            .or_insert(0) += fielded;
+    }
+
+    /// `price-war-on-the-neighbour`: the turn after the army's, the seat
+    /// declares on the nearest major by the game's own action. Once a game.
+    fn declare_on_the_neighbour(&mut self, g: &mut Game, pid: usize, home: crate::Pos) {
+        if !self.price_war_on_the_neighbour || self.priced_levers.war_tried || g.turn <= ARMY_TURN {
+            return;
+        }
+        self.priced_levers.war_tried = true;
+        let Some(neighbour) = nearest_major(g, pid, home) else {
+            return;
+        };
+        if g.is_at_war(pid, neighbour) {
+            return;
+        }
+        if !g.has_met(pid, neighbour) {
+            g.record_contact(pid, neighbour);
+        }
+        if g.apply(pid, &crate::game::Action::DeclareWar { player: neighbour })
+            .is_ok()
+        {
+            *g.players[pid]
+                .counters
+                .entry("price:wars_declared".to_string())
+                .or_insert(0) += 1;
+        }
     }
 
     /// `price-invaders-halved`: on the first turn our seat plays in a war a
