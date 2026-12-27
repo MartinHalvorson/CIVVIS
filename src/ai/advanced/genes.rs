@@ -4425,6 +4425,11 @@ pub const GENES: &[Gene] = &[
     // fell inside 30 turns and 5 of 60 with their first Walls. Opt-in; see
     // `advanced/frontier_walls_before_the_surprise.rs`.
     Gene { tag: "frontier-walls-read-the-massing", field: "frontier_walls_read_the_massing", kind: Kind::OptIn, enable: AdvancedAi::enable_frontier_walls_read_the_massing, disable: AdvancedAi::disable_frontier_walls_read_the_massing },
+    // Price `flood_barrier` in `production_value_with_ctx` by the coastal
+    // lowland Districts, Wonders, resources, and improvements at risk of
+    // flooding and permanent submersion. Opt-in; see
+    // `advanced/flood_barriers_protect_coastal_cities.rs`.
+    Gene { tag: "flood-barriers-protect-coastal-cities", field: "flood_barriers_protect_coastal_cities", kind: Kind::OptIn, enable: AdvancedAi::enable_flood_barriers_protect_coastal_cities, disable: AdvancedAi::disable_flood_barriers_protect_coastal_cities },
     // ---- append: g-k ------------------------------------------------
     // In 45 Single Player games of 2026-12-24 five engine rivals declared one
     // war on the person, who held one unwalled city, for 25-29 idle soldiers

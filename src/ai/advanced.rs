@@ -60,6 +60,9 @@ mod defender_gold_outlasts_the_full_garrison;
 #[cfg(test)]
 mod defender_gold_outlasts_the_full_garrison_tests;
 mod defensive_apostle;
+/// `flood-barriers-protect-coastal-cities`: see
+/// `advanced/flood_barriers_protect_coastal_cities.rs`.
+mod flood_barriers_protect_coastal_cities;
 /// `fortify-waits-a-turn`: see `advanced/fortify_waits_a_turn.rs`.
 mod fortify_waits_a_turn;
 /// The simulated seat's last frame steps past a refused order: see
@@ -6573,6 +6576,11 @@ pub struct AdvancedAi {
     /// `frontier-walls-read-the-massing`: the last turn a peaceful rival
     /// showed a column beside one of our cities, by (city, rival).
     frontier_massings: BTreeMap<(u32, usize), u32>,
+    /// `flood-barriers-protect-coastal-cities`: price `flood_barrier` by the
+    /// coastal lowland Districts, Wonders, resources, and improvements it
+    /// shields from flooding and permanent submersion. See
+    /// `advanced/flood_barriers_protect_coastal_cities.rs`. Opt-in.
+    flood_barriers_protect_coastal_cities: bool,
     // ---- append: g-k ------------------------------------------------
     /// `idle-army-takes-the-open-city`: on the Science, Culture and Diplomatic
     /// lanes, the army that stands idle takes a neighbour's open city with the Score seat's machinery: no new soldiers, no city-state,
@@ -9985,14 +9993,14 @@ mod duel_capital_calls_the_garrisons_tests;
 mod duel_capital_ring_holds_the_one_blow;
 #[cfg(test)]
 mod duel_capital_ring_holds_the_one_blow_tests;
-/// `duel-lead-hands-over-the-lane`: a two-civilization Domination seat
-/// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
-/// `advanced/duel_lead_hands_over_the_lane.rs`.
-mod duel_lead_hands_over_the_lane;
 /// `duel-grows-first-then-guards`: no early Walls, the Colosseum in the
 /// middle game, then an army close to the rival's. One opt-in gene; see
 /// `advanced/duel_grows_first_then_guards.rs`.
 mod duel_grows_first_then_guards;
+/// `duel-lead-hands-over-the-lane`: a two-civilization Domination seat
+/// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
+/// `advanced/duel_lead_hands_over_the_lane.rs`.
+mod duel_lead_hands_over_the_lane;
 /// `duel-lead-holds-the-handed-lane`: the duel hand-over to the lane
 /// holds while the lead stays above a tenth. One opt-in gene; see
 /// `advanced/duel_lead_holds_the_handed_lane.rs`.
@@ -11841,6 +11849,7 @@ impl AdvancedAi {
             founding_raider_holds: BTreeMap::new(),
             frontier_walls_read_the_massing: false,
             frontier_massings: BTreeMap::new(),
+            flood_barriers_protect_coastal_cities: false,
             // ---- append: g-k ----------------------------------------
             guards_its_faith: false,
             // ---- append: l-o ----------------------------------------
@@ -21604,6 +21613,7 @@ impl AdvancedAi {
                         0.0
                     }
                     + self.science_drive_production_bonus(g, pid, cid, item)
+                    + self.flood_barrier_protection_bonus(g, pid, cid, spec, plan.strategy)
             }
             Item::District { district, pos } => {
                 self.district_production_value(&frame, district, pos)
