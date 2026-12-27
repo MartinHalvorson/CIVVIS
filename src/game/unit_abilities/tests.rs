@@ -1003,6 +1003,9 @@ fn cossacks_and_voi_chien_may_move_after_they_attack() {
 fn a_mamluk_heals_whatever_it_did() {
     for (kind, heals) in [("mamluk", true), ("knight", false)] {
         let mut game = board();
+        game.players[0]
+            .strategic_resources
+            .insert(crate::name!("iron"), 1.0);
         let ours = game.spawn_test_unit(kind, 0, OURS);
         let unit = game.units.get_mut(&ours).unwrap();
         unit.hp = 50;
@@ -1011,6 +1014,29 @@ fn a_mamluk_heals_whatever_it_did() {
         unit.attacks_left = 0;
         game.begin_turn(0);
         assert_eq!(game.units[&ours].hp > 50, heals, "{kind}");
+    }
+}
+
+#[test]
+fn a_mamluk_still_needs_iron_to_heal() {
+    // Two Mamluks on a Gathering Storm board stayed wounded at zero Iron.
+    // One shared Iron restored both, even the one that moved.
+    let mut game = board();
+    let iron = crate::name!("iron");
+    let resting = game.spawn_test_unit("mamluk", 0, OURS);
+    let moving = game.spawn_test_unit("mamluk", 0, BESIDE);
+    game.units.get_mut(&resting).unwrap().hp = 35;
+    game.units.get_mut(&moving).unwrap().hp = 58;
+    for stock in [0.0, 1.0] {
+        game.players[0].strategic_resources.insert(iron, stock);
+        game.units.get_mut(&resting).unwrap().acted = false;
+        let unit = game.units.get_mut(&moving).unwrap();
+        unit.acted = true;
+        unit.moved = true;
+        game.begin_turn(0);
+        assert_eq!(game.units[&resting].hp > 35, stock > 0.0);
+        assert_eq!(game.units[&moving].hp > 58, stock > 0.0);
+        assert_eq!(game.strategic_stockpile(0, iron), stock);
     }
 }
 
