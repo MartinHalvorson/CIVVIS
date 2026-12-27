@@ -1,9 +1,9 @@
 //! Combat Strength lost to an unpaid fuel bill.
 //!
 //! Every unit that burns a resource loses the same share of 20 Strength as
-//! the share of that resource's bill its owner could not pay, rounded down.
-//! Measured on 1,068 combats of live games (docs/FIDELITY.md, "What an unpaid
-//! fuel bill costs"). The engine used to take 1 for each unit short.
+//! the share of that resource's bill its owner could not pay. Measured on live
+//! combats (docs/FIDELITY.md, "What an unpaid fuel bill costs"). The engine used
+//! to take 1 for each unit short.
 
 use super::*;
 
@@ -11,14 +11,16 @@ use super::*;
 const UNPAID_FUEL_STRENGTH: f64 = 20.0;
 
 /// Strength a unit loses when `paid` of the `needed` fuel was there. The host
-/// holds the paid share in single precision and cuts the fraction off, so 4 of
-/// 5 costs 3 and not 4.
+/// cuts the unpaid share to a whole percent, that to a 256th, and the Strength it
+/// costs to a whole number, so 4 of 5 costs 3 and not 4, and 4 of 9 costs 10 and
+/// not 11.
 pub(super) fn unpaid_fuel_penalty(paid: f64, needed: f64) -> i32 {
     if needed <= 0.0 || paid >= needed {
         return 0;
     }
-    let share = f64::from((paid.max(0.0) / needed) as f32);
-    (UNPAID_FUEL_STRENGTH * (1.0 - share)).floor() as i32
+    let percent = (100.0 * (needed - paid.max(0.0)) / needed + 1e-9).floor();
+    let share = (percent * 256.0 / 100.0).floor() / 256.0;
+    (UNPAID_FUEL_STRENGTH * share).floor() as i32
 }
 
 impl Game {
