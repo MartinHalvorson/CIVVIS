@@ -4200,6 +4200,12 @@ pub const GENES: &[Gene] = &[
     // `advanced/charge_spent_at_the_gate.rs`.
     Gene { tag: "charge-spent-at-the-gate", field: "charge_spent_at_the_gate", kind: Kind::OptIn, enable: AdvancedAi::enable_charge_spent_at_the_gate, disable: AdvancedAi::disable_charge_spent_at_the_gate },
     // ---- append: e-f ------------------------------------------------
+    // `frontier-shooters-defend-besieged-front`: while the original capital is
+    // undamaged with no visible wartime soldier within 3 tiles and no siege
+    // engines sighted, keep frontier shooters defending an actively besieged
+    // frontier city instead of recalling a lone archer to the safe capital.
+    // See `advanced/shooters_man_the_capital.rs`.
+    Gene { tag: "frontier-shooters-defend-besieged-front", field: "frontier_shooters_defend_besieged_front", kind: Kind::OptIn, enable: AdvancedAi::enable_frontier_shooters_defend_besieged_front, disable: AdvancedAi::disable_frontier_shooters_defend_besieged_front },
     // `every-plaza-seats-the-ministry`: the Foreign Ministry (3 Diplomatic
     // Favor a turn) is the second Plaza building on every lane while the
     // Diplomatic victory is open, and a Domination seat builds a Plaza too.

@@ -5870,6 +5870,11 @@ pub struct AdvancedAi {
     /// `spare-charges-hold-the-majority`: this turn's errands of the corps.
     corps_errands: RefCell<spare_charges_hold_the_majority::CorpsErrands>,
     // ---- append: e-f ------------------------------------------------
+    /// Opt-in gene `frontier-shooters-defend-besieged-front`: when the original
+    /// capital is undamaged with no enemy within 3 tiles, keep frontier shooters
+    /// defending a besieged frontier city instead of recalling them to the safe
+    /// capital; see `advanced/shooters_man_the_capital.rs`.
+    frontier_shooters_defend_besieged_front: bool,
     /// Opt-in gene `every-plaza-seats-the-ministry`: every lane's Plaza takes
     /// the Foreign Ministry (3 Diplomatic Favor a turn) as its second tier.
     /// See `advanced/plaza_serves_the_scientist_2.rs`.
@@ -11859,6 +11864,7 @@ impl AdvancedAi {
             disrupt_from_the_first_landing: false,
             defender_gold_outlasts_the_full_garrison: false,
             // ---- append: e-f ----------------------------------------
+            frontier_shooters_defend_besieged_front: false,
             exalted_goddess_buys_the_coastal_guard: false,
             exalted_goddess_guard_bought: BTreeMap::new(),
             faith_bank_raises_the_chapel: false,

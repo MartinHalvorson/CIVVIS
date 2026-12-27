@@ -211,7 +211,9 @@ impl AdvancedAi {
     /// peacetime+wartime watch when explicitly enabled, wartime-only watch by
     /// default on victory-planning seats, and off on `AdvancedAi::legacy()`.
     pub(super) fn shooters_man_the_capital_active(&self) -> bool {
-        self.shooters_man_the_capital || self.plays_planning_rules()
+        self.shooters_man_the_capital
+            || self.frontier_shooters_defend_besieged_front
+            || self.plays_planning_rules()
     }
 
     /// The watch: see the module. `None` with the gene off, without the
@@ -464,6 +466,94 @@ impl AdvancedAi {
             }
         }
         best.map(|(_, _, uid, post)| (uid, post))
+    }
+
+    /// `frontier-shooters-defend-besieged-front`: when the original capital is
+    /// undamaged with no siege engines sighted and no visible wartime soldier
+    /// within 3 tiles of it, keep any called shooter that is strictly closer to
+    /// an actively besieged frontier city defending that front instead of
+    /// abandoning it to babysit the safe capital (even when it is the lone
+    /// shooter, as observed in Series 3 Game 5 `p4` Jiaodong t31–36).
+    fn man_frontier_relief_posts(
+        &self,
+        g: &Game,
+        pid: usize,
+        reading: &ManReading,
+        called: &[u32],
+    ) -> BTreeMap<u32, Pos> {
+        let mut assigned = BTreeMap::new();
+        if !self.frontier_shooters_defend_besieged_front
+            || !reading.war
+            || reading.engines != 0
+            || called.is_empty()
+        {
+            return assigned;
+        }
+        let home = reading.home;
+        let Some(cap_cid) = g.city_at(home) else {
+            return assigned;
+        };
+        let capital = &g.cities[&cap_cid];
+        if capital.hp < CITY_MAX_HP || capital.wall_hp < g.city_max_wall_hp(capital) {
+            return assigned;
+        }
+        let mut nearby = Vec::new();
+        for enemy in g.units.values() {
+            let distance = g.wdist(enemy.pos, home);
+            if enemy.owner == pid
+                || distance > MAN_PARTY_TILES + 2
+                || enemy.hp <= 0
+                || !g.is_at_war(pid, enemy.owner)
+                || !Self::man_soldier(g, enemy)
+                || !self.battlefront_unit_visible(g, pid, enemy.id)
+            {
+                continue;
+            }
+            if distance <= 3 {
+                return assigned;
+            }
+            nearby.push(enemy.pos);
+        }
+        let besieged_fronts: Vec<(u32, Pos)> = g
+            .player_city_ids(pid)
+            .into_iter()
+            .filter_map(|cid| {
+                let post = g.cities[&cid].pos;
+                (post != home && nearby.iter().any(|&enemy| g.wdist(enemy, post) <= 2))
+                    .then_some((cid, post))
+            })
+            .collect();
+        if besieged_fronts.is_empty() {
+            return assigned;
+        }
+        for &uid in called {
+            let from = g.units[&uid].pos;
+            let home_dist = g.wdist(from, home);
+            let mut best: Option<(i32, u32, Pos)> = None;
+            for &(cid, post) in &besieged_fronts {
+                let distance = g.wdist(from, post);
+                if distance > 4 || distance >= home_dist {
+                    continue;
+                }
+                let can_hold_or_step = distance <= 1
+                    || self.man_step_home(g, pid, uid, post).is_some_and(|step| {
+                        step == post
+                            || (g.wdist(step, post) <= 2
+                                && !nearby.iter().any(|&enemy| g.wdist(enemy, step) <= 1))
+                    });
+                if !can_hold_or_step {
+                    continue;
+                }
+                let candidate = (distance, cid, post);
+                if best.is_none_or(|old| candidate < old) {
+                    best = Some(candidate);
+                }
+            }
+            if let Some((_, _, post)) = best {
+                assigned.insert(uid, post);
+            }
+        }
+        assigned
     }
 
     /// At Stockholm on turn 63 the garrison shot a Trebuchet while an
@@ -766,8 +856,13 @@ impl AdvancedAi {
             reading.engines, reading.soldiers, g.players[reading.owner].civ,
             if reading.war { "at war with us" } else { "at peace" },
             reading.guns.len());
-        let relief = self.man_relief_post(g, pid, &reading, &called);
-        let covering = if relief.is_none() {
+        let frontier_relief = self.man_frontier_relief_posts(g, pid, &reading, &called);
+        let relief = if frontier_relief.is_empty() {
+            self.man_relief_post(g, pid, &reading, &called)
+        } else {
+            None
+        };
+        let covering = if relief.is_none() && frontier_relief.is_empty() {
             self.cover_nearby_front(g, pid, &reading, &called)
         } else {
             None
@@ -776,7 +871,17 @@ impl AdvancedAi {
             if Some(*uid) == covering {
                 continue;
             }
-            if let Some((_, home)) = relief.filter(|(id, _)| id == uid) {
+            if let Some(&home) = frontier_relief.get(uid) {
+                self.man_orders(
+                    g,
+                    pid,
+                    *uid,
+                    &ManReading {
+                        home,
+                        ..reading.clone()
+                    },
+                );
+            } else if let Some((_, home)) = relief.filter(|(id, _)| id == uid) {
                 self.man_orders(
                     g,
                     pid,

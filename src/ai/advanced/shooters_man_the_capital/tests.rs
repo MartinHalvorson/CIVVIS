@@ -773,3 +773,42 @@ fn an_exposed_capital_keeps_the_whole_watch() {
         .hp -= 1;
     assert_eq!(post(&damaged), None);
 }
+
+#[test]
+fn frontier_shooters_defend_besieged_front_keeps_lone_frontier_archer() {
+    let (mut base, home, town, guard, spare) = exposed_second_city();
+    base.remove_unit(guard);
+
+    // Off: the lone frontier archer is pulled back toward the safe capital.
+    let mut off_g = base.clone();
+    let mut off = gene_on();
+    assert!(!off.frontier_shooters_defend_besieged_front);
+    off.plan_shooters_man_the_capital(&mut off_g, 0);
+    assert_ne!(
+        off_g.units[&spare].pos, town,
+        "gene off recalls the lone shooter away from the besieged frontier"
+    );
+
+    // On (standalone, without shooters-man-the-capital): defends the besieged frontier.
+    let mut on_g = base.clone();
+    let mut on = AdvancedAi::new();
+    on.enable_frontier_shooters_defend_besieged_front();
+    on.plan_shooters_man_the_capital(&mut on_g, 0);
+    assert_eq!(
+        on_g.units[&spare].pos, town,
+        "gene on marches the lone frontier shooter into the besieged frontier city"
+    );
+
+    // When the capital itself is damaged, even with the gene on it defends the capital.
+    let mut damaged_g = base;
+    damaged_g
+        .cities
+        .get_mut(&damaged_g.city_at(home).unwrap())
+        .unwrap()
+        .hp -= 10;
+    on.plan_shooters_man_the_capital(&mut damaged_g, 0);
+    assert_ne!(
+        damaged_g.units[&spare].pos, town,
+        "damaged capital still takes priority over frontier relief"
+    );
+}
