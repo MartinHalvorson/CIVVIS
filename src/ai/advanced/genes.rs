@@ -4211,6 +4211,12 @@ pub const GENES: &[Gene] = &[
     // `advanced/charge_spent_at_the_gate.rs`.
     Gene { tag: "charge-spent-at-the-gate", field: "charge_spent_at_the_gate", kind: Kind::OptIn, enable: AdvancedAi::enable_charge_spent_at_the_gate, disable: AdvancedAi::disable_charge_spent_at_the_gate },
     // ---- append: e-f ------------------------------------------------
+    // `formations-combine-fleets-corps-and-veterans`: smart Fleet, Armada,
+    // Corps, and Army combination pass covering Mercantilism Fleets,
+    // veteran+rookie promotion inheritance, wounded-veteran rescues, and
+    // frontline survivor hexes. See
+    // `advanced/formations_combine_fleets_corps_and_veterans.rs`.
+    Gene { tag: "formations-combine-fleets-corps-and-veterans", field: "formations_combine_fleets_corps_and_veterans", kind: Kind::OptIn, enable: AdvancedAi::enable_formations_combine_fleets_corps_and_veterans, disable: AdvancedAi::disable_formations_combine_fleets_corps_and_veterans },
     // `every-plaza-seats-the-ministry`: the Foreign Ministry (3 Diplomatic
     // Favor a turn) is the second Plaza building on every lane while the
     // Diplomatic victory is open, and a Domination seat builds a Plaza too.
