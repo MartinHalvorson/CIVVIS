@@ -1005,6 +1005,10 @@ pub struct StateUnit {
     /// question on its own — keep it for fidelity checks and diagnostics.
     #[serde(default = "unknown_strength")]
     pub moves: f64,
+    /// On this board an awake Trader with movement is unready and the host
+    /// denies both starting a route and changing its origin.
+    #[serde(default)]
+    pub trader_held: bool,
     /// Where a multi-turn host path will carry this unit at the start of its
     /// NEXT turn (`UnitManager.GetQueuedDestination`), in offset coordinates.
     /// A unit with one enters the next turn having already spent movement on
