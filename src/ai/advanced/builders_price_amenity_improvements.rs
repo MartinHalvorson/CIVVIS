@@ -18,9 +18,9 @@ use super::*;
 use std::collections::{BTreeSet, VecDeque};
 
 const MAX_STAGING_STEPS: usize = 6;
-const ECSTATIC_SURPLUS: i32 = 5;
+const ECSTATIC_SURPLUS: i64 = 5;
 
-fn gathering_storm_yield_pct(surplus: i32) -> f64 {
+fn gathering_storm_yield_pct(surplus: i64) -> f64 {
     if surplus >= 5 {
         0.20
     } else if surplus >= 3 {
@@ -81,11 +81,11 @@ fn improvement_amenity_grant(g: &Game, pid: usize, cid: u32, pos: Pos, improveme
     gain
 }
 
-fn amenity_need_score(base_surplus: i32, gain: f64, city_pop: u32, unworkable: bool) -> f64 {
+fn amenity_need_score(base_surplus: i64, gain: f64, city_pop: i32, unworkable: bool) -> f64 {
     if gain <= 0.0 || base_surplus >= ECSTATIC_SURPLUS {
         return 0.0;
     }
-    let delta = gain.round().max(1.0) as i32;
+    let delta = gain.round().max(1.0) as i64;
     let after_surplus = base_surplus + delta;
     let pct_step = (gathering_storm_yield_pct(after_surplus)
         - gathering_storm_yield_pct(base_surplus))
@@ -98,7 +98,7 @@ fn amenity_need_score(base_surplus: i32, gain: f64, city_pop: u32, unworkable: b
         5.5
     };
     let effective_gain = (ECSTATIC_SURPLUS - base_surplus).min(delta) as f64;
-    let size_scale = 1.0 + f64::from(city_pop.min(16)) * 0.05;
+    let size_scale = 1.0 + f64::from(city_pop.clamp(1, 16)) * 0.05;
     let tier_bonus = pct_step * 90.0 * size_scale;
     let free_tile_bonus = if unworkable { 2.5 } else { 0.0 };
     (effective_gain * per_amenity * size_scale) + tier_bonus + free_tile_bonus
@@ -143,7 +143,7 @@ impl AdvancedAi {
             .as_deref()
             .map(|imp| improvement_amenity_grant(g, pid, cid, pos, imp))
             .unwrap_or(0.0);
-        let base_surplus = current_surplus - existing_gain.round() as i32;
+        let base_surplus = current_surplus - existing_gain.round() as i64;
         let unworkable = g
             .rules
             .improvements
@@ -297,7 +297,7 @@ impl AdvancedAi {
 mod tests {
     use super::*;
 
-    fn mountain_city_fixture(pop: u32) -> (Game, u32, Pos, u32) {
+    fn mountain_city_fixture(pop: i32) -> (Game, u32, Pos, u32) {
         let mut g = Game::new_full(2, 24, 16, 42_932, 200, 0, false);
         g.turn = 140;
         let cap = g.player_city_ids(0)[0];
