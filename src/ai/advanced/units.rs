@@ -1041,18 +1041,18 @@ impl AdvancedAi {
             {
                 value += 200.0;
             }
-            // While our own home is in danger the attackers come first
+            // While a city of ours is in danger its attackers come first
             // (`finish_native_recovery_breach`).
             if progress > 0.0
-                && plan.strategy != GrandStrategy::Recovery
-                && self.plays_planning_rules()
+                && !(plan.strategy == GrandStrategy::Recovery && plan.threatened_city.is_some())
+                && self.presses_its_wars(g)
             {
                 value += Self::opened_city_finish_value(g, pid, before);
             }
         } else if let Some(city) = target_encampment {
             let before = g.defending_district_state(city, target).unwrap();
             let after_district = after.defending_district_state(city, target).unwrap();
-            let worth = if self.plays_planning_rules() {
+            let worth = if self.presses_its_wars(g) {
                 ENCAMPMENT_AIR_BLOW_WORTH
             } else {
                 1.0

@@ -1361,14 +1361,32 @@ impl AdvancedAi {
         self.surge_plays_domination(g) && self.conquest_keeps_the_live_clock(g, pid)
     }
 
-    /// Whether a peace treaty suspends a plan against `rival` instead of ending
-    /// it: on the live clock, while a Bomber of ours stands or heads a queue
-    /// and `rival` is no friend and no ally. The treaty runs out in ten turns
-    /// and the wing does not, while a plan ended here waited out the cooldown.
-    /// A Science or Culture seat drops the plan at the first turn it could
-    /// declare again, as before.
-    fn standing_wing_waits_out_the_treaty(&self, g: &Game, pid: usize, rival: usize) -> bool {
+    /// Whether this seat keeps up the pressure of a war it has opened: a seat
+    /// that plans for a win by Domination or Diplomacy, or picks its own.
+    ///
+    /// On 384 maps those three took 0.67 cities each against 0.54 (z +4.0) and
+    /// won 243 against 239. On 192 maps the Science, Culture and Religion seats
+    /// took no more (0.23 against 0.22) and won 121 against 124, so they keep
+    /// their own race, away on a campaign too.
+    pub(super) fn presses_its_wars(&self, g: &Game) -> bool {
         self.plays_planning_rules()
+            && !self.on_a_neighbour_campaign()
+            && !matches!(
+                self.active_victory_target(g),
+                Some(VictoryTarget::Science | VictoryTarget::Culture | VictoryTarget::Religion)
+            )
+    }
+
+    /// Whether peace suspends a plan against `rival` instead of ending it: on
+    /// the live clock, while a Bomber of ours stands or heads a queue and
+    /// `rival` is no friend and no ally. A treaty runs out in ten turns and the
+    /// wing does not, while a plan ended here waited out the cooldown.
+    ///
+    /// The plan waits after the treaty too, until the seat can declare again.
+    /// Ending it there took 40 fewer cities on 192 maps, on 19 fewer and on 4
+    /// more.
+    fn standing_wing_waits_out_the_treaty(&self, g: &Game, pid: usize, rival: usize) -> bool {
+        self.presses_its_wars(g)
             && self.conquest_keeps_the_live_clock(g, pid)
             && !g.are_friends(pid, rival)
             && g.alliance_with(pid, rival).is_none()
@@ -1599,7 +1617,6 @@ impl AdvancedAi {
                 ended = true;
             } else if !at_war
                 && !declaration_in_flight
-                && (fought || !self.campaign_target_legal(g, pid, plan.target_player))
                 && self.standing_wing_waits_out_the_treaty(g, pid, plan.target_player)
             {
                 plan.declared_turn = None;

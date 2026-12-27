@@ -205,7 +205,7 @@ impl AdvancedAi {
         my_power: f64,
         their_power: f64,
     ) -> bool {
-        self.plays_planning_rules()
+        self.presses_its_wars(g)
             && self.conquest_keeps_the_live_clock(g, pid)
             && plan.target_player == Some(rival)
             && plan.threatened_city.is_none()

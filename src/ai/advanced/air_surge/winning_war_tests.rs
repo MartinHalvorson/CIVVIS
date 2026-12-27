@@ -107,6 +107,7 @@ fn a_bomber_finishes_the_city_the_siege_has_opened() {
 
     let mut at_home = campaign(&g, city);
     at_home.strategy = GrandStrategy::Recovery;
+    at_home.threatened_city = g.player_city_ids(0).first().copied();
     assert_eq!(
         planning.air_strike_value(&g, 0, bomber, at, &at_home),
         frozen.air_strike_value(&g, 0, bomber, at, &at_home),
@@ -136,6 +137,12 @@ fn a_treaty_suspends_the_plan_of_a_standing_wing() {
     assert_eq!(kept.appointed_turn, 150, "its clocks are kept");
     assert!(!kept.opened_at_war && kept.declared_turn.is_none());
 
+    let (_, ai) = after_peace(&|g, _| g.peace_treaties.clear());
+    assert!(
+        ai.air_surge_plan.is_some(),
+        "and waits until it can declare"
+    );
+
     let (_, ai) = after_peace(&|_, ai| ai.keeps_its_assignment = false);
     assert!(ai.air_surge_plan.is_none(), "off the live clock, as before");
 
@@ -149,22 +156,30 @@ fn a_treaty_suspends_the_plan_of_a_standing_wing() {
     assert!(ai.air_surge_plan.is_none(), "no wing, nothing to keep");
 }
 
-/// The plan a Science seat keeps through a treaty ends when it could declare
-/// again: rhai5-ffa-20261225T120025Z put a Bomber ahead of the Moon Landing.
 #[test]
-fn a_science_seat_is_back_in_its_own_race_after_the_treaty() {
+fn a_science_culture_or_religion_seat_keeps_its_own_race() {
+    let presses = |target| {
+        let (g, ai, _) = fixture(target);
+        ai.presses_its_wars(&g)
+    };
+    assert!(presses(VictoryTarget::Domination) && presses(VictoryTarget::Diplomacy));
+    for target in [
+        VictoryTarget::Science,
+        VictoryTarget::Culture,
+        VictoryTarget::Religion,
+    ] {
+        assert!(!presses(target), "{}", target.as_str());
+    }
+    let (g, mut ai, _) = fixture(VictoryTarget::Domination);
+    ai.victory_target = None;
+    assert!(ai.presses_its_wars(&g), "a seat that picks its own victory");
+    ai.rival_rules_frozen = true;
+    assert!(!ai.presses_its_wars(&g), "never a simulated rival");
+
     let (mut g, mut ai, _) = fixture(VictoryTarget::Science);
-    let plan = ai.air_surge_plan.as_mut().unwrap();
-    plan.opened_at_war = false;
+    g.peace_treaties.insert((0, 1), g.turn + 10);
     ai.maintain_air_surge(&g, 0);
-    assert!(ai.air_surge_plan.is_none());
-    g.turn += 1;
-    assert_eq!(
-        ai.air_surge_census
-            .aborts
-            .get("the seat is back in its own race"),
-        Some(&1)
-    );
+    assert!(ai.air_surge_plan.is_none(), "a treaty ends its plan");
 }
 
 #[test]
