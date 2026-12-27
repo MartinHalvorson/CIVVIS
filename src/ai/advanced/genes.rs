@@ -4426,6 +4426,11 @@ pub const GENES: &[Gene] = &[
     // `advanced/frontier_walls_before_the_surprise.rs`.
     Gene { tag: "frontier-walls-read-the-massing", field: "frontier_walls_read_the_massing", kind: Kind::OptIn, enable: AdvancedAi::enable_frontier_walls_read_the_massing, disable: AdvancedAi::disable_frontier_walls_read_the_massing },
     // ---- append: g-k ------------------------------------------------
+    // `golden-age-closer`: inside the era-closing window when 1-4 Era Score
+    // short of a Golden Age, patronize a Great Person or buy the cheapest
+    // Historic-Moment unit/building above defense reserves to reach the Golden
+    // Age threshold. See `advanced/golden_age_closer.rs`.
+    Gene { tag: "golden-age-closer", field: "golden_age_closer", kind: Kind::OptIn, enable: AdvancedAi::enable_golden_age_closer, disable: AdvancedAi::disable_golden_age_closer },
     // In 45 Single Player games of 2026-12-24 five engine rivals declared one
     // war on the person, who held one unwalled city, for 25-29 idle soldiers
     // five to eight tiles away. The same machinery on the Science, Culture and
