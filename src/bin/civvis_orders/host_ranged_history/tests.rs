@@ -99,6 +99,57 @@ fn native_field_cannon_sighting_survives_fresh_board_fog_without_exact_reading()
 }
 
 #[test]
+fn a_shared_native_id_does_not_hide_another_rivals_weapon() {
+    // Single Player, 2026-12-25 01:27 UTC, seat 2, turn 40. Vietnam's
+    // only Archer and a neighbour's Settler both carried id 1310726.
+    // Also give the neighbour a stronger weapon. Neither empire inherits
+    // the other's fire when both shooters disappear into fog.
+    for (other, strength) in [("UNIT_SETTLER", 0), ("UNIT_FIELD_CANNON", 60)] {
+        let (snapshot, mut state) = fixture();
+        let archer = &mut state.rivals[0].units[0];
+        archer.id = 1_310_726;
+        archer.kind = "UNIT_ARCHER".into();
+        archer.ranged = 25.0;
+        let neighbor = StateUnit {
+            x: 12,
+            y: 3,
+            kind: other.into(),
+            ranged: strength as f64,
+            ..archer.clone()
+        };
+        state.rivals.push(StateRival {
+            player: 3,
+            civ: "CIVILIZATION_PERSIA".into(),
+            units: vec![neighbor],
+            ..Default::default()
+        });
+        for _ in 0..2 {
+            let mut history = History::default();
+            let mut seen = board(&snapshot, &state);
+            assert_eq!(seen.game.host_unit_facts.len(), 2);
+            history.observe_and_apply(&mut seen, &state);
+            let mut later = state.clone();
+            later.turn += 1;
+            for rival in &mut later.rivals {
+                rival.units.clear();
+            }
+            let mut fogged = board(&snapshot, &later);
+            history.observe_and_apply(&mut fogged, &later);
+            assert_eq!(fire(&fogged), 25.0, "Archer and {other}");
+            assert_eq!(
+                fogged.game.players[3]
+                    .counters
+                    .get("strongest_ranged_built")
+                    .copied()
+                    .unwrap_or(0),
+                strength
+            );
+            state.rivals.reverse();
+        }
+    }
+}
+
+#[test]
 fn current_exact_city_values_including_zero_override_history() {
     let (snapshot, mut state) = fixture();
     let mut history = History::default();
