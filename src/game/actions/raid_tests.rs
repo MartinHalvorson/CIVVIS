@@ -321,3 +321,77 @@ fn whatever_has_a_build_charge_clears_woods_and_a_builder_alone_harvests() {
         }
     }
 }
+
+/// `bd3ad0` and `bd8ed8`: whose road a soldier wrecks, and who mends it.
+#[test]
+fn a_soldier_pillages_an_enemy_s_road_and_a_build_charge_repairs_it() {
+    let (mut game, center, ring) = controlled_game(41_018);
+    let rival = game.found_city_for(1, center, None);
+    let ours = game.found_city_for(0, ring[3], None);
+    let (theirs, home, wild) = (ring[0], ring[2], ring[4]);
+    for (pos, owner) in [(theirs, Some(rival)), (home, Some(ours)), (wild, None)] {
+        let tile = game.map.tiles.get_mut(&pos).unwrap();
+        (tile.owner_city, tile.road) = (owner, 2);
+    }
+    let pillaged = |game: &Game, at: Pos| {
+        let mut game = game.clone();
+        let unit = game.spawn_test_unit("warrior", 0, at);
+        let order = Action::PillageRoad { unit };
+        assert_eq!(
+            game.legal_actions(0).contains(&order),
+            game.clone().apply(0, &order).is_ok()
+        );
+        let gold = game.players[0].gold;
+        game.apply(0, &order).ok()?;
+        assert_eq!(game.units[&unit].moves_left, 0.0);
+        assert_eq!(game.players[0].gold, gold);
+        let tile = &game.map.tiles[&at];
+        assert_eq!((tile.road, tile.pillaged_road), (0, 2));
+        assert!(!game.legal_actions(0).contains(&order));
+        Some(game)
+    };
+    game.at_war.clear();
+    assert!(pillaged(&game, theirs).is_none(), "there is peace");
+    assert!(pillaged(&game, wild).is_some());
+    game.at_war.insert(pair(0, 1));
+    assert!(pillaged(&game, home).is_none(), "the road is our own");
+    let wrecked = pillaged(&game, theirs).unwrap();
+    // Anybody with a build charge mends it, there too, and keeps the charge.
+    for (kind, mends) in [("builder", true), ("legion", true), ("swordsman", false)] {
+        let mut game = wrecked.clone();
+        game.remove_unit(game.unit_ids_at(theirs)[0]);
+        let unit = game.spawn_test_unit(kind, 0, theirs);
+        game.units.get_mut(&unit).unwrap().charges = 1;
+        let order = Action::RepairRoad { unit };
+        assert_eq!(game.legal_actions(0).contains(&order), mends, "{kind}");
+        assert_eq!(game.apply(0, &order).is_ok(), mends, "{kind}");
+        let road = if mends { 2 } else { 0 };
+        assert_eq!(game.map.tiles[&theirs].road, road, "{kind}");
+        assert_eq!(game.units[&unit].charges, 1, "{kind}");
+    }
+}
+
+/// `fc05d8` and `bd7f70`.
+#[test]
+fn a_builder_removes_an_improvement_and_keeps_its_charge() {
+    let (mut game, center, ring) = controlled_game(41_019);
+    let city = game.found_city_for(0, center, None);
+    let tile = game.map.tiles.get_mut(&ring[0]).unwrap();
+    (tile.improvement, tile.owner_city) = (Some(crate::name!("farm")), Some(city));
+    let builder = game.spawn_test_unit("builder", 0, ring[0]);
+    let charges = game.units[&builder].charges;
+    let order = Action::RemoveImprovement { unit: builder };
+    let offered = |game: &Game| game.legal_actions(0).contains(&order);
+    assert!(offered(&game));
+    let mut flooded = game.clone();
+    flooded.map.tiles.get_mut(&ring[0]).unwrap().flooded = true;
+    assert!(!offered(&flooded));
+    let mut feitoria = game.clone();
+    let tile = feitoria.map.tiles.get_mut(&ring[0]).unwrap();
+    tile.improvement = Some(crate::name!("feitoria"));
+    assert!(!offered(&feitoria));
+    game.apply(0, &order).unwrap();
+    assert_eq!(game.map.tiles[&ring[0]].improvement, None);
+    assert_eq!(game.units[&builder].charges, charges);
+    assert_eq!(game.units[&builder].moves_left, 0.0);
+}

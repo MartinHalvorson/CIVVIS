@@ -92,7 +92,7 @@ fn a_wonder_the_host_will_not_place_is_blocked_in_that_city_only() {
     );
 }
 
-fn emergency_game_with_capitals(players: usize, seed: u64, max_turns: u32) -> Game {
+pub(super) fn emergency_game_with_capitals(players: usize, seed: u64, max_turns: u32) -> Game {
     let mut game = Game::new_full(players, 26, 16, seed, max_turns, 0, false);
     for player in 0..players {
         let settler = game

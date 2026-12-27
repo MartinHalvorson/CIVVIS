@@ -27449,7 +27449,7 @@ function rankVictoryTracksBySoonest(tracks, contenders) {
 
 function playerHudOverview() {
   const contenders = state.players
-    .filter(p => p.alive && !p.is_minor && !p.is_barbarian && metPlayer(p));
+    .filter(p => p.alive && !p.is_minor && !p.is_barbarian && (metPlayer(p) || p.mirror_standing));
   const capitals = capitalIndex(), known = amongMet();
   const focusId = SPEC ? state.view_player : state.player;
   const focusPlayer = Number.isInteger(focusId)
@@ -27582,6 +27582,7 @@ function compactStat(value) {
 // every value to a whole number and abbreviate only once five digits would no
 // longer fit comfortably in its cell.
 function ribbonStat(value) {
+  if (value == null) return "—";
   const n = Math.round(Number(value) || 0);
   const abs = Math.abs(n);
   const [suffix, divisor] = abs >= 999500000 ? ["b", 1e9]
@@ -27601,6 +27602,7 @@ function ribbonScore(value) {
 // presentation.
 const EXACT_STAT_FORMAT = new Intl.NumberFormat();
 function exactStat(value) {
+  if (value == null) return "—";
   const n = Number(value) || 0;
   return EXACT_STAT_FORMAT.format(Math.round(n));
 }
@@ -27867,7 +27869,7 @@ function playerHudStandings() {
   // Rank remains the score standing even when the visible rows are sorted by
   // another fact, so a #2 badge never starts meaning "second alphabetically".
   const scoreRankedMajors = state.players
-    .filter(p => !p.is_minor && !p.is_barbarian && metPlayer(p))
+    .filter(p => !p.is_minor && !p.is_barbarian && (metPlayer(p) || p.mirror_standing))
     .sort((a, b) => b.score - a.score || a.id - b.id);
   const rankById = new Map(scoreRankedMajors.map((p, index) => [p.id, index + 1]));
   const statsByPlayer = new Map(scoreRankedMajors.map(p =>
@@ -28003,6 +28005,7 @@ function drawPlayerHud() {
       const strategy = p.ai_strategy || "";
       const strategyText = strategy ? `${titleCase(strategy)} plan` : "";
       const relation = !p.alive ? "Defeated"
+        : p.met === false ? "Not met"
         : atWar ? "At war"
         : p.id === acting ? "Acting civilization"
         : !whom || p.id === state.view_player ? "At peace"
@@ -28196,7 +28199,7 @@ function drawPlayerHud() {
           `title="${label}${marker ? " · * Founded a religion" : ""}${isLeader ? ` · Category leader${known}` : ""} · ${escapeAttr(does)}" ` +
           `aria-label="${label}; ${escapeAttr(does[0].toLowerCase() + does.slice(1))}">` +
           `<b>${kind === "score" ? ribbonScore(value)
-            : PLAYER_HUD_AVERAGES.has(kind) ? ribbonAverage(kind, value) : kind === "units" && value === null ? "—" : ribbonStat(value)}</b>${markerHtml}</button>`;
+            : PLAYER_HUD_AVERAGES.has(kind) ? ribbonAverage(kind, value) : ribbonStat(value)}</b>${markerHtml}</button>`;
       };
       const citiesOpen = openCityPlayer?.id === p.id;
       // Every cell the jersey plate runs under says so, so its type can take
@@ -29040,6 +29043,7 @@ function openTrade(filter = null) {
   if (!state || SPEC) return;
   if (filter) tradeFilter = filter;
   document.getElementById("trade").classList.add("open");
+  bringToFront("trade");
   drawQuickDeals();
 }
 
@@ -29827,6 +29831,7 @@ function openEmpire(tab) {
   if (SPEC) return;
   if (tab) empireTab = tab;
   document.getElementById("empire").classList.add("open");
+  bringToFront("empire");
   drawEmpire();
 }
 function closeEmpire() { document.getElementById("empire").classList.remove("open"); }
@@ -29915,6 +29920,25 @@ function empireCities() {
     empireGrid(cards, "You have founded no cities yet."));
 }
 
+// An empty slot leads to the cards that fit it, or says there is none. The hand is below
+// the slots, on a phone a screen further down. A wildcard slot takes any card.
+const POLICY_KINDS = ["military", "economic", "diplomatic", "wildcard"];
+const fitsPolicySlot = (id, kind) => kind === "wildcard" || policySlotOf(id) === kind;
+function emptySlotCard(kind, ready, hand) {
+  const fits = ready.filter(id => fitsPolicySlot(id, kind)).length;
+  return empireCard({
+    title: "Empty", kind: `${kind} slot`, cls: `empty empire-slot-${kind}`,
+    note: fits ? "" : hand.some(id => fitsPolicySlot(id, kind)) ? "No card can be changed right now."
+      : "No card you have unlocked fits here.",
+    actions: fits ? [`<button onclick="showCardsFor('${kind}')">${fits} card${fits === 1 ? " fits" : "s fit"} ↓</button>`] : [],
+  });
+}
+function showCardsFor(kind) {
+  const card = document.querySelector("#empire-body .in-hand" + (kind === "wildcard" ? "" : `.empire-slot-${kind}`));
+  if (!card) return;
+  card.scrollIntoView({block: "start"});
+  card.querySelector("button").focus({preventScroll: true});
+}
 function empireGovernment() {
   const me = state.me;
   const anarchy = me.anarchy_turns || 0;
@@ -29946,7 +29970,7 @@ function empireGovernment() {
   // first; whatever is left over lands in the wildcards, which take anything.
   const slots = me.policy_slots || {};
   const frames = [];
-  for (const kind of ["military", "economic", "diplomatic", "wildcard"])
+  for (const kind of POLICY_KINDS)
     for (let i = 0; i < (slots[kind] || 0); i++) frames.push({kind, policy: null});
   const held = [...(me.policies || [])];
   for (const frame of frames) {
@@ -29968,11 +29992,12 @@ function empireGovernment() {
   // What each slotted card is worth this turn, and the deck together.
   const ledger = currentPolicyLedger();
   const worthOf = new Map(((ledger && ledger.cards) || []).map(card => [card.policy, card.worth]));
+  const hand = (me.available_policies || []).filter(id => !(me.policies || []).includes(id));
+  // The cards of one kind stand together, in the order of the slots.
+  const ready = legalFor("slot_policy").sort((a, b) =>
+    POLICY_KINDS.indexOf(policySlotOf(a.policy)) - POLICY_KINDS.indexOf(policySlotOf(b.policy)));
   const frameCards = frames.map(frame => {
-    if (!frame.policy) return empireCard({
-      title: "Empty", kind: `${frame.kind} slot`, cls: `empty empire-slot-${frame.kind}`,
-      note: "Slot a card below.",
-    });
+    if (!frame.policy) return emptySlotCard(frame.kind, ready.map(a => a.policy), hand);
     const spec = policySpec(frame.policy);
     const drop = unslot.get(frame.policy);
     const worth = ledger ? policyWorthHtml(worthOf.get(frame.policy)) : "";
@@ -29986,11 +30011,11 @@ function empireGovernment() {
     });
   });
 
-  const slottable = legalFor("slot_policy").map(a => {
+  const slottable = ready.map(a => {
     const spec = policySpec(a.policy);
     return empireCard({
       title: titleCase(a.policy), kind: `${policySlotOf(a.policy)} card`,
-      cls: `empire-slot-${policySlotOf(a.policy)}`, note: spec.note || "",
+      cls: `in-hand empire-slot-${policySlotOf(a.policy)}`, note: spec.note || "",
       actions: [empireAct(a, priced("Slot it"), "primary")],
     });
   });
@@ -29999,7 +30024,7 @@ function empireGovernment() {
   const known = new Set(me.civics || []);
   const others = Object.entries(RULES.governments || {})
     .filter(([id, spec]) => id !== me.government && spec.civic && known.has(spec.civic)).length;
-  const inHand = (me.available_policies || []).filter(id => !(me.policies || []).includes(id)).length;
+  const inHand = hand.length;
   return empireGroup("Government", current, empireGrid(govs, over ||
       (others ? me.government_change_cost > 0
         ? `Changing government costs ${Math.round(me.government_change_cost)} Gold now, more than you have. It is free on a turn you finish a civic.`
@@ -30525,6 +30550,7 @@ const VISIBILITY_LEVELS = ["None", "Limited", "Open", "Secret", "Top Secret"];
 function openDiplomacy() {
   if (SPEC) return;
   document.getElementById("diplomacy").classList.add("open");
+  bringToFront("diplomacy");
   drawDiplomacy();
 }
 function closeDiplomacy() {
@@ -30582,7 +30608,7 @@ function dealWords(action, theirs = false) {
       return theirs ? `they send you ${what}` : `you send them ${what}`;
     }
     const [given, asked] = [tradeWords(offer), tradeWords(request)];
-    return [given && `${theirs ? "they give you" : "you give them"} ${given}`,
+    return [action.peace && "peace", given && `${theirs ? "they give you" : "you give them"} ${given}`,
       asked && `${theirs ? "you give them" : "they give you"} ${asked}`].filter(Boolean).join(" · ");
   }
   const parts = [];
@@ -30623,6 +30649,7 @@ function drawDiplomacy() {
   const peace = byPlayer("make_peace");
   const denounce = byPlayer("denounce");
   const proposals = byPlayer("propose_deal");
+  const peaceTerms = byPlayer("peace_terms");
   const delegations = byPlayer("send_delegation");
   const embassies = byPlayer("send_embassy");
   const missionGold = state.mission_gold || {};
@@ -30715,6 +30742,11 @@ function drawDiplomacy() {
             "Both sides keep the cities they hold now. They answer on their turn and may refuse")
           : diploButton(action, `🤝 Propose ${dealWords(action)}`, "",
             "They may refuse; Quick Deals shows what they would accept today")))
+        .concat((peaceTerms.get(player.id) || []).map(action => {
+          const [back, taken] = [tradeWords(action.offer), tradeWords(action.request)];
+          return diploButton(action, back ? `🕊 Offer peace and give back ${back}` : `🕊 Ask for peace and ${taken} back`, "",
+            `${back ? "The Grievances over taking it go too. " : ""}Every other city changes hands for good. They answer on their turn and may refuse`);
+        }))
         .concat((state.pending_deals || []).some(deal => deal.peace && deal.from === 0 && deal.to === player.id)
           ? [`<button disabled title="They answer on their turn">🕊 Peace offered</button>`] : [])
         .concat((wars.get(player.id) || []).map(action =>
@@ -30802,7 +30834,10 @@ function openCityScreen(id) {
   const arriving = !cityScreenOpen() || (id !== undefined && id !== cityScreenId);
   if (id !== undefined) cityScreenId = id;
   if (cityScreenId === null) return;
+  // A city is worked on over the map, so the screens that cover it close.
+  if (arriving) closeScreens("cityscreen");
   document.getElementById("cityscreen").classList.add("open");
+  if (arriving) bringToFront("cityscreen");
   document.body.classList.add("city-open");
   const city = state && state.cities.find(candidate =>
     candidate.id === cityScreenId && cityCanBeRead(candidate));
@@ -30862,6 +30897,7 @@ function cancelSitePick() {
 function chooseSite(pos) {
   const action = sitePick.sites.get(key(pos));
   if (!action) return;
+  if (sitePick.citizens && action.swap) { swapCityTile(sitePick.cityId, action.swap); return; }
   if (sitePick.citizens) { toggleCitizenLock(sitePick.cityId, pos); return; }
   if (sitePick.queue) {
     // Chosen for the queue: the order keeps its tile and waits its turn, and
@@ -30928,6 +30964,10 @@ function beginCitizenPick(cityId, said) {
     sites.set(key(slot.pos), {pos: slot.pos, specialist: slot.family, slots: slot.slots,
       held: slot.placed, seated: seatedIn(slot.family)});
   }
+  // A tile another city of the player's would hand over.
+  const swaps = state.legal_actions.filter(action =>
+    action.type === "swap_tile" && action.city === cityId);
+  for (const swap of swaps) sites.set(key(swap.pos), {pos: swap.pos, swap});
   const placed = new Set((city.citizens.locked || []).map(key));
   sitePick = {cityId, citizens: true, lens: sitePick ? sitePick.lens : mapLens, sites,
     worked: new Set(city.citizens.worked_tiles.map(key)), placed};
@@ -30938,12 +30978,17 @@ function beginCitizenPick(cityId, said) {
     (inDistricts ? `, ${inDistricts} in districts` : "") +
     (placed.size ? `, ${placed.size} placed by hand (ringed)` : "") +
     ` · press a tile to place a citizen there or release one` +
-    ((city.citizens.specialist_slots || []).length ? `, a district to seat a specialist` : "");
+    ((city.citizens.specialist_slots || []).length ? `, a district to seat a specialist` : "") +
+    (swaps.length ? `, a tile marked ⇄ to take it from your other city` : "");
   document.getElementById("site-pick").hidden = false;
   document.body.classList.add("site-picking");
   if (arriving) centerOn(city.pos);
   modeline(); draw(); drawUbar();
   return true;
+}
+// Civilization VI's Swap Tile: this city takes a tile from another of the player's.
+function swapCityTile(cityId, swap) {
+  send(swap).then(() => { if (sitePick && sitePick.citizens) beginCitizenPick(cityId); });
 }
 async function toggleCitizenLock(cityId, pos) { if (window.civvisSeatHandsOff) return;
   const city = state.cities.find(candidate => candidate.id === cityId);
@@ -30968,6 +31013,17 @@ async function toggleCitizenLock(cityId, pos) { if (window.civvisSeatHandsOff) r
 function markCitizenPick(site, x, y, size) {
   if (!sitePick.citizens) return;
   const slot = sitePick.sites.get(site);
+  if (slot && slot.swap) {
+    cx.save();
+    cx.beginPath(); cx.arc(x, y, size * .5, 0, Math.PI * 2);
+    cx.fillStyle = "#0b0f0ecc"; cx.fill();
+    cx.fillStyle = "#9fd0ff";
+    cx.font = `800 ${size * .8}px system-ui, -apple-system, BlinkMacSystemFont, sans-serif`;
+    cx.textAlign = "center"; cx.textBaseline = "middle";
+    cx.fillText("⇄", x, y + size * .04);
+    cx.restore();
+    return;
+  }
   if (slot && slot.specialist) {
     // A district reads as seated of slots, ringed while any are held by hand.
     cx.save();
@@ -31776,8 +31832,10 @@ function drawUbar() {
   }
   const u = sel;
   const linked = u.linked_to !== null && u.linked_to !== undefined;
-  const escortPeer = linked && state.units.find(candidate => candidate.id === u.linked_to);
-  const escortName = escortPeer ? titleCase(escortPeer.type) : null;
+  // A leader's link names the first of those it leads, and theirs name the leader.
+  const escortPeers = linked ? state.units.filter(candidate => candidate.id !== u.id &&
+    [candidate.id, candidate.linked_to].includes(u.linked_to) || candidate.linked_to === u.id) : [];
+  const escortName = escortPeers.map(peer => titleCase(peer.type)).join(" and ") || null;
   const noCity = noCityHereWords(u);
   let h = unitPlaque(u, {linked, escortName}) + (noCity && `<div class="ubar-deed">${escapeAttr(noCity)}</div>`);
   // One button each, and the map asks where to: a drop has hundreds of tiles.
@@ -31823,6 +31881,14 @@ function drawUbar() {
     }
     if (a.type === "build_railroad")
       h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>⚒ Build railroad</button>`;
+    if (a.type === "build_road")
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>⚒ Build road</button>`;
+    if (a.type === "pillage_road")
+      h += `<button class="danger" title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>🔥 Pillage road</button>`;
+    if (a.type === "repair_road")
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>⚒ Repair road</button>`;
+    if (a.type === "remove_improvement")
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>⚒ Remove improvement</button>`;
     if (a.type === "contribute_district") {
       const city = state.cities.find(candidate => candidate.id === a.city);
       h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>⚒ Contribute to ${city ? city.name : "city"}</button>`;
@@ -34079,6 +34145,7 @@ async function openPedia(key) {
     catch (e) { PEDIA = []; }
   }
   document.getElementById("pedia").classList.add("open");
+  bringToFront("pedia");
   if (key) { pediaKey = key; pediaVisit(key); }
   drawPedia();
   const box = document.getElementById("pediaq");
@@ -34303,7 +34370,7 @@ function treeChips(spec, node) {
   }
   return chips.length ? `<div class="tn-chips">${chips.join("")}</div>` : "";
 }
-function openTree(kind) {
+function openTree(kind, redraw = false) {
   // A battlefield's research is a pace the engine keeps for both sides
   // alike, and it has no civics tree at all, so neither tree opens there.
   if (!RULES || !state || watchingBattlefield()) return;
@@ -34425,6 +34492,7 @@ function openTree(kind) {
   holder.innerHTML = columns.join("");
   tree.dataset.kind = kind;
   tree.classList.add("open");
+  if (!redraw) bringToFront("tree");
   drawTreeLines(holder, specs, known, current, plan);
   treeSignature = treeStateSignature(kind);
   if (kept) { holder.scrollLeft = kept.left; holder.scrollTop = kept.top; return; }
@@ -34450,7 +34518,7 @@ function treeStateSignature(kind) {
 function refreshOpenTree() {
   const tree = document.getElementById("tree");
   if (!tree || !tree.classList.contains("open") || !treeKind) return;
-  if (treeStateSignature(treeKind) !== treeSignature) openTree(treeKind);
+  if (treeStateSignature(treeKind) !== treeSignature) openTree(treeKind, true);
 }
 // The lines of the tree. A node's own box gives the ends of each curve, so the
 // layout stays with the stylesheet; the gutters between the era columns are
@@ -38185,7 +38253,7 @@ function actionOptionsFor(next) {
           : `send(${JSON.stringify(entry.sites[0])})`,
         title: several ? "Several tiles could take it — choose one on the map"
           : `Produce ${name} in ${city ? city.name : "this city"}${orderWords(entry.sites[0])}`});
-    }).join("") + actionMore(entries.length, screen, `${city ? city.name : "City"} — city screen`);
+    }).join("") + actionMore(entries.length, `openCityScreen(${cityId})`, `${city ? city.name : "City"} — city screen`);
   }
   if (kind === "units") {
     const waiting = unitsNeedingOrders();
@@ -38287,6 +38355,8 @@ function advanceTurn(force = false) {
   const blockers = turnBlockers();
   const next = blockers.find(b => b.kind !== "capture");
   if (blockers.some(b => b.kind === "capture")) return;
+  // The next step may be on the map or in the corner, under a screen left open.
+  if (next && !force) closeScreens();
   if (!force && PHONE_CORNER.matches && cornerAsks(next)) return flashSection(document.getElementById("actionoptions"));
   if (next && !force) { next.act(); drawTurnLoop(); return; }
   sel = null;
@@ -38824,17 +38894,28 @@ function anyScreenOpen() {
     document.getElementById("tree").classList.contains("open") ||
     empireOpen() || diplomacyOpen();
 }
-// Escape unwinds the open screens one at a time, topmost first.
+// The screen opened last is in front. Each had a layer of its own in the stylesheet, so
+// the research tree opened from the Government screen stood behind it, and the button
+// that opened it seemed dead. The layers are 14 to 19: messages are above them.
+const SCREEN_CLOSERS = {pedia: () => closePedia(), trade: () => closeTrade(), empire: () => closeEmpire(),
+  diplomacy: () => closeDiplomacy(), cityscreen: () => closeCityScreen(),
+  tree: () => document.getElementById("tree").classList.remove("open")};
+let screenOrder = [];
+function bringToFront(id) {
+  screenOrder = screenOrder.filter(other => other !== id && screenIsOpen(other)).concat(id);
+  screenOrder.forEach((screen, at) => {
+    document.getElementById(screen).style.zIndex = 20 - screenOrder.length + at;
+  });
+}
+function screenIsOpen(id) { return document.getElementById(id).classList.contains("open"); }
+function closeScreens(except = null) {
+  for (const id of screenOrder) if (id !== except && screenIsOpen(id)) SCREEN_CLOSERS[id]();
+}
+// Escape unwinds the open screens one at a time, the one in front first.
 function closeTopmostScreen() {
-  if (document.getElementById("pedia").classList.contains("open")) { closePedia(); return true; }
-  if (document.getElementById("trade").classList.contains("open")) { closeTrade(); return true; }
-  if (document.getElementById("tree").classList.contains("open")) {
-    document.getElementById("tree").classList.remove("open");
-    return true;
-  }
+  const front = screenOrder.filter(screenIsOpen).pop();
+  if (front && front !== "cityscreen") { SCREEN_CLOSERS[front](); return true; }
   if (cityScreenOpen()) { closeCityScreen(); return true; }
-  if (empireOpen()) { closeEmpire(); return true; }
-  if (diplomacyOpen()) { closeDiplomacy(); return true; }
   return false;
 }
 // A visible screen keeps global action keys out of its controls.

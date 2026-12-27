@@ -5171,6 +5171,33 @@ impl Game {
         self.grow_player_frontier_inner(depth, true);
     }
 
+    /// [`Self::grow_player_frontier`] on a board whose frontier was grown at this depth
+    /// before the ground of these tiles changed. Writes only the tiles that this moves.
+    pub(crate) fn regrow_player_frontier(&mut self, depth: u32, changed: &[Pos]) {
+        let unknown = crate::name!("unknown");
+        let rules = Arc::clone(&self.rules);
+        let changed: Vec<usize> = (changed.iter())
+            .filter_map(|&pos| self.map.tiles.index_of(pos))
+            .collect();
+        let (mut known, mut fog) = (Vec::new(), Vec::new());
+        for (index, tile) in self.map.tiles.values().enumerate() {
+            let side = if tile.terrain == unknown {
+                &mut fog
+            } else {
+                &mut known
+            };
+            side.push(index);
+        }
+        let patched = self.map.patch_tiles(|neighbors, tiles, moved| {
+            Self::update_decision_view_frontier_delta_in_place(
+                neighbors, tiles, &rules, depth, &known, &fog, &changed, unknown, moved,
+            );
+        });
+        if !patched {
+            self.grow_player_frontier(depth);
+        }
+    }
+
     /// Fast frontier flood for freshly redacted decision views.
     ///
     /// Every unknown tile starts with `assumed_traversable = false` and

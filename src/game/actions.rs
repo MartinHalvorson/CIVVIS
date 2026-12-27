@@ -641,10 +641,10 @@ impl Game {
             self.resolve_entered_units(uid, to);
             self.unit_step_cost(uid, from, to)
         };
-        let linked = if linked_to.is_some() && self.is_linked_leader(uid) {
-            linked_to
+        let passengers = if linked_to.is_some() && self.is_linked_leader(uid) {
+            self.formation_of(uid).split_off(1)
         } else {
-            None
+            Vec::new()
         };
         let carrier_aircraft: Vec<u32> = if kind == crate::name!("aircraft_carrier") {
             self.unit_ids_at(from)
@@ -660,7 +660,10 @@ impl Game {
             Vec::new()
         };
         let was_embarked = self.is_embarked(&self.units[&uid]);
-        let peer_was_embarked = linked.map(|peer| self.is_embarked(&self.units[&peer]));
+        let passengers: Vec<(u32, bool)> = passengers
+            .into_iter()
+            .map(|peer| (peer, self.is_embarked(&self.units[&peer])))
+            .collect();
         let old_unit_sight = (pid == super::MIRRORED_SEAT
             && self.observed_by == Some(pid)
             && !self.host_observed.is_empty())
@@ -675,7 +678,7 @@ impl Game {
         for aircraft in carrier_aircraft {
             self.relocate(aircraft, to);
         }
-        if let Some(peer) = linked {
+        for &(peer, peer_was_embarked) in &passengers {
             self.units.update_in_place(&peer, |passenger| {
                 passenger.fortified = false;
                 passenger.fortify_turns = 0;
@@ -688,7 +691,7 @@ impl Game {
                 self.unit_step_cost(peer, from, to)
             };
             let peer_now_embarked = self.is_embarked(&self.units[&peer]);
-            let peer_preclamp = peer_was_embarked.is_some_and(|was| was != peer_now_embarked)
+            let peer_preclamp = peer_was_embarked != peer_now_embarked
                 && !self.unit_ignores_embark_disembark_cost(&self.units[&peer]);
             let peer_moves = if peer_preclamp {
                 let dest_max = self.unit_max_moves(peer);
@@ -776,11 +779,11 @@ impl Game {
             mu.moves_left = new_moves;
         });
         if self.formation_enters_enemy_zoc(uid, to) {
-            // A linked formation stops when either member is affected. Apply
-            // class-specific movement loss to both occupants so a passenger
+            // A linked formation stops when any member is affected. Apply
+            // class-specific movement loss to all of them so a passenger
             // cannot unlink and act after being dragged into ZOC.
             self.stop_unit_by_zoc(uid);
-            if let Some(peer) = linked {
+            for &(peer, _) in &passengers {
                 self.stop_unit_by_zoc(peer);
             }
         }
@@ -1154,16 +1157,6 @@ impl Game {
             unit.fortify_turns = 0;
         });
         true
-    }
-
-    /// End the link between `uid` and its partner, if it has one.
-    pub(super) fn unlink(&mut self, uid: u32) {
-        if let Some(peer) = self.units[&uid].linked_to {
-            for unit in [uid, peer] {
-                self.units
-                    .update_in_place(&unit, |unit| unit.linked_to = None);
-            }
-        }
     }
 
     /// `UnitCaptures` names two units: a Settler and a Builder change sides.
@@ -1590,7 +1583,10 @@ impl Game {
         ) {
             return self.do_builder_operation(pid, uid, imp);
         }
-        if self.rules.improvements[imp].build_on_adjacent_plot {
+        let Some(spec) = self.rules.improvements.get(imp) else {
+            return Err("no such improvement".into());
+        };
+        if spec.build_on_adjacent_plot {
             return Err("that improvement is built from an adjacent tile".into());
         }
         let at = self.own_unit(pid, uid)?.pos;
@@ -1976,7 +1972,7 @@ impl Game {
                 .techs
                 .contains(&crate::name!("steam_power"))
             && !self.rules.is_water(tile)
-            && tile.road < 5
+            && tile.road.max(tile.pillaged_road) < 5
             && self.strategic_stockpile(pid, crate::name!("iron")) >= 1.0
             && self.strategic_stockpile(pid, crate::name!("coal")) >= 1.0
     }
@@ -2032,6 +2028,40 @@ impl Game {
                 Some("MOMENT_ROUTE_CREATED_RAILROAD_CONNECTS_TWO_CITIES"),
                 Some("MOMENT_ROUTE_CREATED_RAILROAD_CONNECTS_TWO_CITIES_FIRST_IN_WORLD"),
             );
+        }
+        Ok(())
+    }
+
+    /// `UNITOPERATION_BUILD_ROUTE` (`fbe248`) lays the best route there is and nothing
+    /// worse, so an Engineer whose empire knows Steam Power lays Railroads alone. A road
+    /// as good that is only pillaged stays as it is, to be repaired.
+    pub(crate) fn can_build_road(&self, pid: usize, uid: u32) -> bool {
+        let steam_power = crate::name!("steam_power");
+        self.units.get(&uid).is_some_and(|unit| {
+            let tile = &self.map.tiles[&unit.pos];
+            unit.owner == pid
+                && unit.kind == "military_engineer"
+                && unit.charges > 0
+                && unit.moves_left > 0.0
+                && !self.players[pid].techs.contains(&steam_power)
+                && !self.rules.is_water(tile)
+                && tile.road.max(tile.pillaged_road) < self.road_level_at(pid, unit.pos)
+        })
+    }
+
+    /// Lays the road for a charge (`Routes_XP2.BuildWithUnitChargeCost` 1) and all the
+    /// Movement the Engineer has left.
+    pub(super) fn do_build_road(&mut self, pid: usize, uid: u32) -> Result<(), String> {
+        if !self.can_build_road(pid, uid) {
+            return Err("cannot lay a road here".to_string());
+        }
+        let engineer = self.units.get_mut(&uid).unwrap();
+        engineer.charges -= 1;
+        engineer.moves_left = 0.0;
+        let (pos, spent) = (engineer.pos, engineer.charges <= 0);
+        self.lay_road(pos, self.road_level_at(pid, pos));
+        if spent {
+            self.remove_unit(uid);
         }
         Ok(())
     }
@@ -3069,6 +3099,64 @@ impl Game {
         builder.moves_left = 0.0;
         builder.acted = true;
         Ok(())
+    }
+
+    /// `UNITOPERATION_REPAIR_ROUTE` (`bd8ed8`): a build charge, Movement and a pillaged
+    /// road, on anybody's land.
+    pub(super) fn can_repair_road(&self, pid: usize, unit: &Unit) -> bool {
+        let tile = &self.map.tiles[&unit.pos];
+        unit.owner == pid
+            && Self::has_a_build_charge(unit)
+            && unit.moves_left > 0.0
+            && tile.pillaged_road > 0
+    }
+
+    pub(super) fn do_repair_road(&mut self, pid: usize, uid: u32) -> Result<(), String> {
+        let unit = self.own_unit(pid, uid)?;
+        if !self.can_repair_road(pid, &unit) {
+            return Err("the unit cannot repair a road here".into());
+        }
+        let tile = self.map.tiles.get_mut(&unit.pos).unwrap();
+        tile.build_road(tile.pillaged_road);
+        self.ends_its_turn_at_work(uid);
+        Ok(())
+    }
+
+    /// `UNITOPERATION_REMOVE_IMPROVEMENT` (`fc05d8`): a build charge, Movement and an
+    /// improvement that may go, on land its owner may build on or where the improvement is
+    /// its own. Not on contaminated or flooded ground.
+    pub(super) fn can_remove_improvement(&self, pid: usize, unit: &Unit) -> bool {
+        let tile = &self.map.tiles[&unit.pos];
+        let may_go = |improvement: Name| improvement.as_str() != "feitoria";
+        unit.owner == pid
+            && Self::has_a_build_charge(unit)
+            && unit.moves_left > 0.0
+            && tile.improvement.is_some_and(may_go)
+            && !tile.flooded
+            && !self.fallout_at(unit.pos)
+            && (tile.improvement_owner == Some(pid)
+                || (self.territory_owner_at(unit.pos))
+                    .is_some_and(|owner| self.builder_may_improve_territory(pid, owner)))
+    }
+
+    /// The land under it is bare again. No charge is spent (`bd7f70`).
+    pub(super) fn do_remove_improvement(&mut self, pid: usize, uid: u32) -> Result<(), String> {
+        let unit = self.own_unit(pid, uid)?;
+        if !self.can_remove_improvement(pid, &unit) {
+            return Err("the unit cannot remove an improvement here".into());
+        }
+        let tile = self.map.tiles.get_mut(&unit.pos).unwrap();
+        tile.improvement = None;
+        tile.improvement_owner = None;
+        tile.pillaged = false;
+        self.ends_its_turn_at_work(uid);
+        Ok(())
+    }
+
+    fn ends_its_turn_at_work(&mut self, uid: u32) {
+        let unit = self.units.get_mut(&uid).unwrap();
+        unit.moves_left = 0.0;
+        unit.acted = true;
     }
 
     /// `UNITOPERATION_CLEAR_CONTAMINATION`: "Nuclear contamination can be
@@ -4357,65 +4445,25 @@ impl Game {
     }
 
     pub(super) fn can_link_units(&self, pid: usize, a: u32, b: u32) -> bool {
-        let (Some(a), Some(b)) = (self.units.get(&a), self.units.get(&b)) else {
-            return false;
-        };
-        if a.owner != pid
-            || b.owner != pid
-            || a.id == b.id
-            || a.pos != b.pos
-            || a.linked_to.is_some()
-            || b.linked_to.is_some()
-            || self.noncombat_action_blocked_by_zoc(a.id)
-            || self.noncombat_action_blocked_by_zoc(b.id)
-        {
-            return false;
-        }
-        let (aspec, bspec) = (&self.rules.units[a.kind], &self.rules.units[b.kind]);
-        // Aircraft share a basing plot with land support, not a movement
-        // layer. Native Bomber/Balloon and Jet Bomber/Convoy link commands
-        // are refused even when both units stand on that same plot.
-        if [aspec, bspec]
-            .iter()
-            .any(|unit| unit.domain.as_deref() == Some("air"))
-        {
-            return false;
-        }
-        // A formation takes one unit of a class, and nobody of `CLASS_RELIGIOUS_ALL`, no
-        // Trader and no Spy (`b80d10`, `54f828`).
-        let escorted = |unit: &Unit, class: &str| {
-            matches!(class, "civilian" | "support")
-                && !matches!(unit.kind.as_str(), "trader" | "spy")
-        };
-        let ordinary = (aspec.class == "military" && escorted(b, &bspec.class))
-            || (bspec.class == "military" && escorted(a, &aspec.class));
-        let naval_escort = (aspec.domain.as_deref() == Some("sea")
-            && bspec.class == "military"
-            && self.is_embarked(b))
-            || (bspec.domain.as_deref() == Some("sea")
-                && aspec.class == "military"
-                && self.is_embarked(a));
-        ordinary || naval_escort
+        self.formation_with(pid, a, b).is_some()
     }
 
     pub(super) fn do_link_units(&mut self, pid: usize, a: u32, b: u32) -> Result<(), String> {
-        if !self.can_link_units(pid, a, b) {
+        let Some(party) = self.formation_with(pid, a, b) else {
             return Err("units cannot form a linked formation".into());
+        };
+        if party.last() == Some(&a) {
+            self.unlink(a);
         }
-        self.units.get_mut(&a).unwrap().linked_to = Some(b);
-        self.units.get_mut(&b).unwrap().linked_to = Some(a);
+        self.bind_formation(&party);
         Ok(())
     }
 
     pub(super) fn do_unlink_units(&mut self, pid: usize, uid: u32) -> Result<(), String> {
-        let unit = self.own_unit(pid, uid)?;
-        let peer = unit
-            .linked_to
-            .ok_or_else(|| "unit is not linked".to_string())?;
-        self.units.get_mut(&uid).unwrap().linked_to = None;
-        if let Some(other) = self.units.get_mut(&peer) {
-            other.linked_to = None;
+        if self.own_unit_ref(pid, uid)?.linked_to.is_none() {
+            return Err("unit is not linked".to_string());
         }
+        self.unlink(uid);
         Ok(())
     }
 
@@ -5483,7 +5531,9 @@ impl Game {
             .owner_city
             .and_then(|cid| self.cities.get(&cid))
             .map(|city| city.owner);
-        if let Some(landlord) = landlord.filter(|landlord| *landlord != digger) {
+        let landlord =
+            landlord.filter(|landlord| *landlord != digger && !self.is_at_war(digger, *landlord));
+        if let Some(landlord) = landlord {
             self.record_diplomatic_incident(landlord, digger, "no_excavating");
             self.break_promise(digger, landlord, "no_excavating");
         }
@@ -5820,7 +5870,7 @@ impl Game {
             if self.unit_gold_maintenance_cost(pid, unit) <= 0.0 {
                 continue;
             }
-            let escorted = usize::from(unit.linked_to.is_some());
+            let escorted = self.formation_of(uid).len() - 1;
             if escorted < fewest_escorted || unit.promotions.len() < fewest_promotions {
                 dropped = Some(uid);
             }
@@ -6257,8 +6307,7 @@ impl Game {
                     && items.cities.iter().all(|city_id| {
                         self.cities.get(city_id).is_some_and(|city| {
                             city.owner == owner
-                                && !city.is_capital
-                                && !self.city_has_palace(city)
+                                && !self.city_is_kept_out_of_deals(city)
                                 && city.captured_from.is_none()
                         })
                     })))
@@ -6277,18 +6326,20 @@ impl Game {
         })
     }
 
-    /// Whether `receiver` may be handed the cities among `items`. One held by
-    /// occupation goes only to the civilization it was taken from, and one with
-    /// damage to its center, its Walls or its Encampment to nobody else (`41f05c`).
+    /// Whether `receiver` may be handed the cities among `items`: one held by occupation
+    /// goes only to the civilization it was taken from (`41f05c`).
     fn cities_may_go(&self, receiver: usize, items: &DealItems) -> bool {
-        items.cities.iter().all(|cid| {
-            self.cities
-                .get(cid)
-                .is_some_and(|city| match city.occupied_from {
-                    Some(loser) => loser == receiver,
-                    None => !self.city_bears_damage(city),
-                })
+        items.cities.iter().all(|city| {
+            let loser = self.cities[city].occupied_from;
+            loser.is_none_or(|loser| loser == receiver)
         })
+    }
+
+    /// Whether `city` is a seat no deal moves: a civilization's first Capital (`41ecd8`), or
+    /// the city with the Palace (`41f05c`). One held by occupation may go back.
+    fn city_is_kept_out_of_deals(&self, city: &City) -> bool {
+        let first_capital = city.is_capital && self.players[city.original_owner].is_major();
+        city.occupied_from.is_none() && (first_capital || self.city_has_palace(city))
     }
 
     fn city_bears_damage(&self, city: &City) -> bool {
@@ -6348,8 +6399,33 @@ impl Game {
         Ok(utilities)
     }
 
-    /// Whether the two could hand over what a trade says, whatever it is worth to them.
+    /// Whether the two could make a trade, whatever it is worth to them. One that only TAKES
+    /// is a demand, and a demand is `Action::DemandGold`: refusable, with a grievance.
     pub(super) fn trade_can_be_carried_out(
+        &self,
+        from: usize,
+        to: usize,
+        offer: &DealItems,
+        request: &DealItems,
+    ) -> Result<(), String> {
+        if offer.is_empty() || (to < self.players.len() && self.is_at_war(from, to)) {
+            return Err("invalid trade terms".into());
+        }
+        let bears_damage = |city: &u32| self.city_bears_damage(&self.cities[city]);
+        self.goods_can_change_hands(from, to, offer, request)?;
+        // "Not offered": only a peace moves a damaged city, or one whose loser gets it back.
+        let whole = |items: &DealItems| {
+            (items.cities.iter())
+                .all(|city| self.cities[city].occupied_from.is_some() || !bears_damage(city))
+        };
+        if !whole(offer) || !whole(request) {
+            return Err("a damaged city changes hands in no trade".into());
+        }
+        Ok(())
+    }
+
+    /// Whether each of the two has what it would give and could take what it would get.
+    pub(super) fn goods_can_change_hands(
         &self,
         from: usize,
         to: usize,
@@ -6365,12 +6441,7 @@ impl Game {
             || self.players[to].is_minor
             || self.players[from].is_barbarian
             || self.players[to].is_barbarian
-            || self.is_at_war(from, to)
             || (offer.is_empty() && request.is_empty())
-            // A one-sided deal that only TAKES is a demand, and a demand is
-            // `Action::DemandGold`: refusable, with a grievance. It never
-            // executes as a trade.
-            || (offer.is_empty() && !request.is_empty())
             || !self.items_are_valid(from, offer)
             || !self.items_are_valid(to, request)
             || offer
@@ -6632,6 +6703,23 @@ impl Game {
         offer: &DealItems,
         request: &DealItems,
     ) {
+        self.hand_over_goods(from, to, offer, request);
+        bump(&mut self.players[from], "trades_completed");
+        bump(&mut self.players[to], "trades_completed");
+        if request.is_empty() {
+            self.record_gift(from, to);
+            self.score_aid_gift(from, to, offer.gold);
+        }
+    }
+
+    /// Move what both sides give, at once or by the turn.
+    pub(super) fn hand_over_goods(
+        &mut self,
+        from: usize,
+        to: usize,
+        offer: &DealItems,
+        request: &DealItems,
+    ) {
         self.drop_spent_deal_quotes(from, to, offer, request);
 
         self.transfer_gold(from, to, offer.gold);
@@ -6683,18 +6771,6 @@ impl Game {
                 started: self.turn,
                 ends: self.turn + self.diplomatic_deal_turns(),
             });
-        }
-        *self.players[from]
-            .counters
-            .entry("trades_completed".to_string())
-            .or_insert(0) += 1;
-        *self.players[to]
-            .counters
-            .entry("trades_completed".to_string())
-            .or_insert(0) += 1;
-        if request.is_empty() {
-            self.record_gift(from, to);
-            self.score_aid_gift(from, to, offer.gold);
         }
     }
 

@@ -1697,9 +1697,7 @@ impl Game {
         if held || !self.can_stop(uid, target) {
             return;
         }
-        if let Some(peer) = self.units.get_mut(&uid).unwrap().linked_to.take() {
-            self.units.get_mut(&peer).unwrap().linked_to = None;
-        }
+        self.unlink(uid);
         self.enter_tile(uid, target);
     }
 

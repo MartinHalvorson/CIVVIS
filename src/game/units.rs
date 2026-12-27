@@ -412,12 +412,10 @@ impl Game {
                     .observe(&unit, cost);
             }
         }
+        if self.units.contains_key(&uid) {
+            self.unlink(uid);
+        }
         if let Some(u) = self.units.remove(&uid) {
-            if let Some(other) = u.linked_to {
-                if let Some(peer) = self.units.get_mut(&other) {
-                    peer.linked_to = None;
-                }
-            }
             self.occ.remove(&self.map.tiles, u.pos, uid);
             if !self.great_commanders.is_empty() {
                 self.commander_stands_at(uid, None);
@@ -454,20 +452,13 @@ impl Game {
 
     /// Change control of a unit without leaving an escort formation spanning
     /// two owners. Levies, captures and conversions can all transfer only one
-    /// member of a linked pair; every formation consumer assumes that both
+    /// member of a formation; every formation consumer assumes that all
     /// members still belong to the same player.
     pub(super) fn transfer_unit_owner(&mut self, uid: u32, owner: usize) {
-        let (old_owner, peer) = {
-            let unit = &self.units[&uid];
-            (unit.owner, unit.linked_to)
-        };
-        if old_owner == owner {
+        if self.units[&uid].owner == owner {
             return;
         }
-        self.units.get_mut(&uid).unwrap().linked_to = None;
-        if let Some(peer) = peer.and_then(|peer| self.units.get_mut(&peer)) {
-            peer.linked_to = None;
-        }
+        self.unlink(uid);
         let unit = self.units.get_mut(&uid).unwrap();
         unit.owner = owner;
         let kind = unit.kind;
@@ -494,12 +485,7 @@ impl Game {
     /// It takes nobody on its way: a tile with an enemy on it is no room, though a soldier
     /// at war could walk in and capture a Builder there. No logged game has a push, so that
     /// is our reading; without it the two stood on one tile (2026-12-27).
-    fn forced_retreat_tile(
-        &self,
-        defender: u32,
-        partner: Option<u32>,
-        attacker_at: Pos,
-    ) -> Option<Pos> {
+    fn forced_retreat_tile(&self, defender: u32, party: &[u32], attacker_at: Pos) -> Option<Pos> {
         let from = self.units.get(&defender)?.pos;
         let standing = self.wdist(attacker_at, from);
         let toward = self.map.direction_to(from, attacker_at)?;
@@ -517,25 +503,23 @@ impl Game {
                 let owner = self.units[&defender].owner;
                 let mut there = self.unit_ids_at(*pos).iter();
                 let enemy = there.any(|other| self.is_at_war(owner, self.units[other].owner));
-                let mut both = std::iter::once(defender).chain(partner);
-                !enemy && both.all(|unit| self.can_enter(unit, from, *pos))
+                !enemy && party.iter().all(|unit| self.can_enter(*unit, from, *pos))
             })
     }
 
-    /// Push `defender` off its tile, away from `attacker_at`, with the unit linked to
+    /// Push `defender` off its tile, away from `attacker_at`, with the units linked to
     /// it. False when they have nowhere to go.
     pub(super) fn force_retreat(&mut self, defender: u32, attacker_at: Pos) -> bool {
         let Some(unit) = self.units.get(&defender) else {
             return false;
         };
         let here = unit.pos;
-        let partner = unit
-            .linked_to
-            .filter(|peer| self.units.get(peer).is_some_and(|peer| peer.pos == here));
-        let Some(to) = self.forced_retreat_tile(defender, partner, attacker_at) else {
+        let mut party = self.formation_of(defender);
+        party.retain(|unit| self.units[unit].pos == here);
+        let Some(to) = self.forced_retreat_tile(defender, &party, attacker_at) else {
             return false;
         };
-        for unit in std::iter::once(defender).chain(partner) {
+        for unit in party {
             self.relocate(unit, to);
         }
         true

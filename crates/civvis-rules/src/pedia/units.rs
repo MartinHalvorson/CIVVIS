@@ -112,7 +112,8 @@ fn engine_words(id: &str) -> &'static [&'static str] {
         ],
         "military_engineer" => &[
             "A charge can instead add 20% of the cost of an Aqueduct, a Canal, a Dam or a Flood Barrier the city is building",
-            "Once you have Steam Power, it lays railroads for 1 Iron and 1 Coal a tile. That uses no charge",
+            "Lays a road on its tile for a charge, until you have Steam Power",
+            "From then on it lays railroads, for 1 Iron and 1 Coal a tile. That uses no charge",
         ],
         "naturalist" => &["Creates one National Park, and is used up"],
         "great_general" => &[
