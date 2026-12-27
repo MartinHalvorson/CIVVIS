@@ -88,6 +88,24 @@ pub(crate) fn apply_strategic_stockpiles(
     }
 }
 
+/// A Secret Society is a Governor without a city. Each opens a building of its own in
+/// the place of an ordinary one, and until the phase that does so the game goes on
+/// offering the ordinary one. An empty phase is the one that comes with joining.
+/// The Sanguine Pact opens none.
+const SOCIETIES: [(&str, &str, &str); 3] = [
+    ("GOVERNOR_VOIDSINGERS", "voidsingers", ""),
+    (
+        "GOVERNOR_OWLS_OF_MINERVA",
+        "owls_of_minerva",
+        "GOVERNOR_PROMOTION_OWLS_OF_MINERVA_2",
+    ),
+    (
+        "GOVERNOR_HERMETIC_ORDER",
+        "hermetic_order",
+        "GOVERNOR_PROMOTION_HERMETIC_ORDER_2",
+    ),
+];
+
 pub(super) fn apply_governor_state(
     game: &mut crate::game::Game,
     state: &StateSnapshot,
@@ -100,6 +118,14 @@ pub(super) fn apply_governor_state(
     let mut roster = crate::specmap::SpecMap::default();
     let mut assigned_own_cities = Vec::new();
     for observed in governors {
+        if let Some((_, society, phase)) =
+            SOCIETIES.iter().find(|(host, ..)| *host == observed.kind)
+        {
+            if phase.is_empty() || observed.promotions.iter().any(|held| held == phase) {
+                game.players[0].secret_society = Some(society.to_string());
+            }
+            continue;
+        }
         let Some(name) = civvis_governor_name(&observed.kind) else {
             let issue = format!("{}:governor", observed.kind);
             if !unmapped.contains(&issue) {
