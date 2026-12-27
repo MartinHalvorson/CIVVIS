@@ -189,6 +189,21 @@ def process_cpu(pid: int) -> float | None:
     return sum(float(part) * 60**i for i, part in enumerate(reversed(value.split(":"))))
 
 
+def native_digest(native: Path) -> str:
+    with native.open("rb") as binary:
+        return hashlib.file_digest(binary, "sha256").hexdigest()
+
+
+def tested_files(content: Path, native: Path | None) -> dict:
+    """Identify the entire unmodified input, before any private lab instrumentation."""
+    files = verify(content)["payload_sha256"]
+    payload = json.dumps(files, sort_keys=True, separators=(",", ":")).encode()
+    result = {"package_sha256": hashlib.sha256(payload).hexdigest()}
+    if native:
+        result["native_sha256"] = native_digest(native)
+    return result
+
+
 class Trial(lab.Game):
     def __init__(self, content: Path, size: str, lineup: str, ruleset: str, turns: int, *,
                  first: int = 1, opening: bytes | None = None, native: Path | None = None,
@@ -202,6 +217,7 @@ class Trial(lab.Game):
         self.draw = None
         self.launched = None
         self.marks = {}
+        self.tested = None
         self.content, self.size, self.lineup, self.ruleset = content, size, lineup, ruleset
         self.label = f"AI fix {lineup} {ruleset}"
 
@@ -249,7 +265,7 @@ class Trial(lab.Game):
         lab.install_mods(self.root, None, config, front)
         gate_human(mods / "CivvisControl", self.until, relative=self.later_start)
         staged = shutil.copytree(self.content, mods / "CivvisRivals", symlinks=True)
-        verify(staged)
+        self.tested = tested_files(staged, self.native)
         if self.native:
             import workshop_live_replay
             workshop_live_replay.instrument(lab.LAB, staged, self.content)
@@ -355,10 +371,15 @@ class Trial(lab.Game):
             result = self.report()
         finally:
             self.stop()
+        result["tested"] = self.tested
+        if self.draw:
+            result["draw"] = self.draw
         if self.native:
             import workshop_live_replay
             result["replay"] = workshop_live_replay.verify(self.out / "Automation.log", self.content,
                                                             self.native, self.draw, result)
+            if self.tested and native_digest(self.native) != self.tested["native_sha256"]:
+                raise ValueError("native worker changed during trial")
         return result
 
 
