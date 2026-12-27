@@ -7,6 +7,10 @@ fn siege_never_displaces_field_defenders_is_opt_in() {
         "siege-never-displaces-field-defenders",
         |ai| ai.siege_never_displaces_field_defenders_on(),
     );
+    let mut frozen = AdvancedAi::targeting(VictoryTarget::Science);
+    frozen.enable_siege_never_displaces_field_defenders();
+    frozen.set_rival_rules_frozen();
+    assert!(!frozen.siege_never_displaces_field_defenders_on());
 }
 
 fn classical_engineering_board() -> (Game, u32) {

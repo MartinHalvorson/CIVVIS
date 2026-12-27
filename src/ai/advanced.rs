@@ -21262,9 +21262,7 @@ impl AdvancedAi {
                             }
                             _ => 0.0,
                         }
-                    } else if aircraft {
-                        0.0
-                    } else if separate_siege && spec.siege {
+                    } else if aircraft || (separate_siege && spec.siege) {
                         0.0
                     } else if spec.has_ranged_attack() {
                         (counts.melee > counts.ranged) as i32 as f64 * 55.0
