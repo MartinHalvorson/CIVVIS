@@ -1305,6 +1305,22 @@ g.agent.CivvisFrames = { pendingStrikes = { [9] = { player = 1, unit = 70, turn 
 fire(g.hooks.fought, 2, 70, 4, 5); fire(g.hooks.fought, 1, 70, 4, 5)
 for _ = 1, 5 do g.frame(0.02) end
 assert(done == 9 and killed == "7:3,4" and g.agent.CivvisFrames.wakeHeld == true)
+-- A final adjacent city blow has one district as its target. A delayed
+-- shot from the same attacker, even on that plot, is not that receipt.
+done, killed = nil, nil
+g.agent.CivvisFrames.pendingStrikes[9] = { player = 1, unit = 70, turn = 7, x = 3, y = 4,
+	city_blow_at = 1, city_owner = 4, city_district = 327682 }
+g.turn = 6
+fire(g.hooks.fought, 1, 70, 4, -1, -1, 327682)
+g.turn = 7
+fire(g.hooks.fought, 1, 70, 4, 5)
+fire(g.hooks.fought, 1, 70, 4, -1, -1, 327683)
+fire(g.hooks.fought, 1, 70, 3, -1, -1, 327682)
+for _ = 1, 5 do g.frame(0.02) end
+assert(not done and not killed, "unrelated combat released the city attack")
+fire(g.hooks.fought, 1, 70, 4, -1, -1, 327682)
+for _ = 1, 5 do g.frame(0.02) end
+assert(done == 9 and not killed, "a district fight settles its own attack only")
 
 -- Use exactly the assignments chosen by the Workshop item. An older
 -- companion, missing gameplay hook or incomplete table keeps every rival
