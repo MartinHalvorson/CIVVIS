@@ -208,6 +208,8 @@ impl AdvancedAi {
         /// `ai/pressed_site_sends_the_governor.rs`.
         base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
         // ---- append: c-d --------------------------------------------
+        /// Opt-in gene `direct-corps-and-armies-buy-at-discount`: Directly purchase discounted Corps and Armies with Gold or Faith during war or rival military pressure. See `advanced/direct_corps_and_armies_buy_at_discount.rs`.
+        direct_corps_and_armies_buy_at_discount => enable_direct_corps_and_armies_buy_at_discount, disable_direct_corps_and_armies_buy_at_discount;
         /// At Deity, where Diplomacy settles the lobby, a seat plays the
         /// Religion opening until the Mahabodhi Temple is settled, then
         /// Diplomacy. See

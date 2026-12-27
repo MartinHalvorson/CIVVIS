@@ -3698,6 +3698,7 @@ pub const GENES: &[Gene] = &[
     // `advanced/besieged_capital_holds_the_chest.rs`.
     Gene { tag: "besieged-capital-holds-the-chest", field: "besieged_capital_holds_the_chest", kind: Kind::OptIn, enable: AdvancedAi::enable_besieged_capital_holds_the_chest, disable: AdvancedAi::disable_besieged_capital_holds_the_chest },
     // ---- append: c-d ------------------------------------------------
+    Gene { tag: "direct-corps-and-armies-buy-at-discount", field: "direct_corps_and_armies_buy_at_discount", kind: Kind::OptIn, enable: AdvancedAi::enable_direct_corps_and_armies_buy_at_discount, disable: AdvancedAi::disable_direct_corps_and_armies_buy_at_discount },
     // Live Deity games of 2026-12-08..26 with the Diplomatic victory on: a
     // Diplomatic-point wonder built, 17 of 18 won; none, 17 of 68. The
     // Diplomatic lane founded no religion in 16. 192 paired simulated games:
