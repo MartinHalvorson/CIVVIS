@@ -182,6 +182,19 @@
 //! scale the odds from there. `python3 tools/rhai_war_fit.py` reads the ledger
 //! again, prints these tables and puts the fit beside the constants here.
 //!
+//! **A duel has its own clock (2026-12-27).** The fit above is of six-player
+//! games, whose quiet years, turns 76 to 150, a duel does not have. In 64 live
+//! duels against RHAI v5 (4,487 turns met and free to declare, 112 wars) those
+//! turns read +0.18, standard error 0.23, where six players read -0.80. And the
+//! duels rolled a fifth of that fit, so their wars came from the chair's own
+//! AI, which opens most of them by turn 110 and few after: on 48 maps a King
+//! chair opened none in turns 110-139, where live v5 opened 30 per 1,000 turns
+//! of peace. So with two civilizations the chair rolls [`rhai_duel_logit`],
+//! fitted on the 64 duels, and only that roll opens a war on the seat: its AI's
+//! own declarations are held ([`hold_own_wars`]). `--rival-war-pace 120`, which
+//! every duel command passes, plays the fit as it stands
+//! ([`RHAI_DUEL_FITTED_PCT`]).
+//!
 //! **And it fights the other chairs (2026-12-24).** Live, a rival our seat had
 //! met was at war with another major on 21% of its turns in turns 46-59, on 50%
 //! in 80-99 and on 69% in 120-150, and 1 of 89 was eliminated by turn 150. The
@@ -196,6 +209,7 @@
 //! two such wars in three end with the city taken.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use crate::ai::{AdvancedAi, Ai, PlanReport, VictoryTarget};
 use crate::game::{Action, DiplomaticDeal, Game, Item};
@@ -350,6 +364,16 @@ const RHAI_MIDDLE_TURNS: (u32, u32) = (76, 150);
 /// [`rhai_logit`] as it stands. 560 is what the old shape needed, and what
 /// every profile and saved command line passes.
 pub const RHAI_FITTED_PCT: f64 = 560.0;
+
+/// [`rhai_duel_logit`] once the seat has seen a city of the rival's. On a duel
+/// map every such city that came with a war stood within [`RHAI_NEAR_TILES`].
+const RHAI_DUEL_SEEN: f64 = -3.99;
+/// [`rhai_duel_logit`] before that.
+const RHAI_DUEL_UNSEEN: f64 = -5.63;
+/// [`RHAI_SOLDIERS`] in a duel (standard error 0.41).
+const RHAI_DUEL_SOLDIERS: f64 = 1.23;
+/// [`RHAI_FITTED_PCT`] in a duel: what its commands have passed since 12-22.
+pub const RHAI_DUEL_FITTED_PCT: f64 = 120.0;
 
 /// Live, per band of [`BOND_BANDS`]: the chance that two RHAI rivals at peace
 /// went to war with each other on the next turn (0/69, 10/742, 52/2870,
@@ -892,6 +916,9 @@ impl Ai for PacedSeat {
                     }
                 }
             }
+            if pace.live_army && pace.pct > 0 && rival_army::is_a_duel(g) {
+                hold_own_wars(g, pid, &pace.targets);
+            }
         }
         Ai::take_turn(&mut self.ai, g, pid);
         // The chair's turn has ended here (`AdvancedAi::take_turn` sends
@@ -1117,8 +1144,16 @@ pub fn rhai_turn_chance(
     }
     let (_, soldiers, _) = reach(g, rival, target, true)?;
     let soldiers = soldiers as f64 / RHAI_SOLDIERS_SEEN;
-    let logit = rhai_logit(nearest_seen_city(g, rival, target), soldiers, also, g.turn)
-        + crate::math::ln(f64::from(pct) / RHAI_FITTED_PCT);
+    let nearest = nearest_seen_city(g, rival, target);
+    let (logit, fitted) = if rival_army::is_a_duel(g) {
+        (
+            rhai_duel_logit(nearest.is_some(), soldiers),
+            RHAI_DUEL_FITTED_PCT,
+        )
+    } else {
+        (rhai_logit(nearest, soldiers, also, g.turn), RHAI_FITTED_PCT)
+    };
+    let logit = logit + crate::math::ln(f64::from(pct) / fitted);
     Some(1.0 / (1.0 + crate::math::exp(-logit)))
 }
 
@@ -1142,6 +1177,27 @@ pub fn rhai_logit(nearest_seen: Option<i32>, soldiers: f64, also: bool, turn: u3
         logit += RHAI_MIDDLE;
     }
     logit
+}
+
+/// [`rhai_logit`] in a game of two civilizations: `seen` says whether the seat
+/// has seen a city of the rival's. No turn is quieter than another. See the
+/// module.
+pub fn rhai_duel_logit(seen: bool, soldiers: f64) -> f64 {
+    let base = if seen {
+        RHAI_DUEL_SEEN
+    } else {
+        RHAI_DUEL_UNSEEN
+    };
+    base + RHAI_DUEL_SOLDIERS * soldiers.min(SOLDIER_CAP as f64) / SOLDIER_CAP as f64
+}
+
+/// In a duel the clock alone opens the chair's wars on the measured seats: for
+/// this turn the chair `pid`'s own AI may not declare one.
+fn hold_own_wars(g: &mut Game, pid: usize, targets: &[usize]) {
+    let turn = g.turn;
+    let blocks = Arc::make_mut(&mut Arc::make_mut(&mut g.host).host_war_blocks);
+    blocks.retain(|&(by, _, on)| by != pid || on == turn);
+    blocks.extend(targets.iter().map(|&target| (pid, target, turn)));
 }
 
 /// Tiles from the nearest city of `rival`'s that `target` has seen (its tile
@@ -1763,7 +1819,7 @@ mod tests {
 
     #[test]
     fn an_rhai_chair_reads_only_the_cities_our_seat_has_seen() {
-        let mut g = Game::new_full(2, 40, 30, 44_800_004, 250, 0, false);
+        let mut g = Game::new_full(3, 40, 30, 44_800_004, 250, 0, false);
         g.players[0].met.insert(1);
         g.players[1].met.insert(0);
         for pid in [0, 1] {
@@ -1827,10 +1883,57 @@ mod tests {
     }
 
     #[test]
+    fn a_duel_chair_opens_wars_on_its_own_clock_alone() {
+        let chance = |logit: f64| 1.0 / (1.0 + crate::math::exp(-logit));
+        // Live v5 opened 14 to 30 wars per 1,000 turns of peace in a duel.
+        assert!((0.0180..0.0184).contains(&chance(rhai_duel_logit(true, 0.0))));
+        assert!((0.058..0.062).contains(&chance(rhai_duel_logit(true, 4.0))));
+        assert!((0.0035..0.0037).contains(&chance(rhai_duel_logit(false, 0.0))));
+
+        let mut g = Game::new_full(2, 40, 30, 44_800_005, 250, 0, false);
+        g.players[0].met.insert(1);
+        g.players[1].met.insert(0);
+        let settler = g
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|uid| g.units[uid].kind == "settler")
+            .expect("fixture: a settler");
+        g.current = 0;
+        g.apply(0, &Action::FoundCity { unit: settler })
+            .expect("fixture: a city");
+        let seen = nearest_seen_city(&g, 1, 0).is_some();
+        let (_, soldiers, _) = reach(&g, 1, 0, true).expect("met and at peace");
+        let fit = chance(rhai_duel_logit(seen, soldiers as f64 / RHAI_SOLDIERS_SEEN));
+        for turn in [40, 100, 200] {
+            g.turn = turn;
+            let rolled = rhai_turn_chance(&g, 1, 0, 120, false).expect("met and at peace");
+            assert!(
+                (rolled - fit).abs() < 1e-12,
+                "turn {turn}: {rolled} v {fit}"
+            );
+        }
+
+        // The roll comes first; after it the chair's own AI may open none, on
+        // this turn only, and the seat may still declare on the chair.
+        g.turn = 100;
+        let declares = |g: &Game, by: usize, on: usize| {
+            let mut board = g.clone();
+            board.current = by;
+            board.apply(by, &Action::DeclareWar { player: on }).is_ok()
+        };
+        assert!(declares(&g, 1, 0));
+        hold_own_wars(&mut g, 1, &[0]);
+        assert!(!declares(&g, 1, 0));
+        assert!(declares(&g, 0, 1));
+        g.turn += 1;
+        assert!(declares(&g, 1, 0));
+    }
+
+    #[test]
     fn an_rhai_chair_counts_three_of_its_soldiers_as_one() {
         // The chairs keep three soldiers in our sight near our cities for
         // each one a live rival keeps, so three of theirs are the fit's one.
-        let mut g = Game::new_full(2, 40, 30, 44_800_005, 250, 0, false);
+        let mut g = Game::new_full(3, 40, 30, 44_800_005, 250, 0, false);
         g.players[0].met.insert(1);
         g.players[1].met.insert(0);
         for pid in [0, 1] {

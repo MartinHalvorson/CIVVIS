@@ -8,7 +8,7 @@ use crate::game::{HostResearchQuote, HostUnitFacts, HostUnitUpgrade, HostUnitUpg
 /// Mining known (Archery and Masonry both open). Returns the game and our
 /// capital.
 fn watched() -> (Game, u32) {
-    let mut game = Game::new_full(2, 32, 20, 936_221, 200, 0, false);
+    let mut game = Game::new_full(2, 32, 20, 936_222, 200, 0, false);
     let settler = game
         .player_unit_ids(0)
         .into_iter()
