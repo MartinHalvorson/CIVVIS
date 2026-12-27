@@ -62,7 +62,13 @@
 //! 10 to 13 at turn 150, a mean of 11.3. A live Emperor rival held 11.1, 14.2
 //! and 18.6 on those turns, about one of the 18.6 a city it had taken. The
 //! curve only tells a chair to settle on; one ahead of it is not held back.
-use super::rival_army::{in_a_duel, is_a_duel};
+//!
+//! **So has the filmed match** ([`FILMED_CITIES`], 2026-12-27: six players,
+//! Emperor, Quick speed). Without one its chairs held 9.4, 10.1 and 10.4 cities
+//! on turns 150, 200 and 225, where a filmed rival held 12.4, 15.3 and 17.7,
+//! nearly all of them founded by itself. The three rivals of a game are not
+//! alike, so its chairs take [`FILMED_SHARES`] of the curve in turn.
+use super::rival_army::{in_a_duel, is_a_duel, on_the_line};
 use crate::game::{Action, Game, Item};
 use crate::shared_sort::SharedSort;
 use std::collections::HashSet;
@@ -141,12 +147,67 @@ pub fn follows(g: &Game) -> bool {
         && g.players.iter().filter(|p| p.is_major()).count() >= 4
 }
 
+/// The mean city count of a RHAI v5 rival in the filmed Hot Seat games of
+/// "Series 3" (six players, Emperor, Quick speed, three CIVVIS seats), by raw
+/// turn: the public count of every rival a seat of ours had met in 6 games of
+/// 2026-12-26 and 12-27, 4 rivals at turn 20 and 10 to 15 from turn 40 to 225.
+const FILMED_CITIES: [(u32, f64); 13] = [
+    (1, 2.0),
+    (20, 2.5),
+    (30, 3.3),
+    (40, 4.4),
+    (60, 5.4),
+    (80, 6.9),
+    (100, 8.6),
+    (125, 10.6),
+    (150, 12.4),
+    (175, 13.9),
+    (200, 15.3),
+    (225, 17.7),
+    (240, 18.1),
+];
+
+/// The filmed rivals of one game are not alike: the largest held 1.4 times the
+/// mean on turn 150 and the smallest about half of it, and a rival's army over
+/// the mean on turn 80 to 150 is still its army over the mean 25 to 50 turns on
+/// (correlation .46 to .83). So a game's chairs take these shares in turn.
+const FILMED_SHARES: [f64; 3] = [1.4, 1.0, 0.6];
+
+/// From this turn a chair of the filmed match is asked for 15% more cities than
+/// the films: with the land filling up it ends that far under what it is asked
+/// for (9.0 and 10.3 cities on turns 125 and 150, filmed 10.6 and 12.4).
+const FILMED_LAND_FILLS: u32 = 100;
+
+/// Whether this is a game of the filmed kind: Emperor, Quick, four or more.
+pub(super) fn filmed(g: &Game) -> bool {
+    g.difficulty == "emperor"
+        && g.speed == "quick"
+        && g.players.iter().filter(|p| p.is_major()).count() >= 4
+}
+
+/// The share of the filmed mean this chair grows to: all of it to turn 40, its
+/// own of [`FILMED_SHARES`] from turn 100.
+pub(super) fn filmed_share(g: &Game, pid: usize) -> f64 {
+    let ahead = g
+        .players
+        .iter()
+        .take(pid)
+        .filter(|p| p.is_major() && !g.is_handicap_exempt(p.id))
+        .count();
+    let share = FILMED_SHARES[(ahead + (g.seed % 3) as usize) % 3];
+    let along = ((f64::from(g.turn) - 40.0) / 60.0).clamp(0.0, 1.0);
+    1.0 + (share - 1.0) * along
+}
+
 /// The cities a live rival of this game's kind holds on raw `turn`, or `None`
 /// for a game no live curve was read for: another speed, another table size, or
 /// below Prince.
 pub fn live_count(g: &Game, turn: u32) -> Option<f64> {
     if follows(g) {
         return Some(live_cities(turn));
+    }
+    if filmed(g) {
+        return Some(on_the_line(&FILMED_CITIES, turn));
     }
     let order = g.difficulty_spec().order;
     (is_a_duel(g) && g.speed == "online" && order >= 3)
@@ -370,15 +431,34 @@ pub fn walk(g: &mut Game, pid: usize, want: usize) -> usize {
     founded
 }
 
+/// The cities chair `pid` should hold [`LEAD`] turns from now.
+fn wanted(g: &Game, pid: usize) -> Option<usize> {
+    let share = match filmed(g) {
+        true if g.turn >= FILMED_LAND_FILLS => 1.15 * filmed_share(g, pid),
+        true => filmed_share(g, pid),
+        false => 1.0,
+    };
+    live_count(g, g.turn + LEAD).map(|cities| (cities * share).round() as usize)
+}
+
+/// The most cities a chair of the filmed match plans for: the same number.
+/// Left to its own plan it held 8.4 cities on turn 75, a filmed rival 5.9.
+pub(super) fn filmed_cap(g: &Game, pid: usize) -> Option<usize> {
+    if filmed(g) {
+        wanted(g, pid)
+    } else {
+        None
+    }
+}
+
 /// Start a Settler for chair `pid` when it is short of the live curve
 /// [`LEAD`] turns ahead, has none out and has room, and walk the Settlers of a
 /// chair that is short ([`walk`]). Whether it started one. A game with no live
 /// curve ([`live_count`]) is left alone. See the module.
 pub fn keep(g: &mut Game, pid: usize) -> bool {
-    let Some(want) = live_count(g, g.turn + LEAD) else {
+    let Some(want) = wanted(g, pid) else {
         return false;
     };
-    let want = want.round() as usize;
     if g.player_city_ids(pid).len() < want {
         walk(g, pid, want);
     }
@@ -621,6 +701,61 @@ mod tests {
         four.speed = "online".into();
         four.difficulty = "king".into();
         assert_eq!(live_count(&four, 80), None, "read at Deity among more");
+    }
+
+    #[test]
+    fn an_emperor_game_of_four_or_more_at_quick_speed_has_the_filmed_curve() {
+        let mut g = Game::new_full(6, 60, 38, 44_800_102, 330, 0, false);
+        g.difficulty = "emperor".into();
+        g.speed = "quick".into();
+        assert!(filmed(&g) && !follows(&g));
+        assert_eq!(live_count(&g, 1), Some(2.0));
+        assert_eq!(live_count(&g, 150), Some(12.4));
+        assert_eq!(live_count(&g, 330), Some(18.1), "flat after the last point");
+        for (difficulty, speed) in [("deity", "quick"), ("emperor", "online")] {
+            g.difficulty = difficulty.into();
+            g.speed = speed.into();
+            assert!(!filmed(&g) && live_count(&g, 150).is_none());
+        }
+        let mut duel = chair(100);
+        duel.difficulty = "emperor".into();
+        duel.speed = "quick".into();
+        assert!(!filmed(&duel));
+    }
+
+    #[test]
+    fn a_filmed_games_chair_plans_for_the_cities_it_is_asked_for() {
+        let mut g = Game::new_full(6, 60, 38, 44_800_102, 330, 0, false);
+        g.difficulty = "emperor".into();
+        g.speed = "quick".into();
+        g.seed = 3;
+        g.handicap_exempt = [0, 2, 4].into_iter().collect();
+        // The middling chair: the mean itself, twelve turns ahead.
+        g.turn = 68;
+        assert_eq!(filmed_cap(&g, 3), Some(7), "6.9 cities on turn 80");
+        g.turn = 113;
+        assert_eq!(filmed_cap(&g, 3), Some(12), "15% over 10.6 on turn 125");
+        g.difficulty = "deity".into();
+        assert_eq!(filmed_cap(&g, 3), None, "a chair at Deity keeps its plan");
+    }
+
+    #[test]
+    fn a_filmed_games_chairs_part_into_a_strong_a_middling_and_a_weak_one() {
+        let mut g = Game::new_full(6, 60, 38, 44_800_102, 330, 0, false);
+        g.handicap_exempt = [0, 2, 4].into_iter().collect();
+        for (seed, order) in [(3, [1.4, 1.0, 0.6]), (4, [1.0, 0.6, 1.4])] {
+            g.seed = seed;
+            g.turn = 40;
+            assert!([1, 3, 5].iter().all(|&pid| filmed_share(&g, pid) == 1.0));
+            g.turn = 70;
+            assert!((filmed_share(&g, 1) - (1.0 + order[0]) / 2.0).abs() < 1e-9);
+            g.turn = 200;
+            let shares = [1, 3, 5].map(|pid| filmed_share(&g, pid));
+            assert!(shares
+                .iter()
+                .zip(order)
+                .all(|(have, want)| (have - want).abs() < 1e-9));
+        }
     }
 
     #[test]
