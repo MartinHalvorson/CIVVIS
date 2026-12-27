@@ -5808,6 +5808,20 @@ fn a_unit_pushed_back_goes_straight_away_if_it_can() {
     }
 }
 
+/// A soldier who is pushed back does not end on an enemy's Builder.
+#[test]
+fn a_unit_pushed_back_goes_round_an_enemy_builder() {
+    let (mut g, target, ring) = controlled_game(5101);
+    let toward = g.map.direction_to(target, ring[0]).unwrap();
+    let ways = [3, 2].map(|turn| g.map.step(target, toward + turn).unwrap());
+    let defender = g.spawn_unit("musketman", 1, target);
+    let builder = g.spawn_unit("builder", 0, ways[0]);
+    assert!(g.is_at_war(0, 1));
+    assert!(g.force_retreat(defender, ring[0]));
+    assert_eq!(g.units[&defender].pos, ways[1]);
+    assert_eq!(g.unit_ids_at(ways[0]), [builder]);
+}
+
 /// A linked pair is pushed back as one. Where no tile takes both, they stay, and the
 /// soldier pays for it.
 #[test]

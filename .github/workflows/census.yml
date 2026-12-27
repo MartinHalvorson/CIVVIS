@@ -157,8 +157,9 @@ jobs:
     name: Every kept answer is the one the engine would work out now
     runs-on: ubuntu-latest
     # Forty Deity games are about twenty minutes on four cores, after the build, and
-    # two hundred games of every kind about as long. Either finding is reported alone.
-    timeout-minutes: 120
+    # two hundred games of every kind about as long. The rule checker's two hundred
+    # should take about an hour. Each finding is reported alone.
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

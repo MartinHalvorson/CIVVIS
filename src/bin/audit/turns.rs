@@ -78,6 +78,11 @@ fn enemies(g: &Game, pid: usize) -> BTreeSet<usize> {
 }
 
 impl Before {
+    /// Whose a unit was before this turn, and where it stood.
+    pub(super) fn unit(&self, id: u32) -> Option<(usize, Pos)> {
+        self.units.get(&id).map(|unit| (unit.owner, unit.pos))
+    }
+
     pub(super) fn read(g: &Game, pid: usize) -> Self {
         Before {
             pid,
@@ -798,6 +803,29 @@ mod tests {
             let before = Before::read(&g, 0);
             g.units.get_mut(&ours).unwrap().owner = to;
             assert!(!violations(&g, &before).contains(&shared));
+        }
+    }
+
+    #[test]
+    fn a_builder_stays_in_a_city_that_changes_hands() {
+        let shared = "two players' units share a tile".to_string();
+        let (mut g, theirs) = board();
+        let ours = g.player_unit_ids(0)[1];
+        let pos = g.units[&theirs].pos;
+        g.current = 1;
+        g.apply(1, &Action::FoundCity { unit: theirs }).unwrap();
+        let city = g.player_city_ids(1)[0];
+        let stays = g.player_unit_ids(1)[0];
+        let builder = g.units.get_mut(&stays).unwrap();
+        (builder.kind, builder.pos) = (civvis::name!("builder"), pos);
+        for taken in [false, true] {
+            let mut g = g.clone();
+            let before = Before::read(&g, 0);
+            g.units.get_mut(&ours).unwrap().pos = pos;
+            if taken {
+                g.cities.get_mut(&city).unwrap().owner = 0;
+            }
+            assert_eq!(violations(&g, &before).contains(&shared), !taken);
         }
     }
 
