@@ -154,6 +154,10 @@ const MOMENT_KINDS = [
    name: match => match[2], category: "Science", unlocks: "techs"},
   {kicker: "Civic completed", test: /^(.+?) completed (?:the )?(.+) civic$/, sound: "civic",
    name: match => match[2], category: "Culture", unlocks: "civics"},
+  // Both the band's owner and its host read this one.
+  {kicker: "Your concert", theirs: "A rival's concert", test: /^(.+) played a concert in (.+?): (.+)$/, sound: "wonder",
+   name: (match, ours) => ours ? match[2] : `${match[1]} in ${match[2]}`, note: match => match[3],
+   category: "Culture", place: true},
 ];
 // What a technology or civic unlocks for the civilization on screen. As in
 // Civilization VI, another people's unique units and buildings are not among
@@ -236,9 +240,10 @@ function momentFrom(event) {
     if (!match) continue;
     // One sentence is sent to both sides of a capture, and it reads very
     // differently from the other one.
-    const lost = kind.category === "War" && match[1] !== state.players?.[0]?.civ;
-    return {rank, kicker: lost ? "City lost" : kind.kicker, sound: kind.sound, big: !!kind.big,
-      name: kind.name(match), note: kind.unlocks ? momentUnlocks(kind.unlocks, match[2]) : "",
+    const ours = match[1] === state.players?.[0]?.civ;
+    const lost = kind.category === "War" && !ours;
+    return {rank, kicker: lost ? "City lost" : !ours && kind.theirs || kind.kicker, sound: kind.sound, big: !!kind.big,
+      name: kind.name(match, ours), note: kind.unlocks ? momentUnlocks(kind.unlocks, match[2]) : kind.note?.(match) || "",
       pos: kind.place ? event.pos : null};
   }
   return null;
@@ -290,6 +295,19 @@ function boostMoments() {
       note: kind === "tech" ? "A head start on this research" : "A head start on this civic"};
   });
 }
+// What has happened since this was last asked. An event's turn does not say
+// whether it is news: rivals move in the turn the player has just ended, and an
+// order is answered in the turn it is given. Asking for later turns alone let
+// every city founded, and all that rivals did, pass without a word.
+let eventsHeard = new Set();
+const eventKey = event => `${event.turn}|${event.category}|${event.text}`;
+function freshEvents() {
+  const events = state.events || [];
+  const fresh = events.filter(event => event.turn > noticeSeenTurn && !eventsHeard.has(eventKey(event)));
+  eventsHeard = new Set(events.map(eventKey));
+  noticeSeenTurn = Math.max(0, state.turn - 1);
+  return fresh;
+}
 const momentQueue = [];
 let momentsShowing = 0;
 function showNextMoment() {
@@ -319,7 +337,7 @@ function showNextMoment() {
   setTimeout(leave, moment.big ? MOMENT_BIG_LIFE_MS : MOMENT_LIFE_MS);
   setTimeout(showNextMoment, 420);
 }
-// Called once for each turn's fresh events. An agent holding the seat is
+// Called with what is fresh as a turn opens, and after each order. An agent holding the seat is
 // playing dozens of turns a minute, and a banner for each would be a blur.
 // The debugger's own view is for reading the game, and keeps the map clear.
 function announceMoments(events) {

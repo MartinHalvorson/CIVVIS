@@ -9582,6 +9582,50 @@ from its other builds.
 Neighborhoods, Mbanzas and Preserves exert no zone of control, though their rows have
 `Districts.ZOC` 1 like the City Center's: "Whose zone of control stops a unit", below.
 
+## Coastal Raids, escorts, Corps and nuclear strikes by the game's own functions (2026-12-27)
+
+A visitor who read the game's library sent a list of places where CIVVIS differs. Those
+about units were checked in the installed library one by one, and all of them hold. The
+library has two versions of many orders, the base game's and Gathering Storm's; the second
+is in force, and it is the one named here.
+
+| Rule | The game | The engine had |
+|---|---|---|
+| A ship's Movement after a Coastal Raid (`fbecd0`) | none; a Barbary Corsair keeps all of it | 3 less; the same for the Corsair |
+| What a raid asks for (`add2d8`) | all of the ship's Movement or 3 of it; nothing of a Corsair | the same, but a Corsair some |
+| Where the ship is | at sea, not in port | anywhere |
+| Who may stand on the tile (`fbf354`) | unarmed units of an enemy's | anybody |
+| An enemy's Settler or Builder there | is taken aboard, and the raid plunders nothing | stayed, and the tile was plundered |
+| A support unit there; one that can retreat | destroyed; retreats | stayed |
+| Nobody's land | what another built there, and a tribal village, which the ship claims | no raid |
+| A captured Settler or Builder (`36b514`) | no Movement left that turn | kept what it had |
+| Pillaging nobody's land (`fbfae4`) | allowed | refused |
+| A pillaged district with a whole building in it | cannot be pillaged further | the building could |
+| A nuclear strike's nearest target (`be7d98`, a Silo's `2c9f1c`) | farther off than the blast reaches | any |
+| Who a blast may touch (`adc710`) | on every tile, land and units of enemies and of the launcher alone | empty land of anybody |
+| Who may join a formation (`b80d10`, `54f828`) | no religious unit, Trader or Spy | all three |
+| Who needs Movement for a Corps or an Army (`b819cc`, `b7fbd0`) | the unit that gives the order | both |
+| Who repairs an improvement (`fc0880`) | any unit with a build charge left, on its owner's land, that of a city-state it is Suzerain of, or nobody's; the charge stays | a Builder, not on nobody's land |
+| Who clears Woods, Rainforest and Marsh (`bd6c74`) | any unit with a build charge, on its owner's land: a Legion, a Toa or a Military Engineer too. A harvest and new Woods are for civilians (`bccd04`, `bd3dc4`) | a Builder |
+| Disbanding a levied unit (`b7ec04`) | refused; a wounded one too | allowed |
+| A Scout's experience for a village and a natural wonder (`985aa8`, `bee3bc`) | 5 and 10, times what multiplies its experience, rounded down: 10 and 20 with Survey | 5 and 10 |
+| A village's experience for a computer player's Scout | none | 5 |
+
+The logs agree where they show it. In 330 games, 401 captured Builders and 66 captured
+Settlers had no Movement in the turn they were taken, and 3 Builders had 2. Without
+Survey a Scout that met nobody gained 5 or 10. With the card there are only three
+readings, all of 10 and none of 5.
+
+A seat plays as a person here when it has none of the computer's difficulty bonuses.
+
+🟡 A formation can hold one land unit, one support unit, one civilian and one ship at once,
+so a Warrior leads a Battering Ram and a Settler together. CIVVIS links two.
+
+🟡 The game lets a strike on a civilization at peace go ahead where a surprise war could
+be declared, and asks to declare it first. Here the war has to be declared before.
+
+🟡 The game disbands without paying anything, and so does CIVVIS.
+
 ## Culture and religion rules taken from their own rows (2026-12-24)
 
 Each of these had a row or a text of its own that the engine read differently.

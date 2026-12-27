@@ -407,7 +407,10 @@ fn a_linked_trader_transfers_only_once_its_escort_lets_it_go() {
         unit: escort,
         with: trader,
     };
-    game.apply(0, &link).unwrap();
+    assert!(game.apply(0, &link).is_err(), "nobody escorts a Trader");
+    // A game saved when one could be escorted still holds such a pair.
+    game.units.get_mut(&escort).unwrap().linked_to = Some(trader);
+    game.units.get_mut(&trader).unwrap().linked_to = Some(escort);
     assert!(game.apply(0, &order).is_err());
     assert_eq!(transfers(&game), Vec::new());
     assert_eq!(game.units[&trader].pos, home);
