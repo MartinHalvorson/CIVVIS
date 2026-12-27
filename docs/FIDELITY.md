@@ -1394,7 +1394,7 @@ the table's database says, and what we do:
 | Ibn Khaldun (sci) | 2 Housing and 1 Amenity for good in a city with a Campus; +2% of the five yields other than Food while a city is happy, +4% in ecstasy, in the cities the empire has at that moment (`RunOnce`). The host's own band was 10% before he was used and 12% after (`civvis-20261223T060358Z`, turn 83), and stayed at 10% and 20% in Phanom Rung, founded on turn 88 |
 | Shah Jahan (eng) | buys what a Wonder still needs at 2 Gold a point, as far as the treasury goes |
 | Mimar Sinan (eng) | every Industrial Zone finished later claims the tiles around it |
-| Kenzo Tange (eng) | one city's districts pay their adjacency in Tourism too, Gold and Faith at half |
+| Kenzo Tange (eng) | the districts one city has finished at that moment pay their adjacency in Tourism too, Gold and Faith at half |
 | Georgy Zhukov (gen) | half again the flanking bonus for land units |
 | Leif Erikson, Rajendra Chola (adm) | ships sail Ocean and see one tile farther; ships fight with 3 more |
 | Boudica (gen) | the Barbarians beside her change sides |
@@ -8909,6 +8909,15 @@ district:
 So Naval Infrastructure and Economic Union pay the Dockyard's Gold abroad twice too, which
 they did not in CIVVIS. In our ten logged games of Victoria's neither card was in while a
 Dockyard stood, so that part is the library's word alone.
+
+**Kenzo Tange reaches the districts that are finished as he acts (2026-12-27).** His five
+rows are `RunOnce` over the city's districts. Ancyra got both charges by T183 of
+`civvis-t12-20261214T213210Z` and finished its Holy Site on T184: 5 Faith, 5 Culture and 5
+Production there, and 5 Tourism less than CIVVIS had from then on. In
+`civvis-t9-20261203T220335Z` the two were equal until Kerma, his city, finished a Theater
+Square with 1 Culture on T207; CIVVIS was 1 too high from that turn. Of the 38 shipped
+`RunOnce` rows that reach a collection, only his, Ibn Khaldun's and Dwight Eisenhower's
+leave something behind, and the other two already kept to the cities of their moment.
 
 **Choral Music** pays a flat 2 Culture for a Shrine and 4 for a Temple. The
 engine paid the building's own Faith, which is 6 for the Khmer Prasat. Angkor

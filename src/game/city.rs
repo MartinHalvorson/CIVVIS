@@ -1699,6 +1699,17 @@ fn with_worked_yield_tables<R>(
 }
 
 impl City {
+    /// How many of Kenzo Tange's charges reached the district at `plot`. A save
+    /// from before [`City::tourist_districts`] knows only how many there were.
+    pub(crate) fn tourism_charges_at(&self, plot: Pos) -> i16 {
+        if self.tourist_districts.is_empty() {
+            return self.keepsakes.adjacency_tourism;
+        }
+        (self.tourist_districts.iter())
+            .find(|(at, _)| *at == plot)
+            .map_or(0, |(_, charges)| *charges)
+    }
+
     /// Its Wonders that pay: every one it has but those in `ruined`.
     #[inline]
     pub(crate) fn working_wonders(&self) -> impl Iterator<Item = (&Name, &Pos)> {
