@@ -30,7 +30,9 @@ fn coal_plant_board(seed: u64) -> (Game, u32, u32, u32) {
     // Place a high-adjacency Industrial Zone in c1 surrounded by 2 Aqueducts/Dams
     // or 6 Hills+Mines -> +6 adjacency Production.
     let iz_pos = g.nbrs(g.cities[&c1].pos)[0];
-    g.cities.get_mut(&c1).unwrap().owned_tiles.insert(iz_pos);
+    if !g.cities[&c1].owned_tiles.contains(&iz_pos) {
+        g.cities.get_mut(&c1).unwrap().owned_tiles.push(iz_pos);
+    }
     g.cities
         .get_mut(&c1)
         .unwrap()
@@ -44,7 +46,9 @@ fn coal_plant_board(seed: u64) -> (Game, u32, u32, u32) {
         if npos == g.cities[&c1].pos {
             continue;
         }
-        g.cities.get_mut(&c1).unwrap().owned_tiles.insert(npos);
+        if !g.cities[&c1].owned_tiles.contains(&npos) {
+            g.cities.get_mut(&c1).unwrap().owned_tiles.push(npos);
+        }
         if let Some(tile) = g.map.tiles.get_mut(&npos) {
             tile.owner_city = Some(c1);
             tile.hills = true;
@@ -105,7 +109,9 @@ fn high_adjacency_coal_plant_claims_even_when_grid_is_already_powered() {
     // Power c1 via a standing Hydroelectric Dam or Oil Power Plant in c2 so
     // regional unpowered demand is 0.
     let iz2 = g.nbrs(g.cities[&c2].pos)[0];
-    g.cities.get_mut(&c2).unwrap().owned_tiles.insert(iz2);
+    if !g.cities[&c2].owned_tiles.contains(&iz2) {
+        g.cities.get_mut(&c2).unwrap().owned_tiles.push(iz2);
+    }
     g.cities
         .get_mut(&c2)
         .unwrap()
