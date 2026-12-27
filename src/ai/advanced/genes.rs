@@ -3554,6 +3554,12 @@ pub const GENES: &[Gene] = &[
     // `advanced/diplo_statue_harbor.rs`.
     Gene { tag: "science-seat-builds-the-statue", field: "science_seat_builds_the_statue", kind: Kind::OptIn, enable: AdvancedAi::enable_science_seat_builds_the_statue, disable: AdvancedAi::disable_science_seat_builds_the_statue },
     // ---- append: a-b ------------------------------------------------
+    // `builders-price-upgraded-production-every-lane`: extends Builder
+    // production-foundation weighting to adaptive seats, raises the city
+    // production foundation floor to 22, and prices tech-upgraded improvement
+    // production (Apprenticeship/Industrialization Mines, Steel Lumber Mills).
+    // See `advanced/builders.rs`.
+    Gene { tag: "builders-price-upgraded-production-every-lane", field: "builders_price_upgraded_production_every_lane", kind: Kind::OptIn, enable: AdvancedAi::enable_builders_price_upgraded_production_every_lane, disable: AdvancedAi::disable_builders_price_upgraded_production_every_lane },
     // `adaptive-and-diplomat-monuments`: locally-held three-city Monument
     // claim for adaptive (`civvis`) and Diplomatic seats, plus post-Prophet
     // Holy Site discipline for adaptive seats. See

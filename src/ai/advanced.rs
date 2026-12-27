@@ -4412,6 +4412,11 @@ pub struct AdvancedAi {
     // verified by merging rather than asserted.
 
     // ---- append: a-b ------------------------------------------------
+    /// `builders-price-upgraded-production-every-lane`: extends production
+    /// foundation weighting to adaptive seats, raises the city production
+    /// foundation floor to mid-game levels, and prices tech-upgraded
+    /// improvement production. See `advanced/builders.rs`. Opt-in.
+    builders_price_upgraded_production_every_lane: bool,
     /// Opt-in gene `adaptive-and-diplomat-monuments`: locally-held three-city
     /// Monument claim for adaptive (`civvis`) and Diplomatic seats, plus
     /// post-Prophet Holy Site discipline on adaptive seats. See
@@ -11846,6 +11851,7 @@ impl AdvancedAi {
             // pull requests merging cleanly. A gene needs no line here; they go in
             // a follow-up once those have landed.
             // ---- append: a-b ----------------------------------------
+            builders_price_upgraded_production_every_lane: false,
             adaptive_and_diplomat_monuments: false,
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
