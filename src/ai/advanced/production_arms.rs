@@ -815,6 +815,16 @@ impl AdvancedAi {
             // `encampment-seals-the-pass`: 0.0 with the gene off and
             // for every other family. See `advanced/chokepoints.rs`.
             + self.encampment_seal_bonus(g, pid, family.as_str(), *pos)
+            // `districts-price-regional-reach-and-synergy`: 0.0 with the gene
+            // off. See `advanced/districts_price_regional_reach_and_synergy.rs`.
+            + self.district_regional_reach_and_synergy_bonus(
+                g,
+                pid,
+                cid,
+                *district,
+                family.as_str(),
+                *pos,
+            )
     }
 
     /// The `Item::Wonder` arm: what `wonder` is worth to this city.
