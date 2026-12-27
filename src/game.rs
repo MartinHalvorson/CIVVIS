@@ -11919,8 +11919,11 @@ pub(crate) struct LeaderUnit {
     pub(crate) civ: &'static str,
     pub(crate) unit: &'static str,
     pub(crate) replaces: &'static str,
-    /// The leaders with the unit's `TRAIT_LEADER_UNIT_*` in the shipped data.
-    leaders: &'static [&'static str],
+    /// The leader with the unit's `TRAIT_LEADER_UNIT_*` in the shipped data.
+    leader: &'static str,
+    /// Whether that is the leader `data/civs.json` gives the civilization, who
+    /// plays it in every game of ours.
+    ours: bool,
 }
 
 /// ⚠ The other leaders train the ORDINARY unit. While our rules gave Harald
@@ -11928,36 +11931,44 @@ pub(crate) struct LeaderUnit {
 /// and Victoria (Age of Steam) the Redcoat and Lincoln the Rough Rider, those seats
 /// could train neither unit: 46 live games offered the unique one 0 times and the
 /// ordinary one on 17,726 city turns, and it was never once built.
+///
+/// The other Teddy Roosevelt has no Rough Riders either: the persona's file takes
+/// them from him. His cities were offered the Cuirassier on 1,174 city-turns.
 pub(crate) const LEADER_UNITS: [LeaderUnit; 5] = [
     LeaderUnit {
         civ: "America",
         unit: "rough_rider",
         replaces: "cuirassier",
-        leaders: &["LEADER_T_ROOSEVELT", "LEADER_T_ROOSEVELT_ROUGHRIDER"],
+        leader: "LEADER_T_ROOSEVELT_ROUGHRIDER",
+        ours: false,
     },
     LeaderUnit {
         civ: "Byzantium",
         unit: "tagma",
         replaces: "knight",
-        leaders: &["LEADER_BASIL"],
+        leader: "LEADER_BASIL",
+        ours: true,
     },
     LeaderUnit {
         civ: "England",
         unit: "redcoat",
         replaces: "line_infantry",
-        leaders: &["LEADER_VICTORIA"],
+        leader: "LEADER_VICTORIA",
+        ours: true,
     },
     LeaderUnit {
         civ: "Norway",
         unit: "viking_longship",
         replaces: "galley",
-        leaders: &["LEADER_HARDRADA"],
+        leader: "LEADER_HARDRADA",
+        ours: true,
     },
     LeaderUnit {
         civ: "Ottomans",
         unit: "janissary",
         replaces: "musketman",
-        leaders: &["LEADER_SULEIMAN"],
+        leader: "LEADER_SULEIMAN",
+        ours: true,
     },
 ];
 
@@ -14097,13 +14108,11 @@ impl Game {
     /// The unique unit this seat's civilization has but its leader does not, after
     /// the unit it would replace: `(knight, tagma)` for Theodora.
     ///
-    /// `None` for every seat whose host leader is unknown, as in a simulated game,
-    /// except the Byzantine ones [`Self::byzantium_uses_basil_kit`] speaks for.
+    /// A simulated game names no leader and plays the one of `data/civs.json`, so
+    /// Lincoln's America trains Cuirassiers there. On a live board a rival whose
+    /// leader is not known yet may have the unit.
     pub(crate) fn withheld_leader_unit(&self, pid: usize) -> Option<(Name, Name)> {
         let player = self.players.get(pid)?;
-        if self.observed_leader_types.is_empty() && player.civ != "Byzantium" {
-            return None;
-        }
         let row = LEADER_UNITS.iter().find(|row| player.civ == row.civ)?;
         if !self.uses_civ6_content(pid) {
             return None;
@@ -14111,9 +14120,10 @@ impl Game {
         let fields_it = if row.civ == "Byzantium" {
             self.byzantium_uses_basil_kit(pid)
         } else {
-            self.observed_leader_types
-                .get(&pid)
-                .is_none_or(|leader| row.leaders.contains(&leader.as_str()))
+            match self.observed_leader_types.get(&pid) {
+                Some(leader) => leader == row.leader,
+                None => row.ours || !self.observed_leader_types.is_empty(),
+            }
         };
         (!fields_it).then(|| (Name::new(row.replaces), Name::new(row.unit)))
     }

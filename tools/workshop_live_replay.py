@@ -23,11 +23,21 @@ ANCHOR = "request.input = nil;"
 PREFIX = "CIVVISLAB replay "
 # A caught Lua exception can cost one action while the rest of a turn succeeds.
 # Observe the event as it is emitted, including after the very last decision.
-# The exception message can contain private board state. Record only the seat.
+# Never log the message or its path. Only two filenames and a decimal
+# line can join the seat number. The line refers to the instrumented copy.
 EMIT = "function port.emit(kind, payload, line, queued)"
 ERROR_TRACE = r"""
     if kind == "agent_error" then
-        Automation.Log("CIVVISLAB replay error "..seat.."\n");
+        local location = "";
+        local message = type(payload) == "table" and payload.message;
+        if type(message) == "string" then
+            local path, row = message:gsub("^%a:", ""):match("^([^:\r\n]+%.lua):([1-9]%d*):");
+            local name = path and path:match("([^/\\]+)$");
+            if (name == "CivvisSoloBody.lua" or name == "CivvisSoloMark.lua") and #row <= 6 then
+                location = " "..name..":"..row;
+            end
+        end
+        Automation.Log("CIVVISLAB replay error "..seat..location.."\n");
     end
 """
 TRACE = r'''
@@ -90,7 +100,13 @@ def capture(log: Path, seats: list[int]) -> dict:
                 continue
             tag, _, data = line[len(PREFIX):].partition(" ")
             if tag == "error":
-                raise ValueError(f"caught controller error for seat {int(data)}")
+                fault = re.fullmatch(
+                    r"([0-9]{1,3})(?: (CivvisSolo(?:Body|Mark)\.lua:[1-9][0-9]{0,5}))?", data.rstrip("\n"))
+                if not fault:
+                    raise ValueError("malformed controller error")
+                seat, source = fault.groups()
+                location = f" in instrumented {source}" if source else ""
+                raise ValueError(f"caught controller error for seat {seat}{location}")
             if tag == "start":
                 finish()
                 current, n, m = map(int, data.split())

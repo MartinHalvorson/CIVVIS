@@ -792,8 +792,9 @@ pub fn entries(rules: &Rules) -> Vec<Entry> {
             .units
             .iter()
             .filter(|(name, unit)| {
-                unit.unique_to.as_deref() == Some(id.as_str())
-                    || spec.unique_unit.as_deref() == Some(name.as_str())
+                (unit.unique_to.as_deref() == Some(id.as_str())
+                    || spec.unique_unit.as_deref() == Some(name.as_str()))
+                    && units::trained_here(name)
             })
             .map(|(name, _)| name)
         {

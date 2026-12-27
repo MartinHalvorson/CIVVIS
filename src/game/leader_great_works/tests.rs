@@ -251,3 +251,64 @@ fn ambiorix_is_paid_culture_for_the_fighters_he_trains() {
     assert_eq!(culture("Gaul", "builder"), 0.0);
     assert_eq!(culture("Rome", "warrior"), 0.0);
 }
+
+/// 686 logged city-turns of Sundiata Keita, in founded and taken cities, all paid this.
+#[test]
+fn sundiata_keita_is_paid_for_writings_and_mansa_musa_is_not() {
+    for (civ, leader, more) in [
+        (
+            "Mali",
+            "LEADER_SUNDIATA_KEITA",
+            [0.0, 2.0, 4.0, 0.0, 0.0, 0.0],
+        ),
+        ("Mali", "LEADER_MANSA_MUSA", [0.0; 6]),
+        ("Rome", "LEADER_TRAJAN", [0.0; 6]),
+    ] {
+        let (mut game, city) = capital(civ);
+        Arc::make_mut(&mut game.observed_leader_types).insert(0, leader.to_string());
+        let amphitheater = crate::name!("amphitheater");
+        install_test_district(&mut game, city, "theater_square");
+        let buildings = &mut game.cities.get_mut(&city).unwrap().buildings;
+        buildings.push(amphitheater);
+        for works in 1..=2 {
+            game.grant_great_work(0, "writing", 0, "homer");
+            game.board_written();
+            let count = std::iter::once(("writing".to_string(), works)).collect();
+            let pays = game.leader_great_work_yields(0, city, &count);
+            close(pays, more.map(|one| one * works as f64));
+        }
+        let with = game.city_yields(city);
+        Arc::make_mut(&mut game.observed_leader_types).remove(&0);
+        game.board_written();
+        let without = game.city_yields(city);
+        assert_eq!(with.gold - without.gold, 2.0 * more[2], "{leader}");
+        let production = with.production - without.production;
+        assert!((production - 2.0 * more[1]).abs() < 1e-6, "{leader}");
+    }
+}
+
+#[test]
+fn sundiata_keita_pays_a_fifth_less_gold_for_a_great_person() {
+    let (mut game, _) = capital("Mali");
+    // The full prices of 30, 60, 120 and 17 missing points, and what the game asked.
+    for (full, asked) in [
+        (650.0, 521.0),
+        (1_100.0, 881.0),
+        (2_000.0, 1_602.0),
+        (455.0, 365.0),
+    ] {
+        assert_eq!(game.leader_patronage_gold(0, full), full);
+        let mut keita = game.clone();
+        Arc::make_mut(&mut keita.observed_leader_types).insert(0, "LEADER_SUNDIATA_KEITA".into());
+        assert_eq!(keita.leader_patronage_gold(0, full), asked);
+    }
+    let price = |game: &Game, with: &str| {
+        (game.great_person_patronage_price(0, "scientist", with)).unwrap()
+    };
+    let (gold, faith) = (price(&game, "gold"), price(&game, "faith"));
+    Arc::make_mut(&mut game.observed_leader_types).insert(0, "LEADER_SUNDIATA_KEITA".into());
+    game.board_written();
+    assert_eq!(price(&game, "gold"), game.leader_patronage_gold(0, gold));
+    assert!(price(&game, "gold") < gold);
+    assert_eq!(price(&game, "faith"), faith, "Faith costs what it did");
+}
