@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import sys
 import tempfile
 import unittest
+from xml.etree import ElementTree as ET
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -83,7 +84,37 @@ class TrialTests(unittest.TestCase):
             w.matched(self.root, self.root / "stage", "MAPSIZE_DUEL", "site", w.RULESETS[0], 5)
         play.assert_not_called()
 
+    def write_controller_manifest(self):
+        info = self.root / "CivvisControl.modinfo"
+        info.write_bytes((w.install.MOD_SOURCE / info.name).read_bytes())
+        return info
+
+    def test_unattended_leader_screen_loads_after_quick_deals(self):
+        info = self.write_controller_manifest()
+        (self.root / "Agent.lua").write_bytes((w.install.MOD_SOURCE / "CivvisControlAgent.lua").read_bytes())
+        rival = self.root / "CivvisRivals.modinfo"
+        rival.write_bytes(b"Workshop content")
+        w.gate_human(self.root, 3)
+        action = ET.parse(info).find(".//ReplaceUIScript[@id='CivvisControlAutoCloseDiplomacyActionView']/Properties")
+        self.assertEqual(action.findtext("LuaContext"), "DiplomacyActionView")
+        self.assertEqual(action.findtext("LuaReplace"), "CivvisControlAutoClose.lua")
+        self.assertEqual([int(n.text) for n in action.findall("LoadOrder")], [w.install.HOTSEAT_LOAD_ORDER])
+        self.assertGreater(w.install.HOTSEAT_LOAD_ORDER, 99999)
+        self.assertEqual(rival.read_bytes(), b"Workshop content")
+
+    def test_missing_leader_screen_leaves_the_controller_unchanged(self):
+        info = self.root / "CivvisControl.modinfo"
+        info.write_text("<Mod/>", encoding="utf-8")
+        original = (w.install.MOD_SOURCE / "CivvisControlAgent.lua").read_bytes()
+        agent = self.root / "Agent.lua"
+        agent.write_bytes(original)
+        with self.assertRaisesRegex(SystemExit, "leader-screen"):
+            w.gate_human(self.root, 3)
+        self.assertEqual(agent.read_bytes(), original)
+        self.assertEqual(info.read_bytes(), b"<Mod/>")
+
     def test_simulated_player_never_follows_a_borrowed_seat(self):
+        self.write_controller_manifest()
         source = Path(__file__).resolve().parent / "civ6_control/mod/CivvisControlAgent.lua"
         target = self.root / "Agent.lua"
         target.write_bytes(source.read_bytes())
@@ -100,6 +131,7 @@ class TrialTests(unittest.TestCase):
         self.assertEqual(target.read_bytes(), source.read_bytes())
 
     def test_compact_controller_is_gated_and_mixed_copies_are_ambiguous(self):
+        self.write_controller_manifest()
         agent = self.root / "Agent.lua"
         original = self.root / "Original.lua"
         rendered = w.install.prelude({"RunTag": "trial"}) + w.install.agent_body()
