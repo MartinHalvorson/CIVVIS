@@ -21277,9 +21277,20 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 						pcall(function() DiplomacyManager.CloseSession(openSession); end);
 					end
 				end
-				emit("war_deferred", { turn = turn, target = subject, ours = ours,
-					statement = statement });
-				return false, "session_open";
+				-- Between computer players the active Solo adapter sends an
+				-- EXECUTE_SCRIPT to CivvisSoloWar. It neither requests a second
+				-- session nor announces the war to a person. The open session
+				-- stopped the formal war on the Cree at t90, despite permission
+				-- (single-20261225T040308Z). Leave that session alone. Our own
+				-- pending deal must still yield before the declaration.
+				local person = cfg.SoloSeat == true and pid == CivvisSolo.seat
+					and CivvisSolo.open() and CivvisSolo.person();
+				local computerWar = type(person) == "number" and person >= 0 and subject ~= person;
+				if ours or not computerWar then
+					emit("war_deferred", { turn = turn, target = subject, ours = ours,
+						statement = statement });
+					return false, "session_open";
+				end
 			end
 		end
 		local params = {};
