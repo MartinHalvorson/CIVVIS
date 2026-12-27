@@ -1789,23 +1789,40 @@ impl Game {
         }
     }
 
-    /// The strength a city strikes with: the one it prints, less its wounds
-    /// (`docs/FIDELITY.md`, "The strength a city strikes with").
+    /// The strength a city strikes with (`docs/FIDELITY.md`, "The strength a city
+    /// strikes with").
     pub fn city_ranged_strength(&self, cid: u32) -> f64 {
-        let hp = self.cities[&cid].hp;
-        (self.city_printed_ranged_strength(cid) - district_wounds(hp, 200)).max(0.0)
+        let city = &self.cities[&cid];
+        self.strike_from_behind_walls(cid, city.wall_hp, self.city_max_wall_hp(city))
     }
 
-    /// The ranged strength a city or its Encampment starts from, wounds aside.
-    /// Prefer the host's own figure, which leaves out Bastions. Otherwise use
-    /// the owner history/model, with the base-three fallback when no ranged
-    /// unit is known.
+    /// The strike of a city or its Encampment behind walls with `wall_hp` left of `max`:
+    /// up to ten less as the walls go, whatever its own health.
+    pub(in crate::game) fn strike_from_behind_walls(
+        &self,
+        cid: u32,
+        wall_hp: i32,
+        max: i32,
+    ) -> f64 {
+        let breached = if max > 0 {
+            district_wounds(wall_hp, max)
+        } else {
+            0.0
+        };
+        // Bastions is in the printed figure, and the game adds it once more to the blow.
+        let cards = self.policy_effect(self.cities[&cid].owner, crate::name!("city_ranged"));
+        (self.city_printed_ranged_strength(cid) + cards - breached).max(0.0)
+    }
+
+    /// The ranged strength the game prints for a city, Bastions in it. Prefer the
+    /// host's own figure. Otherwise use the owner history/model, with the base-three
+    /// fallback when no ranged unit is known.
     pub(crate) fn city_printed_ranged_strength(&self, cid: u32) -> f64 {
+        if let Some(strength) = self.observed_city_ranged_strength.get(&cid) {
+            return *strength;
+        }
         let owner = self.cities[&cid].owner;
         let cards = self.policy_effect(owner, crate::name!("city_ranged"));
-        if let Some(strength) = self.observed_city_ranged_strength.get(&cid) {
-            return *strength + cards;
-        }
         let current = self
             .units
             .values()
