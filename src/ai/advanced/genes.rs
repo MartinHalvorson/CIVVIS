@@ -3554,6 +3554,15 @@ pub const GENES: &[Gene] = &[
     // `advanced/diplo_statue_harbor.rs`.
     Gene { tag: "science-seat-builds-the-statue", field: "science_seat_builds_the_statue", kind: Kind::OptIn, enable: AdvancedAi::enable_science_seat_builds_the_statue, disable: AdvancedAi::disable_science_seat_builds_the_statue },
     // ---- append: a-b ------------------------------------------------
+    // `bastion-victor-defends-threatened-front`: appoint and reassign Victor to threatened border cities across all lanes and prioritize Garrison Commander and Embrasure.
+    // See `advanced/bastion_victor_defends_threatened_front.rs`.
+    Gene {
+        tag: "bastion-victor-defends-threatened-front",
+        field: "bastion_victor_defends_threatened_front",
+        kind: Kind::OptIn,
+        enable: AdvancedAi::enable_bastion_victor_defends_threatened_front,
+        disable: AdvancedAi::disable_bastion_victor_defends_threatened_front,
+    },
     // `adaptive-and-diplomat-monuments`: locally-held three-city Monument
     // claim for adaptive (`civvis`) and Diplomatic seats, plus post-Prophet
     // Holy Site discipline for adaptive seats. See
