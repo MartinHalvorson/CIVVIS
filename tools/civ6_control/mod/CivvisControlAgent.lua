@@ -6452,6 +6452,85 @@ local function chooseGovernor(player, pid)
 	return "governor:" .. tostring(appointed or "-") .. "/" .. tostring(posted or "-");
 end
 
+-- ★ SECRET SOCIETIES: A GOVERNOR WITHOUT A CITY, WHICH THE ENGINE DOES NOT KNOW.
+--
+-- In that mode a seat meets a society by the way (a first Envoy, a village, a
+-- natural wonder, an Outpost cleared), joins it with a Governor Title and pays
+-- one more for each later phase (Ethiopia_SecretSocieties_MODE.xml:77-80 and
+-- 124-197). The engine posts every Governor to a city, so its rivals stayed out
+-- of all four. The 15 that Civ VI itself played in three lab games had each
+-- joined one by turn 29, and led it on at t53-79 and t93-110.
+--
+-- So the agent joins with the first free title, before the board goes out: the
+-- society its lane has most use for among those the seat has met. It pays only
+-- for phases that work by themselves. Nobody gives the orders yet that Vampires,
+-- Cultists, Ley Lines and the two projects need. The Hermetic Order's first
+-- phase only shows the Ley Lines, so that one waits for the era of its second.
+CivvisK.SOCIETY_PHASES = {
+	OWLS_OF_MINERVA = { [2] = "TECH_BANKING", [3] = true },
+	VOIDSINGERS = { [2] = true },
+	HERMETIC_ORDER = { [2] = "TECH_EDUCATION" },
+};
+CivvisK.society = { turn = -1 };
+function CivvisK.leadSociety(player, pid, turn)
+	if cfg.Play == false or not (GameInfo.Governors and GameInfo.GovernorPromotions) then return nil; end
+	local governors = try(function() return player.GetGovernors and player:GetGovernors(); end);
+	if governors == nil then return nil; end
+	local spent = try(function() return governors:GetGovernorPointsSpent(); end);
+	local titles = try(function() return governors:GetGovernorPoints(); end);
+	if type(spent) ~= "number" or type(titles) ~= "number" or titles <= spent then return nil; end
+	local era = CivvisK.readEra(function() return Game.GetEras():GetCurrentEra(); end, 0) or 0;
+
+	-- `phase` 1 joins. The panel sends the rows' Index, and the core crashes on a Hash.
+	local function pay(name, phase, governor, promotion)
+		local params = {};
+		params[PlayerOperations.PARAM_GOVERNOR_TYPE] = governor.Index;
+		if promotion ~= nil then
+			params[PlayerOperations.PARAM_GOVERNOR_PROMOTION_TYPE] = promotion.Index;
+		end
+		local operation = promotion ~= nil and PlayerOperations.PROMOTE_GOVERNOR
+			or PlayerOperations.APPOINT_GOVERNOR;
+		if not CivvisK.attempt(function() UI.RequestPlayerOperation(pid, operation, params); end) then
+			return nil;
+		end
+		CivvisK.society = { turn = turn, spent = spent };
+		emit("secret_society", { turn = turn, society = name, phase = phase, titles_left = titles - spent - 1 });
+		return name;
+	end
+
+	local order = { "OWLS_OF_MINERVA", "VOIDSINGERS", "HERMETIC_ORDER" };
+	if cfg.VictoryLane == "culture" or cfg.VictoryLane == "religious" then
+		order[1], order[2] = order[2], order[1];
+	end
+	local met = nil;
+	for _, name in ipairs(order) do
+		local governor = GameInfo.Governors["GOVERNOR_" .. name];
+		if governor ~= nil and try(function() return governors:HasGovernor(governor.Hash); end, false) then
+			for phase = 2, 3 do
+				local worth = CivvisK.SOCIETY_PHASES[name][phase];
+				local promotion = worth ~= nil
+					and GameInfo.GovernorPromotions["GOVERNOR_PROMOTION_" .. name .. "_" .. phase] or nil;
+				-- A phase pays for itself once its building can be built. From the
+				-- Industrial Era on the next phase asks for it as well.
+				if promotion ~= nil and (worth == true or era >= 4 or try(function()
+						return player:GetTechs():HasTech(GameInfo.Technologies[worth].Index);
+					end, false)) and try(function()
+						return governors:CanEarnPromotion(governor.Hash, promotion.Hash);
+					end, false) then
+					return pay(name, phase, governor, promotion);
+				end
+			end
+			return nil;
+		end
+		if met == nil and governor ~= nil and (name ~= "HERMETIC_ORDER" or era >= 2)
+				and try(function() return governors:CanEverAppointGovernor(governor.Hash); end, false) then
+			met = { name = name, governor = governor };
+		end
+	end
+	if met == nil or not try(function() return governors:CanAppoint(); end, false) then return nil; end
+	return pay(met.name, 1, met.governor);
+end
+
 local function chooseCivic(player, pid)
 	local culture = try(function() return player:GetCulture(); end);
 	if culture == nil then return nil; end
@@ -12456,6 +12535,12 @@ local function exportState(player, pid, turn, frame, eventKind)
 	if governors ~= nil then
 		governor_points = try(function() return governors:GetGovernorPoints(); end);
 		governor_points_spent = try(function() return governors:GetGovernorPointsSpent(); end);
+		-- The title this turn's opening gave to a society (`CivvisK.leadSociety`) still
+		-- reads unspent in the same breath, and the engine would plan with it again.
+		if CivvisK.society.turn == turn and governor_points_spent ~= nil
+				and CivvisK.society.spent == governor_points_spent then
+			governor_points_spent = governor_points_spent + 1;
+		end
 		-- `GetGovernorList` returns two values. The generic `try` helper deliberately
 		-- retains only one, so preserve the shipped API's full return tuple here.
 		local okList, hasGovernors, appointed = pcall(function()
@@ -35247,6 +35332,7 @@ local function beginTurn(player, pid, turn)
 	if cfg.EnvoyEnabled then
 		CivvisK.guard(function() chooseEnvoy(player, pid, turn); end);
 	end
+	CivvisK.guard(function() CivvisK.leadSociety(player, pid, turn); end);
 	-- Refreshed here rather than in the fallback so that the export, CIVVIS and the
 	-- built-ins all describe the same war picture.
 	warTarget = findWarTarget(player, pid);

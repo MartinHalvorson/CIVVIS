@@ -1522,6 +1522,78 @@ fn firaxis_governors_replace_inferred_titles_roster_and_promotions() {
     )));
 }
 
+/// A Secret Society stands among the Governors, without a city. The board takes from
+/// it which building the seat's cities put in the place of an ordinary one.
+#[test]
+fn a_secret_society_opens_its_building_and_is_no_governor() {
+    use crate::game::Item;
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 60,
+        width: 8,
+        height: 8,
+        chunk: 1,
+        plots: vec![host_grass(3, 3)],
+    }]);
+    let board = |society: &str, phases: u32, buildings: &[&str]| {
+        let state = StateSnapshot {
+            turn: 60,
+            governor_points: Some(3),
+            governor_points_spent: Some(i64::from(phases)),
+            governors: Some(vec![StateGovernor {
+                kind: format!("GOVERNOR_{society}"),
+                promotions: (1..=phases)
+                    .map(|phase| format!("GOVERNOR_PROMOTION_{society}_{phase}"))
+                    .collect(),
+                ..StateGovernor::default()
+            }]),
+            cities: vec![StateCity {
+                id: 65_536,
+                name: "Capital".into(),
+                x: 3,
+                y: 3,
+                pop: 6,
+                capital: true,
+                buildings: buildings.iter().map(|name| name.to_string()).collect(),
+                ..StateCity::default()
+            }],
+            ..StateSnapshot::default()
+        };
+        rebuild_from_state(&snapshot, &state, 4, 1, 250, 0)
+    };
+    let builds = |rebuilt: &Reconstruction, name: &str| {
+        let cid = *rebuilt.game.cities.keys().next().expect("the capital");
+        let building = Name::new(name);
+        rebuilt
+            .game
+            .can_produce(0, cid, &Item::Building { building })
+    };
+
+    let voidsingers = board("VOIDSINGERS", 1, &[]);
+    let player = &voidsingers.game.players[0];
+    assert_eq!(player.secret_society.as_deref(), Some("voidsingers"));
+    assert!(player.governor_roster.is_empty());
+    assert!(voidsingers
+        .unmapped
+        .iter()
+        .all(|issue| !issue.contains("VOIDSINGERS")));
+    assert_eq!(voidsingers.game.governor_titles_available(0), 2);
+    assert!(builds(&voidsingers, "old_god_obelisk"));
+    assert!(!builds(&voidsingers, "monument"));
+    let built = board("VOIDSINGERS", 2, &["BUILDING_OLD_GOD_OBELISK"]);
+    let city = built.game.cities.values().next().expect("the capital");
+    assert!(city.buildings.contains(&Name::new("old_god_obelisk")));
+    assert!(!builds(&built, "old_god_obelisk"));
+
+    // The Owls' Vault comes with their second phase, and Banks are built until then.
+    for (phases, society) in [(1, None), (2, Some("owls_of_minerva"))] {
+        let owls = board("OWLS_OF_MINERVA", phases, &[]);
+        let player = &owls.game.players[0];
+        assert_eq!(player.secret_society.as_deref(), society);
+        assert!(builds(&owls, "monument"));
+        assert!(!builds(&owls, "old_god_obelisk"));
+    }
+}
+
 /// ★★★★★ The number that decides whether the empire notices it is going
 /// broke. `--fresh-board` rebuilds the mirror every turn, so the derived
 /// rate has no predecessor and reads 0 forever; live run
