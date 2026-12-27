@@ -7,7 +7,9 @@ use std::collections::BTreeSet;
 
 fn besieged_city_board() -> (Game, u32, Pos) {
     let mut g = Game::new_full(2, 24, 16, 94_123, 250, 0, false);
-    g.units.clear();
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
     g.barb_camps.clear();
     g.at_war.clear();
     for tile in g.map.tiles.values_mut() {
