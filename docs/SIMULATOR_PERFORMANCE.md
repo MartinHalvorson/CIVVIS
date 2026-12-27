@@ -6381,3 +6381,31 @@ the same twelve games read -6.4% and -6.7%.
 
 `tools/compare_games.py` played 100 random games on both, one in ten of them
 against this field: 1,040,854 lines, 0 differ.
+
+## 2026-12-26 — a build for playing test games, without the gate's debug assertions
+
+Test games on one's own machine are played with `--profile ci`, because
+`--release` takes three to four times as long to build and wins that back only
+past about 2,000 games. `ci` is also the build the gate tests, so it keeps the
+debug assertions on. What they cost a game had not been measured: the 2026-12-22
+section on how the tournament binary is built tried a profile, `panic=abort` and
+the machine's own instructions, not this.
+
+`--profile games` is `ci` with `debug-assertions = false` and nothing else.
+Both built at `d533802daf`, `tools/speed_ab.py --workload deity`:
+
+| games | instructions | game by game | time a turn | same games |
+| --- | ---: | ---: | ---: | --- |
+| 6 whole Deity games, seeds from 951000400 | -8.7% | -9.4% to -8.2% | -6.9% (±5.5) | yes |
+| 6 whole Deity games, seeds from 951000406 | -8.9% | -9.1% to -8.3% | -12.7% (±7.6) | yes |
+
+`tools/compare_games.py` played 100 random games on both: 983,391 lines, 0 differ.
+
+It costs nothing to build. The two were built at the same time, three jobs each,
+so that other load fell on both: 324 s against 335 s for `ci` from nothing, and
+141 s against 140 s after an edit to one file.
+
+`ci` stays the build for the first games of a new rule, for the proof that a
+change plays the same games, and for a replay of one that went wrong: there a
+broken assertion should stop the game. Hosted games are built with `--release`
+and never had them.
