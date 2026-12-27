@@ -668,3 +668,113 @@ fn standing_archers_unlock_machinery_after_apprenticeship_when_threatened() {
         "peaceful seat whose neighbors are Friendly should not divert off its victory tech"
     );
 }
+
+#[test]
+fn standing_archers_machinery_preempts_long_air_surge_chain_and_keeps_frozen_parity() {
+    // Reproduces live Series 3 Game 4 p3 SiegeTheDay (t137): Domination seat
+    // with Industrial/Modern techs (Steam Power, Flight, Engineering), no Iron
+    // Working or Machinery, standing Archers, city strike 25, and a stronger
+    // unfriendly neighbor while air-surge-2 chases Advanced Flight via Radio.
+    let (mut g, _, plan, _) = fixture();
+    g.players[0].techs.extend(
+        [
+            "pottery",
+            "animal_husbandry",
+            "mining",
+            "sailing",
+            "astrology",
+            "irrigation",
+            "masonry",
+            "archery",
+            "writing",
+            "bronze_working",
+            "wheel",
+            "engineering",
+            "currency",
+            "horseback_riding",
+            "mathematics",
+            "construction",
+            "shipbuilding",
+            "apprenticeship",
+            "buttress",
+            "military_tactics",
+            "education",
+            "cartography",
+            "stirrups",
+            "banking",
+            "mass_production",
+            "square_rigging",
+            "astronomy",
+            "industrialization",
+            "scientific_theory",
+            "steam_power",
+            "flight",
+        ]
+        .into_iter()
+        .map(Name::new),
+    );
+    g.players[0].techs.remove(&crate::name!("iron_working"));
+    g.players[0].techs.remove(&crate::name!("machinery"));
+    g.players[0].research = None;
+    g.found_city_for(0, (8, 4), None);
+    g.found_city_for(0, (4, 8), None);
+    for cid in g.player_city_ids(0) {
+        let pos = g.cities[&cid].pos;
+        let campus_pos = (pos.0 + 1, pos.1);
+        g.map.tiles.get_mut(&campus_pos).unwrap().district = Some(crate::name!("campus"));
+        let city = g.cities.get_mut(&cid).unwrap();
+        city.pop = 8;
+        city.districts.insert(crate::name!("campus"), campus_pos);
+        city.buildings.push(crate::name!("library"));
+        city.buildings.push(crate::name!("university"));
+    }
+    let cap = g.player_city_ids(0)[0];
+    std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+        cap,
+        crate::rules::Yields {
+            science: 60.0,
+            ..Default::default()
+        },
+    );
+    // fixture() already spawned 2 Archers at (4, 4) and (4, 5); add 2 more.
+    for dy in 6..8 {
+        g.spawn_test_unit("archer", 0, (4, dy));
+    }
+    g.players[0].met.insert(1);
+    g.players[1].met.insert(0);
+    g.at_war.clear();
+    for dy in 0..6 {
+        g.spawn_test_unit("knight", 1, (14, 4 + dy));
+    }
+    g.board_written();
+
+    let mut dom = AdvancedAi::targeting(VictoryTarget::Domination);
+    dom.enable_air_surge_2();
+    assert_eq!(
+        dom.air_surge_research_goal(&g, 0),
+        Some("advanced_flight"),
+        "fixture: air-surge-2 is actively chasing Advanced Flight"
+    );
+    assert_eq!(
+        dom.standing_archers_machinery_goal(&g, 0),
+        Some("machinery"),
+        "fixture: standing Archers qualify for Machinery"
+    );
+
+    let mut live_g = g.clone();
+    dom.advanced_research(&mut live_g, 0, &plan);
+    assert_eq!(
+        live_g.players[0].research.as_deref(),
+        Some("iron_working"),
+        "quick Iron Working -> Machinery detour should win ahead of multi-tech Advanced Flight"
+    );
+
+    let mut frozen = dom;
+    frozen.set_rival_rules_frozen();
+    frozen.advanced_research(&mut g, 0, &plan);
+    assert_ne!(
+        g.players[0].research.as_deref(),
+        Some("iron_working"),
+        "frozen rival chair preserves pre-fix behavior"
+    );
+}
