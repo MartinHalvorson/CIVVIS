@@ -1,4 +1,4 @@
-//! Hold a Trader's route and origin change when it has no movement left.
+//! Hold a Trader's route and origin change until the host lets it act.
 //!
 //! Civilization VI starts a trade route only for a Trader with movement to
 //! spend. A Trader bought with Gold arrives with none, and one that changed its
@@ -35,8 +35,10 @@
 use super::Order;
 use civvis::mirror::StateSnapshot;
 
-/// Remove departures and transfers for Traders the host reports with no
-/// movement left this turn. Returns how many were held.
+/// On turn 180 after a reload, two Traders showed two moves but could
+/// start neither operation. The same city pairs worked on turn 181.
+/// Hold only this board's departures and transfers. Keep both Traders
+/// in the plan and leave the route refusal history alone.
 pub(super) fn hold_routes(orders: &mut Vec<Order>, state: &StateSnapshot) -> usize {
     if !state.seat.moves_at_turn_start {
         return 0;
@@ -54,10 +56,11 @@ pub(super) fn hold_routes(orders: &mut Vec<Order>, state: &StateSnapshot) -> usi
         let Some(subject) = order.subject else {
             return true;
         };
-        !state
-            .units
-            .iter()
-            .any(|unit| unit.id == subject && unit.kind == "UNIT_TRADER" && unit.moves == 0.0)
+        !state.units.iter().any(|unit| {
+            unit.id == subject
+                && unit.kind == "UNIT_TRADER"
+                && (unit.moves == 0.0 || unit.trader_held)
+        })
     });
     before - orders.len()
 }
