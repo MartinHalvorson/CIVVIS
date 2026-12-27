@@ -233,7 +233,9 @@ mod tests {
 
     fn valletta_and_moksha_fixture() -> (Game, u32) {
         let mut g = Game::new_full(2, 32, 22, 96_301, 250, 1, false);
-        g.units.clear();
+        for id in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(id);
+        }
         g.turn = 90;
         for tile in g.map.tiles.values_mut() {
             tile.terrain = crate::name!("grassland");
@@ -246,12 +248,17 @@ mod tests {
         let cap = g.found_city_for(0, center, None);
         g.found_city_for(1, crate::hex::offset_to_axial(24, 10), None);
         g.cities.get_mut(&cap).unwrap().pop = 5;
+        g.cities
+            .get_mut(&cap)
+            .unwrap()
+            .buildings
+            .retain(|b| *b == "palace");
 
         // Configure the spawned minor city-state as Valletta with seat 0 as Suzerain.
         let valletta_id = g
             .players
             .iter()
-            .find(|p| p.is_minor && !p.is_barbarian)
+            .find(|p| p.is_city_state())
             .expect("spawned city-state")
             .id;
         g.players[valletta_id].civ = "Valletta".to_string();
@@ -261,14 +268,14 @@ mod tests {
         }
         g.players[0].met.insert(valletta_id);
         g.players[valletta_id].met.insert(0);
-        g.players[0].envoys.push((valletta_id, 6));
+        g.players[0].envoys = vec![(valletta_id, 6)];
 
         g.players[0].techs.insert(crate::name!("pottery"));
         g.players[0].techs.insert(crate::name!("masonry"));
         g.players[0].techs.insert(crate::name!("writing"));
         g.players[0].gold = 0.0;
         g.players[0].gold_per_turn = 10.0;
-        g.players[0].faith = 600.0;
+        g.players[0].faith = 1_200.0;
         g.board_written();
         (g, cap)
     }
@@ -295,15 +302,19 @@ mod tests {
         assert!(!off.faith_buy_unlocked_buildings_and_districts(&mut g_off, 0, &plan_off));
         assert_eq!(g_off.cities[&cap].buildings.len(), before_buildings);
 
-        let mut on = AdvancedAi::new();
+        let mut on = AdvancedAi::targeting(VictoryTarget::Science);
         on.enable_faith_buys_unlocked_buildings_and_districts();
         let plan_on = on.assess(&g_on, 0);
+        let legal_faith = g_on.legal_faith_building_purchases(0);
+        let reserve = on.faith_infrastructure_reserve(&g_on, 0, plan_on.strategy);
         assert!(
             on.faith_buy_unlocked_buildings_and_districts(&mut g_on, 0, &plan_on),
-            "on: Valletta Suzerain spends surplus Faith on unlocked City Center buildings"
+            "on: Valletta Suzerain spends surplus Faith on unlocked City Center buildings (legal={legal_faith:?}, reserve={reserve:.1}, faith={:.1}, strat={:?})",
+            g_on.players[0].faith,
+            plan_on.strategy
         );
         assert!(
-            g_on.cities[&cap].buildings.len() > before_buildings && g_on.players[0].faith < 600.0,
+            g_on.cities[&cap].buildings.len() > before_buildings && g_on.players[0].faith < 1_200.0,
             "on: city gained Faith-bought building(s): {:?}, faith left {:.0}",
             g_on.cities[&cap].buildings,
             g_on.players[0].faith
