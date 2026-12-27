@@ -285,21 +285,23 @@ mod tests {
         );
 
         // Give player 0 Kilwa Kisiwani + another scientific Suzerain -> bonus jumps by +320.
+        let kw_pos = g.nbrs(g.cities[&own].pos).into_iter().next().unwrap();
         g.cities
             .get_mut(&own)
             .unwrap()
             .wonders
-            .push(crate::name!("kilwa_kisiwani"));
+            .insert(crate::name!("kilwa_kisiwani"), kw_pos);
         let mut g2 = Game::new_full(4, 28, 16, 43_021, 240, 0, false);
         for id in g2.units.keys().copied().collect::<Vec<_>>() {
             g2.remove_unit(id);
         }
         let own2 = g2.found_city_for(0, crate::hex::offset_to_axial(3, 8), None);
+        let kw_pos2 = g2.nbrs(g2.cities[&own2].pos).into_iter().next().unwrap();
         g2.cities
             .get_mut(&own2)
             .unwrap()
             .wonders
-            .push(crate::name!("kilwa_kisiwani"));
+            .insert(crate::name!("kilwa_kisiwani"), kw_pos2);
         g2.players[2].is_minor = true;
         g2.players[2].civ = "Geneva".to_string();
         let geneva2 = g2.found_city_for(2, crate::hex::offset_to_axial(20, 8), None);
