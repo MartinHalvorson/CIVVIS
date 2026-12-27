@@ -3,6 +3,15 @@ use crate::game::{AllianceState, GovernorState, TradeRoute};
 
 fn gov_board(seed: u64) -> (Game, u32) {
     let mut g = Game::new_full(3, 24, 16, seed, 200, 0, false);
+    let settlers: Vec<_> = g
+        .units
+        .values()
+        .filter(|u| u.kind == "settler")
+        .map(|u| (u.owner, u.pos))
+        .collect();
+    for (owner, pos) in settlers {
+        g.found_city_for(owner, pos, None);
+    }
     let cid = g.cities.values().find(|c| c.owner == 0).unwrap().id;
     g.cities.get_mut(&cid).unwrap().pop = 16;
     g.players[0].civics.extend([
@@ -42,7 +51,7 @@ fn communism_beats_democracy_with_governors_and_zero_allies_and_flips_with_ally_
     );
     g.board_written();
 
-    let off = AdvancedAi::new();
+    let off = AdvancedAi::targeting(VictoryTarget::Diplomacy);
     assert_eq!(
         off.board_government_choice(
             &g,
@@ -55,7 +64,7 @@ fn communism_beats_democracy_with_governors_and_zero_allies_and_flips_with_ally_
         None
     );
 
-    let mut on = AdvancedAi::new();
+    let mut on = AdvancedAi::targeting(VictoryTarget::Diplomacy);
     on.enable_governments_price_board_and_ally_payoffs();
     let comm_no_ally = on.score_board_government(
         &g,
@@ -126,7 +135,7 @@ fn monarchy_outscores_merchant_republic_for_walled_diplomacy_empire() {
     ]);
     g.board_written();
 
-    let mut on = AdvancedAi::new();
+    let mut on = AdvancedAi::targeting(VictoryTarget::Diplomacy);
     on.enable_governments_price_board_and_ally_payoffs();
     let mon = on.score_board_government(
         &g,

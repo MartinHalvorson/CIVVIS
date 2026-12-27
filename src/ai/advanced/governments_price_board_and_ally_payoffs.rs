@@ -233,6 +233,7 @@ impl BoardGovContext {
 
 impl AdvancedAi {
     /// Score an unlocked government using live Gathering Storm board payoffs.
+    #[cfg(test)]
     pub(super) fn score_board_government(
         &self,
         g: &Game,
