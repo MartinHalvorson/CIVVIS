@@ -87,7 +87,11 @@ impl AdvancedAi {
             let _memo = g.query_memo();
             let mut best: Option<(f64, String, Action)> = None;
 
-            for action in self.legal_purchase_actions(g, pid) {
+            for action in g
+                .legal_faith_building_purchases(pid)
+                .into_iter()
+                .chain(self.legal_purchase_actions(g, pid))
+            {
                 let (city, item, emergency_wall, bonus) = match &action {
                     Action::BuyBuilding {
                         city,
