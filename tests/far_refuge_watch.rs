@@ -13,10 +13,10 @@ const GAMES: &str =
 
 #[test]
 fn far_refuge_settlers_are_watched() {
-    let arms = [("rule", "2")];
+    let arms = ["rule"];
     let playing: Vec<_> = arms
         .iter()
-        .map(|(arm, more)| {
+        .map(|arm| {
             let out = std::env::temp_dir().join(format!("far_refuge_{arm}.jsonl"));
             let child = Command::new(env!("CARGO_BIN_EXE_gene_screen"))
                 .args(GAMES.split_whitespace())
@@ -30,7 +30,6 @@ fn far_refuge_settlers_are_watched() {
                 .arg("--out")
                 .arg(&out)
                 .env("REFUGE", "1")
-                .env("REFUGE_RAIDER", more)
                 .stderr(Stdio::piped())
                 .stdout(Stdio::null())
                 .spawn()
