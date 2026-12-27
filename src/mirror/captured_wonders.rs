@@ -79,7 +79,11 @@ impl Snapshot {
         }
     }
 
-    fn captured_plots(&self, state: &StateSnapshot, city: &StateCity) -> Option<Box<StateCity>> {
+    pub(super) fn captured_plots(
+        &self,
+        state: &StateSnapshot,
+        city: &StateCity,
+    ) -> Option<Box<StateCity>> {
         let mut restored: Option<Box<StateCity>> = None;
         for record in &self.transfers {
             let captured = match city.captured_from {
