@@ -15,7 +15,7 @@ fn space_game(seed: u64) -> (Game, u32) {
         })
         .map(|(pos, _)| *pos)
         .expect("fixture: land tile");
-    let cid = game.place_city(0, pos, None).expect("fixture: city");
+    let cid = game.place_city(0, pos, None);
     game.players[0].techs.insert(crate::name!("rocketry"));
     (game, cid)
 }
@@ -75,33 +75,27 @@ fn spaceport_district_head_and_exoplanet_spaceport_city_are_protected() {
 
 #[test]
 fn lane_lost_keeps_launch_trader_relocation_when_building_spaceport() {
-    let (mut game, cid) = space_game(921_103);
-    let pad_pos = game
-        .nbrs(game.cities[&cid].pos)
-        .into_iter()
-        .find(|pos| {
-            game.map
-                .get(*pos)
-                .is_some_and(|tile| game.rules.is_passable(tile) && !game.rules.is_water(tile))
+    let (mut game, cid) = (921_103u64..921_163)
+        .find_map(|seed| {
+            let (game, cid) = space_game(seed);
+            let legal = game.producible_items(0, cid).into_iter().any(|item| {
+                matches!(item, Item::District { district, .. } if game.district_family(district) == "spaceport")
+            });
+            legal.then_some((game, cid))
         })
-        .expect("fixture: pad tile");
-    game.cities
-        .get_mut(&cid)
-        .unwrap()
-        .owned_tiles
-        .insert(pad_pos);
-    if let Some(tile) = game.map.get_mut(pad_pos) {
-        tile.owner_city = Some(cid);
-    }
-    let spaceport_item = Item::District {
-        district: crate::name!("spaceport"),
-        pos: pad_pos,
-    };
+        .expect("fixture: seed with legal Spaceport site");
+    let spaceport_item = game
+        .producible_items(0, cid)
+        .into_iter()
+        .find(|item| {
+            matches!(item, Item::District { district, .. } if game.district_family(district) == "spaceport")
+        })
+        .expect("fixture: Spaceport item");
     game.cities
         .get_mut(&cid)
         .unwrap()
         .queue
-        .push(spaceport_item.clone());
+        .push(spaceport_item);
     assert!(
         AdvancedAi::city_building_spaceport_or_launch(&game, 0, cid).is_some(),
         "fixture: city building Spaceport"
@@ -147,7 +141,7 @@ fn off_legacy_and_frozen_rivals_are_exact_noops() {
     let mut frozen = AdvancedAi::targeting(VictoryTarget::Science);
     frozen.enable_racer_seat_claims_the_competition();
     frozen.enable_space_race_protects_its_queues();
-    frozen.set_rival_rules_frozen(true);
+    frozen.set_rival_rules_frozen();
     assert!(!frozen.space_race_closes_off_lane_wonders(&game, 0, &plan));
     assert!(!frozen.space_race_holds_spaceport_head(&game, &spaceport_item));
     assert!(!frozen.space_race_exoplanet_spares_spaceport_city(&game, 0, cid));
