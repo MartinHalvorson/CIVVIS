@@ -32,7 +32,7 @@ const noticeDismissed = new Set(), NOTICE_LIFE = 3, NOTICE_ICONS = {}, NOTICE_TO
 const nothing = () => {}, congressLaws = () => [], titleCase = text => text, debuggerView = () => false;
 const refreshSaves = nothing, playSound = nothing, drawTurnLoop = nothing, restoreCityQueues = nothing;
 const resumeAllTravel = nothing, resumeCityQueues = nothing, followStudyPlan = nothing;
-const tellLosses = () => [], momentUnlocks = () => "", rivalMoments = () => [], boostMoments = () => [];
+const tellLosses = () => [], raceMoments = () => [], momentUnlocks = () => "", rivalMoments = () => [], boostMoments = () => [];
 const showNextMoment = () => { while (momentQueue.length) { const m = momentQueue.shift(); shown.push([m.kicker, m.name, m.note]); } };
 const setTimeout = nothing;
 """,

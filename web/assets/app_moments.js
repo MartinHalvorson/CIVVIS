@@ -274,6 +274,79 @@ function rivalMoments() {
   }
   return moments;
 }
+// Who is close to winning. A religion took a player's cities one by one and
+// then the game, and nothing on the page said so: the figures stood in the
+// World Rankings for whoever opened them. In 21 games played to the end (12-27)
+// the marks below came 9 to 25 turns before a Religious victory, 16 to 29
+// before a Science one and 3 to 40 before a Diplomatic one. Culture can come at
+// a jump, so it is told from half way: 3 to 15.
+// Only leaders the player has met are named, as in the rankings.
+const RACE_WORDS = {religious: "Religious", science: "Science", culture: "Culture", diplomatic: "Diplomatic", domination: "Domination"};
+function victoryThreats() {
+  // A decided game that is played on has nothing left to lose, nor has a watcher,
+  // and a battlefield is won on the board.
+  if (SPEC || !state?.players || watchingBattlefield() || gameFinished() || state.turn_limit === null || (state.players[0] || {}).alive === false) return [];
+  const on = lane => state.victory_conditions?.[lane] !== false, me = state.players[0];
+  const wins = +state.required_victory_types > 1 ? "completes that victory" : "wins the game";
+  const rivals = state.players.filter(player => player.id !== 0 && player.met && player.alive !== false && player.victories
+    && !player.is_minor && !player.is_barbarian && !(onTeam(me) && player.team === me.team));
+  const nearest = new Map();
+  // `last`: one more step wins. `rank`: of two rivals in one race, the nearer.
+  const tell = (lane, rival, last, rank, label, detail) => {
+    if (on(lane) && !(nearest.get(lane)?.rank >= rank)) nearest.set(lane, {lane, rival: rival.id, last, rank, label, detail});
+  };
+  for (const rival of rivals) {
+    const {religious, science, culture, diplomatic, domination} = rival.victories, name = rival.civ;
+    const nears = lane => `${name} nears a ${RACE_WORDS[lane]} Victory`;
+    // The server counts a lone civilization among those its own religion must
+    // lead in, and a team not at all; a capital count has the whole side in it.
+    const converted = religious.converted, abroad = converted - (onTeam(rival) ? 0 : 1);
+    if (abroad > 0 && converted < religious.target && 3 * converted >= 2 * religious.target) {
+      const last = converted === religious.target - 1;
+      tell("religious", rival, last, converted / religious.target, last ? `${name} needs one more civilization` : nears("religious"),
+        `Its religion leads in ${converted} of ${religious.target} civilizations and ${wins} when it leads in all of them. Missionaries of another religion, Inquisitors or a war can stop it.`);
+    }
+    const left = science.project_target - science.projects, far = science.distance_target - science.distance;
+    if (left <= 0 && far > 0) {
+      const turns = science.speed > 0 ? Math.ceil(far / science.speed) : 0;
+      tell("science", rival, true, 9, `${name} has sent its expedition to another star`, `It ${wins} on arrival${turns ? `, in about ${turns === 1 ? "1 turn" : `${turns} turns`}` : ""}.`);
+    } else if (left === 1 || left === 2)
+      tell("science", rival, left === 1, 3 - left, left === 1 ? `${name} is one launch from its Science Victory` : nears("science"),
+        `${left === 1 ? "One more space project" : "Two more space projects"} and the flight, and it ${wins}. A Spy can disrupt its Spaceport, and an army can pillage it.`);
+    const drawn = culture.tourists / culture.target;
+    if (drawn >= .5 && drawn < 1)
+      tell("culture", rival, drawn >= .75, drawn, drawn >= .75 ? nears("culture") : `${name} is half way to a Culture Victory`,
+        `It has drawn ${culture.tourists} of the ${culture.target} tourists it needs, and a concert can add many at once. It draws fewer from you without your Open Borders and Trade Routes.`);
+    const short = diplomatic.target - diplomatic.points;
+    if (short > 0 && short <= 4)
+      tell("diplomatic", rival, short <= 2, -short, short > 2 ? nears("diplomatic") : `${name} is ${short === 1 ? "1 point" : "2 points"} from a Diplomatic Victory`,
+        `It has ${diplomatic.points} of the ${diplomatic.target} Diplomatic Victory points it needs. The World Congress can take points away.`);
+    const side = onTeam(rival) ? state.players.filter(player => player.team === rival.team && !player.is_minor).length : 1;
+    if (domination.capitals > side && domination.capitals < domination.target && 3 * domination.capitals >= 2 * domination.target)
+      tell("domination", rival, domination.capitals === domination.target - 1, domination.capitals, nears("domination"),
+        `It holds ${domination.capitals} of the ${domination.target} original Capitals and ${wins} with all of them.`);
+  }
+  const turns = (+state.turn_limit || 0) - state.turn, best = Math.max(...rivals.map(rival => rival.victories.score.points));
+  if (turns >= 0 && turns <= 20 && me.victories && best > me.victories.score.points) {
+    const leader = rivals.find(rival => rival.victories.score.points === best);
+    tell("score", leader, turns <= 5, 0, `The game ends ${turns ? `in ${turns === 1 ? "1 turn" : `${turns} turns`}` : "this turn"}, and ${leader.civ} leads`,
+      `Its score is ${best} and yours is ${me.victories.score.points}. The highest score wins when the turns run out.`);
+  }
+  return [...nearest.values()].sort((a, b) => b.last - a.last);
+}
+// Each is said once, and again when one more step would win.
+let racesTold = new Set(), racesWorld = null;
+function raceMoments() {
+  if (racesWorld !== state.seed) { racesWorld = state.seed; racesTold = new Set(); }
+  const fresh = victoryThreats().filter(({lane, rival, last}) => !racesTold.has(`${lane}:${rival}:${last}`) && !racesTold.has(`${lane}:${rival}:true`));
+  for (const {lane, rival, last, label, detail} of fresh) {
+    racesTold.add(`${lane}:${rival}:${last}`);
+    addEvent("⚠", `${label}: ${detail}`, state.turn, state, true, 5, "", "General", [rival]);
+  }
+  if (fresh.length) drawEvents();
+  return fresh.map(({last, label, detail}) => ({kicker: last ? "One step from winning" : "A rival is close to winning",
+    sound: "war", big: last, slow: true, name: label, note: detail, pos: null}));
+}
 // A boost lands mid-turn with no event of its own, and it is the best news a
 // study can get: a player's scout or quarry just saved them turns of research.
 // Each turn is compared with the last, like the rivals above, and the first
@@ -388,7 +461,7 @@ function seatLosses(was, now) {
     tell("♟", `${city.name} lost ${old.pop - city.pop === 1 ? "a citizen" : `${old.pop - city.pop} citizens`}`, city.food_surplus < 0 ? "It is starving" : "", city.pos);
   return told;
 }
-// Asked at every picture of the board. Only the player's own End Turn is
+// Asked at every picture of the board, before `announceMoments` shows what waits. Only the player's own End Turn is
 // answered: an agent's losses are not theirs to hear, and a turn walked to on
 // the timeline does not follow the one that was left.
 function tellLosses(opens) {
@@ -398,7 +471,6 @@ function tellLosses(opens) {
   if (told.length && !debuggerView()) {
     const [first, ...rest] = told, more = rest.slice(0, 3).map(one => one.label).join(" · ") + (rest.length > 3 ? ` · and ${rest.length - 3} more` : "");
     momentQueue.unshift({kicker: "Since your last turn", sound: first.tone === "bad" ? "war" : "civic", big: false, name: first.label, note: more || first.detail, pos: first.pos});
-    showNextMoment();
   }
   // The banner leaves and the rail scrolls: the log keeps every one. Written
   // from the last, for it reads newest first.
@@ -411,7 +483,8 @@ const momentQueue = [];
 let momentsShowing = 0;
 function showNextMoment() {
   const host = document.getElementById("moments");
-  if (!host || momentsShowing >= MOMENT_STACK) return;
+  // A phone has room for one above the panel that asks for an order.
+  if (!host || momentsShowing >= (window.CIVVIS_PHONE ? 1 : MOMENT_STACK)) return;
   const moment = momentQueue.shift();
   if (!moment) return;
   momentsShowing++;
@@ -433,7 +506,7 @@ function showNextMoment() {
   };
   host.append(card);
   playSound(moment.sound);
-  setTimeout(leave, moment.big ? MOMENT_BIG_LIFE_MS : MOMENT_LIFE_MS);
+  setTimeout(leave, moment.big || moment.slow ? MOMENT_BIG_LIFE_MS : MOMENT_LIFE_MS);
   setTimeout(showNextMoment, 420);
 }
 // Called with what is fresh as a turn opens, and after each order. An agent holding the seat is
@@ -446,6 +519,8 @@ function announceMoments(events) {
   momentQueue.push(...moments);
   // Turns can be ended faster than banners leave: what waits is the newest.
   momentQueue.splice(0, momentQueue.length - MOMENT_PER_TURN);
+  // Nothing else a turn brings matters as much as the end of the game.
+  momentQueue.unshift(...raceMoments());
   showNextMoment();
 }
 
