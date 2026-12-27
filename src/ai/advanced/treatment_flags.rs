@@ -80,6 +80,9 @@ impl AdvancedAi {
     // `tools/test_treatment_append_points.py` holds the block below to its size.
     toggles! {
         // ---- append: a-b --------------------------------------------
+        /// Opt-in gene `buildings-price-board-and-housing-multipliers`; see
+        /// `advanced/buildings_price_board_and_housing_multipliers.rs`.
+        buildings_price_board_and_housing_multipliers => enable_buildings_price_board_and_housing_multipliers, disable_buildings_price_board_and_housing_multipliers;
         /// Opt-in gene `adaptive-and-diplomat-monuments`; see
         /// `advanced/adaptive_and_diplomat_monuments.rs`.
         adaptive_and_diplomat_monuments => enable_adaptive_and_diplomat_monuments, disable_adaptive_and_diplomat_monuments;
