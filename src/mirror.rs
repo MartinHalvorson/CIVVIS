@@ -1914,16 +1914,7 @@ fn native_base_game_with_rules(
             key.city_states,
         );
         options.base_ruleset = key.base_ruleset;
-        #[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
-        let mut game = {
-            let mut game = crate::game::Game::new_with(options);
-            game.edit_rules().enable_unknown_terrain();
-            game
-        };
-        #[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
-        let mut game = crate::game::Game::empty_mirror(options, |rules| {
-            rules.enable_unknown_terrain();
-        });
+        let mut game = crate::game::Game::empty_mirror(options);
         // This board plans and never plays. Every decision starts from this one
         // clone, so whatever the stream holds here is rolled again each time.
         // Up to 2026-12-24 that was what map making had left over: over ten
@@ -1960,14 +1951,9 @@ fn native_base_game_with_rules(
 /// is what the export says and what the operator sees on screen; conversion happens
 /// here, at the boundary, once.
 ///
-/// A generated map arrives full of terrain the seat has never laid eyes on. Left
-/// alone, that terrain is a map generator's invention presented as knowledge, and
-/// anything reading tile yields — `settle_value` reads them directly, with no
-/// visibility filter, because CIVVIS stores no per-player revealed map — would be
-/// planning on ground that does not exist. Every undisclosed coordinate is therefore
-/// rewritten to the zero-yield, impassable `unknown` terrain. [`grow_frontier`] may
-/// separately mark a bounded ring as provisionally traversable; that planning prior
-/// never turns the underlying tile into invented land or water.
+/// Every undisclosed coordinate starts as zero-yield, impassable `unknown`
+/// terrain. [`grow_frontier`] may separately mark a bounded ring as provisionally
+/// traversable. The underlying tile stays unknown until the seat sees it.
 pub fn rebuild_game(snapshot: &Snapshot, players: usize, seed: u64) -> crate::game::Game {
     rebuild_game_with_city_states(snapshot, players, seed, 0)
 }
@@ -2000,9 +1986,8 @@ fn rebuild_ground(
         seat.base_ruleset(),
         seat.walled,
     );
-    // The embedded template is blank, see `Game::empty_mirror`.
-    let blank = cfg!(all(target_arch = "wasm32", feature = "embedded-orders"));
-    board::lay_terrain(&mut game, snapshot, blank);
+    // The template contains no cities or units and every plot is unknown.
+    board::lay_terrain(&mut game, snapshot, true);
     game
 }
 
@@ -8545,10 +8530,6 @@ pub fn rebuild_from_state(
         ),
         &state.seat,
     );
-    // Keep the generated minor player slots, but none of their generated cities
-    // or territory describes the Firaxis world being mirrored.
-    #[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
-    game.clear_mirror_cities();
 
     // ⚠ ONE ORDERED STEP LIST, WALKED BY BOTH PASSES. Everything this function
     // and `Mirror::sync` apply from the host state lives in `HOST_STATE_STEPS`,

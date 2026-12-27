@@ -89,7 +89,7 @@ pub(crate) fn apply_terrain(game: &mut crate::game::Game, snapshot: &Snapshot) {
 /// once, when the borders are known; nothing reads it before.
 ///
 /// A `blank` board has only unknown terrain and no units, cities, cliffs or rivers,
-/// as the embedded template does. There an unrevealed tile requires no work.
+/// as a fresh rebuild does. There an unrevealed tile requires no work.
 pub(super) fn lay_terrain(game: &mut crate::game::Game, snapshot: &Snapshot, blank: bool) {
     let (width, height) = (snapshot.width.max(1), snapshot.height.max(1));
     let places: Vec<(i32, i32)> = if blank {
