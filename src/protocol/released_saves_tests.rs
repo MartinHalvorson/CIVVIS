@@ -44,7 +44,7 @@ fn unknown_names(game: &Game) -> Vec<String> {
         }
     };
     for unit in game.units.values() {
-        ask("unit", &unit.kind, rules.units.contains_key(&unit.kind));
+        ask("unit", &unit.kind, rules.units.contains_key(unit.kind));
         for name in &unit.promotions {
             ask("promotion", name, rules.promotions.contains_key(name));
         }
@@ -78,7 +78,7 @@ fn unknown_names(game: &Game) -> Vec<String> {
         ask(
             "terrain",
             &tile.terrain,
-            rules.terrains.contains_key(&tile.terrain),
+            rules.terrains.contains_key(tile.terrain),
         );
         let mut part = |what: &str, name: &Option<Name>, known: &dyn Fn(&Name) -> bool| {
             if let Some(name) = name {
