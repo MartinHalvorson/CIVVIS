@@ -3554,6 +3554,10 @@ pub const GENES: &[Gene] = &[
     // `advanced/diplo_statue_harbor.rs`.
     Gene { tag: "science-seat-builds-the-statue", field: "science_seat_builds_the_statue", kind: Kind::OptIn, enable: AdvancedAi::enable_science_seat_builds_the_statue, disable: AdvancedAi::disable_science_seat_builds_the_statue },
     // ---- append: a-b ------------------------------------------------
+    // `all-lanes-claim-the-colosseum`: extend the Colosseum wonder claim
+    // (Entertainment Complex -> Arena -> Colosseum) to multi-player games
+    // across all victory lanes. See `advanced/all_lanes_claim_the_colosseum.rs`.
+    Gene { tag: "all-lanes-claim-the-colosseum", field: "all_lanes_claim_the_colosseum", kind: Kind::OptIn, enable: AdvancedAi::enable_all_lanes_claim_the_colosseum, disable: AdvancedAi::disable_all_lanes_claim_the_colosseum },
     // `adaptive-and-diplomat-monuments`: locally-held three-city Monument
     // claim for adaptive (`civvis`) and Diplomatic seats, plus post-Prophet
     // Holy Site discipline for adaptive seats. See
