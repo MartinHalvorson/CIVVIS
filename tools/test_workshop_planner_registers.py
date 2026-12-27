@@ -44,12 +44,15 @@ class Registers(unittest.TestCase):
     @wasm.TOOLS
     def test_parameter_only_code_can_write_parameters_and_still_finish_a_loop(self):
         m = wasm.Builder()
+        roots = []
         for prefix, suffix in ((b"", b""), (b"\x03\x40", b"\x0b")):
             # Swap values derived from the two parameters while their old values are live.
             body = (prefix + wasm.get(0) + wasm.get(1) + b"\xa7" + wasm.put(0)
                     + b"\xad" + wasm.put(1) + suffix + wasm.get(0) + b"\xad" + wasm.get(1) + b"\x7d")
-            m.add(wasm.ROOT, wasm.I64, [], body)
-        wasm.compare(wasm.finish(m), [(0, struct.pack("<IIQ", k, 17, 2**40 + 7) + bytes(16)) for k in (1, 2)])
+            roots.append(m.add(wasm.ROOT, wasm.I64, [], body))
+        requests = [(0, struct.pack("<IIQ", root + 1, 17, 2**40 + 7) + bytes(16)) for root in roots]
+        answers = wasm.compare(wasm.finish(m), requests)
+        self.assertEqual([bytes.fromhex(a)[:8] for a in answers], [struct.pack("<q", -10)] * 2)
 
     @wasm.TOOLS
     def test_the_same_index_can_hold_one_word_a_pair_or_a_pair_with_a_known_zero(self):
