@@ -80,7 +80,7 @@ impl AdvancedAi {
     }
 
     fn city_can_power_building(g: &Game, pid: usize, city: &crate::game::City) -> bool {
-        if g.city_is_powered(city) || g.city_power_supply(city) > 0 {
+        if g.city_is_powered(city) || g.city_power_supply(city) > 0.0 {
             return true;
         }
         let techs = &g.players[pid].techs;
@@ -121,7 +121,9 @@ impl AdvancedAi {
         // (discounted slightly if the city is not yet powered) and Thermal Bath
         // Geothermal Fissure Amenities.
         let power_factor = if powered_amenity > 0.0 {
-            if g.city_is_powered(city) || g.city_power_supply(city) >= spec.power_demand {
+            if g.city_is_powered(city)
+                || g.city_power_supply(city) >= g.city_power_demand(city) + 2.0
+            {
                 1.0
             } else if Self::city_can_power_building(g, pid, city) {
                 0.80
