@@ -17,8 +17,10 @@
 
 use super::rows::Rows;
 use crate::rng::Rng;
+use crate::shared_sort::SharedSort;
 use crate::world::{Tile, WorldMap};
 use crate::Pos;
+use std::collections::BTreeSet;
 
 /// `GlobalParameters.ICE_TILES_PERCENT` (`Expansion2_GlobalParameters.xml`).
 const ICE_TILES_PERCENT: f64 = 15.0;
@@ -96,6 +98,54 @@ pub(super) fn add_ice_round_the_pole(wm: &mut WorldMap, rows: Rows, rng: &mut Rn
     }
 }
 
+/// A late freeze can fill a hole inside the pack. Simply undoing the rolls
+/// opens that hole first. Keep each pole's loss at each rise, but spend it
+/// on exposed ice, in the original thaw order and equatorward first on ties.
+fn retreat_from_edges(wm: &WorldMap, layers: &mut [Vec<Pos>]) {
+    let mut caps = [Vec::new(), Vec::new()];
+    let mut losses = [[0; 2]; ICE_LOSS.len()];
+    for (phase, layer) in layers.iter_mut().enumerate() {
+        for p in layer.drain(..) {
+            let lat = wm.lon_lat(p).1;
+            let pole = usize::from(lat >= 0.0);
+            caps[pole].push((phase, lat.abs(), p));
+            losses[phase][pole] += 1;
+        }
+    }
+
+    for (pole, mut pending) in caps.into_iter().enumerate() {
+        pending.sort_by_shared(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        let mut opened = BTreeSet::<Pos>::new();
+        for (layer, loss) in layers.iter_mut().zip(losses) {
+            let target = layer.len() + loss[pole];
+            while layer.len() < target {
+                // Finish this rim before exposing the next. A single rise
+                // may take several rims on a small cap.
+                let start = layer.len();
+                let exposed = |p| {
+                    wm.neighbors(p).into_iter().any(|n| {
+                        wm.tiles[&n].feature.as_deref() != Some("ice") || opened.contains(&n)
+                    })
+                };
+                pending.retain(|&(_, _, p)| {
+                    if layer.len() < target && exposed(p) {
+                        layer.push(p);
+                        false
+                    } else {
+                        true
+                    }
+                });
+                if layer.len() == start {
+                    // Permanent ice can seal off the remaining tiles.
+                    // In that case keep their relative thaw order.
+                    layer.extend(pending.drain(..target - start).map(|(_, _, p)| p));
+                }
+                opened.extend(&layer[start..]);
+            }
+        }
+    }
+}
+
 pub(super) fn add_ice(wm: &mut WorldMap, rows: Rows, more: f64, rng: &mut Rng) {
     let target = target_tiles(wm, rows, more);
     let order = rows.south_to_north(wm);
@@ -119,8 +169,7 @@ pub(super) fn add_ice(wm: &mut WorldMap, rows: Rows, more: f64, rng: &mut Rng) {
     }
 
     // Phase two: one layer for each rise, the last to melt laid first.
-    // Keep the actual rolls. Recomputing a percentage later could break
-    // holes in the permanent cap or strand a rim with no ice behind it.
+    // Keep the actual rolls so the permanent core never enters the thaw.
     let mut thaw = vec![Vec::new(); ICE_LOSS.len()];
     for phase in (0..ICE_LOSS.len()).rev() {
         let share = if phase == 0 {
@@ -153,6 +202,7 @@ pub(super) fn add_ice(wm: &mut WorldMap, rows: Rows, more: f64, rng: &mut Rng) {
             }
         }
     }
+    retreat_from_edges(wm, &mut thaw);
 
     // CIVVIS land rule. A pole can be a continent (Earth's south pole),
     // with no open water on the last row to seed a sea-ice sheet. Retreat
@@ -170,4 +220,20 @@ pub(super) fn add_ice(wm: &mut WorldMap, rows: Rows, more: f64, rng: &mut Rng) {
     if thaw.iter().any(|layer| !layer.is_empty()) {
         wm.polar_thaw = std::sync::Arc::new(thaw);
     }
+}
+
+#[test]
+fn an_enclosed_tile_trades_places_only_with_its_own_rim() {
+    let mut wm = WorldMap::new(12, 16);
+    let inside = crate::hex::offset_to_axial(5, 1);
+    let rim = crate::hex::offset_to_axial(5, 2);
+    let other_pole = crate::hex::offset_to_axial(5, 14);
+    freeze(&mut wm, inside);
+    for n in wm.neighbors(inside) {
+        freeze(&mut wm, n);
+    }
+    freeze(&mut wm, other_pole);
+    let mut layers = [vec![inside], vec![other_pole], vec![rim]];
+    retreat_from_edges(&wm, &mut layers);
+    assert_eq!(layers, [vec![rim], vec![other_pole], vec![inside]]);
 }
