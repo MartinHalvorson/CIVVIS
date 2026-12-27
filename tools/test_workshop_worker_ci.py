@@ -111,6 +111,37 @@ class WorkshopCertification(unittest.TestCase):
                              ("failed", ["archive-parity"]))
         self.assertEqual(collab.required_check_state(packaging + [row("archive-parity")]), ("success", []))
 
+    def test_a_draft_is_built_when_it_is_ready_and_ship_waits_for_it(self):
+        site = (FLOWS / "wasm-qualify.yml").read_text()
+        trigger = site.partition("  pull_request:")[2].partition("    paths:")[0]
+        # Without the transition no draft would ever be built.
+        self.assertEqual(trigger.strip(), "types: [opened, synchronize, reopened, ready_for_review]")
+        draft = "github.event.pull_request.draft"
+        experiment = "startsWith(github.event.pull_request.title, 'Experiment')"
+        shown = (f"{draft} && !{experiment} && 'wasm-qualify waits until the pull request is ready' "
+                 "|| 'wasm-qualify'")
+        job = site.partition("\n  wasm-qualify:\n")[2].partition("\n    steps:")[0]
+        self.assertIn(f"    name: ${{{{ {shown} }}}}\n", job)
+        self.assertEqual(re.findall(r"(?m)^    if: (.*)$", job), [f"${{{{ !{draft} || {experiment} }}}}"])
+
+        def row(name, conclusion="SUCCESS", status="COMPLETED", at="02:00"):
+            return {"name": name, "status": status, "conclusion": conclusion, "startedAt": f"2026-12-27T{at}:00Z"}
+
+        # GitHub shows a skipped job by its name's expression, unevaluated.
+        # That is no pass and no failure: the check is owed.
+        head = [row(name) for name in collab.REQUIRED_CHECKS] + [row(shown, "SKIPPED")]
+        for rows, verdict in (
+            ([], ("pending", ["wasm-qualify"])),
+            ([row("wasm-qualify", "", "QUEUED", "02:05")], ("pending", ["wasm-qualify"])),
+            ([row("wasm-qualify", "FAILURE", at="02:05")], ("failed", ["wasm-qualify"])),
+            ([row("wasm-qualify", at="02:05")], ("success", [])),
+        ):
+            with self.subTest(rows=rows):
+                self.assertEqual(collab.required_check_state(head + rows), verdict)
+        # `paired-cost` waits under the same words and is no reason for this one.
+        other = [row(name) for name in collab.REQUIRED_CHECKS] + [row(shown.replace("wasm-qualify", "paired-cost"), "SKIPPED")]
+        self.assertEqual(collab.required_check_state(other), ("success", []))
+
     def exercise(self, site, fail="", publish=False):
         # Run the actual CI script under a temporary checkout. Only the tools
         # invoked by the script are stand-ins. No caller's cache can satisfy it.

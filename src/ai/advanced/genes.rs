@@ -4759,6 +4759,12 @@ pub const GENES: &[Gene] = &[
     // Review free production cards after the cities set their queues.
     // See `advanced/queue_production_cards.rs`.
     Gene { tag: "queue-production-cards", field: "queue_production_cards", kind: Kind::OptIn, enable: AdvancedAi::enable_queue_production_cards, disable: AdvancedAi::disable_queue_production_cards },
+    // `racer-names-the-likely-winner`: a racing seat that cannot win World
+    // Leader gives its free vote to the rival with the most points instead of
+    // casting it against that rival. Naming the winner is worth a point, and
+    // the vote against matched 11% of 1,027 ballots. Live only; a bench seat
+    // that plays as a live one reads it too.
+    Gene { tag: "racer-names-the-likely-winner", field: "racer_names_the_likely_winner", kind: Kind::OptIn, enable: AdvancedAi::enable_racer_names_the_likely_winner, disable: AdvancedAi::disable_racer_names_the_likely_winner },
     // `racer-spends-its-idle-favor`: a seat that races for the Congress points
     // splits the Favor its World Leader ballot left over the other resolutions
     // and, in a real game, repeats the vote that won one before. In 14 filmed
@@ -5051,6 +5057,11 @@ pub const GENES: &[Gene] = &[
     // were Listening Posts, 215 of them with a technology boost to steal on the
     // same menu; 21 were stolen. Opt-in; see `advanced/racer_spies_steal.rs`.
     Gene { tag: "racer-spies-steal-while-they-wait", field: "racer_spies_steal_while_they_wait", kind: Kind::OptIn, enable: AdvancedAi::enable_racer_spies_steal_while_they_wait, disable: AdvancedAi::disable_racer_spies_steal_while_they_wait },
+    // 300-map live baseline boosted only 42.8% of techs and 32.7% of civics
+    // because in-progress study never parks at the 60% boost line when an
+    // Eureka or Inspiration is visibly imminent. Opt-in; see
+    // `advanced/research_parks_at_boost_line.rs`.
+    Gene { tag: "research-parks-at-boost-line", field: "research_parks_at_boost_line", kind: Kind::OptIn, enable: AdvancedAi::enable_research_parks_at_boost_line, disable: AdvancedAi::disable_research_parks_at_boost_line },
     // ---- append: s-s ------------------------------------------------
     // `space-race-protects-its-queues`: close the `lane_opens` off-lane wonder
     // bypass during an active Space Race, protect queued Spaceports and
