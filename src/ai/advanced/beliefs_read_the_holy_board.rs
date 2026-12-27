@@ -113,7 +113,7 @@ impl BasicAi {
             let city = &g.cities[&cid];
             for (&dist, &pos) in &city.districts {
                 if g.district_family(dist) == holy {
-                    let faith = g.district_yields(&dist, pos).faith;
+                    let faith = g.district_yields(dist, pos).faith;
                     standing_sum += faith;
                     standing_count += 1;
                 }
@@ -127,7 +127,7 @@ impl BasicAi {
         let mut best = 0.0_f64;
         for cid in g.player_city_ids(pid) {
             for pos in g.district_sites(cid, holy) {
-                best = best.max(g.district_yields(&holy, pos).faith);
+                best = best.max(g.district_yields(holy, pos).faith);
             }
         }
         best
