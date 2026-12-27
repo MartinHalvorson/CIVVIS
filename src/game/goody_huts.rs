@@ -341,12 +341,11 @@ impl Game {
                         .map(|(name, _)| name);
                     if let Some(resource) = best {
                         let amount = self.one_time_yield(*amount);
-                        let capacity = self.strategic_stockpile_capacity(owner);
-                        let stock = self.players[owner]
+                        // Over the cap it lasts until the turn's income.
+                        *self.players[owner]
                             .strategic_resources
                             .entry(resource)
-                            .or_insert(0.0);
-                        *stock = (*stock + amount).min(capacity);
+                            .or_insert(0.0) += amount;
                     }
                 }
                 "advanced_heavy_cavalry" => {

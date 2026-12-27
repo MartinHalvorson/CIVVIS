@@ -716,6 +716,7 @@ fn captured_spies_remain_imprisoned_until_a_release_trade() {
     assert!(game.legal_spy_actions(0, spy_id).is_empty());
 
     game.players[0].gold = 500.0;
+    game.players[0].gold_per_turn = 10.0;
     assert!(game.quick_deals(0).iter().any(|deal| {
         deal.partner == 1
             && deal.category == "recover_spy"

@@ -19131,682 +19131,6 @@ function skyZoomAnchor(radius, stageX, stageY, pan = SKY_PAN) {
   return [stageX + (px - pan.x) * radius, stageY + (py - pan.y) * radius];
 }
 
-// ------------------------------------------------ what a zoom is aiming at
-//
-// Putting the cursor near a world and scrolling in has to be the whole of the
-// gesture. It very nearly was not: the anchor held the raw point of *space*
-// under the pointer, and out in the system a world is a handful of pixels
-// across — on the whole-system shot the Moon is a four-pixel dot with the Earth
-// a fourteen-pixel one ninety pixels away — so the pointer had to land inside a
-// four-pixel disc or the zoom walked off between the worlds instead. Measured
-// on a 1250x1000 stage: twelve pixels wide of the Moon's centre and sixteen
-// wheel steps ended three thousand pixels from it with *nothing at all* on the
-// stage, and aiming at empty sky ran away from every world for ever. Nobody can
-// aim that well and nobody should have to.
-//
-// So a pointer names a world, not a pixel. Every world claims a halo about
-// itself and the strongest claim takes the pointer, which answers the empty-sky
-// case in the same breath: the roughly nearest world takes it, and a zoom
-// always arrives somewhere.
-function skyDrawnRadius(body, radius = planetEarthRadius()) {
-  return Math.max(body.floor || 0, body.size * radius);
-}
-function skyStageSpan() {
-  const frame = observedFrameRect();
-  return Math.max(160, Math.min(frame.right - frame.left, frame.bottom - frame.top));
-}
-function skyBodyScreen(body, radius, pan = SKY_PAN) {
-  const [stageX, stageY] = planetStageCenter();
-  const [px, py] = skyBodyPos(body);
-  return [stageX + (px - pan.x) * radius, stageY + (py - pan.y) * radius];
-}
-function skyPointerWorld(sx, sy, radius = planetEarthRadius(), pan = SKY_PAN) {
-  // Wide enough that the gaps between the worlds on the system shot are all
-  // claimed by one of them, so there is no dead sky to fall into, and equal for
-  // every world so the tie between two of them falls where they part company.
-  const halo = Math.max(64, skyStageSpan() * .12);
-  let best = null;
-  for (const body of skyKnownWorlds()) {
-    const [bx, by] = skyBodyScreen(body, radius, pan);
-    const pointerY = body.id === "earth" ? planetGroundInputY(sy, by) : sy;
-    const claim = Math.hypot(bx - sx, by - pointerY) /
-      (skyDrawnRadius(body, radius) + halo);
-    if (!best || claim < best.claim) best = {body, claim};
-  }
-  return best ? best.body : SKY_EARTH;
-}
-// The named arrivals are controls as well as scenery.  Unlike `skyPointerWorld`
-// this is deliberately a real hit test: its broad halos make wheel zooming
-// forgiving, but a click in empty sky must not unexpectedly launch a flight.
-// The extra margin keeps a coin-sized world practical to select without making
-// neighbouring bodies indistinguishable.
-function skyArrivalHit(sx, sy, radius = planetEarthRadius(), pan = SKY_PAN) {
-  if (!planetMap() || !knowsGlobe() || planetMainUsesChart()) return null;
-  const margin = Math.max(8, Math.min(22, skyStageSpan() * .025));
-  let best = null;
-  for (const stop of skyWorldStops()) {
-    const {body} = stop;
-    // While Earth fills the frame, canvas clicks still belong to its playable
-    // tiles. Once it is a sky object, it joins the other arrival targets.
-    if (body.id === "earth") {
-      if (radius >= SKY_SURFACE) continue;
-    } else if (body.separation * radius <= 2.5) {
-      // Match the point where the renderer lets a body emerge from its parent.
-      continue;
-    }
-    const [x, y] = skyBodyScreen(body, radius, pan);
-    const reach = skyDrawnRadius(body, radius) + margin;
-    const claim = Math.hypot(x - sx, y - sy) / Math.max(1, reach);
-    if (claim <= 1 && (!best || claim < best.claim)) best = {stop, claim};
-  }
-  return best?.stop || null;
-}
-// How much of the pointer's authority a world takes for itself. A marble is a
-// destination — a pointer on it means *go there*, and there is no ground on a
-// four-pixel disc to mean anything else — while a world that fills the stage is
-// a place, where the pointer means that spot on it and holding the spot still
-// is the whole of a zoom. In between the authority is handed back gradually, so
-// an approach to the Earth turns into steering for the coast you are aiming at
-// without a line to cross.
-function skyWorldGrab(drawn) {
-  return skyAlone() ? 0 : Math.max(0, Math.min(1, (.55 - 2 * drawn / skyStageSpan()) / .37));
-}
-// The angle from the point facing the viewer to the ground under the pointer, or
-// null if the pointer is not on that world at all — out in the black beside a
-// marble, or inside the last one-and-a-half per cent before a limb, where the
-// ground is foreshortened so hard that inverting it is meaningless. Anywhere
-// else on the disc counts, including well out towards the edge: a globe that
-// nearly fills the stage is being pointed at, and an earlier .92 cut-off here
-// left exactly that case — 420 px out on a 440 px disc — with no lean at all.
-// A chart lays the angle down as a length instead, and honestly reaches out to
-// its own limit.
-function skySurfaceAngle(reach, drawn, chart) {
-  const across = reach / Math.max(1, drawn);
-  if (chart) return across < Math.PI ? across : null;
-  return across <= .985 ? Math.asin(across) : null;
-}
-// The basis a world is being seen through. Only the Earth's is steered by the
-// camera proper, because it is the only board with game tiles under it; every
-// other tiled body keeps its own scenic face between visits.
-function skyWorldBasis(body) {
-  return planetViewBasis(body.id === "earth" ? planetCamera() : skyBodyCamera(body.id));
-}
-// Which point of a world's surface is under the pointer, as a direction in
-// space. Straight inversion of `planetProject`: screen x is the component along
-// `right` and screen y the negated component along `up`, both times the spread.
-function skySurfacePoint(body, sx, sy, radius, pan = SKY_PAN) {
-  const basis = skyWorldBasis(body);
-  const drawn = skyDrawnRadius(body, radius);
-  const [bx, by] = skyBodyScreen(body, radius, pan);
-  const ox = sx - bx;
-  const oy = (body.id === "earth" ? planetGroundInputY(sy, by) : sy) - by;
-  const reach = Math.hypot(ox, oy);
-  const angle = skySurfaceAngle(reach, drawn, body.id === "earth" && !knowsGlobe());
-  if (angle === null) return null;
-  if (!(reach > 1e-6)) return basis.out.slice();
-  const alongX = ox / reach, alongY = oy / reach;
-  const cos = Math.cos(angle), sin = Math.sin(angle);
-  return [0, 1, 2].map(index => basis.out[index] * cos +
-    (basis.right[index] * alongX - basis.up[index] * alongY) * sin);
-}
-// Everything a zoom needs to know about where it was aimed: the world, how much
-// of the aim is about travelling to it rather than about looking at part of it,
-// and the ground under the pointer if there is any.
-function skyZoomAim(sx, sy, radius = planetEarthRadius(), pan = SKY_PAN) {
-  const body = skyPointerWorld(sx, sy, radius, pan);
-  const grab = skyWorldGrab(skyDrawnRadius(body, radius));
-  // Only the world with tiles on it is leaned into. The others stop when they
-  // fill the frame, so there is no zoom left to spend on choosing a face of
-  // one — that is what dragging them is for.
-  const point = grab < 1 && body.id === "earth"
-    ? skySurfacePoint(body, sx, sy, radius, pan) : null;
-  return {id:body.id, grab, sx, sy, point};
-}
-// Leaning in — the half of a zoom that is not travel.
-//
-// On a flat map a wheel zoom holds the world point under the pointer exactly
-// still, which is what makes it feel like leaning towards the board. On a globe
-// the same gesture went through the sky pan alone and recovered **three per
-// cent** of that: measured from scale .6, a tile aimed at 420 px off centre
-// finished 1763 px away where no anchoring at all would have cost 1820. The
-// place you pointed at left the screen.
-//
-// So the world turns instead, by the one rotation of its own basis every other
-// way of moving it goes through, until the ground that was under the pointer is
-// back under the pointer. Being a rotation it works over a pole and needs no
-// case for one; being re-measured each frame it lands exactly however the eased
-// scale and pan get there. Returns the angle still owed, in radians.
-function skyLean(lean, ease) {
-  const body = skyBody(lean.id);
-  // Only the world with tiles on it is steered here, so a debt this cannot pay
-  // must never be reported as owed: the eased zoom waits for the lean to land
-  // before it calls itself finished.
-  if (!body || !lean.point || body.id !== "earth") return 0;
-  const radius = planetEarthRadius();
-  const basis = skyWorldBasis(body);
-  const [bx, by] = skyBodyScreen(body, radius);
-  const ox = lean.sx - bx;
-  const oy = planetGroundInputY(lean.sy, by) - by;
-  const reach = Math.hypot(ox, oy);
-  const angle = skySurfaceAngle(reach, skyDrawnRadius(body, radius),
-                                body.id === "earth" && !knowsGlobe());
-  // Zoomed far enough in that the pointer is past the limb of the world it is
-  // standing on, there is no direction left to ask for. Hold what we have.
-  if (angle === null) return 0;
-  let want;
-  if (reach > 1e-6) {
-    const alongX = ox / reach, alongY = oy / reach;
-    const cos = Math.cos(angle), sin = Math.sin(angle);
-    want = [0, 1, 2].map(index => basis.out[index] * cos +
-      (basis.right[index] * alongX - basis.up[index] * alongY) * sin);
-  } else want = basis.out.slice();
-  const axis = cross3(lean.point, want);
-  const length = Math.hypot(axis[0], axis[1], axis[2]);
-  const owed = Math.atan2(length, dot3(lean.point, want));
-  if (!(length > 1e-9) || !(owed > 1e-9)) return 0;
-  // The globe turns one way to send the ground the other: rotating the basis by
-  // the inverse of the rotation that would carry the point to where it belongs
-  // is what leaves the point sitting there.
-  applyPlanetBasis(planetSpin(basis, axis.map(value => value / length), -owed * ease));
-  return owed;
-}
-
-// A drag out here means whatever the camera is looking at. Over a world it
-// turns that world — the same gesture that turns the Earth, done on the Moon or
-// on Mars — and out in the space view, where no world fills the stage, it moves
-// the camera through the system instead. The Earth is the one case this hands
-// back: it is steered through `cam.x` and `cam.y` because units stand on it.
-function skyDragApply(drag, dx, dy, now = performance.now()) {
-  if (!planetMap()) return false;
-  // Decide what was grabbed once. Without this capture, a space pan that
-  // crossed a large world changed into a globe turn halfway through the same
-  // gesture, while a world dragged off centre abruptly changed back to a pan.
-  if (!drag.skyMode) {
-    const focus = skyFocusBody();
-    if (focus) {
-      const view = skyView(focus.body.id);
-      drag.skyMode = {kind:focus.body.id === "earth" ? "earth" : "turn",
-                      bodyId:focus.body.id, drawn:focus.drawn,
-                      longitude:view.longitude, latitude:view.latitude,
-                      lastLongitude:view.longitude, lastLatitude:view.latitude,
-                      vlongitude:0, vlatitude:0};
-    } else {
-      drag.skyMode = {kind:"pan", x:SKY_PAN.x, y:SKY_PAN.y,
-                      lastX:SKY_PAN.x, lastY:SKY_PAN.y, vx:0, vy:0};
-    }
-  }
-  const mode = drag.skyMode;
-  if (mode.kind === "earth") return false;
-  const dt = Math.max(1, now - (drag.lastT || now - 16));
-  if (mode.kind === "turn") {
-    const view = skyView(mode.bodyId);
-    // A pixel at the middle of a ball of this size is one over its radius in
-    // radians, so the ground keeps up with the pointer instead of sliding.
-    const turn = 1 / Math.max(12, mode.drawn);
-    view.longitude = mode.longitude - dx * turn;
-    view.latitude = Math.max(-1.45, Math.min(1.45, mode.latitude + dy * turn));
-    const dl = Math.atan2(Math.sin(view.longitude - mode.lastLongitude),
-                          Math.cos(view.longitude - mode.lastLongitude)) / dt;
-    const da = (view.latitude - mode.lastLatitude) / dt;
-    mode.vlongitude = mode.vlongitude * .55 + dl * .45;
-    mode.vlatitude = mode.vlatitude * .55 + da * .45;
-    mode.lastLongitude = view.longitude; mode.lastLatitude = view.latitude;
-    drag.skyMotion = {kind:"turn", bodyId:mode.bodyId,
-                      vlongitude:mode.vlongitude, vlatitude:mode.vlatitude};
-    drag.lastT = now;
-    return true;
-  }
-  const radius = Math.max(.001, planetEarthRadius());
-  SKY_PAN = {x:mode.x - dx / radius, y:mode.y - dy / radius};
-  const vx = (SKY_PAN.x - mode.lastX) / dt, vy = (SKY_PAN.y - mode.lastY) / dt;
-  mode.vx = mode.vx * .55 + vx * .45;
-  mode.vy = mode.vy * .55 + vy * .45;
-  mode.lastX = SKY_PAN.x; mode.lastY = SKY_PAN.y;
-  drag.skyMotion = {kind:"pan", vx:mode.vx, vy:mode.vy};
-  drag.lastT = now;
-  return true;
-}
-// Every HUD widget the sky has to stay clear of, measured where it actually
-// is. Neither existing answer survives this: `observedFrameRect` reserves a
-// nominal strip narrower than the rail really is, and `mapFocusBounds` reads
-// the world map as a lower-left corner widget and gives up on the whole width
-// once it is docked in the rail instead. The widgets are draggable and
-// resizable, so the only durable answer is their boxes.
-function skyWidgetBoxes() {
-  // Sky positions are canvas coordinates, so the widgets have to be measured
-  // against the canvas rather than the map area it is inset into.
-  const viewRect = cv.getBoundingClientRect();
-  const boxes = [];
-  for (const name of Object.keys(HUD_WIDGETS)) {
-    const box = mapWidgetBox(name, viewRect);
-    if (box) boxes.push(box);
-  }
-  // The sky's own way about is the second row of the map-control dock while it
-  // is up, and it is the one widget out here that is *about* the bodies — a
-  // caption sliding under the button that flies to it is the worst place of
-  // all to lose one.
-  const nav = skyNavBox(viewRect);
-  if (nav) boxes.push(nav);
-  return boxes;
-}
-// The shot that holds the whole system: every body inside the stage at once.
-// It is a rectangle problem, not a ray one — the camera can be anywhere out
-// here now, so the answer is the bounding box of the arrangement fitted to the
-// frame, which also says where the camera has to be standing to see it. That
-// makes it a property of the window rather than a number: a wider screen holds
-// the same system with a bigger Earth in it.
-//
-// The arrangement is only the part of it this civilization has any business
-// seeing. Before anyone puts something above the air, the exoplanet is not out
-// there to be framed, and sizing the shot to it would pull the camera fifty
-// Earth radii out to hold a body that is never drawn.
-function skySystemFrame() {
-  // What the far end of the zoom is a picture *of* is the outermost thing this
-  // civilization has any business knowing about, and that is a rung, not a
-  // bounding box over the bodies. A box over the bodies was right when there
-  // were three of them in a row; now the outermost known object at the middle
-  // rung is a star fifty light-years away, so a box would make Pluto's orbit
-  // one three-hundred-thousandth of the stop and there would be no shot of the
-  // solar system anywhere on the way out. Each rung ends on the horizon that
-  // rung's instruments actually reach.
-  return skyFrameFor(skyOutermostFrame());
-}
-// Any such shot, framed. Taken out of the function above so that the named
-// stops on the sky's own control bar are the same arithmetic as the stop the
-// zoom already has, rather than a second opinion that could drift from it.
-function skyFrameFor(box) {
-  const inside = skyFramedBox();
-  return {
-    x:box.x, y:box.y,
-    radius:Math.min(inside.width / (2 * box.reach), inside.height / (2 * box.reach)),
-  };
-}
-// The stage with the framing margin already taken off it.
-function skyFramedBox() {
-  const frame = observedFrameRect();
-  const padding = Math.min(44, (frame.right - frame.left) * .07,
-                           (frame.bottom - frame.top) * .09);
-  return {width:Math.max(80, frame.right - frame.left - padding * 2),
-          height:Math.max(80, frame.bottom - frame.top - padding * 2)};
-}
-// And the inverse: the reach that frames to exactly `width` across the stage.
-//
-// This exists so that the far stop can be *written* as the number the bar prints
-// beside it. A shot's reach is a radius inside the padded box, and the bar's
-// readout is the width of the whole unpadded stage, so the two differ by the
-// padding and by a factor of two — a stop written as a reach of twenty
-// light-years printed **45.7 ly** underneath itself, which is a view arguing
-// with its own caption. Written this way the stop is one number and the caption
-// is the same number.
-function skyReachForStageWidth(width) {
-  const inside = skyFramedBox();
-  return width * Math.min(inside.width, inside.height) / (2 * skyStageSpan());
-}
-// The horizon of each rung, centred where that picture wants to be centred.
-//
-//   eye     Saturn's orbit. The naked eye's solar system ends exactly there —
-//           Saturn is the last of the five wanderers, and everything past it
-//           needed a lens. Centred on the Sun, because at this scale home is
-//           one of six dots going round it.
-//   glass   the neighbourhood the telescope put distances on: twenty
-//           light-years of it across the stage, centred on the Sun because the
-//           Sun is the middle of it by construction.
-//   space   the voyage — the Sun and the world the expedition is aimed at,
-//           centred on the middle of the trip, in the same twenty.
-function skyOutermostFrame() {
-  if (skyAlone()) return skyAloneFrame();
-  if (seesDestination()) return skyVoyageFrame();
-  const [ex, ey] = skyBodyPos(SKY_SUN);
-  if (knowsNeighbourhood()) return {x:ex, y:ey, reach:skyStopReach()};
-  const saturn = SKY_SYSTEM.find(body => body.id === "saturn");
-  return {x:ex, y:ey, reach:(saturn ? saturn.orbitRadius : 10 * AU) * 1.16};
-}
-// The trip, framed: the Sun near the middle, the road out towards the
-// destination, and the stars it crosses. **This is the view the race is watched
-// from** — the expedition leaves home and crawls outward across the rest of the
-// game, and this is the one shot that holds where it started, where it is going
-// and everything it has to cross.
-//
-// **The reach is the stop** — this shot decides where the camera leans, never
-// how far it pulls back. A stop that quietly opened to hold whatever the
-// expedition happened to be aimed at would not be a stop, and the truncation is
-// the whole point.
-//
-// How much of a trip that holds is the projection's business, not luck. The sky
-// is drawn in the plane of the galaxy with a star's height out of it kept
-// separately, so what is across the page is `ly * cos(b)`: LHS 1140 is 48.9
-// light-years away and seventy-one degrees off the plane, which is fifteen and a
-// half across. On the widest trips the far end runs off the frame, the Sun and
-// the road stay on it, and the `Exoplanet` button flies the rest.
-function skyVoyageFrame() {
-  const [sx, sy] = skyBodyPos(SKY_SUN);
-  const reach = skyStopReach();
-  if (!seesDestination()) return {x:sx, y:sy, reach};
-  const [ex, ey] = skyBodyPos(skyExoBody());
-  const dx = (ex - sx) * SKY_VOYAGE_ALONG, dy = (ey - sy) * SKY_VOYAGE_ALONG;
-  // The cap is measured against the *stage*, not against `reach`, because those
-  // are different lengths — and it is four fifths of the half-stage rather than
-  // all of it, so the Sun lands inside the frame rather than exactly on its edge.
-  const room = SKY_STOP_LY * LIGHT_YEAR * .4;
-  const lean = Math.min(1, room / Math.max(1e-9, Math.hypot(dx, dy)));
-  return {x:sx + dx * lean, y:sy + dy * lean, reach};
-}
-// How far along the trip that shot is centred, and it is a third rather than a
-// half because the two ends are not worth the same amount of frame.
-//
-// This is the view the race is watched from. The expedition leaves the Sun and
-// crawls outward over the rest of the game, so what is being tracked spends
-// almost all of its life in the near end of the route — and the far end is a
-// world that is not going anywhere. Centring on the midpoint spent half the
-// stage on the empty side of a dot. A third along leaves the Sun the better
-// placed of the two, with the road ahead of it opened up.
-const SKY_VOYAGE_ALONG = 1 / 3;
-// **How far out the sky goes, written as the width of the stage** — which is the
-// number the bar prints under it and the number this is meant to be read as.
-// Everything else out here is a radius; this one is not, on purpose, because a
-// stop nobody can read off the screen is a stop nobody can reason about.
-//
-// It is a truncation and not a measurement: the roster of stars runs out past
-// fifty light-years, and the galaxy past that is four thousand times further
-// again. Twenty across is where the pictures stop being about anything — wide
-// enough that the whole solar system is a speck and the trip is drawn over real
-// stars, near enough that every notch of the zoom below it is somewhere to go.
-const SKY_STOP_LY = 20;
-function skyStopReach() {
-  return skyReachForStageWidth(SKY_STOP_LY * LIGHT_YEAR);
-}
-// The shell that is actually drawn, at half the stop, so it comes out spanning
-// the stage rather than hanging somewhere off the edge of it.
-const SKY_BUBBLE_LY = SKY_STOP_LY / 2;
-// An azimuthal chart has one honest copy of the ground from its centre through
-// every bearing to the antipode. The area inside any rectangular crop is the
-// integral of those bearing-by-bearing spherical caps. Keeping this arithmetic
-// shared by the main chart and the minimap makes "80% of the world" one fact,
-// independent of whether the crop is square or the viewer's wider map area.
-const AZIMUTHAL_WORLD_SHARE = 0.8;
-function azimuthalRectWorldShare(radius, left, right, top, bottom, samples = 96) {
-  let sum = 0;
-  for (let index = 0; index < samples; index++) {
-    const bearing = (index + .5) / samples * Math.PI * 2;
-    const cos = Math.cos(bearing), sin = Math.sin(bearing);
-    const horizontal = (cos >= 0 ? right : left) / Math.max(1e-12, Math.abs(cos));
-    const vertical = (sin >= 0 ? bottom : top) / Math.max(1e-12, Math.abs(sin));
-    const reach = Math.min(Math.PI, Math.min(horizontal, vertical) / radius);
-    sum += (1 - Math.cos(reach)) / 2;
-  }
-  return sum / samples;
-}
-function planetStageReach(centerX, centerY) {
-  let corner = 0;
-  for (const x of [0, MAPW])
-    for (const y of [0, MAPH])
-      corner = Math.max(corner, Math.hypot(x - centerX, y - centerY));
-  return corner;
-}
-let PLANET_CHART_FLOOR_CACHE = null;
-function planetChartFloor(centerX, centerY) {
-  const left = Math.max(1, centerX), right = Math.max(1, MAPW - centerX);
-  const top = Math.max(1, centerY), bottom = Math.max(1, MAPH - centerY);
-  const cached = PLANET_CHART_FLOOR_CACHE;
-  if (cached && cached.left === left && cached.right === right &&
-      cached.top === top && cached.bottom === bottom) return cached.radius;
-
-  // At the low end every bearing reaches the antipode; at the high end the
-  // visible cap is tiny. Bisect the radius between them until this viewport's
-  // rectangle contains the requested share of the sphere. On a 16:9 stage the
-  // last slivers of the corners lie past the antipode and stay empty instead
-  // of duplicating ground, while the real map itself covers about four fifths
-  // of the world.
-  let low = Math.min(left, right, top, bottom) / Math.PI;
-  let high = Math.max(left, right, top, bottom) * 8;
-  for (let index = 0; index < 42; index++) {
-    const radius = (low + high) / 2;
-    const share = azimuthalRectWorldShare(radius, left, right, top, bottom, 192);
-    if (share > AZIMUTHAL_WORLD_SHARE) low = radius; else high = radius;
-  }
-  const radius = (low + high) / 2;
-  PLANET_CHART_FLOOR_CACHE = {left, right, top, bottom, radius};
-  return radius;
-}
-// At the start of a game that chart is mostly blank paper around a handful of
-// tiles, and pulling all the way back to it shows nothing but the paper. So
-// until the world is proved round, the zoom out is held to the known ground
-// plus this many tiles of unexplored room on the shorter side of the stage. The
-// cap is the spherical cap the explored tiles would cover, the same reckoning
-// the corner chart's frame uses (`knownGlobeFrameShare`), so it widens as the
-// civilization explores and gives way to the chart's own limit once the known
-// ground has earned it.
-const PLANET_KNOWN_CHART_CONTEXT_TILES = 8;
-function planetKnownChartFloor(centerX, centerY) {
-  const tiles = state?.map?.tiles;
-  if (knowsGlobe() || !tiles?.length) return 0;
-  const share = Math.min(.5,
-    tiles.length / Math.max(1, state.map.width * state.map.height));
-  const knownTiles = Math.acos(1 - 2 * share) * state.map.width / (2 * Math.PI);
-  const half = Math.max(1, Math.min(centerX, MAPW - centerX, centerY, MAPH - centerY));
-  return half / ((knownTiles + PLANET_KNOWN_CHART_CONTEXT_TILES) * S * SQ3);
-}
-// Zooming out stops where that picture is complete. Before the world is known
-// to be round there is no system to complete and no body to hold; after Swap
-// maps the viewer has deliberately chosen that same chart. In either case the
-// chart's own limit is the stop instead.
-function planetMinScale() {
-  const unit = Math.max(1, WW() / (2 * Math.PI));
-  if (planetMainUsesChart()) {
-    const [centerX, centerY] = planetStageCenter();
-    return Math.max(planetChartFloor(centerX, centerY) / unit,
-                    planetKnownChartFloor(centerX, centerY));
-  }
-  return Math.min(skyAlone() ? 1 : .08, skySystemFrame().radius / unit);
-}
-// The world the camera is heading for, by the same reckoning the buttons aim
-// by: nearest, with a large world counting as nearer than a pebble beside it.
-//
-// At true scale "nearest" has to be measured against the *picture*, not against
-// a constant. Dividing by `size + 2` made a body two Earth radii wide worth a
-// two-radius head start, which was the right allowance in a system eighty
-// radii across and is nothing at all in one four hundred million times that:
-// standing over the Earth, Alpha Centauri came out nearer than the Moon by
-// eleven decimal places of tie-break noise. The allowance is a fixed slice of
-// what is on the stage instead, so it means the same thing at every scale.
-function skyNearestWorld(pan = SKY_PAN, radius = planetEarthRadius()) {
-  const slack = Math.max(1e-9, skyStageSpan() * .25 / Math.max(1e-12, radius));
-  let best = null;
-  for (const body of skyKnownWorlds()) {
-    const [px, py] = skyBodyPos(body);
-    const away = Math.hypot(px - pan.x, py - pan.y) / (body.size + slack);
-    if (!best || away < best.away) best = {away, body};
-  }
-  return best ? best.body : SKY_EARTH;
-}
-// Zooming in stops differently depending on which world it is. Earth is a
-// place and the zoom runs right down to the tile, because there is a city on
-// it. The others are things to look at: nothing lives under a Martian hexagon,
-// so the zoom stops with that world filling the frame rather than carrying on
-// until the camera is inside one ocean tile of somebody else's planet.
-//
-// It is the world being *flown to* that sets the stop, which is not always the
-// one nearest the camera: from the whole-system shot the nearest world by this
-// reckoning is Mars, so before this took an argument every zoom in that picture
-// — including one aimed squarely at the Earth — carried Mars's ceiling until the
-// camera had drifted far enough along the chain to change its mind.
-function planetMaxScale(pan = SKY_PAN, body = skyNearestWorld(pan)) {
-  if (body.id === "earth") return 3.2;
-  // Past the flat map's own ceiling where it has to be: the Moon is a quarter
-  // of the Earth, so filling the frame with it costs four times the Earth's
-  // closest zoom, and stopping at 3.2 would leave the one body nobody can miss
-  // permanently the smallest thing on screen.
-  //
-  // The old ceiling of 6 was set when the smallest thing out here was a quarter
-  // of an Earth. Ceres is a hundredth, and a hundredth of an Earth at a zoom of
-  // 6 is a disc the width of a word — so the cap has to be a long way above
-  // whatever the largest body needs, and the per-body stop is what actually
-  // holds. It is a cap against arithmetic going wrong, not a design.
-  const stage = Math.max(160, Math.min(MAPW, MAPH));
-  return Math.min(400, stage * .58 / body.size / Math.max(1, WW() / (2 * Math.PI)));
-}
-// Every path that sets a globe's zoom goes through here, so a world nobody has
-// proved round cannot be zoomed out of by any other route: an opening fit, a
-// flight to a city, a pinch, or a director's shot.
-function planetScaleClamp(scale) {
-  return planetScaleClampAt(scale, SKY_PAN);
-}
-function planetScaleClampAt(scale, pan, body = skyNearestWorld(pan)) {
-  return Math.max(planetMinScale(), Math.min(planetMaxScale(pan, body), scale));
-}
-
-// ------------------------------------------------------------ the pace of a zoom
-//
-// A notch of the wheel cannot mean one fixed ratio out here. On the flat board
-// the whole zoom is a factor of thirteen and fifteen notches cross all of it;
-// above a globe the same zoom runs from a hexagon underfoot to twenty
-// light-years of sky, which is eleven orders of magnitude, and at the flat
-// board's ratio that is **eighty-four notches** from the ground to the stop.
-// Nobody scrolls eighty-four times. The far half of everything out there could
-// be flown to by a caption and reached by nothing else.
-//
-// So a notch is a fixed fraction of the ladder in front of it instead. The step
-// is taken in log scale — the one place a zoom is linear — and divided by the
-// height of the ladder this rung actually has, so the empty part of it costs
-// about three flat-board sweeps whether it stops at Saturn's orbit or twenty
-// light-years out. A people who have only proved their world round get
-// a short ladder and the notch they always had; a people with an instrument
-// above the air get about the same number of notches over a span a hundred
-// million times longer.
-//
-// Measured on a 1600x1000 stage, from a tile's own ceiling down to the far stop
-// with the pan held over home:
-//
-//   rung    span of the ladder   at a fixed ratio   here
-//   chart          1.4                   5            5
-//   eye           14.2                  48           32
-//   glass         25.0                  84           35
-//   space         25.0                  84           35
-//
-// Which is the property that was wanted. The journey is the same length in the
-// hand at every rung; only how far it goes changes — and truncating the sky did
-// not change it either. With the galaxy still in it the same measurement gave
-// `space` a span of 33.9 and 113 notches at a fixed ratio, and the same **36**
-// here: the gearing had already absorbed the galaxy, which is exactly why
-// dropping it cost the hand nothing and bought back seven thousand times less
-// empty sky to cross.
-const SKY_ZOOM_SWEEPS = 3;
-// One sweep of the flat board's zoom, in log scale: the `.25` floor and `3.2`
-// ceiling `zoomAt` clamps a board to. That is the unit the sky's ladder is
-// measured in, so the notch a hand already knows keeps its meaning and only the
-// distance it covers changes.
-const FLAT_ZOOM_LADDER = Math.log(3.2 / .25);
-// The whole climb this rung offers, from the far stop up to the ground. The top
-// is the Earth's own ceiling and not the nearest world's: every other body
-// stops when it fills the frame, and pacing the ladder off whichever pebble the
-// camera happens to be beside would change the gearing under the hand every
-// time the subject changed.
-function skyZoomLadder() {
-  return Math.log(planetMaxScale(SKY_PAN, SKY_EARTH) /
-                  Math.max(1e-18, planetMinScale()));
-}
-// The gearing above is for crossing the sky, and crossing it is *all* it is
-// for. Four places out there are somewhere anyone is actually going: home, the
-// Moon, Mars, and the world the expedition is aimed at — the three destinations
-// of the space programme and the one board they are launched from. Arriving at
-// one of them is the part of the journey worth having, and a ladder geared for
-// fourteen orders of magnitude crosses the whole of the Moon's approach in three
-// presses of the zoom button — which is how a zoom flies past the one thing it
-// was aimed at. It takes nine now, and the Earth's own approach fifteen.
-//
-// Home is in this list for the same reason as the other three and for one more:
-// standing on the board, the arrival is complete, so the gearing is fully handed
-// back and a zoom over the map is exactly the zoom it has always been. Every
-// notch this change makes longer is a notch out in the dark.
-// These are the named navigation stops: they are places the space programme
-// explicitly reaches, so and only so they receive map-control buttons.
-const SKY_ARRIVALS = ["earth", "moon", "mars", "exo"];
-// Every catalogued body with a frequency has a tiled visual surface: rocky
-// planets, dwarf planets, moons, and the cloud decks of the gas giants. Keep
-// all of them on the same slow final approach as the named destinations, while
-// leaving the navigation bar intentionally reserved for the actual game
-// arrivals. Ceres is therefore a real mapped surface, not just an asteroid dot.
-const SKY_SURFACE_WORLDS = [
-  "mercury", "venus", "moon", "mars", "ceres",
-  "jupiter", "io", "europa", "ganymede", "callisto",
-  "saturn", "titan", "uranus", "neptune", "pluto",
-];
-const SKY_ZOOMABLE_WORLDS = [...SKY_ARRIVALS, ...SKY_SURFACE_WORLDS];
-// Those four, and the destination's own star with them, because out there the
-// stop belongs to the star. LHS 1140 is twelve times its own planet and sits at
-// the same point in the catalogue, so `planetMaxScale` answers with the star's
-// ceiling and the zoom ends while the planet is still a bead. That is the stop
-// this approach really has, so it is the one the last sixty-fourfold has to be
-// measured against: keyed to the planet alone the arrival never got past 0.46,
-// and a zoom aimed at the one place the whole expedition is about ran out at
-// full gearing before it stopped.
-function skyArrivalBodies(st = state) {
-  const known = new Set(skyKnownWorlds(st).map(body => body.id));
-  const ids = [...SKY_ZOOMABLE_WORLDS];
-  const star = skyTarget(st)?.star;
-  if (star) ids.push(star.id);
-  const out = [];
-  for (const id of ids) {
-    if (!known.has(id)) continue;
-    const body = skyBody(id);
-    if (body) out.push(body);
-  }
-  return out;
-}
-// The span of an approach: from a body a sixty-fourth of the stage across to one
-// filling it. It is the same span for every body, because how near a world looks
-// is a ratio and not a distance — and it has to be wide, because on a geared
-// ladder a narrow one is crossed in a single notch before the gearing has any
-// chance to come off.
-const SKY_ARRIVAL_SPAN = Math.log(64);
-// How far into an arrival the camera is — 0 nowhere near it, 1 standing over it.
-// Two things have to hold at once, and the second is the one that is easy to
-// forget: a world's drawn size is a property of the zoom alone, so at a tile's
-// zoom over the Atlantic the Moon is nominally four stages wide, and a size test
-// by itself would call that an arrival at the Moon.
-function skyArrival(body, radius, pan) {
-  const span = skyStageSpan();
-  const drawn = skyDrawnRadius(body, radius);
-  const along = 1 + Math.log(2 * drawn / span) / SKY_ARRIVAL_SPAN;
-  if (!(along > 0)) return 0;
-  const size = along >= 1 ? 1 : .5 - .5 * Math.cos(Math.PI * along);
-  const [px, py] = skyBodyPos(body);
-  const away = Math.hypot(px - pan.x, py - pan.y) * radius;
-  return size * Math.max(0, 1 - away / (span * .6 + drawn));
-}
-// How slow an arrival is, then, is not a number anyone has to choose: it is the
-// pace this zoom always had. The gearing is handed back in proportion to how far
-// into the arrival the camera is, so standing over a destination one notch means
-// exactly what one notch means on the flat board, and nothing in the sky is ever
-// slower than it was before there was a ladder at all.
-function skyZoomPace(scale = cam.scale, pan = SKY_PAN) {
-  const pace = skyZoomLadder() / (SKY_ZOOM_SWEEPS * FLAT_ZOOM_LADDER);
-  if (!(pace > 1)) return 1;
-  const radius = planetEarthRadius(scale);
-  let arrival = 0;
-  for (const body of skyArrivalBodies())
-    arrival = Math.max(arrival, skyArrival(body, radius, pan));
-  return pace / (1 + (pace - 1) * Math.max(0, Math.min(1, arrival)));
-}
-// Every zoom that arrives as a step of intent — the wheel, the corner buttons,
-// the keys, a double click — is geared here, against where the camera is going
-// rather than where it has got to, so a second notch on top of a running one
-// measures the same ladder the first did. A pinch is not here: its scale comes
-// from the spread of the fingers and is absolute, so it is geared at its own
-// site against the spread it started from.
-function skyZoomStep(f) {
-  if (tetraNetIsOpen()) return f;
-  if (!planetMap()) return f;
-  const pending = cameraZoom?.kind === "planet" ? cameraZoom : null;
-  return Math.pow(f, skyZoomPace(pending?.scale || cam.scale,
-                                 pending?.pan || SKY_PAN));
-}
-// How much of a hand's own spread a pinch is allowed to be geared by. A hand
-// opens by a factor of five, and five to the fourth is already most of the
-// solar system; past that a gesture stops being a zoom and becomes a teleport
-// that cannot be steered back.
-const SKY_PINCH_PACE = 4;
-
 // ------------------------------------------------------- getting about the sky
 //
 // Gearing the wheel made the whole ladder reachable. It did not make it
@@ -30522,7 +29846,7 @@ function empireCities() {
       const current = (city.queue || [])[0], turns = current ? buildTurns(city) : Infinity;
       const left = turns === Infinity ? null : turns;
       const trouble = [];
-      if (city.hp !== undefined && city.hp < 200) trouble.push("under attack");
+      if (city.hp !== undefined && city.hp < 200) trouble.push(`damaged, ${Math.round(city.hp)} of 200 health`);
       if (city.amenity_surplus < 0) trouble.push(`${-city.amenity_surplus} amenities short`);
       if (city.housing !== undefined && city.pop >= city.housing) trouble.push("out of housing");
       if (city.loyalty_state && city.loyalty_state !== "loyal") trouble.push(titleCase(city.loyalty_state));
@@ -30644,7 +29968,9 @@ function empireGovernment() {
     .filter(([id, spec]) => id !== me.government && spec.civic && known.has(spec.civic)).length;
   const inHand = (me.available_policies || []).filter(id => !(me.policies || []).includes(id)).length;
   return empireGroup("Government", current, empireGrid(govs, over ||
-      (others ? "You can change government on a turn you finish a civic." : "No other government is unlocked yet."))) +
+      (others ? me.government_change_cost > 0
+        ? `Changing government costs ${Math.round(me.government_change_cost)} Gold now, more than you have. It is free on a turn you finish a civic.`
+        : "You can change government on a turn you finish a civic." : "No other government is unlocked yet."))) +
     empireGroup("Policy slots", `${emptyPolicySlots()} empty of ${frames.length}` +
         (ledger && (me.policies || []).length
           ? ` · net effect ${ledger.anarchy ? "suspended in Anarchy" : policyWorthHtml(ledger.net) || "none right now"}` : "") + deckNote,
@@ -30655,6 +29981,8 @@ function empireGovernment() {
         : "Every unlocked card is already slotted.")));
 }
 
+// `Game::pantheon_faith_cost`: 25, at the game speed's price.
+const pantheonFaith = () => Math.floor(25 * ({online: 50, quick: 67, epic: 150, marathon: 300}[state.game_speed] || 100) / 100);
 function empireReligion() {
   const me = state.me;
   const beliefs = RULES.beliefs || {};
@@ -30698,10 +30026,10 @@ function empireReligion() {
       note: noteFor(me.pantheon), cls: "filled"})] : [])
       .concat(me.religion ? [empireCard({title: me.religion, kind: "Religion founded", cls: "filled",
         note: "Your faith spreads from every city that follows it."})] : []),
-    "No pantheon yet. Accumulate Faith and one becomes available."));
+    `No pantheon yet. You may choose one at ${pantheonFaith()} Faith.`));
   if (pantheons.length) out += empireGroup("Choose a pantheon", "one only, and forever", empireGrid(pantheons, ""));
   if (found.length) out += empireGroup("Found a religion", "a Great Prophet is waiting", empireGrid(found, ""));
-  if (evangelise.length) out += empireGroup("Evangelise a belief", "an Apostle's promotion", empireGrid(evangelise, ""));
+  if (evangelise.length) out += empireGroup("Evangelise a belief", "It uses up an Apostle who has not preached yet", empireGrid(evangelise, ""));
   if (held.length) out += empireGroup("Beliefs", `${held.length} of 4`, empireGrid(held, ""));
   if (shared.length) out += empireGroup("Shared beliefs",
     "They pay you as a founder while most of your cities follow one religion", empireGrid(shared, ""));
@@ -30934,7 +30262,7 @@ function empireSpies() {
       .concat(missions.filter(a => a.spy === spy.id)
         .map(spyMissionRow))
       .concat(promote.filter(a => a.spy === spy.id)
-        .map(a => empireAct(a, `⬆ ${titleCase(a.promotion)}`)));
+        .map(a => empireAct(a, `⬆ ${titleCase(a.promotion)}<small>${escapeAttr((RULES.promotions?.[a.promotion] || {}).note || "")}</small>`, "worded")));
     return empireCard({
       title: `Agent #${spy.id}`,
       kind: `${spyRank(spy)}${(spy.promotions || []).length
@@ -31198,7 +30526,7 @@ function tradeWords(items) {
     add(amount, titleCase(resource) + (strategic ? "" : " for 30 turns"));
   }
   for (const [work, amount] of Object.entries(items.great_works || {})) {
-    add(amount, `Great Work${amount > 1 ? "s" : ""} (${titleCase(work)})`);
+    add(amount, workKindWords(work, amount));
   }
   if ((items.captured_spies || []).length) parts.push("a captured Spy");
   for (const id of items.cities || []) {
@@ -37954,7 +37282,7 @@ function paintForecast(answer) {
     : walls && forecast.walls_low >= forecast.defender_walls ? ["good", "This brings the walls down"]
     : walls && forecast.walls_high >= forecast.defender_walls ? ["good", "This could bring the walls down"]
     : walls && forecast.walls_high === 0 ? ["warn", "Too weak to dent the walls"]
-    : walls ? ["warn", `Walls stand: ${forecast.defender_walls} to break first`]
+    : walls ? ["warn", `The walls hold: break their ${forecast.defender_walls} health first`]
       : forecast.ranged ? ["good", "Nothing can answer a shot"]
       : dealt > taken ? ["good", "You should win this exchange"]
       : dealt < taken ? ["warn", "You should lose this exchange"]
@@ -38501,8 +37829,8 @@ function standingNotices() {
   for (const city of state.cities) {
     if (city.owner !== 0) continue;
     if (city.hp !== undefined && city.hp < 200)
-      out.push({kind: `siege:${city.id}`, icon: "⚔", tone: "bad", label: `${city.name} is under attack`,
-        detail: `${Math.round(city.hp)} / 200 health.`, pos: city.pos,
+      out.push({kind: `siege:${city.id}`, icon: "⚔", tone: "bad", label: `${city.name} is damaged`,
+        detail: `${Math.round(city.hp)} of 200 health.`, pos: city.pos,
         act: () => { selCity = city; centerOn(city.pos); draw(); drawSide(); }});
   }
   return out;
@@ -38547,7 +37875,11 @@ function focusSection(id) {
   if (!section) return;
   document.body.classList.remove("sidebar-hidden");
   if (section.tagName === "DETAILS") openSidebarSection(section);
-  section.scrollIntoView({block: "nearest", behavior: "smooth"});
+  // The deck of a phone is a low sheet: its top is the name and New Game.
+  section.scrollIntoView({block: PHONE_CORNER.matches ? "start" : "nearest", behavior: "smooth"});
+  flashSection(section);
+}
+function flashSection(section) {
   section.classList.add("section-flash");
   setTimeout(() => section.classList.remove("section-flash"), 1200);
 }
@@ -38786,6 +38118,12 @@ function actionOptionsFor(next) {
   if (kind === "capture") return `<div class="action-more">Decide in the dialog over the map.</div>`;
   return "";
 }
+// What the big button asks that has no screen of its own to open. On a phone
+// the corner shows the choices of these alone, and the button points at them:
+// the command deck it opens elsewhere would cover the game and the button.
+const CORNER_CHOICES = ["deal", "congress", "dedication"];
+const PHONE_CORNER = matchMedia("(max-width: 640px)");
+function cornerAsks(next) { return !!next && civ6Frame() && CORNER_CHOICES.includes(next.kind); }
 function paintActionCorner() {
   const panel = document.getElementById("actionpanel");
   const head = document.getElementById("actionhead");
@@ -38823,6 +38161,7 @@ function paintActionCorner() {
   // a list that is re-laid-out under the pointer loses its scroll and its hover.
   const list = next && !autoplaying && !turnAdvancePending && !over && !eliminated ? actionOptionsFor(next) : "";
   if (list !== actionOptionsHtml) { actionOptionsHtml = list; options.innerHTML = list; }
+  panel.classList.toggle("asks", !!list && cornerAsks(next));
   publishSoloHeight(panel, "--solo-action-height");
 }
 function advanceTurn(force = false) {
@@ -38835,6 +38174,7 @@ function advanceTurn(force = false) {
   const blockers = turnBlockers();
   const next = blockers.find(b => b.kind !== "capture");
   if (blockers.some(b => b.kind === "capture")) return;
+  if (!force && PHONE_CORNER.matches && cornerAsks(next)) return flashSection(document.getElementById("actionoptions"));
   if (next && !force) { next.act(); drawTurnLoop(); return; }
   sel = null;
   send({type: "end_turn"});

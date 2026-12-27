@@ -1127,6 +1127,18 @@ impl AdvancedAi {
             || (self.plays_planning_rules()
                 && spec.requires_host_competition()
                 && !spec.consumes_buildings.is_empty())
+            // Do not spend city queues on scored World Congress competitions
+            // (`send_aid`, `train_athletes`, `train_astronauts`) while the
+            // empire is in Recovery losing ground at home or this city itself
+            // is threatened or recently attacked (Series 3 Game 3 p1/p4 and
+            // Game 4 p5 queued 340 wartime competition projects during Recovery,
+            // displacing walls and defenses while losing 6-8 cities).
+            || (self.plays_planning_rules()
+                && spec.requires_host_competition()
+                && (plan.strategy == GrandStrategy::Recovery
+                    || threatened
+                    || (city.last_attacked > 0
+                        && g.turn.saturating_sub(city.last_attacked) <= 4)))
             || (space_race
                 && (!g.victory_conditions.science
                     || (self.victory_target.is_some()
@@ -1577,5 +1589,104 @@ mod first_campus_theater_credit_tests {
             frozen.production_value(&g, 0, cid, &item, &plan, &counts) > 0.0,
             "frozen rival preserves legacy Climate Accords project valuation parity"
         );
+    }
+
+    #[test]
+    fn scored_competition_projects_stand_down_in_recovery_and_threatened_cities() {
+        let mut g = Game::new_full(2, 20, 14, 9_156, 300, 0, false);
+        let settler = g
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|u| g.units[u].kind == "settler")
+            .unwrap();
+        let center = g.units[&settler].pos;
+        let cid = g.found_city_for(0, center, None);
+        std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+            cid,
+            crate::rules::Yields {
+                production: 80.0,
+                ..Default::default()
+            },
+        );
+        g.turn = 200;
+        g.replace_host_competitions(vec![
+            crate::game::HostCompetition {
+                kind: "EMERGENCY_WORLD_GAMES".to_string(),
+                ends: 225,
+                ours: 0.0,
+                leader: 50.0,
+                rival: None,
+            },
+            crate::game::HostCompetition {
+                kind: "EMERGENCY_SEND_AID".to_string(),
+                ends: 225,
+                ours: 0.0,
+                leader: 200.0,
+                rival: None,
+            },
+        ]);
+        g.board_written();
+
+        let athletes = Item::Project {
+            project: crate::name!("train_athletes"),
+        };
+        let send_aid = Item::Project {
+            project: crate::name!("send_aid"),
+        };
+        let recovery = StrategicPlan {
+            strategy: GrandStrategy::Recovery,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 4,
+            assessed_turn: g.turn,
+        };
+        let threatened_peace = StrategicPlan {
+            strategy: GrandStrategy::Diplomacy,
+            target_player: None,
+            target_city: None,
+            threatened_city: Some(cid),
+            desired_cities: 4,
+            assessed_turn: g.turn,
+        };
+        let calm_peace = StrategicPlan {
+            strategy: GrandStrategy::Diplomacy,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 4,
+            assessed_turn: g.turn,
+        };
+
+        let live = AdvancedAi::targeting(VictoryTarget::Science);
+        let counts = live.counts(&g, 0);
+        for item in [&athletes, &send_aid] {
+            assert!(
+                live.production_value(&g, 0, cid, item, &recovery, &counts) < -1_000.0,
+                "planning seat forbids scored competition projects during Recovery"
+            );
+            assert!(
+                live.production_value(&g, 0, cid, item, &threatened_peace, &counts) < -1_000.0,
+                "planning seat forbids scored competition projects in a threatened city"
+            );
+            assert!(
+                live.production_value(&g, 0, cid, item, &calm_peace, &counts) > 0.0,
+                "planning seat still prices scored competition projects in calm peacetime cities"
+            );
+        }
+
+        let mut frozen = live.clone();
+        frozen.set_rival_rules_frozen();
+        let legacy = AdvancedAi::legacy();
+        for item in [&athletes, &send_aid] {
+            assert!(
+                frozen.production_value(&g, 0, cid, item, &recovery, &counts) > 0.0,
+                "frozen rival preserves pre-fix Recovery competition valuation"
+            );
+            assert!(
+                legacy.production_value(&g, 0, cid, item, &recovery, &counts) > 0.0,
+                "legacy controller preserves pre-fix Recovery competition valuation"
+            );
+        }
     }
 }

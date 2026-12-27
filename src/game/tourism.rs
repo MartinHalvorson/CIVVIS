@@ -1001,6 +1001,17 @@ impl Game {
         multiplier
     }
 
+    /// `sig` with the slots Giovanni de' Medici left in a city's Bank.
+    #[inline]
+    fn sign_bank_works(&self, sig: u64, city: &City) -> u64 {
+        if city.keepsakes.bank_works <= 0 {
+            return sig;
+        }
+        let works = city.keepsakes.bank_works as u64;
+        let open = u64::from(self.bank_holds_works(city));
+        (sig ^ (3u64 << 48) ^ (works << 1) ^ open).key_mix()
+    }
+
     #[inline]
     fn gw_slots_board_key(&self, pid: usize) -> Option<GwSlotsBoardKey> {
         if !self.observed_leader_types.is_empty() || !self.observed_city_palaces.is_empty() {
@@ -1021,11 +1032,7 @@ impl Game {
                         | (u64::from(city.encampment_pillaged) << 1)
                         | ((city.original_owner as u64) << 8);
                     sig = (sig ^ (u64::from(cid) << 32) ^ flags).key_mix();
-                    if city.keepsakes.bank_works > 0 {
-                        let works = city.keepsakes.bank_works as u64;
-                        let open = u64::from(self.bank_holds_works(city));
-                        sig = (sig ^ (3u64 << 48) ^ (works << 1) ^ open).key_mix();
-                    }
+                    sig = self.sign_bank_works(sig, city);
                     if !city.buildings.is_empty() {
                         let mut has_gw_building = false;
                         let mut has_non_cc_gw_building = false;
@@ -1163,6 +1170,7 @@ impl Game {
                         | (u64::from(city.encampment_pillaged) << 1)
                         | ((city.original_owner as u64) << 8);
                     slots_sig = (slots_sig ^ (u64::from(cid) << 32) ^ flags).key_mix();
+                    slots_sig = self.sign_bank_works(slots_sig, city);
                     let mut city_has_gw_slot =
                         cid == palace_cid || (palace_cid == u32::MAX && city.is_capital);
                     let mut has_modern = false;
@@ -2048,7 +2056,7 @@ impl Game {
         }
         // The cards that double an adjacency double this as well. Each yield is
         // a whole number before the percentage and after it (0x4e50cc).
-        let beside = self.district_yields_for_city(city, district, pos, None);
+        let beside = self.district_adjacency_for_city(city, district, pos);
         [
             (beside.science, 1.0),
             (beside.culture, 1.0),

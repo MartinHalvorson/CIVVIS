@@ -93,12 +93,18 @@ local treasury = { GetGoldBalance = function() return 200 end, GetGoldYield = fu
 	GetTotalMaintenance = function() return 10 end }
 local noCities = { Members = function() return function() return nil end end,
 	FindID = function() return nil end }
+-- Cities by the player whose list they are in, then by ID: `held[4][983052]`.
+local held = {}
+local function citiesOf(id)
+	if held[id] == nil then return noCities end
+	return { Members = noCities.Members, FindID = function(_, city) return held[id][city] end }
+end
 -- Our Diplomatic Favor and strategic stockpile, as the turn-153 seat held them.
 local favorHeld, stock = 35, { RESOURCE_NITER = 5 }
 local stockpile = { GetResourceAmount = function(_, resource) return stock[resource] or 0 end }
 Players = setmetatable({}, { __index = function(_, id)
 	return { IsHuman = function() return humans[id] end, IsMajor = function() return true end,
-		GetTreasury = function() return treasury end, GetCities = function() return noCities end,
+		GetTreasury = function() return treasury end, GetCities = function() return citiesOf(id) end,
 		GetDiplomacy = function() return diplomacy end, GetFavor = function() return favorHeld end,
 		GetResources = function() return stockpile end }
 end })
@@ -468,6 +474,69 @@ check("nor Favor beside our Silk", order("peace", 4) ~= "peace_offered_back", tr
 offer(1, { { kind = DealItemTypes.FAVOR, from = 2, amount = 10 } })
 check("a seat's peace for our Favor is not taken", order("peace", 1) ~= "peace_accepted", true)
 check("and not accepted", logged("send:ACCEPTED"), 0)
+
+-- ★ rhai5-ffa-20261227T140851Z, TouristTrap (here seat 2) and Rome (4): Rome
+-- took Xi'an, the seat's original capital, at turn 130 and at 135 offered
+-- peace for it, 5 Gold and 1 Gold a turn. The capital priced as nothing, so
+-- the package was never answered and the war went on with one city left.
+local function xian(owner, original)
+	return { GetOwner = function() return owner end, GetOriginalOwner = function() return original end,
+		IsOriginalCapital = function() return true end }
+end
+local function capitalPeace(sub)
+	return { { kind = DealItemTypes.CITIES, from = 2, sub = sub or 1, value = 983052, amount = 0, duration = 0 },
+		{ kind = DealItemTypes.GOLD, from = 2, amount = 5, duration = 0 },
+		{ kind = DealItemTypes.GOLD, from = 2, amount = 1, duration = 30 } }
+end
+held[4] = { [983052] = xian(4, 2) }
+offer(4, capitalPeace())
+turn = turn + 5
+check("an AI's peace for the capital it took is offered back", order("peace", 4), "peace_offered_back")
+sent = items("outgoing", 2, 4)
+check("as our peace, the capital and both Gold terms", #sent, 4)
+check("the capital is a city", sent[2] and sent[2].kind, DealItemTypes.CITIES)
+check("from us", sent[2] and sent[2].from, 2)
+check("ceded as an occupied city", sent[2] and sent[2].sub, 1)
+check("by its ID", sent[2] and sent[2].value, 983052)
+check("one town written down", field(last("peace_ai_offer"), "towns"), "1")
+check("and the Gold", field(last("peace_ai_offer"), "gold"), "5")
+
+-- Beside 8 of our Favor, as Cairo in rhai5-ffa-20261227T022207Z, turn 125.
+offer(4, { capitalPeace()[1], { kind = DealItemTypes.FAVOR, from = 2, amount = 8 } })
+turn = turn + 5
+check("the capital beside our Favor is offered back", order("peace", 4), "peace_offered_back")
+check("with the Favor", field(last("peace_ai_offer"), "favor"), "8")
+
+-- Never one we still hold, never one that was not ours, never outside CEDE_OCCUPIED.
+for _, case in ipairs({
+	{ "a capital we still hold", xian(2, 2), 1 },
+	{ "a capital that was never ours", xian(4, 5), 1 },
+	{ "a capital as a city of our own", xian(4, 2), 0 },
+}) do
+	held[4] = { [983052] = case[2] }
+	offer(4, capitalPeace(case[3]))
+	turn = turn + 5
+	check(case[1] .. " is not offered back", order("peace", 4) ~= "peace_offered_back", true)
+	check("and nothing is withdrawn", logged("send:CLOSED") + logged("send:REJECTED"), 0)
+end
+held[4] = { [983052] = xian(4, 2) }
+
+-- Past the Gold budget the capital changes nothing.
+local dear = capitalPeace()
+dear[3].amount = 20
+offer(4, dear)
+turn = turn + 5
+check("the capital past the Gold budget is not offered back", order("peace", 4) ~= "peace_offered_back", true)
+
+-- The same price from a human seat: one rule for people and computers.
+held[4], held[1] = nil, { [983052] = xian(1, 2) }
+offer(1, capitalPeace())
+check("a seat's peace for the capital it took is taken", order("peace", 1), "peace_accepted")
+check("one town written down", field(last("peace_accept"), "towns"), "1")
+held[1] = { [983052] = xian(2, 2) }
+offer(1, capitalPeace())
+check("but not for a capital we still hold", order("peace", 1) ~= "peace_accepted", true)
+held = {}
 
 -- The extras switched off: Gold and towns only.
 CivvisControlConfig.HotseatAiPeaceExtras = false

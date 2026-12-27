@@ -39,7 +39,11 @@ local function networkLineup()
             or lineup == "forward" or lineup == "foundry" or lineup == "site"
             or lineup == "holy" or lineup == "tourist" or lineup == "moonshot" or lineup == "siege" or lineup == "swing")
 end
+-- The tutorial, the scenarios and the rulesets of other mods have rules of their own and opponents made for them.
+-- The setup screen offers nothing there (CivvisSetup.sql), but a save can still name a lineup.
 local civvisGame = lineup ~= "firaxis" and (localGame or networkLineup())
+    and string.find(" RULESET_STANDARD RULESET_EXPANSION_1 RULESET_EXPANSION_2 nil ",
+        " " .. tostring((GameConfiguration.GetValue("RULESET"))) .. " ", 1, true) ~= nil
 
 -- Assign the two AIs by original computer order. Never alternate by turn,
 -- current rank or surviving opponents. The report uses the same assignment.
