@@ -128,6 +128,39 @@ number above and puts its fit beside the constants, with the error of each. Run
 it after more live games against RHAI are in; it says when a term has moved by
 more than two errors.
 
+## A duel has its own clock (2026-12-27)
+
+The live fit above is of six-player games. In a duel its chair rolled a fifth of
+it (`--rival-war-pace 120`), so most wars came from the chair's own AI, which
+opens them by turn 110 and few after. 64 live duels against RHAI v5 (Pangaea,
+Duel size, Online, Prince to Deity, 12-16 to 12-22) have no such quiet time.
+With two civilizations an RHAI chair now rolls `rhai_duel_logit`, fitted on those
+duels (112 wars in 4,487 turns met and free to declare), and its AI's own
+declarations on the measured seat are held. `--rival-war-pace 120` plays that fit
+as it stands.
+
+| Log-odds a turn | Duels | Six players |
+|---|---:|---:|
+| a city of the rival's seen, none of its soldiers near | -3.99 | -3.80 |
+| no city seen | -5.63 | -4.56 |
+| four or more soldiers near our cities | +1.23 (0.41) | +2.06 (0.29) |
+| turns 76 to 150 | +0.18 (0.23), left out | -0.80 (0.18) |
+
+Wars the rival opens on our seat per 1,000 turns of peace, and the share of
+turns 110 to 200 at war:
+
+| | T40-79 | T80-109 | T110-139 | T140+ | At war |
+|---|---:|---:|---:|---:|---:|
+| Live v5, 64 duels | 14.0 (2.6) | 25.4 (5.2) | 30.3 (7.0) | 25.9 (5.0) | 52-73% |
+| Before, 24 King maps | 11.2 | 24.1 | 0 | 12.0 | 57% |
+| Before, 24 Emperor maps | 13.1 | 29.3 | 16.6 | 21.5 | 43% |
+| **Now, 100 King and 100 Emperor maps** | 14.6 | 17.2 | 27.1 | 22.9 | 55% |
+
+The capital then falls when it does live. Per 1,000 turns at war at Emperor, in
+turns 80-109, 110-139, 140-169 and 170 on: live 4.8, 8.5, 17.3 and 20.8 (28 duels,
+both RHAI versions), now 2.3, 5.2, 18.7 and 22.3, before 0.8, 5.5, 30.6 and 14.7.
+Our seat wins 61 of the 100 King maps (67 before) and 19 at Emperor (16 before).
+
 ## Peace at the live rate: `--rival-peace-rate PERMILLE` (2026-12-24)
 
 Without it a rival chair answers a peace offer with its own AI. Since #9344 that
