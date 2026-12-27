@@ -4764,6 +4764,15 @@ pub const GENES: &[Gene] = &[
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "near-home-walk-keeps-out-of-reach", field: "near_home_walk_keeps_out_of_reach", kind: Kind::OptIn, enable: AdvancedAi::enable_near_home_walk_keeps_out_of_reach, disable: AdvancedAi::disable_near_home_walk_keeps_out_of_reach },
     // ---- append: p-r ------------------------------------------------
+    // `pillage-raids-cripple-enemy-economy`: execute high-value wartime land pillages on enemy Spaceports, districts, and strategic/yield improvements ahead of routine movement.
+    // See `advanced/pillage_raids_cripple_enemy_economy.rs`.
+    Gene {
+        tag: "pillage-raids-cripple-enemy-economy",
+        field: "pillage_raids_cripple_enemy_economy",
+        kind: Kind::OptIn,
+        enable: AdvancedAi::enable_pillage_raids_cripple_enemy_economy,
+        disable: AdvancedAi::disable_pillage_raids_cripple_enemy_economy,
+    },
     // Review free production cards after the cities set their queues.
     // See `advanced/queue_production_cards.rs`.
     Gene { tag: "queue-production-cards", field: "queue_production_cards", kind: Kind::OptIn, enable: AdvancedAi::enable_queue_production_cards, disable: AdvancedAi::disable_queue_production_cards },
