@@ -219,7 +219,7 @@ mod tests {
         g.cities.get_mut(&front).unwrap().pop = 8;
         g.players[0].met.insert(1);
         g.players[1].met.insert(0);
-        g.apply(0, &Action::DeclareWar { target: 1 }).unwrap();
+        g.apply(0, &Action::DeclareWar { player: 1 }).unwrap();
         g.players[0].techs.insert(crate::name!("rocketry"));
 
         // Put an enemy Tank right outside `front`, far away from `rear` (distance > 12).
