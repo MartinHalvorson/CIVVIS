@@ -344,6 +344,12 @@ impl AdvancedAi {
             {
                 continue;
             }
+            if self.plays_planning_rules()
+                && (self.pillaged_repair_item(g, pid, cid).is_some()
+                    || self.paused_district_finish_item(g, pid, cid).is_some())
+            {
+                continue;
+            }
             if let Some(head) = g.cities[&cid].queue.first() {
                 if *head == item
                     || self.deterrence_unit_holds(g, pid, head)
@@ -353,6 +359,10 @@ impl AdvancedAi {
                     || self.capped_aqueduct_holds(g, pid, cid, plan, head)
                     || self.producer_zone_claim_holds(g, pid, cid, plan, head)
                     || self.trade_district_claim_holds(g, pid, cid, plan, head)
+                    || (self.plays_planning_rules()
+                        && (self.stuck_trade_slot_market_holds(g, pid, cid, plan, head)
+                            || self.science_road_build_holds(g, pid, cid, plan, head)
+                            || self.capital_door_defender_holds(g, pid, cid, head)))
                     || Self::queued_wall_breaker(g, head)
                     || !Self::capped_aqueduct_may_defer(g, pid, cid, head, at_major_war)
                 {

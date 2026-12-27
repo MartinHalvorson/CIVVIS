@@ -29938,6 +29938,17 @@ end;
 -- roster reads `rangedDepartureWait` makes.
 CivvisQueue.MOVE_DEPARTURE_TICKS = 6;
 CivvisQueue.MOVE_DEPARTURE_SECONDS = 1.75;
+-- The host lists religious units as civilians, but a Trader and an
+-- Apostle can share a plot. At (43,29) on turns 181 and 182 the Trader
+-- stayed while an Apostle, then a Guru, left. Only the religious unit
+-- had to move before the next Guru could get a path.
+CivvisQueue.moveSlot = function(info)
+	local class = info and info.FormationClass;
+	if class == "FORMATION_CLASS_CIVILIAN" and (tonumber(info.ReligiousStrength) or 0) > 0 then
+		return "religious";
+	end
+	return class;
+end;
 -- Our units by plot, read once per batch of orders (`applyOrders` clears it):
 -- requests are asynchronous, so nobody moves while the batch is applied.
 CivvisQueue.holdersAt = function(player, x, y)
@@ -29948,7 +29959,7 @@ CivvisQueue.holdersAt = function(player, x, y)
 			local key = other:GetX() .. "," .. other:GetY();
 			local info = GameInfo.Units[other:GetUnitType()];
 			holders[key] = holders[key] or {};
-			holders[key][#holders[key] + 1] = { id = other:GetID(),
+			holders[key][#holders[key] + 1] = { id = other:GetID(), slot = CivvisQueue.moveSlot(info),
 				class = info ~= nil and info.FormationClass or nil };
 		end
 		CivvisQueue.plotHolders = holders;
@@ -29972,11 +29983,12 @@ CivvisQueue.moveDepartureWait = function(player, pid, row, rows, index)
 		local spec = GameInfo.Units[unit:GetUnitType()];
 		if spec == nil or spec.FormationClass == nil then return nil; end
 		if rebase and spec.FormationClass ~= "FORMATION_CLASS_AIR" then return nil; end
+		local slot = CivvisQueue.moveSlot(spec);
 		local peers, forming = {}, nil;
 		for _, holder in ipairs(holders) do
 			if holder.id ~= subject then
 				if holder.class == nil then return nil; end
-				if holder.class == spec.FormationClass then
+				if holder.slot == slot then
 					local departs = false;
 					for pos, planned in ipairs(rows) do
 						if tostring(planned.kind or "") == "unit"
@@ -30022,7 +30034,7 @@ CivvisQueue.moveDepartureWait = function(player, pid, row, rows, index)
 		-- 104039Z t111, two units behind a War-Cart, 5.9 s; 8, 0, 1 and 3 such
 		-- extra waits a game). The others are refused at once, as they were
 		-- before the wait existed: the host has no path for them.
-		local claim = x .. "," .. y .. ":" .. tostring(spec.FormationClass);
+		local claim = x .. "," .. y .. ":" .. tostring(slot);
 		local claims = CivvisQueue.plotClaims or {};
 		CivvisQueue.plotClaims = claims;
 		if claims[claim] ~= nil and claims[claim] ~= subject then return nil; end
