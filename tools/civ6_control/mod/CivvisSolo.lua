@@ -170,11 +170,12 @@ GameEvents.PlayerTurnStartComplete.Add(function(pid)
 end);
 
 -- PiratesScenario_StartScript.lua:1240 and :1617 hear every fight this way.
-GameEvents.OnCombatOccurred.Add(function(attacker, unit, defender, target)
+GameEvents.OnCombatOccurred.Add(function(attacker, unit, defender, target, _, defenderDistrict)
 	if not ours(attacker) then return; end
 	local fights = X.CivvisSoloFights;
 	if type(fights) ~= "table" then fights = {}; X.CivvisSoloFights = fights; end
-	fights[#fights + 1] = { player = attacker, unit = unit, victim = defender, target = target };
+	fights[#fights + 1] = { player = attacker, unit = unit, victim = defender, target = target,
+		turn = Game.GetCurrentGameTurn(), district = defenderDistrict };
 end);
 
 -- What changes the game itself is done on the game core's own thread. This script is the

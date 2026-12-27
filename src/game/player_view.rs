@@ -1418,7 +1418,9 @@ impl Game {
             // What lies in the ground is nobody's to know before the dig, and
             // a plan made on this view lays no sites of its own.
             antiquities: CowMap::new(),
+            past_events: CowMap::new(),
             antiquities_laid: true,
+            wrecks_laid: true,
             routes: self
                 .routes
                 .iter()

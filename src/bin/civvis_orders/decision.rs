@@ -271,9 +271,15 @@ impl<'a> Turn<'a> {
         let refusals = &mut memory.host_order_refusals;
         let builder_operations_held =
             tell_refusals(ai, mirror, snapshot, state, refusals, &mut planned);
+        // A plan asks again and again what the same cities yield. Kept for its length,
+        // as for a seat of the simulator. See `Game::keep_rival_yields`.
+        planned.keep_rival_yields(true);
+        planned.keep_own_yields(true);
         let (finishers, planned_from, air_assault_resumed) = memory
             .air_assault_continuation
             .plan_frame(ai, &mut planned, state, &mirror.civ6_of);
+        planned.keep_own_yields(false);
+        planned.keep_rival_yields(false);
         let (before, traders) = if told {
             board_before_the_turn(mirror, logged)
         } else {
@@ -1133,7 +1139,25 @@ impl Turn<'_> {
         let state = self.state;
         let assault = self.ai.planned_air_city_assault();
         let air = &mut self.memory.air_assault_continuation;
-        air.record(state, assault, &self.orders);
+        // The body in a sortie report can be just a spotter. Retain its
+        // host identity only if the observed volley deferred a city attack.
+        let taker = assault.and_then(|plan| {
+            let uid = plan.cavalry?;
+            let attacks = self
+                .planned
+                .log
+                .since(self.planned_from)
+                .any(|(seat, action)| {
+                    *seat == 0
+                        && matches!(action, Action::Attack { unit, target }
+                    if *unit == uid && *target == plan.target)
+                });
+            if !attacks {
+                return None;
+            }
+            self.mirror.civ6_of.get(&uid).copied()
+        });
+        air.record(state, assault, &self.orders, taker);
         let moves = &mut self.memory.host_move_refusals;
         moves.record(&self.orders, state, &walks.first_unknown_steps);
         self.notes.push_count("host_dead_plots", moves.dead.len());

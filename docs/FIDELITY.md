@@ -1562,7 +1562,7 @@ real traits are in `src/game/leader_combat.rs`:
 |---|---|---|
 | Ba Trieu | +10 over her own Woods, Rainforest and Marsh, +5 over others'; land units | yes |
 | Lady Six Sky | +5 within 6 tiles of the Capital | yes |
-| Ambiorix | +2 for each fighting unit beside a melee, anti-cavalry or ranged one | yes |
+| Ambiorix | +2 for each fighting unit, the enemy's too, beside a melee, anti-cavalry or ranged one | yes |
 | Menelik II | +4 over Hills | yes |
 | Gorgo | +1 for each Military policy slotted | yes |
 | Philip II | +5 against players of another religion | yes |
@@ -1622,8 +1622,8 @@ strength in whole points. The host's is
 (24 + one of 0..11) · 1.04^Δ, rounded, from 1 to the target's health
 ```
 
-with a tenth of a point of strength off for each hit point lost. Two readings
-of the same 60 logs say so.
+with a tenth of a point of strength off for each hit point lost, both cut to
+256ths as below. Two readings of the same 60 logs say so.
 
 **The previews** name the middle of the roll as 30, at whole strengths. Share
 of 2,120 unit-on-unit previews whose damage each formula gives to the point:
@@ -1635,6 +1635,26 @@ of 2,120 unit-on-unit previews whose damage each formula gives to the point:
 
 Almost all of the rest sit on a rounding edge. For melee's return damage the
 same four are 60, 69, 72 and 90%.
+
+**The game reckons in 256ths (2026-12-26).** Its library holds strengths as whole
+256ths and cuts every product to one. `COMBAT_POWER_SCALING` 0.04 becomes 10 of 256, so
+
+```
+e^(⌊10·Δ⌋ / 256)      Δ in 256ths; ten times it cut to one
+10·⌊256·lost/100⌋/256  what `lost` hit points cost, cut before it is multiplied
+```
+
+Of 13,578 previews in 500 games with a wounded unit in them this names the damage in 88%,
+the fractions of the table above in 79%. Where the two differ (1,771 previews) it is right
+1,459 times, the old one 133 and neither 179. Of 186 between unhurt units where they
+differ below 100, it is right in all. The rest are mostly a hit point the log had not
+caught up with.
+
+Two more things follow from the same function. A defender that wounds and penalties take
+**below zero** is struck as weaker than nothing, though the preview prints 0 (84 previews
+against 2 for a floor at 0). And a side at **exactly 0** is not reckoned with: struck, it
+takes 100, and its own blow does the least one can (2 previews, a Slinger at half health
+among them). `game::strength_in_a_blow` has the first and `game::blow_scale` the second.
 
 **The damage then dealt** gives the roll. Of 1,154 blows brought to even
 strengths, each whole number from 24 to 35 came up 77 to 106 times; 36 came up
@@ -2384,7 +2404,7 @@ an `effects` key in `data/units.json`.
 | P-51 Mustang | +5 against fighters, +50% experience | `ANTI_FIGHTER_AIRCRAFT_COMBAT_BONUS`, `MUSTANG_MORE_EXPERIENCE` |
 | Hypaspist | +5 attacking a city or an Encampment, +50% Support | `HYPASPIST_SIEGE_BONUS`, `HYPASPIST_SUPPORT_BONUS` |
 | De Zeven Provinciën | +7 attacking a city or an Encampment | `ZEVEN_PROVINCIEN_BONUS_VS_DEF_DISTRICTS` |
-| Carolean | +3 for each point of Movement it has not used | `CAROLEAN_UNUSED_MOVEMENT_COMBAT` |
+| Carolean | +3 for each point of Movement it has not used, and its share for a part of one | `CAROLEAN_UNUSED_MOVEMENT_COMBAT` |
 | Conquistador | +10 with a friendly religious unit on its tile or beside it | `CONQUISTADOR_SPECIFIC_UNIT_COMBAT` |
 | Huszár | +3 for each Alliance in force | `HUSZAR_ALLIES_COMBAT_BONUS` |
 | Black Army | +3 for each levied unit beside it | `BLACK_ARMY_ADJACENT_LEVY` |
@@ -3410,10 +3430,16 @@ Real games had 183 floods in 522 logged disasters, 24 simulated ones 60 in
 2,250.
 
 **Volcanoes** all start asleep. A roll of 0 in `turns / 2 / volcanoes` wakes one
-that a civilization has seen, or puts one to sleep when more than
-`PercentVolcanoesActive` of them are awake. The game sometimes halves that
-range, for a reason these logs do not show; CIVVIS never does. The three
-volcanic Natural Wonders have rows of their own and are always awake.
+that a civilization has seen, or puts one to sleep once `PercentVolcanoesActive`
+of them are awake. The three volcanic Natural Wonders have rows of their own and
+are always awake. The percentage counts them, and the range of the roll does not.
+A world far behind wakes its volcanoes sooner: take the percent still missing
+times the volcanoes seen, and from 200 on the range is divided by that number's
+hundreds. With 5 volcanoes seen, none awake, 500 turns and Moderate's 70% that is
+350, and the range is 16 and not 50. This is the "sometimes halved" range of the
+logs, read in the library on 2026-12-26 (`6454d0`, `f92c20`) after a visitor
+reported it. CIVVIS never divided it, put a volcano to sleep only above the
+percentage, and counted the wonders in the range and not in the percentage.
 
 **Storms** last three turns. On the second and third each spends its `Movement`
 of 8, one at sea and two on land, with its `Hexes` of ground under it at each
@@ -3429,6 +3455,13 @@ equator there is no third and the two are even, by the `PrevailingWinds` rows. A
 930 logged steps away
 from the rows where belts meet go the belt's way. CIVVIS moved a storm one tile a
 turn on a heading drawn at random.
+
+On its last turn a storm strikes with half its chances, in whole percents rounded
+down: a Category 4 hurricane pillages an improvement 25% of the time and not 50%,
+a district 7% and not 15%. That holds for every row of `RandomEvent_Damages` and
+`RandomEvent_Yields` and for all four storms; the HP a unit loses is the same. The
+one chance left whole is `CoastalLowlandPercentage`. (Library, `57ba70` and
+`5783d8`, 2026-12-26.) CIVVIS struck at full strength on all three turns.
 
 A storm starts on any plot of its `RandomEvent_Terrains`. A hurricane's one row is
 Ocean, and on two maps seen whole the roll for its start is out of 1,585 and
@@ -3647,6 +3680,16 @@ library. The order `table.sort` leaves equals in is read in its executable, and
 the rest in `AssignStartingPlots.lua`. CIVVIS grew one region a seat out of each
 landmass and drew a plot by odds taken from recorded starts. The code is
 `crates/civvis-mapgen/src/mapgen/starts/regions.rs`.
+
+The library finds the edges of a stretch of land in one pass over its plots, row by
+row, and lets each plot move one edge at most, the western or eastern one first
+(`b089c8`). So a last row whose every plot also makes the land wider is counted in
+its worth and stays outside its edges. CIVVIS follows that since 2026-12-26. It
+changed one of the 54 worlds the tests pin.
+
+The land itself is this engine's own on purpose: its numbers come from another
+random generator (xoshiro256++, the game has a linear congruential one), so a Civ VI
+map seed gives another map here. Nothing in the rules hangs on it.
 
 **What a plot is worth.** Two for each point of its own yields and one for Gold,
 its resource's yield counted, seen or not. On top: 2 for fresh water, 1 for a river, 1
@@ -4217,8 +4260,8 @@ the time there and 28% here, so the game's Scouts stay about a city that ours le
 weighed against another, and which plots are out, is in the game's own library
 alone, and was read there. The code is `src/game/barbarians/camp_places.rs`.
 
-A plot is out when somebody owns it, when a full civilization sees it, when a
-feature or a resource forbids the improvement, or by one of these:
+A plot is out when somebody owns it, when anybody alive sees it, when a feature or
+a resource forbids the improvement, or by one of these:
 
 | Rule | The engine before |
 |---|---|
@@ -4235,6 +4278,21 @@ Of the others, the camp takes the one with the highest sum, by lot among equals:
   without one.
 
 CIVVIS counted the nearest camp there has ever been and nothing else.
+
+**Whose sight counts** (corrected on 2026-12-26 after a visitor's report). *How
+many* camps the world wants goes by the land the full civilizations and the Free
+Cities do not see (`a88c2c`). *Where* one may stand is asked of every living
+player, city-states and Barbarians among them (`1c4d8`). This engine asked the
+full civilizations both times, because 6 of 32 logged camps had risen two or three
+tiles from a city-state's city. Over all 330 games, without the cities that broke
+away after the camp rose:
+
+| Tiles from a city-state's city | open land plots | camps |
+|---|---:|---:|
+| 1 and 2 | 9,988 | 0 |
+| 3 | 5,431 | 31 |
+| 4 to 6 | 13,816 | 176 |
+| 7 to 9 | 10,931 | 214 |
 
 **The first camps.** They come in the Barbarians' first turn, when everybody has
 moved and most capitals are founded: `BARBARIAN_CAMP_FIRST_TURN_PERCENT_OF_TARGET_TO_ADD`
@@ -9042,14 +9100,18 @@ The host's own combat previews give N. Over 342 logs, 1,068 different readings
 in 87 games came from a unit of ours, whose stock, income and bill the log also
 gives. The stock read 0 in all of them.
 
-- N is **20 times the unpaid share of the bill, rounded down**: 8 with 4 paid of
-  7, 11 with 2 of 5, 20 with nothing paid. This explains 1,003 of the 1,068 (94%); 1
-  for each unit short explains 16.
-- The host seems to hold the paid share in single precision, so a whole number
-  can come out one lower: 4 of 5 costs 3, 2 of 5 costs 11, but 2 of 4 costs 10.
+- N is **20 times the unpaid share of the bill, rounded down at each step**: the
+  share to a whole percent, that to a 256th, and the Strength to a whole number. 8
+  with 4 paid of 7, 11 with 2 of 5, 3 with 4 of 5, 20 with nothing paid. Rounding
+  the Strength alone explained 1,003 of the 1,068 (94%); 1 for each unit short
+  explains 16.
+- The percent was found in the library (2026-12-26). In a second count of 355 bills
+  it names 275 and the single rounding 216. Of the 78 where they differ it is right in
+  59 and the single rounding in none.
 - Three games fit 15 better than 20. RHAI v5 changes the cap to 15
   ([CHEAT_SCALE.md](CHEAT_SCALE.md)).
-- 24 of the 65 misses are one game's Uranium, 10 where 4 of 9 gives 11.
+- 24 of the 65 misses were one game's Uranium, 10 where 4 of 9 gave 11: 5 of 9 is
+  55%, and that is 10.
 
 The live board now reads the same penalty for our own units, from a stock of 0
 and the host's income (`Game::read_unpaid_fuel`). A rival's bill is not visible.
@@ -9107,7 +9169,7 @@ Lighthouse, whose bonus the log does not record.
 | | Live | The engine before |
 |---|---|---|
 | Rounding | up, the base first and then the product with the bonuses | once, to the nearest |
-| Strength compared | the one the attacker used: Ranged Strength for a shot | melee Strength on both sides |
+| Strength compared | the one the attacker used: Ranged Strength for a shot; with what a Corps or an Army adds, and an era's own for a unit afloat (library, 2026-12-26) | melee Strength of the unit's kind on both sides |
 | A kill doubles the Strength part | for the attacker | for both sides |
 | Surviving a city's shot | 2, whatever the unit's bonuses | 2 with the bonuses |
 | Experience past the next promotion | lost: 5,159 of 5,159 stopped exactly on it | kept |
@@ -9426,9 +9488,12 @@ project for every request its owner takes part in.
 anybody's who is asked to join, one for each target in a call. The session opens at the end
 of the turn, and others may add their requests until then. Calls are blocked from the last
 special session's result until 15 turns after it (`WC_PROPOSAL_BLOCKER_CONGRESS_LOCKOUT`).
-In 149 live games our own seat, which calls nothing, had a request for aid waiting for
-tens of turns. The engine put every request, for nothing. 🟡 The AI calls whatever it
-would vote for and can pay.
+In 149 earlier live games our own seat left an offer to request aid waiting for tens
+of turns. The engine once put every request to a vote for free. 🟡 The AI now calls
+what it would vote for and can pay. On a live board the control mod passes only an
+enabled, unblocked request for the acting seat's **own** disaster aid at the observed
+30 Favor price. It reads the menu on the opening board and checks the offer and
+balance again before submitting. A submission does not establish that a vote passed.
 
 **Our live seat votes on no hostile Emergency.** The control mod joins Aid Requests and
 the peaceful competitions only. In 435 games there were 714 hostile Emergencies
@@ -9436,7 +9501,7 @@ the peaceful competitions only. In 435 games there were 714 hostile Emergencies
 none, 44 of them aimed at us. The simulated seat voted for them, and a member is at war
 with the target: on 24 Deity maps as Canada, on whom nobody may declare a Surprise War,
 12 of its 14 wars began with its own vote. A seat in `Game::congress_host_joiners` now
-calls no Special Session and votes on aid alone.
+can request its own disaster aid and votes on aid alone.
 
 **A disaster gives a request for aid only from four losses** (2026-12-25).
 `WORLD_CONGRESS_REQUEST_FOR_AID_DAMAGE_MIN` is 4. The files do not say what counts. The live
@@ -10778,62 +10843,65 @@ village, a Barbarian camp, a battle fought, a ship sunk or a "heroic relic",
 with the era and the people of it, and lets the digger pick a side of the two
 that fought.
 
-No shipped file says how the plots are picked. The live logs do: 184 games in
-which sites came into view, with every village taken, camp dispersed and blow
-struck that the seat saw before then.
+How the plots are picked is in the game's library alone (`566c58` and the
+functions after it). It was read there on 2026-12-26, after a visitor reported
+that wrecks touched each other here. Until then the engine drew lots, with odds
+measured in 184 logged games.
 
-| Open land | plots | with a site |
-|---|---|---|
-| something had happened there | 3,962 | 18.3% |
-| nothing we saw | 28,147 | 6.6% |
-| nothing, on our own land and watched since before turn 60 | 3,114 | 4.6% |
+- **How many, and when.** `ARCHAEOLOGY_SITES_PER_CIV_LAND` 6 for each full
+  civilization there has ever been, when the first one learns Natural History, and
+  `ARCHAEOLOGY_SITES_PER_CIV_SEA` 2 when the first one learns Cultural Heritage.
+  The engine laid both with Natural History.
+- **What counts as an event.** For a site: a tribal village taken, a camp
+  dispersed, and any battle, also one against a city and one at sea in which no ship
+  went down. For a wreck: a battle at sea in which one of the two did. The place
+  is the defender's.
+- **The plots on offer.** The events are gone through in their order. Each offers
+  its own plot, at 100, or, where that plot cannot hold a site or lies beside one
+  already on offer, each of the six around it, at 50. Only if all of them together are
+  fewer than the sites wanted is every other plot of the world offered too, at 1.
+  No plot is on offer beside another, so no two sites and no two wrecks touch.
+- **Which of them.** The highest scores. A plot's is the number above, times the
+  sum of its terrain's and its feature's `AntiquityPriority` and **the last digit of
+  the plot's number**, times 2 without a road, times 3 on nobody's land or 2 on
+  a full civilization's, times 2 with no unit on it. Where two are level the engine
+  takes the first on the map. 🟡 The game's order there is its sort's, which we have
+  not copied for long lists.
+- **What cannot hold one.** A plot with a resource, an improvement or a district, an
+  impassable one, a natural wonder; for a wreck also a lake.
+- **What lies there.** The event, with the people who acted and those it was done
+  to. The era is the older of the two that these had reached, the Industrial one at
+  the latest (`ARCHAEOLOGY_MAX_ERA` 4).
+- **Where nothing is remembered:** a battle, or at sea a wreck, of the two peoples
+  whose starts are nearest, city-states among them. Every site that names a people
+  puts it 2 tiles farther off. The era is one the first of them has reached: with
+  `n` eras behind it the present one has 2 lots, the one before 3, and the Ancient
+  one `n` + 2. The engine takes a people's first city for its start.
 
-| Water | plots | with a wreck |
-|---|---|---|
-| a ship had sunk there | 1,009 | 3.7% |
-| coast, nothing we saw | 69,400 | 0.37% |
-| ocean, nothing we saw | 162,995 | 0.05% |
+**The last digit shows in the logs.** In 184 games with sites or wrecks in view:
 
-What the engine now does:
+| Last digit of the plot's number | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 3,916 Antiquity Sites | 76 | 131 | 226 | 260 | 372 | 425 | 495 | 583 | 675 | 673 |
+| 383 Shipwrecks | 9 | 8 | 18 | 12 | 29 | 32 | 42 | 53 | 65 | 115 |
+| open land plots, % | 10.2 | 10.1 | 10.1 | 10.1 | 10.0 | 9.9 | 9.9 | 9.8 | 9.9 | 10.0 |
 
-- **How many.** At most 36 land sites and 12 wrecks came into view with six
-  civilizations and 12 and 4 with two: `ARCHAEOLOGY_SITES_PER_CIV_LAND` 6 and
-  `ARCHAEOLOGY_SITES_PER_CIV_SEA` 2, for the whole world.
-- **When.** Once, for the first major civilization to learn Natural History.
-  Events of the last turns before our own Natural History leave fewer sites
-  than older ones, as they would if a rival had learned it first. 🟡 That is
-  inferred: no log shows the moment.
-- **Where.** By lot over every open plot. A plot where something happened
-  draws four lots on land for one of a plot without a past; at sea a plot where
-  a ship sank draws 70, other coast 7 and other ocean 1. Several events on a
-  plot count no more than one. 🟡 The lots are the measured ratios, rounded.
-- **Never** on another resource, a district or an improvement. None of 6,035
-  land plots with another resource had one. Of 56,079 plots built over by the
-  time the sites came into view 377 had one, 0.7% against 8.0% of the open
-  ones; those are taken for land built on after the sites were laid. Nor does
-  one lie on a natural wonder or on sea ice, and no two sites on land are
-  neighbours: the nearest other site to 3,787 of them was never closer than
-  two tiles, and was at two for 1,983.
-- **The resources' own terrain rows are not read.** `Resource_ValidTerrains`
-  gives the wreck coast alone and `Resource_ValidFeatures` leaves fissures and
-  volcanic soil out for the site, yet 92 of 383 wrecks lay in the ocean, 16 on
-  reefs, 48 sites on fissures and 52 on volcanic soil.
-- **What lies there** is the first thing that happened on the plot. Of 29
-  Artifacts from plots with one, 19 were of the world era in which we first saw
-  something happen there, 10 of an older one and none of a newer, which leaves
-  room for events we did not see. No Artifact is of an era after the
-  Industrial one (`ARCHAEOLOGY_MAX_ERA` 4).
-- **Whose it is.** The people who took the village, dispersed the camp or
-  attacked; in a fight the digger may take the other side instead. 🟡 There is
-  no order for that choice: the engine takes the other side when the digger
-  already has a piece of the first people from that era and none of the
-  second, as a themed museum needs three peoples.
-- 🟡 A site on a plot without a past gives a random past era and a random
-  major civilization, as every site did before.
+The rest of what those games show agrees as well. 18.3% of the plots where we saw
+something happen had a site and 6.6% of the others; 3.7% of those where a ship sank
+had a wreck and 0.37% of other coast. The nearest other site to 3,787 of them was
+never closer than two tiles, and at two for 1,983. 92 of 383 wrecks lay in the
+ocean, 16 on reefs, 48 sites on fissures and 52 on volcanic soil, which the
+resources' own rows leave out.
+
+🟡 **Whose Artifact it is.** In an event of two sides the digger picks one, and
+there is no order for that choice: the engine takes the other side when the digger
+already has a piece of the first people from that era and none of the second, as a
+themed museum needs three peoples.
 
 No player's view shows what lies in the ground. A mirrored board gets its sites
 from the host and lays none. A game that opens in the Modern era or later has
-its sites from the first turn.
+its sites from the first turn, and one that opens in the Information era or later
+its wrecks.
 
 ## Where a religion is founded, and how strongly it starts (2026-12-25)
 
@@ -12983,7 +13051,7 @@ we also have):
 | camps wanted: 3 a full civilization, times the share of the land none of them sees, rounded down | 466 of 466 turns | 3 a civilization, always |
 | a world short of a camp gets one, every turn | the same 466 | a roll of one in two, then six random plots, most of them useless |
 | a new camp stands far from every camp so far, cleared ones too ([the whole rule](#where-a-barbarian-camp-stands-2026-12-25)) | the median of 32 stood on one of the three farthest plots | anywhere legal |
-| only a full civilization's sight and cities keep a camp away | 6 of 32 rose two or three tiles from a city-state's city | city-states too |
+| only a full civilization's cities keep a camp away | 31 of 984 rose three tiles from a city-state's city; see "Whose sight counts" above | city-states too |
 | a spare soldier every 7 turns (melee), 5 (naval) or 12 (cavalry) on Online, the first a turn early | 15, 10 and 25 at Standard | 15, 10 and 25 at every speed |
 | one spare soldier in four is ranged, and five alive is the most | rolls of 100 under 25 | melee only, up to one party |
 | a raid gathers for 5 turns on Online and 10 at Standard, then goes with whom it has | 11 of 14 raids and 2 of 7 left short when the time was up; the rest were whole sooner | 10 at every speed |
@@ -13300,7 +13368,8 @@ more damage" (Winged Hussar, `HUSSAR_FORCE_RETREAT`). The engine moved the
 defender alone, so a support unit linked to it stood a tile away and still
 linked. The two now go together to a tile that takes both. Where none does, the
 defender goes and the link ends; the game's text does not say what happens then,
-and no live game has shown it (`Game::force_retreat`).
+and no live game has shown it (`Game::force_retreat`). A Hussar that is hurt more than it
+hurts pushes nobody ("Six more rules of a fight").
 
 ## Who the next Great Person is (2026-12-25)
 
@@ -13409,7 +13478,7 @@ Four more civilizations a simulated game plays whose trait had a part missing.
 | Poundmaker, `TRAIT_ALLIANCE_SHARED_VIS` | he and any ally of his see what the other sees and get each other's explored map, whatever the Alliance and its level (`Game::alliance_shares_sight`) | see below |
 | Qin, `TRAIT_CANAL_UNLOCK_MASONRY` | a Canal needs Masonry, not Steam Power (`Game::digs_early`) | all 22 games of `LEADER_QIN` had it in a city's list before Steam Power, 13 on the very turn of Masonry; no game of `LEADER_QIN_ALT` and none of 60 others did |
 | Jadwiga, `TRAIT_CULTURE_BOMB_CONVERTS_CITY` | a city that loses land to a Polish Culture Bomb takes the faith most of Poland's cities follow (`outright_conversion.rs`) | twelve cities of players, city-states and a Free City gained double the Pressure of a conversion to Poland's own faith; those that followed it already gained nothing |
-| Gilgamesh, `TRAIT_ADJUST_ALLIED_WAR_DISCOUNT` 150, `_JOINTWAR_EXPERIENCE` 5, `_JOINTWAR_PLUNDER` 100 | no Grievances for joining an ally's war; what a unit learns fighting a unit of the common foe, units of the other learn too within five tiles; what one pillages from him, the other gets as well (`enkidu.rs`) | not seen: one game of 82 had him fight beside an ally, and their armies never met |
+| Gilgamesh, `TRAIT_ADJUST_ALLIED_WAR_DISCOUNT` 150, `_JOINTWAR_EXPERIENCE` 5, `_JOINTWAR_PLUNDER` 100 | no Grievances for joining an ally's war; what a unit learns fighting the common foe, one unit of the other learns too within five tiles; what one pillages from him, the other gets as well (`enkidu.rs`, and "Six more rules of a fight") | not seen: one game of 82 had him fight beside an ally, and their armies never met |
 
 **What allies share.** Four first-level Alliances with Poundmaker, three of Research and
 one Military, one of them a rival Poundmaker's with us, showed all of the ally's land on
@@ -13448,9 +13517,6 @@ The Rock Band's Religious Rock uses the same function. It used to put the faith 
 the rest and, where that seated too few, at the rest times the Citizens, which could make
 the faith of a city of 17 sixteen times as strong as the game does. It also set the
 Pressure instead of adding to it, so a band could weaken its own faith.
-
-**Not measured:** whether Gilgamesh's fights with cities teach his ally too, which the
-simulator leaves out.
 
 ## Which units a Strength bonus reaches (2026-12-25)
 
@@ -13574,12 +13640,82 @@ should be with one penalty and with both (natural logarithm, unit targets that l
 By regression 0.95 +- 0.33 of the second penalty reaches the damage. A Bomber at half
 health therefore strikes at -10, not -5: a third of its damage gone instead of a sixth.
 
-Not known: what a wounded aircraft has in a fight with another aircraft or against the
-guns themselves. Neither is ever previewed; both keep the single penalty.
+Against another aircraft or the guns it pays once, as the library has it (next section).
 
-In the engine: `air_strike_strength` (`src/game/actions/combat.rs`), read by the strike and
+In the engine: `air_strike_strength` (`src/game/air_combat.rs`), read by the strike and
 by every forecast through `ranged_strike_strengths`, `ranged_city_strengths` and
 `shot_strength`.
+
+## An air strike always lands (2026-12-26)
+
+The engine shot an aircraft down before it could strike, and the fighter that met it
+took nothing back. What follows is read in the installed game's library (`GameCore_XP2.dll`) and, where the logs
+show it, checked against 26,591 air strikes in 700 games. **No logged game shows a fighter
+intercept**, so that part rests on the library and the Civilopedia.
+
+**Everybody fires, and the damage is dealt at the end.** An aircraft that is shot down
+has struck all the same.
+
+**Who meets it: one fighter and one gun at the most.** The fighter is on patrol over the
+target tile or a tile beside it; the gun has an Anti-Air Strength, stands on one of those
+tiles and is not embarked. Neither is the unit under attack. The stronger one is chosen by
+its strength against this aircraft, wounds and promotions counted and support not. Of
+equals the target tile's comes first, then northeast, east, southeast, southwest, west and
+northwest.
+
+**Fighter and aircraft trade blows**, both with Combat Strength, a bomber too. The gun
+fires and takes nothing back.
+
+**A target with a gun of its own fires back** at the aircraft on top of the other gun,
+with the strengths of the strike itself.
+
+**Support** is 5 for each other fighter on patrol, or gun, of the same owner on the six
+tiles around, times the health it has left. It counts against aircraft and not against a
+missile. A struck ship shows its 5 in 51 of 84 previews with another gun near and in 12 of
+529 without. Victor's 25 likewise is for a target tile in his city, wherever the gun is.
+
+**What the aircraft strikes with** has its wounds twice, the second time with what was
+just done to it, past its last hit point if need be (section above).
+
+**Only a fighter can strike a patrol.** An aircraft whose Bombard Strength is the higher
+is offered no target where nothing but a patrol is.
+
+**Experience**: the unit struck learns as from a shot, the fighter as in a melee, the gun
+nothing.
+
+**Pillaging and nuclear devices** need half the aircraft's health to be left after the
+fire on the way, a Superfortress any at all. A bomber below that loses its device. A
+bomber or a submarine that is below it already may not launch. A submarine's missile meets a gun alone, and it is not hurt itself. A silo's is fired at with
+the gun's strength against the ranged strength of the silo's city; without Walls that is
+none, the blow is 65, and the missile never arrives if a gun of the enemy's is near.
+
+In the engine: `src/game/air_combat.rs`.
+
+**Which unit of a tile is struck** (the same reading): the one with the highest Combat
+Strength of its kind, Corps and Army counted, or its era's strength if it is embarked.
+Wounds, ground and promotions have no say, and the first of equals is taken. The engine
+took the one that would defend best (`Game::who_is_struck`).
+
+## Six more rules of a fight (2026-12-26)
+
+A visitor who knows the game's code listed where the simulator parts from it. These were
+confirmed here, each in its own way.
+
+| Rule | How it was confirmed | The engine had |
+|---|---|---|
+| An Encampment behind its walls takes the share of a blow its walls have lost, as a city does | one function of the library serves both | 1 above 80% of the walls, half to 20%, then all |
+| A Winged Hussar pushes a unit back "in any battle where they score more damage" | the shipped text | in any battle the defender lived through |
+| Ambiorix's +2 is for each unit beside his that can fight, whosever it is | library; 513 of 712 melee fights show exactly one more than he had of his own, 58 the same number | his own alone |
+| A Carolean has 3 for each point of Movement left and its share of a part: +2 is printed for 0.75 left, +5 for 1.75 | library; the previews | whole points |
+| A promotion heals 50 a unit with a Combat, Ranged or Bombard Strength, so no Apostle and no Rock Band | library, the one place that reads `EXPERIENCE_PROMOTE_HEALED` | every unit |
+| In Gilgamesh's war **one** unit learns along: the nearest within five tiles of the tile attacked, of those that can fight and have no promotion to take | library | every unit within five tiles |
+
+**Gilgamesh's company is wider than the text.** The library looks for a leader with his
+trait who is at war with the foe, and takes him and those of his allies who are at war with
+it. It never asks whether the one who fought or pillaged is among them, so a stranger's
+fight with the same foe teaches Gilgamesh's unit, and a stranger's pillaging pays him and
+his allies as much again. Shots at a city and a city's shots are shared as well, storming a
+city is not (`Game::company_against`).
 
 **Marauding and Urban Warfare count against a city.** Their rows ask that the player
 attacks (or, for Urban Warfare, fights in melee) and that the tile fought over has a

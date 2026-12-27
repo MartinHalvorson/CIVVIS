@@ -73,7 +73,7 @@ impl Game {
                     if target != origin
                         && u.attacks_left > 0
                         && !self.strike_blocked(uid, target)
-                        && self.enemy_air_strike_target_at(pid, target)
+                        && self.enemy_air_strike_target_at(pid, uid, target)
                     {
                         actions.push(Action::AirStrike { unit: uid, target });
                     }
@@ -81,9 +81,7 @@ impl Game {
                         && spec.promotion_class == "air_bomber"
                         && u.attacks_left > 0
                         && !self.strike_blocked(uid, target)
-                        && (u.hp >= 50
-                            || self.promotion_effect(u, crate::name!("air_pillage_at_low_health"))
-                                > 0.0)
+                        && self.healthy_enough_to_deliver(u, u.hp)
                         && self.air_pillageable_at(pid, target)
                     {
                         actions.push(Action::AirPillage { unit: uid, target });
@@ -322,7 +320,7 @@ impl Game {
                 }
                 if include_air_strike
                     && !self.strike_blocked(uid, target)
-                    && self.enemy_air_strike_target_at(pid, target)
+                    && self.enemy_air_strike_target_at(pid, uid, target)
                 {
                     let (current_visibility, visibility_viewers) =
                         visibility.get_or_insert_with(|| {
@@ -971,7 +969,7 @@ impl Game {
                         if target != origin
                             && u.attacks_left > 0
                             && !self.strike_blocked(uid, target)
-                            && self.enemy_air_strike_target_at(pid, target)
+                            && self.enemy_air_strike_target_at(pid, uid, target)
                             && self.combat_target_visible_at(
                                 pid,
                                 target,
@@ -985,10 +983,7 @@ impl Game {
                             && spec.promotion_class == "air_bomber"
                             && u.attacks_left > 0
                             && !self.strike_blocked(uid, target)
-                            && (u.hp >= 50
-                                || self
-                                    .promotion_effect(u, crate::name!("air_pillage_at_low_health"))
-                                    > 0.0)
+                            && self.healthy_enough_to_deliver(u, u.hp)
                             && self.sees(current_visibility, target)
                             && self.air_pillageable_at(pid, target)
                         {

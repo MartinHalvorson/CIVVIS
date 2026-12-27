@@ -1166,6 +1166,68 @@ g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
 offers(g, 0); g.agent.DiplomacyManager.RequestSession(1, 0, "DENOUNCE")
 assert(#g.talks == 0); theirs(g)
 assert(g.talks[1] == "1>0 DENOUNCE" and table.concat(g.acts, ",") == "1>0 denounces", "said, and done")
+-- A busy diplomacy screen stopped a legal declaration on the Cree at
+-- t90 (single-20261225T040308Z). Exercise the complete order path, including
+-- the Solo adapter and the game core's handler, while the session stays open.
+do
+	local function busyWar(target, verb, setup)
+		local h = game(0, person)
+		fire(h.hooks.loaded); h.toFirst(); h.frame(0.01)
+		h.shared.WarTypes.FORMAL_WAR = "formal"
+		local key = target .. ">1"
+		h.sessions[key] = 42
+		local function stub()
+			return setmetatable({}, {
+				__index = function() return stub() end, __call = function() return stub() end,
+				__newindex = function() end,
+			})
+		end
+		local agent = setmetatable({
+			CivvisControlConfig = { Play = false, Hotseat = true, SoloSeat = true,
+				HotseatSeat = 1, HotseatSeats = {1, 2}, HotseatSeatsNeverWar = false },
+			CivvisSolo = h.agent.CivvisSolo, Players = h.shared.Players,
+			DiplomacyManager = h.agent.DiplomacyManager,
+			PlayerOperations = { PARAM_PLAYER_ONE = "one", PARAM_PLAYER_TWO = "two" },
+			Game = { GetCurrentGameTurn = function() return 90 end },
+			Automation = { Log = function() end }, print = function() end,
+		}, { __index = function(_, k) if _G[k] ~= nil then return _G[k] end; return stub() end })
+		run("CivvisControlAgent.lua", agent)
+		if setup then setup(h, agent) end
+		local ok, why = agent.CivvisApplyOrder(agent.Players[1], 1, {
+			kind = "war", subject = target, verb = verb,
+		}, 90)
+		assert(h.sessions[key] == 42 or h.yielded == "yield_to_war")
+		assert(#h.closed == 0 and #h.talks == 0)
+		return ok, why, h.war
+	end
+	local ok, why, war = busyWar(2, "DECLARE_FORMAL_WAR")
+	assert(ok and war == "1>2 formal true", tostring(why))
+	ok, why, war = busyWar(3, "DECLARE")
+	assert(ok and war == "1>3 surprise true", tostring(why))
+	ok, why, war = busyWar(0, "DECLARE")
+	assert(not ok and why == "session_open" and not war)
+	ok, why, war = busyWar(5, "DECLARE")
+	assert(not ok and why == "cannot_declare" and not war)
+	ok, why, war = busyWar(2, "DECLARE", function(_, a) a.CivvisControlConfig.HotseatSeatsNeverWar = true end)
+	assert(not ok and why == "hotseat_teammate" and not war)
+	ok, why, war = busyWar(2, "DECLARE", function(h) h.agent.CivvisSolo.played = false end)
+	assert(not ok and why == "session_open" and not war)
+	ok, why, war = busyWar(2, "DECLARE", function(_, a) a.CivvisControlConfig.SoloSeat = false end)
+	assert(not ok and why == "session_open" and not war)
+	ok, why, war = busyWar(2, "DECLARE", function(h) h.agent.CivvisSolo.person = function() return -1 end end)
+	assert(not ok and why == "session_open" and not war)
+	ok, why, war = busyWar(2, "DECLARE", function(h, a)
+		a.CivvisTrade.sessions[2] = {}
+		a.CivvisTrade.close = function(from, to, reason)
+			assert(from == 1 and to == 2)
+			h.yielded = reason
+			h.sessions["2>1"] = nil
+		end
+	end)
+	assert(not ok and why == "session_open" and not war)
+end
+
+
 -- War is made at once, on the gameplay side, and announced last.
 g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
 local ask = g.agent.DiplomacyManager.RequestSession
@@ -1305,6 +1367,22 @@ g.agent.CivvisFrames = { pendingStrikes = { [9] = { player = 1, unit = 70, turn 
 fire(g.hooks.fought, 2, 70, 4, 5); fire(g.hooks.fought, 1, 70, 4, 5)
 for _ = 1, 5 do g.frame(0.02) end
 assert(done == 9 and killed == "7:3,4" and g.agent.CivvisFrames.wakeHeld == true)
+-- A final adjacent city blow has one district as its target. A delayed
+-- shot from the same attacker, even on that plot, is not that receipt.
+done, killed = nil, nil
+g.agent.CivvisFrames.pendingStrikes[9] = { player = 1, unit = 70, turn = 7, x = 3, y = 4,
+	city_blow_at = 1, city_owner = 4, city_district = 327682 }
+g.turn = 6
+fire(g.hooks.fought, 1, 70, 4, -1, -1, 327682)
+g.turn = 7
+fire(g.hooks.fought, 1, 70, 4, 5)
+fire(g.hooks.fought, 1, 70, 4, -1, -1, 327683)
+fire(g.hooks.fought, 1, 70, 3, -1, -1, 327682)
+for _ = 1, 5 do g.frame(0.02) end
+assert(not done and not killed, "unrelated combat released the city attack")
+fire(g.hooks.fought, 1, 70, 4, -1, -1, 327682)
+for _ = 1, 5 do g.frame(0.02) end
+assert(done == 9 and not killed, "a district fight settles its own attack only")
 
 -- Use exactly the assignments chosen by the Workshop item. An older
 -- companion, missing gameplay hook or incomplete table keeps every rival
