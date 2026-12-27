@@ -602,6 +602,13 @@ impl AdvancedAi {
 
     /// Envoys, Governors, the government and its corporations.
     fn govern(&mut self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
+        let swapped_for_league =
+            if self.victory_planning && self.diplomatic_league_swaps_before_envoys(g, pid) {
+                self.strategic_government(g, pid, plan.strategy);
+                true
+            } else {
+                false
+            };
         if self.victory_planning {
             let denied_rival = plan
                 .target_player
@@ -615,11 +622,14 @@ impl AdvancedAi {
         // Under the live bridge's envoy cap, what the bounded pass left
         // unspent stays unspent: the ancillary fallback must not place it.
         let banked_by_base = self.base.bank_envoys;
-        self.base.bank_envoys |= self.envoy_order_budget.is_some();
+        self.base.bank_envoys |=
+            self.envoy_order_budget.is_some() || self.diplomatic_league_waits_for_swap(g, pid);
         self.base
             .research_without_government_with_pool(g, pid, self.work_pool.as_deref());
         self.base.bank_envoys = banked_by_base;
-        self.strategic_government(g, pid, plan.strategy);
+        if !swapped_for_league {
+            self.strategic_government(g, pid, plan.strategy);
+        }
         self.base.corporations(g, pid);
         self.advanced_products(g, pid, plan.strategy);
     }

@@ -86,6 +86,10 @@ mod diplomat_budgets_the_congress;
 /// `diplomatic-lead-takes-the-lane`: see
 /// `advanced/diplomatic_lead_takes_the_lane.rs`.
 mod diplomatic_lead_takes_the_lane;
+/// `diplomatic-league-doubles-the-envoys`: times `Diplomatic League` ahead of
+/// Envoy placements on free policy-swap turns. See
+/// `advanced/diplomatic_league_doubles_the_envoys.rs`.
+mod diplomatic_league_doubles_the_envoys;
 /// `domination-seat-raises-its-culture`: a Domination seat's Monuments and
 /// Pingala's Connoisseur. See `advanced/domination_culture.rs`.
 mod domination_culture;
@@ -4825,6 +4829,11 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// `diplomatic-league-doubles-the-envoys`: seats `Diplomatic League` before
+    /// placing Envoys on free policy-swap turns and briefly banks Envoys when a
+    /// free swap is 1-3 turns away. See
+    /// `advanced/diplomatic_league_doubles_the_envoys.rs`. Opt-in.
+    diplomatic_league_doubles_the_envoys: bool,
     /// The victory this seat was dealt when `keeps_its_assignment` was set. A
     /// live game's mod reads this one for its Congress ballot
     /// (`config.VictoryLane`) even after the planner took another lane.
@@ -9962,14 +9971,14 @@ mod duel_capital_calls_the_garrisons_tests;
 mod duel_capital_ring_holds_the_one_blow;
 #[cfg(test)]
 mod duel_capital_ring_holds_the_one_blow_tests;
-/// `duel-lead-hands-over-the-lane`: a two-civilization Domination seat
-/// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
-/// `advanced/duel_lead_hands_over_the_lane.rs`.
-mod duel_lead_hands_over_the_lane;
 /// `duel-grows-first-then-guards`: no early Walls, the Colosseum in the
 /// middle game, then an army close to the rival's. One opt-in gene; see
 /// `advanced/duel_grows_first_then_guards.rs`.
 mod duel_grows_first_then_guards;
+/// `duel-lead-hands-over-the-lane`: a two-civilization Domination seat
+/// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
+/// `advanced/duel_lead_hands_over_the_lane.rs`.
+mod duel_lead_hands_over_the_lane;
 /// `duel-lead-holds-the-handed-lane`: the duel hand-over to the lane
 /// holds while the lead stays above a tenth. One opt-in gene; see
 /// `advanced/duel_lead_holds_the_handed_lane.rs`.
@@ -11796,6 +11805,7 @@ impl AdvancedAi {
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
             // ---- append: c-d ----------------------------------------
+            diplomatic_league_doubles_the_envoys: false,
             culture_leader_war: None,
             diplomat_founds_for_the_mahabodhi: false,
             diplomat_founding: false,
