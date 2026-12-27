@@ -20,7 +20,7 @@ CHECKED = {
     "mirror.rs latest_state_range_scan", "mirror.rs latest_state_value_bounded",
     "mirror.rs state_from_events", "host_log.rs ledger_evidence_and_states",
     # Only the receipts between the last two boards of this same turn.
-    "arrival.rs discarded",
+    "arrival.rs discarded", "zone_stops.rs check_receipts",
     # Refusals, which stay in the log. Their kind is handed over, or a reason is looked for.
     "mirror.rs refusals_of_kind_through", "mirror.rs recent_host_item_refusals",
     "mirror.rs refused_policies_through", "mirror.rs refused_pantheons_through",
