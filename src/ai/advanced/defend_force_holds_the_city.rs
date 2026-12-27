@@ -643,6 +643,7 @@ impl AdvancedAi {
     /// empty centre takes the nearest shooter in reach, else the strongest
     /// melee.
     fn hold_the_centre(
+        &self,
         g: &mut Game,
         pid: usize,
         cid: u32,
@@ -843,7 +844,7 @@ impl AdvancedAi {
         };
 
         // 1. The centre.
-        Self::hold_the_centre(g, pid, cid, at, &candidates, &mut posts);
+        self.hold_the_centre(g, pid, cid, at, &candidates, &mut posts);
         let mut posted: BTreeSet<u32> = posts.iter().map(|(uid, _)| *uid).collect();
 
         // 2. The ring tiles the enemy melee can take the city from.
@@ -2114,7 +2115,7 @@ impl AdvancedAi {
             role,
         };
         // 1. The centre, as version one.
-        Self::hold_the_centre(g, pid, cid, at, &candidates, &mut posts);
+        self.hold_the_centre(g, pid, cid, at, &candidates, &mut posts);
         let mut posted: BTreeSet<u32> = posts.iter().map(|(uid, _)| *uid).collect();
 
         // Whether blocking matters, and whether we are outclassed.

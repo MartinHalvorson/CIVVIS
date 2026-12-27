@@ -4033,7 +4033,7 @@ impl AdvancedAi {
                 if self.plays_planning_rules() && self.defend_hold_members.contains(&uid) {
                     think!(self.journal(), Military, Decision,
                         "Battle plan: handing vetoed {} at {:?} to city defense hold",
-                        plain(unit.kind.as_str()), unit.pos;
+                        crate::reasoning::plain(unit.kind.as_str()), unit.pos;
                         "{} hp, danger {here:.0}; leaving moves intact so the threatened city hold can post it",
                         unit.hp; unit.pos);
                     continue;
