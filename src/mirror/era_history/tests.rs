@@ -46,6 +46,62 @@ fn an_era_begins_on_the_first_board_that_reads_it() {
     assert_eq!(since(&log, 4), Some(79));
 }
 
+/// Standard Rules have no world era and the host sends -1. Our players time
+/// their plans by one: it is that of the player in the middle, and as many eras
+/// have passed as can have on that turn.
+#[test]
+fn a_world_without_eras_is_as_far_as_its_players_are() {
+    let live = |ruleset: &str, turn: u32, ours: &[&str], rivals: &[(i64, i64)]| {
+        let snapshot = Snapshot::from_chunks(&[TilesChunk {
+            turn,
+            width: 8,
+            height: 8,
+            chunk: 1,
+            plots: vec![serde_json::from_value(
+                serde_json::json!({"x": 3, "y": 3, "t": "TERRAIN_GRASS"}),
+            )
+            .unwrap()],
+        }]);
+        let rivals: Vec<_> = rivals
+            .iter()
+            .enumerate()
+            .map(|(at, (techs, civics))| {
+                serde_json::json!({"player": at + 1, "civ": "Rome", "techs": techs, "civics": civics})
+            })
+            .collect();
+        let mut state = state_from_json(
+            &serde_json::json!({
+                "kind": "state", "turn": turn, "world_era": -1, "techs": ours, "rivals": rivals,
+            })
+            .to_string(),
+        )
+        .unwrap();
+        state.seat.ruleset = Some(ruleset.to_string());
+        state.seat.speed = "GAMESPEED_ONLINE".to_string();
+        rebuild_from_state(&snapshot, &state, 6, 1, 250, 0).game
+    };
+    let standard = |turn, ours: &[&str], rivals: &[(i64, i64)]| {
+        live("RULESET_STANDARD", turn, ours, rivals).world_era
+    };
+    let steam = ["TECH_POTTERY", "TECH_INDUSTRIALIZATION"];
+    // 68 technologies and 51 civics: 40 of the ones are mostly Industrial, and so are 28 of the others.
+    let even = [(40, 20), (39, 28), (20, 12)];
+    assert_eq!(standard(95, &steam, &even), 4);
+    // No era is shorter than 20 turns there, none longer than 30.
+    assert_eq!(standard(45, &steam, &even), 2);
+    assert_eq!(standard(1, &steam, &even), 0);
+    assert_eq!(standard(95, &["TECH_POTTERY"], &[(3, 2)]), 3);
+    // A rival nobody has met tells nothing.
+    assert_eq!(standard(95, &steam, &[(-1, -1), (-1, -1)]), 4);
+    // Its technologies have one price, whatever the era.
+    let game = live("RULESET_STANDARD", 95, &steam, &even);
+    let [techs, civics] = game.study_price_changes();
+    assert!(techs.iter().chain(&civics).all(|percent| *percent == 0.0));
+    // A host with eras that sends none is an older one, and its board stays.
+    assert_eq!(live("RULESET_EXPANSION_2", 95, &steam, &even).world_era, 0);
+    assert_eq!(live("RULESET_EXPANSION_1", 95, &steam, &even).world_era, 0);
+}
+
 /// Online holds an era open for 20 turns at least and 30 at most, and names
 /// its end ten turns ahead.
 #[test]
