@@ -19846,6 +19846,13 @@ CivvisLedger.strike = function(unit, subject, verb, x, y, turn, moveModifiers, p
 		CivvisLedger.annotateMeleePath(unit, x, y, moveModifiers, payload);
 	end
 	emit("strike", payload);
+	-- Single Player can export a moved Horseman before the interface
+	-- spends its adjacent attack. Reuse the actual forecast and counter
+	-- from this request, without another simulation or unit lookup.
+	if verb == "ATTACK" and preview and preview.damage_to_defender and CivvisFrames.watchesAttacks()
+			and try(function() return Map.GetPlotDistance(payload.unit_x, payload.unit_y, x, y); end) == 1 then
+		return nil, payload.attacks;
+	end
 end;
 
 -- WorldInput.lua:2004-2015 and :2091-2097 read PLOTS and MODIFIERS in
@@ -24106,7 +24113,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			-- it will be sent to, after the reach cap.
 			local warRefusal = CivvisLedger.refuseWarStarter(unit, subject, verb, x, y, turn);
 			if warRefusal ~= nil then return false, warRefusal; end
-			local params = {};
+			local params, attacksBefore = {};
 			params[UnitOperationTypes.PARAM_X] = x;
 			params[UnitOperationTypes.PARAM_Y] = y;
 			if verb == "ATTACK" or verb == "CAPTURE" then
@@ -24119,7 +24126,8 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 				if verb == "ATTACK" then
 					local survivalRefusal = CivvisLedger.refuseLethalPreview(unit, subject, verb, x, y, turn, row);
 					if survivalRefusal ~= nil then return false, survivalRefusal; end
-					local pathRefusal = CivvisLedger.strike(unit, subject, verb, x, y, turn,
+					local pathRefusal;
+					pathRefusal, attacksBefore = CivvisLedger.strike(unit, subject, verb, x, y, turn,
 						modifiers, nil, nil, cappedApproach);
 					if pathRefusal ~= nil then return false, pathRefusal; end
 				end
@@ -24156,6 +24164,10 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			end
 			local moved = operate(unit, OP["UNITOPERATION_MOVE_TO"], params);
 			if not moved and strikeTicket ~= nil then CivvisFrames.finishStrike(strikeTicket); end
+			-- Coordinated volleys and last city blows already have receipts.
+			if moved and not strikeTicket and attacksBefore then
+				CivvisFrames.watchSpend(subject, attacksBefore, true);
+			end
 			if moved and verb == "MOVE_TO" then
 				CivvisBoard.noteMoveAttempt(subject, turn, fromX, fromY, x, y, movesBefore,
 					issuingFrame, requestedX, requestedY);
@@ -33601,6 +33613,13 @@ end;
 -- 168 later requests by those actors were refused before the original combat
 -- ended. Some snapshots said awake with an attack left: neither activity nor
 -- RequestOperation's return proves a settled board. The shipped
+-- Gameplay can answer before the interface spends the attack with
+-- either current Single Player controller. Other modes keep their timing.
+CivvisFrames.watchesAttacks = function()
+	return cfg.SoloEmbedded == true
+		or (cfg.SoloSeat == true and cfg.SoloNamed == true and ExposedMembers and ExposedMembers.CivvisSoloApp);
+end;
+
 -- WorldView/SelectedUnit.lua:295 reads CombatVisEnd's attacker after combat.
 -- Track only requested ranged shots, not every animation or foreign combat.
 CivvisFrames.startStrike = function(pid, subject, turn, x, y, group, reserveMelee, rangedUnit)
@@ -33612,10 +33631,7 @@ CivvisFrames.startStrike = function(pid, subject, turn, x, y, group, reserveMele
 	local ticket = CivvisFrames.strikeSequence;
 	CivvisFrames.pendingStrikes[ticket] = { player = pid, unit = subject, turn = turn, x = x, y = y,
 		group = group, reserve_melee = reserveMelee };
-	-- A gameplay receipt can arrive before the interface spends the shot
-	-- with either Single Player controller. Other modes keep their timing.
-	if rangedUnit and (cfg.SoloEmbedded == true
-			or (cfg.SoloSeat == true and cfg.SoloNamed == true and ExposedMembers and ExposedMembers.CivvisSoloApp)) then
+	if rangedUnit and CivvisFrames.watchesAttacks() then
 		CivvisFrames.pendingStrikes[ticket].attacks = tonumber(try(function()
 			return rangedUnit:GetAttacksRemaining();
 		end));
