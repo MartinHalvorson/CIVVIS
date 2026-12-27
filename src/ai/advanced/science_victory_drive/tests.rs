@@ -648,6 +648,7 @@ fn science_drive_v2_keeps_a_live_pad_moving_on_its_next_rung() {
 fn science_race_repairs_a_pillaged_spaceport_before_stalling() {
     let (mut g, ours, _) = board();
     let pad = install_pad(&mut g, ours);
+    g.players[0].techs.insert(crate::name!("rocketry"));
     g.map.tiles.get_mut(&pad).unwrap().pillaged = true;
     let project = Item::Project {
         project: crate::name!("launch_earth_satellite"),
