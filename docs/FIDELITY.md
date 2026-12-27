@@ -14597,7 +14597,10 @@ Camp of the empire in reach. In 300 logged games:
 
 An improvement or a Temple that is pillaged pays nothing ("Closed: what a
 pillaged district is still worth"). A player's view of the board counts a
-rival's Temple only once it has seen it.
+rival's Temple only once it has seen it. Until 2026-12-27 a live board also lost it for as
+long as a city of ours worked on an ordinary Temple: `BUILDING_TEMPLE` was read as the
+beginning of `BUILDING_TEMPLE_ARTEMIS`, and a wonder of our own making is not standing yet.
+A University did the same to the University of Sankore.
 
 **Pamukkale.** `PAMUKKALE_AMENITY` asks whether the city has the feature, so its two
 tiles pay 1 between them and not 1 each. The second Amenity

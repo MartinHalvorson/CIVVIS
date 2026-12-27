@@ -4309,6 +4309,13 @@ fn civvis_node_name<T>(
     // `government_plaza` and nothing else; if two entries shared the stem this refuses
     // rather than picking one, because a confident wrong translation is what this
     // whole file exists to prevent. The boundary check stops `dam` matching `damascus`.
+    //
+    // A Temple and a University are buildings, and their names begin a wonder's. Asked
+    // among the wonders they are in no row, not the Temple of Artemis and the University
+    // of Sankore: while a city built a Temple the board had no Temple of Artemis.
+    if prefix == "BUILDING_" && ["temple", "university"].contains(&base.as_str()) {
+        return None;
+    }
     let mut stem = base;
     stem.push('_');
     let mut matches = table.keys_beginning(&stem);

@@ -8,6 +8,9 @@ fn by_a_walk<T>(table: &SpecMap<T>, civ6: &str, prefix: &str) -> Option<String> 
     if table.contains_key(&base) || table.contains_key(short) {
         return civvis_node_name(table, civ6, prefix);
     }
+    if ["temple", "university"].contains(&base.as_str()) {
+        return None;
+    }
     let mut longer = table.keys().filter(|known| {
         (known.as_str().strip_prefix(base.as_str())).is_some_and(|rest| rest.starts_with('_'))
     });
@@ -52,6 +55,28 @@ fn a_shortened_host_name_finds_the_entry_a_walk_over_the_table_finds() {
     compare(&rules.techs, "TECH_", &names, &mut found);
     compare(&rules.civics, "CIVIC_", &names, &mut found);
     assert!(found > 400, "{found}");
+}
+
+/// Buildings and wonders have one prefix, and a wonder's name may begin with a building's.
+#[test]
+fn a_building_is_no_wonder_whose_name_begins_with_its_own() {
+    let rules = crate::rules::Rules::embedded();
+    let is = |name: &str| {
+        let building = civvis_node_name(&rules.buildings, name, "BUILDING_");
+        (
+            building,
+            civvis_node_name(&rules.wonders, name, "BUILDING_"),
+        )
+    };
+    let temple = (Some("temple".to_string()), None);
+    assert_eq!(is("BUILDING_TEMPLE"), temple);
+    let wonder = (None, Some("temple_artemis".to_string()));
+    assert_eq!(is("BUILDING_TEMPLE_ARTEMIS"), wonder);
+    let names = host_names();
+    for name in names.iter().filter(|name| name.starts_with("BUILDING_")) {
+        let (building, wonder) = is(name);
+        assert!(building.is_none() || wonder.is_none(), "{name}");
+    }
 }
 
 /// What a city makes is looked for only among its own kind.
