@@ -26,8 +26,7 @@ impl AdvancedAi {
             .then(|| g.route_step(uid, center, POST_RADIUS))
             .flatten()
             .filter(|&next| {
-                g.map.get(next).is_some_and(|tile| !g.rules.is_water(tile))
-                    && g.can_move(uid, next)
+                g.map.get(next).is_some_and(|tile| !g.rules.is_water(tile)) && g.can_move(uid, next)
             });
         // A blocked post is still claimed. If the approach is not open this
         // frame, holding is better than letting a lower branch
