@@ -164,7 +164,8 @@ impl Game {
     /// civilization stays at war with every other. Each nuclear strike on a
     /// city used to call one.
     pub(super) fn emergencies_are_heard_against(&self, target: usize) -> bool {
-        !self.is_arena()
+        self.rules.parameters.emergencies
+            && !self.is_arena()
             && !self.plays_to_the_last_civ()
             && self.world_era >= 2
             && self.players[target].is_major()

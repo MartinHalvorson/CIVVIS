@@ -170,13 +170,16 @@ fn every_name_the_order_channel_can_emit_exists_in_civilization_vi() {
             civ6_build_name(&item).expect("a wonder name"),
         );
     }
-    for name in rules.projects.keys() {
-        let item = Item::Project { project: *name };
-        check(
-            "project",
-            name.as_str(),
-            civ6_build_name(&item).expect("a project name"),
-        );
+    // Each rule set of the game has projects of its own.
+    for base in civvis::setup::BaseRuleset::ALL {
+        for name in Rules::base(base).projects.keys() {
+            let item = Item::Project { project: *name };
+            check(
+                "project",
+                name.as_str(),
+                civ6_build_name(&item).expect("a project name"),
+            );
+        }
     }
     // Improvements are ordered by builders, not produced in a city, so they
     // reach the wire through their own helper rather than `civ6_build_name`.

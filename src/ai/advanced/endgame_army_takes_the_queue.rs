@@ -283,7 +283,7 @@ impl AdvancedAi {
         let projects = &g.players[rival].science_projects;
         if projects.contains("exoplanet_expedition") {
             Some(SCIENCE_TURNS_AFTER_EXOPLANET)
-        } else if projects.contains("launch_mars_colony") {
+        } else if reached_mars(projects) {
             Some(SCIENCE_TURNS_AFTER_MARS)
         } else if projects.contains("launch_moon_landing") {
             Some(SCIENCE_TURNS_AFTER_MOON)
