@@ -268,6 +268,14 @@ fn the_last_city_of_a_faith_holdout_waits_only_under_the_gene() {
         !ai.capture_holdable(&g, 0, victim_city, taker),
         "the last holdout city waits"
     );
+    // In civvis-t12-20261222T085007Z the host reported four of six
+    // civilizations converted even with Religious Victory disabled. An
+    // adjacent Winged Hussar watched Chalkidiki reach zero health on turns
+    // 186 through 191. Change only the victory switch on this same board.
+    let mut closed = g.clone();
+    closed.victory_conditions.religious = false;
+    assert_eq!(ai.elimination_crowns_a_faith(&closed, 0, 2), None);
+    assert!(ai.capture_holdable(&closed, 0, victim_city, taker));
     let mut follows = g.clone();
     std::sync::Arc::make_mut(&mut follows.observed_majority_religion).insert(2, faith.clone());
     assert_eq!(

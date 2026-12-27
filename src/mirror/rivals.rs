@@ -929,25 +929,31 @@ pub(super) fn wonders_still_open(
     cities: &[StateCity],
     rules: &crate::rules::Rules,
 ) -> std::collections::BTreeSet<Name> {
-    cities
-        .iter()
-        .flat_map(|city| {
-            city.buildable.iter().flatten().map(|row| {
-                let ours = row.pr.is_some_and(|work| work.is_finite() && work > 0.0)
-                    || city.producing.as_deref() == Some(row.t.as_str());
-                (row, ours)
-            })
-        })
-        .filter_map(|(row, ours)| {
-            let name = Name::new(&civvis_node_name(&rules.wonders, &row.t, "BUILDING_")?);
-            let pays_points = rules.wonders.get(name).is_some_and(|spec| {
-                spec.effects
-                    .get("diplomatic_victory_points")
-                    .is_some_and(|points| *points > 0.0)
+    // Every city is offered much the same, so a row is looked up once.
+    let mut wonders = crate::fast_map::FastMap::<&str, Option<(Name, bool)>>::default();
+    let mut open = std::collections::BTreeSet::new();
+    for city in cities {
+        for row in city.buildable.iter().flatten() {
+            let wonder = *wonders.entry(row.t.as_str()).or_insert_with(|| {
+                let name = Name::new(&civvis_node_name(&rules.wonders, &row.t, "BUILDING_")?);
+                let pays_points = rules.wonders.get(name).is_some_and(|spec| {
+                    spec.effects
+                        .get("diplomatic_victory_points")
+                        .is_some_and(|points| *points > 0.0)
+                });
+                Some((name, pays_points))
             });
-            (ours || pays_points).then_some(name)
-        })
-        .collect()
+            let Some((name, pays_points)) = wonder else {
+                continue;
+            };
+            let ours = row.pr.is_some_and(|work| work.is_finite() && work > 0.0)
+                || city.producing.as_deref() == Some(row.t.as_str());
+            if ours || pays_points {
+                open.insert(name);
+            }
+        }
+    }
+    open
 }
 
 /// Put the districts and wonders the tiles export shows on rival and

@@ -11,9 +11,11 @@ local function try(fn, fallback)
 	return fallback
 end
 local timeline, eligible, requests = {}, {}, {}
+local reads, checks = 0, 0
 local greatPeople = {
-	GetTimeline = function() return timeline end,
+	GetTimeline = function() reads = reads + 1; return timeline end,
 	CanRecruitPerson = function(_, pid, id)
+		checks = checks + 1
 		assert(pid == 0)
 		if eligible[id] == "throw" then error("unavailable") end
 		return eligible[id]
@@ -44,13 +46,22 @@ local function compile(text)
 	local fn = assert(loadstring(text)); setfenv(fn, env); return fn()
 end
 compile(assert(source:match("(CivvisLedger%.greatPersonAvailable = function.-\nend;)")))
+compile(assert(source:match("(CivvisLedger%.greatPersonTimeline = function.-\nend;)")))
 compile(assert(source:match("(CivvisLedger%.greatPersonExclusions = function.-\nend;)")))
 compile(assert(source:match("(CivvisLedger%.patronQuote = function.-\nend;)")))
 compile(assert(source:match("(CivvisLedger%.patronAllowed = function.-\nend;)")))
-local exports = {}
-for _, name in ipairs({ "great_person_exhausted", "great_person_costs", "great_person_offers" }) do
+local fields = { "great_person_exhausted", "great_person_costs", "great_person_offers" }
+local entries = {}
+for _, name in ipairs(fields) do
 	local expression = assert(source:match(name .. " = (try%(function%(%).-\n\t\tend, nil%)),"))
-	exports[name] = compile("return function(pid) return " .. expression .. " end")
+	entries[#entries + 1] = name .. " = " .. expression
+end
+local opening = assert(source:match("(local greatPeopleNow = [^\n]+)"))
+local snapshot = compile("return function(pid) " .. opening .. "\nreturn {" ..
+	table.concat(entries, ",\n") .. "} end")
+local exports = {}
+for _, name in ipairs(fields) do
+	exports[name] = function(pid) return snapshot(pid)[name] end
 end
 local branch = assert(source:match('(if kind == "gp_recruit".-return false, "gp_class_not_offered";\n\tend)'))
 local recruit = compile("return function(pid, kind, verb) " .. branch .. " end")
@@ -60,14 +71,17 @@ end
 local function scenario(label, claimant, canRecruit, available)
 	timeline = { { Individual = 1, Claimant = claimant, Cost = 30 } }
 	eligible, requests = { [1] = canRecruit }, {}
-	local exhausted = exports.great_person_exhausted(0)
-	local costs = exports.great_person_costs(0)
-	local offers = exports.great_person_offers(0)
+	reads, checks = 0, 0
+	local board = snapshot(0)
+	local exhausted, costs, offers = board.great_person_exhausted, board.great_person_costs, board.great_person_offers
+	check(label .. " one timeline", reads, 1)
+	check(label .. " reservation checked once", checks, claimant ~= nil and 1 or 0)
 	check(label .. " exhaustion", #exhausted == 0, available)
 	check(label .. " cost", costs and costs.SCIENTIST, available and 30 or nil)
 	check(label .. " offer", offers.SCIENTIST and offers.SCIENTIST.individual,
 		available and "HYPATIA" or nil)
 	local ok = recruit(0, "gp_recruit", "SCIENTIST")
+	check(label .. " recruitment reads again", reads, 2)
 	check(label .. " request", ok, canRecruit == true)
 	check(label .. " request count", #requests, canRecruit == true and 1 or 0)
 	if #requests > 0 then check(label .. " individual", requests[1].individual, 1) end
@@ -79,6 +93,28 @@ scenario("already recruited", 0, false, false)
 scenario("other player's claim", 1, false, false)
 scenario("eligibility unavailable", 0, "throw", false)
 scenario("eligibility unknown", 0, nil, false)
+timeline = nil
+check("unknown menu", next(snapshot(0)), nil)
+timeline = {}
+local empty = snapshot(0)
+check("exhausted with no offers", empty.great_person_exhausted[1], "SCIENTIST")
+check("no invented price", empty.great_person_costs, nil)
+check("known empty menu", next(empty.great_person_offers), nil)
+timeline = { { Individual = 1, Claimant = 0, Cost = 30 } }
+eligible[1] = true
+check("first look", snapshot(0).great_person_costs.SCIENTIST, 30)
+eligible[1] = false
+check("no stale reservation", snapshot(0).great_person_costs, nil)
+timeline = { { Individual = 1 } }
+check("unpriced person still available", #snapshot(0).great_person_exhausted, 0)
+local classes = env.GameInfo.GreatPersonClasses
+env.GameInfo.GreatPersonClasses = function() error("unavailable") end
+timeline = { { Individual = 1, Cost = 25 }, { Individual = 1, Cost = 10 } }
+local partial = snapshot(0)
+check("unknown classes", partial.great_person_exhausted, nil)
+check("class error does not hide the lowest price", partial.great_person_costs.SCIENTIST, 10)
+check("class error does not hide offers", partial.great_person_offers.SCIENTIST.individual, "HYPATIA")
+env.GameInfo.GreatPersonClasses = classes
 -- Patronage quotes: absent while the host has no such call (the fixture
 -- above), exported verbatim once it answers, and nil again when it throws.
 timeline = { { Individual = 1, Claimant = nil, Cost = 30 } }
