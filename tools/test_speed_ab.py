@@ -1147,6 +1147,16 @@ class TheSiteWorkloadPlaysTheSitesWorld(unittest.TestCase):
         self.assertNotIn("--workload", gate_invocation(),
                          "the CI gate measures the screen's shape")
 
+    def test_the_gate_keeps_the_ai_its_budget_was_learned_on(self):
+        """`simulate` seats the shipped AI unless asked for the bare one. A build from
+        before it could be asked seats no other, and refuses the option."""
+        with tempfile.TemporaryDirectory() as folder:
+            for text, seats in ((b"--jobs --genome", ["--genome", "stock"]), (b"--jobs", [])):
+                binary = Path(folder) / f"civvis{len(seats)}"
+                binary.write_bytes(text)
+                command = speed_ab.game_command(binary, 7, speed_ab.DEFAULTS)
+                self.assertEqual(command[command.index("--shape") + 2:], seats)
+
     def test_a_site_report_hashes_its_game_and_not_its_clock(self):
         fast = SITE_REPORT.format(total="1.000", majors="0.200", save="aa")
         slow = SITE_REPORT.format(total="9.000", majors="7.000", save="aa")
