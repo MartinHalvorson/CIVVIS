@@ -203,19 +203,20 @@ impl Game {
 
     /// TRADE_ROUTE_TURN_DURATION_BASE and Eras_XP2.TradeRouteMinimumEndTurnChange.
     /// Online halves the minimum, while the Trader still moves one tile per turn.
-    fn trade_route_minimum(speed: GameSpeed, world_era: usize) -> u32 {
+    fn trade_route_minimum(&self, world_era: usize) -> u32 {
         let extra = match world_era {
+            _ if !self.rules.parameters.trade_routes_lengthen_by_era => 0,
             0 | 1 => 0,
             2 | 3 => 10,
             4..=6 => 20,
             _ => 30,
         };
-        (20 + extra) * speed.cost_percent() / 100
+        (20 + extra) * self.game_speed.cost_percent() / 100
     }
 
     /// The first complete round trip strictly beyond the current minimum.
     pub(crate) fn trade_route_duration(&self, one_way_distance: u32, world_era: usize) -> u32 {
-        let minimum = Self::trade_route_minimum(self.game_speed, world_era);
+        let minimum = self.trade_route_minimum(world_era);
         Self::round_trip_duration(one_way_distance, minimum)
     }
 
@@ -229,8 +230,8 @@ impl Game {
     /// the difference between the two durations is exactly the extra laps.
     /// This preserves the original departure even across multiple era changes.
     pub(super) fn extend_trade_routes_for_era(&mut self, previous: usize) {
-        let old = Self::trade_route_minimum(self.game_speed, previous);
-        let new = Self::trade_route_minimum(self.game_speed, self.world_era);
+        let old = self.trade_route_minimum(previous);
+        let new = self.trade_route_minimum(self.world_era);
         if new <= old {
             return;
         }

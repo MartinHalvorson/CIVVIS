@@ -175,14 +175,19 @@ impl BasicAi {
                 owned_plots(&feature_is(&["geothermal_fissure", "volcanic_soil"]))
             }
             "breathtaking_appeal_faith" => owned_plots(&|_, position| g.tile_appeal(position) >= 4),
-            // The league's plot tests, which `game/city/pantheon_ground.rs` pays.
+            // The plot tests of the league and of the older rule sets, which
+            // `game/city/pantheon_ground.rs` pays.
             "staple_resource_food"
             | "wetland_production"
             | "improved_floodplains_production"
             | "geothermal_faith"
             | "volcanic_soil_faith"
             | "beside_volcano_faith"
-            | "charming_appeal_faith" => workable_plots()
+            | "charming_appeal_faith"
+            | "charming_plot_faith"
+            | "festive_plantation_food"
+            | "traditional_plantation_culture"
+            | "strategic_mine_production" => workable_plots()
                 .filter(|&position| g.pantheon_ground_reaches(effect, position))
                 .count() as f64,
             // ⚠ The three Holy Site adjacency pantheons — Desert Folklore,
@@ -386,7 +391,19 @@ impl BasicAi {
             // Prophet race, Divine Spark's +1 Prophet point a turn on every
             // Holy Site is worth more than Fertility Rites' Builder: the race
             // closes at t31-44 and live G202334Z lost it 18 points to 30.
-            let prefix: &[&str] = if self.expansion_pantheon && self.pantheon_for_the_prophet_race {
+            // Before Gathering Storm neither gave a unit, and the shipped order
+            // leads there too.
+            let expansion_pantheon = self.expansion_pantheon
+                && g.rules
+                    .beliefs
+                    .pantheon
+                    .get("religious_settlements")
+                    .is_some_and(|spec| {
+                        ["free_settler", "settler_production_pct"]
+                            .into_iter()
+                            .any(|gift| spec.effects.get(gift).is_some_and(|amount| *amount > 0.0))
+                    });
+            let prefix: &[&str] = if expansion_pantheon && self.pantheon_for_the_prophet_race {
                 &[
                     "religious_settlements",
                     "divine_spark",
@@ -395,7 +412,7 @@ impl BasicAi {
                     "god_of_the_open_sky",
                     "god_of_the_sea",
                 ]
-            } else if self.expansion_pantheon {
+            } else if expansion_pantheon {
                 &[
                     "religious_settlements",
                     "fertility_rites",

@@ -312,6 +312,22 @@ impl Game {
         &ERAS[self.start_era.min(ERAS.len() - 1)]
     }
 
+    /// What the tables of the older rule sets have in the place of a unit that an expansion
+    /// brought.
+    pub(super) fn opening_kind(&self, kind: &'static str) -> &'static str {
+        let before = match kind {
+            "skirmisher" => "scout",
+            "pike_and_shot" => "pikeman",
+            "spec_ops" => "ranger",
+            _ => return kind,
+        };
+        if self.rules.units.contains_key(Name::new(kind)) {
+            kind
+        } else {
+            before
+        }
+    }
+
     /// Which of a pair of columns `city` has: a player's first city the Capital's, and it keeps
     /// them whoever takes it. A city-state has no other.
     fn start_column(&self, city: &City) -> usize {

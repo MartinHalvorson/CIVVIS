@@ -997,6 +997,28 @@ fn the_seat_knows_which_ground_it_has_seen() {
     );
 }
 
+/// A row may name a plot past the edge of the map. The board has no tile for it, so
+/// it is not ground the seat has seen, and nothing looks for its tile.
+#[test]
+fn a_plot_past_the_edge_is_nowhere() {
+    let chunks = vec![TilesChunk {
+        turn: 4,
+        width: 20,
+        height: 20,
+        chunk: 1,
+        plots: vec![
+            plot(5, 5, "TERRAIN_GRASS"),
+            plot(20, 5, "TERRAIN_GRASS"),
+            plot(5, -1, "TERRAIN_GRASS"),
+            plot(-1000, 5, "TERRAIN_GRASS"),
+        ],
+    }];
+    let game = rebuild_game(&Snapshot::from_chunks(&chunks), 4, 7);
+    let explored: Vec<_> = game.players[0].explored.iter().copied().collect();
+    assert_eq!(explored, [crate::hex::offset_to_axial(5, 5)]);
+    assert_eq!(game.map.tiles.len(), 20 * 20);
+}
+
 /// ★★★★★ Explored ground the seat cannot currently see must still be ON THE BOARD.
 ///
 /// This is the operator's report — *"civvis sometimes only shows current
@@ -4413,6 +4435,21 @@ fn the_seat_victory_checkboxes_reach_the_mirrored_game() {
     let mut untouched = crate::game::Game::new(2, 8, 8, 42, 250, 0);
     apply_seat_rules(&mut untouched, &Seat::default());
     assert!(untouched.victory_conditions.domination);
+
+    // Without a World Congress there is no Diplomatic victory, whatever a host
+    // answers for a victory it does not know.
+    for base in ["rise_and_fall", "standard"] {
+        let mut older = crate::game::Game::new_with(crate::game::GameOptions {
+            base_ruleset: crate::setup::BaseRuleset::from_id(base).unwrap(),
+            ..crate::game::GameOptions::new(2, 8, 8, 42, 250, 0)
+        });
+        for answered in [&seat, &Seat::default()] {
+            older.victory_conditions = crate::game::VictoryConditions::default();
+            apply_seat_rules(&mut older, answered);
+            assert!(!older.victory_conditions.diplomatic, "{base}");
+            assert!(older.victory_conditions.science, "{base}");
+        }
+    }
 }
 
 #[test]
@@ -4939,6 +4976,7 @@ fn exact_city_economy_and_great_work_survive_reconstruction() {
             specialists: Some(vec!["DISTRICT_THEATER".to_string()]),
             great_works: Some(vec![StateGreatWork {
                 kind: "GREATWORK_QU_YUAN_1".to_string(),
+                instance: None,
                 object: "GREATWORKOBJECT_WRITING".to_string(),
                 era: Some("ERA_CLASSICAL".to_string()),
                 creator: "LOC_GREAT_PERSON_INDIVIDUAL_QU_YUAN_NAME".to_string(),
@@ -7682,6 +7720,76 @@ fn a_wonder_under_construction_keeps_the_city_queue_busy() {
     );
 }
 
+/// Work on a plot that the board does not have never enters a queue: the planner
+/// asks the plot's tile what the district there would pay. The head, a district
+/// behind it and a repair of the City Center, on the first reconstruction and on a
+/// later sync.
+#[test]
+fn work_past_the_edge_stays_out_of_the_queue() {
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 40,
+        width: 20,
+        height: 20,
+        chunk: 1,
+        plots: vec![plot(5, 5, "TERRAIN_GRASS"), plot(6, 5, "TERRAIN_GRASS")],
+    }]);
+    let queue_with = |making: &str, x: i32| {
+        let district = |kind: &str| StateDistrict {
+            kind: kind.to_string(),
+            x,
+            y: 5,
+            complete: false,
+            ..StateDistrict::default()
+        };
+        let mut state = StateSnapshot {
+            turn: 40,
+            cities: vec![StateCity {
+                id: 1,
+                name: "Rome".to_string(),
+                x: 5,
+                y: 5,
+                pop: 6,
+                producing: Some(making.to_string()),
+                districts: vec![
+                    district("DISTRICT_CAMPUS"),
+                    district("DISTRICT_HOLY_SITE"),
+                    district("DISTRICT_CITY_CENTER"),
+                ],
+                queue: Some(vec![
+                    StateQueueItem {
+                        t: "DISTRICT_HOLY_SITE".to_string(),
+                        ..StateQueueItem::default()
+                    },
+                    StateQueueItem {
+                        t: "UNIT_SETTLER".to_string(),
+                        ..StateQueueItem::default()
+                    },
+                ]),
+                ..StateCity::default()
+            }],
+            ..StateSnapshot::default()
+        };
+        let mut mirror = LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
+        let city = mirror.cid_of[&1];
+        let kinds = |mirror: &LiveMirror| -> Vec<String> {
+            let queue = &mirror.game.cities[&city].queue;
+            queue.iter().map(|item| format!("{item:?}")).collect()
+        };
+        let first = kinds(&mirror);
+        state.turn = 41;
+        mirror.sync(&snapshot, &state, 0);
+        assert_eq!(first, kinds(&mirror), "{making} at {x}: the later sync");
+        first
+    };
+    for making in ["DISTRICT_CAMPUS", "DISTRICT_CITY_CENTER"] {
+        let here = queue_with(making, 6);
+        assert_eq!(here.len(), 3, "{here:?}");
+        for x in [-1, 20, 500, -9999] {
+            assert_eq!(queue_with(making, x), here[2..], "{making} at {x}");
+        }
+    }
+}
+
 /// The wonder a city is producing stands on the plot the tiles export names, on
 /// the first reconstruction and on a later sync, so the board can still finish it:
 /// live `civvis-t12-20261220T164154Z` held a Statue of Liberty at the city centre,
@@ -9366,6 +9474,70 @@ fn a_georgian_khevsureti_is_planted_as_itself() {
         "the mapped unit must not be reported as dropped: {:?}",
         rebuilt.dropped_units
     );
+}
+
+/// A zombie has no promotion class and a vampire one of its own, so their
+/// strength is all that says what they are worth on the board. See `stand_ins`.
+#[test]
+fn a_soldier_without_a_name_or_a_class_lands_by_its_strength() {
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 40,
+        width: 8,
+        height: 8,
+        chunk: 1,
+        plots: vec![plot(2, 2, "TERRAIN_GRASS"), plot(4, 4, "TERRAIN_GRASS")],
+    }]);
+    let seen = |unit: &str| {
+        let state: StateSnapshot = serde_json::from_str(&format!(
+            r#"{{"turn":40,"hostiles":[{{"id":7,"x":4,"y":4,"player":63,"hp":70,
+                "moves":2,"max_moves":2,{unit}}}]}}"#
+        ))
+        .unwrap();
+        let built = rebuild_from_state(&snapshot, &state, 4, 1, 500, 0);
+        let on_board = built.game.units.values().next().map(|unit| {
+            assert_eq!(Some(unit.owner), built.game.barb_pid);
+            assert_eq!(unit.hp, 70);
+            unit.kind.to_string()
+        });
+        (on_board, built.dropped_units, built.unmapped)
+    };
+    // As strong as its row says, then as strong as the dead have made it. A tie
+    // goes to the stronger, and past the last of the line there is no other.
+    for (combat, kind) in [
+        (20.0, "warrior"),
+        (27.0, "warrior"),
+        (27.5, "swordsman"),
+        (31.0, "swordsman"),
+        (52.0, "musketman"),
+        (200.0, "mechanized_infantry"),
+    ] {
+        let (on_board, dropped, unmapped) = seen(&format!(
+            r#""type":"UNIT_MODE_ZOMBIE","combat":{combat},"ranged":0"#
+        ));
+        assert_eq!(on_board.as_deref(), Some(kind), "{combat}");
+        assert_eq!(
+            dropped,
+            [format!(
+                "UNIT_MODE_ZOMBIE@4,4:approximated_as_{kind}_by_strength"
+            )]
+        );
+        assert!(unmapped.is_empty(), "{unmapped:?}");
+    }
+    let (vampire, ..) =
+        seen(r#""type":"UNIT_VAMPIRE","class":"PROMOTION_CLASS_VAMPIRE","combat":20"#);
+    assert_eq!(vampire.as_deref(), Some("warrior"));
+    let (shooter, ..) = seen(r#""type":"UNIT_NOT_A_REAL_UNIT","combat":15,"ranged":38"#);
+    assert_eq!(shooter.as_deref(), Some("crossbowman"));
+    // A class the rules know says more than a number.
+    let (hero, dropped, _) =
+        seen(r#""type":"UNIT_HERO_HIPPOLYTA","class":"PROMOTION_CLASS_ANTI_CAVALRY","combat":32"#);
+    assert_eq!(hero.as_deref(), Some("spearman"));
+    assert!(dropped[0].ends_with("_from_anti_cavalry"), "{dropped:?}");
+    // And what does not fight still has no place on the board.
+    let (cultist, dropped, unmapped) = seen(r#""type":"UNIT_CULTIST","combat":0"#);
+    assert_eq!(cultist, None);
+    assert_eq!(dropped, ["UNIT_CULTIST@4,4:untranslatable"]);
+    assert_eq!(unmapped, ["UNIT_CULTIST"]);
 }
 
 /// ★★★★★ A STANDALONE unique — no `UnitReplaces` row — must land by its class.

@@ -21,6 +21,8 @@ use super::{border_buy_ceiling, own_unit, passage_sale_floor, sale_floor, sale_v
 mod names;
 #[path = "translation/targets.rs"]
 mod targets;
+#[path = "translation/work_sale.rs"]
+pub(crate) mod work_sale;
 
 pub(crate) use names::*;
 pub(crate) use targets::*;
@@ -675,6 +677,9 @@ impl Bridge<'_> {
         let rival = || host_player_target(self.mirror, self.state, player);
         if !request.resources.is_empty() {
             return self.luxury_purchase(player, offer, request);
+        }
+        if !offer.great_works.is_empty() {
+            return self.work_sale(player, offer, request);
         }
         if offer.open_borders {
             let target = mirror::host_rival_for_seat(

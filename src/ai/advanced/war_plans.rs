@@ -358,15 +358,7 @@ impl AdvancedAi {
             let queued_project = match hit_city.queue.first() {
                 Some(Item::Project { project }) => match (pressure.strategy, family.as_str()) {
                     (GrandStrategy::Science, "spaceport")
-                        if matches!(
-                            project.as_str(),
-                            "launch_earth_satellite"
-                                | "launch_moon_landing"
-                                | "launch_mars_colony"
-                                | "exoplanet_expedition"
-                                | "lagrange_laser_station"
-                                | "terrestrial_laser_station"
-                        ) =>
+                        if Game::is_space_race_project(project.as_str()) =>
                     {
                         700.0
                     }
