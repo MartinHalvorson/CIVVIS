@@ -365,8 +365,9 @@ pub(crate) fn translate_with_pos(
         // The caller folds every policy change into one order for the deck.
         | Action::SlotPolicy { .. }
         | Action::UnslotPolicy { .. }
-        // Game modes the live seat does not play, and CIVVIS's own Future Era.
+        // CivvisK.leadSociety spends the host's Governor Title before planning.
         | Action::ChooseSecretSociety { .. }
+        // CIVVIS's own Future Era.
         | Action::AimMassDriver { .. }
         | Action::MassDriverStrike { .. }
         // Orders the host has and the bridge does not send yet.

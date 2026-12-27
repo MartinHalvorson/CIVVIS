@@ -6638,6 +6638,10 @@ function CivvisK.leadSociety(player, pid, turn)
 	local order = { "OWLS_OF_MINERVA", "VOIDSINGERS", "HERMETIC_ORDER" };
 	if cfg.VictoryLane == "culture" or cfg.VictoryLane == "religious" then
 		order[1], order[2] = order[2], order[1];
+	elseif cfg.VictoryLane == "science" then
+		-- advanced_secret_society prefers the Order. The invitation and
+		-- Medieval Era checks below still apply before spending a Title.
+		order[1], order[2], order[3] = order[3], order[1], order[2];
 	end
 	local met = nil;
 	for _, name in ipairs(order) do

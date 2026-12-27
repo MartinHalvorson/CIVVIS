@@ -115,6 +115,7 @@ impl AdvancedAi {
             && Self::production_commitment_is_legal(g, pid, cid, item)
             && Self::land_eye_launch_turns(g, pid, cid, item)
                 <= f64::from(g.standard_duration(LAND_EYE_MAX_STANDARD))
+            && !(self.plays_planning_rules() && plan.strategy == GrandStrategy::Recovery)
             && !self.live_war_economy_requires_recovery(g, pid, &self.counts(g, pid))
     }
 
@@ -215,6 +216,7 @@ impl AdvancedAi {
                 .queue_claim_turns
                 .iter()
                 .any(|((_, claim), turn)| *claim == LAND_EYE_CLAIM && g.turn < turn + gap)
+            || (self.plays_planning_rules() && plan.strategy == GrandStrategy::Recovery)
             || self.live_war_economy_requires_recovery(g, pid, &self.counts(g, pid))
         {
             return;
@@ -228,9 +230,18 @@ impl AdvancedAi {
             .into_iter()
             .filter(|cid| {
                 Self::land_eye_city_is_safe(g, plan, *cid)
+                    && !(self.plays_planning_rules()
+                        && (self.pillaged_repair_item(g, pid, *cid).is_some()
+                            || self.paused_district_finish_item(g, pid, *cid).is_some()))
                     && g.cities[cid].queue.first().is_none_or(|head| {
                         Self::queue_claim_may_displace(g, head)
                             && !self.faith_claim_keeps(g, pid, *cid, head)
+                            && !(self.plays_planning_rules()
+                                && (self.near_done_head_holds(g, pid, *cid, plan, head)
+                                    || self.capital_door_defender_holds(g, pid, *cid, head)
+                                    || self
+                                        .stuck_trade_slot_market_holds(g, pid, *cid, plan, head)
+                                    || self.science_road_build_holds(g, pid, *cid, plan, head)))
                     })
                     && self.queue_claim_open(g, LAND_EYE_CLAIM, *cid)
             })

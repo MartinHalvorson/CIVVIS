@@ -96,9 +96,14 @@ end
 -- 0.06 s on a Mac, 0.4 s on a Windows laptop short of memory, which with five rivals was
 -- 2 s of every round for 8 MB a rival (hotseat-20261225T211759Z t15-t21). So it waits
 -- until there is enough to clear.
+--
+-- Civ VI counts the bytes in 64 bits, but the script reads the lower 32 of them, with a
+-- sign: from 2 GB on the count is negative, and at 4 GB it begins again. By estimate a Huge
+-- map with eleven rivals holds that much. So take the difference round that circle.
 local CLEAR_KB, kept = 64 * 1024, 0;
 local function clear()
-	if collectgarbage("count") - kept < CLEAR_KB then return; end
+	local grown = (collectgarbage("count") - kept) % 4194304;
+	if grown < CLEAR_KB or grown > 2097152 then return; end
 	collectgarbage("collect");
 	kept = collectgarbage("count");
 end

@@ -114,11 +114,13 @@ makes of each mode:
   the project is available. The rival can move a specific copy to another
   city's empty Product slot. A transfer shares the turn's allowance for
   moving Great Works.
-* **Secret Societies.** It joins one with its first free Governor Title and pays
-  for the later phases that work by themselves (`CivvisK.leadSociety` in the
-  agent): the Voidsingers with a cultural or religious plan, the Owls of Minerva
-  with every other, the Hermetic Order if it has met neither. It never joins the
-  Sanguine Pact. Another player's Vampire counts as an ordinary soldier.
+* **Secret Societies.** The rival spends its first free Governor Title on a
+  society it has met. Culture and Religion prefer the Voidsingers. From the
+  Medieval Era on, Science prefers the Hermetic Order. Otherwise the Owls of
+  Minerva come first. With no suitable invitation the rival waits. It pays for
+  later phases that work by themselves (`CivvisK.leadSociety` in the agent).
+  It never joins the Sanguine Pact. Another player's Vampire counts as an
+  ordinary soldier.
 * **Heroes & Legends.** It claims one Hero at a time through a city's Devotion
   project, the one worth most to it if the price is right. A rival that never had
   one and knows of none still free may have its Monument tell of one first
