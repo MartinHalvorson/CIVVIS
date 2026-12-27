@@ -289,9 +289,10 @@ do
 		-- Each seat holds only its own port. Append the exact UTF-8 lines
 		-- used by the desktop worker, including receipts between decisions.
 		-- A state closes one frame, even when its answer has no orders.
-		function bridge.connect(seat, config)
+		function bridge.connect(seat, config, congress)
 			assert(live() and not started and not workers[seat]);
 			local w = { config = config, events = {}, bytes = 0, seen = {}, spent = 0, failures = 0 };
+			w.congress = congress;
 			workers[seat], seats = w, seats + 1;
 			local port = {};
 			-- Not for the rest of a turn its engine failed in, either.
@@ -414,6 +415,7 @@ do
 				local ok, name, save = pcall(X.CivvisRivalsAgent, id, list);
 				if not ok or not plans[name] then stop("missing plan"); return false; end
 				w.config.VictoryLane = plans[name];
+				if w.congress then w.congress(liveRules); end
 				w.plan = liveRules and plans[name] or "workshop:" .. name;
 				if save and plans[name] ~= "civvis" then assigned[id] = name; end
 			end
