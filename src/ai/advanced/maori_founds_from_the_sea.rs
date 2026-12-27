@@ -106,13 +106,13 @@
 //!    turns back within [`VOYAGE_POLAR_ROWS`] of a polar edge. The line is
 //!    kept until the seat holds a city.
 //!
-//! **A simulated game that opens Kupe at sea** (2026-12-25) plays version three
+//! **A simulated game or a named Workshop rival opening at sea** plays version three
 //! whatever the genes say: nothing else in the controller looks for land there.
 //! Ashore, it founds by the rules of `capital-founds-before-it-flees`.
 //!
-//! A globe, where the plane does not hold, plays version one's goal. A
-//! Settler on land, a seat with a city and every board with the gene off are
-//! untouched. Grep the journal for `founding-voyage-3:`.
+//! A globe, where the plane does not hold, plays version one's goal. The
+//! voyage requires an embarked Settler and a seat without a city. Grep
+//! the journal for `founding-voyage-3:`.
 
 use super::*;
 
@@ -145,7 +145,7 @@ impl AdvancedAi {
     /// See the module. Returns whether the Settler moved.
     pub(super) fn founding_voyage_step(&self, g: &mut Game, pid: usize, uid: u32) -> bool {
         let holds_a_heading =
-            self.founding_voyage_3 || (!self.founding_voyage_2 && Self::opened_at_sea(g, pid));
+            self.founding_voyage_3 || (!self.founding_voyage_2 && self.opened_at_sea(g, pid));
         if !(self.founding_voyage_2 || holds_a_heading) {
             return false;
         }
@@ -172,10 +172,16 @@ impl AdvancedAi {
         sailed
     }
 
-    /// Whether `pid` began this native game at sea, as Kupe does. Without the
-    /// voyage nothing brings such a seat to land, so it is not a gene's choice.
-    pub(super) fn opened_at_sea(g: &Game, pid: usize) -> bool {
-        g.host_observed.is_empty() && crate::mapgen::starts_at_sea(&g.rules, &g.players[pid].civ)
+    /// The Workshop plays the named roster on an observed board. Kupe needs
+    /// the roster's implicit voyage there too. Leave ordinary live experiments
+    /// under their explicit treatment controls, including a withheld voyage.
+    pub fn use_workshop_sea_opening(&mut self) {
+        self.workshop_sea_opening = true;
+    }
+
+    pub(super) fn opened_at_sea(&self, g: &Game, pid: usize) -> bool {
+        (g.host_observed.is_empty() || self.workshop_sea_opening)
+            && crate::mapgen::starts_at_sea(&g.rules, &g.players[pid].civ)
     }
 
     /// Version one's step: see the module.
