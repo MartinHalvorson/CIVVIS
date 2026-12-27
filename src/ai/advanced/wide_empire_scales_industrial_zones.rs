@@ -168,7 +168,7 @@ impl AdvancedAi {
         g: &Game,
         pid: usize,
         cid: u32,
-        plan: &StrategicPlan,
+        paused_first: Option<Item>,
         n_cities: usize,
         threatened: Option<u32>,
     ) -> Option<Item> {
@@ -194,16 +194,14 @@ impl AdvancedAi {
         }
 
         // 2. Preserve existing paused-first-zone resume behavior when applicable.
-        if let Some(paused) = Self::paused_first_producer_zone(g, pid, cid)
-            .filter(|_| self.campus_building_claim_item(g, pid, cid, plan).is_none())
-        {
+        if let Some(paused) = paused_first {
             return Some(paused);
         }
 
         // 3. New Industrial Zone placement with wide-empire scaling, regional
         //    Factory coverage, and high-adjacency site valuation.
         let zone = BasicAi::civ_district(g, pid, "industrial_zone");
-        let spec = g.rules.districts.get(&zone)?;
+        let spec = g.rules.districts.get(zone)?;
         let unlocked = spec
             .tech
             .as_ref()
@@ -229,7 +227,7 @@ impl AdvancedAi {
         let factory_range = g
             .rules
             .buildings
-            .get(&crate::name!("factory"))
+            .get(crate::name!("factory"))
             .map_or(6, |b| b.regional_range);
         let base_open = Self::wide_producer_zones_wanted(n_cities).saturating_sub(held);
 

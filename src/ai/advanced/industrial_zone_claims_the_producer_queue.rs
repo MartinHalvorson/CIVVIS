@@ -169,8 +169,16 @@ impl AdvancedAi {
         }
         let threatened = plan.threatened_city;
         if self.wide_empire_scales_industrial_zones {
-            let item =
-                self.wide_producer_workshop_or_zone_item(g, pid, cid, plan, n_cities, threatened)?;
+            let paused_first = Self::paused_first_producer_zone(g, pid, cid)
+                .filter(|_| self.campus_building_claim_item(g, pid, cid, plan).is_none());
+            let item = self.wide_producer_workshop_or_zone_item(
+                g,
+                pid,
+                cid,
+                paused_first,
+                n_cities,
+                threatened,
+            )?;
             if !g.can_produce(pid, cid, &item) {
                 return None;
             }
