@@ -487,6 +487,32 @@ impl AdvancedAi {
             }
             return;
         }
+        // Planning Culture seats buy lump-sum Open Borders from all willing
+        // rivals on regular trade turns (revealing enforced borders on player
+        // views where rival civics are hidden) so every rival receives the
+        // +25% Open Borders Tourism multiplier.
+        if !can_keep_borders_open
+            && trade_turn
+            && objective == GrandStrategy::Culture
+            && !self.lane_lost
+            && self.planning_keep_every_border_open(
+                g,
+                pid,
+                excluded_partner,
+                &culture_threats,
+                &science_threats,
+            ) > 0
+        {
+            self.clear_surplus_market_deals(
+                g,
+                pid,
+                excluded_partner,
+                objective,
+                &culture_threats,
+                &science_threats,
+            );
+            return;
+        }
         // `foreign-site-buys-the-open-border`: a held Margaret Mead or
         // Charles Darwin whose every site lies behind a closed border buys
         // one passage there, in any lane. Exact no-op while the gene is off.

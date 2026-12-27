@@ -205,6 +205,58 @@ impl AdvancedAi {
         })
     }
 
+    /// General planning-rules Open Borders sweep for Culture seats on regular
+    /// bilateral trade turns: reveals enforced borders on player views (where
+    /// rival civics are hidden) and purchases lump-sum Open Borders from every
+    /// willing rival (bar-holder first) once Tourism clears the floor.
+    pub(super) fn planning_keep_every_border_open(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        excluded_partner: Option<usize>,
+        culture_threats: &BTreeSet<usize>,
+        science_threats: &BTreeSet<usize>,
+    ) -> usize {
+        if !self.plays_planning_rules()
+            || self.lane_lost
+            || g.tourism_per_turn(pid) < OPEN_BORDERS_TOURISM_FLOOR
+        {
+            return 0;
+        }
+        let revealed = Self::reveal_enforcing_civics(g, pid);
+        let mut closed = 0;
+        let mut tried = BTreeSet::new();
+        loop {
+            let best = (0..g.players.len())
+                .filter(|partner| Some(*partner) != excluded_partner && !tried.contains(partner))
+                .filter_map(|partner| Self::lump_open_borders_quote(g, pid, partner))
+                .filter(|deal| {
+                    self.culture_deal_allowed(deal, culture_threats)
+                        && self.science_denial_deal_allowed(deal, science_threats)
+                })
+                .filter(|deal| Self::open_borders_affordable(g, pid, deal))
+                .filter(|deal| self.passage_hold(g, pid, deal.partner).is_none())
+                .max_by(|left, right| {
+                    g.domestic_tourists(left.partner)
+                        .cmp(&g.domestic_tourists(right.partner))
+                        .then_with(|| right.partner.cmp(&left.partner))
+                });
+            let Some(deal) = best else {
+                break;
+            };
+            tried.insert(deal.partner);
+            if self.base.close_quick_deal(g, pid, deal) {
+                closed += 1;
+            }
+        }
+        for rival in revealed {
+            g.players[rival]
+                .civics
+                .remove(&crate::name!("early_empire"));
+        }
+        closed
+    }
+
     /// The lump never spends into the reserve a falling treasury keeps.
     pub(super) fn open_borders_affordable(g: &Game, pid: usize, deal: &QuickDeal) -> bool {
         let player = &g.players[pid];
@@ -217,5 +269,7 @@ impl AdvancedAi {
     }
 }
 
+#[cfg(test)]
+mod planning_open_borders_tests;
 #[cfg(test)]
 mod tests;
