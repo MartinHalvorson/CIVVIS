@@ -3199,6 +3199,24 @@ class PlayerScreens(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr.strip()[-3000:])
         self.assertIn("late screen checks passed", done.stdout)
 
+    def test_the_figures_a_choice_names_are_the_engine_s(self):
+        page = "\n".join((ASSETS / name).read_text(encoding="utf-8") for name in ("app_moments.js", "app_setup.js"))
+
+        def table(name):
+            text = page[page.index(f"const {name} = {{"):]
+            return text[:text.index("};")]
+
+        engine = (REPO / "src/game.rs").read_text(encoding="utf-8")
+        engine = engine[engine.index("fn casus_belli_profile("):]
+        wars = {kind: round(100 * float(part)) for kind, part in re.findall(
+            r'id: "(\w+)",\s*declaration_multiplier: ([\d.]+)', engine[:engine.index("Some(profile)")])}
+        del wars["joint_war"]  # agreed with a partner, never declared from this list
+        self.assertEqual({kind: int(cost) for kind, cost in re.findall(r"(\w+): (\d+)", table("WAR_GRIEVANCES"))}, wars)
+        rules = (REPO / "src/game/city/competitions.rs").read_text(encoding="utf-8")
+        points = dict(re.findall(r'kind: "(EMERGENCY_\w+)",\s*diplomatic_victory_points: (\d+)', rules))
+        self.assertEqual(len(points), 6)
+        self.assertEqual(dict(re.findall(r'(EMERGENCY_\w+): \[".*", (\d+)\]', table("COMPETITION_SCORES"))), points)
+
     def test_a_choice_says_what_it_does_and_costs(self):
         source = "\n".join((ASSETS / name).read_text(encoding="utf-8") for name in ("app.js", "app_moments.js"))
         setup = (ASSETS / "app_setup.js").read_text(encoding="utf-8")
@@ -3217,6 +3235,8 @@ class PlayerScreens(unittest.TestCase):
         code = "\n".join([line("function titleCase("), block("function escapeAttr("), block("function boostArticle("),
                           block("function dealWords("), line("const congressTarget"), block("function congressWords("),
                           line("const congressPicks"), block("function pickBallot("), block("function congressBallots("),
+                          source[source.index("const WAR_GRIEVANCES"):source.index("// The turns a technology or civic takes")],
+                          block("function tradeItemIcon("), block("function dealTerms("),
                           setup[setup.index("// One more than half"):setup.index("function emergencyRow(")],
                           setup[setup.index("// What calling a Special Session"):setup.index("// What each World Congress competition")],
                           setup[setup.index("// What each World Congress competition"):setup.index("function competitionRow(")],
@@ -3244,7 +3264,7 @@ const state = {turn: 61, player: 0, me: {age: "heroic"}, players: [{civ: "Rome"}
     .concat(["A:0", "A:1", "B:0", "B:1"].map(c => vote("border_control_treaty", c, 3, 30)),
       ["A:support", "B:oppose"].map(c => vote("emergency:7", c, 3, 30)))};
 const legalFor = type => state.legal_actions.filter(action => action.type === type);
-const PROMISE_WORDS = {};
+const PROMISE_WORDS = {}, RESOURCE_PICTOGRAM = {}, compactStat = String;
 const key = pos => pos.join(","), TMAP = new Map([["3,4", {district: "campus"}], ["3,5", {}]]);
 const empireAct = (action, label) => `<button>${label}</button>`;
 __CODE__
@@ -3268,6 +3288,17 @@ eq(dealWords({demand: true, request_gold: 120}, true),
   "a demand, with nothing in return · you pay them 120 Gold", "a rival's demand");
 eq(dealWords({request_gpt: 4, open_borders: true}, true),
   "their borders open to your units · you pay them 4 Gold a turn for 30 turns", "gold per turn");
+// What a war costs in Grievances, from the engine's own figures.
+has(warWords("surprise_war", {id: 1}), "They gain 150 Grievances against you, their allies up to half");
+eq(warWords("formal_war", {id: 1}), "They gain 100 Grievances against you. A surprise war gives them 150", "a Formal War");
+has(warWords("liberation_war", {id: 1}), "no Grievances against you");
+has(warWords("surprise_war", {is_minor: true, suzerain: 1}), "Its Suzerain (Mali) gains 100 Grievances against you");
+has(warWords("surprise_war", {is_minor: true, suzerain: null}), "Every civilization with an Envoy there gains 50");
+has(denounceWords(), "From 5 turns later you may declare a Formal War");
+// One luxury for 30 turns, never "1 Amber x30"; a Great Work by its own name.
+const terms = dealTerms({gold_per_turn: 5, resources: {amber: 1}, great_works: {writing: 2, relic: 1}, open_borders: true}, "get").join("");
+has(terms, "5 Gold a turn for 30 turns"); has(terms, "1 Amber for 30 turns"); has(terms, "2 Great Works of Writing");
+has(terms, "1 Relic<"); has(terms, "Open Borders for 30 turns");
 // A ballot says what each side does and what the votes cost, and starts free.
 let ballots = congressBallots();
 has(ballots, "Double points toward every Great General.");

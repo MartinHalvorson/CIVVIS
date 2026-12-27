@@ -29666,17 +29666,17 @@ function dealTerms(items, kind) {
   if (!items) return [];
   const terms = [];
   if (+items.gold > 0) terms.push(`<span class="term ${kind}">🪙 ${compactStat(items.gold)} Gold</span>`);
-  if (+items.gold_per_turn > 0) terms.push(`<span class="term ${kind}">🪙 ${compactStat(items.gold_per_turn)} / turn ×30</span>`);
+  if (+items.gold_per_turn > 0) terms.push(`<span class="term ${kind}">🪙 ${compactStat(items.gold_per_turn)} Gold a turn for 30 turns</span>`);
   if (+items.diplomatic_favor > 0) terms.push(`<span class="term ${kind}">⚜ ${compactStat(items.diplomatic_favor)} Favor</span>`);
   for (const [resource, amount] of Object.entries(items.resources || {})) {
     const resourceClass = (state?.me?.resources || []).find(entry => entry.id === resource)?.class;
-    const duration = resourceClass === "strategic" ? "" : " ×30";
+    const duration = resourceClass === "strategic" ? "" : " for 30 turns";
     terms.push(`<span class="term ${kind}">${tradeItemIcon(resource)} ${amount} ${titleCase(resource)}${duration}</span>`);
   }
   for (const [work, amount] of Object.entries(items.great_works || {})) {
-    terms.push(`<span class="term ${kind}">${tradeItemIcon(work)} ${amount} ${titleCase(work)} Great Work</span>`);
+    terms.push(`<span class="term ${kind}">${tradeItemIcon(work)} ${amount} ${workKindWords(work, amount)}</span>`);
   }
-  if (items.open_borders) terms.push(`<span class="term ${kind}">🗺 Open Borders ×30</span>`);
+  if (items.open_borders) terms.push(`<span class="term ${kind}">🗺 Open Borders for 30 turns</span>`);
   return terms;
 }
 
@@ -29736,7 +29736,7 @@ function drawQuickDeals() {
     const direction = deal.direction === "sell" ? "Sell" : "Buy";
     return `<article class="quick-deal">
       <div class="deal-icon">${tradeItemIcon(deal.item)}</div>
-      <div class="deal-main"><div class="deal-name">${direction} ${titleCase(deal.item)}</div>
+      <div class="deal-main"><div class="deal-name">${direction} ${workKindWords(deal.item)}</div>
         <div class="deal-partner">${partner.civ} · ${titleCase(deal.category)} · <span class="mutual-gain" title="How much more, in Gold, each side values what it gets than what it gives">gains you ${compactStat(deal.my_value)} Gold, them ${compactStat(deal.partner_value)}</span></div>
         <div class="deal-terms">${give.join("")}<span class="term-arrow">→</span>${get.join("")}</div></div>
       <div class="deal-action"><button class="primary" onclick="acceptQuickDeal(${index})" ${tradeBusy ? "disabled" : ""}>Accept deal</button></div>
@@ -31251,11 +31251,12 @@ function drawDiplomacy() {
     const from = pending && state.players[pending.from]
       ? state.players[pending.from] : null;
     const expiry = pending && pending.expires > state.turn
-      ? ` · expires turn ${pending.expires}` : "";
+      ? `Expires turn ${pending.expires}` : "";
+    const stuck = actions.some(action => action.type === "accept_deal") ? "" : ". You cannot accept it as things stand.";
     inbox += `<div class="diplo-proposal">` +
       `<div class="diplo-proposal-title">${from ? `${from.civ} proposes` : `Proposal #${id}`}` +
       `<span class="diplo-subtitle" style="margin-left:8px">${expiry}</span></div>` +
-      (pending ? `<div class="leader-agenda">${escapeAttr(dealWords(pending, true))}</div>` : "") +
+      (pending ? `<div class="leader-agenda">${escapeAttr(dealWords(pending, true) + stuck)}</div>` : "") +
       `<div class="leader-actions">` +
       actions.map(action => diploButton(action,
         action.type === "accept_deal" ? "✔ Accept" : "✕ Reject",
@@ -31320,13 +31321,13 @@ function drawDiplomacy() {
             "They may refuse; Quick Deals shows what they would accept today")))
         .concat((wars.get(player.id) || []).map(action =>
           diploButton(action, "⚔ Declare war", "danger",
-            `A surprise war. Everyone who knows you will hold it against you${joined}`)))
+            `${warWords("surprise_war", player)}${joined}`)))
         .concat((casus.get(player.id) || []).map(action =>
           diploButton(action, `⚔ ${titleCase(action.casus_belli)}`, "danger",
-            `A justified war carries far fewer grievances than a surprise one${joined}`)))
+            `${warWords(action.casus_belli, player)}${joined}`)))
         .concat((denounce.get(player.id) || []).map(action =>
           diploButton(action, "☒ Denounce", "",
-            "Say publicly what you think of them. A war declared after this is not a surprise war")));
+            denounceWords())));
       const meter = (label, value, tone = "") =>
         `<div class="leader-meter"><span>${label}</span><b class="${tone}">${value}</b></div>`;
       const missionName = mission => mission ? titleCase(mission.kind || "delegation") : "none";
