@@ -41,13 +41,14 @@ fn enhanced_mobility_gdr_jumps_toward_enemy_city_across_mountains() {
             tile.terrain = crate::name!("mountain");
         }
     }
-    g.attach_modifier_to_player(0, "gdr_bonus_movement_upgrade")
-        .unwrap();
+    g.players[0].techs.insert(crate::name!("cybernetics"));
     g.players[0].met.insert(1);
     g.players[1].met.insert(0);
     g.apply(0, &Action::DeclareWar { player: 1 }).unwrap();
 
     let uid = g.spawn_test_unit("giant_death_robot", 0, (6, 8));
+    let full = g.unit_max_moves(uid);
+    g.units.get_mut(&uid).unwrap().moves_left = full;
     // Place a friendly scout beyond the mountain ridge so the landing tiles and
     // enemy city are legitimately visible without fog cheating.
     let _spotter = g.spawn_test_unit("scout", 0, (9, 7));
