@@ -298,13 +298,18 @@ impl Game {
             return;
         };
         let (mut citizens, mut made) = (0.0, [0.0; 3]);
-        for city in self.cities.values() {
-            if self.calibrated_rival_seat(city.owner) && self.players[city.owner].alive {
-                let yields = self.city_yields(city.id);
-                citizens += f64::from(city.pop);
-                made[0] += yields.production;
-                made[1] += yields.science;
-                made[2] += yields.culture;
+        {
+            // One reading of the board for the whole pass: what a city reads of
+            // its empire is worked out once a seat, not once a city.
+            let _memo = self.query_memo();
+            for city in self.cities.values() {
+                if self.calibrated_rival_seat(city.owner) && self.players[city.owner].alive {
+                    let yields = self.city_yields(city.id);
+                    citizens += f64::from(city.pop);
+                    made[0] += yields.production;
+                    made[1] += yields.science;
+                    made[2] += yields.culture;
+                }
             }
         }
         let factors = [

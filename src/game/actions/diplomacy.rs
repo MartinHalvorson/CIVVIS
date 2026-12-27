@@ -1458,6 +1458,22 @@ impl Game {
             self.players[pid].diplomatic_favor = 0.0;
             return;
         }
+        let favor = self.favor_per_turn(pid);
+        self.players[pid].diplomatic_favor = (self.players[pid].diplomatic_favor + favor).max(0.0);
+        *self.players[pid]
+            .counters
+            .entry("diplomatic_favor".to_string())
+            .or_insert(0) += favor.max(0.0).floor() as i64;
+        self.score_favor_competition(pid, favor.max(0.0));
+    }
+
+    /// The Diplomatic Favor a civilization makes a turn, below 0 where
+    /// Grievances, capitals it holds and Carbon cost more than it earns. None
+    /// where no World Congress meets.
+    pub(crate) fn favor_per_turn(&self, pid: usize) -> f64 {
+        if !self.rules.congress_meets() {
+            return 0.0;
+        }
         let government_favor = self.players[pid]
             .government
             .as_deref()
@@ -1481,7 +1497,7 @@ impl Game {
         let alliance_favor = self.players[pid]
             .alliances
             .values()
-            .filter(|alliance| alliance.ends > turn)
+            .filter(|alliance| alliance.ends > self.turn)
             .map(|alliance| alliance.level as f64)
             .sum::<f64>();
         let suzerain_multiplier = self.suzerain_diplomatic_favor_per_turn(pid);
@@ -1519,7 +1535,7 @@ impl Game {
                 })
                 .count() as f64
         };
-        let favor = government_favor
+        government_favor
             + wildcard_favor
             + walled_favor * walled_cities
             + suzerains * suzerain_multiplier
@@ -1537,13 +1553,7 @@ impl Game {
                         self.city_has_active_building_family(city, crate::name!("broadcast_center"))
                     })
                     .count() as f64
-            - diplomatic_penalty;
-        self.players[pid].diplomatic_favor = (self.players[pid].diplomatic_favor + favor).max(0.0);
-        *self.players[pid]
-            .counters
-            .entry("diplomatic_favor".to_string())
-            .or_insert(0) += favor.max(0.0).floor() as i64;
-        self.score_favor_competition(pid, favor.max(0.0));
+            - diplomatic_penalty
     }
 
     pub(in crate::game) fn cancel_trade_deals_with(&mut self, first: usize, second: usize) {

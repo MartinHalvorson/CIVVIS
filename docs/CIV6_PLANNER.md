@@ -213,6 +213,16 @@ The lab accepts `--live-rules` to turn on experimental tactics. Use
 seat. The trial checks the loaded setting even on a reload and refuses
 to compare timings from an opening saved with a different setting.
 
+In the private profile the trial also records the rows that enter
+`applyOrders`. After the game exits, it checks the seat, turn, frame and row
+sequence, including empty batches. The desktop government's anarchy guard
+runs on the recorded boards separately for each seat. The remaining orders
+must reach the dispatcher in exactly the same order with the same subjects,
+verbs and coordinates. `replay.dispatch` reports the number of rows delivered
+and the number of government switches held back. Only the lab copy contains
+this diagnostic. Dispatch occurs before the game's legality checks and the
+unit queue, so a matching row can still be refused by the host.
+
 The recorded frames check translation and decision output on fixed boards.
 Also run a fresh in-game trial without the app. Confirm the ruleset, opened
 seats, completed turns, controller status and actual host receipts. Check
