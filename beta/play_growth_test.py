@@ -5,6 +5,7 @@ The map's plate, the Reports list and the city screen each divided what growth n
 city of 9 that makes 32 Food and eats 18 read as growing more than twice as fast as it did, and a starving city
 read as growing. The page's own function runs in Node."""
 import json
+import re
 import shutil
 import subprocess
 import unittest
@@ -13,6 +14,7 @@ from pathlib import Path
 ASSETS = Path(__file__).resolve().parent.parent / "web/assets"
 APP = (ASSETS / "app.js").read_text(encoding="utf-8")
 DEBUGGER = (ASSETS / "app_debugger.js").read_text(encoding="utf-8")
+MOMENTS = (ASSETS / "app_moments.js").read_text(encoding="utf-8")
 
 
 def function(name, text=APP):
@@ -58,6 +60,27 @@ class Growth(unittest.TestCase):
           console.log(JSON.stringify([itemNote({unit: "knight"}, 10), itemNote({unit: "tank"}), itemNote({wonder: "kotoku_in"})]));""")
         self.assertEqual(said, ["50 strength · 4 movement · needs 10 Iron · 4 Gold upkeep",
                                 "85 strength · needs Oil · burns 1 Oil a turn", "4 free Warrior Monks · +20% Faith in this city"])
+
+    def test_every_order_of_a_unit_says_what_it_does(self):
+        bar = APP[APP.index("function drawUbar() {"):]
+        bar = bar[:bar.index("\n}\n")]
+        for kind in re.findall(r'a\.type === "(\w+)"', bar):
+            button = bar[bar.index(f'a.type === "{kind}"'):]
+            button = button[button.index("<button"):].split("onclick")[0]
+            self.assertIn("title=", button, kind)
+            if "orderTip(" in button and kind not in ("improve", "improve_beside", "evangelize_belief"):
+                self.assertRegex(MOMENTS, rf"\n  {kind}: \"[A-Z]")
+
+    def test_a_builders_job_says_what_the_tile_and_the_city_gain(self):
+        said = run("""const RULES = {improvements: {plantation: {housing: .5, resources: ["wine"]}, camp: {housing: .5}},
+            resources: {wine: {class: "luxury"}, deer: {class: "bonus"}}};
+          const TMAP = new Map([["1,1", {resource: "wine"}], ["2,2", {resource: "deer"}]]), key = pos => pos.join(), titleCase = word => word[0].toUpperCase() + word.slice(1);
+          """ + function("jobTip", MOMENTS) + """
+          const builder = {pos: [1, 1], type: "builder", charges: 3};
+          console.log(JSON.stringify([jobTip({improvement: "plantation", gain: {gold: 2, food: 0}}, builder),
+            jobTip({improvement: "chop_woods", gain: {production: -1}, once: {production: 43}}, {...builder, pos: [2, 2], charges: 1})]));""")
+        self.assertEqual(said, ["Each turn a Citizen works this tile: +2 Gold. The city: +0.5 Housing. You get its Wine. Uses 1 of 3 charges",
+                                "At once: +43 Production. Each turn a Citizen works this tile: −1 Production. Uses the Builder's last charge"])
 
     def test_a_great_person_says_the_points_a_turn_and_the_turns_left(self):
         said = run("""const state = {me: {gpp: {writer: 87, musician: 331, admiral: 0}, gpp_per_turn: {writer: 32, musician: 11}}};

@@ -3215,6 +3215,23 @@ impl Session {
                         row["speed"] = json!((speed * 100.0).round() / 100.0);
                     }
                 }
+                // A Builder's job is chosen for what it does to the tile.
+                let job = match action {
+                    Action::Improve { unit, improvement } => {
+                        Some((self.game.units[unit].pos, *improvement))
+                    }
+                    Action::ImproveBeside {
+                        improvement, pos, ..
+                    } => Some((*pos, *improvement)),
+                    _ => None,
+                };
+                if let Some((pos, job)) = job {
+                    let (gain, once) = self.game.builder_job_change(0, pos, job);
+                    row["gain"] = json!(gain);
+                    if !once.is_empty() {
+                        row["once"] = json!(once);
+                    }
+                }
                 // A route is chosen for what it pays.
                 if let Action::TradeRoute { unit, city } = action {
                     if let Some(origin) = self.game.city_at(self.game.units[unit].pos) {

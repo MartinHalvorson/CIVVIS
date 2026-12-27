@@ -3292,6 +3292,33 @@ impl Game {
         gain
     }
 
+    /// What a job a Builder is offered does: the change in what the tile pays a
+    /// turn, and what a clearing or a harvest pays once.
+    pub(crate) fn builder_job_change(
+        &self,
+        pid: usize,
+        pos: Pos,
+        job: Name,
+    ) -> (Yields, BTreeMap<String, f64>) {
+        let tile = &self.map.tiles[&pos];
+        let mut after = tile.clone();
+        match job.as_str() {
+            "chop_woods" | "chop_rainforest" | "clear_marsh" => after.feature = None,
+            "harvest_resource" => after.resource = None,
+            "plant_woods" => after.feature = Some(crate::name!("forest")),
+            _ => {
+                return (
+                    self.improvement_yield_change(pid, pos, job),
+                    BTreeMap::new(),
+                )
+            }
+        }
+        let once = self.builder_operation_payout(pid, pos, &job);
+        let mut gain = self.player_tile_yields(pid, pos, &after);
+        gain.add_scaled(self.player_tile_yields(pid, pos, tile), -1.0);
+        (gain, once.into_iter().collect())
+    }
+
     /// CIVVIS's own tile model, before any host correction: what
     /// [`Self::workable_tile_yields`] pays on a native game, and the number the
     /// mirror measures the host's per-plot export against.
