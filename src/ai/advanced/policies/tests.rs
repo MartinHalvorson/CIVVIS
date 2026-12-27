@@ -278,3 +278,47 @@ fn victor_ignores_fogged_hostiles_and_prefers_recently_attacked_city() {
         "recently attacked frontier city should outrank safe walled rear city"
     );
 }
+
+/// Rise and Fall's Governors have another tree. There Pingala's first titles only hurry
+/// the buildings of a district, and either of them opens the way to Grants. No title of
+/// that tree is one the lists do not know.
+#[test]
+fn a_governor_of_rise_and_fall_takes_the_titles_of_that_tree() {
+    let mut g = Game::new_with(crate::game::GameOptions {
+        base_ruleset: crate::setup::BaseRuleset::RiseAndFall,
+        ..crate::game::GameOptions::new(2, 24, 16, 132_010, 200, 0)
+    });
+    g.players[0].civics = g.rules.civics.keys().copied().collect();
+    let rules = g.rules.clone();
+    let ai = AdvancedAi::targeting(VictoryTarget::Religion);
+    let mut order = |governor: &str, strategy: GrandStrategy| -> Vec<String> {
+        let roster = &mut g.players[0].governor_roster;
+        roster.clear();
+        roster.insert(
+            governor.into(),
+            crate::game::GovernorState {
+                city: None,
+                assigned_turn: 0,
+                disabled_until: 0,
+                promotions: BTreeSet::new(),
+            },
+        );
+        let mut taken: Vec<String> = Vec::new();
+        while let Some(title) = ai.preferred_governor_promotion(&g, 0, strategy, governor) {
+            let state = g.players[0].governor_roster.get_mut(governor).unwrap();
+            assert!(state.promotions.insert(title.clone()), "{title} again");
+            taken.push(title);
+        }
+        taken
+    };
+    let science = order("pingala", GrandStrategy::Science);
+    assert_eq!(science[..3], ["researcher", "grants", "space_initiative"]);
+    let culture = order("pingala", GrandStrategy::Culture);
+    assert_eq!(culture[..2], ["connoisseur", "grants"]);
+    for (governor, spec) in &rules.governors {
+        for strategy in [GrandStrategy::Science, GrandStrategy::Culture] {
+            let taken = order(governor, strategy);
+            assert_eq!(taken.len(), spec.promotions.len(), "{governor}: {taken:?}");
+        }
+    }
+}

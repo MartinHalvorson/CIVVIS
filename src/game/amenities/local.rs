@@ -116,6 +116,8 @@ impl<'g> EmpireAmenities<'g> {
             self.paid_by_beliefs(city, specialties),
             self.paid_by_government(specialties),
             self.paid_by_cards(city, specialties),
+            // Amani's Promoter, in Rise and Fall.
+            game.governor_effect(self.pid, city.id, self.names.city_amenities),
         ];
         sources.iter().sum::<f64>().round() as i64
     }

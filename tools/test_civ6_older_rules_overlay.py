@@ -21,6 +21,14 @@ WITH_A_DEFAULT = {
     "strategic_resources_are_sources", *older.SWITCHES.values(),
     *(name.lower() for name in older.UNWRITTEN),
 }
+MODIFIERS = (
+    "create table Modifiers (ModifierId text, ModifierType text,"
+    " OwnerRequirementSetId text, SubjectRequirementSetId text)",
+    "create table ModifierArguments (ModifierId text, Name text, Value text)",
+    "create table RequirementSetRequirements (RequirementSetId text, RequirementId text)",
+    "create table Requirements (RequirementId text, RequirementType text)",
+    "create table RequirementArguments (RequirementId text, Name text, Value text)",
+)
 
 
 class SmallDatabases(unittest.TestCase):
@@ -130,12 +138,7 @@ class SmallDatabases(unittest.TestCase):
             name,
             "create table Beliefs (BeliefType text, BeliefClassType text)",
             "create table BeliefModifiers (BeliefType text, ModifierID text)",
-            "create table Modifiers (ModifierId text, ModifierType text,"
-            " OwnerRequirementSetId text, SubjectRequirementSetId text)",
-            "create table ModifierArguments (ModifierId text, Name text, Value text)",
-            "create table RequirementSetRequirements (RequirementSetId text, RequirementId text)",
-            "create table Requirements (RequirementId text, RequirementType text)",
-            "create table RequirementArguments (RequirementId text, Name text, Value text)",
+            *MODIFIERS,
             *(
                 statement for belief, kind, modifier, arguments in rows for statement in (
                     f"insert into Beliefs values ('BELIEF_{belief}', 'BELIEF_CLASS_{kind}')",
@@ -193,6 +196,194 @@ class SmallDatabases(unittest.TestCase):
         self.assertEqual(count, 0)
         self.assertIn("enhancer/scripture", wrong[0])
         self.assertEqual(self.changed(ours), {})
+
+    def governors(self, name: str, tree: dict) -> tuple[Path, object]:
+        """A database of Governors whose titles have one modifier each, and its tables as
+        the audit holds them. ``tree`` says of each title its tier, the titles that open
+        it, its modifier and how much that pays."""
+        named = {
+            (ours, "_PROMOTION_" in theirs): theirs
+            for theirs, ours in older.names_of("GOVERNOR_").items()
+        }
+        statements = []
+        tables: dict[str, dict] = {
+            name: {} for name in (
+                "Eras", "Requirements", "TypeTags", "Modifiers", "ModifierArguments",
+                "GovernorPromotionModifiers",
+            )
+        }
+        for path, (tier, needs, modifier, amount) in tree.items():
+            whose, _, title = path.partition("/")
+            # What a Governor brings without a title goes by the Governor's name.
+            kind = named[title or whose, True]
+            statements += [
+                "insert into GovernorPromotionSets values"
+                f" ('{named[whose, False]}', '{kind}')",
+                f"insert into GovernorPromotions values ('{kind}', {tier}, {int(not title)})",
+                *(
+                    f"insert into GovernorPromotionPrereqs values ('{kind}', '{named[need, True]}')"
+                    for need in needs
+                ),
+                f"insert into GovernorPromotionModifiers values ('{kind}', '{modifier}')",
+                f"insert into Modifiers values ('{modifier}', 'MODIFIER_PAYS', null, null)",
+                f"insert into ModifierArguments values ('{modifier}', 'Amount', '{amount}')",
+            ]
+            tables["Modifiers"][modifier,] = {}
+            tables["ModifierArguments"][modifier, "Amount"] = {"Value": str(amount)}
+            tables["GovernorPromotionModifiers"][kind, modifier] = {
+                "GovernorPromotionType": kind, "ModifierId": modifier,
+            }
+        path = self.database(
+            name,
+            "create table Governors (GovernorType text)",
+            "create table GovernorPromotionSets (GovernorType text, GovernorPromotion text)",
+            "create table GovernorPromotions"
+            " (GovernorPromotionType text, Level int, BaseAbility int)",
+            "create table GovernorPromotionPrereqs"
+            " (GovernorPromotionType text, PrereqGovernorPromotion text)",
+            "create table GovernorPromotionModifiers"
+            " (GovernorPromotionType text, ModifierId text)",
+            *MODIFIERS, *statements,
+        )
+        return path, types.SimpleNamespace(tables=tables)
+
+    TREE = {
+        "amani": (0, (), "MESSENGER", 2),
+        "amani/emissary": (1, (), "EMISSARY", 2),
+        "amani/local_informants": (2, ("emissary",), "INFORMANTS", 3),
+        "ibrahim": (0, (), "PASHA", 20),
+        "ibrahim/head_falconer": (1, (), "FALCONER", 5),
+        "pingala": (0, (), "LIBRARIAN", 15),
+        "pingala/connoisseur": (1, (), "CULTURE_BY_CITIZEN", 1),
+        "pingala/grants": (2, ("connoisseur", "researcher"), "GRANTS", 100),
+        "pingala/researcher": (1, (), "SCIENCE_BY_CITIZEN", 1),
+        "victor": (0, (), "REDOUBT", 5),
+        "victor/arms_race_proponent": (3, ("embrasure",), "ARMS_RACE", 30),
+        "victor/defense_logistics": (1, (), "LOGISTICS", 1),
+        "victor/embrasure": (
+            2, ("defense_logistics", "garrison_commander"), "CITY_DEFENDER_ADJUST_ATTACKS_PER_TURN", 1,
+        ),
+        "victor/garrison_commander": (1, (), "GARRISON", 5),
+    }
+
+    def test_a_governor_has_the_titles_of_the_rule_set(self):
+        stock, tables = self.governors("stock", self.TREE)
+        ours = bbg.Ours()
+        self.assertEqual(older.write_governors(tables, stock, stock, ours), (0, []))
+        self.assertEqual(self.changed(ours), {})
+        tree = {
+            path: row for path, row in self.TREE.items()
+            if not path.startswith("ibrahim")
+            and path not in ("amani/local_informants", "victor/arms_race_proponent")
+        }
+        tree |= {
+            # A new title, one that pays for something else, one that another Governor
+            # had, and one that waits for less.
+            "amani/prestige": (1, (), "PRESTIGE_IDENTITY_PRESSURE_TO_DOMESTIC_CITIES", 2),
+            "pingala/researcher": (1, (), "RESEARCHER_FASTER_CAMPUS_BUILDING_CONSTRUCTION", 20),
+            "pingala/arms_race_proponent": (3, ("grants",), "ARMS_RACE", 30),
+            "victor/embrasure": (
+                2, ("defense_logistics",), "CITY_DEFENDER_ADJUST_ATTACKS_PER_TURN", 1,
+            ),
+        }
+        before, tables = self.governors("older", tree)
+        self.assertEqual(older.write_governors(tables, stock, before, ours), (7, []))
+        self.assertEqual(self.changed(ours), {"governors": {
+            "amani": {"promotions": {
+                "local_informants": None,
+                "prestige": {"tier": 1, "effects": {"nearby_city_loyalty": 2}},
+            }},
+            "ibrahim": None,
+            "pingala": {"promotions": {
+                "arms_race_proponent": {
+                    "tier": 3, "requires": ["grants"],
+                    "effects": {"nuclear_armament_production_pct": 30},
+                },
+                "researcher": {"effects": {
+                    "science_per_pop": None, "campus_building_production_pct": 20,
+                }},
+            }},
+            "victor": {"promotions": {
+                "arms_race_proponent": None,
+                "embrasure": {
+                    "requires": ["defense_logistics"],
+                    "effects": {"military_free_promotion": None},
+                },
+            }},
+        }})
+
+    def test_a_title_nobody_wrote_down_is_a_problem(self):
+        stock, _ = self.governors("stock", self.TREE)
+        before, tables = self.governors(
+            "older", self.TREE | {"pingala/grants": (2, ("connoisseur", "researcher"), "GRANTS", 50)},
+        )
+        ours = bbg.Ours()
+        count, wrong = older.write_governors(tables, stock, before, ours)
+        self.assertEqual((count, len(wrong)), (0, 1))
+        self.assertIn("pingala/grants", wrong[0])
+        self.assertEqual(self.changed(ours), {})
+        # So is a tree of the newest rules that is not ours.
+        drawn = self.TREE | {"pingala/grants": (3, ("researcher",), "GRANTS", 100)}
+        stock, tables = self.governors("drawn", drawn)
+        count, wrong = older.write_governors(tables, stock, stock, ours)
+        self.assertEqual((count, len(wrong)), (0, 1))
+        self.assertIn("in Gathering Storm", wrong[0])
+
+    def ages(self, name: str, moments: list[str], *offered: tuple) -> Path:
+        """A database of dedications, each with its first and last era and the modifier
+        of its golden age, and of Historic Moments."""
+        eras = (
+            "ANCIENT CLASSICAL MEDIEVAL RENAISSANCE INDUSTRIAL MODERN ATOMIC INFORMATION FUTURE"
+        ).split()
+        return self.database(
+            name,
+            "create table Eras (EraType text, ChronologyIndex int)",
+            *(f"insert into Eras values ('ERA_{era}', {at + 1})" for at, era in enumerate(eras)),
+            "create table CommemorationTypes"
+            " (CommemorationType text, MinimumGameEra text, MaximumGameEra text)",
+            "create table CommemorationModifiers (CommemorationType text, ModifierId text)",
+            "create table Moments (MomentType text)",
+            *(f"insert into Moments values ('MOMENT_{moment}')" for moment in moments),
+            *MODIFIERS,
+            *(
+                statement for kind, first, last, modifier in offered for statement in (
+                    f"insert into CommemorationTypes values ('COMMEMORATION_{kind}', "
+                    + ", ".join(f"'ERA_{era}'" if era else "null" for era in (first, last)) + ")",
+                    f"insert into CommemorationModifiers values ('COMMEMORATION_{kind}', '{modifier}')",
+                    f"insert into Modifiers values ('{modifier}', 'MODIFIER_PAYS', null, null)",
+                    f"insert into ModifierArguments values ('{modifier}', 'For', '{modifier}')",
+                )
+            ),
+        )
+
+    def test_a_dedication_is_offered_when_it_was(self):
+        stock = self.ages(
+            "stock", ["DISTRICT_CONSTRUCTED_CANAL", "CITY_NEW_CONTINENT"],
+            ("AUTOMATON", "INFORMATION", None, "ROBOT"),
+            ("MILITARY", "INDUSTRIAL", "ATOMIC", "DRILL"),
+            ("INFRASTRUCTURE", "CLASSICAL", "RENAISSANCE", "BUILD"),
+        )
+        ours = bbg.Ours()
+        self.assertEqual(older.write_ages(stock, stock, ours), (0, []))
+        before = self.ages(
+            "older", ["CITY_NEW_CONTINENT"],
+            ("MILITARY", "INDUSTRIAL", None, "DRILL"),
+            ("INFRASTRUCTURE", "CLASSICAL", "RENAISSANCE", "BUILD"),
+        )
+        self.assertEqual(older.write_ages(stock, before, ours), (3, []))
+        self.assertEqual(self.changed(ours), {
+            "dedications": {"automaton_warfare": None, "to_arms": {"eras": [4, 8]}},
+            "historic_moments": {"MOMENT_DISTRICT_CONSTRUCTED_CANAL": None},
+        })
+        # A golden age that brought something else has to be written down.
+        one, other = (
+            self.ages(modifier, [], ("INFRASTRUCTURE", "CLASSICAL", "RENAISSANCE", modifier))
+            for modifier in ("BUILD", "BUY")
+        )
+        self.assertEqual(
+            older.write_ages(one, other, bbg.Ours()),
+            (0, ["the dedication monumentality does something else here"]),
+        )
 
     def test_a_resource_is_its_sources_where_the_game_keeps_no_stock(self):
         stock = self.database("stock", "create table Resource_Consumption (x int)")
@@ -339,6 +530,30 @@ class WhatItWrote(unittest.TestCase):
                 paid = beliefs[kind][name]["effects"]
                 if paid or path not in older.WITHOUT_NUMBERS:
                     self.assertEqual(set(paid), set(effects), path)
+
+    def test_governors_are_those_of_the_rule_set(self):
+        rules = self.rules(older.MODS / "rise-and-fall")
+        governors = rules["governors"]
+        self.assertEqual(
+            {name: len(governor["promotions"]) for name, governor in governors.items()},
+            {"amani": 5, "liang": 5, "magnus": 5, "moksha": 5, "pingala": 5, "reyna": 5, "victor": 5},
+        )
+        # Every title is one the running game can be asked for, by one name.
+        known = older.names_of("GOVERNOR_PROMOTION_").values()
+        for name, governor in governors.items():
+            titles = governor["promotions"]
+            self.assertLessEqual(set(titles), set(known), name)
+            for title, row in titles.items():
+                needs = row.get("requires", [])
+                self.assertEqual(bool(needs), row["tier"] > 1, title)
+                for need in needs:
+                    self.assertLess(titles[need]["tier"], row["tier"], title)
+        for path, effects in older.TITLES.items():
+            whose, _, title = path.partition("/")
+            row = governors[whose]["promotions"][title] if title else governors[whose]
+            self.assertLessEqual(set(effects), set(row["effects"]), path)
+        self.assertNotIn("automaton_warfare", rules["dedications"])
+        self.assertFalse([name for name in rules["historic_moments"] if "CANAL" in name])
 
     def test_the_base_game_has_no_governors(self):
         rise, base = (self.rules(older.MODS / name) for name in ("rise-and-fall", "standard-rules"))

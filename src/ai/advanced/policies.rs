@@ -560,11 +560,42 @@ impl AdvancedAi {
         }
     }
 
+    /// Whether Pingala's first titles pay by the citizen. Rise and Fall's only hurry the
+    /// buildings of one kind of district.
+    pub(super) fn pingala_pays_by_citizen(g: &Game) -> bool {
+        let pingala = g.rules.governors.get("pingala");
+        let title = pingala.and_then(|spec| spec.promotions.get("connoisseur"));
+        title.is_some_and(|title| title.effects.contains_key("culture_per_pop"))
+    }
+
+    /// The titles of each Governor, the wanted one first. Those of Rise and Fall stand
+    /// among Gathering Storm's: only what the rules of the game have is ever offered.
     fn governor_promotion_priority(
+        g: &Game,
         strategy: GrandStrategy,
         governor: &str,
     ) -> &'static [&'static str] {
         match governor {
+            // Either of the first two opens the way to Grants; the other can wait.
+            "pingala" if !Self::pingala_pays_by_citizen(g) => {
+                if strategy == GrandStrategy::Culture {
+                    &[
+                        "connoisseur",
+                        "grants",
+                        "researcher",
+                        "space_initiative",
+                        "arms_race_proponent",
+                    ]
+                } else {
+                    &[
+                        "researcher",
+                        "grants",
+                        "space_initiative",
+                        "connoisseur",
+                        "arms_race_proponent",
+                    ]
+                }
+            }
             "pingala" if strategy == GrandStrategy::Culture => &[
                 "connoisseur",
                 "researcher",
@@ -587,10 +618,12 @@ impl AdvancedAi {
                 "vertical_integration",
             ],
             "liang" => &[
+                "infrastructure",
                 "zoning_commissioner",
                 "aquaculture",
                 "reinforced_materials",
                 "water_works",
+                "architect",
                 "parks_and_recreation",
             ],
             "reyna" => &[
@@ -599,11 +632,14 @@ impl AdvancedAi {
                 "tax_collector",
                 "contractor",
                 "renewable_subsidizer",
+                "curator",
+                "foreign_exchange",
             ],
             "victor" => &[
                 "garrison_commander",
                 "defense_logistics",
                 "embrasure",
+                "security_expert",
                 "air_defense_initiative",
                 "arms_race_proponent",
             ],
@@ -620,6 +656,8 @@ impl AdvancedAi {
                 "local_informants",
                 "foreign_investor",
                 "puppeteer",
+                "prestige",
+                "promoter",
             ],
             _ => &[],
         }
@@ -769,7 +807,7 @@ impl AdvancedAi {
     ) -> Option<String> {
         let available = g.available_governor_promotions(pid, governor);
         let strategy = self.pingala_title_strategy(g, strategy, governor);
-        Self::governor_promotion_priority(strategy, governor)
+        Self::governor_promotion_priority(g, strategy, governor)
             .iter()
             .find(|promotion| available.iter().any(|candidate| candidate == **promotion))
             .map(|promotion| (*promotion).to_string())

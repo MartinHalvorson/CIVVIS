@@ -461,12 +461,16 @@ impl Game {
         if dedication == "sky_and_stars" && self.dedication_active(pid, dedication) {
             // COMMEMORATION_AERONAUTICAL_GA_* uses REQUIREMENT_GAME_ERA_IS,
             // even if this player's research is ahead of or behind the world.
-            let grants = match self.world_era {
-                7 => ["satellites", "nanotechnology", "nuclear_fusion"],
-                8 => ["smart_materials", "offworld_mission", "predictive_systems"],
+            // Rise and Fall offers it an era earlier, and Robotics beside the rest.
+            let earlier = self.rules.dedications[dedication].available_in(6);
+            let grants: &[&str] = match self.world_era {
+                6 => &["advanced_flight", "nuclear_fission", "rocketry"],
+                7 if earlier => &["satellites", "nanotechnology", "nuclear_fusion", "robotics"],
+                7 => &["satellites", "nanotechnology", "nuclear_fusion"],
+                8 => &["smart_materials", "offworld_mission", "predictive_systems"],
                 _ => return Ok(()),
             };
-            for tech in grants {
+            for &tech in grants {
                 if self.rules.techs.contains_key(tech) {
                     self.grant_eureka(pid, Name::new(tech));
                 }

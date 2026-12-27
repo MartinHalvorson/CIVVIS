@@ -590,6 +590,12 @@ impl Snapshot {
         self.revealed.keys().copied()
     }
 
+    /// Whether the map reaches this far. A board has no tile for a plot past its
+    /// edge, whatever the row that names it says.
+    pub(crate) fn has_place(&self, (x, y): (i32, i32)) -> bool {
+        (0..self.width.max(1)).contains(&x) && (0..self.height.max(1)).contains(&y)
+    }
+
     pub fn revealed_count(&self) -> usize {
         self.revealed.len()
     }
@@ -3034,6 +3040,16 @@ const GOVERNOR_PROMOTION_TYPES: &[(&str, &str)] = &[
         "GOVERNOR_PROMOTION_AMBASSADOR_FOREIGN_INVESTOR",
     ),
     ("puppeteer", "GOVERNOR_PROMOTION_AMBASSADOR_PUPPETEER"),
+    // From here to Foreign Exchange: titles that only Rise and Fall has.
+    ("prestige", "GOVERNOR_PROMOTION_AMBASSADOR_PRESTIGE"),
+    ("promoter", "GOVERNOR_PROMOTION_AMBASSADOR_PROMOTER"),
+    ("infrastructure", "GOVERNOR_PROMOTION_INFRASTRUCTURE"),
+    ("architect", "GOVERNOR_PROMOTION_ARCHITECT"),
+    ("security_expert", "GOVERNOR_PROMOTION_SECURITY_EXPERT"),
+    (
+        "foreign_exchange",
+        "GOVERNOR_PROMOTION_MERCHANT_FOREIGN_EXCHANGE",
+    ),
     (
         "zoning_commissioner",
         "GOVERNOR_PROMOTION_ZONING_COMMISSIONER",

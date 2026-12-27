@@ -5,6 +5,8 @@ use super::*;
 use crate::rules::space_race::OLDER_SPACE_RACE;
 use crate::setup::BaseRuleset;
 
+mod governors;
+
 const OLDER: [BaseRuleset; 2] = [BaseRuleset::RiseAndFall, BaseRuleset::Standard];
 const HOME: Pos = (6, 8);
 

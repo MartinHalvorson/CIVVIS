@@ -262,6 +262,7 @@ struct CityYieldNames {
     city_production_pct: Name,
     city_faith_pct: Name,
     unimproved_feature_gold: Name,
+    strategic_resource_production: Name,
     city_park: Name,
     amani: Name,
     archaeological_museum: Name,
@@ -388,6 +389,7 @@ impl CityYieldNames {
             city_production_pct: Name::new("city_production_pct"),
             city_faith_pct: Name::new("city_faith_pct"),
             unimproved_feature_gold: Name::new("unimproved_feature_gold"),
+            strategic_resource_production: Name::new("strategic_resource_production"),
             city_park: Name::new("city_park"),
             amani: Name::new("amani"),
             archaeological_museum: Name::new("archaeological_museum"),
@@ -1488,6 +1490,14 @@ impl WorkedYieldTables {
     fn imp_appeal(&self, imp: Name) -> Option<(f64, f64, f64, f64)> {
         let slot = *self.imp_appeal_slot.get(imp.id() as usize)?;
         (slot != u16::MAX).then(|| self.imp_appeal_entries[slot as usize])
+    }
+
+    /// The class of a resource as in `resource_class`, 0 for none.
+    #[inline]
+    fn class_of(&self, resource: Option<Name>) -> u8 {
+        resource
+            .and_then(|resource| self.resource_class.get(resource.id() as usize).copied())
+            .unwrap_or(0)
     }
 
     #[inline]
@@ -6987,8 +6997,12 @@ impl Game {
         &mut self,
         buildable: BTreeMap<u32, BTreeMap<String, HostMenuEntry>>,
         purchasable: BTreeMap<u32, BTreeMap<String, HostPurchaseEntry>>,
-        district_plots: BTreeMap<u32, BTreeMap<Name, BTreeSet<Pos>>>,
+        mut district_plots: BTreeMap<u32, BTreeMap<Name, BTreeSet<Pos>>>,
     ) {
+        // A site the board has no tile for cannot be weighed, let alone built on.
+        for sites in district_plots.values_mut().flat_map(BTreeMap::values_mut) {
+            sites.retain(|pos| self.map.tiles.contains_key(pos));
+        }
         self.host_buildable = Arc::new(buildable);
         self.host_purchasable = Arc::new(purchasable);
         self.host_district_plots = Arc::new(district_plots);

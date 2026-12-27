@@ -2114,7 +2114,8 @@ fn an_unreadable_formation_tier_never_flattens_a_corps_to_standard() {
 #[test]
 fn every_civvis_governor_and_promotion_round_trips_through_firaxis_ids() {
     let rules = crate::rules::Rules::embedded();
-    for (governor, spec) in rules.governors.iter() {
+    let older = crate::rules::Rules::base(crate::setup::BaseRuleset::RiseAndFall);
+    for (governor, spec) in rules.governors.iter().chain(older.governors.iter()) {
         let host = civ6_governor_name(governor)
             .unwrap_or_else(|| panic!("{governor} needs a Firaxis Governor type"));
         assert_eq!(civvis_governor_name(host), Some(governor.as_str()));

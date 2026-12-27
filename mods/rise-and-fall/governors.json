@@ -1,7 +1,69 @@
 {
-  "ibrahim": {
-    "effects": {
-      "military_unit_production_pct": null
+  "amani": {
+    "promotions": {
+      "affluence": {
+        "requires": [
+          "emissary"
+        ],
+        "tier": 2
+      },
+      "foreign_investor": null,
+      "local_informants": null,
+      "prestige": {
+        "effects": {
+          "nearby_city_loyalty": 2
+        },
+        "tier": 1
+      },
+      "promoter": {
+        "effects": {
+          "city_amenities": 4
+        },
+        "requires": [
+          "prestige"
+        ],
+        "tier": 2
+      },
+      "puppeteer": {
+        "requires": [
+          "affluence",
+          "promoter"
+        ]
+      }
+    }
+  },
+  "ibrahim": null,
+  "liang": {
+    "promotions": {
+      "architect": {
+        "effects": {
+          "entertainment_building_production_pct": 30
+        },
+        "requires": [
+          "aquaculture"
+        ],
+        "tier": 2
+      },
+      "infrastructure": {
+        "effects": {
+          "infrastructure_production_pct": 30
+        },
+        "tier": 1
+      },
+      "parks_and_recreation": {
+        "requires": [
+          "architect",
+          "zoning_commissioner"
+        ]
+      },
+      "reinforced_materials": null,
+      "water_works": null,
+      "zoning_commissioner": {
+        "requires": [
+          "infrastructure"
+        ],
+        "tier": 2
+      }
     }
   },
   "magnus": {
@@ -10,6 +72,151 @@
         "effects": {
           "strategic_resource_discount_pct": 100
         }
+      },
+      "industrialist": {
+        "effects": {
+          "power_per_resource_bonus": null,
+          "power_plant_production": null,
+          "strategic_resource_production": 1
+        }
+      },
+      "provision": {
+        "effects": {
+          "industrial_zone_building_production_pct": 20
+        }
+      }
+    }
+  },
+  "moksha": {
+    "effects": {
+      "specialty_district_faith": null
+    },
+    "promotions": {
+      "citadel_of_god": {
+        "effects": {
+          "building_completion_faith_pct": null
+        },
+        "requires": [
+          "divine_architect"
+        ]
+      },
+      "divine_architect": {
+        "effects": {
+          "faith_purchase_districts": null,
+          "holy_site_building_production_pct": 20
+        },
+        "requires": null,
+        "tier": 1
+      },
+      "laying_on_of_hands": {
+        "effects": {
+          "religious_unit_heal_full": 1,
+          "unit_heal_full": null
+        },
+        "requires": [
+          "grand_inquisitor"
+        ],
+        "tier": 2
+      },
+      "patron_saint": {
+        "requires": [
+          "citadel_of_god",
+          "laying_on_of_hands"
+        ]
+      }
+    }
+  },
+  "pingala": {
+    "promotions": {
+      "arms_race_proponent": {
+        "effects": {
+          "nuclear_armament_production_pct": 30
+        },
+        "requires": [
+          "grants"
+        ],
+        "tier": 3
+      },
+      "connoisseur": {
+        "effects": {
+          "culture_per_pop": null,
+          "theater_square_building_production_pct": 20
+        }
+      },
+      "curator": null,
+      "researcher": {
+        "effects": {
+          "campus_building_production_pct": 20,
+          "science_per_pop": null
+        }
+      }
+    }
+  },
+  "reyna": {
+    "effects": {
+      "incoming_foreign_trade_gold": null
+    },
+    "promotions": {
+      "curator": {
+        "effects": {
+          "great_work_tourism_pct": 100
+        },
+        "requires": [
+          "tax_collector"
+        ],
+        "tier": 3
+      },
+      "foreign_exchange": {
+        "effects": {
+          "incoming_foreign_trade_gold": 3
+        },
+        "tier": 1
+      },
+      "forestry_management": null,
+      "renewable_subsidizer": null,
+      "tax_collector": {
+        "requires": [
+          "foreign_exchange",
+          "harbormaster"
+        ]
+      }
+    }
+  },
+  "victor": {
+    "promotions": {
+      "air_defense_initiative": {
+        "requires": [
+          "embrasure",
+          "security_expert"
+        ]
+      },
+      "arms_race_proponent": null,
+      "defense_logistics": {
+        "effects": {
+          "strategic_resource_accumulation": null
+        }
+      },
+      "embrasure": {
+        "effects": {
+          "military_free_promotion": null
+        },
+        "requires": [
+          "defense_logistics"
+        ]
+      },
+      "garrison_commander": {
+        "effects": {
+          "nearby_city_loyalty": null
+        }
+      },
+      "security_expert": {
+        "effects": {
+          "enemy_spy_level": -2
+        },
+        "requires": [
+          "garrison_commander"
+        ],
+        "tier": 2
       }
     }
   }

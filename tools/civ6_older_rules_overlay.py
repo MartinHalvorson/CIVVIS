@@ -276,6 +276,76 @@ BELIEF_NAMES = {"defender_of_faith": "defender_of_the_faith"}
 WITHOUT_NUMBERS = {
     "founder/papal_primacy": "City-states following this religion pay 50% more for Envoys",
 }
+INFRASTRUCTURE = ("GOVERNMENT_BUILDING", "GRANARY", "MONUMENT", "SEWER", "WATER_MILL")
+LAUNCHES = ("EARTH_SATELLITE", "MOON_LANDING", "MARS_HABITATION", "MARS_HYDROPONICS", "MARS_REACTOR")
+# Titles of Governors that paid otherwise before Gathering Storm, and those it took
+# out: "victor/embrasure" is one of Victor's, "reyna" what she brings without any.
+# ``write_governors`` reports one that is missing here.
+TITLES = {
+    "amani/prestige": {
+        "nearby_city_loyalty": ability_values.by("PRESTIGE_IDENTITY_PRESSURE_TO_DOMESTIC_CITIES"),
+    },
+    "amani/promoter": {"city_amenities": ability_values.by("PROMOTER_ADDITIONAL_CITY_AMENITIES")},
+    "liang/architect": {
+        "entertainment_building_production_pct": ability_values.by(*(
+            f"ARCHITECT_FASTER_{kind}_COMPLEX_BUILDING_CONSTRUCTION"
+            for kind in ("ENTERTAINMENT", "WATER_ENTERTAINMENT")
+        )),
+    },
+    "liang/infrastructure": {
+        "infrastructure_production_pct": ability_values.by(
+            *(f"INFRASTRUCTURE_FASTER_{kind}_CONSTRUCTION" for kind in INFRASTRUCTURE)
+        ),
+    },
+    # No source at all, which is all that a unit asks for.
+    "magnus/black_marketeer": {"strategic_resource_discount_pct": 100},
+    "magnus/industrialist": {
+        "strategic_resource_production":
+            ability_values.by("INDUSTRIALIST_PRODUCTION_FROM_STRATEGIC_RESOURCES"),
+    },
+    "magnus/provision": {
+        "settler_no_population": 1,
+        "industrial_zone_building_production_pct":
+            ability_values.by("EXPEDITION_FASTER_INDUSTRIAL_DISTRICT_BUILDING_CONSTRUCTION"),
+    },
+    "moksha": {"religious_pressure_pct": ability_values.by("CARDINAL_BISHOP_PRESSURE")},
+    "moksha/citadel_of_god": {"ignore_foreign_religious_pressure": 1},
+    "moksha/divine_architect": {
+        "holy_site_building_production_pct":
+            ability_values.by("CARDINAL_FASTER_HOLY_SITE_BUILDING_CONSTRUCTION"),
+    },
+    "moksha/laying_on_of_hands": {"religious_unit_heal_full": 1},
+    "pingala/connoisseur": {
+        "theater_square_building_production_pct":
+            ability_values.by("CONNOISSEUR_FASTER_THEATER_DISTRICT_BUILDING_CONSTRUCTION"),
+    },
+    "pingala/researcher": {
+        "campus_building_production_pct":
+            ability_values.by("RESEARCHER_FASTER_CAMPUS_BUILDING_CONSTRUCTION"),
+    },
+    "pingala/space_initiative": {
+        "space_project_production_pct": ability_values.by(
+            *(f"EDUCATOR_FASTER_LAUNCH_{launch}_PRODUCTION" for launch in LAUNCHES)
+        ),
+    },
+    "reyna": {"border_growth_pct": ability_values.by("LAND_ACQUISITION_FASTER_PLOT_ANNEXING")},
+    "reyna/foreign_exchange": {
+        "incoming_foreign_trade_gold":
+            ability_values.by("FOREIGN_EXCHANGE_GOLD_FROM_FOREIGN_TRADE_PASSING_THROUGH"),
+    },
+    "victor/defense_logistics": {"city_siege_immunity": 1},
+    "victor/embrasure": {
+        "city_extra_strike": ability_values.by("CITY_DEFENDER_ADJUST_ATTACKS_PER_TURN"),
+    },
+    "victor/garrison_commander": {
+        "city_unit_defense": ability_values.by("GARRISON_COMMANDER_ADJUST_CITY_COMBAT_BONUS"),
+    },
+    "victor/security_expert": {
+        "enemy_spy_level": ability_values.by("SECURITY_EXPERT_SPY_DEFENSE_BONUS", scale=-1),
+    },
+}
+# Dedications whose golden age the engine tells apart itself (``src/game/eras.rs``).
+DEDICATIONS_IN_CODE = frozenset(("sky_and_stars",))
 # Where effects stand.
 SYSTEM_FILES = (
     "beliefs", "buildings", "civs", "districts", "governments", "improvements", "policies",
@@ -375,8 +445,9 @@ def write_cards(older: fidelity.Database, ours: bbg.Ours) -> int:
     return count
 
 
-def beliefs_of(path: Path) -> dict[str, frozenset]:
-    """Each belief by its class and name in our words, and what its modifiers do."""
+def deeds_in(path: Path):
+    """What a modifier does, by its name: its kind, whom it asks for, what it is told,
+    and the modifier it hands on."""
     modifiers = {
         name: rest for name, *rest in rows_of(
             path,
@@ -405,6 +476,12 @@ def beliefs_of(path: Path) -> dict[str, frozenset]:
             deed(given) if given else None,
         )
 
+    return deed
+
+
+def beliefs_of(path: Path) -> dict[str, frozenset]:
+    """Each belief by its class and name in our words, and what its modifiers do."""
+    deed = deeds_in(path)
     beliefs: dict[str, set] = {}
     for belief, kind, modifier in rows_of(
         path,
@@ -450,6 +527,159 @@ def write_beliefs(
             "note": note if paid else WITHOUT_NUMBERS.get(path, note), "effects": paid,
         }
         count += 1
+    return count, problems
+
+
+def names_of(prefix: str) -> dict[str, str]:
+    """Our name for each of the game's types with this prefix, as the engine reads
+    them from a running game."""
+    source = (fidelity.REPO / "src/mirror.rs").read_text(encoding="utf-8")
+    pairs = re.findall(rf'"({prefix}\w+)" => "(\w+)"', source)
+    listed = re.findall(rf'\(\s*"(\w+)",\s*"({prefix}\w+)",?\s*\)', source)
+    return dict(pairs) | {theirs: ours for ours, theirs in listed}
+
+
+@dataclasses.dataclass(frozen=True)
+class Title:
+    """A title of a Governor: its tier, the titles that open it, any one of them,
+    and what its modifiers do."""
+
+    tier: int
+    opened_by: frozenset
+    deeds: frozenset
+
+
+def titles_of(path: Path) -> dict[str, Title]:
+    """Every title under the names of ``TITLES``."""
+    names = names_of("GOVERNOR_")
+    deed = deeds_in(path)
+    deeds: dict[str, set] = {}
+    for title, modifier in rows_of(
+        path, "select GovernorPromotionType, ModifierId from GovernorPromotionModifiers"
+    ):
+        deeds.setdefault(title, set()).add(deed(modifier))
+    opened: dict[str, set] = {}
+    for title, needed in rows_of(
+        path, "select GovernorPromotionType, PrereqGovernorPromotion from GovernorPromotionPrereqs"
+    ):
+        opened.setdefault(title, set()).add(names[needed])
+    titles = {}
+    for governor, title, tier, own in rows_of(
+        path,
+        "select GovernorType, GovernorPromotion, Level, BaseAbility from GovernorPromotionSets "
+        "join GovernorPromotions on GovernorPromotionType = GovernorPromotion",
+    ):
+        whose = names[governor]
+        # A Governor's own ability opens the first tier and is no title of ours.
+        titles[whose if own else f"{whose}/{names[title]}"] = Title(
+            tier, frozenset(opened.get(title, set()) - {whose}), frozenset(deeds.get(title, ()))
+        )
+    return titles
+
+
+def write_governors(
+    older: fidelity.Database, stock_path: Path, older_path: Path, ours: bbg.Ours
+) -> tuple[int, list[str]]:
+    """Give each Governor the titles the rule set has for them. Gathering Storm drew
+    the trees anew, and some of what kept its name pays for something else since."""
+    if not rows_of(older_path, "select 1 from sqlite_master where name = 'Governors'"):
+        return 0, []
+    eras = [row["EraType"] for row in older.tables["Eras"].values()]
+    held = ability_values.attachments(older.tables)
+    governors = ours.file("governors")
+    before, after = titles_of(stock_path), titles_of(older_path)
+    count, problems = 0, []
+    # What a title pays, whoever has it to give.
+    pays = {}
+    for path, title in before.items():
+        whose, _, name = path.partition("/")
+        if name:
+            row = governors[whose]["promotions"][name]
+            pays[name, title.deeds] = row["effects"]
+            if (row["tier"], frozenset(row.get("requires", ()))) != (title.tier, title.opened_by):
+                problems.append(f"the title {path} is {title} in Gathering Storm")
+    for whose in {path.partition("/")[0] for path in before.keys() - after.keys()}:
+        if whose not in after:
+            del governors[whose]
+            count += 1
+    for path in before.keys() - after.keys():
+        whose, _, name = path.partition("/")
+        if name and whose in governors:
+            del governors[whose]["promotions"][name]
+            count += 1
+    for path, title in sorted(after.items()):
+        if before.get(path) == title:
+            continue
+        whose, _, name = path.partition("/")
+        if path in TITLES:
+            effects = {
+                effect: value if isinstance(value, int)
+                else bbg.whole(worth(older.tables, held, value, eras))
+                for effect, value in TITLES[path].items()
+            }
+            if not all(effects.values()):
+                problems.append(f"the title {path} pays nothing here: {effects}")
+        elif (name, title.deeds) in pays:
+            effects = pays[name, title.deeds]
+        else:
+            problems.append(f"the title {path} does something else here, and TITLES lacks it")
+            continue
+        count += 1
+        if not name:
+            loyalty = governors[whose]["effects"]["loyalty"]
+            governors[whose]["effects"] = {"loyalty": loyalty, **effects}
+            continue
+        row = governors[whose]["promotions"].setdefault(name, {})
+        if set(row.get("requires", ())) != title.opened_by:
+            bbg.put(row, "requires", sorted(title.opened_by))
+        row.update(tier=title.tier, effects=effects)
+    return count, problems
+
+
+def write_ages(stock_path: Path, older_path: Path, ours: bbg.Ours) -> tuple[int, list[str]]:
+    """When each dedication is offered, and which there are; and the Historic Moments
+    of what only Gathering Storm has, such as a city by a volcano."""
+    if not rows_of(older_path, "select 1 from sqlite_master where name = 'CommemorationTypes'"):
+        return 0, []
+    names = names_of("COMMEMORATION_")
+    eras = [era for (era,) in rows_of(stock_path, "select EraType from Eras order by ChronologyIndex")]
+
+    def offered(path: Path) -> dict[str, tuple]:
+        deed = deeds_in(path)
+        deeds: dict[str, set] = {}
+        for kind, modifier in rows_of(
+            path, "select CommemorationType, ModifierId from CommemorationModifiers"
+        ):
+            deeds.setdefault(kind, set()).add(deed(modifier))
+        return {
+            names[kind]: (
+                [eras.index(first) if first else 0, eras.index(last) if last else len(eras) - 1],
+                deeds.get(kind, set()),
+            )
+            for kind, first, last in rows_of(
+                path, "select CommemorationType, MinimumGameEra, MaximumGameEra from CommemorationTypes"
+            )
+        }
+
+    before, after = offered(stock_path), offered(older_path)
+    dedications = ours.file("dedications")
+    count, problems = 0, []
+    for name, (window, deeds) in before.items():
+        if dedications[name]["eras"] != window:
+            problems.append(f"the dedication {name} is offered from {window} in Gathering Storm")
+        if name not in after:
+            del dedications[name]
+            count += 1
+        elif after[name][0] != window:
+            dedications[name]["eras"] = after[name][0]
+            count += 1
+        if name in after and after[name][1] != deeds and name not in DEDICATIONS_IN_CODE:
+            problems.append(f"the dedication {name} does something else here")
+    moments = ours.file("historic_moments")
+    there = {name for (name,) in rows_of(older_path, "select MomentType from Moments")}
+    for (name,) in rows_of(stock_path, "select MomentType from Moments"):
+        if name not in there and moments.pop(name, None):
+            count += 1
     return count, problems
 
 
@@ -656,8 +886,7 @@ def write_people(stock_path: Path, older_path: Path, ours: bbg.Ours) -> tuple[in
     return count, problems
 
 
-# How the one card and the one Governor's title that speak of strategic resources
-# read before Gathering Storm.
+# How the one card that speaks of strategic resources reads before Gathering Storm.
 ONE_SOURCE = {
     "modern_strategic_resource_rate": None,
     "one_strategic_source_is_enough": 1,
@@ -682,9 +911,6 @@ def count_sources(older_path: Path, ours: bbg.Ours) -> int:
     card["note"] = ONE_SOURCE_NOTE
     for effect, value in ONE_SOURCE.items():
         bbg.put(card["effects"], effect, value)
-    if magnus := ours.file("governors").get("magnus"):
-        magnus["promotions"]["black_marketeer"]["effects"]["strategic_resource_discount_pct"] = 100
-        count += 1
     return count + 1
 
 
@@ -872,6 +1098,10 @@ def build(assets: Path, ruleset: str, folder: Path, newest: tuple):
     written["Great People"], wrong = write_people(stock_path, older_path, ours)
     problems += wrong
     written["Beliefs"], wrong = write_beliefs(older, stock_path, older_path, ours)
+    problems += wrong
+    written["Governors"], wrong = write_governors(older, stock_path, older_path, ours)
+    problems += wrong
+    written["Ages"], wrong = write_ages(stock_path, older_path, ours)
     problems += wrong
     written["Names"] = drop_names(ours)
     written["Sources"] = count_sources(older_path, ours)

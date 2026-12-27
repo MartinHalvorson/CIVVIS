@@ -16,6 +16,7 @@ struct HealingNames {
     holy_site_heal: Name,
     holy_waters_heal: Name,
     unit_heal_full: Name,
+    religious_unit_heal_full: Name,
     monastery: Name,
     adjacent_heal: Name,
     heal_enemy_territory: Name,
@@ -31,6 +32,7 @@ impl HealingNames {
             holy_site_heal: crate::name!("holy_site_heal"),
             holy_waters_heal: crate::name!("holy_waters_heal"),
             unit_heal_full: crate::name!("unit_heal_full"),
+            religious_unit_heal_full: crate::name!("religious_unit_heal_full"),
             monastery: crate::name!("monastery"),
             adjacent_heal: crate::name!("adjacent_heal"),
             heal_enemy_territory: crate::name!("heal_enemy_territory"),
@@ -294,11 +296,15 @@ impl Game {
         {
             return 0;
         }
-        if !player.governor_roster.is_empty()
-            && owner_city.is_some_and(|city| {
-                city.owner == owner
-                    && self.governor_effect(owner, city.id, names.unit_heal_full) > 0.0
+        // Laying on of Hands; Rise and Fall's was for religious units alone.
+        let heals_fully = |effect: Name| {
+            owner_city.is_some_and(|city| {
+                city.owner == owner && self.governor_effect(owner, city.id, effect) > 0.0
             })
+        };
+        if !player.governor_roster.is_empty()
+            && (heals_fully(names.unit_heal_full)
+                || (spec.class == "religious" && heals_fully(names.religious_unit_heal_full)))
         {
             return 100;
         }

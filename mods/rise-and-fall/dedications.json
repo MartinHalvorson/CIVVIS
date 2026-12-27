@@ -1,0 +1,33 @@
+{
+  "automaton_warfare": null,
+  "heartbeat_of_steam": {
+    "eras": [
+      4,
+      5
+    ]
+  },
+  "hic_sunt_dracones": {
+    "eras": [
+      3,
+      4
+    ]
+  },
+  "sky_and_stars": {
+    "eras": [
+      6,
+      8
+    ]
+  },
+  "to_arms": {
+    "eras": [
+      4,
+      8
+    ]
+  },
+  "wish_you_were_here": {
+    "eras": [
+      5,
+      8
+    ]
+  }
+}

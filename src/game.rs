@@ -2678,6 +2678,12 @@ impl GovernorEffectTable {
         }
     }
 
+    /// The Governor with a title for `effect`, where the rules give it to one of them.
+    fn first_with(&self, effect: Name) -> Option<Name> {
+        let sources = self.by_effect.get(effect.id() as usize)?;
+        sources.first().map(|source| source.governor)
+    }
+
     #[inline]
     fn source_for(&self, effect: Name, governor: Name) -> Option<&GovernorEffectSource> {
         self.by_effect

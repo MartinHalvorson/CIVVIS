@@ -93,7 +93,7 @@ pub(crate) fn apply_terrain(game: &mut crate::game::Game, snapshot: &Snapshot) {
 pub(super) fn lay_terrain(game: &mut crate::game::Game, snapshot: &Snapshot, blank: bool) {
     let (width, height) = (snapshot.width.max(1), snapshot.height.max(1));
     let places: Vec<(i32, i32)> = if blank {
-        let on_the_map = |&(x, y): &(i32, i32)| (0..width).contains(&x) && (0..height).contains(&y);
+        let on_the_map = |&place: &(i32, i32)| snapshot.has_place(place);
         snapshot.revealed_positions().filter(on_the_map).collect()
     } else {
         (0..height)
@@ -1108,8 +1108,10 @@ pub(crate) fn apply_explored(game: &mut crate::game::Game, snapshot: &Snapshot) 
     let Some(seat) = game.players.get_mut(0) else {
         return;
     };
+    // A plot past the edge has no tile on the board, and nobody has seen it.
     seat.explored = snapshot
         .revealed_positions()
+        .filter(|&place| snapshot.has_place(place))
         .map(|(x, y)| crate::hex::offset_to_axial(x, y))
         .collect();
 }

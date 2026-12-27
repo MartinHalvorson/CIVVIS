@@ -997,6 +997,28 @@ fn the_seat_knows_which_ground_it_has_seen() {
     );
 }
 
+/// A row may name a plot past the edge of the map. The board has no tile for it, so
+/// it is not ground the seat has seen, and nothing looks for its tile.
+#[test]
+fn a_plot_past_the_edge_is_nowhere() {
+    let chunks = vec![TilesChunk {
+        turn: 4,
+        width: 20,
+        height: 20,
+        chunk: 1,
+        plots: vec![
+            plot(5, 5, "TERRAIN_GRASS"),
+            plot(20, 5, "TERRAIN_GRASS"),
+            plot(5, -1, "TERRAIN_GRASS"),
+            plot(-1000, 5, "TERRAIN_GRASS"),
+        ],
+    }];
+    let game = rebuild_game(&Snapshot::from_chunks(&chunks), 4, 7);
+    let explored: Vec<_> = game.players[0].explored.iter().copied().collect();
+    assert_eq!(explored, [crate::hex::offset_to_axial(5, 5)]);
+    assert_eq!(game.map.tiles.len(), 20 * 20);
+}
+
 /// ★★★★★ Explored ground the seat cannot currently see must still be ON THE BOARD.
 ///
 /// This is the operator's report — *"civvis sometimes only shows current

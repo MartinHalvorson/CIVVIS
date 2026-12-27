@@ -56,7 +56,6 @@ struct LoyaltyNames {
     governor_loyalty: Name,
     governor_loyalty_per_title: Name,
     no_governor_loyalty: Name,
-    victor: Name,
     nearby_city_loyalty: Name,
     garrison_loyalty: Name,
     formation_garrison_loyalty: Name,
@@ -79,7 +78,6 @@ fn loyalty_names() -> &'static LoyaltyNames {
         governor_loyalty: Name::new("governor_loyalty"),
         governor_loyalty_per_title: Name::new("governor_loyalty_per_title"),
         no_governor_loyalty: Name::new("no_governor_loyalty"),
-        victor: Name::new("victor"),
         nearby_city_loyalty: Name::new("nearby_city_loyalty"),
         garrison_loyalty: Name::new("garrison_loyalty"),
         formation_garrison_loyalty: Name::new("formation_garrison_loyalty"),
@@ -493,17 +491,7 @@ impl Game {
                 .map(|source| self.city_building_effect(source, names.no_governor_loyalty))
                 .sum::<f64>()
         });
-        let victor = if !player.governor_roster.is_empty() {
-            self.established_governor_city(pid, names.victor)
-                .map(|victor_city| {
-                    (
-                        self.cities[&victor_city].pos,
-                        self.governor_effect(pid, victor_city, names.nearby_city_loyalty),
-                    )
-                })
-        } else {
-            None
-        };
+        let victor = self.governor_loyalty_at_home(pid);
         let mut amani_sources = Vec::new();
         for (diplomat, p) in self.players.iter().enumerate() {
             if diplomat == pid
@@ -714,13 +702,11 @@ impl Game {
                     delta += bonus;
                 }
             }
-        } else if !player.governor_roster.is_empty() {
-            if let Some(victor_city) = self.established_governor_city(pid, names.victor) {
-                if self.a_governor_reaches(self.cities[&victor_city].pos, cpos) {
-                    // Gathering Storm applies the aura to Victor's own city too,
-                    // despite the Civilopedia saying "other cities."
-                    delta += self.governor_effect(pid, victor_city, names.nearby_city_loyalty);
-                }
+        } else if let Some((victor_pos, bonus)) = self.governor_loyalty_at_home(pid) {
+            if self.a_governor_reaches(victor_pos, cpos) {
+                // Gathering Storm applies the aura to Victor's own city too,
+                // despite the Civilopedia saying "other cities."
+                delta += bonus;
             }
         }
         let occupier = city
@@ -1014,6 +1000,21 @@ impl Game {
         !self.rules.parameters.loyalty
             || self.is_loyal_colony(pid, founder, at)
             || self.bakuhan_holds(pid, at)
+    }
+
+    /// Where the Governor whose title keeps the player's own cities loyal sits, and what
+    /// it pays: Victor's Garrison Commander, or Amani's Prestige in Rise and Fall.
+    fn governor_loyalty_at_home(&self, pid: usize) -> Option<(Pos, f64)> {
+        if self.players[pid].governor_roster.is_empty() {
+            return None;
+        }
+        let effect = loyalty_names().nearby_city_loyalty;
+        let governor = super::GovernorEffectTable::get(&self.rules).first_with(effect)?;
+        let seat = self.established_governor_city(pid, governor)?;
+        Some((
+            self.cities[&seat].pos,
+            self.governor_effect(pid, seat, effect),
+        ))
     }
 
     /// What `diplomat`'s Amani puts on a city of `pid`'s at `cpos`.
