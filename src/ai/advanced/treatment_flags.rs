@@ -554,6 +554,9 @@ impl AdvancedAi {
         /// city start its Walls at any power ratio. See
         /// `advanced/frontier_walls_before_the_surprise.rs`.
         frontier_walls_read_the_massing => enable_frontier_walls_read_the_massing, disable_frontier_walls_read_the_massing;
+        /// Opt-in gene `faith-buys-valletta-jesuit-and-moksha`; see
+        /// `advanced/faith_buys_valletta_jesuit_and_moksha.rs`.
+        faith_buys_valletta_jesuit_and_moksha => enable_faith_buys_valletta_jesuit_and_moksha, disable_faith_buys_valletta_jesuit_and_moksha;
         // ---- append: g-k --------------------------------------------
         /// Opt-in `idle-army-takes-the-open-city`; see
         /// `advanced/score_takes_what_pays.rs`.

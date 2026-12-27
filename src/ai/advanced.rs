@@ -6573,6 +6573,11 @@ pub struct AdvancedAi {
     /// `frontier-walls-read-the-massing`: the last turn a peaceful rival
     /// showed a column beside one of our cities, by (city, rival).
     frontier_massings: BTreeMap<(u32, usize), u32>,
+    /// `faith-buys-valletta-jesuit-and-moksha`: spend surplus Faith on Moksha
+    /// `divine_architect` districts, Valletta city-center/defensive buildings,
+    /// and Jesuit Education / Worship buildings. See
+    /// `advanced/faith_buys_valletta_jesuit_and_moksha.rs`. Opt-in.
+    faith_buys_valletta_jesuit_and_moksha: bool,
     // ---- append: g-k ------------------------------------------------
     /// `idle-army-takes-the-open-city`: on the Science, Culture and Diplomatic
     /// lanes, the army that stands idle takes a neighbour's open city with the Score seat's machinery: no new soldiers, no city-state,
@@ -9824,6 +9829,9 @@ mod launched_racer;
 mod leave_the_fallout;
 
 mod city_memory;
+/// `faith-buys-valletta-jesuit-and-moksha`: see
+/// `advanced/faith_buys_valletta_jesuit_and_moksha.rs`.
+mod faith_buys_valletta_jesuit_and_moksha;
 /// `faith-strike-wipes-the-spreaders`: see `advanced/faith_strike.rs`.
 mod faith_strike;
 /// `faith-war-at-match-point`: see `advanced/faith_war_at_match_point.rs`.
@@ -11854,6 +11862,7 @@ impl AdvancedAi {
             founding_raider_holds: BTreeMap::new(),
             frontier_walls_read_the_massing: false,
             frontier_massings: BTreeMap::new(),
+            faith_buys_valletta_jesuit_and_moksha: false,
             // ---- append: g-k ----------------------------------------
             guards_its_faith: false,
             // ---- append: l-o ----------------------------------------
@@ -17081,6 +17090,8 @@ impl AdvancedAi {
     /// should convert that otherwise stranded treasury into defenders once
     /// the Grand Master's Chapel makes them available.
     fn military_faith_spending(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) -> bool {
+        // `faith-buys-valletta-jesuit-and-moksha`: exact no-op while off.
+        self.faith_buy_valletta_jesuit_and_moksha(g, pid, plan);
         let bank = g.players[pid].faith;
         let below_modelled_floor = bank < 600.0;
         if !matches!(
