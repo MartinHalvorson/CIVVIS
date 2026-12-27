@@ -158,7 +158,7 @@ impl<'g> CityHousing<'g> {
             let Some(row) = self.tables.building_housing.get_interned(*building) else {
                 continue;
             };
-            if city.pillaged_buildings.contains(building) || !self.districts.seat_works(row.seat) {
+            if city.pillaged_buildings.contains(building) || !self.districts.has(row.seat) {
                 continue;
             }
             working.housing += row.base;
