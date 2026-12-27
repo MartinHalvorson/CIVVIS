@@ -162,6 +162,9 @@ impl AdvancedAi {
     /// one the seat trails and can still win (the racer's rule), `None` not
     /// at all.
     fn competition_claim_races(&self, g: &Game) -> Option<bool> {
+        if let Some(races) = self.all_seats_competition_races(g) {
+            return Some(races);
+        }
         match self.active_victory_target(g) {
             Some(VictoryTarget::Diplomacy) => {
                 if self.diplo_seat_claims_the_competition && !self.lane_lost {

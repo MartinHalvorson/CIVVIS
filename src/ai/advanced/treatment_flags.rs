@@ -80,6 +80,8 @@ impl AdvancedAi {
     // `tools/test_treatment_append_points.py` holds the block below to its size.
     toggles! {
         // ---- append: a-b --------------------------------------------
+        /// Opt-in `all-seats-race-winnable-competitions`; see `advanced/all_seats_race_winnable_competitions.rs`.
+        all_seats_race_winnable_competitions => enable_all_seats_race_winnable_competitions, disable_all_seats_race_winnable_competitions;
         /// Opt-in gene `adaptive-and-diplomat-monuments`; see
         /// `advanced/adaptive_and_diplomat_monuments.rs`.
         adaptive_and_diplomat_monuments => enable_adaptive_and_diplomat_monuments, disable_adaptive_and_diplomat_monuments;
