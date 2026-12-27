@@ -440,8 +440,7 @@ fn legacy_controller_keeps_battlefront_observation_off() {
     assert!(!AdvancedAi::legacy().battlefront_observation);
 }
 
-#[test]
-fn advanced_formations_link_breach_support_to_a_military_escort() {
+fn support_formation_ground() -> (Game, Pos) {
     let mut game = Game::new_full(1, 20, 14, 71_001, 30, 0, false);
     for unit in game.units.keys().copied().collect::<Vec<_>>() {
         game.remove_unit(unit);
@@ -453,23 +452,76 @@ fn advanced_formations_link_breach_support_to_a_military_escort() {
         .find(|(_, tile)| game.rules.is_passable(tile) && !game.rules.is_water(tile))
         .map(|(position, _)| position)
         .unwrap();
-    let ram = game.spawn_test_unit("battering_ram", 0, position);
-    let cavalry = game.spawn_test_unit("heavy_chariot", 0, position);
-    let spear = game.spawn_test_unit("spearman", 0, position);
+    (game, position)
+}
 
-    let ai = AdvancedAi::new();
+#[test]
+fn advanced_formations_keep_breach_support_with_eligible_infantry() {
+    let mut ai = AdvancedAi::new();
+    ai.enable_siege_train();
+    ai.enable_siege_needs_a_breaker();
+    for (equipment, escort) in [("battering_ram", "spearman"), ("siege_tower", "warrior")] {
+        let (mut game, pos) = support_formation_ground();
+        let support = game.spawn_test_unit(equipment, 0, pos);
+        let cavalry = game.spawn_test_unit("knight", 0, pos);
+        let infantry = game.spawn_test_unit(escort, 0, pos);
+        ai.advanced_formations(&mut game, 0);
+        assert_eq!(game.units[&support].linked_to, Some(infantry));
+        assert_eq!(game.units[&infantry].linked_to, Some(support));
+        assert_eq!(game.units[&cavalry].linked_to, None);
+    }
+}
+
+#[test]
+fn advanced_formations_release_a_scout_carrying_the_ram_before_the_war() {
+    // India t41 frame 1: a Scout and a Ram share a plot. The next board
+    // reports the two linked. A Man-at-Arms is still on the staging line.
+    let (mut game, pos) = support_formation_ground();
+    let scout = game.spawn_test_unit("scout", 0, pos);
+    let ram = game.spawn_test_unit("battering_ram", 0, pos);
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    ai.enable_domination_target_gets_its_breaker();
     ai.advanced_formations(&mut game, 0);
+    assert_eq!(game.units[&ram].linked_to, None);
+    game.apply(
+        0,
+        &Action::LinkUnits {
+            unit: scout,
+            with: ram,
+        },
+    )
+    .unwrap();
+    ai.advanced_formations(&mut game, 0);
+    assert_eq!(game.units[&ram].linked_to, Some(scout), "no replacement");
+    let infantry = game.spawn_test_unit("man_at_arms", 0, pos);
+    ai.advanced_formations(&mut game, 0);
+    assert_eq!(game.units[&scout].linked_to, None);
+    assert_eq!(game.units[&ram].linked_to, None);
+    ai.advanced_formations(&mut game, 0);
+    assert_eq!(game.units[&ram].linked_to, Some(infantry));
+    assert_eq!(game.units[&infantry].linked_to, Some(ram));
+}
 
-    let escort = game.units[&ram]
-        .linked_to
-        .expect("the support unit is paired with an available military escort");
-    assert!(
-        [cavalry, spear].contains(&escort),
-        "the generic support rule selects one of the available military escorts"
-    );
-    assert_eq!(game.units[&escort].linked_to, Some(ram));
-    let unpaired = if escort == cavalry { spear } else { cavalry };
-    assert_eq!(game.units[&unpaired].linked_to, None);
+#[test]
+fn advanced_formations_preserve_other_support_and_the_disabled_policy() {
+    for (equipment, enabled) in [
+        ("medic", true),
+        ("observation_balloon", true),
+        ("battering_ram", false),
+    ] {
+        let (mut game, pos) = support_formation_ground();
+        let scout = game.spawn_test_unit("scout", 0, pos);
+        let support = game.spawn_test_unit(equipment, 0, pos);
+        let mut ai = AdvancedAi::new();
+        if enabled {
+            ai.enable_siege_train();
+            ai.enable_siege_needs_a_breaker();
+        }
+        ai.advanced_formations(&mut game, 0);
+        ai.advanced_formations(&mut game, 0);
+        assert_eq!(game.units[&support].linked_to, Some(scout));
+        assert_eq!(game.units[&scout].linked_to, Some(support));
+    }
 }
 
 /// The same separation applies on land, where the current live game was
