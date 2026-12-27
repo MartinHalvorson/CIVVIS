@@ -114,6 +114,7 @@ impl AdvancedAi {
         // nothing they were chosen from has moved.
         let production_stands = production_stands
             && standing_production::production_has_nothing_new(g, pid, spending_begins);
+        self.production_kept = production_stands;
         let openings = if production_stands {
             Openings {
                 first_keshig_queues: self.native_duel_first_keshig_queues(g, pid, plan),
@@ -539,13 +540,16 @@ impl AdvancedAi {
         // peacetime buy below; the watched capital's Slinger upgrade still
         // runs. `false` with the gene off.
         let besieged_capital_chest = self.besieged_capital_holds_the_chest(g, pid);
+        let fresh_war_chest =
+            defense == DefensePurchase::None && self.fresh_war_holds_the_chest(g, pid);
         // The baseline buyer's civil branches and the worked backlog's
         // Builder purchase read the same hold until the baseline buyer has
         // run in `spend_what_is_left`.
-        self.base.civil_purchases_held = besieged_capital_chest;
+        self.base.civil_purchases_held = besieged_capital_chest || fresh_war_chest;
         if defense != DefensePurchase::None
             || self.capital_archers_hold_the_chest(g, pid)
             || besieged_capital_chest
+            || fresh_war_chest
         {
             return None;
         }
@@ -646,7 +650,9 @@ impl AdvancedAi {
         // after the defence purchases above and before patronage and the
         // stock purchase pass. Exact no-op while the gene is off. See
         // `advanced/score_sprints_to_the_tally.rs`.
-        if defense == DefensePurchase::None {
+        let fresh_war_chest =
+            defense == DefensePurchase::None && self.fresh_war_holds_the_chest(g, pid);
+        if defense == DefensePurchase::None && !fresh_war_chest {
             self.score_sprint_purchases(g, pid, plan);
         }
         // `culture-faith-patronizes-the-creators`: a Culture seat's idle Faith
@@ -696,16 +702,18 @@ impl AdvancedAi {
             // wartime ring-2/3 major pass buyout once wartime upgrades have run
             // and before discretionary Gold spending drains the treasury.
             self.wartime_chokepoint_pass_tile_buyout(g, pid, plan);
-            // `culture-gold-buys-the-shrines`: a standing Holy Site's Shrine
-            // or Temple, before the general purchase pass. Exact no-op while
-            // the gene is off. See `advanced/culture_faith_sources.rs`.
-            self.buy_culture_shrine(g, pid, plan);
-            // `royal-society-feeds-the-launch`: surplus-Gold launch Builders
-            // near the Spaceport once Royal Society stands. Exact no-op while
-            // the gene is off. See `advanced/royal_society_feeds_the_launch.rs`.
-            self.buy_royal_society_builder(g, pid, plan);
+            if !fresh_war_chest {
+                // `culture-gold-buys-the-shrines`: a standing Holy Site's Shrine
+                // or Temple, before the general purchase pass. Exact no-op while
+                // the gene is off. See `advanced/culture_faith_sources.rs`.
+                self.buy_culture_shrine(g, pid, plan);
+                // `royal-society-feeds-the-launch`: surplus-Gold launch Builders
+                // near the Spaceport once Royal Society stands. Exact no-op while
+                // the gene is off. See `advanced/royal_society_feeds_the_launch.rs`.
+                self.buy_royal_society_builder(g, pid, plan);
+            }
         }
-        if self.victory_planning && defense == DefensePurchase::None {
+        if self.victory_planning && defense == DefensePurchase::None && !fresh_war_chest {
             self.advanced_gold_spending(g, pid, plan);
         }
     }
@@ -1128,6 +1136,9 @@ impl AdvancedAi {
         // the turn still win). Exact no-op while the gene is off. See
         // `advanced/science_denial_trains_spies.rs`.
         self.claim_queues_for_denial_spies(g, pid, plan);
+        // Train one home Counterspy when a standing Spaceport has no Spy
+        // covering it and Spy capacity is open. See `advanced/home_counterspy.rs`.
+        self.claim_queue_for_spaceport_guard(g, pid, plan);
         // `plaza-serves-the-scientist-2`: the Science Plaza's next tier
         // building (the Intelligence Agency's Spy slot and level) under
         // the same displacement rule. Exact no-op while the gene is off.

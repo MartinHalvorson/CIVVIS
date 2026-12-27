@@ -176,3 +176,55 @@ fn an_already_refused_bound_harvest_is_masked_and_not_resent() {
     order.verb = Some("REMOVE_FEATURE".into());
     assert!(!is_current_denial(&order, &state));
 }
+
+#[test]
+fn bound_repair_cooldown_only_applies_on_its_own_plot() {
+    let (mut game, mapped, uid) = fixture();
+    let pos = game.units[&uid].pos;
+    let mut refusals = HostOrderRefusals::default();
+    for _ in 0..ORDER_REFUSAL_STRIKES {
+        let mut refused = check("REPAIR", Verdict::Failed("cannot_REPAIR".into()));
+        refused.order.pos = Some(axial_to_offset(pos.0, pos.1));
+        refusals.observe(&[refused], 166);
+    }
+    let blocked = refused_operations(&game, &mapped, &at(167), &refusals);
+    assert_eq!(
+        blocked[&uid],
+        BTreeMap::from([(Some(pos), BTreeSet::from([Name::new("repair")]))])
+    );
+    game.units.get_mut(&uid).unwrap().pos = (pos.0 + 1, pos.1);
+    assert!(refused_operations(&game, &mapped, &at(167), &refusals).is_empty());
+}
+
+#[test]
+fn an_already_refused_bound_repair_is_masked_and_not_resent() {
+    let (game, mapped, uid) = fixture();
+    let (x, y) = game.units[&uid].pos;
+    let offset = axial_to_offset(x, y);
+    let mut state = at(166);
+    state
+        .refused_builder_sites
+        .insert((100, offset, BuilderWorkVerb::Repair));
+    let blocked = refused_operations(&game, &mapped, &state, &HostOrderRefusals::default());
+    assert_eq!(
+        blocked[&uid],
+        BTreeMap::from([(Some((x, y)), BTreeSet::from([Name::new("repair")]))])
+    );
+
+    let mut order = Order {
+        kind: "unit",
+        subject: Some(100),
+        verb: Some("REPAIR".into()),
+        pos: Some(offset),
+    };
+    assert!(is_current_denial(&order, &state));
+    assert!(!is_current_denial(&order, &at(167)));
+    order.pos = Some((offset.0 + 1, offset.1));
+    assert!(!is_current_denial(&order, &state));
+    order.pos = Some(offset);
+    order.subject = Some(101);
+    assert!(!is_current_denial(&order, &state));
+    order.subject = Some(100);
+    order.verb = Some("HARVEST_RESOURCE".into());
+    assert!(!is_current_denial(&order, &state));
+}

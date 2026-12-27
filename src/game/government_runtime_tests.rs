@@ -867,14 +867,14 @@ fn corporate_libertarianism_gates_production_and_rewards_improved_resources() {
     let baseline = without_government(&game);
     assert_eq!(
         game.strategic_resource_rate(0, "iron"),
-        baseline.strategic_resource_rate(0, "iron") + 1.0,
-        "the improved source receives +1; the city-center source does not"
+        baseline.strategic_resource_rate(0, "iron") + 2.0,
+        "+1 for each source, the one under the City Center too (`a11900`)"
     );
     game.map.tiles.get_mut(&resource_tile).unwrap().pillaged = true;
     let baseline = without_government(&game);
     assert_eq!(
         game.strategic_resource_rate(0, "iron"),
-        baseline.strategic_resource_rate(0, "iron")
+        baseline.strategic_resource_rate(0, "iron") + 1.0
     );
 }
 
@@ -1006,10 +1006,14 @@ fn plaza_buildings_wait_for_their_government_tier() {
 
     finish(&mut game, "foreign_ministry");
     assert!(!offered(&game, "royal_society"));
-    // A tier once reached stays reached.
     adopt(&mut game, "democracy");
-    adopt(&mut game, "autocracy");
     assert!(offered(&game, "royal_society"));
+    // It is the government of the moment that counts, and Anarchy is none.
+    adopt(&mut game, "monarchy");
+    assert!(!offered(&game, "royal_society"));
+    game.players[0].government = None;
+    game.query_memo.producible.borrow_mut().clear();
+    assert!(!offered(&game, "royal_society"));
 }
 
 /// Every building of the Plaza names its tier, and nothing else does.

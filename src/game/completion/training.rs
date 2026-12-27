@@ -98,6 +98,18 @@ impl Game {
             .find(|pos| self.may_start_at(kind, owner, *pos))
     }
 
+    /// The tile nearest to `from` that has room for a new `kind`.
+    pub(in crate::game) fn nearest_start(
+        &self,
+        kind: Name,
+        owner: usize,
+        from: Pos,
+    ) -> Option<Pos> {
+        let open = |pos: &Pos| self.may_start_at(kind, owner, *pos);
+        let tiles = self.map.tiles.keys().copied().filter(open);
+        tiles.min_by_key(|pos| (self.wdist(from, *pos), *pos))
+    }
+
     /// Put a new `kind` in the first of `places` that has room, or else beside them.
     pub(in crate::game) fn start_near(
         &mut self,
