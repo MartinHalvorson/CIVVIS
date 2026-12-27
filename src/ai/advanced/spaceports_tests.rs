@@ -107,14 +107,14 @@ fn space_race_prebuilds_parallel_pads_is_opt_in_and_opens_pads_earlier() {
             .get_mut(&second)
             .unwrap()
             .buildings
-            .push(crate::name!(b));
+            .push(Name::new(b));
     }
     for b in ["workshop", "factory", "military_academy"] {
         game.cities
             .get_mut(&academy_city)
             .unwrap()
             .buildings
-            .push(crate::name!(b));
+            .push(Name::new(b));
     }
     game.board_written();
     assert!(
