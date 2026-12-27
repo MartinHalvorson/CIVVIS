@@ -40,8 +40,9 @@ use super::*;
 /// unimproved Coast tiles) to claim a quiet coastal city's queue.
 const SHIPYARD_CLAIM_MIN_PROD: f64 = 4.0;
 
-/// Maximum turns to finish a claimed Shipyard.
-const SHIPYARD_CLAIM_MAX_TURNS: f64 = 20.0;
+/// Maximum Standard-speed turns to finish a claimed Shipyard (scales to 20
+/// turns at Quick and 15 turns at Online).
+const SHIPYARD_CLAIM_STANDARD_MAX_TURNS: f64 = 30.0;
 
 /// Conservative share of owned Coast tiles within ring 3 counted as worked,
 /// matching `strategic_wonders::add_mausoleum_wonder_value`.
@@ -217,7 +218,7 @@ impl AdvancedAi {
                 - g.item_invested_production(cid, &item))
             .max(0.0);
             let turns = remaining / g.city_yields(cid).production.max(0.5);
-            if turns > SHIPYARD_CLAIM_MAX_TURNS {
+            if turns > g.game_speed.scale(SHIPYARD_CLAIM_STANDARD_MAX_TURNS) {
                 continue;
             }
             let score = gain / turns.max(1.0);
