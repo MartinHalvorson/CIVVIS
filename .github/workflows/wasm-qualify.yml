@@ -73,6 +73,8 @@ on:
       - tools/civ6_control/rivals/CivvisSetup.sql
       - tools/lane_force.py
       - tools/verification_policy.py
+      - tools/workshop_archive.py
+      - tools/test_workshop_archive.py
       - tools/workshop_planner.py
       - tools/workshop_parity.mjs
       - tools/workshop_sources.py

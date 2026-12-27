@@ -168,7 +168,8 @@ class ArchiveParity(unittest.TestCase):
               patch.dict(os.environ, GITHUB_SHA=REVISION)):
             reference = archive.capture(binary)
             row = reference["agents"]["jack"]
-            parity = dict(shared_sha256="shared", orders_sha256=reference["worker"],
+            parity = dict(site_commit=REVISION, shared_source_match=True,
+                          shared_sha256="shared", orders_sha256=reference["worker"],
                           agents=[dict(name="jack", settings=2, sha256=row["sha256"])])
             def scores(record, name):
                 return {key: {name: dict(stats, genome_sha256=record["genome"], orders_sha256=stats["sha256"])}
@@ -180,6 +181,17 @@ class ArchiveParity(unittest.TestCase):
             live = reference["experimental"]["civvis"]
             certificate["live_replay"] = scores(live, "civvis")
             archive.certify(reference, parity, certificate)
+            # The same picker, orders and counts used to pass with no evidence
+            # about which sources went into the comparison browser.
+            for change in (dict(site_commit=None, shared_source_match=None), dict(site_commit="b" * 40),
+                           dict(shared_source_match=False), dict(shared_source_match=1)):
+                with self.subTest(change=change), self.assertRaisesRegex(ValueError, "browser source"):
+                    archive.certify(reference, dict(parity, **change), certificate)
+            for field in ("site_commit", "shared_source_match"):
+                with self.subTest(missing=field), self.assertRaisesRegex(ValueError, "browser source"):
+                    archive.certify(reference, {k: v for k, v in parity.items() if k != field}, certificate)
+            with self.assertRaisesRegex(ValueError, "browser source"):
+                archive.certify(dict(reference, revision="unknown"), dict(parity, site_commit="unknown"), certificate)
             with self.assertRaisesRegex(ValueError, "experimental"):
                 archive.certify(dict(reference, experimental={}), parity, certificate)
             for record in (row, live):

@@ -161,6 +161,7 @@ class WorkshopCertification(unittest.TestCase):
         site = (FLOWS / "wasm-qualify.yml").read_text()
         paths = site.partition("  pull_request:")[2].partition("  workflow_dispatch:")[0]
         for path in ("src/strategies.rs", "src/bin/civvis_orders/embedded.rs", str(CHECK),
+                     "tools/workshop_archive.py", "tools/test_workshop_archive.py",
                      "tools/civ6_control/planner/**", "tools/workshop_planner.py",
                      "tools/workshop_sources.py", "tools/test_workshop_sources.py"):
             self.assertIn("      - " + path + "\n", paths)
@@ -236,9 +237,13 @@ class WorkshopCertification(unittest.TestCase):
             script = root / CHECK
             script.parent.mkdir(parents=True)
             shutil.copyfile(ROOT / CHECK, script)
+            git = root / "git"
+            git.write_text('#!/bin/sh\n[ "$*" = "rev-parse HEAD" ] || exit 10\necho ' + 'a' * 40 + '\n')
+            git.chmod(0o755)
             for name in ("python3", "node", "cargo", "publisher"):
                 tool = root / name
                 tool.write_text("""#!/bin/sh
+if [ "${0##*/}" = cargo ]; then echo "compiled $CIVVIS_COMMIT" >> calls; fi
 echo "${0##*/} $*" >> calls
 if [ "$OVERLAP" = yes ]; then
     rendezvous() {
@@ -314,11 +319,16 @@ echo '{}'
         app = self.exercise("--build-browser")
         self.assertIn("cargo rustc --lib --target wasm32-unknown-unknown", app)
         self.assertIn("workshop_parity.mjs target/wasm32-unknown-unknown/release/civvis.wasm ", app)
+        self.assertIn("compiled " + "a" * 40 + "\n", app)
+        for calls in (site, app):
+            check = "workshop_archive.py check-source " + "a" * 40 + " "
+            self.assertLess(calls.index("workshop_parity.mjs"), calls.index(check))
+            self.assertTrue(calls.split(check)[1].strip().endswith("/parity.json"))
 
     @unittest.skipUnless(shutil.which("bash"), "requires the Linux runner shell")
     def test_failed_replay_staging_or_browser_check_cannot_produce_a_receipt(self):
         for failing in (CONTROLLER, "workshop_planner.py", "workshop.py build", "workshop.py verify",
-                        "rustc --lib", "workshop_parity.mjs"):
+                        "rustc --lib", "workshop_parity.mjs", "workshop_archive.py check-source"):
             with self.subTest(failing=failing):
                 calls = self.exercise("--build-browser", failing)
                 self.assertIn(failing, calls.splitlines()[-1])
