@@ -5016,12 +5016,8 @@ impl Game {
             .retain(|_, mission| mission.kind != "delegation");
     }
 
-    pub(super) fn do_send_diplomatic_mission(
-        &mut self,
-        pid: usize,
-        other: usize,
-        kind: &str,
-    ) -> Result<(), String> {
+    /// What a mission of `kind` to `other` costs `pid`, if it can be sent there now.
+    fn mission_price(&self, pid: usize, other: usize, kind: &str) -> Result<f64, String> {
         if !self.major_diplomatic_counterpart(pid, other) || self.is_at_war(pid, other) {
             return Err("cannot establish a diplomatic mission with that player".into());
         }
@@ -5045,6 +5041,38 @@ impl Game {
                 return Err("that diplomatic mission is already established".into());
             }
         }
+        Ok(cost)
+    }
+
+    /// A computer player takes a mission in at once. A person is asked first, and nothing
+    /// is paid until they agree.
+    pub(super) fn do_send_diplomatic_mission(
+        &mut self,
+        pid: usize,
+        other: usize,
+        kind: &str,
+    ) -> Result<(), String> {
+        let cost = self.mission_price(pid, other, kind)?;
+        if !self.is_human_seat(other) {
+            self.open_mission(pid, other, kind, cost);
+            return Ok(());
+        }
+        if self.waits_for_an_answer(pid, other, true) {
+            return Err("they have not answered your last mission".into());
+        }
+        self.offer_mission(pid, other, kind, cost);
+        Ok(())
+    }
+
+    fn mission_name(kind: &str) -> &'static str {
+        if kind == "embassy" {
+            "Resident Embassy"
+        } else {
+            "Delegation"
+        }
+    }
+
+    fn open_mission(&mut self, pid: usize, other: usize, kind: &str, cost: f64) {
         self.players[pid].gold -= cost;
         self.players[other].gold += cost;
         self.players[pid].diplomatic_missions.insert(
@@ -5054,20 +5082,14 @@ impl Game {
                 sent: self.turn,
             },
         );
-        let mission_name = if kind == "embassy" {
-            "Resident Embassy"
-        } else {
-            "Delegation"
-        };
         let message = format!(
             "{} sent a {} to {}",
             self.civ_name(pid),
-            mission_name,
+            Self::mission_name(kind),
             self.civ_name(other)
         );
         self.note(pid, "Diplomacy", message.clone(), None);
         self.note(other, "Diplomacy", message, None);
-        Ok(())
     }
 
     pub(super) fn do_send_delegation(&mut self, pid: usize, other: usize) -> Result<(), String> {
@@ -5249,19 +5271,6 @@ impl Game {
             self.record_diplomatic_incident(landlord, digger, "no_excavating");
             self.break_promise(digger, landlord, "no_excavating");
         }
-    }
-
-    pub(super) fn empire_gold_per_turn(&self, pid: usize) -> f64 {
-        // Deal quoting runs for many counterparties in headless games. Use a
-        // conservative liquidity proxy rather than recursively rebuilding
-        // every citizen plan and city yield for every candidate contract.
-        let city_income = self.player_city_ids(pid).len() as f64 * 4.0;
-        let treasury_income = self.players[pid].gold.max(0.0) / 100.0;
-        (city_income + treasury_income
-            - self.unit_gold_maintenance(pid)
-            - self.infrastructure_gold_maintenance(pid)
-            - self.nuclear_gold_maintenance(pid))
-        .max(0.0)
     }
 
     /// Civ VI charges each unit its own upkeep. Corps/Fleets cost 150% of a
@@ -5585,10 +5594,24 @@ impl Game {
                 - self.policy_effect(pid, crate::name!("nuclear_maintenance_discount_pct")) / 100.0)
     }
 
+    /// What the deals `pid` is in bring it next turn, less what they take.
     pub(super) fn contracted_gold_per_turn(&self, pid: usize) -> f64 {
+        self.net_deal_gold(pid, |deal| deal.ends > self.turn)
+    }
+
+    /// What they bring this turn. The first instalment comes the turn after the
+    /// signing and the thirtieth on the turn the deal ends (`docs/FIDELITY.md`,
+    /// "What a deal may hold").
+    pub(super) fn deal_instalments(&self, pid: usize) -> f64 {
+        self.net_deal_gold(pid, |deal| {
+            deal.started < self.turn && deal.ends >= self.turn
+        })
+    }
+
+    fn net_deal_gold(&self, pid: usize, counts: impl Fn(&ActiveTradeDeal) -> bool) -> f64 {
         self.active_trade_deals
             .iter()
-            .filter(|deal| deal.ends > self.turn)
+            .filter(|deal| counts(deal))
             .map(|deal| {
                 let outgoing = if deal.from == pid {
                     deal.offer.gold_per_turn
@@ -5620,7 +5643,7 @@ impl Game {
     pub(super) fn settle_gold_budget(&mut self, pid: usize, local_gold: f64) {
         let budget = local_gold + self.contracted_gold_per_turn(pid);
         // The treasury pays what it can first; only what it cannot counts.
-        let balance = self.players[pid].gold + local_gold;
+        let balance = self.players[pid].gold + local_gold + self.deal_instalments(pid);
         let treasury = balance.max(0.0);
         let deficit = if self.players[pid].is_barbarian {
             0.0
@@ -6060,8 +6083,8 @@ impl Game {
         if !finite_nonnegative(items.gold)
             || !finite_nonnegative(items.gold_per_turn)
             || !finite_nonnegative(items.diplomatic_favor)
-            || items.gold + items.gold_per_turn > self.players[owner].gold
-            || items.gold_per_turn > self.empire_gold_per_turn(owner).max(0.0)
+            || items.gold > self.players[owner].gold
+            || items.gold_per_turn > self.available_deal_gpt(owner) + 1e-9
             || items.diplomatic_favor > self.players[owner].diplomatic_favor
         {
             return false;
@@ -6099,22 +6122,44 @@ impl Game {
                                 && !city.is_capital
                                 && !self.city_has_palace(city)
                                 && city.captured_from.is_none()
-                                && !self.active_emergencies.iter().any(|emergency| {
-                                    emergency.ends > self.turn && emergency.city == *city_id
-                                })
                         })
                     })))
     }
 
+    /// Whether `receiver` may be handed the strategic resources among `items`: a
+    /// stock below its cap takes the whole of it, and what is over the cap goes
+    /// when the turn's income is counted (`424d98` and `a14530` in the library).
     pub(super) fn strategic_receipts_fit(&self, receiver: usize, items: &DealItems) -> bool {
         let capacity = self.strategic_stockpile_capacity(receiver);
-        items.resources.iter().all(|(resource, amount)| {
+        items.resources.keys().all(|resource| {
             self.rules.resources.get(resource).is_none_or(|spec| {
                 spec.class != "strategic"
-                    || self.strategic_stockpile(receiver, Name::new(resource)) + *amount as f64
-                        <= capacity + f64::EPSILON
+                    || self.strategic_stockpile(receiver, Name::new(resource)) < capacity
             })
         })
+    }
+
+    /// Whether `receiver` may be handed the cities among `items`. One held by
+    /// occupation goes only to the civilization it was taken from, and one with
+    /// damage to its center, its Walls or its Encampment to nobody else (`41f05c`).
+    fn cities_may_go(&self, receiver: usize, items: &DealItems) -> bool {
+        items.cities.iter().all(|cid| {
+            self.cities
+                .get(cid)
+                .is_some_and(|city| match city.occupied_from {
+                    Some(loser) => loser == receiver,
+                    None => !self.city_bears_damage(city),
+                })
+        })
+    }
+
+    fn city_bears_damage(&self, city: &City) -> bool {
+        let walls = self.city_max_wall_hp(city);
+        city.hp < 200
+            || city.wall_hp < walls
+            || self
+                .defending_districts(city)
+                .any(|district| district.hp < 100 || district.wall_hp < walls)
     }
 
     pub(super) fn validate_trade(
@@ -6200,6 +6245,8 @@ impl Game {
                 .any(|spy| self.spies.get(spy).is_none_or(|agent| agent.owner != from))
             || !self.strategic_receipts_fit(to, offer)
             || !self.strategic_receipts_fit(from, request)
+            || !self.cities_may_go(to, offer)
+            || !self.cities_may_go(from, request)
             || !self.great_work_receipts_fit(to, offer, request)
             || !self.great_work_receipts_fit(from, request, offer)
             || (offer.gold > 0.0 && request.gold > 0.0)
@@ -6449,8 +6496,8 @@ impl Game {
     ) {
         self.drop_spent_deal_quotes(from, to, offer, request);
 
-        self.transfer_gold(from, to, offer.gold + offer.gold_per_turn);
-        self.transfer_gold(to, from, request.gold + request.gold_per_turn);
+        self.transfer_gold(from, to, offer.gold);
+        self.transfer_gold(to, from, request.gold);
         self.players[from].diplomatic_favor -= offer.diplomatic_favor;
         self.players[to].diplomatic_favor += offer.diplomatic_favor;
         self.players[to].diplomatic_favor -= request.diplomatic_favor;
@@ -6521,26 +6568,6 @@ impl Game {
         bump(&mut self.players[to], "gifts_received");
     }
 
-    /// Gold per turn this empire has already promised away in live contracts.
-    /// `empire_gold_per_turn` is a deliberately cheap liquidity proxy that does
-    /// not know about them, so a quote that ignored this could sell the same
-    /// income twice over.
-    pub(super) fn committed_gold_per_turn(&self, pid: usize) -> f64 {
-        self.active_trade_deals
-            .iter()
-            .filter(|deal| deal.ends > self.turn)
-            .map(|deal| {
-                if deal.from == pid {
-                    deal.offer.gold_per_turn
-                } else if deal.to == pid {
-                    deal.request.gold_per_turn
-                } else {
-                    0.0
-                }
-            })
-            .sum()
-    }
-
     /// Price one cancellable asset at the buyer's own walk-away, settled
     /// entirely in lump Gold.
     ///
@@ -6555,8 +6582,7 @@ impl Game {
     /// The Gold-per-turn rider covers a buyer richer than the asset is worth to
     /// it. Twenty-five Gold of promised income lifts the buyer's ceiling by 25
     /// and the seller's stated cost by the same 25, so it buys no free margin;
-    /// what it does is reach a treasury the asset alone could not, for the
-    /// price of the single instalment `do_trade` settles at signing.
+    /// what it does is reach a treasury the asset alone could not.
     pub(super) fn war_eve_quote(
         &self,
         viewer: usize,
@@ -6652,12 +6678,9 @@ impl Game {
         {
             return Vec::new();
         }
-        // A rider is only sellable income this empire both earns and has not
-        // already promised elsewhere, and `items_are_valid` also requires the
-        // treasury to cover the instalment paid at signing.
-        let rider_cap = (self.empire_gold_per_turn(viewer) - self.committed_gold_per_turn(viewer))
-            .max(0.0)
-            .min(self.players[viewer].gold.max(0.0));
+        // A rider is only income this empire both earns and has not already
+        // promised elsewhere.
+        let rider_cap = self.available_deal_gpt(viewer);
         let mut deals = Vec::new();
         // The Luxuries this empire enjoys, its Suzerain's and Amani's among
         // them. A copy it merely leases in prices out as a last copy anyway.
@@ -6704,33 +6727,21 @@ impl Game {
     }
 
     /// What a war-eve quote is actually worth once the declaration lands: the
-    /// lump payment, less the one Gold-per-turn instalment `do_trade` settles
-    /// before the war cancels the rest.
+    /// lump payment. The first instalment would come next turn, and the war
+    /// cancels them all.
     pub fn war_eve_net_gold(deal: &QuickDeal) -> f64 {
-        deal.request.gold - deal.offer.gold_per_turn
+        deal.request.gold
     }
 
-    pub(super) fn process_trade_deals(&mut self, pid: usize) {
+    /// Drop the deals that have run out. What they hold lapses on the turn they
+    /// end, and each seat still counts their last instalment on that turn
+    /// ([`Game::deal_instalments`]), so they are kept until it is over.
+    pub(super) fn process_trade_deals(&mut self) {
         self.active_trade_deals.retain(|deal| {
-            deal.ends > self.turn
+            deal.ends >= self.turn
                 && self.players.get(deal.from).is_some_and(|p| p.alive)
                 && self.players.get(deal.to).is_some_and(|p| p.alive)
         });
-        let payments: Vec<(usize, usize, f64)> = self
-            .active_trade_deals
-            .iter()
-            .filter(|deal| deal.started < self.turn)
-            .flat_map(|deal| {
-                [
-                    (deal.from, deal.to, deal.offer.gold_per_turn),
-                    (deal.to, deal.from, deal.request.gold_per_turn),
-                ]
-            })
-            .filter(|(payer, _, amount)| *payer == pid && *amount > 0.0)
-            .collect();
-        for (payer, receiver, amount) in payments {
-            self.transfer_gold(payer, receiver, amount);
-        }
     }
 
     pub(super) fn process_influence(&mut self, pid: usize) {

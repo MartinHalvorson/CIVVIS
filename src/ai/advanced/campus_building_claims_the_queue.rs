@@ -286,6 +286,7 @@ impl AdvancedAi {
                         || (self.plays_planning_rules()
                             && (self.near_done_head_holds(g, pid, cid, plan, item)
                                 || self.stuck_trade_slot_market_holds(g, pid, cid, plan, item)
+                                || self.diplo_wonder_holds(g, pid, cid, plan, item)
                                 || self.capital_door_defender_holds(g, pid, cid, item)
                                 || self.post_peace_defender_holds(g, pid, item)))
                     {

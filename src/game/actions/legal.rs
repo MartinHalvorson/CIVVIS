@@ -103,11 +103,7 @@ impl Game {
                     }
                 }
                 if !spec.siege && u.attacks_left > 0 {
-                    for to in self.wdisk(u.pos, spec.moves.floor() as i32) {
-                        if self.can_air_patrol_at(pid, to) {
-                            actions.push(Action::AirPatrol { unit: uid, to });
-                        }
-                    }
+                    self.add_air_patrols(u, &mut actions);
                 }
             }
             return actions;
@@ -1009,11 +1005,7 @@ impl Game {
                         }
                     }
                     if !spec.siege && u.attacks_left > 0 {
-                        for to in self.wdisk(u.pos, spec.moves.floor() as i32) {
-                            if self.can_air_patrol_at(pid, to) {
-                                acts.push(Action::AirPatrol { unit: uid, to });
-                            }
-                        }
+                        self.add_air_patrols(u, acts);
                     }
                 }
                 continue;
@@ -1867,13 +1859,16 @@ impl Game {
                     {
                         acts.push(Action::Denounce { player: o.id });
                     }
-                    if p.gold + f64::EPSILON >= self.diplomatic_mission_gold(DELEGATION_GOLD)
+                    let waits = self.waits_for_an_answer(pid, o.id, true);
+                    if !waits
+                        && p.gold + f64::EPSILON >= self.diplomatic_mission_gold(DELEGATION_GOLD)
                         && self.diplomatic_mission_open(pid, o.id, "delegation")
                         && self.diplomatic_mission_to(pid, o.id).is_none()
                     {
                         acts.push(Action::SendDelegation { player: o.id });
                     }
-                    if p.gold + f64::EPSILON >= self.diplomatic_mission_gold(EMBASSY_GOLD)
+                    if !waits
+                        && p.gold + f64::EPSILON >= self.diplomatic_mission_gold(EMBASSY_GOLD)
                         && self.diplomatic_mission_open(pid, o.id, "embassy")
                         && !self
                             .diplomatic_mission_to(pid, o.id)
@@ -2054,8 +2049,7 @@ impl Game {
             .floor();
         let remaining = (price - lump).max(0.0);
         let gpt = ((remaining / 25.0) * 10.0).ceil() / 10.0;
-        if gpt > self.empire_gold_per_turn(payer).max(0.0) || lump + gpt > self.players[payer].gold
-        {
+        if gpt > self.available_deal_gpt(payer) + 1e-9 {
             return None;
         }
         Some(DealItems {

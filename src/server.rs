@@ -472,7 +472,14 @@ fn offered_work(game: &Game, city: u32, item: &crate::game::Item) -> (f64, f64) 
         let left = at_hand.map_or(home.production, |_| Game::leftover_production(home));
         Game::saved_item_progress(home, item) + left
     };
-    (done, game.item_prod_mult(0, city, Some(item)))
+    // The page multiplies the Production of the order at hand.
+    let made = game.city_yields(city).production;
+    let kind = if made > 0.0 {
+        game.city_production_for_item(city, item) / made
+    } else {
+        1.0
+    };
+    (done, game.item_prod_mult(0, city, Some(item)) * kind)
 }
 
 /// What the page should print beside an action the played seat is offered,
