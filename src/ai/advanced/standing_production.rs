@@ -14,9 +14,26 @@
 //! this skipped the purchases too. Over 892 split games its seats ended with
 //! 2.4% less score (z -2.6), 8% fewer wonders and 8% more Faith unspent.
 //!
-//! The live bridge never sets the flag: it plans every frame in full.
+//! Inside Civilization VI a rival of the Workshop mod does the same: its later
+//! looks at one turn are frames too, and planning production again was a fifth of
+//! each (2026-12-27). There the bridge says so before each look
+//! ([`AdvancedAi::expect_standing_production`]), and the first look of a turn
+//! always plans in full. The live ladder's seat plans every look in full.
 
 use super::*;
+
+impl AdvancedAi {
+    /// Whether the last look at this turn settled the queues of the cities on the
+    /// board that comes next. What the board shows decides the rest.
+    pub fn expect_standing_production(&mut self, stands: bool) {
+        self.production_stands = stands;
+    }
+
+    /// Whether the last plan kept the queues it found and weighed no production.
+    pub fn kept_its_production(&self) -> bool {
+        self.production_kept
+    }
+}
 
 /// Whether the orders planned since `begin` and the queues now standing leave
 /// the production governor nothing new to weigh: no city is idle, and the
