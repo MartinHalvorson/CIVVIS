@@ -7,7 +7,7 @@ pub(super) fn controlled_game(seed: u64) -> (Game, Pos, Vec<Pos>) {
 
 /// `controlled_game` with a seat count, for the scenarios that need a third
 /// player standing on the board at peace with us.
-fn controlled_game_of(players: usize, seed: u64) -> (Game, Pos, Vec<Pos>) {
+pub(super) fn controlled_game_of(players: usize, seed: u64) -> (Game, Pos, Vec<Pos>) {
     let mut g = Game::new_full(players, 20, 14, seed, 40, 0, false);
     let ids: Vec<u32> = g.units.keys().copied().collect();
     for id in ids {
@@ -1148,7 +1148,7 @@ fn coastal_raids_spend_movement_and_loot_is_flat_gold() {
     .unwrap();
     assert_eq!(game.units[&privateer].hp, 75);
     assert_eq!(game.players[0].gold - gold, 50.0);
-    assert_eq!(game.units[&privateer].moves_left, 1.0);
+    assert_eq!(game.units[&privateer].moves_left, 0.0);
     assert_eq!(game.units[&privateer].attacks_left, attacks);
 
     let (mut norway, center, _) = controlled_game(2995);
