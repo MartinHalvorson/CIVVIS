@@ -155,6 +155,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `duel-grows-first-then-guards` | off (unmeasured) | With one rival: no Walls to turn 60, the Colosseum from turn 85, and from turn 110 an army close to the rival's. | 1 \| 1 |
 | `near-home-walk-keeps-out-of-reach` | off (unmeasured) | Opt-in gene `near-home-walk-keeps-out-of-reach`: the walk to a site near home keeps off the tiles a raider in sight could take next turn; see `advanced/settler_founds_close_to_home.rs`. | 1 \| 1 |
 | `obsolete-army-holds-its-upgrade-gold` | off (unmeasured) | Opt-in gene `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold purchases while a standing land combat unit has a legal, resource-ready upgrade within four turns of income; see `advanced/obsolete_army_holds_its_upgrade_gold.rs`. | 1 \| 1 |
+| `racer-spends-its-idle-favor` | off (unmeasured) | Opt-in gene `racer-spends-its-idle-favor`: a seat racing for the Congress points spends its Favor on every resolution and repeats the vote that won one before; see `CivvisRacerIdleVotes` in `CivvisControlAgent.lua` and `advanced/diplomacy/live_world_leader.rs`. | 1 \| 1 |
 
 ## Removed from the code
 

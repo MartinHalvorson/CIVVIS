@@ -1984,7 +1984,7 @@ class Drawn(unittest.TestCase):
         self.assertGreater(totals["tournaments"], 1)
         self.assertEqual(seen["line"], (
             f"All {totals['tournaments']} tournaments: {totals['games']} games, {totals['wins']}–{totals['losses']} "
-            f"({100 * totals['wins'] / totals['games']:.1f}% won). The benchmark’s games are counted apart."))
+            f"({100 * totals['wins'] / totals['games']:.1f}% won). The benchmark’s games and those against AI mods are counted apart."))
         self.assertRegex(seen["table"], r"^[\d,]+ tournament and benchmark games against Civilization VI’s own AI")
 
     def test_the_firaxis_benchmark_renders_at_the_bottom_without_double_elo_border(self):

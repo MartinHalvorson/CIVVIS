@@ -336,7 +336,10 @@ pub(super) fn apply_pillaged_buildings(
     let Some(pillaged) = &state.pillaged_buildings else {
         return;
     };
+    let menu = state.buildable.as_deref().unwrap_or(&[]);
+    let row = |native: &str| menu.iter().find(|row| row.t.eq_ignore_ascii_case(native));
     city.pillaged_buildings.clear();
+    city.repaid_buildings.clear();
     city.ruined.clear();
     for civ6 in pillaged {
         if let Some(name) = civvis_node_name(&rules.buildings, civ6, "BUILDING_") {
@@ -347,9 +350,25 @@ pub(super) fn apply_pillaged_buildings(
             let named = crate::name::Name::new(&name);
             if city.buildings.contains(&named) {
                 city.pillaged_buildings.insert(named);
+                // The menu has three quarters of a repair done, or none of it.
+                if row(civ6).is_some_and(|row| row.pr == Some(0.0)) {
+                    city.repaid_buildings.insert(named);
+                }
             }
         } else if let Some(name) = civvis_node_name(&rules.wonders, civ6, "BUILDING_") {
             city.ruined.insert(crate::name::Name::new(&name));
+        }
+    }
+    // A pillaged district is on the menu at the price it was placed at.
+    for broken in (state.districts.iter()).filter(|district| district.complete && district.pillaged)
+    {
+        let priced = row(&broken.kind).filter(|row| row.c.is_finite() && row.c > 0.0);
+        let name = civvis_node_name(&rules.districts, &broken.kind, "DISTRICT_");
+        if let (Some(row), Some(name)) = (priced, name) {
+            let name = crate::name::Name::new(&name);
+            city.district_prices
+                .retain(|(district, _)| *district != name);
+            city.district_prices.push((name, row.c));
         }
     }
 }
@@ -1204,6 +1223,42 @@ pub(super) fn apply_city_capture(
 #[cfg(test)]
 mod ruined_tests {
     use super::*;
+
+    /// Lisbon's Library kept nothing of its repair after a nuclear strike, and a raid
+    /// leaves three quarters done.
+    #[test]
+    fn the_menu_says_what_a_repair_still_takes() {
+        let mut game = crate::game::Game::new_full(1, 30, 20, 880_147, 120, 0, false);
+        game.game_speed = crate::setup::GameSpeed::Online;
+        let at = game.units.values().next().unwrap().pos;
+        game.found_city_for(0, at, None);
+        let id = game.player_city_ids(0)[0];
+        let [library, market] = ["library", "market"].map(crate::name::Name::new);
+        let campus = crate::name!("campus");
+        let site = game.map.neighbors(at)[0];
+        game.map.tiles.get_mut(&site).unwrap().district = Some(campus);
+        let rules = game.rules.clone();
+        let city = game.cities.get_mut(&id).unwrap();
+        city.buildings.extend([library, market]);
+        city.districts.insert(campus, site);
+        let state: StateCity = serde_json::from_str(
+            r#"{"id":7,"name":"Lisbon","x":5,"y":5,"pop":5,
+                "pillaged_buildings":["BUILDING_LIBRARY","BUILDING_MARKET"],
+                "districts":[{"type":"DISTRICT_CAMPUS","x":6,"y":5,"complete":true,"pillaged":true}],
+                "buildable":[{"t":"BUILDING_LIBRARY","c":45,"p":9,"pr":0},
+                             {"t":"BUILDING_MARKET","c":60,"p":3,"pr":45},
+                             {"t":"DISTRICT_CAMPUS","c":73,"p":4,"pr":54}]}"#,
+        )
+        .unwrap();
+        apply_pillaged_buildings(&rules, city, &state);
+        let asked = |what, pos| {
+            let repair = crate::game::Item::Repair { repair: what, pos };
+            game.item_cost_for_city(0, id, &repair)
+        };
+        assert_eq!(asked(library, site), 45.0);
+        assert_eq!(asked(market, site), 15.0);
+        assert_eq!(asked(crate::name!("district"), site), 19.0);
+    }
 
     #[test]
     fn a_ruined_palace_and_wonder_cross_and_a_repair_clears_them() {
