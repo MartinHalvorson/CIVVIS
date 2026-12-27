@@ -788,6 +788,9 @@ impl AdvancedAi {
         /// turn; see `advanced/settler_founds_close_to_home.rs`.
         near_home_walk_keeps_out_of_reach => enable_near_home_walk_keeps_out_of_reach, disable_near_home_walk_keeps_out_of_reach;
         // ---- append: p-r --------------------------------------------
+        /// Opt-in gene `pillage-raids-cripple-enemy-economy`: execute high-value wartime land pillages on enemy Spaceports, districts, and strategic/yield improvements ahead of routine movement.
+        /// See `advanced/pillage_raids_cripple_enemy_economy.rs`.
+        pillage_raids_cripple_enemy_economy => enable_pillage_raids_cripple_enemy_economy, disable_pillage_raids_cripple_enemy_economy;
         /// Opt-in gene `queue-production-cards`: use free policy changes to
         /// shorten Settler and land unit builds after the final queue choices.
         /// See `advanced/queue_production_cards.rs`.
