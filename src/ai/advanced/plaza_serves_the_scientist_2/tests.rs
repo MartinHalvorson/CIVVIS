@@ -422,6 +422,43 @@ fn plaza_tier_buildings_do_not_thrash_with_claimed_campus_buildings_or_aqueducts
     );
 }
 
+#[test]
+fn plaza_district_does_not_thrash_with_claimed_campus_buildings() {
+    let library = Item::Building {
+        building: crate::name!("library"),
+    };
+    let (mut g, city) = capital_without_a_plaza(library.clone(), true);
+    g.cities
+        .get_mut(&city)
+        .unwrap()
+        .buildings
+        .push(crate::name!("granary"));
+    let base_prod = g.city_yields(city).production;
+    std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+        city,
+        crate::rules::Yields {
+            production: 25.0 - base_prod,
+            ..Default::default()
+        },
+    );
+
+    let mut v3 = AdvancedAi::targeting(VictoryTarget::Science);
+    v3.enable_plaza_serves_the_scientist_3();
+    v3.enable_campus_building_claims_the_queue();
+    assert!(
+        v3.campus_building_claim_holds(&g, 0, city, &plan(), &library),
+        "fixture: Library is held by campus_building_claim_holds"
+    );
+
+    v3.claim_queue_for_the_plaza_district(&mut g, 0, &plan());
+    assert_eq!(
+        head(&g, city).as_deref(),
+        Some("library"),
+        "claimed Library should not be displaced by the Government Plaza district claim"
+    );
+    assert_eq!(g.players[0].counters.get("plaza_district_claims"), None);
+}
+
 /// Live Deity `civvis-t11-20261222T211604Z`: the Plaza stood on the menu from
 /// t24 to the win at t132 and a Diplomatic seat never built it.
 #[test]
