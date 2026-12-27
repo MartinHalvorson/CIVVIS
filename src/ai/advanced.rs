@@ -15382,11 +15382,44 @@ impl AdvancedAi {
         let culture_match = Self::culture_government_match(g, pid, objective)
             .filter(|government| unlocked(government));
 
+        let policy_capacity = |name: &str| {
+            g.rules.governments.get(name).map_or(0, |spec| {
+                spec.slots.military
+                    + spec.slots.economic
+                    + spec.slots.diplomatic
+                    + spec.slots.wildcard
+            })
+        };
+        // A Religious-targeted empire fighting for survival (`Recovery` /
+        // `Conquest`), playing with Religious Victory disabled, or lacking a
+        // founded religion must not stay locked in 6-slot Theocracy once an
+        // 8-slot Tier-3 or 10-slot Tier-4 government is unlocked (caught in
+        // Live Game 4 where seat p5 stayed in Theocracy for 80+ turns while
+        // losing 6 cities despite unlocking Communism, Democracy, and Fascism).
+        let effective_objective = if self.plays_planning_rules()
+            && objective == GrandStrategy::Religion
+            && (matches!(strategy, GrandStrategy::Recovery | GrandStrategy::Conquest)
+                || !g.victory_conditions.religious
+                || g.players[pid].religion.is_none())
+        {
+            if strategy == GrandStrategy::Conquest {
+                GrandStrategy::Conquest
+            } else {
+                GrandStrategy::Recovery
+            }
+        } else {
+            objective
+        };
+        let has_tier3_plus = self.plays_planning_rules()
+            && Self::government_priorities(effective_objective, false)
+                .iter()
+                .any(|gov| policy_capacity(gov) >= 8 && unlocked(gov));
         let faith_mobilization =
             matches!(strategy, GrandStrategy::Conquest | GrandStrategy::Recovery)
                 && g.players[pid].faith >= 600.0
-                && unlocked("theocracy");
-        let priorities = Self::government_priorities(objective, faith_mobilization);
+                && unlocked("theocracy")
+                && !has_tier3_plus;
+        let priorities = Self::government_priorities(effective_objective, faith_mobilization);
         let choice = culture_match.or_else(|| {
             priorities
                 .iter()
@@ -15410,14 +15443,6 @@ impl AdvancedAi {
             // example) Democracy and Fascism must not zero every empire yield
             // on alternating turns. Only pay that recurring cost for a real
             // policy-capacity upgrade; first-time governments remain free.
-            let policy_capacity = |name: &str| {
-                g.rules.governments.get(name).map_or(0, |spec| {
-                    spec.slots.military
-                        + spec.slots.economic
-                        + spec.slots.diplomatic
-                        + spec.slots.wildcard
-                })
-            };
             let returning = g.players[pid].past_governments.contains(&government);
             let current_capacity = g.players[pid]
                 .government

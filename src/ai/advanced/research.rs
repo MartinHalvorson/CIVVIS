@@ -755,7 +755,12 @@ impl AdvancedAi {
         let science_tier3 = (6..8).contains(&ours)
             && (objective == GrandStrategy::Science
                 || self.victory_target == Some(VictoryTarget::Science));
-        let window = if behind || science_tier3 {
+        let planning_tier3 = self.plays_planning_rules()
+            && (6..8).contains(&ours)
+            && (objective != GrandStrategy::Religion
+                || !g.victory_conditions.religious
+                || g.players[pid].religion.is_none());
+        let window = if behind || science_tier3 || planning_tier3 {
             GOVERNMENT_LADDER_BEHIND_WINDOW
         } else {
             GOVERNMENT_LADDER_WINDOW
@@ -772,6 +777,8 @@ impl AdvancedAi {
         }
         let ladder_objective = if science_tier3 {
             GrandStrategy::Science
+        } else if objective == GrandStrategy::Religion && planning_tier3 {
+            GrandStrategy::Recovery
         } else {
             objective
         };
@@ -1301,6 +1308,37 @@ impl AdvancedAi {
             // Ideology has no buildings or governments of its own, so without
             // gateway credit it loses fallback comparisons to cheaper filler.
             value += 110.0;
+        } else if self.plays_planning_rules()
+            && g.players[pid].civics.contains(&crate::name!("ideology"))
+        {
+            // Once Ideology is owned on a non-Science lane still sitting on a
+            // <8-slot government, cash in the lane's 8-slot Tier-3 government
+            // immediately instead of detouring into late filler civics.
+            let slots = g.gov_slots(pid);
+            let capacity = slots.military + slots.economic + slots.diplomatic + slots.wildcard;
+            if capacity < 8 {
+                let objective = self.decision_objective(strategy);
+                match (objective, civic) {
+                    (
+                        GrandStrategy::Culture | GrandStrategy::Diplomacy | GrandStrategy::Recovery,
+                        "suffrage",
+                    ) => value += 200.0,
+                    (GrandStrategy::Conquest, "totalitarianism") => value += 200.0,
+                    (GrandStrategy::Conquest, "class_struggle") => value += 160.0,
+                    (GrandStrategy::Expansion, "class_struggle") => value += 200.0,
+                    (GrandStrategy::Religion, "suffrage")
+                        if !g.victory_conditions.religious
+                            || g.players[pid].religion.is_none()
+                            || matches!(
+                                strategy,
+                                GrandStrategy::Recovery | GrandStrategy::Conquest
+                            ) =>
+                    {
+                        value += 200.0;
+                    }
+                    _ => {}
+                }
+            }
         }
         value += match civic {
             "foreign_trade" | "craftsmanship" => 25.0,

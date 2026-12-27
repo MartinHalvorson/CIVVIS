@@ -299,3 +299,136 @@ fn science_tier_three_ladder_keeps_climbing_to_class_struggle_past_halfway() {
         None
     );
 }
+
+#[test]
+fn faith_mobilization_theocracy_upgrades_to_unlocked_tier_three_government() {
+    let mut g = Game::new_full(2, 24, 16, 914_3581, 250, 0, false);
+    g.players[0].civics.extend([
+        crate::name!("reformed_church"),
+        crate::name!("totalitarianism"),
+    ]);
+    g.players[0].government = Some("theocracy".to_string());
+    g.players[0].faith = 1_500.0;
+    g.open_government(0);
+
+    AdvancedAi::targeting(super::super::VictoryTarget::Domination).strategic_government(
+        &mut g,
+        0,
+        GrandStrategy::Conquest,
+    );
+    assert_eq!(
+        g.players[0].government.as_deref(),
+        Some("fascism"),
+        "6-slot Theocracy faith mobilization must not block 8-slot Fascism"
+    );
+
+    // Without Tier-3 unlocked, Medieval faith mobilization still takes Theocracy.
+    let mut medieval = Game::new_full(2, 24, 16, 914_3582, 250, 0, false);
+    medieval.players[0].civics.extend([
+        crate::name!("reformed_church"),
+        crate::name!("divine_right"),
+    ]);
+    medieval.players[0].government = Some("monarchy".to_string());
+    medieval.players[0].faith = 1_500.0;
+    medieval.open_government(0);
+    AdvancedAi::targeting(super::super::VictoryTarget::Domination).strategic_government(
+        &mut medieval,
+        0,
+        GrandStrategy::Conquest,
+    );
+    assert_eq!(medieval.players[0].government.as_deref(), Some("theocracy"));
+}
+
+#[test]
+fn religious_target_in_recovery_upgrades_out_of_theocracy_while_peaceful_religion_keeps_it() {
+    let mut g = Game::new_full(2, 24, 16, 914_3583, 250, 0, false);
+    g.players[0].religion = Some("buddhism".to_string());
+    g.players[0].civics.extend([
+        crate::name!("reformed_church"),
+        crate::name!("class_struggle"),
+        crate::name!("suffrage"),
+    ]);
+    g.players[0].government = Some("theocracy".to_string());
+    g.players[0].faith = 1_200.0;
+    let ai = AdvancedAi::targeting(super::super::VictoryTarget::Religious);
+
+    // At peace with Religious Victory enabled and an active religion, stay in Theocracy.
+    let mut peaceful = g.clone();
+    peaceful.open_government(0);
+    ai.strategic_government(&mut peaceful, 0, GrandStrategy::Religion);
+    assert_eq!(peaceful.players[0].government.as_deref(), Some("theocracy"));
+
+    // Under Recovery (losing cities at war), upgrade immediately to 8-slot Democracy.
+    let mut recovery = g.clone();
+    recovery.open_government(0);
+    ai.strategic_government(&mut recovery, 0, GrandStrategy::Recovery);
+    assert_eq!(
+        recovery.players[0].government.as_deref(),
+        Some("democracy"),
+        "a Religious seat in Recovery must not remain trapped in 6-slot Theocracy"
+    );
+
+    // When Religious Victory is disabled, upgrade out of Theocracy even at peace.
+    let mut no_rel = g;
+    no_rel.victory_conditions.religious = false;
+    no_rel.open_government(0);
+    ai.strategic_government(&mut no_rel, 0, GrandStrategy::Religion);
+    assert_eq!(no_rel.players[0].government.as_deref(), Some("democracy"));
+}
+
+#[test]
+fn all_non_religion_lanes_keep_climbing_to_tier_three_past_halfway() {
+    let mut g = Game::new_full(2, 32, 24, 914_3584, 250, 0, false);
+    g.current = 0;
+    g.turn = 140; // past GOVERNMENT_LADDER_WINDOW (125), inside 0.75 * 250 = 187.5
+    g.game_speed = GameSpeed::Online;
+    let pos = g.units[&g.player_unit_ids(0)[0]].pos;
+    let cid = g.found_city_for(0, pos, None);
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    g.players[0]
+        .civics
+        .insert(crate::name!("political_philosophy"));
+    g.players[0].government = Some("monarchy".to_string());
+    g.players[1].government = Some("monarchy".to_string());
+    Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+        cid,
+        Yields {
+            culture: 80.0,
+            ..Yields::default()
+        },
+    );
+    grant_ancestors(&mut g, "ideology");
+    g.players[0].civics.insert(crate::name!("ideology"));
+
+    let mut diplo = AdvancedAi::targeting(super::super::VictoryTarget::Diplomacy);
+    diplo.enable_government_ladder_3();
+    assert_eq!(
+        diplo.government_ladder_goal(&g, 0, GrandStrategy::Diplomacy),
+        Some("suffrage")
+    );
+
+    let mut culture = AdvancedAi::targeting(super::super::VictoryTarget::Culture);
+    culture.enable_government_ladder_3();
+    assert_eq!(
+        culture.government_ladder_goal(&g, 0, GrandStrategy::Culture),
+        Some("suffrage")
+    );
+
+    let mut dom = AdvancedAi::targeting(super::super::VictoryTarget::Domination);
+    dom.enable_government_ladder_3();
+    assert!(matches!(
+        dom.government_ladder_goal(&g, 0, GrandStrategy::Conquest),
+        Some("totalitarianism" | "class_struggle")
+    ));
+
+    // Once Ideology is owned on 6-slot Monarchy, civic_value prioritizes Suffrage
+    // ahead of late filler like Professional Sports.
+    let suffrage_v = diplo.civic_value(&g, 0, "suffrage", GrandStrategy::Diplomacy);
+    let sports_v = diplo.civic_value(&g, 0, "professional_sports", GrandStrategy::Diplomacy);
+    assert!(
+        suffrage_v > sports_v,
+        "suffrage ({suffrage_v:.2}) should outrank professional_sports ({sports_v:.2}) on 6-slot Monarchy"
+    );
+}
