@@ -1163,6 +1163,8 @@ impl AdvancedAi {
         /// `advanced/settler_founds_close_to_home.rs`.
         settler_turns_home_at_once => enable_settler_turns_home_at_once, disable_settler_turns_home_at_once;
         // ---- append: t-z --------------------------------------------
+        /// Opt-in gene `water-mills-and-shipyards-compound-city-output`: Claim high-ROI peacetime Shipyards, Lighthouses, and Water Mills across every victory lane to compound Production, Housing, and Trade Routes. See `advanced/water_mills_and_shipyards_compound_city_output.rs`.
+        water_mills_and_shipyards_compound_city_output => enable_water_mills_and_shipyards_compound_city_output, disable_water_mills_and_shipyards_compound_city_output;
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.
         trader_braves_the_far_raid => enable_trader_braves_the_far_raid, disable_trader_braves_the_far_raid;
