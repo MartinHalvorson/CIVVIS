@@ -5477,6 +5477,13 @@ pub const GENES: &[Gene] = &[
     // against 277. Not on a live Civilization VI board. Opt-in; see
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "settler-turns-home-at-once", field: "settler_turns_home_at_once", kind: Kind::OptIn, enable: AdvancedAi::enable_settler_turns_home_at_once, disable: AdvancedAi::disable_settler_turns_home_at_once },
+    // `science-buildings-claim-every-ready-campus`: lets
+    // `campus-building-claims-the-queue` claim every eligible Campus city each
+    // turn (instead of 1/turn) and defer uninvested filler across all victory
+    // lanes while keeping Settlers, Builders, Granaries, Walls, Traders,
+    // Military, Trade/IZ/Wonder/Project holds intact. Opt-in; see
+    // `advanced/campus_building_claims_the_queue.rs`.
+    Gene { tag: "science-buildings-claim-every-ready-campus", field: "science_buildings_claim_every_ready_campus", kind: Kind::OptIn, enable: AdvancedAi::enable_science_buildings_claim_every_ready_campus, disable: AdvancedAi::disable_science_buildings_claim_every_ready_campus },
     // ---- append: t-z ------------------------------------------------
     // `trader-braves-the-far-raid`: live T11 Deity 2026-12-05/06 held a route
     // slot empty with no Trader a median 26 turns before the first route; on

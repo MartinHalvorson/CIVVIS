@@ -521,3 +521,45 @@ fn campus_building_claim_spares_held_diplo_wonder_and_keeps_frozen_parity() {
         "frozen rival chair preserves pre-fix University selection"
     );
 }
+
+#[test]
+fn science_buildings_claim_every_ready_campus_is_opt_in_off_in_both_controllers() {
+    crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
+        "science-buildings-claim-every-ready-campus",
+        |ai| ai.science_buildings_claim_every_ready_campus,
+    );
+}
+
+#[test]
+fn science_buildings_claim_every_ready_campus_claims_multiple_cities_in_one_turn() {
+    let (mut game, ranked) = with_education("CAMPUSALL", 94_219, 1);
+    all_queue(&mut game, &ranked, &unit("knight"));
+
+    let mut ai_off = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+    ai_off.enable_campus_building_claims_the_queue();
+    let plan = ai_off.assess(&game, 0);
+    let mut g_off = game.clone();
+    ai_off.claim_campus_building(&mut g_off, 0, &plan);
+    let claimed_off = ranked
+        .iter()
+        .filter(|&&cid| head(&g_off, cid) == Some(building("university")))
+        .count();
+    assert_eq!(
+        claimed_off, 1,
+        "off: claims at most one Campus building per turn"
+    );
+
+    let mut ai_on = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+    ai_on.enable_campus_building_claims_the_queue();
+    ai_on.enable_science_buildings_claim_every_ready_campus();
+    let mut g_on = game;
+    ai_on.claim_campus_building(&mut g_on, 0, &plan);
+    let claimed_on = ranked
+        .iter()
+        .filter(|&&cid| head(&g_on, cid) == Some(building("university")))
+        .count();
+    assert!(
+        claimed_on >= 2,
+        "on: claims every ready Campus city in the same turn (claimed {claimed_on})"
+    );
+}
