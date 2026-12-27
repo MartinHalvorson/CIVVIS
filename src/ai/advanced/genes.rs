@@ -5478,6 +5478,15 @@ pub const GENES: &[Gene] = &[
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "settler-turns-home-at-once", field: "settler_turns_home_at_once", kind: Kind::OptIn, enable: AdvancedAi::enable_settler_turns_home_at_once, disable: AdvancedAi::disable_settler_turns_home_at_once },
     // ---- append: t-z ------------------------------------------------
+    // `wonders-price-empire-multipliers-and-policy-slots`: price regional Amenity wonders (Colosseum, Maracana, Temple of Artemis) and terrain/policy-slot wonders (Etemenanki, Ruhr mines, Petra, Chichen Itza, St. Basil's, Huey, Amundsen snow doubling, Great Zimbabwe, Alhambra).
+    // See `advanced/wonders_price_empire_multipliers_and_policy_slots.rs`.
+    Gene {
+        tag: "wonders-price-empire-multipliers-and-policy-slots",
+        field: "wonders_price_empire_multipliers_and_policy_slots",
+        kind: Kind::OptIn,
+        enable: AdvancedAi::enable_wonders_price_empire_multipliers_and_policy_slots,
+        disable: AdvancedAi::disable_wonders_price_empire_multipliers_and_policy_slots,
+    },
     // `trader-braves-the-far-raid`: live T11 Deity 2026-12-05/06 held a route
     // slot empty with no Trader a median 26 turns before the first route; on
     // 11 of 19 replayed boards the home ring's barbarian alarm (a Scout, a

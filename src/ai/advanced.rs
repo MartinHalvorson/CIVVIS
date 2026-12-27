@@ -8974,6 +8974,9 @@ pub struct AdvancedAi {
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     settler_turns_home_at_once: bool,
     // ---- append: t-z ------------------------------------------------
+    /// Opt-in gene `wonders-price-empire-multipliers-and-policy-slots`: price regional Amenity wonders (Colosseum, Maracana, Temple of Artemis) and terrain/policy-slot wonders (Etemenanki, Ruhr mines, Petra, Chichen Itza, St. Basil's, Huey, Amundsen snow doubling, Great Zimbabwe, Alhambra).
+    /// See `advanced/wonders_price_empire_multipliers_and_policy_slots.rs`.
+    wonders_price_empire_multipliers_and_policy_slots: bool,
     /// A Builder prices a unique improvement at what its plot will pay
     /// (`Game::unique_improvement_clauses`). On in every current controller and
     /// off in the frozen anchor, like `BasicAi::adjacent_camp_clear`.
@@ -10456,6 +10459,8 @@ mod growth_to_settle;
 /// `advanced/gold_and_cards.rs`.
 mod gold_and_cards;
 
+/// Opt-in gene `wonders-price-empire-multipliers-and-policy-slots`; see `advanced/wonders_price_empire_multipliers_and_policy_slots.rs`.
+mod wonders_price_empire_multipliers_and_policy_slots;
 /// `culture-floor`: the Amphitheatre out from under the Great Work veto and
 /// the Theatre Square priced while culture trails the field. An opt-in gene;
 /// see `advanced/yield_floors.rs`.
@@ -11896,6 +11901,7 @@ impl AdvancedAi {
             science_gold_buys_the_library: false,
             stalled_expansion_hands_over_the_lane: false,
             // ---- append: t-z ----------------------------------------
+            wonders_price_empire_multipliers_and_policy_slots: false,
             trader_braves_the_far_raid: false,
             wounded_ship_sails_on: false,
             unfriendly_soldiers_make_a_neighbour: false,

@@ -321,7 +321,9 @@ impl AdvancedAi {
             &mut direct,
         );
 
-        self.yield_value(equivalent, lane) * 45.0 + direct
+        self.yield_value(equivalent, lane) * 45.0
+            + direct
+            + self.regional_and_terrain_wonder_bonus(g, pid, cid, spec, lane)
     }
 
     /// Whether an opening Great-Person project is one of the few forcing
