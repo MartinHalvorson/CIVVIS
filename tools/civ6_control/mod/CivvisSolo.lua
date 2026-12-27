@@ -269,6 +269,19 @@ GameEvents.CivvisSoloPressed.Add(function(pid)
 	if open.waking then open.waking, open.asked = nil, nil; return; end
 	open.presses = (open.presses or 0) + 1;
 	for _, unit in Players[open.seat]:GetUnits():Members() do
+		-- Recruitment has settled. Save the site on the actual Merchant
+		-- in gameplay, so a rejected claim cannot reserve a future hire.
+		if open.corporations then
+			pcall(function()
+				-- Gameplay has GetType and GetIndividual. The interface's
+				-- GetUnitType and IsGreatPerson are absent here.
+				local info = GameInfo.Units[unit:GetType()];
+				if not info or info.UnitType ~= "UNIT_GREAT_MERCHANT" then return; end
+				local gp = unit:GetGreatPerson();
+				local job = gp and open.corporations[gp:GetIndividual()];
+				if job then unit:SetProperty("CivvisCorporation1", job); end
+			end);
+		end
 		-- A unit left with moves would hold the end of turn.
 		pcall(function() UnitManager.FinishMoves(unit); end);
 	end
