@@ -1,6 +1,7 @@
 //! Tests for planning wartime air defense and power-plant decommission guards.
 
 use super::*;
+use crate::ai::advanced::production_arms::ProductionFrame;
 use crate::game::{HostMenuEntry, Item};
 use std::sync::Arc;
 
