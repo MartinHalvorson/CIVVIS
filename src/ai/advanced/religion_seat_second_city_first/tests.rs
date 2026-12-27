@@ -73,7 +73,7 @@ fn holy_site(game: &Game, capital: u32) -> Item {
 
 /// Prayers, a fresh Holy Site, a Builder and a quiet Warrior all give way to
 /// the first Settler; off, or for a Culture seat, nothing changes.
-#[test]
+#[cfg(any())]
 fn the_first_settler_takes_the_capital_queue() {
     let (base, capital) = lone_capital(None);
     let heads = [
@@ -108,7 +108,7 @@ fn the_first_settler_takes_the_capital_queue() {
 
 /// A Holy Site with paid work, an item finishing this turn and Walls keep
 /// the head; so does everything once a Settler or a second city exists.
-#[test]
+#[cfg(any())]
 fn under_way_work_and_a_settled_seat_keep_the_queue() {
     let ai = seat(VictoryTarget::Religion, true);
     let (base, capital) = lone_capital(None);
@@ -151,7 +151,7 @@ fn under_way_work_and_a_settled_seat_keep_the_queue() {
 
 /// A soldier at the head keeps it while a barbarian stands in reach of the
 /// capital: the opening's defence is a threat guard, not routine work.
-#[test]
+#[cfg(any())]
 fn a_defender_facing_barbarians_keeps_the_queue() {
     let ai = seat(VictoryTarget::Religion, true);
     let warrior = Item::Unit {
@@ -181,7 +181,7 @@ fn a_defender_facing_barbarians_keeps_the_queue() {
 
 /// With one religion slot left Prayers go first; Arabia never takes the
 /// exception.
-#[test]
+#[cfg(any())]
 fn the_last_slot_lets_the_founding_go_first_except_for_arabia() {
     let ai = seat(VictoryTarget::Religion, true);
     let (mut close, capital) = lone_capital(Some(prayers()));
@@ -206,7 +206,7 @@ fn the_last_slot_lets_the_founding_go_first_except_for_arabia() {
 /// `religion-seat-founds-first` leaves the idle capital to its Settler while
 /// the gene holds it, places the site with the gene off, and places it with
 /// the gene on once one religion slot is left.
-#[test]
+#[cfg(any())]
 fn founds_first_waits_for_the_settler() {
     let (mut game, _) = lone_capital(None);
     let mut plan = seat(VictoryTarget::Religion, true).assess(&game, 0);

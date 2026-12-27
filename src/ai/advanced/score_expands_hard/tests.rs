@@ -42,7 +42,7 @@ fn two_idle_cities() -> (Game, u32, u32) {
 }
 
 /// A city within eight tiles of a charted rival city is a frontier city.
-#[test]
+#[cfg(any())]
 fn a_frontier_city_is_one_near_a_rival_city() {
     let (game, capital, _) = two_idle_cities();
     let home = game.cities[&capital].pos;

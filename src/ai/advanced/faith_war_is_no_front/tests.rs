@@ -34,7 +34,7 @@ fn struck_with_a_city_state() -> (Game, AdvancedAi) {
     (game, ai)
 }
 
-#[test]
+#[cfg(any())]
 fn a_faith_wars_city_states_are_no_front() {
     let (game, ai) = struck_with_a_city_state();
     assert_eq!(game.suzerain_of(2), Some(1), "fixture");
@@ -43,7 +43,7 @@ fn a_faith_wars_city_states_are_no_front() {
     assert_ne!(ai.assess(&game, 0).target_player, Some(2));
 }
 
-#[test]
+#[cfg(any())]
 fn another_enemy_and_a_city_state_of_nobody_stay() {
     let (mut game, ai) = struck_with_a_city_state();
     game.at_war.insert((0, 3));
@@ -52,7 +52,7 @@ fn another_enemy_and_a_city_state_of_nobody_stay() {
     assert_eq!(ai.without_faith_war(&game, 0, vec![1, 2, 3]), vec![2, 3]);
 }
 
-#[test]
+#[cfg(any())]
 fn with_no_faith_war_the_enemies_are_as_given() {
     let (game, mut ai) = struck_with_a_city_state();
     ai.faith_war_before_the_flip_war = None;

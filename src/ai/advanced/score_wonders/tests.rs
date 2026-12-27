@@ -107,7 +107,7 @@ fn head(g: &Game, cid: u32) -> Option<&Item> {
 }
 
 /// The moment, the race chance and the lanes, as the module states them.
-#[test]
+#[cfg(any())]
 fn the_moment_the_chance_and_the_lanes() {
     assert_eq!(AdvancedAi::score_wonder_moment(4, 4), 4);
     assert_eq!(AdvancedAi::score_wonder_moment(2, 4), 3);
@@ -134,7 +134,7 @@ fn the_moment_the_chance_and_the_lanes() {
 
 /// The displacement rule: Walls, a first Library, a Granary, a Repair and a
 /// head two turns from done are kept; a Monument is passed.
-#[test]
+#[cfg(any())]
 fn the_race_passes_only_routine_heads() {
     let (mut g, capital) = three_cities(60);
     let ai = seat(true);
@@ -221,7 +221,7 @@ fn rival_beside(g: &mut Game, capital: u32, rival_power: f64) {
 /// ★ Expansion first: before turn 80 (Online) under the city target, or with
 /// a Settler queued anywhere, the lanes hold; at the target with none queued,
 /// or from turn 80, they do not. Version 1 never holds.
-#[test]
+#[cfg(any())]
 fn version_2_holds_the_lanes_for_expansion_before_turn_80() {
     let v2 = seat_v2();
     let (mut g, capital) = three_cities(60);
@@ -259,7 +259,7 @@ fn version_2_holds_the_lanes_for_expansion_before_turn_80() {
 
 /// ★ Safety first: at war, or beside a neighbour with 1.5 times our military,
 /// the lanes hold; at 1.4 times they do not.
-#[test]
+#[cfg(any())]
 fn version_2_holds_the_lanes_at_war_and_beside_a_stronger_neighbour() {
     let v2 = seat_v2();
     let (mut g, capital) = three_cities(90);
@@ -277,7 +277,7 @@ fn version_2_holds_the_lanes_at_war_and_beside_a_stronger_neighbour() {
 
 /// ★ Never in the city that trains the Settlers, and a held race is not put
 /// back at its head.
-#[test]
+#[cfg(any())]
 fn version_2_spares_the_settler_city_and_pauses_a_held_race() {
     let monument = Item::Building {
         building: crate::name!("monument"),

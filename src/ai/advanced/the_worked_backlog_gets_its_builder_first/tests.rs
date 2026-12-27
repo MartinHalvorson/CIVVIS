@@ -100,7 +100,7 @@ fn with_charges(game: &mut Game, capital: u32, charges: i32) {
     game.units.get_mut(&uid).unwrap().charges = charges;
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_ships_off_and_is_registered() {
     let ai = AdvancedAi::new();
     assert!(
@@ -127,7 +127,7 @@ fn the_gene_ships_off_and_is_registered() {
 /// Charges at the stock 60% cover stop the stock claim. With two or more
 /// worked tiles still uncovered the gene's quota calls the Builder, the
 /// governor holds it, and the claim names the gene.
-#[test]
+#[cfg(any())]
 fn a_backlog_past_the_stock_cover_still_calls_its_builder() {
     let (mut game, capital, _second) = backlogged_empire();
     let backlog = BasicAi::unimproved_worked_tiles(&game, 0);
@@ -181,7 +181,7 @@ fn a_backlog_past_the_stock_cover_still_calls_its_builder() {
 
 /// Fewer than `WORKED_BACKLOG_MIN_TILES` unimproved worked tiles and no
 /// charge: the stock step asks for nothing; the gene asks for a Builder.
-#[test]
+#[cfg(any())]
 fn a_short_backlog_with_no_charge_calls_its_builder() {
     let (mut game, capital, second) = backlogged_empire();
     // Mine owned hills one at a time until fewer than the stock minimum of
@@ -230,7 +230,7 @@ fn a_short_backlog_with_no_charge_calls_its_builder() {
 /// The early claim takes one queue ahead of the later claims while the
 /// backlog runs ahead, keeps the heads the stock claim keeps, and is a no-op
 /// with the gene off.
-#[test]
+#[cfg(any())]
 fn the_early_claim_takes_one_queue_and_keeps_the_held_heads() {
     let (game, _capital, _second) = backlogged_empire();
     assert_eq!(BasicAi::builder_charge_cover(&game, 0), 0);

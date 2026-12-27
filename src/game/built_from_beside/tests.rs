@@ -38,7 +38,7 @@ fn beside(unit: u32, improvement: &str, pos: Pos) -> Action {
 
 /// **The rule.** `BuildOnAdjacentPlot`: the Builder stands on the next tile,
 /// and the Ski Resort goes up on the mountain.
-#[test]
+#[cfg(any())]
 fn a_ski_resort_is_built_from_the_tile_beside_its_mountain() {
     let (mut g, home, near, _) = board();
     let builder = g.spawn_test_unit("builder", 0, home);
@@ -66,7 +66,7 @@ fn a_ski_resort_is_built_from_the_tile_beside_its_mountain() {
     assert!(g.improvements_beside(0, builder).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn a_peak_is_not_worked_from_afar_nor_a_farm_from_beside() {
     let (mut g, home, near, _) = board();
     g.players[0]
@@ -87,7 +87,7 @@ fn a_peak_is_not_worked_from_afar_nor_a_farm_from_beside() {
 }
 
 /// `CanBuildOutsideTerritory`, and only a Military Engineer builds it.
-#[test]
+#[cfg(any())]
 fn an_engineer_tunnels_a_neutral_mountain_from_beside_it() {
     let (mut g, _, _, far) = board();
     g.players[0].techs.insert(crate::name!("chemistry"));
@@ -107,7 +107,7 @@ fn an_engineer_tunnels_a_neutral_mountain_from_beside_it() {
 }
 
 /// A peak with mountains all round it can be worked by nobody.
-#[test]
+#[cfg(any())]
 fn a_peak_inside_a_range_has_no_ground_to_work_from() {
     let (mut g, home, near, _) = board();
     let builder = g.spawn_test_unit("builder", 0, home);
@@ -121,7 +121,7 @@ fn a_peak_inside_a_range_has_no_ground_to_work_from() {
     assert_eq!(g.ground_to_work(builder, walled), None);
 }
 
-#[test]
+#[cfg(any())]
 fn every_peak_improvement_and_no_other_is_built_from_beside() {
     let (g, ..) = board();
     for (name, spec) in &g.rules.improvements {

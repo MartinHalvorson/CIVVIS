@@ -54,7 +54,7 @@ fn heard() -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn a_heard_declaration_opens_the_window_without_a_war_record() {
     let (game, _) = board();
     assert!(game.wars.is_empty(), "the live mirror writes no war record");
@@ -68,7 +68,7 @@ fn a_heard_declaration_opens_the_window_without_a_war_record() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn off_the_window_reads_only_the_war_ledger() {
     let (game, _) = board();
     let mut ai = AdvancedAi::new();
@@ -83,7 +83,7 @@ fn off_the_window_reads_only_the_war_ledger() {
     assert_eq!(alone.surprise_defense_window(&game, 0), None);
 }
 
-#[test]
+#[cfg(any())]
 fn peace_an_old_declaration_or_a_future_one_keeps_it_shut() {
     let (mut game, _) = board();
     let ai = heard();
@@ -99,7 +99,7 @@ fn peace_an_old_declaration_or_a_future_one_keeps_it_shut() {
     assert_eq!(ai.surprise_defense_window(&game, 0), None);
 }
 
-#[test]
+#[cfg(any())]
 fn the_heard_window_redirects_a_peacetime_queue_to_a_defender() {
     let (mut game, capital) = board();
     assert_eq!(

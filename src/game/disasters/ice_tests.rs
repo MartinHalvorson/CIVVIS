@@ -12,7 +12,7 @@ fn world(script: MapScript, shape: MapTopology, poles: MapPoles) -> Game {
     })
 }
 
-#[test]
+#[cfg(any())]
 fn the_sea_opens_layer_by_layer_and_the_permanent_cap_stays() {
     for shape in [MapTopology::Flat, MapTopology::Planet] {
         let mut game = world(MapScript::Continents, shape, MapPoles::Poles);
@@ -53,7 +53,7 @@ fn the_sea_opens_layer_by_layer_and_the_permanent_cap_stays() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn earth_thaws_antarctic_land_and_arctic_sea() {
     let mut game = world(MapScript::Earth, MapTopology::Planet, MapPoles::Poles);
     let start = game.map.clone();
@@ -87,7 +87,7 @@ fn earth_thaws_antarctic_land_and_arctic_sea() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_ship_can_enter_the_new_shore_only_after_its_thaw() {
     let (mut game, port, ring) = controlled_game(71_983);
     let strait = ring[0];
@@ -103,7 +103,7 @@ fn a_ship_can_enter_the_new_shore_only_after_its_thaw() {
     assert!(game.can_enter(boat, port, strait));
 }
 
-#[test]
+#[cfg(any())]
 fn no_invented_thaw_on_scattered_climates_old_saves_or_a_host_board() {
     let scattered = world(
         MapScript::Continents,

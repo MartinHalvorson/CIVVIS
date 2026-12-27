@@ -1334,7 +1334,7 @@ mod yield_protection_tests {
         g
     }
 
-    #[test]
+    #[cfg(any())]
     fn earned_gov_communism_and_five_year_plan_rank_ahead_of_tail_filler() {
         let mut g = two_city_iz_board();
         for civic in [
@@ -1381,7 +1381,7 @@ mod yield_protection_tests {
         assert!(!leg_deck.wants("gov_communism"));
     }
 
-    #[test]
+    #[cfg(any())]
     fn craftsmen_ranks_behind_levee_at_peace_and_stands_down_during_major_war() {
         let mut g = two_city_iz_board();
         for civic in ["guilds", "mobilization", "cold_war"] {

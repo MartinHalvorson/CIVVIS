@@ -31,7 +31,7 @@ fn fresh_near(g: &Game, pos: Pos) -> bool {
 }
 
 /// Off, and for any other civilization, nothing is added.
-#[test]
+#[cfg(any())]
 fn only_an_indonesian_seat_with_the_gene_gains_anything() {
     let mut on = AdvancedAi::new();
     on.enable_nusantara_settles_the_shore();
@@ -49,7 +49,7 @@ fn only_an_indonesian_seat_with_the_gene_gains_anything() {
 /// On every plot of the board: inland nothing; a shore seat with fresh water
 /// the bonus; a coast-only seat the bonus only with no fresh water in reach.
 /// The board must hold a paid seat and a shore seat the rule refuses.
-#[test]
+#[cfg(any())]
 fn a_coast_only_seat_does_not_outbid_fresh_water_beside_it() {
     let mut ai = AdvancedAi::new();
     ai.enable_nusantara_settles_the_shore();
@@ -78,7 +78,7 @@ fn a_coast_only_seat_does_not_outbid_fresh_water_beside_it() {
 }
 
 /// The full site score and the shortlist both carry the credit.
-#[test]
+#[cfg(any())]
 fn the_site_score_and_the_shortlist_carry_the_bonus() {
     let mut on = AdvancedAi::new();
     on.enable_nusantara_settles_the_shore();

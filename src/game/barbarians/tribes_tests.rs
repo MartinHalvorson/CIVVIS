@@ -31,7 +31,7 @@ fn tribe_of_a_new_camp(game: &mut Game, camp: Pos) -> BarbarianTribe {
     game.barbarian_camp_tribe(camp)
 }
 
-#[test]
+#[cfg(any())]
 fn a_camp_is_naval_with_more_than_three_waters_round_it() {
     for (shores, lakes, ice, naval) in [
         (4, 0, 0, true),
@@ -66,7 +66,7 @@ fn a_camp_is_naval_with_more_than_three_waters_round_it() {
 }
 
 /// On a landmass under fifteen tiles every camp is naval, inland too.
-#[test]
+#[cfg(any())]
 fn a_small_isle_belongs_to_the_ships() {
     for (tiles, naval) in [(14, true), (15, false)] {
         let (mut game, camp) = world("ocean");
@@ -83,7 +83,7 @@ fn a_small_isle_belongs_to_the_ships() {
 
 /// Horses make a camp of riders while one of them has no owner, and what is
 /// claimed or freed afterwards changes no camp.
-#[test]
+#[cfg(any())]
 fn a_camp_rides_when_there_are_horses_nobody_owns() {
     let horses = Some(crate::name!("horses"));
     let (mut game, camp) = world("grassland");

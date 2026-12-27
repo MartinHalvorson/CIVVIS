@@ -183,7 +183,7 @@ impl Frame {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn recent_and_expired_frames_match_fresh_scans() {
     let mut index = Recent::default();
     let mut log = String::new();

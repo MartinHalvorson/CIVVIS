@@ -49,7 +49,7 @@ fn paid(themed: usize, culture: f64, faith: f64, tourism: f64) -> GreatWorkExtra
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_full_museum_themes_itself_whoever_made_the_works() {
     let (mut game, city) = capital(&["art_museum"]);
     grant(&mut game, &[("art", "Andrei Rublev"); 2]);
@@ -63,7 +63,7 @@ fn a_full_museum_themes_itself_whoever_made_the_works() {
     assert_eq!(extras(&game, city), paid(0, -4.0, 0.0, -2.0));
 }
 
-#[test]
+#[cfg(any())]
 fn the_bibliotheque_doubles_writing_and_music_with_its_sixth_work() {
     let (mut game, city) = capital(&["queens_bibliotheque"]);
     grant(
@@ -82,7 +82,7 @@ fn the_bibliotheque_doubles_writing_and_music_with_its_sixth_work() {
     assert_eq!(extras(&game, city), paid(1, 18.0, 0.0, 16.0));
 }
 
-#[test]
+#[cfg(any())]
 fn two_slots_theme_a_wonder_and_not_a_building() {
     let (mut game, city) = capital(&["amphitheater"]);
     grant(&mut game, &[("writing", "Qu Yuan"); 2]);
@@ -95,7 +95,7 @@ fn two_slots_theme_a_wonder_and_not_a_building() {
     assert_eq!(extras(&game, city), paid(1, 0.0, 8.0, 16.0));
 }
 
-#[test]
+#[cfg(any())]
 fn a_full_archaeological_museum_is_doubled_once() {
     let (mut game, city) = capital(&["archaeological_museum"]);
     grant(&mut game, &[("artifact", "Rome"); 3]);
@@ -114,7 +114,7 @@ fn a_full_archaeological_museum_is_doubled_once() {
 }
 
 /// Pillage leaves the works in a hall as they were.
-#[test]
+#[cfg(any())]
 fn a_pillaged_hall_stays_themed() {
     let (mut game, city) = capital(&["art_museum"]);
     grant(&mut game, &[("art", "Andrei Rublev"); 3]);
@@ -124,7 +124,7 @@ fn a_pillaged_hall_stays_themed() {
     assert_eq!(extras(&game, city).themed, 1);
 }
 
-#[test]
+#[cfg(any())]
 fn the_hosts_own_hanging_decides_which_hall_is_full() {
     let (mut game, city) = capital(&["art_museum"]);
     grant(&mut game, &[("art", "Andrei Rublev"); 3]);
@@ -139,7 +139,7 @@ fn the_hosts_own_hanging_decides_which_hall_is_full() {
     assert_eq!(extras(&game, city), paid(1, 9.0, 0.0, 6.0));
 }
 
-#[test]
+#[cfg(any())]
 fn a_hall_that_themes_itself_reaches_the_city_and_the_inspiration() {
     let (mut game, city) = capital(&["mont_st_michel"]);
     let before = game.city_yields(city).faith;

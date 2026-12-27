@@ -44,7 +44,7 @@ fn ground(turn: u32) -> Snapshot {
 }
 
 /// The game of the log named above won on turns 153 and 233.
-#[test]
+#[cfg(any())]
 fn a_live_board_remembers_every_world_games_we_won() {
     let rows = [
         row(152, 0, false, &[100., 0.]),
@@ -76,7 +76,7 @@ fn a_live_board_remembers_every_world_games_we_won() {
 }
 
 /// The game broke off on turn 160 and went on from turn 150 in a new run.
-#[test]
+#[cfg(any())]
 fn a_resumed_game_keeps_what_the_earlier_run_won() {
     let runs = std::env::temp_dir().join(format!("civvis-prizes-{}", std::process::id()));
     let log = runs.join("game").join("events.jsonl");

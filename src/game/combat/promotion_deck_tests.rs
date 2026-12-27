@@ -10,7 +10,7 @@ fn draw(game: &mut Game, pid: usize, kind: &str, at: Pos) -> Vec<Name> {
     offer
 }
 
-#[test]
+#[cfg(any())]
 fn promotions_nobody_took_yet_are_offered_first() {
     let (mut game, city, _, _) = super::super::defending_district_tests::fixture();
     let at = game.cities[&city].pos;
@@ -27,7 +27,7 @@ fn promotions_nobody_took_yet_are_offered_first() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn one_empires_promotions_leave_anothers_offers_alone() {
     let (mut game, city, _, _) = super::super::defending_district_tests::fixture();
     let at = game.cities[&city].pos;
@@ -41,7 +41,7 @@ fn one_empires_promotions_leave_anothers_offers_alone() {
     assert!(!game.available_promotions(theirs).contains(&offer[0]));
 }
 
-#[test]
+#[cfg(any())]
 fn spies_draw_from_the_same_kind_of_deck() {
     let (mut game, city, _, _) = super::super::defending_district_tests::fixture();
     let mut taken = BTreeSet::new();

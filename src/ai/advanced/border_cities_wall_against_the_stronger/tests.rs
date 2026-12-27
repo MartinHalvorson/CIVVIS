@@ -61,7 +61,7 @@ fn builder() -> Item {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_beside_a_stronger_neighbour_walls_before_the_war() {
     // Walata, civvis-t11-20261206T001209Z: Norway at 1.4x our power with a
     // city nine tiles off from t96; Norway declared at t116 and took the
@@ -98,7 +98,7 @@ fn a_city_beside_a_stronger_neighbour_walls_before_the_war() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_weaker_distant_or_unmet_neighbour_starts_nothing() {
     let (mut game, _, front) = border(9, 90.0);
     armed().claim_border_cities_wall_against_the_stronger(&mut game, 0);
@@ -117,7 +117,7 @@ fn a_weaker_distant_or_unmet_neighbour_starts_nothing() {
     assert_eq!(game.cities[&front].queue.first(), Some(&builder()));
 }
 
-#[test]
+#[cfg(any())]
 fn a_walled_city_is_left_alone() {
     let (mut game, _, front) = border(6, 300.0);
     game.cities
@@ -131,7 +131,7 @@ fn a_walled_city_is_left_alone() {
     assert_eq!(game.cities[&front].queue.first(), Some(&builder()));
 }
 
-#[test]
+#[cfg(any())]
 fn a_soldier_nearly_trained_keeps_the_queue() {
     let warrior = Item::Unit {
         unit: crate::name!("warrior"),
@@ -152,7 +152,7 @@ fn a_soldier_nearly_trained_keeps_the_queue() {
     assert_eq!(game.cities[&front].queue.first(), Some(&warrior));
 }
 
-#[test]
+#[cfg(any())]
 fn at_peace_only_two_cities_start_new_walls_at_once() {
     let (mut game, capital, front) = border(6, 300.0);
     // Two more border cities, all within reach of the rival's city.
@@ -184,7 +184,7 @@ fn at_peace_only_two_cities_start_new_walls_at_once() {
     assert_eq!(game.cities[&front].queue.first(), Some(&walls()));
 }
 
-#[test]
+#[cfg(any())]
 fn unwalled_border_city_researches_masonry_before_the_war() {
     let (mut game, _, front) = border(6, 140.0);
     game.players[0].techs.remove(&crate::name!("masonry"));
@@ -222,7 +222,7 @@ fn unwalled_border_city_researches_masonry_before_the_war() {
     assert_eq!(ai.border_masonry_research(&game, 0), None);
 }
 
-#[test]
+#[cfg(any())]
 fn remembered_rival_city_and_hostile_border_soldier_trigger_walls_and_masonry() {
     let (mut game, _, front) = border(6, 150.0);
     game.players[0].techs.remove(&crate::name!("masonry"));

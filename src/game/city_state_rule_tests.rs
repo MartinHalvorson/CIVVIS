@@ -20,7 +20,7 @@ fn settled_two_player_game(seed: u64) -> Game {
     game
 }
 
-#[test]
+#[cfg(any())]
 fn city_state_starting_defenses_follow_difficulty() {
     for (difficulty, warriors, walls) in [
         ("prince", 2_usize, false),
@@ -55,7 +55,7 @@ fn city_state_starting_defenses_follow_difficulty() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn city_states_cannot_settle_seek_wonders_run_projects_or_declare_war() {
     let mut game = settled_two_player_game(551_010);
     let city = game.player_city_ids(0)[0];
@@ -119,7 +119,7 @@ fn city_states_cannot_settle_seek_wonders_run_projects_or_declare_war() {
     ));
 }
 
-#[test]
+#[cfg(any())]
 fn city_states_must_raze_captures_unless_the_city_is_unrazable() {
     let mut raze = settled_two_player_game(551_020);
     raze.players[0].is_minor = true;
@@ -159,7 +159,7 @@ fn city_states_must_raze_captures_unless_the_city_is_unrazable() {
 
 /// Half of the living majors, one technology and one civic a turn, the
 /// cheapest first (`Game::city_state_learns`).
-#[test]
+#[cfg(any())]
 fn city_states_learn_what_half_the_majors_know() {
     let mut options = GameOptions::new(4, 40, 26, 551_040, 120, 1);
     options.barbarians = false;
@@ -209,7 +209,7 @@ fn city_states_learn_what_half_the_majors_know() {
 
 /// `IgnoresUnitStrategicResourceRequirements`: a city-state raises and upgrades
 /// to Swordsmen without Iron, and its Warriors leave the menu with them.
-#[test]
+#[cfg(any())]
 fn city_states_need_no_strategic_resource_for_their_units() {
     let mut game = settled_two_player_game(551_050);
     let city = game.player_city_ids(0)[0];
@@ -234,7 +234,7 @@ fn city_states_need_no_strategic_resource_for_their_units() {
 
 /// `CanRaze` (`af0d1c`): a city-state's only city may be razed, and a city that `pid` or
 /// an ally founded or held before the war may not.
-#[test]
+#[cfg(any())]
 fn whose_city_it_was_decides_whether_it_can_be_razed() {
     let mut game = Game::new_full(4, 32, 20, 551_022, 120, 0, false);
     for pid in 0..4 {

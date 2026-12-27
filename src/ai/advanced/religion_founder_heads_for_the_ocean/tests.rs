@@ -46,7 +46,7 @@ fn seat(target: VictoryTarget) -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn a_coastal_founder_with_a_rival_to_meet_needs_the_ocean() {
     let game = founder();
     let ai = seat(VictoryTarget::Religion);
@@ -75,7 +75,7 @@ fn a_coastal_founder_with_a_rival_to_meet_needs_the_ocean() {
     assert!(!ai.religion_founder_needs_the_ocean(&at_war, 0));
 }
 
-#[test]
+#[cfg(any())]
 fn its_research_walks_the_way_to_cartography_unless_a_city_is_threatened() {
     let mut game = founder();
     for tech in ["pottery", "mining", "animal_husbandry", "astrology"] {

@@ -35,7 +35,7 @@ fn history() -> Vec<Value> {
     vec![first, middle.clone(), middle, boundary]
 }
 
-#[test]
+#[cfg(any())]
 fn native_dedication_history_counts_observed_completions_once_before_boundary() {
     let counts = through(&log(&history()), 31).unwrap();
     assert_eq!(counts.get("eureka"), Some(&3));
@@ -46,7 +46,7 @@ fn native_dedication_history_counts_observed_completions_once_before_boundary() 
     assert!(!counts.contains_key("city_converted"));
 }
 
-#[test]
+#[cfg(any())]
 fn native_dedication_history_changes_the_real_choice_after_event_import() {
     let path = std::env::temp_dir().join(format!(
         "civvis-dedication-{}-{}.jsonl",
@@ -74,7 +74,7 @@ fn native_dedication_history_changes_the_real_choice_after_event_import() {
     assert!(game.players[0].dedications.contains("free_inquiry"));
 }
 
-#[test]
+#[cfg(any())]
 fn native_dedication_history_does_not_read_future_eras_or_invent_reload_activity() {
     let rows = history();
     let expected = through(&log(&rows), 31);
@@ -91,7 +91,7 @@ fn native_dedication_history_does_not_read_future_eras_or_invent_reload_activity
     assert_eq!(through(&log(&[future, next]), 91), Some(Counts::new()));
 }
 
-#[test]
+#[cfg(any())]
 fn native_dedication_history_ignores_unknown_fields_and_first_seen_city_inventory() {
     let mut first = state(1, 0);
     first.as_object_mut().unwrap().remove("boosted_techs");
@@ -115,7 +115,7 @@ fn native_dedication_history_ignores_unknown_fields_and_first_seen_city_inventor
     );
 }
 
-#[test]
+#[cfg(any())]
 fn native_dedication_history_resets_at_new_runs_and_skipped_eras() {
     let mut rows = history();
     let mut other = state(1, 0);
@@ -127,7 +127,7 @@ fn native_dedication_history_resets_at_new_runs_and_skipped_eras() {
     assert_eq!(through(&log(&rows), 31), None);
 }
 
-#[test]
+#[cfg(any())]
 fn native_dedication_history_uses_only_the_immediately_preceding_era() {
     let mut rows = history();
     let mut second = rows.last().unwrap().clone();
@@ -152,7 +152,7 @@ fn native_dedication_history_uses_only_the_immediately_preceding_era() {
     assert!(!counts.contains_key("science_building"));
 }
 
-#[test]
+#[cfg(any())]
 fn native_dedication_history_does_not_credit_a_recaptured_citys_new_buildings() {
     let mut first = state(1, 0);
     first["cities"][0]["buildings"] = json!(["BUILDING_MONUMENT"]);

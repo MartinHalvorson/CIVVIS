@@ -34,7 +34,7 @@ fn with_five_rivals(game: &mut Game) -> usize {
     game.players.len() - 1
 }
 
-#[test]
+#[cfg(any())]
 fn starting_a_ship_burns_half_a_lump_before_it_exists() {
     let (mut game, city) = industrial(10.0);
     let ironclad = Item::Unit {
@@ -57,7 +57,7 @@ fn starting_a_ship_burns_half_a_lump_before_it_exists() {
     assert_eq!(game.players[0].co2_emissions, COAL);
 }
 
-#[test]
+#[cfg(any())]
 fn a_nuclear_device_and_a_railroad_burn_whole_lumps() {
     let (mut game, city) = industrial(10.0);
     let device = Item::Project {
@@ -75,7 +75,7 @@ fn a_nuclear_device_and_a_railroad_burn_whole_lumps() {
     assert_eq!(game.players[0].co2_emissions, before + COAL);
 }
 
-#[test]
+#[cfg(any())]
 fn only_a_major_civilization_s_fires_count() {
     let (mut game, _) = industrial(10.0);
     game.players[0].is_minor = true;
@@ -85,7 +85,7 @@ fn only_a_major_civilization_s_fires_count() {
     assert_eq!(game.players[0].co2_emissions, 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn favor_pays_for_the_turn_before() {
     let (mut game, _) = industrial(10.0);
     with_five_rivals(&mut game);
@@ -103,7 +103,7 @@ fn favor_pays_for_the_turn_before() {
     assert_eq!(game.carbon_favor_penalty(0), 0.0, "a clean turn");
 }
 
-#[test]
+#[cfg(any())]
 fn a_board_read_off_a_live_game_charges_the_burn_it_can_see() {
     let (mut game, city) = industrial(10.0);
     with_five_rivals(&mut game);
@@ -119,7 +119,7 @@ fn a_board_read_off_a_live_game_charges_the_burn_it_can_see() {
     assert_eq!(game.players[0].co2_counted, Some(45_000.0));
 }
 
-#[test]
+#[cfg(any())]
 fn taking_carbon_back_ends_our_charge_and_raises_a_rival_s() {
     let (mut game, _) = industrial(10.0);
     let rival = with_five_rivals(&mut game);

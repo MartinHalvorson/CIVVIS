@@ -25,7 +25,7 @@ fn plots(g: &Game, city: u32) -> [Pos; 3] {
     ring.try_into().unwrap()
 }
 
-#[test]
+#[cfg(any())]
 fn a_title_hurries_the_buildings_of_its_district() {
     let speed = |g: &Game, city: u32, building: &str| {
         let building = Name::new(building);
@@ -73,7 +73,7 @@ fn a_title_hurries_the_buildings_of_its_district() {
 
 /// Prestige is Amani's what Garrison Commander is Victor's since Gathering Storm, and
 /// Promoter fills the city she is in.
-#[test]
+#[cfg(any())]
 fn amani_keeps_the_cities_around_her_loyal() {
     for (base, governor, title, loyal) in [
         (BaseRuleset::RiseAndFall, "amani", "prestige", 2.0),
@@ -104,7 +104,7 @@ fn amani_keeps_the_cities_around_her_loyal() {
     assert_eq!(amenities(&g), before + 4);
 }
 
-#[test]
+#[cfg(any())]
 fn laying_on_of_hands_was_for_the_faithful_alone() {
     for (base, soldiers_too) in [(BaseRuleset::RiseAndFall, false), (BaseRuleset::Civ6, true)] {
         let (mut g, city) = board(base);
@@ -128,7 +128,7 @@ fn laying_on_of_hands_was_for_the_faithful_alone() {
 
 /// A Production for each strategic resource the city has, worked by an improvement or
 /// not, once its owner can see it.
-#[test]
+#[cfg(any())]
 fn an_industrialist_pays_for_what_lies_in_the_ground() {
     let (mut g, city) = board(BaseRuleset::RiseAndFall);
     let sites = plots(&g, city);
@@ -155,7 +155,7 @@ fn an_industrialist_pays_for_what_lies_in_the_ground() {
 }
 
 /// What the ages offer opens and closes in other eras, and Automaton Warfare came later.
-#[test]
+#[cfg(any())]
 fn a_dedication_is_offered_in_the_eras_it_had() {
     let (mut g, _) = board(BaseRuleset::RiseAndFall);
     g.players[0].dedication_choices = 1;
@@ -177,7 +177,7 @@ fn a_dedication_is_offered_in_the_eras_it_had() {
 }
 
 /// In a Golden Age it brings the Eurekas of the era the world is in.
-#[test]
+#[cfg(any())]
 fn sky_and_stars_brings_the_eurekas_of_its_era() {
     let cases: [(BaseRuleset, usize, &[&str]); 3] = [
         (

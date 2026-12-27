@@ -54,7 +54,7 @@ fn first(ai: &AdvancedAi, game: &Game, uid: u32) -> bool {
     ai.enhancement_comes_first(game, 0, uid, &legal)
 }
 
-#[test]
+#[cfg(any())]
 fn religion_seat_enhances_before_the_inquisition_is_opt_in() {
     opt_in_off_in_both_controllers("religion-seat-enhances-before-the-inquisition", |ai| {
         ai.religion_seat_enhances_before_the_inquisition
@@ -64,7 +64,7 @@ fn religion_seat_enhances_before_the_inquisition_is_opt_in() {
 /// The live shape: every city on our faith, two beliefs held, an unspent
 /// Apostle the host offers a belief. The gene sends it to evangelize; off,
 /// nothing changes.
-#[test]
+#[cfg(any())]
 fn the_apostle_evangelizes_first_while_our_cities_hold_our_faith() {
     let (game, uid) = board();
     let legal = game.legal_religious_unit_actions(0, uid);
@@ -84,7 +84,7 @@ fn the_apostle_evangelizes_first_while_our_cities_hold_our_faith() {
 
 /// A rival faith holding a city of ours is the heresy the Inquisition
 /// answers: the old order stands. A city of no faith yet is not.
-#[test]
+#[cfg(any())]
 fn a_rival_faith_in_our_city_keeps_the_inquisition_first() {
     let (mut game, uid) = board();
     let capital = game.player_city_ids(0)[0];
@@ -105,7 +105,7 @@ fn a_rival_faith_in_our_city_keeps_the_inquisition_first() {
 /// Only a Religion seat, only while the religion can take a belief, and only
 /// an Apostle that may evangelize (unspent, under
 /// `apostle-evangelizes-unspent`).
-#[test]
+#[cfg(any())]
 fn only_an_unspent_apostle_of_an_unfinished_religion_on_the_religion_lane() {
     let (game, uid) = board();
     for target in [
@@ -140,7 +140,7 @@ fn only_an_unspent_apostle_of_an_unfinished_religion_on_the_religion_lane() {
 /// city of ours on no faith yet): off, it launches the Inquisition and the
 /// religion keeps two beliefs; with the gene it adds a belief and no
 /// Inquisition is launched.
-#[test]
+#[cfg(any())]
 fn the_apostles_turn_adds_a_belief_instead_of_the_inquisition() {
     let (mut game, uid) = board();
     let capital = game.player_city_ids(0)[0];

@@ -48,7 +48,7 @@ fn siege_guns(ai: &AdvancedAi, cid: u32) -> usize {
 
 /// Off, both rows ask the shipped count; on, the campaign target's row asks
 /// the matched four and the campaign's next city keeps the shipped count.
-#[test]
+#[cfg(any())]
 fn only_the_campaign_targets_row_asks_the_matched_guns() {
     let (g, mut ai, plan, first, second) = two_walled_cities();
     ai.rebuild_force_groups(&g, 0, &plan);

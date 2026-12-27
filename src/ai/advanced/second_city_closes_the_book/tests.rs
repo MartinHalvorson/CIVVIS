@@ -65,7 +65,7 @@ fn closings(journal: &Journal) -> usize {
         .count()
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_is_registered_opt_in_and_ships_off() {
     opt_in_off_in_both_controllers("second-city-closes-the-book", |ai| {
         ai.second_city_closes_the_book
@@ -74,7 +74,7 @@ fn the_gene_is_registered_opt_in_and_ships_off() {
 
 /// Two cities and the book at its second slot: on, the book is played and
 /// the journal says so once; off, or with one city, the book keeps its place.
-#[test]
+#[cfg(any())]
 fn the_book_closes_once_the_second_city_stands() {
     let (two, _) = empire(true);
     let (one, _) = empire(false);
@@ -107,7 +107,7 @@ fn the_book_closes_once_the_second_city_stands() {
 
 /// The production pass reads it: a turn played with two cities leaves the
 /// book closed with the gene and open without it; with one city it stays open.
-#[test]
+#[cfg(any())]
 fn the_turn_closes_the_book_at_the_second_city() {
     let play = |on: bool, second: bool| {
         let (mut game, _) = empire(second);

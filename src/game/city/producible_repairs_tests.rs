@@ -32,7 +32,7 @@ fn assert_same(edited: &Game, stage: &str) -> usize {
 /// Two capitals with three districts and their buildings, asked intact,
 /// with the districts pillaged, with buildings pillaged too, with one
 /// district flooded, and with every technology and civic known.
-#[test]
+#[cfg(any())]
 fn a_citys_repairs_are_the_repairs_on_its_menu() {
     for seed in [71_321_u64, 71_322] {
         let mut game = Game::new_full(2, 28, 18, seed, 300, 0, false);

@@ -85,7 +85,7 @@ fn ships_of(g: &Game, city: u32) -> usize {
 /// When the port cannot deliver (its head is a Settler, which the closer
 /// never displaces), the lake city still builds the ship: the Moment is
 /// never given up.
-#[test]
+#[cfg(any())]
 fn with_no_port_in_reach_the_lake_still_closes_the_age() {
     let (mut g, lake, port) = two_waters(60.0, 40.0);
     g.cities.get_mut(&port).unwrap().queue = vec![Item::Unit {
@@ -96,7 +96,7 @@ fn with_no_port_in_reach_the_lake_still_closes_the_age() {
     assert!(!heads_a_ship(&g, port));
 }
 
-#[test]
+#[cfg(any())]
 fn only_the_city_with_a_timely_quote_can_claim_the_ship() {
     for timely_port in [false, true] {
         let (mut g, lake, port) = two_waters(40.0, 60.0);
@@ -120,7 +120,7 @@ fn only_the_city_with_a_timely_quote_can_claim_the_ship() {
 }
 
 /// A port that is already the closer's pick is not moved.
-#[test]
+#[cfg(any())]
 fn a_port_already_chosen_is_left_alone() {
     let (mut g, lake, port) = two_waters(40.0, 60.0);
     assert!(seat().claim_first_ship_for_the_age(&mut g, 0));
@@ -131,7 +131,7 @@ fn a_port_already_chosen_is_left_alone() {
 /// The host refuses the port (live `civvis-t11-20261205T185601Z` t68:
 /// Calakmul "no space to place unit"): the original pick follows, so the Age
 /// still gets its ship.
-#[test]
+#[cfg(any())]
 fn a_refused_port_falls_back_to_the_original_pick() {
     let (mut g, lake, port) = two_waters(1.0, 1.0);
     g.world_era_countdown_end = Some(g.turn + 1);

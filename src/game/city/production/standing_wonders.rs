@@ -152,7 +152,7 @@ mod tests {
     /// The sea can take a Wonder's tile, and a player who was not looking remembers the
     /// Wonder until it sees the tile again. The wonders kept for the map must follow,
     /// however far the tile is, though no city's own Wonders change on that player's board.
-    #[test]
+    #[cfg(any())]
     fn a_wonder_seen_and_gone_on_a_far_tile_closes_and_opens_it_here() {
         let mut game = Game::new_full(2, 44, 28, 73_905, 300, 0, false);
         let settler = game

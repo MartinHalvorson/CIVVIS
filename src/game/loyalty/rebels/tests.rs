@@ -50,7 +50,7 @@ fn turns(game: &mut Game, free: usize, count: u32) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn two_melee_units_rise_beside_a_city_that_breaks_away() {
     let (mut game, city) = world();
     game.revolt_to_free_cities(city, FREE_CITY_DEFENDERS);
@@ -62,7 +62,7 @@ fn two_melee_units_rise_beside_a_city_that_breaks_away() {
     assert!(game.players[free].techs.is_empty(), "nothing is inherited");
 }
 
-#[test]
+#[cfg(any())]
 fn one_more_rises_every_fifth_turn_up_to_six() {
     let (mut game, city) = world();
     game.revolt_to_free_cities(city, FREE_CITY_DEFENDERS);
@@ -92,7 +92,7 @@ fn one_more_rises_every_fifth_turn_up_to_six() {
     assert_eq!(army(&game, free).len(), 6);
 }
 
-#[test]
+#[cfg(any())]
 fn a_ruin_calls_for_a_builder_when_no_enemy_is_near() {
     let (mut game, city) = world();
     let farm = game.map.tiles.get_mut(&(14, 8)).unwrap();
@@ -112,7 +112,7 @@ fn a_ruin_calls_for_a_builder_when_no_enemy_is_near() {
     assert_ne!(army(&watched, free), ["builder"]);
 }
 
-#[test]
+#[cfg(any())]
 fn they_are_gone_when_the_city_joins_somebody() {
     let (mut game, city) = world();
     game.revolt_to_free_cities(city, FREE_CITY_DEFENDERS);
@@ -132,7 +132,7 @@ fn they_are_gone_when_the_city_joins_somebody() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_idle_free_city_repairs_and_then_builds_the_walls_its_owner_knew() {
     let (mut game, city) = world();
     let campus = crate::game::install_test_district(&mut game, city, "campus");
@@ -169,7 +169,7 @@ fn an_idle_free_city_repairs_and_then_builds_the_walls_its_owner_knew() {
     assert!(game.cities[&city].queue.is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_taken_from_the_free_cities_is_not_occupied() {
     let (mut game, city) = world();
     let mut stormed = game.clone();

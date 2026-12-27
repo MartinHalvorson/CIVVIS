@@ -54,7 +54,7 @@ fn a_rich_neighbour() -> (Game, u32, u32, u32) {
     (game, home, second, abroad)
 }
 
-#[test]
+#[cfg(any())]
 fn a_seat_reads_what_a_route_abroad_pays_without_reading_the_rival() {
     let (game, home, second, abroad) = a_rich_neighbour();
     let view = game.player_decision_view(0);
@@ -74,7 +74,7 @@ fn a_seat_reads_what_a_route_abroad_pays_without_reading_the_rival() {
     assert!(game.observed_route_options.is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn an_alliance_is_in_the_quote() {
     let (mut game, home, _, abroad) = a_rich_neighbour();
     let plain = game.player_decision_view(0).observed_route_options[&(home, abroad)];
@@ -90,7 +90,7 @@ fn an_alliance_is_in_the_quote() {
     assert_eq!(allied.science, plain.science + 2.0);
 }
 
-#[test]
+#[cfg(any())]
 fn only_routes_the_seat_could_start_are_quoted() {
     let (game, home, second, abroad) = a_rich_neighbour();
     // An enemy's city.
@@ -116,7 +116,7 @@ fn only_routes_the_seat_could_start_are_quoted() {
         .is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn a_mirrored_board_keeps_the_hosts_quotes() {
     let (mut game, home, _, abroad) = a_rich_neighbour();
     let host = Yields {

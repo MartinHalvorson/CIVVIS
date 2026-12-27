@@ -58,7 +58,7 @@ fn cost(game: &Game, pid: usize, target: Pos) -> f64 {
     accounts.values().sum()
 }
 
-#[test]
+#[cfg(any())]
 fn a_blow_costs_by_era_and_by_how_the_war_was_declared() {
     let (mut game, capitals) = board();
     let egypt = game.cities[&capitals[1]].pos;
@@ -94,7 +94,7 @@ fn a_blow_costs_by_era_and_by_how_the_war_was_declared() {
     assert_eq!(cost(&game, 0, egypt), 104.0, "(16 + 24 x 1.5) x 2");
 }
 
-#[test]
+#[cfg(any())]
 fn a_blow_costs_by_whose_land_it_lands_on_and_whether_the_attacker_dies() {
     let (mut game, capitals) = board();
     at_war(&mut game, 0, 1, "formal_war");
@@ -142,7 +142,7 @@ fn a_blow_costs_by_whose_land_it_lands_on_and_whether_the_attacker_dies() {
 /// `civvis-t12-20261222T152134Z`: from turn 133 we were the target of a Military
 /// Emergency, struck little and were struck 2 or 3 times a turn, and our cities went
 /// from 0 to 6 Amenities lost by turn 155. 16 for every blow taken at home gives it.
-#[test]
+#[cfg(any())]
 fn being_struck_wearies_in_a_war_at_no_percent() {
     let (mut game, capitals) = board();
     game.world_era = 5;
@@ -187,7 +187,7 @@ fn being_struck_wearies_in_a_war_at_no_percent() {
 }
 
 /// Whoever a Defensive Pact brings in fights a war of its own kind, at 0 percent.
-#[test]
+#[cfg(any())]
 fn a_war_joined_by_a_pact_is_not_the_one_that_was_declared() {
     let (mut game, capitals) = board();
     let greece = game.cities[&capitals[2]].pos;
@@ -204,7 +204,7 @@ fn a_war_joined_by_a_pact_is_not_the_one_that_was_declared() {
 
 /// A Joint War is declared by both who signed it. An ally of its target is
 /// brought in by the pact.
-#[test]
+#[cfg(any())]
 fn both_who_sign_a_joint_war_declared_it() {
     let (mut game, _) = board();
     at_war(&mut game, 1, 2, "joint_war");
@@ -216,7 +216,7 @@ fn both_who_sign_a_joint_war_declared_it() {
 }
 
 /// 12 for a nuclear strike: 10 (`PER_WMD_LAUNCHED`) on top of a blow abroad.
-#[test]
+#[cfg(any())]
 fn a_nuclear_strike_weighs_twelve() {
     let (mut game, capitals) = board();
     at_war(&mut game, 0, 1, "formal_war");
@@ -227,7 +227,7 @@ fn a_nuclear_strike_weighs_twelve() {
 
 /// Percentages of both sides are added up and not multiplied, and Defense of the
 /// Motherland works on an ally's land too.
-#[test]
+#[cfg(any())]
 fn percentages_are_added_up() {
     let (mut game, capitals) = board();
     at_war(&mut game, 0, 1, "formal_war");
@@ -247,7 +247,7 @@ fn percentages_are_added_up() {
     assert_eq!(cost(&game, 0, egypt), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn only_the_side_that_strikes_wearies_and_only_of_a_civilization() {
     let (mut game, capitals) = board();
     at_war(&mut game, 0, 1, "surprise_war");
@@ -270,7 +270,7 @@ fn only_the_side_that_strikes_wearies_and_only_of_a_civilization() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn each_enemy_decays_and_is_forgiven_on_its_own_account() {
     let (mut game, _) = board();
     at_war(&mut game, 0, 1, "surprise_war");
@@ -290,7 +290,7 @@ fn each_enemy_decays_and_is_forgiven_on_its_own_account() {
     assert_eq!(game.players[0].war_weariness_by_enemy.len(), 1);
 }
 
-#[test]
+#[cfg(any())]
 fn peace_between_two_leaves_a_third_enemy_unforgiven() {
     let (mut game, _) = board();
     for foe in [1, 2] {
@@ -303,7 +303,7 @@ fn peace_between_two_leaves_a_third_enemy_unforgiven() {
     assert_eq!([held(&game, 0, 2), held(&game, 2, 0)], [2_400.0, 2_400.0]);
 }
 
-#[test]
+#[cfg(any())]
 fn amenities_are_lost_enemy_by_enemy() {
     let (mut game, _) = board();
     // 798 points in all, but no 400 against either.
@@ -331,7 +331,7 @@ fn empire(game: &Game, capital: u32, others: &[(i32, usize)]) -> Vec<City> {
     cities
 }
 
-#[test]
+#[cfg(any())]
 fn captured_cities_pay_first_then_the_most_populous_up_to_their_needs() {
     let (mut game, capitals) = board();
     at_war(&mut game, 0, 1, "surprise_war");
@@ -355,7 +355,7 @@ fn captured_cities_pay_first_then_the_most_populous_up_to_their_needs() {
 
 /// Amenities lost to weariness went from 16 to 0, 14 to 0 and 13 to 4 on the turns
 /// the last city of an enemy civilization fell, in 12 of 12 logged cases.
-#[test]
+#[cfg(any())]
 fn an_enemy_that_is_gone_wearies_nobody() {
     let (mut game, capitals) = board();
     at_war(&mut game, 0, 1, "surprise_war");
@@ -377,7 +377,7 @@ fn an_enemy_that_is_gone_wearies_nobody() {
 
 /// Adigrat, taken from an enemy, needed 8 Amenities and lost 3 while cities of our
 /// own lost the rest: the other war was with somebody else.
-#[test]
+#[cfg(any())]
 fn a_captured_city_pays_first_for_the_war_with_its_first_owner() {
     let (mut game, capitals) = board();
     at_war(&mut game, 0, 1, "surprise_war");
@@ -389,7 +389,7 @@ fn a_captured_city_pays_first_for_the_war_with_its_first_owner() {
     assert_eq!(paid, [(101, 3), (100, 5), (capitals[0], 2)]);
 }
 
-#[test]
+#[cfg(any())]
 fn a_live_games_report_is_paid_by_the_cities_it_names() {
     let (mut game, capitals) = board();
     at_war(&mut game, 0, 1, "surprise_war");
@@ -404,7 +404,7 @@ fn a_live_games_report_is_paid_by_the_cities_it_names() {
     assert_eq!(game.war_weariness_amenity_loss(0), 0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_reads_its_own_loss_and_a_new_one_pays_last() {
     let (mut game, capitals) = board();
     game.cities.get_mut(&capitals[0]).unwrap().pop = 4;

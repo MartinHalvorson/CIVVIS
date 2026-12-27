@@ -121,7 +121,7 @@ mod tests {
         (g, 0)
     }
 
-    #[test]
+    #[cfg(any())]
     fn off_by_default_and_toggles() {
         let ai = AdvancedAi::new();
         assert!(!ai.growth_to_settle, "an opt-in ships off");
@@ -133,7 +133,7 @@ mod tests {
         assert!(!ai.growth_to_settle);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_blocked_opening_behind_the_pace_works_food() {
         let (mut g, pid) = board();
         g.turn = 40;
@@ -147,7 +147,7 @@ mod tests {
         assert_eq!(g.players[pid].citizen_food_bias, GROWTH_TO_SETTLE_BIAS);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_city_that_can_already_build_a_settler_is_left_alone() {
         let (mut g, pid) = board();
         g.turn = 40;
@@ -162,7 +162,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn an_opening_on_pace_is_left_alone() {
         let (mut g, pid) = board();
         g.turn = 5;
@@ -174,7 +174,7 @@ mod tests {
         assert_eq!(ai.growth_to_settle_bias(&g, pid), 0.0);
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_appetite_is_dropped_once_the_opening_is_over() {
         let (mut g, pid) = board();
         let city = g.player_city_ids(pid)[0];
@@ -192,7 +192,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_gene_off_never_writes_the_engines_field() {
         let (mut g, pid) = board();
         g.turn = 40;

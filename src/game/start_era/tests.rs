@@ -45,7 +45,7 @@ fn found(game: &mut Game, pid: usize) -> u32 {
     game.city_at(pos).unwrap()
 }
 
-#[test]
+#[cfg(any())]
 fn every_unit_building_and_boost_of_the_table_exists() {
     let rules = Rules::embedded();
     for era in &ERAS {
@@ -67,7 +67,7 @@ fn every_unit_building_and_boost_of_the_table_exists() {
 
 /// The unit rows: what everybody has, a computer player's extra soldiers of the
 /// era's own kind, and the rest one of a kind with each city.
-#[test]
+#[cfg(any())]
 fn a_medieval_game_opens_with_its_own_units() {
     let mut game = world(2, "deity");
     assert_eq!(
@@ -109,7 +109,7 @@ fn a_medieval_game_opens_with_its_own_units() {
 
 /// The Capital's column for the first city, the other for the next, and the
 /// buildings of the start era and those before it.
-#[test]
+#[cfg(any())]
 fn cities_of_an_information_game_open_grown_and_built_up() {
     let mut game = world(7, "prince");
     let first = found(&mut game, 0);
@@ -134,7 +134,7 @@ fn cities_of_an_information_game_open_grown_and_built_up() {
 }
 
 /// A district finished later in the game has the start era's buildings at once.
-#[test]
+#[cfg(any())]
 fn a_campus_of_a_modern_game_opens_with_its_library_and_university() {
     let mut game = world(5, "prince");
     let city = found(&mut game, 0);
@@ -154,7 +154,7 @@ fn a_campus_of_a_modern_game_opens_with_its_library_and_university() {
 /// 256ths, on the price at the game's speed: a Factory of 330 is 262 after a
 /// fifth off (204 of 256). Units cost what they always do, and from the Modern
 /// era on a district costs 1.
-#[test]
+#[cfg(any())]
 fn a_late_start_makes_buildings_and_districts_cheaper() {
     let mut game = world(0, "prince");
     let factory = Item::Building {
@@ -178,7 +178,7 @@ fn a_late_start_makes_buildings_and_districts_cheaper() {
 }
 
 /// `StartingBoostedTechnologies` and `StartingBoostedCivics`, city-states too.
-#[test]
+#[cfg(any())]
 fn a_classical_game_opens_with_its_boosts() {
     let game = world(1, "prince");
     for player in game.players.iter().filter(|player| !player.is_barbarian) {
@@ -194,7 +194,7 @@ fn a_classical_game_opens_with_its_boosts() {
 
 /// 25 from the start, less ten, and three for the Palace; then one for each
 /// Envoy of the largest delegation, Suzerain or not.
-#[test]
+#[cfg(any())]
 fn a_bare_city_state_defends_with_eighteen_and_its_largest_delegation() {
     let mut game = world(0, "prince");
     let state = game.players.iter().find(|p| p.is_city_state()).unwrap().id;

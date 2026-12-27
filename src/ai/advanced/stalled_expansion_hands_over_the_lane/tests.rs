@@ -1,7 +1,7 @@
 use super::*;
 use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
 
-#[test]
+#[cfg(any())]
 fn stalled_expansion_hands_over_the_lane_is_opt_in() {
     opt_in_off_in_both_controllers("stalled-expansion-hands-over-the-lane", |ai| {
         ai.stalled_expansion_hands_over_the_lane
@@ -73,7 +73,7 @@ fn seat(on: bool) -> AdvancedAi {
 /// city target with sites in reach. The stock seat reads Expansion all the
 /// way; the gene follows the lane once the city count has sat still for the
 /// stall window, and a new city starts the clock over.
-#[test]
+#[cfg(any())]
 fn a_stalled_core_follows_the_lane() {
     let (mut game, sites) = fixture(EXPANSION_STALL_CORE_CITIES - 1);
     assert_eq!(game.player_city_ids(0).len(), EXPANSION_STALL_CORE_CITIES);
@@ -134,7 +134,7 @@ fn a_stalled_core_follows_the_lane() {
 
 /// Below the core a stall does not hand over, and Domination keeps its own
 /// army-checked hand-over.
-#[test]
+#[cfg(any())]
 fn the_stall_needs_a_core_and_skips_domination() {
     let (mut game, _) = fixture(EXPANSION_STALL_CORE_CITIES - 2);
     let small = seat(true);

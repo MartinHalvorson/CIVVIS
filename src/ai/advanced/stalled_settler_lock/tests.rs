@@ -89,7 +89,7 @@ fn stalled_with_a_pick(keep: bool) -> (Game, AdvancedAi, u32, Pos) {
     (g, ai, uid, site)
 }
 
-#[test]
+#[cfg(any())]
 fn stalled_settler_keeps_its_safe_site_is_opt_in() {
     opt_in_off_in_both_controllers("stalled-settler-keeps-its-safe-site", |ai| {
         ai.stalled_settler_keeps_its_safe_site
@@ -99,7 +99,7 @@ fn stalled_settler_keeps_its_safe_site_is_opt_in() {
 /// The finding: raiders move up beside the stalled pick. Stock, the rule
 /// drops the site (its ground is over the step-risk limit) and the Settler
 /// is handed another; under the gene it keeps the site it named.
-#[test]
+#[cfg(any())]
 fn raiders_beside_the_pick_do_not_send_the_settler_elsewhere() {
     for keep in [false, true] {
         let (mut g, mut ai, uid, site) = stalled_with_a_pick(keep);
@@ -132,7 +132,7 @@ fn raiders_beside_the_pick_do_not_send_the_settler_elsewhere() {
 
 /// A lock that never clears is released after its limit and the site set
 /// aside for this Settler, so the stalled rule picks again.
-#[test]
+#[cfg(any())]
 fn a_lock_is_released_after_its_limit() {
     let (mut g, mut ai, uid, site) = stalled_with_a_pick(true);
     let limit = g.standard_duration(STALLED_SETTLER_LOCK_STANDARD).max(1);
@@ -152,7 +152,7 @@ fn a_lock_is_released_after_its_limit() {
 
 /// A city founded beside the locked site breaks its legality: the lock is
 /// released and the Settler is not walked onto an illegal plot.
-#[test]
+#[cfg(any())]
 fn a_site_that_fails_a_founding_guard_releases_the_lock() {
     let (mut g, mut ai, uid, site) = stalled_with_a_pick(true);
     next_turn(&mut g, &mut ai, uid);

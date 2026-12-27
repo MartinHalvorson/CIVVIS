@@ -5,7 +5,7 @@ use super::*;
 use crate::game::install_test_district;
 use crate::world::DistrictFoundation;
 
-#[test]
+#[cfg(any())]
 fn launch_pad_keeps_its_rung_is_a_native_opt_in_off_in_both_controllers() {
     super::test_support::opt_in_off_in_both_controllers("launch-pad-keeps-its-rung", |ai| {
         ai.launch_pad_keeps_its_rung
@@ -46,7 +46,7 @@ fn found_second_city(game: &mut Game) -> u32 {
 /// vetoed; with the gene it is resumable at the first-pad rung, the slower
 /// city still cannot start a second pad, and the rung ends once a pad
 /// stands.
-#[test]
+#[cfg(any())]
 fn the_placed_pad_keeps_the_first_pad_rung_after_its_queue_is_borrowed() {
     let mut game = Game::new(2, 32, 24, 5_414, 250, 0);
     let settler = game

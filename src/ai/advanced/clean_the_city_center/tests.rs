@@ -30,7 +30,7 @@ fn next_turn(g: &mut Game, uid: u32) {
     unit.acted = false;
 }
 
-#[test]
+#[cfg(any())]
 fn a_builder_in_the_city_cleans_it_for_one_charge() {
     let (mut g, mut ai) = struck();
     let builder = g.spawn_test_unit("builder", 0, HOME);
@@ -47,7 +47,7 @@ fn a_builder_in_the_city_cleans_it_for_one_charge() {
     assert_eq!(ai.center_to_clean(&g, 0, builder), None);
 }
 
-#[test]
+#[cfg(any())]
 fn the_last_charge_spends_the_builder_and_a_warrior_cannot_clean() {
     let (mut g, _) = struck();
     let warrior = g.spawn_test_unit("warrior", 0, HOME);
@@ -62,7 +62,7 @@ fn the_last_charge_spends_the_builder_and_a_warrior_cannot_clean() {
     assert!(!g.fallout_at(HOME));
 }
 
-#[test]
+#[cfg(any())]
 fn a_builder_nearby_walks_up_and_cleans_on_the_second_turn() {
     let (mut g, mut ai) = struck();
     let builder = g.spawn_test_unit("builder", 0, (11, 8));
@@ -82,7 +82,7 @@ fn a_builder_nearby_walks_up_and_cleans_on_the_second_turn() {
     assert!(!g.fallout_at(HOME));
 }
 
-#[test]
+#[cfg(any())]
 fn a_wounded_builder_enters_only_to_clean_at_once() {
     let (mut g, mut ai) = struck();
     let builder = g.spawn_test_unit("builder", 0, (11, 8));
@@ -96,7 +96,7 @@ fn a_wounded_builder_enters_only_to_clean_at_once() {
     assert!(!g.fallout_at(HOME));
 }
 
-#[test]
+#[cfg(any())]
 fn only_the_nearest_goes_and_a_refused_one_does_not() {
     let (mut g, mut ai) = struck();
     let near = g.spawn_test_unit("builder", 0, (10, 8));

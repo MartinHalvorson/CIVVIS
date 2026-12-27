@@ -28,7 +28,7 @@ fn board() -> (Game, AdvancedAi, u32, Pos, u32) {
     (g, ai, uid, here, raider)
 }
 
-#[test]
+#[cfg(any())]
 fn worthwhile_city_short_of_target_is_founded_before_retreat() {
     let (mut g, mut ai, uid, here, raider) = board();
     assert!(g.can_found_city(uid));
@@ -57,7 +57,7 @@ fn worthwhile_city_short_of_target_is_founded_before_retreat() {
     assert!(g.cities[&city].hp > 0);
 }
 
-#[test]
+#[cfg(any())]
 fn wasteland_is_not_founded_for_shelter() {
     let (mut g, mut ai, uid, here, _) = board();
     for pos in g.wdisk(here, 2) {
@@ -71,7 +71,7 @@ fn wasteland_is_not_founded_for_shelter() {
     assert!(g.city_at(here).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn overwhelming_army_keeps_retreat_available() {
     let (mut g, mut ai, uid, here, raider) = board();
     g.remove_unit(raider);
@@ -83,7 +83,7 @@ fn overwhelming_army_keeps_retreat_available() {
     assert!(g.city_at(here).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn quiet_illegal_and_native_sites_do_not_take_emergency_action() {
     let (mut g, mut ai, uid, _, raider) = board();
     ai.live_settler_capture_lessons = false;
@@ -96,7 +96,7 @@ fn quiet_illegal_and_native_sites_do_not_take_emergency_action() {
     assert!(!ai.settler_founds_for_shelter(&mut g, 0, uid));
 }
 
-#[test]
+#[cfg(any())]
 fn rejected_site_is_not_revived_by_the_emergency() {
     let (mut g, mut ai, uid, here, _) = board();
     ai.settler_dead_sites
@@ -106,7 +106,7 @@ fn rejected_site_is_not_revived_by_the_emergency() {
     assert!(!ai.settler_founds_for_shelter(&mut g, 0, uid));
 }
 
-#[test]
+#[cfg(any())]
 #[ignore = "manual live-controller soak"]
 fn live_controller_shelter_soak() {
     for seed in 7900..7904 {

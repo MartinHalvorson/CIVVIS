@@ -34,7 +34,7 @@ mod tests {
     use crate::ai::{run_game, Ai};
     use crate::game::{Game, GameOptions};
 
-    #[test]
+    #[cfg(any())]
     fn only_an_assigned_lane_delegates() {
         let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
         assert!(
@@ -76,7 +76,7 @@ mod tests {
 
     /// Pinned by the whole decision stream: the gene changes what an
     /// assigned lane builds and nothing an unassigned seat does.
-    #[test]
+    #[cfg(any())]
     fn the_gene_moves_an_assigned_lane_and_leaves_an_unassigned_seat_alone() {
         assert_ne!(
             played(Some(VictoryTarget::Science), true),

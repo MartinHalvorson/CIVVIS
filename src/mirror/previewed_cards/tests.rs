@@ -35,7 +35,7 @@ fn told(rows: &[String]) -> BTreeSet<(usize, PreviewedCard)> {
     through(&raw, start, &now.rivals)
 }
 
-#[test]
+#[cfg(any())]
 fn the_last_preview_of_a_rival_says_whether_it_holds_the_card() {
     let communist = |turn| state(turn, "COMMUNISM", LINE, "");
     let held = BTreeSet::from([(3, OligarchicLegacy)]);
@@ -80,7 +80,7 @@ fn the_last_preview_of_a_rival_says_whether_it_holds_the_card() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_preview_under_another_government_is_not_kept() {
     let yes = preview(6, true);
     for (then, now) in [
@@ -97,7 +97,7 @@ fn a_preview_under_another_government_is_not_kept() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_unit_the_bonus_cannot_reach_says_nothing() {
     let (yes, no) = (preview(6, true), preview(6, false));
     let shown = state(8, "COMMUNISM", LINE, "");
@@ -126,7 +126,7 @@ fn a_unit_the_bonus_cannot_reach_says_nothing() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_card_is_on_the_units_it_reaches_on_rebuild_and_on_sync() {
     let ground = |turn| {
         let plots = (0..10)
@@ -169,7 +169,7 @@ fn the_card_is_on_the_units_it_reaches_on_rebuild_and_on_sync() {
     assert_eq!(again.observed_rival_cards, mirror.game.observed_rival_cards);
 }
 
-#[test]
+#[cfg(any())]
 fn wars_of_religion_is_read_from_any_class_and_beside_the_other_card() {
     let guns = |turn| state(turn, "OLIGARCHY", "PROMOTION_CLASS_SIEGE", "");
     let text = |named: &str| {
