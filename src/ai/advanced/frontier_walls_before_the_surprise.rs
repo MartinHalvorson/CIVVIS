@@ -44,6 +44,12 @@ const MASSING_SOLDIERS: u32 = 3;
 /// How near a city a column counts.
 const MASSING_TILES: i32 = 6;
 
+/// `frontier-walls-read-early-border-pressure`: two visible land soldiers of a
+/// stronger peaceful neighbor (`>= 1.25x` power) within [`MASSING_TILES`] tiles
+/// arm an unwalled frontier city's Walls before a surprise war opens.
+const EARLY_PRESSURE_SOLDIERS: u32 = 2;
+const EARLY_PRESSURE_RATIO: f64 = 1.25;
+
 const SCIENCE_HUB_THREAT_TILES: i32 = 4;
 const SCIENCE_HUB_WARNING_TURNS: u32 = 2;
 const SCIENCE_HUB_MIN_SCIENCE: f64 = 12.0;
@@ -338,6 +344,10 @@ impl AdvancedAi {
         self.remember_frontier_watch_sightings_with_vision(g, pid, &mut visible);
     }
 
+    fn frontier_walls_watch_active(&self) -> bool {
+        self.frontier_walls_before_the_surprise || self.frontier_walls_read_early_border_pressure
+    }
+
     pub(super) fn remember_frontier_watch_sightings_with_vision(
         &mut self,
         g: &Game,
@@ -345,7 +355,7 @@ impl AdvancedAi {
         visible: &mut Option<std::sync::Arc<TileBits>>,
     ) {
         self.remember_native_frontier_wall_warning(g, pid);
-        if !self.frontier_walls_before_the_surprise {
+        if !self.frontier_walls_watch_active() {
             return;
         }
         let window = g.standard_duration(FRONTIER_WATCH_STANDARD);
@@ -353,6 +363,9 @@ impl AdvancedAi {
             Self::frontier_watch_city(g, pid, *cid) && *seen <= g.turn && g.turn - *seen <= window
         });
         self.frontier_massings.retain(|(cid, _), seen| {
+            Self::frontier_watch_city(g, pid, *cid) && *seen <= g.turn && g.turn - *seen <= window
+        });
+        self.frontier_early_pressures.retain(|(cid, _), seen| {
             Self::frontier_watch_city(g, pid, *cid) && *seen <= g.turn && g.turn - *seen <= window
         });
         let watched: Vec<(u32, Pos)> = g
@@ -392,17 +405,22 @@ impl AdvancedAi {
                 }
             }
         }
-        if self.frontier_walls_read_the_massing {
+        if self.frontier_walls_read_the_massing || self.frontier_walls_read_early_border_pressure {
             for (key, soldiers) in columns {
-                if soldiers >= MASSING_SOLDIERS {
+                if self.frontier_walls_read_the_massing && soldiers >= MASSING_SOLDIERS {
                     self.frontier_massings.insert(key, g.turn);
+                }
+                if self.frontier_walls_read_early_border_pressure
+                    && soldiers >= EARLY_PRESSURE_SOLDIERS
+                {
+                    self.frontier_early_pressures.insert(key, g.turn);
                 }
             }
         }
     }
 
     fn frontier_walls_threat(&self, g: &Game, pid: usize, cid: u32) -> Option<(usize, f64)> {
-        if !self.frontier_walls_before_the_surprise || !Self::frontier_watch_city(g, pid, cid) {
+        if !self.frontier_walls_watch_active() || !Self::frontier_watch_city(g, pid, cid) {
             return None;
         }
         let ours = g.military_power(pid).max(1.0);
@@ -420,8 +438,12 @@ impl AdvancedAi {
             })
             .map(|((_, rival), _)| (*rival, g.military_power(*rival) / ours))
             .filter(|(rival, ratio)| {
-                *ratio >= FRONTIER_WALLS_RATIO
-                    || self.frontier_massings.contains_key(&(cid, *rival))
+                (self.frontier_walls_before_the_surprise
+                    && (*ratio >= FRONTIER_WALLS_RATIO
+                        || self.frontier_massings.contains_key(&(cid, *rival))))
+                    || (self.frontier_walls_read_early_border_pressure
+                        && *ratio >= EARLY_PRESSURE_RATIO
+                        && self.frontier_early_pressures.contains_key(&(cid, *rival)))
             })
             .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
     }
@@ -431,7 +453,7 @@ impl AdvancedAi {
         g: &Game,
         pid: usize,
     ) -> Option<(u32, usize, f64)> {
-        if !self.frontier_walls_before_the_surprise {
+        if !self.frontier_walls_watch_active() {
             return None;
         }
         g.player_city_ids(pid)
@@ -444,7 +466,7 @@ impl AdvancedAi {
     }
 
     pub(super) fn frontier_walls_research_goal(&self, g: &Game, pid: usize) -> Option<Name> {
-        if !self.frontier_walls_before_the_surprise
+        if !self.frontier_walls_watch_active()
             || g.players[pid].techs.contains(&crate::name!("masonry"))
         {
             return None;
@@ -457,7 +479,7 @@ impl AdvancedAi {
         self.claim_native_second_city_open_walls(g, pid);
         self.claim_native_frontier_hub_walls(g, pid);
         self.claim_native_approach_walls(g, pid);
-        if !self.frontier_walls_before_the_surprise {
+        if !self.frontier_walls_watch_active() {
             return;
         }
         let walls = Item::Building {
@@ -513,8 +535,10 @@ impl AdvancedAi {
                     let civ = &g.players[rival].civ;
                     if ratio >= FRONTIER_WALLS_RATIO {
                         format!("{civ} fields {ratio:.1}x our power and a soldier was seen within {FRONTIER_WATCH_TILES} tiles")
-                    } else {
+                    } else if self.frontier_massings.contains_key(&(cid, rival)) {
                         format!("{civ} showed {MASSING_SOLDIERS} or more soldiers within {MASSING_TILES} tiles at {ratio:.1}x our power")
+                    } else {
+                        format!("{civ} showed {EARLY_PRESSURE_SOLDIERS} or more soldiers within {MASSING_TILES} tiles at {ratio:.1}x our power")
                     }
                 },
             );

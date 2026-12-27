@@ -4212,6 +4212,12 @@ pub const GENES: &[Gene] = &[
     // clear cities run the matching district project to claim them and deny
     // rivals. See `advanced/space_people_call_the_projects.rs`.
     Gene { tag: "economy-people-call-the-projects", field: "economy_people_call_the_projects", kind: Kind::OptIn, enable: AdvancedAi::enable_economy_people_call_the_projects, disable: AdvancedAi::disable_economy_people_call_the_projects },
+    // `frontier-walls-read-early-border-pressure`: arm unwalled frontier
+    // Walls (and bring Masonry forward) when a non-friend, non-ally peaceful
+    // rival at >= 1.25x our military power shows >= 2 visible land soldiers
+    // within 6 tiles of a frontier city. See
+    // `advanced/frontier_walls_before_the_surprise.rs`.
+    Gene { tag: "frontier-walls-read-early-border-pressure", field: "frontier_walls_read_early_border_pressure", kind: Kind::OptIn, enable: AdvancedAi::enable_frontier_walls_read_early_border_pressure, disable: AdvancedAi::disable_frontier_walls_read_early_border_pressure },
     // `every-plaza-seats-the-ministry`: the Foreign Ministry (3 Diplomatic
     // Favor a turn) is the second Plaza building on every lane while the
     // Diplomatic victory is open, and a Domination seat builds a Plaza too.

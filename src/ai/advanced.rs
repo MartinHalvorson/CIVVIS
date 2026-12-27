@@ -5880,6 +5880,14 @@ pub struct AdvancedAi {
     /// Hypatia, da Vinci) with up to two district projects when within reach;
     /// see `advanced/space_people_call_the_projects.rs`.
     economy_people_call_the_projects: bool,
+    /// Opt-in gene `frontier-walls-read-early-border-pressure`: arm unwalled
+    /// frontier Walls when a peaceful rival at >= 1.25x our military power
+    /// fields >= 2 visible land soldiers within 6 tiles; see
+    /// `advanced/frontier_walls_before_the_surprise.rs`.
+    frontier_walls_read_early_border_pressure: bool,
+    /// Sightings of >= 2 land soldiers within 6 tiles for
+    /// `frontier-walls-read-early-border-pressure`: `(city, rival) -> turn`.
+    frontier_early_pressures: BTreeMap<(u32, usize), u32>,
     /// Opt-in gene `every-plaza-seats-the-ministry`: every lane's Plaza takes
     /// the Foreign Ministry (3 Diplomatic Favor a turn) as its second tier.
     /// See `advanced/plaza_serves_the_scientist_2.rs`.
@@ -11876,6 +11884,8 @@ impl AdvancedAi {
             // ---- append: e-f ----------------------------------------
             frontier_shooters_defend_besieged_front: false,
             economy_people_call_the_projects: false,
+            frontier_walls_read_early_border_pressure: false,
+            frontier_early_pressures: BTreeMap::new(),
             exalted_goddess_buys_the_coastal_guard: false,
             exalted_goddess_guard_bought: BTreeMap::new(),
             faith_bank_raises_the_chapel: false,
