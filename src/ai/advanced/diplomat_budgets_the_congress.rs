@@ -140,6 +140,7 @@ impl AdvancedAi {
     ) -> bool {
         g.victory_conditions.diplomatic
             && (self.racer_splits_its_favor()
+                || self.all_lanes_budget_congress_active(g)
                 || self.diplomat_budgets_the_congress
                     && (self.active_victory_target(g) == Some(VictoryTarget::Diplomacy)
                         || strategy == GrandStrategy::Diplomacy
