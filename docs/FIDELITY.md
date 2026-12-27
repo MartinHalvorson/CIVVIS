@@ -12398,10 +12398,19 @@ its text says.
 
 **Travel.** Distance does not matter: the destination's best way in does, by
 `Districts.TravelTime` (Aerodrome 1, Harbor 2, Commercial Hub 3, City Center 4)
-shortened by game speed, plus a turn to settle in abroad. Over 1,246 trips the
+shortened by game speed, plus the time to settle in abroad. Over 1,246 trips the
 usual time was 3 turns to a city with none of the three (213 of 295), 2 with a
 Commercial Hub (167 of 209) or a Harbor (132 of 174), and 1 with an Aerodrome
 (326 of 417). Only Online speed was seen.
+
+Settling in abroad is the 3 `Turns` of `UNITOPERATION_SPY_TRAVEL_NEW_CITY`, under game
+speed like the journey: 1 at Online, 2 at Quick, 3 at Standard, 9 at Marathon (`ae884c`,
+2026-12-27). CIVVIS had 1 at every speed. Disguise and, in a Golden Age, Bodyguard of
+Lies carry the same modifier (`EFFECT_ADJUST_UNIT_SPY_ESTABLISH_TIME`, 100 percent) and
+take all of it off; the journey stays. CIVVIS took Disguise for a limit of one turn to
+any city and gave the dedication nothing. In 660 logged games, trips to a city with no
+district to come in by took the longer of the two usual times 8 times of 52 under the
+dedication in a Golden Age, and 494 times of 1,130 without. 🟡 Those 8 are not explained.
 
 **Siphon Funds** takes one more than the city's whole Gold a turn, for each turn the
 mission took, up to what its owner has (`be2e34`): 506 of 511 hauls divide by those
