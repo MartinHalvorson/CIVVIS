@@ -3554,6 +3554,11 @@ pub const GENES: &[Gene] = &[
     // `advanced/diplo_statue_harbor.rs`.
     Gene { tag: "science-seat-builds-the-statue", field: "science_seat_builds_the_statue", kind: Kind::OptIn, enable: AdvancedAi::enable_science_seat_builds_the_statue, disable: AdvancedAi::disable_science_seat_builds_the_statue },
     // ---- append: a-b ------------------------------------------------
+    // `all-lanes-power-the-grid`: extend multi-city grid Power Plant valuation,
+    // powered-building yield pricing, and fuelled Power Plant queue claims from
+    // Science-only to every victory lane. See
+    // `advanced/all_lanes_power_the_grid.rs`.
+    Gene { tag: "all-lanes-power-the-grid", field: "all_lanes_power_the_grid", kind: Kind::OptIn, enable: AdvancedAi::enable_all_lanes_power_the_grid, disable: AdvancedAi::disable_all_lanes_power_the_grid },
     // `adaptive-and-diplomat-monuments`: locally-held three-city Monument
     // claim for adaptive (`civvis`) and Diplomatic seats, plus post-Prophet
     // Holy Site discipline for adaptive seats. See

@@ -147,7 +147,7 @@ impl AdvancedAi {
     /// on the fuel we hold. `None` with the gene off, with no fuel, or with
     /// nothing to switch on, which leaves `factory_claim_item`'s Coal path.
     pub(super) fn grid_plant_claim(&self, g: &Game, pid: usize, cid: u32) -> Option<(Item, usize)> {
-        if !self.plant_reads_the_grid {
+        if !self.grid_power_active() {
             return None;
         }
         let city = g.cities.get(&cid)?;
@@ -172,14 +172,30 @@ impl AdvancedAi {
         }
         FUELLED_PLANTS
             .iter()
-            .filter_map(|(_, _, plant)| {
+            .filter_map(|&(fuel, _, plant)| {
                 let item = BasicAi::civ_building(g, pid, cid, plant)?;
                 let spec = match &item {
                     Item::Building { building } => g.rules.buildings.get(building)?,
                     _ => return None,
                 };
-                let (yields, reach) = self.plant_grid_reach(g, city, spec);
-                (reach > 0).then_some((item, reach, yields.total()))
+                let (yields, mut reach) = self.plant_grid_reach(g, city, spec);
+                let mut score = yields.total();
+                if self.all_lanes_power_the_grid {
+                    let local_prod = Self::plant_local_adjacency_production(g, city, spec);
+                    if local_prod > 0.0
+                        && !self.diplomatic_lane_refuses_fossil_power(plant)
+                        && fuel_each_turn(g, pid, fuel) >= 0.5
+                    {
+                        score += local_prod;
+                        if reach == 0
+                            && local_prod
+                                >= super::all_lanes_power_the_grid::COAL_PLANT_LOCAL_ADJ_FLOOR
+                        {
+                            reach = 1;
+                        }
+                    }
+                }
+                (reach > 0).then_some((item, reach, score))
             })
             .max_by(|a, b| a.2.total_cmp(&b.2))
             .map(|(item, reach, _)| (item, reach))
