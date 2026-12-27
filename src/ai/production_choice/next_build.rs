@@ -461,7 +461,9 @@ impl<'a> NextBuild<'a> {
         {
             return None;
         }
-        ai.best_naval_unit(g, pid, self.cid).map(unit)
+        ai.best_naval_unit(g, pid, self.cid)
+            .filter(|hull| !ai.slow_port_defers_naval_hull(g, pid, self.cid, *hull))
+            .map(unit)
     }
 
     /// The last resort of a city that has nothing else to build.

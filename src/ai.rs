@@ -456,6 +456,10 @@ mod native_duel_chapel_reserve;
 /// research behind them. See `ai/naval.rs`.
 mod naval;
 mod naval_demand;
+/// `naval-hulls-wait-for-a-fast-port`: low-production coastal towns defer slow
+/// fresh hulls and peacetime empty carriers. See
+/// `ai/naval_hulls_wait_for_a_fast_port.rs`.
+mod naval_hulls_wait_for_a_fast_port;
 mod opening_builder;
 /// The policy deck and Dedications: which cards to hold and which Dedications
 /// to take. See `ai/policy_deck.rs`.
@@ -2913,6 +2917,10 @@ pub struct BasicAi {
     /// Governor goes to it at once. See `ai/pressed_site_sends_the_governor.rs`.
     /// False (off) by default.
     pub(crate) pressed_site_sends_the_governor: bool,
+    /// `naval-hulls-wait-for-a-fast-port`: low-production coastal towns defer
+    /// slow fresh naval hulls and peacetime empty carriers. See
+    /// `ai/naval_hulls_wait_for_a_fast_port.rs`. False (off) by default.
+    pub(crate) naval_hulls_wait_for_a_fast_port: bool,
     /// `religion-seat-takes-the-faith-beliefs`: the founding tries the
     /// Faith-scaling founder beliefs first. Set each turn by the Advanced
     /// gene for a Religion-target seat; off by default.
@@ -4263,6 +4271,7 @@ impl BasicAi {
             goal_project: None,
             pingala_runway_reads_the_rate: false,
             pressed_site_sends_the_governor: false,
+            naval_hulls_wait_for_a_fast_port: false,
             founder_takes_the_faith_beliefs: false,
             preserve_culture_resort_sites: false,
             deck_prices_growth: false,

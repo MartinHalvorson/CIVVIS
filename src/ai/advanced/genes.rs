@@ -4505,6 +4505,11 @@ pub const GENES: &[Gene] = &[
     // `advanced/holdable_land_outwaits_the_queue.rs`.
     Gene { tag: "holdable-land-outwaits-the-queue", field: "holdable_land_outwaits_the_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_holdable_land_outwaits_the_queue, disable: AdvancedAi::disable_holdable_land_outwaits_the_queue },
     // ---- append: l-o ------------------------------------------------
+    // `naval-hulls-wait-for-a-fast-port`: low-production coastal towns defer
+    // slow fresh naval hulls (and delegate to faster sibling ports) and skip
+    // peacetime or aircraft-free Aircraft Carriers. Opt-in; see
+    // `ai/naval_hulls_wait_for_a_fast_port.rs`.
+    Gene { tag: "naval-hulls-wait-for-a-fast-port", field: "naval_hulls_wait_for_a_fast_port", kind: Kind::OptIn, enable: AdvancedAi::enable_naval_hulls_wait_for_a_fast_port, disable: AdvancedAi::disable_naval_hulls_wait_for_a_fast_port },
     // `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
     // purchases while a standing land combat unit has a legal, resource-ready
     // upgrade within four turns of income, and take city-lifting upgrades

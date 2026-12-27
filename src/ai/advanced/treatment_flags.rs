@@ -205,6 +205,10 @@ impl AdvancedAi {
         /// Governor we can send, and it goes at once; see
         /// `ai/pressed_site_sends_the_governor.rs`.
         base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
+        /// Opt-in gene `naval-hulls-wait-for-a-fast-port`: low-production
+        /// coastal towns defer slow fresh naval hulls and peacetime empty
+        /// carriers; see `ai/naval_hulls_wait_for_a_fast_port.rs`.
+        base.naval_hulls_wait_for_a_fast_port => enable_naval_hulls_wait_for_a_fast_port, disable_naval_hulls_wait_for_a_fast_port;
         // ---- append: c-d --------------------------------------------
         /// At Deity, where Diplomacy settles the lobby, a seat plays the
         /// Religion opening until the Mahabodhi Temple is settled, then

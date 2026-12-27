@@ -38,6 +38,8 @@ impl BasicAi {
             .filter(|(name, spec)| {
                 spec.class == "military"
                     && spec.domain.as_deref() == Some("sea")
+                    && !(spec.promotion_class == "naval_carrier"
+                        && self.fast_port_skips_carrier(g, pid, has_aircraft, carriers))
                     && g.can_produce(pid, cid, &Item::Unit { unit: **name })
                     && !self.native_unwalled_port_defers_slow_hull(g, pid, cid, **name)
             })
