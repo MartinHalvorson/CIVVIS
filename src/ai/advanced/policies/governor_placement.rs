@@ -19,7 +19,7 @@ use std::collections::BTreeMap;
 pub(super) type HousedGreatWorks = BTreeMap<u32, BTreeMap<String, usize>>;
 
 impl AdvancedAi {
-    pub(super) fn governor_payoff_placement_on(&self) -> bool {
+    pub(in crate::ai::advanced) fn governor_payoff_placement_on(&self) -> bool {
         self.plays_planning_rules() && !self.base.minor && !self.base.barb
     }
 
@@ -65,7 +65,11 @@ impl AdvancedAi {
         }
     }
 
-    pub(super) fn regional_iz_sources_in_range(g: &Game, pid: usize, city_id: u32) -> usize {
+    pub(in crate::ai::advanced) fn regional_iz_sources_in_range(
+        g: &Game,
+        pid: usize,
+        city_id: u32,
+    ) -> usize {
         let Some(target) = g.cities.get(&city_id) else {
             return 0;
         };
@@ -209,7 +213,7 @@ impl AdvancedAi {
         }
     }
 
-    pub(super) fn relocate_governors_for_payoff(
+    pub(in crate::ai::advanced) fn relocate_governors_for_payoff(
         &self,
         g: &mut Game,
         pid: usize,
