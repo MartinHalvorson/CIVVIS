@@ -4826,6 +4826,9 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// Opt-in `counterspies-guard-every-pad-and-hub`. Off by default; see
+    /// `advanced/counterspies_guard_every_pad_and_hub.rs`.
+    counterspies_guard_every_pad_and_hub: bool,
     /// The option and target that won each kind of World Congress resolution
     /// last (`racer-spends-its-idle-favor`).
     congress_results: BTreeMap<String, String>,
@@ -11843,6 +11846,7 @@ impl AdvancedAi {
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
             // ---- append: c-d ----------------------------------------
+            counterspies_guard_every_pad_and_hub: false,
             congress_results: BTreeMap::new(),
             culture_leader_war: None,
             diplomat_founds_for_the_mahabodhi: false,
@@ -24665,6 +24669,7 @@ mod native_domination_activation_tests;
 #[cfg(test)]
 mod builder_job_safety_tests;
 
+mod counterspies_guard_every_pad_and_hub;
 #[cfg(test)]
 mod gold_pass_tests;
 

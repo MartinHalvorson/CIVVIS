@@ -3697,6 +3697,11 @@ pub const GENES: &[Gene] = &[
     // `advanced/besieged_capital_holds_the_chest.rs`.
     Gene { tag: "besieged-capital-holds-the-chest", field: "besieged_capital_holds_the_chest", kind: Kind::OptIn, enable: AdvancedAi::enable_besieged_capital_holds_the_chest, disable: AdvancedAi::disable_besieged_capital_holds_the_chest },
     // ---- append: c-d ------------------------------------------------
+    // Opt-in `counterspies-guard-every-pad-and-hub`: extend Counterspy
+    // protection to every Spaceport on every lane and to top Industrial Zone /
+    // Commercial Hub cities with spare idle spies. See
+    // `advanced/counterspies_guard_every_pad_and_hub.rs`.
+    Gene { tag: "counterspies-guard-every-pad-and-hub", field: "counterspies_guard_every_pad_and_hub", kind: Kind::OptIn, enable: AdvancedAi::enable_counterspies_guard_every_pad_and_hub, disable: AdvancedAi::disable_counterspies_guard_every_pad_and_hub },
     // Live Deity games of 2026-12-08..26 with the Diplomatic victory on: a
     // Diplomatic-point wonder built, 17 of 18 won; none, 17 of 68. The
     // Diplomatic lane founded no religion in 16. 192 paired simulated games:
