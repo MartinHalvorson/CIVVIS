@@ -298,6 +298,12 @@ impl AdvancedAi {
                     && !Self::plaza_protected_lane_head(g, head, lane)
                     && !self.chapel_claim_holds(g, pid, cid, plan, head)
                     && !self.campus_building_claim_holds(g, pid, cid, plan, head)
+                    && !(self.plays_planning_rules()
+                        && (self.idle_route_trader_holds(g, pid, cid, plan, head)
+                            || self.stuck_trade_slot_market_holds(g, pid, cid, plan, head)
+                            || self
+                                .paused_district_finish_item(g, pid, cid)
+                                .is_some_and(|(finish, _, _)| finish == *head)))
             })
     }
 
