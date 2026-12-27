@@ -3697,6 +3697,12 @@ pub const GENES: &[Gene] = &[
     // `advanced/besieged_capital_holds_the_chest.rs`.
     Gene { tag: "besieged-capital-holds-the-chest", field: "besieged_capital_holds_the_chest", kind: Kind::OptIn, enable: AdvancedAi::enable_besieged_capital_holds_the_chest, disable: AdvancedAi::disable_besieged_capital_holds_the_chest },
     // ---- append: c-d ------------------------------------------------
+    // `dams-price-industry-housing-and-floods`: prices Dam districts across all
+    // victory lanes by Industrial Zone +2 major adjacency (scaling with Coal
+    // Plants and IZ adjacency cards), future IZ setup, floodplain river-basin
+    // protection, and Hydroelectric Dam clean-power runway. Opt-in; see
+    // `advanced/dams_price_industry_housing_and_floods.rs`.
+    Gene { tag: "dams-price-industry-housing-and-floods", field: "dams_price_industry_housing_and_floods", kind: Kind::OptIn, enable: AdvancedAi::enable_dams_price_industry_housing_and_floods, disable: AdvancedAi::disable_dams_price_industry_housing_and_floods },
     // Live Deity games of 2026-12-08..26 with the Diplomatic victory on: a
     // Diplomatic-point wonder built, 17 of 18 won; none, 17 of 68. The
     // Diplomatic lane founded no religion in 16. 192 paired simulated games:
