@@ -155,7 +155,7 @@ impl AdvancedAi {
             return 0.0;
         }
 
-        let awards = g.project_completion_gpp_awards(pid, cid, project.as_str());
+        let awards = g.project_completion_gpp_awards(pid, project.as_str());
         let mut total = 0.0;
         for (kind, award) in awards {
             if award <= f64::EPSILON || g.live_great_person_offer_blocker(pid, &kind).is_some() {
