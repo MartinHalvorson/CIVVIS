@@ -7,6 +7,11 @@ use super::*;
 use crate::shared_sort::SharedSort;
 
 impl AdvancedAi {
+    fn policy_economy_lane(&self, g: &Game) -> bool {
+        self.all_lanes_keep_productive_policy_cards
+            || self.active_victory_target(g) == Some(VictoryTarget::Domination)
+    }
+
     /// When a Domination seat is still building its industry at peace,
     /// don't trade real production for routine Logistics. On the native
     /// Scythia t106 board the deck dropped Craftsmen for Logistics before
@@ -22,7 +27,7 @@ impl AdvancedAi {
         let card = crate::name!("craftsmen");
         let held = g.players[pid].policies.contains(&card);
         if at_major_war
-            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
+            || !self.policy_economy_lane(g)
             || self
                 .plan
                 .as_ref()
@@ -78,7 +83,7 @@ impl AdvancedAi {
     ) -> Option<f64> {
         let cities = g.player_city_ids(pid);
         let player = &g.players[pid];
-        if self.active_victory_target(g) != Some(VictoryTarget::Domination)
+        if !self.policy_economy_lane(g)
             || !(at_major_war || staged_conquest)
             || player.gold >= reserve
             || player.gold_per_turn >= 5.0 * cities.len().max(1) as f64
@@ -117,7 +122,7 @@ impl AdvancedAi {
         current: &str,
         unproductive: &BTreeSet<String>,
     ) -> bool {
-        self.active_victory_target(g) == Some(VictoryTarget::Domination)
+        self.policy_economy_lane(g)
             && matches!(
                 card,
                 "rationalism"
@@ -146,7 +151,7 @@ impl AdvancedAi {
         pid: usize,
         desired: &mut Vec<&'static str>,
     ) -> BTreeSet<String> {
-        if self.active_victory_target(g) != Some(VictoryTarget::Domination) {
+        if !self.policy_economy_lane(g) {
             return BTreeSet::new();
         }
         const MULTIPLIERS: [&str; 5] = [
@@ -193,6 +198,13 @@ impl AdvancedAi {
             let yields = total(&probe);
             (yields, trace.finish())
         };
+        let pricing_strategy = if self.all_lanes_keep_productive_policy_cards {
+            self.plan
+                .as_ref()
+                .map_or(GrandStrategy::Conquest, |plan| plan.strategy)
+        } else {
+            GrandStrategy::Conquest
+        };
         let mut value = |card: &str| {
             let name = Name::new(card);
             if reads.card_is_inert(&probe.rules, name) {
@@ -217,7 +229,7 @@ impl AdvancedAi {
                     culture: with.culture - without.culture,
                     faith: with.faith - without.faith,
                 },
-                GrandStrategy::Conquest,
+                pricing_strategy,
             )
         };
         let unproductive: BTreeSet<String> = relevant
