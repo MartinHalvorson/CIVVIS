@@ -49,6 +49,7 @@ pub(in crate::game) mod placed_districts;
 /// The production catalogue: what a city may produce, its costs, and what
 /// blocks it. See `game/city/production.rs`.
 mod production;
+pub(super) mod sunk_land;
 pub(in crate::game) use production::Menu;
 /// What a leader's own trait pays a city. See `game/city/leader_yields.rs`.
 mod leader_yields;
@@ -4606,11 +4607,12 @@ impl Game {
                     })
             }
         };
-        if coastal(city.pos) {
+        let pays = |pos: Pos| coastal(pos) && !city.sunk_land.is_inland_to_nan_madol(pos);
+        if pays(city.pos) {
             ys.culture += 2.0;
         }
         for wonder_pos in city.wonders.values() {
-            if coastal(*wonder_pos) {
+            if pays(*wonder_pos) {
                 ys.culture += 2.0;
             }
         }

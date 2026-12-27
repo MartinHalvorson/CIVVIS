@@ -9,8 +9,9 @@ name: git-objects-auto-1h
 # to 52 of the 588 hours that runners worked in the day before 2026-12-24.
 #
 # Nearly all of those files are the ones `main` had an hour ago. So this puts
-# them, as git objects, in the Actions cache (some 100 MB), and those jobs
-# begin with two things:
+# them, as git objects, in the Actions cache. Leaving compressed recordings
+# out of docs/performance and docs/gene_screens cut a local tar.zst of these
+# objects from 103 MB to 59 MB on 2026-12-27. Each job starts with
 #
 #   - `actions/cache/restore` brings the newest copy (2 s);
 #   - the checkout's `GIT_TEMPLATE_DIR` names the folder `template` below.
@@ -62,6 +63,8 @@ jobs:
             !/docs/gene_screens/*-standard-continuous-*.json
             !/docs/eval/**/*.xz
             !/docs/eval/**/*.gz
+            !/docs/gene_screens/**/*.gz
+            !/docs/performance/**/*.gz
           persist-credentials: false
       # Only objects are kept: no configuration, so no credentials.
       - name: Lay the objects out for a template

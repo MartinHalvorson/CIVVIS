@@ -6644,7 +6644,7 @@ the tiles export.
 | `RandomEvent_Features`: Forest for `RANDOM_EVENT_FOREST_FIRE`, Jungle for `RANDOM_EVENT_JUNGLE_FIRE`; no `AvoidTerritory` | the fire breaks out on any tile of its feature, owned or not |
 | `RandomEvent_Yields` Turn 0 / 2 / 6 | the tile turns Burning on the turn it catches, Burnt with +1 Food on its second turn, and its own feature again with +1 Production on its sixth |
 | `SPREAD` 50%, turns 1–2 | on each of its next two turns a burning tile lights each neighbour of its own feature half the time; a lit tile keeps its own clock |
-| `UNIT_KILLED_CIVILIAN`, `UNIT_DAMAGE_LAND` 50–100 HP, `IMPROVEMENT_PILLAGED`, turns 0–2 | each burning turn kills civilians, takes 50–100 HP from every other unit and pillages a buildable improvement; Reinforced Materials spares the tile |
+| `UNIT_KILLED_CIVILIAN`, `UNIT_DAMAGE_LAND` 50–100 HP, `IMPROVEMENT_PILLAGED`, turns 0–2 | each burning turn kills civilians except those that retreat ("Whom a disaster kills"), takes 50–100 HP from every other unit and pillages a buildable improvement; Reinforced Materials spares the tile |
 | `Features.Settlement="false"` on the four fire features | no city is founded on Burning or Burnt ground |
 
 The timing and the spread were also measured from those exports. On 40 of
@@ -7365,6 +7365,55 @@ river the same turn, 10 of 10. The engine left the river running along the sea.
 `civvis-t11-20261212T093252Z` kept 7, and (63, 7) in `civvis-t12-20261213T164909Z` had 5
 again after four turns.
 
+### Sunk land and what was handed out before (2026-12-27)
+
+A bonus for tiles of one terrain asks a tile for its terrain when it is handed out, and
+does not ask again when the sea takes the tile. So whatever a city had before the flood
+goes on seeing the land, and whatever comes later sees Coast. CIVVIS asked every turn.
+
+Bare sunk tiles worked by our cities, in two samples of 330 logged games:
+
+| Bonus | It was there first | It came after the sea |
+|---|---|---|
+| Russia's tundra, 1 Faith and 1 Production | goes on, 338 of 338 and 360 of 360 | |
+| Petra's desert, 2 Food, 2 Gold and 1 Production | goes on, 73 of 73 and 4 of 4 | |
+| A Lighthouse, 1 Food on Coast | not paid, 847 and 692 readings | paid every time |
+| Auckland, Production on Coast | not paid, 0 of 5 and 0 of 87 | paid, 1,206 of 1,206 and 218 of 218 |
+
+A Lighthouse that is pillaged and mended is handed out anew: it paid on 59 of 59 readings
+after that. 65 of the 87 readings under Auckland did have 1 Production. All are of
+`civvis-t7-20261128T035625Z` and from turn 173 on, when the city finished a Shipyard and
+its ordinary Coast went from 2 to 3: the Shipyard is the newer one, and pays.
+
+The same modifier carries the Seaport's Gold, the Shipyard's Production, the Stave
+Church's and the Aquarium's yields from sea resources, the Mausoleum's yields and
+St. Basil's tundra, so CIVVIS treats them alike. Each city keeps a list of the land it
+lost, what that was and what is older (`LostLand::tiles`). A building, a Wonder or a
+Suzerainty that stops working comes off the list, and the tile does when it changes hands.
+
+**Nan Madol (2026-12-27).** Its Suzerain's districts on or beside the coast have 2
+Culture each, the City Center and Wonders included. Whether a district is by the sea is
+asked once too: when it is finished, or when the Suzerainty begins if that is later.
+Counted in 1,320 logged games, on districts whose only Coast is sunk land:
+
+| District | Readings | Districts | With the 2 Culture |
+|---|---:|---:|---|
+| finished before the flood, under a Suzerainty older than the flood | 760 | 45 | none |
+| finished after it, or the Suzerainty began after it | 397 | 44 | all |
+| beside Coast that was always there | 43,811 | 951 | all |
+| no Coast beside it | 64,168 | 1,315 | none |
+
+Placed before the flood and finished after it counts as after. Theodora's Holy Sites are
+left out, because their own Culture reads the same. CIVVIS asked every turn. A city now
+remembers which of its districts were there first (`LostLand::inland`), until the
+district falls, the Suzerainty ends or the city changes hands. Gitarja's Entertainment
+Complexes hang on the same question and are treated alike; no logged game shows one.
+
+🟡 Some tiles with an older Lighthouse do pay 2 Food. Those of the first sample had extra
+soil or had changed hands; those of the second were not looked at one by one. The other bonuses named here are in no logged game with a
+sunk tile. Whether loading a saved game asks again is not known. A live board does not
+know what came first; there the host's own yields correct the sum.
+
 ### Sunk land is still walked (2026-12-25)
 
 A submerged tile is coast in everything but this: land units go on walking it,
@@ -7406,8 +7455,8 @@ when it gives the bonus. CIVVIS asked every turn.
 A city that changes hands is asked again, and so is a new Lighthouse. The city keeps the
 answers in `CityKeepsakes::sea_came_late`, `water_came_late` and `lighthouse_came_first`.
 
-🟡 Whether a captured city is asked again is not in the logs. Neither are Nan Madol's
-districts and Gitarja's Entertainment Complexes, which CIVVIS still asks every turn. A live
+🟡 Whether a captured city is asked again is not in the logs. Nor is a City Park, a Moai
+or an Aquatics Center whose coast came late: CIVVIS still asks those every turn. A live
 board does not know which came first; there the host's own Housing corrects the sum.
 
 **The Power each city has (2026-12-22).** Per own city, `power = {free,
@@ -10617,6 +10666,29 @@ A computer player that sits in for the person, as in Auto-play, answers by the e
 price as before.
 
 🟡 A person cannot change the terms of an offer and send it back.
+
+**A Delegation and an Embassy are asked for in the same way.** The rival's request opens a
+session of its own (`DIPLOMATIC_DELEGATION`, `RESIDENT_EMBASSY`) with a choice, and closes
+as `HUMAN_ACCEPT_DEAL` or `HUMAN_REFUSE_DEAL`. In 330 logged games our seat was asked 446
+times, 143 for a Delegation and 303 for an Embassy, and said yes every time; 440 of those
+sessions are logged to their end, all as accepted. CIVVIS opened the mission and paid its
+Gold at once. Now a person answers it among the proposals (`TradeTerms::mission`), one from
+each rival at a time. Nothing is paid before they agree, and it lapses if by then the
+sender lacks the Gold, or the two have denounced each other or gone to war.
+
+🟡 A computer player takes in every mission here, and in the game not. `DiplomaticStateActions`
+gives each mission a price for the side that lets it in, and in 660 logged games a rival said
+yes whenever the Gold it brings (10 and 25 at Online speed) is more than that:
+
+| Our mission | Neutral | Friendly | Declared friend or ally |
+|---|---|---|---|
+| Delegation, price | 10 | 5 | −10 |
+| Delegation, taken in | 142 of 1,067 | 99 of 99 | 271 of 271 |
+| Embassy, price | 15 | 10 | −10 |
+| Embassy, taken in | 365 of 365 | 65 of 65 | 370 of 370 |
+
+What decides the neutral Delegation, where the two are equal, was not found. The prices for
+an unfriendly rival are 75 and 100; we asked none.
 
 ## What a deal may hold (2026-12-27)
 
@@ -14761,3 +14833,42 @@ Each offer now asks the function that the order itself asks. The save check foun
 - 🟢 An Oppidum that the rising sea took left its strength behind in the city's record.
 - 🟡 In 2 of the 72 games one unit was gone a round later in the game that played on and not in
   the one that was loaded (seeds 75045 at turn 200, 75051 at turn 120). The cause is not found.
+
+## A full stockpile stays full while its income covers the fuel (2026-12-27)
+
+A visitor wrote that the cap on a strategic resource comes after the turn's fuel (#11321).
+The engine cut the income to the cap first and took the fuel from what was left, so 25 Oil at a
+cap of 25, with 6 a turn coming in and 3 burnt, was 22 on the next turn. In the live games it
+is 25. The logs give the stock, the income, the cap and the units on every turn:
+
+| Turns on which the orders of cap and fuel give different stocks | cap last | cap first |
+|---|---|---|
+| fuel of the units, 94 games | 2,489 | 87 |
+| fuel of the Coal Power Plants as well, 195 games | 3,822 | 15 |
+
+- 🟢 The stock a turn begins with is what was held, plus income, less what the units and the
+  Power Plants burn, and then no more than the cap.
+- The stock is never above the cap in between. The visitor expected 52 Oil to spend at a cap of
+  50; in 28,093 readings of 60 games, at the start of a turn and during it, none is above.
+  The library cuts it (`a14530`) as the player's turn is switched off.
+- 🟢 Only a major civilization's cities need Power: the count of what a city needs (`329a3c`)
+  asks for that first. A city that needs none is powered (`32a2d8`). City-states and Free Cities
+  burn no fuel, warm no climate, and their buildings pay in full.
+
+## Whom a disaster kills (2026-12-27)
+
+From the same visitor, and read in the installed library. A row of `RandomEvent_Damages` is rolled
+once for a tile and strikes every unit there that it is about.
+
+| Unit | Flood, storm, eruption, reactor | Fire |
+|---|---|---|
+| Settler, Builder, Trader, religious unit | killed by `UNIT_KILLED_CIVILIAN` (`647f40`) | killed |
+| Great General, Great Admiral, Archaeologist, Naturalist, Rock Band: `CanRetreatWhenCaptured` | nothing | nothing |
+| support unit | wounded as a soldier is (`6482d4`) | wounded |
+
+- 🟢 The engine killed all who have no Combat Strength: a flood drowned a Battering Ram or a
+  Great General whole. A fire killed Great Generals and only wounded religious units.
+- 🟢 An Encampment loses garrison and walls as a City Center does. The library asks whether the
+  district on the tile has any (`648884`, `648690`), not which one it is.
+- 🟢 The damage is the lower bound plus a roll of the difference, so the upper bound itself
+  never comes up. Fires had this already.

@@ -91,6 +91,7 @@ jobs:
             /*
             !/docs/eval/
             !/docs/gene_screens/
+            !/docs/performance/**/*.gz
             /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
         env:
           GIT_TEMPLATE_DIR: ${{ steps.objects.outputs.cache-matched-key && '/home/runner/git-objects/template' || '/usr/share/git-core/templates' }}

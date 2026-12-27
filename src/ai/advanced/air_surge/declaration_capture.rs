@@ -145,8 +145,9 @@ impl AdvancedAi {
                 // The present turn's aircraft already paid their upkeep.
                 // A later sortie needs fuel after all our other consumers.
                 for (bank, income, demand) in fuels.values_mut() {
+                    // The cap comes after the fuel (`process_strategic_resources`).
                     *bank =
-                        (*bank + *income).min(board.strategic_stockpile_capacity(pid)) - *demand;
+                        (*bank + *income - *demand).min(board.strategic_stockpile_capacity(pid));
                     if *bank < 0.0 {
                         return decline(&format!(
                             "the wing runs short of fuel for volley {rounds}"

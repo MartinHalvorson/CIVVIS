@@ -589,7 +589,7 @@ impl Game {
             Some(around) => by_the_sea(around) && nan_madol(),
             None => nan_madol() && by_the_sea(look()),
         };
-        if pays {
+        if pays && !city.sunk_land.is_inland_to_nan_madol(plot.pos) {
             ys.culture += 2.0;
         }
         ys
