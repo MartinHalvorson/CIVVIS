@@ -85,4 +85,34 @@ ok = CivvisApplyOrder(player, 0, route(), 18)
 assert(not ok)
 assert(number(refusals()[1], 'moves') == -1, 'an unreadable value is not passed off as zero')
 
+-- After loading a save, the city pair can appear in the trade manager
+-- while a Trader with two moves cannot start either operation.
+GameInfo.UnitOperations.UNITOPERATION_TELEPORT_TO_CITY = { Hash = 77 }
+CivvisResolveActions()
+local checks, ready, routeOpen, transferOpen = {}, false, false, false
+unit.IsReadyToMove = function() return ready end
+UnitManager.CanStartOperation = function(actor, op, plot, visible, report)
+    assert(actor == unit and plot == nil and visible == false and report == false)
+    checks[#checks+1] = op
+    if op == 55 then return routeOpen end
+    if op == 77 then return transferOpen end
+    error('unexpected operation')
+end
+local function held() return CivvisBoard.traderHeld(unit, 'awake', 2) end
+assert(held() == true and table.concat(checks, ',') == '55,77')
+transferOpen = true
+assert(held() == nil, 'the Trader can still change its origin')
+routeOpen, transferOpen = true, false
+assert(held() == nil, 'an offered route still goes out')
+checks, ready, routeOpen = {}, true, false
+assert(held() == nil and #checks == 0, 'a ready Trader keeps its choice')
+ready = false
+assert(CivvisBoard.traderHeld(unit, 'operation', 2) == nil)
+assert(CivvisBoard.traderHeld(unit, 'awake', 0) == nil and #checks == 0)
+unit.IsReadyToMove = nil
+assert(held() == nil, 'no readiness reading is not a denial')
+unit.IsReadyToMove = function() return false end
+UnitManager.CanStartOperation = function() error('older build') end
+assert(held() == nil, 'no operation reading is not a denial')
+
 print('trade route refusal: movement on the event, request unchanged')
