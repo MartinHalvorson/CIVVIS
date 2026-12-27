@@ -351,6 +351,31 @@ fn version_two_buys_the_first_builder_then_a_monument_and_never_the_reserve() {
     let _ = builder;
 }
 
+/// The Voidsingers' cities have no Monument on offer: their Obelisk stands in its place.
+#[test]
+fn a_voidsinger_buys_the_obelisk_for_a_city_without_one() {
+    let (mut g, city) = board();
+    let mut ai = AdvancedAi::new();
+    ai.enable_treasury_at_work_2();
+    g.players[0].secret_society = Some("voidsingers".into());
+    let capital = g.cities.get_mut(&city).unwrap();
+    capital.queue.clear();
+    capital.buildings.retain(|building| building != "monument");
+    let has = |g: &Game, name: &str| g.cities[&city].buildings.iter().any(|b| b == name);
+    g.players[0].gold = 10_000.0;
+    assert!(ai.young_empire_purchase(&mut g, 0, 100.0), "the Builder");
+    assert!(ai.young_empire_purchase(&mut g, 0, 100.0));
+    assert!(has(&g, "old_god_obelisk") && !has(&g, "monument"));
+    assert!(!ai.young_empire_purchase(&mut g, 0, 100.0));
+    // A city that had its Monument before is not short of one.
+    let capital = g.cities.get_mut(&city).unwrap();
+    capital
+        .buildings
+        .retain(|building| building != "old_god_obelisk");
+    capital.buildings.push(crate::name!("monument"));
+    assert!(!ai.young_empire_purchase(&mut g, 0, 100.0));
+}
+
 #[test]
 fn the_upgrade_floor_keeps_the_armys_bill_only_while_on() {
     assert_eq!(upgrade_floor_from(30.0, 0.0), 30.0);
