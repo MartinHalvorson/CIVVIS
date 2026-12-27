@@ -407,3 +407,69 @@ fn culture_theater_building_keeps_queue_and_passes_zone_claim_to_next_producer()
         "Museum remains undisturbed after the Theater building pass"
     );
 }
+
+#[test]
+fn idle_trade_claim_city_passes_zone_claim_to_next_producer() {
+    let (mut game, ranked) = producer_empire("ZNTDC", 93_112, 1);
+    let top = ranked[0];
+    let second = ranked[1];
+    game.players[0]
+        .techs
+        .extend(["writing", "currency"].map(Name::new));
+    for cid in &ranked {
+        let city = game.cities.get_mut(cid).unwrap();
+        city.pop = 10;
+        city.queue = vec![unit("knight")];
+    }
+    // Top producer is idle with a standing Industrial Zone (wants Workshop) AND
+    // a standing Commercial Hub (wants Market via trade-district-follows-the-campus).
+    crate::game::install_test_district(&mut game, top, "industrial_zone");
+    crate::game::install_test_district(&mut game, top, "commercial_hub");
+    game.cities.get_mut(&top).unwrap().queue.clear();
+
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: game.turn,
+    };
+
+    // Frozen parity: legacy/frozen controllers keep prior behavior.
+    let mut frozen_game = game.clone();
+    let mut frozen = AdvancedAi::targeting(VictoryTarget::Science);
+    frozen.enable_industrial_zone_claims_the_producer_queue();
+    frozen.enable_trade_district_follows_the_campus();
+    frozen.rival_rules_frozen = true;
+    frozen.claim_producer_zone(&mut frozen_game, 0, &plan);
+    assert!(
+        is_zone(&frozen_game, &head(&frozen_game, top)),
+        "frozen controller preserves prior behavior on top producer"
+    );
+
+    // Live planning controller: skips top producer (which trade claim will take
+    // for its Market) and routes the 1/turn Industrial Zone claim to `second`.
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_industrial_zone_claims_the_producer_queue();
+    ai.enable_trade_district_follows_the_campus();
+    ai.claim_producer_zone(&mut game, 0, &plan);
+    assert_eq!(
+        head(&game, top),
+        None,
+        "top producer stays clean for trade_district_follows_the_campus instead of flipping Workshop -> Market"
+    );
+    assert!(
+        is_zone(&game, &head(&game, second)),
+        "empire's one-per-turn Industrial Zone claim passes to next producer, got {:?}",
+        head(&game, second)
+    );
+    ai.claim_trade_district(&mut game, 0, &plan);
+    assert_eq!(
+        head(&game, top),
+        Some(Item::Building {
+            building: crate::name!("market")
+        }),
+        "top producer cleanly claims its Market on the first write"
+    );
+}
