@@ -2,7 +2,7 @@
 //! leadership (`commander_aura.rs`).
 
 use super::*;
-use crate::game::{GreatCommander, Leads};
+use crate::game::Leads;
 
 fn open_commander_board() -> (Game, Pos, StrategicPlan) {
     let mut g = Game::new_full(2, 28, 18, 95_401, 250, 0, false);
@@ -160,13 +160,6 @@ fn comandante_general_leads_any_era_land_army_for_planning_seat() {
         .great_commanders
         .iter()
         .any(|c| c.unit == Some(cmd) && c.leads == Leads::EveryLandUnit));
-    let _ = GreatCommander {
-        owner: 0,
-        pos: home,
-        leads: Leads::EveryLandUnit,
-        unit: Some(cmd),
-        person: None,
-    };
     g.board_written();
 
     let planning = AdvancedAi::targeting(VictoryTarget::Culture);

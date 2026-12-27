@@ -70,8 +70,8 @@ impl AdvancedAi {
         }
         let has_hostile_unit = g
             .unit_ids_at(pos)
-            .into_iter()
-            .any(|other| g.units.get(&other).is_some_and(|u| u.owner != pid));
+            .iter()
+            .any(|other| g.units.get(other).is_some_and(|u| u.owner != pid));
         if has_hostile_unit {
             return false;
         }
@@ -107,7 +107,7 @@ impl AdvancedAi {
             return self.base.commander_step(g, pid, uid);
         };
 
-        let eligible: Vec<(u32, Pos, u8, bool)> = g
+        let eligible: Vec<(Pos, u8, bool)> = g
             .player_unit_ids(pid)
             .into_iter()
             .filter_map(|other_id| {
@@ -116,7 +116,7 @@ impl AdvancedAi {
                     return None;
                 }
                 let is_siege = g.rules.units[other.kind].promotion_class == "siege";
-                Some((other_id, other.pos, other.formation, is_siege))
+                Some((other.pos, other.formation, is_siege))
             })
             .collect();
 
@@ -158,7 +158,7 @@ impl AdvancedAi {
                 hostile_positions.iter().copied().min_by_key(|&hpos| {
                     eligible
                         .iter()
-                        .map(|(_, upos, _, _)| g.wdist(*upos, hpos))
+                        .map(|(upos, _, _)| g.wdist(*upos, hpos))
                         .min()
                         .unwrap_or(i32::MAX)
                 })
@@ -176,7 +176,7 @@ impl AdvancedAi {
         let from = unit.pos;
         let mut candidates = BTreeSet::new();
         candidates.insert(from);
-        for &(_, upos, _, _) in &eligible {
+        for &(upos, _, _) in &eligible {
             if Self::commander_can_stand_on(g, pid, leads, upos) {
                 candidates.insert(upos);
             }
@@ -191,7 +191,7 @@ impl AdvancedAi {
             .into_iter()
             .map(|pos| {
                 let mut aura_value = 0.0;
-                for &(_, upos, formation, is_siege) in &eligible {
+                for &(upos, formation, is_siege) in &eligible {
                     if g.wdist(pos, upos) > AURA_RADIUS {
                         continue;
                     }
@@ -213,8 +213,8 @@ impl AdvancedAi {
                 let guarded = g
                     .city_at(pos)
                     .is_some_and(|cid| g.cities[&cid].owner == pid)
-                    || g.unit_ids_at(pos).into_iter().any(|other_id| {
-                        g.units.get(&other_id).is_some_and(|other| {
+                    || g.unit_ids_at(pos).iter().any(|other_id| {
+                        g.units.get(other_id).is_some_and(|other| {
                             other.owner == pid && g.rules.units[other.kind].class == "military"
                         })
                     });
@@ -247,10 +247,10 @@ impl AdvancedAi {
             .map(|(_, pos)| pos)
             .find(|&pos| pos == from || g.route_step(uid, pos, 0).is_some());
 
-        match target {
-            Some(pos) if pos == from => self.base.fortify_or_stop(g, pid, uid),
-            Some(pos) => self.base.step_toward(g, pid, uid, pos),
-            None => self.base.fortify_or_stop(g, pid, uid),
+        if let Some(pos) = target.filter(|&pos| pos != from) {
+            self.base.step_toward(g, pid, uid, pos)
+        } else {
+            self.base.fortify_or_stop(g, pid, uid)
         }
     }
 }
