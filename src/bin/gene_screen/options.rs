@@ -114,6 +114,10 @@ pub(super) fn set_process_switches(args: &[String]) {
     if present(args, "--gift-far-city") {
         let _ = civvis::game::FAR_CITY_GIFT.set(number(args, "--gift-far-city", 110) as u32);
     }
+    if let Some(at) = args.iter().position(|a| a == "--gift-reserve-city") {
+        let (turn, cities) = args[at + 1].split_once(',').unwrap();
+        let _ = civvis::game::RESERVE_CITY.set((turn.parse().unwrap(), cities.parse().unwrap()));
+    }
     if present(args, "--gift-map") {
         let _ = civvis::game::MAP_GIFT.set(number(args, "--gift-map", 45) as u32);
     }

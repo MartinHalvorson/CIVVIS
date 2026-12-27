@@ -1596,6 +1596,8 @@ pub static SCOUT_WALK: std::sync::OnceLock<i32> = std::sync::OnceLock::new();
 pub static FIRST_EYES: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
 /// The gift stands on charted ground of our own land within 10 tiles of our cities.
 pub static FAR_CITY_NEAR: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+/// Experiment only: from this turn, one free city for a measured seat that is down to this many cities.
+pub static RESERVE_CITY: std::sync::OnceLock<(u32, usize)> = std::sync::OnceLock::new();
 
 fn cube_round(q: f64, r: f64, s: f64) -> Pos {
     let mut rq = q.round();
@@ -12814,7 +12816,12 @@ impl Game {
                 self.players[pid].counters.insert(format!("met:{who}:{}", self.turn), count);
             }
         }
-        if FAR_CITY_GIFT.get() != Some(&self.turn)
+        let reserve = RESERVE_CITY.get().is_some_and(|&(turn, cities)| {
+            self.turn >= turn
+                && self.player_city_ids(pid).len() <= cities
+                && !self.players[pid].counters.contains_key("gift:home")
+        });
+        if (FAR_CITY_GIFT.get() != Some(&self.turn) && !reserve)
             || !self.is_handicap_exempt(pid)
             || !self.players[pid].alive
         {
@@ -12859,7 +12866,9 @@ impl Game {
                 ((rival.min(18), -home, i32::from(fresh) * 2 + i32::from(coast)), at, home, rival)
             })
             .filter(|(_, at, home, _)| {
-                if FAR_CITY_NEAR.get().is_some() {
+                if reserve {
+                    *home <= 12 && self.players[pid].explored.contains(at)
+                } else if FAR_CITY_NEAR.get().is_some() {
                     *home <= 10 && self.players[pid].explored.contains(at) && same_land.contains(at)
                 } else {
                     *home <= 25
@@ -12872,12 +12881,13 @@ impl Game {
                 ("gift:rival", i64::from(rival)),
                 ("gift:same-land", i64::from(same_land.contains(&at))),
                 ("gift:charted", i64::from(self.players[pid].explored.contains(&at))),
+                ("gift:turn", i64::from(self.turn)),
             ];
             self.found_city_for(pid, at, None);
             for (key, value) in facts {
                 *self.players[pid].counters.entry(key.into()).or_insert(0) = value;
             }
-        } else {
+        } else if !reserve {
             *self.players[pid].counters.entry("gift:home".into()).or_insert(0) = -1;
         }
     }

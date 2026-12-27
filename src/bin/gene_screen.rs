@@ -2419,9 +2419,9 @@ struct Row {
     /// Experiment only: turn, tiles to home and to the nearest rival of the first far city.
     #[serde(default)]
     refuge: [i64; 3],
-    /// Experiment only: home, rival, same land, charted of the gift.
+    /// Experiment only: home, rival, same land, charted, turn of the gift.
     #[serde(default)]
-    gift: [i64; 4],
+    gift: [i64; 5],
     /// Experiment only: the charted way to far free ground at turns 60, 80, 100 and 120 (-1: none), and our ships then.
     #[serde(default)]
     shore: [i64; 8],
@@ -3895,7 +3895,7 @@ fn row_for_seat(
         campaign_captures: counter("campaign:taken"),
         campaign_pillages: counter("campaign:pillaged"),
         siege_wall_promotions: counter("siege-promotions:walls"),
-        gift: ["gift:home", "gift:rival", "gift:same-land", "gift:charted"].map(|key| counter(key)),
+        gift: ["gift:home", "gift:rival", "gift:same-land", "gift:charted", "gift:turn"].map(|key| counter(key)),
         shore: ["shore:60", "shore:80", "shore:100", "shore:120", "ships:60", "ships:80", "ships:100", "ships:120"].map(|key| counter(key)),
         met: ["met:majors:30", "met:majors:45", "met:majors:60", "met:majors:80", "met:majors:100", "met:minors:30", "met:minors:45", "met:minors:60", "met:minors:80", "met:minors:100", "met:tiles:30", "met:tiles:45", "met:tiles:60", "met:tiles:80", "met:tiles:100"].map(|key| counter(key)),
         refuge: ["refuge:turn", "refuge:home", "refuge:rival"].map(|key| counter(key)),
@@ -9120,7 +9120,7 @@ mod tests {
             campaign_pillages: 0,
             siege_wall_promotions: 0,
             refuge: [0; 3],
-            gift: [0; 4],
+            gift: [0; 5],
             shore: [0; 8],
             met: [0; 15],
             settlers_captured: 0,

@@ -96,6 +96,7 @@ pub(super) const GROUPS: &[(&str, &[Flag])] = &[
             flag("--far-scout", "1 | 2", "Experiment only: see `far_refuge`."),
             flag("--far-refuge", "TURN,TILES,ROUTE,CITIES", "Experiment only: see `far_refuge`."),
             flag("--gift-far-city", "TURN", "Experiment only: one free far-off city for each measured seat on this turn."),
+            flag("--gift-reserve-city", "TURN,CITIES", "Experiment only: one free city near home, from this turn, for a measured seat down to this many cities."),
             flag("--seat-cheat-level", "1-6", "Give the measured seats this level of bonuses (Deity's own is 4)."),
             flag("--rival-rung", "RUNG | -N", "The chairs take another rung's yield bonus: this one, or N below the game's."),
             flag("--rival-pace", "", "The faithful chairs settle at the live rivals' pace."),
