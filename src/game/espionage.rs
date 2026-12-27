@@ -396,17 +396,23 @@ impl Game {
         if self.are_allied(spy.owner, city.owner) {
             return actions;
         }
+        // Rise and Fall brought Fabricate Scandal and Foment Unrest, along with Loyalty.
+        let expansion = self.rules.parameters.loyalty;
         // Every other mission is refused at a city-state and nowhere else (`f7586c` in the
         // installed library), so a Spy in a city that turned free keeps its whole menu.
         if self.players[city.owner].is_city_state() {
-            add("fabricate_scandal", city.pos);
+            if expansion {
+                add("fabricate_scandal", city.pos);
+            }
             return actions;
         }
         if spy.sources_city != Some(city.id) || spy.sources_until <= self.turn {
             add("gain_sources", city.pos);
         }
         add("listening_post", city.pos);
-        add("foment_unrest", city.pos);
+        if expansion {
+            add("foment_unrest", city.pos);
+        }
         if self.city_governor_active(city.owner, city.id) {
             add("neutralize_governor", city.pos);
         }

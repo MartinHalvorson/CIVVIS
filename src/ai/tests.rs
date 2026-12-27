@@ -239,6 +239,42 @@ fn the_expansion_pantheon_founds_a_city_and_falls_to_the_next_when_taken() {
     );
 }
 
+/// Before Gathering Storm neither of the two gave a unit, and there the seat
+/// keeps to everybody's order.
+#[test]
+fn the_expansion_pantheon_asks_for_the_free_settler() {
+    use crate::game::GameOptions;
+    use crate::setup::BaseRuleset;
+    for (base_ruleset, belief) in [
+        (BaseRuleset::Civ6, "religious_settlements"),
+        (BaseRuleset::RiseAndFall, "divine_spark"),
+        (BaseRuleset::Standard, "divine_spark"),
+    ] {
+        let mut game = Game::new_with(GameOptions {
+            base_ruleset,
+            barbarians: false,
+            ..GameOptions::new(2, 30, 18, 6_101, 200, 0)
+        });
+        game.current = 0;
+        let settler = game
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|unit| game.units[unit].kind == "settler")
+            .unwrap();
+        game.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+        game.players[0].faith = 200.0;
+        let mut live = BasicAi::new();
+        live.pursue_religion = true;
+        live.enable_expansion_pantheon();
+        live.research_with_government(&mut game, 0, false, None);
+        assert_eq!(
+            game.players[0].pantheon.as_deref(),
+            Some(belief),
+            "{base_ruleset:?}"
+        );
+    }
+}
+
 /// `BasicAi::fertility_rites_last`: a simulated rival that finds its first
 /// choice taken goes on to Divine Spark and God of the Forge, as live rivals
 /// do, and takes Fertility Rites only when nothing else is left.
