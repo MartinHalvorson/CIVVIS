@@ -644,3 +644,79 @@ fn bound_granary_yields_when_domination_monument_would_reclaim_and_keeps_frozen_
         "frozen rival preserves pre-fix Granary claim"
     );
 }
+
+#[test]
+fn granary_skips_held_spaceport_and_keeps_frozen_parity() {
+    let Some((mut g, capital, granary)) = bound_capital(1) else {
+        return;
+    };
+    g.victory_conditions.science = true;
+    g.max_turns = 100_000;
+    g.players[0].techs.insert(crate::name!("rocketry"));
+    let center = g.cities[&capital].pos;
+    let pad_plot = g.cities[&capital]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|&pos| pos != center && g.map.tiles[&pos].district.is_none())
+        .expect("fixture: owned non-center plot for Spaceport");
+    {
+        let tile = g.map.tiles.get_mut(&pad_plot).unwrap();
+        tile.terrain = crate::name!("grassland");
+        tile.hills = false;
+        tile.feature = None;
+        tile.resource = None;
+        tile.improvement = None;
+        tile.wonder = None;
+        tile.district_foundation = Some(crate::world::DistrictFoundation {
+            district: crate::name!("spaceport"),
+            cost: 900.0,
+        });
+    }
+    let pad = Item::District {
+        district: crate::name!("spaceport"),
+        pos: pad_plot,
+    };
+    g.cities.get_mut(&capital).unwrap().queue = vec![pad.clone()];
+    g.cities
+        .get_mut(&capital)
+        .unwrap()
+        .production_progress
+        .insert(Game::item_progress_key(&pad), 10.0);
+    g.board_written();
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_granary_claims_the_bound_queue();
+    ai.enable_launch_pad_holds_its_queue();
+    let plan = ai.assess(&g, 0);
+    assert!(
+        g.can_produce(0, capital, &pad),
+        "fixture: capital can produce the queued Spaceport"
+    );
+    assert!(
+        ai.launch_pad_holds_city(&g, 0, capital),
+        "fixture: launch-pad-holds-its-queue holds capital's Spaceport"
+    );
+    assert!(
+        ai.bound_granary_item(&g, 0, capital, &plan).is_some(),
+        "fixture: housing-bound capital is eligible for a Granary"
+    );
+
+    let mut live = g.clone();
+    ai.claim_bound_granaries(&mut live, 0, &plan);
+    assert_eq!(
+        head(&live, capital),
+        Some(pad),
+        "planning seat spares held Spaceport instead of bouncing Granary <-> Spaceport"
+    );
+
+    let mut frozen_ai = ai;
+    frozen_ai.set_rival_rules_frozen();
+    let mut frozen = g;
+    frozen_ai.claim_bound_granaries(&mut frozen, 0, &plan);
+    assert_eq!(
+        head(&frozen, capital),
+        Some(granary),
+        "frozen rival preserves pre-fix Granary claim"
+    );
+}
