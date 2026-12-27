@@ -479,7 +479,8 @@ fn recovery_and_urgent_queues_stop_land_recon_while_frozen_keeps_parity() {
     urgent.board_written();
     let mut near_done_ai = seat();
     near_done_ai.enable_near_done_work_finishes();
-    near_done_ai.claim_queue_for_the_missing_land_eye(&mut urgent, 0, &plan(&urgent));
+    let urgent_plan = plan(&urgent);
+    near_done_ai.claim_queue_for_the_missing_land_eye(&mut urgent, 0, &urgent_plan);
     assert_eq!(
         scout_heads(&urgent, &ours),
         0,
@@ -515,7 +516,8 @@ fn recovery_and_urgent_queues_stop_land_recon_while_frozen_keeps_parity() {
     repair.board_written();
     let mut repair_ai = seat();
     repair_ai.enable_pillaged_districts_repair_first();
-    repair_ai.reserve_idle_land_recon(&mut repair, 0, &plan(&repair));
+    let repair_plan = plan(&repair);
+    repair_ai.reserve_idle_land_recon(&mut repair, 0, &repair_plan);
     assert!(
         repair.cities[&capital].queue.is_empty(),
         "idle land recon skips a city with a ready pillaged repair"
