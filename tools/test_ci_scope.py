@@ -72,17 +72,15 @@ class CiScopeTests(unittest.TestCase):
             "docs/FIDELITY.md",
             "docs/eval_manifest.json",
             "tools/civ6_play.py",
+            "tools/civ6_control/mod/CivvisControlAgent.lua",
             "tools/civ6_control/mod/CivvisControlAgent_test.lua",
             "ROADMAP.md",
         ]))
 
     def test_a_file_rust_reads_runs_the_rust_suite_whatever_folder_it_is_in(self):
-        """The engine is built with `tools/civ6_control/vocab.json` and
-        `docs/gene_ledger.json`, and a test of `civvis_orders` reads the
-        control mod's Lua. A change to one of those alone took the fast
-        lane: nothing built the engine with it before it merged."""
+        """A change to a document compiled into Rust must build the engine."""
         for path in ("tools/civ6_control/vocab.json", "docs/gene_ledger.json", "GENE_HEURISTIC_RANKING.md",
-                     "tools/civ6_control/mod/CivvisControlAgent.lua", "docs/SIM_DEBUGGER.md"):
+                     "docs/SIM_DEBUGGER.md"):
             with self.subTest(path=path):
                 self.assertTrue(ci_scope.fast_by_its_folder(path))
                 self.assertTrue(ci_scope.requires_rust_gate([path]))
@@ -305,7 +303,7 @@ class CiScopeTests(unittest.TestCase):
 
     def test_the_files_known_to_be_read_are_found_in_this_tree(self):
         root = Path(__file__).resolve().parent.parent
-        read = ["docs/gene_ledger.json", "tools/civ6_control/mod/CivvisControlAgent.lua"]
+        read = ["docs/gene_ledger.json", "tools/civ6_control/vocab.json"]
         self.assertEqual(ci_scope.named_in_rust([*read, "docs/no-such-file.md"], root), read)
 
     def test_workflow_reports_both_sides_of_a_rename(self):

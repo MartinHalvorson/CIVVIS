@@ -154,3 +154,179 @@ fn a_native_cooldown_is_visible_before_the_assault_is_planned() {
     apply_cooldowns(&mut g, &mapped, 151, &refusals);
     assert!(!g.strike_blocked(uid, target));
 }
+
+fn independent() -> (StateSnapshot, LiveMirror, AdvancedAi) {
+    let plots = (0..26)
+        .flat_map(|x| {
+            (0..18).map(move |y| {
+                serde_json::json!({
+                    "x":x,"y":y,"t":"TERRAIN_GRASS","o":-1,"vis":true
+                })
+            })
+        })
+        .collect::<Vec<_>>();
+    let chunk: TilesChunk = serde_json::from_value(serde_json::json!({
+        "turn":84, "width":26, "height":18, "plots":plots
+    }))
+    .unwrap();
+    let snapshot = Snapshot::from_chunks(&[chunk]);
+    let mut state: StateSnapshot = serde_json::from_value(serde_json::json!({
+        "turn":84, "frame":0,
+        "cities":[{"id":1,"name":"Athens","x":4,"y":8,"pop":10,"defense":55}],
+        "units":[
+            {"id":20,"kind":"UNIT_BOMBER","x":4,"y":8,"hp":100,"moves":1,"attacks_remaining":1},
+            {"id":7,"kind":"UNIT_MUSKETMAN","x":11,"y":9,"hp":75,"moves":2,"attacks_remaining":1,"embarked":false}
+        ],
+        "rivals":[{"player":1,"civ":"CIVILIZATION_GEORGIA","at_war":true,"met":true,"cities":[
+            {"id":2,"name":"Tskhumi","x":11,"y":8,"pop":6,"defense":32,"damage":0,"max_damage":200},
+            {"id":3,"name":"Tbilisi","x":19,"y":10,"pop":7,"defense":50}
+        ]}]
+    })).unwrap();
+    state.seat = serde_json::from_value(serde_json::json!({
+        "players":2, "local_player":0, "civ":"CIVILIZATION_GREECE",
+        "tile_delta":true,"replan_frames":true,"replan_frame_limit":2,"moves_at_turn_start":true
+    }))
+    .unwrap();
+    let mirror = LiveMirror::new(&snapshot, &state, 2, 84, 500, 0);
+    let mut ai = AdvancedAi::targeting(civvis::ai::VictoryTarget::Domination);
+    super::super::configure_live_bridge(&mut ai, &["air-surge-2"], &[]).unwrap();
+    observe(&mut ai, &snapshot, &state);
+    // Establish the Conquest plan without handing this aircraft to the
+    // coordinated maneuver. The real sortie below comes from the unit loop.
+    let mut planning = mirror.game.speculative_clone();
+    planning
+        .units
+        .get_mut(&mirror.uid_of[&20])
+        .unwrap()
+        .moves_left = 0.0;
+    ai.plan_observed_turn(&mut planning, 0);
+    assert!(ai.planned_air_city_assault().is_none());
+    (state, mirror, ai)
+}
+
+fn departures() -> Vec<Order> {
+    vec![
+        order(20, "AIR_ATTACK", (11, 8)),
+        order(7, "MOVE_TO", (11, 10)),
+        order(7, "MOVE_TO", (10, 10)),
+        order(50, "MOVE_TO", (15, 9)),
+    ]
+}
+
+#[test]
+fn independent_sortie_waits_for_a_fresh_breach_without_ordering_the_attack() {
+    let (state, mirror, ai) = independent();
+    let mut orders = departures();
+    assert_eq!(
+        hold_breach_walk(&mut orders, &ai, &mirror, &state, &Default::default()),
+        2
+    );
+    assert_eq!(orders.len(), 3);
+    assert_eq!(orders[0].verb.as_deref(), Some("AIR_ATTACK"));
+    assert_eq!(orders[1].subject, Some(50));
+    assert_eq!(orders[2].kind, "observe");
+    assert_eq!(orders[2].verb.as_deref(), Some("AIR_ASSAULT"));
+    let cid = mirror
+        .game
+        .city_at(civvis::hex::offset_to_axial(11, 8))
+        .unwrap();
+    assert_eq!(mirror.game.cities[&cid].hp, 200);
+    assert!(ai.planned_air_city_assault().is_none());
+}
+
+#[test]
+fn no_independent_wait_without_a_ready_body_and_an_uncommitted_walk() {
+    let (state, mirror, ai) = independent();
+    for case in [
+        "no frame",
+        "legacy seat",
+        "spent",
+        "unknown attacks",
+        "escort",
+        "peace",
+        "no sortie",
+        "before sortie",
+        "stays nearby",
+        "other job",
+        "tile needed",
+        "another attack",
+        "attack refused",
+        "no sight",
+    ] {
+        let mut state = state.clone();
+        let mut ai = ai.clone();
+        let mut orders = departures();
+        let mut refusals = super::super::HostOrderRefusals::default();
+        match case {
+            "no frame" => state.frame = 2,
+            "legacy seat" => state.seat.replan_frame_limit = None,
+            "spent" => state.units[1].moves = 0.0,
+            "unknown attacks" => state.units[1].attacks_remaining = None,
+            "escort" => state.units[1].formation_count = 2,
+            "peace" => state.rivals[0].at_war = false,
+            "no sortie" => orders[0].verb = Some("REBASE".into()),
+            "before sortie" => orders.swap(0, 1),
+            "stays nearby" => orders[2].pos = Some((12, 8)),
+            "other job" => orders.push(order(7, "ATTACK", (10, 11))),
+            "tile needed" => orders[3].pos = Some((11, 9)),
+            "another attack" => orders.push(order(50, "ATTACK", (11, 8))),
+            "attack refused" => {
+                refusals.seen.insert(
+                    ("unit".into(), Some("ATTACK".into()), Some(7), Some((11, 8))),
+                    super::super::RefusalRecord {
+                        strikes: 3,
+                        reason: "cannot_attack".into(),
+                        until: Some(85),
+                    },
+                );
+            }
+            "no sight" => ai.observe_air_assault_frame(BTreeSet::new(), 1),
+            _ => unreachable!(),
+        }
+        let before = orders.len();
+        assert_eq!(
+            hold_breach_walk(&mut orders, &ai, &mirror, &state, &refusals),
+            0,
+            "{case}"
+        );
+        assert_eq!(orders.len(), before, "{case}");
+        assert!(orders.iter().all(|o| o.kind != "observe"), "{case}");
+    }
+}
+
+#[test]
+fn a_sortie_must_change_the_city_and_make_an_immediate_capture_safe() {
+    let (state, mut mirror, ai) = independent();
+    let target = civvis::hex::offset_to_axial(11, 8);
+    let cid = mirror.game.city_at(target).unwrap();
+    let taker = mirror.uid_of[&7];
+    let mut orders = departures();
+    let original = mirror.game.speculative_clone();
+    for case in [
+        "walls stand",
+        "already breached",
+        "too hurt",
+        "bomber spent",
+    ] {
+        mirror.game = original.speculative_clone();
+        match case {
+            "walls stand" => mirror.game.cities.get_mut(&cid).unwrap().wall_hp = 400,
+            "already breached" => mirror.game.cities.get_mut(&cid).unwrap().hp = 1,
+            "too hurt" => mirror.game.units.get_mut(&taker).unwrap().hp = 10,
+            "bomber spent" => {
+                mirror
+                    .game
+                    .units
+                    .get_mut(&mirror.uid_of[&20])
+                    .unwrap()
+                    .moves_left = 0.0
+            }
+            _ => unreachable!(),
+        }
+        assert_eq!(
+            hold_breach_walk(&mut orders, &ai, &mirror, &state, &Default::default()),
+            0,
+            "{case}"
+        );
+    }
+}

@@ -282,8 +282,9 @@ local function engineStatus()
     if state == "ready" or state == "active" or state == "missed turn" then
         if type(ExposedMembers.CivvisAiFixRest) ~= "string" then return end
         if state == "missed turn" then
-            return "CIVVIS partial", "Civ VI took a CIVVIS opponent's turn. AI fix priorities are available."
-                .. " The built-in engine will retry automatically on that opponent's next turn."
+            return "CIVVIS partial", "A CIVVIS opponent's turn went by without the built-in engine."
+                .. " Civ VI and the AI fix priorities are there for it until the engine comes back."
+                .. " It will retry automatically on a later turn. Other opponents keep their engine."
         end
         if state == "ready" then
             return "CIVVIS ready", "The built-in engine is ready for a CIVVIS opponent's first turn."
