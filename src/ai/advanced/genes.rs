@@ -4763,6 +4763,8 @@ pub const GENES: &[Gene] = &[
     // take next turn, unless it founds there at once. Opt-in; see
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "near-home-walk-keeps-out-of-reach", field: "near_home_walk_keeps_out_of_reach", kind: Kind::OptIn, enable: AdvancedAi::enable_near_home_walk_keeps_out_of_reach, disable: AdvancedAi::disable_near_home_walk_keeps_out_of_reach },
+    // Opt-in gene `laser-pads-multiply-exoplanet-speed`: build admitted 2nd and 3rd Spaceports in high-Production cities for parallel Laser Stations and launch redundancy. See `advanced/laser_pads_multiply_exoplanet_speed.rs`.
+    Gene { tag: "laser-pads-multiply-exoplanet-speed", field: "laser_pads_multiply_exoplanet_speed", kind: Kind::OptIn, enable: AdvancedAi::enable_laser_pads_multiply_exoplanet_speed, disable: AdvancedAi::disable_laser_pads_multiply_exoplanet_speed },
     // ---- append: p-r ------------------------------------------------
     // Review free production cards after the cities set their queues.
     // See `advanced/queue_production_cards.rs`.

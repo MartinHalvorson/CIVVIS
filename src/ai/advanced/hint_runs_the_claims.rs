@@ -260,6 +260,9 @@ impl AdvancedAi {
         if let Some((city, item)) = commerce {
             self.claim_culture_commerce(g, pid, plan, city, item);
         }
+        // `laser-pads-multiply-exoplanet-speed`: build admitted 2nd/3rd
+        // Spaceports in high-Production cities for parallel Laser Stations.
+        self.claim_laser_spaceport(g, pid, plan);
         // `pillaged-districts-repair-first`: a pillaged district's repair,
         // after every claim above so none of them takes the queue back.
         // Exact no-op while the gene is off. See

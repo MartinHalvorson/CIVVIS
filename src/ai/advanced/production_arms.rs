@@ -606,7 +606,12 @@ impl AdvancedAi {
                 250.0
             }
             (GrandStrategy::Science, "spaceport") if spaceport_count == Some(0) => 3_000.0,
-            (GrandStrategy::Science, "spaceport") => 250.0,
+            (GrandStrategy::Science, "spaceport") => {
+                let extra = spaceport_count.map_or(0.0, |count| {
+                    self.laser_pad_spaceport_bonus(g, pid, cid, count, threatened)
+                });
+                250.0_f64.max(extra)
+            }
             (GrandStrategy::Science, "campus") if specialization_active => 170.0,
             (GrandStrategy::Science, "campus") => 0.0,
             // One coastal Harbor pays back through empire-wide trade
