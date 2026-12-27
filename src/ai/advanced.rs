@@ -49,6 +49,9 @@ mod builder_operation_refusals;
 /// Builders: job ranking, improvement values, the Builder and special-improver
 /// steps. See `advanced/builders.rs`.
 mod builders;
+/// `builders-price-improvement-housing`: see
+/// `advanced/builders_price_improvement_housing.rs`.
+mod builders_price_improvement_housing;
 /// `byzantium-plays-its-lane`: see `advanced/byzantium_plays_its_lane.rs`.
 mod byzantium_plays_its_lane;
 mod capital_crossbow_watch;
@@ -4411,6 +4414,11 @@ pub struct AdvancedAi {
     // verified by merging rather than asserted.
 
     // ---- append: a-b ------------------------------------------------
+    /// Opt-in gene `builders-price-improvement-housing`: price
+    /// `ImprovementSpec::housing` against Civ VI's Housing growth cliff across
+    /// all cities and lanes. See
+    /// `advanced/builders_price_improvement_housing.rs`. Off by default.
+    builders_price_improvement_housing: bool,
     /// Opt-in gene `adaptive-and-diplomat-monuments`: locally-held three-city
     /// Monument claim for adaptive (`civvis`) and Diplomatic seats, plus
     /// post-Prophet Holy Site discipline on adaptive seats. See
@@ -11824,6 +11832,7 @@ impl AdvancedAi {
             // pull requests merging cleanly. A gene needs no line here; they go in
             // a follow-up once those have landed.
             // ---- append: a-b ----------------------------------------
+            builders_price_improvement_housing: false,
             adaptive_and_diplomat_monuments: false,
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,

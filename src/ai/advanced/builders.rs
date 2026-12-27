@@ -746,6 +746,15 @@ impl AdvancedAi {
             } else {
                 0.0
             };
+            let worked = worked
+                + self.improvement_housing_relief_bonus(
+                    g,
+                    pid,
+                    pos,
+                    own_city,
+                    spec,
+                    city_ctx.as_deref_mut(),
+                );
             base + lux + worked
         };
         // Pricing our own current job also refreshes the boost planner's

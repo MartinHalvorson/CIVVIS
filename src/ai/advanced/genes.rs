@@ -3554,6 +3554,10 @@ pub const GENES: &[Gene] = &[
     // `advanced/diplo_statue_harbor.rs`.
     Gene { tag: "science-seat-builds-the-statue", field: "science_seat_builds_the_statue", kind: Kind::OptIn, enable: AdvancedAi::enable_science_seat_builds_the_statue, disable: AdvancedAi::disable_science_seat_builds_the_statue },
     // ---- append: a-b ------------------------------------------------
+    // `builders-price-improvement-housing`: price `ImprovementSpec::housing`
+    // against Civ VI's Housing growth cliff across all cities and lanes.
+    // Opt-in; see `advanced/builders_price_improvement_housing.rs`.
+    Gene { tag: "builders-price-improvement-housing", field: "builders_price_improvement_housing", kind: Kind::OptIn, enable: AdvancedAi::enable_builders_price_improvement_housing, disable: AdvancedAi::disable_builders_price_improvement_housing },
     // `adaptive-and-diplomat-monuments`: locally-held three-city Monument
     // claim for adaptive (`civvis`) and Diplomatic seats, plus post-Prophet
     // Holy Site discipline for adaptive seats. See
