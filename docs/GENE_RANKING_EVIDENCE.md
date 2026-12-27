@@ -150,7 +150,10 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
+| `all-lanes-found-national-parks` | off (unmeasured) | Opt-in gene `all-lanes-found-national-parks`: non-Culture victory lanes convert surplus Faith after Conservation into National Parks for +6 permanent Amenities and Era Score. | 1 \| 1 |
+| `builders-price-clean-power-and-farm-triangles` | off (unmeasured) | Opt-in gene `builders-price-clean-power-and-farm-triangles`: Builders price clean renewable Power tile improvements and Feudalism / Replaceable Parts Farm triangles. | 1 \| 1 |
 | `near-home-walk-keeps-out-of-reach` | off (unmeasured) | Opt-in gene `near-home-walk-keeps-out-of-reach`: the walk to a site near home keeps off the tiles a raider in sight could take next turn; see `advanced/settler_founds_close_to_home.rs`. | 1 \| 1 |
+| `promotions-follow-combat-tree` | off (unmeasured) | Opt-in gene `promotions-follow-combat-tree`: class- and tree-aware military promotion valuation (Volley/Arrow Storm, Crew Weapons/Shells, Depredation, Urban Warfare, Close Air Support/Tactical Maintenance); see `advanced/promotions_follow_combat_tree.rs`. | 1 \| 1 |
 | `queue-production-cards` | off (unmeasured) | Opt-in gene `queue-production-cards`: use free policy changes to shorten Settler and land unit builds after the final queue choices. | 1 \| 1 |
 | `racer-names-the-likely-winner` | off (unmeasured) | Opt-in gene `racer-names-the-likely-winner`: a racing seat that cannot win World Leader casts its free vote for the likely winner; see `CivvisRacerLikelyWinner` in `CivvisControlAgent.lua` and `advanced/diplomacy/live_world_leader.rs`. | 1 \| 1 |
 | `racer-spends-its-idle-favor` | off (unmeasured) | Opt-in gene `racer-spends-its-idle-favor`: a seat racing for the Congress points spends its Favor on every resolution and repeats the vote that won one before; see `CivvisRacerIdleVotes` in `CivvisControlAgent.lua` and `advanced/diplomacy/live_world_leader.rs`. | 1 \| 1 |
