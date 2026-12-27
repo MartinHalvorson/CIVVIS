@@ -210,6 +210,11 @@ impl AdvancedAi {
         /// Zoo/Aquarium tile Science, and Stadium/Aquatics Tourism; see
         /// `advanced/amenities_price_happy_and_ecstatic_yields.rs`.
         amenities_price_happy_and_ecstatic_yields => enable_amenities_price_happy_and_ecstatic_yields, disable_amenities_price_happy_and_ecstatic_yields;
+        /// Opt-in gene `aqueduct-site-prices-industry-and-amenity`: score
+        /// Aqueduct sites by Industrial Zone adjacency, Geothermal Fissure
+        /// amenity, and displaced-tile yield loss; see
+        /// `advanced/aqueduct_site_prices_industry_and_amenity.rs`.
+        aqueduct_site_prices_industry_and_amenity => enable_aqueduct_site_prices_industry_and_amenity, disable_aqueduct_site_prices_industry_and_amenity;
         // ---- append: c-d --------------------------------------------
         /// At Deity, where Diplomacy settles the lobby, a seat plays the
         /// Religion opening until the Mahabodhi Temple is settled, then

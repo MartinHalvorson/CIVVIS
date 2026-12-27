@@ -3702,6 +3702,13 @@ pub const GENES: &[Gene] = &[
     // Science, and Culture Tourism across all lanes. Opt-in; see
     // `advanced/amenities_price_happy_and_ecstatic_yields.rs`.
     Gene { tag: "amenities-price-happy-and-ecstatic-yields", field: "amenities_price_happy_and_ecstatic_yields", kind: Kind::OptIn, enable: AdvancedAi::enable_amenities_price_happy_and_ecstatic_yields, disable: AdvancedAi::disable_amenities_price_happy_and_ecstatic_yields },
+    // `aqueduct-site-prices-industry-and-amenity`: scores Aqueduct placement
+    // sites by +2 Industrial Zone adjacency (scaling to +4..+8 with Coal Plant
+    // & Craftsmen), future IZ triangle setup, Geothermal Fissure +1 Amenity,
+    // specialty district adjacency, and displaced-tile opportunity cost instead
+    // of arbitrary .min() hex selection. See
+    // `advanced/aqueduct_site_prices_industry_and_amenity.rs`.
+    Gene { tag: "aqueduct-site-prices-industry-and-amenity", field: "aqueduct_site_prices_industry_and_amenity", kind: Kind::OptIn, enable: AdvancedAi::enable_aqueduct_site_prices_industry_and_amenity, disable: AdvancedAi::disable_aqueduct_site_prices_industry_and_amenity },
     // ---- append: c-d ------------------------------------------------
     // Live Deity games of 2026-12-08..26 with the Diplomatic victory on: a
     // Diplomatic-point wonder built, 17 of 18 won; none, 17 of 68. The

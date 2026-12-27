@@ -4835,6 +4835,12 @@ pub struct AdvancedAi {
     /// tile Science, and Stadium/Aquatics Tourism. See
     /// `advanced/amenities_price_happy_and_ecstatic_yields.rs`. Opt-in.
     amenities_price_happy_and_ecstatic_yields: bool,
+    /// `aqueduct-site-prices-industry-and-amenity`: score Aqueduct placement
+    /// sites by Industrial Zone adjacency, future IZ triangle setup,
+    /// Geothermal Fissure amenity, neighbor specialty district adjacency, and
+    /// displaced-tile opportunity cost. See
+    /// `advanced/aqueduct_site_prices_industry_and_amenity.rs`. Opt-in.
+    aqueduct_site_prices_industry_and_amenity: bool,
     // ---- append: c-d ------------------------------------------------
     /// The option and target that won each kind of World Congress resolution
     /// last (`racer-spends-its-idle-favor`).
@@ -10529,6 +10535,9 @@ mod wounded_walks_home_to_heal;
 /// `advanced/anvil_spares_the_one_blow.rs`.
 mod anvil_spares_the_one_blow;
 mod aqueduct_claims_the_capped_queue;
+/// `aqueduct-site-prices-industry-and-amenity`: see
+/// `advanced/aqueduct_site_prices_industry_and_amenity.rs`.
+mod aqueduct_site_prices_industry_and_amenity;
 /// `astrology-before-the-second-city`: the Prophet race's Astrology before
 /// the second city stands. See `advanced/astrology_before_the_second_city.rs`.
 mod astrology_before_the_second_city;
@@ -11857,6 +11866,7 @@ impl AdvancedAi {
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
             amenities_price_happy_and_ecstatic_yields: false,
+            aqueduct_site_prices_industry_and_amenity: false,
             // ---- append: c-d ----------------------------------------
             congress_results: BTreeMap::new(),
             culture_leader_war: None,
