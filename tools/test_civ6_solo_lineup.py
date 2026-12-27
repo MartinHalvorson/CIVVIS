@@ -152,7 +152,10 @@ class ChooseAI(unittest.TestCase):
                 with mock.patch.object(solo.hotseat.Brains, "start_all"):
                     table.seat(dict(lineup=key, seats=[1, 3], no_religion=[3]), mock.Mock())
                 workers = table.brains
-                self.assertEqual(workers.workshop_agents, {1: key, 3: "jack" if key == "holy" else key})
+                other = "jack" if key == "holy" else key
+                self.assertEqual(workers.workshop_agents, {1: key, 3: other})
+                table_told = f"{key}:me,{other}:no-prophet"
+                self.assertEqual(workers.tables, {1: table_told, 3: f"{key},{other}:no-prophet:me"})
                 self.assertEqual((workers.treatments, workers.lane_treatments), ([], {}))
                 with mock.patch.object(solo.subprocess, "Popen") as popen, \
                         mock.patch.object(solo.hotseat, "stop_stale_worker"):
@@ -161,10 +164,17 @@ class ChooseAI(unittest.TestCase):
                     command = popen.call_args.args[0]
                     workers.procs.clear()
                 self.assertEqual(command[command.index("--workshop-agent") + 1], key)
+                self.assertEqual(command[command.index("--table") + 1], table_told)
                 self.assertTrue({"--with", "--industry-first", "--victory"}.isdisjoint(command))
                 expected = ["--workshop-agent", key]
                 self.assertEqual(brain.plan_flags("workshop:" + key), expected)
                 self.assertEqual(brain.Decider(root / "bin", root, "workshop:" + key).command()[-2:], expected)
+                expected += ["--table", table_told]
+                self.assertEqual(brain.Decider(root / "bin", root, "workshop:" + key,
+                                               table=table_told).command()[-4:], expected)
+                with mock.patch.object(brain.subprocess, "run", side_effect=OSError) as run:
+                    brain.civvis_orders(root / "bin", root, 7, "workshop:" + key, table=table_told)
+                self.assertEqual(run.call_args.args[0][-4:], expected)
                 table.brains = None
             with mock.patch.object(solo.hotseat.Brains, "start_all"):
                 table.seat(dict(lineup="moonshot", seats=[1], open=["culture"]), mock.Mock())
@@ -172,6 +182,7 @@ class ChooseAI(unittest.TestCase):
                 table.brains = None
                 table.seat(dict(lineup="", seats=[1, 3]), mock.Mock())
                 self.assertEqual(table.brains.workshop_agents, {})
+                self.assertEqual(table.brains.tables, {})
                 self.assertEqual(table.brains.treatments, ["live-only"])
                 self.assertEqual(table.brains.lane_treatments, {"science": ["lane-only"]})
 
@@ -239,6 +250,9 @@ class ChooseAI(unittest.TestCase):
                     self.assertEqual(workers.victory,
                                      {1: "religious", 3: "production", 7: "science", 8: "culture", 10: "civvis"})
                     self.assertEqual((workers.treatments, workers.lane_treatments), ([], {}))
+                    # An eliminated rival keeps its place, so the races stay dealt.
+                    self.assertEqual(workers.tables[1], "holy:me,foundry,moonshot,tourist,jack")
+                    self.assertEqual(workers.tables[10], "holy,foundry,moonshot,tourist,jack:me")
                     table.brains = None
                 table.seat(dict(event, no_religion=[1], open=["culture", "religious"]), mock.Mock())
                 self.assertEqual(table.brains.workshop_agents, {1: "jack", 3: "foundry", 7: "jack",
@@ -261,6 +275,7 @@ class ChooseAI(unittest.TestCase):
                 self.assertEqual(workers.workshop_agents, {} if flag is True else named)
                 self.assertEqual(workers.treatments, ["live-only"] if flag is True else [])
                 self.assertEqual(workers.lane_treatments, {"science": ["lane-only"]} if flag is True else {})
+                self.assertEqual(workers.tables[3], "siege,moonshot,jack:no-prophet:me,foundry")
                 table.brains = None
             table.seat(dict(lineup="siege", seats=[1, 3], live_rules=True), mock.Mock())
             self.assertEqual(table.brains.workshop_agents, {})
