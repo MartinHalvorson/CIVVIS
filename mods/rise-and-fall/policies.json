@@ -115,6 +115,11 @@
     "replaces": null
   },
   "resource_management": {
+    "effects": {
+      "modern_strategic_resource_rate": null,
+      "one_strategic_source_is_enough": 1
+    },
+    "note": "One source of a strategic resource is enough for its units in every city.",
     "slot": "economic"
   },
   "retinues": null,

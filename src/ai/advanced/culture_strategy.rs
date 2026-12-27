@@ -201,7 +201,8 @@ impl AdvancedAi {
             return None;
         }
         let slots = g.gov_slots(pid);
-        let first_band = g.game_speed.scale(g.rules.units["rock_band"].cost * 2.0);
+        let first_band = g.rules.units.get("rock_band")?.cost * 2.0;
+        let first_band = g.game_speed.scale(first_band);
         if slots.military + slots.economic + slots.diplomatic + slots.wildcard < 6
             || g.players[pid].faith < first_band
         {

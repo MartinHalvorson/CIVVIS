@@ -116,10 +116,9 @@ impl AdvancedAi {
     /// this placement; only the adjacency half can be lost.
     fn seowon_threshold_building_science(g: &Game, city: &crate::game::City) -> f64 {
         let powered = g.city_is_powered(city);
-        let district_science = g.rules.districts[crate::name!("seowon")]
-            .effects
-            .get("building_science")
-            .copied()
+        let seowon = g.rules.districts.get("seowon");
+        let district_science = seowon
+            .and_then(|spec| spec.effects.get("building_science").copied())
             .unwrap_or(0.0);
         city.buildings
             .iter()

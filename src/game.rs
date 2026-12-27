@@ -428,6 +428,8 @@ mod league_cards_tests;
 #[cfg(test)]
 mod league_constants_tests;
 #[cfg(test)]
+mod older_rules_tests;
+#[cfg(test)]
 mod orders_on_offer_tests;
 
 #[cfg(test)]
@@ -12613,18 +12615,12 @@ impl Game {
         self.handicap_exempt.contains(&pid)
     }
 
-    /// One of the four space projects a Science victory is built from.
+    /// One of the launches a Science victory is built from.
     pub fn is_space_project(project: &str) -> bool {
-        matches!(
-            project,
-            "launch_earth_satellite"
-                | "launch_moon_landing"
-                | "launch_mars_colony"
-                | "exoplanet_expedition"
-        )
+        crate::rules::space_race::LAUNCHES.contains(&project)
     }
 
-    /// Projects.SpaceRace includes the four launches and both laser stations.
+    /// Projects.SpaceRace includes the launches and both laser stations.
     /// Train Astronauts uses the same district but has SpaceRace = 0.
     pub(crate) fn is_space_race_project(project: &str) -> bool {
         Self::is_space_project(project)
@@ -16634,6 +16630,10 @@ impl Game {
     }
 
     fn advance_exoplanet(&mut self, pid: usize) {
+        if self.rules.mars_in_parts() {
+            self.stand_on_mars(pid);
+            return;
+        }
         if !self.victory_eligible(pid)
             || !self.players[pid]
                 .science_projects
@@ -16648,6 +16648,15 @@ impl Game {
         self.players[pid].exoplanet_distance =
             (self.players[pid].exoplanet_distance + speed).min(destination);
         if self.players[pid].exoplanet_distance >= destination {
+            self.set_winner(pid, "science");
+        }
+    }
+
+    /// Before Gathering Storm the third part of the colony wins.
+    fn stand_on_mars(&mut self, pid: usize) {
+        let launched = &self.players[pid].science_projects;
+        let complete = |launch: &&str| launched.contains(*launch);
+        if self.rules.space_race().iter().all(complete) && self.victory_eligible(pid) {
             self.set_winner(pid, "science");
         }
     }

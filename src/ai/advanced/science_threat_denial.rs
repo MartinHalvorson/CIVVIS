@@ -108,6 +108,7 @@ use std::collections::BTreeSet;
 
 use super::AdvancedAi;
 use crate::game::{Action, ActionFamilies, Game, QuickDeal};
+use crate::rules::space_race::launch_stages;
 use crate::Pos;
 
 /// Technologies a rival must lead us by to be a threat on pace alone. The
@@ -143,15 +144,6 @@ pub(crate) const DENIAL_SPY_MISSION_PRIORITY: f64 = 700.0;
 /// of a few hundred. A thousand clears all of it, so the pad that is actually
 /// going to launch is the posting whatever the war plan says.
 pub(crate) const DENIAL_LEADER_SPY_ASSIGN_PRIORITY: i32 = 1_000;
-
-/// The projects the science victory is made of, in the order they are built.
-/// `Game::victory_races` counts exactly these four.
-const SPACE_PROJECTS: [&str; 4] = [
-    "launch_earth_satellite",
-    "launch_moon_landing",
-    "launch_mars_colony",
-    "exoplanet_expedition",
-];
 
 /// A rival's science endgame as this seat can read it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -220,13 +212,9 @@ impl AdvancedAi {
             })
     }
 
-    /// Space projects `pid` has completed.
+    /// Space projects `pid` has completed, a Mars colony in parts as one.
     pub(super) fn science_denial_stages(g: &Game, pid: usize) -> usize {
-        let completed = &g.players[pid].science_projects;
-        SPACE_PROJECTS
-            .iter()
-            .filter(|project| completed.contains(**project))
-            .count()
+        launch_stages(&g.players[pid].science_projects)
     }
 
     /// Public flight clock. No pad, production estimate or rival city sight

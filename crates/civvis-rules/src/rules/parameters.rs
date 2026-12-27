@@ -47,6 +47,10 @@ pub struct Parameters {
     /// shipped Gathering Storm tables and their existing rules fingerprint.
     #[serde(default = "population_science")]
     pub science_percentage_yield_per_pop: f64,
+    /// Before Gathering Storm a strategic resource was no stock that fills and
+    /// is spent: a unit asks for one or two connected sources and uses none up.
+    #[serde(default)]
+    pub strategic_resources_are_sources: bool,
     /// Percent on a technology from an era the world has not reached.
     pub tech_cost_percent_change_after_game_era: f64,
     /// The most a paved way adds to a Trade Route's Gold, as a share.

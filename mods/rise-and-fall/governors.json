@@ -3,5 +3,14 @@
     "effects": {
       "military_unit_production_pct": null
     }
+  },
+  "magnus": {
+    "promotions": {
+      "black_marketeer": {
+        "effects": {
+          "strategic_resource_discount_pct": 100
+        }
+      }
+    }
   }
 }

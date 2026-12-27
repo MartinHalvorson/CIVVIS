@@ -45,7 +45,8 @@ def inputs() -> list[str]:
              "deploy/hotseat-force-on.txt", "web/index.html"}
     for pattern in ("src/**/*.rs", "crates/**/Cargo.toml", "crates/**/*.rs", "data/*.json",
                     "data/*.txt", "data/evolved/best.json", "mods/better-balanced-game/*.json",
-                    "mods/modified-future-era/*.json",
+                    "mods/modified-future-era/*.json", "mods/rise-and-fall/*.json",
+                    "mods/standard-rules/*.json",
                     "deploy/lane-force-on/*.txt", "web/assets/*.js", "web/assets/*.png"):
         files.update(p.relative_to(ROOT).as_posix() for p in ROOT.glob(pattern)
                      if p.is_file() and "target" not in p.relative_to(ROOT).parts)

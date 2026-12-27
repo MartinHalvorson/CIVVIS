@@ -367,15 +367,13 @@ impl Game {
     }
 
     fn kilwa_city_pct(&self, city: &City) -> f64 {
-        if city.wonder_works(&crate::name!("kilwa_kisiwani")) {
-            self.rules.wonders["kilwa_kisiwani"]
-                .effects
-                .get("suzerain_type_city_bonus_pct")
-                .copied()
-                .unwrap_or(0.0)
-        } else {
-            0.0
+        if !city.wonder_works(&crate::name!("kilwa_kisiwani")) {
+            return 0.0;
         }
+        let kilwa = self.rules.wonders.get("kilwa_kisiwani");
+        kilwa
+            .and_then(|spec| spec.effects.get("suzerain_type_city_bonus_pct").copied())
+            .unwrap_or(0.0)
     }
 
     /// Most cities have neither modifier. When one does apply, count the

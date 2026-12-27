@@ -220,7 +220,11 @@ impl Game {
         // material already supplied carries through a same-resource
         // upgrade, even when the new type costs more to build from scratch
         // (civvis-t11-20261211T050021Z, turn 132, Tagma to Cuirassier).
-        let material = if source.requires_resource == spec.requires_resource {
+        // Before Gathering Storm every upgrade asked for a source
+        // (`STRATEGIC_RESOURCE_MINIMUM_FOR_UNIT_UPGRADING`).
+        let material = if self.rules.parameters.strategic_resources_are_sources {
+            self.unit_resource_base_cost(spec)
+        } else if source.requires_resource == spec.requires_resource {
             0.0
         } else {
             self.unit_resource_base_cost(spec) * bodies
@@ -442,12 +446,8 @@ impl Game {
         let promoted = self.kind_starts_promoted(&target);
         self.players[pid].gold -= gold;
         if let Some(resource) = resource {
-            if resources > 0.0 {
-                let held = self.strategic_stockpile(pid, resource);
-                self.players[pid]
-                    .strategic_resources
-                    .insert(Name::new(&resource), (held - resources).max(0.0));
-            }
+            let held = self.strategic_stockpile(pid, resource);
+            self.spend_strategic_resource(pid, resource, held.min(resources));
         }
         let keep: Vec<Name> = unit
             .promotions

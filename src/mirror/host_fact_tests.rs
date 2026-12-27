@@ -500,26 +500,24 @@ fn completed_strategic_projects_cross_the_live_bridge_without_false_mars_progres
         "an absent field means an older mod, not that history was erased"
     );
 
-    // Base Civ VI reports Mars as three independent components. CIVVIS has
-    // one Mars-colony milestone, so two components are progress but not
-    // completion; all three are the one truthful completion transition.
-    let partial_mars = vec![
-        "PROJECT_LAUNCH_MARS_REACTOR".to_string(),
-        "PROJECT_LAUNCH_MARS_HABITATION".to_string(),
-    ];
+    // Before Gathering Storm the colony goes up in three parts, each a project
+    // of its own. Two of them are not the colony.
+    let parts = ["REACTOR", "HABITATION"].map(|part| format!("PROJECT_LAUNCH_MARS_{part}"));
     let mut issues = Vec::new();
-    let partial = completed_strategic_projects(Some(&partial_mars), &mut issues)
+    let partial = completed_strategic_projects(Some(&parts), &mut issues)
         .expect("an explicit host list answers");
     assert!(issues.is_empty());
-    assert!(!partial.contains("launch_mars_colony"));
-    let full_mars = vec![
-        "PROJECT_LAUNCH_MARS_REACTOR".to_string(),
-        "PROJECT_LAUNCH_MARS_HABITATION".to_string(),
-        "PROJECT_LAUNCH_MARS_HYDROPONICS".to_string(),
-    ];
-    assert!(completed_strategic_projects(Some(&full_mars), &mut issues)
-        .expect("an explicit host list answers")
-        .contains("launch_mars_colony"));
+    assert_eq!(
+        partial.iter().map(String::as_str).collect::<Vec<_>>(),
+        ["launch_mars_habitation", "launch_mars_reactor"]
+    );
+    let odd = ["PROJECT_CARNIVAL".to_string(), "manhattan_project".into()];
+    let kept = completed_strategic_projects(Some(&odd), &mut issues).unwrap();
+    assert_eq!(kept.iter().next().unwrap(), "manhattan_project");
+    assert_eq!(
+        (kept.len(), issues),
+        (1, vec!["science_project:PROJECT_CARNIVAL".into()])
+    );
 }
 
 /// The four one-time launches only say that the expedition exists. Civilization

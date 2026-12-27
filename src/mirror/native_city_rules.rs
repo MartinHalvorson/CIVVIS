@@ -1,70 +1,27 @@
-//! The rules selected by the native seat, applied once to its private
-//! constructor template. A replay can reuse the same map with another DLC set.
+//! The rule set the seat's game was started under.
+//!
+//! Civilization VI can be played without Gathering Storm and without Rise and
+//! Fall. The seat event says which, and the board it goes with has that rule
+//! set's own data (`Rules::base`): what does not exist there is not planned with.
 use super::Seat;
 use crate::game::{City, Game};
-use crate::rules::RuleSheet;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum NativeCityRules {
-    Current,
-    Standard,
-    RiseAndFall,
-}
+use crate::setup::BaseRuleset;
 
 impl Seat {
+    pub(super) fn base_ruleset(&self) -> BaseRuleset {
+        match self.ruleset.as_deref() {
+            Some("RULESET_STANDARD") => BaseRuleset::Standard,
+            Some("RULESET_EXPANSION_1") => BaseRuleset::RiseAndFall,
+            _ => BaseRuleset::Civ6,
+        }
+    }
+
     /// The engine counts CITY_AMENITIES_FOR_FREE on the supply side. The
     /// native city panel subtracts it from demand instead. Compare like
     /// quantities, preserving the same surplus for growth and yields.
     pub fn displayed_amenities(&self, city: &City, supply: i64) -> (i64, i64) {
-        let free = i64::from(NativeCityRules::for_seat(self) != NativeCityRules::Current);
+        let free = i64::from(self.base_ruleset() != BaseRuleset::Civ6);
         (supply - free, Game::city_amenities_required(city) - free)
-    }
-}
-
-impl NativeCityRules {
-    pub(super) fn for_seat(seat: &Seat) -> Self {
-        match seat.ruleset.as_deref() {
-            Some("RULESET_STANDARD") => Self::Standard,
-            Some("RULESET_EXPANSION_1") => Self::RiseAndFall,
-            _ => Self::Current,
-        }
-    }
-
-    pub(super) fn apply(self, rules: &mut RuleSheet) {
-        if self == Self::Current {
-            return;
-        }
-        // DebugGameplay.sqlite, GlobalParameters and Buildings. Before
-        // Gathering Storm every city got one free Amenity and the Palace
-        // supplied one more. Only the base game paid 0.7 Science per citizen.
-        let params = &mut rules.parameters;
-        if self == Self::Standard {
-            params.science_percentage_yield_per_pop = 70.0;
-        }
-        params.experience_maximum_one_combat = 10;
-        params.city_amenities_for_free = 1.0;
-        if let Some(palace) = rules.buildings.get_mut("palace") {
-            palace.amenity = 1.0;
-        }
-
-        // Happinesses.MinimumAmenityScore / NonFoodYieldModifier. Both
-        // earlier rulesets agree. Growth percentages already match by band.
-        for band in &mut params.happiness {
-            match band.name.as_str() {
-                "ecstatic" => {
-                    band.from = Some(3);
-                    band.yields = 10.0;
-                }
-                "happy" => {
-                    band.from = Some(1);
-                    band.yields = 5.0;
-                }
-                "displeased" => band.yields = -5.0,
-                "unhappy" => band.yields = -10.0,
-                "revolt" => band.yields = -60.0,
-                _ => {}
-            }
-        }
     }
 }
 

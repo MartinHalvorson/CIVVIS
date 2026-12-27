@@ -60,7 +60,7 @@
 //!    project.** Stock keys the beeline on the first unfinished project, so
 //!    while the Earth Satellite is being built (Rocketry already known) no
 //!    tech leads to the milestone and research wanders. Here it is
-//!    [`SCIENCE_DRIVE_CHAIN`], whichever is not yet known; before Rocketry the
+//!    `RuleSheet::space_race_techs`, whichever is not yet known; before Rocketry the
 //!    launch city's production techs (`industrialization`, `electricity`)
 //!    carry [`SCIENCE_DRIVE_PRODUCTION_TECH`] of their own.
 //! 4. **A launch city, and its production.** The Spaceport city (the best
@@ -96,19 +96,10 @@
 use super::{AdvancedAi, GrandStrategy, VictoryTarget};
 use crate::game::{Game, Item};
 use crate::name::Name;
+use crate::rules::space_race::{launch_stages, LAUNCHES};
 use crate::think;
-use std::collections::BTreeSet;
 
 mod native_royal_society;
-
-/// The science-victory tech chain, in the order the projects need it.
-pub const SCIENCE_DRIVE_CHAIN: [&str; 5] = [
-    "rocketry",
-    "satellites",
-    "nanotechnology",
-    "smart_materials",
-    "offworld_mission",
-];
 
 /// The fraction of the turn cap after which an adaptive seat reads the
 /// field: turn 87 on the 250-turn Online standard.
@@ -219,16 +210,6 @@ pub const SCIENCE_DRIVE_RESEARCH_BUILDING_BONUS: [(&str, f64); 3] = [
 /// Version 2's credit for the repeatable Campus Research Grants project once
 /// the city's research and launch-production buildings are caught up.
 pub const SCIENCE_DRIVE_CAMPUS_PROJECT_BONUS: f64 = 900.0;
-
-/// A queued or completed project is a durable Science commitment for an
-/// adaptive seat, even while the public focus score is still below its
-/// opening floor.
-const SCIENCE_LAUNCH_PROJECTS: [&str; 4] = [
-    "launch_earth_satellite",
-    "launch_moon_landing",
-    "launch_mars_colony",
-    "exoplanet_expedition",
-];
 
 /// The local buildings that a science city should finish before converting
 /// its Campus into a repeatable project. The ordinary project cap also uses
@@ -366,12 +347,14 @@ impl AdvancedAi {
         self.science_victory_drive && self.plays_planning_rules() && !self.science_victory_drive_2
     }
 
-    /// Whether an adaptive seat has a queued or completed launch of its own.
+    /// Whether an adaptive seat has a queued or completed launch of its own:
+    /// a durable Science commitment, even while the public focus score is still
+    /// below its opening floor.
     /// That project is already consuming the finite race chain, so it can
     /// start the drive before the public focus score clears its opening floor.
     fn adaptive_science_launch_committed(&self, g: &Game, pid: usize) -> bool {
         self.victory_planning && self.victory_target.is_none() && g.victory_conditions.science && {
-            SCIENCE_LAUNCH_PROJECTS.iter().any(|project| {
+            LAUNCHES.iter().any(|project| {
                 g.players[pid].science_projects.contains(*project)
                     || Self::science_project_is_queued(g, pid, project)
             })
@@ -652,14 +635,7 @@ impl AdvancedAi {
                 && rival.alive
                 && rival.is_major()
                 && g.has_met(pid, rival.id)
-                && [
-                    "launch_earth_satellite",
-                    "launch_moon_landing",
-                    "launch_mars_colony",
-                    "exoplanet_expedition",
-                ]
-                .iter()
-                .any(|project| rival.science_projects.contains(*project))
+                && launch_stages(&rival.science_projects) > 0
         })
     }
 
@@ -767,9 +743,9 @@ impl AdvancedAi {
     /// The first tech of the chain the seat does not know, if any.
     pub(super) fn science_drive_milestone(g: &Game, pid: usize) -> Option<&'static str> {
         let techs = &g.players[pid].techs;
-        SCIENCE_DRIVE_CHAIN
-            .into_iter()
-            .find(|tech| !techs.contains(&Name::new(tech)))
+        let chain = g.rules.space_race_techs().into_iter();
+        let mut unknown = chain.filter(|tech| !techs.contains(&Name::new(tech)));
+        unknown.next()
     }
 
     /// Value of `tech` to a driving seat beyond the chain milestone (which
@@ -1333,9 +1309,11 @@ impl AdvancedAi {
     }
 
     /// Pads a driving seat wants: two once the Earth Satellite is up, three
-    /// once the Mars colony is; one before.
-    pub(super) fn science_drive_desired_pads(completed: &BTreeSet<String>) -> usize {
-        if completed.contains("launch_mars_colony") {
+    /// once the Mars colony is; one before. A colony in parts is built on as
+    /// many pads as it has parts we know how to build.
+    pub(super) fn science_drive_desired_pads(g: &Game, pid: usize) -> usize {
+        let completed = &g.players[pid].science_projects;
+        if completed.contains("launch_mars_colony") || Self::open_launches(g, pid).len() > 2 {
             3
         } else if completed.contains("launch_earth_satellite") {
             2

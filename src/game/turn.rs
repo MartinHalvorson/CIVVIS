@@ -729,7 +729,10 @@ impl Game {
                         .insert(Name::new(resource), stock + old_commitment);
                 }
             }
-            if target_cost > 0.0 && !target_already_committed {
+            if target_cost > 0.0
+                && !target_already_committed
+                && !self.rules.parameters.strategic_resources_are_sources
+            {
                 let resource = target_resource
                     .as_deref()
                     .expect("resource cost has a resource");

@@ -71,17 +71,8 @@ const LIANG_BUILDER_DISTANCE_BONUS: i32 = 4;
 /// Royal Society claims/purchases for that city.
 const ROYAL_SOCIETY_THREAT_RADIUS: i32 = 6;
 
-const SPACE_LAUNCH_OR_LASER: [&str; 6] = [
-    "launch_earth_satellite",
-    "launch_moon_landing",
-    "launch_mars_colony",
-    "exoplanet_expedition",
-    "lagrange_laser_station",
-    "terrestrial_laser_station",
-];
-
 fn is_space_project_head(item: Option<&Item>) -> bool {
-    matches!(item, Some(Item::Project { project }) if SPACE_LAUNCH_OR_LASER.contains(&project.as_str()))
+    matches!(item, Some(Item::Project { project }) if Game::is_space_race_project(project.as_str()))
 }
 
 fn is_protected_head(g: &Game, pid: usize, cid: u32, head: &Item) -> bool {

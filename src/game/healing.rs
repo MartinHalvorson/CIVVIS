@@ -215,7 +215,9 @@ impl Game {
             return false;
         }
         let spec = &self.rules.units[unit.kind];
-        if spec.resource_maintenance <= 0.0 {
+        if spec.resource_maintenance <= 0.0
+            && !self.rules.parameters.strategic_resources_are_sources
+        {
             return false;
         }
         spec.requires_resource.is_some_and(|resource| {

@@ -63,14 +63,6 @@ use crate::reasoning::plain;
 use crate::think;
 use crate::Pos;
 
-const SCIENCE_LAUNCH_GOALS: [&str; 5] = [
-    "rocketry",
-    "satellites",
-    "nanotechnology",
-    "smart_materials",
-    "offworld_mission",
-];
-
 /// The premium on a Builder job that lays a near road technology's counted
 /// improvement: above any ordinary tile improvement and a luxury connection
 /// (14), below a strategic deposit (30) in `improvement_value_with_appeal`;
@@ -148,8 +140,7 @@ impl AdvancedAi {
 
     fn science_launch_road_tech(&self, g: &Game, tech: &str) -> bool {
         g.rules.techs.contains_key(tech)
-            && SCIENCE_LAUNCH_GOALS
-                .iter()
+            && (g.rules.space_race_techs().iter())
                 .any(|goal| g.rules.techs.contains_key(*goal) && self.tech_leads_to(g, tech, goal))
     }
 

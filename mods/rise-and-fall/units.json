@@ -1,6 +1,7 @@
 {
   "aircraft_carrier": {
-    "requires_resource": "oil"
+    "requires_resource": "oil",
+    "resource_cost": 1
   },
   "artillery": {
     "requires_resource": null,
@@ -12,7 +13,6 @@
     "upgrade_to": "medic"
   },
   "battleship": {
-    "resource_cost": 0,
     "resource_maintenance": 0,
     "tech": "steel"
   },
@@ -27,15 +27,14 @@
   },
   "black_army": null,
   "bombard": {
-    "resource_cost": 0
+    "resource_cost": 1
   },
   "bomber": {
-    "resource_cost": 0,
     "resource_maintenance": 0
   },
   "carolean": null,
   "cavalry": {
-    "resource_cost": 0
+    "resource_cost": 1
   },
   "conquistador": {
     "requires_resource": null,
@@ -57,7 +56,6 @@
     "resource_maintenance": 0
   },
   "fighter": {
-    "resource_cost": 0,
     "resource_maintenance": 0
   },
   "frigate": {
@@ -79,7 +77,7 @@
     "resource_cost": 0
   },
   "horseman": {
-    "resource_cost": 0,
+    "resource_cost": 1,
     "upgrade_to": "cavalry"
   },
   "huszar": null,
@@ -97,16 +95,13 @@
     "resource_maintenance": 0
   },
   "ironclad": {
-    "resource_cost": 0,
     "resource_maintenance": 0
   },
   "janissary": null,
   "jet_bomber": {
-    "resource_cost": 0,
     "resource_maintenance": 0
   },
   "jet_fighter": {
-    "resource_cost": 0,
     "resource_maintenance": 0
   },
   "keshig": {
@@ -120,7 +115,7 @@
   "knight": {
     "cost": 180,
     "maintenance": 3,
-    "resource_cost": 0,
+    "resource_cost": 1,
     "upgrade_to": "tank"
   },
   "kongo_shield_bearer": {
@@ -132,7 +127,10 @@
     "resource_cost": 0
   },
   "line_infantry": {
-    "resource_cost": 0
+    "resource_cost": 1
+  },
+  "llanero": {
+    "resource_cost": 1
   },
   "mamluk": {
     "cost": 180,
@@ -142,7 +140,7 @@
     "upgrade_to": "tank"
   },
   "man_at_arms": {
-    "resource_cost": 0
+    "resource_cost": 1
   },
   "mandekalu_cavalry": null,
   "maryannu_chariot_archer": {
@@ -174,19 +172,19 @@
   },
   "modern_armor": {
     "requires_resource": "uranium",
-    "resource_cost": 0,
     "resource_maintenance": 0
   },
   "mountie": null,
   "musketman": {
-    "resource_cost": 0
+    "resource_cost": 1
   },
   "naturalist": {
     "cost": 800,
     "cost_per_copy": 100
   },
   "nuclear_submarine": {
-    "requires_resource": "uranium"
+    "requires_resource": "uranium",
+    "resource_cost": 1
   },
   "okihtcitaw": {
     "upgrade_to": "ranger"
@@ -235,7 +233,7 @@
     "resource_maintenance": 0
   },
   "swordsman": {
-    "resource_cost": 0
+    "resource_cost": 1
   },
   "tagma": {
     "cost": 180,
@@ -245,7 +243,6 @@
     "upgrade_to": "tank"
   },
   "tank": {
-    "resource_cost": 0,
     "resource_maintenance": 0
   },
   "toa": null,

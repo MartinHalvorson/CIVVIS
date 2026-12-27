@@ -3579,8 +3579,7 @@ impl Game {
 
         *currency.purse_of(&mut self.players[pid]) -= cost;
         if let Some((resource, amount)) = strategic_payment {
-            let left = self.strategic_stockpile(pid, resource) - amount;
-            self.players[pid].strategic_resources.insert(resource, left);
+            self.spend_strategic_resource(pid, resource, amount);
         }
         if unit == crate::name!("rock_band") || unit == crate::name!("naturalist") {
             bump(&mut self.players[pid], &format!("purchased:{unit}"));

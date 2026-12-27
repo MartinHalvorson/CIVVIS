@@ -787,10 +787,7 @@ impl Game {
             "operation_ivy" => {
                 self.add_historic_moment(pid, "MOMENT_PROJECT_FOUNDED_OPERATION_IVY");
             }
-            "launch_earth_satellite"
-            | "launch_moon_landing"
-            | "launch_mars_colony"
-            | "exoplanet_expedition" => {
+            _ if Game::is_space_project(project) => {
                 let first_in_world = !self
                     .players
                     .iter()
@@ -804,15 +801,15 @@ impl Game {
                         "MOMENT_PROJECT_FOUNDED_MOON_LANDING",
                         "MOMENT_PROJECT_FOUNDED_MOON_LANDING_FIRST_IN_WORLD",
                     ),
-                    "launch_mars_colony" => (
-                        "MOMENT_PROJECT_FOUNDED_MARS",
-                        "MOMENT_PROJECT_FOUNDED_MARS_FIRST_IN_WORLD",
-                    ),
                     "exoplanet_expedition" => (
                         "MOMENT_PROJECT_FOUNDED_EXOPLANET",
                         "MOMENT_PROJECT_FOUNDED_EXOPLANET_FIRST_IN_WORLD",
                     ),
-                    _ => unreachable!(),
+                    // The colony on Mars, or a part of it.
+                    _ => (
+                        "MOMENT_PROJECT_FOUNDED_MARS",
+                        "MOMENT_PROJECT_FOUNDED_MARS_FIRST_IN_WORLD",
+                    ),
                 };
                 self.add_historic_moment(
                     pid,

@@ -1,0 +1,182 @@
+//! Games under Civilization VI's two older rule sets: Rise and Fall, and the
+//! base game's Standard Rules.
+
+use super::*;
+use crate::rules::space_race::OLDER_SPACE_RACE;
+use crate::setup::BaseRuleset;
+
+const OLDER: [BaseRuleset; 2] = [BaseRuleset::RiseAndFall, BaseRuleset::Standard];
+const HOME: Pos = (6, 8);
+
+/// Bare flat plains with a city of the first player on them who knows
+/// everything.
+fn board(base_ruleset: BaseRuleset) -> (Game, u32) {
+    let mut g = Game::new_with(GameOptions {
+        base_ruleset,
+        barbarians: false,
+        ..GameOptions::new(2, 24, 16, 311, 200, 0)
+    });
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("plains");
+        tile.feature = None;
+        tile.resource = None;
+        tile.improvement = None;
+        tile.hills = false;
+        tile.owner_city = None;
+    }
+    for player in g.players.iter_mut() {
+        player.civ = "Rome".into();
+    }
+    let city = g.found_city_for(0, HOME, None);
+    g.found_city_for(1, (16, 8), None);
+    g.players[0].techs = g.rules.techs.keys().copied().collect();
+    g.players[0].civics = g.rules.civics.keys().copied().collect();
+    g.board_written();
+    (g, city)
+}
+
+/// Mines on so many of the city's plots, with Iron under them.
+fn iron(g: &mut Game, city: u32, sources: usize) {
+    let plots: Vec<Pos> = g.cities[&city].owned_tiles.iter().copied().collect();
+    let ring = plots.into_iter().filter(|pos| *pos != HOME);
+    for (at, pos) in ring.enumerate() {
+        let tile = g.map.tiles.get_mut(&pos).unwrap();
+        tile.resource = (at < sources).then(|| crate::name!("iron"));
+        tile.improvement = (at < sources).then(|| crate::name!("mine"));
+    }
+    g.board_written();
+    g.process_strategic_resources(0);
+    g.board_written();
+}
+
+/// `STRATEGIC_RESOURCE_MINIMUM_FOR_PRODUCTION_ANYWHERE` 2 and
+/// `_WITH_DISTRICT` 1: what a unit needs is the source, and it uses none up.
+#[test]
+fn a_unit_asks_for_sources_and_uses_none_up() {
+    let knight = Item::Unit {
+        unit: crate::name!("man_at_arms"),
+    };
+    for base in OLDER {
+        let (mut g, city) = board(base);
+        let held = |g: &Game| g.strategic_stockpile(0, "iron");
+        assert_eq!(held(&g), 0.0);
+        assert!(!g.can_produce(0, city, &knight), "{base:?}: no iron");
+        iron(&mut g, city, 1);
+        assert_eq!(held(&g), 1.0);
+        assert!(!g.can_produce(0, city, &knight), "{base:?}: one source");
+        assert_eq!(g.unit_resource_cost(city, &knight), 2.0);
+        // Turn after turn it is the same source.
+        g.process_strategic_resources(0);
+        assert_eq!(held(&g), 1.0);
+        iron(&mut g, city, 2);
+        assert!(g.can_produce(0, city, &knight), "{base:?}: two sources");
+        // With an Encampment one is enough, and a unit built of it leaves it.
+        iron(&mut g, city, 1);
+        let site = *(g.cities[&city].owned_tiles.iter())
+            .find(|pos| **pos != HOME && g.map.tiles[*pos].resource.is_none())
+            .unwrap();
+        g.map.tiles.get_mut(&site).unwrap().district = Some(crate::name!("encampment"));
+        let districts = &mut g.cities.get_mut(&city).unwrap().districts;
+        districts.insert(crate::name!("encampment"), site);
+        g.board_written();
+        assert_eq!(g.unit_resource_cost(city, &knight), 1.0);
+        for _ in 0..2 {
+            g.current = 0;
+            let item = knight.clone();
+            g.apply(0, &Action::Produce { city, item }).unwrap();
+            assert_eq!(held(&g), 1.0, "{base:?}: nothing is spent");
+            g.cities.get_mut(&city).unwrap().queue.clear();
+        }
+        // A unit of it heals only while there is a source.
+        let uid = g
+            .place_city_unit(city, crate::name!("man_at_arms"))
+            .unwrap();
+        assert!(!g.unit_fuel_starved(&g.units[&uid]));
+        iron(&mut g, city, 0);
+        assert!(g.unit_fuel_starved(&g.units[&uid]), "{base:?}");
+    }
+    // Gathering Storm has its stock, which fills and is spent.
+    let (mut g, city) = board(BaseRuleset::Civ6);
+    iron(&mut g, city, 1);
+    g.process_strategic_resources(0);
+    assert_eq!(g.strategic_stockpile(0, "iron"), 4.0);
+}
+
+/// Three parts of a colony in any order, and the third wins on the spot.
+#[test]
+fn the_third_part_of_the_colony_wins() {
+    for base in OLDER {
+        let (mut g, city) = board(base);
+        let launch = |g: &mut Game, project: &str| {
+            let item = Item::Project {
+                project: Name::new(project),
+            };
+            assert!(g.complete_item(0, city, &item), "{project}");
+        };
+        let [satellite, moon, habitation, hydroponics, reactor] = OLDER_SPACE_RACE;
+        for project in [satellite, moon, reactor] {
+            launch(&mut g, project);
+        }
+        assert_eq!(g.victory_races(0, 100).science, 65.0);
+        launch(&mut g, habitation);
+        assert_eq!(g.winner, None, "{base:?}");
+        let race = g.victory_races(0, 100);
+        assert_eq!((race.science, race.science_projects), (80.0, 4));
+        g.advance_exoplanet(0);
+        assert_eq!(g.winner, None, "{base:?}: two parts are no colony");
+        launch(&mut g, hydroponics);
+        g.advance_exoplanet(0);
+        assert_eq!(g.winner, Some(0), "{base:?}");
+        assert_eq!(g.victory_type.as_deref(), Some("science"));
+    }
+}
+
+/// Our players play these games to the end, and no turn asks for a rule that
+/// is not there. `CIVVIS_OLDER_RULES_TURNS` makes them longer, and tells of them.
+#[test]
+fn our_players_play_by_the_older_rules() {
+    let turns = std::env::var("CIVVIS_OLDER_RULES_TURNS").ok();
+    let long = turns.as_deref().map(|turns| turns.parse::<u32>().unwrap());
+    let players = ["jack", "moonshot", "tourist", "holy", "siege", "swing"];
+    for (at, base) in OLDER.into_iter().enumerate() {
+        let seats = if long.is_some() { players.len() } else { 3 };
+        let mut game = Game::new_with(GameOptions {
+            base_ruleset: base,
+            speed: "online".to_string(),
+            ..GameOptions::new(seats, 60, 38, 774_800 + at as u64, 250, 6)
+        });
+        let mut ais: Vec<_> = (0..game.players.len())
+            .map(|pid| crate::strategies::build_named(players[(pid + at) % players.len()]))
+            .map(|built| built.unwrap().0)
+            .collect();
+        while game.turn <= long.unwrap_or(30) && game.winner.is_none() {
+            let pid = game.current;
+            ais[pid].take_turn(&mut game, pid);
+            let _ = game.apply(pid, &Action::EndTurn);
+            if long.is_some() && pid == 0 && game.turn % 20 == 0 {
+                let seat = |pid: usize| {
+                    let player = &game.players[pid];
+                    let cities = game.player_city_ids(pid).len();
+                    format!(
+                        "{} {cities}c {}t {:?}",
+                        players[(pid + at) % players.len()],
+                        player.techs.len(),
+                        player.science_projects
+                    )
+                };
+                let seats: Vec<String> = (0..seats).map(seat).collect();
+                eprintln!("{base:?} T{} {}", game.turn, seats.join(" | "));
+            }
+        }
+        if long.is_some() {
+            eprintln!(
+                "{base:?}: turn {} winner {:?} by {:?}",
+                game.turn, game.winner, game.victory_type
+            );
+        }
+        assert!(game.players[0].techs.len() > 3, "{base:?}");
+    }
+}

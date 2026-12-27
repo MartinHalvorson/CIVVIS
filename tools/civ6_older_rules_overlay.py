@@ -95,14 +95,17 @@ SYSTEMS = {
 # Fields of a building, a card and so on that are not effects and stay.
 NO_EFFECTS = frozenset(("power_plant_production", "governor_titles"))
 # Cards the older rule sets have and Gathering Storm does not, and cards that
-# pay without the conditions it gave them, in our words for what they do.
+# pay without the conditions it gave them, in our words for what they do. A * is
+# every specialty district.
 CARDS = {
     "arsenal_of_democracy": {
         "allied_suzerain_trade_food": ability_values.by("ARSENALOFDEMOCRACY_TRADEROUTEFOODFROMALLY"),
         "allied_suzerain_trade_production":
             ability_values.by("ARSENALOFDEMOCRACY_TRADEROUTEPRODUCTIONFROMALLY"),
     },
-    "meritocracy": {"culture_per_district": ability_values.by("MERITOCRACY_DISTRICTCULTURE")},
+    "meritocracy": {
+        "city_yield_with:*:culture": ability_values.by("MERITOCRACY_DISTRICTCULTURE"),
+    },
     "patriotic_war": {},
     "police_state": {
         "city_amenities": ability_values.by("POLICESTATE_LOSEAMENITY"),
@@ -198,13 +201,19 @@ def write_cards(older: fidelity.Database, ours: bbg.Ours) -> int:
     population and a least adjacency of 0 (``requires_…`` in abilities.json)."""
     eras = [row["EraType"] for row in older.tables["Eras"].values()]
     held = ability_values.attachments(older.tables)
+    specialties = [
+        name for name, district in ours.file("districts").items()
+        if district.get("specialty", True) and not district.get("replaces")
+    ]
     count = 0
     for name, effects in CARDS.items():
         for effect, ability in effects.items():
             if any(modifier in held for modifier in ability.modifiers):
-                value = worth(older.tables, held, ability, eras)
-                ours.file("policies")[name].setdefault("effects", {})[effect] = bbg.whole(value)
-                count += 1
+                value = bbg.whole(worth(older.tables, held, ability, eras))
+                pays = ours.file("policies")[name].setdefault("effects", {})
+                for district in specialties if "*" in effect else ("",):
+                    pays[effect.replace("*", district)] = value
+                    count += 1
     return count
 
 
@@ -251,6 +260,38 @@ def write_gifts(older_path: Path, ours: bbg.Ours) -> int:
             person["gifts"]["unit"] = brought[name]
             count += 1
     return count
+
+
+# How the one card and the one Governor's title that speak of strategic resources
+# read before Gathering Storm.
+ONE_SOURCE = {
+    "modern_strategic_resource_rate": None,
+    "one_strategic_source_is_enough": 1,
+}
+ONE_SOURCE_NOTE = "One source of a strategic resource is enough for its units in every city."
+
+
+def count_sources(older_path: Path, ours: bbg.Ours) -> int:
+    """Before Gathering Storm a strategic resource was the number of its sources,
+    not a stock. A unit or a project asks for one of them, a unit in a city without
+    the district for its kind for two, and none is used up."""
+    if rows_of(older_path, "select 1 from sqlite_master where name = 'Resource_Consumption'"):
+        return 0
+    ours.file("parameters")["strategic_resources_are_sources"] = True
+    count = 1
+    for file in ("units", "projects"):
+        for entry in ours.file(file).values():
+            if entry.get("requires_resource"):
+                entry["resource_cost"] = 1
+                count += 1
+    card = ours.file("policies")["resource_management"]
+    card["note"] = ONE_SOURCE_NOTE
+    for effect, value in ONE_SOURCE.items():
+        bbg.put(card["effects"], effect, value)
+    if magnus := ours.file("governors").get("magnus"):
+        magnus["promotions"]["black_marketeer"]["effects"]["strategic_resource_discount_pct"] = 100
+        count += 1
+    return count + 1
 
 
 def drop_names(ours: bbg.Ours) -> int:
@@ -394,6 +435,7 @@ def build(assets: Path, ruleset: str, folder: Path, newest: tuple):
     written["Replaced"] = write_replaced(stock_path, older_path, ours)
     written["Gifts"] = write_gifts(older_path, ours)
     written["Names"] = drop_names(ours)
+    written["Sources"] = count_sources(older_path, ours)
     written["Cards"] = write_cards(older, ours)
     written["Systems"] = drop_systems(older_path, ours)
     for name in UNWRITTEN:

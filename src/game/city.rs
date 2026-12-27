@@ -6887,9 +6887,10 @@ impl Game {
             // (`project_resource_ready`).
             return matches!(item, Item::Project { .. }) && self.host_buildable.contains_key(&cid);
         }
-        self.players[pid]
-            .strategic_resources
-            .insert(Name::new(&resource), stock - cost);
+        if self.rules.parameters.strategic_resources_are_sources {
+            return true;
+        }
+        self.spend_strategic_resource(pid, resource, cost);
         self.cities
             .get_mut(&cid)
             .unwrap()

@@ -28,5 +28,6 @@
       "loyalty": 0
     }
   },
-  "science_percentage_yield_per_pop": 70
+  "science_percentage_yield_per_pop": 70,
+  "strategic_resources_are_sources": true
 }

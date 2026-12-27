@@ -1,9 +1,23 @@
 use super::*;
+use crate::game::GameOptions;
+use crate::rules::space_race::SPACE_RACE;
+use crate::setup::BaseRuleset;
 use crate::{rules::Yields, Pos};
 use std::sync::Arc;
 
 fn board() -> (Game, u32, u32) {
-    let mut g = Game::new(2, 24, 16, 71, 0, 0);
+    let (mut g, first, second) = board_of(BaseRuleset::Civ6);
+    let launched = &mut g.players[0].science_projects;
+    launched.extend(SPACE_RACE.into_iter().map(str::to_owned));
+    (g, first, second)
+}
+
+/// Two cities of ours with a Spaceport each, and nothing launched yet.
+fn board_of(base_ruleset: BaseRuleset) -> (Game, u32, u32) {
+    let mut g = Game::new_with(GameOptions {
+        base_ruleset,
+        ..GameOptions::new(2, 24, 16, 71, 0, 0)
+    });
     g.victory_conditions = crate::game::VictoryConditions::parse("science").unwrap();
     let mut cities = Vec::new();
     for pid in 0..2 {
@@ -22,9 +36,6 @@ fn board() -> (Game, u32, u32) {
     g.players[0].civics = g.rules.civics.keys().copied().collect();
     // Two Lagrange stations at 30 Aluminum each.
     aluminum(&mut g, 60.0);
-    g.players[0]
-        .science_projects
-        .extend(LAUNCHES.into_iter().map(str::to_owned));
     for &city in &cities {
         g.cities.get_mut(&city).unwrap().pop = 12;
         pad(&mut g, city);
@@ -118,6 +129,52 @@ fn all_pads_start_lasers_in_one_pass_and_keep_invested_terrestrial_work() {
     assert_eq!(g.cities[&a].queue.first(), Some(&project(LASERS[0])));
     assert_eq!(g.cities[&b].queue.first(), Some(&terrestrial));
     assert_eq!(g.cities[&b].production, 100.0);
+}
+
+/// The colony of the older rule sets goes up in three parts that do not wait
+/// for each other: every pad works on one of its own.
+#[test]
+fn the_parts_of_a_colony_go_up_side_by_side() {
+    for base in [BaseRuleset::RiseAndFall, BaseRuleset::Standard] {
+        let (mut g, first, second) = board_of(base);
+        let ai = AdvancedAi::new();
+        let head = |g: &Game, city: u32| match g.cities[&city].queue.first() {
+            Some(Item::Project { project }) => project.as_str().to_string(),
+            other => format!("{other:?}"),
+        };
+        let launched = |g: &mut Game, names: &[&str]| {
+            let done = names.iter().map(|name| name.to_string());
+            g.players[0].science_projects.extend(done);
+        };
+        // The satellite and the Moon come one after the other, on one pad.
+        assert_eq!(AdvancedAi::open_launches(&g, 0), ["launch_earth_satellite"]);
+        launched(&mut g, &["launch_earth_satellite"]);
+        assert_eq!(AdvancedAi::open_launches(&g, 0), ["launch_moon_landing"]);
+        launched(&mut g, &["launch_moon_landing"]);
+        // The parts we have the technology for are open together.
+        let parts = MARS_PARTS;
+        assert_eq!(AdvancedAi::open_launches(&g, 0), parts);
+        g.players[0].techs.remove(&crate::name!("nuclear_fusion"));
+        assert_eq!(AdvancedAi::open_launches(&g, 0), parts[..2]);
+        for tech in ["robotics", "nanotechnology"] {
+            g.players[0].techs.remove(&Name::new(tech));
+        }
+        assert_eq!(AdvancedAi::open_launches(&g, 0), parts[..1], "the next one");
+        g.players[0].techs = g.rules.techs.keys().copied().collect();
+
+        assert!(ai.schedule_science_endgame(&mut g, 0));
+        let started = [head(&g, first), head(&g, second)];
+        assert_eq!(started, [parts[0], parts[1]], "{base:?}");
+        // The same again changes nothing, and with a part up the other pad
+        // starts the last one.
+        ai.schedule_science_endgame(&mut g, 0);
+        assert_eq!([head(&g, first), head(&g, second)], started);
+        launched(&mut g, &parts[..1]);
+        g.cities.get_mut(&first).unwrap().queue.clear();
+        assert!(ai.schedule_science_endgame(&mut g, 0));
+        assert_eq!([head(&g, first), head(&g, second)], [parts[2], parts[1]]);
+        assert_eq!(AdvancedAi::science_drive_desired_pads(&g, 0), 2);
+    }
 }
 
 #[test]

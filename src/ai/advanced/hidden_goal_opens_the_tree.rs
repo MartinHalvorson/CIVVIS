@@ -275,8 +275,7 @@ impl AdvancedAi {
         let enabled = if goal == "seasteads" {
             g.victory_conditions.diplomatic && self.diplo_match_point_tech(g, pid) == Some(goal)
         } else {
-            self.hidden_goal_opens_the_future_tree
-                && science_victory_drive::SCIENCE_DRIVE_CHAIN.contains(&goal)
+            self.hidden_goal_opens_the_future_tree && g.rules.space_race_techs().contains(&goal)
         };
         if !enabled {
             return None;

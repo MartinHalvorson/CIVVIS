@@ -63,17 +63,6 @@ use super::*;
 /// queue to the defence: the space holds' memory.
 pub(super) const STATUE_RACE_ATTACK_MEMORY: u32 = 4;
 
-/// The projects of the space race, laser stations included: what the
-/// science endgame and the satellite hold put at a pad city's head.
-const SPACE_RACE_PROJECTS: [&str; 6] = [
-    "launch_earth_satellite",
-    "launch_moon_landing",
-    "launch_mars_colony",
-    "exoplanet_expedition",
-    "terrestrial_laser_station",
-    "lagrange_laser_station",
-];
-
 impl AdvancedAi {
     /// Whether a met major rival is ahead of our space race: more space
     /// projects landed than ours, or as many while it knows more techs.
@@ -96,7 +85,7 @@ impl AdvancedAi {
     /// Whether `item` is our space race's: a Spaceport or a space project.
     pub(super) fn space_race_item(g: &Game, item: &Item) -> bool {
         match item {
-            Item::Project { project } => SPACE_RACE_PROJECTS.iter().any(|name| *project == *name),
+            Item::Project { project } => Game::is_space_race_project(project.as_str()),
             Item::District { district, .. } => g.district_family(*district) == "spaceport",
             _ => false,
         }

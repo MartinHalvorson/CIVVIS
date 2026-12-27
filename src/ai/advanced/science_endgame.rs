@@ -5,13 +5,8 @@
 use super::{AdvancedAi, GrandStrategy, StrategicPlan, VictoryTarget};
 use crate::game::{Action, Game, Item};
 use crate::name::Name;
+use crate::rules::space_race::{LAUNCHES, MARS_PARTS};
 
-const LAUNCHES: [&str; 4] = [
-    "launch_earth_satellite",
-    "launch_moon_landing",
-    "launch_mars_colony",
-    "exoplanet_expedition",
-];
 const LASERS: [&str; 2] = ["lagrange_laser_station", "terrestrial_laser_station"];
 const LOGISTICS: &str = "industrial_zone_logistics";
 
@@ -90,9 +85,35 @@ impl AdvancedAi {
         {
             return None;
         }
-        ["nanotechnology", "smart_materials", "offworld_mission"]
-            .into_iter()
+        g.rules.space_race_techs()[2..]
+            .iter()
+            .copied()
             .find(|tech| !g.players[pid].techs.contains(&Name::new(tech)))
+    }
+
+    /// The launches we could be working on: the first one still to come and,
+    /// where the colony on Mars goes up in parts, every part we have the
+    /// technology for. The parts do not wait for each other, and one pad can
+    /// work on one of them at a time. Empty once the last one is up.
+    pub(super) fn open_launches(g: &Game, pid: usize) -> Vec<&'static str> {
+        let player = &g.players[pid];
+        let mut left = g.rules.space_race().iter().copied();
+        let mut open = Vec::new();
+        open.extend(left.find(|launch| !player.science_projects.contains(*launch)));
+        if open.first().is_some_and(|first| MARS_PARTS.contains(first)) {
+            let known = |part: &&str| {
+                let tech = g.rules.projects.get(*part).and_then(|spec| spec.tech);
+                tech.is_none_or(|tech| player.techs.contains(&tech))
+            };
+            let parts = MARS_PARTS
+                .into_iter()
+                .filter(|part| !player.science_projects.contains(*part));
+            let ready: Vec<_> = parts.filter(known).collect();
+            if !ready.is_empty() {
+                open = ready;
+            }
+        }
+        open
     }
 
     /// Science remains a commitment once the final expedition is queued or
@@ -214,15 +235,11 @@ impl AdvancedAi {
         {
             return true;
         }
-        goal.is_some_and(|goal| {
-            matches!(
-                goal,
-                "nanotechnology" | "smart_materials" | "offworld_mission"
-            )
-        }) && (g.players[pid]
-            .science_projects
-            .contains("launch_moon_landing")
-            || Self::science_project_is_queued(g, pid, "launch_moon_landing"))
+        goal.is_some_and(|goal| g.rules.space_race_techs()[2..].contains(&goal))
+            && (g.players[pid]
+                .science_projects
+                .contains("launch_moon_landing")
+                || Self::science_project_is_queued(g, pid, "launch_moon_landing"))
             && self.science_endgame_lane_committed(g, pid)
     }
 
@@ -291,13 +308,23 @@ impl AdvancedAi {
             return false;
         }
         let cities = g.player_city_ids(pid);
-        if let Some(project) = LAUNCHES
+        let open: Vec<Item> = Self::open_launches(g, pid)
             .into_iter()
-            .find(|project| !g.players[pid].science_projects.contains(*project))
-        {
-            let item = Item::Project {
+            .map(|project| Item::Project {
                 project: Name::new(project),
-            };
+            })
+            .collect();
+        for item in &open {
+            // A pad that works on another open launch is taken.
+            let cities: Vec<u32> = cities
+                .iter()
+                .copied()
+                .filter(|cid| {
+                    let head = g.cities[cid].queue.first();
+                    head == Some(item) || !head.is_some_and(|head| open.contains(head))
+                })
+                .collect();
+            let item = item.clone();
             let incumbent = cities
                 .iter()
                 .copied()
@@ -328,7 +355,7 @@ impl AdvancedAi {
                                 <= Self::science_endgame_turns(g, pid, best, &item)
                         })
                     }) {
-                        return true;
+                        continue;
                     }
                     // Prepare every displaced queue before changing anything.
                     let replacements: Option<Vec<_>> = cities
@@ -349,7 +376,8 @@ impl AdvancedAi {
                     }
                 }
             }
-        } else {
+        }
+        if open.is_empty() {
             // Both forms boost the same flight. Consult legality separately:
             // a live host may offer only one of them in a particular city.
             //

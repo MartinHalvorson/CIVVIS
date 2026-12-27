@@ -1116,15 +1116,7 @@ impl AdvancedAi {
             ..
         } = *frame;
         let spec = &g.rules.projects[project];
-        let space_race = matches!(
-            project.as_str(),
-            "launch_earth_satellite"
-                | "launch_moon_landing"
-                | "launch_mars_colony"
-                | "exoplanet_expedition"
-                | "lagrange_laser_station"
-                | "terrestrial_laser_station"
-        );
+        let space_race = Game::is_space_race_project(project.as_str());
         let repeatable_economic_project =
             spec.repeatable && (!spec.completion_gpp.is_empty() || !spec.ongoing_yields.is_empty());
         let forbidden_project = (strategic_land_force_gap && repeatable_economic_project)

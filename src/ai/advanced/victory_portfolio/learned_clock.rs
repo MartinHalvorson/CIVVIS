@@ -37,6 +37,7 @@ use super::{
 use crate::ai::AdvancedAi;
 use crate::game::{Game, Item, MIRRORED_SEAT};
 use crate::name::Name;
+use crate::rules::space_race::launch_stages;
 use crate::rules::Yields;
 use crate::shared_sort::SharedSort;
 
@@ -76,14 +77,6 @@ pub(super) const SETUP_READINGS: [&str; 5] = [
 /// the player's own were first recorded at: six majors, Online speed,
 /// Prince.
 const STOCK_TABLE: (usize, u32, usize) = (6, 250, 3);
-
-/// The four launches of the Science victory, in the order they are built.
-pub(super) const LAUNCHES: [&str; 4] = [
-    "launch_earth_satellite",
-    "launch_moon_landing",
-    "launch_mars_colony",
-    "exoplanet_expedition",
-];
 
 /// Where a seat stands on a road, as far as its clock is concerned. Each has
 /// its own readings and its own fitted model.
@@ -835,7 +828,12 @@ pub(super) struct ScienceParts {
 impl ScienceParts {
     pub(super) fn read(g: &Game, pid: usize, science: f64) -> Self {
         let player = &g.players[pid];
-        let needed = g.science_victory_points_needed(pid);
+        // A colony on Mars that ends the race has nowhere to fly.
+        let needed = if g.rules.mars_in_parts() {
+            0.0
+        } else {
+            g.science_victory_points_needed(pid)
+        };
         let mut parts = Self {
             science,
             needed,
@@ -846,10 +844,7 @@ impl ScienceParts {
                 .map(|tech| g.tech_cost(tech))
                 .sum::<f64>()
                 + player.research_progress,
-            done: LAUNCHES
-                .iter()
-                .filter(|name| player.science_projects.contains(**name))
-                .count(),
+            done: launch_stages(&player.science_projects),
             ..Self::default()
         };
         if player.science_projects.contains("exoplanet_expedition") {
@@ -898,7 +893,7 @@ impl ScienceParts {
             let item = Item::District { district: pad, pos };
             stages.push((research.total(), build(&item)));
         }
-        for name in LAUNCHES {
+        for &name in g.rules.space_race() {
             if player.science_projects.contains(name) {
                 continue;
             }
@@ -1323,7 +1318,7 @@ pub(super) fn unseen_science(
     let player = &g.players[pid];
     let mut research = ResearchOwed::read(g, pid);
     research.toward(crate::name!("rocketry"));
-    for name in LAUNCHES {
+    for &name in g.rules.space_race() {
         if player.science_projects.contains(name) {
             continue;
         }

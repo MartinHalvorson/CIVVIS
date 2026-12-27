@@ -13,6 +13,7 @@ use crate::name::Name;
 use crate::name_set::NameSet;
 use crate::parallel::WorkPool;
 use crate::reasoning::{plain, Journal};
+use crate::rules::space_race::{mars_parts, reached_mars, LAUNCHES};
 use crate::rules::Yields;
 use crate::shared_sort::SharedSort;
 use crate::think;
@@ -9979,14 +9980,14 @@ mod duel_capital_calls_the_garrisons_tests;
 mod duel_capital_ring_holds_the_one_blow;
 #[cfg(test)]
 mod duel_capital_ring_holds_the_one_blow_tests;
-/// `duel-lead-hands-over-the-lane`: a two-civilization Domination seat
-/// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
-/// `advanced/duel_lead_hands_over_the_lane.rs`.
-mod duel_lead_hands_over_the_lane;
 /// `duel-grows-first-then-guards`: no early Walls, the Colosseum in the
 /// middle game, then an army close to the rival's. One opt-in gene; see
 /// `advanced/duel_grows_first_then_guards.rs`.
 mod duel_grows_first_then_guards;
+/// `duel-lead-hands-over-the-lane`: a two-civilization Domination seat
+/// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
+/// `advanced/duel_lead_hands_over_the_lane.rs`.
+mod duel_lead_hands_over_the_lane;
 /// `duel-lead-holds-the-handed-lane`: the duel hand-over to the lane
 /// holds while the lead stays above a tenth. One opt-in gene; see
 /// `advanced/duel_lead_holds_the_handed_lane.rs`.
@@ -13357,7 +13358,10 @@ impl AdvancedAi {
             // 25 points rather than the simulator's 50.
             78 + (22.0 * g.science_victory_points(pid) / g.science_victory_points_needed(pid))
                 .clamp(0.0, 22.0) as i32
-        } else if player.science_projects.contains("launch_mars_colony") {
+        } else if mars_parts(&player.science_projects) > 1 {
+            // The next part of the colony wins.
+            78
+        } else if reached_mars(&player.science_projects) {
             65
         } else if player.science_projects.contains("launch_moon_landing") {
             45
@@ -16861,8 +16865,10 @@ impl AdvancedAi {
                         continue;
                     };
                     price
+                } else if let Some(band) = g.rules.units.get("rock_band") {
+                    band.cost * 2.0
                 } else {
-                    g.rules.units["rock_band"].cost * 2.0
+                    continue;
                 };
                 if faith_budget + f64::EPSILON < price {
                     continue;

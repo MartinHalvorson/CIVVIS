@@ -61,7 +61,8 @@ class Sources(unittest.TestCase):
         for path in ("Cargo.lock", "Cargo.toml", "build.rs", "src/ai.rs", "src/strategies.rs",
                      "src/ai/advanced/new_tactic.rs", "src/ai/advanced/genes.rs",
                      "src/game/actions/new_move.rs", "crates/new/Cargo.toml", "crates/new/src/rules.rs",
-                     "data/strategy_elo.json", "data/evolved/best.json", "mods/modified-future-era/units.json"):
+                     "data/strategy_elo.json", "data/evolved/best.json", "mods/modified-future-era/units.json",
+                     "mods/rise-and-fall/units.json", "mods/standard-rules/units.json"):
             self.assertTrue(policy.shared(path), path)
         for path in ("data/games/run.json", "src/bin/tournament.rs", "src/mirror.rs",
                      "src/mirror/host.rs", "web/assets/view.js", "crates/a/target/test.rs"):

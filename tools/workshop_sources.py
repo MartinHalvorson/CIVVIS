@@ -20,7 +20,8 @@ import civ6_embedded_orders as worker
 ROOT = worker.ROOT
 MANIFESTS = ("Cargo.toml", "Cargo.lock", "build.rs")
 TABLES = re.compile(r"(?:data/[^/]+\.(?:json|txt)|data/evolved/best\.json|"
-                    r"mods/(?:better-balanced-game|modified-future-era)/[^/]+\.json)")
+                    r"mods/(?:better-balanced-game|modified-future-era|rise-and-fall|standard-rules)"
+                    r"/[^/]+\.json)")
 
 
 def shared(path: str) -> bool:

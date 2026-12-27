@@ -426,10 +426,12 @@ mod tests {
                 assert_eq!(part.requires, ["launch_moon_landing"]);
                 assert_eq!(part.cost, 1800.0);
             }
-            // A Swordsman needs Iron and is not paid for with it.
+            // A Swordsman needs a source of Iron and is not paid for with Iron.
             let swordsman = &rules.units["swordsman"];
             assert_eq!(swordsman.requires_resource.as_deref(), Some("iron"));
-            assert_eq!(swordsman.resource_cost, 0.0);
+            assert_eq!(swordsman.resource_cost, 1.0);
+            assert_eq!(rules.units["tank"].resource_maintenance, 0.0);
+            assert!(rules.parameters.strategic_resources_are_sources);
             // Nothing runs on electricity, and the Palace gives one Amenity.
             assert_eq!(rules.buildings["factory"].power, 0.0);
             assert!(!rules.buildings["factory"]

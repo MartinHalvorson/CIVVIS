@@ -16,6 +16,13 @@
   "magnus": {
     "effects": {
       "harvest_pct": null
+    },
+    "promotions": {
+      "black_marketeer": {
+        "effects": {
+          "strategic_resource_discount_pct": 100
+        }
+      }
     }
   },
   "reyna": {

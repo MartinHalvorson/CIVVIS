@@ -13,6 +13,7 @@ use std::sync::{Arc, OnceLock};
 mod abilities;
 mod future_technology;
 mod parameters;
+pub mod space_race;
 pub use abilities::Abilities;
 pub use parameters::{HappinessBand, Parameters};
 mod world_congress;

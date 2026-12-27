@@ -19,6 +19,7 @@ use crate::ai::{run_game, AdvancedAi, Ai, PlanReport, VictoryTarget, Weights};
 use crate::evolve::features;
 use crate::game::{Action, ActionFamilies, Game, Item};
 use crate::obs_tensor::obs_tensor;
+use crate::rules::space_race::{mars_parts, reached_mars};
 use crate::shared_sort::SharedSort;
 use crate::valuenet::ValueNet;
 
@@ -1020,7 +1021,9 @@ impl StrategicAi {
                     // search must interrupt immediately instead of spending
                     // another review window on ordinary economic rollouts.
                     78 + (22.0 * player.exoplanet_distance / 50.0).clamp(0.0, 22.0) as i32
-                } else if player.science_projects.contains("launch_mars_colony") {
+                } else if mars_parts(&player.science_projects) > 1 {
+                    78
+                } else if reached_mars(&player.science_projects) {
                     65
                 } else if player.science_projects.contains("launch_moon_landing") {
                     45

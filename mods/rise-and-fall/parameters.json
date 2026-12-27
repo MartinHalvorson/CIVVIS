@@ -20,5 +20,6 @@
     "unhappy": {
       "yields": -10
     }
-  }
+  },
+  "strategic_resources_are_sources": true
 }

@@ -513,12 +513,7 @@ impl AdvancedAi {
             forecast.preparation_turns = production_ready;
         }
         let mut research_ready: f64 = 0.0;
-        for name in [
-            "launch_earth_satellite",
-            "launch_moon_landing",
-            "launch_mars_colony",
-            "exoplanet_expedition",
-        ] {
+        for &name in g.rules.space_race() {
             if player.science_projects.contains(name) {
                 forecast.committed = true;
                 continue;
@@ -553,17 +548,22 @@ impl AdvancedAi {
         .into();
         // No free future lasers. Existing production unlocks are options the
         // budget can fund; the central clock assumes the base flight speed.
+        // A colony on Mars that ends the race has nowhere to fly.
+        let flight = if g.rules.mars_in_parts() {
+            0.0
+        } else {
+            g.science_victory_points_needed(pid)
+        };
         forecast.finish(
             g.turn,
             bent_turns(
                 g,
-                production_ready + g.science_victory_points_needed(pid) * growth.flight_unlaunched,
+                production_ready + flight * growth.flight_unlaunched,
                 growth.science_bend,
             ),
             0.6,
         );
-        forecast.optimistic_finish_turn =
-            Some(f64::from(g.turn) + production_ready + g.science_victory_points_needed(pid) / 2.0);
+        forecast.optimistic_finish_turn = Some(f64::from(g.turn) + production_ready + flight / 2.0);
         forecast
     }
 

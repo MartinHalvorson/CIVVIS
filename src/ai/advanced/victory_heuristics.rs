@@ -13,14 +13,6 @@ use std::collections::BTreeMap;
 /// chain: the Moon Landing (`rival_victory_pressure`'s 45).
 pub(super) const DOMINATION_SCIENCE_COUNTER: i32 = 45;
 
-const SCIENCE_VICTORY_TECH_CHAIN: [&str; 5] = [
-    "rocketry",
-    "satellites",
-    "nanotechnology",
-    "smart_materials",
-    "offworld_mission",
-];
-
 impl AdvancedAi {
     /// A Domination army is already the counterforce. Do not require opt-in
     /// lane switching to aim it at a Culture leader, a Science racer past
@@ -146,11 +138,7 @@ impl AdvancedAi {
         objective: GrandStrategy,
     ) -> Option<&'static str> {
         (objective == GrandStrategy::Science)
-            .then(|| {
-                SCIENCE_VICTORY_TECH_CHAIN
-                    .into_iter()
-                    .find(|tech| !g.players[pid].techs.contains(&crate::name::Name::new(tech)))
-            })
+            .then(|| Self::science_drive_milestone(g, pid))
             .flatten()
     }
 

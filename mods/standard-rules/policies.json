@@ -95,7 +95,17 @@
   "meritocracy": {
     "civic": "civil_service",
     "effects": {
-      "culture_per_district": 1
+      "city_yield_with:aerodrome:culture": 1,
+      "city_yield_with:campus:culture": 1,
+      "city_yield_with:commercial_hub:culture": 1,
+      "city_yield_with:diplomatic_quarter:culture": 1,
+      "city_yield_with:encampment:culture": 1,
+      "city_yield_with:entertainment_complex:culture": 1,
+      "city_yield_with:harbor:culture": 1,
+      "city_yield_with:holy_site:culture": 1,
+      "city_yield_with:industrial_zone:culture": 1,
+      "city_yield_with:preserve:culture": 1,
+      "city_yield_with:theater_square:culture": 1
     },
     "slot": "economic"
   },
@@ -132,6 +142,11 @@
     "replaces": null
   },
   "resource_management": {
+    "effects": {
+      "modern_strategic_resource_rate": null,
+      "one_strategic_source_is_enough": 1
+    },
+    "note": "One source of a strategic resource is enough for its units in every city.",
     "slot": "economic"
   },
   "retinues": null,
