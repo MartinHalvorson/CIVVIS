@@ -244,9 +244,23 @@ impl AdvancedAi {
         head: &Item,
         zone: &Item,
     ) -> bool {
-        if !self.culture_theater_buildings_pass_the_claims
-            || self.culture_theater_building_next(g, pid, cid).as_ref() != Some(head)
-        {
+        if !self.culture_theater_buildings_pass_the_claims {
+            return false;
+        }
+        let Some(next) = self.culture_theater_building_next(g, pid, cid) else {
+            return false;
+        };
+        let is_museum = |item: &Item| {
+            matches!(item, Item::Building { building }
+                if g.building_is_family(*building, crate::name!("art_museum"))
+                    || g.building_is_family(*building, crate::name!("archaeological_museum")))
+        };
+        // `owns_dig_museum` counts a queued Archaeological Museum, so while it
+        // sits at the head `dig_museum_bonus` drops to 0 and
+        // `culture_theater_building_next` flips to Art Museum — only to flip
+        // straight back to Archaeological Museum as soon as `zone` displaces
+        // it (the exact Game 3 p4 Cuenca t129-133 loop).
+        if next != *head && !(is_museum(&next) && is_museum(head)) {
             return false;
         }
         let head_turns = g.host_production_turns(cid, head).unwrap_or_else(|| {
