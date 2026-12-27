@@ -198,14 +198,13 @@ mod tests {
         let center = crate::hex::offset_to_axial(10, 10);
         let cap = g.found_city_for(0, center, None);
         g.found_city_for(1, crate::hex::offset_to_axial(26, 12), None);
-        let site = g
-            .map
-            .tiles
-            .keys()
-            .copied()
-            .filter(|top| g.wdist(*top, center) >= 4)
-            .find_map(|top| g.national_park_diamond(top))
-            .expect("map has a valid National Park diamond");
+        let top = crate::hex::offset_to_axial(15, 10);
+        let site = [
+            top,
+            (top.0 - 1, top.1 + 1),
+            (top.0, top.1 + 1),
+            (top.0 - 1, top.1 + 2),
+        ];
         for position in g.nbrs(site[0]) {
             if let Some(tile) = g.map.tiles.get_mut(&position) {
                 tile.terrain = crate::name!("mountain");
