@@ -243,6 +243,7 @@ impl AdvancedAi {
             // seat, finish `cold_war` -> `space_race` (Integrated Space Cell +
             // Music Censorship) before tier-4 government filler.
             .or_else(|| self.science_space_race_civic_goal(g, pid, objective, plan))
+            .or_else(|| self.early_censorship_civic_goal(g, pid, objective, plan))
             // Once `space_race` and a tier-3 government are owned on a Science
             // seat, finish the `rapid_deployment` -> `globalization` branch of
             // `synthetic_technocracy`'s prerequisites first (International Space

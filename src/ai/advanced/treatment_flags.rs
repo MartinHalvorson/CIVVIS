@@ -1719,6 +1719,8 @@ impl AdvancedAi {
         /// one. Filed here rather than under a marker: a whole function under
         /// one reads as an entry. See `early_archers`.
         early_archers => enable_early_archers, disable_early_archers;
+        /// Opt-in `early-censorship-blocks-culture-runaways`; see `advanced/early_censorship_blocks_culture_runaways.rs`.
+        early_censorship_blocks_culture_runaways => enable_early_censorship_blocks_culture_runaways, disable_early_censorship_blocks_culture_runaways;
         /// Every open settle or improve commitment whose owner the unit pass left
         /// with movement and no order acts on it after the pass — found, improve,
         /// or the safe route step — or is released with a recorded reason. Filed

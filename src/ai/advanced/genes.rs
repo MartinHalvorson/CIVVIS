@@ -2942,6 +2942,8 @@ pub const GENES: &[Gene] = &[
     // ~100 Online turns, route Production outbids that premium. See
     // `advanced/early_route_production.rs`.
     Gene { tag: "early-route-feeds-production", field: "early_route_feeds_production", kind: Kind::OptIn, enable: AdvancedAi::enable_early_route_feeds_production, disable: AdvancedAi::disable_early_route_feeds_production },
+    // Opt-in; see `advanced/early_censorship_blocks_culture_runaways.rs`.
+    Gene { tag: "early-censorship-blocks-culture-runaways", field: "early_censorship_blocks_culture_runaways", kind: Kind::OptIn, enable: AdvancedAi::enable_early_censorship_blocks_culture_runaways, disable: AdvancedAi::disable_early_censorship_blocks_culture_runaways },
     // On a Religion seat, `spreader-steps-out-of-the-apostle` pins the corps
     // in a pocket while an out-trading Apostle camps on every approach: live
     // Immortal 063431Z logged 821 holds on 43 turns (one Missionary t118-177)

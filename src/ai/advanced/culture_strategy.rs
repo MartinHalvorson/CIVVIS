@@ -356,6 +356,9 @@ impl AdvancedAi {
             .map(|(&rival, _)| rival)
             .collect();
         if threats.is_empty() {
+            if self.early_censorship_cards_when_below_half(g, pid, &pressures) {
+                return vec!["music_censorship"];
+            }
             return Vec::new();
         }
         let mut cards = vec!["future_counter_culture"];
@@ -373,9 +376,9 @@ impl AdvancedAi {
         // proactively against an imminent (`>= 60%`) rival Culture threat, or
         // at `>= 50%` when it will not evict `international_space_agency` and
         // fewer than two cities are short on Amenities.
-        let atomic_censorship = g.world_era >= 6
+        let atomic_censorship = (g.world_era >= 6 || self.early_censorship_allows_modern(g))
             && g.players[pid].civics.contains(&crate::name!("space_race"))
-            && (max_threat_pressure >= CULTURE_ATOMIC_CENSORSHIP_PRESSURE
+            && (max_threat_pressure >= self.early_censorship_high_bar()
                 || (max_threat_pressure >= CULTURE_THREAT_PRESSURE
                     && !g.players[pid]
                         .policies

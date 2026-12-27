@@ -6021,6 +6021,8 @@ pub struct AdvancedAi {
     /// runs started a median one Settler in t20-50 against 2.8. See
     /// `advanced/early_settler_floor.rs`. Off by default.
     early_settler_floor: bool,
+    /// Opt-in `early-censorship-blocks-culture-runaways`: see `advanced/early_censorship_blocks_culture_runaways.rs`.
+    early_censorship_blocks_culture_runaways: bool,
     /// `founder-defends-its-cities`: once a living rival's faith holds a city
     /// of ours, a founder's religious corps counts only units of its own
     /// faith, its defensive Missionary cap rises to one per rival-held city
@@ -9766,6 +9768,8 @@ mod defence_holds;
 /// `defend-force-holds-the-city`: see `advanced/defend_force_holds_the_city.rs`.
 mod defend_force_holds_the_city;
 mod defense_formation;
+/// `early-censorship-blocks-culture-runaways`: see `advanced/early_censorship_blocks_culture_runaways.rs`.
+mod early_censorship_blocks_culture_runaways;
 /// `early-route-feeds-production`: see `advanced/early_route_production.rs`.
 mod early_route_production;
 
