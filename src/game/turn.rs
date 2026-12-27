@@ -16,10 +16,6 @@
 use super::emissions::Burner;
 use super::*;
 
-/// Points of wall one point of Production mends, at every game speed: the
-/// `COMBAT_HEAL_CITY_OUTER_DEFENSES` row of `GlobalParameters`.
-pub(super) const WALL_MENDED_PER_PRODUCTION: f64 = 10.0;
-
 pub(crate) struct TurnUnitLandMilitary {
     flags: Vec<bool>,
 }
@@ -672,7 +668,10 @@ impl Game {
                         .insert(Name::new(resource), stock + old_commitment);
                 }
             }
-            if target_cost > 0.0 && !target_already_committed {
+            if target_cost > 0.0
+                && !target_already_committed
+                && !self.rules.parameters.strategic_resources_are_sources
+            {
                 let resource = target_resource
                     .as_deref()
                     .expect("resource cost has a resource");
@@ -849,6 +848,7 @@ impl Game {
                     let broken = self.broken_wall(&self.cities[&cid]);
                     let price = self.wall_repair_price(&self.cities[&cid]);
                     let forts: Vec<_> = self.defending_districts(&self.cities[&cid]).collect();
+                    let a_point_mends = self.rules.parameters.combat_heal_city_outer_defenses;
                     let city = self.cities.get_mut(&cid).unwrap();
                     city.production += produced;
                     city.leftover_production = 0.0;
@@ -857,7 +857,7 @@ impl Game {
                     // 2026-12-23, a city making 6.9 went 144, 75, 6, 0. Every
                     // one of 62 logged repair turns begun on another item and
                     // not hit again fits (2026-12-18..24).
-                    let mendable = (city.production * WALL_MENDED_PER_PRODUCTION).floor() as i32;
+                    let mendable = (city.production * a_point_mends).floor() as i32;
                     let mended = mendable.min(broken);
                     let mend = |wall_hp: i32| wall_hp + mended.min((whole - wall_hp).max(0));
                     city.wall_hp = mend(city.wall_hp);
