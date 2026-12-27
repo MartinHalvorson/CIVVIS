@@ -725,7 +725,9 @@ impl<'a> Menu<'a> {
             return false;
         }
         if spec.is_wall() {
-            if city.wall_hp < game.city_max_wall_hp(city) {
+            // The most damage to the wall of any of its districts (`2c1588`): a
+            // broken one of the Encampment stops the next tier as well.
+            if game.broken_wall(city) > 0 {
                 return false;
             }
             // STEEL_UNLOCK_URBAN_DEFENSES closes new starts. The

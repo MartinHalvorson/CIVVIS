@@ -84,6 +84,56 @@ impl Game {
             .collect()
     }
 
+    /// Under this key a civilization's counters hold the turn in which nothing is
+    /// left of the time `governor` has served in `city`.
+    fn post_key(governor: &str, city: u32) -> String {
+        format!("governor_post:{governor}:{city}")
+    }
+
+    /// Every Governor of `pid` in `city` gives up the post. The turns served there,
+    /// up to as many as it takes to be established, are not lost at once: each turn
+    /// away takes one (`709f94` in the installed library).
+    pub(in crate::game) fn governors_leave(&mut self, pid: usize, city: u32) {
+        let leaving: Vec<Name> = (self.players[pid].governor_roster.iter())
+            .filter(|(_, state)| state.city == Some(city))
+            .map(|(name, _)| *name)
+            .collect();
+        for governor in leaving {
+            let governor = governor.as_str();
+            let takes = self.rules.governors[governor].establish_turns;
+            let settled = self.governor_establishment_turns(takes);
+            let player = &mut self.players[pid];
+            let state = player.governor_roster.get_mut(governor).unwrap();
+            state.city = None;
+            let served = self.turn.saturating_sub(state.assigned_turn).min(settled);
+            let forgotten = i64::from(self.turn + served);
+            let key = Self::post_key(governor, city);
+            player.counters.insert(key, forgotten);
+        }
+    }
+
+    /// The turns `governor` is still credited with on coming back to `city`.
+    pub(in crate::game) fn turns_known_there(&self, pid: usize, governor: &str, city: u32) -> u32 {
+        let forgotten = self.players[pid]
+            .counters
+            .get(&Self::post_key(governor, city))
+            .map_or(0, |turn| u32::try_from(*turn).unwrap_or(0));
+        forgotten.saturating_sub(self.turn).min(self.turn)
+    }
+
+    /// The city changes hands, and is another one to whoever governed it.
+    pub(in crate::game) fn no_governor_knows(&mut self, city: u32) {
+        for player in self.players.iter_mut() {
+            let posts: Vec<String> = (player.governor_roster.keys())
+                .map(|name| Self::post_key(name.as_str(), city))
+                .filter(|key| player.counters.contains_key(key))
+                .collect();
+            for key in posts {
+                player.counters.remove(&key);
+            }
+        }
+    }
+
     /// What `effect` of `pid`'s Ibrahim is worth while he is established in
     /// `host`'s Capital.
     pub(in crate::game) fn vizier_effect_on(&self, pid: usize, host: usize, effect: Name) -> f64 {

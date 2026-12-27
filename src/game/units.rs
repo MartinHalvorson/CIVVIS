@@ -281,6 +281,7 @@ impl Game {
         self.visit_wonders(id);
         self.reveal(owner, pos, sight);
         self.note_unit_created_moments(owner, kind);
+        self.quest_is_met(owner, "train_unit_type", kind);
         id
     }
 
@@ -438,7 +439,12 @@ impl Game {
         if let Some(peer) = peer.and_then(|peer| self.units.get_mut(&peer)) {
             peer.linked_to = None;
         }
-        self.units.get_mut(&uid).unwrap().owner = owner;
+        let unit = self.units.get_mut(&uid).unwrap();
+        unit.owner = owner;
+        let kind = unit.kind;
+        // The game makes the new owner a new unit (`6c0b1c` in the installed
+        // library), and a quest for one of its kind is done by any that appears.
+        self.quest_is_met(owner, "train_unit_type", kind.as_str());
     }
 
     /// Where a defender forced out of its tile can go, if anywhere.

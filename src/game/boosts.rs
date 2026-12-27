@@ -532,7 +532,11 @@ impl Game {
     /// beakers in GetResearchProgress stay put (TechTree.lua:1114).
     pub(super) fn grant_eureka(&mut self, pid: usize, tech: Name) {
         if self.eurekas_pay_in_full(pid) {
-            return self.learn_from_eureka(pid, tech);
+            if !self.players[pid].techs.contains(&tech) {
+                self.learn_from_eureka(pid, tech);
+                self.quest_is_met(pid, "trigger_tech_boost", tech.as_str());
+            }
+            return;
         }
         // A Eureka pays no more than the technology still asks.
         let left = self.science_left(pid, tech);
@@ -548,6 +552,7 @@ impl Game {
             let worked = bank.get(&tech).copied().unwrap_or(0.0);
             bank.insert(tech, worked + credit);
         }
+        self.quest_is_met(pid, "trigger_tech_boost", tech.as_str());
     }
 
     /// Babylon's Enuma Anu Enlil: `EFFECT_ADJUST_TECHNOLOGY_BOOST` 100, "Eurekas
@@ -772,6 +777,7 @@ impl Game {
             let worked = bank.get(&node).copied().unwrap_or(0.0);
             bank.insert(node, worked + credit);
         }
+        self.quest_is_met(pid, "trigger_civic_boost", node.as_str());
     }
 
     /// Civ VI teams do not pool Science. Completing a technology instead
@@ -1282,11 +1288,13 @@ impl Game {
 
     /// Sailing asks for a city on the sea: of the first cities in the logged
     /// games that had water beside them, 117 of 117 by the sea brought the
-    /// Eureka and 2 of 49 by a lake did.
+    /// Eureka and 2 of 49 by a lake did. It has to be founded: a city that
+    /// comes from another player is left out (`58440` in the installed library).
     fn boost_has_coastal_city(&self, pid: usize) -> bool {
         self.cities.with_ids_for_owner(pid, |cids| {
-            (cids.iter())
-                .any(|cid| self.plot_borders(self.cities[cid].pos, |t| self.makes_a_coast(t)))
+            (cids.iter().map(|cid| &self.cities[cid]))
+                .filter(|city| city.original_owner == pid)
+                .any(|city| self.plot_borders(city.pos, |t| self.makes_a_coast(t)))
         })
     }
 

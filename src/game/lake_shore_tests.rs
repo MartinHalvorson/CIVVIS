@@ -194,3 +194,15 @@ fn an_aquatics_center_counts_a_wonder_by_a_lake() {
     assert_eq!(made("lake"), made("coast"));
     assert_eq!(made("lake") - made("grassland"), 2.0);
 }
+
+/// The game counts a city as it is founded and leaves out one that comes from
+/// another player (`58440` in the installed library).
+#[test]
+fn a_captured_harbor_town_teaches_no_sailing() {
+    let eureka = Rules::embedded().techs["sailing"].boost.clone().unwrap();
+    let (mut game, city, shore) = dry_capital();
+    flood(&mut game, shore, "coast");
+    assert!(game.boost_met(0, &eureka));
+    game.cities.get_mut(&city).unwrap().original_owner = 1;
+    assert!(!game.boost_met(0, &eureka));
+}

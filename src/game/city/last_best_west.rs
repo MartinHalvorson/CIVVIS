@@ -15,8 +15,9 @@
 //! - `{TUNDRA,SNOW}[_HILLS]_PLOT_COST`, -50 percent: 12 Gold where another plot
 //!   costs 25, 27 where it costs 55;
 //! - `{TUNDRA,SNOW}[_HILLS]_RESOURCE_EXTRACTION`, +100 percent: a source under
-//!   them yields 4 Iron or Niter a turn and 6 Coal or Oil. No logged game shows
-//!   a policy card's extra unit on one, so only the source's own is doubled.
+//!   them yields 4 Iron or Niter a turn and 6 Coal or Oil. A policy card's extra
+//!   unit is doubled with it, and so is all else that a source brings
+//!   (`Game::source_counts`).
 
 use super::*;
 
