@@ -294,6 +294,7 @@ fn an_order_is_filed_under_its_kind_and_name() {
 
 /// On a live board the host's menu and its refusals close what the tree leaves open, to
 /// the list and to the question about one item alike, and open nothing the tree closes.
+/// A district leaves the list with its last site (`Game::district_sites`), not here.
 #[test]
 fn what_the_host_closes_is_closed_to_the_list_and_to_the_question() {
     let (mut g, cid) = capital();
@@ -383,7 +384,7 @@ fn what_the_host_closes_is_closed_to_the_list_and_to_the_question() {
         Arc::make_mut(&mut live.blocked_production).insert(cid, refused);
         live.board_written();
         let mut expected = open.clone();
-        expected.retain(|item| is_open(item));
+        expected.retain(|item| is_open(item) || matches!(item, Item::District { .. }));
         assert_eq!(live.producible_items(0, cid), expected, "{shift}");
         for item in &open {
             let asked = live.can_produce(0, cid, item);
