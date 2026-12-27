@@ -9704,8 +9704,8 @@ and allies with their own shares.
   ally that was not in the war from 56 to 140, its own 24, 24, 12 and 24. CIVVIS charged the
   friends and allies of that day a share instead. Of 53 counter-offers that ceded towns of
   ours, 39 moved by what the cities had cost. 🟡 Four computer players' offers named no
-  town and charged nothing; how they leave it out is not read. 🟡 Not modelled: a peace of
-  ours cannot return a city.
+  town and charged nothing; how they leave it out is not read. A peace that returns
+  one is under "What a deal may hold".
 - Peaces that we had asked for ourselves moved by *twice* the price in 37 of 49 games: our
   live mod had them enacted twice. An offer sent as PROPOSED is carried out as soon as a
   computer player accepts it (`428350`), and the mod then accepted it again, which it no
@@ -10721,6 +10721,25 @@ functions asks that, and the emergency ends when the target no longer has the ci
 
 🟡 The library lets a damaged city go back to the civilization that held it last, in any
 deal. CIVVIS remembers that only while the city is occupied.
+
+**A peace may be paid for** (2026-12-27). No item asks whether the two are at war, and at war
+`DiplomaticStateActions` leaves two actions, both of them peace. So a peace can hold Gold,
+Favor, resources, Great Works, captured Spies and cities, from one side or both. CIVVIS took
+Gold alone. `Action::PeaceTerms` offers the rest, and the other side answers it like any
+offer. What a city does:
+
+| A city | In a trade | In a peace |
+|---|---|---|
+| occupied | goes to nobody but the one it was taken from | the same: it is returned, and the charge for its taking comes off |
+| occupied and not returned | | ceded with the peace |
+| damaged | stays, unless it is occupied | may go |
+| a civilization's first Capital (`+0x2a0` in `41ecd8`), or the city with the Palace (`+0x288` in `41f05c`) | stays | may go back if it is occupied |
+| a city-state's first city | may go | may go |
+
+CIVVIS kept every first Capital out of deals, a conquered city-state's too.
+🟡 Open Borders are left out of a peace: the table does not list them for a state of war, and
+the library's test of the item was not found to ask. 🟡 A player keeps at least one city here.
+Our own players offer no such peace. They answer one by what its goods are worth to them.
 
 ## Joining a war that is already running (2026-12-24)
 

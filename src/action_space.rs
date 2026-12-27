@@ -50,6 +50,7 @@ pub fn kind_name(action: &Action) -> &'static str {
         Action::RequestPromise { .. } => "request_promise",
         Action::DemandGold { .. } => "demand_gold",
         Action::ProposeDeal { .. } => "propose_deal",
+        Action::PeaceTerms { .. } => "peace_terms",
         Action::AcceptDeal { .. } => "accept_deal",
         Action::RejectDeal { .. } => "reject_deal",
         Action::Trade { .. } => "trade",

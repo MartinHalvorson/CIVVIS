@@ -392,6 +392,11 @@ impl Game {
                 *peace,
                 alliance.as_deref(),
             ),
+            Action::PeaceTerms {
+                player,
+                offer,
+                request,
+            } => self.do_offer_peace_terms(pid, *player, offer, request),
             Action::AcceptDeal { deal } => self.do_accept_deal(pid, *deal),
             Action::RejectDeal { deal } => self.do_reject_deal(pid, *deal),
             Action::Trade {

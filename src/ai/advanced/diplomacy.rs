@@ -160,7 +160,8 @@ impl AdvancedAi {
         deal: &DiplomaticDeal,
         plan: &StrategicPlan,
     ) -> f64 {
-        if let Some(worth) = g.trade_offer_worth(deal) {
+        let goods = g.trade_offer_worth(deal);
+        if let Some(worth) = goods.filter(|_| !deal.peace) {
             return if worth > 0.25 { worth } else { -1.0 };
         }
         let partner = deal.from;
@@ -187,10 +188,10 @@ impl AdvancedAi {
         let deal_turns = g.diplomatic_deal_turns() as f64;
         let offered_gold = deal.give_gold + deal.give_gpt * deal_turns;
         let requested_gold = deal.request_gold + deal.request_gpt * deal_turns;
-        let mut value = offered_gold - requested_gold;
+        let mut value = offered_gold - requested_gold + goods.unwrap_or(0.0);
         if deal.peace {
             let active_conquest_hold = !self.battlefront_observation
-                || offered_gold <= requested_gold
+                || value <= 0.0
                 || self.active_victory_target(g) == Some(VictoryTarget::Domination)
                 || self.rival_victory_pressure(g, partner).progress >= 78
                 || self.domination_front_crushed(g, pid, partner)
