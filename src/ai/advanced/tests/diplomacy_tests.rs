@@ -2341,7 +2341,7 @@ fn live_science_peace_offer_keeps_the_war_and_threats_until_host_acceptance() {
     assert!(game.is_at_war(0, 1));
     assert!(science.peace_offers.contains(&1));
     // Only the authoritative accepted state closes this mirrored war.
-    game.apply(0, &Action::MakePeace { player: 1 }).unwrap();
+    game.sign_test_peace(0, 1);
     science.advanced_diplomacy(&mut game, 0, &plan);
     assert!(!game.is_at_war(0, 1));
     assert!(!science.peace_offers.contains(&1));

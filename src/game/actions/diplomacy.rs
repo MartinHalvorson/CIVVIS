@@ -20,6 +20,23 @@ use super::*;
 const ALLIANCE_LEVEL_TWO_XP: u32 = 320;
 const ALLIANCE_LEVEL_THREE_XP: u32 = 960;
 
+impl Action {
+    /// Offer `player` peace on the terms the war has come to, nothing paid by either side.
+    pub fn offer_peace(player: usize) -> Self {
+        Self::ProposeDeal {
+            player,
+            give_gold: 0.0,
+            give_gpt: 0.0,
+            request_gold: 0.0,
+            request_gpt: 0.0,
+            open_borders: false,
+            friendship: false,
+            peace: true,
+            alliance: None,
+        }
+    }
+}
+
 impl Game {
     pub(in crate::game) fn denounced_long_enough(&self, denouncer: usize, target: usize) -> bool {
         if !self.denounced_active(denouncer, target) {
@@ -1607,6 +1624,35 @@ impl Game {
         self.pacts_open(pid, other)
             && !self.denounced_active(pid, other)
             && !self.denounced_active(other, pid)
+    }
+
+    /// Whether an offer of peace from `pid` is waiting for `other`'s answer.
+    pub fn peace_offer_waits(&self, pid: usize, other: usize) -> bool {
+        let asks = |deal: &DiplomaticDeal| deal.peace && (deal.from, deal.to) == (pid, other);
+        self.pending_deals.iter().any(asks)
+    }
+
+    /// `Action::MakePeace`. A city-state signs as soon as a civilization asks. A civilization
+    /// has to agree, so peace with one is an offer, and a city-state asks nobody
+    /// (docs/FIDELITY.md, "Peace takes both sides").
+    pub(in crate::game) fn do_sign_with_city_state(
+        &mut self,
+        pid: usize,
+        other: usize,
+    ) -> Result<(), String> {
+        if self.players[pid].is_minor {
+            return Err("a city-state does not ask for peace".into());
+        }
+        if self.players.get(other).is_some_and(Player::is_major) {
+            return Err("they have to agree: offer them peace with propose_deal".into());
+        }
+        self.do_make_peace(pid, other)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn sign_test_peace(&mut self, first: usize, second: usize) {
+        self.do_make_peace(first, second).unwrap();
+        self.board_written();
     }
 
     pub(in crate::game) fn do_make_peace(
