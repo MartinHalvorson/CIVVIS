@@ -425,6 +425,34 @@ fn the_near_city_state_joins_on_its_turn() {
     assert_eq!(far.players[0].counters.get("price:city_states_taken"), None);
 }
 
+/// On turn 60 every city of the nearest rival falls to us, once, and that
+/// rival is out of the game; the far rival keeps its own.
+#[test]
+fn the_neighbour_is_conquered_on_its_turn() {
+    let mut g = board();
+    g.found_city_for(1, (12, 15), None);
+    let theirs = g.player_city_ids(1).len();
+    assert_eq!(theirs, 2);
+    let mut seat = AdvancedAi::new();
+    seat.enable_price_neighbour_conquered();
+    g.turn = CONQUEST_TURN - 1;
+    seat.pull_the_priced_levers(&mut g, 0);
+    assert_eq!(g.player_city_ids(1).len(), theirs, "not before its turn");
+    g.turn = CONQUEST_TURN;
+    seat.pull_the_priced_levers(&mut g, 0);
+    assert_eq!(g.player_city_ids(1).len(), 0);
+    assert_eq!(g.player_city_ids(0).len(), 1 + theirs);
+    assert_eq!(g.player_city_ids(2).len(), 1, "the far rival keeps its city");
+    assert_eq!(
+        g.players[0].counters.get("price:neighbour_cities_taken"),
+        Some(&2)
+    );
+    g.found_city_for(2, (24, 15), None);
+    g.turn += 1;
+    seat.pull_the_priced_levers(&mut g, 0);
+    assert_eq!(g.player_city_ids(2).len(), 2, "once a game");
+}
+
 /// A met rival that stands a Spaceport has its cities shown to us on every
 /// fifth turn. A racer we have not met keeps its fog, and so does a met
 /// rival with no pad.

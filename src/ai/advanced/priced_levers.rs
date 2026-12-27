@@ -58,6 +58,13 @@
 //!   in 43 recorded Deity games against RHAI elimination was 3 of the 4
 //!   losses with the Diplomatic Victory on and 19 of the 32 with it off.
 //!
+//! - `price-neighbour-conquered`: on turn [`CONQUEST_TURN`] every city of the
+//!   major whose capital stands nearest ours falls to us and is kept as a
+//!   conquest would leave it, so that rival is out of the game. No army of
+//!   ours is spent and no war is declared: the most an early war of conquest
+//!   could deliver, for nothing. Every lever before this one handed over
+//!   something small (a Settler, a Builder, one city-state city).
+//!
 //! - `price-city-state-joins`: on turn [`CITY_STATE_TURN`] the city-state
 //!   city nearest our capital, if one stands within [`CITY_STATE_REACH`]
 //!   tiles, falls to us and is kept as a conquest would leave it
@@ -108,6 +115,8 @@ pub(super) const BLOCK_THROUGH_TURN: u32 = 60;
 /// The turn the near city-state falls to us: a Classical army is the first
 /// that takes a city, and the seat's third and fourth cities stand by now.
 pub(super) const CITY_STATE_TURN: u32 = 50;
+/// The turn the nearest rival's cities fall to us (`price-neighbour-conquered`).
+pub(super) const CONQUEST_TURN: u32 = 60;
 
 /// How far from our capital the city-state city may stand, in tiles: the
 /// reach `raid-takes-the-lone-settler` uses for a prize near home.
@@ -155,6 +164,8 @@ pub(super) struct Pulled {
     pub(super) invaders_removed: u32,
     /// The near city-state was looked for, on its turn.
     city_state_tried: bool,
+    /// The nearest rival's cities were taken, on their turn.
+    conquest_tried: bool,
     /// The last turn the racers' cities were shown to us.
     charted_on: Option<u32>,
     /// How many racers' cities we had not explored were shown to us.
@@ -183,6 +194,7 @@ impl AdvancedAi {
             || self.price_rival_pads_disrupted_often
             || self.price_invaders_halved
             || self.price_city_state_joins
+            || self.price_neighbour_conquered
             || self.price_racers_charted)
             || !g.is_handicap_exempt(pid)
         {
@@ -195,6 +207,7 @@ impl AdvancedAi {
             return;
         };
         self.take_the_near_city_state(g, pid, home);
+        self.conquer_the_neighbour(g, pid, home);
         if self.price_free_settler
             && !self.priced_levers.settler_given
             && g.turn >= FREE_SETTLER_TURN
@@ -359,6 +372,39 @@ impl AdvancedAi {
                 .entry("price:city_states_taken".to_string())
                 .or_insert(0) += 1;
         }
+    }
+
+    /// `price-neighbour-conquered`: on its turn every city of the major
+    /// nearest `home` falls to us and is kept, its capital last. Once a game.
+    fn conquer_the_neighbour(&mut self, g: &mut Game, pid: usize, home: crate::Pos) {
+        if !self.price_neighbour_conquered
+            || self.priced_levers.conquest_tried
+            || g.turn < CONQUEST_TURN
+        {
+            return;
+        }
+        self.priced_levers.conquest_tried = true;
+        let Some(neighbour) = nearest_major(g, pid, home) else {
+            return;
+        };
+        let capital = capital_of(g, neighbour);
+        let mut cities: Vec<(bool, u32)> = g
+            .cities
+            .values()
+            .filter(|city| city.owner == neighbour)
+            .map(|city| (Some(city.pos) == capital, city.id))
+            .collect();
+        cities.sort();
+        let mut taken = 0;
+        for (_, cid) in cities {
+            if g.priced_lever_takes_city(cid, pid) {
+                taken += 1;
+            }
+        }
+        *g.players[pid]
+            .counters
+            .entry("price:neighbour_cities_taken".to_string())
+            .or_insert(0) += taken;
     }
 
     /// `price-invaders-halved`: on the first turn our seat plays in a war a

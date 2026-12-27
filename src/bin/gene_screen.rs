@@ -2463,6 +2463,10 @@ struct Row {
     /// handed to the seat.
     #[serde(default)]
     city_states_taken: i64,
+    /// `price-neighbour-conquered` (#10883): the nearest rival's cities the
+    /// lever handed to the seat.
+    #[serde(default)]
+    neighbour_cities_taken: i64,
     /// `price-racers-charted` (#10664): the space racers' cities the lever
     /// showed the seat that it had not explored.
     #[serde(default)]
@@ -3892,6 +3896,7 @@ fn row_for_seat(
         pads_disrupted: counter("price:pads_disrupted"),
         invaders_removed: counter("price:invaders_removed"),
         city_states_taken: counter("price:city_states_taken"),
+        neighbour_cities_taken: counter("price:neighbour_cities_taken"),
         cities_charted: counter("price:cities_charted"),
         rocketry_disrupted: counter("rocketry_disrupted"),
         commit_made: counter("commit:made"),
@@ -9121,6 +9126,7 @@ mod tests {
             pads_disrupted: 0,
             invaders_removed: 0,
             city_states_taken: 0,
+            neighbour_cities_taken: 0,
             cities_charted: 0,
             rocketry_disrupted: 0,
             commit_made: 0,
