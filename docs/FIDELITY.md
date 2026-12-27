@@ -10789,6 +10789,20 @@ price as before.
 
 🟡 A person cannot change the terms of an offer and send it back.
 
+**A rival lets turns pass between its offers to a person.** `GlobalParameters.xml` has
+`AI_TURNS_BETWEEN_FRIENDSHIP_OFFERS` 5, `AI_TURNS_BETWEEN_PEACE_OFFERS` 3 and
+`AI_TURNS_BETWEEN_TRADES` 10. In the installed library each player keeps one turn number for
+each other player, that of its last offer to them of any of the three kinds, set when the
+offer is sent and whatever is answered (`926c58`). A friendship may be offered from the fifth
+turn after it (`4d90e4`), a trade from the eleventh (`4cddb0`), and peace from the third or
+the fourth, by the path (`4c9dc4`, `4cab04`): CIVVIS takes the third. No test there scales
+with the game's speed. This is read from the code and not yet checked against logged games.
+CIVVIS had no such gap, and a refused offer came back on the next turn. It is
+`game/gaps_between_offers.rs` now. 🟡 The rest wait as long as a friendship, and count as an
+offer too: Alliances, Open Borders alone, Joint Wars, demands, Delegations and Embassies. What
+the game does with those is not read. Between computer players there is no gap here: one that
+is refused asks again as soon as it likes.
+
 **A Delegation and an Embassy are asked for in the same way.** The rival's request opens a
 session of its own (`DIPLOMATIC_DELEGATION`, `RESIDENT_EMBASSY`) with a choice, and closes
 as `HUMAN_ACCEPT_DEAL` or `HUMAN_REFUSE_DEAL`. In 330 logged games our seat was asked 446
