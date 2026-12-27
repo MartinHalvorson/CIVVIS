@@ -195,7 +195,12 @@ GameEvents.CivvisSoloWar.Add(function(pid, order)
 	local target = order.Target;
 	local surprise = war ~= nil and order.Statement == "DECLARE_SURPRISE_WAR" and ours(pid) and ours(target)
 		and diplomacy:IsAtWarWith(target) == false;
-	if war ~= nil and diplomacy:CanDeclareWarOn(order.Target) then diplomacy:DeclareWarOn(order.Target, war, true); end
+	-- In the Siege trial at t53 the bare check said no while Formal War
+	-- said yes. Match the arguments in PiratesScenario_StartScript.lua
+	-- when it checks at line 780 and declares at line 754.
+	if war ~= nil and diplomacy:CanDeclareWarOn(target, war, true) == true then
+		diplomacy:DeclareWarOn(target, war, true);
+	end
 	if surprise and diplomacy:IsAtWarWith(target) == true then
 		surprises[target] = surprises[target] or {};
 		surprises[target][pid] = true;

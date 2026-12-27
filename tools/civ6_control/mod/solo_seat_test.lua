@@ -63,7 +63,10 @@ local function game(refuse, set, X0)
 			IsHuman = function() return g.human[id] end,
 			IsTurnActive = function() return g.active == id end,
 			GetDiplomacy = function() return {
-				CanDeclareWarOn = function(_, to) return to ~= 5 end,
+				CanDeclareWarOn = function(_, to, war, all)
+					if g.warPermission then return g.warPermission(id, to, war, all) end
+					return to ~= 5
+				end,
 				-- An alliance takes a friendship first, and two friends declare no other.
 				IsDiplomaticActionValid = function(_, action, to)
 					if to == 5 then return false, { FailureReasons = { "too soon" } } end
@@ -208,6 +211,10 @@ local function game(refuse, set, X0)
 			GetValue = function(key)
 				-- Civ VI answers with no value at all, not nil, for a setting the game was
 				-- not begun with, and `tostring()` of that is an error.
+				if key == "CIVVIS_LIVE_RULES" then
+					if set and set.liveRules ~= nil then return set.liveRules end
+					return
+				end
 				if key == "CIVVIS_LINEUP" or key == "CIVVIS_BONUSES" then
 					local value = set and set[key == "CIVVIS_LINEUP" and "lineup" or "bonuses"]
 					if value ~= nil then return value end
@@ -1309,6 +1316,21 @@ do
 	end
 	local ok, why, war = busyWar(2, "DECLARE_FORMAL_WAR")
 	assert(ok and war == "1>2 formal true", tostring(why))
+	-- Seat 3 could declare only Formal War on 2 from t46. At t53 the core
+	-- said false for the bare check and true for the selected war type.
+	ok, why, war = busyWar(2, "DECLARE_FORMAL_WAR", function(h)
+		h.shared.WarTypes.FORMAL_WAR = 1941490022
+		h.warPermission = function(from, to, kind, all)
+			return h.core and from == 1 and to == 2 and kind == 1941490022 and all == true
+		end
+	end)
+	assert(ok and war == "1>2 1941490022 true", "check Formal War with the same arguments used to declare it")
+	ok, why, war = busyWar(2, "DECLARE_FORMAL_WAR", function(h)
+		h.warPermission = function(_, _, kind) return kind == nil end
+	end)
+	assert(ok and not war, "a general permission cannot stand in for a refused Formal War")
+	ok, why, war = busyWar(2, "DECLARE_FORMAL_WAR", function(h) h.shared.WarTypes.FORMAL_WAR = nil end)
+	assert(ok and not war, "no other war when the game lacks the chosen type")
 	ok, why, war = busyWar(3, "DECLARE")
 	assert(ok and war == "1>3 surprise true", tostring(why))
 	ok, why, war = busyWar(0, "DECLARE")
@@ -1498,8 +1520,8 @@ assert(done == 9 and not killed, "a district fight settles its own attack only")
 -- companion, missing gameplay hook or incomplete table keeps every rival
 -- with the standalone mod.
 do
-    local function deal(named, read)
-        local h = game(0, { age = 1, lineup = "site" })
+    local function deal(named, read, extra)
+        local h = game(0, { age = 1, lineup = "site", liveRules = extra })
         h.shared.CivvisControlConfig.SoloRoster = true
         h.shared.CivvisControlConfig.SoloNamed = named
         h.X.CivvisRivalsSite = read
@@ -1509,6 +1531,11 @@ do
     local function all() return "1=holy,2=foundry,3=jack,4=tourist,5=siege" end
     local seat, log = deal(true, all)
     assert(seat and log:find('"site_agents":{"1":"holy","2":"foundry","3":"jack","4":"tourist","5":"siege"}', 1, true), log)
+    assert(not log:find('"live_rules"', 1, true))
+    for _, value in ipairs({true, 1, false, 0, "true"}) do
+        local active, data = deal(true, all, value)
+        assert(active and (data:find('"live_rules":true', 1, true) ~= nil) == (value == true or value == 1), data)
+    end
     assert(not deal(false, all))
 	local direct, output = deal(true, all, true)
 	assert(direct and output:find('"lineup":"site"', 1, true), output)

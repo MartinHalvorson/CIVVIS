@@ -38,7 +38,10 @@ class QualifiedPages(unittest.TestCase):
                                          orders=3, by_kind=dict(unit=1, produce=1, order_verified=1))
                 for name in roster}
         self.receipt = dict(source="inputs", shared_sha256=SHARED, sha256=planner.checksums(self.pages),
-                            roster=roster, replay=replay)
+                            roster=roster, replay=replay,
+                            live_replay={event: {lane: dict(next(iter(rows.values())))
+                                                 for lane in set(planner.solo.planner_lanes().values())}
+                                         for event, rows in replay.items()})
         self.tested = dict(self.receipt, planner_size=planner.footprint(self.pages), lua_cpu_us={"elapsed": 42})
         self.parity = dict(site_commit=HEAD, shared_source_match=True, shared_sha256=SHARED,
                            agents=[dict(name=name) for name in roster], planner_sha256=MODULE)
@@ -99,6 +102,7 @@ class QualifiedPages(unittest.TestCase):
             (self.pages, "CivvisPlanner0000.lua", "changed"),
             (self.pages, "other.lua", "unexpected"),
             (self.receipt, "source", "old"), (first, "frames", 0),
+            (self.receipt, "live_replay", {}), (self.tested, "live_replay", {}),
             (self.tested, "sha256", {}), (self.tested, "planner_size", {}),
             (self.parity, "shared_source_match", False), (self.parity, "site_commit", "another"),
             (self.parity, "shared_sha256", "stale"), (self.parity, "planner_sha256", "another"),
