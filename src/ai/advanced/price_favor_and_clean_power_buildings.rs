@@ -338,8 +338,14 @@ mod tests {
         on.enable_price_favor_and_clean_power_buildings();
         let counts = off.counts(&g, 0);
 
-        let raw_bonus =
-            on.favor_and_clean_power_building_bonus(&g, 0, cap, dam, GrandStrategy::Science);
+        let raw_bonus = on.favor_and_clean_power_building_bonus(
+            &g,
+            0,
+            cap,
+            dam,
+            &g.rules.buildings[dam],
+            GrandStrategy::Science,
+        );
         assert!(
             raw_bonus > 250.0,
             "Hydroelectric Dam raw bonus should price unlocked Research Lab Science (+5), got {raw_bonus:.1}"
