@@ -8980,6 +8980,8 @@ pub struct AdvancedAi {
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     settler_turns_home_at_once: bool,
     // ---- append: t-z ------------------------------------------------
+    /// Opt-in gene `water-mills-and-shipyards-compound-city-output`: Claim high-ROI peacetime Shipyards, Lighthouses, and Water Mills across every victory lane to compound Production, Housing, and Trade Routes. See `advanced/water_mills_and_shipyards_compound_city_output.rs`.
+    water_mills_and_shipyards_compound_city_output: bool,
     /// A person is at the table and one computer seat was dealt Religion, so
     /// the others leave it to that one. See
     /// `advanced/one_faith_at_the_table.rs`.
@@ -11124,6 +11126,7 @@ mod research_alliance;
 /// `solvent-or-hold` and `bankruptcy-exits-the-drain`: the bankruptcy spiral's
 /// two opt-in genes. See `advanced/solvency.rs`.
 mod solvency;
+mod water_mills_and_shipyards_compound_city_output;
 
 impl AdvancedAi {
     /// Production Advanced: the confirmed live-policy and retained
@@ -11915,6 +11918,7 @@ impl AdvancedAi {
             science_gold_buys_the_library: false,
             stalled_expansion_hands_over_the_lane: false,
             // ---- append: t-z ----------------------------------------
+            water_mills_and_shipyards_compound_city_output: false,
             trader_braves_the_far_raid: false,
             wounded_ship_sails_on: false,
             unfriendly_soldiers_make_a_neighbour: false,

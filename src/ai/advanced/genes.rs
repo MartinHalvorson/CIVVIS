@@ -5484,6 +5484,8 @@ pub const GENES: &[Gene] = &[
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "settler-turns-home-at-once", field: "settler_turns_home_at_once", kind: Kind::OptIn, enable: AdvancedAi::enable_settler_turns_home_at_once, disable: AdvancedAi::disable_settler_turns_home_at_once },
     // ---- append: t-z ------------------------------------------------
+    // `water-mills-and-shipyards-compound-city-output`: Claim high-ROI peacetime Shipyards, Lighthouses, and Water Mills across every victory lane to compound Production, Housing, and Trade Routes. Opt-in; see `advanced/water_mills_and_shipyards_compound_city_output.rs`.
+    Gene { tag: "water-mills-and-shipyards-compound-city-output", field: "water_mills_and_shipyards_compound_city_output", kind: Kind::OptIn, enable: AdvancedAi::enable_water_mills_and_shipyards_compound_city_output, disable: AdvancedAi::disable_water_mills_and_shipyards_compound_city_output },
     // `trader-braves-the-far-raid`: live T11 Deity 2026-12-05/06 held a route
     // slot empty with no Trader a median 26 turns before the first route; on
     // 11 of 19 replayed boards the home ring's barbarian alarm (a Scout, a

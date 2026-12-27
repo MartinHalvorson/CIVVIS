@@ -167,6 +167,7 @@ impl AdvancedAi {
         // Exact no-op while the gene is off. See
         // `advanced/industrial_zone_claims_the_factory.rs`.
         self.claim_factory(g, pid, plan);
+        self.claim_water_mills_and_shipyards(g, pid, plan);
         // `campus-building-claims-the-queue`: a standing Campus's next
         // building, after the Industrial Zone and ahead of the Prophet race
         // and the routine claims. Exact no-op while the gene is off. See
