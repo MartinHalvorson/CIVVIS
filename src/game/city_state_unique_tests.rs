@@ -1863,7 +1863,7 @@ fn holy_cities_press_four_times_and_jerusalem_makes_every_holy_site_one() {
                 .unwrap_or(0.0)
         };
         let before = read(game);
-        game.process_pressure(1);
+        game.process_pressure(0);
         read(game) - before
     };
     assert_close(gained(&mut game), 1.0);

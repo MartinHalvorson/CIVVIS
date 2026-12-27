@@ -200,19 +200,18 @@ impl Game {
         if u.kind == "inquisitor"
             && u.charges > 0
             && u.moves_left > 0.0
-            && self
-                .city_at(u.pos)
-                .is_some_and(|cid| self.cities[&cid].owner == pid)
+            && self.heresy_city(pid, u.pos).is_some()
         {
             acts.push(Action::RemoveHeresy { unit: uid });
         }
-        if self.may_launch_an_inquisition(u) && self.is_an_inquisition_seat(pid, u.pos) {
+        if self.may_launch_an_inquisition(u) && self.stands_on_own_land(u) {
             acts.push(Action::LaunchInquisition { unit: uid });
         }
         if u.kind == "apostle"
             && u.moves_left > 0.0
             && u.religion == p.religion
             && u.charges >= crate::game::religion::APOSTLE_UNSPENT_CHARGES
+            && self.stands_on_own_land(u)
             && self.religion_belief_count(pid) < 4
         {
             let taken = |belief: Name| {
@@ -322,7 +321,7 @@ impl Game {
                         visibility.get_or_insert_with(|| {
                             (self.player_vision_frame(pid), self.visibility_viewers(pid))
                         });
-                    if self.combat_target_visible_at(
+                    if self.strike_target_visible_at(
                         pid,
                         target,
                         current_visibility,
@@ -336,7 +335,7 @@ impl Game {
                         visibility.get_or_insert_with(|| {
                             (self.player_vision_frame(pid), self.visibility_viewers(pid))
                         });
-                    if self.combat_target_visible_at(
+                    if self.strike_target_visible_at(
                         pid,
                         target,
                         current_visibility,
@@ -383,7 +382,7 @@ impl Game {
                         visibility.get_or_insert_with(|| {
                             (self.player_vision_frame(pid), self.visibility_viewers(pid))
                         });
-                    if self.combat_target_visible_at(
+                    if self.strike_target_visible_at(
                         pid,
                         pos,
                         current_visibility,
@@ -963,7 +962,7 @@ impl Game {
                             && u.attacks_left > 0
                             && !self.strike_blocked(uid, target)
                             && self.enemy_air_strike_target_at(pid, uid, target)
-                            && self.combat_target_visible_at(
+                            && self.strike_target_visible_at(
                                 pid,
                                 target,
                                 current_visibility,
@@ -986,7 +985,7 @@ impl Game {
                             && u.attacks_left > 0
                             && self.unit_has_priority_target(u)
                             && self.priority_target_for(pid, uid, target).is_some()
-                            && self.combat_target_visible_at(
+                            && self.strike_target_visible_at(
                                 pid,
                                 target,
                                 current_visibility,
@@ -1053,7 +1052,7 @@ impl Game {
                             }
                             if self.unit_has_priority_target(u)
                                 && self.priority_support_target_at(pid, pos).is_some()
-                                && self.combat_target_visible_at(
+                                && self.strike_target_visible_at(
                                     pid,
                                     pos,
                                     current_visibility,
@@ -1080,8 +1079,12 @@ impl Game {
                     }
                 }
             }
-            // Founding needs movement left too; see `do_found_city`.
-            if u.kind == "settler" && !p.is_minor && u.moves_left > 0.0 && self.can_found_city(uid)
+            // Founding needs movement left too, and no Isolationism; see `do_found_city`.
+            if u.kind == "settler"
+                && !p.is_minor
+                && u.moves_left > 0.0
+                && self.can_found_city(uid)
+                && self.policy_effect(pid, crate::name!("no_settling")) <= 0.0
             {
                 acts.push(Action::FoundCity { unit: uid });
             }
@@ -1196,10 +1199,7 @@ impl Game {
                 acts.push(Action::PlunderTradeRoute { unit: uid });
             }
             self.push_religious_special_actions(pid, p, uid, u, acts);
-            if u.kind == "apostle"
-                && u.moves_left > 0.0
-                && u.charges > 0
-                && self.promotion_effect(u, crate::name!("convert_barbarians")) > 0.0
+            if self.may_convert_barbarians(u)
                 && self.barb_pid.is_some_and(|barbarian| {
                     self.wdisk(u.pos, 1)
                         .into_iter()
@@ -1859,6 +1859,7 @@ impl Game {
                     if !self.denounced_active(pid, o.id)
                         && !self.denounced_active(o.id, pid)
                         && !self.are_friends(pid, o.id)
+                        && self.alliance_with(pid, o.id).is_none()
                     {
                         acts.push(Action::Denounce { player: o.id });
                     }

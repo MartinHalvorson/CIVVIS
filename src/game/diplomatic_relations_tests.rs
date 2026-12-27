@@ -64,6 +64,19 @@ fn casus_belli_profiles_cover_every_published_grievance_multiplier() {
     }
 }
 
+/// An alliance may outlast the friendship it was made in.
+#[test]
+fn nobody_is_offered_to_denounce_an_ally() {
+    let mut game = game_with_contacts(2, 91_201);
+    game.turn = 40;
+    let denounce = Action::Denounce { player: 1 };
+    assert!(game.legal_actions(0).contains(&denounce));
+    install_alliance(&mut game, 0, 1);
+    assert!(!game.are_friends(0, 1));
+    assert!(!game.legal_actions(0).contains(&denounce));
+    assert!(game.apply(0, &denounce).is_err());
+}
+
 /// Whoever is denounced may declare a Formal War on the same turn; the side that
 /// denounced waits five turns, and neither can denounce the other again.
 #[test]

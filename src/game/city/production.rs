@@ -1211,6 +1211,15 @@ impl Game {
         !(self.is_arena() && self.tactics.production == 0) && Menu::of(self, pid, cid).offers(item)
     }
 
+    /// Whether an active live-host strategic-resource unit (or formation) head
+    /// may continue after Civ VI deducted its upfront resource at queue start
+    /// and omitted it from `host_buildable`. Always false outside live mirrored
+    /// boards (`host_observed` empty).
+    pub fn can_continue_live_paid_unit(&self, pid: usize, cid: u32, item: &Item) -> bool {
+        !(self.is_arena() && self.tactics.production == 0)
+            && Menu::of(self, pid, cid).offers_live_paid_unit(item)
+    }
+
     /// [`Self::can_produce`] for one unit after another, asked of one menu.
     pub(crate) fn can_train(&self, pid: usize, cid: u32) -> impl Fn(Name) -> bool + '_ {
         let may_build = !(self.is_arena() && self.tactics.production == 0);

@@ -461,6 +461,10 @@ impl Game {
     /// that tile's neighbour clockwise, else to the other one (`374c4c` in the installed
     /// library, with its tables at `138e368` and `138e380`), and damages it further when
     /// it can go to none of them. A unit linked to it has to find room there too.
+    ///
+    /// It takes nobody on its way: a tile with an enemy on it is no room, though a soldier
+    /// at war could walk in and capture a Builder there. No logged game has a push, so that
+    /// is our reading; without it the two stood on one tile (2026-12-27).
     fn forced_retreat_tile(
         &self,
         defender: u32,
@@ -481,8 +485,11 @@ impl Game {
             .filter_map(|heading| self.map.step(from, heading))
             .filter(|pos| self.wdist(attacker_at, *pos) > standing)
             .find(|pos| {
+                let owner = self.units[&defender].owner;
+                let mut there = self.unit_ids_at(*pos).iter();
+                let enemy = there.any(|other| self.is_at_war(owner, self.units[other].owner));
                 let mut both = std::iter::once(defender).chain(partner);
-                both.all(|unit| self.can_enter(unit, from, *pos))
+                !enemy && both.all(|unit| self.can_enter(unit, from, *pos))
             })
     }
 

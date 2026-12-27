@@ -870,7 +870,8 @@ impl Game {
             })
             .map(|_| self.civ_effect(pid, crate::name!("same_religion_envoy_bonus")) as i64)
             .unwrap_or(0);
-        let amount = 1 + first + different_government + same_religion;
+        let by_route = self.corollary_envoys(pid, minor);
+        let amount = 1 + first + different_government + same_religion + by_route;
         self.land_envoys(pid, minor, amount);
         self.papal_primacy_presses(pid, minor, amount);
     }

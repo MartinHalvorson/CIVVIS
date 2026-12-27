@@ -831,6 +831,7 @@ impl Game {
         self.add_historic_moment(pid, moment);
         self.dedication_trigger(pid, "great_person", 1);
         bump(&mut self.players[pid], "great_people");
+        self.refresh_great_person_offers();
     }
 
     fn retire_class_policies(&mut self, kind: &str) {
@@ -1021,7 +1022,7 @@ impl Game {
             return None;
         }
         match currency {
-            "gold" => Some(200.0 + 15.0 * missing.ceil()),
+            "gold" => Some(self.leader_patronage_gold(pid, 200.0 + 15.0 * missing.ceil())),
             "faith" => {
                 let discount = if self.cities.player_has_any_wonder(pid) {
                     self.empire_wonder_effect(

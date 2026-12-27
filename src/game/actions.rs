@@ -520,6 +520,33 @@ impl Game {
         visible: &TileBits,
         viewers: &BTreeSet<usize>,
     ) -> bool {
+        self.target_visible_at(pid, pos, visible, viewers, &["military"])
+    }
+
+    /// [`Self::combat_target_visible_at`] for an air strike or a Priority Target, which a
+    /// support unit can be the target of.
+    pub(crate) fn strike_target_visible_at(
+        &self,
+        pid: usize,
+        pos: Pos,
+        visible: &TileBits,
+        viewers: &BTreeSet<usize>,
+    ) -> bool {
+        self.target_visible_at(pid, pos, visible, viewers, &["military", "support"])
+    }
+
+    /// Whether `pid` sees `pos` and, on it, a city it is at war with or an enemy unit of one
+    /// of the `classes` that can be the target. A Builder in plain sight is none: over a
+    /// hidden Privateer it had a shot offered that nobody could fire, and gave the ship
+    /// away (2026-12-27).
+    fn target_visible_at(
+        &self,
+        pid: usize,
+        pos: Pos,
+        visible: &TileBits,
+        viewers: &BTreeSet<usize>,
+        classes: &[&str],
+    ) -> bool {
         if !self.sees(visible, pos) {
             return false;
         }
@@ -536,6 +563,7 @@ impl Game {
                 observed_pos == pos
                     && unit.owner != pid
                     && self.is_at_war(pid, unit.owner)
+                    && classes.contains(&self.rules.units[unit.kind].class.as_str())
                     && viewers
                         .iter()
                         .any(|viewer| self.unit_visible_to(unit.id, *viewer))
@@ -1011,7 +1039,7 @@ impl Game {
     /// `UNIT_NATURALIST`) retreat to their owner's nearest friendly city rather
     /// than being captured or destroyed when a hostile military unit enters
     /// their tile.
-    fn unit_retreats_when_captured(kind: &str) -> bool {
+    pub(super) fn unit_retreats_when_captured(kind: &str) -> bool {
         matches!(
             kind,
             "rock_band"
@@ -3197,7 +3225,7 @@ impl Game {
         }
         let visible = self.player_vision_frame(pid);
         let viewers = self.visibility_viewers(pid);
-        if !self.combat_target_visible_at(pid, target, visible.as_ref(), &viewers) {
+        if !self.strike_target_visible_at(pid, target, visible.as_ref(), &viewers) {
             return Err("unit cannot priority target there".into());
         }
         let Some(defender_id) = self.priority_target_for(pid, uid, target) else {
@@ -3474,6 +3502,11 @@ impl Game {
         let strategic_payment = self.purchase_resource(cid, unit, formation);
         if !self.has_purchase_resource(cid, unit, formation) {
             return Err("insufficient strategic resources".into());
+        }
+        if unit == crate::name!("spy") {
+            *currency.purse_of(&mut self.players[pid]) -= cost;
+            self.grant_spy(pid, cid);
+            return Ok(());
         }
         let placed = self
             .place_bought_unit(cid, unit)
@@ -4348,16 +4381,7 @@ impl Game {
             .ok_or_else(|| "no enemy military target".to_string())?;
         let defender = self.units[&defender_id].clone();
         self.record_war_unit_participation(&defender, pid);
-        let defense = self.strength_under_city_fire(&defender, pid, false);
-        let emergency_bonus = self.players[pid]
-            .counters
-            .get(&format!("emergency_city_strike_vs:{}", defender.owner))
-            .copied()
-            .unwrap_or(0) as f64;
-        // The Encampment strikes by its own walls and not by the city's.
-        let walls = self.city_max_wall_hp(&self.cities[&cid]);
-        let attack = self.strike_from_behind_walls(cid, district.pos, district.wall_hp, walls)
-            + emergency_bonus;
+        let (attack, defense) = self.district_unit_strike_strengths(cid, &district, &defender);
         let dealt = damage(attack, defense, &self.rules.parameters, &mut self.rng);
         self.units.get_mut(&defender_id).unwrap().hp -= dealt;
         let defender_dead = self.units[&defender_id].hp <= 0;
@@ -6778,7 +6802,8 @@ impl Game {
                 .abilities
                 .bbg_sumer_influence_point_per_alliance_level
                 * self.gilgamesh_alliance_level(pid)
-            + building_effect("influence_points"))
+            + building_effect("influence_points")
+            + self.leader_influence(pid))
             * (1.0 + self.gov_effects(pid).influence_pct / 100.0);
         // Rogue State: ROGUESTATE_DISABLE_INFLUENCE — no points, no Envoys.
         if self.policy_effect(pid, crate::name!("no_influence")) > 0.0 {

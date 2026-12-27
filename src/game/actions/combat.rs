@@ -763,7 +763,10 @@ impl Game {
         self.set_defending_district_state(cid, state);
         self.map.tiles.get_mut(&target).unwrap().pillaged = true;
         self.pillage_every_building(cid, state.kind);
-        self.enter_tile(uid, target);
+        // As after any fight: a unit we are at peace with may hold the tile.
+        if self.can_stop(uid, target) {
+            self.enter_tile(uid, target);
+        }
     }
 
     pub(in crate::game) fn do_encampment_melee(
@@ -785,17 +788,8 @@ impl Game {
         self.leave_a_battle(target, pid, defender, false);
         let attacker = self.units[&uid].clone();
         let spec = self.rules.units[attacker.kind].clone();
-        let mut attack_base = self.melee_strength_against_district(&attacker, defender, target);
-        if embarked && self.promotion_effect(&attacker, crate::name!("amphibious")) == 0.0 {
-            attack_base -= 10.0;
-        }
-        let mut defense = self.defending_district_strength(cid, target);
-        if self.crosses_river(attacker.pos, target)
-            && !self.unit_ignores_river_combat_penalty(&attacker)
-        {
-            defense += 5.0;
-        }
-        let attack = strength_in_a_blow(attack_base, attacker.hp);
+        let (attack, defense) =
+            self.encampment_melee_exchange_strengths(&attacker, cid, target, embarked);
         let received = damage(defense, attack, &self.rules.parameters, &mut self.rng);
         let dealt = self.blow_on_an_encampment(attack, defense);
         let (ram, tower) = self.siege_support_effects(pid, cid, target, &spec.promotion_class);
@@ -900,16 +894,8 @@ impl Game {
         self.leave_a_battle(target, participant.owner, defender, false);
         let attacker = self.units[&uid].clone();
         let spec = self.rules.units[attacker.kind].clone();
-        let attack_base = self.unit_ranged_attack_strength(&attacker)
-            + self.ground_strength(&attacker, target)
-            + self.vs_bonus(&attacker, defender)
-            + self.matchup_bonus_against_player(attacker.owner, defender)
-            + self.promotion_effect(&attacker, crate::name!("ranged_vs_district"))
-            + self.siege_trait_bonus(&attacker)
-            - self.ranged_district_penalty(&attacker);
-        let attack = strength_in_a_blow(attack_base, attacker.hp);
-        let dealt =
-            self.blow_on_an_encampment(attack, self.defending_district_strength(cid, target));
+        let (attack, defense) = self.ranged_encampment_strengths(&attacker, cid, target);
+        let dealt = self.blow_on_an_encampment(attack, defense);
         let share = self.ranged_wall_share(&attacker);
         self.defending_district_take_damage(cid, target, dealt, share, false);
         self.consume_unit_attack(uid);
@@ -2125,6 +2111,71 @@ impl Game {
             + self.matchup_bonus_against_player(shooter.owner, city.owner)
             - self.ranged_district_penalty(shooter);
         Some((self.shot_strength(shooter, attack), self.city_strength(cid)))
+    }
+
+    /// [`Self::ranged_city_strengths`] for a shot at the Encampment, or another
+    /// district with a garrison, that stands at `target`.
+    pub(in crate::game) fn ranged_encampment_strengths(
+        &self,
+        shooter: &Unit,
+        cid: u32,
+        target: Pos,
+    ) -> (f64, f64) {
+        let defender = self.cities[&cid].owner;
+        let attack = self.unit_ranged_attack_strength(shooter)
+            + self.ground_strength(shooter, target)
+            + self.vs_bonus(shooter, defender)
+            + self.matchup_bonus_against_player(shooter.owner, defender)
+            + self.promotion_effect(shooter, crate::name!("ranged_vs_district"))
+            + self.siege_trait_bonus(shooter)
+            - self.ranged_district_penalty(shooter);
+        (
+            strength_in_a_blow(attack, shooter.hp),
+            self.defending_district_strength(cid, target),
+        )
+    }
+
+    /// [`Self::city_melee_exchange_strengths`] for a district with a garrison.
+    pub(in crate::game) fn encampment_melee_exchange_strengths(
+        &self,
+        attacker: &Unit,
+        cid: u32,
+        target: Pos,
+        embarked: bool,
+    ) -> (f64, f64) {
+        let defender = self.cities[&cid].owner;
+        let mut attack = self.melee_strength_against_district(attacker, defender, target);
+        if embarked && self.promotion_effect(attacker, crate::name!("amphibious")) == 0.0 {
+            attack -= 10.0;
+        }
+        let mut defense = self.defending_district_strength(cid, target);
+        if self.crosses_river(attacker.pos, target)
+            && !self.unit_ignores_river_combat_penalty(attacker)
+        {
+            defense += 5.0;
+        }
+        (strength_in_a_blow(attack, attacker.hp), defense)
+    }
+
+    /// [`Self::city_unit_strike_strengths`] for a district that strikes by its
+    /// own walls and not by the city's.
+    pub(in crate::game) fn district_unit_strike_strengths(
+        &self,
+        cid: u32,
+        district: &DefendingDistrict,
+        defender: &Unit,
+    ) -> (f64, f64) {
+        let city = &self.cities[&cid];
+        let defense = self.strength_under_city_fire(defender, city.owner, false);
+        let emergency_bonus = self.players[city.owner]
+            .counters
+            .get(&format!("emergency_city_strike_vs:{}", defender.owner))
+            .copied()
+            .unwrap_or(0) as f64;
+        let walls = self.city_max_wall_hp(city);
+        let attack = self.strike_from_behind_walls(cid, district.pos, district.wall_hp, walls)
+            + emergency_bonus;
+        (attack, defense)
     }
 
     /// City melee strengths shared by the resolver and capture estimates.

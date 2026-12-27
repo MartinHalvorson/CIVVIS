@@ -5558,15 +5558,17 @@ fn host_queue_tail(
         .iter()
         .filter_map(|row| {
             let item = civvis_production_item(rules, Some(&row.t), &city.districts, centre)?;
-            Some(match (center_work_is_a_repair(item), row.f) {
-                (crate::game::Item::Unit { unit }, Some(tier @ 1..=2)) => {
-                    crate::game::Item::Formation {
-                        unit,
-                        formation: tier,
+            Some(
+                match (pillaged_work_is_a_repair(rules, city, item), row.f) {
+                    (crate::game::Item::Unit { unit }, Some(tier @ 1..=2)) => {
+                        crate::game::Item::Formation {
+                            unit,
+                            formation: tier,
+                        }
                     }
-                }
-                (item, _) => item,
-            })
+                    (item, _) => item,
+                },
+            )
         })
         .filter(|item| queued_on_the_board(map, item))
         .collect()
@@ -6853,7 +6855,8 @@ fn civvis_production_item(
     if let Some(name) = named_as(&rules.districts, civ6, "DISTRICT_") {
         let plot = districts
             .iter()
-            .find(|d| d.kind.eq_ignore_ascii_case(civ6))
+            .find(|d| d.kind.eq_ignore_ascii_case(civ6) && (!d.complete || d.pillaged))
+            .or_else(|| districts.iter().find(|d| d.kind.eq_ignore_ascii_case(civ6)))
             .map(|d| crate::hex::offset_to_axial(d.x, d.y))?;
         return Some(crate::game::Item::District {
             district: crate::name::Name::new(&name),
@@ -8104,6 +8107,7 @@ fn step_max_turns(ctx: &mut HostStepCtx<'_>) {
             mercy_lanes: Vec::new(),
             turn: ctx.state.turn,
             mode: crate::game::PlayOnMode::Indefinite,
+            earlier: Vec::new(),
         });
     }
 }
@@ -8869,7 +8873,7 @@ pub fn rebuild_from_state(
                     &city.districts,
                     Some(wonder_in_production_plot(snapshot, city)),
                 )
-                .map(center_work_is_a_repair)
+                .map(|item| pillaged_work_is_a_repair(&game_rules, city, item))
                 .filter(|item| queued_on_the_board(&game.map, item))
                 {
                     if built.queue.is_empty() {
@@ -10650,7 +10654,7 @@ impl LiveMirror {
                     &city.districts,
                     Some(wonder_in_production_plot(snapshot, city)),
                 )
-                .map(center_work_is_a_repair)
+                .map(|item| pillaged_work_is_a_repair(&self.game.rules, city, item))
                 .filter(|item| queued_on_the_board(&self.game.map, item));
                 // This must run before replacing `live.queue`: the old queue is the
                 // only exact identity of an abandoned district foundation.

@@ -716,6 +716,40 @@ fn researching_the_retiring_technology_clears_the_order_and_refunds_material() {
 }
 
 #[test]
+fn a_full_stockpile_stays_full_while_its_income_covers_the_fuel() {
+    let mut game = strategic_game();
+    let city = game.player_city_ids(0)[0];
+    let pos = game.cities[&city].pos;
+    let tile = game.cities[&city]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|&tile| tile != pos && !game.rules.is_water(&game.map.tiles[&tile]))
+        .unwrap();
+    game.players[0].techs.insert(crate::name!("refining"));
+    let owned = game.map.tiles.get_mut(&tile).unwrap();
+    owned.resource = Some(crate::name!("oil"));
+    owned.improvement = Some(crate::name!("oil_well"));
+    assert_eq!(game.strategic_resource_rate(0, "oil"), 3.0);
+    let oil = crate::name!("oil");
+    for _ in 0..2 {
+        game.spawn_unit("infantry", 0, pos);
+    }
+
+    // +3 a turn, 2 burnt: a stock at its cap of 50 is not cut before the fuel.
+    game.players[0].strategic_resources.insert(oil, 50.0);
+    game.process_strategic_resources(0);
+    assert_eq!(game.strategic_stockpile(0, oil), 50.0);
+
+    // Two more units burn more than comes in.
+    for _ in 0..2 {
+        game.spawn_unit("infantry", 0, pos);
+    }
+    game.process_strategic_resources(0);
+    assert_eq!(game.strategic_stockpile(0, oil), 49.0);
+}
+
+#[test]
 fn unpaid_fuel_takes_the_same_strength_from_every_unit_that_burns_it() {
     let mut game = strategic_game();
     let city = game.player_city_ids(0)[0];
