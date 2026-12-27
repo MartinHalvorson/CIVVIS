@@ -99,17 +99,100 @@ fn the_turn_heals_only_on_what_the_stockpile_holds_after_upkeep() {
 }
 
 #[test]
-fn waived_upkeep_and_a_build_only_resource_still_heal() {
+fn waived_upkeep_still_heals_but_an_empty_iron_stockpile_blocks_recovery() {
     let (mut game, pos) = fuel_game();
     set_oil(&mut game, 0.0);
     let gifted = wounded(&mut game, "tank", pos);
     game.units.get_mut(&gifted).unwrap().free_upkeep = true;
-    // Iron is spent to train a Knight and never again.
-    let knight = wounded(&mut game, "knight", pos);
     assert!(!game.unit_fuel_starved(&game.units[&gifted]));
-    assert!(!game.unit_fuel_starved(&game.units[&knight]));
     assert!(game.unit_heal_rate(gifted) > 0);
+
+    let iron = crate::name!("iron");
+    game.players[0].strategic_resources.insert(iron, 0.0);
+    let warrior = wounded(&mut game, "warrior", pos);
+    let healthy_rate = game.unit_heal_rate(warrior);
+    assert!(healthy_rate > 0);
+    for kind in ["man_at_arms", "knight"] {
+        let uid = wounded(&mut game, kind, pos);
+        assert_eq!(
+            game.rules.units[&game.units[&uid].kind].resource_maintenance,
+            0.0
+        );
+        for stock in [0.0, 0.5, 1.0, 2.0] {
+            game.players[0].strategic_resources.insert(iron, stock);
+            let expected = if stock < 1.0 { 0 } else { healthy_rate };
+            assert_eq!(
+                game.unit_heal_rate(uid),
+                expected,
+                "{kind} with {stock} Iron"
+            );
+            assert_eq!(game.unit_heal_rate_at(uid, pos), expected);
+            assert_eq!(game.unit_heal_rate(warrior), healthy_rate);
+        }
+    }
+}
+
+#[test]
+fn iron_recovery_preserves_exemptions_and_other_rules() {
+    let (mut game, pos) = fuel_game();
+    let knight = wounded(&mut game, "knight", pos);
+    let iron = crate::name!("iron");
+    game.players[0].strategic_resources.insert(iron, 0.0);
+    game.players[0]
+        .strategic_resources
+        .insert(crate::name!("horses"), 10.0);
+    assert_eq!(game.unit_heal_rate(knight), 0, "Horses cannot replace Iron");
+
+    game.units.get_mut(&knight).unwrap().free_upkeep = true;
     assert!(game.unit_heal_rate(knight) > 0);
+    game.units.get_mut(&knight).unwrap().free_upkeep = false;
+    game.observed_by = Some(1);
+    assert!(
+        game.unit_heal_rate(knight) > 0,
+        "private stock on a rival view"
+    );
+    game.observed_by = Some(0);
+    assert_eq!(game.unit_heal_rate(knight), 0);
+    game.observed_by = None;
+    game.base_ruleset = BaseRuleset::Bbg;
+    assert!(game.unit_heal_rate(knight) > 0);
+    game.base_ruleset = BaseRuleset::Civ6;
+    game.map_script = MapScript::Battlefield;
+    game.tactics.heal = true;
+    assert!(game.unit_heal_rate(knight) > 0);
+}
+
+#[test]
+fn buying_one_iron_restores_recovery_after_a_same_material_upgrade() {
+    let (mut game, pos) = fuel_game();
+    let iron = crate::name!("iron");
+    game.players[0].civ = "India".into();
+    game.players[0].techs.clear();
+    game.players[0].techs.insert(crate::name!("iron_working"));
+    game.players[0].techs.insert(crate::name!("apprenticeship"));
+    game.players[0].gold = 500.0;
+    game.players[0].strategic_resources.insert(iron, 0.0);
+    game.players[1].strategic_resources.insert(iron, 2.0);
+    let uid = wounded(&mut game, "swordsman", pos);
+    assert_eq!(game.unit_gold_upgrade_offer(0, uid).unwrap().2, 0.0);
+    game.apply(0, &Action::UpgradeUnit { unit: uid }).unwrap();
+    assert_eq!(game.units[&uid].kind, "man_at_arms");
+    assert_eq!(game.unit_heal_rate(uid), 0);
+    game.record_contact(0, 1);
+    let mut goods = DealItems::default();
+    goods.resources.insert("iron".into(), 1);
+    let payment = DealItems {
+        gold: 24.0,
+        ..Default::default()
+    };
+    game.do_trade(1, 0, &goods, &payment).unwrap();
+    assert_eq!(game.strategic_resource_rate(0, "iron"), 0.0);
+    let rate = game.unit_heal_rate(uid);
+    assert!(rate > 0);
+    game.units.get_mut(&uid).unwrap().acted = false;
+    game.begin_turn(0);
+    assert_eq!(game.units[&uid].hp, 50 + rate);
+    assert_eq!(game.strategic_stockpile(0, iron), 1.0);
 }
 
 #[test]

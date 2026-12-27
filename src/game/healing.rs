@@ -40,7 +40,7 @@ impl HealingNames {
 }
 
 /// Gathering Storm's `STRATEGIC_RESOURCE_MINIMUM_FOR_UNIT_HEALING`: the
-/// stockpile of its fuel a unit's owner must hold for the unit to heal.
+/// amount of the required resource that permits passive recovery.
 pub(crate) const MIN_STOCKPILE_FOR_UNIT_HEALING: f64 = 1.0;
 
 impl Game {
@@ -195,10 +195,8 @@ impl Game {
         }
     }
 
-    /// Whether `unit` is cut off from healing by its fuel: it burns a
-    /// strategic resource each turn (`resource_maintenance`), does not have
-    /// its upkeep waived, and its owner holds less than
-    /// `MIN_STOCKPILE_FOR_UNIT_HEALING` of that resource.
+    /// Whether a shortage of the required strategic resource prevents
+    /// passive recovery. This check never charges the resource.
     ///
     /// Gathering Storm's `GlobalParameters.xml` sets
     /// `STRATEGIC_RESOURCE_MINIMUM_FOR_UNIT_HEALING` to 1. On the live host
@@ -216,7 +214,20 @@ impl Game {
         }
         let spec = &self.rules.units[unit.kind];
         if spec.resource_maintenance <= 0.0 {
-            return false;
+            // In a Gathering Storm siege, a Knight and a Man-at-Arms
+            // rested without recovering at zero Iron. Granting one Iron
+            // with zero income restored healing. Only a known stockpile
+            // can establish a shortage on the player's decision board.
+            let iron = crate::name!("iron");
+            return spec.requires_resource == Some(iron)
+                && spec.resource_cost > 0.0
+                && self.base_ruleset == BaseRuleset::Civ6
+                && !self.is_arena()
+                && self.observed_by.is_none_or(|seat| seat == unit.owner)
+                && self.players[unit.owner]
+                    .strategic_resources
+                    .get(&iron)
+                    .is_some_and(|stock| *stock < MIN_STOCKPILE_FOR_UNIT_HEALING);
         }
         spec.requires_resource.is_some_and(|resource| {
             self.strategic_stockpile(unit.owner, resource) < MIN_STOCKPILE_FOR_UNIT_HEALING
@@ -267,10 +278,7 @@ impl Game {
         if domain == Some("air") && self.air_capacity_at(owner, pos) <= 0 {
             return 0;
         }
-        // Nothing recovers on an empty fuel stockpile. A unit that burns a
-        // strategic resource each turn heals only while its owner still holds
-        // `MIN_STOCKPILE_FOR_UNIT_HEALING` of it after the turn's upkeep
-        // (`begin_turn` pays upkeep before it heals); see `unit_fuel_starved`.
+        // Check the owner's available stock before any recovery bonuses.
         if self.unit_fuel_starved(unit) {
             return 0;
         }
