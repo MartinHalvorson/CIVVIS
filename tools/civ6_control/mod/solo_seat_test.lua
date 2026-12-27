@@ -63,7 +63,10 @@ local function game(refuse, set, X0)
 			IsHuman = function() return g.human[id] end,
 			IsTurnActive = function() return g.active == id end,
 			GetDiplomacy = function() return {
-				CanDeclareWarOn = function(_, to) return to ~= 5 end,
+				CanDeclareWarOn = function(_, to, war, all)
+					if g.warPermission then return g.warPermission(id, to, war, all) end
+					return to ~= 5
+				end,
 				-- An alliance takes a friendship first, and two friends declare no other.
 				IsDiplomaticActionValid = function(_, action, to)
 					if to == 5 then return false, { FailureReasons = { "too soon" } } end
@@ -1309,6 +1312,21 @@ do
 	end
 	local ok, why, war = busyWar(2, "DECLARE_FORMAL_WAR")
 	assert(ok and war == "1>2 formal true", tostring(why))
+	-- Seat 3 could declare only Formal War on 2 from t46. At t53 the core
+	-- said false for the bare check and true for the selected war type.
+	ok, why, war = busyWar(2, "DECLARE_FORMAL_WAR", function(h)
+		h.shared.WarTypes.FORMAL_WAR = 1941490022
+		h.warPermission = function(from, to, kind, all)
+			return h.core and from == 1 and to == 2 and kind == 1941490022 and all == true
+		end
+	end)
+	assert(ok and war == "1>2 1941490022 true", "check Formal War with the same arguments used to declare it")
+	ok, why, war = busyWar(2, "DECLARE_FORMAL_WAR", function(h)
+		h.warPermission = function(_, _, kind) return kind == nil end
+	end)
+	assert(ok and not war, "a general permission cannot stand in for a refused Formal War")
+	ok, why, war = busyWar(2, "DECLARE_FORMAL_WAR", function(h) h.shared.WarTypes.FORMAL_WAR = nil end)
+	assert(ok and not war, "no other war when the game lacks the chosen type")
 	ok, why, war = busyWar(3, "DECLARE")
 	assert(ok and war == "1>3 surprise true", tostring(why))
 	ok, why, war = busyWar(0, "DECLARE")
