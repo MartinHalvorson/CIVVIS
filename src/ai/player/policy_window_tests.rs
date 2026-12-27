@@ -102,7 +102,8 @@ fn a_card_the_rules_retire_leaves_the_deck_open() {
 /// civic was completed, a slot stood empty or the government changed, and no
 /// window outlives the turn it was named for. A card tied to a Great Person
 /// class is retired by the rules when the class closes, on any turn, and the
-/// slot it leaves is an empty one the same turn may fill.
+/// slot it leaves is an empty one the same turn may fill. An Inspiration earned
+/// in the seat's own turn can complete the civic under study there and then.
 #[test]
 fn a_played_game_moves_its_cards_only_when_the_deck_is_open() {
     let mut game = Game::new_with(GameOptions {
@@ -132,9 +133,10 @@ fn a_played_game_moves_its_cards_only_when_the_deck_is_open() {
         let dealt = !after.policies.is_subset(&deck);
         let dropped = deck.difference(&after.policies).any(|card| !retired(&card));
         let vacated = deck.difference(&after.policies).any(|card| retired(&card));
+        let learned = after.civics.len() > held;
         if (dealt || dropped) && after.government == government {
             assert!(
-                open || vacated,
+                open || vacated || learned,
                 "seat {pid} moved its cards on turn {turn} with the deck closed"
             );
             moved += 1;
