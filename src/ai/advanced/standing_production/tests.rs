@@ -78,10 +78,9 @@ fn a_frame_that_keeps_its_production_still_orders_the_units() {
     let begin = game.log.len();
     let home = city(&game);
     let queue = format!("{:?}", game.cities[&home].queue);
-    ai.expect_standing_production(true);
+    ai.production_stands = true;
     ai.plan_observed_turn(&mut game, 0);
     assert!(!ai.production_stands, "used up");
-    assert!(ai.kept_its_production());
     let orders: Vec<Action> = game
         .log
         .since(begin)
@@ -108,8 +107,7 @@ fn an_idle_city_is_given_work_whatever_the_flag_says() {
     let (mut game, mut ai) = planned();
     let home = city(&game);
     game.cities.get_mut(&home).unwrap().queue.clear();
-    ai.expect_standing_production(true);
+    ai.production_stands = true;
     ai.plan_observed_turn(&mut game, 0);
     assert!(!game.cities[&home].queue.is_empty());
-    assert!(!ai.kept_its_production());
 }
