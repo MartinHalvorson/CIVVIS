@@ -350,9 +350,12 @@ fn plant_new_power_counts_dark_research_labs_and_claims_oil_plant_without_coal()
 #[test]
 fn factory_claim_skips_paused_district_finish_and_keeps_frozen_parity() {
     let (mut game, ranked) = industrial_empire(94_101);
-    game.players[0].techs.insert(crate::name!("archery"));
-    let archer = unit("archer");
-    all_queue(&mut game, &ranked, &archer);
+    game.players[0].civ = "Rome".into();
+    game.players[0]
+        .techs
+        .insert(crate::name!("military_tactics"));
+    let pikeman = unit("pikeman");
+    all_queue(&mut game, &ranked, &pikeman);
     game.barb_camps.clear();
     let mut ai = armed();
     ai.enable_paused_district_finishes();
@@ -364,7 +367,6 @@ fn factory_claim_skips_paused_district_finish_and_keeps_frozen_parity() {
     ai.claim_factory(&mut probe, 0, &plan);
     let first = factory_heads(&probe, &ranked)[0];
 
-    game.players[0].civ = "Rome".into();
     game.cities.get_mut(&first).unwrap().pop = 10;
     let center = game.cities[&first].pos;
     let clear_pos = game.cities[&first]
@@ -407,10 +409,10 @@ fn factory_claim_skips_paused_district_finish_and_keeps_frozen_parity() {
         0,
         &Action::Produce {
             city: first,
-            item: archer.clone(),
+            item: pikeman.clone(),
         },
     )
-    .expect("fixture: switch back to Archer");
+    .expect("fixture: switch back to Pikeman");
     let factory = building("factory");
     let max_wall = game.city_max_wall_hp(&game.cities[&first]);
     let city = game.cities.get_mut(&first).unwrap();
@@ -428,7 +430,7 @@ fn factory_claim_skips_paused_district_finish_and_keeps_frozen_parity() {
                 Game::production_block_key(&hub),
                 crate::game::HostMenuEntry {
                     cost: Some(60.0),
-                    turns: Some(2.0),
+                    turns: Some(1.5),
                 },
             ),
             (
@@ -439,9 +441,9 @@ fn factory_claim_skips_paused_district_finish_and_keeps_frozen_parity() {
                 },
             ),
             (
-                Game::production_block_key(&archer),
+                Game::production_block_key(&pikeman),
                 crate::game::HostMenuEntry {
-                    cost: Some(60.0),
+                    cost: Some(90.0),
                     turns: Some(5.0),
                 },
             ),
@@ -459,7 +461,7 @@ fn factory_claim_skips_paused_district_finish_and_keeps_frozen_parity() {
     let live_factories = factory_heads(&live, &ranked);
     assert_eq!(
         head(&live, first),
-        Some(archer),
+        Some(pikeman),
         "city finishing a paused district keeps its queue instead of wasting the 1/turn Factory claim"
     );
     assert_eq!(
