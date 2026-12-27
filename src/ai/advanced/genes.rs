@@ -3559,6 +3559,12 @@ pub const GENES: &[Gene] = &[
     // Science-only to every victory lane. See
     // `advanced/all_lanes_power_the_grid.rs`.
     Gene { tag: "all-lanes-power-the-grid", field: "all_lanes_power_the_grid", kind: Kind::OptIn, enable: AdvancedAi::enable_all_lanes_power_the_grid, disable: AdvancedAi::disable_all_lanes_power_the_grid },
+    // `all-lanes-slot-builder-charge-cards`: slot Public Works (+30% Builder
+    // Production and +2 charges) or Serfdom (+2 charges on completion) across
+    // all victory lanes and all victory-condition setups whenever a Builder
+    // is queued/finishing. Opt-in; see
+    // `advanced/all_lanes_slot_builder_charge_cards.rs`.
+    Gene { tag: "all-lanes-slot-builder-charge-cards", field: "all_lanes_slot_builder_charge_cards", kind: Kind::OptIn, enable: AdvancedAi::enable_all_lanes_slot_builder_charge_cards, disable: AdvancedAi::disable_all_lanes_slot_builder_charge_cards },
     // `adaptive-and-diplomat-monuments`: locally-held three-city Monument
     // claim for adaptive (`civvis`) and Diplomatic seats, plus post-Prophet
     // Holy Site discipline for adaptive seats. See

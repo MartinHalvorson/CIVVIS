@@ -83,6 +83,9 @@ impl AdvancedAi {
         /// Opt-in gene `all-lanes-power-the-grid`; see
         /// `advanced/all_lanes_power_the_grid.rs`.
         all_lanes_power_the_grid => enable_all_lanes_power_the_grid, disable_all_lanes_power_the_grid;
+        /// Opt-in gene `all-lanes-slot-builder-charge-cards`; see
+        /// `advanced/all_lanes_slot_builder_charge_cards.rs`.
+        all_lanes_slot_builder_charge_cards => enable_all_lanes_slot_builder_charge_cards, disable_all_lanes_slot_builder_charge_cards;
         /// Opt-in gene `adaptive-and-diplomat-monuments`; see
         /// `advanced/adaptive_and_diplomat_monuments.rs`.
         adaptive_and_diplomat_monuments => enable_adaptive_and_diplomat_monuments, disable_adaptive_and_diplomat_monuments;

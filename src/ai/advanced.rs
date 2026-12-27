@@ -23,10 +23,13 @@ use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::sync::Arc;
 /// `acropolis-before-the-deterrent`: see `advanced/acropolis_before_the_deterrent.rs`.
 mod acropolis_before_the_deterrent;
-/// `adaptive-and-diplomat-monuments`: see `advanced/adaptive_and_diplomat_monuments.rs`.
 mod adaptive_and_diplomat_monuments;
 mod adaptive_early_victory;
 mod adopted_faith_sanctuary;
+/// `adaptive-and-diplomat-monuments`: see `advanced/adaptive_and_diplomat_monuments.rs`.
+/// `all-lanes-slot-builder-charge-cards`: see
+/// `advanced/all_lanes_slot_builder_charge_cards.rs`.
+mod all_lanes_slot_builder_charge_cards;
 /// The turn's assessment: `assess` and how it reads war and land. See
 /// `advanced/assessment.rs`.
 /// `asks-go-once-a-turn`: see `advanced/asks_go_once_a_turn.rs`.
@@ -4416,6 +4419,12 @@ pub struct AdvancedAi {
     /// queue claims from Science-only to every victory lane. See
     /// `advanced/all_lanes_power_the_grid.rs`.
     all_lanes_power_the_grid: bool,
+    /// `all-lanes-slot-builder-charge-cards`: automatically slot
+    /// `public_works` (+30% Builder Production & +2 charges) or `serfdom`
+    /// (+2 Builder charges) across all victory lanes and victory-condition
+    /// setups whenever a Builder is queued/finishing. See
+    /// `advanced/all_lanes_slot_builder_charge_cards.rs`. Off by default.
+    all_lanes_slot_builder_charge_cards: bool,
     /// Opt-in gene `adaptive-and-diplomat-monuments`: locally-held three-city
     /// Monument claim for adaptive (`civvis`) and Diplomatic seats, plus
     /// post-Prophet Holy Site discipline on adaptive seats. See
@@ -11834,6 +11843,7 @@ impl AdvancedAi {
             // pull requests merging cleanly. A gene needs no line here; they go in
             // a follow-up once those have landed.
             // ---- append: a-b ----------------------------------------
+            all_lanes_slot_builder_charge_cards: false,
             adaptive_and_diplomat_monuments: false,
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
