@@ -10,7 +10,6 @@ fn setup_discounted_iz_game() -> (Game, u32, Pos, StrategicPlan) {
         tile.terrain = crate::name!("grassland");
         tile.feature = None;
         tile.hills = false;
-        tile.mountain = false;
         tile.owner_city = None;
         tile.district = None;
         tile.improvement = None;
@@ -30,13 +29,11 @@ fn setup_discounted_iz_game() -> (Game, u32, Pos, StrategicPlan) {
             continue;
         }
         if let Some(tile) = g.map.get_mut(n) {
-            if !tile.is_water() && !tile.mountain {
-                tile.hills = true;
-                tile.improvement = Some(crate::name!("mine"));
-                mines += 1;
-                if mines == 2 {
-                    break;
-                }
+            tile.hills = true;
+            tile.improvement = Some(crate::name!("mine"));
+            mines += 1;
+            if mines == 2 {
+                break;
             }
         }
     }
