@@ -51,7 +51,7 @@ impl AdvancedAi {
                 let Some(spec) = g.rules.improvements.get(imp.as_str()) else {
                     continue;
                 };
-                if spec.resources.iter().any(|r| *r == resource) {
+                if spec.resources.contains(&resource) {
                     count += 1;
                 }
             }
