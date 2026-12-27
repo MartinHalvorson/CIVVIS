@@ -76,6 +76,16 @@ impl Game {
         }
     }
 
+    /// [`Self::commander_movement`] of a unit and of the one linked to it, if any.
+    #[inline]
+    pub(super) fn commanded_movement(&self, u: &Unit, peer: Option<&Arc<Unit>>) -> [f64; 2] {
+        if self.great_commanders.is_empty() {
+            return [0.0; 2];
+        }
+        let peer = peer.map_or(0.0, |peer| self.commander_movement(peer));
+        [self.commander_movement(u), peer]
+    }
+
     /// The first General or Admiral who helps `u`, and whether a Comandante
     /// does. The person's own unit is of no era: a General whom no card or
     /// Supply Convoy helped could move 4 on 217 of 227 logged turns.
