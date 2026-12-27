@@ -1132,6 +1132,10 @@ impl AdvancedAi {
         /// `advanced/settler_founds_close_to_home.rs`.
         settler_founds_close_to_home => enable_settler_founds_close_to_home, disable_settler_founds_close_to_home;
         // ---- append: t-z --------------------------------------------
+        /// Opt-in gene `trade-hub-in-half-the-empire`: raises the Commercial
+        /// Hub/Harbor and Market/Lighthouse floor to 1 per 2 cities at 4+
+        /// cities; see `advanced/trade_district_follows_the_campus.rs`.
+        trade_hub_in_half_the_empire => enable_trade_hub_in_half_the_empire, disable_trade_hub_in_half_the_empire;
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.
         trader_braves_the_far_raid => enable_trader_braves_the_far_raid, disable_trader_braves_the_far_raid;
