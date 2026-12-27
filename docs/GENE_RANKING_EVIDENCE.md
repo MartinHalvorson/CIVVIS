@@ -157,6 +157,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `research-parks-at-boost-line` | off (unmeasured) | Opt-in gene `research-parks-at-boost-line`: park an in-progress Technology or Civic at its boost line when its boost is visibly imminent; see `advanced/research_parks_at_boost_line.rs`. | 1 \| 1 |
 | `settler-turns-home-at-once` | off (unmeasured) | Opt-in gene `settler-turns-home-at-once`: the walk to a site near home starts on the Settler's first turn; see `advanced/settler_founds_close_to_home.rs`. | 1 \| 1 |
 | `vanguard-holds-the-opening` | off (unmeasured) | Opt-in gene `vanguard-holds-the-opening` counts ready soldiers already within two tiles of an unwalled campaign objective. | 1 \| 1 |
+| `wonders-price-board-and-empire-effects` | off (unmeasured) | Opt-in gene `wonders-price-board-and-empire-effects`: price board- and empire-computed Wonder effects from `data/wonders.json`; see `advanced/wonders_price_board_and_empire_effects.rs`. | 1 \| 1 |
 
 ## Removed from the code
 

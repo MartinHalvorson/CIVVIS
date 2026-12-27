@@ -9341,6 +9341,13 @@ pub struct AdvancedAi {
     /// `vanguard-holds-the-opening` counts an unwalled city's ready
     /// attackers where they stand. See `Self::vanguard_in_position`.
     vanguard_holds_the_opening: bool,
+    /// `wonders-price-board-and-empire-effects`: price Angkor Wat, Hanging
+    /// Gardens, Temple of Artemis, Alhambra, Petra, Chichen Itza, St. Basil's,
+    /// Huey Teocalli, Machu Picchu, Great Zimbabwe, Torre de Belem, Sankore,
+    /// Terracotta Army, Venetian Arsenal, Taj Mahal, Great Library,
+    /// Amundsen-Scott, and Biosphere from the live board. See
+    /// `advanced/wonders_price_board_and_empire_effects.rs`. Off by default.
+    wonders_price_board_and_empire_effects: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.
@@ -10496,6 +10503,9 @@ mod wonder_ground;
 /// unseen ring of a natural wonder near home before it picks a frontier. Two
 /// opt-in genes; see `advanced/wonder_sites.rs`.
 mod wonder_sites;
+/// `wonders-price-board-and-empire-effects`: see
+/// `advanced/wonders_price_board_and_empire_effects.rs`.
+mod wonders_price_board_and_empire_effects;
 /// `wounded-ship-sails-on`: see `advanced/wounded_ship_sails_on.rs`.
 mod wounded_ship_sails_on;
 /// `wounded-walks-home-to-heal`: see `advanced/wounded_walks_home_to_heal.rs`.
@@ -11891,6 +11901,7 @@ impl AdvancedAi {
             wounded_ship_sails_on: false,
             unfriendly_soldiers_make_a_neighbour: false,
             world_religion_condemns_the_faith_2: false,
+            wonders_price_board_and_empire_effects: false,
             ..Default::default()
         }
     }

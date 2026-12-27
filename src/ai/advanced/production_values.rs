@@ -320,6 +320,15 @@ impl AdvancedAi {
             &mut equivalent,
             &mut direct,
         );
+        self.add_board_and_empire_wonder_effects(
+            g,
+            pid,
+            cid,
+            spec,
+            lane,
+            &mut equivalent,
+            &mut direct,
+        );
 
         self.yield_value(equivalent, lane) * 45.0 + direct
     }
