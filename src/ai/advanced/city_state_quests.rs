@@ -93,6 +93,12 @@ pub(super) const QUEST_PADDED_ENVOYS: i64 = 6;
 /// can reorder a queue but never dominate it. A district is worth thousands
 /// raw before the turns divisor; a Warrior is worth tens.
 pub(super) const QUEST_PRODUCTION_CAP: f64 = 400.0;
+/// `city-state-quests-price-tier-and-industry`: multipliers for Industrial
+/// city-states, lane-matching city-states, and Envoy tier thresholds (1/3/6).
+const QUEST_TIER_INDUSTRIAL_MULT: f64 = 1.40;
+const QUEST_TIER_LANE_MATCH_MULT: f64 = 1.25;
+const QUEST_TIER_STEP_MULT: f64 = 1.35;
+const QUEST_TIER_PRODUCTION_CAP: f64 = 600.0;
 /// `quest_trade_route`: the destination scale is yields-per-turn weighted
 /// (a good route is ~30–60, the alliance premium 45), not the production
 /// scale, so the Envoy is priced against it at this fraction.
@@ -149,6 +155,40 @@ impl AdvancedAi {
         }
     }
 
+    fn quest_tier_and_industry_multiplier(
+        &self,
+        g: &Game,
+        pid: usize,
+        minor: usize,
+        strategy: GrandStrategy,
+    ) -> f64 {
+        if !self.city_state_quests_price_tier_and_industry {
+            return 1.0;
+        }
+        let kind = g.cs_type(&g.players[minor].civ);
+        let kind_mult = if kind == "industrial" {
+            QUEST_TIER_INDUSTRIAL_MULT
+        } else if matches!(
+            (kind, strategy),
+            ("scientific", GrandStrategy::Science)
+                | ("cultural", GrandStrategy::Culture)
+                | ("religious", GrandStrategy::Religion)
+                | ("militaristic", GrandStrategy::Conquest)
+                | ("trade", GrandStrategy::Diplomacy | GrandStrategy::Expansion)
+        ) {
+            QUEST_TIER_LANE_MATCH_MULT
+        } else {
+            1.0
+        };
+        let mine = g.envoys_at(pid, minor);
+        let tier_mult = if matches!(mine, 0 | 2 | 5) {
+            QUEST_TIER_STEP_MULT
+        } else {
+            1.0
+        };
+        kind_mult * tier_mult
+    }
+
     /// The Envoy a quest pays, on `production_value`'s raw scale, for the
     /// city-state that is asking. The seat's own Envoy price, scaled by what
     /// this city-state's next Envoy buys.
@@ -163,7 +203,9 @@ impl AdvancedAi {
             GrandStrategy::Diplomacy => super::DIPLOMATIC_ENVOY_PRODUCTION_VALUE,
             _ => super::ENVOY_PRODUCTION_VALUE,
         };
-        envoy * self.quest_city_state_multiplier(g, pid, minor)
+        envoy
+            * self.quest_city_state_multiplier(g, pid, minor)
+            * self.quest_tier_and_industry_multiplier(g, pid, minor, strategy)
     }
 
     /// `quest_production`: the Envoy on an item a city-state is asking for by
@@ -180,7 +222,7 @@ impl AdvancedAi {
         item: &Item,
         strategy: GrandStrategy,
     ) -> f64 {
-        if !self.quest_production {
+        if !self.quest_production && !self.city_state_quests_price_tier_and_industry {
             return 0.0;
         }
         let (kind, target) = match item {
@@ -200,7 +242,12 @@ impl AdvancedAi {
             .filter(|(_, quest)| quest.target == target)
             .map(|(minor, _)| self.quest_envoy_production_value(g, pid, minor, strategy))
             .sum();
-        premium.min(QUEST_PRODUCTION_CAP)
+        let cap = if self.city_state_quests_price_tier_and_industry {
+            QUEST_TIER_PRODUCTION_CAP
+        } else {
+            QUEST_PRODUCTION_CAP
+        };
+        premium.min(cap)
     }
 
     /// `quest_trade_route`: the Envoy on a destination whose owner is asking
@@ -217,7 +264,7 @@ impl AdvancedAi {
         owner: usize,
         strategy: GrandStrategy,
     ) -> f64 {
-        if !self.quest_trade_route {
+        if !self.quest_trade_route && !self.city_state_quests_price_tier_and_industry {
             return 0.0;
         }
         if !quests_of_kind(g, pid, "send_trade_route")
@@ -642,5 +689,32 @@ mod tests {
             0.0
         );
         assert!(!ai.base.quest_camp_is_named(&g, 0, (3, 3)));
+    }
+
+    #[test]
+    fn city_state_quests_price_tier_and_industry_is_opt_in_and_weights_industrial_tiers() {
+        opt_in_off_in_both_controllers("city-state-quests-price-tier-and-industry", |ai| {
+            ai.city_state_quests_price_tier_and_industry
+        });
+
+        let (mut g, minor) = asked(19, quest("train_unit_type", "archer"));
+        g.players[minor].civ = "Brussels".to_string();
+        g.players[0].envoys.clear();
+        let archer = Item::Unit {
+            unit: name!("archer"),
+        };
+
+        let mut base = AdvancedAi::new();
+        base.enable_quest_production();
+        let off_val = base.quest_production_premium(&g, 0, &archer, GrandStrategy::Science);
+
+        let mut on = base.clone();
+        on.enable_city_state_quests_price_tier_and_industry();
+        let on_val = on.quest_production_premium(&g, 0, &archer, GrandStrategy::Science);
+        assert!(
+            on_val > off_val * 1.5,
+            "industrial 1st-envoy threshold lifts quest premium ({on_val} vs {off_val})"
+        );
+        assert!(on_val <= QUEST_TIER_PRODUCTION_CAP);
     }
 }

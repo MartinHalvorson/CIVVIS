@@ -2590,6 +2590,9 @@ impl AdvancedAi {
         /// Opt-in gene `coastal-trade-claims-harbor-and-shipyard`; see
         /// `advanced/trade_district_follows_the_campus.rs`.
         coastal_trade_claims_harbor_and_shipyard => enable_coastal_trade_claims_harbor_and_shipyard, disable_coastal_trade_claims_harbor_and_shipyard;
+        /// Opt-in gene `city-state-quests-price-tier-and-industry`; see
+        /// `advanced/city_state_quests.rs`.
+        city_state_quests_price_tier_and_industry => enable_city_state_quests_price_tier_and_industry, disable_city_state_quests_price_tier_and_industry;
         /// Opt-in gene `outclassed-siege-stands-down`; see
         /// [`Self::outclassed_siege_stands_down`].
         outclassed_siege_stands_down => enable_outclassed_siege_stands_down, disable_outclassed_siege_stands_down;

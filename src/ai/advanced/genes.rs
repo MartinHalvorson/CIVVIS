@@ -1720,6 +1720,10 @@ pub const GENES: &[Gene] = &[
     // ignoring Shipyard adjacency-to-Production and coast-tile Production. See
     // `advanced/trade_district_follows_the_campus.rs`.
     Gene { tag: "coastal-trade-claims-harbor-and-shipyard", field: "coastal_trade_claims_harbor_and_shipyard", kind: Kind::OptIn, enable: AdvancedAi::enable_coastal_trade_claims_harbor_and_shipyard, disable: AdvancedAi::disable_coastal_trade_claims_harbor_and_shipyard },
+    // Weights city-state quests for Industrial Production, lane-matching types,
+    // and 1st/3rd/6th Envoy building-yield thresholds. See
+    // `advanced/city_state_quests.rs`.
+    Gene { tag: "city-state-quests-price-tier-and-industry", field: "city_state_quests_price_tier_and_industry", kind: Kind::OptIn, enable: AdvancedAi::enable_city_state_quests_price_tier_and_industry, disable: AdvancedAi::disable_city_state_quests_price_tier_and_industry },
     // Live King 014503Z offered the Inca, its only war, Recovery peace at 321
     // power against 202 with Qusqu the objective. See
     // `one_war::recovery_keeps_the_war`.
