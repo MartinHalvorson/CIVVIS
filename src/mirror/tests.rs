@@ -15192,7 +15192,8 @@ fn host_state_step_list_is_the_recorded_order() {
 /// victory conditions cannot change mid-game, so a sync never re-reads them.
 /// Everything else on these two lists is board setup the rebuild does once
 /// (`game_speed`, `difficulty`, `human_seat`, `map_script`, `max_turns`, the
-/// refusal ledgers) or the sync-only mid-pass over ground revealed this turn.
+/// refusal ledgers, `start_era`) or the sync-only mid-pass over ground revealed
+/// this turn.
 #[test]
 fn the_two_host_state_passes_differ_only_where_recorded() {
     use super::{host_step_names, HostPhase, MirrorMode};
@@ -15228,6 +15229,7 @@ fn the_two_host_state_passes_differ_only_where_recorded() {
             "Empire/map_script",
             "Empire/refused_site_blocks",
             "Economy/max_turns",
+            "Board/start_era",
         ]
     );
     assert_eq!(
