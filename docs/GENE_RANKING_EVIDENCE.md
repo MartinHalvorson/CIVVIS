@@ -144,6 +144,14 @@ The set is discovered from the code: every gene whose flag field `src/ai/advance
 | `lane-space-race` | **on** | -12 | -0.10 (z -1.32) ~ | +1 [-22, +25] | unresolved |
 | `competition-victory-points` | **on** | +35 | +0.04 (z +0.46) ~ | +16 [-19, +50] | unresolved |
 
+## Awaiting measurement
+
+These screenable genes have no on/off result, so they receive no rank. Their displayed default remains the retained selection rather than an inference from this reporting batch.
+
+| Gene | Default | Description | Best version \| Total versions |
+|---|---|---|---:|
+| `carbon-recapture-feeds-the-congress` | off (unmeasured) | Opt-in gene `carbon-recapture-feeds-the-congress`: claims `carbon_recapture` (+30 Diplomatic Favor) in fast Industrial Zone cities on idle or routine project queues; see `advanced/carbon_recapture_feeds_the_congress.rs`. | 1 \| 1 |
+
 ## Removed from the code
 
 Genes whose code has left the repository (operator directive: the bottom of the table leaves the code), listed from their last measurement:

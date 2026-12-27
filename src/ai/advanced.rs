@@ -5872,6 +5872,12 @@ pub struct AdvancedAi {
     charge_spent_at_the_gate: bool,
     /// `spare-charges-hold-the-majority`: this turn's errands of the corps.
     corps_errands: RefCell<spare_charges_hold_the_majority::CorpsErrands>,
+    /// `carbon-recapture-feeds-the-congress`: claims repeatable
+    /// `carbon_recapture` (+30 Diplomatic Favor) in up to two fast Industrial
+    /// Zone cities on idle or routine project queues once Global Warming
+    /// Mitigation is adopted. See
+    /// `advanced/carbon_recapture_feeds_the_congress.rs`. Off by default.
+    carbon_recapture_feeds_the_congress: bool,
     // ---- append: e-f ------------------------------------------------
     /// Opt-in gene `every-plaza-seats-the-ministry`: every lane's Plaza takes
     /// the Foreign Ministry (3 Diplomatic Favor a turn) as its second tier.
@@ -10581,6 +10587,9 @@ mod campus_claims_the_free_slot;
 /// `captives-come-home`: the live bridge buys our captured Spies back. See
 /// `advanced/captives_come_home.rs`.
 mod captives_come_home;
+/// `carbon-recapture-feeds-the-congress`: see
+/// `advanced/carbon_recapture_feeds_the_congress.rs`.
+mod carbon_recapture_feeds_the_congress;
 /// `civic-awaits-its-inspiration`: the civic chooser waits for a near
 /// inspiration. See `advanced/civic_inspiration_wait.rs`.
 mod civic_inspiration_wait;
@@ -11869,6 +11878,7 @@ impl AdvancedAi {
             diplomacy_lane_outlasts_the_denial: false,
             disrupt_from_the_first_landing: false,
             defender_gold_outlasts_the_full_garrison: false,
+            carbon_recapture_feeds_the_congress: false,
             // ---- append: e-f ----------------------------------------
             exalted_goddess_buys_the_coastal_guard: false,
             exalted_goddess_guard_bought: BTreeMap::new(),

@@ -458,6 +458,11 @@ impl AdvancedAi {
         /// `charge-spent-at-the-gate`: see
         /// `advanced/charge_spent_at_the_gate.rs`.
         charge_spent_at_the_gate => enable_charge_spent_at_the_gate, disable_charge_spent_at_the_gate;
+        /// Opt-in gene `carbon-recapture-feeds-the-congress`: claims
+        /// `carbon_recapture` (+30 Diplomatic Favor) in fast Industrial Zone
+        /// cities on idle or routine project queues; see
+        /// `advanced/carbon_recapture_feeds_the_congress.rs`.
+        carbon_recapture_feeds_the_congress => enable_carbon_recapture_feeds_the_congress, disable_carbon_recapture_feeds_the_congress;
         // ---- append: e-f --------------------------------------------
         /// Opt-in gene `every-plaza-seats-the-ministry`: the Foreign Ministry
         /// is the second Plaza building on every lane while the Diplomatic

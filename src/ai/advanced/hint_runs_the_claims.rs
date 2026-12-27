@@ -251,6 +251,11 @@ impl AdvancedAi {
         // Exact no-op while the gene is off. See
         // `advanced/duel_peace_takes_the_bargain_wonders.rs`.
         self.claim_duel_bargain_wonder(g, pid, plan);
+        // `carbon-recapture-feeds-the-congress`: converts spare Industrial
+        // Zone project queues into +30 Diplomatic Favor bursts once Global
+        // Warming Mitigation is adopted. Exact no-op while the gene is off.
+        // See `advanced/carbon_recapture_feeds_the_congress.rs`.
+        self.claim_carbon_recapture(g, pid, plan);
         // `prophet-builds-its-site`: the Holy Site a Prophet founds on
         // goes first. Exact no-op while the gene is off.
         self.reserve_prophet_site(g, pid, plan);
