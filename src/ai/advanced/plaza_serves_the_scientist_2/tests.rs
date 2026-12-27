@@ -903,7 +903,7 @@ fn plaza_tier_spares_bound_granary_and_near_done_head_with_frozen_parity() {
     let (mut g, city) = plaza_city(granary.clone());
     g.players[0].techs.insert(crate::name!("pottery"));
     let housing = g.city_housing(&g.cities[&city]);
-    g.cities.get_mut(&city).unwrap().pop = housing.floor().max(2.0) as u32;
+    g.cities.get_mut(&city).unwrap().pop = housing.floor().max(2.0) as i32;
     std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
         city,
         crate::rules::Yields {
