@@ -117,7 +117,10 @@ verification and live site check before a Steam upload.
    battles. On turn 101 a rival goes from a legal target to an active enemy
    between decisions. On turns 185 and 186 a Winged Hussar lands beside
    Macedon's last city and the city falls to zero health with Religious
-   Victory disabled. Compare the planner settings and every ordered action
+   Victory disabled. Two more hold the first of these battles as Rise and Fall
+   and Standard Rules would report it. `tools/civ6_older_rules_recording.py`
+   made them, until a game under those rules has been recorded. Compare the
+   planner settings and every ordered action
    between the native process and the memory entry point, including replans.
    Test every named strategy and every distinct experimental profile. Store
    the results separately in each build receipt under `replay` and `live_replay`.
