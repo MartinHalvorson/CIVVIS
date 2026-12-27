@@ -98,6 +98,9 @@ const DEBUG_BAR_STYLE = `
   /* Edge of Tomorrow has a bar of its own and none of the debugger's tools. */
   html.tomorrow #debugbar { display: none !important; }
   html.moneyball #debugbar { display: none !important; }
+  /* Put away on a phone (\`debugFolded\`), with it as it was everywhere else:
+     the left panel does not grow a second set of auto-play buttons. */
+  html.dbg-folded #humanfooter { display: none !important; }
   /* While the screen is split the box stays up, over the two halves, and has
      the window's whole width: the halves cover the left panel. */
   html.dbg-split-open #debugbar { z-index: 100001; left: 0; }
@@ -1598,8 +1601,25 @@ function debugLayersFromForm() {
 // reading the game, so going to it puts the selection and the seat's own
 // screens away; coming back picks up the next unit waiting for orders, as
 // the top of a turn does.
+// Who plays a seat by hand on a phone has the screen for the game. The box
+// took 313 of its 844 points, and with the yields, the launch bar and the unit
+// panel a strip of 170 was left to see the map in. It is put away there, and
+// the turn in the yields bar (`drawCivTop`) brings it back and puts it away
+// again. A question it asks, a split and the Debugger view show it as ever.
+let debugPhoneOpen = false;
+function debugFoldable() {
+  return window.CIVVIS_PHONE_BOX === true && window.CIVVIS_PAGE_MODE === "play" && DEBUG_PANE === null &&
+    debugSplit === null && civ6Frame() && !!debugTimeline();
+}
+function debugFolded() { return debugFoldable() && !debugPhoneOpen && debugAsk === null; }
+function debugToggleFold() {
+  debugPhoneOpen = debugFolded();
+  if (!debugPhoneOpen) debugPopOpen = null;
+  drawDebugBar(); drawCivTop();
+}
 function setSoloUi(on) {
   SOLO_UI = !!on;
+  debugPhoneOpen = false;
   try { localStorage.setItem("civvis-debugger-view-v1", SOLO_UI ? "single" : "debugger"); } catch (_) {}
   if (!state || SPEC) return;
   if (!SOLO_UI) {
@@ -2590,9 +2610,11 @@ function drawDebugBar(measure = true) {
   // A window held for a move is drawn once, by the move (`debugSwap`).
   if (debugHeld) return;
   const timeline = debugTimeline();
-  bar.hidden = !timeline;
+  const folded = debugFolded();
+  bar.hidden = !timeline || folded;
+  document.documentElement.classList.toggle("dbg-folded", folded);
   document.documentElement.classList.toggle("dbg-pane-locked", DEBUG_PANE !== null && debugPaneLocked);
-  if (!timeline) { debugDock(bar); return; }
+  if (bar.hidden) { debugDock(bar); return; }
   bar.classList.toggle("dbg-split-on", debugSplit !== null);
   bar.classList.toggle("dbg-pane", DEBUG_PANE !== null);
   document.documentElement.classList.toggle("dbg-split-open", debugSplit !== null);

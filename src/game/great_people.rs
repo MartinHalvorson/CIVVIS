@@ -1022,7 +1022,7 @@ impl Game {
             return None;
         }
         match currency {
-            "gold" => Some(200.0 + 15.0 * missing.ceil()),
+            "gold" => Some(self.leader_patronage_gold(pid, 200.0 + 15.0 * missing.ceil())),
             "faith" => {
                 let discount = if self.cities.player_has_any_wonder(pid) {
                     self.empire_wonder_effect(
