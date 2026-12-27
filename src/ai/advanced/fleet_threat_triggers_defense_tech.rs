@@ -206,7 +206,7 @@ mod tests {
                 .unwrap()
                 .buildings
                 .push(crate::name!("research_lab"));
-            g.players[0].observed_city_yield_adjustments.insert(
+            std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
                 cid,
                 crate::rules::Yields {
                     science: 30.0,
