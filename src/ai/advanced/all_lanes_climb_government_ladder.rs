@@ -166,12 +166,12 @@ impl AdvancedAi {
     ) -> Option<&'static str> {
         let capacity = |name: &str| Self::government_route_capacity(g, name);
         let player = &g.players[pid];
-        let ours = player.government.as_deref().map_or(0, &capacity);
+        let ours = player.government.as_deref().map_or(0, capacity);
         let behind = g
             .players
             .iter()
             .filter(|rival| rival.id != pid && rival.alive && rival.is_major())
-            .any(|rival| rival.government.as_deref().map_or(0, &capacity) > ours);
+            .any(|rival| rival.government.as_deref().map_or(0, capacity) > ours);
         let tier3_climb = self.tier3_government_climb_active(ours, objective);
         let window = if behind || tier3_climb {
             GOVERNMENT_LADDER_BEHIND_WINDOW
@@ -214,7 +214,7 @@ impl AdvancedAi {
                     .checked_sub(ours)
                     .filter(|extra| *extra > 0)?;
                 let goal = spec.civic?;
-                if player.civics.contains(&goal) || !g.rules.civics.contains_key(&goal) {
+                if player.civics.contains(&goal) || !g.rules.civics.contains_key(goal) {
                     return None;
                 }
                 let cost = Self::government_route_cost(g, pid, goal);
