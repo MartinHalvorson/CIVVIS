@@ -118,6 +118,14 @@ fn play_turn<'a>(
     turn.continue_exchanges();
     turn.withhold_refused();
     turn.hold_unready_work(work.bound_work);
+    let held = air_assault::hold_breach_walk(
+        &mut turn.orders,
+        turn.ai,
+        turn.mirror,
+        turn.state,
+        &turn.memory.host_order_refusals,
+    );
+    turn.note("deferred_air_breach_steps", held);
     turn.record_moves(&walks);
     let peace_waits = turn.limit_the_batch();
 
@@ -1139,7 +1147,25 @@ impl Turn<'_> {
         let state = self.state;
         let assault = self.ai.planned_air_city_assault();
         let air = &mut self.memory.air_assault_continuation;
-        air.record(state, assault, &self.orders);
+        // The body in a sortie report can be just a spotter. Retain its
+        // host identity only if the observed volley deferred a city attack.
+        let taker = assault.and_then(|plan| {
+            let uid = plan.cavalry?;
+            let attacks = self
+                .planned
+                .log
+                .since(self.planned_from)
+                .any(|(seat, action)| {
+                    *seat == 0
+                        && matches!(action, Action::Attack { unit, target }
+                    if *unit == uid && *target == plan.target)
+                });
+            if !attacks {
+                return None;
+            }
+            self.mirror.civ6_of.get(&uid).copied()
+        });
+        air.record(state, assault, &self.orders, taker);
         let moves = &mut self.memory.host_move_refusals;
         moves.record(&self.orders, state, &walks.first_unknown_steps);
         self.notes.push_count("host_dead_plots", moves.dead.len());
@@ -1291,7 +1317,7 @@ impl Turn<'_> {
     fn one_session_at_a_time(&mut self, buys_material: bool) {
         let held = joint_war::one_session(&mut self.orders, buys_material);
         self.note("joint_war_session_held", held);
-        let dropped = drop_deals_beside_war_or_peace(&mut self.orders);
+        let dropped = drop_deals_beside_war_or_peace(&mut self.orders, self.state);
         self.note("deals_dropped_for_war_or_peace", dropped);
         let waiting = defer_alliances_for_defensive_material(&mut self.orders, buys_material);
         self.note("alliances_deferred_for_upgrade_material", waiting);

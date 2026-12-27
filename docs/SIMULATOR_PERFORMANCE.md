@@ -6237,3 +6237,48 @@ Instructions retired, against `main` at `d80b743222`:
 | --- | ---: | ---: | --- |
 | globe, 100 turns, 8 seeds | -0.39% | -0.32% to -0.75% | yes |
 | flat, 100 turns, 4 seeds, two rounds | -0.37% | -0.27% to -0.45% | yes |
+
+## 2026-12-26 — a seat's bundles are found by name, not by text
+
+Every question about what a seat's attached bundles add (`policy_effect`,
+`has_ability`, a unit's or a city's modifiers) reads the seat's
+`attached_modifiers` and finds each bundle in `rules.modifiers`. The set held
+the bundles' names as text, so each lookup hashed the name and compared it:
+some forty bytes, for every bundle, on every question.
+
+Most seats carry no bundle and never get there, which is why no entry above
+met it: none of the three boards `tools/speed_ab.py` times seats a rival with
+bundles. A Deity screen does. Each of the five rivals of a `--rival-mod` field
+carries the mod's AI rules as bundles, and a profile of 72 whole games of
+`rhai-5-live-whole` (`main` at `60e8eb80d9`, `sample`, eight threads) had
+`SpecMap<ModifierSpec>::get::<&String>` first of every function at 9.0% of the
+samples, and 22% under the walk over a seat's bundles.
+
+The set holds interned names now, and a lookup is one read of an array
+(`get_interned`). A name sorts by its text and is saved as its text, so the
+order the bundles are added in and a saved game are what they were:
+`a_seats_bundles_are_kept_added_and_saved_in_the_order_of_their_text` has
+three bundles whose sum depends on the order, met last name first.
+
+### Evidence
+
+Whole Deity games against five RHAI rivals (the arguments of
+`deity_gene_screen.py --profile rhai-5-live-whole`), one game a process on one
+thread, the two builds by turns on the same seed, user time of the process,
+against `main` at `400640a8c4`:
+
+| games | change | pair by pair | same games |
+| --- | ---: | ---: | --- |
+| 12 whole Deity games, 250 turns | -8.5% | -16.5% to +0.9% | yes |
+
+All twelve together took 158.7 s before and 146.3 s after.
+
+### What is left there
+
+A profile of the new build has a quarter of the samples still under the same
+questions, asked of each bundle's own table of effects by text:
+`effects.contains_key` for `policy_effect` (5%) and a range search for the
+`grant_ability:` keys behind `has_ability`, most of it from
+`strike_reach_reading` (10%) and `modifier_grants_ability` (6%). Rules are
+never changed in place (`Rules::edit` makes new ones), so what a bundle
+carries can be worked out once for a set of rules.

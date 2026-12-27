@@ -1,6 +1,6 @@
 //! Which option and which target a resolution's votes settle on, as the shipped
-//! library decides it (`c28d78`; `docs/FIDELITY.md`, "How the World Congress
-//! breaks a tie").
+//! library decides it (`c28d78`; `docs/FIDELITY.md`, "How a vote is
+//! decided").
 
 use super::*;
 
