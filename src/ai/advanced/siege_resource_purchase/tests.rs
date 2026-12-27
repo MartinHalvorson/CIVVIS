@@ -158,7 +158,12 @@ fn melee_resource_access_still_requires_a_real_upgrade_and_connection() {
                     .strategic_resources
                     .insert(crate::name!("iron"), 20.0);
             }
-            "lane" => ai = AdvancedAi::targeting(VictoryTarget::Science),
+            // Planning seats now unlock strategic plot buyouts across all lanes;
+            // legacy/frozen seats keep the old Domination-only lane guard.
+            "lane" => {
+                ai = AdvancedAi::targeting(VictoryTarget::Science);
+                ai.rival_rules_frozen = true;
+            }
             "threat" => plan.threatened_city = Some(g.player_city_ids(0)[0]),
             "treasury" => g.players[0].gold = 40.0,
             _ => unreachable!(),
@@ -344,7 +349,12 @@ fn air_resource_purchase_keeps_builder_treasury_home_and_lane_guards() {
             }
             "treasury" => g.players[0].gold = 40.0,
             "home" => plan.threatened_city = Some(city),
-            _ => ai = AdvancedAi::targeting(VictoryTarget::Science),
+            // Planning seats unlock strategic plot buyouts across all lanes;
+            // frozen rival chairs keep the old Domination-only lane guard.
+            _ => {
+                ai = AdvancedAi::targeting(VictoryTarget::Science);
+                ai.rival_rules_frozen = true;
+            }
         }
         assert!(!ai.siege_resource_purchase(&mut g, 0, &plan), "{case}");
         assert_eq!(g.map.tiles[&(12, 10)].owner_city, None);
