@@ -799,6 +799,7 @@ impl AdvancedAi {
                 deck.cards.splice(at..at, RESEARCH_MULTIPLIERS);
             }
         }
+        self.promote_worlds_fair_gp_cards(g, now.pid, now.objective, &mut deck.cards);
     }
 
     fn repair_the_amenities(&self, g: &Game, now: &Outlook, deck: &mut Deck) {
