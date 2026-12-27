@@ -51,7 +51,10 @@
 //!   reaches it within [`BREAKER_BUY_ARRIVAL`] standard turns, Gold above the
 //!   purchase upkeep floor buys it in the city of ours nearest the target
 //!   within [`BREAKER_BUY_REACH`] tiles; once per [`BREAKER_BUY_COOLDOWN`]
-//!   standard turns per target.
+//!   standard turns per target. Nothing is bought while
+//!   `besieged-capital-holds-the-chest` reads our own capital as besieged:
+//!   in Hot Seat `rhai5-ffa-20261227T182221Z` (t55) that rule kept 168 Gold
+//!   for the war, and this one spent it on a Ram for a city 8 tiles away.
 //! - **March** ([`AdvancedAi::domination_breaker_step`]): before the war a
 //!   Ram or Tower that works on the target walks to the melee unit of ours
 //!   nearest the target within `MUSTER_BREACH_FAR` of it, so the
@@ -417,6 +420,11 @@ impl AdvancedAi {
             && turn.saturating_sub(self.declaration_hold_seen) <= 1;
         let at_war = g.is_at_war(pid, owner) && near(&|_| true);
         if !declaration_held && !at_war {
+            return false;
+        }
+        // Our own capital comes first. The defenders of a besieged capital
+        // can stand near a target 8 tiles off without marching on it.
+        if self.besieged_capital_holds_the_chest(g, pid) {
             return false;
         }
         let swingers = near(&|spec| crate::ai::siege_support::eligible_attacker(spec));
