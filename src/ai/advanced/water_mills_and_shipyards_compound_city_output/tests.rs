@@ -86,6 +86,7 @@ fn output_claim_stands_down_at_war_and_spares_campus() {
     assert!(war_g.cities[&cid].queue.is_empty());
 
     g.players[0].techs.insert(name!("writing"));
+    g.cities.get_mut(&cid).unwrap().population = 4;
     let campus = BasicAi::first_campus_item(&g, 0, cid).expect("campus");
     g.cities.get_mut(&cid).unwrap().queue = vec![campus.clone()];
     let plan = ai.assess(&g, 0);
