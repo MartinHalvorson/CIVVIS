@@ -4941,6 +4941,24 @@ another continent 3 Citizens on top of its first
 (`COMMEMORATION_EXPLORATION_GA_NEW_CITY_POPULATION`). Both logged ones opened
 with 4; ours had 3.
 
+### One city takes a tile from another of its empire (2026-12-27)
+
+`CITYCOMMAND_SWAP_TILE_OWNER`, the "Swap" of the game's Manage Citizens screen, had no
+counterpart. It costs nothing, and any number of tiles may go in a turn. The library's test
+(`2dd684`) lets a city take a tile that
+
+- another city of the same player owns, unless that city is occupied or was taken this
+  moment and waits for its fate;
+- lies within three tiles of its center and touches land it owns, and lies beside no other
+  City Center;
+- holds no district and no Wonder, finished or not, no improvement a city may have only one
+  of (`OnePerCity`: the Golf Course, the Ice Hockey Rink, the Open-Air Museum), and none that
+  is built from the tile beside it (`BuildOnAdjacentPlot`: the Ski Resort, the Mountain
+  Tunnel, the Qhapaq Ñan).
+
+The rule is in `src/game/tile_swap.rs`. 🟡 No order of ours ever asked a live game for it, and
+our own controllers do not use it.
+
 ### Founding across a channel (2026-12-24)
 
 `CITY_MIN_RANGE` is 3: no city within three tiles of another. That third ring

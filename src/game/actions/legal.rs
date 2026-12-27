@@ -1429,6 +1429,7 @@ impl Game {
                 });
             }
         }
+        acts.extend(self.tile_swaps(pid));
         // An idle Trader may change its origin city with no route slot free.
         for uid in self.player_unit_ids(pid) {
             if self.units[&uid].kind != "trader" {

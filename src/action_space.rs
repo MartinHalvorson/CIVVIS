@@ -37,6 +37,7 @@ pub fn kind_name(action: &Action) -> &'static str {
         Action::BuyBuilding { .. } => "buy_building",
         Action::BuyDistrict { .. } => "buy_district",
         Action::BuyPlot { .. } => "buy_plot",
+        Action::SwapTile { .. } => "swap_tile",
         Action::Research { .. } => "research",
         Action::Civic { .. } => "civic",
         Action::DeclareWar { .. } => "declare_war",

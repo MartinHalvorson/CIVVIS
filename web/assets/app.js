@@ -30861,6 +30861,7 @@ function cancelSitePick() {
 function chooseSite(pos) {
   const action = sitePick.sites.get(key(pos));
   if (!action) return;
+  if (sitePick.citizens && action.swap) { swapCityTile(sitePick.cityId, action.swap); return; }
   if (sitePick.citizens) { toggleCitizenLock(sitePick.cityId, pos); return; }
   if (sitePick.queue) {
     // Chosen for the queue: the order keeps its tile and waits its turn, and
@@ -30927,6 +30928,10 @@ function beginCitizenPick(cityId, said) {
     sites.set(key(slot.pos), {pos: slot.pos, specialist: slot.family, slots: slot.slots,
       held: slot.placed, seated: seatedIn(slot.family)});
   }
+  // A tile another city of the player's would hand over.
+  const swaps = state.legal_actions.filter(action =>
+    action.type === "swap_tile" && action.city === cityId);
+  for (const swap of swaps) sites.set(key(swap.pos), {pos: swap.pos, swap});
   const placed = new Set((city.citizens.locked || []).map(key));
   sitePick = {cityId, citizens: true, lens: sitePick ? sitePick.lens : mapLens, sites,
     worked: new Set(city.citizens.worked_tiles.map(key)), placed};
@@ -30937,12 +30942,17 @@ function beginCitizenPick(cityId, said) {
     (inDistricts ? `, ${inDistricts} in districts` : "") +
     (placed.size ? `, ${placed.size} placed by hand (ringed)` : "") +
     ` · press a tile to place a citizen there or release one` +
-    ((city.citizens.specialist_slots || []).length ? `, a district to seat a specialist` : "");
+    ((city.citizens.specialist_slots || []).length ? `, a district to seat a specialist` : "") +
+    (swaps.length ? `, a tile marked ⇄ to take it from your other city` : "");
   document.getElementById("site-pick").hidden = false;
   document.body.classList.add("site-picking");
   if (arriving) centerOn(city.pos);
   modeline(); draw(); drawUbar();
   return true;
+}
+// Civilization VI's Swap Tile: this city takes a tile from another of the player's.
+function swapCityTile(cityId, swap) {
+  send(swap).then(() => { if (sitePick && sitePick.citizens) beginCitizenPick(cityId); });
 }
 async function toggleCitizenLock(cityId, pos) { if (window.civvisSeatHandsOff) return;
   const city = state.cities.find(candidate => candidate.id === cityId);
@@ -30967,6 +30977,17 @@ async function toggleCitizenLock(cityId, pos) { if (window.civvisSeatHandsOff) r
 function markCitizenPick(site, x, y, size) {
   if (!sitePick.citizens) return;
   const slot = sitePick.sites.get(site);
+  if (slot && slot.swap) {
+    cx.save();
+    cx.beginPath(); cx.arc(x, y, size * .5, 0, Math.PI * 2);
+    cx.fillStyle = "#0b0f0ecc"; cx.fill();
+    cx.fillStyle = "#9fd0ff";
+    cx.font = `800 ${size * .8}px system-ui, -apple-system, BlinkMacSystemFont, sans-serif`;
+    cx.textAlign = "center"; cx.textBaseline = "middle";
+    cx.fillText("⇄", x, y + size * .04);
+    cx.restore();
+    return;
+  }
   if (slot && slot.specialist) {
     // A district reads as seated of slots, ringed while any are held by hand.
     cx.save();

@@ -358,6 +358,7 @@ impl Game {
                 currency,
             } => self.do_buy_district(pid, *city, district, *pos, currency),
             Action::BuyPlot { city, pos, .. } => self.do_buy_plot(pid, *city, *pos),
+            Action::SwapTile { city, pos } => self.do_swap_tile(pid, *city, *pos),
             Action::Research { tech } => self.do_research(pid, tech),
             Action::Civic { civic } => self.do_civic(pid, civic),
             Action::DeclareWar { player } => self.do_declare_war(pid, *player),

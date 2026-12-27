@@ -792,6 +792,8 @@ mod study_tests;
 /// Villages and Barbarian Outposts that borders reach. See
 /// `game/swallowed_sites.rs`.
 mod swallowed_sites;
+/// One city hands a tile to another of the same empire. See `game/tile_swap.rs`.
+mod tile_swap;
 /// Tourism and Great Works: tourism, tourists and slots. See
 /// `game/tourism.rs`.
 mod tourism;
@@ -10022,6 +10024,12 @@ pub enum Action {
         #[serde(default)]
         cost: f64,
     },
+    /// `CITYCOMMAND_SWAP_TILE_OWNER`: `city` takes a tile from another city of the same
+    /// empire, for nothing.
+    SwapTile {
+        city: u32,
+        pos: Pos,
+    },
     Research {
         tech: Name,
     },
@@ -10364,6 +10372,7 @@ impl Action {
                 | Action::Trade { .. }
                 | Action::CongressVote { .. }
                 | Action::CallSpecialSession { .. }
+                | Action::SwapTile { .. }
                 | Action::AssignSpy { .. }
                 | Action::SpyMission { .. }
                 | Action::PromoteSpy { .. }
@@ -10943,7 +10952,8 @@ impl ActionFamilies {
     /// `Produce`, `Buy`, `BuyBuilding`, `BuyDistrict` and `BuyPlot` in each city.
     pub const PURCHASES: ActionFamilies = ActionFamilies(4);
     /// Governments, policies, governors, religion, great people, envoys,
-    /// trade routes and WMD strikes — the major-only management block.
+    /// tiles swapped between cities, trade routes and WMD strikes — the
+    /// major-only management block.
     pub const EMPIRE: ActionFamilies = ActionFamilies(8);
     /// Incoming deals, quick offers to make, dedications and congress ballots.
     /// Valuing offers is the single most expensive block of the enumeration.
