@@ -94,16 +94,22 @@ impl AdvancedAi {
 
         let production_stands = std::mem::take(&mut self.production_stands);
         let spending_begins = g.log.len();
-        self.advanced_research(g, pid, plan);
+        // See `army_goes_alone`.
+        let home = self.plan_at_home(g, plan);
+        self.at_home(&home, plan, |ai, plan| ai.advanced_research(g, pid, plan));
         let defense = self.buy_the_defense(g, pid, plan);
         let acropolis_site = self.buy_at_peace(g, pid, plan, defense);
         self.modernize_the_army(g, pid, plan);
-        self.govern(g, pid, plan);
-        self.spend_on_the_plan(g, pid, plan, defense);
+        self.at_home(&home, plan, |ai, plan| {
+            ai.govern(g, pid, plan);
+            ai.spend_on_the_plan(g, pid, plan, defense);
+        });
         // The cards a completed Culture game seats
         // (`heritage_tourism`, `satellite_broadcasts`, `sports_media`) are
         // not on an expansion deck.
-        self.strategic_policies(g, pid, self.policy_lane(plan));
+        self.at_home(&home, plan, |ai, plan| {
+            ai.strategic_policies(g, pid, ai.policy_lane(plan))
+        });
         let war = self.hold_the_war_queues(g, pid, plan, &observed_frontier_queues);
         self.deal_with_the_world(g, pid, plan);
 

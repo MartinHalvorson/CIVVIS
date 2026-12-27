@@ -103,6 +103,7 @@ impl AdvancedAi {
         let settling = self.settling(g, pid, &field);
         let claims = self.claims(g, pid, &field);
         let posture = self.posture(g, pid, &field, &settling, &claims);
+        self.takes_a_spare_city.set(posture.takes_the_paying_city());
         // `faith-war-is-no-front`: a running faith war's rival is not a front
         // the campaign target is chosen among. See
         // `advanced/faith_war_is_no_front.rs`.

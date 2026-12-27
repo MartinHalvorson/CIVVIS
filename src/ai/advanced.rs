@@ -7454,6 +7454,9 @@ pub struct AdvancedAi {
     neighbour_campaign: Option<lane_takes_the_weak_neighbour::NeighbourCampaign>,
     /// The turn from which it may leave again.
     neighbour_campaign_rests_until: u32,
+    /// Whether the plan is a war for a city our standing soldiers can spare the
+    /// time for. See `advanced/army_goes_alone.rs`.
+    takes_a_spare_city: std::cell::Cell<bool>,
     /// The neighbour it builds soldiers for, until it can attack it.
     neighbour_to_arm_for: Option<String>,
     // ---- append: p-r ------------------------------------------------
@@ -10072,6 +10075,9 @@ mod lane_delegates_production;
 /// `lane-takes-the-weak-neighbour`: see
 /// `advanced/lane_takes_the_weak_neighbour.rs`.
 mod lane_takes_the_weak_neighbour;
+/// Government, civics and policy cards keep to the seat's own victory while its
+/// army is away; see `advanced/army_goes_alone.rs`.
+mod army_goes_alone;
 /// `losing-war-skips-expansion`: see `advanced/losing_war_skips_expansion.rs`.
 mod losing_war_skips_expansion;
 /// A Military Alliance with the empire fighting our enemy or the neighbour
