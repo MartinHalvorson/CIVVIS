@@ -430,7 +430,9 @@ impl AdvancedAi {
                     && head.as_ref().is_some_and(|item| {
                         Self::repairs_the_city_center(g, city, item)
                             || (Self::active_queue_answers_siege(g, item)
-                                && (self.base.besieged_city_item(g, pid, city).is_some()
+                                && ((self.defence_holds_under_fire
+                                    && self.city_under_fire_for_the_hold(g, pid, city))
+                                    || self.base.besieged_city_item(g, pid, city).is_some()
                                     || self.native_emergency_item(g, pid, city).is_some()))
                     })
                 {
