@@ -263,7 +263,7 @@ fn own_words(rules: &Rules, id: &str) -> Vec<String> {
 /// civilization has others who train the ordinary one (`LEADER_UNITS`).
 fn leader_of(id: &str) -> Option<&'static str> {
     Some(match id {
-        "rough_rider" => "Teddy Roosevelt",
+        "rough_rider" => "Teddy Roosevelt (Rough Rider)",
         "tagma" => "Basil II",
         "redcoat" => "Victoria",
         "viking_longship" => "Harald Hardrada",
@@ -545,10 +545,19 @@ pub(super) fn cost_fact(id: &str, spec: &UnitSpec) -> (String, String) {
     ("Cost".to_string(), cost(id, spec))
 }
 
+/// Whether the leader who plays the civilization here trains the unit. America is
+/// Lincoln's, and Rough Riders are one of the two Teddy Roosevelts'.
+pub(super) fn trained_here(id: &str) -> bool {
+    id != "rough_rider"
+}
+
 /// Whose unit it is.
 pub(super) fn owner_words(id: &str, civ: &str) -> String {
     match leader_of(id) {
-        Some(leader) => format!("{civ}. In Civ 6, only under {leader}"),
+        Some(leader) if trained_here(id) => format!("{civ}. In Civ 6, only under {leader}"),
+        Some(leader) => format!(
+            "{civ}. In Civ 6, only under {leader}, so not here, where Abraham Lincoln leads it"
+        ),
         None => civ.to_string(),
     }
 }
@@ -668,5 +677,11 @@ mod tests {
             "England. In Civ 6, only under Victoria"
         );
         assert_eq!(owner_words("hoplite", "Greece"), "Greece");
+        assert_eq!(
+            owner_words("rough_rider", "America"),
+            "America. In Civ 6, only under Teddy Roosevelt (Rough Rider), so not here, where \
+             Abraham Lincoln leads it"
+        );
+        assert_eq!(rules.civs["America"].leader, "Abraham Lincoln");
     }
 }

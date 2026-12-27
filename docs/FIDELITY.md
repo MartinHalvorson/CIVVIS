@@ -12153,6 +12153,21 @@ Inquisitors remove all of the other religions (75 and `TRAIT_INQUISITORS_FULL_EV
 25); healing after acting on a Pā (`TRAIT_MAORI_PA`); and that the 5% Culture for each
 city-state is Pericles's and not Gorgo's.
 
+## Only one Teddy Roosevelt has Rough Riders (2026-12-27)
+
+`LEADER_UNITS` in `src/game.rs`. The Rough Rider hangs on a leader, and
+`TeddyRoosevelt_RemoveData.xml` takes it from `LEADER_T_ROOSEVELT` for the second persona.
+What the cities of each leader of America were offered, in all 35 logged games:
+
+| Leader | Rough Rider | Cuirassier |
+|---|---:|---:|
+| Teddy Roosevelt (Rough Rider) | 3,458 city-turns | 0 |
+| Teddy Roosevelt | 0 | 1,174 |
+| Abraham Lincoln | 0 | 2,919 |
+
+CIVVIS gave them to both Roosevelts on a live board. In its own games, where Lincoln leads
+America, it gave them to him, because no leader is named there.
+
 ## Sundiata Keita's Writings, and what he pays for Great People (2026-12-27)
 
 `game/leader_great_works.rs`. Of the four rows of `TRAIT_LEADER_SUNDIATA_KEITA` only

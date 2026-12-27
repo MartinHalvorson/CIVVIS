@@ -6301,7 +6301,11 @@ fn fortify_rejects_already_fortified_and_stacked_land_combat_units() {
 fn a_leader_without_the_unique_unit_trains_the_ordinary_one() {
     // (civilization, a leader with the unique unit, one without it)
     let leaders = [
-        ("America", "LEADER_T_ROOSEVELT", "LEADER_ABRAHAM_LINCOLN"),
+        (
+            "America",
+            "LEADER_T_ROOSEVELT_ROUGHRIDER",
+            "LEADER_T_ROOSEVELT",
+        ),
         ("Byzantium", "LEADER_BASIL", "LEADER_THEODORA"),
         ("England", "LEADER_VICTORIA", "LEADER_ELIZABETH"),
         ("Norway", "LEADER_HARDRADA", "LEADER_HARALD_ALT"),
@@ -6347,5 +6351,29 @@ fn a_leader_without_the_unique_unit_trains_the_ordinary_one() {
                 assert_eq!(sold, on, "{leader} {unit} for Gold");
             }
         }
+    }
+}
+
+/// No leader is named in a game of ours, and `data/civs.json` has Lincoln lead
+/// America. His cities were offered the Cuirassier on 2,919 logged city-turns and
+/// the Rough Rider on none.
+#[test]
+fn an_unnamed_leader_has_the_units_of_the_one_who_plays_the_civilization() {
+    let (mut game, _, _) = controlled_game(31_438);
+    assert!(game.observed_leader_types.is_empty());
+    for row in crate::game::LEADER_UNITS.iter() {
+        game.players[0].civ = row.civ.to_string();
+        let (unique, ordinary) = (Name::new(row.unit), Name::new(row.replaces));
+        let trains = if row.civ == "America" {
+            ordinary
+        } else {
+            unique
+        };
+        assert_eq!(
+            game.player_unit_replacement(0, ordinary),
+            trains,
+            "{}",
+            row.civ
+        );
     }
 }
