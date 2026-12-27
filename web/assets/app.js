@@ -29522,12 +29522,18 @@ function drawCivTop() {
   const cap = Number(state.turn_limit ?? state.max_turns) || 0;
   const turnTitle = `Turn ${state.turn}${cap ? ` of ${cap}` : ""} · ` +
     `${titleCase(state.game_speed || "standard")} speed`;
+  const turnWords = `<small>Turn</small><b>${state.turn}</b>${cap ? `<small>/${cap}</small>` : ""}`;
+  // On a phone the timeline and its tools open from here (`debugToggleFold`).
+  const timeline = window.debugFoldable?.() === true, shut = timeline && debugFolded();
   const html =
     `<div class="civtop-left">${yields}${meters}${empire ? soloResourceChips(me) : ""}</div>` +
     `<div class="civtop-right">` +
       soloEraChip(me) +
-      `<span class="civtop-turn" title="${escapeAttr(turnTitle)}">` +
-        `<small>Turn</small><b>${state.turn}</b>${cap ? `<small>/${cap}</small>` : ""}</span>` +
+      (timeline
+        ? `<button class="civtop-turn civtop-timeline" type="button" onclick="debugToggleFold()" aria-expanded="${!shut}" ` +
+          `title="${shut ? "Open" : "Close"} the timeline: go to another turn, auto-play, or leave Single player">` +
+          `${turnWords}<i aria-hidden="true">${shut ? "▾" : "▴"}</i></button>`
+        : `<span class="civtop-turn" title="${escapeAttr(turnTitle)}">${turnWords}</span>`) +
       `<button class="civtop-btn" type="button" onclick="toggleSound()" ` +
         `title="${soundButtonLabel()}" aria-label="${soundButtonLabel()}" ` +
         `aria-pressed="${soundEnabled}">${soundEnabled ? "♪" : "∅"}</button>` +

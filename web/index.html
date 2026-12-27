@@ -6501,6 +6501,11 @@
     letter-spacing: .1em; text-transform: uppercase; }
   .civtop-turn b { color: var(--text); font: 800 16px/1 Georgia, serif;
     font-variant-numeric: tabular-nums; }
+  /* The turn as the button that opens the timeline, on a phone. A finger has
+     the bar's whole height to hit it in. */
+  .civtop-timeline { position: relative; margin: 0; width: auto; min-height: 27px; border-color: #d7b66a88; font-weight: 800; }
+  .civtop-timeline::after { content: ""; position: absolute; inset: -9px -3px; }
+  .civtop-timeline i { color: var(--gold-bright); font-style: normal; font-size: 13px; }
   .civtop-btn {
     flex: none; width: 27px; height: 27px; padding: 0; margin: 0; border-radius: 50%;
     display: grid; place-items: center; font-size: 14px; font-weight: 800;
@@ -7181,7 +7186,13 @@
     body.civ6-frame #notify { bottom: 158px; }
     body.civ6-frame #lens-picker { bottom: 208px; width: min(270px, calc(100% - 24px)); }
     #combat-forecast { bottom: 166px; }
+    /* What a lens says stands between the lens button and the notices, and
+       ran on under both. */
+    body.civ6-frame #modeline { left: 8px; right: 60px; bottom: 216px; width: auto; max-width: none; transform: none; border-radius: 14px; }
   }
+  /* The timeline is open over a phone's game, and held sideways the next
+     action reaches up over the turn that puts it away. */
+  html.phone-box:not(.dbg-folded) body.civ6-frame #civtop { z-index: 12; }
 
   /* ------------------------------------------------ a phone opens on the map
      `html.phone` and `html.phone-stage` are set by the head script, which says
