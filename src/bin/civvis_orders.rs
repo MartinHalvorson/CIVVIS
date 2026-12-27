@@ -237,6 +237,8 @@ mod repeated_orders;
 mod resource_asks;
 #[path = "civvis_orders/session.rs"]
 mod session;
+#[path = "civvis_orders/solo_passage.rs"]
+mod solo_passage;
 /// `space-person-is-worth-the-wait`: a Science seat passes on a non-space
 /// Atomic or Information era Engineer or Scientist while a space-race person
 /// of the class is still to come.
@@ -1324,10 +1326,9 @@ fn defer_governor_followups(orders: Vec<Order>) -> (Vec<Order>, usize) {
 // floor carried here. Nothing on this side prices what the rival will pay; it
 // says what CIVVIS is willing to let go and what it would have taken.
 //
-// Only SALES cross: our side resources and/or favor, theirs gold. A purchase
-// (their luxury for our gold), a Great Work, a city, a captive or Open Borders
-// is a different risk class with a different validation and stays in the
-// skipped tally, named, until it earns its own arm.
+// This arm handles resources and/or Favor for Gold. Passage is a separate
+// agreement with its own validation. Never include it in a bundle from which
+// the host can take only the available items.
 /// The verb a `sell` order carries: `RESOURCE_DYES=1,FAVOR=10` — Firaxis's own
 /// resource type names (the mirror's `strategic_resource` import is the exact
 /// inverse) with the favor block last. `None` when the offer holds anything
@@ -1389,6 +1390,26 @@ fn sale_floor(request: &civvis::game::DealItems, my_value: f64) -> Option<i32> {
         asked
     };
     Some((walk_away.ceil() as i32).max(SALE_FLOOR_MIN))
+}
+
+/// Keep the entire price of a passage the engine chose to grant. A quote
+/// with Gold on our side (including a war-eve rider), extra goods, a gift
+/// or a non-Gold counteroffer must never turn into a grant.
+fn passage_sale_floor(
+    offer: &civvis::game::DealItems,
+    request: &civvis::game::DealItems,
+    worth: f64,
+) -> Option<i32> {
+    let passage = civvis::game::DealItems {
+        open_borders: true,
+        ..Default::default()
+    };
+    if *offer != passage || !worth.is_finite() || worth < 0.0 {
+        return None;
+    }
+    let floor = sale_floor(request, worth)?;
+    let quote = (request.gold + 25.0 * request.gold_per_turn).ceil();
+    (quote > 0.0 && quote <= i32::MAX as f64).then(|| floor.max(quote as i32))
 }
 
 /// The gold-equivalent ABOVE which the host must NOT close a passage
