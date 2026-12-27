@@ -122,3 +122,54 @@ fn keeps_non_production_cards_and_ignores_later_orders() {
         assert_eq!(g.players[0].policies, held);
     }
 }
+
+#[test]
+fn leaves_a_paid_deck_closed_even_with_plenty_of_gold() {
+    let (mut g, _, ai) = board("archer", "agoge");
+    Arc::make_mut(&mut g.host).host_policy_choices.clear();
+    g.host_policy_windows.clear();
+    g.players[0].policies.clear();
+    g.turn = 10;
+    for name in ["maritime_industries", "ilkum"] {
+        g.apply(
+            0,
+            &Action::SlotPolicy {
+                policy: Name::new(name),
+            },
+        )
+        .unwrap();
+    }
+    g.players[0].gold = 500.0;
+    g.turn += 1;
+    g.board_written();
+    assert!(g.policy_change_cost(0) > 0.0);
+    ai.review_queue_production_cards(&mut g, 0);
+    assert_eq!(g.players[0].gold, 500.0);
+    assert!(g.players[0]
+        .policies
+        .contains(&Name::new("maritime_industries")));
+}
+
+#[test]
+fn does_not_trade_four_turns_of_urban_planning_for_a_sliver_of_production() {
+    let (mut g, cid, ai) = board("settler", "colonization");
+    g.players[0].policies = ["discipline", "urban_planning"].map(Name::new).into();
+    g.board_written();
+    let item = unit("settler");
+    let rate = g.city_yields(cid).production * multiplier(&g, 0, cid);
+    let key = Game::production_block_key(&item);
+    Arc::make_mut(&mut g.host_buildable).insert(
+        cid,
+        [(
+            key,
+            HostMenuEntry {
+                cost: Some(rate + 0.1),
+                turns: Some(2.0),
+            },
+        )]
+        .into(),
+    );
+    g.board_written();
+    ai.review_queue_production_cards(&mut g, 0);
+    assert!(g.players[0].policies.contains(&Name::new("urban_planning")));
+}

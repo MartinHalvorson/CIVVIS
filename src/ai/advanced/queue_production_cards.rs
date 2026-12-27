@@ -89,11 +89,13 @@ impl AdvancedAi {
             return;
         }
         // As in deck_queue, skip cards whose effects no target reads.
-        let trace = g.trace_policy_reads(pid);
-        for &cid in &targets {
-            multiplier(g, pid, cid);
-        }
-        let reads = trace.finish();
+        let reads = {
+            let trace = g.trace_policy_reads(pid);
+            for &cid in &targets {
+                multiplier(g, pid, cid);
+            }
+            trace.finish()
+        };
         let mut best = None;
         for card in g.available_queue_cards(pid) {
             if reads.card_is_inert(&g.rules, card) {
