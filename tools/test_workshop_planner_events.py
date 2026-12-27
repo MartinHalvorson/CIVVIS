@@ -25,10 +25,13 @@ CHECKED = {
     "mirror.rs refusals_of_kind_through", "mirror.rs recent_host_item_refusals",
     "mirror.rs refused_policies_through", "mirror.rs refused_pantheons_through",
     "native_builder_denials.rs before", "held_steps.rs before", "host_log.rs indexed_events",
-    # What a cut board still says: era, climate, and the rivals before a combat preview.
-    "era_history.rs through", "climate_history.rs note_rivals", "previewed_cards.rs through",
+    # What a cut board still says: era and climate.
+    "era_history.rs through", "climate_history.rs note_rivals",
     # Read once, while the board is whole, and remembered.
     "great_people_used.rs read", "competition_prizes.rs read", "dedication_history.rs through",
+    "previewed_cards.rs through",
+    # Only the previews of this same turn.
+    "mirror.rs host_previews_on",
 }
 
 

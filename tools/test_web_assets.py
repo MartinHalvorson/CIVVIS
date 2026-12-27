@@ -2040,7 +2040,8 @@ class TheDedicatedDisplayFollowsTheActiveArea(unittest.TestCase):
 @unittest.skipUnless(NODE, "no node on this host; CI runners have one")
 class PangaeaOverviewFraming(unittest.TestCase):
     def test_overview_centres_on_connected_land_without_replacing_a_seat_view(self):
-        source = (ASSETS / "app_camera.js").read_text(encoding="utf-8")
+        # The camera, without the zoom that stands below it in the file.
+        source = (ASSETS / "app_camera.js").read_text(encoding="utf-8").split("// ------------------------------------------------ what a zoom")[0]
         block = source[source.index("function unwrapPointAxis("):]
         stubs = r"""
 const S = 25, SQ3 = Math.sqrt(3), MAPW = 1100, MAPH = 780;
@@ -3152,6 +3153,15 @@ console.log("late screen checks passed");
 @unittest.skipUnless(NODE, "node is not installed")
 class PlayerScreens(unittest.TestCase):
     """The empire screens draw, and say what the game says (2026-12-25)."""
+
+    def test_a_spy_s_missions_take_what_the_engine_takes(self):
+        words = (ASSETS / "app_moments.js").read_text(encoding="utf-8")
+        engine = (REPO / "src/game/espionage.rs").read_text(encoding="utf-8")
+        # A fresh Spy counts as level 1 (`Spy::level_shown`).
+        base, each = map(int, re.search(r"city\.loyalty - (\d+)\.0 - (\d+)\.0 \* level", engine).groups())
+        self.assertIn(f"This city loses {base + each} Loyalty, and {each} more for each level above the first.", words)
+        base = int(re.search(r"spread_a_scandal\(spy\.owner, defender, (\d+) \+ spy\.level_shown\(\)\)", engine)[1])
+        self.assertIn(f"loses {base + 1}, and 1 more for each level above the first.", words)
 
     def test_the_works_the_names_and_the_governors(self):
         source = "\n".join((ASSETS / name).read_text(encoding="utf-8") for name in ("app.js", "app_moments.js"))
@@ -5887,7 +5897,7 @@ class TheSolarSystemIsUnderTheRealEarthOnly(unittest.TestCase):
     """
 
     def setUp(self):
-        self.source = (ASSETS / "app.js").read_text(encoding="utf-8")
+        self.source = "".join((ASSETS / name).read_text(encoding="utf-8") for name in ("app.js", "app_camera.js"))
         self.palette = (ASSETS / "app_palette.js").read_text(encoding="utf-8")
         self.launches = (ASSETS / "app_launches.js").read_text(encoding="utf-8")
 

@@ -150,3 +150,79 @@ fn two_markets_short_or_gene_off_claims_nothing() {
     off.claim_culture_road_triggers(&mut g, 0, &plan);
     assert_eq!(g.cities[&cities[0]].queue, before, "off");
 }
+
+#[test]
+fn claim_culture_road_triggers_skips_near_done_head_and_routes_to_second_city() {
+    let (mut g, mut ai, cities) = market_board();
+    ai.enable_near_done_work_finishes();
+    let cap = cities[0];
+    let second = cities[2];
+    let market = Item::Building {
+        building: name!("market"),
+    };
+    crate::game::install_test_district(&mut g, second, "commercial_hub");
+    g.cities.get_mut(&second).unwrap().queue.clear();
+    // Fix exact city productions (20 in cap, 12 in second) so cap is strictly
+    // faster than second for Market, while a Granary with 30 production left
+    // takes 1.5 turns (> 1 turn so frozen chairs defer it, <= 2 turns so
+    // `near_done_head_holds` protects it on planning seats).
+    std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).clear();
+    let cap_base = g.city_yields(cap).production;
+    let second_base = g.city_yields(second).production;
+    let adj = std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments);
+    adj.insert(
+        cap,
+        crate::rules::Yields {
+            production: 20.0 - cap_base,
+            ..Default::default()
+        },
+    );
+    adj.insert(
+        second,
+        crate::rules::Yields {
+            production: 12.0 - second_base,
+            ..Default::default()
+        },
+    );
+    let granary = Item::Building {
+        building: name!("granary"),
+    };
+    g.cities
+        .get_mut(&cap)
+        .unwrap()
+        .buildings
+        .retain(|b| *b != "granary");
+    let prod = g.city_yields(cap).production;
+    let granary_cost = g.item_cost_for_city(0, cap, &granary);
+    g.cities.get_mut(&cap).unwrap().queue = vec![granary.clone()];
+    g.cities.get_mut(&cap).unwrap().production = (granary_cost - prod * 1.5).max(1.0);
+    assert!(
+        AdvancedAi::culture_theater_may_defer(&g, 0, cap, &granary, false),
+        "fixture: frozen chair must consider 1.5-turn Granary deferrable"
+    );
+
+    let mut planning_board = g.clone();
+    let plan = ai.assess(&planning_board, 0);
+    assert!(ai.near_done_head_holds(&planning_board, 0, cap, &plan, &granary));
+    ai.claim_culture_road_triggers(&mut planning_board, 0, &plan);
+    assert_eq!(
+        planning_board.cities[&cap].queue.first(),
+        Some(&granary),
+        "planning seat spares near-done head in cap"
+    );
+    assert_eq!(
+        planning_board.cities[&second].queue.first(),
+        Some(&market),
+        "Guilds Market routes to second eligible city"
+    );
+
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    let plan = frozen.assess(&g, 0);
+    frozen.claim_culture_road_triggers(&mut g, 0, &plan);
+    assert_eq!(
+        g.cities[&cap].queue.first(),
+        Some(&market),
+        "frozen rival chair stays unchanged"
+    );
+}

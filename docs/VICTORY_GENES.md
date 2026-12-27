@@ -1370,8 +1370,9 @@ strong person that seat was still on Religion at the end in 84, and won 6.
 
 Beside one person the other computer seats now found no religion, and the seat
 dealt Religion plays its race to the end. In a game among computers nothing
-changes. Nor does it in teams, beside two or more people, where Religion is
-closed, where no seat is dealt it, or on a live Civilization VI board.
+changes. Nor does it in teams, where people are as many as computers or more,
+where Religion is closed, where no seat is dealt it, or on a live Civilization VI
+board.
 
 Measured as before: one seat alone had King's bonuses and counted as the person,
 every victory open, default seats without bonuses, the same maps with the rule
@@ -1390,6 +1391,17 @@ and without. Games the person won, of 24 on each row:
 
 With three players only the Diplomacy seat is left to stand aside, and the
 difference is within chance.
+
+Two people at the table, each stood in for in the same way (either one's wins, 24
+maps for each of the five plans):
+
+| Players | Without | With |
+|---|---:|---:|
+| 6 | 94 of 120 | **77 of 120** |
+| 4 | 98 of 120 | 104 of 120 |
+
+So it holds where computers outnumber people. With five or more players and other
+numbers of people that is an assumption.
 
 The Religion seat wins most of those games, around turn 130. A person set on
 conquest or Diplomacy often finishes by Science, which is why Science wins count
@@ -1650,8 +1662,9 @@ civilizations), wins of the seats assigned Science, all from turn 75:
 "Always" went for Diplomacy in the first row and for Culture in the others. Bold is
 the rule. With only Diplomacy closed the seat stays: Science and conquest won it
 half of those duels. With Religion closed a lead in science at turn 75 won little,
-and leaving whatever the standing won most. It was not taken, for the reason above:
-it leaves no strategy that plays Science there.
+and leaving whatever the standing won most. It was not taken then, for the reason above:
+it leaves no strategy that plays Science there. Since 2026-12-26 it is the rule: see "In a
+duel without Religion both always play for Culture" below.
 
 **Above Prince it leaves a duel for Culture when Religion is closed** (the same day).
 The same duels, Religion closed:
@@ -1668,7 +1681,31 @@ In half of the games at King, Emperor and Deity Diplomacy was closed as well, an
 made no difference (36 of 69 against 6 of 77). With every victory open at Immortal
 staying won 27 of 60, Culture 32 of 74 and Diplomacy 23 of 54, so there it stays.
 
+### In a duel without Religion both always play for Culture (2026-12-26)
+
+The rules above and below this section kept an assigned Science or Diplomacy seat on its
+own victory in a duel with Religion closed while it led there. That lead does not win the
+duel. Such a seat now names Culture on turn 75 of an Online game whatever the standing, at
+every difficulty. One assigned seat a duel against the other strategies, both ways on the
+same maps, on main with the bigger World Leader bid of #10525 (`ac1bc6720`); duels on
+Pangaea, Religion closed. Duels it won:
+
+| Seat | Difficulty | Duels | Leaves unless it leads | Always leaves | Maps only one way won | z |
+|---|---|---:|---:|---:|---:|---:|
+| Diplomacy (SwingVote) | Prince | 300 | 96 | **133** | 45 to 8 | +5.1 |
+| Diplomacy | Emperor | 200 | 40 | **55** | 18 to 3 | +3.3 |
+| Diplomacy | Immortal | 200 | 29 | **58** | 29 to 0 | +5.4 |
+| Science (MoonshotMaxxer) | Prince | 300 | 106 | **175** | 72 to 3 | +8.0 |
+| Science | Emperor | 200 | 54 | **81** | 31 to 4 | +4.6 |
+| Science | Immortal | 200 | 56 | **81** | 27 to 2 | +4.6 |
+| Science, Diplomacy closed too | Prince | 300 | 99 | **147** | 52 to 4 | +6.4 |
+
+What it costs is variety: 42 of the 96 were won by Diplomacy and 23 of the 106 by Science,
+and now every one is won by Culture. In all other games both play as before.
+
 ### A Diplomacy seat leaves a duel without Religion for Culture (2026-12-25)
+
+(Since 2026-12-26 it leaves whatever the points: see the section above.)
 
 SwingVote won more than half of its duels at Prince with every victory open, and 37
 of 139 with Religion closed. There the rival plays Culture and wins around turn 146

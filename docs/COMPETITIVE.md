@@ -24,7 +24,8 @@ CIVVIS treats "tournament rules" as two distinct layers:
   logs.
 - Ruleset overlays through `--mods`, with reference validation before play, and
   the league's rules mod as a ruleset a game can be started on: its numbers,
-  its policy cards and the abilities it re-values, not yet the ones it rebuilds
+  policy cards, governments, beliefs, World Congress and the abilities it
+  re-values, not yet the ones it rebuilds
   ([Better Balanced Game](#better-balanced-game)).
 - The Gathering Storm world systems a tournament lobby actually configures:
   Ages with both halves of every Dedication, climate change and sea-level

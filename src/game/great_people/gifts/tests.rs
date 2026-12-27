@@ -861,13 +861,27 @@ fn kenzo_tange_pays_adjacency_in_tourism() {
     assert!((gained - expected).abs() < 1e-6, "{gained} of {expected}");
 
     // His second charge in the same city: Aduatuca drew 14 more, and 14 again.
-    let city = game.cities.get_mut(&city).unwrap();
-    city.keepsakes.adjacency_tourism += 1;
+    let gifts = game.rules.great_people["kenzo_tange"].gifts.clone();
+    game.leave_keepsakes(city, gifts.as_deref().unwrap());
     game.board_written();
     let twice = 2.0 * beside(&game, "campus").science.trunc()
         + beside(&game, "commercial_hub").gold.trunc();
-    let gained = game.tourism_per_turn(0) - before;
-    assert!((gained - twice).abs() < 1e-6, "{gained} of {twice}");
+    let gained = |game: &Game| game.tourism_per_turn(0) - before;
+    assert!((gained(&game) - twice).abs() < 1e-6, "{twice}");
+
+    // `RunOnce`: the Holy Site Ancyra finished a turn after him paid 5 Faith and
+    // no Tourism. Here the Campus is the one that came later.
+    let known = game.cities[&city].tourist_districts.clone();
+    let late = |game: &mut Game, known: Vec<(Pos, i16)>| {
+        game.cities.get_mut(&city).unwrap().tourist_districts = known;
+        game.board_written();
+        gained(game)
+    };
+    let without = known.iter().copied().filter(|(at, _)| *at != campus);
+    let hub = beside(&game, "commercial_hub").gold.trunc();
+    assert_eq!(late(&mut game, without.collect()), hub);
+    // A save that does not say which has every district pay.
+    assert_eq!(late(&mut game, Vec::new()), twice);
 }
 
 #[test]

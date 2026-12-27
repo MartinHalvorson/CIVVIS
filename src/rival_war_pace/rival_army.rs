@@ -48,14 +48,14 @@
 //! comes back a turn. See [`Losses`] and [`wanted`].
 //!
 //! **And for longer in a duel (2026-12-27).** A duel's chair was still back at
-//! once, so a seat that beat an attack met the next one at full strength. In 98
-//! live duels from Emperor up a rival that lost six or more soldiers to our seat
-//! in ten turns stood 18% under the rivals that lost none at their end, 23% ten
-//! turns on and 20% twenty turns on (105 decades); at Prince and King 39%, 46%
-//! and 35% (64). [`DUEL_REFILL`] and [`LEAST_IN_A_DUEL`] are read off the kills
-//! and armies of those 128 duels. [`DUEL_ARMY`] and [`DUEL_SOLDIERS`] are means
-//! over rivals that had lost soldiers, so a chair that has lost none keeps more:
-//! both over [`DUEL_KEPT`].
+//! once, so a seat that beat an attack met the next one at full strength. In 50
+//! live duels against v5 from Emperor up a rival that lost six or more soldiers
+//! to our seat in ten turns stood 12% under the rivals that lost none at their
+//! end, 8% ten turns on and level with them twenty turns on (52 decades); at
+//! Prince and King, 14 duels, 35%, 40% and 29% (32). [`DUEL_REFILL`] and
+//! [`LEAST_IN_A_DUEL`] are read off the kills and armies of those 64 duels.
+//! [`DUEL_ARMY`] and [`DUEL_SOLDIERS`] are means over rivals that had lost
+//! soldiers, so a chair that has lost none keeps more: both over [`DUEL_KEPT`].
 use crate::game::{Action, Game, Item};
 use crate::name::Name;
 use crate::shared_sort::SharedSort;
@@ -134,52 +134,58 @@ const LIVE_SOLDIERS_PRINCE: [(u32, f64); 8] = [
 const DUEL_TURNS: [u32; 14] = [1, 20, 30, 40, 50, 60, 80, 100, 125, 150, 175, 200, 225, 249];
 
 /// The mean army of a live RHAI v5 rival in a two-player game, Prince to
-/// Deity: its strength without the treasury in 15, 15, 28, 25 and 45 duels of
-/// 2026-12-01..22 (Pangaea, Duel size, Online), over the games still played on
-/// that turn. The first point is extrapolated, and where the Prince mean falls
-/// again late (6 of 15 games left) it is held level. A duel's rival arms less
-/// than one of six at Prince and King, and far more late at Deity.
+/// Deity: its strength without the treasury in 7, 7, 13, 13 and 24 duels of
+/// 2026-12-16..22 (Pangaea, Duel size, Online), over the games still played on
+/// that turn. The first point is extrapolated, a mean that falls again is held
+/// level, and so is one of under three games. No Immortal game had met the
+/// rival by turn 20 and two by turn 30: those points lie midway between
+/// Emperor and Deity.
+///
+/// ⚠ `rival_mods` tells RHAI's versions apart: `rhai` is 3.2.8. Until
+/// 2026-12-27 the duel tables were means over 64 games of it as well, and v5 is
+/// far stronger: at Emperor on turn 100 an army of 1349 against 871, and 14.2
+/// cities against 10.7.
 const DUEL_ARMY: [[f64; 14]; 5] = [
     [
-        30., 62., 94., 147., 189., 241., 327., 405., 516., 490., 707., 713., 713., 713.,
+        30., 69., 107., 190., 263., 323., 467., 503., 625., 685., 878., 878., 878., 878.,
     ],
     [
-        50., 120., 135., 191., 214., 282., 479., 566., 763., 882., 1257., 1257., 1556., 1747.,
+        50., 137., 152., 238., 287., 370., 602., 755., 1011., 1011., 1370., 1370., 1391., 1543.,
     ],
     [
-        70., 146., 225., 264., 358., 509., 739., 1101., 1227., 1795., 2430., 2514., 3457., 4299.,
+        70., 199., 259., 337., 443., 626., 884., 1349., 1460., 2121., 2694., 2694., 3527., 3527.,
     ],
     [
-        85., 213., 296., 362., 455., 582., 968., 1259., 1724., 2401., 3622., 4468., 6235., 9462.,
+        85., 217., 298., 332., 484., 657., 1191., 1499., 2066., 3142., 3283., 3283., 4252., 6918.,
     ],
     [
-        100., 223., 349., 451., 603., 829., 1237., 1582., 2073., 3369., 4307., 7947., 10453.,
-        14447.,
+        100., 234., 337., 485., 687., 938., 1402., 1725., 2292., 3529., 5067., 7202., 7364., 10711.,
     ],
 ];
 
 /// The soldiers of [`DUEL_ARMY`], by the rival's own public count.
 const DUEL_SOLDIERS: [[f64; 14]; 5] = [
     [
-        2.0, 4.0, 6.3, 8.8, 10.2, 10.9, 11.9, 12.7, 13.2, 13.2, 13.2, 13.2, 13.2, 13.2,
+        2.0, 4.0, 6.7, 10.4, 13.4, 14.6, 16.3, 16.3, 16.3, 16.3, 16.3, 16.3, 16.3, 16.3,
     ],
     [
-        3.0, 7.2, 7.9, 9.7, 9.7, 11.4, 15.5, 15.7, 17.9, 17.9, 19.1, 19.1, 19.1, 21.1,
+        3.0, 8.0, 9.2, 12.4, 13.4, 14.8, 19.9, 21.0, 23.3, 23.3, 23.3, 23.3, 23.3, 23.3,
     ],
     [
-        4.0, 9.0, 12.2, 13.1, 14.4, 17.8, 21.6, 25.5, 25.5, 26.6, 32.0, 32.0, 36.9, 46.1,
+        4.0, 10.3, 14.2, 15.1, 16.5, 21.2, 25.9, 30.2, 30.2, 30.4, 37.0, 37.0, 39.3, 39.3,
     ],
     [
-        5.0, 11.7, 15.5, 17.1, 18.4, 20.2, 24.9, 27.3, 28.1, 32.1, 39.8, 48.4, 66.1, 100.3,
+        5.0, 11.3, 14.0, 15.3, 18.0, 21.8, 29.7, 31.5, 31.7, 38.1, 38.1, 38.1, 45.6, 73.0,
     ],
     [
-        6.0, 12.5, 17.2, 19.7, 23.1, 27.4, 30.7, 32.0, 32.0, 42.5, 46.8, 86.9, 110.5, 148.8,
+        6.0, 12.3, 16.9, 19.7, 25.4, 30.0, 34.1, 34.6, 34.6, 41.8, 50.0, 79.0, 79.0, 91.0,
     ],
 ];
 
 /// The share of a duel chair's missing soldiers that comes back in a turn. From
-/// 128 live duels, each rival's army beside the soldiers our seat had killed: of
-/// 3%, 5% and 8% it fits best at Prince and King and from Emperor up alike.
+/// 64 live duels against v5, each rival's army beside the soldiers our seat had
+/// killed: of 3%, 5% and 8% it fits best at Prince and King, and as well as 8%
+/// from Emperor up.
 pub const DUEL_REFILL: f64 = 0.05;
 
 /// The least of its army a duel chair's losses leave it wanting, fitted with
@@ -192,13 +198,13 @@ const DUEL_ARMY_SLACK: f64 = 1.05;
 
 /// The mean share of its soldiers a live duel rival had kept from our seat by
 /// [`DUEL_TURNS`], on [`DUEL_REFILL`] and [`LEAST_IN_A_DUEL`]: Prince and King
-/// (30 duels), then Emperor to Deity (98).
+/// (14 duels), then Emperor to Deity (50).
 const DUEL_KEPT: [[f64; 14]; 2] = [
     [
-        1.0, 1.0, 1.0, 1.0, 1.0, 0.97, 0.95, 0.90, 0.80, 0.72, 0.71, 0.61, 0.66, 0.72,
+        1.00, 1.00, 1.00, 0.99, 1.00, 0.94, 0.91, 0.89, 0.80, 0.69, 0.69, 0.58, 0.64, 0.69,
     ],
     [
-        1.0, 1.0, 1.0, 0.99, 0.99, 0.97, 0.94, 0.90, 0.86, 0.87, 0.89, 0.92, 0.94, 0.96,
+        1.00, 1.00, 1.00, 1.00, 0.99, 0.98, 0.96, 0.92, 0.87, 0.88, 0.91, 0.92, 0.98, 1.00,
     ],
 ];
 
@@ -771,12 +777,12 @@ mod tests {
 
     #[test]
     fn a_duel_reads_its_own_curve() {
-        for (order, army, soldiers) in [(3, 405.0, 12.7), (4, 566.0, 15.7), (7, 1582.0, 32.0)] {
+        for (order, army, soldiers) in [(3, 503.0, 16.3), (4, 755.0, 21.0), (7, 1725.0, 34.6)] {
             assert_eq!(in_a_duel(&DUEL_ARMY, order, 100), army);
             assert_eq!(in_a_duel(&DUEL_SOLDIERS, order, 100), soldiers);
         }
-        assert_eq!(in_a_duel(&DUEL_ARMY, 4, 35), (135.0 + 191.0) / 2.0);
-        assert_eq!(in_a_duel(&DUEL_ARMY, 7, 400), 14447.0);
+        assert_eq!(in_a_duel(&DUEL_ARMY, 4, 35), (152.0 + 238.0) / 2.0);
+        assert_eq!(in_a_duel(&DUEL_ARMY, 7, 400), 10711.0);
         assert!(is_a_duel(&chair_with_a_city(1)));
         let six = Game::new_full(6, 40, 30, 44_800_000, 250, 0, false);
         assert!(!is_a_duel(&six));

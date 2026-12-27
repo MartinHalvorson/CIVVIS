@@ -4201,3 +4201,16 @@ The engine before this change measures **16,856 decisions /
 `0x37bb_c9b0_030d_a9c8`**. The legacy planning configuration and the five
 anchor profiles are unchanged. This re-pin records a rules boundary and does not establish
 stronger play.
+
+## v163 (2026-12-27) — a deal pays from the turn after it is signed
+
+Gold by the turn starts with the next turn of the payer, and a deal is bounded by what the
+payer earns after costs and not by the treasury. A stockpile below its cap takes the whole of
+a delivery, and a damaged or occupied city stays off the table. The rules are in
+`FIDELITY.md`, "What a deal may hold".
+
+The engine before this change measures **16,128 decisions /
+`0x37bb_c9b0_030d_a9c8`**. The corrected engine measures **16,171 decisions /
+`0x85f0_ae91_eab0_a51b`**. The legacy planning
+configuration and the five anchor profiles are unchanged. This re-pin records a rules
+boundary and does not establish stronger play.

@@ -35,7 +35,7 @@ def recordings(opening: Path) -> tuple[Path, ...]:
     """Include new recordings automatically. A partial checkout must fail closed."""
     found = set(opening.parent.glob("live_mirror*events.jsonl"))
     required = {opening.with_name(f"live_mirror_{case}_events.jsonl")
-                for case in ("midgame", "war", "assault", "rise_and_fall", "standard_rules")}
+                for case in ("midgame", "war", "assault", "rise_and_fall", "standard_rules", "rival")}
     if missing := (required | {opening}) - found:
         raise FileNotFoundError("missing Workshop recording: " + ", ".join(sorted(p.name for p in missing)))
     return (opening, *sorted(found - {opening}))
@@ -137,6 +137,9 @@ class _LuaCases(worker.Instance):
 
     def record(self, events: Path, agents: list[str], stream) -> dict:
         self.stream = stream
+        # Solo constructs the engine for the board's seat. The genome
+        # request preceding each replay has a placeholder seat of zero.
+        self.seat = next(worker.frames(events, 1))[0]["seat"]
         self.genomes = []
         self.turns = []
         self.frames = Counter()
@@ -149,7 +152,7 @@ class _LuaCases(worker.Instance):
 
     def reset(self):
         super().reset()
-        self.stream.write(b"reset 0 0\n")
+        self.stream.write(f"reset {self.seat} 0\n".encode())
 
     def ask(self, header: dict, events: bytes = b"") -> bytes:
         expected = super().ask(header, events)
@@ -169,8 +172,25 @@ class _LuaCases(worker.Instance):
         return expected
 
 
+def _compile_pages(directory: Path, pages: dict[str, str]) -> Path:
+    """Private to this build and this Lua interpreter. Only source enters the archive."""
+    compiled = directory / "replay"
+    compiled.mkdir(mode=0o700)
+    script = """
+for name in io.lines() do
+    local chunk = assert(loadfile(name))
+    local file = assert(io.open("replay/"..name, "wb"))
+    assert(file:write(string.dump(chunk)))
+    assert(file:close())
+end
+"""
+    subprocess.run(["lua5.1", "-e", script], cwd=directory, check=True,
+                   input="".join(name + "\n" for name in pages).encode(), timeout=120)
+    return compiled
+
+
 def replay(directory: Path, wasm: Path, recordings: tuple[Path, ...], agents: list[str],
-           samples: dict | None = None) -> dict:
+           samples: dict | None = None, compiled: Path | None = None) -> dict:
     """Load Wasm once per worker. Each match starts with a reset in verify_worker."""
     stats = {}
     with ExitStack() as files:
@@ -183,12 +203,16 @@ def replay(directory: Path, wasm: Path, recordings: tuple[Path, ...], agents: li
         # Release Node before loading Lua. A process per recording bounds the
         # number of large seat arrays its allocator has to make room for.
         driver = "local measure=true\n" + DRIVER if samples is not None else DRIVER
-        for name, stream, turns in pending:
+        for i, (name, stream, turns) in enumerate(pending):
+            # Exercise the shipped text on every worker's first game. Later
+            # games still load fresh globals and independent seat memories.
+            folder = compiled if compiled is not None and i else directory
             stream.seek(0)
-            result = subprocess.run(["lua5.1", "-e", driver], cwd=directory, stdin=stream,
+            result = subprocess.run(["lua5.1", "-e", driver], cwd=folder, stdin=stream,
                                     stdout=subprocess.PIPE, check=True, timeout=3600)
             if samples is not None:
                 samples[name] = cpu_sample(result.stdout, agents, turns)
+                samples[name]["loader"] = "source" if folder == directory else "bytecode"
     return stats
 
 
@@ -259,7 +283,9 @@ def compile_and_test(jobs: int, directory: Path, samples: dict | None = None) ->
         receipt["live_replay"] = {}
         print(f"Comparing native, Wasm and packaged Lua on {len(EVENTS)} recordings", file=sys.stderr, flush=True)
         rows = [{} if samples is not None else None for _ in range(slots)]
-        checks = [pool.submit(replay, directory, wasm, EVENTS, profiles[i::slots], rows[i]) for i in range(slots)]
+        compiled = _compile_pages(directory, pages)
+        checks = [pool.submit(replay, directory, wasm, EVENTS, profiles[i::slots], rows[i], compiled)
+                  for i in range(slots)]
         batches = [check.result() for check in checks]
         for events in EVENTS:
             stats = {k: v for batch in batches for k, v in batch[events.name].items()}
@@ -296,8 +322,12 @@ def validate_replay(report: dict, agents: list[str], *, require_live: bool = Tru
     genomes = {}
     if require_live:
         groups.append(("live_replay", sorted(set(solo.planner_lanes().values()))))
+    rival_replan = False
     for event in EVENTS:
         stamps = [h for h, _ in worker.frames(event, 0)]
+        # Single Player normally reserves seat zero for the human.
+        rival_replan |= any(a["seat"] == b["seat"] > 0 and a["turn"] == b["turn"] and a["frame"] == 0 < b["frame"]
+                            for a, b in zip(stamps, stamps[1:]))
         frames, replans = len(stamps), sum(h["frame"] > 0 for h in stamps)
         for key, names in groups:
             stats = report.get(key, {}).get(event.name, {})
@@ -315,6 +345,9 @@ def validate_replay(report: dict, agents: list[str], *, require_live: bool = Tru
                 if not isinstance(actions, list) or not all(isinstance(a, str) for a in actions):
                     raise ValueError(f"invalid battle actions for {name} on {event.name}")
                 worker.require_battle(event.name, name, set(actions))
+
+    if not rival_replan:
+        raise ValueError("missing planner replan on a nonzero seat")
 
     # A common fallback in every worker can pass cross-build comparison.
     # Two plans may agree on any one board. Require a witness somewhere in

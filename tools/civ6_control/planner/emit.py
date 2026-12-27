@@ -16,6 +16,7 @@ from .reuse import Graph, share
 
 ASSIGN = re.compile(r"((?:[vwst]\d+)(?:,[vwst]\d+)*)=(?!=)")
 REGISTER = re.compile(r"\b[qstuvw]\d+\b")
+DIRECT_RETURN = re.compile(r"(?m)^s0=([qstuvw]?\d+)\nreturn s0$")
 
 
 def compact(blocks: list[Block]) -> list[Block]:
@@ -465,6 +466,12 @@ class Output:
             head += "".join(f"r[{where[n]}]=0\n" for n in self.zeros)
             yield from self.chunked(head, parts, where, chunk_locals)
             return
+        # Each exit can return its register or integer directly. A call may
+        # yield extra results, and split functions have a separate protocol.
+        if "s0" in names and "return s0\n" in code:
+            code = DIRECT_RETURN.sub(r"return \1", code)
+            if "s0" not in code:
+                names.remove("s0")
         if len(self.given) + len(names) > 150:
             # The registers used most stay registers.
             used = Counter(REGISTER.findall(code))

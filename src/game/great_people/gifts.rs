@@ -144,6 +144,13 @@ impl Game {
 
     pub(super) fn leave_keepsakes(&mut self, city: u32, gifts: &GreatPersonGifts) {
         let city = self.cities.get_mut(&city).unwrap();
+        let more = gifts.keeps.adjacency_tourism;
+        if more != 0 {
+            city.tourist_districts = std::iter::once(city.pos)
+                .chain(city.districts.iter().map(|(_, &plot)| plot))
+                .map(|plot| (plot, city.tourism_charges_at(plot) + more))
+                .collect();
+        }
         city.keepsakes.add(&gifts.keeps);
     }
 
@@ -375,6 +382,36 @@ impl Game {
                 let city = self.cities.get_mut(&city).unwrap();
                 city.keepsakes = keeps;
                 city.great_person_foreign_route_gold = gold;
+            }
+        }
+    }
+
+    /// Tell a live board which districts were finished each time Kenzo Tange
+    /// acted, and where he did. A log that names none says nothing of them, and
+    /// that charge counts for every district.
+    pub(crate) fn set_tourist_districts(&mut self, pid: usize, told: &[(Pos, BTreeSet<Pos>)]) {
+        for id in self.player_city_ids(pid) {
+            let city = &self.cities[&id];
+            let here = |at: Pos| {
+                (self.map.get(at))
+                    .and_then(|tile| tile.owner_city)
+                    .or_else(|| self.city_at(at))
+                    == Some(id)
+            };
+            let charges: Vec<_> = told.iter().filter(|(at, _)| here(*at)).collect();
+            let reached = |plot: Pos| {
+                let counts = charges
+                    .iter()
+                    .filter(|(_, stood)| stood.is_empty() || stood.contains(&plot));
+                (plot, i16::try_from(counts.count()).unwrap_or(i16::MAX))
+            };
+            let known: Vec<(Pos, i16)> = std::iter::once(city.pos)
+                .chain(city.districts.iter().map(|(_, &plot)| plot))
+                .filter(|_| !charges.is_empty())
+                .map(reached)
+                .collect();
+            if city.tourist_districts != known {
+                self.cities.get_mut(&id).unwrap().tourist_districts = known;
             }
         }
     }
