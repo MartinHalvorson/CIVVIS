@@ -53,6 +53,7 @@ mod builders;
 /// `byzantium-plays-its-lane`: see `advanced/byzantium_plays_its_lane.rs`.
 mod byzantium_plays_its_lane;
 mod capital_crossbow_watch;
+mod consulate_and_chancery_fuel_favor_and_envoys;
 mod counterfaith_condemnation;
 mod counterfaith_source;
 /// `defender-gold-outlasts-the-full-garrison`: see
@@ -4826,6 +4827,9 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// Opt-in `consulate-and-chancery-fuel-favor-and-envoys`. Off by default;
+    /// see `advanced/consulate_and_chancery_fuel_favor_and_envoys.rs`.
+    consulate_and_chancery_fuel_favor_and_envoys: bool,
     /// The option and target that won each kind of World Congress resolution
     /// last (`racer-spends-its-idle-favor`).
     congress_results: BTreeMap<String, String>,
@@ -11843,6 +11847,7 @@ impl AdvancedAi {
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
             // ---- append: c-d ----------------------------------------
+            consulate_and_chancery_fuel_favor_and_envoys: false,
             congress_results: BTreeMap::new(),
             culture_leader_war: None,
             diplomat_founds_for_the_mahabodhi: false,

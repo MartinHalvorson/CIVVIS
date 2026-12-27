@@ -206,6 +206,9 @@ impl AdvancedAi {
         /// `ai/pressed_site_sends_the_governor.rs`.
         base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
         // ---- append: c-d --------------------------------------------
+        /// Opt-in `consulate-and-chancery-fuel-favor-and-envoys`.
+        /// See `advanced/consulate_and_chancery_fuel_favor_and_envoys.rs`.
+        consulate_and_chancery_fuel_favor_and_envoys => enable_consulate_and_chancery_fuel_favor_and_envoys, disable_consulate_and_chancery_fuel_favor_and_envoys;
         /// At Deity, where Diplomacy settles the lobby, a seat plays the
         /// Religion opening until the Mahabodhi Temple is settled, then
         /// Diplomacy. See

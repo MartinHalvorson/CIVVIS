@@ -3697,6 +3697,11 @@ pub const GENES: &[Gene] = &[
     // `advanced/besieged_capital_holds_the_chest.rs`.
     Gene { tag: "besieged-capital-holds-the-chest", field: "besieged_capital_holds_the_chest", kind: Kind::OptIn, enable: AdvancedAi::enable_besieged_capital_holds_the_chest, disable: AdvancedAi::disable_besieged_capital_holds_the_chest },
     // ---- append: c-d ------------------------------------------------
+    // Opt-in `consulate-and-chancery-fuel-favor-and-envoys`: claim Consulate
+    // and Chancery in our Diplomatic Quarter city for Envoy Influence Points
+    // and counter-espionage. See
+    // `advanced/consulate_and_chancery_fuel_favor_and_envoys.rs`.
+    Gene { tag: "consulate-and-chancery-fuel-favor-and-envoys", field: "consulate_and_chancery_fuel_favor_and_envoys", kind: Kind::OptIn, enable: AdvancedAi::enable_consulate_and_chancery_fuel_favor_and_envoys, disable: AdvancedAi::disable_consulate_and_chancery_fuel_favor_and_envoys },
     // Live Deity games of 2026-12-08..26 with the Diplomatic victory on: a
     // Diplomatic-point wonder built, 17 of 18 won; none, 17 of 68. The
     // Diplomatic lane founded no religion in 16. 192 paired simulated games:
