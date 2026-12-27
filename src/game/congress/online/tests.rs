@@ -1,7 +1,7 @@
 use super::*;
 
 fn entry() -> Game {
-    let mut g = Game::new_full(3, 26, 16, 4_151, 300, 0, false);
+    let mut g = Game::new_full(3, 26, 16, 4_152, 300, 0, false);
     for pid in 0..3 {
         let pos = g
             .player_unit_ids(pid)

@@ -3,17 +3,23 @@
 //! `__AddResourcesLegendary` in `AssignStartingPlots.lua`.
 //!
 //! Both put each strategic resource of the opening eras near every start.
-//! Balanced then takes one resource away from each, and Legendary hands out
-//! luxuries and bonus resources.
+//! Balanced first takes one resource away from each, and Legendary hands out
+//! bonus resources.
 //!
-//! **Balanced adds no luxury and no bonus resource**, though the script has
-//! loops for both. They run while the start's own `GetPlotFertility` is at
-//! least 250 or 75 (`START_FERTILITY_WEIGHT_LUXURY`, `_BONUS`), and a plot is
-//! worth twice its yields and at most 15 more ([`super::regions`]).
+//! Three things are not what the script says:
+//!
+//! - **A strategic resource is laid even where one already is.**
+//!   `__FindSpecificStrategic` compares a resource's `Hash` with its index, so
+//!   it never finds any.
+//! - **Neither setting adds a luxury.** `__AddLuxury` makes the same slip as it
+//!   lists the luxuries nearby, and draws from an empty list. So Legendary
+//!   carries its luxuries over into two bonus resources each, for every start.
+//! - **Balanced adds no bonus resource.** That loop runs while the start's own
+//!   `GetPlotFertility` is at least 75 (`START_FERTILITY_WEIGHT_BONUS`), and a
+//!   plot is worth twice its yields and at most 15 more ([`super::regions`]).
 
 use super::*;
 use crate::mapgen::resources::{can_have, shuffled};
-use crate::shared_sort::SharedSort;
 
 /// `Resources.RevealedEra`, in the order of the shipped table. Iron counts as
 /// Classical, though the technology that shows it is Ancient.
@@ -69,18 +75,12 @@ pub(super) fn add_resources(
             }
         }
         StartPosition::Legendary => {
-            // The script counts both down over all the starts together, so
-            // the first in line gets nearly everything.
+            // The script counts both over all the starts together. No luxury
+            // is ever laid, so they fall only where continents meet.
             let (mut luxuries, mut bonuses) = (LEGENDARY_LUXURIES, LEGENDARY_BONUSES);
             for start in starts {
                 giver.add_strategics(*start, options.start_era);
-                if giver.on_a_divide(*start) {
-                    luxuries -= 1;
-                } else {
-                    while luxuries > 0 && giver.add_luxury(*start) {
-                        luxuries -= 1;
-                    }
-                }
+                luxuries -= i32::from(giver.on_a_divide(*start));
                 bonuses += 2 * luxuries;
                 while bonuses > 0 && giver.add_bonus(*start) {
                     bonuses -= 1;
@@ -98,26 +98,8 @@ struct Giver<'a> {
 }
 
 impl Giver<'_> {
-    /// The plots within `radius`, in the script's order: `dx` from the west,
-    /// and for each of them `dy` from the south. A globe has no such order.
     fn walk(&self, centre: Pos, radius: i32) -> Vec<Pos> {
-        let mut plots = self.wm.disk(centre, radius);
-        if self.wm.sphere().is_none() {
-            let wrap = if self.wm.wraps_east_west() {
-                self.wm.width
-            } else {
-                0
-            };
-            plots.sort_by_key_shared(|plot| {
-                let east = plot.0 - centre.0;
-                let nearest = [east, east - wrap, east + wrap]
-                    .into_iter()
-                    .min_by_key(|east| east.abs())
-                    .unwrap();
-                (nearest, plot.1 - centre.1)
-            });
-        }
-        plots
+        sites::script_square(self.wm, centre, radius)
     }
 
     fn resource_at(&self, plot: Pos) -> Option<Name> {
@@ -149,7 +131,7 @@ impl Giver<'_> {
     }
 
     /// `__BalancedStrategic`: each strategic resource of the opening era and
-    /// the eras beside it within three plots, laid within two if it can be.
+    /// the eras beside it, laid within two plots if it can be, or else three.
     fn add_strategics(&mut self, start: Pos, era: usize) {
         // `Eras.ChronologyIndex` counts from one.
         let opening = era as i32 + 1;
@@ -158,13 +140,6 @@ impl Giver<'_> {
                 continue;
             }
             let kind = Name::new(kind);
-            let near = self.walk(start, 3);
-            if near
-                .iter()
-                .any(|plot| self.resource_at(*plot) == Some(kind))
-            {
-                continue;
-            }
             let _ = self.lay(start, 2, kind) || self.lay(start, 3, kind);
         }
     }
@@ -180,29 +155,6 @@ impl Giver<'_> {
             .map(|tile| tile.continent);
         let first = continents.next();
         continents.any(|continent| Some(continent) != first)
-    }
-
-    /// `__AddLuxury`: one more, within two plots, of a luxury within four.
-    fn add_luxury(&mut self, start: Pos) -> bool {
-        let known: Vec<Name> = self
-            .walk(start, 4)
-            .into_iter()
-            .filter_map(|plot| self.resource_at(plot))
-            .filter(|resource| self.rules.resources[resource].class == "luxury")
-            .collect();
-        for plot in self.walk(start, 2) {
-            if self.occupied.contains(&plot) {
-                continue;
-            }
-            let fits = shuffled(self.rng, &known)
-                .into_iter()
-                .find(|luxury| can_have(self.wm, self.rules, plot, *luxury));
-            if fits.is_some() {
-                self.wm.tiles.get_mut(&plot).unwrap().resource = fits;
-                return true;
-            }
-        }
-        false
     }
 
     /// `__AddBonus`: a bonus resource drawn at random, within two plots.
