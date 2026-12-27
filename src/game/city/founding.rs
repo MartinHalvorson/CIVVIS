@@ -55,7 +55,7 @@ impl City {
             religion_next_seen: None,
             palace: None,
             occupied_from: None,
-            occupation_grievance: None,
+            occupation_charges: BTreeMap::new(),
             won_in_war: false,
             roster_place: 0,
             held_before: None,

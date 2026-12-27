@@ -462,6 +462,10 @@ impl AdvancedAi {
         /// Opt-in gene `empires-build-civic-tempo-theaters`; see
         /// `advanced/empires_build_civic_tempo_theaters.rs`.
         empires_build_civic_tempo_theaters => enable_empires_build_civic_tempo_theaters, disable_empires_build_civic_tempo_theaters;
+        /// Opt-in gene `every-plaza-seats-the-ministry`: the Foreign Ministry
+        /// is the second Plaza building on every lane while the Diplomatic
+        /// victory is open. See `advanced/plaza_serves_the_scientist_2.rs`.
+        every_plaza_seats_the_ministry => enable_every_plaza_seats_the_ministry, disable_every_plaza_seats_the_ministry;
         /// Opt-in gene `friend-gift-grants-borders`: the gift that warms a
         /// cold rival grants our Open Borders too; see
         /// `bin/civvis_orders/friend_price.rs`.

@@ -69,6 +69,40 @@ fn rebuild_and_sync_replace_native_upgrade_material_prices() {
 }
 
 #[test]
+fn recovery_reads_known_iron_separately_from_income_or_an_upgrade_quote() {
+    let (snapshot, mut state) = observation();
+    state.seat.ruleset = Some("RULESET_EXPANSION_2".into());
+    state.units[0].kind = "UNIT_MAN_AT_ARMS".into();
+    state.units[0].hp = 45.0;
+    state.units[0].upgrade_to = Some("UNIT_MUSKETMAN".into());
+    state.units[0].upgrade_resource = Some("RESOURCE_NITER".into());
+    state.strategic_resources = Some(BTreeMap::from([
+        ("RESOURCE_IRON".into(), 0.0),
+        ("RESOURCE_NITER".into(), 10.0),
+    ]));
+    state.strategic_resource_income = Some(BTreeMap::from([("RESOURCE_IRON".into(), 2.0)]));
+    let mut live = LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
+    let rate = |live: &LiveMirror| live.game.unit_heal_rate(live.uid_of[&83]);
+    assert_eq!(live.game.strategic_resource_rate(0, "iron"), 2.0);
+    assert_eq!(rate(&live), 0);
+    state.turn += 1;
+    state.strategic_resource_income = Some(BTreeMap::from([("RESOURCE_IRON".into(), 0.0)]));
+    state.strategic_resources = Some(BTreeMap::from([("RESOURCE_IRON".into(), 1.0)]));
+    live.sync(&snapshot, &state, 0);
+    assert_eq!(live.game.strategic_resource_rate(0, "iron"), 0.0);
+    let restored = rate(&live);
+    assert!(restored > 0);
+    state.turn += 1;
+    state.strategic_resources = Some(BTreeMap::from([("RESOURCE_IRON".into(), 0.0)]));
+    live.sync(&snapshot, &state, 0);
+    assert_eq!(rate(&live), 0);
+    state.turn += 1;
+    state.strategic_resources = None;
+    live.sync(&snapshot, &state, 0);
+    assert_eq!(rate(&live), restored, "an omitted reading is not zero");
+}
+
+#[test]
 fn invalid_or_unresolved_upgrade_materials_remain_unknown() {
     let (snapshot, mut state) = observation();
     for invalid in [None, Some(-1.0), Some(f64::NAN), Some(f64::INFINITY)] {
