@@ -95,6 +95,7 @@ mod domination_modernization;
 mod domination_siege_milestones;
 mod duel_settlement_age;
 mod empire_turn;
+mod empires_build_civic_tempo_theaters;
 /// `exalted-goddess-buys-the-coastal-guard`: see
 /// `advanced/exalted_goddess_buys_the_coastal_guard.rs`.
 mod exalted_goddess_buys_the_coastal_guard;
@@ -5870,6 +5871,11 @@ pub struct AdvancedAi {
     /// `spare-charges-hold-the-majority`: this turn's errands of the corps.
     corps_errands: RefCell<spare_charges_hold_the_majority::CorpsErrands>,
     // ---- append: e-f ------------------------------------------------
+    /// Opt-in gene `empires-build-civic-tempo-theaters`: price 1-3
+    /// high-adjacency Theater Squares and Amphitheaters in mature non-Culture
+    /// empires whose civic tree lags. See
+    /// `advanced/empires_build_civic_tempo_theaters.rs`.
+    empires_build_civic_tempo_theaters: bool,
     /// Opt-in gene `every-plaza-seats-the-ministry`: every lane's Plaza takes
     /// the Foreign Ministry (3 Diplomatic Favor a turn) as its second tier.
     /// See `advanced/plaza_serves_the_scientist_2.rs`.
@@ -11858,6 +11864,7 @@ impl AdvancedAi {
             disrupt_from_the_first_landing: false,
             defender_gold_outlasts_the_full_garrison: false,
             // ---- append: e-f ----------------------------------------
+            empires_build_civic_tempo_theaters: false,
             exalted_goddess_buys_the_coastal_guard: false,
             exalted_goddess_guard_bought: BTreeMap::new(),
             faith_bank_raises_the_chapel: false,
@@ -21693,6 +21700,7 @@ impl AdvancedAi {
                     + nobel_peace_favor
                     + wartime_infrastructure_debt
                     + self.culture_floor_building_bonus(g, pid, spec)
+                    + self.civic_tempo_theater_building_bonus(g, pid, *building, plan.strategy)
                     + self.dig_museum_bonus(g, pid, *building)
                     + self.base.wrong_museum_tiebreak(
                         g,
