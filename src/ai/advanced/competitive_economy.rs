@@ -87,7 +87,8 @@ impl AdvancedAi {
                 if !self.builder_charge_window {
                     return Self::culture_builder_due(g, cid, item);
                 }
-                let rate = g.city_yields(cid).production * g.item_prod_mult(pid, cid, Some(item));
+                let rate =
+                    g.city_production_for_item(cid, item) * g.item_prod_mult(pid, cid, Some(item));
                 rate > 0.0
                     && g.item_remaining_cost_for_city(pid, cid, item) / rate
                         <= g.game_speed.scale(3.0)
