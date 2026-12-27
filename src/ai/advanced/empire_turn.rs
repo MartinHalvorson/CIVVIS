@@ -662,6 +662,13 @@ impl AdvancedAi {
         // the corps' purchase city before the corps spends the bank. Exact
         // no-op with the gene off.
         self.religion_seat_buys_the_worship_house(g, pid, plan);
+        // Planning Culture seats with Conservation (park ready) or Cold War buy
+        // Naturalists and Rock Bands before routine religious and Faith-building
+        // passes can drain the Faith treasury, unless a rival stands at
+        // Religious match point.
+        if self.planning_culture_prioritizes_tourism_faith(g, pid, plan) {
+            self.culture_spending(g, pid);
+        }
         if self.victory_planning && g.victory_conditions.religious {
             let committed =
                 plan.strategy == GrandStrategy::Religion || self.religion_lane_spreads(g, pid);
@@ -675,7 +682,9 @@ impl AdvancedAi {
                 g.game_speed.scale(1_200.0)
             };
             // See `advanced/culture_band_bank.rs`.
-            let reserve = reserve.max(self.culture_band_bank(g, pid));
+            let reserve = reserve
+                .max(self.culture_band_bank(g, pid))
+                .max(self.planning_culture_faith_reserve(g, pid, Some(plan.strategy)));
             self.religious_spending_with_reserve(g, pid, offensive, reserve);
         }
         // See `lane_culture_spending`: the Culture reserve that keeps a
@@ -1074,7 +1083,9 @@ impl AdvancedAi {
             // the threat is the faith nearest a victory we are a veto on.
             let shipped = self.home_conversion_threat(g, pid);
             if let Some(threat) = self.religious_veto_threat(g, pid, shipped) {
-                self.religious_defense(g, pid, &threat);
+                if !self.planning_culture_holds_counterweight(g, pid, plan, &threat) {
+                    self.religious_defense(g, pid, &threat);
+                }
             }
         }
         // See `lane_space_race`: the last disjunct opens the pass for an

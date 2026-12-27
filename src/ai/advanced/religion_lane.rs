@@ -732,12 +732,12 @@ impl AdvancedAi {
             // The ordinary buffer is useful while safely building toward a
             // victory, but it must not block the last affordable defender at
             // match point or when one of our cities is already losing its
-            // religious majority.
-            let reserve = if match_point_defense
-                || home_under_pressure
-                || Self::religious_veto_spends(veto.as_ref())
-            {
+            // religious majority — except that a planning Culture seat short of
+            // Religious match point keeps its Naturalist/Rock Band reserve.
+            let reserve = if match_point_defense || Self::religious_veto_spends(veto.as_ref()) {
                 0.0
+            } else if home_under_pressure {
+                self.planning_culture_faith_reserve(g, pid, None)
             } else {
                 ordinary_reserve
             };

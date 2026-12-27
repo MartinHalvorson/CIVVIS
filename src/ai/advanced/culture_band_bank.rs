@@ -178,6 +178,10 @@ impl AdvancedAi {
     }
 }
 
+mod faith_priority;
+
+#[cfg(test)]
+mod faith_priority_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
