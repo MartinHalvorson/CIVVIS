@@ -6579,6 +6579,12 @@ pub struct AdvancedAi {
     /// showed a column beside one of our cities, by (city, rival).
     frontier_massings: BTreeMap<(u32, usize), u32>,
     // ---- append: g-k ------------------------------------------------
+    /// `governors-seek-chops-adjacencies-and-builders`: matches Magnus, Liang,
+    /// Reyna, and Moksha placement to chop density, Builder training,
+    /// Harbor/Commercial Hub adjacency, Forestry/Renewables, and Patron
+    /// Saint/Divine Architect targets. See
+    /// `advanced/governors_seek_chops_adjacencies_and_builders.rs`. Off by default.
+    governors_seek_chops_adjacencies_and_builders: bool,
     /// `governments-price-board-and-ally-payoffs`: selects unlocked Governments
     /// from real Gathering Storm board payoffs rather than static lane lists.
     /// See `advanced/governments_price_board_and_ally_payoffs.rs`. Off by default.
@@ -9660,6 +9666,9 @@ mod futile_siege;
 /// `governments-price-board-and-ally-payoffs`: see
 /// `advanced/governments_price_board_and_ally_payoffs.rs`.
 mod governments_price_board_and_ally_payoffs;
+/// `governors-seek-chops-adjacencies-and-builders`: see
+/// `advanced/governors_seek_chops_adjacencies_and_builders.rs`.
+mod governors_seek_chops_adjacencies_and_builders;
 /// Great People never pile up: the `great-person-housing` gene's ladder of
 /// remedies for a class earned and blocked. See
 /// `advanced/great_person_housing.rs`.
@@ -11878,6 +11887,7 @@ impl AdvancedAi {
             frontier_walls_read_the_massing: false,
             frontier_massings: BTreeMap::new(),
             // ---- append: g-k ----------------------------------------
+            governors_seek_chops_adjacencies_and_builders: false,
             governments_price_board_and_ally_payoffs: false,
             guards_its_faith: false,
             // ---- append: l-o ----------------------------------------

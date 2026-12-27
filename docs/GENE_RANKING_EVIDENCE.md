@@ -151,6 +151,9 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
 | `every-plaza-seats-the-ministry` | off (unmeasured) | Opt-in gene `every-plaza-seats-the-ministry`: the Foreign Ministry is the second Plaza building on every lane while the Diplomatic victory is open. | 1 \| 1 |
+| `governments-price-board-and-ally-payoffs` | off (unmeasured) | Opt-in gene `governments-price-board-and-ally-payoffs`; see `advanced/governments_price_board_and_ally_payoffs.rs`. | 1 \| 1 |
+| `governors-seek-chops-adjacencies-and-builders` | off (unmeasured) | Opt-in gene `governors-seek-chops-adjacencies-and-builders`; see `advanced/governors_seek_chops_adjacencies_and_builders.rs`. | 1 \| 1 |
+| `patronage-prices-named-great-people` | off (unmeasured) | Opt-in gene `patronage-prices-named-great-people`; see `advanced/patronage_prices_named_great_people.rs`. | 1 \| 1 |
 | `racer-names-the-likely-winner` | off (unmeasured) | Opt-in gene `racer-names-the-likely-winner`: a racing seat that cannot win World Leader casts its free vote for the likely winner; see `CivvisRacerLikelyWinner` in `CivvisControlAgent.lua` and `advanced/diplomacy/live_world_leader.rs`. | 1 \| 1 |
 | `racer-wastes-no-late-ballot` | off (unmeasured) | Opt-in gene `racer-wastes-no-late-ballot`: near the Diplomatic Victory a racing seat votes against itself only from 19 points; see `CivvisRacerBraces` in `CivvisControlAgent.lua` and `advanced/diplomacy/live_world_leader.rs`. | 1 \| 1 |
 | `renewables-and-hydro-power-the-grid` | off (unmeasured) | Opt-in gene `renewables-and-hydro-power-the-grid`; see `advanced/renewables_and_hydro_power_the_grid.rs`. | 1 \| 1 |

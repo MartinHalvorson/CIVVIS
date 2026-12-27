@@ -4445,6 +4445,7 @@ pub const GENES: &[Gene] = &[
         kind: Kind::OptIn,
         enable: AdvancedAi::enable_governments_price_board_and_ally_payoffs,
         disable: AdvancedAi::disable_governments_price_board_and_ally_payoffs,
+    },
     // `governors-seek-chops-adjacencies-and-builders`: match Magnus, Liang,
     // Reyna, and Moksha placement to chop density, Builder queues, Harbor/CH
     // adjacency Gold, Forestry/Renewables, and Patron Saint/Divine Architect
