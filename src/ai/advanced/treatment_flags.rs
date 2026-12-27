@@ -1163,6 +1163,8 @@ impl AdvancedAi {
         /// `advanced/settler_founds_close_to_home.rs`.
         settler_turns_home_at_once => enable_settler_turns_home_at_once, disable_settler_turns_home_at_once;
         // ---- append: t-z --------------------------------------------
+        /// Opt-in gene `trade-hubs-claim-every-market-and-lighthouse`: Claim Market and Lighthouse on every calm standing Commercial Hub or Harbor city beyond the three-city floor. See `advanced/trade_hubs_claim_every_market_and_lighthouse.rs`.
+        trade_hubs_claim_every_market_and_lighthouse => enable_trade_hubs_claim_every_market_and_lighthouse, disable_trade_hubs_claim_every_market_and_lighthouse;
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.
         trader_braves_the_far_raid => enable_trader_braves_the_far_raid, disable_trader_braves_the_far_raid;

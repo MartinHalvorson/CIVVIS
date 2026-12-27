@@ -8974,6 +8974,8 @@ pub struct AdvancedAi {
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     settler_turns_home_at_once: bool,
     // ---- append: t-z ------------------------------------------------
+    /// Opt-in gene `trade-hubs-claim-every-market-and-lighthouse`: Claim Market and Lighthouse on every calm standing Commercial Hub or Harbor city beyond the three-city floor. See `advanced/trade_hubs_claim_every_market_and_lighthouse.rs`.
+    trade_hubs_claim_every_market_and_lighthouse: bool,
     /// A person is at the table and one computer seat was dealt Religion, so
     /// the others leave it to that one. See
     /// `advanced/one_faith_at_the_table.rs`.
@@ -10784,6 +10786,7 @@ mod sweden_builds_open_air_museums;
 /// `trade-district-follows-the-campus`: see
 /// `advanced/trade_district_follows_the_campus.rs`.
 mod trade_district_follows_the_campus;
+mod trade_hubs_claim_every_market_and_lighthouse;
 /// `trader-braves-the-far-raid`: see the module.
 mod trader_braves_the_far_raid;
 #[cfg(test)]
@@ -11903,6 +11906,7 @@ impl AdvancedAi {
             science_gold_buys_the_library: false,
             stalled_expansion_hands_over_the_lane: false,
             // ---- append: t-z ----------------------------------------
+            trade_hubs_claim_every_market_and_lighthouse: false,
             trader_braves_the_far_raid: false,
             wounded_ship_sails_on: false,
             unfriendly_soldiers_make_a_neighbour: false,

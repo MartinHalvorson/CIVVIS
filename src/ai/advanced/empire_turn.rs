@@ -1271,6 +1271,7 @@ impl AdvancedAi {
         // near-done and defence writers below. Exact no-op while the gene is
         // off. See `advanced/stuck_trade_slot_reclaims_the_market.rs`.
         self.claim_stuck_trade_slot_market(g, pid, plan);
+        self.claim_every_trade_hub_building(g, pid, plan);
         // `paused-district-finishes`: after every ordinary writer, before the
         // declaration response and the defence handoffs below.
         self.claim_paused_district_finishes(g, pid);
