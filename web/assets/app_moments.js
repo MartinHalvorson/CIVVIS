@@ -760,7 +760,7 @@ function congressBallots() {
     const side = letter => {
       const vote = votes.find(other => other.choice === `${letter}:${plain ? letter === "A" ? "support" : "oppose" : target}`);
       return button(vote, plain ? letter === "A"
-        ? `<b>Support</b> It goes ahead if this side wins${request?.target === (state.me || {}).id ? "" : ", and you take part"}.`
+        ? `<b>Support</b> ${escapeAttr(supportWords(id, request))}`
         : "<b>Oppose</b> It does not go ahead if this side wins."
         : `<b>${letter}</b> ${escapeAttr(congressWords(id, letter, target))}`);
     };

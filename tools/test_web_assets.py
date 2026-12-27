@@ -3178,6 +3178,7 @@ class PlayerScreens(unittest.TestCase):
 
     def test_a_choice_says_what_it_does_and_costs(self):
         source = "\n".join((ASSETS / name).read_text(encoding="utf-8") for name in ("app.js", "app_moments.js"))
+        setup = (ASSETS / "app_setup.js").read_text(encoding="utf-8")
 
         def block(start):
             text = source[source.index(start):]
@@ -3193,6 +3194,9 @@ class PlayerScreens(unittest.TestCase):
         code = "\n".join([line("function titleCase("), block("function escapeAttr("), block("function boostArticle("),
                           block("function dealWords("), line("const congressTarget"), block("function congressWords("),
                           line("const congressPicks"), block("function pickBallot("), block("function congressBallots("),
+                          setup[setup.index("// One more than half"):setup.index("function emergencyRow(")],
+                          setup[setup.index("// What calling a Special Session"):setup.index("// What each World Congress competition")],
+                          setup[setup.index("// What each World Congress competition"):setup.index("function competitionRow(")],
                           block("function congressLaws("), block("function dedicationWords("),
                           source[source.index("const SPY_RANKS"):]])
         done = subprocess.run([NODE, "-e", CHOICE_SCENARIOS.replace(
@@ -3207,7 +3211,7 @@ const RULES = __RULES__;
 let drawn = 0;
 const drawSide = () => { drawn++; }, drawTurnLoop = () => { drawn++; };
 const vote = (resolution, choice, votes, cost) => ({type: "congress_vote", resolution, choice, votes, cost});
-const state = {turn: 61, me: {id: 0, age: "heroic"}, players: [{civ: "Rome"}, {civ: "Mali"}],
+const state = {turn: 61, player: 0, me: {age: "heroic"}, players: [{civ: "Rome"}, {civ: "Mali"}], cities: [{id: 4, name: "Gao"}],
   pending_emergencies: [{id: 7, kind: "send_aid", target: 1}],
   congress: {resolutions: [{id: "patronage", title: "Patronage"}, {id: "border_control_treaty", title: "Border Control Treaty"},
     {id: "emergency:7", title: "Aid Request"}]},
@@ -3248,6 +3252,18 @@ has(ballots, "No points toward any Great General.");
 has(ballots, "Each new district of Rome takes the land around it");
 has(ballots, "1 vote · free"); has(ballots, "2 votes · 10 Favor"); has(ballots, "3 votes · 30 Favor");
 has(ballots, "Aid Request: Mali"); has(ballots, "<b>Support</b> It goes ahead");
+has(ballots, "and you take part. Score: 200 for each Send Aid project"); has(ballots, "earns 2 Diplomatic Victory Points.");
+// A vote for an Emergency says it means war, and how that war is won.
+const asked = (kind, more) => supportWords("emergency:9", {id: 9, kind, target: 1, city: 4, ...more});
+eq(asked("military"), "It goes ahead if this side wins. You then go to war with Mali, unless a peace treaty holds, " +
+  "and win if Mali loses Gao in time.", "a Military Emergency");
+has(asked("nuclear"), "win if Mali loses its Capital, Gao, in time.");
+has(sessionWords({kind: "betrayal", target: 1, city: 4}), "go to war with Mali and win if Mali loses its Capital, Gao, in time.");
+has(sessionWords({kind: "send_aid", target: 0}), "compete to send you Gold.");
+eq(asked("religious", {religion: "islam"}), "It goes ahead if this side wins, and you take part. " +
+  "You win once Gao has spent more than half of the time without Islam as its religion.", "a Religious Emergency");
+eq(asked("send_aid", {target: 0}), "It goes ahead if this side wins.", "a request of one's own");
+has(supportWords("competition:EMERGENCY_WORLD_GAMES"), "50 for each Train Athletes project");
 has(ballots, "&quot;votes&quot;:1"); eq(ballots.includes("&quot;votes&quot;:3"), false, "no vote spends Favor unasked");
 pickBallot("patronage", "target", "admiral"); pickBallot("patronage", "votes", "3");
 ballots = congressBallots();

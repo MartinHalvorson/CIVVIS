@@ -8771,7 +8771,7 @@ function nuclearLaunchButtons() {
     const city = state.cities.find(candidate => key(candidate.pos) === key(a.target));
     const place = city ? escapeAttr(city.name) : a.target.join(",");
     html += `<button class="danger" title="Launch from the nearest silo, submarine or bomber in range" ` +
-      `onclick='send(${JSON.stringify(a)})'>☢ ${a.thermonuclear ? "Thermonuclear" : "Nuclear"} @ ${place}</button>`;
+      `onclick='send(${JSON.stringify(a)})'>☢ ${a.thermonuclear ? "Thermonuclear" : "Nuclear"} Device at ${place}</button>`;
   }
   return html;
 }
@@ -32572,7 +32572,7 @@ const PROMISE_WORDS = {
 };
 const COMPETITION_NAMES = {
   EMERGENCY_WORLDS_FAIR: "World's Fair", EMERGENCY_WORLD_GAMES: "World Games",
-  EMERGENCY_CLIMATE_ACCORDS: "Climate Accords", EMERGENCY_SPACE_STATION: "Space Station",
+  EMERGENCY_CLIMATE_ACCORDS: "Climate Accords", EMERGENCY_SPACE_STATION: "International Space Station",
   EMERGENCY_NOBEL_PRIZE_PEACE: "Nobel Peace Prize",
   EMERGENCY_SEND_AID: "Aid Request", EMERGENCY_SEND_MILITARY_AID: "Military Aid Request",
 };
@@ -34563,7 +34563,8 @@ function drawSide(force = true) {
         sessionCalls.map(a => {
           const request = (state.pending_emergencies || []).find(e => e.id === a.request) || {};
           const target = state.players[request.target]?.civ || `player ${request.target}`;
-          return `<button onclick='send(${JSON.stringify(a)})'>⚖ ${request.target === seat ? "Ask for" : `${target}:`} ${REQUEST_NAMES[request.kind] || titleCase(request.kind)}</button>`;
+          return `<button class="worded" onclick='send(${JSON.stringify(a)})'>⚖ ${request.target === seat ? "Ask for" : `${target}:`} ${REQUEST_NAMES[request.kind] || titleCase(request.kind)}` +
+            `<small>${escapeAttr(sessionWords(request))}</small></button>`;
         }).join("");
     }
     if (!SPEC && aidActions.length) {
@@ -34582,11 +34583,12 @@ function drawSide(force = true) {
         levies.map(a => `<button title="${LEVY_WORDS}" onclick='send(${JSON.stringify(a)})'>⚔ Levy ${(state.players[a.player] || {}).civ || `city-state #${a.player}`}${levyPrice(a)}</button>`).join("");
     }
     if (!SPEC && dealReplies.length) {
-      politics += `<div class="row"><span class="muted">Diplomatic proposals</span><b>${dealReplies.length / 2}</b></div>` +
+      politics += `<div class="row"><span class="muted">Diplomatic proposals</span><b>${new Set(dealReplies.map(a => a.deal)).size}</b></div>` +
         dealReplies.map((a, index) => {
           const deal = (state.pending_deals || []).find(pending => pending.id === a.deal);
           const first = dealReplies.findIndex(other => other.deal === a.deal) === index;
-          return (first && deal ? `<div class="action-sub">${escapeAttr(`${(state.players[deal.from] || {}).civ || "A rival"} proposes — ${dealWords(deal, true)}`)}</div>` : "") +
+          return (first && deal ? `<div class="action-sub">${escapeAttr(`${(state.players[deal.from] || {}).civ || "A rival"} proposes — ${dealWords(deal, true)}`)}${dealReplies.some(other => other.deal === a.deal && other.type === "accept_deal")
+            ? "" : ". You cannot accept it as things stand."}</div>` : "") +
             `<button class="${a.type === "accept_deal" ? "primary" : ""}" onclick='send(${JSON.stringify(a)})'>${a.type === "accept_deal" ? "Accept" : "Reject"}</button>`;
         }).join("");
     }
