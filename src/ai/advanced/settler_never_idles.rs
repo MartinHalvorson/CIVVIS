@@ -709,19 +709,54 @@ impl AdvancedAi {
         if candidates.is_empty() {
             return None;
         }
+        const PREFERRED_FALLBACK_ROUTE_STEPS: usize = 24;
+        const HARD_MARATHON_ROUTE_STEPS: usize = 32;
         let mut legal: Vec<(Pos, f64)> = if !live_fallback_safety {
-            candidates
-                .into_iter()
-                .filter_map(|pos| {
-                    if live_fallback_loyalty
-                        && !defer_loyalty
-                        && self.settle_site_loyalty_verdict(g, pid, pos).is_some()
-                    {
-                        return None;
-                    }
-                    Some((pos, -(g.wdist(from, pos) as f64)))
-                })
-                .collect()
+            let route_steps: Option<Vec<(Pos, Option<usize>)>> =
+                self.settler_refuses_marathon_detours.then(|| {
+                    let (paths, _) = cache.paths_and_scores_for(g, uid);
+                    candidates
+                        .iter()
+                        .map(|&pos| (pos, paths.get(&pos).map(|p| p.len())))
+                        .collect()
+                });
+            if let Some(step_list) = route_steps {
+                let mut rows: Vec<(Pos, usize)> = step_list
+                    .into_iter()
+                    .filter_map(|(pos, steps)| {
+                        if live_fallback_loyalty
+                            && !defer_loyalty
+                            && self.settle_site_loyalty_verdict(g, pid, pos).is_some()
+                        {
+                            return None;
+                        }
+                        let len = steps.unwrap_or_else(|| g.wdist(from, pos) as usize);
+                        (len <= HARD_MARATHON_ROUTE_STEPS).then_some((pos, len))
+                    })
+                    .collect();
+                if rows
+                    .iter()
+                    .any(|(_, len)| *len <= PREFERRED_FALLBACK_ROUTE_STEPS)
+                {
+                    rows.retain(|(_, len)| *len <= PREFERRED_FALLBACK_ROUTE_STEPS);
+                }
+                rows.into_iter()
+                    .map(|(pos, len)| (pos, -(len as f64)))
+                    .collect()
+            } else {
+                candidates
+                    .into_iter()
+                    .filter_map(|pos| {
+                        if live_fallback_loyalty
+                            && !defer_loyalty
+                            && self.settle_site_loyalty_verdict(g, pid, pos).is_some()
+                        {
+                            return None;
+                        }
+                        Some((pos, -(g.wdist(from, pos) as f64)))
+                    })
+                    .collect()
+            }
         } else {
             let visible = visible
                 .as_ref()
@@ -758,6 +793,24 @@ impl AdvancedAi {
                 });
             }
             let (paths, scores) = cache.paths_and_scores_for(g, uid);
+            if self.settler_refuses_marathon_detours {
+                risk_passed.retain(|pos| {
+                    paths
+                        .get(pos)
+                        .is_none_or(|path| path.len() <= HARD_MARATHON_ROUTE_STEPS)
+                });
+                if risk_passed.iter().any(|pos| {
+                    paths
+                        .get(pos)
+                        .is_some_and(|path| path.len() <= PREFERRED_FALLBACK_ROUTE_STEPS)
+                }) {
+                    risk_passed.retain(|pos| {
+                        paths
+                            .get(pos)
+                            .is_none_or(|path| path.len() <= PREFERRED_FALLBACK_ROUTE_STEPS)
+                    });
+                }
+            }
             risk_passed
                 .into_iter()
                 .map(|pos| {

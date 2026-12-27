@@ -1087,3 +1087,89 @@ fn a_cornered_settler_gives_ground_rather_than_wait_to_be_taken() {
         previous = covering;
     }
 }
+
+#[test]
+fn settler_refuses_marathon_detours_prefers_shorter_walk_over_crow_flies_bay_detour() {
+    // Build a peninsula separated by a vertical mountain barrier with a narrow
+    // northern pass, so the eastern site is closer by straight-line `wdist`
+    // (across the wall) while the western site is much shorter by actual walk.
+    let mut g = Game::new_full(1, 28, 18, 842_119, 200, 0, false);
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+        tile.resource = None;
+        tile.river_edges = [false; 6];
+    }
+    // Use offset coordinates converted to axial so every coordinate is in bounds.
+    let ax = |col: i32, row: i32| -> Pos { (col - row / 2, row) };
+    let home = ax(12, 12);
+    g.found_city_for(0, home, None);
+    // Mountain barrier along col 14 from row 2..=16 (leaving only row 1 open to cross).
+    for row in 2..=16 {
+        let pos = ax(14, row);
+        if let Some(tile) = g.map.tiles.get_mut(&pos) {
+            tile.terrain = crate::name!("mountain");
+        }
+    }
+    // Make every other land tile unbuildable (coast) except two candidate sites:
+    // - `detour`: east of the mountain at (16, 12) -> wdist 4 from home, route > 20 steps!
+    // - `direct`: west of home at (7, 12) -> wdist 5 from home, route = 5 steps!
+    let detour = ax(16, 12);
+    let direct = ax(7, 12);
+    // Keep a narrow road north to row 1 and back south to `detour`, plus straight west to `direct`.
+    let mut keep = std::collections::HashSet::new();
+    keep.insert(home);
+    keep.insert(detour);
+    keep.insert(direct);
+    for col in 7..=16 {
+        keep.insert(ax(col, 12));
+        keep.insert(ax(col, 1));
+    }
+    for row in 1..=12 {
+        keep.insert(ax(13, row));
+        keep.insert(ax(15, row));
+    }
+    for (pos, tile) in g.map.tiles.iter_mut() {
+        if !keep.contains(pos) && tile.terrain != crate::name!("mountain") {
+            tile.terrain = crate::name!("ocean");
+        }
+    }
+    // Block all non-target road tiles from founding via blocked_city_sites so only
+    // `detour` and `direct` are legal founding sites.
+    let all_pos: Vec<Pos> = g.map.tiles.keys().copied().collect();
+    for pos in all_pos {
+        if pos != detour && pos != direct {
+            std::sync::Arc::make_mut(&mut g.blocked_city_sites).insert(pos);
+        }
+    }
+    let settler = g.spawn_test_unit("settler", 0, home);
+    g.board_written();
+    assert!(g.wdist(home, detour) < g.wdist(home, direct));
+    let detour_steps = g
+        .route_distance(settler, detour, 0)
+        .expect("detour reachable");
+    let direct_steps = g
+        .route_distance(settler, direct, 0)
+        .expect("direct reachable");
+    assert!(direct_steps < detour_steps);
+
+    let off = AdvancedAi::new();
+    assert!(!off.settler_refuses_marathon_detours);
+    assert_eq!(
+        off.exhaustion_legal_site(&g, 0, settler, 14, None, false),
+        Some(detour),
+        "gene off ranks by straight-line wdist and picks the mountain detour"
+    );
+
+    let mut on = AdvancedAi::new();
+    on.enable_settler_refuses_marathon_detours();
+    assert_eq!(
+        on.exhaustion_legal_site(&g, 0, settler, 14, None, false),
+        Some(direct),
+        "gene on ranks by actual walking route steps and picks the direct site"
+    );
+}
