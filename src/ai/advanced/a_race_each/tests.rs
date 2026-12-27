@@ -3,7 +3,7 @@ use crate::game::VictoryConditions;
 use crate::setup::GameSpeed;
 use crate::strategies::{planner_named, sit_at};
 use std::sync::Arc;
-use VictoryTarget::{Culture, Diplomacy, Religion, Science};
+use VictoryTarget::{Culture, Diplomacy, Religion, Science, Score};
 
 /// A rival's board of a six-player Online game at Deity, every victory open.
 fn board(turn: u32) -> Game {
@@ -77,10 +77,12 @@ fn nobody_plays_for_a_closed_race() {
     assert_eq!(race(&g, "tourist,holy,jack:me,siege"), Some(Diplomacy));
     // A seat whose own victory is closed takes one like the others.
     assert_eq!(race(&g, "moonshot,tourist,holy,jack:me"), Some(Culture));
+    // With all four closed there is nothing to share out: it opens as it does
+    // among strangers.
     g.victory_conditions.culture = false;
     g.victory_conditions.religious = false;
     g.victory_conditions.diplomatic = false;
-    assert_eq!(race(&g, "tourist,holy,jack:me,siege"), None);
+    assert_eq!(race(&g, "tourist,holy,jack:me,siege"), Some(Score));
 }
 
 #[test]

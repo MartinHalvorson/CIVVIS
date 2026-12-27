@@ -138,7 +138,7 @@ impl Roster {
                 } else {
                     ""
                 };
-                words.push(format!("{}{me}{barred}", agent.name()));
+                words.push(format!("{}{barred}{me}", agent.name()));
             }
         }
         words.join(",")
@@ -670,7 +670,7 @@ mod tests {
         let civs = ["Rome", "Rome", "Kongo", "Rome", "Rome", "Rome"].map(String::from);
         assert_eq!(
             plan.told(7, 2, &civs),
-            "holy,jack:me:no-prophet,foundry,swing,jack"
+            "holy,jack:no-prophet:me,foundry,swing,jack"
         );
         assert_eq!(
             plan.told(7, 1, &civs),

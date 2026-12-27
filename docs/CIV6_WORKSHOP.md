@@ -231,10 +231,14 @@ remove their specialists. A rival who cannot recruit a Prophet can swap
 with an eligible rival.
 
 JackOfAllTrades and ForwardSettle share one place because they use the
-same planner. On a normal six-player start, an adaptive player in the last
-computer slot opens for Diplomacy, one in the preceding slot can compete
-for a Prophet, and earlier slots favor Culture. Table size, later starts,
-short clocks and disabled victories can change that opening.
+same planner. In Single Player it hears which strategies the other rivals
+drew and takes the race that fewest of them play for, Science where several
+are equally free ([details](#the-full-engine-in-single-player)). The
+priority scripts, which play in multiplayer and after a fault, go by the
+computer slot instead: on a normal six-player start the last one opens for
+Diplomacy, the preceding one can compete for a Prophet, and earlier slots
+favor Culture. Table size, later starts, short clocks and disabled victories
+can change that opening.
 
 The save keeps the draw by slot. A returning civilization gets the same
 strategy even if a Workshop update changes the ratings. **Mixed AI
@@ -1255,6 +1259,18 @@ One makes the table no slower, two do. It rarely wins by conquest (3%) and chang
 when another victory is nearer. In the real game (`single-20261225T001615Z`, Deity,
 Online) it declared war on two rivals (t84, t91), took two city-states, had the most
 cities (14) and won the game on Science at turn 137.
+
+**An adaptive rival takes a race of its own.** JackOfAllTrades and ForwardSettle are assigned
+no victory, and an engine sees only what a player in its seat sees. At first it took the other
+rivals for strangers and opened on the race that a single seat wins most often. Above Prince
+that is Religion, which HolyRoller already plays for. With five rivals at Prince it is Culture,
+TouristTrap's. Set to JackOfAllTrades, all five ran one race. A game loaded after its first
+tenth lost even that plan. Now the mod and the app name the table to each engine, in seat
+order and with its own seat marked: `tourist,jack:me,holy` (`sit_at` in `src/strategies.rs`).
+From that every engine works out the same deal (`src/ai/advanced/a_race_each.rs`). An assigned
+victory stays. Each of the others takes the race that fewest play for, and Religion only where
+its civilization can recruit a Great Prophet. The list comes from the save, so a loaded game
+goes on with the same deal. What a person plays for is not in it.
 
 **A city left open is taken, by you or by anyone else.** A rival on Science, Culture or
 Diplomacy builds no army for a war, but it has soldiers, and it uses them on a neighbour's
