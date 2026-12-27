@@ -757,20 +757,37 @@ impl AdvancedAi {
                     || culture_match.as_deref() == Some(name.as_str())
             })
             .filter(|(name, _)| capacity(name.as_str()) > ours)
-            .filter_map(|(_, spec)| spec.civic.as_ref())
-            .filter(|civic| !g.players[pid].civics.contains(*civic))
-            .filter(|civic| g.rules.civics.get(civic.as_str()).is_some())
+            .filter_map(|(name, spec)| {
+                let civic = spec.civic.as_ref()?;
+                if g.players[pid].civics.contains(civic)
+                    || g.rules.civics.get(civic.as_str()).is_none()
+                {
+                    return None;
+                }
+                let rank = if self.all_lanes_climb_government_ladder {
+                    priorities
+                        .iter()
+                        .position(|listed| *listed == name.as_str())
+                        .unwrap_or(usize::MAX)
+                } else {
+                    0
+                };
+                Some((civic, rank))
+            })
             // Cheapest gate first: civic cost rises with era, so this walks the
             // ladder a rung at a time instead of beelining the last government
-            // in the game from the Classical era.
-            .min_by(|a, b| {
+            // in the game from the Classical era. Equal-cost ties break by the
+            // lane's priority order when `all-lanes-climb-government-ladder` is
+            // on (so Conquest picks Totalitarianism/Fascism over Communism).
+            .min_by(|(a, ra), (b, rb)| {
                 g.rules.civics[a.as_str()]
                     .cost
                     .partial_cmp(&g.rules.civics[b.as_str()].cost)
                     .unwrap_or(std::cmp::Ordering::Equal)
+                    .then_with(|| ra.cmp(rb))
                     .then_with(|| a.as_str().cmp(b.as_str()))
             })
-            .map(|civic| civic.as_str())
+            .map(|(civic, _)| civic.as_str())
     }
 
     /// Whether this seat can still found a religion: none of its own yet, a

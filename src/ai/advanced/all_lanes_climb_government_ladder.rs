@@ -273,9 +273,10 @@ mod tests {
         dom_on.enable_government_ladder_3();
         dom_on.enable_all_lanes_climb_government_ladder();
         let dom_goal = dom_on.government_ladder_route(&g, 0, GrandStrategy::Conquest);
-        assert!(
-            matches!(dom_goal, Some("totalitarianism" | "class_struggle")),
-            "on: Domination climbs to Fascism or Communism, got {dom_goal:?}"
+        assert_eq!(
+            dom_goal,
+            Some("totalitarianism"),
+            "on: Domination breaks equal-cost Tier-3 ties by lane priority (Fascism)"
         );
     }
 

@@ -128,14 +128,28 @@ impl AdvancedAi {
                         && has_ideology
                         && self.is_preferred_tier3_civic(goal, ladder_objective)
                         && cost <= culture.max(1.0) * f64::from(research_turns) * 2.0);
-                (research_turns > 0 && affordable).then_some((cost / extra as f64, cost, goal))
+                let rank = if self.all_lanes_climb_government_ladder {
+                    priorities
+                        .iter()
+                        .position(|listed| *listed == name.as_str())
+                        .unwrap_or(usize::MAX)
+                } else {
+                    0
+                };
+                (research_turns > 0 && affordable).then_some((
+                    cost / extra as f64,
+                    cost,
+                    rank,
+                    goal,
+                ))
             })
             .min_by(|a, b| {
                 a.0.total_cmp(&b.0)
                     .then(a.1.total_cmp(&b.1))
                     .then(a.2.cmp(&b.2))
+                    .then(a.3.cmp(&b.3))
             })
-            .map(|(_, _, goal)| goal.as_str())
+            .map(|(_, _, _, goal)| goal.as_str())
     }
 }
 
