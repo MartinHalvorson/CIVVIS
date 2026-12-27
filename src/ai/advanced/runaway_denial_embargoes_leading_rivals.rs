@@ -22,7 +22,7 @@
 use super::*;
 
 /// Public victory-progress score threshold (0..=100) marking a runaway rival.
-const RUNAWAY_PRESSURE_FLOOR: u32 = 62;
+const RUNAWAY_PRESSURE_FLOOR: i32 = 62;
 /// Technology lead after standard turn 90 marking a Science runaway.
 const RUNAWAY_SCIENCE_TECH_LEAD: usize = 5;
 const RUNAWAY_SCIENCE_START_STANDARD: u32 = 90;
@@ -112,19 +112,12 @@ impl AdvancedAi {
         }
         let seeking_culture = plan.strategy == GrandStrategy::Culture
             || self.active_victory_target(g) == Some(VictoryTarget::Culture);
-        if (deal.open_borders && !seeking_culture) || deal.friendship || deal.alliance.is_some() {
+        if (deal.open_borders && !seeking_culture)
+            || deal.friendship
+            || deal.alliance.is_some()
+            || deal.defensive_pact
+        {
             return true;
-        }
-        if let Some(terms) = deal.trade.as_deref() {
-            if terms.request.open_borders && !seeking_culture {
-                return true;
-            }
-            let requests_strategic_fuel = terms.request.resources.iter().any(|(res, amt)| {
-                *amt > 0 && matches!(res.as_str(), "coal" | "oil" | "aluminum" | "uranium")
-            });
-            if requests_strategic_fuel {
-                return true;
-            }
         }
         false
     }
