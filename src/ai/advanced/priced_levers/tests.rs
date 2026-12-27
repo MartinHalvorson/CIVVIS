@@ -581,6 +581,29 @@ fn the_doses_of_the_army_field_their_own_soldiers() {
     );
 }
 
+/// The at-war dose waits for a war a rival opens on us, whatever the turn.
+#[test]
+fn the_army_at_war_waits_for_the_rivals_declaration() {
+    let mut g = board();
+    let mut seat = AdvancedAi::new();
+    seat.enable_price_free_army_at_war();
+    let ours = |g: &Game| g.units.values().filter(|unit| unit.owner == 0).count();
+    g.turn = LATE_ARMY_TURN + 5;
+    seat.pull_the_priced_levers(&mut g, 0);
+    assert_eq!(ours(&g), 0, "at peace nothing stands");
+    g.record_contact(0, 1);
+    g.players[0].met.insert(1);
+    g.players[1].met.insert(0);
+    g.current = 1;
+    g.apply(1, &crate::game::Action::DeclareWar { player: 0 })
+        .expect("the rival may declare");
+    g.current = 0;
+    seat.pull_the_priced_levers(&mut g, 0);
+    assert_eq!(ours(&g), ARMY.len());
+    seat.pull_the_priced_levers(&mut g, 0);
+    assert_eq!(ours(&g), ARMY.len(), "once a game");
+}
+
 /// The turn after the army's the seat is at war with the nearest rival and
 /// with nobody else.
 #[test]

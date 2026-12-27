@@ -77,8 +77,10 @@
 //!
 //!   Its doses, each alone: `price-free-swordsmen` (the four Swordsmen),
 //!   `price-free-shooters` (the four Archers and two Catapults),
-//!   `price-free-archers` (three Archers, what a seat could pay for) and
-//!   `price-free-army-late` (the whole army on turn [`LATE_ARMY_TURN`]).
+//!   `price-free-archers` (three Archers, what a seat could pay for),
+//!   `price-free-army-late` (the whole army on turn [`LATE_ARMY_TURN`]) and
+//!   `price-free-army-at-war` (the whole army on the first turn our seat
+//!   plays in a war a major opened on it: the same soldiers, no warning).
 //!
 //! - `price-war-on-the-neighbour`: on turn [`ARMY_TURN`] + 1 the seat
 //!   declares war on the nearest major, as any seat may. With the army lever
@@ -248,6 +250,7 @@ impl AdvancedAi {
             || self.price_neighbour_conquered_late
             || self.price_free_army
             || self.price_free_army_late
+            || self.price_free_army_at_war
             || self.price_free_swordsmen
             || self.price_free_shooters
             || self.price_free_archers
@@ -485,7 +488,9 @@ impl AdvancedAi {
     fn field_the_free_army(&mut self, g: &mut Game, pid: usize, home: crate::Pos) {
         // The doses, largest first: the whole army, its Swordsmen, its shooters
         // and engines, three of its Archers.
-        let roster: &[&str] = if self.price_free_army || self.price_free_army_late {
+        let whole =
+            self.price_free_army || self.price_free_army_late || self.price_free_army_at_war;
+        let roster: &[&str] = if whole {
             &ARMY
         } else if self.price_free_swordsmen {
             &ARMY[..4]
@@ -496,12 +501,20 @@ impl AdvancedAi {
         } else {
             return;
         };
-        let turn = if self.price_free_army_late && !self.price_free_army {
-            LATE_ARMY_TURN
+        // The whole army has three hours: turn 40, turn 60, or the first turn
+        // our seat plays in a war a major opened on it.
+        let due = if self.price_free_army {
+            g.turn >= ARMY_TURN
+        } else if self.price_free_army_late {
+            g.turn >= LATE_ARMY_TURN
+        } else if self.price_free_army_at_war {
+            g.wars.values().any(|war| {
+                war.defender == pid && war.ended.is_none() && g.players[war.aggressor].is_major()
+            })
         } else {
-            ARMY_TURN
+            g.turn >= ARMY_TURN
         };
-        if self.priced_levers.army_given || g.turn < turn {
+        if self.priced_levers.army_given || !due {
             return;
         }
         self.priced_levers.army_given = true;

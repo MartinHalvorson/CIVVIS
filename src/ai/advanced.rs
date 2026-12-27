@@ -6909,6 +6909,10 @@ pub struct AdvancedAi {
     /// capital on turn 40. See
     /// `advanced/priced_levers.rs`. Off by default.
     price_free_army: bool,
+    /// `price-free-army-at-war`: experiment lever, the ten soldiers on the
+    /// first turn of a war a major opens on us. See
+    /// `advanced/priced_levers.rs`. Off by default.
+    price_free_army_at_war: bool,
     /// `price-free-army-late`: experiment lever, the ten soldiers on turn 60. See
     /// `advanced/priced_levers.rs`. Off by default.
     price_free_army_late: bool,
@@ -11942,6 +11946,7 @@ impl AdvancedAi {
             price_free_army: false,
             price_war_on_the_neighbour: false,
             price_free_army_late: false,
+            price_free_army_at_war: false,
             price_free_swordsmen: false,
             price_free_shooters: false,
             price_free_archers: false,

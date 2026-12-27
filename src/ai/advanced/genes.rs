@@ -3569,6 +3569,7 @@ pub const GENES: &[Gene] = &[
     Gene { tag: "price-free-army", field: "price_free_army", kind: Kind::OptIn, enable: AdvancedAi::enable_price_free_army, disable: AdvancedAi::disable_price_free_army },
     Gene { tag: "price-war-on-the-neighbour", field: "price_war_on_the_neighbour", kind: Kind::OptIn, enable: AdvancedAi::enable_price_war_on_the_neighbour, disable: AdvancedAi::disable_price_war_on_the_neighbour },
     Gene { tag: "price-free-army-late", field: "price_free_army_late", kind: Kind::OptIn, enable: AdvancedAi::enable_price_free_army_late, disable: AdvancedAi::disable_price_free_army_late },
+    Gene { tag: "price-free-army-at-war", field: "price_free_army_at_war", kind: Kind::OptIn, enable: AdvancedAi::enable_price_free_army_at_war, disable: AdvancedAi::disable_price_free_army_at_war },
     Gene { tag: "price-free-swordsmen", field: "price_free_swordsmen", kind: Kind::OptIn, enable: AdvancedAi::enable_price_free_swordsmen, disable: AdvancedAi::disable_price_free_swordsmen },
     Gene { tag: "price-free-shooters", field: "price_free_shooters", kind: Kind::OptIn, enable: AdvancedAi::enable_price_free_shooters, disable: AdvancedAi::disable_price_free_shooters },
     Gene { tag: "price-free-archers", field: "price_free_archers", kind: Kind::OptIn, enable: AdvancedAi::enable_price_free_archers, disable: AdvancedAi::disable_price_free_archers },

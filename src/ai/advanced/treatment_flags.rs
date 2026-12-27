@@ -2713,6 +2713,9 @@ impl AdvancedAi {
         /// Experiment lever `price-free-army-late`; see
         /// `advanced/priced_levers.rs`.
         price_free_army_late => enable_price_free_army_late, disable_price_free_army_late;
+        /// Experiment lever `price-free-army-at-war`; see
+        /// `advanced/priced_levers.rs`.
+        price_free_army_at_war => enable_price_free_army_at_war, disable_price_free_army_at_war;
         /// Experiment lever `price-free-swordsmen`; see
         /// `advanced/priced_levers.rs`.
         price_free_swordsmen => enable_price_free_swordsmen, disable_price_free_swordsmen;
