@@ -2710,6 +2710,18 @@ impl AdvancedAi {
         /// Experiment lever `price-war-on-the-neighbour`; see
         /// `advanced/priced_levers.rs`.
         price_war_on_the_neighbour => enable_price_war_on_the_neighbour, disable_price_war_on_the_neighbour;
+        /// Experiment lever `price-free-army-late`; see
+        /// `advanced/priced_levers.rs`.
+        price_free_army_late => enable_price_free_army_late, disable_price_free_army_late;
+        /// Experiment lever `price-free-swordsmen`; see
+        /// `advanced/priced_levers.rs`.
+        price_free_swordsmen => enable_price_free_swordsmen, disable_price_free_swordsmen;
+        /// Experiment lever `price-free-shooters`; see
+        /// `advanced/priced_levers.rs`.
+        price_free_shooters => enable_price_free_shooters, disable_price_free_shooters;
+        /// Experiment lever `price-free-archers`; see
+        /// `advanced/priced_levers.rs`.
+        price_free_archers => enable_price_free_archers, disable_price_free_archers;
         /// Experiment lever `price-racers-charted`; see
         /// `advanced/priced_levers.rs`.
         price_racers_charted => enable_price_racers_charted, disable_price_racers_charted;

@@ -75,6 +75,11 @@
 //!   around our capital, ours, for nothing. What the seat does with an army
 //!   it did not have to build: whether it holds, and whether it takes a city.
 //!
+//!   Its doses, each alone: `price-free-swordsmen` (the four Swordsmen),
+//!   `price-free-shooters` (the four Archers and two Catapults),
+//!   `price-free-archers` (three Archers, what a seat could pay for) and
+//!   `price-free-army-late` (the whole army on turn [`LATE_ARMY_TURN`]).
+//!
 //! - `price-war-on-the-neighbour`: on turn [`ARMY_TURN`] + 1 the seat
 //!   declares war on the nearest major, as any seat may. With the army lever
 //!   this is the test of feasibility: handed the army and the war, how many
@@ -153,6 +158,8 @@ pub(super) const ARMY: [&str; 10] = [
     "catapult",
     "catapult",
 ];
+/// The turn of `price-free-army-late`.
+pub(super) const LATE_ARMY_TURN: u32 = 60;
 /// How far from our capital the free army may stand.
 const ARMY_REACH: i32 = 3;
 
@@ -240,6 +247,10 @@ impl AdvancedAi {
             || self.price_neighbour_three_cities
             || self.price_neighbour_conquered_late
             || self.price_free_army
+            || self.price_free_army_late
+            || self.price_free_swordsmen
+            || self.price_free_shooters
+            || self.price_free_archers
             || self.price_war_on_the_neighbour
             || self.price_racers_charted)
             || !g.is_handicap_exempt(pid)
@@ -472,7 +483,25 @@ impl AdvancedAi {
     /// `price-free-army`: on its turn the soldiers of [`ARMY`] stand on the
     /// free land nearest our capital. Once a game.
     fn field_the_free_army(&mut self, g: &mut Game, pid: usize, home: crate::Pos) {
-        if !self.price_free_army || self.priced_levers.army_given || g.turn < ARMY_TURN {
+        // The doses, largest first: the whole army, its Swordsmen, its shooters
+        // and engines, three of its Archers.
+        let roster: &[&str] = if self.price_free_army || self.price_free_army_late {
+            &ARMY
+        } else if self.price_free_swordsmen {
+            &ARMY[..4]
+        } else if self.price_free_shooters {
+            &ARMY[4..]
+        } else if self.price_free_archers {
+            &ARMY[4..7]
+        } else {
+            return;
+        };
+        let turn = if self.price_free_army_late && !self.price_free_army {
+            LATE_ARMY_TURN
+        } else {
+            ARMY_TURN
+        };
+        if self.priced_levers.army_given || g.turn < turn {
             return;
         }
         self.priced_levers.army_given = true;
@@ -491,7 +520,7 @@ impl AdvancedAi {
             .collect();
         ground.sort();
         let mut fielded = 0;
-        for (kind, (_, pos)) in ARMY.iter().zip(ground) {
+        for (kind, (_, pos)) in roster.iter().zip(ground) {
             g.spawn_unit(kind, pid, pos);
             fielded += 1;
         }

@@ -6909,6 +6909,19 @@ pub struct AdvancedAi {
     /// capital on turn 40. See
     /// `advanced/priced_levers.rs`. Off by default.
     price_free_army: bool,
+    /// `price-free-army-late`: experiment lever, the ten soldiers on turn 60. See
+    /// `advanced/priced_levers.rs`. Off by default.
+    price_free_army_late: bool,
+    /// `price-free-swordsmen`: experiment lever, four Swordsmen on turn 40. See
+    /// `advanced/priced_levers.rs`. Off by default.
+    price_free_swordsmen: bool,
+    /// `price-free-shooters`: experiment lever, four Archers and two
+    /// Catapults on turn 40. See
+    /// `advanced/priced_levers.rs`. Off by default.
+    price_free_shooters: bool,
+    /// `price-free-archers`: experiment lever, three Archers on turn 40. See
+    /// `advanced/priced_levers.rs`. Off by default.
+    price_free_archers: bool,
     /// `price-war-on-the-neighbour`: experiment lever, the seat declares on the
     /// nearest rival on turn 41. See
     /// `advanced/priced_levers.rs`. Off by default.
@@ -11928,6 +11941,10 @@ impl AdvancedAi {
             price_neighbour_conquered_late: false,
             price_free_army: false,
             price_war_on_the_neighbour: false,
+            price_free_army_late: false,
+            price_free_swordsmen: false,
+            price_free_shooters: false,
+            price_free_archers: false,
             price_racers_charted: false,
             priced_levers: priced_levers::Pulled::default(),
             outmatched_war_prices_the_army: false,

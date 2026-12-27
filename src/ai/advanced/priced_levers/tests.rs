@@ -541,6 +541,46 @@ fn the_free_army_stands_once_around_the_capital() {
     assert_eq!(ours(&g).len(), ARMY.len(), "once a game");
 }
 
+/// Each dose of the army fields its own soldiers, the late one on its turn.
+#[test]
+fn the_doses_of_the_army_field_their_own_soldiers() {
+    let kinds = |g: &Game| -> Vec<String> {
+        let mut kinds: Vec<String> = g
+            .units
+            .values()
+            .filter(|unit| unit.owner == 0)
+            .map(|unit| unit.kind.to_string())
+            .collect();
+        kinds.sort();
+        kinds
+    };
+    let dose = |enable: fn(&mut AdvancedAi), turn: u32| {
+        let mut g = board();
+        let mut seat = AdvancedAi::new();
+        enable(&mut seat);
+        g.turn = turn;
+        seat.pull_the_priced_levers(&mut g, 0);
+        kinds(&g)
+    };
+    assert_eq!(
+        dose(AdvancedAi::enable_price_free_swordsmen, ARMY_TURN),
+        ["swordsman"; 4]
+    );
+    assert_eq!(
+        dose(AdvancedAi::enable_price_free_shooters, ARMY_TURN),
+        ["archer", "archer", "archer", "archer", "catapult", "catapult"]
+    );
+    assert_eq!(
+        dose(AdvancedAi::enable_price_free_archers, ARMY_TURN),
+        ["archer"; 3]
+    );
+    assert!(dose(AdvancedAi::enable_price_free_army_late, ARMY_TURN).is_empty());
+    assert_eq!(
+        dose(AdvancedAi::enable_price_free_army_late, LATE_ARMY_TURN).len(),
+        ARMY.len()
+    );
+}
+
 /// The turn after the army's the seat is at war with the nearest rival and
 /// with nobody else.
 #[test]
