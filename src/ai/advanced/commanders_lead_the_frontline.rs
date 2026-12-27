@@ -81,12 +81,14 @@ impl AdvancedAi {
             || person.effects.contains_key("plot_luxury")
             || person.effects.contains_key("coal")
             || person.effects.contains_key("oil")
+            || person.effects.contains_key("envoys")
         {
             return true;
         }
-        person.gifts.as_deref().is_some_and(|gifts| {
-            gifts.errand == Some(GreatPersonErrand::BecomeSuzerain) || gifts.envoys > 0
-        })
+        person
+            .gifts
+            .as_deref()
+            .is_some_and(|gifts| gifts.errand == Some(GreatPersonErrand::BecomeSuzerain))
     }
 
     /// Whether `uid` should stay on the field leading our army/fleet rather
