@@ -822,6 +822,27 @@ impl AdvancedAi {
         Ok(())
     }
 
+    /// Whether this Science seat has already queued or launched
+    /// `exoplanet_expedition`. Once the Exoplanet launch is committed,
+    /// `idle-army-takes-the-open-city` stands down so the seat does not flip
+    /// `GrandStrategy::Science` to `Conquest` and march its Spaceport defense
+    /// army away for score points (losing the launch city halts the flying
+    /// ship at speed 0; Series 3 Game 5 `p5` MoonshotMaven t220-221).
+    fn exoplanet_launch_committed(&self, g: &Game, pid: usize) -> bool {
+        let exo = crate::name!("exoplanet_expedition");
+        g.victory_conditions.science
+            && self.active_victory_target(g) == Some(VictoryTarget::Science)
+            && (g.players[pid]
+                .science_projects
+                .contains("exoplanet_expedition")
+                || g.player_city_ids(pid).iter().any(|cid| {
+                    g.cities[cid]
+                        .queue
+                        .iter()
+                        .any(|item| matches!(item, Item::Project { project } if *project == exo))
+                }))
+    }
+
     /// The city the plan takes: the best paying city whose circumstances
     /// hold. `None` with the gene off or off the Score lane.
     pub(crate) fn score_take_pick(
@@ -831,6 +852,12 @@ impl AdvancedAi {
         threatened: bool,
     ) -> Option<ScoreTake> {
         if !self.score_take_on(g) {
+            return None;
+        }
+        if self.plays_planning_rules()
+            && self.idle_army_takes()
+            && self.exoplanet_launch_committed(g, pid)
+        {
             return None;
         }
         self.score_take_board(g, pid)

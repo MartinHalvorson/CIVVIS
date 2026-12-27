@@ -2202,6 +2202,9 @@ impl Game {
                 // from `luxury_amenity_allocations` on partial hits).
                 shared_h.u64(u64::from(c.id));
                 shared_h.pos(c.pos);
+                // Sweden's museums pay by the kinds of ground its cities stand on, and
+                // Snow turns to Tundra as the world warms.
+                shared_h.u64(u64::from(self.map.tiles[&c.pos].terrain.id()));
                 shared_h.bool(c.is_capital);
                 shared_h.u64(c.palace_key());
                 shared_h.usize(c.original_owner);
@@ -2317,6 +2320,7 @@ impl Game {
                 ch.u64(u64::from(c.reactor_age));
                 ch.u64(c.great_person_foreign_route_gold.to_bits());
                 ch.u64(c.keepsakes.stamp());
+                c.sunk_land.stamp(|count| ch.usize(count));
                 ch.usize(c.building_eras.len());
                 for (&b, &era) in &c.building_eras {
                     ch.u64(u64::from(b.id()));
@@ -2558,6 +2562,9 @@ impl Game {
         cgk.u64(owner_tile_epoch);
         cgk.u64(per_city_player_stamp);
         cgk.u64(ctx.routes_stamp[other].finish());
+        // A project's price rises with every technology and civic, and it turns no more
+        // Production into its yield than it costs.
+        cgk.u64(self.game_progress_percent(other).to_bits());
         let temple = self.cities.temple_of_artemis();
         cgk.bool(temple.is_some());
         cgk.pos(temple.unwrap_or_default());
@@ -3337,6 +3344,7 @@ impl Game {
             ch.u64(city.occupied_from.map_or(u64::MAX, |o| o as u64));
             ch.usize(city.original_owner);
             ch.u64(city.keepsakes.stamp());
+            city.sunk_land.stamp(|count| ch.usize(count));
             // A city that cannot revolt gains what it lacks of 100.
             let may_be_locked = has_any_wonder
                 || player.is_city_state()
@@ -5884,6 +5892,72 @@ mod public_city_rates_cache_tests {
         let adj = view.observed_yield_adjustments[&other];
         assert_eq!(adj.science.to_bits(), (direct.0 - modeled.0).to_bits());
         assert_eq!(adj.culture.to_bits(), (direct.1 - modeled.1).to_bits());
+    }
+
+    /// A project pays for the work that goes into it, up to its price. The price rises with
+    /// technologies that pay no yield themselves.
+    #[test]
+    fn a_running_projects_yield_follows_the_price_a_technology_raises() {
+        let mut g = Game::new_full(2, 40, 26, 42, 250, 0, false);
+        for pid in 0..2 {
+            let settler = (g.player_unit_ids(pid).into_iter())
+                .find(|id| g.units[id].kind == "settler")
+                .unwrap();
+            g.found_city_for(pid, g.units[&settler].pos, None);
+        }
+        g.record_contact(0, 1);
+        let city = g.player_city_ids(1)[0];
+        crate::game::install_test_district(&mut g, city, "campus");
+        let project = crate::name!("campus_research_grants");
+        let running = g.cities.get_mut(&city).unwrap();
+        running.queue = vec![Item::Project { project }];
+        running.leftover_production = 10_000.0;
+        running.production = 10_000.0;
+        let before = g.player_decision_view(0);
+        assert_view_matches_direct(&g, &before, 1);
+        let science = g.public_science_and_culture(1).0;
+        let paying = &TerrainFlagsTable::get(&g.rules).tech_affects_yields;
+        let pays = |tech: Name| paying.get(tech.id() as usize) == Some(&true);
+        let ancient = g.rules.techs.iter().filter(|(_, spec)| spec.era == 0);
+        let paying_nothing: Vec<Name> = (ancient.map(|(&tech, _)| tech))
+            .filter(|&tech| !pays(tech))
+            .collect();
+        assert!(paying_nothing.contains(&crate::name!("mining")));
+        g.players[1].techs.extend(paying_nothing);
+        let after = g.player_decision_view(0);
+        assert!(g.public_science_and_culture(1).0 > science);
+        assert_view_matches_direct(&g, &after, 1);
+    }
+
+    /// An Open-Air Museum pays by the kinds of ground under Sweden's cities. The Snow under
+    /// another city can turn to Tundra.
+    #[test]
+    fn a_museums_yield_follows_the_ground_under_the_other_cities() {
+        let mut g = Game::new_full(2, 40, 26, 42, 250, 0, false);
+        g.players[1].civ = "Sweden".to_string();
+        let settler = g.player_unit_ids(1)[0];
+        let home = g.units[&settler].pos;
+        let near = g.found_city_for(1, home, None);
+        let far = (g.wdisk(home, 8).into_iter())
+            .find(|&pos| g.wdist(home, pos) >= 6 && g.terrain_allows_founding(&g.map.tiles[&pos]))
+            .unwrap();
+        g.found_city_for(1, far, None);
+        g.record_contact(0, 1);
+        let museum = g.cities[&near].owned_tiles[1];
+        let tile = g.map.tiles.get_mut(&museum).unwrap();
+        *tile = crate::world::Tile::new(museum);
+        tile.terrain = crate::name!("grassland");
+        tile.improvement = Some(crate::name!("open_air_museum"));
+        tile.owner_city = Some(near);
+        g.map.tiles.get_mut(&home).unwrap().terrain = crate::name!("tundra");
+        g.map.tiles.get_mut(&far).unwrap().terrain = crate::name!("snow");
+        let before = g.player_decision_view(0);
+        assert_view_matches_direct(&g, &before, 1);
+        let culture = g.public_science_and_culture(1).1;
+        g.map.tiles.get_mut(&far).unwrap().terrain = crate::name!("tundra");
+        let after = g.player_decision_view(0);
+        assert!(g.public_science_and_culture(1).1 < culture);
+        assert_view_matches_direct(&g, &after, 1);
     }
 
     #[test]

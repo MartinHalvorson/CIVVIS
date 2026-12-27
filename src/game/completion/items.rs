@@ -259,6 +259,8 @@ impl Game {
             self.compare_district_family(pid, family);
         }
         self.note_district_completed_moments(pid, &district, pos);
+        let family = self.district_family(district);
+        self.quest_is_met(pid, "zone_district_type", family.as_str());
         self.launch_from_dockyard(pid, &district, pos);
         if self.district_has_defenses(district) {
             let max_wall = self.city_max_wall_hp(&self.cities[&cid]);
@@ -281,7 +283,11 @@ impl Game {
         }
         self.send_convert_apostle(pid, cid, district);
         self.emancipation_raises_a_unit(pid, cid, district);
-        if effect("culture_bomb") > 0.0 || self.district_claims_land(pid, district) {
+        // `MAJOR_PLAYERS_ACTIVATE_PRESERVE_CULTURE_BOMB`, `CaptureOwnedTerritory` False.
+        if effect("culture_bomb") > 0.0 && self.players[pid].is_major() {
+            self.culture_bomb(cid, pos, false);
+        }
+        if self.district_claims_land(pid, district) {
             self.culture_bomb(cid, pos, true);
         }
         let treaty = self.congress_side_on("border_control_treaty", pid);

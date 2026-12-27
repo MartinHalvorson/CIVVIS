@@ -4973,6 +4973,9 @@ fn apostles_complete_one_worship_and_one_enhancer_belief_for_the_plan() {
     game.players[0].pantheon = Some("divine_spark".to_string());
     game.players[0].religion_beliefs =
         vec!["divine_spark".into(), "work_ethic".into(), "tithe".into()];
+    // The first Apostle may launch the Inquisition anywhere at home, and would.
+    let counters = &mut game.players[0].counters;
+    counters.insert("inquisition".to_string(), 1);
     let ai = AdvancedAi::targeting(VictoryTarget::Science);
 
     let first = game.spawn_test_unit("apostle", 0, game.cities[&city].pos);
@@ -18079,6 +18082,7 @@ fn deal_board() -> Game {
             .unwrap();
         game.found_city_for(pid, game.units[&settler].pos, None);
         game.players[pid].gold = 500.0;
+        game.players[pid].gold_per_turn = 10.0;
         game.players[pid].diplomatic_favor = 100.0;
         game.players[pid]
             .civics

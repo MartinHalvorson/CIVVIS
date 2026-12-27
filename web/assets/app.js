@@ -8775,6 +8775,32 @@ function nuclearLaunchButtons() {
   }
   return html;
 }
+// What such a strike would do, on its button: two Warriors in reach made two
+// buttons with the same words. The engine is asked once for each strike and
+// turn, and the words come to the button when it answers.
+const strikeOdds = new Map();
+function strikeOddsWords(forecast) {
+  if (!forecast) return "";
+  const {defender_hp: hp, dealt_low: low, dealt_high: high} = forecast;
+  if (low >= hp) return "kills it";
+  return `health ${hp} → ${Math.max(0, hp - high)}${low === high ? "" : `–${hp - low}`}` +
+    (high >= hp ? ", could kill it" : "");
+}
+function cityStrikeOdds(action) {
+  const struck = state.units.filter(unit => unit.owner !== 0 && key(unit.pos) === key(action.target));
+  const ask = [state.seed, state.turn, JSON.stringify(action), ...struck.map(unit => `${unit.id}:${unit.hp}`)].join("|");
+  if (!strikeOdds.has(ask)) {
+    if (strikeOdds.size > 64) strikeOdds.clear();
+    strikeOdds.set(ask, "");
+    fetchJSON("/forecast", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({action})})
+      .then(answer => {
+        strikeOdds.set(ask, strikeOddsWords(answer?.forecast));
+        for (const line of document.querySelectorAll(".strike-odds"))
+          if (line.dataset.ask === ask) line.textContent = strikeOdds.get(ask);
+      }).catch(() => strikeOdds.delete(ask));
+  }
+  return `<small class="strike-odds" data-ask="${escapeAttr(ask)}">${escapeAttr(strikeOdds.get(ask))}</small>`;
+}
 // Strikes the city itself can fire. The map click that used to take these was
 // armed by a flag nothing ever set, so they had no way to be given.
 function cityStrikeButtons(cityId) {
@@ -8787,7 +8813,7 @@ function cityStrikeButtons(cityId) {
   let html = "";
   for (const a of state.legal_actions) {
     if (labels[a.type] && a.city === cityId)
-      html += `<button class="danger" onclick='send(${JSON.stringify(a)})'>${labels[a.type]} @ ${escapeAttr(name(a.target))}</button>`;
+      html += `<button class="danger" onclick='send(${JSON.stringify(a)})'>${labels[a.type]} @ ${escapeAttr(name(a.target))}${cityStrikeOdds(a)}</button>`;
   }
   if (legalFor("wmd_strike").some(a => a.city === cityId)) html += nuclearLaunchButtons();
   return html;
@@ -9328,10 +9354,11 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
     // list's own "Random leader" entry, so the seat has to be real before any
     // of this runs.
     const leaderSelect = document.getElementById("leader");
-    const seatCiv = st.players.find(player => player.id === st.view_player)?.civ || "";
-    if (leaderSelect && seatCiv &&
-        [...leaderSelect.options].some(option => option.value === seatCiv))
-      leaderSelect.value = seatCiv;
+    const seat = st.players.find(player => player.id === st.view_player);
+    // Under a leader's own name, or the civilization's for its usual one.
+    const seatPick = leaderSelect && seat?.civ && [seat.leader, seat.civ].find(pick =>
+      pick && [...leaderSelect.options].some(option => option.value === pick));
+    if (seatPick) leaderSelect.value = seatPick;
     const difficultySelect = document.getElementById("difficulty");
     if (difficultySelect && st.difficulty &&
         [...difficultySelect.options].some(option => option.value === st.difficulty))
@@ -9571,7 +9598,7 @@ function finishTurnPicture(st, newWorld) {
   drawCityScreen();
   if (newWorld) {
     unitOrders.clear(); cityQueues.clear(); noticeLog = []; noticeDismissed.clear();
-    loopTurn = null; noticeSeenTurn = 0;
+    loopTurn = null; noticeSeenTurn = 0; eventsHeard.clear();
   }
   openTurnIfNew();
   drawDiplomacy();
@@ -28767,8 +28794,8 @@ function drawDossierWindows(majors, rankById, relationById) {
 // Create Game screen words it (`fdAbility`, app_frontdoor.js). Only a person
 // setting up a game was shown it: a visitor who watched asked on 2026-11-13
 // that "leaders and civs should have abilities", which they had.
-function civAbilityLine(civ) {
-  const ability = typeof fdAbility === "function" ? fdAbility(civ) : null; // that script may still be coming
+function civAbilityLine(civ, leader) {
+  const ability = typeof fdAbility === "function" ? fdAbility(civ, leader) : null; // that script may still be coming
   if (!ability?.text) return "";
   return `<p class="dossier-ability">${ability.name ? `<b>${escapeAttr(ability.name)}</b> ` : ""}${escapeAttr(ability.text)}</p>`;
 }
@@ -28953,7 +28980,7 @@ function civDossier(p, rank, relation) {
     `<button class="dossier-btn" data-hud-action="watch" data-hud-civ="${p.id}"${SPEC ? "" : ` title="Stop playing and watch · a Civ AI takes your place"`}>◉ Watch</button>` +
     `<button class="overlay-close" type="button" data-hud-action="dossier" data-hud-civ="${p.id}" ` +
     `aria-label="Close ${p.civ} dossier" title="Close ${p.civ} dossier">✕</button></div>` +
-    `<div class="civ-dossier">` + civAbilityLine(p.civ) +
+    `<div class="civ-dossier">` + civAbilityLine(p.civ, p.leader) +
     `<div class="dossier-grid">` +
     `<section class="dossier-section"><h4>Grand strategy</h4>${strategyBody}</section>` +
     `<section class="dossier-section"><h4>Victory tracker</h4>${tracks}</section>` +
@@ -29522,12 +29549,18 @@ function drawCivTop() {
   const cap = Number(state.turn_limit ?? state.max_turns) || 0;
   const turnTitle = `Turn ${state.turn}${cap ? ` of ${cap}` : ""} · ` +
     `${titleCase(state.game_speed || "standard")} speed`;
+  const turnWords = `<small>Turn</small><b>${state.turn}</b>${cap ? `<small>/${cap}</small>` : ""}`;
+  // On a phone the timeline and its tools open from here (`debugToggleFold`).
+  const timeline = window.debugFoldable?.() === true, shut = timeline && debugFolded();
   const html =
     `<div class="civtop-left">${yields}${meters}${empire ? soloResourceChips(me) : ""}</div>` +
     `<div class="civtop-right">` +
       soloEraChip(me) +
-      `<span class="civtop-turn" title="${escapeAttr(turnTitle)}">` +
-        `<small>Turn</small><b>${state.turn}</b>${cap ? `<small>/${cap}</small>` : ""}</span>` +
+      (timeline
+        ? `<button class="civtop-turn civtop-timeline" type="button" onclick="debugToggleFold()" aria-expanded="${!shut}" ` +
+          `title="${shut ? "Open" : "Close"} the timeline: go to another turn, auto-play, or leave Single player">` +
+          `${turnWords}<i aria-hidden="true">${shut ? "▾" : "▴"}</i></button>`
+        : `<span class="civtop-turn" title="${escapeAttr(turnTitle)}">${turnWords}</span>`) +
       `<button class="civtop-btn" type="button" onclick="toggleSound()" ` +
         `title="${soundButtonLabel()}" aria-label="${soundButtonLabel()}" ` +
         `aria-pressed="${soundEnabled}">${soundEnabled ? "♪" : "∅"}</button>` +
@@ -30543,7 +30576,11 @@ function tradeWords(items) {
 // is what we are paid.
 function dealWords(action, theirs = false) {
   if (action.trade) {
-    const {offer, request} = action.trade;
+    const {offer, request, mission} = action.trade;
+    if (mission) {
+      const what = `${mission === "embassy" ? "a Resident Embassy" : "a Delegation"} with ${compactStat(offer.gold)} Gold`;
+      return theirs ? `they send you ${what}` : `you send them ${what}`;
+    }
     const [given, asked] = [tradeWords(offer), tradeWords(request)];
     return [given && `${theirs ? "they give you" : "you give them"} ${given}`,
       asked && `${theirs ? "you give them" : "they give you"} ${asked}`].filter(Boolean).join(" · ");
@@ -36725,7 +36762,7 @@ cv.addEventListener("click", ev => {
       if (blow && aimed !== aimOf(blow)) {
         tapAim = aimOf(blow);
         tapAimAt = pos;
-        // An Encampment and a preacher have no card, so the words come alone.
+        // A preacher has no card, so the words come alone.
         showForecastAt(pos).then(() => forecastCache.get(forecastShown)).then(answer => {
           if (tapAim === aimOf(blow) && !answer?.forecast)
             showMapHint(ev.clientX, ev.clientY, "Tap again to attack");
@@ -37212,8 +37249,25 @@ function refreshTileTip(reveal = false) {
   tip.innerHTML = lines.join("<br>");
   tip.style.display = "block";
   tileTipVisible = true;
-  tip.style.left = Math.min(clientX + 16, window.innerWidth - 290) + "px";
-  tip.style.top = (clientY + 16) + "px";
+  placeTileTip(clientX, clientY);
+}
+// Beside the pointer and inside the map, and never over the card that says
+// what a blow would do: the box opened on top of it and hid the enemy's half.
+function placeTileTip(clientX, clientY) {
+  let left = Math.min(clientX + 16, window.innerWidth - 290);
+  const roof = Math.max(0, cv.getBoundingClientRect().top) + 8;
+  let top = Math.max(roof, Math.min(clientY + 16, window.innerHeight - tip.offsetHeight - 8));
+  const card = document.getElementById("combat-forecast");
+  if (card && !card.hidden) {
+    const blow = card.getBoundingClientRect(), width = tip.offsetWidth, height = tip.offsetHeight;
+    if (left < blow.right && left + width > blow.left && top < blow.bottom && top + height > blow.top) {
+      if (blow.top - height - 8 >= roof) top = blow.top - height - 8;
+      else if (blow.right + width + 16 <= window.innerWidth) left = blow.right + 8;
+      else left = Math.max(8, blow.left - width - 8);
+    }
+  }
+  tip.style.left = left + "px";
+  tip.style.top = top + "px";
 }
 function queueTileTip(clientX, clientY) {
   // A tap arrives as a mouse move too, and a tooltip that opens on every tap
@@ -37266,19 +37320,23 @@ function paintForecast(answer) {
   if (!card || !forecast || !sel) { hideForecast(); return; }
   const dealt = Math.round(forecast.damage_dealt), taken = Math.round(forecast.damage_taken);
   const defenderMax = forecast.defender_is_city ? 200 : 100;
-  const deadly = !forecast.defender_is_city && forecast.dealt_low >= forecast.defender_hp;
-  const lethal = !forecast.defender_is_city && forecast.dealt_high >= forecast.defender_hp;
+  // An Encampment is stormed as a city is, and pillaged where a city is taken.
+  const fort = forecast.defender_is_fort === true, place = forecast.defender_is_city || fort;
+  const deadly = !place && forecast.dealt_low >= forecast.defender_hp;
+  const lethal = !place && forecast.dealt_high >= forecast.defender_hp;
   const fatal = forecast.taken_low >= sel.hp, risky = forecast.taken_high >= sel.hp;
   // A city's walls lose their own share of the blow, and hold back most of the
   // rest. A sword that takes the last of its health takes the city.
   const walls = forecast.defender_walls > 0;
-  const storms = forecast.defender_is_city && !forecast.ranged;
-  const verdict = fatal ? ["bad", "This would cost you the unit"]
+  const storms = place && !forecast.ranged;
+  const verdict = fort && !(forecast.defender_hp > 0)
+      ? forecast.ranged ? ["warn", "Nobody is left in it to shoot: send a melee unit in"] : ["good", "Nobody defends it: this pillages it"]
+    : fatal ? ["bad", "This would cost you the unit"]
     : deadly ? ["good", "This kills it"]
     : risky ? ["warn", "Your unit could die here"]
     : lethal ? ["good", "This could kill it"]
-    : storms && forecast.dealt_low >= forecast.defender_hp ? ["good", "This takes the city"]
-    : storms && forecast.dealt_high >= forecast.defender_hp ? ["good", "This could take the city"]
+    : storms && forecast.dealt_low >= forecast.defender_hp ? ["good", fort ? "This breaks in and pillages it" : "This takes the city"]
+    : storms && forecast.dealt_high >= forecast.defender_hp ? ["good", fort ? "This could break in and pillage it" : "This could take the city"]
     : walls && forecast.walls_low >= forecast.defender_walls ? ["good", "This brings the walls down"]
     : walls && forecast.walls_high >= forecast.defender_walls ? ["good", "This could bring the walls down"]
     : walls && forecast.walls_high === 0 ? ["warn", "Too weak to dent the walls"]
@@ -37304,6 +37362,7 @@ function paintForecast(answer) {
   card.classList.toggle("by-finger", byFinger);
   if (byFinger) card.insertAdjacentHTML("beforeend", `<button type="button" class="cf-strike">Attack</button>`);
   card.hidden = false;
+  if (tileTipVisible) refreshTileTip();
 }
 document.getElementById("combat-forecast")?.addEventListener("click", event => {
   if (!event.target.closest(".cf-strike")) return;
@@ -37800,6 +37859,8 @@ function standingNotices() {
   // envoys — belong to a world. A battlefield has none of those and never
   // says otherwise, whatever a seat's counters happen to read.
   const empire = !watchingBattlefield();
+  for (const {lane, rival, last, label, detail} of victoryThreats().filter(threat => !threat.passing))
+    out.push({kind: `race:${lane}:${rival}:${last}`, icon: "⚠", tone: "bad", label, detail, act: () => toggleRankingsReport(true)});
   for (const act of empire ? legal("recruit_great_person") : [])
     out.push({kind: `gp:${act.kind}`, icon: "★", tone: "good", topic: act.kind,
       label: `${titleCase(act.kind)} may be recruited`,
@@ -37848,8 +37909,7 @@ const NOTICE_TONES = { War: "bad", World: "warn", Diplomacy: "warn" };
 // never tell different stories about the same turn.
 let knownLaws = null;
 function captureTurnNotices() {
-  const fresh = (state.events || []).filter(e => e.turn > noticeSeenTurn);
-  noticeSeenTurn = state.turn;
+  const fresh = freshEvents(), losses = tellLosses(true);
   announceMoments(fresh);
   // The log has no line for a resolution that passes, so its notice is here.
   const laws = congressLaws();
@@ -37868,6 +37928,8 @@ function captureTurnNotices() {
       tone: NOTICE_TONES[event.category] || "good",
       label: event.text, detail: `${event.category === "CityState" ? "City-states" : event.category} · turn ${event.turn}`});
   }
+  // Newest last, and the rail shows the newest first: the worst loss leads.
+  noticeLog.push(...losses.reverse().filter(n => !noticeDismissed.has(n.kind)));
   noticeLog = noticeLog.filter(n => state.turn - n.turn < NOTICE_LIFE).slice(-14);
 }
 function focusSection(id) {
@@ -38187,7 +38249,7 @@ function escapeAttr(text) {
 // that happened while the rivals played, and hand the player their first unit.
 function openTurnIfNew() {
   if (!state || SPEC) return;
-  if (loopTurn === state.turn) { drawTurnLoop(); return; }
+  if (loopTurn === state.turn) { announceMoments(freshEvents()); tellLosses(false); drawTurnLoop(); return; }
   refreshSaves();
   const first = loopTurn === null;
   loopTurn = state.turn;

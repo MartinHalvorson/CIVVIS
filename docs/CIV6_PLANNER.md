@@ -411,6 +411,10 @@ A fresh build also records `lua_cpu_us` during the existing decision
 comparisons. Find it in `workshop-reports/planner.json` from qualification
 or run the build command above with `--refresh`. Each recording has one
 entry per Lua process. Page loading is shared by that process's seats.
+Each worker starts with the shipped Lua text (`loader: source`). Later
+recordings start fresh processes with bytecode from the same Lua interpreter
+and the same pages (`loader: bytecode`). Use the source samples for startup
+timing. Only the temporary build directory holds the bytecode.
 Each seat reports initialization, genome lookup, all decisions and its
 slowest turn in CPU microseconds. A turn includes its replans. These are
 short recorded samples, excluding rendering and the rest of the game.

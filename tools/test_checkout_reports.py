@@ -30,6 +30,8 @@ class Checkout(unittest.TestCase):
         self.git(origin.parent, "init", "-q", "-b", "main", str(origin))
         files = {batch(day): json.dumps({"games": 10_000, "day": day}) for day in range(1, 31)}
         files |= {"docs/gene_ledger.json": json.dumps({"sources": [{"path": batch(2)}], "reporting_batches": [{"path": batch(30)}]}),
+                  "docs/performance/a.json.gz": "turns", "docs/performance/timings.json": "{}",
+                  "docs/gene_screens/fires/replies.json.gz": "orders", "docs/gene_screens/studies/b.json.gz": "more",
                   "docs/gene_screens/probe.json": "{}", "docs/eval/note.md": "read", "docs/eval/evidence.json": "{}",
                   "docs/eval/a.tar.xz": "a", "docs/eval/b.json.gz": "b", "docs/eval/deeper/c.tar.xz": "c",
                   "tools/test_old.py": f'NAME = "{batch(4).rsplit("/", 1)[-1]}"\n'}
@@ -70,6 +72,27 @@ class Checkout(unittest.TestCase):
         self.assertEqual((self.root / "docs/eval/b.json.gz").read_text(encoding="utf-8"), "b")
         self.assertFalse((self.root / "docs/eval/a.tar.xz").exists())
 
+    def test_changed_and_named_recordings_come_back_separately_from_the_reports(self):
+        performance = "docs/performance/a.json.gz"
+        replies = "docs/gene_screens/fires/replies.json.gz"
+        other = "docs/gene_screens/studies/b.json.gz"
+        self.assertTrue((self.root / "docs/performance/timings.json").exists())
+        self.assertFalse(set(checkout_reports.left_out(self.root)) & {performance, replies, other})
+        absent = checkout_reports.left_out(self.root, *checkout_reports.EVIDENCE)
+        self.assertLessEqual({performance, replies, other}, set(absent))
+        changed = self.root / "changed"
+        changed.write_bytes((replies + "\0").encode())
+        (self.root / "tools/test_reader.py").write_text(f'read("{performance}")\n', encoding="utf-8")
+        wanted = checkout_reports.needed(absent, self.root, str(changed))
+        self.assertEqual({name for name in wanted if name.endswith(".gz")}, {performance, replies})
+        checkout_reports.bring(self.root, wanted)
+        self.assertEqual((self.root / replies).read_bytes(), b"orders")
+        self.assertEqual((self.root / performance).read_bytes(), b"turns")
+        self.assertFalse((self.root / other).exists())
+        checkout_reports.bring(self.root, checkout_reports.left_out(self.root, *checkout_reports.EVIDENCE))
+        self.assertEqual((self.root / other).read_bytes(), b"more")
+        self.assertEqual(checkout_reports.left_out(self.root, *checkout_reports.EVIDENCE), [])
+
     def test_what_the_checks_read_comes_back_and_the_rest_stays_out(self):
         changed = self.root / "changed"
         changed.write_text(f"README.md\0{batch(1)}\0", encoding="utf-8")
@@ -105,7 +128,7 @@ class Checkout(unittest.TestCase):
 
 class ThisCheckout(unittest.TestCase):
     def test_the_personal_information_check_has_every_file_it_answers_for(self):
-        absent = checkout_reports.left_out(checkout_reports.ROOT, checkout_reports.FOLDER, checkout_reports.ARCHIVES)
+        absent = checkout_reports.left_out(checkout_reports.ROOT, *checkout_reports.EVIDENCE)
         self.assertEqual(set(absent) & set(personal.answered_for()), set())
 
 

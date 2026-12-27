@@ -25,6 +25,9 @@ const GAIN_SOURCES_TURNS: u32 = 8;
 /// live Spies were home after exactly these turns.
 const ESCAPE_ON_FOOT_TURNS: u32 = 4;
 
+/// `UnitOperations.Turns` of `UNITOPERATION_SPY_TRAVEL_NEW_CITY`.
+const SETTLING_IN: f64 = 3.0;
+
 impl Game {
     /// Production, offensive duration, offensive level, defensive level, stolen-boost
     /// bonus, and unrestricted-promotion flag for the espionage layer.
@@ -819,9 +822,11 @@ impl Game {
     ///
     /// Distance does not matter. The destination's best way in does, by the
     /// shipped `Districts.TravelTime`: Aerodrome 1, Harbor 2, Commercial Hub 3,
-    /// City Center 4. Game speed shortens that, and settling in abroad takes one
-    /// turn more. 1,246 live Online trips took 3 turns to a city with none of
-    /// the three, 2 with a Commercial Hub or a Harbor, 1 with an Aerodrome.
+    /// City Center 4. Settling in abroad is the 3 `Turns` of
+    /// `UNITOPERATION_SPY_TRAVEL_NEW_CITY` more, less what
+    /// `EFFECT_ADJUST_UNIT_SPY_ESTABLISH_TIME` takes off. Game speed goes over each of
+    /// the two (`ae87b4`, `ae884c`). 1,246 live Online trips took 3 turns to a city with
+    /// none of the three, 2 with a Commercial Hub or a Harbor, 1 with an Aerodrome.
     fn spy_travel_turns(&self, spy: &Spy, city: &City) -> u32 {
         let way_in = [
             (crate::name!("aerodrome"), 1.0),
@@ -835,11 +840,18 @@ impl Game {
         if city.owner == spy.owner {
             return journey.max(1);
         }
-        let disguise = self.spy_promotion_effect(spy, "travel_turns_max");
-        if disguise > 0.0 {
-            return (journey + 1).min(disguise as u32);
+        let settling = self.game_speed.scale(self.spy_settling_turns(spy)) as u32;
+        (journey + settling).max(1)
+    }
+
+    /// Turns `spy` takes to settle in abroad, before game speed.
+    fn spy_settling_turns(&self, spy: &Spy) -> f64 {
+        let mut less = self.spy_promotion_effect(spy, "spy_establish_time_pct");
+        // `COMMEMORATION_ESPIONAGE_GA_ESTABLISH`.
+        if self.dedication_active(spy.owner, "bodyguard_of_lies") {
+            less -= 100.0;
         }
-        journey + 1
+        (SETTLING_IN * (100.0 + less.max(-100.0)) / 100.0).trunc()
     }
 
     pub(super) fn do_assign_spy(
@@ -1133,8 +1145,8 @@ impl Game {
                     .filter(|state| state.city == Some(city.id))
                 {
                     state.disabled_until = state.disabled_until.max(until);
-                    state.city = None;
                 }
+                self.governors_leave(defender, city.id);
                 self.sync_governor_cities(defender);
             }
             // "Pillaging of the enemy Spaceport district", and nothing else: a

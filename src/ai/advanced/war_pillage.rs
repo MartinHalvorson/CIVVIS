@@ -285,19 +285,16 @@ impl AdvancedAi {
             let Some(unit) = g.units.get(&uid) else {
                 break;
             };
-            if unit.moves_left <= 0.0 {
+            // A ship that raids at no cost may do so with no Movement left.
+            let advanced_raid = g.raids_at_no_cost(unit);
+            if unit.moves_left <= 0.0 && !advanced_raid {
                 reserved.insert(uid);
                 break;
             }
             let origin = unit.pos;
-            let advanced_raid = g.rules.units[unit.kind]
-                .effects
-                .get_name(crate::name!("advanced_coastal_raid"))
-                .unwrap_or(0.0)
-                > 0.0;
             let mut best: Option<(f64, i32, Pos)> = None;
             for pos in g.nbrs(origin) {
-                if g.map.get(pos).is_none_or(|tile| g.rules.is_water(tile))
+                if !g.raid_would_plunder(pid, unit, pos)
                     || !Self::major_war_pillageable(g, pid, pos)
                 {
                     continue;
@@ -334,7 +331,7 @@ impl AdvancedAi {
                 think!(self.journal(), Military, Decision,
                     "{} coastal-raids {:?} for {value:.0}", plain(now.kind.as_str()), target;
                     "hostile coastal {} is in reach", Self::pillage_target_name(g, target); target);
-                if now.moves_left <= 0.0 {
+                if now.moves_left <= 0.0 && !advanced_raid {
                     reserved.insert(uid);
                     break;
                 }

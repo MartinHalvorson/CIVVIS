@@ -988,10 +988,10 @@ impl Game {
     /// Carry on past the result this game already reached.
     ///
     /// The verdict is kept in `decided` and the world becomes live again with
-    /// no turn limit. `UntilNextVictory` suppresses only that exact winner and
-    /// path, so an already-satisfied Culture or Domination condition cannot
-    /// instantly re-declare the same result; every genuinely later result can
-    /// still land. `Indefinite` suppresses every later result.
+    /// no turn limit. `UntilNextVictory` suppresses that exact winner and path,
+    /// and those of every result played past before it, so an
+    /// already-satisfied Culture or Domination condition cannot instantly
+    /// re-declare the same result; every genuinely later result can still land. `Indefinite` suppresses every later result.
     /// `LastCivStanding` suppresses them too and sets every civilization left
     /// against every other, so the one result still open is the one that owns
     /// every city.
@@ -1008,9 +1008,13 @@ impl Game {
         // Read before `decided` is set: a played-on world has no turn limit
         // left to date a final-round result against.
         let decided_on = self.reported_turn();
-        // Replace rather than retain an older verdict: a world can reach a new
-        // victory after `UntilNextVictory`, and another press must continue
-        // past the result currently on its finish screen.
+        // The verdict on the finish screen is the one played past; those before
+        // it are kept beside it, because what won them is still true.
+        let mut earlier = Vec::new();
+        if let Some(before) = self.decided.take() {
+            earlier = before.earlier;
+            earlier.push((before.winner, before.victory_type));
+        }
         self.decided = Some(Decided {
             winner,
             victory_type: victory_type.clone(),
@@ -1020,6 +1024,7 @@ impl Game {
             mercy_lanes: std::mem::take(&mut self.mercy_lanes),
             turn: decided_on,
             mode,
+            earlier,
         });
         self.winner = None;
         self.victory_type = None;
@@ -1063,9 +1068,12 @@ impl Game {
             .is_some_and(|decided| match decided.mode {
                 PlayOnMode::Indefinite => true,
                 PlayOnMode::LastCivStanding => vtype != LAST_CIV_VICTORY,
-                PlayOnMode::UntilNextVictory => {
-                    decided.winner == pid && decided.victory_type == vtype
-                }
+                // A team is announced as one winner, whichever member met the
+                // condition, so its other members would only repeat it.
+                PlayOnMode::UntilNextVictory => self
+                    .team_members(pid)
+                    .into_iter()
+                    .any(|member| decided.already_given(member, vtype)),
             })
     }
 
