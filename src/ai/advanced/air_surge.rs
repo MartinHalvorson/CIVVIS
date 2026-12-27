@@ -2278,7 +2278,13 @@ impl AdvancedAi {
         let Some(plan) = self.air_surge_plan.as_ref() else {
             return self.domination_air_readiness_value(g, pid, cid, item, turns);
         };
-        if self.air_surge_city_too_slow(g, pid, cid, item, &[]) {
+        // Only a district can take the last airfield slot, and the wing
+        // itself can value only a field, a Bomber or a land escort.
+        if !matches!(
+            item,
+            Item::District { .. } | Item::Unit { .. } | Item::Formation { .. }
+        ) || self.air_surge_city_too_slow(g, pid, cid, item, &[])
+        {
             return None;
         }
         let mut status = self.air_surge_status_framed(g, pid, plan);
@@ -2422,7 +2428,6 @@ impl AdvancedAi {
         status: AirSurgeStatus,
     ) -> Option<f64> {
         let plan = self.air_surge_plan.as_ref()?;
-        let bomber_goal = self.air_wing_bomber_goal(g, pid);
         match item {
             Item::District { district, .. }
                 if Self::air_surge_field(g, pid)
@@ -2436,7 +2441,11 @@ impl AdvancedAi {
             }
             Item::Unit { unit } | Item::Formation { unit, .. } => {
                 if Self::air_surge_is_bomber(g, *unit) {
-                    let missing = bomber_goal.saturating_sub(status.bombers_committed);
+                    // The Aluminum budget reads every deposit and consumer.
+                    // Only this arm uses the size of the affordable wing.
+                    let missing = self
+                        .air_wing_bomber_goal(g, pid)
+                        .saturating_sub(status.bombers_committed);
                     (missing > 0).then_some(
                         AIR_SURGE_BOMBER_VALUE + AIR_SURGE_SCARCITY_STEP * missing as f64
                             - turns * 8.0,
