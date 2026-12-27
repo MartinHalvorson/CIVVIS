@@ -291,6 +291,16 @@ impl AdvancedAi {
         let city = &g.cities[&cid];
         let attacked = city.last_attacked > 0
             && g.turn.saturating_sub(city.last_attacked) <= PLAZA_TIER_ATTACK_MEMORY;
+        let near_done_head = |head: &Item| {
+            self.near_done_work_finishes
+                && plan.strategy != GrandStrategy::Recovery
+                && g.item_invested_production(cid, head) > 0.0
+                && {
+                    let rem_turns = self.production_build_turns(g, pid, cid, head);
+                    rem_turns.is_finite()
+                        && rem_turns <= super::near_done_work_finishes::NEAR_DONE_MAX_TURNS
+                }
+        };
         plan.threatened_city != Some(cid)
             && !attacked
             && city.queue.first().is_none_or(|head| {
@@ -301,7 +311,12 @@ impl AdvancedAi {
                     && !(self.plays_planning_rules()
                         && (self.idle_route_trader_holds(g, pid, cid, plan, head)
                             || self.stuck_trade_slot_market_holds(g, pid, cid, plan, head)
-                            || self.paused_district_finish_item(g, pid, cid).is_some()))
+                            || self.paused_district_finish_item(g, pid, cid).is_some()
+                            || self.pillaged_repair_item(g, pid, cid).is_some()
+                            || self.bound_granary_holds(g, pid, cid, plan, head)
+                            || self.trade_district_claim_holds(g, pid, cid, plan, head)
+                            || self.culture_monument_holds(g, pid, cid, plan, head)
+                            || near_done_head(head)))
             })
     }
 
