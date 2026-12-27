@@ -6574,6 +6574,12 @@ pub struct AdvancedAi {
     /// showed a column beside one of our cities, by (city, rival).
     frontier_massings: BTreeMap<(u32, usize), u32>,
     // ---- append: g-k ------------------------------------------------
+    /// `governor-titles-buy-high-value-posts`: take core Governor promotions
+    /// and appoint high-value economic/diplomatic governors (Liang, Amani,
+    /// Pingala, Magnus, Reyna) before spending titles on low-ROI filler
+    /// promotions. See `advanced/governor_titles_buy_high_value_posts.rs`.
+    /// Opt-in.
+    governor_titles_buy_high_value_posts: bool,
     /// `idle-army-takes-the-open-city`: on the Science, Culture and Diplomatic
     /// lanes, the army that stands idle takes a neighbour's open city with the Score seat's machinery: no new soldiers, no city-state,
     /// no stronger owner. See `advanced/score_takes_what_pays.rs`. Opt-in.
@@ -10396,6 +10402,9 @@ mod expansion_scales_with_difficulty;
 mod expansion_schedule;
 mod government_ladder;
 mod governor_dividends;
+/// `governor-titles-buy-high-value-posts`: see
+/// `advanced/governor_titles_buy_high_value_posts.rs`.
+mod governor_titles_buy_high_value_posts;
 mod higher_level_strategy;
 mod host_government_deck;
 /// `lane-golden-dedications`: see `advanced/lane_golden_dedications.rs`.
