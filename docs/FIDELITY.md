@@ -10757,6 +10757,7 @@ the counts are of logged games:
 | Moment | Shipped | Logged | CIVVIS had |
 |---|---|---|---|
 | `PLAYER_MET_ALL_MAJORS` | in place of `PLAYER_MET_MAJOR` for the last civilization met; the first in the world unless a third player knows them all (`60b714`) | with five rivals 4 of the one and 1 of the other, in 146 games; in 90 duels the one alone | both for the last |
+| `TRADING_POST_CONSTRUCTED_IN_EVERY_CIV` | in place of `TRADING_POST_CONSTRUCTED_IN_OTHER_CIV` for the last civilization (`616d78`) | alone in 30 of 30, all of them duels | both |
 | `TECH_RESEARCHED_IN_ERA_FIRST`, `CIVIC_CULTURVATED_IN_ERA_FIRST` | not for the era the game starts in (`616930`, `61107c`) | 0 of 446 | paid |
 | the same, `_IN_WORLD` | while no other player knows a node of that era. The Barbarians know Shipbuilding from the start | no Classical technology in 277 games; with every rival known, of the later technologies and all civics 1,214 of 1,215 plain ones had a rival ahead, and none of 372 world firsts had | asked only which civilization was first |
 | `WAR_DECLARED_USING_CASUS_BELLI` | not for a Formal, Surprise or Joint War (`60c1c4`) | 8 of 8 Golden Age and Protectorate Wars, 0 of 2 Formal | paid for Formal and Joint Wars |

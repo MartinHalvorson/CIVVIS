@@ -1388,39 +1388,27 @@ fn distinguished_units_and_underdog_kills_pay_their_rows() {
 }
 
 #[test]
-fn completed_foreign_routes_establish_scoring_trading_posts() {
-    let mut game = two_player_game();
-    let first = found_capital(&mut game, 0);
-    let second = found_capital(&mut game, 1);
-    game.players[0].era_score = 0;
-    game.players[1].era_score = 0;
-
-    game.note_completed_trade_route_moments(
-        0,
-        &TradeRoute {
-            origin: first,
-            dest: second,
-            owner: 0,
-            ends: 1,
-        },
-    );
-    assert_eq!(
-        game.players[0].era_score, 6,
-        "+1 new civilization and +5 world's first posts in every civilization"
-    );
-    game.note_completed_trade_route_moments(
-        0,
-        &TradeRoute {
-            origin: first,
-            dest: second,
-            owner: 0,
-            ends: 2,
-        },
-    );
-    assert_eq!(
-        game.players[0].era_score, 6,
-        "the same trading post is not new"
-    );
+fn a_trading_post_with_everybody_pays_in_place_of_one_more() {
+    let mut game = Game::new_full(3, 40, 30, 11, 300, 0, false);
+    let homes = [0, 1, 2].map(|pid| found_capital(&mut game, pid));
+    let trade = |game: &mut Game, owner: usize, host: usize| {
+        game.players[owner].era_score = 0;
+        game.note_completed_trade_route_moments(
+            owner,
+            &TradeRoute {
+                origin: homes[owner],
+                dest: homes[host],
+                owner,
+                ends: 1,
+            },
+        );
+        game.players[owner].era_score
+    };
+    assert_eq!(trade(&mut game, 0, 1), 1);
+    assert_eq!(trade(&mut game, 0, 1), 0, "the same post");
+    assert_eq!(trade(&mut game, 0, 2), 5, "the first with everybody");
+    assert_eq!(trade(&mut game, 1, 0), 1);
+    assert_eq!(trade(&mut game, 1, 2), 3);
 }
 
 #[test]
