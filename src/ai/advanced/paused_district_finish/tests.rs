@@ -281,3 +281,50 @@ fn the_war_handoff_keeps_the_finishing_foundation() {
         }
     }
 }
+
+#[test]
+fn paused_district_yields_to_pillaged_repair_and_keeps_frozen_parity() {
+    let (mut g, cid, campus, _warrior, mut ai) = board();
+    g.at_war.clear();
+    let home = g.cities[&cid].pos;
+    let paused_pos = match campus {
+        Item::District { pos, .. } => pos,
+        _ => panic!("fixture: expected campus district"),
+    };
+    let site = g
+        .wdisk(home, 1)
+        .into_iter()
+        .filter(|pos| *pos != home && *pos != paused_pos)
+        .find(|pos| {
+            g.map
+                .tiles
+                .get(pos)
+                .is_some_and(|tile| !g.rules.is_water(tile) && tile.owner_city == Some(cid))
+        })
+        .expect("fixture: an owned land tile beside the capital");
+    g.cities
+        .get_mut(&cid)
+        .unwrap()
+        .districts
+        .insert(crate::name!("holy_site"), site);
+    let tile = g.map.tiles.get_mut(&site).unwrap();
+    tile.district = Some(crate::name!("holy_site"));
+    tile.pillaged = true;
+
+    ai.enable_pillaged_districts_repair_first();
+    assert!(
+        ai.pillaged_repair_item(&g, 0, cid).is_some(),
+        "fixture: pillaged Holy Site offers a repair"
+    );
+    assert!(
+        ai.paused_district_finish_item(&g, 0, cid).is_none(),
+        "paused-district-finishes should yield to a ready pillaged repair"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    assert!(
+        frozen.paused_district_finish_item(&g, 0, cid).is_some(),
+        "frozen rival chair preserves pre-fix behavior"
+    );
+}

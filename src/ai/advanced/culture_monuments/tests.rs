@@ -539,3 +539,36 @@ fn fogged_rival_soldier_does_not_mark_city_under_arms() {
         "once spotted by a friendly unit, the rival soldier marks the city under arms"
     );
 }
+
+#[test]
+fn culture_monument_spares_near_done_head_and_keeps_frozen_parity() {
+    let (mut g, cities, monument) = two_cities();
+    let city = cities[0];
+    let granary = building("granary");
+    g.players[0].techs.insert(crate::name!("pottery"));
+    let cost = g.item_cost_for_city(0, city, &granary);
+    {
+        let c = g.cities.get_mut(&city).unwrap();
+        c.queue = vec![granary.clone()];
+        c.production = (cost - 1.0).max(1.0);
+    }
+    let mut ai = seat(VictoryTarget::Culture, true);
+    ai.enable_near_done_work_finishes();
+
+    let mut live_g = g.clone();
+    claim(&ai, &mut live_g);
+    assert_eq!(
+        live_g.cities[&city].queue.first(),
+        Some(&granary),
+        "near-done invested Granary should finish instead of ping-ponging with Monument"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    claim(&frozen, &mut g);
+    assert_eq!(
+        g.cities[&city].queue.first(),
+        Some(&monument),
+        "frozen rival chair preserves pre-fix behavior"
+    );
+}

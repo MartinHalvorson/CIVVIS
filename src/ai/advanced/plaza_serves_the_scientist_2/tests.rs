@@ -893,3 +893,73 @@ fn plaza_tier_spares_paused_district_finish_and_keeps_frozen_parity() {
         "frozen rival chair preserves pre-fix behavior"
     );
 }
+
+#[test]
+fn plaza_tier_spares_bound_granary_and_near_done_head_with_frozen_parity() {
+    // 1. Live Game 4 p2 Groningen (61x): bound-granary head vs Plaza tier building.
+    let granary = Item::Building {
+        building: crate::name!("granary"),
+    };
+    let (mut g, city) = plaza_city(granary.clone());
+    g.players[0].techs.insert(crate::name!("pottery"));
+    let housing = g.city_housing(&g.cities[&city]);
+    g.cities.get_mut(&city).unwrap().pop = housing.floor().max(2.0) as u32;
+    std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+        city,
+        crate::rules::Yields {
+            production: 20.0,
+            ..Default::default()
+        },
+    );
+    assert!(g.can_produce(0, city, &granary));
+
+    let mut ai = scientist(VictoryTarget::Science);
+    ai.enable_granary_claims_the_bound_queue();
+    assert!(
+        ai.bound_granary_holds(&g, 0, city, &plan(), &granary),
+        "fixture: Granary is held by granary-claims-the-bound-queue"
+    );
+
+    let mut live_g = g.clone();
+    ai.claim_queue_for_the_plaza_tier(&mut live_g, 0, &plan());
+    assert_eq!(
+        head(&live_g, city).as_deref(),
+        Some("granary"),
+        "held bound Granary should not ping-pong with Plaza tier building"
+    );
+
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    frozen.claim_queue_for_the_plaza_tier(&mut g, 0, &plan());
+    assert_eq!(
+        head(&g, city).as_deref(),
+        Some("ancestral_hall"),
+        "frozen rival chair preserves pre-fix behavior"
+    );
+
+    // 2. Live Game 4 p2 Groningen t97: near-done invested Monument vs Plaza tier building.
+    let monument = Item::Building {
+        building: crate::name!("monument"),
+    };
+    let (mut g2, city2) = plaza_city(monument.clone());
+    let cost = g2.item_cost_for_city(0, city2, &monument);
+    g2.cities.get_mut(&city2).unwrap().production = (cost - 1.0).max(1.0);
+    let mut ai2 = scientist(VictoryTarget::Science);
+    ai2.enable_near_done_work_finishes();
+    let mut live_g2 = g2.clone();
+    ai2.claim_queue_for_the_plaza_tier(&mut live_g2, 0, &plan());
+    assert_eq!(
+        head(&live_g2, city2).as_deref(),
+        Some("monument"),
+        "near-done invested head should not ping-pong with Plaza tier building"
+    );
+
+    let mut frozen2 = ai2;
+    frozen2.set_rival_rules_frozen();
+    frozen2.claim_queue_for_the_plaza_tier(&mut g2, 0, &plan());
+    assert_eq!(
+        head(&g2, city2).as_deref(),
+        Some("ancestral_hall"),
+        "frozen rival chair preserves pre-fix behavior for near-done head"
+    );
+}
