@@ -225,6 +225,22 @@ X.CivvisSoloClose = function(pid, why)
 	open.close = open.close or why;
 	return true;
 end
+-- The interface can read back the slot it just wrote before the simulation
+-- has seen it. Only the game core can shorten the handoff. This operation
+-- never changes the player, spends moves or presses End Turn.
+GameEvents.CivvisSoloCheckMark.Add(function(pid, order)
+	local open = X.CivvisSoloOpen;
+	if type(open) ~= "table" or not order or open.seat ~= pid or open.turn ~= order.Turn
+			or open.checkingMark ~= order.Target or not open.checkingMark
+			or open.marked ~= order.Target or open.close ~= "agent" then return; end
+	local nextSeat = order.Target;
+	if Players[pid]:IsTurnActive() and following(pid) == nextSeat
+			and not Players[nextSeat]:IsTurnActive() and Players[nextSeat]:IsHuman()
+			and PlayerConfigurations[nextSeat]:GetSlotStatus() == SlotStatus.SS_TAKEN then
+		open.markConfirmed = true;
+	end
+end);
+
 -- Do the game changes here, in the order they were asked for. When the
 -- interface sees this seat as local it can issue the actual End Turn.
 GameEvents.CivvisSoloPressed.Add(function(pid)
