@@ -827,6 +827,9 @@ impl AdvancedAi {
         uid: u32,
         target: Pos,
     ) -> bool {
+        if let Some(acted) = self.builder_point_blank_safe_step(g, pid, uid, target) {
+            return acted;
+        }
         self.base.step_toward(g, pid, uid, target)
     }
 
@@ -845,6 +848,9 @@ impl AdvancedAi {
             if let Some(acted) = self.civilian_flee_step(g, pid, uid) {
                 return acted;
             }
+        }
+        if let Some(acted) = self.builder_point_blank_barbarian_dodge(g, pid, uid) {
+            return acted;
         }
         // A City Center under fallout builds nothing until it is cleaned. See
         // `advanced/clean_the_city_center.rs`.

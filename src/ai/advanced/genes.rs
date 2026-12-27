@@ -4764,6 +4764,8 @@ pub const GENES: &[Gene] = &[
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "near-home-walk-keeps-out-of-reach", field: "near_home_walk_keeps_out_of_reach", kind: Kind::OptIn, enable: AdvancedAi::enable_near_home_walk_keeps_out_of_reach, disable: AdvancedAi::disable_near_home_walk_keeps_out_of_reach },
     // ---- append: p-r ------------------------------------------------
+    // `point-blank-barbarian-dodge-saves-builders`: Point-blank barbarian survival reflex for unstacked Builders without paralyzing work against distant raiders. Opt-in; see `advanced/point_blank_barbarian_dodge_saves_builders.rs`.
+    Gene { tag: "point-blank-barbarian-dodge-saves-builders", field: "point_blank_barbarian_dodge_saves_builders", kind: Kind::OptIn, enable: AdvancedAi::enable_point_blank_barbarian_dodge_saves_builders, disable: AdvancedAi::disable_point_blank_barbarian_dodge_saves_builders },
     // Review free production cards after the cities set their queues.
     // See `advanced/queue_production_cards.rs`.
     Gene { tag: "queue-production-cards", field: "queue_production_cards", kind: Kind::OptIn, enable: AdvancedAi::enable_queue_production_cards, disable: AdvancedAi::disable_queue_production_cards },

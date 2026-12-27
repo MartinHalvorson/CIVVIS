@@ -785,6 +785,8 @@ impl AdvancedAi {
         /// turn; see `advanced/settler_founds_close_to_home.rs`.
         near_home_walk_keeps_out_of_reach => enable_near_home_walk_keeps_out_of_reach, disable_near_home_walk_keeps_out_of_reach;
         // ---- append: p-r --------------------------------------------
+        /// Opt-in gene `point-blank-barbarian-dodge-saves-builders`: Point-blank barbarian survival reflex for unstacked Builders without paralyzing work against distant raiders. See `advanced/point_blank_barbarian_dodge_saves_builders.rs`.
+        point_blank_barbarian_dodge_saves_builders => enable_point_blank_barbarian_dodge_saves_builders, disable_point_blank_barbarian_dodge_saves_builders;
         /// Opt-in gene `queue-production-cards`: use free policy changes to
         /// shorten Settler and land unit builds after the final queue choices.
         /// See `advanced/queue_production_cards.rs`.

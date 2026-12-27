@@ -7505,6 +7505,8 @@ pub struct AdvancedAi {
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     near_home_walk_keeps_out_of_reach: bool,
     // ---- append: p-r ------------------------------------------------
+    /// Opt-in gene `point-blank-barbarian-dodge-saves-builders`: Point-blank barbarian survival reflex for unstacked Builders without paralyzing work against distant raiders. See `advanced/point_blank_barbarian_dodge_saves_builders.rs`.
+    point_blank_barbarian_dodge_saves_builders: bool,
     /// Read free policy offers again after the cities pick their builds.
     /// See `advanced/queue_production_cards.rs`. Opt-in.
     queue_production_cards: bool,
@@ -11102,6 +11104,7 @@ mod mobilization_hears_the_declaration;
 /// none after it from a rival over 1.5x our military. See
 /// `advanced/passage_waits_past_the_opening.rs`.
 mod passage_waits_past_the_opening;
+mod point_blank_barbarian_dodge_saves_builders;
 /// `policy-swap-keeps-the-army-paid`: see
 /// `advanced/policy_swap_keeps_the_army_paid.rs`.
 mod policy_swap_keeps_the_army_paid;
@@ -11875,6 +11878,7 @@ impl AdvancedAi {
             own_price_answers_the_deal: false,
             own_price_proposes_the_deal: false,
             // ---- append: p-r ----------------------------------------
+            point_blank_barbarian_dodge_saves_builders: false,
             racer_names_the_likely_winner: false,
             racer_spends_its_idle_favor: false,
             racer_wastes_no_late_ballot: false,
