@@ -390,6 +390,34 @@ impl SettlementWorkCache {
     }
 }
 
+/// The ordinary radius-two disk visits axial positions in (q, r) order.
+/// Only the growth forecast needs (ring, q, r) order. Keep the original
+/// slice intact for adjacency, coastal and wonder scoring.
+#[derive(Clone, Copy)]
+enum WorkOrder<'a> {
+    Interior,
+    Wrapped(&'a [i32]),
+    Measure,
+}
+
+impl WorkOrder<'_> {
+    #[inline]
+    fn slot(self, n: usize) -> (usize, Option<i32>) {
+        match self {
+            Self::Interior => {
+                // Six neighbors, then the twelve outer plots. Within each
+                // ring the original slots are already in coordinate order.
+                const BY_RING: [usize; 18] =
+                    [4, 5, 8, 9, 12, 13, 0, 1, 2, 3, 6, 7, 10, 11, 14, 15, 16, 17];
+                (BY_RING[n], Some(if n < 6 { 1 } else { 2 }))
+            }
+            // The seam changes the coordinates used for ties.
+            Self::Wrapped(rings) => (n, Some(rings[n])),
+            Self::Measure => (n, None),
+        }
+    }
+}
+
 struct ForecastScratch {
     candidates: Vec<SettlementWorkTile>,
     beam: Vec<(u32, SettlementForecastState)>,
@@ -620,7 +648,7 @@ impl AdvancedAi {
         pos: Pos,
         center_idx: Option<usize>,
         positions_indexed: &[(Pos, usize)],
-        precomputed_rings: Option<&[i32]>,
+        work_order: WorkOrder<'_>,
         housing: f64,
         rules_tbl: &SettlementRulesTable,
         work_cache: Option<&mut SettlementWorkCache>,
@@ -633,7 +661,7 @@ impl AdvancedAi {
             pos,
             center_idx,
             positions_indexed,
-            precomputed_rings,
+            work_order,
             housing,
             rules_tbl,
             work_cache,
@@ -690,7 +718,7 @@ impl AdvancedAi {
                 pos,
                 g.map.tiles.index_of(pos),
                 indexed,
-                None,
+                WorkOrder::Measure,
                 housing,
                 rules_tbl,
                 work_cache,
@@ -709,7 +737,7 @@ impl AdvancedAi {
         pos: Pos,
         center_idx: Option<usize>,
         positions_indexed: &[(Pos, usize)],
-        precomputed_rings: Option<&[i32]>,
+        work_order: WorkOrder<'_>,
         housing: f64,
         rules_tbl: &SettlementRulesTable,
         mut work_cache: Option<&mut SettlementWorkCache>,
@@ -739,7 +767,9 @@ impl AdvancedAi {
         let next_keys = &mut scratch.next_keys;
         let fast_keys = &mut scratch.fast_keys;
         candidates.clear();
-        for (slot_i, &(work, idx)) in positions_indexed.iter().enumerate() {
+        for n in 0..positions_indexed.len() {
+            let (slot, ring) = work_order.slot(n);
+            let (work, idx) = positions_indexed[slot];
             if work == pos {
                 continue;
             }
@@ -784,10 +814,7 @@ impl AdvancedAi {
                 if !entry.workable {
                     continue;
                 }
-                let ring = match precomputed_rings {
-                    Some(rings) => rings[slot_i],
-                    None => ruler.to(work),
-                };
+                let ring = ring.unwrap_or_else(|| ruler.to(work));
                 candidates.push(SettlementWorkTile {
                     pos: work,
                     ring,
@@ -816,10 +843,7 @@ impl AdvancedAi {
             // `russia-settles-the-tundra`: zero with the gene off and
             // for any other civilization.
             paid.add(self.mother_russia_tile_yields(g, pid, tile));
-            let ring = match precomputed_rings {
-                Some(rings) => rings[slot_i],
-                None => ruler.to(work),
-            };
+            let ring = ring.unwrap_or_else(|| ruler.to(work));
             candidates.push(SettlementWorkTile {
                 pos: work,
                 ring,
@@ -827,10 +851,12 @@ impl AdvancedAi {
                 resource_value,
             });
         }
-        if candidates.len() <= 24 {
-            sort_small_by(candidates, |a, b| (a.ring, a.pos).cmp(&(b.ring, b.pos)));
-        } else {
-            candidates.sort_by_key_shared(|tile| (tile.ring, tile.pos));
+        if !matches!(work_order, WorkOrder::Interior) {
+            if candidates.len() <= 24 {
+                sort_small_by(candidates, |a, b| (a.ring, a.pos).cmp(&(b.ring, b.pos)));
+            } else {
+                candidates.sort_by_key_shared(|tile| (tile.ring, tile.pos));
+            }
         }
         if candidates.is_empty() {
             return SettlementGrowthSummary {
@@ -1374,7 +1400,7 @@ impl AdvancedAi {
         let mut indexed_stack = [(Pos::default(), 0usize); 19];
         let mut rings_stack = [0i32; 19];
         let mut indexed_len = 0usize;
-        let mut has_rings = false;
+        let work_order;
         let mut indexed_overflow: Vec<(Pos, usize)> = Vec::new();
         let center_idx: Option<usize>;
         let map_tiles = g.map.tiles.values().as_slice();
@@ -1396,7 +1422,6 @@ impl AdvancedAi {
             let width = g.map.width;
             let slots = g.map.tiles.slot_slice();
             center_idx = Some(slots[(crow * width + ccol) as usize] as usize);
-            has_rings = true;
             for dq in -2..=2 {
                 let lo = (-2i32).max(-dq - 2);
                 let hi = 2i32.min(-dq + 2);
@@ -1408,11 +1433,12 @@ impl AdvancedAi {
                         let col = q + (r >> 1);
                         let idx = slots[(r * width + col) as usize] as usize;
                         indexed_stack[indexed_len] = (p, idx);
-                        rings_stack[indexed_len] = dq.abs().max(dr.abs()).max((dq + dr).abs());
                         indexed_len += 1;
                     }
                 }
             }
+            debug_assert_eq!(indexed_len, 18);
+            work_order = WorkOrder::Interior;
         } else if flat_dense
             && g.map.topology == crate::world::Topology::Cylinder
             && crow >= 2
@@ -1423,7 +1449,6 @@ impl AdvancedAi {
             let width = g.map.width;
             let slots = g.map.tiles.slot_slice();
             center_idx = Some(slots[(crow * width + ccol) as usize] as usize);
-            has_rings = true;
             for dq in -2..=2 {
                 let lo = (-2i32).max(-dq - 2);
                 let hi = 2i32.min(-dq + 2);
@@ -1444,7 +1469,9 @@ impl AdvancedAi {
                     }
                 }
             }
+            work_order = WorkOrder::Wrapped(&rings_stack[..indexed_len]);
         } else {
+            work_order = WorkOrder::Measure;
             center_idx = g.map.tiles.index_of(pos);
             let fallback_disk = g.wdisk(pos, 2);
             for &p in &fallback_disk {
@@ -1471,8 +1498,6 @@ impl AdvancedAi {
         } else {
             indexed_overflow.as_slice()
         };
-        let precomputed_rings =
-            (has_rings && indexed_overflow.is_empty()).then_some(&rings_stack[..indexed_len]);
         let (fresh, coastal) = match center_idx {
             Some(idx) => g.city_site_water_indexed(pos, idx, mohenjo_daro),
             None => g.city_site_water(pid, pos),
@@ -1484,7 +1509,7 @@ impl AdvancedAi {
                 pos,
                 center_idx,
                 positions_indexed,
-                precomputed_rings,
+                work_order,
                 (fresh, coastal),
                 rules_tbl,
                 work_cache,
@@ -1552,7 +1577,7 @@ impl AdvancedAi {
         pos: Pos,
         center_idx: Option<usize>,
         positions_indexed: &[(Pos, usize)],
-        precomputed_rings: Option<&[i32]>,
+        work_order: WorkOrder<'_>,
         (fresh, coastal): (bool, bool),
         rules_tbl: &SettlementRulesTable,
         work_cache: Option<&mut SettlementWorkCache>,
@@ -1572,7 +1597,7 @@ impl AdvancedAi {
             pos,
             center_idx,
             positions_indexed,
-            precomputed_rings,
+            work_order,
             housing,
             rules_tbl,
             work_cache,
@@ -3664,6 +3689,8 @@ mod maya_ring_tests;
 mod native_scout_retreat_tests;
 #[cfg(test)]
 mod rival_city_fog_tests;
+#[cfg(test)]
+mod work_order_tests;
 
 /// `CIVVIS_SETTLE_PREFILTER_AUDIT`: read once per process.
 fn settle_prefilter_audit() -> bool {
