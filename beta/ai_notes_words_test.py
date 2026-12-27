@@ -26,7 +26,7 @@ KINDS = ("units", "buildings", "districts", "techs", "civics", "policies", "impr
 NAMES = {"at_crew": "AT Crew", "man_at_arms": "Man-At-Arms", "modern_at": "Modern AT", "walls": "Ancient Walls",
          "gov_classical_republic": "Republican Legacy", "drama_poetry": "Drama and Poetry"}
 CONGRESS = {"world_leader": ["{} gains 2 Diplomatic Victory points.", "{} loses 2 Diplomatic Victory points."],
-            "global_energy_treaty": ["Nobody may build a {}.", "A {} costs half the Production."]}
+            "global_energy_treaty": ["Nobody may build a {}.", "+100% Production toward a {}."]}
 
 
 def cut(source: str, start: str, end: str) -> str:
@@ -94,7 +94,7 @@ class TheNotesInWords(unittest.TestCase):
             "Budgeting 32 votes for A:1 on world leader",
         ]), [
             "Voting on World Leader: Spain loses 2 Diplomatic Victory points.",
-            "Voting on Global Energy Treaty (3 votes): An Oil Power Plant costs half the Production.",
+            "Voting on Global Energy Treaty (3 votes): +100% Production toward an Oil Power Plant.",
             "Voting for the World's Fair (1 vote)",
             "Voting against the emergency",
             "Voting on World Leader (32 votes): Cree gains 2 Diplomatic Victory points.",

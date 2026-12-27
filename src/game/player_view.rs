@@ -1305,6 +1305,7 @@ impl Game {
             treaty_terms: None,
             visibility_batch: self.visibility_batch.clone(),
             visibility_suppressed: self.visibility_suppressed,
+            memory_follows: false,
             // A view plans and never plays, so a blow on it lands at its mean, as
             // on the board a live decision plans on (`mirror::native_base_game`).
             rng: Rng::new(seed).with_mean_blows(),
@@ -1901,6 +1902,14 @@ impl Game {
             let (mounds, resorts) = self.amenity_works_abroad(pid);
             h.usize(mounds);
             h.usize(resorts);
+            // Their Housing, by what each is.
+            for tile in self.works_abroad(pid) {
+                h.bytes(
+                    tile.improvement
+                        .map_or("", |built| built.as_str())
+                        .as_bytes(),
+                );
+            }
         }
     }
 

@@ -70,6 +70,7 @@ fn plot(x: i32, y: i32, t: &str) -> Plot {
         fw: None,
         rv: 0,
         cf: 0,
+        fa: false,
         ri: false,
         ct: None,
         cl: -1,
@@ -1204,6 +1205,37 @@ fn a_known_river_edge_survives_when_its_firaxis_holder_is_hidden() {
     assert!(game.map.tiles[&pos].has_river());
 }
 
+/// The host lists an edge between land and sea where a river ends, and says the
+/// plot is not on a river: Kabasa's Commercial Hub at (23, 14) of
+/// `civvis-t12-20261214T045811Z` earned no Gold from it.
+#[test]
+fn a_river_edge_along_the_sea_is_no_river() {
+    let mut hub = plot(5, 6, "TERRAIN_PLAINS_HILLS");
+    hub.rv = 8 | 1;
+    let mut sea = plot(4, 6, "TERRAIN_COAST");
+    sea.w = true;
+    sea.rv = 1;
+    let inland = plot(6, 6, "TERRAIN_GRASS");
+    let board = |plots: Vec<_>| {
+        let chunk = TilesChunk {
+            turn: 8,
+            width: 20,
+            height: 20,
+            chunk: 1,
+            plots,
+        };
+        rebuild_game(&Snapshot::from_chunks(&[chunk]), 4, 7)
+    };
+    let at = |x, y| crate::hex::offset_to_axial(x, y);
+    let game = board(vec![hub.clone(), sea.clone(), inland.clone()]);
+    assert!(!game.map.has_river_edge(at(5, 6), at(4, 6)));
+    assert!(!game.map.tiles[&at(4, 6)].has_river());
+    assert!(game.map.has_river_edge(at(5, 6), at(6, 6)));
+    hub.rv = 8;
+    let game = board(vec![hub, sea, inland]);
+    assert!(!game.map.tiles[&at(5, 6)].has_river());
+}
+
 /// ★★★★ A card the host has retired must stop being offered.
 ///
 /// `POLICY_ILKUM` was chosen and refused **105 times** on live run
@@ -1963,6 +1995,7 @@ fn a_revealed_land_plot_becomes_land_and_can_hold_a_city() {
             fw: Some(true),
             rv: 0,
             cf: 0,
+            fa: false,
             ri: false,
             ct: None,
             cl: -1,
@@ -5755,6 +5788,7 @@ fn corrections_are_measured_after_population_and_dedications_are_on_the_board() 
                 fw: None,
                 rv: 0,
                 cf: 0,
+                fa: false,
                 ri: false,
                 ct: None,
                 cl: -1,
@@ -5900,6 +5934,7 @@ fn a_rivals_route_into_our_city_is_seated_and_the_hosts_trade_policy_pays_it_bef
                 fw: None,
                 rv: 0,
                 cf: 0,
+                fa: false,
                 ri: false,
                 ct: None,
                 cl: -1,
@@ -13234,6 +13269,7 @@ fn a_hostile_lands_on_the_barbarian_seat_and_not_on_dormant_free_cities() {
                     fw: None,
                     rv: 0,
                     cf: 0,
+                    fa: false,
                     ri: false,
                     ct: None,
                     cl: -1,
@@ -13787,6 +13823,7 @@ fn open_grass_board(side: i32) -> Snapshot {
                     fw: None,
                     rv: 0,
                     cf: 0,
+                    fa: false,
                     ri: false,
                     ct: None,
                     cl: -1,
@@ -13998,6 +14035,7 @@ fn a_rivals_districts_and_wonders_cross_with_the_plots() {
                 fw: None,
                 rv: 0,
                 cf: 0,
+                fa: false,
                 ri: false,
                 ct: None,
                 cl: -1,
@@ -14568,6 +14606,7 @@ fn a_seated_but_cityless_minors_ground_is_still_blocked() {
                     fw: None,
                     rv: 0,
                     cf: 0,
+                    fa: false,
                     ri: false,
                     ct: None,
                     cl: -1,
@@ -14759,6 +14798,7 @@ fn host_state_step_list_is_the_recorded_order() {
             "previewed_cards",
             "great_person_points",
             "great_people_used",
+            "competition_prizes",
             "great_commanders",
             "emergencies",
             "strategic_stockpiles",
@@ -14787,6 +14827,7 @@ fn host_state_step_list_is_the_recorded_order() {
             "previewed_cards",
             "great_person_points",
             "great_people_used",
+            "competition_prizes",
             "great_commanders",
             "emergencies",
             "strategic_stockpiles",

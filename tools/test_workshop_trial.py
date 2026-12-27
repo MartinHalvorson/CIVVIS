@@ -97,6 +97,23 @@ class TrialTests(unittest.TestCase):
             w.gate_human(self.root, 3)
         self.assertEqual(target.read_bytes(), source.read_bytes())
 
+    def test_compact_controller_is_gated_and_mixed_copies_are_ambiguous(self):
+        agent = self.root / "Agent.lua"
+        original = self.root / "Original.lua"
+        rendered = w.install.prelude({"RunTag": "trial"}) + w.install.agent_body()
+        agent.write_text(rendered, encoding="utf-8")
+        original.write_bytes((w.install.MOD_SOURCE / "CivvisControlAgent.lua").read_bytes())
+        with self.assertRaisesRegex(RuntimeError, "isolate"):
+            w.gate_human(self.root, 7)
+        self.assertEqual(agent.read_text(encoding="utf-8"), rendered)
+        original.unlink()
+        w.gate_human(self.root, 7)
+        gated = agent.read_text(encoding="utf-8")
+        self.assertIn("rivals = true", gated)
+        self.assertIn("Game.GetLocalPlayer()==0 and (Game.GetCurrentGameTurn() or 0)<=7", gated)
+        with self.assertRaisesRegex(RuntimeError, "isolate"):
+            w.gate_human(self.root, 7)
+
     def test_expected_seats_include_the_last_player_and_respect_split(self):
         self.assertEqual(w.seats("MAPSIZE_DUEL", "siege"), [1])
         self.assertEqual(w.seats("MAPSIZE_TINY", "split"), [1, 3])

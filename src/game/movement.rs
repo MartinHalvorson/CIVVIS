@@ -185,7 +185,7 @@ impl MovementTables {
                 feature_impassable.resize(id + 1, false);
                 feature_move_cost.resize(id + 1, 0.0);
             }
-            feature_impassable[id] = spec.impassable;
+            feature_impassable[id] = spec.impassable || wonder_visits::closed_to_routes(name);
             feature_move_cost[id] = spec.move_cost;
             if spec.move_cost < 0.0 {
                 strictly_positive_moves_and_costs = false;
@@ -2199,10 +2199,22 @@ impl Game {
     #[cold]
     #[inline(never)]
     pub(super) fn unit_can_cross_cliff_between(&self, uid: u32, from: &Tile, to: &Tile) -> bool {
+        !self.cliff_stands_between(from, to) || self.climbs_cliffs(&self.units[&uid])
+    }
+
+    /// Whether this unit's promotions take it up a cliff.
+    #[inline]
+    pub(super) fn climbs_cliffs(&self, unit: &Unit) -> bool {
+        let tables = movement_tables(&self.rules);
+        MovementTables::promo_sum(&tables.promo_scale_cliffs, &unit.promotions) > 0.0
+    }
+
+    /// Whether a cliff closes the way between two neighbours to every unit
+    /// that cannot climb one.
+    pub(crate) fn cliff_stands_between(&self, from: &Tile, to: &Tile) -> bool {
         if !self.crosses_cliff(from, to) {
-            return true;
+            return false;
         }
-        let unit = &self.units[&uid];
         let tables = movement_tables(&self.rules);
         // A City Center on the land side opens its own cliffs; a Harbor on the
         // water side opens none. Host moves, 2026-12-22: 169 of 188 ordered
@@ -2214,10 +2226,7 @@ impl Game {
             from.pos
         };
         let ggb = Some(tables.golden_gate_bridge);
-        from.wonder == ggb
-            || to.wonder == ggb
-            || MovementTables::promo_sum(&tables.promo_scale_cliffs, &unit.promotions) > 0.0
-            || self.city_at(land_side).is_some()
+        from.wonder != ggb && to.wonder != ggb && self.city_at(land_side).is_none()
     }
 
     #[cold]
@@ -2855,7 +2864,17 @@ impl Game {
         }
         let to_index = self.map.tiles.index_of(pos)?;
         let tiles_slice = self.map.tiles.values().as_slice();
-        let to_tile = &tiles_slice[to_index];
+        let mut to_tile = &tiles_slice[to_index];
+        // The Bermuda Triangle is closed to every route and takes a unit that
+        // ends its move there: then it is the water under it.
+        let under;
+        if stopping && to_tile.feature.is_some_and(wonder_visits::closed_to_routes) {
+            under = Tile {
+                feature: None,
+                ..*to_tile
+            };
+            to_tile = &under;
+        }
         let entry = self.entry_at_neighbor_resolved(
             u,
             self.unit_traversal_for(u, tables),
@@ -4345,7 +4364,7 @@ mod helicopter_native_movement_tests {
     use super::*;
 
     fn open_ground() -> Game {
-        let mut game = Game::new_full(2, 40, 24, 154247, 250, 0, false);
+        let mut game = Game::new_full(2, 40, 24, 154249, 250, 0, false);
         let initial: Vec<_> = game.units.keys().copied().collect();
         for uid in initial {
             game.remove_unit(uid);

@@ -1,0 +1,68 @@
+"""Closure creation must leave every function's constants and call sites intact."""
+from pathlib import Path
+import re
+import sys
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from civ6_control import planner  # noqa: E402
+from civ6_control.planner.templates import CAPTURES, share_bodies  # noqa: E402
+import test_workshop_planner as bench  # noqa: E402
+
+
+def functions(expr):
+    return [f"F[{i}]=function(m,v)\nlocal v78=m[72]\nreturn {expr(i)}\nend\n" for i in range(20, 56)]
+
+
+class Templates(unittest.TestCase):
+    def test_entire_numbers_repeat_only_when_every_copy_agrees(self):
+        sources = functions(lambda i: f"v78+{i}*F[{i}](m,v)+1.25e-{i}+{i if i % 2 else 47}")
+        out = share_bodies(sources, 5000)
+        self.assertIn("D.make20=function(K0,K1,K2)", out[0])
+        self.assertIn("local v78=m[72]\nreturn v78+K0*F[K0](m,v)+K1+K2", out[0])
+        self.assertEqual(out[1], "F[21]=D.make20(21,1.25e-21,21)\n")
+        self.assertEqual(out[2], "F[22]=D.make20(22,1.25e-22,47)\n")
+        self.assertLess(sum(map(len, out)), sum(map(len, sources)))
+        self.assertEqual(sources, share_bodies(sources, len(out[0]) - 1))
+
+    def test_keep_data_aliases_and_unsafe_or_unprofitable_functions(self):
+        self.assertLessEqual(len(planner._ALIASES) + 10 + CAPTURES, 60)
+        for parts in [
+            ['M.init(101,"F[0]=function(m) return 4 end")\n', "F[4]=F[3]\n"],
+            functions(lambda i: f"K0+{i}"),
+            functions(lambda i: f'"a{i}"'),
+            functions(lambda i: f"1 -- {i}"),
+            functions(lambda i: "+".join(str(i + j) for j in range(CAPTURES + 1))),
+            functions(lambda i: "42"),
+            ["F[7]=function(m) return 3 end\n", "F[8]=function(m) return 4 end\n"],
+        ]:
+            self.assertEqual(share_bodies(parts, 3000), parts)
+
+    @bench.TOOLS
+    def test_cross_page_indirect_calls_with_two_memories(self):
+        module = bench.Builder()
+        roots = []
+        for i in range(73, 915):
+            # Read an address from the request, add a distinct constant,
+            # write through that address, and return the updated word.
+            data = bench.get(0) + bench.access(0x28, 2) + bench.i32(i) + b"\x6a"
+            code = (bench.get(0) + data + bench.access(0x36, 2)
+                    + bench.get(0) + bench.access(0x28, 2) + b"\xad")
+            roots.append(module.add(bench.ROOT, bench.I64, [], code))
+        binary = bench.finish(module)
+        size = 48000
+        with patch.object(planner, "MAX_SOURCE", size):
+            pages = list(planner.render(binary).values())[:-1]
+        self.assertTrue(all(len(page) <= size for page in pages))
+        self.assertIn(f"D.make{roots[0]}=function(", pages[0])
+        self.assertTrue(any(re.search(rf"F\[{roots[-1]}\]=D.make{roots[0]}\(", page) for page in pages[1:]))
+        inputs = [(i % 2, (i + 1).to_bytes(4, "little") + bench.DATA.to_bytes(4, "little") + bytes(24))
+                  for i in roots]
+        replies = bench.compare(binary, inputs + [(1, bytes(32)), (0, bytes(32))], page=size)
+        self.assertNotIn("trap", replies)
+        self.assertNotEqual(replies[-1], replies[-2])
+
+
+if __name__ == "__main__":
+    unittest.main()

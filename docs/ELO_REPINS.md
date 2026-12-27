@@ -4044,3 +4044,54 @@ The engine before this change measures **15,481 decisions /
 `0xc4b8_c64e_aaa1_6b14`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v151 (2026-12-26) — every planned route stops at a cliff
+
+A unit cannot embark or land across a cliff, and a route search now asks about that on every step.
+It asked on the next step only, so units were led to shores they could not climb. The choice of a
+new city's site, the count of ground left to settle and the shore an invasion gathers beside ask it
+too. The rule is in `FIDELITY.md`, "Cliffs: which ones there are, and what opens them".
+
+The engine before this change measures **15,413 decisions /
+`0xc4b8_c64e_aaa1_6b14`**. The corrected engine measures **15,483 decisions /
+`0x78af_c6f1_b601_e993`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v152 (2026-12-26) — an eruption takes Bonus resources, and a hot world takes fertility back
+
+A volcano that erupts removes the Bonus resources beside it and leaves the ground of a Floodplain
+as it was, and from the fifth phase of climate change storms and droughts take away fertility that
+earlier disasters left. The rules are in `FIDELITY.md`.
+
+The engine before this change measures **15,483 decisions /
+`0x78af_c6f1_b601_e993`**. The corrected engine measures **15,589 decisions /
+`0x2648_3150_133a_e63f`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v153 (2026-12-26) — broken walls weaken a strike, only a City Center heals 20, and occupied cities grow
+
+A city or an Encampment strikes with less Strength the more of its Walls is gone, a unit heals 20 a
+turn on a City Center alone and 15 on any other tile of its owner's, an occupied city grows like any
+other, a route to a civilization that is culturally dominated pays 4 more Gold, and clearing
+pays by whichever of the two trees is farther along. The rules are in `FIDELITY.md`.
+
+The engine before this change measures **15,589 decisions /
+`0x2648_3150_133a_e63f`**. The corrected engine measures **15,694 decisions /
+`0xc076_c05b_417d_de22`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v154 (2026-12-26) — the map generator does what the shipped map scripts do
+
+Rivers run by `RiversLakes.lua`, ridges by the library's own direction table, and lakes, cliffs,
+Oases, reefs, resources, start sites and their gifts follow the scripts in the places a visitor
+listed (#10727). Every rolled world is another world. The rules are in `FIDELITY.md`, "Rivers,
+lakes and what lies by them".
+
+The engine before this change measures **15,694 decisions /
+`0xc076_c05b_417d_de22`**. The corrected engine measures **17,518 decisions /
+`0xf51f_8e1a_e8a7_a0be`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.

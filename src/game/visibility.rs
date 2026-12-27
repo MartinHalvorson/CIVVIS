@@ -18,6 +18,7 @@ use super::*;
 mod first_meeting;
 pub(super) mod strangers;
 use crate::shared_sort::SharedSort;
+use crate::sphere::trig;
 
 type TurnVisStamp = (u64, u64, u64, u32, u8, bool);
 
@@ -948,11 +949,11 @@ impl Game {
         let tiles = heights.tiles;
         if let Some(cache) = HeightField::table(tiles, &mut heights.sight) {
             if cache[index] != HeightField::UNKNOWN {
-                return cache[index] as i32;
+                return HeightField::height(cache[index]);
             }
             let tile = &self.map.tiles.values().as_slice()[index];
             let height = self.strike_target_height_at(tile);
-            heights.sight[index] = height as i16;
+            heights.sight[index] = HeightField::slot(height);
             return height;
         }
         let tile = &self.map.tiles.values().as_slice()[index];
@@ -987,11 +988,11 @@ impl Game {
         };
         if let Some(cache) = HeightField::table(tiles, slot) {
             if cache[index] != HeightField::UNKNOWN {
-                return cache[index] as i32;
+                return HeightField::height(cache[index]);
             }
             let tile = &self.map.tiles.values().as_slice()[index];
             let height = self.blocker_height_at(tile, see_through_woods);
-            cache[index] = height as i16;
+            cache[index] = HeightField::slot(height);
             return height;
         }
         let tile = &self.map.tiles.values().as_slice()[index];
@@ -1240,8 +1241,8 @@ impl Game {
             .zip(end)
             .map(|(a, b)| a * b)
             .sum::<f64>()
-            .clamp(-1.0, 1.0)
-            .acos();
+            .clamp(-1.0, 1.0);
+        let angle = trig::acos(angle);
         let mut arc = crate::sphere::ShortSightArc {
             positions: [(0, 0); 4],
             len: 0,
@@ -1253,8 +1254,8 @@ impl Game {
                 (1.0 - t, t)
             } else {
                 (
-                    ((1.0 - t) * angle).sin() / angle.sin(),
-                    (t * angle).sin() / angle.sin(),
+                    trig::sin((1.0 - t) * angle) / trig::sin(angle),
+                    trig::sin(t * angle) / trig::sin(angle),
                 )
             };
             let sample = [
@@ -1294,8 +1295,8 @@ impl Game {
             .zip(end)
             .map(|(a, b)| a * b)
             .sum::<f64>()
-            .clamp(-1.0, 1.0)
-            .acos();
+            .clamp(-1.0, 1.0);
+        let angle = trig::acos(angle);
         let mut previous: Option<Pos> = None;
         let mut at = from;
         let mut distinct = 0usize;
@@ -1307,8 +1308,8 @@ impl Game {
                 (1.0 - t, t)
             } else {
                 (
-                    ((1.0 - t) * angle).sin() / angle.sin(),
-                    (t * angle).sin() / angle.sin(),
+                    trig::sin((1.0 - t) * angle) / trig::sin(angle),
+                    trig::sin(t * angle) / trig::sin(angle),
                 )
             };
             let sample = [
@@ -1725,17 +1726,13 @@ impl Game {
                         return visible;
                     }
                     if heights.tiles == tiles_len && tiles_len > 0 {
-                        if heights.sight.len() < tiles_len {
-                            heights.sight.resize(tiles_len, HeightField::UNKNOWN);
-                        }
+                        HeightField::grow(&mut heights.sight, tiles_len);
                         let blocker_vec = if see_through_woods {
                             &mut heights.open
                         } else {
                             &mut heights.wooded
                         };
-                        if blocker_vec.len() < tiles_len {
-                            blocker_vec.resize(tiles_len, HeightField::UNKNOWN);
-                        }
+                        HeightField::grow(blocker_vec, tiles_len);
                         let blocker_slice = &mut blocker_vec[..tiles_len];
                         let sight_slice = &mut heights.sight[..tiles_len];
                         for (k, &(dq, dr)) in RING1_DIRS.iter().enumerate() {
@@ -1745,11 +1742,11 @@ impl Game {
                                 }
                                 let cached = blocker_slice[idx];
                                 ring1_blocker[k] = if cached != HeightField::UNKNOWN {
-                                    i32::from(cached)
+                                    HeightField::height(cached)
                                 } else {
                                     let h =
                                         self.blocker_height_at(&tile_slice[idx], see_through_woods);
-                                    blocker_slice[idx] = h as i16;
+                                    blocker_slice[idx] = HeightField::slot(h);
                                     h
                                 };
                             }
@@ -1764,10 +1761,10 @@ impl Game {
                                 } else {
                                     let cached = sight_slice[idx];
                                     let sh = if cached != HeightField::UNKNOWN {
-                                        i32::from(cached)
+                                        HeightField::height(cached)
                                     } else {
                                         let h = self.strike_target_height_at(&tile_slice[idx]);
-                                        sight_slice[idx] = h as i16;
+                                        sight_slice[idx] = HeightField::slot(h);
                                         h
                                     };
                                     b < sh
@@ -1789,10 +1786,10 @@ impl Game {
                                 } else {
                                     let cached = sight_slice[idx];
                                     let sh = if cached != HeightField::UNKNOWN {
-                                        i32::from(cached)
+                                        HeightField::height(cached)
                                     } else {
                                         let h = self.strike_target_height_at(&tile_slice[idx]);
-                                        sight_slice[idx] = h as i16;
+                                        sight_slice[idx] = HeightField::slot(h);
                                         h
                                     };
                                     b < sh
@@ -3625,6 +3622,17 @@ impl Game {
         ])
     }
 
+    /// The mirror is about to rebuild the board, or has written seat 0's memory of
+    /// it. See `Game::memory_follows`.
+    pub(crate) fn hold_the_memory(&mut self, hold: bool) {
+        self.memory_follows = hold;
+    }
+
+    #[inline]
+    fn memory_follows(&self, pid: usize) -> bool {
+        self.memory_follows && pid == 0
+    }
+
     /// Stop (or resume) maintaining the remembered map of fogged tiles and
     /// cities. Outcomes are unchanged either way; only observations are.
     pub fn set_fog_memory(&mut self, track: bool) {
@@ -4115,7 +4123,10 @@ impl Game {
             return;
         }
         let keeps_memory = self.track_fog_memory && self.players[pid].is_major();
-        if !keeps_memory {
+        if !keeps_memory || self.memory_follows(pid) {
+            if keeps_memory {
+                self.record_turn_visibility(pid, visible, span);
+            }
             self.refresh_visibility_explored_only(pid, visible, span);
             return;
         }
@@ -4129,7 +4140,7 @@ impl Game {
             self.remembered_under
                 .resize_with(self.players.len(), || Arc::new(MemoryUnder::default()));
         }
-        let tracks_tile_memory = self.planning_role != PlanningRole::Seat;
+        let tracks_tile_memory = self.keeps_tile_memory();
         let tile_stamp = self.tile_memory_stamp(pid);
         let cur_chain = self.map.tiles.write_chain();
         let mut same_world_turn = false;
@@ -4739,11 +4750,11 @@ impl Game {
         // Most seats in a game are minor, so keeping their memory was most of
         // the memory kept.
         let observed_seat = self.players[pid].is_major();
-        let tracks_tile_memory = self.planning_role != PlanningRole::Seat;
+        let tracks_tile_memory = self.keeps_tile_memory();
         let mut mutated = false;
         let mut seen_city_owners: Option<u64> = None;
         let mut remembered_a_new_city = false;
-        if self.track_fog_memory && observed_seat {
+        if self.track_fog_memory && observed_seat && !self.memory_follows(pid) {
             let turn = self.turn;
             let mut tiles: Vec<(Pos, RememberedTile)> = Vec::new();
             let mut needs_mark_seen = tracks_tile_memory && mark_all_seen;
