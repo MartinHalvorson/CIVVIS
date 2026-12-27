@@ -59,7 +59,9 @@ impl Game {
         strength += self.policy_effect(city.owner, crate::name!("city_defense"));
         strength += self.city_state_envoy_strength(city.owner);
         strength += self.handicap_combat_strength(city.owner);
-        (strength - super::district_wounds(hp, 100)).max(0.0)
+        let wounds =
+            super::district_wounds(hp, 100) * self.share_of_district_wounds_felt(city.owner, pos);
+        (strength - wounds).max(0.0)
     }
 
     pub(in crate::game) fn district_under_siege(&self, owner: usize, position: Pos) -> bool {
