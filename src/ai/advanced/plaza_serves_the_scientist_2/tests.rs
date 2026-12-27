@@ -894,6 +894,96 @@ fn plaza_tier_spares_paused_district_finish_and_keeps_frozen_parity() {
     );
 }
 
+/// `every-plaza-seats-the-ministry`: the second tier is the Foreign Ministry
+/// on every lane, and only while the Diplomatic victory is open.
+#[test]
+fn every_lane_seats_the_foreign_ministry_while_the_congress_can_be_won() {
+    let builder = Item::Unit {
+        unit: crate::name!("builder"),
+    };
+    let lanes = [
+        VictoryTarget::Science,
+        VictoryTarget::Culture,
+        VictoryTarget::Religion,
+        VictoryTarget::Diplomacy,
+        VictoryTarget::Domination,
+        VictoryTarget::Score,
+    ];
+    let second_tier = |target, on: bool, open: bool| {
+        let (mut g, city) = plaza_city(builder.clone());
+        g.victory_conditions.diplomatic = open;
+        // The Religious lane stands aside while it still races for a Prophet.
+        g.players[0].religion = Some("Test".to_string());
+        add_cities(&mut g, city, 2);
+        g.cities
+            .get_mut(&city)
+            .unwrap()
+            .buildings
+            .push(crate::name!("ancestral_hall"));
+        let mut ai = scientist(target);
+        if on {
+            ai.enable_every_plaza_seats_the_ministry();
+        }
+        ai.claim_queue_for_the_plaza_tier(&mut g, 0, &plan());
+        head(&g, city)
+    };
+    for target in lanes {
+        assert_eq!(
+            second_tier(target, true, true).as_deref(),
+            Some("foreign_ministry"),
+            "{target:?}"
+        );
+        for (on, open) in [(false, true), (true, false)] {
+            // Without its victory a Diplomatic seat aims elsewhere.
+            if target == VictoryTarget::Diplomacy && !open {
+                continue;
+            }
+            let own = match target {
+                VictoryTarget::Science | VictoryTarget::Score => "intelligence_agency",
+                VictoryTarget::Culture | VictoryTarget::Religion => "grand_masters_chapel",
+                VictoryTarget::Diplomacy => "foreign_ministry",
+                VictoryTarget::Domination => "builder",
+            };
+            assert_eq!(
+                second_tier(target, on, open).as_deref(),
+                Some(own),
+                "{target:?}: gene {on}, Diplomatic victory open {open}"
+            );
+        }
+    }
+
+    // A second tier that already stands is kept.
+    let (mut g, city) = plaza_city(builder.clone());
+    let standing = g.cities.get_mut(&city).unwrap();
+    standing.buildings.push(crate::name!("ancestral_hall"));
+    standing.buildings.push(crate::name!("intelligence_agency"));
+    let mut ai = scientist(VictoryTarget::Science);
+    ai.enable_every_plaza_seats_the_ministry();
+    ai.claim_queue_for_the_plaza_tier(&mut g, 0, &plan());
+    assert_eq!(head(&g, city).as_deref(), Some("builder"));
+}
+
+/// The same gene: a Domination seat claims a Plaza by the new lanes' rule,
+/// from three cities and at peace.
+#[test]
+fn a_domination_seat_claims_a_plaza_for_its_ministry() {
+    let builder = Item::Unit {
+        unit: crate::name!("builder"),
+    };
+    let mut ai = scientist(VictoryTarget::Domination);
+    ai.enable_every_plaza_seats_the_ministry();
+    let (mut g, cap) = capital_without_a_plaza(builder, true);
+    ai.claim_queue_for_the_plaza_district(&mut g, 0, &plan());
+    assert_eq!(
+        head_district(&g, cap).as_deref(),
+        Some("builder"),
+        "one city waits for the three-city floor"
+    );
+    add_cities(&mut g, cap, 2);
+    ai.claim_queue_for_the_plaza_district(&mut g, 0, &plan());
+    assert_eq!(head_district(&g, cap).as_deref(), Some("government_plaza"));
+}
+
 #[test]
 fn plaza_tier_spares_bound_granary_and_near_done_head_with_frozen_parity() {
     // 1. Live Game 4 p2 Groningen (61x): bound-granary head vs Plaza tier building.
