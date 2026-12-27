@@ -2766,8 +2766,10 @@ impl AdvancedAi {
         if self.plays_planning_rules() {
             for cid in g.player_city_ids(pid) {
                 let city = &g.cities[&cid];
-                let damaged =
-                    city.hp < super::CITY_MAX_HP || city.wall_hp < g.city_max_wall_hp(city);
+                let recently_struck =
+                    city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 3;
+                let damaged = city.hp < super::CITY_MAX_HP
+                    || (recently_struck && city.wall_hp < g.city_max_wall_hp(city));
                 let besieged = (self.base.garrison_under_fire
                     && self.base.besieged_city_item(g, pid, cid).is_some())
                     || self.native_emergency_item(g, pid, cid).is_some();
