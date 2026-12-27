@@ -150,18 +150,18 @@ mod tests {
         g.found_city_for(1, crate::hex::offset_to_axial(26, 12), None);
         g.found_city_for(2, crate::hex::offset_to_axial(28, 6), None);
         crate::game::install_test_district(&mut g, cap, "holy_site");
-        g.cities
-            .get_mut(&cap)
-            .unwrap()
-            .buildings
-            .push(crate::name!("shrine"));
+        g.cities.get_mut(&cap).unwrap().buildings =
+            vec![crate::name!("shrine"), crate::name!("temple")];
+        g.players[0].techs.insert(crate::name!("astrology"));
+        g.players[0].civics.insert(crate::name!("theology"));
         g.players[0].religion = Some("TestFaith".to_string());
         g.players[0].holy_city = Some(cap);
+        g.players[0].counters.insert("inquisition".to_string(), 1);
         g.cities
             .get_mut(&cap)
             .unwrap()
             .pressure
-            .insert("TestFaith".to_string(), 500.0);
+            .insert("TestFaith".to_string(), 1_000.0);
         // Second city has no Holy Site and is unconverted, while no rival
         // threatens a Religious Victory.
         g.cities
