@@ -2519,6 +2519,68 @@ fn envoy_and_tributary_policy_income_is_the_players_not_the_capitals() {
     assert!((game.player_yield_extras(0).science - with_raj.science).abs() < 1e-9);
 }
 
+/// The game keeps Nan Madol's change to a district apart from its adjacency (`4e4288`),
+/// so whatever pays the adjacency again as Tourism leaves its Culture out.
+#[test]
+fn nan_madol_s_culture_is_no_part_of_a_district_s_adjacency() {
+    let (mut game, cities) = game_with_capitals(2, 77_102);
+    let campus = crate::name!("campus");
+    let site = crate::game::install_test_district(&mut game, cities[0], "campus");
+    let shore = (game.nbrs(site).into_iter())
+        .find(|pos| *pos != game.cities[&cities[0]].pos)
+        .unwrap();
+    let tile = game.map.tiles.get_mut(&shore).unwrap();
+    tile.terrain = crate::name!("coast");
+    tile.feature = None;
+    let read = |game: &Game| {
+        let city = &game.cities[&cities[0]];
+        (
+            game.district_yields_for_city(city, campus, site, None)
+                .culture,
+            game.district_adjacency_for_city(city, campus, site),
+        )
+    };
+    let (culture, beside) = read(&game);
+    let minor = add_city_state(&mut game, "Nan Madol");
+    make_suzerain(&mut game, 0, minor);
+    assert_eq!(read(&game), (culture + 2.0, beside));
+}
+
+/// `ROYAL_NAVY_DOCKYARD_GOLD_FROM_FOREIGN_CONTINENT` changes the district's base, which
+/// a card's percentage takes together with the adjacency.
+#[test]
+fn a_card_for_harbors_pays_the_dockyard_s_gold_abroad_twice() {
+    let (mut game, cities) = game_with_capitals(2, 77_102);
+    game.players[0].civ = "England".to_string();
+    let home = game.cities[&cities[0]].pos;
+    let far = (game.map.tiles.iter())
+        .find(|(pos, tile)| {
+            tile.owner_city.is_none()
+                && game.rules.is_passable(tile)
+                && !game.rules.is_water(tile)
+                && game.wdist(home, **pos) >= 4
+        })
+        .map(|(pos, _)| pos)
+        .unwrap();
+    let city = game.found_city_for(0, far, None);
+    let dockyard = crate::name!("royal_navy_dockyard");
+    let site = crate::game::install_test_district(&mut game, city, "royal_navy_dockyard");
+    let continent = game.map.tiles[&home].continent;
+    let gold = |game: &mut Game, at: Option<usize>| {
+        game.map.tiles.get_mut(&far).unwrap().continent = at;
+        game.district_yields_for_city(&game.cities[&city], dockyard, site, None)
+            .gold
+    };
+    let near = gold(&mut game, continent);
+    let abroad = continent.map(|it| it + 1);
+    assert_eq!(gold(&mut game, abroad), near + 2.0);
+    game.players[0]
+        .policies
+        .insert(crate::name!("naval_infrastructure"));
+    assert_eq!(gold(&mut game, continent), 2.0 * near);
+    assert_eq!(gold(&mut game, abroad), 2.0 * (near + 2.0));
+}
+
 #[test]
 fn wolin_pays_the_great_person_of_the_killers_own_class() {
     // `ABILITY_WOLIN_LAND_UNITS` and `ABILITY_WOLIN_NAVAL_UNITS` hang the

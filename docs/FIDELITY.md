@@ -8894,6 +8894,22 @@ Ludwig city had one.
 The host pays from the turn the Wonder is placed, and so does the engine since
 "[Every leader replayed](#every-leader-replayed-2026-12-26)".
 
+**Only adjacency is paid again as Tourism (2026-12-27).** When Nan Madol came under our
+Suzerainty on T219 of `civvis-t12-20261214T233129Z`, the district Culture in the city
+ledgers went from 28 to 84 and the Tourism stayed at 296. CIVVIS added the 56 to it, for
+Ludwig and for Kenzo Tange alike. The library keeps three numbers for each yield of a
+district:
+
+| Row | Field | In the adjacency (`4e4288`) that cards double and Tourism repeats |
+|---|---|---|
+| `EFFECT_ADJUST_DISTRICT_YIELD_CHANGE`: Nan Madol | `+0x110` | no |
+| `EFFECT_ADJUST_DISTRICT_BASE_YIELD_CHANGE`: the Royal Navy Dockyard's 2 Gold abroad, the Mbanza's Food and Gold | `+0x140` | yes |
+| `EFFECT_ADJUST_DISTRICT_YIELD_MODIFIER`: the cards | `+0x170` | the percentage |
+
+So Naval Infrastructure and Economic Union pay the Dockyard's Gold abroad twice too, which
+they did not in CIVVIS. In our ten logged games of Victoria's neither card was in while a
+Dockyard stood, so that part is the library's word alone.
+
 **Choral Music** pays a flat 2 Culture for a Shrine and 4 for a Temple. The
 engine paid the building's own Faith, which is 6 for the Khmer Prasat. Angkor
 Wat, Angkor Thom and Malinalco read "+4 from Prasat" on every logged turn

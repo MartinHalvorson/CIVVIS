@@ -2048,7 +2048,7 @@ impl Game {
         }
         // The cards that double an adjacency double this as well. Each yield is
         // a whole number before the percentage and after it (0x4e50cc).
-        let beside = self.district_yields_for_city(city, district, pos, None);
+        let beside = self.district_adjacency_for_city(city, district, pos);
         [
             (beside.science, 1.0),
             (beside.culture, 1.0),
