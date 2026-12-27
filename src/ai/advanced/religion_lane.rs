@@ -533,6 +533,9 @@ impl AdvancedAi {
         if strategy == GrandStrategy::Religion || self.religion_lane_spreads(g, pid) {
             return true;
         }
+        if self.non_religious_faith_preservation_active(g, Some(strategy)) {
+            return false;
+        }
         if !g.victory_conditions.religious {
             return false;
         }
@@ -584,15 +587,19 @@ impl AdvancedAi {
         if self.holy_city_guard_buys(g, pid) {
             return;
         }
-        if self.prepare_defensive_inquisition(g, pid) {
-            return;
-        }
         let match_point_defense = self
             .victory_denial(g, pid)
             .is_some_and(|(_, counter)| counter == GrandStrategy::Religion);
         // `religious_veto_defence`: how much of a rival's religious victory
         // is already done. Every defensive lever below scales with it.
         let veto = self.religious_veto_engaged(g, pid);
+        let preserve_faith_bank = self.non_religious_faith_preservation_active(g, None)
+            && !offensive
+            && !match_point_defense
+            && veto.is_none();
+        if !preserve_faith_bank && self.prepare_defensive_inquisition(g, pid) {
+            return;
+        }
         // See `founder_corps_count` (`founder-defends-its-cities`): a held
         // spreader of another faith is not one of the corps.
         let count_units = |kind: &str| self.founder_corps_count(g, pid, kind, &religion);
@@ -627,7 +634,9 @@ impl AdvancedAi {
         // spreads, and replacements can be bought as charges are consumed.
         // Scaling gently with live targets preserves a religious push without
         // allowing one faith purchase every turn to fill the map.
-        let missionary_cap = if spread_targets == 0 {
+        let missionary_cap = if preserve_faith_bank {
+            usize::from(self.non_religious_important_conversion_targets(g, pid, &religion) > 0)
+        } else if spread_targets == 0 {
             0
         } else if offensive {
             (2 + spread_targets.div_ceil(4)).min(6)
@@ -648,9 +657,10 @@ impl AdvancedAi {
         let apostle_cap =
             self.religion_seat_apostle_cap(g, pid, offensive, if offensive { 2 } else { 0 });
         // `guru-heals-the-corps-2`: the defence has damaged units and no heal.
-        let guru_defends = self.guru_defends_the_corps(g, pid);
+        let guru_defends = !preserve_faith_bank && self.guru_defends_the_corps(g, pid);
         let guru_cap = usize::from((offensive && apostles > 0) || guru_defends);
-        let inquisitor_cap = if home_under_pressure && inquisition_launched {
+        let inquisitor_cap = if !preserve_faith_bank && home_under_pressure && inquisition_launched
+        {
             2 + Self::religious_veto_extra_inquisitors(veto.as_ref())
         } else {
             0
@@ -733,10 +743,11 @@ impl AdvancedAi {
             // victory, but it must not block the last affordable defender at
             // match point or when one of our cities is already losing its
             // religious majority.
-            let reserve = if match_point_defense
-                || home_under_pressure
-                || Self::religious_veto_spends(veto.as_ref())
-            {
+            let reserve = if match_point_defense || Self::religious_veto_spends(veto.as_ref()) {
+                0.0
+            } else if preserve_faith_bank {
+                ordinary_reserve.max(self.non_religious_faith_bank_floor(g, pid))
+            } else if home_under_pressure {
                 0.0
             } else {
                 ordinary_reserve

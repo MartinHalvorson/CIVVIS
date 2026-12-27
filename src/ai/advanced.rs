@@ -6809,6 +6809,11 @@ pub struct AdvancedAi {
     /// [`AdvancedAi::set_keeps_its_assignment`].
     keeps_its_assignment: bool,
     // ---- append: l-o ------------------------------------------------
+    /// `non-religious-preserves-faith-bank`: keep non-Religious founders from
+    /// spending saved Faith on routine Missionaries and Inquisitors when no
+    /// rival threatens Religious Victory. See
+    /// `advanced/non_religious_preserves_faith_bank.rs`. Opt-in.
+    non_religious_preserves_faith_bank: bool,
     /// `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
     /// purchases while a standing land combat unit has a legal, resource-ready
     /// upgrade within four turns of income, and run city-lifting upgrades
@@ -10614,6 +10619,9 @@ mod duel_keshig_pasture;
 
 /// `nearly-built-keeps-its-queue`: see `advanced/nearly_built_keeps_its_queue.rs`.
 mod nearly_built_keeps_its_queue;
+/// `non-religious-preserves-faith-bank`: see
+/// `advanced/non_religious_preserves_faith_bank.rs`.
+mod non_religious_preserves_faith_bank;
 /// `science-seat-campus-before-the-settler`: see
 /// `advanced/science_seat_campus_before_the_settler.rs`.
 mod science_seat_campus_before_the_settler;
@@ -11838,6 +11846,7 @@ impl AdvancedAi {
             // ---- append: g-k ----------------------------------------
             guards_its_faith: false,
             // ---- append: l-o ----------------------------------------
+            non_religious_preserves_faith_bank: false,
             nusantara_settles_the_shore: false,
             outmatched_war_prices_the_army: false,
             opening_ranged_support: false,

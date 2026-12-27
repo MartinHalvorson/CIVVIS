@@ -4505,6 +4505,11 @@ pub const GENES: &[Gene] = &[
     // `advanced/holdable_land_outwaits_the_queue.rs`.
     Gene { tag: "holdable-land-outwaits-the-queue", field: "holdable_land_outwaits_the_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_holdable_land_outwaits_the_queue, disable: AdvancedAi::disable_holdable_land_outwaits_the_queue },
     // ---- append: l-o ------------------------------------------------
+    // `non-religious-preserves-faith-bank`: keep non-Religious founders from
+    // spending saved Faith on routine Missionaries and Inquisitors when no
+    // rival threatens Religious Victory; see
+    // `advanced/non_religious_preserves_faith_bank.rs`.
+    Gene { tag: "non-religious-preserves-faith-bank", field: "non_religious_preserves_faith_bank", kind: Kind::OptIn, enable: AdvancedAi::enable_non_religious_preserves_faith_bank, disable: AdvancedAi::disable_non_religious_preserves_faith_bank },
     // `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
     // purchases while a standing land combat unit has a legal, resource-ready
     // upgrade within four turns of income, and take city-lifting upgrades
