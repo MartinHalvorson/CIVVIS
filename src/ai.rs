@@ -438,6 +438,7 @@ mod diplomacy_turn;
 /// The baseline controller's empire turn: research, government and policies,
 /// pantheon and religion, Great People, governors. See `ai/empire_turn.rs`.
 mod empire_turn;
+mod fast_cities_build_the_army;
 mod first_pad_in_the_forge;
 mod garrison_before_the_surprise;
 /// Gold spending: what the AI buys with gold. See `ai/gold_spending.rs`.
@@ -3211,6 +3212,10 @@ pub struct BasicAi {
     /// bridge); native constructors and the frozen anchor keep the burning
     /// slot. See `cities` and `play_pending_book_settler`.
     pub(crate) opening_settler_waits: bool,
+    /// Opt-in gene `fast-cities-build-the-army`: keep slow peaceful satellites
+    /// from locking their queues on 20–60 turn military builds when a faster
+    /// core city can train the unit. See `ai/fast_cities_build_the_army.rs`.
+    pub(crate) fast_cities_build_the_army: bool,
     /// Each owned Settler's last seen tile and how many consecutive turns it
     /// has stood on it. See [`BasicAi::stranded_settlers`] for why the
     /// expansion gate needs this and nothing else does.
@@ -4302,6 +4307,7 @@ impl BasicAi {
             pantheon_for_the_prophet_race: false,
             fertility_rites_last: false,
             opening_settler_waits: false,
+            fast_cities_build_the_army: false,
             settler_idle: BTreeMap::new(),
             settler_idle_turn: None,
             journal: Journal::default(),
@@ -8685,6 +8691,8 @@ mod civilian_pursuit_tests;
 #[cfg(test)]
 mod settlement_site_tests;
 
+#[cfg(test)]
+mod fast_cities_build_the_army_tests;
 #[cfg(test)]
 mod rock_band_tour_tests;
 

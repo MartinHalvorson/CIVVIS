@@ -21159,6 +21159,20 @@ impl AdvancedAi {
                     if unit == "scout" && counts.scouts >= 1 {
                         return -2_000.0;
                     }
+                    if self.plays_planning_rules()
+                        && !threatened
+                        && !barbarian_threat
+                        && barbarian_defense_gap == 0
+                        && self.base.slow_city_defers_army_unit(
+                            g,
+                            pid,
+                            cid,
+                            *unit,
+                            g.at_war_with_a_major(pid) && land_military < city_count.max(1),
+                        )
+                    {
+                        return -2_000.0;
+                    }
                     let power = spec.strength.max(spec.ranged_attack_strength());
                     let (best_role_power, best_role_ratio) = g
                         .rules
@@ -24131,6 +24145,11 @@ impl Ai for AdvancedAi {
 }
 
 impl AdvancedAi {
+    /// Whether `fast-cities-build-the-army` is enabled on this seat.
+    pub fn fast_cities_build_the_army_on(&self) -> bool {
+        self.base.fast_cities_build_the_army
+    }
+
     /// Save the executed movement history before planning a disposable frame.
     pub(crate) fn observed_movement_memory(&self) -> ObservedMovementMemory {
         ObservedMovementMemory {

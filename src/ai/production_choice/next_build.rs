@@ -416,6 +416,9 @@ impl<'a> NextBuild<'a> {
         let (ai, g, pid, cid) = (self.ai, self.g, self.pid, self.cid);
         let held = self.has.military as f64;
         let kind = ai.combined_arms_unit(g, pid, cid, self.has.melee, self.has.ranged)?;
+        if ai.slow_city_defers_army_unit(g, pid, cid, Name::new(&kind), self.emergency) {
+            return None;
+        }
         // A plan can lend the army a higher floor than its own: see `lent_military_floor_base`.
         // Only a fast city builds for the difference.
         if let Some(base) = ai.lent_military_floor_base {
