@@ -547,10 +547,13 @@ fn culture_monument_spares_near_done_head_and_keeps_frozen_parity() {
     let granary = building("granary");
     g.players[0].techs.insert(crate::name!("pottery"));
     let cost = g.item_cost_for_city(0, city, &granary);
+    let prod = g.city_yields(city).production.max(1.0);
     {
         let c = g.cities.get_mut(&city).unwrap();
         c.queue = vec![granary.clone()];
-        c.production = (cost - 1.0).max(1.0);
+        // ~1.5 turns remaining: > 1 turn (so culture_theater_may_defer passes),
+        // <= 2.0 turns (so near-done-work-finishes restores it).
+        c.production = (cost - 1.5 * prod).max(1.0);
     }
     let mut ai = seat(VictoryTarget::Culture, true);
     ai.enable_near_done_work_finishes();
