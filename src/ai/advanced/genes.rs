@@ -3697,6 +3697,14 @@ pub const GENES: &[Gene] = &[
     // `advanced/besieged_capital_holds_the_chest.rs`.
     Gene { tag: "besieged-capital-holds-the-chest", field: "besieged_capital_holds_the_chest", kind: Kind::OptIn, enable: AdvancedAi::enable_besieged_capital_holds_the_chest, disable: AdvancedAi::disable_besieged_capital_holds_the_chest },
     // ---- append: c-d ------------------------------------------------
+    // Civ VI tournament timing mechanic: `empire_turn.rs::govern` spent Envoys
+    // before `strategic_government` could slot `Diplomatic League`, and the
+    // policy deck never ranked `Diplomatic League` ahead of routine diplomatic
+    // cards. Seats `Diplomatic League` before placing Envoys on free swap turns
+    // (one legal swap per turn) and briefly holds non-urgent Envoys when a free
+    // swap is 1-3 turns away. Opt-in; see
+    // `advanced/diplomatic_league_doubles_the_envoys.rs`.
+    Gene { tag: "diplomatic-league-doubles-the-envoys", field: "diplomatic_league_doubles_the_envoys", kind: Kind::OptIn, enable: AdvancedAi::enable_diplomatic_league_doubles_the_envoys, disable: AdvancedAi::disable_diplomatic_league_doubles_the_envoys },
     // Live Deity games of 2026-12-08..26 with the Diplomatic victory on: a
     // Diplomatic-point wonder built, 17 of 18 won; none, 17 of 68. The
     // Diplomatic lane founded no religion in 16. 192 paired simulated games:

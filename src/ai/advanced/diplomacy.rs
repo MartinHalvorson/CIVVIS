@@ -1996,10 +1996,33 @@ impl AdvancedAi {
         let mut placed = 0usize;
         let budget = self.envoy_order_budget.unwrap_or(usize::MAX);
         while g.players[pid].envoys_free > 0 && placed < budget {
+            let league_wait = self.diplomatic_league_waits_for_swap(g, pid);
             let target = g
                 .players
                 .iter()
                 .filter(|minor| g.can_send_envoy(pid, minor.id))
+                .filter(|minor| {
+                    if !league_wait {
+                        return true;
+                    }
+                    // When holding Envoys 1-3 turns for an imminent free
+                    // Diplomatic League swap, only spend on already-opened
+                    // City-States where we can immediately take or defend
+                    // Suzerainty this turn.
+                    if Self::raw_envoys_at(g, pid, minor.id) == 0 {
+                        return false;
+                    }
+                    let mine = g.envoys_at(pid, minor.id);
+                    let rival = g
+                        .players
+                        .iter()
+                        .filter(|p| !p.is_minor && !p.is_barbarian && p.id != pid)
+                        .map(|p| g.envoys_at(p.id, minor.id))
+                        .max()
+                        .unwrap_or(0);
+                    let needed = (3_i64.max(rival + 1) - mine).max(1);
+                    needed <= g.players[pid].envoys_free
+                })
                 .map(|minor| {
                     let mine = g.envoys_at(pid, minor.id);
                     let rival = g
@@ -2091,12 +2114,14 @@ impl AdvancedAi {
                     // `coalition_before_war_2`: the city-state's place next to
                     // the war desk's target. See `advanced/coalition.rs`.
                     let coalition = self.coalition_city_state_bonus(g, pid, minor.id, needed);
+                    let league_bonus = self.diplomatic_league_first_envoy_bonus(g, pid, minor.id);
                     let score = (alignment + unique_alignment) * 10
                         + type_bonus_value
                         + denial
                         + suzerain_prize
                         + nobel_peace_suzerain_prize
                         + coalition
+                        + league_bonus
                         - needed * 7
                         - if overfunded_uncontested {
                             UNCONTESTED_POST_TIER_ENVOY_PENALTY
@@ -2143,7 +2168,8 @@ impl AdvancedAi {
                             .max();
                         let saved = dividend
                             .unwrap_or(0)
-                            .max(self.multi_turn_tier_dividend(g, pid, minor.id, strategy));
+                            .max(self.multi_turn_tier_dividend(g, pid, minor.id, strategy))
+                            + league_bonus;
                         // `saved-envoys-work-the-takeover`: exactly `saved`
                         // with the gene off.
                         self.saved_envoy_work_score(

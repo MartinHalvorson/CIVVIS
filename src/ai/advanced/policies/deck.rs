@@ -97,6 +97,9 @@ pub(super) struct Deck {
     pub(super) wartime_income: Option<f64>,
     /// Merchant Confederation pays well enough to take a wanted card's seat.
     pub(super) merchant_takes_a_seat: bool,
+    /// `diplomatic-league-doubles-the-envoys`: Diplomatic League takes a
+    /// diplomatic seat while unspent Envoys can double on a 0-Envoy City-State.
+    pub(super) diplomatic_league: bool,
     /// Urban Planning is wanted only for a seat nothing else needs.
     pub(super) urban_planning_fills: bool,
     /// Gold cards that lead the way out of a bankruptcy.
@@ -1161,6 +1164,43 @@ impl AdvancedAi {
                    "merchant-confederation-earns-its-slot: {envoys} Envoys placed, about {gold:.0} Gold a turn; \
                     wanted at {} of {} in the {} portfolio",
                    at + 1, deck.cards.len(), now.objective.as_str());
+        }
+        // `diplomatic-league-doubles-the-envoys`: claim the Diplomatic slot
+        // while unspent Envoys can double on a met 0-Envoy City-State, and
+        // drop Diplomatic League off the list once spent so routine diplomatic
+        // cards immediately reclaim the slot on the next free swap.
+        if self.diplomatic_league_wanted(g, now.pid) {
+            deck.diplomatic_league = true;
+            deck.leave_out("diplomatic_league");
+            let skip_isa = now.objective == GrandStrategy::Science
+                && (player
+                    .policies
+                    .contains(&crate::name!("international_space_agency"))
+                    || g.policy_available(now.pid, crate::name!("international_space_agency")))
+                && g.players
+                    .iter()
+                    .filter(|other| {
+                        other.alive
+                            && other.is_city_state()
+                            && g.suzerain_of(other.id) == Some(now.pid)
+                    })
+                    .count()
+                    >= 2;
+            let at = deck
+                .cards
+                .iter()
+                .position(|card| {
+                    *card != "praetorium"
+                        && !(skip_isa && *card == "international_space_agency")
+                        && g.rules
+                            .policies
+                            .get(card)
+                            .is_some_and(|spec| spec.slot == "diplomatic")
+                })
+                .unwrap_or(deck.cards.len());
+            deck.cards.insert(at, "diplomatic_league");
+        } else if self.diplomatic_league_doubles_the_envoys && self.plays_planning_rules() {
+            deck.leave_out("diplomatic_league");
         }
         // `urban-planning-fills-the-slot`: Urban Planning at the tail of the
         // portfolio, so it fills a free slot and evicts only an orphaned timed

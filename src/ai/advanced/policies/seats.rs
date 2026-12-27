@@ -484,6 +484,19 @@ impl AdvancedAi {
         {
             return true;
         }
+        // `diplomatic-league-doubles-the-envoys`: Diplomatic League takes a
+        // diplomatic seat over routine diplomatic cards while unspent Envoys
+        // can double on a 0-Envoy City-State, never displacing a loyalty
+        // Praetorium or a bankruptcy drain card.
+        if deck.diplomatic_league
+            && card == "diplomatic_league"
+            && ranks_after
+            && slot == "diplomatic"
+            && current != "praetorium"
+            && !deck.leads_out_of_the_drain(current)
+        {
+            return true;
+        }
         if deck.is_spoken_for(current) {
             return false;
         }

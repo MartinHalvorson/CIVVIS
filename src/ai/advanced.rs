@@ -86,6 +86,10 @@ mod diplomat_budgets_the_congress;
 /// `diplomatic-lead-takes-the-lane`: see
 /// `advanced/diplomatic_lead_takes_the_lane.rs`.
 mod diplomatic_lead_takes_the_lane;
+/// `diplomatic-league-doubles-the-envoys`: times `Diplomatic League` ahead of
+/// Envoy placements on free policy-swap turns. See
+/// `advanced/diplomatic_league_doubles_the_envoys.rs`.
+mod diplomatic_league_doubles_the_envoys;
 /// `domination-seat-raises-its-culture`: a Domination seat's Monuments and
 /// Pingala's Connoisseur. See `advanced/domination_culture.rs`.
 mod domination_culture;
@@ -4831,6 +4835,12 @@ pub struct AdvancedAi {
     /// The option and target that won each kind of World Congress resolution
     /// last (`racer-spends-its-idle-favor`).
     congress_results: BTreeMap<String, String>,
+||||||| a8eb99f9a5
+    /// `diplomatic-league-doubles-the-envoys`: seats `Diplomatic League` before
+    /// placing Envoys on free policy-swap turns and briefly banks Envoys when a
+    /// free swap is 1-3 turns away. See
+    /// `advanced/diplomatic_league_doubles_the_envoys.rs`. Opt-in.
+    diplomatic_league_doubles_the_envoys: bool,
     /// The victory this seat was dealt when `keeps_its_assignment` was set. A
     /// live game's mod reads this one for its Congress ballot
     /// (`config.VictoryLane`) even after the planner took another lane.
@@ -11830,6 +11840,8 @@ impl AdvancedAi {
             banked_settler_resumes: false,
             // ---- append: c-d ----------------------------------------
             congress_results: BTreeMap::new(),
+||||||| a8eb99f9a5
+            diplomatic_league_doubles_the_envoys: false,
             culture_leader_war: None,
             diplomat_founds_for_the_mahabodhi: false,
             diplomat_founding: false,

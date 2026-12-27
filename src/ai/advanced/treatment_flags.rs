@@ -206,6 +206,11 @@ impl AdvancedAi {
         /// `ai/pressed_site_sends_the_governor.rs`.
         base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
         // ---- append: c-d --------------------------------------------
+        /// Opt-in gene `diplomatic-league-doubles-the-envoys`: seats
+        /// `Diplomatic League` before placing Envoys on free policy-swap turns
+        /// and briefly banks Envoys when a free swap is 1-3 turns away; see
+        /// `advanced/diplomatic_league_doubles_the_envoys.rs`.
+        diplomatic_league_doubles_the_envoys => enable_diplomatic_league_doubles_the_envoys, disable_diplomatic_league_doubles_the_envoys;
         /// At Deity, where Diplomacy settles the lobby, a seat plays the
         /// Religion opening until the Mahabodhi Temple is settled, then
         /// Diplomacy. See
