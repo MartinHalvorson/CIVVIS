@@ -8109,6 +8109,12 @@ pub struct AdvancedAi {
     /// its boost threshold when its Eureka or Inspiration is visibly imminent.
     /// See `advanced/research_parks_at_boost_line.rs`. Off by default.
     research_parks_at_boost_line: bool,
+    /// `preserve-groves-and-sanctuaries-price-appeal`: prices Preserve sites,
+    /// Grove and Sanctuary buildings, and Builder preservation of adjacent
+    /// unimproved Charming/Breathtaking tiles across all lanes. See
+    /// `advanced/preserve_groves_and_sanctuaries_price_appeal.rs`. Off by
+    /// default.
+    preserve_groves_and_sanctuaries_price_appeal: bool,
     // ---- append: s-s ------------------------------------------------
     /// `science-seat-appoints-pingala-first`: a Science target gives its first
     /// Governor titles to Pingala. See `advanced/culture_pingala_first.rs`.
@@ -10850,6 +10856,9 @@ mod plaza_waits_for_the_backlog_builder;
 mod praetorium_holds_until_loyal;
 #[cfg(test)]
 mod praetorium_holds_until_loyal_tests;
+/// `preserve-groves-and-sanctuaries-price-appeal`: see
+/// `advanced/preserve_groves_and_sanctuaries_price_appeal.rs`.
+mod preserve_groves_and_sanctuaries_price_appeal;
 /// `prophet-race-holds-the-queue`: see
 /// `advanced/prophet_race_holds_the_queue.rs`.
 mod prophet_race_holds_the_queue;
@@ -11873,6 +11882,7 @@ impl AdvancedAi {
             republican_legacy_claims_its_seat: false,
             racer_spies_steal_while_they_wait: false,
             research_parks_at_boost_line: false,
+            preserve_groves_and_sanctuaries_price_appeal: false,
             // ---- append: s-s ----------------------------------------
             science_seat_builds_the_statue: false,
             science_seat_races_the_congress: false,
@@ -21692,6 +21702,7 @@ impl AdvancedAi {
                         0.0
                     }
                     + self.science_drive_production_bonus(g, pid, cid, item)
+                    + self.preserve_building_appeal_bonus(g, pid, city, *building, plan.strategy)
             }
             Item::District { district, pos } => {
                 self.district_production_value(&frame, district, pos)
