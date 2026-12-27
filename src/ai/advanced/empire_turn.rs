@@ -564,6 +564,11 @@ impl AdvancedAi {
         // building, ahead of the tile, the Trader and the backlog Builder.
         // See `advanced/science_gold_buys_the_library.rs`.
         self.science_library_purchase(g, pid, plan);
+        // `all-lanes-gold-buys-core-buildings`: buy standing Campus, Theater
+        // Square, Industrial Zone, or fresh-city Monument/Granary buildings
+        // above `science_library_gold_floor` across every victory lane. Exact
+        // no-op while the gene is off.
+        self.core_building_gold_purchase(g, pid, plan);
         // `chokepoint-claim` + `encampment-seals-the-pass`: buy an unowned
         // ring-2/3 frontier mountain pass tile ahead of generic production
         // tiles at peace while keeping emergency defender, upkeep,

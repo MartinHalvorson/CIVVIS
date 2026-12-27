@@ -80,6 +80,9 @@ impl AdvancedAi {
     // `tools/test_treatment_append_points.py` holds the block below to its size.
     toggles! {
         // ---- append: a-b --------------------------------------------
+        /// Opt-in gene `all-lanes-gold-buys-core-buildings`; see
+        /// `advanced/all_lanes_gold_buys_core_buildings.rs`.
+        all_lanes_gold_buys_core_buildings => enable_all_lanes_gold_buys_core_buildings, disable_all_lanes_gold_buys_core_buildings;
         /// Opt-in gene `adaptive-and-diplomat-monuments`; see
         /// `advanced/adaptive_and_diplomat_monuments.rs`.
         adaptive_and_diplomat_monuments => enable_adaptive_and_diplomat_monuments, disable_adaptive_and_diplomat_monuments;
