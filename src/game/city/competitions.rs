@@ -25,6 +25,20 @@ mod worlds_fair;
 /// What the id of a vote on one of the Congress's competitions starts with.
 const COMPETITION_VOTE: &str = "competition:";
 
+/// PRIVATE: 0 as merged, 1 the draw on the view too (before #11047), 2 gifts end where live ones do.
+fn aid_arm() -> u8 {
+    static ARM: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
+    *ARM.get_or_init(|| match std::env::var("CIVVIS_AID_ARM").as_deref() {
+        Ok("old") => 1,
+        Ok("cap") => 2,
+        _ => 0,
+    })
+}
+const ZEROS_EARLY: usize = 78;
+const ZEROS_LATE: usize = 105;
+static AID_EARLY: [u32; 42] = [149, 186, 189, 190, 200, 200, 200, 200, 330, 381, 387, 390, 396, 399, 400, 400, 400, 590, 719, 745, 800, 800, 1174, 1198, 1200, 1200, 1400, 1800, 1822, 2000, 2068, 2298, 2787, 3000, 3400, 3400, 3561, 3596, 4000, 5200, 5840, 7800];
+static AID_LATE: [u32; 80] = [20, 65, 79, 82, 85, 98, 135, 137, 156, 156, 196, 251, 354, 369, 388, 395, 400, 400, 429, 474, 509, 598, 600, 600, 679, 740, 770, 772, 776, 785, 791, 799, 995, 1000, 1160, 1191, 1200, 1349, 1387, 1395, 1398, 1400, 1400, 1535, 1600, 1957, 1980, 2074, 2193, 2400, 2400, 2400, 2402, 2555, 2582, 2758, 2764, 2772, 3142, 3200, 3744, 3769, 3905, 3957, 4200, 4377, 5527, 5593, 5614, 5660, 5800, 6200, 7000, 7186, 7316, 7600, 9000, 12039, 12928, 17200];
+
 fn competition_title(kind: &str) -> &'static str {
     match kind {
         "EMERGENCY_WORLDS_FAIR" => "World's Fair",
@@ -165,7 +179,8 @@ impl Game {
     /// turn, and holds only the requests the board says it answers
     /// ([`Self::aid_requests_shown_to`]), so there is nothing left to draw.
     fn leaves_the_aid_request(&self, pid: usize, running: &Competition) -> bool {
-        if self.observed_by == Some(pid)
+        let arm = aid_arm();
+        if (self.observed_by == Some(pid) && arm != 1)
             || !self.sends_no_aid_gift(pid)
             // A field that contests the leader answers every request once the
             // leader holds twelve points.
@@ -190,7 +205,27 @@ impl Game {
             .wrapping_mul(0x9e37_79b9_7f4a_7c15);
         draw = (draw ^ (draw >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
         draw = (draw ^ (draw >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        (draw ^ (draw >> 31)) % 100 >= answered_pct
+        if (draw ^ (draw >> 31)) % 100 >= answered_pct {
+            return true;
+        }
+        if arm != 2 {
+            return false;
+        }
+        // PRIVATE: what one live rival gave to one answered request, zeros included.
+        let (given, zeros): (&[u32], usize) = if answered_pct == 19 {
+            (&AID_EARLY, ZEROS_EARLY)
+        } else {
+            (&AID_LATE, ZEROS_LATE)
+        };
+        let mut own = self
+            .seed
+            .wrapping_add(u64::from(running.ends) * 31 + pid as u64 + 1)
+            .wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        own = (own ^ (own >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        own = (own ^ (own >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        let slot = ((own ^ (own >> 31)) % (given.len() + zeros) as u64) as usize;
+        let limit = slot.checked_sub(zeros).map_or(0, |at| given[at]);
+        limit == 0 || running.scores.get(&pid).copied().unwrap_or(0.0) >= f64::from(limit)
     }
 
     /// The Aid Requests on `pid`'s own view: all of them, less those a
@@ -203,7 +238,7 @@ impl Game {
     pub(in crate::game) fn aid_requests_shown_to(&self, pid: usize) -> Vec<Competition> {
         self.aid_requests
             .iter()
-            .filter(|running| !self.leaves_the_aid_request(pid, running))
+            .filter(|running| aid_arm() == 1 || !self.leaves_the_aid_request(pid, running))
             .cloned()
             .collect()
     }
