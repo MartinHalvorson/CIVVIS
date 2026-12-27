@@ -269,3 +269,77 @@ fn post_rocketry_launch_eurekas_price_aluminum_mines_and_protect_spaceport_heads
         false
     ));
 }
+
+#[test]
+fn science_road_eureka_build_holds_against_campus_and_granary_claims() {
+    let (mut g, cities) = bank_board();
+    let cap = cities[0];
+    crate::game::install_test_district(&mut g, cap, "campus");
+    g.players[0].techs.insert(name!("pottery"));
+    // Start with a Granary present so `claim_campus_building` is actively armed
+    // on `cap` (`granary_first` is false).
+    if !g.cities[&cap].buildings.contains(&name!("granary")) {
+        g.cities
+            .get_mut(&cap)
+            .unwrap()
+            .buildings
+            .push(name!("granary"));
+    }
+
+    let mut ai = science_ai(true);
+    ai.enable_campus_building_claims_the_queue();
+    ai.enable_granary_claims_the_bound_queue();
+    let bank = Item::Building {
+        building: name!("bank"),
+    };
+    let plan = ai.assess(&g, 0);
+    ai.claim_science_road_builds(&mut g, 0, &plan);
+    assert_eq!(g.cities[&cap].queue.first(), Some(&bank));
+    assert!(
+        ai.science_road_build_holds(&g, 0, cap, &plan, &bank),
+        "active Science planning seat holds its claimed Eureka build"
+    );
+    assert!(
+        !AdvancedAi::legacy().science_road_build_holds(&g, 0, cap, &plan, &bank),
+        "legacy controller stays unchanged"
+    );
+    let mut frozen = science_ai(true);
+    frozen.set_rival_rules_frozen();
+    assert!(
+        !frozen.science_road_build_holds(&g, 0, cap, &plan, &bank),
+        "frozen rival chair stays bit-identical"
+    );
+
+    // Confirm `claim_campus_building` is armed on `cap`, then verify it leaves
+    // the Eureka Bank intact.
+    assert!(
+        ai.campus_building_claim_item(&g, 0, cap, &plan).is_some(),
+        "fixture: Campus building claim must be armed on cap"
+    );
+    ai.claim_campus_building(&mut g, 0, &plan);
+    assert_eq!(
+        g.cities[&cap].queue.first(),
+        Some(&bank),
+        "claim_campus_building must not displace a short Science-road Eureka build"
+    );
+
+    // Now put `cap` at its housing cap without a Granary so
+    // `claim_bound_granaries` is armed, and verify it also leaves the Bank.
+    g.cities
+        .get_mut(&cap)
+        .unwrap()
+        .buildings
+        .retain(|b| *b != "granary");
+    let housing = g.city_housing(&g.cities[&cap]);
+    g.cities.get_mut(&cap).unwrap().pop = (housing.ceil() as i32).max(2);
+    assert!(
+        ai.bound_granary_item(&g, 0, cap, &plan).is_some(),
+        "fixture: bound Granary claim must be armed on cap"
+    );
+    ai.claim_bound_granaries(&mut g, 0, &plan);
+    assert_eq!(
+        g.cities[&cap].queue.first(),
+        Some(&bank),
+        "claim_bound_granaries must not displace a short Science-road Eureka build"
+    );
+}
