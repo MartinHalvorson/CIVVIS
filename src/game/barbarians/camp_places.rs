@@ -32,9 +32,8 @@ impl Game {
         if self.barb_camps.len() >= self.barbarian_camp_target() {
             return;
         }
-        let watched = self.watched_by_the_majors();
         let short = self
-            .barbarian_camps_wanted(&watched)
+            .barbarian_camps_wanted(&self.watched_by_civilizations())
             .saturating_sub(self.barb_camps.len());
         if short == 0 {
             return;
@@ -47,7 +46,7 @@ impl Game {
         } else {
             1
         };
-        self.found_camps_on_the_best_plots(camps, &watched);
+        self.found_camps_on_the_best_plots(camps, &self.watched_by_anyone());
     }
 
     /// Up to `camps` camps on the best plots of the board as it stands, no two

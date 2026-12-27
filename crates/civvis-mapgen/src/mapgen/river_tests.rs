@@ -102,7 +102,7 @@ const PLATFORM_WORLD_CASES: [(u64, MapTopology, MapScript, u64); 54] = [
         0x218a_26ab_7724_9a48,
     ),
     (777, FLAT, MapScript::GrandCanalsTwo, 0xc64b_6eae_d39c_338b),
-    (1013, GLOBE, MapScript::Pangaea, 0x3108_4131_5063_350a),
+    (1013, GLOBE, MapScript::Pangaea, 0x82ec_574c_633e_aeb9),
     (777, FLAT, MapScript::Pangaea, 0xabc4_6828_9327_d119),
     (
         1013,

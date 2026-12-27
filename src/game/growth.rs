@@ -1,6 +1,6 @@
 //! Food becoming citizens, shared by turn processing and housing forecasts.
 
-use super::{Game, Yields};
+use super::{Game, Item, Yields};
 
 impl Game {
     /// Citizen assignment and growth both read Housing and Amenities. Keep
@@ -17,6 +17,37 @@ impl Game {
             self.city_amenity_surplus(city),
         );
         (yields, surplus)
+    }
+
+    /// What a city banks on the turn it finishes `item`, if that can change it: a Granary
+    /// feeds and houses its city at once, as 785 of 841 logged ones did. `food` is what
+    /// the citizens brought in before. They look for other work only once the city has
+    /// grown, so a new specialist's place takes nobody from a Farm yet.
+    pub(super) fn surplus_with_the_new(
+        &self,
+        pid: usize,
+        cid: u32,
+        item: &Item,
+        food: f64,
+    ) -> Option<f64> {
+        let feeds = match item {
+            Item::Building { building } => {
+                let spec = &self.rules.buildings[building];
+                spec.yields.food != 0.0 || spec.effects.keys().any(|key| key.contains("food"))
+            }
+            Item::Wonder { .. } => true,
+            Item::District { .. } | Item::Repair { .. } => false,
+            _ => return None,
+        };
+        let _memo = self.query_memo();
+        let city = &self.cities[&cid];
+        let food = if feeds {
+            self.city_yields(cid).food
+        } else {
+            food
+        };
+        let (housing, amenities) = (self.city_housing(city), self.city_amenity_surplus(city));
+        Some(self.city_growth_surplus(pid, cid, food, housing, amenities))
     }
 
     /// Bank Food once at the population that actually consumes it: a turn's

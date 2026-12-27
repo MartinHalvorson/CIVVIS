@@ -55,7 +55,8 @@
 //! Journal: "to give the empire a land eye". Counter: `land_eye_claims`.
 
 use super::*;
-use std::collections::{HashSet, VecDeque};
+use crate::fast_map::FastSet;
+use std::collections::VecDeque;
 
 /// The longest a replacement eye may take and still keep or take a queue, in
 /// standard turns (10 Online): `DUEL_SCOUT_MAX_STANDARD`'s bound. The claims
@@ -149,8 +150,8 @@ impl AdvancedAi {
                         || (g.rules.is_passable(tile) && !g.rules.is_water(tile))
                 })
         };
-        let mut seen: HashSet<Pos> = HashSet::new();
-        let mut frontier: HashSet<Pos> = HashSet::new();
+        let mut seen = FastSet::<Pos>::default();
+        let mut frontier = FastSet::<Pos>::default();
         let mut queue: VecDeque<Pos> = g
             .player_city_ids(pid)
             .into_iter()
