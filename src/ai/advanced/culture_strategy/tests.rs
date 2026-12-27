@@ -995,3 +995,88 @@ fn post_cold_war_culture_civics_prioritize_heritage_and_environmentalism() {
         None
     );
 }
+
+#[test]
+fn culture_keeps_faith_for_bands_and_parks_is_opt_in_off_in_both_controllers() {
+    crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
+        "culture-keeps-faith-for-bands-and-parks",
+        |ai| ai.culture_keeps_faith_for_bands_and_parks,
+    );
+}
+
+#[test]
+fn culture_keeps_faith_for_bands_and_parks_stops_religious_drain_and_keeps_environmentalism() {
+    let mut g = board();
+    g.turn = 180;
+    g.players[0].civics.insert(crate::name!("humanism"));
+    g.players[0].civics.insert(crate::name!("nationalism"));
+    g.players[0].civics.insert(crate::name!("conservation"));
+    g.players[0].civics.insert(crate::name!("cold_war"));
+    g.players[0]
+        .civics
+        .insert(crate::name!("cultural_heritage"));
+    g.players[0].government = Some("democracy".into());
+    g.players[0].religion = Some("Buddhism".into());
+    g.players[1].religion = Some("Islam".into());
+    g.players[0].faith = 2_500.0;
+    let c0 = g.player_city_ids(0)[0];
+    crate::game::install_test_district(&mut g, c0, "holy_site");
+    g.cities
+        .get_mut(&c0)
+        .unwrap()
+        .buildings
+        .push(crate::name!("shrine"));
+    g.cities
+        .get_mut(&c0)
+        .unwrap()
+        .pressure
+        .insert("Buddhism".into(), 300.0);
+    g.cities
+        .get_mut(&c0)
+        .unwrap()
+        .pressure
+        .insert("Islam".into(), 200.0);
+    g.board_written();
+
+    let mut cult_off = AdvancedAi::targeting(VictoryTarget::Culture);
+    cult_off.enable_culture_cold_war_window();
+    let mut cult_on = AdvancedAi::targeting(VictoryTarget::Culture);
+    cult_on.enable_culture_cold_war_window();
+    cult_on.enable_culture_keeps_faith_for_bands_and_parks();
+
+    // 1. Secondary religious offensive campaign does not activate on banked Culture Faith.
+    assert!(cult_off.religious_offensive_posture(&g, 0, GrandStrategy::Culture));
+    assert!(!cult_on.religious_offensive_posture(&g, 0, GrandStrategy::Culture));
+
+    // 2. Non-match-point religious defense buys a Missionary when OFF, holds Faith when ON.
+    let mut g_off = g.clone();
+    cult_off.religious_defense(&mut g_off, 0, "Islam");
+    assert!(
+        g_off.players[0].faith < 2_500.0,
+        "fixture: off Culture founder spends Faith on religious defense"
+    );
+    let mut g_on = g.clone();
+    cult_on.religious_defense(&mut g_on, 0, "Islam");
+    assert_eq!(
+        g_on.players[0].faith, 2_500.0,
+        "on: post-Nationalism Culture founder holds Faith when rival is not at match point"
+    );
+
+    // 3. Recovery / threatened city no longer delays Environmentalism (+25% Tourism).
+    let recovery = StrategicPlan {
+        strategy: GrandStrategy::Recovery,
+        target_player: Some(1),
+        target_city: None,
+        threatened_city: Some(c0),
+        desired_cities: 6,
+        assessed_turn: g.turn,
+    };
+    assert_eq!(
+        cult_off.culture_post_cold_war_tourism_civic(&g, 0, GrandStrategy::Culture, &recovery),
+        None
+    );
+    assert_eq!(
+        cult_on.culture_post_cold_war_tourism_civic(&g, 0, GrandStrategy::Culture, &recovery),
+        Some("environmentalism")
+    );
+}

@@ -4199,6 +4199,14 @@ pub const GENES: &[Gene] = &[
     // owed city at peace spent one on 25% to 41% of its turns. Opt-in; see
     // `advanced/charge_spent_at_the_gate.rs`.
     Gene { tag: "charge-spent-at-the-gate", field: "charge_spent_at_the_gate", kind: Kind::OptIn, enable: AdvancedAi::enable_charge_spent_at_the_gate, disable: AdvancedAi::disable_charge_spent_at_the_gate },
+    // `culture-keeps-faith-for-bands-and-parks`: Series 3 Game 3 TouristTrap
+    // (18 cities, 1,259 score) bought 44 religious units and 3 Cathedrals
+    // against 1 Rock Band and 0 Naturalists, and delayed Environmentalism 42
+    // turns during Recovery. Protects post-Nationalism Culture Faith from
+    // non-match-point religious spending and keeps Cultural Heritage /
+    // Environmentalism civic priority active through Recovery. Opt-in; see
+    // `advanced/religion_lane.rs` and `advanced/culture_strategy.rs`.
+    Gene { tag: "culture-keeps-faith-for-bands-and-parks", field: "culture_keeps_faith_for_bands_and_parks", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_keeps_faith_for_bands_and_parks, disable: AdvancedAi::disable_culture_keeps_faith_for_bands_and_parks },
     // ---- append: e-f ------------------------------------------------
     // `every-plaza-seats-the-ministry`: the Foreign Ministry (3 Diplomatic
     // Favor a turn) is the second Plaza building on every lane while the

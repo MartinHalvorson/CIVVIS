@@ -158,8 +158,8 @@ impl AdvancedAi {
             || self.lane_lost
             || !g.victory_conditions.culture
             || objective != GrandStrategy::Culture
-            || plan.strategy == GrandStrategy::Recovery
-            || plan.threatened_city.is_some()
+            || (!self.culture_keeps_faith_for_bands_and_parks
+                && (plan.strategy == GrandStrategy::Recovery || plan.threatened_city.is_some()))
         {
             return None;
         }
