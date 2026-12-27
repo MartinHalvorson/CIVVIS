@@ -594,6 +594,8 @@ impl AdvancedAi {
         /// `advanced/holdable_land_outwaits_the_queue.rs`.
         holdable_land_outwaits_the_queue => enable_holdable_land_outwaits_the_queue, disable_holdable_land_outwaits_the_queue;
         // ---- append: l-o --------------------------------------------
+        /// Opt-in `national-parks-lift-empire-amenities`; see `advanced/national_parks_lift_empire_amenities.rs`.
+        national_parks_lift_empire_amenities => enable_national_parks_lift_empire_amenities, disable_national_parks_lift_empire_amenities;
         /// Opt-in gene `obsolete-army-holds-its-upgrade-gold`: hold back
         /// discretionary Gold purchases while a standing land combat unit has
         /// a legal, resource-ready upgrade within four turns of income; see

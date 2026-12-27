@@ -687,6 +687,8 @@ impl AdvancedAi {
         // See `lane_culture_spending`: the Culture reserve that keeps a
         // Naturalist affordable is chosen by this same value.
         self.faith_building_spending(g, pid, self.culture_faith_lane(g, pid, plan));
+        // `national-parks-lift-empire-amenities`: exact no-op while off.
+        self.buy_empire_amenity_naturalist(g, pid, plan);
         self.military_faith_spending(g, pid, plan);
         // Live spectator majors choose an adaptive plan instead of carrying
         // an explicit `victory_target`. Give both modes the same strategic
