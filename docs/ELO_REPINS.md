@@ -4082,3 +4082,16 @@ The engine before this change measures **15,589 decisions /
 `0xc076_c05b_417d_de22`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v154 (2026-12-26) — the map generator does what the shipped map scripts do
+
+Rivers run by `RiversLakes.lua`, ridges by the library's own direction table, and lakes, cliffs,
+Oases, reefs, resources, start sites and their gifts follow the scripts in the places a visitor
+listed (#10727). Every rolled world is another world. The rules are in `FIDELITY.md`, "Rivers,
+lakes and what lies by them".
+
+The engine before this change measures **15,694 decisions /
+`0xc076_c05b_417d_de22`**. The corrected engine measures **17,518 decisions /
+`0xf51f_8e1a_e8a7_a0be`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.

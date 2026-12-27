@@ -1422,7 +1422,7 @@ fn added_scientists_and_engineers_grant_eurekas_and_wonder_production() {
 /// The Merchants, Generals and Admirals added from the shipped roster fire.
 #[test]
 fn added_merchants_generals_and_admirals_fire_their_exact_effects() {
-    let mut game = Game::new_full(2, 28, 18, 95_013, 300, 0, false);
+    let mut game = Game::new_full(2, 28, 18, 95_018, 300, 0, false);
     let mut cities = Vec::new();
     for pid in 0..2 {
         let settler = game
