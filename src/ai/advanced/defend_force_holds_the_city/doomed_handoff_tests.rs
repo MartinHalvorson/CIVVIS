@@ -19,8 +19,10 @@ fn besieged_city_board() -> (Game, u32, Pos) {
         tile.resource = None;
         tile.owner_city = None;
     }
-    g.found_city_for(0, (10, 8), None);
-    g.found_city_for(1, (20, 8), None);
+    let home = crate::hex::offset_to_axial(8, 8);
+    let enemy = crate::hex::offset_to_axial(18, 8);
+    g.found_city_for(0, home, None);
+    g.found_city_for(1, enemy, None);
     g.at_war.insert((0, 1));
     g.players[0].explored.extend(g.map.tiles.keys().copied());
     g.players[0]
