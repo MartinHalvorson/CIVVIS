@@ -7,10 +7,6 @@ fn siege_never_displaces_field_defenders_is_opt_in() {
         "siege-never-displaces-field-defenders",
         |ai| ai.siege_never_displaces_field_defenders_on(),
     );
-    let mut frozen = AdvancedAi::targeting(VictoryTarget::Science);
-    frozen.enable_siege_never_displaces_field_defenders();
-    frozen.set_rival_rules_frozen();
-    assert!(!frozen.siege_never_displaces_field_defenders_on());
 }
 
 fn classical_engineering_board() -> (Game, u32) {
@@ -94,6 +90,15 @@ fn advanced_production_value_does_not_veto_archer_when_catapult_is_unlocked() {
     assert!(
         archer_off <= -1_000.0,
         "stock production_value vetoes Archer once Engineering/Catapult is known: {archer_off}"
+    );
+
+    let mut frozen = AdvancedAi::targeting(VictoryTarget::Religion);
+    frozen.enable_siege_never_displaces_field_defenders();
+    frozen.set_rival_rules_frozen();
+    let archer_frozen = frozen.production_value(&g, 0, cap, &archer, &plan, &counts);
+    assert!(
+        (archer_frozen - archer_off).abs() < 1e-9,
+        "frozen rival chair stays bit-identical to stock ({archer_frozen} vs {archer_off})"
     );
 
     let mut on = AdvancedAi::targeting(VictoryTarget::Religion);
