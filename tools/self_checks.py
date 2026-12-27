@@ -5,6 +5,7 @@
     python3 tools/self_checks.py --seed 954000000 --games 64 --only PUBLIC_RATE
     python3 tools/self_checks.py --bin target/ci/gene_screen --jobs 8
     python3 tools/self_checks.py --shapes 200        # games of every kind instead
+    python3 tools/self_checks.py --rules 200         # those kinds, and no rule is broken
 
 The engine keeps what is costly to work out: a city's yields, what a unit can
 reach, what a seat remembers. Each such store has a switch, `CIVVIS_<NAME>_AUDIT`,
@@ -23,6 +24,11 @@ Deity games are one kind of game: six civilizations, one speed, the game's own r
 `--shapes` plays `civvis simulate` instead, each game on a map, at a speed, from an era
 and by rules drawn from its seed. The first 260 such games stopped nine times, at two
 kept answers forty Deity games had read without a fault (2026-12-27).
+
+`--rules` gives those kinds of game to the rule checker (`src/bin/audit.rs`), which looks
+over the board after every turn, tries what the players are offered, and plays on from a
+saved and loaded copy. Nothing had run it but people: on 2026-12-27 it found eight broken
+rules in 108 games, and thirty of the first sixty had offered a Wonder nobody could build.
 
 A game that stops is named with the command that plays it again.
 
@@ -57,6 +63,14 @@ A_STOP = re.compile(r"panicked at ([^\n]*?):?\n(.*?)(?:\nnote: |\Z)", re.DOTALL)
 LONGEST = 1200
 #: What `civvis simulate` offers and `shape` never draws: the maps that are battles or a
 #: duel and no whole game, and the leaders of today, whose names are in no checkout.
+#: The rule checker's names for the options `shape` draws; it has none for the others.
+CHECKER_OPTIONS = {"--seed": "--start-seed", "--leader-pool": "--leaders"} | {option: option for option in [
+    "--players", "--city-states", "--map", "--speed", "--difficulty", "--start-era", "--ruleset", "--world-age",
+    "--start-position", "--shape", "--game-modes", "--victories"]}
+A_BROKEN_RULE = re.compile(r"^VIOLATION x\d+ +(.*)$", re.MULTILINE)
+#: What plays each kind of game, and what a batch of it is called.
+PLAYERS = {"games": ("gene_screen", "games"), "shapes": ("civvis", "games of every kind"),
+           "rules": ("audit", "games of every kind for the rule checker")}
 NOT_DRAWN = {"battlefield", "tactics_planet", "tactics_ocean", "trafalgar", "duel_pangaea", "today"}
 
 
@@ -115,35 +129,48 @@ def shape(seed: int) -> list[str]:
     return options
 
 
+def checker(seed: int) -> list[str]:
+    """`shape(seed)` as options of the rule checker, which draws no start era itself."""
+    drawn = shape(seed)
+    return [word for option, value in zip(drawn[::2], drawn[1::2])
+            if option in CHECKER_OPTIONS and value != "random"
+            for word in (CHECKER_OPTIONS[option], value)]
+
+
 def with_checks(env: Mapping[str, str], names: Sequence[str]) -> dict[str, str]:
     """`env` with these self-checks on and no other."""
     kept = {key: value for key, value in env.items() if not A_SWITCH.fullmatch(f'"{key}"')}
     return kept | {f"CIVVIS_{name}_AUDIT": "1" for name in names}
 
 
-def play(binary: Path, seed: int, games: int, game: int, names: Sequence[str], shapes: bool = False) -> Ended:
+def play(binary: Path, seed: int, games: int, game: int, names: Sequence[str], kind: str = "games") -> Ended:
     with tempfile.TemporaryDirectory() as folder:
         out = Path(folder) / "rows.jsonl"
-        plays = [str(binary), "simulate", *shape(seed + game), "--jobs", "1"] if shapes else (
-            command(binary, seed, games, game, out))
+        plays = {"games": lambda: command(binary, seed, games, game, out),
+                 "shapes": lambda: [str(binary), "simulate", *shape(seed + game), "--jobs", "1"],
+                 "rules": lambda: [str(binary), "--games", "1", *checker(seed + game)]}[kind]()
         try:
             done = subprocess.run(plays, env=with_checks(os.environ, names),
                                   cwd=ROOT, capture_output=True, text=True, timeout=LONGEST)
         except subprocess.TimeoutExpired:
             return Ended(game, f"still playing after {LONGEST} s")
         rows = out.read_text(encoding="utf-8") if out.exists() else ""
-    if done.returncode == 0 and (A_RESULT.search(done.stdout) if shapes else '"kind":"game"' in rows):
+    ended = {"games": '"kind":"game"' in rows, "shapes": A_RESULT.search(done.stdout),
+             "rules": "\nno rule violations\n" in done.stdout}[kind]
+    if done.returncode == 0 and ended:
         return Ended(game, "")
+    if broken := A_BROKEN_RULE.findall(done.stdout):
+        return Ended(game, "\n".join(["a broken rule", *broken]))
     stop = A_STOP.search(done.stderr)
     said = f"{stop[1]}\n{stop[2].strip()}" if stop else done.stderr.strip()[-600:]
     return Ended(game, said or f"exit {done.returncode}, and no game was written")
 
 
-def again(seed: int, games: int, game: int, names: Sequence[str], shapes: bool = False) -> str:
+def again(seed: int, games: int, game: int, names: Sequence[str], kind: str = "games") -> str:
     """The command that plays one game again as it was played here."""
     options = ["python3", "tools/self_checks.py"]
     # A shape is its seed's alone; a Deity game is a place in its batch.
-    options += (["--shapes", "1", "--seed", str(seed + game)] if shapes else
+    options += ([f"--{kind}", "1", "--seed", str(seed + game)] if kind != "games" else
                 ["--seed", str(seed), "--games", str(games), "--game", str(game)])
     return shlex.join([*options, *(["--only", *names] if set(names) != set(switches()) else [])])
 
@@ -152,11 +179,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--bin", type=Path,
                         help="what plays them, built with `--profile ci`: target/ci/gene_screen (`--features "
-                             "developer-tools`), or target/ci/civvis with --shapes")
+                             "developer-tools`), target/ci/civvis with --shapes, target/ci/audit with --rules")
     parser.add_argument("--seed", type=int, help="the first map (default: today's)")
-    kind = parser.add_mutually_exclusive_group()
-    kind.add_argument("--games", type=int, default=40, help="how many Deity games (default: %(default)s)")
-    kind.add_argument("--shapes", type=int, metavar="GAMES", help="this many games of every kind instead")
+    which = parser.add_mutually_exclusive_group()
+    which.add_argument("--games", type=int, default=40, help="how many Deity games (default: %(default)s)")
+    which.add_argument("--shapes", type=int, metavar="GAMES", help="this many games of every kind instead")
+    which.add_argument("--rules", type=int, metavar="GAMES", help="this many of those for the rule checker")
     parser.add_argument("--game", type=int, help="only this one of them, counted from 0")
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument("--only", nargs="+", metavar="NAME", help="only these self-checks (default: every one)")
@@ -167,30 +195,33 @@ def main(argv: Sequence[str] | None = None) -> int:
     if unknown := sorted(set(names) - set(known)):
         print(f"no such self-check: {', '.join(unknown)}; there are {', '.join(known)}", file=sys.stderr)
         return 2
-    shapes = args.shapes is not None
-    binary = (args.bin or ROOT / "target/ci" / ("civvis" if shapes else "gene_screen")).resolve()
+    kind = "shapes" if args.shapes is not None else "rules" if args.rules is not None else "games"
+    player, called = PLAYERS[kind]
+    binary = (args.bin or ROOT / "target/ci" / player).resolve()
     if not binary.is_file():
         print(f"{binary} is not built: cargo build --profile ci --locked --features developer-tools "
-              f"--bin {'civvis' if shapes else 'gene_screen'}", file=sys.stderr)
+              f"--bin {player}", file=sys.stderr)
         return 2
     seed = tonight(datetime.date.today()) if args.seed is None else args.seed
-    games = args.shapes if shapes else args.games
+    games = getattr(args, kind)
     wanted = range(games) if args.game is None else [args.game]
     if not wanted or not names:
         print("nothing to check", file=sys.stderr)
         return 2
 
-    print(f"{len(wanted)} {'games of every kind' if shapes else 'games'} from map {seed} "
+    print(f"{len(wanted)} {called} from map {seed} "
           f"with {len(names)} self-checks: {', '.join(names)}", flush=True)
     stopped = 0
     with ThreadPoolExecutor(args.jobs) as pool:
-        for ended in pool.map(lambda game: play(binary, seed, games, game, names, shapes), wanted):
+        for ended in pool.map(lambda game: play(binary, seed, games, game, names, kind), wanted):
             if ended.stopped:
                 stopped += 1
                 print(f"game {ended.game} stopped at {ended.stopped}", flush=True)
-                if shapes:
-                    print(f"  played: civvis simulate {shlex.join(shape(seed + ended.game))}")
-                print(f"  again: {again(seed, games, ended.game, names, shapes)}", flush=True)
+                if kind != "games":
+                    told = checker if kind == "rules" else shape
+                    print(f"  played: {'audit' if kind == 'rules' else 'civvis simulate'} "
+                          f"{shlex.join(told(seed + ended.game))}")
+                print(f"  again: {again(seed, games, ended.game, names, kind)}", flush=True)
     print(f"{len(wanted) - stopped} of {len(wanted)} games ended")
     return 1 if stopped else 0
 

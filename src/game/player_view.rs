@@ -2558,6 +2558,9 @@ impl Game {
         cgk.u64(owner_tile_epoch);
         cgk.u64(per_city_player_stamp);
         cgk.u64(ctx.routes_stamp[other].finish());
+        // A project's price rises with every technology and civic, and it turns no more
+        // Production into its yield than it costs.
+        cgk.u64(self.game_progress_percent(other).to_bits());
         let temple = self.cities.temple_of_artemis();
         cgk.bool(temple.is_some());
         cgk.pos(temple.unwrap_or_default());
@@ -5884,6 +5887,41 @@ mod public_city_rates_cache_tests {
         let adj = view.observed_yield_adjustments[&other];
         assert_eq!(adj.science.to_bits(), (direct.0 - modeled.0).to_bits());
         assert_eq!(adj.culture.to_bits(), (direct.1 - modeled.1).to_bits());
+    }
+
+    /// A project pays for the work that goes into it, up to its price. The price rises with
+    /// technologies that pay no yield themselves.
+    #[test]
+    fn a_running_projects_yield_follows_the_price_a_technology_raises() {
+        let mut g = Game::new_full(2, 40, 26, 42, 250, 0, false);
+        for pid in 0..2 {
+            let settler = (g.player_unit_ids(pid).into_iter())
+                .find(|id| g.units[id].kind == "settler")
+                .unwrap();
+            g.found_city_for(pid, g.units[&settler].pos, None);
+        }
+        g.record_contact(0, 1);
+        let city = g.player_city_ids(1)[0];
+        crate::game::install_test_district(&mut g, city, "campus");
+        let project = crate::name!("campus_research_grants");
+        let running = g.cities.get_mut(&city).unwrap();
+        running.queue = vec![Item::Project { project }].into();
+        running.leftover_production = 10_000.0;
+        running.production = 10_000.0;
+        let before = g.player_decision_view(0);
+        assert_view_matches_direct(&g, &before, 1);
+        let science = g.public_science_and_culture(1).0;
+        let paying = &TerrainFlagsTable::get(&g.rules).tech_affects_yields;
+        let pays = |tech: Name| paying.get(tech.id() as usize) == Some(&true);
+        let ancient = g.rules.techs.iter().filter(|(_, spec)| spec.era == 0);
+        let paying_nothing: Vec<Name> = (ancient.map(|(&tech, _)| tech))
+            .filter(|&tech| !pays(tech))
+            .collect();
+        assert!(paying_nothing.contains(&crate::name!("mining")));
+        g.players[1].techs.extend(paying_nothing);
+        let after = g.player_decision_view(0);
+        assert!(g.public_science_and_culture(1).0 > science);
+        assert_view_matches_direct(&g, &after, 1);
     }
 
     #[test]

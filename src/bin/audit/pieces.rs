@@ -61,6 +61,8 @@ fn audit_units(g: &Game, before: &Before, reported: &mut Reported, found: &mut F
         // levied unit stands where the last owner sent it, over an ocean the new
         // one cannot cross yet, when the levy begins and when it ends. Land the
         // sea took is walked until it changes hands, which leaves a unit there.
+        // The Bermuda Triangle keeps whom it finds no Ocean for, and no route
+        // leads to it.
         let spec = &g.rules.units[unit.kind];
         let prize = g.players[unit.owner].is_barbarian && spec.class == "civilian";
         if !matches!(spec.domain.as_deref(), Some("sea" | "air"))
@@ -69,6 +71,9 @@ fn audit_units(g: &Game, before: &Before, reported: &mut Reported, found: &mut F
             && unit.levied_from.is_none()
             && !g.map.get(unit.pos).is_some_and(|tile| tile.submerged)
             && !(g.players[unit.owner].is_city_state() && g.is_embarked(unit))
+            && !(g.is_embarked(unit)
+                && (g.map.get(unit.pos))
+                    .is_some_and(|tile| tile.feature == Some(civvis::name!("bermuda_triangle"))))
             && g.city_at(unit.pos).is_none()
             && !g.unit_can_traverse(*id, unit.pos)
         {

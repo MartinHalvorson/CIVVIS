@@ -170,7 +170,9 @@ jobs:
             target
           key: cargo-kept-answers-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: cargo-kept-answers-${{ runner.os }}-
-      - run: cargo build --profile ci --locked --features developer-tools --bin gene_screen --bin civvis
+      - run: cargo build --profile ci --locked --features developer-tools --bin gene_screen --bin civvis --bin audit
       - run: python3 tools/self_checks.py --jobs 4
       - run: python3 tools/self_checks.py --shapes 200 --jobs 4
+        if: ${{ !cancelled() }}
+      - run: python3 tools/self_checks.py --rules 200 --jobs 4
         if: ${{ !cancelled() }}

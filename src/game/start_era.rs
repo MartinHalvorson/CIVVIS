@@ -394,10 +394,17 @@ impl Game {
         }
     }
 
+    /// Whether a new city has buildings and Citizens from the start. Which buildings it may
+    /// have is asked of the city, so what is forecast for it has to be asked of a board it
+    /// stands on.
+    pub(super) fn opens_with_a_head_start(&self) -> bool {
+        self.start_era != 0 && !self.is_arena()
+    }
+
     /// The start era's buildings of the district `family` (the City Center's when the city is
     /// founded) go up in `cid` the moment that district stands, those the city may build.
     pub(super) fn put_up_start_buildings(&mut self, cid: u32, family: Name) {
-        if self.start_era == 0 || self.is_arena() {
+        if !self.opens_with_a_head_start() {
             return;
         }
         let owner = self.cities[&cid].owner;

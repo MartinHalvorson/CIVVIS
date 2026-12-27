@@ -571,9 +571,17 @@ fn audit_board(g: &Game, before: &Before, reported: &mut Reported, found: &mut F
                         })
                     };
                     let formed = !stood(a, one) || !stood(b, two);
+                    // Civilians stay in a city that changes hands, whoever's they are
+                    // (docs/FIDELITY.md), and the conqueror walks in.
+                    let civilian = |unit: &Unit| g.rules.units[unit.kind].class == "civilian";
+                    let taken = (civilian(one) || civilian(two))
+                        && (g.city_at(pos)).is_some_and(|city| {
+                            let was = before.cities.get(&city);
+                            was.is_some_and(|was| was.0 != g.cities[&city].owner)
+                        });
                     (
                         "two players' units share a tile",
-                        !trader && !faith && formed,
+                        !trader && !faith && formed && !taken,
                     )
                 };
                 let layered = one.owner != two.owner || g.units_share_stacking_layer(*a, *b);
