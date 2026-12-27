@@ -97,7 +97,6 @@ impl AdvancedAi {
             Item::Wonder { .. }
             | Item::Project { .. }
             | Item::Repair { .. }
-            | Item::RepairBuilding { .. }
             | Item::Product { .. } => false,
             Item::Unit { unit } | Item::Formation { unit, .. } => {
                 if *unit == "settler" {
@@ -134,7 +133,7 @@ impl AdvancedAi {
                 !g.rules
                     .buildings
                     .get(building)
-                    .is_some_and(|spec| spec.wonder || spec.outer_defense > 0)
+                    .is_some_and(|spec| spec.outer_defense > 0)
             }
         }
     }
@@ -158,7 +157,7 @@ impl AdvancedAi {
             }
             // Do not drain scarce late-game air fuel on peacetime deterrents.
             if matches!(
-                spec.strategic_resource.as_deref(),
+                spec.requires_resource.as_deref(),
                 Some("aluminum" | "uranium")
             ) {
                 continue;
