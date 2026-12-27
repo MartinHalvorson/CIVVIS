@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import shutil
 import sys
 import tempfile
 import unittest
@@ -15,6 +16,41 @@ from test_workshop_battles import sample_actions, sample_orders  # noqa: E402
 
 
 class Transport(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("lua5.1"), "requires Lua 5.1")
+    def test_packaged_constructor_uses_the_recorded_seat_and_resets_between_players(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / "CivvisPlanner.lua").write_text("""
+                function decide(self, request)
+                    self.calls = self.calls + 1
+                    if request:find('"format":"genome"', 1, true) then
+                        -- Stop at the probe, before any native process starts.
+                        return '{"error":"genome on seat '..self.id..'"}'
+                    end
+                    return self.id..':'..self.calls..':'..request
+                end
+                CivvisPlanner = {new=function(id)
+                    return {id=id, calls=0, memory={size=1}, decide=decide}
+                end}
+            """)
+            events = folder / "events.jsonl"
+            events.write_bytes(b'{"kind":"seat","local_player":3}\n{"kind":"state","turn":1}\n')
+            with worker.PackagedPlanner(folder) as lua:
+                for invalid in (-1, True, 2**32 - 1):
+                    with self.assertRaisesRegex(ValueError, "invalid seat"):
+                        lua.ask(dict(seat=invalid))
+                self.assertEqual(lua.ask({}), b'0:1:{}\n')
+                with self.assertRaisesRegex(ValueError, "genome on seat 3"):
+                    worker.verify_worker(lua, folder / "unused", events, ["workshop:jack"], 0, "tsv")
+                for seat in (3, 0, 3):
+                    lua.reset()
+                    for count in (1, 2):
+                        data = b'{"seat":7}\n'
+                        expected = f'{seat}:{count}:{{"seat":{seat},"table":"jack:me"}}\n'.encode() + data
+                        self.assertEqual(lua.ask(dict(seat=seat, table="jack:me"), data), expected)
+                    with self.assertRaisesRegex(ValueError, "wrong seat"):
+                        lua.ask(dict(seat=seat + 1))
+
     def test_package_option_requires_every_test_profile_in_addition_to_the_named_replay(self):
         import workshop_planner as release
         lanes = {"jack": "civvis", "forward": "civvis", "siege": "domination"}

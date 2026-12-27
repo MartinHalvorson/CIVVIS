@@ -108,6 +108,9 @@ fn play_turn<'a>(
     turn.keep_the_sequence();
     turn.evacuate_writings();
     turn.pass_great_people();
+    if corporation::enabled(state) {
+        corporation::reserve_offer(&mut turn.orders);
+    }
     turn.hang_the_art();
     turn.route_traders_and_spies();
 

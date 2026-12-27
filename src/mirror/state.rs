@@ -1179,6 +1179,10 @@ pub struct StateUnit {
 
 #[derive(Clone, Debug, Default, serde::Deserialize)]
 pub struct StateGreatPerson {
+    /// The host-validated Industry reserved for this exact Great Merchant.
+    /// Older controllers and ordinary recruits leave it unset.
+    #[serde(default)]
+    pub corporation_site: Option<[i32; 2]>,
     #[serde(default)]
     pub individual: Option<String>,
     #[serde(default)]

@@ -203,10 +203,9 @@ pub(crate) struct QueryTables {
     pub(in crate::game) yield_extras: Table<usize, Yields>,
 
     // Single answers, which any guard for a city wipes.
-    /// The city last asked about and what Mali's Production there would be if it
-    /// built the other kind of thing, unit or not. A menu prices many items in
-    /// one city.
-    pub(in crate::game) alternate_production: Cell<Option<(u32, f64)>>,
+    /// The city last asked about and what its Production would be with another
+    /// kind of order. A menu prices many items in one city.
+    pub(in crate::game) alternate_production: Cell<Option<(u32, OrderKind, f64)>>,
     /// Every unit flying a patrol, as `(owner, tile)`. Entering a tile asks
     /// whether an enemy fighter patrols it, so a flood asks it at every step.
     pub(in crate::game) air_patrols: RefCell<Option<AirPatrols>>,
