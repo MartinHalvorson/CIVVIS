@@ -72,7 +72,7 @@ impl AdvancedAi {
                         ..Yields::default()
                     },
                     strategy,
-                ) * 2.2
+                ) * 8.0
             }
             // +1/+2 Production on every shallow coastal water tile.
             "Auckland" => {
@@ -101,7 +101,7 @@ impl AdvancedAi {
                         ..Yields::default()
                     },
                     strategy,
-                ) * 2.2
+                ) * 8.0
             }
             // +12 Amenities (Cinnamon + Cloves): lifts empire yields +5% to +20%.
             "Zanzibar" => {
@@ -165,7 +165,7 @@ impl AdvancedAi {
                             ..Yields::default()
                         },
                         strategy,
-                    ) * 2.8
+                    ) * 8.5
                 }
             }
             // +5% Science in every city for each different Strategic Resource it has.
@@ -195,7 +195,7 @@ impl AdvancedAi {
                         ..Yields::default()
                     },
                     strategy,
-                ) * 2.6
+                ) * 8.0
             }
             // +1 Great Person point per district with a building.
             "Bologna" | "Stockholm" => {
@@ -308,7 +308,7 @@ impl AdvancedAi {
                         ..Yields::default()
                     },
                     strategy,
-                ) * 2.6
+                ) * 8.0
             }
             // +2 Culture and +1 Gold per origin specialty district on routes to City-States.
             "Kumasi" => {
@@ -330,7 +330,7 @@ impl AdvancedAi {
                         ..Yields::default()
                     },
                     strategy,
-                ) * 2.1
+                ) * 7.5
             }
             // +2% Culture per Great Person ever earned (up to +30%).
             "Antananarivo" => {
@@ -346,7 +346,7 @@ impl AdvancedAi {
                             ..Yields::default()
                         },
                         strategy,
-                    ) * 2.8
+                    ) * 8.5
                 }
             }
             // +2 Production per city for each foreign civ receiving a trade route from us.
@@ -365,7 +365,7 @@ impl AdvancedAi {
                         ..Yields::default()
                     },
                     strategy,
-                ) * 2.0
+                ) * 7.5
             }
             // Melee & Anti-Cavalry units deal full damage to city walls.
             "Akkad" => {
