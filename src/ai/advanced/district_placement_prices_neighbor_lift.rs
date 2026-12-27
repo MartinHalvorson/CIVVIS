@@ -139,8 +139,10 @@ impl AdvancedAi {
                             && nb.district.is_none()
                             && nb.district_foundation.is_none()
                             && nb.wonder.is_none()
-                            && !matches!(nb.terrain.as_str(), "coast" | "ocean" | "mountain")
-                            && !nb.lake
+                            && !matches!(
+                                nb.terrain.as_str(),
+                                "coast" | "ocean" | "lake" | "mountain"
+                            )
                     })
                 })
                 .count();
@@ -155,8 +157,10 @@ impl AdvancedAi {
                             && nb.district.is_none()
                             && nb.district_foundation.is_none()
                             && nb.wonder.is_none()
-                            && !matches!(nb.terrain.as_str(), "coast" | "ocean" | "mountain")
-                            && !nb.lake
+                            && !matches!(
+                                nb.terrain.as_str(),
+                                "coast" | "ocean" | "lake" | "mountain"
+                            )
                             && (nb.riverside
                                 || city_pos.is_some_and(|cp| g.wdist_capped(cp, at, 1) == 1))
                     })
