@@ -165,7 +165,7 @@ fn living_through_a_citys_shot_pays_two_whatever_the_bonus() {
     game.players[0].government = Some("oligarchy".to_string());
     let warrior = game.spawn_unit("warrior", 0, center);
     game.units.get_mut(&warrior).unwrap().xp_bonus_pct = 50.0;
-    game.award_district_fire_xp(warrior);
+    game.award_district_fire_xp(warrior, 1);
     assert_eq!(game.units[&warrior].xp, 2);
 }
 
@@ -223,4 +223,31 @@ fn a_village_does_not_promote_a_rock_band() {
         game.gain_xp(unit, 20);
         assert_eq!(game.promotion_pending(unit), promoted);
     }
+}
+
+/// Both Strengths have what a Corps or an Army adds, and a unit afloat its era's.
+#[test]
+fn experience_compares_the_strengths_the_units_have_together_or_afloat() {
+    let (mut game, center, ring) = plain();
+    let warrior = game.spawn_unit("warrior", 0, center);
+    let foe = game.spawn_unit("swordsman", 1, ring[0]);
+    let learned = |game: &mut Game| {
+        game.units.get_mut(&warrior).unwrap().xp = 0;
+        let opponent = game.units[&foe].clone();
+        game.award_unit_combat_xp(warrior, &opponent, false, true, true);
+        game.units[&warrior].xp
+    };
+    // Twice 35 / 20, and 3.
+    assert_eq!(learned(&mut game), 7);
+    // An Army has 17 more: twice 52 / 20 is over 5.
+    game.units.get_mut(&foe).unwrap().formation = 2;
+    assert_eq!(learned(&mut game), 8);
+    // Afloat it has 10, whatever it is on land.
+    game.units.get_mut(&foe).unwrap().formation = 0;
+    game.map.tiles.get_mut(&ring[0]).unwrap().terrain = crate::name!("coast");
+    assert!(game.is_embarked(&game.units[&foe]));
+    let afloat = game.embarked_strength_of(1);
+    let expected = (2.0 * afloat / 20.0 + 3.0).ceil() as i64;
+    assert!(expected < 7);
+    assert_eq!(learned(&mut game), expected);
 }

@@ -3514,23 +3514,54 @@ fn prepare_favor_market(state: &mirror::StateSnapshot, orders: &mut [Order]) -> 
 /// DiplomacyManager.csv), no war happened, and the refusal cooldown held the
 /// campaign at peace with the rival it was countering. Returns how many
 /// offers were dropped.
-fn drop_deals_beside_war_or_peace(orders: &mut Vec<Order>) -> usize {
-    let contested: std::collections::BTreeSet<i64> = orders
-        .iter()
-        .filter(|order| matches!(order.kind, "war" | "peace"))
-        .filter_map(|order| order.subject)
-        .collect();
+fn drop_deals_beside_war_or_peace(orders: &mut Vec<Order>, state: &mirror::StateSnapshot) -> usize {
+    let mut contested = std::collections::BTreeMap::new();
+    for order in orders.iter().filter(|o| matches!(o.kind, "war" | "peace")) {
+        if let Some(target) = order.subject {
+            *contested.entry(target).or_insert(false) |= order.kind == "war";
+        }
+    }
     if contested.is_empty() {
         return 0;
     }
     let before = orders.len();
     orders.retain(|order| {
-        !(matches!(order.kind, "sell" | "buy" | "alliance")
-            && order
-                .subject
-                .is_some_and(|subject| contested.contains(&subject)))
+        let Some((target, war)) = order.subject.and_then(|id| contested.get_key_value(&id)) else {
+            return true;
+        };
+        match order.kind {
+            "sell" | "buy" | "alliance" => false,
+            "deal" => match order.verb.as_deref().and_then(|v| v.split(';').next()) {
+                Some("PROPOSE") => false,
+                Some("ACCEPT" | "COUNTER") if *war => !solo_peer_offer(state, *target, order),
+                _ => true,
+            },
+            _ => true,
+        }
     });
     before - orders.len()
+}
+
+/// A Solo computer rival's offer waits in CivvisSoloMail for three turns
+/// without a session. Withhold a positive reply on declaring war only for
+/// that exact offer. A real pending deal can hold End Turn, and an acceptance
+/// during a peace negotiation may be the peace we are asking for.
+fn solo_peer_offer(state: &mirror::StateSnapshot, target: i64, order: &Order) -> bool {
+    let Some((id, _)) = order.pos else {
+        return false;
+    };
+    state.seat.computer
+        && state
+            .deals
+            .as_ref()
+            .and_then(civvis::trade_decider::board::DealBoard::from_json)
+            .is_some_and(|board| {
+                board.incoming.iter().any(|offer| {
+                    offer.from_kind == "civvis"
+                        && offer.from as i64 == target
+                        && offer.id == i64::from(id)
+                })
+            })
 }
 
 /// Keep a batch's first alliance ask as its only deal session: every other

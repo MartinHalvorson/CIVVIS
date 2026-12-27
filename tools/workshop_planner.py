@@ -21,6 +21,7 @@ import sys
 import tempfile
 import zipfile
 
+import _common
 import civ6_embedded_orders as worker
 import workshop_sources
 from civ6_control import install, planner, rivals, solo
@@ -258,6 +259,62 @@ def validate_replay(report: dict, agents: list[str]) -> None:
             raise ValueError(f"incomplete planner coverage for {event.name}")
 
 
+def read_cache(archive: Path, source: str) -> tuple[dict[str, str], dict] | None:
+    with zipfile.ZipFile(archive) as z:
+        report = json.loads(z.read("receipt.json"))
+        if report["source"] != source:
+            return None
+        if Counter(z.namelist()) != Counter(["receipt.json", *report["sha256"]]):
+            raise ValueError("unexpected or duplicate files in planner cache")
+        pages = {name: z.read(name).decode() for name in report["sha256"]}
+    if checksums(pages) != report["sha256"]:
+        raise ValueError("cached planner differs from tested code. Run tools/workshop_planner.py --refresh")
+    names = plans(report["roster"], (rivals.SOURCE / "CivvisSetup.sql").read_text(encoding="utf-8"),
+                  solo.planner_lanes())
+    validate_replay(report, names)
+    return pages, report
+
+
+def from_run(run: int) -> tuple[dict[str, str], dict]:
+    """Install a successful main qualification atomically. Never fall back to a different build."""
+    repo = _common.repository_slug(ROOT)
+    if run <= 0 or not repo:
+        raise ValueError("expected a positive qualification run ID and a GitHub repository")
+    head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    info = json.loads(subprocess.check_output(["gh", "api", f"repos/{repo}/actions/runs/{run}"], cwd=ROOT))
+    if (info["event"] != "workflow_dispatch" or info["path"] != ".github/workflows/wasm-qualify.yml"
+            or info["head_branch"] != "main" or info["head_sha"] != head
+            or info["head_repository"]["id"] != info["repository"]["id"]
+            or info["status"] != "completed" or info["conclusion"] != "success"):
+        raise ValueError("expected a successful manual main qualification of this checkout's HEAD")
+    CACHE.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=CACHE.parent) as scratch:
+        folder = Path(scratch)
+        subprocess.run(["gh", "run", "download", str(run), "--repo", repo, "--dir", scratch,
+                        "--name", f"civvis-workshop-pages-{info['run_attempt']}"], cwd=ROOT, check=True)
+        archive = folder / "target/workshop-planner.zip"
+        reports = folder / "workshop-reports"
+        tested = json.loads((reports / "planner.json").read_bytes())
+        parity = json.loads((reports / "parity.json").read_bytes())
+        result = read_cache(archive, source_id())
+        if result is None:
+            raise ValueError("qualification belongs to different planner inputs")
+        pages, report = result
+        tested.pop("lua_cpu_us", None)
+        if tested != dict(report, planner_size=footprint(pages)):
+            raise ValueError("planner cache differs from the qualification report")
+        shared = workshop_sources.local()
+        loader = pages["CivvisPlanner.lua"].splitlines()
+        if (parity["site_commit"] != head or parity["shared_source_match"] is not True
+                or parity["shared_sha256"] != shared or report["shared_sha256"] != shared
+                or sorted(a["name"] for a in parity["agents"]) != sorted(report["roster"])
+                or f'local image={{module="{parity["planner_sha256"]}"}}' not in loader
+                or f'CivvisPlanner.shared="{shared}"' not in loader):
+            raise ValueError("planner cache differs from the qualified site")
+        os.replace(archive, CACHE)
+        return result
+
+
 def certified(*, jobs: int = 2, refresh: bool = False, samples: dict | None = None) -> tuple[dict[str, str], dict]:
     if jobs < 1:
         raise ValueError("positive job count required")
@@ -265,16 +322,9 @@ def certified(*, jobs: int = 2, refresh: bool = False, samples: dict | None = No
         samples.clear()
     source = source_id()
     if not refresh and CACHE.exists():
-        with zipfile.ZipFile(CACHE) as z:
-            report = json.loads(z.read("receipt.json"))
-            if report["source"] == source:
-                pages = {name: z.read(name).decode() for name in report["sha256"]}
-                if checksums(pages) != report["sha256"]:
-                    raise ValueError("cached planner differs from tested code. Run tools/workshop_planner.py --refresh")
-                names = plans(report["roster"], (rivals.SOURCE / "CivvisSetup.sql").read_text(encoding="utf-8"),
-                              solo.planner_lanes())
-                validate_replay(report, names)
-                return pages, report
+        cached = read_cache(CACHE, source)
+        if cached is not None:
+            return cached
     CACHE.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=CACHE.parent) as scratch:
         directory = Path(scratch)
@@ -295,12 +345,17 @@ def certified(*, jobs: int = 2, refresh: bool = False, samples: dict | None = No
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--jobs", type=int, default=2)
-    ap.add_argument("--refresh", action="store_true", help="rebuild and rerun even when inputs match")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--refresh", action="store_true", help="rebuild and rerun even when inputs match")
+    mode.add_argument("--from-run", type=int, help="reuse the tested pages of a manual main qualification")
     args = ap.parse_args()
     # Measurements describe this run only. Never put timings in a cache
     # receipt or use them to construct the build a player gets.
     measurements = {}
-    pages, result = certified(jobs=args.jobs, refresh=args.refresh, samples=measurements)
+    if args.from_run is not None:
+        pages, result = from_run(args.from_run)
+    else:
+        pages, result = certified(jobs=args.jobs, refresh=args.refresh, samples=measurements)
     result["planner_size"] = size = footprint(pages)
     print(f"Planner Lua {size['bytes']:,} bytes in {size['files']} files, largest with CRLF "
           f"{size['largest_crlf']:,} of {size['known_good']:,} known to load", file=sys.stderr)

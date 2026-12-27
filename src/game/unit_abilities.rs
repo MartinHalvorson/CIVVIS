@@ -119,7 +119,7 @@ impl Game {
     fn ability_own_strength(&self, ability: UnitAbility, u: &Unit) -> f64 {
         match ability {
             // `CAROLEAN_UNUSED_MOVEMENT_COMBAT`.
-            UnitAbility::Carolean => 3.0 * self.unused_movement(u).floor(),
+            UnitAbility::Carolean => 3.0 * self.unused_movement(u),
             // `CONQUISTADOR_SPECIFIC_UNIT_COMBAT`, `IncludeCenter`.
             UnitAbility::Conquistador
                 if self.beside(u, true, |other| {
@@ -168,7 +168,7 @@ impl Game {
         }
     }
 
-    /// Whole points of Movement a unit has not used. Fortifying here takes what
+    /// The Movement a unit has not used, parts of a point too. Fortifying here takes what
     /// is left, where the host leaves it, so a unit that only dug in has it all.
     fn unused_movement(&self, u: &Unit) -> f64 {
         if u.fortified && !u.moved && !u.acted {
@@ -179,7 +179,7 @@ impl Game {
     }
 
     /// How many other units stand beside `u`, or on its tile with `center`.
-    fn beside(&self, u: &Unit, center: bool, counts: impl Fn(&Unit) -> bool) -> usize {
+    pub(super) fn beside(&self, u: &Unit, center: bool, counts: impl Fn(&Unit) -> bool) -> usize {
         self.nbrs(u.pos)
             .into_iter()
             .chain(center.then_some(u.pos))

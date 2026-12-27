@@ -1660,6 +1660,10 @@ def build_config(args: argparse.Namespace) -> dict:
         # `domination-and-adaptive-race-the-congress`: the same racer for a
         # Domination seat and for one that chooses its own victory.
         "OtherCongressRacer": mod_gene_on(args, "domination-and-adaptive-race-the-congress"),
+        # `racer-names-the-likely-winner`: the free World Leader vote of a seat
+        # that cannot win it names the rival with the most points
+        # (`CivvisRacerLikelyWinner`).
+        "RacerNamesLikelyWinner": mod_gene_on(args, "racer-names-the-likely-winner"),
         # `racer-spends-its-idle-favor`: a seat the racer votes for splits its
         # bank over the ordinary resolutions and repeats the vote that won one
         # before (`CivvisRacerIdleVotes`, `CivvisRacerLastWinner`).
@@ -8552,6 +8556,7 @@ MOD_KEY_GENES = (
     "science-seat-races-the-congress",
     "culture-and-religion-race-the-congress",
     "domination-and-adaptive-race-the-congress",
+    "racer-names-the-likely-winner",
     "racer-spends-its-idle-favor",
     "military-alliance-shield",
     "military-alliance-shield-2",

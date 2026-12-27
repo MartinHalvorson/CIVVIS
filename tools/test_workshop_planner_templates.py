@@ -43,7 +43,9 @@ class Templates(unittest.TestCase):
     def test_cross_page_indirect_calls_with_two_memories(self):
         module = bench.Builder()
         roots = []
-        for i in range(73, 915):
+        # The compact indirect table comes after the factories. Make the
+        # bindings alone span pages, including more than two link batches.
+        for i in range(73, 2450):
             # Read an address from the request, add a distinct constant,
             # write through that address, and return the updated word.
             data = bench.get(0) + bench.access(0x28, 2) + bench.i32(i) + b"\x6a"
