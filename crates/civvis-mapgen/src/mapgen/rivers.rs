@@ -6,11 +6,12 @@
 //! a water boundary.
 //!
 //! The walk and its four passes are `RiversLakes.lua`'s `DoRiver` and
-//! `AddRivers`. The script names a river's direction by compass point, which
-//! a globe does not have, so here a direction is counted in turns: every
-//! step of a river on a hex grid turns a sixth of a turn left or right, and
-//! the count of them is the heading. On a flat map that is the script's rule
-//! exactly, and it reads the same on any world whose tiles are hexes.
+//! `AddRivers`. A flat stock world runs them exactly
+//! ([`rivers_by_the_script`]). The script names a river's direction by compass
+//! point, which a globe does not have, so on any other world a direction is
+//! counted in turns ([`generate_rivers`]): every step of a river on a hex grid
+//! turns a sixth of a turn left or right, and the count of them is the
+//! heading.
 
 use super::*;
 
@@ -62,7 +63,7 @@ pub(super) fn river_values(wm: &WorldMap) -> Vec<i32> {
                 None => sum += 40,
                 Some(tile) => {
                     sum += plot_elevation(wm, direction);
-                    if tile.terrain == "desert" {
+                    if tile.terrain == "desert" && !tile.hills {
                         sum += 4;
                     }
                 }
@@ -246,11 +247,13 @@ pub(super) fn generate_rivers(
             .unwrap_or(0)
     };
 
-    // A plot's area is the landmass it stands on, and the last two passes
-    // ration river edges by area, so an island does not inherit a mainland's
-    // allowance.
-    let land_set: BTreeSet<Pos> = land.iter().copied().collect();
-    let landmasses = connected_components(wm, &land_set);
+    // The last two passes ration river edges by area, so an island does not
+    // inherit a mainland's allowance. An area ends at water and at what no
+    // unit can cross, and a Mountain range is one of its own.
+    let is_mountain = |pos: &Pos| wm.tiles[pos].terrain == "mountain";
+    let (high, low): (BTreeSet<Pos>, BTreeSet<Pos>) = land.iter().partition(|pos| is_mountain(pos));
+    let mut landmasses = connected_components(wm, &low);
+    landmasses.extend(connected_components(wm, &high));
     let mut landmass_of = vec![usize::MAX; wm.tiles.len()];
     for (index, landmass) in landmasses.iter().enumerate() {
         for pos in landmass {
@@ -298,7 +301,7 @@ pub(super) fn generate_rivers(
             {
                 continue;
             }
-            let Some(start) = inland_corner(wm, source, &is_water) else {
+            let Some(start) = inland_corner(wm, source, &is_water, rng) else {
                 continue;
             };
             // A river may be joined, but it may not be branched off of.
@@ -308,8 +311,10 @@ pub(super) fn generate_rivers(
             let course = trace_river(wm, start, &values, &on_a_river, &is_water, rng);
             edges[landmass] += course.len();
             for edge in &course {
-                fresh_water[wm.tiles.index_of(edge.0).unwrap()] = true;
-                fresh_water[wm.tiles.index_of(edge.1).unwrap()] = true;
+                // A Mountain is not fresh water, whatever runs past it.
+                for bank in [edge.0, edge.1] {
+                    fresh_water[wm.tiles.index_of(bank).unwrap()] |= !is_mountain(&bank);
+                }
                 on_a_river.extend(corners_of_edge(wm, *edge));
             }
             courses.push(course);
@@ -322,16 +327,17 @@ pub(super) fn generate_rivers(
     courses
 }
 
-/// The rivers of a flat Inland Sea or Highlands world, which its script walks
-/// up from the sea ([`shipped::sea_rivers`]). Each course is returned from its
+/// The rivers of a flat stock world, laid by its own script: up from the sea
+/// on Inland Sea and Highlands ([`shipped::sea_rivers`]), which keep clear of
+/// the `table_mountains` of their own table, and down from the hills on every
+/// other ([`shipped::downhill_rivers`]). Each course is returned from its
 /// source down, as [`generate_rivers`] returns them.
 ///
-/// The script marks a side of the water where a river runs into it from
-/// behind. A river with water for a bank is no river here, so those are left
-/// off.
-pub(super) fn rivers_from_the_sea(
+/// Both can mark a side with water on one bank. That is no river here, so
+/// those sides are left off.
+pub(super) fn rivers_by_the_script(
     wm: &mut WorldMap,
-    table_mountains: &BTreeSet<Pos>,
+    table_mountains: Option<&BTreeSet<Pos>>,
     rng: &mut Rng,
 ) -> Vec<Vec<RiverEdge>> {
     let grid = shipped::Grid {
@@ -346,23 +352,39 @@ pub(super) fn rivers_from_the_sea(
         .iter()
         .map(|pos| plot_elevation(wm, *pos))
         .collect();
-    let ground = shipped::sea_rivers::Ground {
-        water: elevation.iter().map(|height| *height == 1).collect(),
-        table_mountain: positions
-            .iter()
-            .map(|pos| table_mountains.contains(pos))
-            .collect(),
-        elevation,
+    let water: Vec<bool> = elevation.iter().map(|height| *height == 1).collect();
+    let from_source: Vec<Vec<(i32, i32)>> = if let Some(table_mountains) = table_mountains {
+        let ground = shipped::sea_rivers::Ground {
+            water: water.clone(),
+            table_mountain: positions
+                .iter()
+                .map(|pos| table_mountains.contains(pos))
+                .collect(),
+            elevation,
+        };
+        let size = resources::size_rank(wm) as i32;
+        shipped::sea_rivers::rivers_from_the_sea(grid, &ground, size, rng)
+            .into_iter()
+            .map(|course| course.into_iter().rev().collect())
+            .collect()
+    } else {
+        let flat_desert = |pos: &Pos| {
+            let tile = &wm.tiles[pos];
+            tile.terrain == "desert" && !tile.hills
+        };
+        let ground = shipped::downhill_rivers::Ground {
+            desert: positions.iter().map(flat_desert).collect(),
+            elevation,
+        };
+        shipped::downhill_rivers::rivers_from_the_hills(grid, &ground, rng)
     };
-    let size = resources::size_rank(wm) as i32;
     let mut courses = Vec::new();
-    for course in shipped::sea_rivers::rivers_from_the_sea(grid, &ground, size, rng) {
+    for course in from_source {
         let edges: Vec<RiverEdge> = course
             .into_iter()
-            .rev()
             .filter_map(|(plot, side)| {
                 let across = grid.across(plot, side)?;
-                (!ground.water[plot as usize] && !ground.water[across as usize]).then(|| {
+                (!water[plot as usize] && !water[across as usize]).then(|| {
                     canonical_river_edge(positions[plot as usize], positions[across as usize])
                 })
             })

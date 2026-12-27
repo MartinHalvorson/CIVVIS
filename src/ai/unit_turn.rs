@@ -170,19 +170,6 @@ impl SafeHealingTargets {
         let mut neutral_tiles = crate::fast_map::FastSet::default();
         neutral_tiles.reserve(tiles_slice.len());
         let has_blocked = blocked_bits.is_some();
-        let (friendly_mask, friendly_healing_mask) = BasicAi::healing_friendly_masks(g, pid);
-        let is_friendly = |owner: usize| match friendly_mask {
-            Some(mask) => owner < 64 && (mask & (1u64 << owner)) != 0,
-            None => owner == pid || g.suzerain_of(owner) == Some(pid),
-        };
-        let is_friendly_healing = |owner: usize| match friendly_healing_mask {
-            Some(mask) => owner < 64 && (mask & (1u64 << owner)) != 0,
-            None => {
-                owner == pid
-                    || (g.players.get(owner).is_some_and(|p| p.is_minor)
-                        && g.suzerain_of(owner) == Some(pid))
-            }
-        };
         let mut last_cid = u32::MAX;
         let mut last_owner: Option<usize> = None;
         for (index, raw_tile) in tiles_slice.iter().enumerate() {
@@ -242,19 +229,7 @@ impl SafeHealingTargets {
                         last_owner
                     }
                 };
-                let friendly_owner = claim_owner.is_some_and(is_friendly);
-                let rate = if tile.district.is_some() || city_here.is_some() {
-                    20
-                } else if let Some(owner) = claim_owner {
-                    if is_friendly_healing(owner) {
-                        15
-                    } else {
-                        5
-                    }
-                } else {
-                    10
-                };
-                !friendly_owner && rate == 10
+                claim_owner.is_none()
             } else {
                 BasicAi::healing_priority(g, pid, position, tile.owner_city, city_here)
                     == Some(HealingPriority::Neutral)
@@ -469,8 +444,8 @@ impl BasicAi {
                     .map(|city| city.owner);
                 let friendly_owner = claim_owner.is_some_and(is_friendly);
                 if !friendly_owner {
-                    // With a city here, healing_location returns District (20 != 10),
-                    // so !friendly_owner always yields None.
+                    // Ground of another's, or of nobody's, is no city of ours,
+                    // whoever holds the city on it.
                     return false;
                 }
                 let _ = is_friendly_healing;
@@ -659,22 +634,9 @@ impl BasicAi {
                             last_owner
                         }
                     };
-                    let friendly_owner = claim_owner.is_some_and(is_friendly);
-                    if !friendly_owner {
-                        continue;
-                    }
-                    let rate = if tile.district.is_some() || city_here.is_some() {
-                        20
-                    } else if let Some(owner) = claim_owner {
-                        if is_friendly_healing(owner) {
-                            15
-                        } else {
-                            5
-                        }
-                    } else {
-                        10
-                    };
-                    if rate < 15 {
+                    if !claim_owner
+                        .is_some_and(|owner| is_friendly(owner) && is_friendly_healing(owner))
+                    {
                         continue;
                     }
                     if city_here.is_some_and(|city| is_friendly(g.cities[&city].owner)) {

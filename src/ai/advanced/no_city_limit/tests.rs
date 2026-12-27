@@ -332,25 +332,44 @@ fn a_garrisoned_city_trains_through_raiders() {
     }
     let home = game.cities[&game.player_city_ids(0)[0]].pos;
     assert!(
-        !AdvancedAi::early_settler_raider_near(&game, home),
+        !AdvancedAi::early_settler_raider_near(&game, 0, home),
         "fixture: no raider yet"
     );
+    let fogged = game
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .find(|pos| {
+            game.wdist(*pos, home) == 4
+                && !game.rules.is_water(&game.map.tiles[pos])
+                && game.rules.is_passable(&game.map.tiles[pos])
+                && game.units.values().all(|unit| unit.pos != *pos)
+        })
+        .expect("fixture: a land tile four from the capital");
+    let hidden = game.spawn_unit("warrior", barbarians, fogged);
+    assert!(
+        !AdvancedAi::early_settler_raider_near(&game, 0, home),
+        "an unseen barbarian raider in fog must not trip early_settler_raider_near"
+    );
+    game.remove_unit(hidden);
+
     let beside = game
         .map
         .tiles
         .keys()
         .copied()
         .find(|pos| {
-            game.wdist(*pos, home) == 3
+            game.wdist(*pos, home) == 2
                 && !game.rules.is_water(&game.map.tiles[pos])
                 && game.rules.is_passable(&game.map.tiles[pos])
                 && game.units.values().all(|unit| unit.pos != *pos)
         })
-        .expect("fixture: a land tile three from the capital");
+        .expect("fixture: a land tile two from the capital");
     game.spawn_unit("warrior", barbarians, beside);
     assert!(
-        AdvancedAi::early_settler_raider_near(&game, home),
-        "fixture: a raider in the ring"
+        AdvancedAi::early_settler_raider_near(&game, 0, home),
+        "fixture: a visible raider in the ring"
     );
     assert!(AdvancedAi::no_city_limit_raider_holds(&game, 0, home));
     game.spawn_unit("warrior", 0, home);

@@ -201,23 +201,28 @@ impl AdvancedAi {
     }
 
     fn upgrade_return_near_combat(g: &Game, pid: usize, pos: Pos) -> bool {
+        let visible = g.player_vision_frame(pid);
+        let explored = &g.players[pid].explored;
         g.units.values().any(|other| {
             g.is_at_war(pid, other.owner)
+                && g.sees(&visible, other.pos)
+                && g.unit_visible_to(other.id, pid)
                 && (g.wdist(pos, other.pos) <= 1
                     || (g.rules.units[other.kind].class == "military"
                         && g.wdist(pos, other.pos) <= 6))
-        }) || g
-            .cities
-            .values()
-            .any(|city| g.is_at_war(pid, city.owner) && g.wdist(pos, city.pos) <= 3)
-            || g.map.tiles.values().any(|tile| {
-                tile.district == Some(crate::name!("encampment"))
-                    && g.wdist(pos, tile.pos) <= 3
-                    && tile
-                        .owner_city
-                        .and_then(|cid| g.cities.get(&cid))
-                        .is_some_and(|city| g.is_at_war(pid, city.owner))
-            })
+        }) || g.cities.values().any(|city| {
+            g.is_at_war(pid, city.owner)
+                && explored.contains(&city.pos)
+                && g.wdist(pos, city.pos) <= 3
+        }) || g.map.tiles.values().any(|tile| {
+            tile.district == Some(crate::name!("encampment"))
+                && explored.contains(&tile.pos)
+                && g.wdist(pos, tile.pos) <= 3
+                && tile
+                    .owner_city
+                    .and_then(|cid| g.cities.get(&cid))
+                    .is_some_and(|city| g.is_at_war(pid, city.owner))
+        })
     }
 
     /// Existing land combat units with an unlocked, materially stronger direct

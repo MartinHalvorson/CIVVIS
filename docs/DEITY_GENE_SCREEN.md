@@ -31,8 +31,8 @@ definitions and flags.
 | Profile | Board & Opponents | Key `gene_screen` Flags | Primary Graded Metrics |
 |---|---|---|---|
 | `rhai-5-live` | Deity 6P Continents (74×46, 9 CS, Online, 120 turns) vs 5 RHAI v5.222 live-combat chairs | `--difficulty deity --rivals firaxis-faithful --handicap rivals --rival-chairs 5 --rival-host-tactics --rival-mod rhai-5-live --rival-war-pace 560 --rival-luxury-sales 60 --rival-live-yields --rival-peace-rate 65 --turns 120 --trace` | `alive_t80_pp`, `alive_t100_pp`, `cities_lost_100`, `score_ratio`, `win_pp` |
-| `rhai-5-live-whole` | The same board and rivals over whole games (250 turns, every victory open) | the flags of `rhai-5-live` with `--rival-victory-pace 480 --rival-statue 100:89-116 --turns 250 --trace` | `win_pp`, `alive_t100_pp`, `cities_lost_100`, `score_ratio` |
-| `rhai-5-live-science` | The same whole games with the Diplomatic victory off and our seat aiming for Science on Emperor's bonuses | the flags of `rhai-5-live-whole` without `--rival-statue`, with `--victories science,culture,religious,domination,score --target-mix science --seat-cheat-level 2` | `win_pp`, `turn_margin`, `score_ratio`, `alive_t100_pp` |
+| `rhai-5-live-whole` | The same board and rivals over whole games (250 turns, every victory open) | the flags of `rhai-5-live` with `--rival-victory-pace 480 --rival-statue 100:89-116 --assigned-lanes-stay --turns 250 --trace` | `win_pp`, `alive_t100_pp`, `cities_lost_100`, `score_ratio` |
+| `rhai-5-live-science` | The same whole games with the Diplomatic victory off and our seat aiming for Science on Emperor's bonuses | the flags of `rhai-5-live-whole` without `--rival-statue` and `--assigned-lanes-stay`, with `--victories science,culture,religious,domination,score --target-mix science --seat-cheat-level 2` | `win_pp`, `turn_margin`, `score_ratio`, `alive_t100_pp` |
 | `deity-no-diplo-religion` | Deity 6P Continents (74×46, 9 CS, Online, 250 turns), Diplomatic & Religious closed, vs 5 calibrated Firaxis chairs | `--difficulty deity --rivals firaxis-faithful --handicap rivals --rival-chairs 5 --rival-rung -2 --rival-pace --rival-live-yields --rival-space-floor 57 --rival-victory-pace 700 --rival-lanes science:100 --rival-host-tactics --rival-war-pace 100 --victories domination,science,culture,score --target-mix science,culture,domination,civvis --turns 250 --trace` | `win_pp`, `turn_margin`, `score_ratio`, `cities_taken`, `t100_production` |
 | `deity-duel-domination` | Deity 2P Pangaea Duel (44×26, 3 CS, Online, 250 turns, Domination/Score) vs 1 handicapped RHAI v5 chair | `--difficulty deity --players 2 --width 44 --height 26 --city-states 3 --map pangaea --rivals firaxis-faithful --handicap rivals --rival-chairs 1 --rival-pace --rival-mod rhai-5 --rival-host-tactics --rival-war-pace 1500 --victories domination,score --target-mix domination,civvis --turns 250 --trace` | `win_pp`, `cities_taken`, `kd_ratio`, `score_ratio` |
 
@@ -88,6 +88,9 @@ mean turn 174, spread 15). Seats on the live rules, every victory open:
 | **with `--rival-peace-rate 65` (the profile since #9826), those new maps** | **150** | **38%** | **turn 161** | **turn 177** | **Science 79, Diplomacy 10, Culture 2, Religion 2** |
 | the profile on main of 2026-12-25 04:00, the same maps | 150 | 26% | turn 160 | turn 173 | Science 92, Diplomacy 16, Religion 2, Culture 1 |
 | **with the live Congress rules (#9854), the same maps** | **150** | **31%** | **turn 155** | **turn 173** | **Science 83, Diplomacy 17, Religion 2, Culture 1** |
+| `8b76fdd595` of 2026-12-26 without the live era clock and Settler pace, maps 942000000+ | 200 | 46% | turn 157 | turn 172 | Science 95, Diplomacy 11, Religion 3 |
+| **with them (#10695), the same build and maps** | **200** | **52%** | **turn 152** | **turn 169** | **Science 77, Diplomacy 15, Religion 2, Culture 1** |
+| **with the pace walking a short chair's Settlers too (#10752), the same maps** | **200** | **44%** | **turn 153** | **turn 169** | **Science 96, Diplomacy 12, Religion 3** |
 | live, Deity, 2026-12-24, Diplomatic on | 6 | 5 | turn 152 | | none |
 
 The pass marks were written before each simulated row from "pace 480, new maps" on was played:
@@ -127,6 +130,15 @@ What it does not get right:
   63% of 14 offers, and our seat wins 17 of 40 races where it founded a religion,
   live 6 of 13. No flag is needed. `python3 tools/mahabodhi_race.py --rows FILE`
   checks a batch; [`docs/CHEAT_SCALE.md`](CHEAT_SCALE.md) has the table.
+- **The world's eras turn on the live clock, and the rivals settle at the live
+  pace** (2026-12-26). The eras ran three or four turns late, and the World
+  Congress with them. Now the first Congress sits on turn 52 in 95% of 200
+  games (live 42 of 45) and the vote for a leader opens in the fourth Congress in
+  72% (live 21 of 31). Our seat wins on turn 152 or 153 in 56 of its 105 wins,
+  as live (5 of 7 on turn 152); before, in 12 of 91. No flag is needed.
+  Results from before are on another calendar: do not pool them.
+  `python3 tools/rhai_rival_size.py --rows FILE` checks a batch;
+  [`docs/CHEAT_SCALE.md`](CHEAT_SCALE.md) has the table and what is still off.
 - **One set of 150 maps can be off by a lot.** On maps 936000000 to 149 main of
   2026-12-25 04:00 won 39 where that of 01:30 had won 57 (32 only with the older, 14
   only with the newer, z 2.7). On the next 150 maps both won 35%, with our seat alive
