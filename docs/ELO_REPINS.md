@@ -4236,7 +4236,7 @@ or a city-state starts with, and prisoners, no longer count for the Strength of 
 The rules are in `FIDELITY.md`.
 
 The engine before this change measures **16,322 decisions /
-`0xe430_7440_eb29_4129`**. The corrected engine measures **17,849 decisions /
-`0x1a1d_9a7b_536e_78fa`**. The legacy planning
+`0xe430_7440_eb29_4129`**. The corrected engine measures **17,869 decisions /
+`0x681a_ad8b_db4c_6418`**. The legacy planning
 configuration and the five anchor profiles are unchanged. This re-pin records a rules
 boundary and does not establish stronger play.
