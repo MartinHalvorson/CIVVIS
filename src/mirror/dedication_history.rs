@@ -2,31 +2,32 @@
 //! the observable research and construction channels before an era choice.
 //! These are lower bounds, not invented counts for conversions, trade-route
 //! completions, combat, or exploration events that these snapshots cannot prove.
-use super::civvis_node_name;
+use super::{civvis_node_name, line_ranges_containing_rc, EVENTS_READ};
 use crate::rules::Rules;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Deserialize)]
-struct Observation {
-    kind: String,
+/// What a board says of our eras.
+#[derive(Clone, Debug, Default, Deserialize)]
+pub(super) struct Observation {
+    pub(super) kind: String,
     #[serde(default)]
-    run: String,
-    turn: u32,
-    world_era: Option<i64>,
-    boosted_techs: Option<BTreeSet<String>>,
-    boosted_civics: Option<BTreeSet<String>>,
-    cities: Option<Vec<City>>,
+    pub(super) run: String,
+    pub(super) turn: u32,
+    pub(super) world_era: Option<i64>,
+    pub(super) boosted_techs: Option<BTreeSet<String>>,
+    pub(super) boosted_civics: Option<BTreeSet<String>>,
+    pub(super) cities: Option<Vec<City>>,
 }
 
-#[derive(Deserialize)]
-struct City {
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub(super) struct City {
     id: i64,
     buildings: Option<BTreeSet<String>>,
     districts: Option<Vec<District>>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 struct District {
     #[serde(rename = "type")]
     kind: String,
@@ -71,119 +72,145 @@ fn building_credit(counts: &mut Counts, rules: &Rules, native: &str) {
     add(counts, "industrial_building", usize::from(era >= 4));
 }
 
-/// Read no future turn. Within-turn repeats are sets, not additional triggers.
-/// At an era boundary retain only activity witnessed before the transition;
-/// changes first seen in the boundary snapshot have ambiguous timing and do not
-/// inflate the preceding era. A reload's initial inventory is only a baseline.
-pub(super) fn through(raw: &str, turn: u32) -> Option<Counts> {
-    let rules = Rules::shared();
-    let mut previous: Option<Observation> = None;
-    let mut current = Counts::new();
-    let mut last = None;
-    let mut techs = BTreeSet::new();
-    let mut civics = BTreeSet::new();
-    let mut buildings = BTreeSet::new();
-    let mut districts = BTreeSet::new();
-    for line in raw.lines().filter(|line| line.contains("\"state\"")) {
-        let Ok(observation) = serde_json::from_str::<Observation>(line) else {
-            continue;
-        };
-        if observation.kind != "state" || observation.turn > turn {
-            continue;
+/// What the boards up to one of them say, read one by one.
+#[derive(Clone, Default)]
+pub(super) struct History {
+    previous: Option<Observation>,
+    current: Counts,
+    last: Option<Counts>,
+    techs: BTreeSet<String>,
+    civics: BTreeSet<String>,
+    buildings: BTreeSet<(i64, String)>,
+    districts: BTreeSet<(i64, String, i32, i32)>,
+}
+
+impl History {
+    /// Within-turn repeats are sets, not additional triggers. At an era boundary
+    /// retain only activity witnessed before the transition; changes first seen
+    /// in the boundary snapshot have ambiguous timing and do not inflate the
+    /// preceding era. A reload's initial inventory is only a baseline.
+    pub(super) fn observe(&mut self, observation: Observation) {
+        if observation.kind != "state" {
+            return;
         }
         let Some(era) = observation.world_era.filter(|era| *era >= 0) else {
-            continue;
+            return;
         };
-        let reset = previous.as_ref().is_some_and(|old| {
+        let reset = self.previous.as_ref().is_some_and(|old| {
             old.run != observation.run
                 || observation.turn < old.turn
                 || old.world_era.is_some_and(|old_era| era < old_era)
         });
         if reset {
-            previous = None;
-            current.clear();
-            last = None;
-            techs.clear();
-            civics.clear();
-            buildings.clear();
-            districts.clear();
+            *self = Self::default();
         }
-        let same_era = previous
-            .as_ref()
-            .is_some_and(|old| old.world_era == Some(era));
-        if let Some(old) = &previous {
+        let previous = self.previous.as_ref();
+        let current = &mut self.current;
+        let same_era = previous.is_some_and(|old| old.world_era == Some(era));
+        if let Some(old) = previous {
             if old.world_era != Some(era) {
-                last = (old.world_era == Some(era - 1)).then(|| std::mem::take(&mut current));
+                self.last = (old.world_era == Some(era - 1)).then(|| std::mem::take(current));
                 current.clear();
             }
         }
-        for (observed, seen, trigger) in [
-            (&observation.boosted_techs, &mut techs, "eureka"),
-            (&observation.boosted_civics, &mut civics, "inspiration"),
+        for (observed, old, seen, trigger) in [
+            (
+                &observation.boosted_techs,
+                previous.and_then(|old| old.boosted_techs.as_ref()),
+                &mut self.techs,
+                "eureka",
+            ),
+            (
+                &observation.boosted_civics,
+                previous.and_then(|old| old.boosted_civics.as_ref()),
+                &mut self.civics,
+                "inspiration",
+            ),
         ] {
-            if let Some(observed) = observed {
-                let known = previous.as_ref().is_some_and(|old| match trigger {
-                    "eureka" => old.boosted_techs.is_some(),
-                    _ => old.boosted_civics.is_some(),
-                });
-                if same_era && known {
-                    add(&mut current, trigger, observed.difference(seen).count());
-                }
-                seen.extend(observed.iter().cloned());
+            // What the board before said as well has been seen, all of it.
+            let Some(observed) = observed.as_ref().filter(|now| old != Some(*now)) else {
+                continue;
+            };
+            if same_era && old.is_some() {
+                add(current, trigger, observed.difference(seen).count());
             }
+            seen.extend(observed.iter().cloned());
         }
-        if let Some(cities) = &observation.cities {
-            for city in cities {
-                let old_city = previous
-                    .as_ref()
-                    .and_then(|old| old.cities.as_ref())
-                    .and_then(|old| old.iter().find(|old_city| old_city.id == city.id));
-                if let Some(built) = &city.buildings {
-                    for building in built {
-                        if buildings.insert((city.id, building.clone()))
-                            && same_era
-                            && old_city.is_some_and(|old| old.buildings.is_some())
-                        {
-                            building_credit(&mut current, &rules, building);
-                        }
-                    }
+        for city in observation.cities.iter().flatten() {
+            let old_city = previous
+                .and_then(|old| old.cities.as_ref())
+                .and_then(|old| old.iter().find(|old_city| old_city.id == city.id));
+            if old_city == Some(city) {
+                continue;
+            }
+            for building in city.buildings.iter().flatten() {
+                if self.buildings.insert((city.id, building.clone()))
+                    && same_era
+                    && old_city.is_some_and(|old| old.buildings.is_some())
+                {
+                    building_credit(current, &Rules::shared(), building);
                 }
-                if let Some(placed) = &city.districts {
-                    for district in placed
-                        .iter()
-                        .filter(|district| district.complete == Some(true))
-                    {
-                        if districts.insert((
-                            city.id,
-                            district.kind.clone(),
-                            district.x,
-                            district.y,
-                        )) && same_era
-                            && old_city
-                                .and_then(|old| old.districts.as_ref())
-                                .is_some_and(|old| {
-                                    old.iter()
-                                        .find(|entry| {
-                                            entry.kind == district.kind
-                                                && entry.x == district.x
-                                                && entry.y == district.y
-                                        })
-                                        .is_none_or(|entry| entry.complete == Some(false))
+            }
+            for district in city
+                .districts
+                .iter()
+                .flatten()
+                .filter(|district| district.complete == Some(true))
+            {
+                if self
+                    .districts
+                    .insert((city.id, district.kind.clone(), district.x, district.y))
+                    && same_era
+                    && old_city
+                        .and_then(|old| old.districts.as_ref())
+                        .is_some_and(|old| {
+                            old.iter()
+                                .find(|entry| {
+                                    entry.kind == district.kind
+                                        && entry.x == district.x
+                                        && entry.y == district.y
                                 })
-                            && !matches!(
-                                district.kind.as_str(),
-                                "DISTRICT_CITY_CENTER" | "DISTRICT_WONDER"
-                            )
-                        {
-                            add(&mut current, "district", 1);
-                        }
-                    }
+                                .is_none_or(|entry| entry.complete == Some(false))
+                        })
+                    && !matches!(
+                        district.kind.as_str(),
+                        "DISTRICT_CITY_CENTER" | "DISTRICT_WONDER"
+                    )
+                {
+                    add(current, "district", 1);
                 }
             }
         }
-        previous = Some(observation);
+        self.previous = Some(observation);
     }
-    last
+}
+
+/// What the boards of a prefix of the kept log said. The Workshop's planner
+/// cuts a board down when its turn is over, and reads it into this first.
+#[derive(Default)]
+pub(super) struct Kept {
+    pub(super) history: History,
+    /// Every board that starts before this byte has been read.
+    pub(super) seen: usize,
+}
+
+/// Read no future turn.
+pub(super) fn through(raw: &str, turn: u32) -> Option<Counts> {
+    let (mut history, seen) = EVENTS_READ
+        .with_borrow(|slot| {
+            let read = slot.as_ref().filter(|read| read.is_current_text(raw))?;
+            Some((read.dedications.history.clone(), read.dedications.seen))
+        })
+        .unwrap_or_default();
+    let boards = line_ranges_containing_rc(raw, "\"state\"");
+    let new = boards.partition_point(|&(start, _)| start < seen);
+    for &(start, end) in &boards[new..] {
+        match serde_json::from_str::<Observation>(&raw[start..end]) {
+            Ok(observation) if observation.turn <= turn => history.observe(observation),
+            _ => {}
+        }
+    }
+    history.last
 }
 
 #[cfg(test)]

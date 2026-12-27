@@ -1439,7 +1439,12 @@ impl Game {
                 self.players[*voter].diplomatic_favor += self.congress_vote_cost(*votes);
             }
         }
+        let never_began = |game: &mut Self| {
+            let (kind, asked) = (&proposal.kind, proposal.requested);
+            game.lock_out_emergency(kind, proposal.target, asked, &BTreeSet::new());
+        };
         if !passed || !self.emergency_still_stands(&proposal) {
+            never_began(self);
             return;
         }
         let is_a_war = emergency_is_a_war(&proposal.kind);
@@ -1463,6 +1468,7 @@ impl Game {
             .map(|(voter, _)| *voter)
             .collect();
         if members.is_empty() {
+            never_began(self);
             return;
         }
         if is_aid {
@@ -1481,12 +1487,16 @@ impl Game {
                 self.players[proposal.target].friends_until.remove(member);
             }
         }
+        let city = self.emergency_goal(&proposal);
         self.active_emergencies.push(Emergency {
             id,
             kind: proposal.kind,
             target: proposal.target,
-            city: proposal.city,
-            original_owner: proposal.original_owner,
+            city,
+            original_owner: self
+                .cities
+                .get(&city)
+                .map_or(proposal.original_owner, |city| city.original_owner),
             members,
             contributions: BTreeMap::new(),
             started: self.turn,

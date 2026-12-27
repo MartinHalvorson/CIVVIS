@@ -24,7 +24,7 @@ impl Game {
         let old = self.cities[&cid].owner;
         self.tally_city_lost(old, new_owner);
         self.transfer_city(cid, new_owner, true);
-        self.win_emergency_by_capture(cid, old, new_owner);
+        self.note_emergency_goal(cid, old);
         // A battlefield puts no verdict to the captor. There is no reason to
         // raze the objective and nobody to liberate it for, so the city is
         // kept the moment it falls and the battle goes on — or ends, if that
@@ -32,30 +32,6 @@ impl Game {
         // stopping the turn.
         if self.is_arena() {
             let _ = self.do_keep_city(new_owner, cid);
-        }
-    }
-
-    /// A Military, Nuclear or Betrayal Emergency asks its members to capture
-    /// the city, whatever they do with it then (`GoalTrigger` `EMERGENCY_TRIGGER_TAKE_CITY`,
-    /// `LOC_EMERGENCY_GOAL_CAPTURE_SPECIFIC_CITY`). The City-State Emergency
-    /// asks for its freedom, so that one waits for `do_liberate_city`.
-    fn win_emergency_by_capture(&mut self, cid: u32, target: usize, captor: usize) {
-        let won: Vec<u32> = self
-            .active_emergencies
-            .iter_mut()
-            .filter(|emergency| {
-                emergency.arms_its_members()
-                    && emergency.city == cid
-                    && emergency.target == target
-                    && emergency.members.contains(&captor)
-            })
-            .map(|emergency| {
-                *emergency.contributions.entry(captor).or_insert(0) += 1;
-                emergency.id
-            })
-            .collect();
-        for emergency in won {
-            self.resolve_emergency(emergency, true);
         }
     }
 
@@ -540,19 +516,7 @@ impl Game {
         } else {
             LIBERATION_RELIEF
         };
-        let emergency_ids: Vec<u32> = self
-            .active_emergencies
-            .iter_mut()
-            .filter(|emergency| {
-                emergency.is_a_war() && emergency.city == cid && emergency.target == defeated
-            })
-            .map(|emergency| {
-                if emergency.members.contains(&pid) {
-                    *emergency.contributions.entry(pid).or_insert(0) += 1;
-                }
-                emergency.id
-            })
-            .collect();
+        self.note_emergency_goal(cid, defeated);
         let restored_to_game = !self.players[original_owner].alive;
         let had_palace = self.palace_before_handover(cid, original_owner);
         self.pass_to(cid, original_owner);
@@ -615,9 +579,6 @@ impl Game {
         }
         self.check_last_city(defeated);
         self.check_domination();
-        for emergency in emergency_ids {
-            self.resolve_emergency(emergency, true);
-        }
         Ok(())
     }
 }

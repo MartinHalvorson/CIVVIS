@@ -43,6 +43,7 @@ In a new LAN, Internet, cross-play or Play by Cloud game, the host changes [b]Ch
 [*]After a rival plays, look for [b]CIVVIS active[/b] in the CIVVIS AI fix report. The built-in planner runs on your computer. You can play offline after downloading.
 [*]Planning takes time, especially on large maps and later turns. Try a smaller map or fewer opponents for shorter waits.
 [*]In Single Player and Hot Seat, CIVVIS Settlers bring a soldier or keep away from your units, even in peace.
+[*]CIVVIS rivals no longer sell far below what something is worth to them. Offer too little and they say no. Ask what it would take and they name a price.
 [/list]
 
 [h2]Version 12[/h2]

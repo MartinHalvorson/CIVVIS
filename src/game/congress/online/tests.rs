@@ -64,6 +64,7 @@ fn propose(g: &mut Game, city: u32) {
         requested: 70,
         religion: None,
         called_by: Some(0),
+        taken_from: None,
     });
 }
 
@@ -123,7 +124,12 @@ fn a_capture_mid_round_waits_for_a_complete_round_of_voting() {
     g.turn = 62;
     let target = (0..3).max_by_key(|&pid| g.score(pid)).unwrap();
     let city = g.player_city_ids(target)[0];
-    g.request_city_capture_emergency(target, city, (target + 1) % 3);
+    let founder = (target + 1) % 3;
+    g.cities.get_mut(&city).unwrap().original_owner = founder;
+    for tile in g.map.tiles.values_mut() {
+        tile.continent = Some(0);
+    }
+    g.request_city_capture_emergency(target, city, founder);
     assert_eq!(g.pending_emergencies.len(), 1);
     assert!(g.congress.is_none());
     g.call_every_request();
