@@ -6083,6 +6083,8 @@ const STRANGE_STYLE = `
     display: block; color: #ffe2a0; font: 700 clamp(17px, 2.5vw, 25px)/1.2 Georgia, serif; letter-spacing: .01em;
     text-shadow: 0 1px 2px #000c; white-space: nowrap;
   }
+  /* Doctor Strange's Debugger is the longer name: closer letters keep it whole at the same size. */
+  #strange-hud .strange-title b.longer { letter-spacing: -.025em; }
   /* Home, Other and CIVVIS over the title (operator 2026-11-27: "make the
      top buttons Home, Charts/, and CIVVIS and color code them appropriately
      ... maybe make the buttons above it a bit different section"): the
@@ -9189,7 +9191,7 @@ function strangeMount() {
       <nav class="strange-top" aria-label="Pages">
         <a href="home" target="_top">Home</a><a href="charts/general/" target="_top">Other</a><a class="strange-civvis" href="./" target="_top">CIVVIS</a>
       </nav>
-      <b title="One world, many timelines: each is the same game, with another player strategy playing your civilization from some turn on. In the chart time runs to the right, the upright line is the open turn, and right of it is each world's future">${STRANGE_SENDS ? "Doctor Strange's CIVVIS" : "Doctor Strange's Debugger"}</b>
+      <b${STRANGE_SENDS ? "" : ` class="longer"`} title="One world, many timelines: each is the same game, with another player strategy playing your civilization from some turn on. In the chart time runs to the right, the upright line is the open turn, and right of it is each world's future">${STRANGE_SENDS ? "Doctor Strange's CIVVIS" : "Doctor Strange's Debugger"}</b>
       <div class="strange-news" role="group" aria-label="New game">
         <button data-strange="new2" data-players="2" data-map="pangaea" title="A new game: a new world of 2 civilizations on a Pangaea, one timeline again. The worlds open now are let go of"><span class="strange-news-map">2P Pangaea</span> <span class="strange-news-new">New Game</span></button>
         <button data-strange="new6" data-players="6" data-map="continents" title="A new game: a new world of 6 civilizations on Continents, one timeline again. The worlds open now are let go of"><span class="strange-news-map">6P Continents</span> <span class="strange-news-new">New Game</span></button>
