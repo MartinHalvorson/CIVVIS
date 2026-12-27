@@ -69,16 +69,13 @@ fn slots_serfdom_and_launches_bounded_peacetime_builder_wave() {
     );
 
     // Protect city 0 with a Wonder; cities 1 and 2 should launch the wave.
-    g.cities.get_mut(&cities[0]).unwrap().queue = vec![Item::Wonder {
+    let wonder = Item::Wonder {
         wonder: crate::name!("pyramids"),
-    }];
+        pos: (5, 5),
+    };
+    g.cities.get_mut(&cities[0]).unwrap().queue = vec![wonder.clone()];
     ai.claim_feudalism_builder_wave(&mut g, 0, &plan);
-    assert_eq!(
-        g.cities[&cities[0]].queue.first(),
-        Some(&Item::Wonder {
-            wonder: crate::name!("pyramids"),
-        })
-    );
+    assert_eq!(g.cities[&cities[0]].queue.first(), Some(&wonder));
     let claimed = cities
         .iter()
         .filter(|cid| {
