@@ -363,7 +363,12 @@ impl AdvancedAi {
                 }
             }
             Item::Building { building } => {
-                !g.rules.is_wall(*building) && !matches!(building.as_str(), "shrine" | "temple")
+                !g.rules.is_wall(*building)
+                    && !matches!(building.as_str(), "shrine" | "temple")
+                    && g.rules
+                        .buildings
+                        .get(building)
+                        .is_none_or(|spec| spec.district.as_deref() != Some("government_plaza"))
             }
             Item::District { district, .. } => {
                 let family = g.district_family(*district);

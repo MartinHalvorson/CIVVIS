@@ -115,9 +115,35 @@ class CompareGamesTest(unittest.TestCase):
         for options in games:
             seed = options[options.index("--start-seed") + 1]
             self.assertEqual(options[options.index("--journal") + 1], seed)
-        for flag in ("--map", "--p-on", "--live-genome", "--rivals", "--victory-mask"):
+        for flag in ("--map", "--p-on", "--live-genome", "--rivals", "--victory-mask", "--rival-mod"):
             holding = sum(flag in options for options in games)
             self.assertTrue(0 < holding < len(games), f"{flag} in {holding} games")
+
+    def test_some_games_are_against_the_field_the_deity_screens_play(self):
+        from deity_gene_screen import PROFILES
+
+        profile = list(PROFILES["rhai-5-live-whole"].gene_screen_args)
+        # The profile seats rivals that carry a mod's rules: that is what no
+        # other game here does, and what this test would miss if it changed.
+        self.assertEqual(profile[profile.index("--rival-mod") + 1], "rhai-5-live")
+        self.assertEqual(profile[profile.index("--rival-chairs") + 1], "5")
+        at = profile.index("--turns")
+        del profile[at:at + 2]
+        for fixed_rules in (False, True):
+            games = [options for options in compare_games.drawn_games(60, 1, fixed_rules=fixed_rules)
+                     if "--rival-mod" in options]
+            self.assertTrue(3 <= len(games) <= 12, len(games))
+            lengths = set()
+            for options in games:
+                # Every word of the profile, in the profile's order.
+                rest = iter(options)
+                self.assertTrue(all(word in rest for word in profile), options)
+                self.assertEqual(options[options.index("--players") + 1], "6")
+                for once in ("--turns", "--players", "--rivals", "--difficulty"):
+                    self.assertEqual(options.count(once), 1, f"{once} in {options}")
+                self.assertEqual(options.count("--deployment-genome"), int(fixed_rules))
+                lengths.add(options[options.index("--turns") + 1])
+            self.assertTrue(len(lengths) > 1, "the field's games are of more than one length")
 
     def test_a_build_with_one_more_rule_is_compared_on_a_fixed_list(self):
         old = self.carries("a", {"walls-first": "1", "scout-early": "0"})

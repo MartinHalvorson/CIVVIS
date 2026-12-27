@@ -1721,6 +1721,9 @@ fn interleaved_site_scans_follow_a_changed_city_roster_on_the_same_ground() {
     let mut seen = Game::new_full(2, 24, 16, 91_332_024, 250, 0, false);
     let capital = seen.found_city_for(1, (10, 8), None);
     let site = (14, 8);
+    // Seat 0 has walked past the capital.
+    let scout = seen.spawn_test_unit("scout", 0, (12, 8));
+    seen.remove_unit(scout);
     let mut hidden = seen.clone();
     hidden.cities.remove(&capital);
     assert!(seen.map.tiles.shares_tiles_with(&hidden.map.tiles));
