@@ -289,6 +289,35 @@ impl AdvancedAi {
             && self.native_capital_next_wall(g, pid, cid).as_ref() == Some(item)
     }
 
+    /// Whether `item` at the head of `cid`'s queue is a land military defender
+    /// that `claim_capital_walls_before_the_surprise` keeps in place while a
+    /// stronger rival stands at the original capital's door and the local
+    /// garrison is short (observed in Game 3 `p2` Cairo t72 with Khmer 6 tiles
+    /// away at 20.3x power).
+    pub(super) fn capital_door_defender_holds(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        item: &Item,
+    ) -> bool {
+        if !self.capital_walls_before_the_surprise || Self::capital_watch_city(g, pid) != Some(cid)
+        {
+            return false;
+        }
+        let is_land_defender = matches!(
+            item,
+            Item::Unit { unit } | Item::Formation { unit, .. }
+                if g.rules.units.get(unit).is_some_and(|spec| {
+                    spec.class == "military"
+                        && spec.domain.as_deref().is_none_or(|domain| domain == "land")
+                })
+        );
+        is_land_defender
+            && self.capital_door_threat(g, pid, cid).is_some()
+            && Self::capital_garrison(g, pid, cid) < CAPITAL_GARRISON
+    }
+
     /// A watched major at [`CAPITAL_DOOR_RATIO`] our power with
     /// [`CAPITAL_DOOR_UNITS`] soldiers in sight within [`CAPITAL_DOOR_TILES`]
     /// of the capital: (major, ratio, soldiers).
