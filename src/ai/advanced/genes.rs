@@ -4505,6 +4505,12 @@ pub const GENES: &[Gene] = &[
     // `advanced/holdable_land_outwaits_the_queue.rs`.
     Gene { tag: "holdable-land-outwaits-the-queue", field: "holdable_land_outwaits_the_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_holdable_land_outwaits_the_queue, disable: AdvancedAi::disable_holdable_land_outwaits_the_queue },
     // ---- append: l-o ------------------------------------------------
+    // `multi-alliance-network`: build a multi-partner alliance network across
+    // all five Civ VI alliance types (Research, Economic, Cultural, Military,
+    // Religious) instead of returning after a single kind, and propose
+    // immediately to un-allied declared Friends. Opt-in; see
+    // `advanced/multi_alliance_network.rs`.
+    Gene { tag: "multi-alliance-network", field: "multi_alliance_network", kind: Kind::OptIn, enable: AdvancedAi::enable_multi_alliance_network, disable: AdvancedAi::disable_multi_alliance_network },
     // `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
     // purchases while a standing land combat unit has a legal, resource-ready
     // upgrade within four turns of income, and take city-lifting upgrades
