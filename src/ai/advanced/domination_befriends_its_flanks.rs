@@ -52,11 +52,7 @@ impl AdvancedAi {
         {
             return false;
         }
-        let living_majors = g
-            .players
-            .iter()
-            .filter(|p| p.alive && !p.is_minor && !p.is_barbarian && !p.is_free_city)
-            .count();
+        let living_majors = g.players.iter().filter(|p| p.alive && p.is_major()).count();
         living_majors >= DOMINATION_FLANK_MIN_MAJORS
     }
 
@@ -101,9 +97,7 @@ impl AdvancedAi {
                 .filter(|rival| {
                     rival.id != pid
                         && rival.alive
-                        && !rival.is_minor
-                        && !rival.is_barbarian
-                        && !rival.is_free_city
+                        && rival.is_major()
                         && !g.same_team(pid, rival.id)
                         && !g.are_friends(pid, rival.id)
                 })
