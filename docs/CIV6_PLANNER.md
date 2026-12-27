@@ -114,10 +114,14 @@ makes of each mode:
 * **Tech and Civic Shuffle.** It plans on the real prerequisites of every
   technology the game has revealed. A civic is chosen from the ordinary tree,
   and Civ VI's own route leads there.
-* **Monopolies and Corporations.** It builds Industries. A city with a
-  Corporation can make its luxury's Product when the project is available.
-  The rival can move a specific copy to another city's empty Product slot.
-  A transfer shares the turn's allowance for moving Great Works.
+* **Monopolies and Corporations.** It builds Industries. When the planner
+  chooses a Corporation, the rival recruits a Great Merchant and sends that
+  individual to the chosen Industry. The Merchant resumes ordinary work
+  if the site is lost or the trip takes 12 turns. Civ VI checks the build
+  on arrival. A city with a Corporation can make its luxury's Product when
+  the project is available. The rival can move a specific copy to another
+  city's empty Product slot. A transfer shares the turn's allowance for
+  moving Great Works.
 * **Secret Societies.** The rival spends its first free Governor Title on a
   society it has met. Culture and Religion prefer the Voidsingers. From the
   Medieval Era on, Science prefers the Hermetic Order. Otherwise the Owls of
@@ -355,6 +359,45 @@ mode](#optional-game-modes). Give it several times to combine modes.
 This check covers the opening while all computer players are alive.
 Use a short run. Winning or eliminating a rival early makes the test
 inconclusive.
+
+### Check the trial set for one release
+
+Run these checks on an idle Mac with Civ VI closed, from the checkout
+that built the release. Keep a new directory for each build. For example,
+set `stage` to the unpacked `CivvisRivals` directory. The first command
+plays unmodified files. The remaining games also compare the actual
+requests and dispatched rows against the native worker.
+
+```sh
+set -e
+worker=target/release/civvis_orders
+reports=$(mktemp -d)
+play_civvis_trial() { python3 tools/workshop_trial.py "$stage" --turns 4 "$@"; }
+compare_civvis_trial() { play_civvis_trial --compare-native "$worker" "$@"; }
+play_civvis_trial --lineup split --reload > "$reports/plain.json"
+compare_civvis_trial --map-size MAPSIZE_STANDARD > "$reports/ranked.json"
+compare_civvis_trial --map-size MAPSIZE_STANDARD --live-rules > "$reports/experimental.json"
+compare_civvis_trial --map-size MAPSIZE_DUEL --lineup forward --reload > "$reports/forward.json"
+compare_civvis_trial --map-size MAPSIZE_DUEL --lineup siege --start-era ERA_INFORMATION \
+  --map InlandSea.lua --reload > "$reports/edges.json"
+compare_civvis_trial --ruleset RULESET_STANDARD --lineup siege > "$reports/standard.json"
+compare_civvis_trial --ruleset RULESET_EXPANSION_1 --lineup siege > "$reports/rise.json"
+python3 tools/workshop_coverage.py "$stage" "$worker" "$reports"/*.json
+```
+
+The summary requires both ranked draws, every named plan and experimental
+profile, the three rulesets, both kinds of map edge, ancient and later
+starts, a native comparison after reloading and an unmodified game.
+It checks the hash of **all** staged files and of the worker used for
+comparisons. Changing only the controller invalidates previous reports.
+Keep the JSON from trusted, fresh runs. A timing run from an existing
+opening cannot substitute for a new game.
+
+The summary lists missing optional modes separately. With the DLC
+installed, save one comparison per mode, plus one enabling them together,
+in the same directory. Give the summary command `--require-modes` to
+also fail on missing mode coverage. Each reload contributes another set
+of observations. A dispatched row can still be refused by Civ VI.
 
 ## Timing the packaged planner
 
