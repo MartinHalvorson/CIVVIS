@@ -60,12 +60,7 @@ impl BasicAi {
     /// Whether this player is currently at war with any living major rival.
     pub(super) fn naval_at_major_war(g: &Game, pid: usize) -> bool {
         g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_minor
-                && !other.is_barbarian
-                && !other.is_free_city
-                && g.is_at_war(pid, other.id)
+            other.id != pid && other.alive && other.is_major() && g.is_at_war(pid, other.id)
         })
     }
 
