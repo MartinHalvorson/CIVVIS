@@ -325,21 +325,22 @@ mod tests {
             let pos = crate::hex::offset_to_axial(x, y);
             let cid = g.found_city_for(0, pos, None);
             g.cities.get_mut(&cid).unwrap().pop = 7;
-            // Give each city a Campus so `first_campus_item` does not gate IZ
-            // and Mines so each city has productive tiles (~15-20 Prod/t).
-            crate::game::install_test_district(&mut g, cid, "campus");
-            for nbr in g.nbrs(pos) {
-                if let Some(tile) = g.map.tiles.get_mut(&nbr) {
-                    if tile.district.is_none() {
-                        tile.owner_city = Some(cid);
-                        tile.hills = true;
-                        tile.improvement = Some(crate::name!("mine"));
-                        if !g.cities[&cid].owned_tiles.contains(&nbr) {
-                            g.cities.get_mut(&cid).unwrap().owned_tiles.push(nbr);
+            // Give each city ring-2 owned tiles too so `install_test_district`
+            // and `district_sites` always have clean land tiles alongside Mines.
+            for tpos in g.wdisk(pos, 2) {
+                if tpos != pos {
+                    if let Some(tile) = g.map.tiles.get_mut(&tpos) {
+                        if tile.owner_city.is_none() {
+                            tile.owner_city = Some(cid);
+                            if !g.cities[&cid].owned_tiles.contains(&tpos) {
+                                g.cities.get_mut(&cid).unwrap().owned_tiles.push(tpos);
+                            }
                         }
                     }
                 }
             }
+            // Give each city a Campus so `first_campus_item` does not gate IZ.
+            crate::game::install_test_district(&mut g, cid, "campus");
             cities.push(cid);
         }
         g.found_city_for(1, crate::hex::offset_to_axial(40, 14), None);
@@ -356,6 +357,24 @@ mod tests {
                 .unwrap()
                 .buildings
                 .push(crate::name!("workshop"));
+        }
+        // Improve 3 non-district tiles per city with Mines so every city has
+        // healthy Production (~15-20 Prod/t) while keeping clean district hexes.
+        for &cid in &cities {
+            let pos = g.cities[&cid].pos;
+            let mut mines = 0;
+            for nbr in g.nbrs(pos) {
+                if mines >= 3 {
+                    break;
+                }
+                if let Some(tile) = g.map.tiles.get_mut(&nbr) {
+                    if tile.owner_city == Some(cid) && tile.district.is_none() {
+                        tile.hills = true;
+                        tile.improvement = Some(crate::name!("mine"));
+                        mines += 1;
+                    }
+                }
+            }
         }
         g.board_written();
         (g, cities)
