@@ -7863,8 +7863,8 @@ both onto seats by the rule the war bond and `apply_territory` use, assigns
 `captured_from` from every export so a taken directive clears it, and sets it
 only when the loser has a seat (the engine pays capture rewards to
 `players[defeated]`). With it set, `legal_city_disposition_actions` offers
-what the popup offers — Keep always, Raze unless a capital or the founder's
-own city, Liberate when the founder is neither us nor the loser.
+what the popup offers — Keep always, Raze where `CanRaze` allows it ("What can be
+razed"), Liberate when the founder is neither us nor the loser.
 
 **The order** is kind `city`, verb `KEEP` / `RAZE` / `LIBERATE`, subject =
 the host city id, `pos` = the city plot. Civilization VI has one command for
@@ -9559,16 +9559,14 @@ and each war that followed was one we or a rival declared for its own reasons.
 |---|---|---|
 | Holding a city taken in war | `GRIEVANCES_POSSESS_CAPITAL_PER_TURN` 3 or `GRIEVANCES_POSSESS_NON_CAPITAL_PER_TURN` 1, one term of the change each turn. Live: a balance of 6 a turn's fading moved by -3 with an original Capital held, and by nothing at 3 | taken off the fading and then added again, so a held Capital could make Grievances grow from the Industrial era on |
 | A city that came over by Loyalty or a trade | not occupied: in `civvis-t12-20261222T085007Z` one gained on turn 110 left the fading at the plain 7 | slowed the fading like a captured one |
-| A captured city that is lost again | `WARMONGER_STOP_OCCUPYING_REFUND_PERCENT` -100: "either refunded or doubled at the end of the war depending on whether or not you keep the city" | doubled when kept, never refunded |
-| A civilization's last city | the city's own charge, times `WARMONGER_FINAL_MAJOR_CITY_MULTIPLIER` 200 when it is kept (`RazeCity_Expansion2.lua:74`), with every major. A leader at war with the fallen one holds 40% less (`WARMONGER_REDUCTION_IF_AT_WAR`), one that had denounced it 20% less. Live: 141, 141 and 84, the last from a leader at war with the victim | 150 with everybody, whatever the city, the casus belli and the observer |
-| Razing a city-state | 140 with every major that had met it, 8 of 8 | 100 |
+| A captured city at the end of the war | `WARMONGER_STOP_OCCUPYING_REFUND_PERCENT` -100: "either refunded or doubled at the end of the war depending on whether or not you keep the city", and everybody charged for it gets their own charge again, or back. See "Kept, returned or taken back" below | doubled when kept, never refunded |
+| A civilization's last city | twice what a Surprise War charges for that city, with every major that has met the taker; razed, the razing price once. See "When the last city falls" below | 150 with everybody, whatever the city, the casus belli and who was fighting |
+| Razing a city-state | 100, twice the 50 of keeping it (`WARMONGER_RAZE_PENALTY_PERCENT` 200) | could not be done at all; it said 140 here until 2026-12-27, from games with RHAI, which asks 280 percent |
 | Bringing a civilization back | `FAVOR_FOR_LIBERATE_PLAYER_CITY` 100 and `FAVOR_FOR_REVIVE_PLAYER` 200 (`RazeCity_Expansion2.lua:42`) | 200 in all |
 | Geneva | `PLAYER_IS_AT_PEACE_WITH_ALL_MAJORS` | a war with a city-state ended it too |
 
 `City::won_in_war` remembers how the owner came by a city; a treaty does not
-clear it. A captured city that leaves its captor any way but razing leaves its
-charge on the war's record, and the peace gives it back to the captor alone, not
-to the friends and allies it was shared with: the rows do not say.
+clear it.
 
 **What a taken city costs** (2026-12-26). Read in the shipped library (`927c00`), which
 the city's menu and the ledger both ask:
@@ -9592,8 +9590,9 @@ of the full one by the city's share below the average population, in whole numbe
 average runs over the cities of the civilizations still in the game; ours counted the
 city-states' too.
 
-One logged city shows it. We founded Birmingham, lost it and took it back in the war
-(`civvis-t11-20261213T130646Z`, t165, 5 Citizens): the balance moved 35 against us, which
+One logged city shows it. We founded Birmingham, lost it to the Free Cities and took it
+from the rival it had joined (`civvis-t11-20261213T130646Z`, t165, 5 Citizens): the
+balance moved 35 against us, which
 is a Surprise War's 75 less 40 for a city of 5 where the average is 11. Arpinum, the
 rival's own, had cost 138 five turns before: 75 less 6 for a city of 10, twice, because
 Public Relations was in force against the rival.
@@ -9618,6 +9617,79 @@ One gain of 96 fits neither. Gains of 5 to 8 came as often before the victim as 
 
 CIVVIS did not read the row, and gave everybody the whole share. The shares are cut to
 whole numbers.
+
+**Kept, returned or taken back** (2026-12-27). The city itself remembers what each
+civilization was charged for its taking (`city+0x348`): the former owner, and its friends
+and allies with their own shares.
+
+- **At the peace a city is ceded or returned**, and nothing else. The deal's peace item puts
+  every city occupied between the two into the deal as ceded, whoever makes it (`41d0dc`);
+  taking that out puts the city in as returned (`41faec`). A ceded city charges every one of
+  them the same again (`919b3c`). On turn 174 of `23T082112Z` a deal ceded four cities:
+  their owner went from 546 to 896, the 100, 100, 50 and 100 it had been charged, and an
+  ally that was not in the war from 56 to 140, its own 24, 24, 12 and 24. CIVVIS charged the
+  friends and allies of that day a share instead. Of 53 counter-offers that ceded towns of
+  ours, 39 moved by what the cities had cost. 🟡 Four computer players' offers named no
+  town and charged nothing; how they leave it out is not read. 🟡 Not modelled: a peace of
+  ours cannot return a city.
+- Peaces that we had asked for ourselves moved by *twice* the price in 37 of 49 games: our
+  live mod had them enacted twice. An offer sent as PROPOSED is carried out as soon as a
+  computer player accepts it (`428350`), and the mod then accepted it again, which it no
+  longer does. Five of seven such offers also took twice the Gold they named.
+- **The fall of a civilization** cedes all cities still occupied from it (`af0ba0`).
+  🟡 Read, not seen.
+- **Handing the city over in a deal** takes each one's charge off (`919f58`). The charges
+  stay with the city, so a later deal takes them off once more. 🟡 Read, not seen: no
+  logged peace returned a city.
+- **Lost any other way, nothing comes back.** 7 of 7 peaces after a captured city had been
+  retaken left the balance where it was. CIVVIS paid the charge back at the peace.
+- **Whose city it was** is asked of the holder before the occupation, not of the one it was
+  just taken from (`9190b0`, `377924`). A city its holder takes back in the same war is
+  therefore charged to nobody and is not occupied: 56 of 56 in the logs. Three more came
+  back to their founder after the Free Cities had had them, so that somebody else was the
+  holder, and all three were charged. CIVVIS charged the holder and took the 5 Loyalty of
+  an occupied city off it. A city taken from its occupier is charged with its
+  holder, and is occupied only if the two are at war (`2c27e4`). 🟡 Read, not seen.
+
+The peace itself is the control: of 626 that ended a war of ours without a captured city,
+603 moved the balance by 8 at most.
+
+🟡 Not modelled: `9190b0` would charge the friends and allies of one who takes back a city
+that somebody else had founded.
+
+**When the last city falls** (2026-12-27). Read in the library (`91940c` kept, `919c18`
+razed) and held against 340 logged games without RHAI, which rewrites these rows
+(docs/CHEAT_SCALE.md). The first version of this table was measured with it.
+
+- **A civilization's last city, kept**: every major that has met the taker is charged twice
+  (`WARMONGER_FINAL_MAJOR_CITY_MULTIPLIER` 200) what a *Surprise War* charges for the city,
+  whatever war it was: two taken in Golden Age Wars, whose own price doubled could not pass
+  25, cost 119 and 97. One who had denounced the fallen leader, or was denounced by them, holds
+  a fifth less (`WARMONGER_REDUCTION_IF_DENOUNCED`): 146 and 117, 132 and 105, 97 and 77.
+- **No discount for being at war with the fallen one.** `WARMONGER_REDUCTION_IF_AT_WAR` 40
+  asks for a war with a leader who is still alive, and this one is not. The button's text
+  promises it. Rivals at war with the fallen leader paid in full: 118, 145, 97 and 68, the
+  last beside 55 for one who had denounced it.
+- The first living civilization that signed a Joint War on the fallen one with the taker is
+  passed over. 🟡 Read, not seen.
+- **Razed**: the razing price of the war's own kind, once and whole, with every major that
+  has met the one who did it.
+- **A city-state's city**: 50 when kept, with whoever had met the city-state, and 100 when
+  razed, with whoever has met the one who razed it. Where a rival held the city afterwards
+  we were charged 50 in 121 cases and 100 in 14; where the city was gone, 100 in 22 and
+  never 50.
+- The last of the Free Cities is nobody's last city: we took it 75 times, and nobody
+  charged us for it.
+
+One charge is not explained: 89 beside 119 in `civvis-t12-20261214T132751Z` on turn 174.
+
+**What can be razed** (2026-12-27) is `CanRaze` (`af0d1c`): anything but a major's original
+Capital and a city that the taker or an ally founded *or held before the occupation*. The
+button says so: "You cannot raze a major civilization's original capital or a city that you
+or an ally founded or owned at the start of this war." CIVVIS refused every city a
+city-state had founded, and let a player raze a city they had themselves held when the war
+began. The CPL's own rule that a second conquered city-state must be razed could not be
+followed.
 
 Not modelled: Alexander's and Gorgo's Grievances fade twice as fast
 (`TRAIT_SHORT_LIFE_GRIEVANCE_DECAY`, `TRAIT_WITH_SHIELD_GRIEVANCE_DECAY`). The two
@@ -10254,22 +10326,23 @@ own now (`mission_gold`).
 | Loyalty afterwards | "This city will be immune to Loyalty pressure from your cities and governors" (`LOC_RAZE_CITY_LIBERATE_EXPLANATION`) | the liberator pressed on it like anybody else |
 | Grievances against the liberator | `WARMONGER_LIBERATE_POINTS` 32 | up to 50 by population, 50 for a city-state |
 
-**Live**, 330 games. No text says what the 32 points do, so this is read off the
-ledgers around each city that went back to its founder:
+**Live and in the library** (`919810`, 2026-12-27). Every other major that has met the
+liberator holds 32 less against it, down to nothing, for any city: a major's or a
+city-state's, taken from a rival or from the Free Cities. Seen in games without RHAI:
 
-- A city-state came back nine times, and the Envoys there name who freed it. In
-  every case where we held 96 Grievances or more against that one we lost exactly
-  96: 710 to 614, 704 to 608, 563 to 467, 138 to 42. Three smaller sums went to 0,
-  and twice there was nothing to lose. The city of the 138 came out of the Free
-  Cities.
-- A major's city freed from another major took off 32, in the one case logged:
-  150 to 118.
-- We gave one major's city back ourselves, out of the Free Cities. It paid 100
-  Favor, and the 95 Grievances one rival held against us stayed 95.
+- Chuncheon, which we gave back in `civvis-t12-20261215T073116Z` on turn 168: 322 to 290
+  with its last holder, at war with us, and 286 to 252 with its owner, whose Grievances
+  also fade by 2 a turn. It paid 100 Favor.
+- A city-state freed by a rival on turn 235: what we held against them went from 124 to 90,
+  32 and a turn's 2.
 
-The last two rest on one case each. No log shows a major brought back, a major's
-original Capital freed, or how long the Loyalty rule lasts: here a major's city
-always counts 32, and the rule holds until the city changes hands again. Eleanor's
+This section said 96 for a city-state until then. All its cases (710 to 614, 704 to 608,
+563 to 467, 138 to 42) came from games with RHAI, which sets the row to 96. It also said
+that a city out of the Free Cities relieves nothing. The 138 was one such city, and the
+library asks nothing about the last holder.
+
+No log shows a major brought back, a major's original Capital freed, or how long the
+Loyalty rule lasts: here it holds until the city changes hands again. Eleanor's
 Great Works still count.
 
 The AI does not use the second choice. The control mod can order it
@@ -12516,7 +12589,7 @@ The city menu of 240 logged games, wherever something was pillaged:
 The two listed all the same are one city's on the last turn of its game.
 
 A pillaged Aerodrome trains no aircraft either. The library asks its three questions
-of the unit's own district, whole, pillaged and contaminated, in one place
+of the unit's own district, pillaged, contaminated and held by an enemy, in one place
 (`2acecc`), and until 2026-12-26 our menu listed the Biplane and its successors all
 the same. 🟡 No logged city of ours had a pillaged Aerodrome on its menu.
 
@@ -12534,6 +12607,44 @@ order leaves, its work waits, and the city keeps the turn for its next build.
 fell. Ours stops them all, since the menu leaves such a Wonder out. 🟡 Recommission
 Reactor asks for no district in the rows and stayed listed in some pillaged
 Industrial Zones and not in others; ours still waits for the repair.
+
+## An enemy on a district (2026-12-27)
+
+"The district is occupied by an enemy" (`LOC_BUILDING_CONSTRUCT_IS_OCCUPIED`).
+`game/city/enemy_ground.rs`. An enemy who can fight and stands on a district keeps its
+city from work there, whether or not they have pillaged it. Barbarians count. A
+city-state's districts are left out (`aed6ec`). CIVVIS had this for new buildings and for
+repairs, for any enemy unit at all, and not for the rest.
+
+| With an enemy fighter on the ground | Logged games (640, rivals' units and Barbarians) | CIVVIS had |
+|---|---|---|
+| A building of the district, last turn on the menu | left out on 2,883 of 2,883 readings; without an enemy listed on 505,051 of 509,275 | left out |
+| The same for Gold or Faith | not for sale on 289 of 289 | not for sale |
+| The same with an enemy Builder or Battering Ram there alone | listed on 913 of 927 | left out |
+| Repair of a pillaged district | left out on 1,770 of 1,773 | left out |
+| Repair of a pillaged building in a whole district | left out on 1,086 of 1,088 | left out |
+| A district laid out and not finished | left out on 1,085 of 1,085 | listed |
+| A Wonder already begun, by its own ground | left out on 23 of 23 | listed |
+| A unit that needs the district | left out on 22 of 22 | listed |
+| A project of the district | listed on 5,504 of 5,510 | listed |
+| The ground of a district not yet laid out | offered on 147,163 of 147,595 | offered |
+
+**The order under way** leaves the queue when the city's turn begins, 243 of 243 for
+buildings and 261 of 261 for districts, and what was paid into it waits: 469 of 470 that
+came back. CIVVIS finished it under the enemy's feet. A building gets nothing more that
+turn (Yangsan's Library stood at 29 before and after). A district gets that turn's work
+first and leaves then (Baghdad's Commercial Hub went from 16 to 25), as the library has it:
+`2ac428` takes the order off and goes on to add the work.
+
+**A repair needs the technology or civic** of what was broken: "Cannot repair, requires
+Technology" (`95e894`). It matters in a city that was taken. A district whose technology
+its owner lacked was offered on 0 of 26 readings, a building whose own was lacking on 0 of
+46 (680 games). CIVVIS offered both. A ruined City Center holds up no other repair: with it
+ruined, what decides is fallout on the district's own plot.
+
+🟡 Read in the library, not seen in the logs: a Wonder also waits while an enemy stands on
+the city's own district that it needs beside it (`2ab4c0`), and so does a ship in a city
+whose Harbor is its only port (`2acecc`).
 
 ## What a finished build leaves over (2026-12-24)
 

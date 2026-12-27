@@ -67,6 +67,9 @@ impl AdvancedAi {
         if city.owner != pid || city.hp < CITY_MAX_HP || city.wall_hp < g.city_max_wall_hp(city) {
             return None;
         }
+        if self.plays_planning_rules() && self.pillaged_repair_item(g, pid, cid).is_some() {
+            return None;
+        }
         let head = city.queue.first();
         let mut best: Option<(Item, f64, Option<f64>)> = None;
         for pos in &city.owned_tiles {

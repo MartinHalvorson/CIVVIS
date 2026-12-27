@@ -45,6 +45,7 @@ fn repairs(game: &Game, pid: usize, cid: u32) -> Vec<Item> {
 #[test]
 fn a_conquered_city_can_repair_its_center_buildings() {
     let (mut game, _, taken) = two_capitals(81_001);
+    game.players[0].techs.insert(crate::name!("pottery"));
     give(&mut game, taken, "monument");
     give(&mut game, taken, "granary");
     let center = game.cities[&taken].pos;

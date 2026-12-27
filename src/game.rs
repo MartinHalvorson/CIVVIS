@@ -1182,10 +1182,9 @@ const CITY_RAZE_GRIEVANCES: f64 = 150.0;
 const CITY_STATE_SUZERAIN_WAR_GRIEVANCES: f64 = 100.0;
 const CITY_STATE_ENVOY_WAR_GRIEVANCES: f64 = 50.0;
 const CITY_STATE_CONQUEST_GRIEVANCES: f64 = 50.0;
-/// `WARMONGER_LIBERATE_POINTS`, taken off what every other major holds against
-/// the liberator: once for a major's city, three times for a city-state.
+/// `WARMONGER_LIBERATE_POINTS`, taken off what every other major that has met the
+/// liberator holds against it (`919810`), whoever's city it was.
 const LIBERATION_RELIEF: f64 = 32.0;
-const CITY_STATE_LIBERATION_RELIEF: f64 = 3.0 * LIBERATION_RELIEF;
 /// Turns from one Special Session to the next, at every speed.
 /// `WORLD_CONGRESS_MIN_TIME_BETWEEN_SPECIAL_SESSIONS` is 15 and has no row in
 /// `GameSpeed_Durations`. It runs from the results, the turn after the session,
@@ -1195,16 +1194,14 @@ const SPECIAL_SESSION_SPACING: u32 = 15 + 2;
 
 /// `FAVOR_COST_FOR_EMERGENCY`: what each request costs the one who calls it.
 pub const SPECIAL_SESSION_FAVOR: f64 = 30.0;
-/// Measured: 8 of 8 razed in live games cost exactly this with every major
-/// that had met the city-state.
-const CITY_STATE_RAZE_GRIEVANCES: f64 = 140.0;
+/// The 50 of a conquest times `WARMONGER_RAZE_PENALTY_PERCENT` 200 (`919c18`).
+const CITY_STATE_RAZE_GRIEVANCES: f64 = 2.0 * CITY_STATE_CONQUEST_GRIEVANCES;
 /// `WARMONGER_FINAL_MAJOR_CITY_MULTIPLIER`: a kept last city counts double.
-const LAST_CITY_MULTIPLIER: f64 = 200.0 / 100.0;
-/// `WARMONGER_REDUCTION_IF_AT_WAR`: what is left of the last city's charge for
-/// a leader itself at war with the fallen one.
-const LAST_CITY_LEFT_AT_WAR: f64 = 1.0 - 40.0 / 100.0;
-/// `WARMONGER_REDUCTION_IF_DENOUNCED`: and for one that had denounced it.
-const LAST_CITY_LEFT_DENOUNCED: f64 = 1.0 - 20.0 / 100.0;
+const LAST_CITY_PERCENT: f64 = 200.0;
+/// `WARMONGER_REDUCTION_IF_DENOUNCED`: for a leader who had denounced the fallen one, or
+/// was denounced by it. `WARMONGER_REDUCTION_IF_AT_WAR` 40 asks for a war with one still
+/// alive, so a last city never gets it (`92b64c`).
+const LAST_CITY_OFF_DENOUNCED: f64 = 20.0;
 /// `DiplomaticActions_XP2`, the same in its four rows: what asking for a
 /// promise costs in Favor, paid back when it is refused, and the Grievances of
 /// a refusal (`GrievancesForRefusal`) and of each thing done after one
@@ -7307,12 +7304,12 @@ pub struct City {
     /// until the former owner is eliminated or the city is ceded/returned.
     #[serde(default)]
     pub occupied_from: Option<usize>,
-    /// The population- and casus-adjusted grievance incurred when this city
-    /// was occupied. A peace settlement charges the same amount again if the
-    /// current owner keeps it, while returning it clears that first charge.
-    /// Older saves predate the split accounting and safely omit this value.
-    #[serde(default)]
-    pub occupation_grievance: Option<f64>,
+    /// What each civilization was charged against the owner for taking this city, a
+    /// former owner's friends and allies with their own shares. The peace that leaves it
+    /// with the owner charges each the same again, and giving it away in a deal takes
+    /// that off. It goes when the city changes hands any other way.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub occupation_charges: BTreeMap<usize, f64>,
     /// The owner took this city in war and has held it since, treaty or not.
     /// A city won over by Loyalty, traded or freed is not.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -8383,9 +8380,6 @@ pub struct WarRecord {
     pub participants: Vec<WarParticipation>,
     #[serde(default)]
     pub peace_terms: Vec<WarPeace>,
-    /// What peace gives back for captured cities their captor has not kept.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub capture_refunds: Vec<CaptureRefund>,
     pub highlights: Vec<WarHighlight>,
     /// Recent places where this front saw action, oldest first.  The bounded
     /// tail describes the current theater while a war is active and becomes a
@@ -8393,18 +8387,6 @@ pub struct WarRecord {
     #[serde(default)]
     pub theater: Vec<WarTheaterSite>,
 }
-
-/// `WARMONGER_STOP_OCCUPYING_REFUND_PERCENT`: Grievances `former` holds
-/// against `captor` for a city `captor` took and then lost.
-#[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
-pub struct CaptureRefund {
-    pub former: usize,
-    pub captor: usize,
-    pub amount: f64,
-}
-
-// `WarRecord` is `Eq`, and a charge is never NaN.
-impl Eq for CaptureRefund {}
 
 /// Metadata shared by every front opened from one declaration.
 struct WarDeclaration {
@@ -8439,7 +8421,6 @@ impl WarRecord {
             losses: BTreeMap::new(),
             participants: Vec::new(),
             peace_terms: Vec::new(),
-            capture_refunds: Vec::new(),
             highlights: declared_front
                 .then(|| WarHighlight {
                     turn,

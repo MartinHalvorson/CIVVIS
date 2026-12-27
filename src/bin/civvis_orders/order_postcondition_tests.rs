@@ -391,6 +391,67 @@ fn a_move_superseded_by_a_later_same_turn_replan_is_not_a_host_noop() {
 }
 
 #[test]
+fn a_detour_never_confirms_the_route_blocked_to_prevent_a_war() {
+    // The Galley stayed still through two refusals. Its third route ended
+    // closer to the first target and farther from the second.
+    let id = 2818059;
+    let mut before = frame(79);
+    before.units = vec![unit(id, "UNIT_GALLEY", 27, 21)];
+    let mut after = frame(80);
+    after.units = vec![unit(id, "UNIT_GALLEY", 26, 24)];
+    let blocked = |issued: u32, want: [i32; 2], y: i32| {
+        serde_json::json!({
+            "kind":"order_refused","turn":79,"frame":issued,"unit":id,
+            "verb":"MOVE_TO","why":"would_declare_war:3","x":25,"y":y,
+            "issued_frame":issued,"issued_want":want,"at":[27,21]
+        })
+    };
+    let evidence = [blocked(0, [25, 23], 23), blocked(1, [25, 20], 19)];
+    let sail = |to| order("unit", Some(id), Some("MOVE_TO"), Some(to));
+    let first = sail((25, 23));
+    let second = sail((25, 20));
+    let safe = sail((26, 24));
+    for (issued, leg) in [(0, &first), (1, &second)] {
+        before.frame = issued;
+        assert_eq!(
+            check(leg, &before, &after, &evidence),
+            failed("would_declare_war")
+        );
+    }
+    // Deferred execution still belongs to the issuing frame.
+    let mut deferred = evidence[1].clone();
+    deferred["frame"] = serde_json::json!(2);
+    deferred["why"] = serde_json::json!("would_declare_war:3,5");
+    assert_eq!(
+        check(&second, &before, &after, &[deferred]),
+        failed("would_declare_war")
+    );
+    let mut arrival = after.clone();
+    arrival.units = vec![unit(id, "UNIT_GALLEY", 25, 20)];
+    assert_eq!(
+        check(&second, &before, &arrival, &evidence),
+        Verdict::Verified
+    );
+    before.frame = 2;
+    assert_eq!(check(&safe, &before, &after, &evidence), Verdict::Verified);
+    assert_eq!(check(&first, &before, &after, &evidence), Verdict::Verified);
+    before.frame = 0;
+    for (key, value) in [
+        ("turn", serde_json::json!(78)),
+        ("unit", serde_json::json!(42)),
+        ("verb", serde_json::json!("ATTACK")),
+        ("issued_want", serde_json::json!([25, 24])),
+        ("issued_frame", serde_json::Value::Null),
+        ("after_fallback", serde_json::json!(true)),
+        ("why", serde_json::json!("would_declare_war:")),
+    ] {
+        let mut other = evidence[0].clone();
+        other[key] = value;
+        assert_eq!(check(&first, &before, &after, &[other]), Verdict::Verified);
+    }
+}
+
+#[test]
 fn a_native_first_waypoint_refusal_does_not_name_the_unattempted_tail() {
     // Verified Gilgamesh duel 181627Z t57. Cart 1507338 had two
     // ordered steps, once the first one was blocked the second never ran.

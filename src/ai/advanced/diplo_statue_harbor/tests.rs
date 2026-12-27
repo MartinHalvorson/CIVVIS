@@ -417,6 +417,7 @@ fn a_diplomatic_seat_reaches_civil_engineering_without_a_tier_two_civic() {
 #[test]
 fn statue_harbor_yields_to_ready_pillaged_repair_for_planning_seats() {
     let (mut g, _) = coastal_empire();
+    g.players[0].techs.insert(crate::name!("currency"));
     let mut ai = seat(VictoryTarget::Diplomacy, true);
     ai.enable_pillaged_districts_repair_first();
     let plan = ai.assess(&g, 0);
