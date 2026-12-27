@@ -840,6 +840,67 @@ fn spy_with(game: &mut Game, owner: usize, city: u32, promotion: &str) -> u32 {
     id
 }
 
+/// Of 170 Spies of ours whose city changed hands in the logs, 158 stood in our capital in
+/// the next row, their mission dropped, and many were sent out again the same turn.
+#[test]
+fn spies_leave_a_city_that_changes_hands_or_is_razed() {
+    let (mut base, home, capital, _) = game_with_spy_cities(88_131);
+    let mut sites: Vec<Pos> = base.map.tiles.keys().copied().collect();
+    sites.sort_unstable();
+    let site = sites.into_iter().find(|site| {
+        let free = |city: &City| base.wdist(city.pos, *site) > 3;
+        base.cities.values().all(free) && !base.rules.is_water(&base.map.tiles[site])
+    });
+    let target = base.found_city_for(1, site.unwrap(), None);
+    let busy = spy_with(&mut base, 0, target, "");
+    let guard = spy_with(&mut base, 1, target, "");
+    let coming = spy_with(&mut base, 0, target, "");
+    let elsewhere = spy_with(&mut base, 0, capital, "");
+    let held = spy_with(&mut base, 0, target, "");
+    base.spies.get_mut(&coming).unwrap().ready_turn = base.turn + 3;
+    base.spies.get_mut(&held).unwrap().captured_by = Some(1);
+    base.spies.get_mut(&busy).unwrap().mission = Some(SpyMission {
+        kind: "siphon_funds".to_string(),
+        city: target,
+        target: base.cities[&target].pos,
+        started: base.turn,
+        ends: base.turn + 4,
+    });
+
+    let mut kept = base.clone();
+    kept.capture_city(target, 0);
+    kept.do_keep_city(0, target).unwrap();
+    let mut razed = base.clone();
+    razed.capture_city(target, 0);
+    razed.do_raze_city(0, target).unwrap();
+    let mut freed = base.clone();
+    freed.revolt_to_free_cities(target, 0);
+    for game in [&kept, &razed, &freed] {
+        assert_eq!(game.spies[&busy].city, Some(home));
+        assert_eq!(game.spies[&busy].mission, None);
+        assert_eq!(game.spies[&busy].ready_turn, game.turn);
+        assert_eq!(game.spies[&guard].city, Some(capital));
+        assert_eq!(game.spies[&elsewhere].city, Some(capital));
+        assert_eq!(game.spies[&held].captured_by, Some(1));
+        // One still travelling turns back at its owner's next turn.
+        assert_eq!(game.spies[&coming].city, Some(home));
+        assert_eq!(game.spies[&coming].ready_turn, game.turn + 1);
+    }
+}
+
+/// "Your agent has exited the city to honor the terms of your new alliance with its owner."
+#[test]
+fn new_allies_call_their_spies_home() {
+    let (mut game, home, target, _) = game_with_spy_cities(88_131);
+    let abroad = spy_with(&mut game, 0, target, "");
+    let guard = spy_with(&mut game, 1, target, "");
+    let visitor = spy_with(&mut game, 1, home, "");
+    game.allied_spies_leave(0, 1);
+    assert_eq!(game.spies[&abroad].city, Some(home));
+    assert_eq!(game.spies[&guard].city, Some(target));
+    assert_eq!(game.spies[&visitor].city, Some(target));
+}
+
 #[test]
 fn operation_turns_follow_game_speed_and_counterspies_keep_their_full_posting() {
     use crate::setup::GameSpeed::*;

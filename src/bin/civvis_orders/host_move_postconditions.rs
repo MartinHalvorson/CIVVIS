@@ -94,7 +94,13 @@ impl ArrivalLog {
     pub(super) fn note(&mut self, event: &Value, kind: &str, seat: Option<&Seat>) {
         if !matches!(
             kind,
-            "state" | "orders_peek_wake" | "host_move" | "move_refused" | "order_refused" | "tiles"
+            "state"
+                | "orders_peek_wake"
+                | "host_move"
+                | "move_refused"
+                | "order_refused"
+                | "tiles"
+                | "strike"
         ) {
             return;
         }
@@ -164,6 +170,9 @@ impl ArrivalLog {
         }
         if seat.computer {
             self.owned.note(event, kind, turn, self.line);
+        }
+        if kind == "strike" {
+            return;
         }
         let (Some(unit), Some(dest)) = (
             event.get("unit").and_then(Value::as_i64),

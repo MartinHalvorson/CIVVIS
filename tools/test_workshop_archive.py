@@ -18,6 +18,7 @@ import zipfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import hotseat_release_gate as gate  # noqa: E402
 import workshop_archive as archive  # noqa: E402
+from test_workshop_battles import sample_actions  # noqa: E402
 
 REVISION = "a" * 40
 FLOW = gate.pack.REPO / gate.WORKFLOW_REL_PATH
@@ -171,7 +172,8 @@ class ArchiveParity(unittest.TestCase):
             parity = dict(shared_sha256="shared", orders_sha256=reference["worker"],
                           agents=[dict(name="jack", settings=2, sha256=row["sha256"])])
             def scores(record, name):
-                return {key: {name: dict(stats, genome_sha256=record["genome"], orders_sha256=stats["sha256"])}
+                return {key: {name: dict(stats, genome_sha256=record["genome"], orders_sha256=stats["sha256"],
+                                         battle_actions=sample_actions(key))}
                         for key, stats in record["replay"].items()}
 
             certificate = dict(shared_sha256="shared", roster=targets, replay=scores(row, "workshop:jack"))

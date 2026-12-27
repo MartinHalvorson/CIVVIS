@@ -65,6 +65,7 @@ impl Game {
             self.pay_caesar_for_a_city(new_owner, cid);
         }
         self.recall_governors_and_routes(cid);
+        self.spies_leave(cid, None);
         // The Alhambra, the Big Ben, the Potala Palace and the Forbidden City
         // each hold a policy slot, and the card in it goes with the city.
         if !self.cities[&cid].wonders.is_empty() {
