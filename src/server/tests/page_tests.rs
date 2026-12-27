@@ -2433,7 +2433,9 @@ fn one_civilization_opens_into_its_dossier() {
     assert!(EMBEDDED_INDEX.contains("p.ai_plan"));
     assert!(EMBEDDED_INDEX.contains(".civ-dossier {"));
     // It opens on what the civilization and its leader can do (#5303).
-    assert!(EMBEDDED_INDEX.contains("<div class=\"civ-dossier\">` + civAbilityLine(p.civ, p.leader) +"));
+    assert!(
+        EMBEDDED_INDEX.contains("<div class=\"civ-dossier\">` + civAbilityLine(p.civ, p.leader) +")
+    );
     assert!(EMBEDDED_INDEX.contains("changed its plan from"));
     // The gene program track: the strategy panel names the heuristic genes
     // steering the seats, fetched once from `/gene-program` beside the rules.

@@ -1324,7 +1324,11 @@ mod tests {
                 .facts
                 .iter()
                 .filter(|fact| fact.0.starts_with("Under "));
-            assert_eq!(others.count(), leaders::others(Some(civ.as_str())).count(), "{civ}");
+            assert_eq!(
+                others.count(),
+                leaders::others(Some(civ.as_str())).count(),
+                "{civ}"
+            );
         }
         // An agenda's page is its leader's, and what it says of this game is
         // its measure's one sentence: until 2026-12-25 each had a story of its
