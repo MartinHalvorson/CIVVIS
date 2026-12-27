@@ -44,7 +44,7 @@ impl AdvancedAi {
         phase: AirSurgePhase,
     ) -> bool {
         let yields = self.surge_arm_yield_reads(g, pid, phase, || {
-            self.declaration_needs_a_capture && !self.declaration_lacks_a_capture(g, pid, target)
+            false && !self.declaration_lacks_a_capture(g, pid, target)
         });
         if yields {
             think!(self.journal(), Military, Decision,
@@ -63,7 +63,7 @@ impl AdvancedAi {
         phase: AirSurgePhase,
         capture_goes: impl FnOnce() -> bool,
     ) -> bool {
-        self.surge_arm_yields_to_the_capture
+        false
             && phase == AirSurgePhase::Arm
             && self.active_victory_target(g) == Some(VictoryTarget::Domination)
             && self.threatened_city(g, pid).is_none()

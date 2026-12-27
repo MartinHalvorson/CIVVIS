@@ -132,7 +132,7 @@ impl AdvancedAi {
             pid,
             demand,
             cost,
-            self.bombers_fly_on_a_small_stock,
+            false,
         ) >= air_surge::AIR_SURGE_LAUNCH_BOMBERS
     }
 

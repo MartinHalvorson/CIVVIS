@@ -99,7 +99,7 @@ impl Walker {
 
 impl AdvancedAi {
     fn hands_out_errands(&self, g: &Game, pid: usize, faith: &str) -> bool {
-        self.spare_charges_hold_the_majority
+        false
             && g.victory_conditions.religious
             && self.active_victory_target(g) == Some(VictoryTarget::Religion)
             && g.players[pid].religion.as_deref() == Some(faith)

@@ -46,6 +46,6 @@ impl AdvancedAi {
     /// gene is on and the Statue's goal stands. Always false with the gene
     /// off.
     pub(super) fn statue_civic_goes_first(&self, g: &Game, pid: usize) -> bool {
-        self.statue_civic_before_the_match_point && self.diplo_statue_civic_goal(g, pid).is_some()
+        false && self.diplo_statue_civic_goal(g, pid).is_some()
     }
 }

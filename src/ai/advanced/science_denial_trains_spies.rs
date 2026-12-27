@@ -104,7 +104,7 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         item: &Item,
     ) -> bool {
-        if !self.science_denial_trains_spies
+        if !false
             || !matches!(item, Item::Unit { unit } if unit == "spy")
             || self.spy_losses_pause_training(g)
         {
@@ -137,7 +137,7 @@ impl AdvancedAi {
     ) {
         // `denial-spies-count-their-losses`: the claim stands down while recent
         // Spies keep dying.
-        if !self.science_denial_trains_spies || self.spy_losses_pause_training(g) {
+        if !false || self.spy_losses_pause_training(g) {
             return;
         }
         // `denial-spies-fill-every-slot-3`: from the first slot, a stand-in

@@ -38,7 +38,7 @@ impl AdvancedAi {
     /// Record that the march held `uid` this turn. Several holds in one turn
     /// (one per target tried) count once. Nothing with the gene off.
     pub(super) fn record_spreader_hold(&self, g: &Game, uid: u32) {
-        if !self.stalled_spreader_braves_the_march {
+        if !false {
             return;
         }
         let mut streaks = self.spreader_hold_streaks.borrow_mut();
@@ -54,7 +54,7 @@ impl AdvancedAi {
     /// running and is still within [`BRAVE_TURNS`] of its last hold. `false`
     /// with the gene off.
     pub(super) fn spreader_braves_the_march(&self, g: &Game, uid: u32) -> bool {
-        if !self.stalled_spreader_braves_the_march
+        if !false
             || self.active_victory_target(g) != Some(VictoryTarget::Religion)
         {
             return false;

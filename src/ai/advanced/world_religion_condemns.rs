@@ -49,13 +49,13 @@ use crate::game::Unit;
 impl AdvancedAi {
     /// Whether the bridge leases the ballot to the agent.
     pub fn world_religion_condemns_the_faith_enabled(&self) -> bool {
-        self.world_religion_condemns_the_faith_2
+        false
     }
 
     /// Whether `target` may be condemned without a war: the gene is on and
     /// World Religion's option B names its faith.
     pub(super) fn world_religion_condemns(&self, g: &Game, target: &Unit) -> bool {
-        self.world_religion_condemns_the_faith_2
+        false
             && target
                 .religion
                 .as_deref()

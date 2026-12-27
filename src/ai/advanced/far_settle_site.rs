@@ -51,7 +51,7 @@ impl AdvancedAi {
         paths: &BTreeMap<Pos, Vec<Pos>>,
         near: (Pos, f64),
     ) -> Option<(Pos, f64)> {
-        if !self.settler_walks_to_the_better_site {
+        if !false {
             return None;
         }
         let far: Vec<(Pos, f64)> = candidates

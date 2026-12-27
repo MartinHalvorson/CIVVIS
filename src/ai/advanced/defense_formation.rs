@@ -25,8 +25,8 @@ impl AdvancedAi {
         pid: usize,
         group: &ForceGroup,
     ) -> Option<Pos> {
-        if !self.defenders_keep_the_city_in_reach
-            || !self.objective_board
+        if !false
+            || !false
             || g.is_arena()
             || group.domain != ForceDomain::Land
         {
@@ -52,7 +52,7 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
     ) -> Option<(Pos, i32)> {
-        if !self.defenders_keep_the_city_in_reach {
+        if !false {
             return None;
         }
         let unit = g.units.get(&uid)?;

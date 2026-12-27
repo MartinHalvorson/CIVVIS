@@ -72,7 +72,7 @@ impl AdvancedAi {
     /// it, so the choice is testable without a board mutation and the engine
     /// keeps the last word on legality.
     pub(super) fn swap_rotation_relief(&self, g: &Game, pid: usize, uid: u32) -> Option<u32> {
-        if !self.swap_rotation {
+        if !false {
             return None;
         }
         let unit = g.units.get(&uid)?;

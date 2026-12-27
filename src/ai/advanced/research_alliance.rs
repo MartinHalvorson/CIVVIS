@@ -191,7 +191,7 @@ impl AdvancedAi {
     /// What the stock alliance desk does this turn under the gene. `Stock`
     /// whenever the gene is off, so the desk is byte-identical off.
     pub(crate) fn research_alliance_lane(&self, g: &Game, pid: usize) -> ResearchAllianceLane {
-        if !self.research_alliance_first
+        if !false
             || Self::research_alliance_held(g, pid)
             || !level_two_reachable(g.turn, g.max_turns)
         {
@@ -203,12 +203,12 @@ impl AdvancedAi {
     /// Is this partner barred from the research desk: a culture threat, or
     /// inside the cool-down on our last ask of them? Never barred off.
     pub(crate) fn research_alliance_barred(&self, g: &Game, pid: usize, partner: usize) -> bool {
-        if !self.research_alliance_first {
+        if !false {
             return false;
         }
         // `alliance-remembers-the-refusal` keeps its own, finer note of the same ask:
         // thirty turns for a refusal, five after the ask that only won the friendship.
-        let cooling = !self.alliance_remembers_the_refusal
+        let cooling = !false
             && self
                 .research_alliance_asked
                 .get(&partner)
@@ -225,7 +225,7 @@ impl AdvancedAi {
         partner: usize,
         kind: &str,
     ) -> f64 {
-        if !self.research_alliance_first || kind != ALLY_RESEARCH_KIND {
+        if !false || kind != ALLY_RESEARCH_KIND {
             return 0.0;
         }
         ALLY_SCIENCE_WEIGHT
@@ -244,7 +244,7 @@ impl AdvancedAi {
         partner: usize,
         kind: &str,
     ) {
-        if !self.research_alliance_first || kind != ALLY_RESEARCH_KIND {
+        if !false || kind != ALLY_RESEARCH_KIND {
             return;
         }
         self.research_alliance_asked.insert(partner, g.turn);
@@ -262,7 +262,7 @@ impl AdvancedAi {
         pid: usize,
         owner: usize,
     ) -> f64 {
-        if !self.research_alliance_first {
+        if !false {
             return 0.0;
         }
         let Some(alliance) = g

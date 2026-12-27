@@ -56,7 +56,7 @@ impl AdvancedAi {
         cid: u32,
         plan: &StrategicPlan,
     ) -> Option<(Item, f64)> {
-        if !self.granary_claims_the_bound_queue {
+        if !false {
             return None;
         }
         let city = &g.cities[&cid];
@@ -214,7 +214,7 @@ impl AdvancedAi {
             || crate::mirror::modeled_major_player_count(g) != 2
             || city.is_capital
             || g.observed_city_max_wall_hp.get(&cid) != Some(&0)
-            || (self.walls_after_districts && city.districts.is_empty())
+            || (false && city.districts.is_empty())
         {
             return false;
         }
@@ -230,7 +230,7 @@ impl AdvancedAi {
     /// build in time puts it at the head of its queue, idle or over a
     /// deferrable item. Exact no-op with the gene off.
     pub(super) fn claim_bound_granaries(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        if !self.granary_claims_the_bound_queue {
+        if !false {
             return;
         }
         let at_major_war = g.at_war_with_a_major(pid);

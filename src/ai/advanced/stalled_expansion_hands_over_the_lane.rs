@@ -55,7 +55,7 @@ impl AdvancedAi {
         target: VictoryTarget,
         cities: usize,
     ) -> bool {
-        self.stalled_expansion_hands_over_the_lane
+        false
             && target != VictoryTarget::Domination
             && cities >= EXPANSION_STALL_CORE_CITIES
             && self
@@ -70,7 +70,7 @@ impl AdvancedAi {
     /// over. A lost city does not, and neither does founding it again. Kept
     /// only with the gene on.
     pub(super) fn note_city_count(&self, g: &Game, cities: usize) {
-        if !self.stalled_expansion_hands_over_the_lane {
+        if !false {
             return;
         }
         match self.stalled_expansion_clock.get() {

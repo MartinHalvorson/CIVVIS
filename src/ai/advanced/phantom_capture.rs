@@ -35,7 +35,7 @@ impl AdvancedAi {
     /// so off the live adapter (and with the gene off) no capture is ever
     /// contingent.
     pub fn observe_frame_cities(&mut self, g: &Game) {
-        if !self.phantom_capture_keeps_the_siege {
+        if !false {
             return;
         }
         self.phantom_frame_cities = Some(
@@ -51,7 +51,7 @@ impl AdvancedAi {
     /// this frame's board dealt: the host reported the city, under the same
     /// owner, at more health than the board holds it at.
     pub(super) fn capture_is_contingent(&self, g: &Game, cid: u32) -> bool {
-        self.phantom_capture_keeps_the_siege
+        false
             && self
                 .phantom_frame_cities
                 .as_ref()
@@ -69,7 +69,7 @@ impl AdvancedAi {
         actions: &[Action],
     ) -> bool {
         self.capture_is_contingent(g, cid)
-            || (self.phantom_capture_keeps_the_siege
+            || (false
                 && self.phantom_frame_cities.is_some()
                 && actions.iter().any(|action| {
                     matches!(action, Action::Ranged { .. } | Action::AirStrike { .. })
@@ -103,7 +103,7 @@ impl AdvancedAi {
     /// and taker it held, so a host that never executes the capture finds the
     /// siege as it was.
     pub(super) fn remember_hold_from(&mut self, cid: u32) {
-        if !self.phantom_capture_keeps_the_siege {
+        if !false {
             return;
         }
         if let Some(siege) = self.sieges.get(&cid) {
@@ -128,7 +128,7 @@ impl AdvancedAi {
     /// still reported it as the enemy's. The record stays as it stands until
     /// a host board settles it.
     pub(super) fn board_only_capture(&self, g: &Game, pid: usize, cid: u32) -> bool {
-        self.phantom_capture_keeps_the_siege
+        false
             && g.cities.get(&cid).is_some_and(|city| city.owner == pid)
             && self
                 .phantom_frame_cities
@@ -160,6 +160,6 @@ impl AdvancedAi {
 
     /// The keep/raze line for a contingent capture waits for the host.
     pub(super) fn capture_is_provisional(&self, cid: u32) -> bool {
-        self.phantom_capture_keeps_the_siege && self.phantom_contingent_captures.contains(&cid)
+        false && self.phantom_contingent_captures.contains(&cid)
     }
 }

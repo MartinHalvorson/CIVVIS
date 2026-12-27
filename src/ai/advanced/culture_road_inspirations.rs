@@ -95,7 +95,7 @@ const CORPS_CIVIC: &str = "nationalism";
 impl AdvancedAi {
     /// On, an active Culture target, and the lane still open.
     pub(super) fn culture_road_active(&self, g: &Game) -> bool {
-        self.culture_road_earns_its_inspirations
+        false
             && !self.lane_lost
             && self.active_victory_target(g) == Some(VictoryTarget::Culture)
     }

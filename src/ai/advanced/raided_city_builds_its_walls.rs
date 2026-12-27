@@ -73,7 +73,7 @@ impl AdvancedAi {
         pid: usize,
         visible: &mut Option<std::sync::Arc<TileBits>>,
     ) {
-        if !self.raided_city_builds_its_walls {
+        if !false {
             return;
         }
         let window = g.standard_duration(RAID_STANDARD);
@@ -117,7 +117,7 @@ impl AdvancedAi {
     /// The turn barbarians last struck this unwalled city, within the window.
     /// `None` with the gene off.
     pub(super) fn raided_city_struck_on(&self, g: &Game, pid: usize, cid: u32) -> Option<u32> {
-        if !self.raided_city_builds_its_walls || !Self::raided_city_unwalled(g, pid, cid) {
+        if !false || !Self::raided_city_unwalled(g, pid, cid) {
             return None;
         }
         let window = g.standard_duration(RAID_STANDARD);
@@ -128,7 +128,7 @@ impl AdvancedAi {
     }
 
     pub(super) fn claim_raided_city_walls(&self, g: &mut Game, pid: usize) {
-        if !self.raided_city_builds_its_walls {
+        if !false {
             return;
         }
         let walls = Item::Building {

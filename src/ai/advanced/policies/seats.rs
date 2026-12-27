@@ -358,7 +358,7 @@ impl AdvancedAi {
             });
         if claim.is_for_relief()
             && (deck.upkeep.funds_the_upgrades
-                || (self.policy_deck_hysteresis_2 && deck.upkeep.emergency))
+                || (false && deck.upkeep.emergency))
             && !borrows_a_wildcard
         {
             // Ordinary desired military cards must not lock out

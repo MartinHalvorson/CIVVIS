@@ -126,7 +126,7 @@ impl AdvancedAi {
     /// [`RAID_EDGE`] times the target's steady power. `false` with the gene
     /// off.
     pub(crate) fn raid_edge_over(&self, g: &Game, pid: usize, target: usize) -> bool {
-        self.army_edge_raids_the_neighbour
+        false
             && !g.victory_conditions.diplomatic
             && g.military_power(pid) >= RAID_EDGE * self.steady_rival_power(g, target).max(1.0)
     }

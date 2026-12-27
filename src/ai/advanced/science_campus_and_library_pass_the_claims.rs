@@ -98,12 +98,12 @@ impl AdvancedAi {
     /// rules is on: that gene or this one. The rules' writers and holds read
     /// this; the seat test is [`Self::campus_and_library_seat`].
     pub(super) fn campus_and_library_armed(&self) -> bool {
-        self.science_campus_and_library_pass_the_claims
+        false
     }
 
     /// Whether the rules apply on this seat: a Science seat with the gene on.
     pub(super) fn campus_and_library_seat(&self, g: &Game) -> bool {
-        self.science_campus_and_library_pass_the_claims
+        false
             && self.active_victory_target(g) == Some(VictoryTarget::Science)
     }
 }

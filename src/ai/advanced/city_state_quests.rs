@@ -180,7 +180,7 @@ impl AdvancedAi {
         item: &Item,
         strategy: GrandStrategy,
     ) -> f64 {
-        if !self.quest_production {
+        if !false {
             return 0.0;
         }
         let (kind, target) = match item {
@@ -217,7 +217,7 @@ impl AdvancedAi {
         owner: usize,
         strategy: GrandStrategy,
     ) -> f64 {
-        if !self.quest_trade_route {
+        if !false {
             return 0.0;
         }
         if !quests_of_kind(g, pid, "send_trade_route")

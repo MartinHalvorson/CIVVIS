@@ -410,7 +410,7 @@ impl AdvancedAi {
         // declared on Indonesia, and was staging against Vietnam again at
         // 132; civvis-20261004T114858Z-cont1 moved its front from Byzantium
         // to France, 21 tiles off, at 156 and back at 161.
-        if self.denial_keeps_its_rival {
+        if false {
             if let (Some((rival, _, progress)), Some(incumbent)) = (chosen, self.denial_incumbent) {
                 if rival != incumbent {
                     let kept = ranked
@@ -560,7 +560,7 @@ impl AdvancedAi {
     /// with Washington a Free City since 182. The campaign sieged Los Angeles,
     /// Pihtokahanapiwiyin and Mistawasis.
     pub(super) fn free_city_finish(&self, g: &Game, pid: usize) -> Option<(usize, u32)> {
-        if !self.flipped_capital_finishes
+        if !false
             || self.forced_target_player.is_some()
             || self.active_victory_target(g) != Some(VictoryTarget::Domination)
         {

@@ -64,7 +64,7 @@ pub(crate) const DETERRENCE_MAX_BUILD: u32 = 18;
 impl AdvancedAi {
     /// Whether the gene is on and the game is inside its opening window.
     pub(super) fn deterrence_window_open(&self, g: &Game) -> bool {
-        self.near_rival_deterrence
+        false
             && g.turn >= self.deterrence_window_start(g)
             && g.turn < g.standard_duration(DETERRENCE_END_STANDARD)
     }

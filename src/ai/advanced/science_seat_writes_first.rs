@@ -44,7 +44,7 @@ impl AdvancedAi {
         pid: usize,
     ) -> Option<&'static str> {
         let techs = &g.players[pid].techs;
-        (self.science_seat_writes_first
+        (false
             && self.active_victory_target(g) == Some(VictoryTarget::Science)
             && techs.len() >= SCIENCE_WRITES_FIRST_TECHS
             && !techs.contains(&crate::name!("writing")))

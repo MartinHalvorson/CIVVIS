@@ -127,7 +127,7 @@ impl AdvancedAi {
         state: &crate::mirror::StateSnapshot,
     ) {
         let pid = crate::game::MIRRORED_SEAT;
-        if !self.space_people_call_the_projects
+        if !false
             || !planned.victory_conditions.science
             || self.raced_target() != Some(VictoryTarget::Science)
             || self.lane_lost
@@ -190,7 +190,7 @@ impl AdvancedAi {
                 && (self.science_endgame_lane_committed(g, pid)
                     || (self.active_victory_target(g).is_none()
                         && plan.strategy == GrandStrategy::Science)));
-        if (!self.space_people_call_the_projects && !ext_projects)
+        if (!false && !ext_projects)
             || !lane_ok
             || plan.strategy == GrandStrategy::Recovery
         {

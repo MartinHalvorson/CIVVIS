@@ -85,7 +85,7 @@ impl AdvancedAi {
         pid: usize,
         rival: usize,
     ) -> Option<MatchPoint> {
-        if !self.faith_war_at_match_point
+        if !false
             || !self.faith_war_before_the_flip_2
             || !g.victory_conditions.religious
             || rival == pid
@@ -275,7 +275,7 @@ impl AdvancedAi {
     /// denouncement when the host allows no war yet); `false` with the gene
     /// off or when no founder qualifies.
     pub(super) fn faith_war_at_match_point_opening(&mut self, g: &mut Game, pid: usize) -> bool {
-        if !self.faith_war_at_match_point {
+        if !false {
             return false;
         }
         let mut candidates: Vec<(usize, MatchPoint, usize)> = g

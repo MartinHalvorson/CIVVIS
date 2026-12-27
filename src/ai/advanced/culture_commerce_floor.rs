@@ -20,7 +20,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> Option<(u32, Item)> {
-        if !self.commercial_hub_in_the_strategic_queue
+        if !false
             || !self.base.commercial_hub_window_open(g)
             || self.active_victory_target(g) != Some(VictoryTarget::Culture)
             || self.lane_lost

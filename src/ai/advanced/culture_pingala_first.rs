@@ -98,7 +98,7 @@ impl AdvancedAi {
     /// `science-seat-appoints-pingala-first`: the gene is on and the seat aims
     /// at Science.
     fn science_seat_titles_pingala_first(&self, g: &Game) -> bool {
-        self.science_seat_appoints_pingala_first
+        false
             && self.active_victory_target(g) == Some(VictoryTarget::Science)
     }
 

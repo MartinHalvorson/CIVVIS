@@ -177,13 +177,13 @@ impl CoolHead {
 impl AdvancedAi {
     /// Whether any of the five blow genes is on.
     fn napoleon_reads_blows(&self) -> bool {
-        self.napoleon_determined_courage
+        false
             || self.napoleon_objects_to_the_lost_blow
-            || self.napoleon_refuses_prepared_ground
-            || self.napoleon_masses_before_the_walls
-            || self.napoleon_keeps_pushing
-            || self.napoleon_checks_the_report
-            || self.napoleon_one_chief
+            || false
+            || false
+            || false
+            || false
+            || false
     }
 
     /// The blow genes' verdict on one candidate (`unit` strikes at
@@ -208,12 +208,12 @@ impl AdvancedAi {
             return verdict;
         }
         // LXIII: the plan's reports cannot overrule the forecast.
-        if self.napoleon_checks_the_report && !takes && facts.attack_value < facts.threshold {
+        if false && !takes && facts.attack_value < facts.threshold {
             verdict.refuse = true;
             return verdict;
         }
         // LXIV: near the objective, the objective gives the orders.
-        if self.napoleon_one_chief && !takes {
+        if false && !takes {
             if let Some(objective) = facts.objective {
                 if g.wdist(unit.pos, objective) <= OBJECTIVE_RADIUS
                     && g.wdist(facts.target, objective) > OBJECTIVE_GARRISON_RADIUS
@@ -224,7 +224,7 @@ impl AdvancedAi {
             }
         }
         // XXIX: no blow on the walls before the mass is there.
-        if self.napoleon_masses_before_the_walls && !takes && city.is_some() {
+        if false && !takes && city.is_some() {
             let massed = g
                 .units
                 .values()
@@ -240,7 +240,7 @@ impl AdvancedAi {
             }
         }
         // LXV: the forecast backs it, so the council's caution does not veto.
-        if self.napoleon_determined_courage
+        if false
             && facts.attacker_survives
             && facts.attack_value >= facts.threshold
         {
@@ -253,7 +253,7 @@ impl AdvancedAi {
             .filter(|other| other.owner != pid && g.rules.units[other.kind].class == "military")
             .min_by_key(|other| other.id);
         // XVI: the ground the defender chose.
-        if self.napoleon_refuses_prepared_ground && !takes && city.is_none() {
+        if false && !takes && city.is_none() {
             if let Some(defender) = defender {
                 let mut prepared = g.tile_defense_bonus(facts.target).max(0.0)
                     + g.rules.parameters.fortification(defender.fortify_turns);
@@ -267,7 +267,7 @@ impl AdvancedAi {
             }
         }
         // IX: pursue the beaten.
-        if self.napoleon_keeps_pushing && facts.attacker_survives && city.is_none() {
+        if false && facts.attacker_survives && city.is_none() {
             if let Some(defender) = defender {
                 let wound = f64::from((100 - defender.hp).clamp(0, 99)) / 100.0;
                 verdict.delta += PURSUIT_WEIGHT * wound;
@@ -374,7 +374,7 @@ impl AdvancedAi {
         uid: u32,
         enemies: &[usize],
     ) -> Option<bool> {
-        if !self.napoleon_flank_premortem || enemies.is_empty() {
+        if !false || enemies.is_empty() {
             return None;
         }
         let unit = g.units.get(&uid)?.clone();
@@ -437,7 +437,7 @@ impl AdvancedAi {
     /// Whether `napoleon-cool-head` is active for this controller: either
     /// explicitly opted in or active on planning seats (`plays_planning_rules`).
     pub(super) fn napoleon_cool_head_active(&self) -> bool {
-        self.napoleon_cool_head || self.plays_planning_rules()
+        false || self.plays_planning_rules()
     }
 
     /// XVIII: a well defended city can lead the raw pressure ranking. Look
@@ -517,7 +517,7 @@ impl AdvancedAi {
         pid: usize,
         target: usize,
     ) -> bool {
-        if self.napoleon_war_needs_its_objective
+        if false
             && g.players.get(target).is_some_and(|player| !player.is_minor)
             && Self::napoleon_objective(g, pid, target).is_none()
         {

@@ -283,7 +283,7 @@ impl AdvancedAi {
         }
         // `friendship-only-with-the-stronger`: a weaker rival is a conquest to
         // make, not a war to forestall.
-        if self.friendship_only_with_the_stronger
+        if false
             && !keeps_the_peace
             && g.military_power(other) < g.military_power(pid)
         {

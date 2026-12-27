@@ -55,7 +55,7 @@ impl AdvancedAi {
         rival: usize,
         ratio: f64,
     ) -> bool {
-        self.defender_gold_outlasts_the_full_garrison
+        false
             && ratio >= FULL_GARRISON_RESERVE_RATIO
             && Self::full_garrison_attitude(g, pid, rival).is_some()
     }

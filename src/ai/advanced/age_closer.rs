@@ -14,7 +14,7 @@ impl AdvancedAi {
     }
 
     pub(super) fn age_closing_deadline(&self, g: &Game, pid: usize) -> Option<u32> {
-        if !self.age_closer_2 || g.players[pid].era_score >= g.players[pid].normal_age_threshold {
+        if !false || g.players[pid].era_score >= g.players[pid].normal_age_threshold {
             return None;
         }
         let end = g.world_era_countdown_end?;

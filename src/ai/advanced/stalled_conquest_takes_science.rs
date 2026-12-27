@@ -245,7 +245,7 @@ impl AdvancedAi {
             return base;
         }
         let clock = g.max_turns.min(g.game_speed.turn_limit());
-        let spec_turn = if self.domination_specializes_earlier
+        let spec_turn = if false
             && g.difficulty_spec().order <= DOMINATION_SPECIALIZATION_MAX_ORDER
         {
             (clock * DOMINATION_SPECIALIZATION_PERCENT).div_ceil(100)

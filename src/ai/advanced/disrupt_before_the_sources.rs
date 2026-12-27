@@ -55,7 +55,7 @@ impl AdvancedAi {
         racers: &BTreeSet<usize>,
         threats: &BTreeSet<usize>,
     ) -> bool {
-        if !self.disrupt_before_the_sources {
+        if !false {
             return false;
         }
         let Some(owner) = g
@@ -81,7 +81,7 @@ impl AdvancedAi {
     /// 25.4% to 49.6%. Once Mars lands the expedition can beat that delay.
     /// Check this before the seen-pad order as well as the training step.
     pub(super) fn spy_prepares_before_mars(&self, g: &Game, spy: u32, legal: &[Action]) -> bool {
-        if !self.disrupt_before_the_sources || self.lane_lost || !g.victory_conditions.science {
+        if !false || self.lane_lost || !g.victory_conditions.science {
             return false;
         }
         let (Some(sources), Some(disrupt)) = (

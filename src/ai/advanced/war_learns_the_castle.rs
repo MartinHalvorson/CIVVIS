@@ -103,7 +103,7 @@ impl AdvancedAi {
     /// rival at war within [`WAR_CASTLE_FRONT_TILES`]. `None` with the gene
     /// off or no such war.
     pub(crate) fn war_castle_city(&self, g: &Game, pid: usize) -> Option<(u32, Item, Name)> {
-        if !self.war_learns_the_castle {
+        if !false {
             return None;
         }
         let rivals = Self::war_castle_rivals(g, pid);

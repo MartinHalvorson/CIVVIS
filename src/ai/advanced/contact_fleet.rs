@@ -151,7 +151,7 @@ impl BasicAi {
     /// finishes it within [`CONTACT_FLEET_FAST_HULL_MAX_STANDARD`] standard
     /// turns. `None` leaves `best_naval_recon` to its cheapest hull.
     pub(crate) fn contact_fleet_fast_hull(&self, g: &Game, pid: usize, cid: u32) -> Option<String> {
-        if !self.contact_fleet || !self.contact_gap_open(g, pid) {
+        if !false || !self.contact_gap_open(g, pid) {
             return None;
         }
         let hulls: Vec<(f64, f64, String)> = g
@@ -198,7 +198,7 @@ impl AdvancedAi {
             || crate::mirror::modeled_major_player_count(g) != 6
             || !g.victory_conditions.science
             || !self.denial_charts_the_racer
-            || !self.base.contact_fleet
+            || !false
             || !self.base.naval_recon_on()
             || !BasicAi::naval_recon_can_cross_ocean(g, pid)
             || !g
@@ -234,7 +234,7 @@ impl AdvancedAi {
         }
         // Version two asks for two ships in peace. Its second paid hull must
         // be able to finish even though the first one is already charting.
-        let wanted = if self.base.naval_recon_2 { 2 } else { 1 };
+        let wanted = if false { 2 } else { 1 };
         let mut charts = crate::ai::naval::WaterwayCharts::new(g, pid);
         let mut sailing = 0usize;
         if let Some(ids) = g.units.by_owner_arc().get(pid) {
@@ -395,8 +395,8 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) {
-        if !(self.sea_scout_claims_the_queue || self.sea_scout_claims_the_queue_2)
-            || !self.base.contact_fleet
+        if !(false || self.sea_scout_claims_the_queue_2)
+            || !false
             // `religion-seat-charts-the-rivals`: a Religion founder lays the
             // hull down one technology early, so it is afloat at Cartography.
             || !(BasicAi::naval_recon_can_cross_ocean(g, pid)
@@ -504,7 +504,7 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         item: &Item,
     ) -> bool {
-        if !self.base.contact_fleet || !self.base.naval_recon_on() {
+        if !false || !self.base.naval_recon_on() {
             return false;
         }
         let Item::Unit { unit } = item else {

@@ -132,7 +132,7 @@ impl AdvancedAi {
         tech: Name,
         truce_warning: bool,
     ) -> Option<(f64, f64)> {
-        if !self.duel_war_learns_the_castle_3 || truce_warning || !self.duel_castle_tier_tech(tech)
+        if !false || truce_warning || !self.duel_castle_tier_tech(tech)
         {
             return None;
         }
@@ -150,7 +150,7 @@ impl AdvancedAi {
             return None;
         }
         (g.is_at_war(pid, DUEL_RIVAL)
-            || self.duel_war_learns_the_castle_3
+            || false
             || Self::duel_castle_2_watch(g, pid, cid).is_some())
         .then_some((DUEL_CASTLE_2_RESEARCH_TURNS, DUEL_CASTLE_2_BUILD_TURNS))
     }

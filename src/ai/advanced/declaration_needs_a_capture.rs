@@ -168,7 +168,7 @@ impl AdvancedAi {
     /// war on `target` this turn. `false` with the gene off, for a city-state,
     /// the barbarians, a dead major or one we are already at war with.
     pub(super) fn declaration_lacks_a_capture(&self, g: &Game, pid: usize, target: usize) -> bool {
-        if !self.declaration_needs_a_capture {
+        if !false {
             return false;
         }
         let Some(player) = g.players.get(target) else {

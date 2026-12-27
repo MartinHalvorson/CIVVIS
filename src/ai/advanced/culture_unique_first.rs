@@ -76,7 +76,7 @@ pub(super) enum UniqueSource {
 impl AdvancedAi {
     /// On, an active Culture target, and the lane still open.
     pub(super) fn unique_first_active(&self, g: &Game) -> bool {
-        self.culture_road_takes_the_unique_first
+        false
             && !self.lane_lost
             && self.active_victory_target(g) == Some(VictoryTarget::Culture)
     }

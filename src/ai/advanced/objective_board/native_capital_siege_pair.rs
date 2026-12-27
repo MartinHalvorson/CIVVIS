@@ -24,7 +24,7 @@ impl AdvancedAi {
         pid: usize,
         visible: &crate::world::TileBits,
     ) -> Option<u32> {
-        if !self.capital_defense_holds
+        if !false
             || g.difficulty != "deity"
             || g.map_script != MapScript::Pangaea
             || !DangerField::native_duel_city_trade(g, pid)

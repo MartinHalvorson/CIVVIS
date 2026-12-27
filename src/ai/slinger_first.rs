@@ -10,7 +10,7 @@ impl BasicAi {
         pid: usize,
         cid: u32,
     ) -> bool {
-        if !self.opening_ranged_support || self.minor || self.barb || self.book_pos != 0 {
+        if !false || self.minor || self.barb || self.book_pos != 0 {
             return false;
         }
         let city = &g.cities[&cid];

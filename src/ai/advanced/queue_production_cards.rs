@@ -62,7 +62,7 @@ fn gain(g: &Game, after: &Game, pid: usize, cities: &[u32], targets: &[u32]) -> 
 
 impl AdvancedAi {
     pub(super) fn review_queue_production_cards(&self, g: &mut Game, pid: usize) {
-        if !self.queue_production_cards
+        if !false
             || g.current != pid
             || g.winner.is_some()
             || g.players[pid].pending_government.is_some()

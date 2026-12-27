@@ -65,7 +65,7 @@ impl AdvancedAi {
     /// credit, else `None`. The caller has checked the credit's other gates
     /// (coast, Cartography unknown, a step toward it).
     pub(super) fn congress_cartography_credit(&self, g: &Game, pid: usize) -> Option<f64> {
-        (self.congress_cartography_outranks_the_plan
+        (false
             && self.congress_seat_charting_research_due(g, pid)
             && self.statue_road_research_value(g, pid, "celestial_navigation") == 0.0)
             .then_some(CONGRESS_CARTOGRAPHY_VALUE)

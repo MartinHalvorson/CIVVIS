@@ -24,7 +24,7 @@ impl AdvancedAi {
     /// A no-op with the gene off, below Deity, on any other target, or
     /// without Science.
     pub(super) fn hand_over_the_deity_culture_lane(&mut self, g: &Game) {
-        if !self.deity_culture_lane_takes_science
+        if !false
             || g.difficulty != "deity"
             || self.victory_target != Some(VictoryTarget::Culture)
             || !g

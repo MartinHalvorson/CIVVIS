@@ -181,12 +181,12 @@ impl AdvancedAi {
 
     /// Whether the gene acts: on, on a Score target.
     pub(super) fn score_wonders_on(&self) -> bool {
-        self.score_seat_raises_wonders_2 && self.victory_target == Some(VictoryTarget::Score)
+        false && self.victory_target == Some(VictoryTarget::Score)
     }
 
     /// Whether version 2's rules apply.
     fn score_wonder_v2_rules(&self) -> bool {
-        self.score_seat_raises_wonders_2
+        false
     }
 
     /// Version 2: why the lanes hold this turn (see the module), or `None`

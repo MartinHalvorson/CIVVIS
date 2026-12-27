@@ -6,8 +6,8 @@ use crate::ai::VictoryTarget;
 
 impl AdvancedAi {
     pub(super) fn native_space_chop_is_scoped(&self, g: &Game, pid: usize) -> bool {
-        self.chop_feeds_the_space_race
-            && !self.chop_feeds_the_long_build
+        false
+            && !false
             && pid == crate::game::MIRRORED_SEAT
             && !g.host_observed.is_empty()
     }

@@ -1158,7 +1158,7 @@ impl AdvancedAi {
     /// land units with `air-surge-2` or `shared-danger`, the full field
     /// otherwise.
     fn air_assault_danger(&self, g: &Game, pid: usize, tile: Pos, uid: u32) -> f64 {
-        if !self.air_surge_2 && !self.shared_danger {
+        if !self.air_surge_2 && !false {
             return battle_planner::strike_danger(g, pid, tile, uid);
         }
         let mut field = battle_planner::DangerField::with_reach(g, pid, true);

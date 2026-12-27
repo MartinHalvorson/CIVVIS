@@ -937,7 +937,7 @@ impl AdvancedAi {
             .collect();
         // `siege-needs-a-breaker`: a gun the battle planner holds out to
         // heal is a body, not the gun a walled Siege row asks for.
-        if self.siege_needs_a_breaker {
+        if false {
             for (uid, unit) in facts.iter_mut() {
                 unit.siege = unit.siege && self.siege_member_fit(g, *uid);
             }

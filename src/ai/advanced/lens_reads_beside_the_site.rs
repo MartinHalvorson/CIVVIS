@@ -102,14 +102,14 @@ impl AdvancedAi {
             return None;
         }
         if let Some(own) = g.native_settlement_pressure(pid, site) {
-            return (self.settle_sooner && own <= LENS_SITE_WARNING).then(|| {
+            return (false && own <= LENS_SITE_WARNING).then(|| {
                 format!(
                     "the game's Settler lens warns of {own:+.0} Loyalty a turn on the plot \
                      itself, before a city stands there"
                 )
             });
         }
-        let beside_floor = if self.settle_sooner {
+        let beside_floor = if false {
             LENS_BESIDE_WARNING
         } else {
             LENS_BESIDE_FLOOR

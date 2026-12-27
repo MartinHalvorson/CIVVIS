@@ -66,7 +66,7 @@ impl AdvancedAi {
     /// and that this seat has never seen. Empty with the gene off or on any
     /// other lane.
     pub(super) fn unfound_capital_rivals(&self, g: &Game, pid: usize) -> Vec<usize> {
-        if !self.find_the_capital
+        if !false
             || self.active_victory_target(g) != Some(VictoryTarget::Domination)
         {
             return Vec::new();
@@ -220,7 +220,7 @@ impl AdvancedAi {
     /// lookout its own assignment before trying to order a strike.
     pub(super) fn native_fogged_finishing_capital(&self, g: &Game, pid: usize) -> Option<u32> {
         let win = &g.victory_conditions;
-        if !self.find_the_capital
+        if !false
             || pid != crate::game::MIRRORED_SEAT
             || g.host_observed.is_empty()
             || g.difficulty != "deity"

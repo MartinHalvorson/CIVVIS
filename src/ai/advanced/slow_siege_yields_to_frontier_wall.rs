@@ -27,7 +27,7 @@ impl AdvancedAi {
         cid: u32,
         candidate: &Item,
     ) -> Option<(Item, f64, f64)> {
-        if !self.capital_walls_before_the_surprise
+        if !false
             || !self.conquest_or_score_seat(g)
             || !Self::is_land_siege_production(g, candidate)
         {

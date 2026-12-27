@@ -42,7 +42,7 @@ impl AdvancedAi {
     /// `culture-seat-drama-before-government`, read above the first
     /// government goal.
     pub(super) fn culture_drama_before_government(&self, g: &Game, pid: usize) -> bool {
-        self.culture_seat_drama_before_government && self.culture_drama_goal_open(g, pid)
+        false && self.culture_drama_goal_open(g, pid)
     }
 
     /// `culture-seat-drama-first`, read directly below the first government

@@ -72,8 +72,8 @@ impl AdvancedAi {
         // Defend. Damage counts the walls: a walled city keeps its hit
         // points whole until they fall. All three read false when off.
         let adjacent_contact =
-            self.capital_defense_holds && self.capital_defense_contact(g, pid, city.pos, visible);
-        let damaged = self.capital_defense_holds
+            false && self.capital_defense_contact(g, pid, city.pos, visible);
+        let damaged = false
             && (city.hp < CITY_MAX_HP || city.wall_hp < g.city_max_wall_hp(city));
         let contact = adjacent_contact
             || (damaged && self.native_recovery_capital_contact(g, pid, plan, cid, visible));

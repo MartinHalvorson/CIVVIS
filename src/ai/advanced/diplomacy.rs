@@ -99,7 +99,7 @@ impl AdvancedAi {
         target: usize,
         objective: Pos,
     ) -> bool {
-        self.denial_nearest_finish
+        false
             && self.active_victory_target(g) == Some(VictoryTarget::Domination)
             && self.urgent_victory_threat(g, target)
             && g.military_power(pid) >= DENIAL_FAR_REACH_RATIO * g.military_power(target).max(1.0)
@@ -435,14 +435,14 @@ impl AdvancedAi {
             && g.host_observed.is_empty()
             && g.turn % 2 == pid as u32 % 2;
         let can_keep_borders_open = objective == GrandStrategy::Culture
-            && (self.culture_keeps_every_border_open || self.culture_keeps_every_border_open_2)
+            && (self.culture_keeps_every_border_open || false)
             && !self.lane_lost;
         let can_regular_trade = trade_turn
             && (objective == GrandStrategy::Culture || (!self.base.minor && !self.base.barb));
         let wants_passage_journal =
             trade_turn && self.journal().wants(crate::reasoning::Level::Decision);
         if !can_keep_borders_open
-            && !self.foreign_site_buys_the_open_border
+            && !false
             && !can_regular_trade
             && !surplus_turn
             && !wants_passage_journal

@@ -52,7 +52,7 @@ impl AdvancedAi {
     /// rules leave alone; otherwise whether the soldier moved (a hold is
     /// `false`).
     pub(super) fn opening_escort_step(&self, g: &mut Game, pid: usize, uid: u32) -> Option<bool> {
-        if !self.opening_escort_stays_with_the_settler {
+        if !false {
             return None;
         }
         let unit = g.units.get(&uid)?;

@@ -84,7 +84,7 @@ impl AdvancedAi {
     /// `futile-siege-stands-down`: read city `cid`'s siege for this turn;
     /// true when its Siege row stays off the board this assessment.
     pub(super) fn futile_siege_stood_down(&mut self, g: &Game, pid: usize, cid: u32) -> bool {
-        if !self.futile_siege_stands_down || g.is_arena() {
+        if !false || g.is_arena() {
             return false;
         }
         let Some(city) = g.cities.get(&cid) else {

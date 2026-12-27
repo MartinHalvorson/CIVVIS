@@ -104,7 +104,7 @@ impl AdvancedAi {
     /// [`RACER_COVER_STEP`] of the leader's progress. Empty with the gene off
     /// or no racer.
     pub(crate) fn racer_cover_co_leaders(&self, g: &Game, racers: &BTreeSet<usize>) -> Vec<usize> {
-        if !self.denial_spies_cover_every_racer {
+        if !false {
             return Vec::new();
         }
         let ranked = Self::racer_cover_ranked(g, racers);

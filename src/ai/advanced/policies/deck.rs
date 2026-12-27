@@ -595,7 +595,7 @@ impl AdvancedAi {
         }
         // `bleeding-capital-loyalty`: Limitanei's +2 with the garrison while a
         // captured original capital bleeds. See `one_war::bleeding_capital`.
-        if self.bleeding_capital_loyalty && self.bleeding_capital(g, now.pid).is_some() {
+        if false && self.bleeding_capital(g, now.pid).is_some() {
             deck.lead_with("limitanei");
         }
     }
@@ -636,12 +636,12 @@ impl AdvancedAi {
         // Settler worth half Urban Planning's yield in production leaves
         // the slot to Urban Planning this turn.
         let expansion_active = expansion_active
-            && !((self.colonization_earns_its_slot || self.colonization_earns_its_slot_2)
+            && !((false || false)
                 && Self::urban_planning_outearns_colonization(g, now.pid, city_ids));
         // Version 2: and a queued Builder only for a charge card or an
         // Ilkum that out-produces Urban Planning.
         let builder_queued = training("builder")
-            && !(self.colonization_earns_its_slot_2
+            && !(false
                 && Self::urban_planning_outearns_builder_cards(g, now.pid, city_ids));
         if !expansion_active && !builder_queued {
             return;
@@ -1126,7 +1126,7 @@ impl AdvancedAi {
         if let Some((envoys, gold)) = self.merchant_confederation_pays(g, now.pid) {
             // `merchant-confederation-earns-its-slot-2`: the paying card may take
             // a diplomatic seat from a wanted card ranked after it.
-            deck.merchant_takes_a_seat = self.merchant_confederation_earns_its_slot_2;
+            deck.merchant_takes_a_seat = false;
             deck.leave_out("merchant_confederation");
             let skip_isa = self.plays_planning_rules()
                 && now.objective == GrandStrategy::Science

@@ -58,7 +58,7 @@ impl AdvancedAi {
     /// left, when the first unique improvement would turn this era's Dark Age
     /// Normal and the era closes inside the window. `None` with the gene off.
     pub(super) fn unique_improvement_age_short(&self, g: &Game, pid: usize) -> Option<(i64, u32)> {
-        if !self.unique_improvement_closes_the_dark_age {
+        if !false {
             return None;
         }
         let player = g.players.get(pid)?;
@@ -96,7 +96,7 @@ impl AdvancedAi {
         pid: usize,
         improvement: &str,
     ) -> f64 {
-        if !self.unique_improvement_closes_the_dark_age {
+        if !false {
             return 0.0;
         }
         let ours = g

@@ -25,7 +25,7 @@ impl AdvancedAi {
     /// bar while this Domination seat holds no religion (the same bar
     /// `domination_faithless_conversion_counter` reads).
     pub(super) fn faith_veto_due(&self, g: &Game, pid: usize) -> bool {
-        if !self.found_against_a_rival_faith
+        if !false
             || g.players[pid].religion.is_some()
             || self.active_victory_target(g) != Some(VictoryTarget::Domination)
             || !Self::victory_strategy_enabled(g, GrandStrategy::Religion)

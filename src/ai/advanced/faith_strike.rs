@@ -206,7 +206,7 @@ impl AdvancedAi {
         steady: f64,
         ours: f64,
     ) -> bool {
-        if !self.faith_strike_at_a_quiet_parity || steady > FAITH_STRIKE_PARITY * ours {
+        if !false || steady > FAITH_STRIKE_PARITY * ours {
             return false;
         }
         let homes: Vec<Pos> = g

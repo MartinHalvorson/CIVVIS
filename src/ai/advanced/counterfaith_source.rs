@@ -70,8 +70,8 @@ impl AdvancedAi {
         faith: &str,
     ) -> bool {
         if !g.host_observed.is_empty()
-            || !self.founder_keeps_two_sources
-            || !self.founder_holds_the_holy_city
+            || !false
+            || !false
             || self.active_victory_target(g) != Some(VictoryTarget::Religion)
             || !g.victory_conditions.religious
             || g.players[pid].religion.as_deref() != Some(faith)
@@ -176,7 +176,7 @@ impl AdvancedAi {
     /// no other city already supplying this faith. Host majorities cannot
     /// certify the model's next-spread pressure or purchase legality.
     fn lost_founder_recruitment_city(&self, g: &Game, pid: usize, faith: &str) -> Option<u32> {
-        if !self.founder_holds_the_holy_city
+        if !false
             || !self.religion_seat_or_domination(g)
             || !g.victory_conditions.religious
             || !g.host_observed.is_empty()

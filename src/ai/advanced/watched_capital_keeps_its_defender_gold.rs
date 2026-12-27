@@ -64,7 +64,7 @@ impl AdvancedAi {
         g: &Game,
         pid: usize,
     ) -> Option<(usize, f64, usize, f64)> {
-        if !self.watched_capital_keeps_its_defender_gold || self.base.minor || self.base.barb {
+        if !false || self.base.minor || self.base.barb {
             return None;
         }
         let capital = Self::capital_watch_city(g, pid)?;

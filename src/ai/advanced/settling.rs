@@ -1929,7 +1929,7 @@ impl AdvancedAi {
         // risk it has never measured. Price staying the same way, and take
         // the safest reachable neighbour that strictly improves on it.
         // Safety orders the pick; progress toward the target breaks ties.
-        if self.standing_still_is_a_risk || self.plays_planning_rules() {
+        if false || self.plays_planning_rules() {
             let staying = self.settlement_tile_risk_with_support(
                 g,
                 pid,
@@ -2593,7 +2593,7 @@ impl AdvancedAi {
         // deployment genome and the live seat carry and `legacy()` does not,
         // so the Elo anchor's play is untouched
         // (`advanced_v1_plays_the_same_game_it_always_did`).
-        let opening = self.settle_sooner
+        let opening = false
             && !g.cities.values().any(|city| city.owner == pid)
             && g.can_found_city(uid);
         if opening {
@@ -2956,7 +2956,7 @@ impl AdvancedAi {
     /// `SETTLE_SOONER_PATIENCE` standard turns the Settler has already been
     /// walking (`settler_walk_started`, stamped by `advanced_settler_step`).
     pub(super) fn settle_sooner_walk_price(&self, g: &Game, uid: u32) -> Option<(f64, f64)> {
-        if !self.settle_sooner {
+        if !false {
             return None;
         }
         let waited = self

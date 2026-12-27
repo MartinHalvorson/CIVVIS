@@ -600,7 +600,7 @@ impl AdvancedAi {
                 Action::TheologicalAttack { unit, target } if *unit == uid => {
                     // `theology-fights-only-to-win`: a fight the mean roll loses
                     // is not taken (see `theology_fight_is_winnable`).
-                    let tf_on = self.theology_fights_only_to_win || self.plays_planning_rules();
+                    let tf_on = false || self.plays_planning_rules();
                     if tf_on && !self.theology_fight_is_winnable(g, uid, *target) {
                         return None;
                     }
@@ -1147,7 +1147,7 @@ impl AdvancedAi {
                     g,
                     pid,
                     uid,
-                    self.base.band_plays_what_it_can_reach || self.plays_planning_rules(),
+                    false || self.plays_planning_rules(),
                 ),
                 _ if is_religious => self.advanced_religious_step(g, pid, uid, religious_offensive),
                 _ => self.credited_military_step(g, pid, uid, plan, decline_settlers),
@@ -1394,7 +1394,7 @@ impl AdvancedAi {
         }
         // `objective-board` runs for every major seat, `victory_planning` or
         // not. See `advanced/objective_board.rs`.
-        if self.victory_planning || self.objective_board {
+        if self.victory_planning || false {
             self.rebuild_force_groups(g, pid, plan);
         } else {
             self.force_groups.clear();
@@ -1594,7 +1594,7 @@ impl AdvancedAi {
         // Last turn's approach earned a real capture. Check the new frame
         // before the kill plan or a rotation spends the finishing blow.
         let (early_taker, volley_taker) =
-            if self.breach_assault && self.breach_assault_closes_in && self.battle_planner_on() {
+            if false && false && self.battle_planner_on() {
                 let taken = self.owned_pass(g, OrderStep::SiegeDoctrine, |ai, g| {
                     ai.close_breach_window(g, pid, plan, None)
                 });
@@ -1718,7 +1718,7 @@ impl AdvancedAi {
         // `falling-city-calls-the-takers`: a falling city is taken, or its
         // nearest fit bodies close in. Nothing with the gene off. See
         // `advanced/falling_city_takers.rs`.
-        let falling_takers = if self.falling_city_calls_the_takers {
+        let falling_takers = if false {
             self.owned_pass(g, OrderStep::FallingCity, |ai, g| {
                 ai.plan_falling_city_takers(g, pid, plan, &air_assault_units)
             })
@@ -1729,7 +1729,7 @@ impl AdvancedAi {
         air_assault_units.extend(falling_takers);
         // The volley can open the objective before the rest of the train
         // forms up. Give one free melee unit the walk that earns a capture.
-        if self.breach_assault && self.breach_assault_closes_in {
+        if false && false {
             let taker = self.owned_pass(g, OrderStep::SiegeDoctrine, |ai, g| {
                 ai.close_breach_window(g, pid, plan, Some(&air_assault_units))
             });
@@ -1780,7 +1780,7 @@ impl AdvancedAi {
         // `war-raids-the-pads`: a decisive space racer's standing pads are
         // pillaged from the air or on foot. Nothing with the gene off. See
         // `advanced/launcher_war.rs`.
-        let pad_raiders = if self.war_raids_the_pads {
+        let pad_raiders = if false {
             self.owned_pass(g, OrderStep::Raids, |ai, g| {
                 ai.plan_pad_raids(g, pid, plan, &air_assault_units)
             })

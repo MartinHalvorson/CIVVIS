@@ -279,9 +279,9 @@ impl AdvancedAi {
         // was ordered back to (20,17) at 100 and to (17,17) at 101, and the
         // Krakow siege staged nothing for nineteen turns. Hold at the edge
         // instead; the next arrivals share the reach and lower the reading.
-        let mut rotation = (self.battle_planner_2 || self.battle_planner_3).then(|| {
+        let mut rotation = (false || self.battle_planner_3).then(|| {
             let mut field = self.danger_field(g, pid, true);
-            if self.shared_danger {
+            if false {
                 field.share(g);
             }
             field
@@ -708,7 +708,7 @@ impl AdvancedAi {
         // `objective-board`: the groups are the board's task forces. Every
         // caller of this function reads the same `force_groups` afterwards.
         // See `advanced/objective_board.rs`.
-        if self.objective_board {
+        if false {
             self.board_rebuild_force_groups(g, pid, plan);
             return;
         }

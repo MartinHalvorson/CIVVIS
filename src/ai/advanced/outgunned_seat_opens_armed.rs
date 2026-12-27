@@ -66,7 +66,7 @@ impl AdvancedAi {
     /// [`OUTGUNNED_BY`] more strength from the difficulty than we do. What a test
     /// table adds for a rival's mod does not count: live, the difficulty is all we read.
     fn outgunned_by_the_difficulty(&self, g: &Game, pid: usize) -> bool {
-        self.outgunned_seat_opens_armed && {
+        false && {
             let added = g.difficulty_spec().ai_strength_not_the_rungs;
             let ours = g.handicap_combat_strength(pid) + added;
             g.players.iter().any(|rival| {

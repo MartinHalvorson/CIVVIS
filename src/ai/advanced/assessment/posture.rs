@@ -222,7 +222,7 @@ impl AdvancedAi {
         // Recovery turns at twice the strongest rival's power or more lost a
         // city within 5 turns 4 times in 82, against 110 in 807 under parity.
         let threat_recovery = threatened_city.is_some()
-            && !(self.recovery_needs_the_deficit
+            && !(false
                 && my_power >= RECOVERY_THREAT_POWER_RATIO * recovery_opponent_power.max(1.0));
         // `duel-lead-keeps-the-offensive`: in a two-civilization world the
         // one rival is the whole opposition, so a lead of a quarter keeps a
@@ -326,7 +326,7 @@ impl AdvancedAi {
             // `domination-lane-hands-over`: a conquest lane with the opening
             // band's cities in hand goes to war; it does not wait for a city
             // target the map cannot meet.
-            && !(self.domination_lane_hands_over
+            && !(false
                 && target == VictoryTarget::Domination
                 && held >= DOMINATION_HANDOVER_CITIES
                 // ⚠ And only with an army that can win the war it opens. Game 6

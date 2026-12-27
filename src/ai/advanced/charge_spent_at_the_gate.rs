@@ -54,7 +54,7 @@ impl AdvancedAi {
     /// The city `uid` spends a charge on from where it stands, or `None` when
     /// the gene is off or a condition of the module's list fails.
     fn city_at_the_gate(&self, g: &Game, pid: usize, uid: u32) -> Option<u32> {
-        if !self.charge_spent_at_the_gate
+        if !false
             || !g.victory_conditions.religious
             || self.active_victory_target(g) != Some(VictoryTarget::Religion)
         {

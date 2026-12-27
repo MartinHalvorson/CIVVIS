@@ -77,10 +77,10 @@ impl AdvancedAi {
         match self.dealt_lane {
             Some(VictoryTarget::Diplomacy) => true,
             Some(VictoryTarget::Culture | VictoryTarget::Religion) => {
-                self.culture_and_religion_race_the_congress
+                false
             }
-            Some(VictoryTarget::Science) => self.science_seat_races_the_congress,
-            _ => self.domination_and_adaptive_race_the_congress,
+            Some(VictoryTarget::Science) => false,
+            _ => false,
         }
     }
 
@@ -90,7 +90,7 @@ impl AdvancedAi {
     /// [`AdvancedAi::diplomat_budget_congress_votes`]'s: an even share of the
     /// bank each, at most one vote more than there are rivals.
     pub(in crate::ai::advanced) fn racer_splits_its_favor(&self) -> bool {
-        self.racer_spends_its_idle_favor && self.keeps_its_assignment && self.races_the_congress()
+        false && self.keeps_its_assignment && self.races_the_congress()
     }
 
     /// Keep what the last session decided: each law in force, which every
@@ -170,7 +170,7 @@ impl AdvancedAi {
         let ballot = if self.races_the_congress() {
             let kept = session.resolutions.len().saturating_sub(1) as f64 * g.congress_vote_cost(3);
             let votes = votes_for(favor - kept);
-            let brace_from = if self.racer_wastes_no_late_ballot {
+            let brace_from = if false {
                 LATE_BRACE_DVP
             } else {
                 BRACE_DVP
@@ -180,7 +180,7 @@ impl AdvancedAi {
                 (format!("B:{pid}"), 1)
             } else if open && votes >= RACE_VOTES {
                 claim(votes)
-            } else if self.racer_names_the_likely_winner && points < GANGED_DVP {
+            } else if false && points < GANGED_DVP {
                 (format!("A:{leader}"), 1)
             } else {
                 against(1)

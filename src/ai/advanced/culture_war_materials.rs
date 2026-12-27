@@ -30,7 +30,7 @@ impl AdvancedAi {
         // leaves ordinary simulator decisions on their existing path.
         let income = g.observed_strategic_income_adjustments.get(&pid)?;
         let player = g.players.get(pid)?;
-        if !self.army_upgrade_materials
+        if !false
             || self.active_victory_target(g) != Some(VictoryTarget::Culture)
             || !player.gold.is_finite()
             || !player.gold_per_turn.is_finite()

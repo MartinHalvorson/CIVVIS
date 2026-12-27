@@ -147,7 +147,7 @@ impl AdvancedAi {
             return None;
         }
         let science_drive_open = self.science_drive_campus_building_claim_open();
-        if !self.campus_building_claims_the_queue
+        if !false
             && !self.campus_and_library_armed()
             && !science_drive_open
         {
@@ -184,7 +184,7 @@ impl AdvancedAi {
         // too; anything else keeps this claim's own rules.
         let science_first = opens && Self::campus_and_library_building(g, rank, turns);
         if !science_first
-            && (granary_first || (!self.campus_building_claims_the_queue && !science_drive_open))
+            && (granary_first || (!false && !science_drive_open))
         {
             return None;
         }
@@ -221,7 +221,7 @@ impl AdvancedAi {
         science_first_only: bool,
     ) -> Option<(u8, f64, u32, Item, Option<String>)> {
         let science_drive_open = self.science_drive_campus_building_claim_open();
-        if !self.campus_building_claims_the_queue
+        if !false
             && !self.campus_and_library_armed()
             && !science_drive_open
         {
@@ -278,7 +278,7 @@ impl AdvancedAi {
                 continue;
             }
             let mut passed = None;
-            let base_gene_round = self.campus_building_claims_the_queue && !science_first_only;
+            let base_gene_round = false && !science_first_only;
             match g.cities[&cid].queue.first() {
                 Some(item) => {
                     if *item == building
@@ -350,7 +350,7 @@ impl AdvancedAi {
             // This gene's own claim is the first (or every eligible city on a
             // driving Science seat); the rest are the other gene's.
             let science_first_only =
-                !science_drive_open && (round > 0 || !self.campus_building_claims_the_queue);
+                !science_drive_open && (round > 0 || !false);
             if !self.claim_one_campus_building(g, pid, plan, science_first_only) {
                 return;
             }

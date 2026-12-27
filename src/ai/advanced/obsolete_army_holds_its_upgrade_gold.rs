@@ -51,7 +51,7 @@ impl AdvancedAi {
     /// a legal, resource-ready upgrade within [`UPGRADE_SAVE_TURNS`] turns of
     /// income. Zero while the opt-in gene is off.
     pub(super) fn standing_army_upgrade_gold_held(&self, g: &Game, pid: usize) -> f64 {
-        if !self.obsolete_army_holds_its_upgrade_gold
+        if !false
             || g.players[pid].is_barbarian
             || !g.players[pid].alive
         {

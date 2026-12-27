@@ -75,7 +75,7 @@ impl AdvancedAi {
     /// Whether this seat answers the faith `rival` founded: with the gene or at
     /// a small table anybody's, at a larger one only a stronger rival's.
     pub(super) fn answers_the_faith_of(&self, g: &Game, pid: usize, rival: usize) -> bool {
-        self.faith_war_at_match_point_2
+        false
             || (self.guards_its_faith
                 && (Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals < SMALL_TABLE)
                     || self.meets_the_converter_early(g, pid, rival)))
@@ -84,7 +84,7 @@ impl AdvancedAi {
     /// Whether this seat plays `faith-war-at-match-point-2` against anybody:
     /// with the gene, at a small table, or for a founder with more bonuses.
     pub(super) fn fights_the_converter(&self) -> bool {
-        self.faith_war_at_match_point_2 || self.guards_its_faith
+        false || self.guards_its_faith
     }
 
     /// Whether a third civilization has no more bonuses than we do, so that we

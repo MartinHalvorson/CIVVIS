@@ -1754,9 +1754,9 @@ impl AdvancedAi {
             can_annex: g.annexes_tiles_with_own_yields(pid),
             deposits: g.deposits_in_sight(pid),
             coastal: self.coastal_city_sites_on(),
-            coastal_resources: self.coastal_city_sites_2,
+            coastal_resources: false,
             fresh_water: false,
-            nusantara: self.nusantara_settles_the_shore,
+            nusantara: false,
             tundra: self.russia_settles_the_tundra,
         }
     }

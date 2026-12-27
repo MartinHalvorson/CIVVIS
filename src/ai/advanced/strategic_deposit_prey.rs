@@ -34,7 +34,7 @@ impl AdvancedAi {
         city: &City,
         strategy: GrandStrategy,
     ) -> f64 {
-        if !self.strategic_deposit_prey
+        if !false
             || strategy != GrandStrategy::Conquest
             || city.owner == pid
             || self.active_victory_target(g) != Some(VictoryTarget::Domination)

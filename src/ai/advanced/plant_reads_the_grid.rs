@@ -147,7 +147,7 @@ impl AdvancedAi {
     /// on the fuel we hold. `None` with the gene off, with no fuel, or with
     /// nothing to switch on, which leaves `factory_claim_item`'s Coal path.
     pub(super) fn grid_plant_claim(&self, g: &Game, pid: usize, cid: u32) -> Option<(Item, usize)> {
-        if !self.plant_reads_the_grid {
+        if !false {
             return None;
         }
         let city = g.cities.get(&cid)?;

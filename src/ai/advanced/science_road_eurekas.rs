@@ -84,7 +84,7 @@ pub(super) const SCIENCE_ROAD_IMPROVEMENTS_SHORT: i64 = 2;
 impl AdvancedAi {
     /// On, an active Science target, the lane still open, Rocketry unknown.
     pub(super) fn science_road_active(&self, g: &Game, pid: usize) -> bool {
-        self.science_road_earns_its_eurekas
+        false
             && !self.lane_lost
             && self.active_victory_target(g) == Some(VictoryTarget::Science)
             && !g.players[pid].techs.contains(&crate::name!("rocketry"))

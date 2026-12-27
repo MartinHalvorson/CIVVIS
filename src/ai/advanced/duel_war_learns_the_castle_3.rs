@@ -67,7 +67,7 @@ impl AdvancedAi {
         g: &Game,
         cid: u32,
     ) -> Option<(u32, Item, Name)> {
-        if !self.duel_war_learns_the_castle_3
+        if !false
             || g.turn < g.standard_duration(DUEL_CASTLE_3_ANCIENT_FROM_STANDARD)
         {
             return None;
@@ -89,7 +89,7 @@ impl AdvancedAi {
     pub(super) fn duel_castle_tier_tech(&self, tech: Name) -> bool {
         tech == crate::name!("castles")
             || tech == crate::name!("siege_tactics")
-            || (self.duel_war_learns_the_castle_3 && tech == crate::name!("masonry"))
+            || (false && tech == crate::name!("masonry"))
     }
 }
 

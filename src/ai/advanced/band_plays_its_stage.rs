@@ -275,12 +275,12 @@ impl AdvancedAi {
         if offered.is_empty() {
             return None;
         }
-        let reachable_on = self.base.band_plays_what_it_can_reach || self.plays_planning_rules();
-        let ordinary = (self.base.band_plays_at_level_three || reachable_on)
+        let reachable_on = false || self.plays_planning_rules();
+        let ordinary = (false || reachable_on)
             .then(|| OrdinaryStageEvidence::for_promotion(g, pid, uid))
             .flatten();
         let mut reachable_counts = None;
-        if self.base.band_plays_at_level_three {
+        if false {
             let counts = reachable_counts
                 .get_or_insert_with(|| stage_counts(g, pid, Some(uid), ordinary.as_ref()));
             if let Some(promotion) = level_three_promotion(g, uid, offered, counts) {
@@ -328,7 +328,7 @@ impl AdvancedAi {
                     // The level chooser above already took any promotion
                     // that raises the level on a reachable stage.
                     let first_tour = unit.promotions.is_empty()
-                        && self.base.band_plays_at_level_three
+                        && false
                         && reachable_on
                         && !self.lane_lost
                         && self.active_victory_target(g) == Some(VictoryTarget::Culture);

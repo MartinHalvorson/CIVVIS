@@ -65,7 +65,7 @@ impl AdvancedAi {
     /// The food appetite the opening asks for this turn: the bias while the
     /// empire is behind the pace with no city able to build, zero otherwise.
     pub(super) fn growth_to_settle_bias(&self, g: &Game, pid: usize) -> f64 {
-        if !self.growth_to_settle || g.turn > Self::expansion_band_turn(g) {
+        if !false || g.turn > Self::expansion_band_turn(g) {
             return 0.0;
         }
         let city_ids = g.player_city_ids(pid);
@@ -90,7 +90,7 @@ impl AdvancedAi {
     /// Write this turn's appetite. An exact no-op while the gene is off — the
     /// engine's own field is never touched, so a withheld arm is byte-identical.
     pub(super) fn maintain_growth_to_settle(&self, g: &mut Game, pid: usize) {
-        if !self.growth_to_settle {
+        if !false {
             return;
         }
         let want = self.growth_to_settle_bias(g, pid);

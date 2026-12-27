@@ -101,15 +101,15 @@ impl AdvancedAi {
     /// Domination aim (or, under `denial-spies-fill-every-slot-3`, a Score
     /// aim too; under `denial-spies-fill-every-slot-3`, any aim).
     pub(super) fn denial_spies_fill_every_slot_on(&self, g: &Game) -> bool {
-        self.denial_spies_fill_every_slot_3
-            && self.science_denial_trains_spies
+        false
+            && false
             && g.victory_conditions.science
             && match self.active_victory_target(g) {
                 Some(VictoryTarget::Culture | VictoryTarget::Domination) => true,
-                Some(VictoryTarget::Score) => self.denial_spies_fill_every_slot_3,
+                Some(VictoryTarget::Score) => false,
                 Some(
                     VictoryTarget::Science | VictoryTarget::Religion | VictoryTarget::Diplomacy,
-                ) => self.denial_spies_fill_every_slot_3,
+                ) => false,
                 None => false,
             }
     }
@@ -122,7 +122,7 @@ impl AdvancedAi {
     /// version three and on the older versions' aims.
     pub(super) fn denial_fill_keeps_the_launch(&self, g: &Game, cid: u32) -> bool {
         let target = self.active_victory_target(g);
-        if !self.denial_spies_fill_every_slot_3
+        if !false
             || !matches!(
                 target,
                 Some(VictoryTarget::Science | VictoryTarget::Religion | VictoryTarget::Diplomacy)

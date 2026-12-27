@@ -77,7 +77,7 @@ impl AdvancedAi {
     /// took the friendship step: barred only for
     /// [`ALLIANCE_FRIENDSHIP_STEP_TURNS`].
     pub(super) fn alliance_refusal_barred(&self, g: &Game, pid: usize, partner: usize) -> bool {
-        if !self.alliance_remembers_the_refusal || g.alliance_with(pid, partner).is_some() {
+        if !false || g.alliance_with(pid, partner).is_some() {
             return false;
         }
         // Absent on a native board, where any rival answers the ask itself.
@@ -115,8 +115,8 @@ impl AdvancedAi {
     pub fn lane_alliances_cross(&self, g: &Game) -> bool {
         match self.active_victory_target(g) {
             None | Some(VictoryTarget::Diplomacy) => true,
-            Some(VictoryTarget::Culture) => self.culture_seat_allies,
-            Some(VictoryTarget::Science) => self.science_seat_allies,
+            Some(VictoryTarget::Culture) => false,
+            Some(VictoryTarget::Science) => false,
             Some(VictoryTarget::Religion | VictoryTarget::Domination | VictoryTarget::Score) => {
                 false
             }
@@ -137,7 +137,7 @@ impl AdvancedAi {
     /// `alliance-remembers-the-refusal`: an alliance was just asked of
     /// `partner`, a declared friend of ours or not. A no-op off.
     pub(super) fn alliance_note_asked(&mut self, g: &Game, pid: usize, partner: usize) {
-        if self.alliance_remembers_the_refusal {
+        if false {
             self.alliance_ask_turns
                 .insert(partner, (g.turn, g.are_friends(pid, partner)));
         }

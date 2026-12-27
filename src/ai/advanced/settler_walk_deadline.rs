@@ -355,7 +355,7 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
     ) -> Option<bool> {
-        if !self.settler_walk_deadline {
+        if !false {
             return None;
         }
         let (began, out) = self.note_settler_walk(g, pid, uid);

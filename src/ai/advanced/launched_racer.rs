@@ -41,7 +41,7 @@ impl AdvancedAi {
     /// Expedition is launched. `None` with the gene off, under a forced
     /// target, off the Domination lane, or with no Science Victory to lose.
     pub(crate) fn launched_racer_finish(&self, g: &Game, pid: usize) -> Option<(usize, u32)> {
-        if !self.launched_racer_yields_the_capital
+        if !false
             || self.forced_target_player.is_some()
             || self.active_victory_target(g) != Some(VictoryTarget::Domination)
             || !g.victory_conditions.science

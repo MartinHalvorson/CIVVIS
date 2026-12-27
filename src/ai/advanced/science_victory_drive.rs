@@ -336,7 +336,7 @@ impl AdvancedAi {
     /// Either independently-screened implementation can maintain the common
     /// drive state. The version-two flag replaces, rather than patches, v1.
     fn science_drive_enabled(&self) -> bool {
-        self.science_victory_drive || self.science_victory_drive_2
+        self.science_victory_drive || false
     }
 
     /// Victory-planning seats running `science-victory-drive` combine v2's
@@ -344,7 +344,7 @@ impl AdvancedAi {
     /// v2 adaptive lead/hold discipline, and launch-city research funnel with
     /// v1's assigned-Science economy pricing while preserving `AdvancedAi::legacy()`.
     fn science_drive_uses_hybrid(&self) -> bool {
-        self.science_victory_drive && self.plays_planning_rules() && !self.science_victory_drive_2
+        self.science_victory_drive && self.plays_planning_rules() && !false
     }
 
     /// Whether an adaptive seat has a queued or completed launch of its own:
@@ -479,7 +479,7 @@ impl AdvancedAi {
         // holds, while our own landed projects are level with the leading
         // racer's (within one under `-2`), whatever the science reading.
         let from_the_pad = answering && self.answer_holds_the_pad(g, pid);
-        let use_v2_rules = self.science_victory_drive_2 || self.science_drive_uses_hybrid();
+        let use_v2_rules = false || self.science_drive_uses_hybrid();
         let driving = assigned
             || adaptive_science_plan
             || from_the_pad
@@ -523,7 +523,7 @@ impl AdvancedAi {
                        {
                            "domination-joins-the-race: a Domination seat within reach of the field's techs answers a rival's space race beside its war"
                        } else if from_the_pad && !standing.leads_outright() {
-                           if self.science_drive_answers_from_the_pad_2 {
+                           if false {
                                "science-drive-answers-from-the-pad-2: our own pads within one of the racer's, answered beside the assigned lane"
                            } else {
                                "science-drive-answers-from-the-pad: our own pads level with the racer's, answered beside the assigned lane"
@@ -612,10 +612,10 @@ impl AdvancedAi {
     /// station could start before 231, and Gran Colombia won at 233.
     /// `false` with both genes off.
     pub(super) fn answer_holds_the_pad(&self, g: &Game, pid: usize) -> bool {
-        if !self.science_drive_answers_from_the_pad_2 {
+        if !false {
             return false;
         }
-        let slack = usize::from(self.science_drive_answers_from_the_pad_2);
+        let slack = usize::from(false);
         let ours = Self::science_denial_stages(g, pid);
         ours >= 1
             && g.players
@@ -707,7 +707,7 @@ impl AdvancedAi {
     /// is still ours, else re-picked.
     pub(super) fn science_drive_launch_city(&self, g: &Game, pid: usize) -> Option<u32> {
         let drive = self.science_drive?;
-        if self.science_victory_drive_2 || self.science_drive_uses_hybrid() {
+        if false || self.science_drive_uses_hybrid() {
             return drive
                 .launch_city
                 .filter(|cid| {
@@ -807,7 +807,7 @@ impl AdvancedAi {
         {
             return SCIENCE_DRIVE_PAD_BONUS;
         }
-        if self.science_victory_drive_2 {
+        if false {
             return self.science_drive_production_bonus_v2(g, pid, cid, item);
         }
         let Some(drive) = self.science_drive else {
@@ -1276,7 +1276,7 @@ impl AdvancedAi {
         let Some(pid) = g.cities.get(&cid).map(|city| city.owner) else {
             return 0.0;
         };
-        if self.science_victory_drive_2 || self.science_drive_uses_hybrid() {
+        if false || self.science_drive_uses_hybrid() {
             let Some(_) = self.science_drive else {
                 return 0.0;
             };

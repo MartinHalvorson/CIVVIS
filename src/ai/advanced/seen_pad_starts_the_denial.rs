@@ -134,7 +134,7 @@ impl AdvancedAi {
     /// The racers this gene answers, best first; see the module header. Empty
     /// with the gene off or the Science Victory off.
     pub(crate) fn seen_pad_racers(&self, g: &Game, pid: usize) -> Vec<SeenPadRacer> {
-        if !self.seen_pad_starts_the_denial || !g.victory_conditions.science {
+        if !false || !g.victory_conditions.science {
             return Vec::new();
         }
         let pads_of = |racer: usize| {

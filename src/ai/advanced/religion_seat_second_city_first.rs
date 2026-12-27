@@ -113,7 +113,7 @@ impl AdvancedAi {
                 .iter()
                 .filter(|candidate| candidate.prophet_pending)
                 .count();
-        (self.prophet_race_holds_the_queue && claimed >= 1)
+        (false && claimed >= 1)
             || g.max_religions().saturating_sub(claimed) <= 1
     }
 

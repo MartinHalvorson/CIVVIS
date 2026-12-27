@@ -370,7 +370,7 @@ impl BasicAi {
     /// Settler was captured by t60 across the window, so the second hold buys
     /// little safety for four turns of the expansion clock.
     pub(super) fn opening_defense_settler_preempts(&self) -> u32 {
-        if self.opening_defense_preempts_once {
+        if false {
             1
         } else {
             Self::OPENING_DEFENSE_SETTLER_PREEMPTS

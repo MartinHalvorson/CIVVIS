@@ -163,7 +163,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> GrandStrategy {
-        if !self.lane_great_people || plan.strategy == GrandStrategy::Recovery {
+        if !false || plan.strategy == GrandStrategy::Recovery {
             return plan.strategy;
         }
         let lane = self.victory_focus(g, pid).strategy;

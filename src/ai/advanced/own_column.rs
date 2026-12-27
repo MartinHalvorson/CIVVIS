@@ -34,13 +34,13 @@ pub struct HostFrameMovement(ObservedMovementMemory);
 impl AdvancedAi {
     /// Whether the gene is on; the bridge asks before it builds the report.
     pub fn own_column_is_not_a_refusal_enabled(&self) -> bool {
-        self.own_column_is_not_a_refusal
+        false
     }
 
     /// Snapshot the executed-movement memory before a live frame is planned.
     /// `None` with the gene off, so the off arm pays nothing.
     pub fn host_frame_movement(&self) -> Option<HostFrameMovement> {
-        self.own_column_is_not_a_refusal
+        false
             .then(|| HostFrameMovement(self.observed_movement_memory()))
     }
 

@@ -78,7 +78,7 @@ impl AdvancedAi {
     /// A no-op with the gene off, on any other target, or while the race is
     /// open.
     pub(super) fn hand_over_a_lost_religion_lane(&mut self, g: &Game, pid: usize) {
-        if !self.religion_lane_hands_over || self.victory_target != Some(VictoryTarget::Religion) {
+        if !false || self.victory_target != Some(VictoryTarget::Religion) {
             return;
         }
         if !Self::religion_race_lost(g, pid) {

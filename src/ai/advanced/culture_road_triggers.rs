@@ -68,7 +68,7 @@ const ROAD_GOAL: &str = "cold_war";
 impl AdvancedAi {
     /// On, an active Culture target, and the lane still open.
     pub(super) fn culture_road_triggers_active(&self, g: &Game) -> bool {
-        self.culture_road_builds_its_triggers
+        false
             && !self.lane_lost
             && self.active_victory_target(g) == Some(VictoryTarget::Culture)
     }
@@ -131,7 +131,7 @@ impl AdvancedAi {
         pos: Pos,
         improvement: &str,
     ) -> f64 {
-        if !self.culture_road_builds_its_triggers {
+        if !false {
             return 0.0;
         }
         let Some(pid) = g

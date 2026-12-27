@@ -175,12 +175,12 @@ impl AdvancedAi {
             || self.napoleon_establishments_before_the_army
             || self.napoleon_fortresses_spare_the_army
             || self.napoleon_frontier_rests_on_nature
-            || self.napoleon_carries_the_entrenching_tool
+            || false
             || self.napoleon_sustains_the_offensive
-            || self.napoleon_inferior_avoids_the_battle
-            || self.napoleon_collects_when_surrounded
+            || false
+            || false
             || self.napoleon_rallies_in_the_rear
-            || self.napoleon_makes_no_flank_march
+            || false
             || self.napoleon_leaves_no_intervals
             || self.napoleon_sallies_from_the_lines
             || self.napoleon_arms_support_each_other
@@ -188,7 +188,7 @@ impl AdvancedAi {
             || self.napoleon_studies_the_great_captains
             || self.napoleon_turns_to_the_attack_with_care
             || self.napoleon_reserves_every_chance
-            || self.napoleon_camps_away_from_the_enemy
+            || false
     }
 
     fn rival_majors(g: &Game, pid: usize) -> impl Iterator<Item = usize> + '_ {
@@ -415,7 +415,7 @@ impl AdvancedAi {
             spoke.push("I");
         }
         // LIX: the soldier is never without his entrenching-tool.
-        if self.napoleon_carries_the_entrenching_tool
+        if false
             && read.at_peace()
             && read.opening()
             && w.builder_per_city < BUILDERS_PER_CITY
@@ -444,7 +444,7 @@ impl AdvancedAi {
         // X: the weaker army declines the general action. Victory-planning seats
         // guard this with `!read.threatened` so outmatched field armies preserve
         // strength without cancelling Maxim XLII's city-sally defense under siege.
-        if (self.napoleon_inferior_avoids_the_battle && read.outmatched(OUTMATCHED))
+        if (false && read.outmatched(OUTMATCHED))
             || (self.plays_planning_rules() && read.outmatched(OUTMATCHED) && !read.threatened)
         {
             w.trade_caution *= 1.6;
@@ -462,7 +462,7 @@ impl AdvancedAi {
             spoke.push("XXXI");
         }
         // XXIII: threatened on several sides, collect everything.
-        if self.napoleon_collects_when_surrounded && (read.enemies >= 2 || read.threatened) {
+        if false && (read.enemies >= 2 || read.threatened) {
             w.muster_readiness = w.muster_readiness.max(0.9);
             w.cohesion *= 1.5;
             spoke.push("XXIII");
@@ -474,7 +474,7 @@ impl AdvancedAi {
             spoke.push("XXVII");
         }
         // XXX: no march across the front of an army in position.
-        if self.napoleon_makes_no_flank_march && read.in_the_field() {
+        if false && read.in_the_field() {
             w.mv_threat *= 1.8;
             spoke.push("XXX");
         }
@@ -560,7 +560,7 @@ impl AdvancedAi {
     /// Precompute `(city_pos, per_tile_penalty)` for every unfriendly rival major
     /// city so a multi-site settlement scan asks diplomacy once instead of per site.
     pub(super) fn napoleon_unfriendly_cities(&self, g: &Game, pid: usize) -> Vec<(Pos, f64)> {
-        if !self.napoleon_camps_away_from_the_enemy {
+        if !false {
             return Vec::new();
         }
         let mut unfriendly = Vec::new();
@@ -597,7 +597,7 @@ impl AdvancedAi {
                 _ => 0.0,
             };
         }
-        if self.napoleon_camps_away_from_the_enemy {
+        if false {
             credit -= unfriendly_cities
                 .iter()
                 .map(|&(city_pos, tile)| {
@@ -635,7 +635,7 @@ impl AdvancedAi {
                 _ => 0.0,
             };
         }
-        if self.napoleon_camps_away_from_the_enemy {
+        if false {
             credit -= Self::rival_majors(g, pid)
                 .filter(|other| !Self::friendly(g, pid, *other))
                 .flat_map(|other| {

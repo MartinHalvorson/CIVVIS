@@ -307,7 +307,7 @@ impl AdvancedAi {
         // nearest unit 3 away -- every distance gate below passed and the
         // 180-point capital bonus failed the margin. Only 2 of the 43 live
         // runs of October 5 ever took this swap.
-        let march_stale = self.stale_swap_reads_the_march && {
+        let march_stale = false && {
             let mut distances: Vec<i32> = army
                 .iter()
                 .map(|uid| g.wdist(g.units[uid].pos, prior.pos))
@@ -396,7 +396,7 @@ impl AdvancedAi {
     /// front (`wartime_rivals`) until it ends, so the army that should be
     /// marching on a capital besieges a city worth nothing to the lane.
     pub(super) fn conquest_campaign_considers_city_states(&self, g: &Game) -> bool {
-        !(self.domination_ignores_city_states
+        !(false
             && self.active_victory_target(g) == Some(VictoryTarget::Domination))
     }
 }

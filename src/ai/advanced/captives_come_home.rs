@@ -52,7 +52,7 @@ use super::*;
 impl AdvancedAi {
     /// Whether `captives-come-home` is on, for the live bridge.
     pub fn captives_come_home_enabled(&self) -> bool {
-        self.captives_come_home || self.captives_come_home_2
+        false || false
     }
 
     /// `captives-come-home-2`: whether the ransom offers Diplomatic Favor
@@ -66,7 +66,7 @@ impl AdvancedAi {
     /// capped at 150, and none while a rival stands at 15 or more Diplomatic
     /// Victory points or the seat races Diplomacy.
     pub fn captives_come_home_pays_favor(&self) -> bool {
-        self.captives_come_home_2
+        false
     }
 
     /// Whether the network wants its captured agents back this turn: the gene

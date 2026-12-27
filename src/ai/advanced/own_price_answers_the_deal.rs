@@ -32,7 +32,7 @@ impl AdvancedAi {
     /// before it answers the deals on the board (`hotseat_deals` in
     /// `civvis_orders`).
     pub fn own_price_answers_the_deal_enabled(&self) -> bool {
-        self.own_price_answers_the_deal
+        false
     }
 }
 

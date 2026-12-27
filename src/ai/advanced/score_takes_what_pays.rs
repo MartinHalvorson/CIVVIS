@@ -275,14 +275,14 @@ impl AdvancedAi {
         if self.idle_army_takes() || self.score_seat_takes_what_pays_2 {
             2
         } else {
-            u8::from(self.score_seat_takes_what_pays)
+            u8::from(false)
         }
     }
 
     /// Whether the family plays as `idle-army-takes-the-open-city`: that gene
     /// on, for a Science, Culture or Diplomatic seat.
     pub(crate) fn idle_army_takes(&self) -> bool {
-        self.idle_army_takes_the_open_city
+        false
             && matches!(
                 self.victory_target,
                 Some(VictoryTarget::Science | VictoryTarget::Culture | VictoryTarget::Diplomacy)

@@ -50,7 +50,7 @@ impl AdvancedAi {
     /// we founded a religion, another religion exists, and fewer than two of
     /// our cities are sources ([`Self::own_faith_sources`]).
     pub(super) fn founder_wants_a_second_source(&self, g: &Game, pid: usize) -> bool {
-        self.founder_keeps_two_sources
+        false
             && g.players[pid].religion.is_some()
             && g.religions_founded() > 1
             && Self::own_faith_sources(g, pid) < 2

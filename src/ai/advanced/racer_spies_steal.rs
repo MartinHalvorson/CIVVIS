@@ -36,7 +36,7 @@ impl AdvancedAi {
         city: Option<u32>,
         legal: &'a [Action],
     ) -> Option<&'a Action> {
-        if !self.racer_spies_steal_while_they_wait {
+        if !false {
             return None;
         }
         let city = city?;

@@ -62,7 +62,7 @@ impl AdvancedAi {
         cid: u32,
         plan: &StrategicPlan,
     ) -> Option<f64> {
-        if !self.aqueduct_claims_the_capped_queue {
+        if !false {
             return None;
         }
         let city = g.cities.get(&cid)?;
@@ -154,7 +154,7 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         item: &Item,
     ) -> bool {
-        if !self.aqueduct_claims_the_capped_queue {
+        if !false {
             return false;
         }
         let is_aqueduct = matches!(item, Item::District { district, .. }
@@ -292,7 +292,7 @@ impl AdvancedAi {
     /// puts it at the head of its queue, idle or over a deferrable item. One
     /// claim a turn. Exact no-op with the gene off.
     pub(super) fn claim_capped_aqueduct(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        if !self.aqueduct_claims_the_capped_queue {
+        if !false {
             self.aqueduct_recovery_reservations.borrow_mut().clear();
             return;
         }

@@ -202,7 +202,7 @@ impl AdvancedAi {
 
     /// See the module. Runs once a turn, before the turn reads its target.
     pub(super) fn take_the_weak_neighbour(&mut self, g: &Game, pid: usize) {
-        if !self.lane_takes_the_weak_neighbour {
+        if !false {
             return;
         }
         if let Some(mut campaign) = self.neighbour_campaign.take() {

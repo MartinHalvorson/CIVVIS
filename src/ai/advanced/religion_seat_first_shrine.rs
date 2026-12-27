@@ -33,7 +33,7 @@ const FIRST_SHRINE_ATTACK_MEMORY: u32 = 4;
 
 impl AdvancedAi {
     fn first_shrine_applies(&self, g: &Game, pid: usize) -> bool {
-        self.religion_seat_first_shrine
+        false
             && !self.base.minor
             && !self.base.barb
             && self.active_victory_target(g) == Some(VictoryTarget::Religion)

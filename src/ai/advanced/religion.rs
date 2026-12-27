@@ -80,7 +80,7 @@ impl AdvancedAi {
         defensive_targets: usize,
         shipped: usize,
     ) -> usize {
-        if !self.religious_defence_scales {
+        if !false {
             return shipped;
         }
         (1 + defensive_targets)

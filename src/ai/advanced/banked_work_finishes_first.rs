@@ -99,7 +99,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) {
-        if !self.gold_buys_the_opening_builder || plan.strategy == GrandStrategy::Recovery {
+        if !false || plan.strategy == GrandStrategy::Recovery {
             return;
         }
         let city_ids = g.player_city_ids(pid);

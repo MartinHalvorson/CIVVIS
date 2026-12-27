@@ -226,7 +226,7 @@ impl AdvancedAi {
         pid: usize,
         default: Option<usize>,
     ) -> Option<usize> {
-        if !self.war_target_prices_the_walls
+        if !false
             || self.active_victory_target(g) != Some(VictoryTarget::Domination)
         {
             return None;

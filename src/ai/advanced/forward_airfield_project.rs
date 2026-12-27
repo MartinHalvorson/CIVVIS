@@ -105,7 +105,7 @@ impl AdvancedAi {
     }
 
     fn forward_field_wing(&self, g: &Game, pid: usize, plan: &StrategicPlan) -> Option<Vec<u32>> {
-        if !self.forward_airfield_project
+        if !false
             || self.active_victory_target(g) != Some(VictoryTarget::Domination)
             || plan.strategy != GrandStrategy::Conquest
             || plan.threatened_city.is_some()
@@ -422,7 +422,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) {
-        if !self.forward_airfield_project {
+        if !false {
             return;
         }
         // Keep an expired/invalid attempt as a receipt while this capital stays
@@ -493,7 +493,7 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         item: &Item,
     ) -> bool {
-        if !self.forward_airfield_project || stage_rank(g, item).is_none() {
+        if !false || stage_rank(g, item).is_none() {
             return false;
         }
         let Some(project) = self
@@ -518,7 +518,7 @@ impl AdvancedAi {
         uid: u32,
         plan: &StrategicPlan,
     ) -> Option<bool> {
-        if !self.forward_airfield_project {
+        if !false {
             return None;
         }
         let project = self.forward_airfield_project_state.clone()?;

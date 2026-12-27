@@ -59,7 +59,7 @@ impl AdvancedAi {
     ) -> bool {
         // One memo for the whole sweep; see `Game::query_memo`.
         let _memo = g.query_memo();
-        if !self.gold_buys_the_opening_builder
+        if !false
             || self.base.minor
             || self.base.barb
             || plan.threatened_city.is_some()

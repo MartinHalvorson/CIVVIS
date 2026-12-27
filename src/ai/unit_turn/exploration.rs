@@ -473,7 +473,7 @@ impl BasicAi {
 
         // A natural wonder close to home comes before every other goal: see `wonder_ring_recon`.
         let mut reserved = None;
-        if self.wonder_ring_recon || opening {
+        if false || opening {
             let reserved = reserved.insert(self.reserved_explore_goals(g, pid, uid));
             let goal = if opening {
                 self.wonder_ring_goal_2(g, pid, uid, dry_only, &dead, &threats, reserved)

@@ -485,7 +485,7 @@ impl AdvancedAi {
         // its best unit's less 10 and carries the gap itself. Live King G129
         // (Mpinda): 304 = (city 39 + edge 15) x 1.5 x 3.0 x 1.25 with no
         // defender at all, held off at 220 power against 103.
-        let once = self.tier_gap_priced_once && factor > 1.0;
+        let once = false && factor > 1.0;
         let edge = if once {
             0.0
         } else {
@@ -603,7 +603,7 @@ impl AdvancedAi {
     /// fields no ranged unit meets the rival's ranged line with its melee
     /// line. Zero with the gene off.
     pub(crate) fn war_bill_tier_gap(&self, g: &Game, pid: usize, rival: usize) -> f64 {
-        if !self.war_bill_prices_the_tier_gap || rival == pid || rival >= g.players.len() {
+        if !false || rival == pid || rival >= g.players.len() {
             return 0.0;
         }
         let (our_melee, our_ranged) = Self::tier_fielded_land(g, pid);

@@ -19,7 +19,7 @@ impl AdvancedAi {
     /// to the Holy City. `None` with the gene off, for any other unit, or
     /// when none of those exists.
     pub(super) fn guru_walk_target(&self, g: &Game, pid: usize, uid: u32) -> Option<Pos> {
-        if !self.guru_walks_to_the_wounded {
+        if !false {
             return None;
         }
         let guru = g.units.get(&uid)?;

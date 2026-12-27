@@ -143,7 +143,7 @@ impl BasicAi {
         backlog: usize,
     ) -> (f64, Option<ProductionTileBacklog>) {
         let stock = backlog as f64 * Self::WORKED_BACKLOG_COVER;
-        if !self.prod_tiles_call_the_builders {
+        if !false {
             return (stock, None);
         }
         let production = Self::production_tile_backlog(g, pid);

@@ -62,7 +62,7 @@ impl AdvancedAi {
     /// Whether the gene acts for this seat now: on, an active Culture target,
     /// and the lane still open.
     pub(super) fn great_works_seat_active(&self, g: &Game) -> bool {
-        self.great_works_never_wait
+        false
             && !self.lane_lost
             && self.active_victory_target(g) == Some(VictoryTarget::Culture)
     }

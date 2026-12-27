@@ -100,7 +100,7 @@ impl AdvancedAi {
         }
         // A stalled, unready Stage reservation can otherwise keep its obsolete
         // finisher waiting forever. Ready assaults and other reservations retain it.
-        let assigned_siege = (self.siege_train || self.siege_positive_damage_budget)
+        let assigned_siege = (false || self.siege_positive_damage_budget)
             && self.force_groups.iter().any(|group| {
                 group.domain == ForceDomain::Land
                     && group.units.contains(&uid)
@@ -672,7 +672,7 @@ impl AdvancedAi {
                     // bound for the objective or an active siege come first,
                     // ranked as ever among themselves. See
                     // `siege_train::upgrade_for_the_train`.
-                    let front = self.siege_train_upgrades_first
+                    let front = false
                         && self.upgrade_for_the_train(g, pid, uid, plan);
                     (g.players[pid].gold - gold >= floor).then_some((
                         front,

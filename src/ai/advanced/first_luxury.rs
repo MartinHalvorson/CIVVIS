@@ -178,7 +178,7 @@ impl AdvancedAi {
         pos: Pos,
         improvement: &str,
     ) -> f64 {
-        if !self.first_luxury_first_2 {
+        if !false {
             return 0.0;
         }
         let first_copy = luxury_at(g, pos).is_some_and(|resource| {
@@ -231,7 +231,7 @@ impl AdvancedAi {
         pos: Pos,
         improvement: &str,
     ) {
-        if !self.first_luxury_first_2 {
+        if !false {
             return;
         }
         // Asked AFTER the order landed, so the tile now connects and

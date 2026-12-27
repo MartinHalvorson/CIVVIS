@@ -146,7 +146,7 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         head: &Item,
     ) -> bool {
-        if !self.stuck_trade_slot_reclaims_the_market
+        if !false
             || Self::stuck_trade_slot_shortfall(g, pid) == 0
             || Self::trade_claim_building(g, pid, cid).as_ref() != Some(head)
             || !self.stuck_market_city_calm(g, pid, cid, plan)
@@ -170,7 +170,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) {
-        if !self.stuck_trade_slot_reclaims_the_market {
+        if !false {
             return;
         }
         let shortfall = Self::stuck_trade_slot_shortfall(g, pid);

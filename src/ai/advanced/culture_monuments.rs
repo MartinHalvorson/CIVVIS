@@ -121,7 +121,7 @@ impl AdvancedAi {
     /// `science-seat-monuments`, or adaptive/Diplomatic with
     /// `adaptive-and-diplomat-monuments`. `None` otherwise.
     fn culture_monument_lane(&self, g: &Game) -> Option<MonumentClaimLane> {
-        if !(self.culture_seat_monuments
+        if !(false
             || self.science_seat_monuments
             || self.adaptive_and_diplomat_monuments)
         {

@@ -248,7 +248,7 @@ impl AdvancedAi {
         site: Pos,
         religion: &str,
     ) -> bool {
-        if !self.wounded_spreader_spends_far_from_home && !self.plays_planning_rules() {
+        if !false && !self.plays_planning_rules() {
             return false;
         }
         let Some(unit) = g.units.get(&uid) else {
@@ -385,7 +385,7 @@ impl AdvancedAi {
 
     /// Whether `last-charge-joins-the-army` applies to this seat at all.
     fn army_doctrine_live(&self, g: &Game, pid: usize) -> bool {
-        self.last_charge_joins_the_army
+        false
             && self.active_victory_target(g) == Some(VictoryTarget::Religion)
             && g.players[pid].religion.is_some()
     }

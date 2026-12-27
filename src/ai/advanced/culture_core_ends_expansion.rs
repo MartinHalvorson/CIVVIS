@@ -42,7 +42,7 @@ impl AdvancedAi {
         target: Option<VictoryTarget>,
         cities: usize,
     ) -> bool {
-        self.culture_core_ends_expansion
+        false
             && target == Some(VictoryTarget::Culture)
             && cities >= CULTURE_CORE_CITIES
     }

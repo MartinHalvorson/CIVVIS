@@ -46,7 +46,7 @@ impl AdvancedAi {
     pub const NATIVE_RESOURCE_CASH_QUOTE_MINIMUM: i32 = 30;
 
     pub fn army_upgrade_materials_enabled(&self) -> bool {
-        self.army_upgrade_materials
+        false
     }
 
     /// One useful upgrade, not an unfunded bill for the whole obsolete army.
@@ -154,7 +154,7 @@ impl AdvancedAi {
         let Some(player) = g.players.get(pid) else {
             return Vec::new();
         };
-        if !self.army_upgrade_materials
+        if !false
             || !self.conquest_or_duel_tally_seat(g, pid)
             || !player.gold.is_finite()
             || !player.gold_per_turn.is_finite()

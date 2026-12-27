@@ -30,7 +30,7 @@ impl AdvancedAi {
         {
             return None;
         }
-        let assigned = if self.anvil_follows_the_defense && self.objective_board {
+        let assigned = if self.anvil_follows_the_defense && false {
             self.objective_board_state
                 .forces
                 .iter()

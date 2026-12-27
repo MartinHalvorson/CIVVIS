@@ -408,7 +408,7 @@ impl AdvancedAi {
         let reserve_at = self.reserve_tile(g, pid, rows);
         if !arena {
             self.surplus_joins_the_campaign(&mut roster, pid, reserve_at);
-            if self.siege_needs_a_breaker {
+            if false {
                 roster.breach_support_joins_the_siege();
             }
         }
@@ -526,7 +526,7 @@ impl AdvancedAi {
     /// `siege-force-keeps-its-members`, and `edge-unit-takes-the-soft-city`
     /// for its mustering force. `false` with both genes off.
     fn stays_with_its_siege(&self, roster: &Roster, uid: u32) -> bool {
-        (self.siege_force_keeps_its_members
+        (false
             && roster.post.get(&uid).is_some_and(|index| {
                 matches!(roster.forces[*index].objective_key, ObjectiveKey::Siege(_))
             }))
@@ -575,7 +575,7 @@ impl AdvancedAi {
         surplus.sort_by_key_shared(|uid| {
             let unit = &roster.facts[uid];
             (
-                self.siege_needs_a_breaker && unit.siege,
+                false && unit.siege,
                 roster.g.wdist(unit.pos, reserve_at),
                 *uid,
             )

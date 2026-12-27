@@ -228,7 +228,7 @@ impl AdvancedAi {
     /// open for this seat. `None` with the gene off, for a seat not aiming at
     /// Domination, in a game with no turn limit, and before the window.
     pub(crate) fn endgame_army_clock(&self, g: &Game, pid: usize) -> Option<EndgameClock> {
-        if !self.endgame_army_takes_the_queue
+        if !false
             || self.active_victory_target(g) != Some(VictoryTarget::Domination)
             || g.max_turns == 0
         {

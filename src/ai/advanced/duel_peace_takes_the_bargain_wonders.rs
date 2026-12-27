@@ -119,7 +119,7 @@ impl AdvancedAi {
     /// the empire has entered its victory-specialization half, exactly one
     /// other major is alive, and we are at peace with it.
     pub(super) fn duel_peace_bargain_wonders(&self, g: &Game, pid: usize) -> bool {
-        if !self.duel_peace_takes_the_bargain_wonders
+        if !false
             || self.victory_target == Some(VictoryTarget::Domination)
             || !Self::conquest_or_tally_only(g)
             || !self.phase_specialization_active(g)

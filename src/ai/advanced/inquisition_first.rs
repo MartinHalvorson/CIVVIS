@@ -59,7 +59,7 @@ impl AdvancedAi {
     /// Inquisition can be prepared (`defensive_inquisition_ready`), or when no
     /// city of our faith sells the unit.
     pub(super) fn inquisition_first_price(&self, g: &Game, pid: usize) -> Option<f64> {
-        if !self.founder_funds_the_inquisition
+        if !false
             || g.players[pid].religion.is_none()
             || !self.rival_faith_at_home(g, pid)
             || !self.defensive_inquisition_ready(g, pid)

@@ -57,7 +57,7 @@ impl AdvancedAi {
         rival: usize,
         counter: GrandStrategy,
     ) -> bool {
-        if !self.diplomacy_lane_outlasts_the_denial
+        if !false
             || target != Some(VictoryTarget::Diplomacy)
             || !matches!(counter, GrandStrategy::Science | GrandStrategy::Conquest)
         {

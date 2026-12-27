@@ -526,12 +526,12 @@ impl AdvancedAi {
     /// the Diplomatic lane, or a Science seat under
     /// `science-seat-races-the-congress`.
     fn diplo_finisher_on(&self, g: &Game) -> bool {
-        self.diplo_seat_statue_is_the_finisher
+        false
             && g.victory_conditions.diplomatic
             && self.diplo_wonder_claim_on(g)
             && match self.active_victory_target(g) {
                 Some(VictoryTarget::Diplomacy) => true,
-                Some(VictoryTarget::Science) => self.science_seat_races_the_congress,
+                Some(VictoryTarget::Science) => false,
                 // Armed with `culture-and-religion-race-the-congress`, whose
                 // racer is what makes the four points the last ones.
                 Some(VictoryTarget::Culture | VictoryTarget::Religion) => {

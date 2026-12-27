@@ -56,7 +56,7 @@ const MOVES_A_UNIT: &[&str] = &["MOVE_TO", "SWAP", "CAPTURE"];
 impl AdvancedAi {
     /// Whether `fortify-waits-a-turn` is on, for the live bridge.
     pub fn fortify_waits_a_turn_enabled(&self) -> bool {
-        self.fortify_waits_a_turn
+        false
     }
 
     /// The rule of `fortify-waits-a-turn`: of one reply's unit orders, each

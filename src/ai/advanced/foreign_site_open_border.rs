@@ -126,7 +126,7 @@ impl AdvancedAi {
         culture_threats: &BTreeSet<usize>,
         science_threats: &BTreeSet<usize>,
     ) -> bool {
-        if !self.foreign_site_buys_the_open_border {
+        if !false {
             return false;
         }
         for site in Self::held_foreign_site_people(g, pid) {
@@ -161,7 +161,7 @@ impl AdvancedAi {
     /// board never learns whether the host refused the grant, so the purchase
     /// is retried every turn but the desks yield only one turn in six.
     pub(super) fn foreign_site_passage_bought(&self, g: &Game, pid: usize, since: usize) -> bool {
-        self.foreign_site_buys_the_open_border
+        false
             && g.turn % 6 == pid as u32 % 6
             && !Self::held_foreign_site_people(g, pid).is_empty()
             && g.log.since(since).any(|(seat, action)| {

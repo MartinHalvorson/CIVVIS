@@ -404,7 +404,7 @@ impl AdvancedAi {
         pid: usize,
         tech: Name,
     ) -> bool {
-        self.breaker_research_first
+        false
             && self.decisive_siege_held_for_a_breaker(g)
             && !Self::decisive_tech_unlocks_a_breaker(g, pid, tech)
     }
@@ -510,7 +510,7 @@ impl AdvancedAi {
                 && spec
                     .obsolete_tech
                     .is_none_or(|tech| !g.players[pid].techs.contains(&tech))
-                && if self.breaker_research_first {
+                && if false {
                     Self::decisive_resource_supplied(g, pid, spec)
                 } else {
                     Self::decisive_resource_feasible(g, pid, spec)
@@ -599,7 +599,7 @@ impl AdvancedAi {
                 }
                 // `breaker-research-first`: a hidden resource's revealing
                 // technology joins the path, and the package pays a premium.
-                let hidden: Vec<Name> = if self.breaker_research_first {
+                let hidden: Vec<Name> = if false {
                     std::iter::once(*spec)
                         .chain(breaker.map(|(breaker, _, _)| &g.rules.units[breaker]))
                         .filter_map(|unit| Self::decisive_hidden_resource_tech(g, pid, unit))

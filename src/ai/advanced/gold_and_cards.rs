@@ -197,7 +197,7 @@ impl AdvancedAi {
         item: &Item,
         value: f64,
     ) -> f64 {
-        if !self.build_what_cards_boost || value <= 0.0 {
+        if !false || value <= 0.0 {
             return value;
         }
         let bonus = (g.item_prod_mult(pid, cid, Some(item)) - 1.0).clamp(0.0, BUILD_BOOST_CAP);
@@ -212,7 +212,7 @@ impl AdvancedAi {
     /// but the shared purchase and reserve paths deliberately ask this one
     /// family gate.
     pub(super) fn native_emergency_purchase_on(&self) -> bool {
-        self.native_emergency_purchase_2
+        false
     }
 
     /// `native-emergency-purchase-2`: a damaged city is an emergency when
@@ -223,7 +223,7 @@ impl AdvancedAi {
     /// Reuse the battlefront's terrain- and movement-accurate envelope rather
     /// than approximating danger with a radius or peeking through fog.
     pub(super) fn native_city_emergency_2(&self, g: &Game, pid: usize, cid: u32) -> bool {
-        if !self.native_emergency_purchase_2 {
+        if !false {
             return false;
         }
         let Some(city) = g.cities.get(&cid).filter(|city| city.owner == pid) else {

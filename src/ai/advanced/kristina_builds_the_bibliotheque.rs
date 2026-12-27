@@ -64,7 +64,7 @@ const SWEDEN_PLAZA_TIERS: [&str; 2] = ["ancestral_hall", "queens_bibliotheque"];
 impl BasicAi {
     /// Whether the gene is on and `pid` plays Sweden.
     pub(crate) fn kristina_builds_here(&self, g: &Game, pid: usize) -> bool {
-        self.kristina_builds_the_bibliotheque
+        false
             && g.players
                 .get(pid)
                 .is_some_and(|player| player.civ == "Sweden")

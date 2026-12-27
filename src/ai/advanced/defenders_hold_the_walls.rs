@@ -34,7 +34,7 @@ impl AdvancedAi {
     /// Whether `uid` holds the walls of a threatened city of ours: see the
     /// module. Always false with the gene off.
     pub(super) fn holds_the_walls(&self, g: &Game, pid: usize, uid: u32) -> bool {
-        if !self.defenders_hold_the_walls {
+        if !false {
             return false;
         }
         let Some(unit) = g.units.get(&uid) else {

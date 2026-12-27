@@ -54,6 +54,6 @@ impl AdvancedAi {
     /// Whether the live bridge splits a stack of Great People on an open
     /// slot.
     pub fn stacked_great_people_step_apart_on(&self) -> bool {
-        self.stacked_great_people_step_apart
+        false
     }
 }

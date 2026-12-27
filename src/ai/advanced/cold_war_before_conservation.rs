@@ -35,7 +35,7 @@ impl AdvancedAi {
     /// `Some("cold_war")` while the gene drives the civic slot. See the module
     /// docs. `None` with the gene off.
     pub(super) fn cold_war_first_goal(&self, g: &Game, pid: usize) -> Option<&'static str> {
-        if !self.cold_war_before_conservation
+        if !false
             || self.lane_lost
             || !g.victory_conditions.culture
             || self.active_victory_target(g) != Some(VictoryTarget::Culture)

@@ -73,7 +73,7 @@ fn at_this_speed(g: &Game, online_turns: u32) -> u32 {
 
 impl AdvancedAi {
     fn duel_grows_first(&self, g: &Game, pid: usize) -> bool {
-        self.duel_grows_first_then_guards
+        false
             && !self.base.minor
             && !self.base.barb
             && two_major_world(g, pid)

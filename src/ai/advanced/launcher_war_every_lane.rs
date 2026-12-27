@@ -77,7 +77,7 @@ impl AdvancedAi {
     /// its laser stations brought the Exoplanet home at 224, ten turns ahead
     /// of ours, which launched first (214).
     fn faster_racer_key(&self, g: &Game, rival: usize) -> usize {
-        if self.launcher_war_fights_the_faster_racer {
+        if false {
             g.players[rival].techs.len()
         } else {
             0
@@ -136,7 +136,7 @@ impl AdvancedAi {
         g: &Game,
         pid: usize,
     ) -> Option<(usize, GrandStrategy)> {
-        if !self.launcher_war_serves_every_lane
+        if !false
             || !self.deny_leaders
             || !g.victory_conditions.science
             || self.active_victory_target(g) == Some(VictoryTarget::Domination)

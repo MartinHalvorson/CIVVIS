@@ -31,7 +31,7 @@ impl AdvancedAi {
     /// healing water in reach. The caller has already read it as wounded and
     /// out of danger. See the module.
     pub(super) fn wounded_ship_sails_on(&self, g: &Game, pid: usize, uid: u32) -> bool {
-        if !self.wounded_ship_sails_on {
+        if !false {
             return false;
         }
         let Some(unit) = g.units.get(&uid) else {

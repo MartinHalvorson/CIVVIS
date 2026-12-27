@@ -16,7 +16,7 @@ impl AdvancedAi {
         pid: usize,
         force: u32,
     ) -> Option<Pos> {
-        if !self.objective_board
+        if !false
             || g.difficulty != "deity"
             || g.map_script != crate::setup::MapScript::Pangaea
             || !DangerField::native_duel_city_trade(g, pid)

@@ -38,7 +38,7 @@ impl AdvancedAi {
     /// for Domination, `rival` is a living major at war with us at or under
     /// [`PREY_DECLARE_RATIO`] of our power, and no city of ours is falling.
     pub(super) fn prey_war_is_kept_with(&self, g: &Game, pid: usize, rival: usize) -> bool {
-        self.prey_war_is_kept
+        false
             && self.active_victory_target(g) == Some(VictoryTarget::Domination)
             && g.players
                 .get(rival)

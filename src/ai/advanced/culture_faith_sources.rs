@@ -533,7 +533,7 @@ impl AdvancedAi {
     /// plan's threatened city and a major rival's soldier within six tiles
     /// still hold the claim.
     fn culture_faith_braves_the_barbarians_on(&self) -> bool {
-        self.culture_faith_braves_the_barbarians
+        false
     }
 
     fn culture_faith_city_safe(

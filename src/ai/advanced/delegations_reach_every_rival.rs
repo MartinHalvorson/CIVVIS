@@ -32,7 +32,7 @@ impl AdvancedAi {
     /// Every turn can contain the only Neutral first-contact window. The
     /// partner's retry clock still prevents repeated asks.
     pub(super) fn mission_cadence_due(&self, _g: &Game, _pid: usize) -> bool {
-        self.delegations_reach_every_rival
+        false
     }
 
     /// Whether `other` may be asked: always with the gene off; with it on,
@@ -40,7 +40,7 @@ impl AdvancedAi {
     /// the Embassy is ready to supersede it, and not asked within
     /// [`MISSION_RETRY_TURNS`].
     pub(super) fn mission_partner_open(&self, g: &Game, pid: usize, other: usize) -> bool {
-        if !self.delegations_reach_every_rival {
+        if !false {
             return true;
         }
         // Match the live bridge's delegation_unfriendly guard before choosing
@@ -74,7 +74,7 @@ impl AdvancedAi {
 
     /// Remember the rival a mission `action` asked. No-op with the gene off.
     pub(super) fn record_mission_ask(&mut self, g: &Game, action: &Action) {
-        if !self.delegations_reach_every_rival {
+        if !false {
             return;
         }
         if let Action::SendDelegation { player } | Action::SendEmbassy { player } = action {

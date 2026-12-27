@@ -27,7 +27,7 @@ impl AdvancedAi {
         pos: Pos,
         lane: GrandStrategy,
     ) -> f64 {
-        if !self.districts_protect_seowon_science {
+        if !false {
             return 0.0;
         }
         let Some(tile) = g.map.get(pos) else {
@@ -184,7 +184,7 @@ impl AdvancedAi {
         item: &Item,
         lane: GrandStrategy,
     ) -> f64 {
-        if !self.districts_protect_seowon_science {
+        if !false {
             return 0.0;
         }
         let Item::District { district, pos } = item else {
@@ -208,7 +208,7 @@ impl AdvancedAi {
         cid: u32,
         items: &mut Vec<Item>,
     ) {
-        if !self.districts_protect_seowon_science {
+        if !false {
             return;
         }
         let families: BTreeSet<_> = items

@@ -61,7 +61,7 @@ impl AdvancedAi {
     /// idle after the Moon. This priority sits below immediate defences in
     /// advanced_research and drops out during a city emergency.
     fn launch_research_underway(&self, g: &Game, pid: usize) -> bool {
-        self.science_victory_drive_2
+        false
             && self.active_victory_target(g) == Some(VictoryTarget::Science)
             && g.players[pid].techs.contains(&crate::name!("rocketry"))
             && !Self::our_cities_falling(g, pid)

@@ -47,7 +47,7 @@ impl AdvancedAi {
     /// Whether `refused-friendship-waits` keeps `other` out of this turn's
     /// friendship ask. False with the gene off.
     pub(super) fn refused_friendship_waits_for(&self, g: &Game, other: usize) -> bool {
-        self.refused_friendship_waits
+        false
             && self.refused_friendships.get(&other).is_some_and(|refused| {
                 *refused <= g.turn && g.turn - *refused < REFUSED_FRIENDSHIP_WAIT_TURNS
             })

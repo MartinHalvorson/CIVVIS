@@ -661,7 +661,7 @@ impl AdvancedAi {
     /// a wall-breaker on its way" from turn 81, took no city, and lost to
     /// culture at 174. Off: the hold bars nothing but the staged war.
     pub(super) fn hold_bars_the_unstaged_paths(&self, held: bool) -> bool {
-        self.declaration_waits_for_the_breach && held
+        false && held
     }
 
     /// `invest-keeps-its-cavalry`: whether `uid` stands within
@@ -690,7 +690,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) {
-        if !self.invest_keeps_its_cavalry || !self.siege_train_on() {
+        if !false || !self.siege_train_on() {
             return;
         }
         let groups: Vec<ForceGroup> = self
@@ -787,7 +787,7 @@ impl AdvancedAi {
         let Some(pos) = objective.filter(|_| breaker_missing) else {
             // `declaration-waits-for-the-breach`: an unheld turn or two keeps
             // the clock; DECLARATION_HOLD_RESET in a row restart it.
-            let keep = self.declaration_waits_for_the_breach
+            let keep = false
                 && g.turn.saturating_sub(self.declaration_hold_seen)
                     < g.standard_duration(DECLARATION_HOLD_RESET);
             if !keep {
@@ -2059,7 +2059,7 @@ impl AdvancedAi {
     /// Whether the siege train state machine is active (`siege-train` or
     /// `siege-positive-damage-budget`, both of which run `siege_train_step`).
     pub(super) fn siege_train_on(&self) -> bool {
-        self.siege_train || self.siege_positive_damage_budget
+        false || self.siege_positive_damage_budget
     }
 
     /// Release takers whose remembered siege is no longer an active at-war
@@ -2294,7 +2294,7 @@ impl AdvancedAi {
             return false;
         };
         // `score-seat-takes-what-pays`: or a Score seat's paying city.
-        self.siege_train
+        false
             && self.conquest_gates_open(g)
             && self.force_groups.iter().any(|group| {
                 group.domain == ForceDomain::Land
@@ -2336,7 +2336,7 @@ impl AdvancedAi {
         uid: u32,
         plan: &StrategicPlan,
     ) -> Option<bool> {
-        if !self.siege_train_on() && !self.anvil {
+        if !self.siege_train_on() && !false {
             return None;
         }
         if self.guard_is_reserved_for_civilian(uid) {
@@ -2361,7 +2361,7 @@ impl AdvancedAi {
                 }
             }
         }
-        if self.siege_needs_a_breaker && self.siege_train_on() {
+        if false && self.siege_train_on() {
             if let Some(acted) = self.breach_support_step(g, pid, uid, plan) {
                 return Some(acted);
             }
@@ -2384,7 +2384,7 @@ impl AdvancedAi {
         if group.domain != ForceDomain::Land {
             return None;
         }
-        if self.anvil {
+        if false {
             if let Some(acted) = self.anvil_step(g, pid, uid, plan, &group) {
                 return Some(acted);
             }
@@ -2469,7 +2469,7 @@ impl AdvancedAi {
         // `breach-counts-nearby-guns`: a fit gun at another walled city's
         // ring serves that city, and one at this city's ring serves this one,
         // whichever row the board gave it. See `nearby_gun_city`.
-        if self.breach_counts_nearby_guns {
+        if false {
             members.retain(|uid| {
                 self.nearby_gun_city(g, pid, plan, *uid)
                     .is_none_or(|cid| cid == city.id)
@@ -2503,7 +2503,7 @@ impl AdvancedAi {
     /// ... nothing to open the walls" at Sparta on 28 of 34 turns from 196 to
     /// 229 while our Bombers struck it, its walls 400 -> 153.
     pub(super) fn air_breach_walls(&self, g: &Game, pid: usize, cid: u32) -> f64 {
-        if !self.breach_reads_the_air {
+        if !false {
             return 0.0;
         }
         let walled = |id: u32| {
@@ -2580,7 +2580,7 @@ impl AdvancedAi {
     /// healthy Bombards of Uruk's force stood four and five tiles from
     /// Toronto, eight to ten from Uruk, with Toronto between them and it.
     fn nearby_gun_city(&self, g: &Game, pid: usize, plan: &StrategicPlan, uid: u32) -> Option<u32> {
-        if !self.breach_counts_nearby_guns {
+        if !false {
             return None;
         }
         let unit = g.units.get(&uid)?;
@@ -2635,7 +2635,7 @@ impl AdvancedAi {
     /// guns at 40-79 hp out of every breach reading (games 96 and 102).
     pub(super) fn breach_gun_fit(&self, g: &Game, uid: u32) -> bool {
         self.siege_member_fit(g, uid)
-            || (self.breach_counts_nearby_guns
+            || (false
                 && g.units
                     .get(&uid)
                     .is_some_and(|unit| unit.hp >= super::battle_planner::ROTATE_HP))
@@ -2652,7 +2652,7 @@ impl AdvancedAi {
     /// out, so it read as "nobody went" or "not winning" and the city was
     /// stood down while its guns were on the road.
     pub(super) fn waiting_for_a_breaker(&self, g: &Game, pid: usize, cid: u32) -> bool {
-        if !self.siege_needs_a_breaker {
+        if !false {
             return false;
         }
         let Some(city) = g.cities.get(&cid) else {
@@ -2701,7 +2701,7 @@ impl AdvancedAi {
     /// bill of 158 with a Bombard on the ring, was stood down at turn 114
     /// as "the objective nobody went to".
     pub(super) fn siege_mustering(&self, g: &Game, pid: usize, cid: u32) -> bool {
-        if !self.siege_needs_a_breaker {
+        if !false {
             return false;
         }
         let (Some(siege), Some(city)) = (self.sieges.get(&cid), g.cities.get(&cid)) else {
@@ -3004,7 +3004,7 @@ impl AdvancedAi {
         if self.board_only_capture(g, pid, cid) {
             return;
         }
-        if self.phantom_capture_keeps_the_siege
+        if false
             && g.cities.get(&cid).is_some_and(|city| city.owner == pid)
         {
             self.forget_hold_from(cid);
@@ -3074,7 +3074,7 @@ impl AdvancedAi {
         // `siege-needs-a-breaker`: walls nothing in the train can open are
         // not besieged — the melee would hold a ring under the city's fire
         // with nothing to show for it. See `BreachReading`.
-        let breach = self.siege_needs_a_breaker.then(|| {
+        let breach = false.then(|| {
             // `stage-reads-the-muster-breakers`: a closed muster's guns.
             let mut reading = self.breach_reading_within(g, pid, &city, &force, STAGING_FAR);
             reading.air_walls = self.air_breach_walls(g, pid, cid);
@@ -3116,12 +3116,12 @@ impl AdvancedAi {
         // The guns and shooters invest and grind; the melee keep the staging
         // ring (`grinding_sieges`) until the walls open to them or the budget
         // reads the assault ready, and the bill still gates the entry.
-        let grind = self.guns_grind_the_walls
+        let grind = false
             && !arena
             && !walls_open_to_melee(&city)
             && breach.is_some_and(|reading| reading.guns > 0)
             && !damage_entry_ready;
-        if self.siege_needs_a_breaker {
+        if false {
             if no_breaker {
                 let nearest = nearest_breaker(g, pid, &city);
                 let wait = self
@@ -3190,7 +3190,7 @@ impl AdvancedAi {
         // over a falling city (walls down, within its taker's blow) resumes
         // the siege it replaced: no regroup, no muster hold.
         let restored = held_enemy_city
-            && self.phantom_capture_keeps_the_siege
+            && false
             && city.wall_hp <= 0
             && (city.hp <= 0
                 || dying
@@ -3540,7 +3540,7 @@ impl AdvancedAi {
         // a unit already beside a breached city must not walk away from it.
         // `tower-assault`: and through a Siege Tower beside a walled one.
         let taker_storms = self.tower_bypasses(g, pid, uid, &city);
-        if self.breach_assault
+        if false
             && (siege.taker != Some(uid) || taker_storms)
             && arm_of(g, uid) == Arm::Melee
         {
@@ -3680,7 +3680,7 @@ impl AdvancedAi {
         // the Llanero walked three tiles out and fortified (diagnosed by -9c).
         // Under `breach-assault`, `siege_blow`'s own kill-or-paying-exchange
         // test may take a city whose walls no longer shield it.
-        let allow_city = self.breach_assault && melee_wall_attack_allowed(g, pid, uid, city.id);
+        let allow_city = false && melee_wall_attack_allowed(g, pid, uid, city.id);
         if let Some(acted) = self.siege_blow(g, pid, uid, city, plan, allow_city) {
             return acted;
         }
@@ -3695,14 +3695,14 @@ impl AdvancedAi {
         // civvis-20261004T040138Z (game 47) held Quebec City's at ten.
         let mut gun_danger = (arm_of(g, uid) == Arm::Siege).then(|| {
             let mut field = self.danger_field(g, pid, true);
-            if self.shared_danger {
+            if false {
                 field.share(g);
             }
             field
         });
         // `staging-gun-reads-the-shared-danger`: the field above is shared,
         // and the readings below take the share. See `stage_gun_danger`.
-        let shared_stage = self.staging_gun_reads_the_shared_danger && self.shared_danger;
+        let shared_stage = self.staging_gun_reads_the_shared_danger && false;
         let gun_risk_limit = (f64::from(g.units[&uid].hp) - STAGING_GUN_HP_RESERVE).max(0.0)
             / STAGING_GUN_REPLY_TURNS;
         // `staging-gun-trusts-its-escort`: see `STAGING_ESCORT_BODIES`. The
@@ -3710,8 +3710,8 @@ impl AdvancedAi {
         // unit while the limit is in scope.
         // `staging-gun-trusts-its-escort-2`: see `STAGING_COLUMN_BODIES`.
         // Version 2 keeps version 1's adjacent reading and adds the column.
-        let reads_the_column = self.staging_gun_trusts_its_escort_2;
-        let trusts_escort = self.staging_gun_trusts_its_escort || reads_the_column;
+        let reads_the_column = false;
+        let trusts_escort = false || reads_the_column;
         let escorted_limit = |g: &Game, pos: Pos| -> f64 {
             let soldier = |id: &u32| {
                 *id != uid
@@ -3749,7 +3749,7 @@ impl AdvancedAi {
         // units on the board, and a hostile that walked into the fog is not
         // on it. Price the ones the seat saw this turn or last. Off, the
         // list is empty and every reading below is the field's alone.
-        let remembering = self.staging_gun_remembers_hostiles && arm_of(g, uid) == Arm::Siege;
+        let remembering = false && arm_of(g, uid) == Arm::Siege;
         let remembered = if remembering {
             self.remembered_strikers(g, pid, uid)
         } else {
@@ -3981,7 +3981,7 @@ impl AdvancedAi {
         legal: &[Action],
         plan: &StrategicPlan,
     ) -> Option<Action> {
-        if !self.bombers_open_the_siege_walls {
+        if !false {
             return None;
         }
         let walled: Vec<(u32, Pos)> = self
@@ -4400,7 +4400,7 @@ impl AdvancedAi {
         if g.wdist(unit.pos, city.pos) > 1 {
             // `breach-assault-closes-in`: a unit off the ring steps in toward
             // a city the force's blows can take; it strikes from beside it.
-            if !self.breach_assault_closes_in
+            if !false
                 || unit.moves_left <= 0.0
                 || !self.closing_in(g, uid, city)
             {
@@ -4549,7 +4549,7 @@ impl AdvancedAi {
     /// assault priced 200 walls plus 200 health plus the heal; the city held
     /// at 197-200 from turn 128 to 141.
     fn tower_bypasses(&self, g: &Game, pid: usize, uid: u32, city: &CityView) -> bool {
-        self.tower_assault
+        false
             && city.wall_hp > 0
             && g.units.get(&uid).is_some_and(|unit| {
                 g.siege_support_effects(
@@ -4627,7 +4627,7 @@ impl AdvancedAi {
                 } else if spec.is_melee_capable()
                     && unit.hp >= ASSAULT_MIN_HP
                     && (distance <= 1
-                        || (self.breach_assault_closes_in && self.closing_in(g, unit.id, city)))
+                        || (false && self.closing_in(g, unit.id, city)))
                 {
                     crate::game::expected_damage(g.unit_strength(unit, false), defense)
                 } else {
@@ -4782,7 +4782,7 @@ impl AdvancedAi {
                 // gun has spent part of its moves and the next tile costs more
                 // than it holds (Civilization VI pays a step's cost up front);
                 // the census read this as a missing route.
-                let short_of_moves = self.gun_queue_follows_the_road
+                let short_of_moves = false
                     && raw_step.is_some_and(|next| !g.can_move(uid, next))
                     && g.units[&uid].moves_left < g.unit_max_moves(uid);
                 short = Some(match through {
@@ -4931,7 +4931,7 @@ impl AdvancedAi {
         }
         let here = g.units.get(&uid)?.pos;
         let ring: BTreeSet<Pos> = g.wdisk(city_pos, 1).into_iter().collect();
-        let road = follow_road && self.gun_queue_follows_the_road;
+        let road = follow_road && false;
         let hex = g.wdist(here, goal);
         let road_falls = road
             && g.route_distance(uid, goal, 0).is_some_and(|steps| {
@@ -4961,7 +4961,7 @@ impl AdvancedAi {
     /// walled Cairo, the guns of an 18-unit train stood three and four tiles
     /// out for the 22 turns of Invest, and the city was struck three times.
     fn approach_danger(&self, g: &Game, pid: usize, tile: Pos, uid: u32) -> f64 {
-        if !self.shared_danger {
+        if !false {
             return super::battle_planner::strike_danger(g, pid, tile, uid);
         }
         let mut field = super::battle_planner::DangerField::with_reach(g, pid, true);
@@ -4975,7 +4975,7 @@ impl AdvancedAi {
     /// check at all. Cheaply short-circuits when no visible hostile military
     /// unit or firing city/district lies within 6 hexes of `tile`.
     fn step_is_lethal(&self, g: &Game, pid: usize, uid: u32, tile: Pos) -> bool {
-        if !self.shared_danger {
+        if !false {
             return false;
         }
         let Some(unit) = g.units.get(&uid) else {

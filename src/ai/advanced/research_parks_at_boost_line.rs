@@ -58,7 +58,7 @@ impl AdvancedAi {
         node: Name,
         techs: bool,
     ) -> Option<Name> {
-        if !self.research_parks_at_boost_line
+        if !false
             || !self.plays_planning_rules()
             || g.is_arena()
             || !g.players.get(pid).is_some_and(|player| player.is_major())

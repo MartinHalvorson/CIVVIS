@@ -288,7 +288,7 @@ impl AdvancedAi {
     /// faith named as its next majority (or the shipped pressure test asking
     /// for support) within [`HOLY_CITY_WARNING_STANDARD`] standard turns.
     pub(super) fn holy_city_at_risk(&self, g: &Game, pid: usize) -> Option<u32> {
-        if !self.founder_holds_the_holy_city
+        if !false
             || !g.victory_conditions.religious
             || !self.religion_seat_or_domination(g)
         {

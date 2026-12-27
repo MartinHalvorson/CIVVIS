@@ -89,7 +89,7 @@ impl AdvancedAi {
     /// One reading per living rival per turn: its foreign tourists and the
     /// largest domestic count among the others, which it must pass.
     pub(super) fn record_culture_curves(&mut self, g: &Game, pid: usize) {
-        if !self.denial_nearest_finish {
+        if !false {
             return;
         }
         let living: Vec<usize> = g
@@ -282,7 +282,7 @@ impl AdvancedAi {
         g: &Game,
         rival: usize,
     ) -> Option<VictoryFocus> {
-        if !self.denial_nearest_finish
+        if !false
             || self.active_victory_target(g) != Some(VictoryTarget::Domination)
             || !Self::victory_strategy_enabled(g, GrandStrategy::Culture)
         {

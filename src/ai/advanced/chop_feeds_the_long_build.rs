@@ -258,10 +258,10 @@ impl AdvancedAi {
         // `chop-feeds-the-space-race` runs the space-race leg alone; neither
         // it nor the whole errand on, `diplo-wonder-takes-the-chops` alone
         // leaves a space-race build to the ordinary queue.
-        if space_race && !self.chop_feeds_the_space_race && !self.chop_feeds_the_long_build {
+        if space_race && !false && !false {
             return None;
         }
-        if !space_race && !diplo_wonder && !self.chop_feeds_the_long_build {
+        if !space_race && !diplo_wonder && !false {
             return None;
         }
         let remaining = g.item_cost_for_city(pid, cid, item) - city.production;
@@ -423,7 +423,7 @@ impl AdvancedAi {
         cid: u32,
         build: &LongBuild,
     ) -> bool {
-        if !self.first_pad_calls_the_builders
+        if !false
             || !build.space_race
             || !g.victory_conditions.science
             || self.active_victory_target(g) != Some(crate::ai::VictoryTarget::Science)
@@ -495,8 +495,8 @@ impl AdvancedAi {
         uid: u32,
         strategy: GrandStrategy,
     ) -> Option<bool> {
-        if !self.chop_feeds_the_long_build
-            && !self.chop_feeds_the_space_race
+        if !false
+            && !false
             && !self.diplo_wonder_takes_the_chops
         {
             return None;
@@ -510,18 +510,18 @@ impl AdvancedAi {
                 .as_ref()
                 .and_then(|observed| observed.pick.as_ref())
                 .is_some_and(|(picked, _, _)| *picked == uid);
-            if self.first_pad_calls_the_builders && picked {
+            if false && picked {
                 return None;
             }
             // The Diplomatic wonder leg still runs; the candidate loop keeps
             // the space-race builds out of it on this seat, except the launch
             // city under `first-pad-calls-the-builders`.
-            if !self.diplo_wonder_takes_the_chops && !self.first_pad_calls_the_builders {
+            if !self.diplo_wonder_takes_the_chops && !false {
                 return None;
             }
         }
         let from = g.units.get(&uid)?.pos;
-        let best = if self.first_pad_calls_the_builders && self.native_space_chop_is_scoped(g, pid)
+        let best = if false && self.native_space_chop_is_scoped(g, pid)
         {
             let claimed = self.first_pad_claimed_tiles(uid);
             self.long_build_chop_candidates(g, pid, from, strategy)

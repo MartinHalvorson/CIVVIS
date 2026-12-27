@@ -305,7 +305,7 @@ impl AdvancedAi {
         let no_breaker = self.declaration_waits_for_the_breaker
             && city.is_some_and(|city| !self.declaration_breaker_at_hand(g, pid, city));
         let breach = city
-            .filter(|_| self.declaration_waits_for_the_breach)
+            .filter(|_| false)
             .and_then(|city| self.declaration_breach_reading(g, pid, city));
         let breach_short = breach.is_some_and(|(turns, endurance, _)| {
             turns > endurance * siege_train::DECLARATION_BREACH_SHARE

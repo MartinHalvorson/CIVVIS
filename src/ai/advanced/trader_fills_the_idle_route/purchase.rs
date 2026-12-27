@@ -170,7 +170,7 @@ impl AdvancedAi {
         budget: f64,
     ) -> bool {
         let player = &g.players[pid];
-        if !self.gold_buys_the_opening_builder
+        if !false
             || g.victory_conditions.diplomatic
             || g.victory_conditions.religious
             || self.active_victory_target(g) != Some(VictoryTarget::Science)

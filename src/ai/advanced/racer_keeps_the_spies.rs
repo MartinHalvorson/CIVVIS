@@ -176,7 +176,7 @@ impl AdvancedAi {
             return BTreeSet::new();
         }
         let mut racers = self.denial_spy_racers(g, pid);
-        if self.denial_spies_cover_every_racer
+        if false
             && g.victory_conditions.science
             && !g.host_observed.is_empty()
             && racers

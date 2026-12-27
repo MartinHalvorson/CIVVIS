@@ -157,7 +157,7 @@ impl AdvancedAi {
         }
         // `statue-civic-skips-the-tier-two-wait` carries this branch with it.
         let diplomacy = (self.diplo_seat_statue_civic_first
-            || self.statue_civic_skips_the_tier_two_wait)
+            || false)
             && !self.lane_lost
             && self.active_victory_target(g) == Some(VictoryTarget::Diplomacy);
         // `diplo-seat-statue-harbor-2` carries this branch with it.

@@ -64,7 +64,7 @@ const HOST_DELEGATION_GOLD: f64 = 25.0;
 impl AdvancedAi {
     /// Whether the host reads `other` as Neutral toward us and the gene is on.
     pub(super) fn neutral_rival_may_be_asked(&self, g: &Game, pid: usize, other: usize) -> bool {
-        self.friendship_asks_the_neutral
+        false
             && g.players[other]
                 .observed_diplomatic_state
                 .get(&pid)
@@ -116,7 +116,7 @@ impl AdvancedAi {
     /// Whether that gift grants our Open Borders too
     /// (`friend-gift-grants-borders`).
     pub fn friend_gift_grants_borders_enabled(&self) -> bool {
-        self.friend_gift_grants_borders
+        false
     }
 
     /// Whether host player `player` was sent a gift inside the retry window.

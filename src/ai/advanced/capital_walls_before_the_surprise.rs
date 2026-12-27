@@ -133,8 +133,8 @@ impl AdvancedAi {
         // `near-rival-deterrence-opens-early`,
         // `watched-capital-keeps-its-defender-gold` and
         // `watched-capital-trains-its-defender` read the same watch.
-        if !self.capital_walls_before_the_surprise
-            && !self.watched_capital_keeps_its_defender_gold
+        if !false
+            && !false
             && !self.watched_capital_trains_its_defender
             && !self.capital_archers_on()
             && !self.near_rival_deterrence_opens_early
@@ -162,7 +162,7 @@ impl AdvancedAi {
     }
 
     fn capital_walls_warning(&self, g: &Game, pid: usize) -> Option<CapitalWallWarning> {
-        if !self.capital_walls_before_the_surprise {
+        if !false {
             return None;
         }
         if let Some((rival, ratio)) = self.capital_watched_major_power(g, pid) {
@@ -239,7 +239,7 @@ impl AdvancedAi {
     /// already started (a started wall is finished).
     fn capital_walls_armed(&self, g: &Game, pid: usize, capital: u32) -> bool {
         let walls = Self::capital_walls_item();
-        self.capital_walls_before_the_surprise
+        false
             && g.city_max_wall_hp(&g.cities[&capital]) <= 0
             && g.can_produce(pid, capital, &walls)
             && (self.capital_walls_threat(g, pid).is_some()
@@ -251,7 +251,7 @@ impl AdvancedAi {
     /// the capital, the native Castle fell out of the production menu.
     /// Use the existing home contact memory while the upgrade is still legal.
     fn native_capital_next_wall(&self, g: &Game, pid: usize, capital: u32) -> Option<Item> {
-        if !self.capital_walls_before_the_surprise || !self.native_t9_capital_profile(g, pid) {
+        if !false || !self.native_t9_capital_profile(g, pid) {
             return None;
         }
         let city = g.cities.get(&capital)?;
@@ -301,7 +301,7 @@ impl AdvancedAi {
         cid: u32,
         item: &Item,
     ) -> bool {
-        if !self.capital_walls_before_the_surprise || Self::capital_watch_city(g, pid) != Some(cid)
+        if !false || Self::capital_watch_city(g, pid) != Some(cid)
         {
             return false;
         }
@@ -337,7 +337,7 @@ impl AdvancedAi {
         capital: u32,
         candidate: impl Fn(usize) -> bool,
     ) -> Option<(usize, f64, usize)> {
-        if !self.capital_walls_before_the_surprise {
+        if !false {
             return None;
         }
         let at = g.cities[&capital].pos;
@@ -492,7 +492,7 @@ impl AdvancedAi {
     /// one ready guard before that column arrives. At war the ordinary
     /// defense plan owns their orders. The rest of the army can still stage.
     pub(super) fn capital_staging_garrison(&self, g: &Game, pid: usize, uid: u32) -> Option<u32> {
-        if !self.capital_walls_before_the_surprise {
+        if !false {
             return None;
         }
         let unit = g.units.get(&uid)?;
@@ -551,7 +551,7 @@ impl AdvancedAi {
     /// the upkeep reserve while the door signal reads and the garrison is
     /// short. True when one was bought. Exact no-op with the gene off.
     pub(super) fn capital_garrison_purchase(&self, g: &mut Game, pid: usize) -> bool {
-        if !self.capital_walls_before_the_surprise {
+        if !false {
             return false;
         }
         let Some(capital) = Self::capital_watch_city(g, pid) else {
@@ -724,7 +724,7 @@ impl AdvancedAi {
     /// [`CAPITAL_WALLS_SETTLER_TURNS`], finishes first. Exact no-op with the
     /// gene off.
     pub(super) fn claim_capital_walls_before_the_surprise(&self, g: &mut Game, pid: usize) {
-        if !self.capital_walls_before_the_surprise {
+        if !false {
             return;
         }
         let Some(capital) = Self::capital_watch_city(g, pid) else {

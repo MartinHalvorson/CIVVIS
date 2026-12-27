@@ -812,7 +812,7 @@ impl AdvancedAi {
     /// already. The builder side already prices a luxury connection; this is
     /// the research side it was waiting on.
     pub(super) fn unconnected_luxury_tech(&self, g: &Game, pid: usize) -> Option<&'static str> {
-        if self.connect_the_luxury_2 {
+        if false {
             return self.useful_luxury_tech(g, pid);
         }
         if !self.connect_the_luxury {
@@ -896,7 +896,7 @@ impl AdvancedAi {
     ) -> Option<Name> {
         // One memo for the whole sweep; see `Game::query_memo`.
         let _memo = g.query_memo();
-        if !self.boosted_bargain_first_2 {
+        if !false {
             return None;
         }
         let player = &g.players[pid];
@@ -991,7 +991,7 @@ impl AdvancedAi {
                 // `unique_unit` field names one for 14 of 105 civilizations
                 // (Gran Colombia's Llanero is not among them), so the credit
                 // never reached most of the roster.
-                let ours = if self.base.unique_unit_preference {
+                let ours = if false {
                     unit.unique_to.as_deref() == Some(g.players[pid].civ.as_str())
                 } else {
                     let civ = g.rules.civs.get(&g.players[pid].civ);

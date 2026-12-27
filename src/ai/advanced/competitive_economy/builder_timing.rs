@@ -9,7 +9,7 @@ impl AdvancedAi {
     /// Feudalism through turn 125 in stock Deity Culture games arrived
     /// with three charges. A later free change cannot recover those charges.
     pub(super) fn culture_times_serfdom(&self, g: &Game, pid: usize) -> bool {
-        self.colonization_earns_its_slot_2
+        false
             && !self.lane_lost
             && !g.victory_conditions.diplomatic
             && !g.victory_conditions.religious

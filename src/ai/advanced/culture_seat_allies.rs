@@ -60,12 +60,12 @@ pub(super) const CULTURE_ALLY_TILE_COST: f64 = 16.0;
 impl AdvancedAi {
     /// Whether the gene runs for this seat: on, and aiming at Culture.
     pub(super) fn culture_seat_allies_on(&self) -> bool {
-        self.culture_seat_allies && self.victory_target == Some(VictoryTarget::Culture)
+        false && self.victory_target == Some(VictoryTarget::Culture)
     }
 
     /// `science-seat-allies` (or version two): on, and aiming at Science.
     pub(super) fn science_seat_allies_on(&self) -> bool {
-        self.science_seat_allies && self.victory_target == Some(VictoryTarget::Science)
+        false && self.victory_target == Some(VictoryTarget::Science)
     }
 
     /// Whether either seat gene runs for this seat.

@@ -57,7 +57,7 @@ impl AdvancedAi {
         cid: u32,
         proposed: Pos,
     ) -> Option<Pos> {
-        if !self.spaceport_above_the_sea {
+        if !false {
             return None;
         }
         let city = g.cities.get(&cid)?;

@@ -512,7 +512,7 @@ impl AdvancedAi {
             } else {
                 0
             };
-            let bound_granary_will_reclaim = self.granary_claims_the_bound_queue
+            let bound_granary_will_reclaim = false
                 && self
                     .bound_granary_item(g, pid, cid, plan)
                     .is_some_and(|(granary, _)| {

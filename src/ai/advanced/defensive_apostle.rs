@@ -12,7 +12,7 @@ impl AdvancedAi {
     pub(super) fn religion_seat_or_domination(&self, g: &Game) -> bool {
         match self.active_victory_target(g) {
             Some(VictoryTarget::Domination) => true,
-            Some(VictoryTarget::Religion) => self.religion_seat_defends_its_faith,
+            Some(VictoryTarget::Religion) => false,
             _ => false,
         }
     }
@@ -34,7 +34,7 @@ impl AdvancedAi {
         let lane = match self.active_victory_target(g) {
             Some(VictoryTarget::Domination) => true,
             Some(VictoryTarget::Diplomacy) => self.inquisition_defends_the_diplomat,
-            Some(VictoryTarget::Religion) => self.religion_seat_defends_its_faith,
+            Some(VictoryTarget::Religion) => false,
             _ => false,
         };
         if !lane || !g.victory_conditions.religious {
@@ -76,7 +76,7 @@ impl AdvancedAi {
         // `inquisition-answers-a-rival-majority`: the wait is for an empire
         // our faith has not reached yet; a city of ours already held by a
         // rival faith is the conversion the Inquisition exists to answer.
-        let rival_held = self.inquisition_answers_a_rival_majority
+        let rival_held = false
             && cities.iter().any(|cid| {
                 g.city_religion(&g.cities[cid])
                     .is_some_and(|religion| religion != faith)
@@ -142,7 +142,7 @@ impl AdvancedAi {
             // `apostle-transit-keeps-the-cover`: a threatened source still
             // buys its cover Missionary while the Faith left covers the
             // Inquisitor. Exact no-op while the gene is off.
-            if !launched && self.apostle_transit_keeps_the_cover {
+            if !launched && false {
                 self.apostle_transit_cover(g, pid, &faith);
             }
             return !launched;

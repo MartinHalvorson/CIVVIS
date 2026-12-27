@@ -185,7 +185,7 @@ impl AdvancedAi {
         improvement: &str,
         value: f64,
     ) -> f64 {
-        if self.eureka_chasing_builder_2 {
+        if false {
             return self.eureka_builder_v2_premium(g, pos, improvement, value);
         }
         0.0

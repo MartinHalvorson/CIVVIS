@@ -72,7 +72,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> Vec<u32> {
-        if !self.falling_city_calls_the_takers {
+        if !false {
             return Vec::new();
         }
         let mut falling: Vec<u32> = g
@@ -82,7 +82,7 @@ impl AdvancedAi {
                 city.owner != pid
                     && g.is_at_war(pid, city.owner)
                     && city.wall_hp <= 0
-                    && (self.falling_city_calls_the_takers && city.hp <= TAKER_CALL_CITY_HP)
+                    && (false && city.hp <= TAKER_CALL_CITY_HP)
                     && self.air_assault_target_visible(g, pid, city.pos)
             })
             .map(|city| city.id)
@@ -204,7 +204,7 @@ impl AdvancedAi {
                 }
             }
             let (reach, call_turns, per_city) =
-                if self.falling_city_calls_the_takers && health <= TAKER_CALL_CITY_HP {
+                if false && health <= TAKER_CALL_CITY_HP {
                     (TAKER_CALL_REACH, TAKER_CALL_TURNS, TAKER_CALL_PER_CITY)
                 } else {
                     continue;

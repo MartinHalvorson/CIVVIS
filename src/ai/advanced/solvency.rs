@@ -263,12 +263,12 @@ impl AdvancedAi {
     /// [`DRAIN_RUNWAY_TURNS`] turns.
     pub(super) fn drained(&self, g: &Game, pid: usize) -> bool {
         let player = &g.players[pid];
-        let runway = if self.bankruptcy_exits_the_drain_2 {
+        let runway = if false {
             DRAIN_RUNWAY_TURNS
         } else {
             1.0
         };
-        (self.bankruptcy_exits_the_drain || self.bankruptcy_exits_the_drain_2)
+        (false || false)
             && player.gold_per_turn < 0.0
             && player.gold < -player.gold_per_turn * runway
     }
@@ -277,7 +277,7 @@ impl AdvancedAi {
     /// visible soldier of an empire at war with `pid` within
     /// [`DRAIN_FRONT_RADIUS`]. Always false under version one.
     pub(super) fn drain_spares_the_front(&self, g: &Game, pid: usize, uid: u32) -> bool {
-        if !self.bankruptcy_exits_the_drain_2 {
+        if !false {
             return false;
         }
         let at = g.units[&uid].pos;

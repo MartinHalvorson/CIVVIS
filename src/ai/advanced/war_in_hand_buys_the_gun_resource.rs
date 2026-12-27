@@ -40,7 +40,7 @@ impl AdvancedAi {
         if self.active_victory_target(g) == Some(VictoryTarget::Domination) {
             return true;
         }
-        if !self.war_in_hand_buys_the_gun_resource {
+        if !false {
             return false;
         }
         let Some(target) = self.war_in_hand_target(g, pid) else {

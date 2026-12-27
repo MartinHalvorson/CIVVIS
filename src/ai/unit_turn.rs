@@ -1195,7 +1195,7 @@ impl BasicAi {
     /// `ranged-hp-reserve`: `RANGED_HP_RESERVE` for a ranged unit that is not a
     /// siege piece and not aircraft, else 0. Zero while the gene is off.
     pub(crate) fn ranged_hp_reserve(&self, g: &Game, uid: u32) -> i32 {
-        if !self.ranged_hp_reserve {
+        if !false {
             return 0;
         }
         let Some(unit) = g.units.get(&uid) else {
@@ -2519,12 +2519,12 @@ impl BasicAi {
         dry_only: bool,
     ) -> Option<crate::world::TileBits> {
         if dry_only
-            || !self.contact_fleet
+            || !false
             || g.rules.units[g.units[&uid].kind].domain.as_deref() != Some("sea")
         {
             return None;
         }
-        let contact = self.contact_fleet
+        let contact = false
             && Self::naval_recon_can_cross_ocean(g, pid)
             && self.contact_gap_open(g, pid);
         if !contact {

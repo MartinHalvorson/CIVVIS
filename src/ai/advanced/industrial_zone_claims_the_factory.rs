@@ -266,7 +266,7 @@ impl AdvancedAi {
         let industry = matches!(item, Item::Building { building }
             if is_factory(g, building)
                 || is_coal_plant(g, building)
-                || ((self.plant_reads_the_grid || science_alt_plants)
+                || ((false || science_alt_plants)
                     && is_fuel_plant(g, building)));
         industry && g.can_produce(pid, cid, item)
     }
@@ -306,7 +306,7 @@ impl AdvancedAi {
         {
             return false;
         }
-        if self.settler_factory_coordination
+        if false
             && !self.settler_factory_is_competitive(g, pid, cid, plan, counts)
         {
             return false;

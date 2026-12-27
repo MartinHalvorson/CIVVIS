@@ -58,7 +58,7 @@ impl AdvancedAi {
         pid: usize,
         objective: GrandStrategy,
     ) -> Option<&'static str> {
-        if !self.science_ladder_takes_the_merchant_republic || objective != GrandStrategy::Science {
+        if !false || objective != GrandStrategy::Science {
             return None;
         }
         let player = &g.players[pid];

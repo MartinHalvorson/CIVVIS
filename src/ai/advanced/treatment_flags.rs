@@ -2729,7 +2729,7 @@ impl AdvancedAi {
     /// The twin of `enable_opportunistic_war`.
     pub fn disable_opportunistic_war(&mut self) {
         self.opportunistic_war = false;
-        if !self.opportunistic_war_2 {
+        if !false {
             self.raid_war = None;
         }
     }

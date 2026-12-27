@@ -11,7 +11,7 @@ use super::*;
 
 impl AdvancedAi {
     pub fn science_power_fuel_wants(&self, g: &Game, pid: usize) -> Vec<GunResourceWant> {
-        if !self.science_power_buys_fuel
+        if !false
             || !g.victory_conditions.science
             || self.raced_target() != Some(VictoryTarget::Science)
             || g.players[pid].gold < 100.0

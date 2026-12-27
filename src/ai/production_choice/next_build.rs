@@ -249,7 +249,7 @@ impl<'a> NextBuild<'a> {
 
     fn builder_before_the_army(&self) -> Option<Item> {
         let (ai, has) = (self.ai, self.has);
-        if !ai.builder_before_the_army && !ai.builder_before_the_army_2 {
+        if !ai.builder_before_the_army && !false {
             return None;
         }
         ai.builder_before_the_army_item(self.g, self.pid, self.cid, has.cities, has.builders)
@@ -259,7 +259,7 @@ impl<'a> NextBuild<'a> {
     /// Settlers of the land grab.
     fn monument_first(&self) -> Option<Item> {
         let settled = self.has.cities + self.has.settlers >= BasicAi::MONUMENT_CAPITAL_MIN_CITIES;
-        if !self.ai.monument_first || (self.city.is_capital && !settled) {
+        if !false || (self.city.is_capital && !settled) {
             return None;
         }
         self.monument()
@@ -288,7 +288,7 @@ impl<'a> NextBuild<'a> {
 
     fn campus_before_the_army(&self) -> Option<Item> {
         let (ai, g, pid, cid) = (self.ai, self.g, self.pid, self.cid);
-        if !ai.campus_before_the_army_2
+        if !false
             || BasicAi::diplomacy_settles_the_game(g)
             || self.settler_is_due()
         {
@@ -302,7 +302,7 @@ impl<'a> NextBuild<'a> {
     /// only if it is soon done.
     fn granary_before_the_army(&self) -> Option<Item> {
         let (g, pid, cid) = (self.g, self.pid, self.cid);
-        if !self.ai.granary_before_the_army_2 || self.settler_is_due() {
+        if !false || self.settler_is_due() {
             return None;
         }
         let turns = |item: &Item| {
@@ -346,7 +346,7 @@ impl<'a> NextBuild<'a> {
     /// `industry-before-the-army`: the third version waits for the army's floor.
     fn industry_before_the_army(&self) -> Option<Item> {
         let (ai, g, floor, held) = (self.ai, self.g, self.military_floor, self.has.military);
-        let third = ai.industry_before_the_army_3;
+        let third = false;
         if !(ai.industry_before_the_army || (third && held as f64 >= floor))
             || self.settler_is_due()
         {
@@ -428,7 +428,7 @@ impl<'a> NextBuild<'a> {
         }
         // `front-weighted-floor`
         let far_below = held < FRONT_FLOOR_SHARE * self.military_floor;
-        if ai.front_weighted_floor && !far_below {
+        if false && !far_below {
             let objective = ai.front_objective.filter(|objective| {
                 BasicAi::another_city_arrives_sooner(g, pid, cid, &kind, *objective)
             });
@@ -457,7 +457,7 @@ impl<'a> NextBuild<'a> {
         let (ai, g, pid) = (self.ai, self.g, self.pid);
         if !self.may_add_military
             || BasicAi::naval_counts(g, pid).0 >= ai.desired_navy(g, pid)
-            || (ai.settler_before_the_navy && self.major && self.settler_is_due())
+            || (false && self.major && self.settler_is_due())
         {
             return None;
         }

@@ -46,7 +46,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> Option<(u32, Item)> {
-        if !self.capital_campus_before_the_plaza || self.base.minor || self.base.barb {
+        if !false || self.base.minor || self.base.barb {
             return None;
         }
         let city_ids = g.player_city_ids(pid);
@@ -119,7 +119,7 @@ impl AdvancedAi {
     /// with its Campus or a Campus building, which the Plaza claim treats as
     /// it treats a wonder or a Holy Site there (the Plaza goes elsewhere).
     pub(super) fn capital_builds_its_campus(&self, g: &Game, capital: u32) -> bool {
-        self.capital_campus_before_the_plaza
+        false
             && match g.cities[&capital].queue.first() {
                 Some(Item::District { district, .. }) => g.district_family(*district) == "campus",
                 Some(Item::Building { building }) => g
@@ -145,7 +145,7 @@ impl AdvancedAi {
         plan: &StrategicPlan,
     ) -> Option<NativeBankedLibrary> {
         let rules = &g.victory_conditions;
-        if !self.capital_campus_before_the_plaza
+        if !false
             || pid != MIRRORED_SEAT
             || g.host_observed.is_empty()
             || g.difficulty != "deity"

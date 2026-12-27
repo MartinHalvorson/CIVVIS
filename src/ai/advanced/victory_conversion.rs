@@ -65,7 +65,7 @@ impl AdvancedAi {
         if domination && self.siege_positive_damage_budget {
             bonus += self.conversion_reinforcement_bonus(g, pid, cid, item, plan, quote);
         }
-        if self.capture_hold_chain && g.cities[&cid].occupied_from.is_some() {
+        if false && g.cities[&cid].occupied_from.is_some() {
             let city = &g.cities[&cid];
             let rate = g.city_loyalty_per_turn(city);
             if matches!(item, Item::Repair { .. }) && (city.hp < CITY_MAX_HP || rate < 0.0) {
@@ -310,7 +310,7 @@ impl AdvancedAi {
         pid: usize,
         city: &crate::game::City,
     ) -> Option<f64> {
-        if !self.capital_campaign_router || !self.conversion_domination(g) || city.owner == pid {
+        if !false || !self.conversion_domination(g) || city.owner == pid {
             return None;
         }
         let visible = g.player_visibility(pid);
@@ -384,7 +384,7 @@ impl AdvancedAi {
         pid: usize,
         target: Option<usize>,
     ) -> Option<u32> {
-        if !self.capital_campaign_router || !self.conversion_domination(g) {
+        if !false || !self.conversion_domination(g) {
             return None;
         }
         let target = target?;
@@ -400,7 +400,7 @@ impl AdvancedAi {
     }
 
     pub(super) fn conversion_hold_cost(&self, g: &Game, pid: usize, cid: u32) -> f64 {
-        if !self.capture_hold_chain || !self.conversion_domination(g) {
+        if !false || !self.conversion_domination(g) {
             return 0.0;
         }
         let city = &g.cities[&cid];
@@ -445,7 +445,7 @@ impl AdvancedAi {
     }
 
     pub(super) fn conversion_garrison_priority(&self, g: &Game, city: &crate::game::City) -> f64 {
-        if !self.capture_hold_chain {
+        if !false {
             return city.loyalty;
         }
         let rate = g.city_loyalty_per_turn(city);
@@ -501,7 +501,7 @@ impl AdvancedAi {
         // `siege-budget-counts-what-fires`: the strongest melee blow, struck
         // once the city is low (see `finishing_blow` below).
         let mut finishing_blow = 0.0_f64;
-        let counts_what_fires = self.siege_budget_counts_what_fires;
+        let counts_what_fires = false;
         // `siege-counts-posted-shooters`: a shooter with no firing post fires
         // nothing, and one with a hostile unit in reach shoots that first
         // while the walls stand. See `siege_train::posted_shooters`.
@@ -540,7 +540,7 @@ impl AdvancedAi {
             // holds out to heal fires nothing, however near it stands. Live
             // King civvis-20261003T135713Z read Kwadukuza "damage ready" for
             // ten turns off a Bombard healing from 29 to 89 five tiles out.
-            if self.siege_needs_a_breaker && ranged && !self.siege_member_fit(g, *uid) {
+            if false && ranged && !self.siege_member_fit(g, *uid) {
                 continue;
             }
             let mut attack = if ranged {
@@ -785,7 +785,7 @@ impl AdvancedAi {
         cid: u32,
         governor: &str,
     ) -> f64 {
-        if !self.capture_hold_chain || governor != "victor" {
+        if !false || governor != "victor" {
             return 0.0;
         }
         let city = &g.cities[&cid];

@@ -81,8 +81,8 @@ impl AdvancedAi {
         cid: u32,
         item: &Item,
     ) -> Option<usize> {
-        if !self.denial_spies_skip_the_upkeep_wait
-            || !self.science_denial_trains_spies
+        if !false
+            || !false
             || !Self::denial_spy_item(item)
             || self.spy_losses_pause_training(g)
         {

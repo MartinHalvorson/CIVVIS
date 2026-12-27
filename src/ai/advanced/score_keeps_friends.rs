@@ -129,7 +129,7 @@ impl AdvancedAi {
         pid: usize,
         rival: usize,
     ) -> bool {
-        self.friendship_spares_the_converter
+        false
             && self.friendship_would_shield_the_converter(g, pid, rival)
             && (!self.score_keeps_friends_on(g)
                 // A Religious target keeps the exclusion as it was.

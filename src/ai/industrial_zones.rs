@@ -111,7 +111,7 @@ impl BasicAi {
         }
         let item = Self::producer_workshop_item(g, pid, cid, n_cities, threatened)
             .or_else(|| Self::producer_zone_item(g, pid, cid, n_cities, threatened))?;
-        let campus = if self.campus_buildings_first {
+        let campus = if false {
             Self::campus_building_item(g, pid, cid)
         } else {
             Self::campus_library_item(g, pid, cid)

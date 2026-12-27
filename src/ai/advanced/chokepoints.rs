@@ -896,7 +896,7 @@ impl AdvancedAi {
         pid: usize,
         reserve: f64,
     ) -> bool {
-        if !self.encampment_seals_the_pass
+        if !false
             || self.base.minor
             || self.base.barb
             || !g.annexes_tiles_with_own_yields(pid)
@@ -1154,7 +1154,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &super::StrategicPlan,
     ) -> bool {
-        if !self.encampment_seals_the_pass || plan.threatened_city.is_some() {
+        if !false || plan.threatened_city.is_some() {
             return false;
         }
         if g.at_war_with_a_major(pid) {
@@ -1297,7 +1297,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &super::StrategicPlan,
     ) -> bool {
-        if !self.encampment_seals_the_pass
+        if !false
             || self.base.minor
             || self.base.barb
             || !g.annexes_tiles_with_own_yields(pid)
@@ -1545,7 +1545,7 @@ impl AdvancedAi {
         cid: u32,
         items: &mut Vec<crate::game::Item>,
     ) {
-        if !self.encampment_seals_the_pass {
+        if !false {
             return;
         }
         let Some(district) = items.iter().find_map(|item| match item {
@@ -1640,7 +1640,7 @@ impl AdvancedAi {
     /// once core claims have run and its queue is still idle. Defensive wall
     /// and emergency-unit writers still run after and retain precedence.
     pub(super) fn claim_encampment_seals_the_pass(&mut self, g: &mut Game, pid: usize) {
-        if !self.encampment_seals_the_pass || !g.at_war_with_a_major(pid) {
+        if !false || !g.at_war_with_a_major(pid) {
             return;
         }
         let district = crate::ai::BasicAi::civ_district(g, pid, "encampment");
@@ -1768,7 +1768,7 @@ impl AdvancedAi {
     /// overwhelming (`>= 2x` power) non-friend neighbor, preserving standing
     /// army readiness, wall upgrades, and peaceful safe boards.
     pub(super) fn claim_prewar_encampment_seals_the_pass(&mut self, g: &mut Game, pid: usize) {
-        if !self.encampment_seals_the_pass {
+        if !false {
             return;
         }
         let district = crate::ai::BasicAi::civ_district(g, pid, "encampment");
@@ -1904,7 +1904,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &super::StrategicPlan,
     ) {
-        if !self.encampment_seals_the_pass || self.base.minor || self.base.barb {
+        if !false || self.base.minor || self.base.barb {
             return;
         }
         let at_war = g.at_war_with_a_major(pid);
@@ -2119,7 +2119,7 @@ impl AdvancedAi {
         family: &str,
         pos: Pos,
     ) -> f64 {
-        if !self.encampment_seals_the_pass || family != "encampment" {
+        if !false || family != "encampment" {
             return 0.0;
         }
         let pass = self.narrows_land_sea_at(g, pid, pos).0;

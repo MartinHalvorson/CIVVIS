@@ -63,7 +63,7 @@ impl AdvancedAi {
     /// victory on, past [`CHARTING_FROM_STANDARD`], and a living major unmet.
     /// See the module.
     pub(super) fn congress_seat_charts_the_rivals_active(&self, g: &Game, pid: usize) -> bool {
-        self.congress_seat_charts_the_rivals
+        false
             && g.victory_conditions.diplomatic
             && g.turn >= g.standard_duration(CHARTING_FROM_STANDARD)
             && BasicAi::contact_fleet_missing_majors(g, pid).0 > 0
