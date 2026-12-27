@@ -180,6 +180,31 @@ impl AdvancedAi {
         if let Some((votes, true)) = bid {
             return Some((own_a, votes));
         }
+        // `congress-closes-when-favor-carries-it`: a seat tied for the DVP
+        // lead (e.g. higher seat id losing the leader tie-break) still closes
+        // `A:{pid}` before vetoing its rival whenever Favor can carry it to 20.
+        if self.congress_closes_when_favor_carries_it
+            && has_choice(&own_a)
+            && ours + WORLD_LEADER_WORTH >= DIPLOMATIC_VICTORY_POINTS
+        {
+            let max_dvp = g
+                .players
+                .iter()
+                .filter(|p| p.alive && p.is_major())
+                .map(|p| p.dvp)
+                .max()
+                .unwrap_or(0);
+            if ours >= max_dvp {
+                let needed_close = observed_outcome_votes(world, "B")
+                    .saturating_add(unvoted_rivals)
+                    .saturating_add(1)
+                    .saturating_sub(observed_outcome_votes(world, "A"))
+                    .max(1);
+                if affordable >= needed_close {
+                    return Some((own_a, affordable));
+                }
+            }
+        }
 
         // 1. Stop a rival Diplomatic match point first so a rival never closes
         //    at 20 DVP ahead of us.
@@ -385,10 +410,41 @@ impl AdvancedAi {
             .iter()
             .filter(|r| r.id != "world_leader" && !r.ballots.contains_key(&pid))
             .collect();
+        let is_free_non_prediction = |r: &CongressResolution| {
+            Game::competition_voted_on(&r.id).is_some()
+                || g.emergency_proposal_for_resolution(&r.id).is_some()
+        };
+        let predictable_total = remaining
+            .iter()
+            .filter(|r| !is_free_non_prediction(r))
+            .count();
+        let world_leader_max_delta: i64 = session
+            .resolutions
+            .iter()
+            .find(|r| r.id == "world_leader")
+            .and_then(|world| world.ballots.get(&pid))
+            .map_or(0, |(choice, _)| {
+                let (outcome, target) = Game::congress_choice_parts(choice);
+                let own_id = pid.to_string();
+                match (outcome, target == own_id) {
+                    ("A", true) => WORLD_LEADER_WORTH,
+                    ("B", true) => -1,
+                    _ => 1,
+                }
+            });
+        let closing_session = self.congress_closes_when_favor_carries_it
+            && predictable_total > 0
+            && g.players[pid].dvp + world_leader_max_delta + predictable_total as i64
+                >= DIPLOMATIC_VICTORY_POINTS;
         let mut left = remaining.len();
+        let mut predictable_left = predictable_total;
         for resolution in remaining {
+            let non_prediction = is_free_non_prediction(resolution);
             let Some(choice) = self.congress_choice(g, pid, resolution, strategy) else {
                 left = left.saturating_sub(1);
+                if !non_prediction {
+                    predictable_left = predictable_left.saturating_sub(1);
+                }
                 continue;
             };
             let choice = self
@@ -397,28 +453,38 @@ impl AdvancedAi {
             let wr_v2_native = resolution.id == "world_religion"
                 && self.world_religion_v2_native_override(g, pid, strategy);
             let affordable = g.congress_affordable_votes(pid);
+            let divisor = if self.congress_closes_when_favor_carries_it {
+                predictable_left.max(1) as f64
+            } else {
+                left.max(1) as f64
+            };
             let votes = if wr_v2_native {
                 self.world_religion_v2_vote_count(g, pid, strategy, &choice)
                     .unwrap_or_else(|| {
-                        let budget = g.players[pid].diplomatic_favor / left.max(1) as f64;
+                        let budget = g.players[pid].diplomatic_favor / divisor;
+                        let cap = if closing_session { affordable } else { win_cap };
                         votes_for_favor_budget(g, budget)
-                            .min(win_cap)
+                            .min(cap)
                             .min(affordable)
                             .max(1)
                     })
-            } else if Game::competition_voted_on(&resolution.id).is_some()
-                || g.emergency_proposal_for_resolution(&resolution.id)
-                    .is_some()
-            {
+            } else if non_prediction {
                 // Competitions and emergency proposals award no DVP prediction; cast 1 free vote.
                 1
             } else {
-                let budget = g.players[pid].diplomatic_favor / left.max(1) as f64;
+                let budget = g.players[pid].diplomatic_favor / divisor;
                 // If already-observed votes strongly favor our choice, save
                 // Favor by casting only the votes needed to stay comfortably
-                // ahead.
+                // ahead — except on a closing session, where every spare Favor
+                // secures the 20-DVP finish immediately.
                 let already = observed_votes_for(resolution, &choice);
-                let cap = if already >= win_cap { 1 } else { win_cap };
+                let cap = if closing_session {
+                    affordable
+                } else if already >= win_cap {
+                    1
+                } else {
+                    win_cap
+                };
                 votes_for_favor_budget(g, budget)
                     .min(cap)
                     .min(affordable)
@@ -428,7 +494,8 @@ impl AdvancedAi {
                    "Voting {} on {} ({} vote{})", plain(&choice), plain(&resolution.id),
                    votes, if votes == 1 { "" } else { "s" };
                    "diplomat-budgets-the-congress: split {:.0} Favor across {} remaining resolution(s)",
-                   g.players[pid].diplomatic_favor, left);
+                   g.players[pid].diplomatic_favor,
+                   if self.congress_closes_when_favor_carries_it { predictable_left } else { left });
             let _ = g.apply(
                 pid,
                 &Action::CongressVote {
@@ -438,6 +505,9 @@ impl AdvancedAi {
                 },
             );
             left = left.saturating_sub(1);
+            if !non_prediction {
+                predictable_left = predictable_left.saturating_sub(1);
+            }
         }
     }
 }

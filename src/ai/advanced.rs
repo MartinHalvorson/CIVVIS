@@ -4826,6 +4826,11 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// `congress-closes-when-favor-carries-it`: uncapped Favor closing on
+    /// match-point World Congress sessions, accurate non-competition Favor
+    /// splitting, and tied-for-lead closing bids. See
+    /// `advanced/diplomat_budgets_the_congress.rs`. Opt-in.
+    congress_closes_when_favor_carries_it: bool,
     /// The option and target that won each kind of World Congress resolution
     /// last (`racer-spends-its-idle-favor`).
     congress_results: BTreeMap<String, String>,
@@ -11845,6 +11850,7 @@ impl AdvancedAi {
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
             // ---- append: c-d ----------------------------------------
+            congress_closes_when_favor_carries_it: false,
             congress_results: BTreeMap::new(),
             culture_leader_war: None,
             diplomat_founds_for_the_mahabodhi: false,
