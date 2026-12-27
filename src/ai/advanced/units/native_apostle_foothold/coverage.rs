@@ -150,6 +150,6 @@ pub(super) fn reinforce(
             return None;
         }
         let step = g.route_step(uid, pos, 1)?;
-        (g.can_move(uid, step) && g.wdist(step, pos) < distance).then_some((index, pos))
+        g.can_move(uid, step).then_some((index, pos))
     })
 }

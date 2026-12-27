@@ -1404,7 +1404,16 @@ fn passage_sale_floor(
         open_borders: true,
         ..Default::default()
     };
-    if *offer != passage || !worth.is_finite() || worth < 0.0 {
+    if *offer != passage {
+        return None;
+    }
+    quoted_sale_floor(request, worth)
+}
+
+/// Never round a planner quote down when the host asks for a single
+/// integer price. A turn of Gold is worth 25 here, as in `sale_floor`.
+fn quoted_sale_floor(request: &civvis::game::DealItems, worth: f64) -> Option<i32> {
+    if !worth.is_finite() || worth < 0.0 {
         return None;
     }
     let floor = sale_floor(request, worth)?;
@@ -3903,6 +3912,9 @@ fn append_work_sale_order(
     };
     if state.turn % WORK_SALE_CADENCE != WORK_SALE_PHASE {
         return Some("work_sale_hold:cadence");
+    }
+    if work_sale::queued(orders) {
+        return Some("work_sale_hold:already_planned");
     }
     // One placed work the starved person could replace. Any placed work of
     // the class's own object kind frees a slot that accepted it; base works
