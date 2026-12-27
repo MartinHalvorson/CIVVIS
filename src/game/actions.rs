@@ -5489,7 +5489,9 @@ impl Game {
             .owner_city
             .and_then(|cid| self.cities.get(&cid))
             .map(|city| city.owner);
-        if let Some(landlord) = landlord.filter(|landlord| *landlord != digger) {
+        let landlord =
+            landlord.filter(|landlord| *landlord != digger && !self.is_at_war(digger, *landlord));
+        if let Some(landlord) = landlord {
             self.record_diplomatic_incident(landlord, digger, "no_excavating");
             self.break_promise(digger, landlord, "no_excavating");
         }
