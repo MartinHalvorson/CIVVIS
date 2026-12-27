@@ -504,8 +504,15 @@ impl Game {
         }
     }
 
-    /// Ask every player of a new game for the opening era's score.
+    /// Ask every player of a new game for the opening era's score. Where no era
+    /// ends in an age nothing is asked for.
     pub(super) fn open_age_thresholds(&mut self) {
+        if !self.rules.has_ages() {
+            for player in &mut self.players {
+                (player.normal_age_threshold, player.golden_age_threshold) = (0, 0);
+            }
+            return;
+        }
         let (normal, golden) = Self::age_thresholds(
             self.rules.parameters.dark_age_score_base_threshold,
             self.game_speed,

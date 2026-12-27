@@ -4433,7 +4433,7 @@ macro_rules! overlay_files {
 /// What Rise and Fall does otherwise than Gathering Storm, and the base game
 /// otherwise than both. `tools/civ6_older_rules_overlay.py` writes the folders
 /// from the installed game's own files.
-pub const RISE_AND_FALL_FILES: [(&str, &str); 23] = overlay_files!(
+pub const RISE_AND_FALL_FILES: [(&str, &str); 24] = overlay_files!(
     "rise-and-fall",
     "abilities",
     "beliefs",
@@ -4441,6 +4441,7 @@ pub const RISE_AND_FALL_FILES: [(&str, &str); 23] = overlay_files!(
     "civics",
     "civs",
     "difficulties",
+    "disasters",
     "districts",
     "features",
     "goody_huts",
@@ -4459,7 +4460,7 @@ pub const RISE_AND_FALL_FILES: [(&str, &str); 23] = overlay_files!(
     "units",
     "wonders",
 );
-pub const STANDARD_RULES_FILES: [(&str, &str); 24] = overlay_files!(
+pub const STANDARD_RULES_FILES: [(&str, &str); 26] = overlay_files!(
     "standard-rules",
     "abilities",
     "beliefs",
@@ -4468,12 +4469,14 @@ pub const STANDARD_RULES_FILES: [(&str, &str); 24] = overlay_files!(
     "civs",
     "dedications",
     "difficulties",
+    "disasters",
     "districts",
     "features",
     "goody_huts",
     "governments",
     "governors",
     "great_people",
+    "historic_moments",
     "improvements",
     "modifiers",
     "parameters",
@@ -4981,7 +4984,7 @@ impl Rules {
                 .ok_or_else(|| format!("tree_effects.json references missing civic {node}"))?;
             add_effects(&mut spec.effects, &values);
         }
-        if rules.historic_moments.is_empty() {
+        if rules.has_ages() && rules.historic_moments.is_empty() {
             return Err("historic_moments.json contains no positive Moments".to_string());
         }
         for (moment, spec) in &rules.historic_moments {

@@ -34,6 +34,18 @@ fn board() -> (Game, u32, u32) {
     (g, home, target)
 }
 
+/// The base game has no Loyalty, so no conquest is lost again to a neighbour.
+#[test]
+fn without_loyalty_no_captured_city_is_doomed() {
+    let (mut g, _, target) = board();
+    g.edit_rules().parameters.loyalty = false;
+    for captured in [false, true] {
+        let delta = AdvancedAi::population_loyalty_delta_with_capture(&g, 0, target, captured);
+        assert_eq!(delta, 0.0);
+    }
+    assert_eq!(g.city_loyalty_per_turn(&g.cities[&target]), 0.0);
+}
+
 /// Exercise the actual capture/keep path, so a mirrored AI predicate cannot
 /// claim a win merely because its own assertions agree with one another.
 fn take(mut g: Game, target: u32) -> Game {

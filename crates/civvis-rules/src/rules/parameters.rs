@@ -23,6 +23,9 @@ pub struct Parameters {
     pub dark_age_score_base_threshold: u32,
     /// Turns a peace treaty holds, at Standard speed.
     pub diplomacy_peace_min_turns: u32,
+    /// Whether the world answers an attack with an Emergency: since Rise and Fall.
+    #[serde(default = "yes")]
+    pub emergencies: bool,
     pub experience_maximum_one_combat: i64,
     /// The most Diplomatic Favor a turn that Grievances cost, below zero.
     pub favor_grievances_minimum: f64,
@@ -33,6 +36,9 @@ pub struct Parameters {
     /// Best first. In the file, by name.
     #[serde(deserialize_with = "bands")]
     pub happiness: Vec<HappinessBand>,
+    /// Whether a city can turn away from its owner: since Rise and Fall.
+    #[serde(default = "yes")]
+    pub loyalty: bool,
     /// Loyalty of a city taken back by the player it was last taken from.
     pub loyalty_after_transferred_by_combat_owner_before_occupation: f64,
     /// `RandomEvent_Frequencies` of the meteor shower, by disaster setting.
@@ -61,6 +67,23 @@ pub struct Parameters {
 
 fn population_science() -> f64 {
     50.0
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl RuleSheet {
+    /// Whether the World Congress meets. A rule set where nothing is put to
+    /// the vote has no Diplomatic Favor and no Diplomatic victory either.
+    pub fn congress_meets(&self) -> bool {
+        !self.parameters.world_congress.is_empty()
+    }
+
+    /// Whether an era ends in an age: there is something to dedicate one to.
+    pub fn has_ages(&self) -> bool {
+        !self.dedications.is_empty()
+    }
 }
 
 /// One row of `Happinesses` and `Happinesses_XP1`.

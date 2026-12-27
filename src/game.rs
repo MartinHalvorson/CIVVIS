@@ -10732,7 +10732,7 @@ pub fn seat_civs(
     }
     let stock: Vec<&str> = roster
         .into_iter()
-        .filter(|civ| !taken.contains(*civ))
+        .filter(|civ| known.contains(&Name::new(civ)) && !taken.contains(*civ))
         .collect();
     assert!(
         !stock.is_empty(),
@@ -15595,6 +15595,9 @@ impl Game {
     }
 
     pub fn governor_titles_available(&self, pid: usize) -> usize {
+        if self.rules.governors.is_empty() {
+            return 0;
+        }
         self.governor_titles(pid)
             .saturating_sub(self.players[pid].governor_titles_spent)
     }
@@ -16435,6 +16438,9 @@ impl Game {
                 self.grant_random_boosts(pid, era_boosts, true);
                 self.grant_random_boosts(pid, era_boosts, false);
             }
+        }
+        if !self.rules.has_ages() {
+            return;
         }
         let speed = self.game_speed;
         let dark_base = self.rules.parameters.dark_age_score_base_threshold;

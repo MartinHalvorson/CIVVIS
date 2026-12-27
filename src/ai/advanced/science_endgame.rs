@@ -6,6 +6,7 @@ use super::{AdvancedAi, GrandStrategy, StrategicPlan, VictoryTarget};
 use crate::game::{Action, Game, Item};
 use crate::name::Name;
 use crate::rules::space_race::{LAUNCHES, MARS_PARTS};
+use crate::shared_sort::SharedSort;
 
 const LASERS: [&str; 2] = ["lagrange_laser_station", "terrestrial_laser_station"];
 const LOGISTICS: &str = "industrial_zone_logistics";
@@ -325,7 +326,7 @@ impl AdvancedAi {
                     .fold(f64::INFINITY, f64::min)
             };
             let mut timed: Vec<_> = open.into_iter().map(|item| (left(&item), item)).collect();
-            timed.sort_by(|a, b| b.0.total_cmp(&a.0));
+            timed.sort_by_shared(|a, b| b.0.total_cmp(&a.0));
             open = timed.into_iter().map(|(_, item)| item).collect();
         }
         for item in &open {

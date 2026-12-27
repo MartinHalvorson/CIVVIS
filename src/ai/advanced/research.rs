@@ -994,7 +994,8 @@ impl AdvancedAi {
                 let ours = if self.base.unique_unit_preference {
                     unit.unique_to.as_deref() == Some(g.players[pid].civ.as_str())
                 } else {
-                    g.rules.civs[&g.players[pid].civ].unique_unit.as_deref() == Some(name)
+                    let civ = g.rules.civs.get(&g.players[pid].civ);
+                    civ.and_then(|civ| civ.unique_unit.as_deref()) == Some(name)
                 };
                 if ours {
                     value += 55.0;

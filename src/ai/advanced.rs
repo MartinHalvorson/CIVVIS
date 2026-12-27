@@ -23596,6 +23596,9 @@ impl AdvancedAi {
         city_id: u32,
         project_capture: bool,
     ) -> f64 {
+        if !g.rules.parameters.loyalty {
+            return 0.0;
+        }
         let city = &g.cities[&city_id];
         let age_factor = |owner: usize| match g.players[owner].age.as_str() {
             "golden" | "heroic" => 1.5,

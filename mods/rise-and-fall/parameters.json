@@ -21,5 +21,40 @@
       "yields": -10
     }
   },
-  "strategic_resources_are_sources": true
+  "meteor_showers_per_game": [
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "reactor_accidents_per_game": [
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "strategic_resources_are_sources": true,
+  "world_congress": {
+    "arms_control": null,
+    "border_control_treaty": null,
+    "deforestation_treaty": null,
+    "espionage_pact": null,
+    "global_energy_treaty": null,
+    "heritage_organization": null,
+    "luxury_policy": null,
+    "mercenary_companies": null,
+    "migration_treaty": null,
+    "military_advisory": null,
+    "patronage": null,
+    "public_relations": null,
+    "public_works_program": null,
+    "sovereignty": null,
+    "trade_policy": null,
+    "urban_development_treaty": null,
+    "world_ideology": null,
+    "world_leader": null,
+    "world_religion": null
+  }
 }

@@ -61,6 +61,9 @@ fn a_unit_asks_for_sources_and_uses_none_up() {
     };
     for base in OLDER {
         let (mut g, city) = board(base);
+        // The technology that retires the unit is not known yet.
+        let later = crate::name!("replaceable_parts");
+        g.players[0].techs.remove(&later);
         let held = |g: &Game| g.strategic_stockpile(0, crate::name!("iron"));
         assert_eq!(held(&g), 0.0);
         assert!(!g.can_produce(0, city, &knight), "{base:?}: no iron");
@@ -103,6 +106,71 @@ fn a_unit_asks_for_sources_and_uses_none_up() {
     iron(&mut g, city, 1);
     g.process_strategic_resources(0);
     assert_eq!(g.strategic_stockpile(0, crate::name!("iron")), 4.0);
+}
+
+/// Rise and Fall brought Loyalty, the ages, Governors and Emergencies; Gathering
+/// Storm the World Congress with its Favor and its victory, and the disasters.
+#[test]
+fn what_an_expansion_brought_is_not_there_before_it() {
+    for base in [OLDER[0], OLDER[1], BaseRuleset::Civ6] {
+        let (mut g, city) = board(base);
+        let (first, second) = (base != BaseRuleset::Standard, base == BaseRuleset::Civ6);
+
+        assert_eq!(g.victory_conditions.diplomatic, second, "{base:?}");
+        let disasters = ["drought", "tornado", "meteor_shower"];
+        let struck = disasters.map(|class| g.disaster_rate(class) > 0.0);
+        assert_eq!(struck, [second; 3], "{base:?}");
+        assert_eq!(g.volcanoes_erupt(), second, "{base:?}");
+
+        // A city with a much larger foreign one beside it.
+        let rival = g.found_city_for(1, (10, 8), None);
+        g.cities.get_mut(&rival).unwrap().pop = 30;
+        g.board_written();
+        let pressed = g.city_loyalty_per_turn(&g.cities[&city]) < 0.0;
+        assert_eq!(pressed, first, "{base:?}");
+
+        assert_eq!(g.players[0].normal_age_threshold > 0, first, "{base:?}");
+        let title = "district_governor_titles".to_string();
+        g.players[0].counters.insert(title, 1);
+        assert_eq!(g.governor_titles_available(0) > 0, first, "{base:?}");
+        let plaza = g.district_sites(city, crate::name!("government_plaza"));
+        assert_eq!(!plaza.is_empty(), first, "{base:?}");
+
+        g.world_era = 3;
+        assert_eq!(g.emergencies_are_heard_against(1), first, "{base:?}");
+        g.players[0].diplomatic_favor = 40.0;
+        for turn in 0..70 {
+            g.turn = 100 + turn;
+            g.process_congress();
+            assert!(second || g.congress.is_none(), "{base:?}");
+        }
+        assert_eq!(g.next_regular_congress.is_some(), second, "{base:?}");
+        g.begin_turn(0);
+        assert_eq!(g.players[0].diplomatic_favor > 0.0, second, "{base:?}");
+    }
+}
+
+/// A seat is never dealt a civilization the rule set does not have, asked for or
+/// not.
+#[test]
+fn a_civilization_that_came_later_is_not_dealt() {
+    for base in OLDER {
+        for randomize_civs in [false, true] {
+            for seed in 0..3 {
+                let g = Game::new_with(GameOptions {
+                    base_ruleset: base,
+                    randomize_civs,
+                    civs: vec!["Maori".to_string()],
+                    ..GameOptions::new(16, 60, 38, seed, 100, 0)
+                });
+                let dealt = g.players.iter().filter(|player| player.is_major());
+                for player in dealt {
+                    let civ = &player.civ;
+                    assert!(g.rules.civs.contains_key(civ), "{base:?} {seed}: {civ}");
+                }
+            }
+        }
+    }
 }
 
 /// Three parts of a colony in any order, and the third wins on the spot.
@@ -233,6 +301,11 @@ fn soak(base: BaseRuleset, seed: u64, turns: u32) {
         }
     }
     panic!("SOAK done");
+}
+
+#[test]
+fn soak_gathering_storm_one() {
+    soak(BaseRuleset::Civ6, 774_801, 250);
 }
 
 #[test]

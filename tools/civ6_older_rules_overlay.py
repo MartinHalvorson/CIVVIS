@@ -711,6 +711,17 @@ def rows_of(path: Path, query: str, *values) -> list[tuple]:
         connection.close()
 
 
+# The files that hold one of the game's tables whole: without the table, nothing.
+SYSTEM_TABLES = {
+    "CommemorationTypes": "dedications",
+    "Governors": "governors",
+    "Moments": "historic_moments",
+    "RandomEvents": "disasters",
+}
+# What the engine does without a table of its own.
+SWITCHES = {"EmergencyAlliances": "emergencies", "LoyaltyLevels": "loyalty"}
+
+
 def drop_systems(older_path: Path, ours: bbg.Ours) -> int:
     """Take out what only means something beside a system the rule set lacks."""
     tables = {name for (name,) in rows_of(older_path, "select name from sqlite_master")}
@@ -730,12 +741,25 @@ def drop_systems(older_path: Path, ours: bbg.Ours) -> int:
         for entry in ours.file(file).values():
             if isinstance(entry, dict):
                 visit(entry)
-    if "Governors" not in tables:
-        for file in ("governors", "dedications"):
+    for table, file in SYSTEM_TABLES.items():
+        if table not in tables:
             count += len(ours.file(file))
             ours.file(file).clear()
+    if "Governors" not in tables:
         for civic in ours.file("civics").values():
             count += civic.pop("governor_title", None) is not None
+    parameters = ours.file("parameters")
+    if "Resolutions" not in tables:
+        count += len(parameters["world_congress"])
+        parameters["world_congress"] = {}
+    if "RandomEvents" not in tables:
+        for row in ("meteor_showers_per_game", "reactor_accidents_per_game"):
+            count += 1
+            parameters[row] = [0] * len(parameters[row])
+    for table, switch in SWITCHES.items():
+        if table not in tables:
+            count += 1
+            parameters[switch] = False
     return count
 
 

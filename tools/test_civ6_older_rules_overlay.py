@@ -17,7 +17,9 @@ from test_civ6_bbg_overlay import merged  # noqa: E402
 DATA = bbg.fidelity.REPO / "data"
 FOLDERS = [older.MODS / name for name, _, _ in older.RULE_SETS.values()]
 # Parameters the newest rules have without a row in ``data/``.
-WITH_A_DEFAULT = {"strategic_resources_are_sources", "science_percentage_yield_per_pop"}
+WITH_A_DEFAULT = {
+    "emergencies", "loyalty", "science_percentage_yield_per_pop", "strategic_resources_are_sources",
+}
 
 
 class SmallDatabases(unittest.TestCase):
@@ -205,10 +207,29 @@ class SmallDatabases(unittest.TestCase):
         self.assertEqual(effects["one_strategic_source_is_enough"], 1)
 
     def test_a_system_takes_its_effects_along(self):
-        both = [f"create table {table} (x int)" for table in older.SYSTEMS]
+        first = {*older.SYSTEM_TABLES, *older.SWITCHES} - {"RandomEvents"}
+        tables = {
+            "stock": {*first, *older.SYSTEMS, "RandomEvents", "Resolutions"},
+            "older": first,
+            "oldest": set(),
+        }
+        tables = {
+            name: self.database(name, *(f"create table {table} (x int)" for table in sorted(those)))
+            for name, those in tables.items()
+        }
         ours = bbg.Ours()
-        self.assertEqual(older.drop_systems(self.database("stock", *both), ours), 0)
-        self.assertGreater(older.drop_systems(self.database("older"), ours), 100)
+        self.assertEqual(older.drop_systems(tables["stock"], ours), 0)
+        self.assertGreater(older.drop_systems(tables["older"], ours), 40)
+        parameters = ours.file("parameters")
+        self.assertEqual((ours.file("disasters"), parameters["world_congress"]), ({}, {}))
+        self.assertEqual(parameters["meteor_showers_per_game"], [0] * 5)
+        self.assertEqual(parameters["reactor_accidents_per_game"], [0] * 5)
+        self.assertGreater(len(ours.file("governors")), 5)
+        self.assertGreater(len(ours.file("historic_moments")), 100)
+        self.assertFalse({"loyalty", "emergencies"} & parameters.keys())
+        self.assertGreater(older.drop_systems(tables["oldest"], ours), 100)
+        self.assertEqual((parameters["loyalty"], parameters["emergencies"]), (False, False))
+        self.assertEqual(ours.file("historic_moments"), {})
         keys = {
             key for file in older.SYSTEM_FILES for entry in ours.file(file).values()
             if isinstance(entry, dict) for key in entry.get("effects", {})

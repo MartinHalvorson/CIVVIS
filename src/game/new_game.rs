@@ -149,6 +149,7 @@ impl GameOptions {
             "team assignments must be empty or contain one entry per major player"
         );
         self.leader_pool = self.leader_pool.available_or_default();
+        self.victory_conditions.diplomatic &= rules.congress_meets();
         assert!(
             rules.difficulties.contains_key(&self.difficulty),
             "unknown difficulty {}",
@@ -182,6 +183,9 @@ impl GameOptions {
             leader_roster::all()
                 .iter()
                 .filter(|record| record.available)
+                // One of Civilization VI's own is known by its rules alone: the
+                // older rule sets do not have them all.
+                .filter(|record| !leader_roster::uses_civ6_mechanics(&record.civ))
                 .map(|record| Name::new(&record.civ)),
         );
         // A scenario names both sides. Its seats are the two fleets rather

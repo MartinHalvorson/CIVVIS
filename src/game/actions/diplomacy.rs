@@ -1453,6 +1453,11 @@ impl Game {
         if !self.players[pid].is_major() {
             return;
         }
+        if !self.rules.congress_meets() {
+            // Nothing spends Favor there, so what a deed brought is no Favor.
+            self.players[pid].diplomatic_favor = 0.0;
+            return;
+        }
         let government_favor = self.players[pid]
             .government
             .as_deref()

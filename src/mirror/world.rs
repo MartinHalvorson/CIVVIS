@@ -110,6 +110,10 @@ pub(super) fn apply_seat_rules(game: &mut crate::game::Game, seat: &Seat) {
     } else {
         game.game_modes.remove("monopolies");
     }
+    // The older rule sets have no Diplomatic victory. What the host answers for
+    // a victory it does not know is not to be relied on.
+    let congress = game.rules.congress_meets();
+    game.victory_conditions.diplomatic &= congress;
     let Some(v) = seat.victories.as_ref() else {
         return;
     };
@@ -124,7 +128,7 @@ pub(super) fn apply_seat_rules(game: &mut crate::game::Game, seat: &Seat) {
         conditions.religious = on;
     }
     if let Some(on) = v.diplomatic {
-        conditions.diplomatic = on;
+        conditions.diplomatic = on && congress;
     }
     if let Some(on) = v.conquest {
         conditions.domination = on;

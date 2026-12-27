@@ -4413,6 +4413,21 @@ fn the_seat_victory_checkboxes_reach_the_mirrored_game() {
     let mut untouched = crate::game::Game::new(2, 8, 8, 42, 250, 0);
     apply_seat_rules(&mut untouched, &Seat::default());
     assert!(untouched.victory_conditions.domination);
+
+    // Without a World Congress there is no Diplomatic victory, whatever a host
+    // answers for a victory it does not know.
+    for base in ["rise_and_fall", "standard"] {
+        let mut older = crate::game::Game::new_with(crate::game::GameOptions {
+            base_ruleset: crate::setup::BaseRuleset::from_id(base).unwrap(),
+            ..crate::game::GameOptions::new(2, 8, 8, 42, 250, 0)
+        });
+        for answered in [&seat, &Seat::default()] {
+            older.victory_conditions = crate::game::VictoryConditions::default();
+            apply_seat_rules(&mut older, answered);
+            assert!(!older.victory_conditions.diplomatic, "{base}");
+            assert!(older.victory_conditions.science, "{base}");
+        }
+    }
 }
 
 #[test]

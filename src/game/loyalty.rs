@@ -999,9 +999,11 @@ impl Game {
     }
 
     /// Whether a city of `pid`'s at `at`, founded by `founder`, is loyal
-    /// whatever presses on it.
+    /// whatever presses on it. The standard rules know no other city.
     pub(super) fn never_revolts(&self, pid: usize, founder: usize, at: Pos) -> bool {
-        self.is_loyal_colony(pid, founder, at) || self.bakuhan_holds(pid, at)
+        !self.rules.parameters.loyalty
+            || self.is_loyal_colony(pid, founder, at)
+            || self.bakuhan_holds(pid, at)
     }
 
     /// What `diplomat`'s Amani puts on a foreign city at `cpos`.

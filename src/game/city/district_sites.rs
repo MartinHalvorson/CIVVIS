@@ -557,7 +557,9 @@ impl Game {
     /// these refuse, no plot purchase can help
     /// (`ai/advanced/district_planning.rs`).
     pub(crate) fn city_accepts_new_district_site(&self, city: &City, dname: Name) -> bool {
-        let spec = &self.rules.districts[dname];
+        let Some(spec) = self.rules.districts.get(dname) else {
+            return false;
+        };
         if !spec.buildable || self.leader_never_builds(city.owner, dname) {
             return false;
         }
@@ -1605,7 +1607,10 @@ impl Game {
             return vec![];
         }
         let city = &self.cities[&cid];
-        let spec = &self.rules.districts[dname];
+        // A district this rule set does not have stands nowhere.
+        let Some(spec) = self.rules.districts.get(dname) else {
+            return vec![];
+        };
         let tiles_slice = self.map.tiles.values().as_slice();
         if !self.city_accepts_new_district_site(city, dname) {
             let mut out: Vec<Pos> = city

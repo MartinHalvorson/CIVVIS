@@ -119,7 +119,10 @@ back into those of Civilization VI's two older rule sets.
 `tools/civ6_older_rules_overlay.py` writes them from an installed game, and
 `--check` compares them with it. The Steam mod's opponents need them in a game
 started under either set. A rule the older game did not have is `null`, so
-nothing plans with it.
+nothing plans with it: without a resolution to vote on the World Congress never
+meets, and nobody wins by its votes. What the engine does without a table of its
+own is a switch in `parameters.json`: `loyalty`, `emergencies` and
+`strategic_resources_are_sources`.
 
 `mods/modified-future-era/` is another mod the engine also ships as a lobby
 setting. Its two overlay files put ore on the Moon and add the
