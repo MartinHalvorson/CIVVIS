@@ -10,11 +10,12 @@ use super::*;
 /// No route ends here.
 const UNREACHED: u16 = u16::MAX;
 
-/// The steps from where one unit stands to every tile it can walk to.
+/// The steps from where one unit stands to every tile it can walk to. A trip
+/// through the mountains is one step, as it is for the search.
 pub(crate) struct RouteLengths {
     uid: u32,
-    /// `None` where only the search itself knows: a map with ways through its
-    /// mountains, or with too many tiles for the numbers kept here.
+    /// `None` where only the search itself knows: a map with too many tiles
+    /// for the numbers kept here.
     walked: Option<Walked>,
 }
 
@@ -42,13 +43,13 @@ impl RouteLengths {
             return None;
         }
         // The search turns these down before it sets out, unless the tile is
-        // the unit's very next step.
+        // beside the unit and its very next step.
         let tile = &g.map.tiles.values().as_slice()[index];
         let tables = movement::movement_tables(&g.rules);
         if !tables_let_in(g, tables, walked.class, index, tile) {
             return None;
         }
-        if steps > 1 {
+        if steps > 1 || g.wdist_capped(walked.start, to, 1) > 1 {
             let start_zone = g
                 .map
                 .tiles
@@ -92,7 +93,7 @@ impl Game {
     fn walk_for_lengths(&self, uid: u32) -> Option<Walked> {
         let unit = self.units.get(&uid)?;
         let map_tiles = self.map.tiles.values().as_slice();
-        if map_tiles.len() >= usize::from(UNREACHED) || self.tunnels().is_some() {
+        if map_tiles.len() >= usize::from(UNREACHED) {
             return None;
         }
         let start = unit.pos;
@@ -108,6 +109,12 @@ impl Game {
             .paths
             .retain(|route| route.unit != uid);
         if !self.formation_movement_locked_by_zoc_for(unit) {
+            let tunnels = self.tunnels();
+            let through = |from: usize| {
+                tunnels
+                    .as_deref()
+                    .map_or_else(Vec::new, |tunnels| self.ways_through(tunnels, unit, from))
+            };
             let any_denied = territory_access.iter().any(|&open| !open);
             let (fit, denied, foreign, blocked) =
                 self.build_route_city_masks(unit.owner, &territory_access, any_denied);
@@ -132,10 +139,12 @@ impl Game {
             };
             // The first step is a real one, past whoever stands there now.
             let mut reached: Vec<u32> = Vec::with_capacity(map_tiles.len());
-            for &next in self.map.neighbor_indices(start_index).as_slice() {
-                if self.can_enter_neighbor(uid, start, map_tiles[next as usize].pos) {
-                    steps[next as usize] = 1;
-                    reached.push(next);
+            let beside = self.map.neighbor_indices(start_index);
+            let beside = beside.as_slice().iter().map(|&next| next as usize);
+            for next in beside.chain(through(start_index)) {
+                if self.can_enter_neighbor(uid, start, map_tiles[next].pos) {
+                    steps[next] = 1;
+                    reached.push(next as u32);
                 }
             }
             let table = self.map.cached_neighbor_indices();
@@ -148,14 +157,14 @@ impl Game {
                     Some(table) => table[from as usize],
                     None => self.map.neighbor_indices(from as usize),
                 };
-                for &next in beside.as_slice() {
-                    let index = next as usize;
+                let beside = beside.as_slice().iter().map(|&next| next as usize);
+                for index in beside.chain(through(from as usize)) {
                     if steps[index] == UNREACHED
                         && passes(index)
                         && !self.cliff_ends_road(uid, from_tile, &map_tiles[index])
                     {
                         steps[index] = further;
-                        reached.push(next);
+                        reached.push(index as u32);
                     }
                 }
             }

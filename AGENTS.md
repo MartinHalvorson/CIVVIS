@@ -123,7 +123,8 @@ order, and read the same report on the next games to confirm it.
 - Sharing a file with another PR is normal and is not a violation. You must
   coordinate only when you rewrite the same *lines* as another open PR: agree in
   the older PR, then add its number to `Coordinated with:`. Collisions are
-  reported as notices on drafts and only block once a PR is marked ready. See
+  reported as notices on drafts and only block once a PR is marked ready. A
+  draft titled `Experiment` is never merged and collides with nobody. See
   [docs/collaboration-policy.md](docs/collaboration-policy.md).
 - If work moves to another computer or agent, record an explicit handoff in the
   draft PR, push the current commit, and stop the old writer before the new one
