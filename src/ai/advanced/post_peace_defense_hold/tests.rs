@@ -465,3 +465,65 @@ fn post_peace_hold_escalates_to_medieval_walls_when_castles_known_army_ready_and
         "once Rifling is known, Steel Urban Defenses supersedes Medieval Walls"
     );
 }
+
+#[test]
+fn post_peace_defender_holds_against_granary_shrine_and_backlog_builder_with_frozen_parity() {
+    let mut g = post_peace_fixture(3, 6, 1);
+    g.peace_treaties.insert((0, 1), 60);
+    g.players[0].techs.insert(crate::name!("pottery"));
+    g.players[0].techs.insert(crate::name!("astrology"));
+    let cids = g.player_city_ids(0);
+    let cap = cids[0];
+    let cap_housing = g.city_housing(&g.cities[&cap]).ceil() as i32;
+    g.cities.get_mut(&cap).unwrap().pop = cap_housing.max(4);
+    crate::game::install_test_district(&mut g, cap, "holy_site");
+    let archer = Item::Unit {
+        unit: crate::name!("archer"),
+    };
+    let granary = Item::Building {
+        building: crate::name!("granary"),
+    };
+    assert!(g.can_produce(0, cap, &archer));
+    assert!(g.can_produce(0, cap, &granary));
+    g.cities.get_mut(&cap).unwrap().queue = vec![archer.clone()];
+    g.board_written();
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Religion);
+    ai.enable_granary_claims_the_bound_queue();
+    ai.enable_prophet_race_earns_its_points();
+    ai.enable_builders_cover_the_worked_backlog();
+    ai.enable_backlog_builder_takes_the_queue();
+    ai.enable_the_worked_backlog_gets_its_builder_first();
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Religion,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: g.turn,
+    };
+    assert!(
+        ai.post_peace_defender_holds(&g, 0, &archer),
+        "fixture: active post-peace hold protects garrison Archer"
+    );
+
+    let mut live = g.clone();
+    ai.claim_worked_backlog_builder_first(&mut live, 0, &plan);
+    ai.claim_bound_granaries(&mut live, 0, &plan);
+    ai.reserve_race_shrine(&mut live, 0, &plan);
+    assert_eq!(
+        live.cities[&cap].queue.first(),
+        Some(&archer),
+        "peacetime Builder, Granary, and Shrine claims must not evict a post-peace garrison defender"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    let mut frozen_g = g;
+    frozen.claim_bound_granaries(&mut frozen_g, 0, &plan);
+    assert_eq!(
+        frozen_g.cities[&cap].queue.first(),
+        Some(&granary),
+        "frozen rival chair preserves pre-fix Granary displacement"
+    );
+}
