@@ -5089,6 +5089,11 @@ pub const GENES: &[Gene] = &[
     // `advanced/research_parks_at_boost_line.rs`.
     Gene { tag: "research-parks-at-boost-line", field: "research_parks_at_boost_line", kind: Kind::OptIn, enable: AdvancedAi::enable_research_parks_at_boost_line, disable: AdvancedAi::disable_research_parks_at_boost_line },
     // ---- append: s-s ------------------------------------------------
+    // `settler-refuses-marathon-detours`: ranks stranded-Settler legal sites
+    // by actual walking route steps rather than straight-line distance and
+    // refuses marathon detours around bays or continents. See
+    // `advanced/settler_never_idles.rs`.
+    Gene { tag: "settler-refuses-marathon-detours", field: "settler_refuses_marathon_detours", kind: Kind::OptIn, enable: AdvancedAi::enable_settler_refuses_marathon_detours, disable: AdvancedAi::disable_settler_refuses_marathon_detours },
     // Live six-player games of 2026-12-12..24: Science seats gave their first
     // three titles to Magnus in 20 of 22 games. Opt-in; see
     // `advanced/culture_pingala_first.rs`.
