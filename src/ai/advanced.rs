@@ -4830,6 +4830,11 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// Opt-in gene `coastal-garrison-holds-against-fleet`: hold a city's melee
+    /// land garrison inside the city center against visible enemy warships or
+    /// heavy sieges across all maps, speeds, and cities. See
+    /// `advanced/coastal_garrison_holds_against_fleet.rs`.
+    coastal_garrison_holds_against_fleet: bool,
     /// The option and target that won each kind of World Congress resolution
     /// last (`racer-spends-its-idle-favor`).
     congress_results: BTreeMap<String, String>,
@@ -9968,6 +9973,7 @@ mod culture_work_purchase;
 /// middle game, then an army close to the rival's. One opt-in gene; see
 /// `advanced/duel_grows_first_then_guards.rs`.
 mod all_lanes_power_the_grid;
+mod coastal_garrison_holds_against_fleet;
 /// A stronger rival that leads the Culture race is fought before it wins.
 mod culture_leader_war;
 /// A Culture seat behind in a duel leaves it for the World Congress: see
