@@ -142,14 +142,15 @@ fn host_successor_and_resource_bill_survive_return_without_bypassing_refusal() {
 #[test]
 fn return_preserves_roles_cash_permissions_and_nearby_combat() {
     for case in [
-        "science",
-        "no_target",
-        "peaceful",
+        "legacy_science",
+        "legacy_no_target",
+        "legacy_peaceful",
+        "legacy_sea",
         "no_tech",
         "cash",
         "deficit",
         "recon",
-        "sea",
+        "sea_on_land",
         "spent",
         "linked",
         "reserved",
@@ -164,9 +165,23 @@ fn return_preserves_roles_cash_permissions_and_nearby_combat() {
     ] {
         let (mut g, mut ai, mut plan, uid) = fixture();
         match case {
-            "science" => ai.victory_target = Some(VictoryTarget::Science),
-            "no_target" => plan.target_player = None,
-            "peaceful" => plan.strategy = GrandStrategy::Expansion,
+            "legacy_science" => {
+                ai.rival_rules_frozen = true;
+                ai.victory_target = Some(VictoryTarget::Science);
+            }
+            "legacy_no_target" => {
+                ai.rival_rules_frozen = true;
+                plan.target_player = None;
+            }
+            "legacy_peaceful" => {
+                ai.rival_rules_frozen = true;
+                plan.strategy = GrandStrategy::Expansion;
+            }
+            "legacy_sea" => {
+                ai.rival_rules_frozen = true;
+                g.units.get_mut(&uid).unwrap().kind = crate::name!("galley");
+                g.players[0].techs.insert(crate::name!("cartography"));
+            }
             "no_tech" => {
                 g.players[0].techs.clear();
             }
@@ -176,7 +191,7 @@ fn return_preserves_roles_cash_permissions_and_nearby_combat() {
                 g.units.get_mut(&uid).unwrap().kind = crate::name!("scout");
                 g.players[0].techs.insert(crate::name!("military_tactics"));
             }
-            "sea" => {
+            "sea_on_land" => {
                 g.units.get_mut(&uid).unwrap().kind = crate::name!("galley");
                 g.players[0].techs.insert(crate::name!("cartography"));
             }
@@ -386,6 +401,9 @@ fn major_war_prepares_upgrades_even_when_the_current_objective_is_a_minor() {
     plan.target_player = Some(minor.id);
     plan.target_city = None;
     g.players.push(minor);
+    // Position beyond the 6-tile peacetime radius (within 12-tile wartime
+    // radius) so only an active major war expands the return reach.
+    g.relocate(uid, (13, 4));
     assert_eq!(
         ai.domination_upgrade_return_step(&mut g, 0, uid, &plan),
         None
@@ -428,5 +446,115 @@ fn fogged_enemy_unit_or_unexplored_city_does_not_block_upgrade_return() {
         ai.domination_upgrade_return_step(&mut g, 0, uid, &plan),
         Some(true),
         "an unexplored enemy city must not block upgrade return"
+    );
+}
+
+#[test]
+fn non_domination_peacetime_land_unit_returns_within_bounded_radius_and_floor() {
+    let (mut g, mut ai, mut plan, uid) = fixture();
+    ai.victory_target = Some(VictoryTarget::Culture);
+    plan.strategy = GrandStrategy::Culture;
+    plan.target_player = None;
+    plan.target_city = None;
+    // Swordsman -> Man-at-Arms is a +10 CS upgrade (previously missed by >=15).
+    g.units.get_mut(&uid).unwrap().kind = crate::name!("swordsman");
+    g.players[0].techs.insert(crate::name!("apprenticeship"));
+    g.players[0]
+        .strategic_resources
+        .insert(crate::name!("iron"), 20.0);
+    // Owned ring is at (5, 4); (9, 4) is 4 tiles away (<= 6 peacetime cap).
+    g.relocate(uid, (9, 4));
+    let before = g.units[&uid].pos;
+    assert_eq!(
+        ai.domination_upgrade_return_step(&mut g, 0, uid, &plan),
+        Some(true)
+    );
+    assert!(g.wdist(g.units[&uid].pos, (5, 4)) < g.wdist(before, (5, 4)));
+
+    // Peacetime units keep the 120-Gold treasury floor unless lifting cities.
+    let (mut g2, mut ai2, mut plan2, uid2) = fixture();
+    ai2.victory_target = Some(VictoryTarget::Science);
+    plan2.strategy = GrandStrategy::Science;
+    plan2.target_player = None;
+    plan2.target_city = None;
+    g2.relocate(uid2, (9, 4));
+    let cost = g2
+        .unit_upgrade_price_in_formation(0, crate::name!("archer"), crate::name!("crossbowman"), 0)
+        .unwrap()
+        .0;
+    g2.players[0].gold = cost + 50.0; // above wartime 30, below peacetime 120
+    assert_eq!(
+        ai2.domination_upgrade_return_step(&mut g2, 0, uid2, &plan2),
+        None
+    );
+
+    // Enabling one-upgrade-lifts-every-city lets a city-lifting Archer return
+    // even below the 120-Gold peacetime floor when income is non-negative.
+    ai2.enable_one_upgrade_lifts_every_city();
+    assert_eq!(
+        ai2.domination_upgrade_return_step(&mut g2, 0, uid2, &plan2),
+        Some(true)
+    );
+}
+
+#[test]
+fn naval_combat_ship_returns_to_owned_coastal_water_across_lanes() {
+    let (mut g, mut ai, mut plan, uid) = fixture();
+    ai.victory_target = Some(VictoryTarget::Science);
+    plan.strategy = GrandStrategy::Science;
+    plan.target_player = None;
+    plan.target_city = None;
+    // Carve an east-west coastal channel from our city ring (5, 4) out to (11, 4).
+    for x in 5..=12 {
+        let tile = g.map.tiles.get_mut(&(x, 4)).unwrap();
+        tile.terrain = crate::name!("coast");
+        tile.feature = None;
+    }
+    let cid = g.player_city_ids(0)[0];
+    g.map.tiles.get_mut(&(5, 4)).unwrap().owner_city = Some(cid);
+    g.players[0].techs.insert(crate::name!("cartography"));
+    g.units.get_mut(&uid).unwrap().kind = crate::name!("galley");
+    g.relocate(uid, (10, 4));
+    let before = g.units[&uid].pos;
+    assert_eq!(
+        ai.domination_upgrade_return_step(&mut g, 0, uid, &plan),
+        Some(true),
+        "Galley should sail back into friendly coastal water to upgrade to Caravel"
+    );
+    assert!(g.units[&uid].pos.0 < before.0);
+    // Once inside owned water, the ordinary upgrade pass upgrades it cleanly.
+    fresh_turn(&mut g, uid);
+    while g.units[&uid].pos != (5, 4) {
+        let _ = ai.domination_upgrade_return_step(&mut g, 0, uid, &plan);
+        fresh_turn(&mut g, uid);
+    }
+    ai.upgrade_units_preserving_air_wing(&mut g, 0);
+    assert_eq!(g.units[&uid].kind, "caravel");
+}
+
+#[test]
+fn forward_unit_can_return_to_suzerained_city_state_territory() {
+    let (mut g, mut ai, mut plan, uid) = fixture();
+    ai.victory_target = Some(VictoryTarget::Culture);
+    plan.strategy = GrandStrategy::Culture;
+    plan.target_player = None;
+    plan.target_city = None;
+    let mut minor = g.players[1].clone();
+    minor.id = g.players.len();
+    minor.is_minor = true;
+    let minor_pid = minor.id;
+    g.players.push(minor);
+    g.players[0].envoys.push((minor_pid, 5));
+    g.found_city_for(minor_pid, (18, 4), None);
+    // Unit is far from own city (4, 4), but 3 tiles from our Suzerain's ring.
+    g.relocate(uid, (14, 4));
+    let before = g.units[&uid].pos;
+    assert_eq!(
+        ai.domination_upgrade_return_step(&mut g, 0, uid, &plan),
+        Some(true)
+    );
+    assert!(
+        g.units[&uid].pos.0 > before.0,
+        "should step east into the nearer Suzerain territory rather than west home"
     );
 }

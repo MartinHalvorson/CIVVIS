@@ -4,6 +4,8 @@
 use super::*;
 use crate::shared_sort::SharedSort;
 
+mod all_lane_return;
+
 /// The cards that cheapen an upgrade, the latest first. The middle one is the league's.
 const UPGRADE_CARDS: [&str; 3] = [
     "force_modernization",
@@ -16,10 +18,10 @@ const DUEL_CAPITAL_COLUMN_UPGRADE_RADIUS: i32 = 3;
 const DUEL_EMERGENCY_UPGRADE_MIN_RANGED_GAIN: f64 = 10.0;
 
 impl AdvancedAi {
-    /// Bring an obsolete, otherwise available land combat unit back to upgrade
-    /// ground before its ordinary campaign march takes it farther away. This
-    /// prepares a future offer; it never overrides a host refusal or upgrades
-    /// after moving. Escorts, ready assaults and nearby combat keep priority.
+    /// Bring an obsolete, otherwise available combat unit back to upgrade
+    /// ground before its ordinary march takes it farther away. This prepares
+    /// a future offer; it never overrides a host refusal or upgrades after
+    /// moving. Escorts, ready assaults and nearby combat keep priority.
     pub(super) fn domination_upgrade_return_step(
         &mut self,
         g: &mut Game,
@@ -27,6 +29,9 @@ impl AdvancedAi {
         uid: u32,
         plan: &StrategicPlan,
     ) -> Option<bool> {
+        if self.plays_planning_rules() {
+            return self.all_lane_upgrade_return_step(g, pid, uid, plan);
+        }
         if self.active_victory_target(g) != Some(VictoryTarget::Domination)
             || plan.threatened_city.is_some()
             || self.guard_is_bound_to_any_settler(uid)
