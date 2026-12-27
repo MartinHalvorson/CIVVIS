@@ -3,9 +3,9 @@ use super::*;
 fn wonder_board() -> (Game, u32) {
     let mut g = Game::new_full(2, 24, 16, 9311, 200, 0, false);
     g.players[0].civ = "Rome".into();
-    let c1 = g.found_city_for(0, (5, 5), Some("Rome"));
-    let _c2 = g.found_city_for(0, (9, 5), Some("Antium"));
-    let _c3 = g.found_city_for(0, (5, 9), Some("Cumae"));
+    let c1 = g.found_city_for(0, (5, 5), Some("Rome".into()));
+    let _c2 = g.found_city_for(0, (9, 5), Some("Antium".into()));
+    let _c3 = g.found_city_for(0, (5, 9), Some("Cumae".into()));
     g.cities.get_mut(&c1).unwrap().pop = 8;
     (g, c1)
 }
