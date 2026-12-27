@@ -4826,6 +4826,10 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// `cities-build-flood-barriers-before-sea-rise`: price `flood_barrier`
+    /// from coastal lowland exposure and climate phase urgency. See
+    /// `advanced/cities_build_flood_barriers_before_sea_rise.rs`. Opt-in.
+    cities_build_flood_barriers_before_sea_rise: bool,
     /// The option and target that won each kind of World Congress resolution
     /// last (`racer-spends-its-idle-favor`).
     congress_results: BTreeMap<String, String>,
@@ -10147,6 +10151,7 @@ mod score_wonders;
 mod site_deployment;
 mod site_lookahead;
 
+mod cities_build_flood_barriers_before_sea_rise;
 /// The standing city's district plan: which districts, on which reserved
 /// plots, and the tile a very valuable site needs bought. Opt-in gene
 /// `district-planning`. See `advanced/district_planning.rs`.
@@ -11834,6 +11839,7 @@ impl AdvancedAi {
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
             // ---- append: c-d ----------------------------------------
+            cities_build_flood_barriers_before_sea_rise: false,
             congress_results: BTreeMap::new(),
             culture_leader_war: None,
             diplomat_founds_for_the_mahabodhi: false,
@@ -21697,6 +21703,7 @@ impl AdvancedAi {
                     } else {
                         0.0
                     }
+                    + self.flood_barrier_building_bonus(g, city, *building)
                     + self.science_drive_production_bonus(g, pid, cid, item)
             }
             Item::District { district, pos } => {

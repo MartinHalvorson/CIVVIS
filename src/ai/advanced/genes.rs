@@ -3697,6 +3697,11 @@ pub const GENES: &[Gene] = &[
     // `advanced/besieged_capital_holds_the_chest.rs`.
     Gene { tag: "besieged-capital-holds-the-chest", field: "besieged_capital_holds_the_chest", kind: Kind::OptIn, enable: AdvancedAi::enable_besieged_capital_holds_the_chest, disable: AdvancedAi::disable_besieged_capital_holds_the_chest },
     // ---- append: c-d ------------------------------------------------
+    // `cities-build-flood-barriers-before-sea-rise`: price Flood Barriers
+    // from coastal-lowland tile, district, wonder, and improvement exposure
+    // and climate phase urgency before sea rise submerges tiles. Opt-in; see
+    // `advanced/cities_build_flood_barriers_before_sea_rise.rs`.
+    Gene { tag: "cities-build-flood-barriers-before-sea-rise", field: "cities_build_flood_barriers_before_sea_rise", kind: Kind::OptIn, enable: AdvancedAi::enable_cities_build_flood_barriers_before_sea_rise, disable: AdvancedAi::disable_cities_build_flood_barriers_before_sea_rise },
     // Live Deity games of 2026-12-08..26 with the Diplomatic victory on: a
     // Diplomatic-point wonder built, 17 of 18 won; none, 17 of 68. The
     // Diplomatic lane founded no religion in 16. 192 paired simulated games:
