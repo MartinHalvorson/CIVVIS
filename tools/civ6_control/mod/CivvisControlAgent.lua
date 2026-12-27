@@ -25031,6 +25031,9 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			-- whatever this tile allows", which is what the shipped button does.
 			local wanted = string.match(verb, "^IMPROVE:(.+)$");
 			local row2 = wanted ~= nil and GameInfo.Improvements[wanted] or nil;
+			local params = {};
+			params[UnitOperationTypes.PARAM_X] = x or try(function() return unit:GetX(); end, -1);
+			params[UnitOperationTypes.PARAM_Y] = y or try(function() return unit:GetY(); end, -1);
 			if wanted == "IMPROVEMENT_CORPORATION" then
 				-- A stale order must never fall through to the Builder's
 				-- remove-and-replace path and demolish a working Industry.
@@ -25040,9 +25043,6 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 						or x ~= site[1] or y ~= site[2] or x ~= unit:GetX() or y ~= unit:GetY() then
 					return false, "gp_wrong_industry";
 				end
-				local params = {};
-				params[UnitOperationTypes.PARAM_X] = x;
-				params[UnitOperationTypes.PARAM_Y] = y;
 				params[UnitOperationTypes.PARAM_IMPROVEMENT_TYPE] = row2.Hash;
 				local ok = operate(unit, OP["UNITOPERATION_BUILD_IMPROVEMENT"], params);
 				return ok, ok and verb or "gp_corporation_denied";
@@ -25065,9 +25065,6 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			end
 			local buildOperation = OP[adjacent and "UNITOPERATION_BUILD_IMPROVEMENT_ADJACENT"
 				or "UNITOPERATION_BUILD_IMPROVEMENT"];
-			local params = {};
-			params[UnitOperationTypes.PARAM_X] = x or try(function() return unit:GetX(); end, -1);
-			params[UnitOperationTypes.PARAM_Y] = y or try(function() return unit:GetY(); end, -1);
 			-- Without a named improvement the engine picks what the tile allows, which
 			-- is what a human gets from the "build improvement" button.
 			if row2 ~= nil then
