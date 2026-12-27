@@ -824,3 +824,57 @@ fn backlog_builder_spares_held_stuck_trade_slot_market_and_keeps_frozen_parity()
         "frozen rival chair preserves pre-fix selection"
     );
 }
+
+#[test]
+fn backlog_builder_skips_near_done_head_and_keeps_frozen_parity() {
+    let (mut game, capital, second) = backlogged_empire();
+    let warrior = unit("warrior");
+    assert!(game.can_produce(0, capital, &warrior));
+    game.cities.get_mut(&capital).unwrap().queue = vec![warrior.clone()];
+    let cost = game.item_cost_for_city(0, capital, &warrior);
+    let target_prod = (cost / 2.5).max(12.0);
+    let base_prod = game.city_yields(capital).production;
+    std::sync::Arc::make_mut(&mut game.observed_city_yield_adjustments).insert(
+        capital,
+        crate::rules::Yields {
+            production: target_prod - base_prod,
+            ..Default::default()
+        },
+    );
+    game.board_written();
+    let prod = game.city_yields(capital).production;
+    // 1.5 turns left: > 1 turn (deferrable by idle_route_trader_may_defer),
+    // <= 2 turns (protected by near-done-work-finishes).
+    game.cities.get_mut(&capital).unwrap().production = (cost - 1.5 * prod).max(1.0);
+
+    let mut ai = armed();
+    ai.enable_near_done_work_finishes();
+    let plan = ai.assess(&game, 0);
+    assert!(
+        ai.near_done_head_holds(&game, 0, capital, &plan, &warrior),
+        "fixture: capital's near-done Warrior is held by near-done-work-finishes"
+    );
+
+    let mut live_g = game.clone();
+    ai.claim_backlog_builder(&mut live_g, 0, &plan);
+    assert_eq!(
+        live_g.cities[&capital].queue.first(),
+        Some(&warrior),
+        "capital keeps its near-done Warrior instead of wasting the 1/turn Builder claim"
+    );
+    assert_eq!(
+        live_g.cities[&second].queue.first(),
+        Some(&unit("builder")),
+        "second city receives the backlog Builder instead"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    let mut frozen_g = game;
+    frozen.claim_backlog_builder(&mut frozen_g, 0, &plan);
+    assert_eq!(
+        frozen_g.cities[&capital].queue.first(),
+        Some(&unit("builder")),
+        "frozen rival chair preserves pre-fix selection"
+    );
+}

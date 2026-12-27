@@ -1,8 +1,8 @@
 """Bind each downloadable companion to the same decisions as the certified worker.
 
 The platform job runs its own unpacked executable. The read-only comparison
-job checks the executable and deployment files in each ZIP and gives the
-publisher only a digest of the archives that matched the release replay.
+job checks the executable, controller and deployment files in each ZIP. The
+publisher receives a digest of the archives that matched the release replay.
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ import zipfile
 
 from _common import sha256_file
 import civ6_brain
-from civ6_control import solo
+from civ6_control import install, solo, workshop
 import civ6_embedded_orders as worker
 import civ6_hotseat as hotseat
 import civvis_hotseat_app as app
@@ -160,35 +160,58 @@ def deployment_inputs() -> dict[str, bytes]:
     return {p.relative_to(hotseat.DEPLOY_DIR).as_posix(): p.read_bytes().replace(b"\r\n", b"\n") for p in files}
 
 
-def check_deployment(archive: zipfile.ZipFile, asset: str, manifest: dict, expected: dict[str, bytes]) -> None:
-    """The frozen app reads _MEIPASS/deploy. On macOS that is a link into Resources."""
+def controller_inputs() -> dict[str, bytes]:
+    """The app installs these scripts from its own copy, including the seat adapter and settings loader."""
+    root = install.MOD_SOURCE.parent
+    files = [p for p in install.MOD_SOURCE.iterdir() if p.is_file() and not p.name.endswith("_test.lua")]
+    if not files:
+        raise ValueError("missing checkout control mod")
+    files.extend([workshop.LOADER, pack.RIVALS_WORKSHOP])
+    files.extend(pack.RIVALS_WORKSHOP.with_name(name) for name in pack.RIVALS_BONUSES)
+    return {p.relative_to(root).as_posix(): p.read_bytes().replace(b"\r\n", b"\n") for p in files}
+
+
+def checked_hashes(archive: zipfile.ZipFile, asset: str, folder: str, expected: dict[str, bytes]) -> dict[str, str]:
+    """Check a complete data directory as read through _MEIPASS, a link into Resources on macOS."""
     worker_path, manifest_path = members(asset)
-    root = manifest_path.removesuffix("bundle.json") + "deploy/"
+    root = manifest_path.removesuffix("bundle.json") + folder + "/"
     names = archive.namelist()
     if asset == gate.MACOS_ASSET:
-        link = worker_path.removesuffix("civvis_orders") + "deploy"
-        if (names.count(link) != 1 or not stat.S_ISLNK(archive.getinfo(link).external_attr >> 16)
-                or archive.read(link) != b"../Resources/deploy" or any(n.startswith(link + "/") for n in names)):
-            raise ValueError(f"{asset} has missing or redirected deployment link")
+        link = worker_path.removesuffix("civvis_orders") + folder
+        paths = [n for n in names if n.casefold() == link.casefold() or n.casefold().startswith(link.casefold() + "/")]
+        if (paths != [link] or not stat.S_ISLNK(archive.getinfo(link).external_attr >> 16)
+                or archive.read(link) != f"../Resources/{folder}".encode()):
+            raise ValueError(f"{asset} has missing or redirected {folder} link")
     actual = [n for n in names if not n.endswith("/")
               and n.replace("\\", "/").casefold().startswith(root.casefold())]
     if sorted(actual) != sorted(root + name for name in expected):
-        raise ValueError(f"{asset} has missing, extra or duplicate deployment inputs")
-    hashes = {"deploy": {}, "lanes": {}}
+        raise ValueError(f"{asset} has missing, extra or duplicate {folder} inputs")
+    hashes = {}
     for name, source in expected.items():
         member = archive.getinfo(root + name)
         # Git checks out CRLF on the Windows builders. The manifest records
         # the raw bytes on that platform, not the normalized checkout text.
         checkout = source if asset == gate.MACOS_ASSET else source.replace(b"\n", b"\r\n")
         if stat.S_ISLNK(member.external_attr >> 16) or member.file_size not in (len(source), len(checkout)):
-            raise ValueError(f"{asset} has invalid deployment input {name}")
+            raise ValueError(f"{asset} has invalid {folder} input {name}")
         body = archive.read(member)
         if body not in (source, checkout):
-            raise ValueError(f"{asset} has stale deployment input {name}")
-        group = "lanes" if name.startswith("lane-force-on/") else "deploy"
-        hashes[group][Path(name).name] = digest(body)
-    if any(manifest.get(key) != value for key, value in hashes.items()):
-        raise ValueError(f"{asset} deployment manifest differs from archived inputs")
+            raise ValueError(f"{asset} has stale {folder} input {name}")
+        hashes[name] = digest(body)
+    return hashes
+
+
+def check_deployment(archive: zipfile.ZipFile, asset: str, manifest: dict, expected: dict[str, bytes]) -> None:
+    deploy = checked_hashes(archive, asset, "deploy", expected)
+    controller = checked_hashes(archive, asset, "civ6_control", controller_inputs())
+    hashes = {
+        "deploy": {k: v for k, v in deploy.items() if "/" not in k},
+        "lanes": {Path(k).name: v for k, v in deploy.items() if k.startswith("lane-force-on/")},
+        "mod": {Path(k).name: v for k, v in controller.items() if k.startswith("mod/")},
+    }
+    for group, values in hashes.items():
+        if manifest.get(group) != values:
+            raise ValueError(f"{asset} {group} manifest differs from archived inputs")
 
 
 def check_worker(path: Path, receipt: dict, revision: str, *, deployment: dict[str, bytes] | None = None) -> None:
