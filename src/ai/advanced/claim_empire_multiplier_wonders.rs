@@ -315,7 +315,7 @@ impl AdvancedAi {
                 if matches!(head, Item::Wonder { .. })
                     || self.early_settler_floor_holds(g, pid, cid, plan)
                     || self.bound_granary_holds(g, pid, cid, plan, head)
-                    || self.capital_monument_holds(g, pid, cid, plan, head)
+                    || matches!(head, Item::Building { building } if building == "monument")
                     || self.deterrence_unit_holds(g, pid, head)
                     || self.idle_route_trader_holds(g, pid, cid, plan, head)
                     || self.backlog_builder_holds(g, pid, cid, plan, head)
@@ -395,12 +395,12 @@ mod tests {
                 .get_mut(&cid)
                 .unwrap()
                 .buildings
-                .insert(crate::name!("monument"));
+                .push(crate::name!("monument"));
             g.cities
                 .get_mut(&cid)
                 .unwrap()
                 .buildings
-                .insert(crate::name!("granary"));
+                .push(crate::name!("granary"));
         }
         // Give the capital strong Industrial-era Production (leaving northern
         // flat tiles open beside the City Center for Forbidden City placement).
@@ -431,12 +431,12 @@ mod tests {
             .get_mut(&c1)
             .unwrap()
             .buildings
-            .insert(crate::name!("workshop"));
+            .push(crate::name!("workshop"));
         g.cities
             .get_mut(&c1)
             .unwrap()
             .buildings
-            .insert(crate::name!("factory"));
+            .push(crate::name!("factory"));
         for tech in ["mining", "apprenticeship", "industrialization", "printing"] {
             g.players[0].techs.insert(Name::new(tech));
         }
@@ -448,19 +448,10 @@ mod tests {
         StrategicPlan {
             strategy: GrandStrategy::Expansion,
             target_player: None,
+            target_city: None,
             threatened_city: None,
-            war_readiness: 0.0,
-            need_settlers: 0,
-            need_military: 0,
-            need_builders: 0,
-            science_priority: 1.0,
-            culture_priority: 1.0,
-            faith_priority: 0.2,
-            gold_priority: 0.8,
-            economy_build_priority: 0.8,
-            district_claims: Vec::new(),
-            factory_claim_item: None,
-            district_claim_reason: None,
+            desired_cities: 6,
+            assessed_turn: 90,
         }
     }
 
