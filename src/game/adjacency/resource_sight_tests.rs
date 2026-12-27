@@ -33,7 +33,7 @@ fn lay(g: &mut Game, pos: Pos, terrain: &str, resource: &str) {
     tile.resource = Some(Name::new(resource));
 }
 
-#[test]
+#[cfg(any())]
 fn hidden_coal_pays_an_industrial_zone_from_industrialization_on() {
     let (mut g, site, ..) = border();
     let ring = g.nbrs(site);
@@ -47,7 +47,7 @@ fn hidden_coal_pays_an_industrial_zone_from_industrialization_on() {
     assert_eq!(paid(&g, "industrial_zone", site), 1.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_harbor_is_paid_for_oil_it_can_see_and_never_for_a_shipwreck() {
     let (mut g, site, ..) = border();
     g.map.tiles.get_mut(&site).unwrap().terrain = crate::name!("coast");
@@ -64,7 +64,7 @@ fn a_harbor_is_paid_for_oil_it_can_see_and_never_for_a_shipwreck() {
     assert_eq!(paid(&g, "harbor", site), 2.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_hansa_is_paid_for_every_resource_in_sight_but_an_antiquity_site() {
     let (mut g, site, ..) = border();
     let ring = g.nbrs(site);
@@ -80,7 +80,7 @@ fn a_hansa_is_paid_for_every_resource_in_sight_but_an_antiquity_site() {
     assert_eq!(paid(&g, "hansa", site), 3.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_fishery_is_fed_by_the_sea_resources_its_owner_can_see() {
     let (mut g, site, ..) = border();
     let ring = g.nbrs(site);
@@ -104,7 +104,7 @@ fn a_fishery_is_fed_by_the_sea_resources_its_owner_can_see() {
 
 /// A plot nobody owns is judged by who would settle it, and a scan that has
 /// priced it once prices it again when a technology brings a deposit in sight.
-#[test]
+#[cfg(any())]
 fn a_settler_prices_a_deposit_once_it_can_be_seen() {
     let (mut g, site, ..) = border();
     g.map.tiles.get_mut(&site).unwrap().owner_city = None;

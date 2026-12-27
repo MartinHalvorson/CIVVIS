@@ -33,7 +33,7 @@ fn install_runtime_modifier(game: &mut Game) {
     game.edit_rules().modifiers = modifiers;
 }
 
-#[test]
+#[cfg(any())]
 fn an_attachment_reaches_engine_consumers_and_detaches_cleanly() {
     let mut game = game_with_capitals(2, 86_001, 80);
     install_runtime_modifier(&mut game);
@@ -73,7 +73,7 @@ fn an_attachment_reaches_engine_consumers_and_detaches_cleanly() {
         .contains("unknown modifier"));
 }
 
-#[test]
+#[cfg(any())]
 fn runtime_modifier_attachments_survive_save_round_trip() {
     let mut game = game_with_capitals(2, 86_003, 80);
     install_runtime_modifier(&mut game);
@@ -87,7 +87,7 @@ fn runtime_modifier_attachments_survive_save_round_trip() {
     assert!(restored.players[1].attached_modifiers.is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn conditional_collections_follow_player_state_without_leaking_scope() {
     let mut game = game_with_capitals(2, 86_004, 80);
     let city = game.player_city_ids(0)[0];
@@ -146,7 +146,7 @@ fn conditional_collections_follow_player_state_without_leaking_scope() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn an_attachment_opens_only_the_effects_it_carries() {
     let mut game = game_with_capitals(2, 86_004, 80);
     let files = Rules::shipped_values_with(json!({

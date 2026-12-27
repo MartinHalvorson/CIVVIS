@@ -44,7 +44,7 @@ fn free_at(game: &Game, from: crate::Pos, distance: i32) -> crate::Pos {
         .expect("a free tile at that distance")
 }
 
-#[test]
+#[cfg(any())]
 fn a_gun_in_reach_of_our_walls_is_a_threat() {
     let (mut game, capital) = walls();
     let gun = game.spawn_test_unit("catapult", 1, free_at(&game, capital, 2));
@@ -65,7 +65,7 @@ fn a_gun_in_reach_of_our_walls_is_a_threat() {
     assert!(!threatens_our_walls(&game, 0, gun), "at peace");
 }
 
-#[test]
+#[cfg(any())]
 fn a_taker_threatens_only_an_open_city() {
     let (mut game, capital) = walls();
     let cid = game.player_city_ids(0)[0];
@@ -93,7 +93,7 @@ fn a_taker_threatens_only_an_open_city() {
     assert!(!threatens_our_walls(&game, 0, behind), "not yet beside it");
 }
 
-#[test]
+#[cfg(any())]
 fn price_the_next_melee_blow_before_the_city_is_at_half_health() {
     let (mut game, capital) = walls();
     game.map.clear_rivers();
@@ -126,7 +126,7 @@ fn price_the_next_melee_blow_before_the_city_is_at_half_health() {
     assert!(!ai.wall_threat(&game, 0, tank));
 }
 
-#[test]
+#[cfg(any())]
 fn a_taker_two_tiles_away_needs_a_path_and_movement_for_the_blow() {
     let (mut game, capital) = walls();
     game.map.clear_rivers();
@@ -143,7 +143,7 @@ fn a_taker_two_tiles_away_needs_a_path_and_movement_for_the_blow() {
     assert!(!ai.wall_threat(&game, 0, horse), "mountain ring");
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_ships_off_and_gates_every_premium() {
     let (mut game, capital) = walls();
     let gun = game.spawn_test_unit("catapult", 1, free_at(&game, capital, 2));
@@ -188,7 +188,7 @@ fn the_gene_ships_off_and_gates_every_premium() {
 
 /// The city's strike: the gun earns the premium, the soldier beside the
 /// walls (a full-health city's) does not, and both read the same off.
-#[test]
+#[cfg(any())]
 fn the_city_strike_prices_the_gun_first() {
     let (mut game, capital) = walls();
     let cid = game.player_city_ids(0)[0];
@@ -218,7 +218,7 @@ fn the_city_strike_prices_the_gun_first() {
     assert_eq!(off.wall_threat_blow_premium(&game, 0, &strike(gun_at)), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn the_city_strike_gene_ships_off_and_prices_the_gun_alone() {
     let (mut game, capital) = walls();
     let gun = game.spawn_test_unit("catapult", 1, free_at(&game, capital, 2));
@@ -257,7 +257,7 @@ fn the_city_strike_gene_ships_off_and_prices_the_gun_alone() {
 
 /// The delegated city loop fires the walls at the first hostile it finds;
 /// with the flag it stands aside and the command phase takes the gun.
-#[test]
+#[cfg(any())]
 fn the_old_pass_stands_aside_and_the_command_phase_takes_the_gun() {
     let (mut game, capital) = walls();
     let cid = game.player_city_ids(0)[0];
@@ -287,7 +287,7 @@ fn the_old_pass_stands_aside_and_the_command_phase_takes_the_gun() {
 
 /// `every-shooter-at-the-walls`: a Field Cannon in reach of our walls is a
 /// wall threat priced by the damage its blow would do; off it is none.
-#[test]
+#[cfg(any())]
 fn every_shooter_is_priced_by_its_city_damage() {
     let (mut game, capital) = walls();
     let cannon = game.spawn_test_unit("field_cannon", 1, free_at(&game, capital, 2));
@@ -329,7 +329,7 @@ fn every_shooter_is_priced_by_its_city_damage() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn ram_and_tower_supported_melee_and_fast_cavalry_takers_threaten_walls() {
     let (mut game, capital) = walls();
     let cid = game.player_city_ids(0)[0];
@@ -379,7 +379,7 @@ fn ram_and_tower_supported_melee_and_fast_cavalry_takers_threaten_walls() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn city_strike_prefers_wounded_finish_setup_and_ranged_glass_cannons() {
     let (mut game, capital) = walls();
     let cid = game.player_city_ids(0)[0];

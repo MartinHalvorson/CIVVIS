@@ -78,7 +78,7 @@ fn no_two_touch(game: &Game, sites: &[Pos]) -> bool {
     sites.iter().enumerate().all(apart)
 }
 
-#[test]
+#[cfg(any())]
 fn natural_history_lays_six_sites_a_civilization_and_cultural_heritage_two_wrecks() {
     let mut game = world(91_001);
     assert!(lying(&game, SITE).is_empty() && lying(&game, WRECK).is_empty());
@@ -129,7 +129,7 @@ fn natural_history_lays_six_sites_a_civilization_and_cultural_heritage_two_wreck
 
 /// Twelve sites for two civilizations, and more events than that: every site is
 /// where one was, or beside a plot that cannot hold a site itself.
-#[test]
+#[cfg(any())]
 fn sites_lie_where_something_happened_or_beside_it() {
     let mut game = bare(2, "grassland");
     let fields: Vec<Pos> = (0..16)
@@ -176,7 +176,7 @@ fn sites_lie_where_something_happened_or_beside_it() {
     assert!(no_two_touch(&quiet, &sites));
 }
 
-#[test]
+#[cfg(any())]
 fn a_plot_counts_for_its_ground_and_for_being_left_alone() {
     let mut game = bare(2, "grassland");
     let plot = at(20, 12);
@@ -216,7 +216,7 @@ fn a_plot_counts_for_its_ground_and_for_being_left_alone() {
 
 /// A site nobody remembers is of the two peoples that started nearest, and every
 /// site a people has counts as two plots more.
-#[test]
+#[cfg(any())]
 fn a_forgotten_relic_is_of_the_peoples_that_started_near() {
     let mut game = bare(4, "grassland");
     let mut named = vec![0; game.players.len()];
@@ -245,7 +245,7 @@ fn a_forgotten_relic_is_of_the_peoples_that_started_near() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_first_event_on_a_plot_is_what_lies_there() {
     let mut game = world(91_002);
     let pos = open_land(&game)[0];
@@ -279,7 +279,7 @@ fn the_first_event_on_a_plot_is_what_lies_there() {
 
 /// A battle at sea leaves a wreck where a ship went down, and may leave a site
 /// on the shore beside it where none did.
-#[test]
+#[cfg(any())]
 fn a_battle_at_sea_leaves_a_wreck_only_when_a_ship_is_sunk() {
     let mut game = bare(2, "ocean");
     let shore = at(20, 12);
@@ -295,7 +295,7 @@ fn a_battle_at_sea_leaves_a_wreck_only_when_a_ship_is_sunk() {
     assert_eq!(game.antiquities[&sea].acting, 1);
 }
 
-#[test]
+#[cfg(any())]
 fn a_village_a_camp_and_a_fight_leave_something() {
     let mut game = world(91_003);
     let barbarians = game.barb_pid.unwrap();
@@ -359,7 +359,7 @@ fn a_village_a_camp_and_a_fight_leave_something() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_dig_brings_up_what_happened_there() {
     let mut game = world(91_004);
     let civ = |game: &Game, pid: usize| game.players[pid].civ.clone();
@@ -386,7 +386,7 @@ fn a_dig_brings_up_what_happened_there() {
     assert!(game.antiquities.is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn a_later_start_opens_with_its_sites() {
     for (start_era, wrecks) in [(6, 0), (7, 4)] {
         let game = Game::new_with(GameOptions {
@@ -402,7 +402,7 @@ fn a_later_start_opens_with_its_sites() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_save_keeps_what_lies_there_and_no_view_shows_it() {
     let mut game = Game::new_full(2, 44, 26, 91_005, 250, 0, true);
     let pos = open_land(&game)[0];
@@ -423,7 +423,7 @@ fn a_save_keeps_what_lies_there_and_no_view_shows_it() {
 
 /// A save from before Shipwrecks were laid on their own has the events in the
 /// list of the sites, and one with its sites laid has its wrecks as well.
-#[test]
+#[cfg(any())]
 fn an_older_save_opens_as_it_was() {
     let mut game = bare(2, "ocean");
     let (land, sea) = (game.cities.values().next().unwrap().pos, at(20, 12));

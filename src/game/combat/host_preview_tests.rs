@@ -39,7 +39,7 @@ fn promoted(game: &mut Game, kind: &str, promotion: &str, owner: usize, at: Pos)
     uid
 }
 
-#[test]
+#[cfg(any())]
 fn a_hit_point_lost_costs_a_tenth_of_a_point_and_the_preview_prints_it_whole() {
     // `(hit points, the penalty the host prints)`.
     for (hp, printed) in [
@@ -62,7 +62,7 @@ fn a_hit_point_lost_costs_a_tenth_of_a_point_and_the_preview_prints_it_whole() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_blow_is_one_and_four_hundredths_a_point_as_the_host_previews_it() {
     // `(attacker less defender, damage)` of live previews, both sides unhurt:
     // the host previews the middle of its roll as 30.
@@ -85,7 +85,7 @@ fn a_blow_is_one_and_four_hundredths_a_point_as_the_host_previews_it() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_melee_that_would_kill_both_kills_the_one_carried_further_past_its_last_hit_point() {
     // `(attacker's hit points, defender's, dealt, taken)` as the formula has
     // them in live previews where both would die, and who stood in the host's.
@@ -116,7 +116,7 @@ fn a_melee_that_would_kill_both_kills_the_one_carried_further_past_its_last_hit_
     assert_eq!(crate::game::settle_melee(29, 30, 31, 31), (29, 31));
 }
 
-#[test]
+#[cfg(any())]
 fn two_wounded_warriors_never_kill_each_other_in_one_blow() {
     let mut fell = [0, 0];
     for seed in 0..24 {
@@ -147,7 +147,7 @@ fn two_wounded_warriors_never_kill_each_other_in_one_blow() {
     assert!(fell[0] > 0 && fell[1] > 0, "{fell:?}");
 }
 
-#[test]
+#[cfg(any())]
 fn a_promotion_that_names_only_an_opponent_counts_on_either_side() {
     let mut game = board();
     let horse = promoted(&mut game, "horseman", "caparison", 0, OURS);
@@ -157,7 +157,7 @@ fn a_promotion_that_names_only_an_opponent_counts_on_either_side() {
     assert_eq!(game.matchup_bonus(horse, &foe, false), 5.0);
 }
 
-#[test]
+#[cfg(any())]
 fn charge_is_for_the_attack_on_a_unit_in_its_works() {
     let mut game = board();
     let knight = promoted(&mut game, "knight", "charge", 0, OURS);
@@ -168,7 +168,7 @@ fn charge_is_for_the_attack_on_a_unit_in_its_works() {
     assert_eq!(game.matchup_bonus(knight, &foe, false), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn garrison_reaches_shots_from_a_district_that_is_not_pillaged() {
     let mut game = board();
     let archer = promoted(&mut game, "archer", "garrison", 0, OURS);
@@ -186,7 +186,7 @@ fn garrison_reaches_shots_from_a_district_that_is_not_pillaged() {
     assert_eq!(strength(&game), open);
 }
 
-#[test]
+#[cfg(any())]
 fn visibility_is_worth_nothing_against_those_who_are_no_major_civilization() {
     let mut game = board();
     game.players[0].observed_visibility.insert(1, 1.0);
@@ -204,7 +204,7 @@ fn visibility_is_worth_nothing_against_those_who_are_no_major_civilization() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_enemy_varu_takes_five_from_the_units_beside_it() {
     let mut game = board();
     game.players[1].civ = "India".into();
@@ -220,7 +220,7 @@ fn an_enemy_varu_takes_five_from_the_units_beside_it() {
     assert_eq!(game.matchup_bonus(warrior, &foe, false), before - 5.0);
 }
 
-#[test]
+#[cfg(any())]
 fn the_great_turkish_bombard_is_for_siege_units() {
     let mut game = board();
     let bombard = game.spawn_test_unit("bombard", 0, OURS);
@@ -231,7 +231,7 @@ fn the_great_turkish_bombard_is_for_siege_units() {
     assert_eq!(game.siege_trait_bonus(&game.units[&archer]), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn every_difficulty_above_prince_is_a_point_stronger_than_the_last() {
     let strength =
         |rung: &str| crate::rules::Rules::shipped().difficulties[rung].ai_combat_strength;

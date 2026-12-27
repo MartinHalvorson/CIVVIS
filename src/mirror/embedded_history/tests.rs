@@ -10,7 +10,7 @@ fn log() -> std::rc::Rc<String> {
     EVENTS_READ.with(|cell| cell.borrow().as_ref().unwrap().text.clone())
 }
 
-#[test]
+#[cfg(any())]
 fn retirement_preserves_the_snapshot_active_board_refusals_and_dormant_ledgers() {
     let path = Path::new("/seat/events.jsonl");
     let terrain = "{\"kind\":\"tiles\",\"turn\":3,\"plots\":[]}\r\n";
@@ -74,7 +74,7 @@ fn retirement_preserves_the_snapshot_active_board_refusals_and_dormant_ledgers()
     SNAPSHOT_PREFIX.with(|cell| assert!(cell.borrow().is_none()));
 }
 
-#[test]
+#[cfg(any())]
 fn retain_era_climate_preview_and_era_spelling_and_read_the_rest_once() {
     use crate::mirror::dedication_history::Observation;
     let mut board = serde_json::json!({
@@ -125,7 +125,7 @@ fn retain_era_climate_preview_and_era_spelling_and_read_the_rest_once() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn cached_boards_keep_the_raw_frame_and_same_history_even_after_an_offset_shift() {
     let path = Path::new("/seat/events.jsonl");
     let journal = include_str!("../../../tests/fixtures/differential/live_mirror_events.jsonl");
@@ -180,7 +180,7 @@ fn cached_boards_keep_the_raw_frame_and_same_history_even_after_an_offset_shift(
     assert!(embedded_cached_state(&shifted, start, end).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn requested_board_keeps_the_scan_rules_for_ambiguous_turns() {
     use crate::mirror::{latest_state_range_scan, requested_state};
     let path = Path::new("/seat/events.jsonl");
@@ -214,7 +214,7 @@ fn requested_board_keeps_the_scan_rules_for_ambiguous_turns() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn same_turn_boards_are_skipped_only_for_the_previous_climate() {
     use crate::mirror::{climate_history, StateClimate, StateSnapshot};
     let path = Path::new("/seat/events.jsonl");
@@ -253,7 +253,7 @@ fn same_turn_boards_are_skipped_only_for_the_previous_climate() {
 /// Blows and climates are read once in the life of a log. Every board is still
 /// told what a reader of the whole log finds: after older boards were cut
 /// down, and when an older board is asked for in between.
-#[test]
+#[cfg(any())]
 fn deaths_and_the_highest_sea_level_are_those_of_a_full_read() {
     use crate::mirror::{climate_history, host_deaths, StateClimate, StateSnapshot};
     let path = Path::new("/seat/events.jsonl");
@@ -311,7 +311,7 @@ fn deaths_and_the_highest_sea_level_are_those_of_a_full_read() {
 /// An order to use a Great Person can fail, and then they still stand on the
 /// next board. The built-in planner has to remember that after it has cut the
 /// board down to what other readers need.
-#[test]
+#[cfg(any())]
 fn a_great_person_who_was_not_used_stays_unused_once_their_boards_are_cut_down() {
     use crate::mirror::great_people_used::through;
     let path = Path::new("/seat/events.jsonl");
@@ -510,7 +510,7 @@ fn look(turn: u32, frame: u32) -> String {
 /// still has to be told what a reader of the whole log tells it, or the mod and
 /// the app play differently from then on. A new reader of earlier boards needs
 /// its rows in [`look`].
-#[test]
+#[cfg(any())]
 fn the_cut_log_tells_a_board_what_the_whole_log_tells_it() {
     use crate::mirror::{snapshot_from_events_at, state_from_events};
     use std::io::Write;

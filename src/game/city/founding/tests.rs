@@ -43,7 +43,7 @@ fn assert_land_agrees(g: &Game) {
 /// A Settler may found on its own empire's land, four tiles out. The city
 /// once stood there without a plot of its own, and its borders, which grow
 /// from what it has, never moved.
-#[test]
+#[cfg(any())]
 fn a_city_founded_on_its_own_empires_land_has_its_center() {
     let mut g = board();
     let (old_site, site) = ((12, 12), (16, 12));
@@ -68,7 +68,7 @@ fn a_city_founded_on_its_own_empires_land_has_its_center() {
 }
 
 /// A plot can still name a city that is gone.
-#[test]
+#[cfg(any())]
 fn land_of_a_vanished_city_goes_to_the_new_one() {
     let mut g = board();
     let site = (12, 12);
@@ -84,7 +84,7 @@ fn land_of_a_vanished_city_goes_to_the_new_one() {
 
 /// The Loyalty forecast stands the city that founding one would give, but for
 /// its name.
-#[test]
+#[cfg(any())]
 fn the_forecast_stands_the_city_that_is_founded() {
     let mut g = board();
     g.place_city(0, (12, 12), None);

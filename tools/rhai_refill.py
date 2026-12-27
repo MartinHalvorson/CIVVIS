@@ -31,14 +31,13 @@ turn that lists it (a rival our seat has met). A kill is a `combat` row in which
 a unit of that rival died: struck by a unit, city or district of ours, or
 killed attacking one. What other rivals killed of it is not in our log.
 
-**Simulated.** A `rival` row has its chair's army and `units_lost_to_majors` at
-the marks of `--trace`; the `game` row of the same game has the seat's
-`units_killed` at the same marks and each war that opened on the seat with the
-chair that opened it (`rival_openings`, `war_peaces`). The engine does not
-record who killed whom, so the tool counts as the chair counts
-(`rival_army::Losses`): a chair's soldiers lost to majors in a decade in which
-it was at war with the seat, as far as the seat killed that many soldiers of
-anyone's in that decade. That is the most the seat can have killed of it.
+**Simulated.** A `rival` row has its chair's army at the marks of `--trace`,
+and beside it the chair's soldiers lost to each major by that major's seat
+(`units_lost_to_seat`, from the engine's ledger: `src/game/combat_ledger.rs`).
+The `game` row of the same game names our seat. So the simulated count is the
+live one: the chair's soldiers that our seat's units, cities and districts
+killed. A row written before 2026-12-26 has no such count and is left out; the
+tool says how many were.
 
 ⚠ Few live decades have many kills: read the number of decades beside a band.
 
@@ -204,51 +203,41 @@ def read_rows(paths: list[Path]) -> list[dict]:
     return rows
 
 
-def wars_on_the_seat(game: dict) -> dict[int, list[tuple[int, float]]]:
-    """Each chair's wars with the seat, as (first turn, last turn). A war with no
-    peace on the row runs to the end."""
-    peaces: dict[int, list[int]] = defaultdict(list)
-    for pair in game.get("war_peaces") or []:
-        if isinstance(pair, list) and len(pair) == 2:
-            peaces[pair[0]].append(pair[1])
-    wars: dict[int, list[tuple[int, float]]] = defaultdict(list)
-    for opening in sorted(game.get("rival_openings") or [], key=lambda o: o.get("turn", 0)):
-        turn, chair = opening.get("turn"), opening.get("rival")
-        if not isinstance(turn, int) or not isinstance(chair, int):
-            continue
-        ends = peaces.get(turn)
-        wars[chair].append((turn, ends.pop(0) if ends else float("inf")))
-    return wars
-
-
 def at_marks(row: dict, field: str) -> dict[int, float]:
     return {mark["turn"]: mark[field] for mark in row.get("trace") or []
             if isinstance(mark, dict) and isinstance(mark.get("turn"), int)
             and isinstance(mark.get(field), (int, float))}
 
 
-def simulated_records(rows: list[dict]) -> list[dict]:
+def killed_by(row: dict, seat: int) -> dict[int, int] | None:
+    """A chair's soldiers that the major in `seat` had killed by each mark. `None`
+    for a row with no such count."""
+    out = {}
+    for mark in row.get("trace") or []:
+        by_seat = mark.get("units_lost_to_seat") if isinstance(mark, dict) else None
+        if isinstance(by_seat, list) and isinstance(mark.get("turn"), int):
+            out[mark["turn"]] = by_seat[seat] if 0 <= seat < len(by_seat) else 0
+    return out or None
+
+
+def simulated_records(rows: list[dict]) -> tuple[list[dict], int]:
+    """The decades of every chair whose row has the count, and how many rows had none."""
     games = {(row.get("seed"), row.get("game")): row for row in rows if row.get("kind") == "game"}
-    out = []
+    out, uncounted = [], 0
     for row in rows:
         game = games.get((row.get("seed"), row.get("game")))
-        if row.get("kind") != "rival" or game is None:
+        if row.get("kind") != "rival" or game is None or not isinstance(game.get("seat"), int):
             continue
-        wars = wars_on_the_seat(game).get(row.get("seat"), [])
-        lost, seat_killed = at_marks(row, "units_lost_to_majors"), at_marks(game, "units_killed")
+        killed = killed_by(row, game["seat"])
+        if killed is None:
+            uncounted += 1
+            continue
         alive = {mark["turn"] for mark in row.get("trace") or [] if mark.get("alive")}
         army = {turn: strength for turn, strength in at_marks(row, "military").items()
                 if turn in alive}
-
-        def killed_in(start: int, end: int) -> int:
-            if not any(first <= end and last > start for first, last in wars):
-                return 0
-            if not all(turn in lost and turn in seat_killed for turn in (start, end)):
-                return 0
-            return int(min(lost[end] - lost[start], seat_killed[end] - seat_killed[start]))
-
-        out.extend(decades(army, killed_in))
-    return out
+        out.extend(decades(army, lambda start, end, killed=killed:
+                           killed.get(end, 0) - killed.get(start, 0)))
+    return out, uncounted
 
 
 def _mean(values: list[float]) -> float | None:
@@ -310,11 +299,15 @@ def report(root: Path, rows: list[Path] | None = None, since: str | None = None,
     print_table("Live: a rival's soldiers our seat killed in ten turns, and its army", out["live"])
     if rows:
         read = read_rows(rows)
+        records, uncounted = simulated_records(read)
         out["simulated_games"] = sum(row.get("kind") == "game" for row in read)
-        out["simulated"] = table(simulated_records(read), curve)
-        print_table(f"Simulated, {out['simulated_games']} games: a chair's soldiers lost to majors in ten turns"
-                    " of a war with our seat (no more than our seat killed), and its army",
-                    out["simulated"])
+        out["simulated_uncounted"] = uncounted
+        out["simulated"] = table(records, curve)
+        print_table(f"Simulated, {out['simulated_games']} games: a chair's soldiers our seat killed in ten"
+                    " turns, and its army", out["simulated"])
+        if uncounted:
+            print(f"  ⚠ {uncounted} rival rows carry no `units_lost_to_seat` (written before 2026-12-26):"
+                  " left out.")
     return out
 
 

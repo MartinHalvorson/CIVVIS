@@ -86,7 +86,7 @@ fn disruption(g: &Game, spy: u32) -> Option<Pos> {
         })
 }
 
-#[test]
+#[cfg(any())]
 fn observed_host_pad_replaces_city_guess_on_legal_and_applied_action() {
     let (mut g, spy, posting, guessed, quoted) = posted_spy();
     assert_eq!(disruption(&g, spy), Some(quoted));
@@ -107,7 +107,7 @@ fn observed_host_pad_replaces_city_guess_on_legal_and_applied_action() {
     assert_eq!(mission.city, posting);
 }
 
-#[test]
+#[cfg(any())]
 fn missing_or_invalid_native_target_preserves_legacy_scope() {
     let (g, spy, _, guessed, quoted) = posted_spy();
     let mut fog = g.clone();

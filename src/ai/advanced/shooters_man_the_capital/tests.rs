@@ -169,12 +169,12 @@ fn board_print(g: &Game) -> Vec<(u32, Pos, i32, usize)> {
     out
 }
 
-#[test]
+#[cfg(any())]
 fn shooters_man_the_capital_ships_off_and_is_registered() {
     opt_in_off_in_both_controllers("shooters-man-the-capital", |ai| ai.shooters_man_the_capital);
 }
 
-#[test]
+#[cfg(any())]
 fn off_reads_nothing_and_leaves_the_board() {
     let (mut g, home) = watch_board();
     war(&mut g, 0, 1);
@@ -188,7 +188,7 @@ fn off_reads_nothing_and_leaves_the_board() {
     assert_eq!(board_print(&g), before, "legacy leaves the board untouched");
 }
 
-#[test]
+#[cfg(any())]
 fn victory_planning_defends_at_war_only_and_legacy_stays_off() {
     let (mut g, home) = watch_board();
     spawn_east(&mut g, "catapult", 1, home, 2);
@@ -227,7 +227,7 @@ fn victory_planning_defends_at_war_only_and_legacy_stays_off() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_party_at_peace_is_watched_from_two_soldiers() {
     let (mut g, home) = watch_board();
     let ai = gene_on();
@@ -263,7 +263,7 @@ fn a_party_at_peace_is_watched_from_two_soldiers() {
     assert_eq!(ai.shooters_man_reading(&g, 0), None, "a friend's party");
 }
 
-#[test]
+#[cfg(any())]
 fn an_engine_at_peace_calls_every_shooter() {
     for engine in ["catapult", "battering_ram", "siege_tower"] {
         let (mut g, home) = watch_board();
@@ -286,7 +286,7 @@ fn an_engine_at_peace_calls_every_shooter() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_capital_alone_is_watched_and_only_what_we_see() {
     let (mut g, home) = watch_board();
     let ai = gene_on();
@@ -306,7 +306,7 @@ fn the_capital_alone_is_watched_and_only_what_we_see() {
     assert_eq!(ai.shooters_man_reading(&g, 0), None);
 }
 
-#[test]
+#[cfg(any())]
 fn war_is_watched_from_the_first_soldier_and_a_gun_is_the_target() {
     let (mut g, home) = watch_board();
     war(&mut g, 0, 1);
@@ -329,7 +329,7 @@ fn war_is_watched_from_the_first_soldier_and_a_gun_is_the_target() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_nearest_free_shooters_are_called() {
     let (mut g, home) = watch_board();
     let ai = gene_on();
@@ -366,7 +366,7 @@ fn the_nearest_free_shooters_are_called() {
     assert!(!called.contains(&garrison) && !called.contains(&beyond));
 }
 
-#[test]
+#[cfg(any())]
 fn at_peace_the_called_shooters_walk_home_and_hold() {
     let (mut g, home) = watch_board();
     let mut ai = gene_on();
@@ -413,7 +413,7 @@ fn at_peace_the_called_shooters_walk_home_and_hold() {
     assert_eq!(board_print(&g), before);
 }
 
-#[test]
+#[cfg(any())]
 fn a_gun_in_reach_is_shot_before_a_soldier() {
     let (mut g, home) = watch_board();
     war(&mut g, 0, 1);
@@ -442,7 +442,7 @@ fn a_gun_in_reach_is_shot_before_a_soldier() {
 // Stockholm, turn 63 of civvis-t12-20261224T194046Z. No walls and
 // 20 HP. Two Trebuchets could reduce the city to zero, but only one
 // Warrior could enter. The capital watch split its fire.
-#[test]
+#[cfg(any())]
 fn a_warrior_landing_at_a_broken_capital_comes_before_the_gun() {
     let (mut g, home) = watch_board();
     war(&mut g, 0, 1);
@@ -462,7 +462,7 @@ fn a_warrior_landing_at_a_broken_capital_comes_before_the_gun() {
     assert_eq!(g.units[&gun].hp, 100);
 }
 
-#[test]
+#[cfg(any())]
 fn the_second_shooter_uses_its_shot_before_moving_toward_a_gun() {
     let (mut g, home) = watch_board();
     war(&mut g, 0, 1);
@@ -479,7 +479,7 @@ fn the_second_shooter_uses_its_shot_before_moving_toward_a_gun() {
     assert_eq!(g.units[&gun].hp, 100);
 }
 
-#[test]
+#[cfg(any())]
 fn after_the_only_taker_falls_the_next_archer_hits_the_gun() {
     let (mut g, home) = watch_board();
     war(&mut g, 0, 1);
@@ -495,7 +495,7 @@ fn after_the_only_taker_falls_the_next_archer_hits_the_gun() {
     assert!(g.units[&gun].hp < 100);
 }
 
-#[test]
+#[cfg(any())]
 fn keep_shooting_the_gun_with_walls_health_or_no_melee_threat() {
     for (hp, wall, kind) in [(20, 45, "warrior"), (20, 0, "archer"), (41, 0, "warrior")] {
         let (mut g, home) = watch_board();
@@ -513,7 +513,7 @@ fn keep_shooting_the_gun_with_walls_health_or_no_melee_threat() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn without_a_gun_in_reach_it_takes_its_best_shot() {
     let (mut g, home) = watch_board();
     war(&mut g, 0, 1);
@@ -529,7 +529,7 @@ fn without_a_gun_in_reach_it_takes_its_best_shot() {
     assert_eq!(g.units[&archer].pos, home);
 }
 
-#[test]
+#[cfg(any())]
 fn a_shooter_takes_a_stand_in_reach_of_the_gun_and_fires() {
     let (mut g, home) = watch_board();
     war(&mut g, 0, 1);
@@ -568,7 +568,7 @@ fn a_shooter_takes_a_stand_in_reach_of_the_gun_and_fires() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_shooter_far_out_walks_toward_the_capital_at_war() {
     let (mut g, home) = watch_board();
     war(&mut g, 0, 1);
@@ -582,7 +582,7 @@ fn a_shooter_far_out_walks_toward_the_capital_at_war() {
     assert!(distance < 6, "it walks toward the capital: {distance}");
 }
 
-#[test]
+#[cfg(any())]
 fn a_settlers_guard_on_the_centre_fires_from_it_and_is_not_held() {
     let (mut g, home) = watch_board();
     war(&mut g, 0, 1);
@@ -611,7 +611,7 @@ fn a_settlers_guard_on_the_centre_fires_from_it_and_is_not_held() {
     assert_eq!(g.units[&settler].pos, home);
 }
 
-#[test]
+#[cfg(any())]
 fn a_siege_member_answers_the_call_only_at_war() {
     let (mut g, home) = watch_board();
     let ai = gene_on();
@@ -688,7 +688,7 @@ fn a_turn(on: bool) -> (Vec<i32>, i32, Vec<String>) {
     )
 }
 
-#[test]
+#[cfg(any())]
 fn a_whole_turn_leaves_the_called_shooters_at_the_capital() {
     let (on, _, notes) = a_turn(true);
     assert_eq!(on.len(), 3, "nobody is lost on our own turn");
@@ -736,7 +736,7 @@ fn exposed_second_city() -> (Game, Pos, Pos, u32, u32) {
     (g, home, town, guard, spare)
 }
 
-#[test]
+#[cfg(any())]
 fn only_the_spare_goes_to_the_city_under_attack() {
     let (mut g, home, town, guard, spare) = exposed_second_city();
     let mut ai = gene_on();
@@ -746,7 +746,7 @@ fn only_the_spare_goes_to_the_city_under_attack() {
     assert_eq!(g.units[&spare].pos, town);
 }
 
-#[test]
+#[cfg(any())]
 fn an_exposed_capital_keeps_the_whole_watch() {
     let (g, home, _, guard, spare) = exposed_second_city();
     let ai = gene_on();

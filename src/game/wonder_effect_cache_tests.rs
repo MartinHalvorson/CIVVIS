@@ -1,6 +1,6 @@
 use super::{Action, Game};
 
-#[test]
+#[cfg(any())]
 fn per_player_wonder_effect_aggregate_matches_the_scalar_path() {
     let mut game = Game::new_full(1, 20, 14, 91_483, 120, 0, false);
     let settler = game

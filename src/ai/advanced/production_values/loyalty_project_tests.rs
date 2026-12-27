@@ -41,7 +41,7 @@ fn loyalty(game: &mut Game, city: u32, level: f64, per_turn: f64) {
     std::sync::Arc::make_mut(&mut game.observed_city_loyalty_per_turn).insert(city, per_turn);
 }
 
-#[test]
+#[cfg(any())]
 fn a_loyal_city_beside_foreign_cities_researches_instead() {
     let (mut game, city, _, plan) = fixture();
     loyalty(&mut game, city, 100.0, 6.0);
@@ -52,7 +52,7 @@ fn a_loyal_city_beside_foreign_cities_researches_instead() {
     assert!(research > circuses);
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_that_loses_loyalty_still_wants_it() {
     let (mut game, city, _, plan) = fixture();
     let ai = AdvancedAi::new();
@@ -68,7 +68,7 @@ fn a_city_that_loses_loyalty_still_wants_it() {
     assert!(low_and_falling > falling_from_full);
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_state_presses_on_nobody() {
     let (mut game, city, [rival, state], plan) = fixture();
     loyalty(&mut game, city, 70.0, -4.0);

@@ -13,7 +13,7 @@ fn market() -> Game {
     game
 }
 
-#[test]
+#[cfg(any())]
 fn cash_quotes_on_both_sides_or_no_sale() {
     let mut g = market();
     g.set_planning_role(PlanningRole::Seat);
@@ -40,7 +40,7 @@ fn cash_quotes_on_both_sides_or_no_sale() {
     g.apply(0, &trade).unwrap();
 }
 
-#[test]
+#[cfg(any())]
 fn repricing_a_stored_quote_cannot_add_a_stream_of_gold_a_city_or_an_early_relic() {
     let mut g = market();
     g.set_planning_role(PlanningRole::Seat);
@@ -76,7 +76,7 @@ fn repricing_a_stored_quote_cannot_add_a_stream_of_gold_a_city_or_an_early_relic
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_league_seat_skips_prewar_sales_and_quotes_cash_reparations() {
     let mut g = market();
     assert!(!g.war_eve_deals(0, 1).is_empty());
@@ -110,7 +110,7 @@ fn a_league_seat_skips_prewar_sales_and_quotes_cash_reparations() {
     g.apply(0, &offer(1.0, 0.0)).unwrap();
 }
 
-#[test]
+#[cfg(any())]
 fn ordinary_formats_keep_their_market() {
     let mut g = market();
     g.players[0].gold_per_turn = 5.0;

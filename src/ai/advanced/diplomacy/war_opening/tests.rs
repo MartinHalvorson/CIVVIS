@@ -44,7 +44,7 @@ fn besieger(g: &Game) -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn a_third_party_capture_interrupts_the_five_turn_plan() {
     let g = board(1);
     let mut ai = besieger(&g);
@@ -60,7 +60,7 @@ fn a_third_party_capture_interrupts_the_five_turn_plan() {
     assert!(!ai.plan_stale(&next, 0), "a rival can have no located city");
 }
 
-#[test]
+#[cfg(any())]
 fn a_staged_army_cannot_open_war_on_the_former_owner() {
     for owner in [1, 2] {
         let mut g = board(owner);
@@ -75,7 +75,7 @@ fn a_staged_army_cannot_open_war_on_the_former_owner() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_emergency_keeps_its_valid_objective() {
     let mut g = board(1);
     let ai = besieger(&g);

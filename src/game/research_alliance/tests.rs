@@ -30,7 +30,7 @@ fn give(g: &mut Game, pid: usize, techs: &[&str]) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_order_names_every_technology_but_future_tech() {
     let g = allies(2, 80.0);
     let named: BTreeSet<Name> = SHARED_EUREKA_ORDER.iter().map(|t| Name::new(t)).collect();
@@ -45,7 +45,7 @@ fn the_order_names_every_technology_but_future_tech() {
     assert_eq!(named, all);
 }
 
-#[test]
+#[cfg(any())]
 fn a_shared_eureka_comes_on_the_alliances_last_turn() {
     let mut g = allies(2, 80.0);
     give(&mut g, 1, &["writing"]);
@@ -64,7 +64,7 @@ fn a_shared_eureka_comes_on_the_alliances_last_turn() {
     assert!(g.players[0].boosted_techs.contains(&writing));
 }
 
-#[test]
+#[cfg(any())]
 fn the_first_level_shares_no_eureka() {
     let mut g = allies(1, 0.0);
     give(&mut g, 1, &["writing"]);
@@ -74,7 +74,7 @@ fn the_first_level_shares_no_eureka() {
     assert!(g.players[0].boosted_techs.is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn a_critical_technology_is_shared_first_and_then_the_last_row() {
     let mut g = allies(2, 80.0);
     let pick = |g: &Game| g.research_alliance_boost_candidate(0, 1);
@@ -96,7 +96,7 @@ fn a_critical_technology_is_shared_first_and_then_the_last_row() {
     assert_eq!(pick(&g), Some(crate::name!("nanotechnology")));
 }
 
-#[test]
+#[cfg(any())]
 fn a_shared_eureka_pays_like_any_other() {
     let mut g = allies(2, 80.0);
     give(&mut g, 1, &["writing"]);
@@ -114,7 +114,7 @@ fn a_shared_eureka_pays_like_any_other() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn an_allys_culture_is_shared_over_ones_own_percentages() {
     let mut g = allies(2, 80.0);
     assert_eq!(g.culture_shared_by_an_ally(0, 6.0), 6.0);

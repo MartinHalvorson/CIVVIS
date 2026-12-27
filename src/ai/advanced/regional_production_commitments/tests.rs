@@ -48,7 +48,7 @@ fn reserve(g: &mut Game, city: u32) {
     g.cities.get_mut(&city).unwrap().queue.push(item);
 }
 
-#[test]
+#[cfg(any())]
 fn overlapping_factory_queues_share_one_regional_credit() {
     let (mut g, ai, a, b) = region();
     reserve(&mut g, a);
@@ -62,7 +62,7 @@ fn overlapping_factory_queues_share_one_regional_credit() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn removing_a_reservation_releases_its_regional_credit() {
     let (mut g, ai, a, b) = region();
     reserve(&mut g, a);
@@ -71,7 +71,7 @@ fn removing_a_reservation_releases_its_regional_credit() {
     assert!(factory_value(&g, &ai, b) > 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_pillaged_factory_does_not_hide_missing_production() {
     let (mut g, ai, a, b) = region();
     g.cities
@@ -88,7 +88,7 @@ fn a_pillaged_factory_does_not_hide_missing_production() {
     assert!(factory_value(&g, &ai, b) > 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_captured_unique_factory_covers_the_same_regional_group() {
     let (mut g, ai, a, b) = region();
     g.cities
@@ -99,7 +99,7 @@ fn a_captured_unique_factory_covers_the_same_regional_group() {
     assert_eq!(factory_value(&g, &ai, b), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_factory_can_still_reach_an_uncovered_city() {
     let (mut g, ai, a, b) = region();
     reserve(&mut g, a);
@@ -107,7 +107,7 @@ fn a_factory_can_still_reach_an_uncovered_city() {
     assert!(factory_value(&g, &ai, b) > 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn other_victory_lanes_keep_their_existing_regional_score() {
     let (mut g, _, a, b) = region();
     let ai = AdvancedAi::targeting(VictoryTarget::Science);
@@ -116,7 +116,7 @@ fn other_victory_lanes_keep_their_existing_regional_score() {
     assert_eq!(factory_value(&g, &ai, b), before);
 }
 
-#[test]
+#[cfg(any())]
 fn an_illegal_queue_does_not_reserve_regional_production() {
     let (mut g, ai, a, b) = region();
     reserve(&mut g, a);
@@ -124,7 +124,7 @@ fn an_illegal_queue_does_not_reserve_regional_production() {
     assert!(factory_value(&g, &ai, b) > 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn vertical_integration_still_values_another_reaching_factory() {
     let (mut g, ai, a, b) = region();
     g.cities

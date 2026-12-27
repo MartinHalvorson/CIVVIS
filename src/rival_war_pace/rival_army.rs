@@ -45,8 +45,6 @@
 //! 9% under after three to five (3.7, 31 decades). So a chair now stays short of
 //! the live army by the soldiers the measured seats killed, and [`LIVE_REFILL`]
 //! of what it is short comes back a turn. See [`Losses`].
-use std::collections::BTreeMap;
-
 use crate::game::{Action, Game, Item};
 use crate::name::Name;
 use crate::shared_sort::SharedSort;
@@ -234,10 +232,8 @@ const LEAST_OF_LIVE: f64 = 0.4;
 /// killed. See the module.
 #[derive(Clone, Debug, Default)]
 pub struct Losses {
-    /// The chair's soldiers lost to majors, at its last turn.
-    lost: u32,
-    /// Each measured seat's kills, at the chair's last turn.
-    killed: BTreeMap<usize, u32>,
+    /// The chair's soldiers the measured seats had killed by its last turn.
+    killed: u32,
     /// The strength it is short.
     owed: f64,
 }
@@ -249,27 +245,17 @@ impl Losses {
     }
 
     /// Take this turn's share back and add the soldiers the measured seats
-    /// killed since the chair's last turn, each at `a_soldier`.
-    ///
-    /// The engine counts a seat's kills and a seat's losses to majors, not who
-    /// killed whom. The chair's losses count while it is at war with a measured
-    /// seat, as far as those seats killed that many of anyone's soldiers.
+    /// killed since the chair's last turn (`CombatLedger::units_lost_to_seat`),
+    /// each at `a_soldier`.
     fn settle(&mut self, g: &Game, pid: usize, targets: &[usize], a_soldier: f64) {
-        let lost_now = g.combat_ledger(pid).units_lost_to_majors;
-        let lost = lost_now.saturating_sub(self.lost);
-        self.lost = lost_now;
-        let mut killed = 0;
-        for &target in targets {
-            if target == pid || target >= g.players.len() {
-                continue;
-            }
-            let now = g.combat_ledger(target).units_killed;
-            let before = self.killed.insert(target, now).unwrap_or(now);
-            if g.is_at_war(pid, target) {
-                killed += now.saturating_sub(before);
-            }
-        }
-        self.owed = self.owed * (1.0 - LIVE_REFILL) + f64::from(lost.min(killed)) * a_soldier;
+        let killed_now: u32 = targets
+            .iter()
+            .filter(|&&target| target != pid)
+            .map(|&target| g.units_lost_to_seat(pid, target))
+            .sum();
+        let killed = killed_now.saturating_sub(self.killed);
+        self.killed = killed_now;
+        self.owed = self.owed * (1.0 - LIVE_REFILL) + f64::from(killed) * a_soldier;
     }
 }
 
@@ -762,9 +748,8 @@ mod tests {
         assert!(g.players[1].gold < 1_000.0, "short of the live army");
     }
 
-    /// Chair 1 with a city on turn `turn` of a game of the live curves, at war
-    /// with the measured seat 0.
-    fn a_war_on_the_live_curves(turn: u32) -> Game {
+    /// Chair 1 with a city on turn `turn` of a game of the live curves.
+    fn a_game_of_the_live_curves(turn: u32) -> Game {
         let mut g = Game::new_full(4, 40, 30, 44_800_101, 250, 0, false);
         g.difficulty = "deity".into();
         g.speed = "online".into();
@@ -783,22 +768,17 @@ mod tests {
                 .into_iter()
                 .find(|&to| g.apply(1, &Action::Move { unit, to }).is_ok());
         }
-        g.players[0].met.insert(1);
-        g.players[1].met.insert(0);
-        g.apply(1, &Action::DeclareWar { player: 0 })
-            .expect("fixture: a war on the measured seat");
         g.turn = turn;
         g
     }
 
     #[test]
     fn a_chair_owes_the_soldiers_the_seat_killed_and_a_share_comes_back_a_turn() {
-        let mut g = a_war_on_the_live_curves(50);
+        let mut g = a_game_of_the_live_curves(50);
         let mut losses = Losses::default();
         losses.settle(&g, 1, &[0], 25.0);
         assert_eq!(losses.owed(), 0.0, "nothing lost yet");
-        g.players[1].combat_ledger.units_lost_to_majors = 3;
-        g.players[0].combat_ledger.units_killed = 3;
+        g.players[1].combat_ledger.units_lost_to_seat[0] = 3;
         losses.settle(&g, 1, &[0], 25.0);
         assert_eq!(losses.owed(), 75.0);
         losses.settle(&g, 1, &[0], 25.0);
@@ -812,27 +792,21 @@ mod tests {
     }
 
     #[test]
-    fn only_the_soldiers_the_seat_killed_in_a_war_with_it_are_owed() {
-        let mut g = a_war_on_the_live_curves(50);
+    fn only_the_soldiers_a_measured_seat_killed_are_owed() {
+        let mut g = a_game_of_the_live_curves(50);
         let mut losses = Losses::default();
-        losses.settle(&g, 1, &[0], 25.0);
-        // Lost to another chair: the seat killed no one.
-        g.players[1].combat_ledger.units_lost_to_majors = 2;
+        // Lost to another chair and to the barbarians: no measured seat's kill.
+        g.players[1].combat_ledger.units_lost_to_seat[2] = 4;
+        g.players[1].combat_ledger.units_lost_to_majors = 4;
+        g.players[1].combat_ledger.units_lost_to_barbarians = 2;
         losses.settle(&g, 1, &[0], 25.0);
         assert_eq!(losses.owed(), 0.0);
-        // The seat killed five of anyone's soldiers and the chair lost one more.
-        g.players[1].combat_ledger.units_lost_to_majors = 3;
-        g.players[0].combat_ledger.units_killed = 5;
-        losses.settle(&g, 1, &[0], 25.0);
-        assert_eq!(losses.owed(), 25.0);
-        // At peace the seat's kills are not this chair's soldiers.
-        let mut peace = Game::new_full(4, 40, 30, 44_800_101, 250, 0, false);
-        let mut losses = Losses::default();
-        losses.settle(&peace, 1, &[0], 25.0);
-        peace.players[1].combat_ledger.units_lost_to_majors = 2;
-        peace.players[0].combat_ledger.units_killed = 2;
-        losses.settle(&peace, 1, &[0], 25.0);
-        assert_eq!(losses.owed(), 0.0);
+        // Every measured seat's kills count, and the chair's own seat is none.
+        g.players[1].combat_ledger.units_lost_to_seat[0] = 1;
+        g.players[1].combat_ledger.units_lost_to_seat[3] = 2;
+        g.players[1].combat_ledger.units_lost_to_seat[1] = 9;
+        losses.settle(&g, 1, &[0, 1, 3], 25.0);
+        assert_eq!(losses.owed(), 75.0);
     }
 
     #[test]
@@ -846,7 +820,7 @@ mod tests {
     fn a_chair_that_owes_its_shortfall_trains_no_soldier_for_it() {
         // Fifteen Swordsmen on turn 50: over four fifths of the live army.
         let fixture = || {
-            let mut g = a_war_on_the_live_curves(50);
+            let mut g = a_game_of_the_live_curves(50);
             g.players[1].gold = 1_000.0;
             let home = g.cities[&g.player_city_ids(1)[0]].pos;
             for _ in 0..15 {

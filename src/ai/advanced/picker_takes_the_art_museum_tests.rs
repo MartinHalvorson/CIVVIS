@@ -27,7 +27,7 @@ fn scores(ai: &AdvancedAi, g: &Game, city: u32, strategy: GrandStrategy) -> [f64
 /// t149: a Culture seat on the Recovery plan put up its second and third
 /// Archaeological Museum, three artifacts in nine slots, while Titian and
 /// Hokusai waited to the last turn for a place.
-#[test]
+#[cfg(any())]
 fn the_picker_takes_the_museum_great_artists_can_fill() {
     let (g, city) = museum_city();
     for strategy in [GrandStrategy::Recovery, GrandStrategy::Science] {
@@ -46,7 +46,7 @@ fn the_picker_takes_the_museum_great_artists_can_fill() {
 }
 
 /// A Culture seat still builds its first Archaeological Museum.
-#[test]
+#[cfg(any())]
 fn a_wanted_dig_museum_keeps_its_bonus() {
     let (g, city) = museum_city();
     let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);

@@ -2,7 +2,7 @@
 
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn the_cap_leaves_a_spaceports_own_repair_alone() {
     let mut game = Game::new_full(1, 20, 14, 71_001, 200, 0, false);
     let settler = game

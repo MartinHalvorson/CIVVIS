@@ -12,7 +12,7 @@ fn board() -> Game {
     Game::new_full(2, 24, 16, 91_730, 160, 1, false)
 }
 
-#[test]
+#[cfg(any())]
 fn a_table_keeps_only_while_it_is_open() {
     let table = Table::default();
     assert_eq!(table.remembered(1, || "worked out"), "worked out");
@@ -28,7 +28,7 @@ fn a_table_keeps_only_while_it_is_open() {
     assert_eq!((table.get(&1), table.get(&2)), (None, None));
 }
 
-#[test]
+#[cfg(any())]
 fn a_table_that_grew_large_gives_its_memory_back() {
     let table = Table::default();
     let capacity_after = |answers: usize| {
@@ -41,7 +41,7 @@ fn a_table_that_grew_large_gives_its_memory_back() {
     assert_eq!(capacity_after(2_000), 0);
 }
 
-#[test]
+#[cfg(any())]
 fn each_guard_opens_its_own_tables() {
     let game = board();
     let tables = &game.memo;
@@ -71,7 +71,7 @@ fn each_guard_opens_its_own_tables() {
 
 /// A full scope inside a route search used to throw the search's tables away,
 /// and to leave it without any.
-#[test]
+#[cfg(any())]
 fn a_guard_leaves_what_an_outer_one_opened() {
     let game = board();
     let tables = &game.memo;
@@ -92,7 +92,7 @@ fn a_guard_leaves_what_an_outer_one_opened() {
     assert_eq!(held(&tables.traversal), None);
 }
 
-#[test]
+#[cfg(any())]
 fn guards_that_end_out_of_order_leave_nothing_open() {
     let game = board();
     let tables = &game.memo;

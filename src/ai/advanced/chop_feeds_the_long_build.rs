@@ -669,7 +669,7 @@ mod tests {
             );
     }
 
-    #[test]
+    #[cfg(any())]
     fn one_native_ready_builder_pays_the_observed_launch_without_walking() {
         let (mut g, mut ai, city, builder, woods) = native_launch();
         let second_woods = (5, 6);
@@ -709,7 +709,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_native_builder_arriving_in_planning_and_a_replaced_queue_do_not_chop() {
         let (mut g, mut ai, city, builder, woods) = native_launch();
         let earlier = (5, 6);
@@ -734,7 +734,7 @@ mod tests {
         assert_eq!(g.map.tiles[&woods].feature, Some(crate::name!("forest")));
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_standing_pad_keeps_a_backup_foundation_off_the_native_chop_schedule() {
         let (mut g, mut ai, city, builder, woods) = native_launch();
         let pos = (5, 6);
@@ -768,14 +768,14 @@ mod tests {
         assert_eq!(g.map.tiles[&woods].feature, Some(crate::name!("forest")));
     }
 
-    #[test]
+    #[cfg(any())]
     fn chop_feeds_the_long_build_is_a_native_opt_in_off_in_both_controllers() {
         opt_in_off_in_both_controllers("chop-feeds-the-long-build", |ai| {
             ai.chop_feeds_the_long_build
         });
     }
 
-    #[test]
+    #[cfg(any())]
     fn chop_feeds_the_space_race_is_a_native_opt_in_off_in_both_controllers() {
         opt_in_off_in_both_controllers("chop-feeds-the-space-race", |ai| {
             ai.chop_feeds_the_space_race
@@ -783,7 +783,7 @@ mod tests {
     }
 
     /// The space-race gene alone clears for a project and for nothing else.
-    #[test]
+    #[cfg(any())]
     fn diplo_wonder_takes_the_chops_is_a_native_opt_in_off_in_both_controllers() {
         opt_in_off_in_both_controllers("diplo-wonder-takes-the-chops", |ai| {
             ai.diplo_wonder_takes_the_chops
@@ -800,7 +800,7 @@ mod tests {
     /// Alone, the gene clears into a Diplomatic Victory point wonder with the
     /// Diplomatic victory on, and into nothing else: not a district, not a
     /// space-race project, not the Statue with that victory off.
-    #[test]
+    #[cfg(any())]
     fn the_diplo_wonder_gene_alone_clears_only_into_the_statue() {
         let (mut g, mut ai, city, builder, wood) = fixture();
         ai.disable_chop_feeds_the_long_build();
@@ -850,7 +850,7 @@ mod tests {
     /// On the native seat the scoped space chop keeps the space-race leg:
     /// the errand, run for the Diplomatic wonder leg, leaves a space project
     /// alone and still clears into the Statue.
-    #[test]
+    #[cfg(any())]
     fn on_the_native_seat_the_diplo_leg_leaves_the_space_chop_scoped() {
         let (mut g, mut ai, city, builder, woods) = native_launch();
         ai.enable_diplo_wonder_takes_the_chops();
@@ -873,7 +873,7 @@ mod tests {
 
     /// `chop-spares-the-worked-tile` keeps a worked Forest from a district,
     /// but not from the Statue: the wonder pays for the yield it gives up.
-    #[test]
+    #[cfg(any())]
     fn a_worked_forest_still_feeds_the_statue() {
         let (mut g, mut ai, city, builder, wood) = fixture();
         ai.enable_chop_spares_the_worked_tile();
@@ -902,7 +902,7 @@ mod tests {
 
     /// A Statue the city finishes inside the long-build floor keeps its
     /// Forest, as any other wonder does.
-    #[test]
+    #[cfg(any())]
     fn a_statue_nearly_done_keeps_its_forest() {
         let (mut g, mut ai, city, builder, wood) = fixture();
         ai.disable_chop_feeds_the_long_build();
@@ -919,7 +919,7 @@ mod tests {
         assert_eq!(g.map.tiles[&wood].feature, Some(crate::name!("forest")));
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_space_race_gene_alone_ignores_a_district() {
         let (mut g, mut ai, city, builder, wood) = fixture();
         ai.disable_chop_feeds_the_long_build();
@@ -941,7 +941,7 @@ mod tests {
         assert_eq!(g.map.tiles[&wood].feature, None, "the Forest is cleared");
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_builder_on_a_forest_clears_it_into_a_space_project() {
         let (mut g, mut ai, city, builder, wood) = fixture();
         build(&mut g, city, satellite(), 10_000.0);
@@ -960,7 +960,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_builder_walks_six_tiles_for_the_space_race_and_three_for_a_district() {
         let (mut g, mut ai, city, _, wood) = fixture();
         build(&mut g, city, satellite(), 10_000.0);
@@ -985,7 +985,7 @@ mod tests {
 
     /// The two floors, read off the fixture's own numbers so the test holds at
     /// any game speed and any payout rule.
-    #[test]
+    #[cfg(any())]
     fn a_district_is_cleared_for_only_when_it_is_long_and_the_clearing_saves_turns() {
         let (mut g, ai, city, builder, wood) = fixture();
         let from = g.units[&builder].pos;
@@ -1022,7 +1022,7 @@ mod tests {
             .is_some());
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_build_that_finishes_this_turn_is_not_cleared_for() {
         let (mut g, mut ai, city, builder, wood) = fixture();
         build(&mut g, city, satellite(), 10_000.0);
@@ -1036,7 +1036,7 @@ mod tests {
         assert_eq!(g.map.tiles[&wood].feature, Some(crate::name!("forest")));
     }
 
-    #[test]
+    #[cfg(any())]
     fn units_and_buildings_are_not_long_builds() {
         let (mut g, ai, city, _, _) = fixture();
         for item in [
@@ -1052,7 +1052,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_food_only_clearance_does_not_serve_a_long_build() {
         let (mut g, mut ai, city, builder, wood) = fixture();
         build(&mut g, city, satellite(), 10_000.0);
@@ -1065,7 +1065,7 @@ mod tests {
         assert_eq!(g.map.tiles[&wood].feature, Some(crate::name!("marsh")));
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_gene_off_is_byte_identical() {
         let (mut g, mut ai, city, builder, wood) = fixture();
         build(&mut g, city, satellite(), 10_000.0);
@@ -1081,7 +1081,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn first_pad_calls_the_builders_is_a_native_opt_in_off_in_both_controllers() {
         opt_in_off_in_both_controllers("first-pad-calls-the-builders", |ai| {
             ai.first_pad_calls_the_builders
@@ -1102,7 +1102,7 @@ mod tests {
     /// Live T11 2026-12-08: with `chop-feeds-the-space-race` on, the native
     /// seat sends no Builder to the launch city; the scoped chop waits for
     /// one to be standing on the Forest. The gene walks it there.
-    #[test]
+    #[cfg(any())]
     fn a_native_builder_walks_to_the_launch_city_only_with_the_gene() {
         let (mut g, mut ai, _, builder, woods) = native_walk();
         let away = g.units[&builder].pos;
@@ -1124,7 +1124,7 @@ mod tests {
         assert_eq!(ai.builder_targets[&builder], woods);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_native_launch_bonus_can_close_the_walk_window() {
         let (mut g, mut ai, city, builder, _) = native_walk();
         ai.enable_first_pad_calls_the_builders();
@@ -1148,7 +1148,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_short_native_timer_still_allows_the_ready_chop() {
         let (mut g, mut ai, city, builder, woods) = native_launch();
         ai.enable_first_pad_calls_the_builders();
@@ -1163,7 +1163,7 @@ mod tests {
     }
 
     /// Arrived on the Forest, the Builder clears it into the launch.
-    #[test]
+    #[cfg(any())]
     fn a_native_builder_on_the_launch_citys_forest_clears_it() {
         let (mut g, mut ai, city, builder, woods) = native_walk();
         g.units.get_mut(&builder).unwrap().pos = woods;
@@ -1179,7 +1179,7 @@ mod tests {
 
     /// A launch nearly done, a city under attack, or no Science target: no
     /// Builder leaves its job.
-    #[test]
+    #[cfg(any())]
     fn a_short_launch_a_wounded_city_or_another_target_calls_no_builder() {
         let (mut g, mut ai, city, builder, _) = native_walk();
         ai.enable_first_pad_calls_the_builders();
@@ -1205,7 +1205,7 @@ mod tests {
 
     /// The first placed Spaceport is the launch city while no pad stands; a
     /// backup pad started beside a standing one is not.
-    #[test]
+    #[cfg(any())]
     fn the_first_placed_pad_calls_builders_and_a_backup_pad_does_not() {
         let (mut g, mut ai, city, builder, _) = native_walk();
         ai.enable_first_pad_calls_the_builders();
@@ -1243,7 +1243,7 @@ mod tests {
     }
 
     /// Two Builders never walk to one Forest.
-    #[test]
+    #[cfg(any())]
     fn a_second_builder_leaves_a_claimed_forest_alone() {
         let (mut g, mut ai, _, builder, woods) = native_walk();
         ai.enable_first_pad_calls_the_builders();

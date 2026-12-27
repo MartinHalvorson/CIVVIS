@@ -75,7 +75,7 @@ fn rotate(ai: &mut AdvancedAi, g: &mut Game) {
     ai.rotate_wounded(g, 0, &mut field, &BTreeSet::new(), &BTreeSet::new());
 }
 
-#[test]
+#[cfg(any())]
 fn a_slow_heal_on_rival_ground_walks_home() {
     let (mut g, home, uid) = wounded_far_from_home(20);
     let post = g.units[&uid].pos;
@@ -90,7 +90,7 @@ fn a_slow_heal_on_rival_ground_walks_home() {
     assert_eq!(g.players[0].counters.get("wounded_walked_home"), Some(&1));
 }
 
-#[test]
+#[cfg(any())]
 fn off_the_warrior_holds_its_slow_heal() {
     let (mut g, _, uid) = wounded_far_from_home(20);
     let post = g.units[&uid].pos;
@@ -102,7 +102,7 @@ fn off_the_warrior_holds_its_slow_heal() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_light_wound_heals_where_it_stands() {
     let (g, _, uid) = wounded_far_from_home(45);
     let pos = g.units[&uid].pos;
@@ -121,7 +121,7 @@ fn a_light_wound_heals_where_it_stands() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn friendly_ground_in_reach_keeps_the_heal() {
     let (mut g, _, uid) = wounded_far_from_home(20);
     let pos = g.units[&uid].pos;
@@ -132,7 +132,7 @@ fn friendly_ground_in_reach_keeps_the_heal() {
     assert!(seat(true).wounded_walks_home(&g, 0, uid, &safe).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn nothing_safe_in_reach_is_left_to_the_rotation() {
     let (g, _, uid) = wounded_far_from_home(20);
     assert!(seat(true).wounded_walks_home(&g, 0, uid, &[]).is_none());

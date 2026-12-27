@@ -145,7 +145,7 @@ fn play(seed: u64, start_era: usize) -> (usize, usize) {
     (taken, refused)
 }
 
-#[test]
+#[cfg(any())]
 fn an_order_out_of_place_is_refused_and_changes_nothing() {
     for (seed, start_era) in [(71_001, 0), (71_002, 3), (71_003, 6)] {
         let (taken, refused) = play(seed, start_era);

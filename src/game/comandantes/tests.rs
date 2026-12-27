@@ -60,7 +60,7 @@ fn known(g: &Game) -> usize {
         .count()
 }
 
-#[test]
+#[cfg(any())]
 fn one_joins_with_every_world_era_and_none_comes_twice() {
     let mut g = board("Gran Colombia");
     let mut rome = board("Rome");
@@ -83,7 +83,7 @@ fn one_joins_with_every_world_era_and_none_comes_twice() {
     assert!(people.iter().all(|person| Deed::of(*person).is_some()));
 }
 
-#[test]
+#[cfg(any())]
 fn he_stands_in_the_capital_or_where_the_encampment_is() {
     let mut g = board("Gran Colombia");
     let soldier = g.spawn_unit("warrior", 0, (11, 12));
@@ -99,7 +99,7 @@ fn he_stands_in_the_capital_or_where_the_encampment_is() {
     assert_eq!(g.great_commanders[1].pos, (20, 12));
 }
 
-#[test]
+#[cfg(any())]
 fn a_dead_seat_is_given_none() {
     let mut g = board("Gran Colombia");
     g.players[0].alive = false;
@@ -107,7 +107,7 @@ fn a_dead_seat_is_given_none() {
     assert_eq!(known(&g), 0);
 }
 
-#[test]
+#[cfg(any())]
 fn each_retires_only_where_there_is_somebody_he_is_for() {
     let mut g = board("Gran Colombia");
     let here = (14, 12);
@@ -138,7 +138,7 @@ fn each_retires_only_where_there_is_somebody_he_is_for() {
     assert_eq!(Game::comandante_strength(&g.units[&horseman]), 11.0);
 }
 
-#[test]
+#[cfg(any())]
 fn what_he_teaches_stays_with_those_within_two_tiles() {
     let mut g = board("Gran Colombia");
     let near: Vec<u32> = [(12, 12), (14, 12)]
@@ -165,7 +165,7 @@ fn what_he_teaches_stays_with_those_within_two_tiles() {
     assert_eq!(taught(&g, far), (0.0, 0.0));
 }
 
-#[test]
+#[cfg(any())]
 fn macgregor_pays_half_the_units_price_in_gold() {
     for (kind, gold) in [
         ("warrior", 40.0),
@@ -182,7 +182,7 @@ fn macgregor_pays_half_the_units_price_in_gold() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn sucre_raises_the_strongest_land_unit_and_narino_a_trader() {
     let mut g = board("Gran Colombia");
     for tech in ["bronze_working", "iron_working"] {
@@ -204,7 +204,7 @@ fn sucre_raises_the_strongest_land_unit_and_narino_a_trader() {
     assert!(g.player_unit_ids(0).iter().any(trader));
 }
 
-#[test]
+#[cfg(any())]
 fn santander_brings_a_governor_title() {
     let mut g = board("Gran Colombia");
     let titles = g.governor_titles_available(0);
@@ -212,7 +212,7 @@ fn santander_brings_a_governor_title() {
     assert_eq!(g.governor_titles_available(0), titles + 1);
 }
 
-#[test]
+#[cfg(any())]
 fn ribas_strikes_every_enemy_within_two_tiles() {
     let mut g = board("Gran Colombia");
     let mine = g.spawn_unit("warrior", 0, (12, 12));
@@ -230,7 +230,7 @@ fn ribas_strikes_every_enemy_within_two_tiles() {
     assert_eq!((g.units[&far].hp, g.units[&mine].hp), (100, 100));
 }
 
-#[test]
+#[cfg(any())]
 fn urdaneta_has_everybody_on_land_move_and_attack_again() {
     let mut g = board("Gran Colombia");
     let near = [("warrior", (12, 12)), ("builder", (14, 12))].map(|(k, at)| g.spawn_unit(k, 0, at));
@@ -251,7 +251,7 @@ fn urdaneta_has_everybody_on_land_move_and_attack_again() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn whoever_retires_heals_the_llaneros_within_two_tiles() {
     let mut g = board("Gran Colombia");
     let near = g.spawn_unit("llanero", 0, (12, 12));

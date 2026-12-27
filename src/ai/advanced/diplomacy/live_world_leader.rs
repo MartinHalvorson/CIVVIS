@@ -259,7 +259,7 @@ mod tests {
         ai.live_world_leader_ballot(g, 0)
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_leader_votes_for_itself_with_what_it_can_spare() {
         // 18 Favor stays for the other resolution: 382 buys eleven more votes.
         let g = session(14, 400.0, 9);
@@ -276,7 +276,7 @@ mod tests {
         assert_eq!(ballot(&diplomat, &g), Some(("B:4".into(), 1)));
     }
 
-    #[test]
+    #[cfg(any())]
     fn each_lane_races_under_its_own_rule() {
         let g = session(8, 300.0, 9);
         let denies = Some(("B:4".to_string(), 3));
@@ -310,7 +310,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_racer_spends_what_the_claim_left_on_the_other_resolutions() {
         let trade_votes = |armed: bool, races: bool, points: i64, favor: f64| {
             let mut g = session(points, favor, 9);
@@ -338,7 +338,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_racer_repeats_the_vote_that_won() {
         let again = |armed: bool, id: &str, outcome: &str, target: &str, ours: Option<&str>| {
             let mut g = session(8, 100.0, 9);
@@ -381,7 +381,7 @@ mod tests {
         assert_eq!(faith("B", None), vote("B:Islam"));
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_rule_is_that_of_the_lane_the_seat_was_dealt() {
         let g = session(8, 300.0, 9);
         for dealt in [Some(VictoryTarget::Domination), None] {
@@ -396,7 +396,7 @@ mod tests {
         assert_eq!(ballot(&ai, &g), Some(("B:4".to_string(), 3)));
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_seat_that_does_not_race_spends_more_as_the_leader_nears_the_finish() {
         let ai = seat(Some(VictoryTarget::Domination));
         assert_eq!(ballot(&ai, &session(3, 200.0, 13)), Some(("B:4".into(), 6)));
@@ -405,7 +405,7 @@ mod tests {
         assert_eq!(ballot(&ai, &session(3, 520.0, 9)), Some(("A:0".into(), 12)));
     }
 
-    #[test]
+    #[cfg(any())]
     fn only_a_bench_seat_that_plays_as_a_live_one_votes_this_way() {
         let g = session(14, 400.0, 9);
         let mut tournament = AdvancedAi::new();

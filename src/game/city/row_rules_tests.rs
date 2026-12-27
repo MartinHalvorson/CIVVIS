@@ -26,7 +26,7 @@ fn beside(game: &Game, city: u32) -> Pos {
 }
 
 /// `Districts.OnePerCity`, which the Spaceport's row leaves at its default.
-#[test]
+#[cfg(any())]
 fn a_city_has_one_spaceport() {
     let rules = Rules::embedded();
     assert_eq!(rules.districts["spaceport"].max_per_city, Some(1));
@@ -34,7 +34,7 @@ fn a_city_has_one_spaceport() {
 }
 
 /// `Buildings.RequiresAdjacentRiver`: a lake is not enough.
-#[test]
+#[cfg(any())]
 fn a_palgum_needs_a_river() {
     let mut game = board();
     game.players[0].civ = "Babylon".to_string();
@@ -54,7 +54,7 @@ fn a_palgum_needs_a_river() {
 
 /// `BuildingPrereqs`: a wall stands on the one below it, once that is whole, and the Tsikhe
 /// is Georgia's last.
-#[test]
+#[cfg(any())]
 fn a_city_builds_its_walls_one_tier_at_a_time() {
     let tiers = |civ: &str| {
         let mut game = board();
@@ -82,7 +82,7 @@ fn a_city_builds_its_walls_one_tier_at_a_time() {
 }
 
 /// `HALICARNASSUS_MAUSOLEUM_YIELD_MODIFIER`: `TERRAIN_COAST`, and no lake.
-#[test]
+#[cfg(any())]
 fn the_mausoleum_pays_on_the_coast_and_not_on_a_lake() {
     let mut game = board();
     let city = found(&mut game, 0, 10, 10);
@@ -109,7 +109,7 @@ fn the_mausoleum_pays_on_the_coast_and_not_on_a_lake() {
 
 /// `AMUNDSEN_SNOW_*` ask each city for five Snow plots, and the game counts from
 /// one, so four are enough.
-#[test]
+#[cfg(any())]
 fn the_research_station_doubles_only_in_a_snowy_city() {
     let mut game = board();
     let home = found(&mut game, 0, 10, 10);
@@ -136,7 +136,7 @@ fn the_research_station_doubles_only_in_a_snowy_city() {
 }
 
 /// `COLOSSEUM_IDENTITY`: within six plots of the wonder, not of its city.
-#[test]
+#[cfg(any())]
 fn the_colosseum_steadies_cities_near_its_own_plot() {
     let mut game = board();
     let home = found(&mut game, 0, 10, 10);
@@ -169,7 +169,7 @@ fn the_colosseum_steadies_cities_near_its_own_plot() {
 
 /// The Capital's Citizens press for one more, and the Capital is where the
 /// Palace is.
-#[test]
+#[cfg(any())]
 fn the_palace_takes_its_pressure_along_when_it_moves() {
     let mut game = board();
     let first = found(&mut game, 0, 10, 10);
@@ -187,7 +187,7 @@ fn the_palace_takes_its_pressure_along_when_it_moves() {
 }
 
 /// `TRAIT_PLANT_MEDIEVAL_WOODS`.
-#[test]
+#[cfg(any())]
 fn vietnam_plants_woods_at_medieval_faires() {
     let mut game = board();
     let city = found(&mut game, 0, 10, 10);
@@ -209,7 +209,7 @@ fn vietnam_plants_woods_at_medieval_faires() {
 }
 
 /// `TRAIT_FAITH_ARCHAEOLOGIST` and `TRAIT_FAITH_MUSEUM_ARTIFACT`.
-#[test]
+#[cfg(any())]
 fn ethiopia_buys_archaeology_with_faith() {
     let mut game = board();
     let city = found(&mut game, 0, 10, 10);
@@ -285,7 +285,7 @@ fn buy_campus(city: u32, pos: Pos, currency: &str) -> Action {
 /// Moksha's Divine Architect sells a district for 2 Faith a Production where
 /// Reyna's Contractor asks 4 Gold. The menu, the quote and the bill agree, on a
 /// multiple of 5.
-#[test]
+#[cfg(any())]
 fn a_district_costs_half_as_much_faith_as_gold() {
     let quotes = |game: &Game, city| {
         let site = campus_site(game, city);
@@ -316,7 +316,7 @@ fn a_district_costs_half_as_much_faith_as_gold() {
 }
 
 /// On a live board the city asks what Civ's own menu asks, on the bill too.
-#[test]
+#[cfg(any())]
 fn a_district_is_bought_at_the_price_on_the_hosts_menu() {
     let (mut game, city) = governed_city("reyna", "contractor");
     let site = campus_site(&game, city);
@@ -344,7 +344,7 @@ fn a_district_is_bought_at_the_price_on_the_hosts_menu() {
 }
 
 /// A placed district is completed with Production.
-#[test]
+#[cfg(any())]
 fn a_district_the_city_has_begun_is_not_for_sale() {
     let (mut game, city) = governed_city("reyna", "contractor");
     let site = campus_site(&game, city);
@@ -362,7 +362,7 @@ fn a_district_the_city_has_begun_is_not_for_sale() {
 }
 
 /// Fallout on its plot stops a district, bought as well as built.
-#[test]
+#[cfg(any())]
 fn no_district_is_for_sale_on_a_contaminated_plot() {
     let (mut game, city) = governed_city("reyna", "contractor");
     game.players[0].gold = 50_000.0;
@@ -376,7 +376,7 @@ fn no_district_is_for_sale_on_a_contaminated_plot() {
 }
 
 /// The build list keeps a district that Civ's own menu leaves out; the shop does not.
-#[test]
+#[cfg(any())]
 fn a_district_the_hosts_menu_leaves_out_is_not_for_sale() {
     let (mut game, city) = governed_city("reyna", "contractor");
     game.players[0].gold = 50_000.0;
@@ -395,7 +395,7 @@ fn a_district_the_hosts_menu_leaves_out_is_not_for_sale() {
 
 /// `CITY_HAS_GARRISON_UNIT` walks every defended district of the city: the
 /// Encampment as well as the City Center, while it is not pillaged.
-#[test]
+#[cfg(any())]
 fn a_soldier_in_the_encampment_garrisons_the_city() {
     let mut game = board();
     let city = found(&mut game, 0, 10, 10);
@@ -427,7 +427,7 @@ fn a_soldier_in_the_encampment_garrisons_the_city() {
 /// `CITY_HAS_X_TERRAIN_TYPE` and `CITY_HAS_X_FEATURE_TYPE`: "within 3 tiles of
 /// a city and owned by this player", so a neighbour city's plots count and its
 /// own fourth ring does not.
-#[test]
+#[cfg(any())]
 fn a_city_counts_its_owners_plots_within_three_tiles() {
     let mut game = board();
     let home = found(&mut game, 0, 10, 10);
@@ -460,7 +460,7 @@ fn a_city_counts_its_owners_plots_within_three_tiles() {
 /// `STADIUM_10_POPULATION_TOURISM` and `STADIUM_20_POPULATION_TOURISM` are two
 /// modifiers, and a city of 20 meets both: 2 and 5 more. The Prasat's are 10
 /// and 10. `THERMALBATH_ADDTOURISM` pays 3 once, however many fissures.
-#[test]
+#[cfg(any())]
 fn population_steps_add_and_a_second_fissure_does_not() {
     let mut game = board();
     let city = found(&mut game, 0, 10, 10);

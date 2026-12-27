@@ -47,17 +47,20 @@ def _mark(turn: int, **fields) -> dict:
     return {"turn": turn, "alive": True, **fields}
 
 
-def _rival_row(seat: int, armies: dict[int, float], lost: dict[int, int], *, game=0, seed=7) -> dict:
-    return {"kind": "rival", "seed": seed, "game": game, "seat": seat,
-            "trace": [_mark(turn, military=army, units_lost_to_majors=lost.get(turn, 0))
-                      for turn, army in armies.items()]}
+def _rival_row(seat: int, armies: dict[int, float], lost: dict[int, list[int]] | None, *,
+               game=0, seed=7) -> dict:
+    """A chair's row: its army at each mark and, with `lost`, its soldiers lost to each seat."""
+    trace = []
+    for turn, army in armies.items():
+        mark = _mark(turn, military=army)
+        if lost is not None:
+            mark["units_lost_to_seat"] = lost.get(turn, [0, 0, 0, 0])
+        trace.append(mark)
+    return {"kind": "rival", "seed": seed, "game": game, "seat": seat, "trace": trace}
 
 
-def _game_row(killed: dict[int, int], openings=(), peaces=(), *, game=0, seed=7) -> dict:
-    return {"kind": "game", "seed": seed, "game": game, "seat": 0,
-            "rival_openings": [{"turn": turn, "rival": rival} for turn, rival in openings],
-            "war_peaces": [list(pair) for pair in peaces],
-            "trace": [_mark(turn, units_killed=count) for turn, count in killed.items()]}
+def _game_row(seat: int = 0, *, game=0, seed=7) -> dict:
+    return {"kind": "game", "seed": seed, "game": game, "seat": seat, "trace": []}
 
 
 class Curve(unittest.TestCase):
@@ -128,37 +131,33 @@ class Live(unittest.TestCase):
 
 
 class Simulated(unittest.TestCase):
-    def test_a_war_runs_from_its_opening_to_its_peace_or_to_the_end(self):
-        game = _game_row({}, openings=[(49, 2), (109, 3), (113, 2)], peaces=[(49, 79), (109, 138)])
-        wars = refill.wars_on_the_seat(game)
-        self.assertEqual(wars[2], [(49, 79), (113, float("inf"))])
-        self.assertEqual(wars[3], [(109, 138)])
-        self.assertEqual(refill.wars_on_the_seat({"kind": "game"}), {})
-
-    def test_a_chairs_losses_count_in_a_war_with_the_seat_as_far_as_the_seat_killed(self):
+    def test_a_chairs_kills_are_the_ones_under_our_seat(self):
         armies = {turn: 10.0 * turn for turn in (20, 30, 40, 50, 60)}
-        lost = {20: 0, 30: 4, 40: 9, 50: 9, 60: 12}
-        game = _game_row({20: 1, 30: 3, 40: 20, 50: 20, 60: 30}, openings=[(35, 2)], peaces=[(35, 44)])
-        rows = [game, _rival_row(2, armies, lost), _rival_row(3, armies, lost)]
-        by_chair = defaultdict(dict)
-        for row in rows[1:]:
-            for record in refill.simulated_records([game, row]):
-                by_chair[row["seat"]][record["end"]] = record["killed"]
-        # Turns 21-30: at peace. 31-40: lost 5, the seat killed 17. 41-50: at war to 44, lost none.
-        self.assertEqual(by_chair[2], {30: 0, 40: 5, 50: 0})
-        self.assertEqual(by_chair[3], {30: 0, 40: 0, 50: 0}, "a chair never at war with the seat")
-        capped = _game_row({20: 1, 30: 3, 40: 5, 50: 20, 60: 30}, openings=[(35, 2)])
-        self.assertEqual({r["end"]: r["killed"]
-                          for r in refill.simulated_records([capped, _rival_row(2, armies, lost)])},
-                         {30: 0, 40: 2, 50: 0}, "no more than the seat killed of anyone")
+        # Seat 0 is ours, seat 3 another chair.
+        lost = {20: [1, 0, 0, 0], 30: [1, 0, 0, 6], 40: [6, 0, 0, 6], 50: [6, 0, 0, 9],
+                60: [8, 0, 0, 9]}
+        records, uncounted = refill.simulated_records([_game_row(0), _rival_row(2, armies, lost)])
+        self.assertEqual({r["end"]: r["killed"] for r in records}, {30: 0, 40: 5, 50: 0})
+        self.assertEqual(uncounted, 0)
+        theirs, _ = refill.simulated_records([_game_row(3), _rival_row(2, armies, lost)])
+        self.assertEqual({r["end"]: r["killed"] for r in theirs}, {30: 6, 40: 0, 50: 3})
+        self.assertEqual(refill.killed_by(_rival_row(2, armies, lost), 9),
+                         {turn: 0 for turn in armies}, "a seat past the list killed none")
+
+    def test_a_row_from_before_the_count_is_left_out_and_counted(self):
+        armies = {turn: 10.0 * turn for turn in (20, 30, 40)}
+        old = _rival_row(2, armies, None)
+        self.assertIsNone(refill.killed_by(old, 0))
+        self.assertEqual(refill.simulated_records([_game_row(), old, _rival_row(3, armies, {})]),
+                         ([{"end": 30, "killed": 0, "before": 200.0, "at": 300.0, "later": 400.0}], 1))
 
     def test_a_dead_chair_and_a_chair_without_its_game_give_nothing(self):
         armies = {turn: 10.0 * turn for turn in (20, 30, 40)}
         dead = _rival_row(2, armies, {})
         dead["trace"][2]["alive"] = False
-        self.assertEqual(refill.simulated_records([_game_row({}), dead]), [])
-        self.assertEqual(refill.simulated_records([_rival_row(2, armies, {}, game=5)]), [])
-        self.assertEqual(len(refill.simulated_records([_game_row({}), _rival_row(2, armies, {})])), 1)
+        self.assertEqual(refill.simulated_records([_game_row(), dead]), ([], 0))
+        self.assertEqual(refill.simulated_records([_rival_row(2, armies, {}, game=5)]), ([], 0))
+        self.assertEqual(len(refill.simulated_records([_game_row(), _rival_row(2, armies, {})])[0]), 1)
 
 
 class Table(unittest.TestCase):
@@ -183,16 +182,19 @@ class Table(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             rows = Path(folder) / "rows.jsonl"
             rows.write_text("\n".join(json.dumps(row) for row in (
-                {"kind": "header"}, _game_row({20: 0, 30: 0, 40: 0}),
-                _rival_row(2, armies, {}))) + "\nnot json\n")
-            self.assertEqual([row["kind"] for row in refill.read_rows([rows])], ["game", "rival"])
+                {"kind": "header"}, _game_row(), _rival_row(2, armies, {}),
+                _rival_row(3, armies, None))) + "\nnot json\n")
+            self.assertEqual([row["kind"] for row in refill.read_rows([rows])],
+                             ["game", "rival", "rival"])
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 numbers = refill.report(Path(folder) / "no-ledger", [rows], curve=CURVE)
         self.assertEqual((numbers["live_games"], numbers["simulated_games"]), (0, 1))
         self.assertEqual(numbers["simulated"]["0"]["decades"], 1)
+        self.assertEqual(numbers["simulated_uncounted"], 1)
         self.assertIn("Live:", out.getvalue())
         self.assertIn("Simulated, 1 games", out.getvalue())
+        self.assertIn("1 rival rows carry no `units_lost_to_seat`", out.getvalue())
 
 
 if __name__ == "__main__":

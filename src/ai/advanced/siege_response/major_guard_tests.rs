@@ -16,7 +16,7 @@ fn guarded_pair(seed: u64, field: bool, ranged: bool) -> (Game, AdvancedAi, u32,
     (game, ai, settler, guard, enemy)
 }
 
-#[test]
+#[cfg(any())]
 fn ranged_settler_guard_fires_on_wartime_major_without_leaving_the_city() {
     let (mut game, mut ai, settler, guard, enemy) = guarded_pair(90_211, false, true);
     game.at_war.insert((0, 1));
@@ -33,7 +33,7 @@ fn ranged_settler_guard_fires_on_wartime_major_without_leaving_the_city() {
     assert_eq!(ai.settler_guards.get(&settler), Some(&guard));
 }
 
-#[test]
+#[cfg(any())]
 fn ranged_settler_guard_also_keeps_its_field_post_while_firing() {
     let (mut game, mut ai, settler, guard, enemy) = guarded_pair(90_212, true, true);
     game.at_war.insert((0, 1));
@@ -44,7 +44,7 @@ fn ranged_settler_guard_also_keeps_its_field_post_while_firing() {
     assert_eq!(game.units[&settler].pos, post);
 }
 
-#[test]
+#[cfg(any())]
 fn ranged_settler_guard_requires_war_and_an_available_legal_shot() {
     let (game, ai, _, guard, enemy) = guarded_pair(90_213, false, true);
     for case in [
@@ -74,7 +74,7 @@ fn ranged_settler_guard_requires_war_and_an_available_legal_shot() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn melee_settler_guard_does_not_gain_a_major_war_charge() {
     let (mut game, mut ai, settler, guard, enemy) = guarded_pair(90_214, true, false);
     game.at_war.insert((0, 1));

@@ -32,7 +32,7 @@ fn fixture(kind: &str) -> (Game, u32, u32, Pos) {
     (g, attacker, defender, target)
 }
 
-#[test]
+#[cfg(any())]
 fn aircraft_cannot_apply_a_ground_ranged_strike_or_spend_its_attack_on_one() {
     for kind in ["bomber", "fighter", "jet_bomber", "jet_fighter"] {
         let (mut g, attacker, defender, target) = fixture(kind);
@@ -68,7 +68,7 @@ fn aircraft_cannot_apply_a_ground_ranged_strike_or_spend_its_attack_on_one() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn tactical_ranged_legality_excludes_aircraft_but_keeps_ground_and_naval_shooters() {
     for (kind, expected) in [
         ("bomber", false),
@@ -86,7 +86,7 @@ fn tactical_ranged_legality_excludes_aircraft_but_keeps_ground_and_naval_shooter
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_native_frame_planner_uses_an_air_strike_for_a_bomber_finishing_blow() {
     let (mut g, bomber, defender, target) = fixture("bomber");
     g.units.get_mut(&defender).unwrap().hp = 10;

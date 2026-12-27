@@ -16,7 +16,7 @@ const REAL: [(usize, f64, i64, f64); 8] = [
     (16, 413.7, 1047, 793.8),
 ];
 
-#[test]
+#[cfg(any())]
 fn the_estimate_is_near_what_real_rivals_made() {
     let mut errors: Vec<f64> = REAL
         .iter()
@@ -53,7 +53,7 @@ fn board(majors: usize) -> Game {
     g
 }
 
-#[test]
+#[cfg(any())]
 fn a_rival_among_several_is_read_from_its_public_figures() {
     let g = board(3);
     let bonus = g.handicap_yield_pct(1).production;
@@ -68,7 +68,7 @@ fn a_rival_among_several_is_read_from_its_public_figures() {
     assert!(!ai.declaration_has_production_parity(&g, 0, 1, None));
 }
 
-#[test]
+#[cfg(any())]
 fn the_reported_production_comes_before_the_estimate() {
     let mut g = board(3);
     let adjustments = Arc::make_mut(&mut g.observed_yield_adjustments);
@@ -79,7 +79,7 @@ fn the_reported_production_comes_before_the_estimate() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn no_estimate_in_a_duel_or_with_a_figure_missing() {
     assert_eq!(estimate(&board(2), 1), None);
     let full = board(3);

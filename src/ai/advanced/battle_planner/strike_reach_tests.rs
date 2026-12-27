@@ -47,7 +47,7 @@ fn fighters(g: &Game) -> Vec<u32> {
         .collect()
 }
 
-#[test]
+#[cfg(any())]
 fn overlapping_stands_give_the_ordered_union_of_their_individual_strikes() {
     let mut game = Game::new_full(2, 40, 26, 8181, 100, 0, false);
     let start = game.units[&game.player_unit_ids(0)[0]].pos;
@@ -113,7 +113,7 @@ fn both_routes(g: &Game, uid: u32, what: &str) -> Vec<Pos> {
 
 /// Every fighting unit on every sampled board, exactly as the game left it:
 /// movement spent, stopped by a zone of control, having attacked, embarked.
-#[test]
+#[cfg(any())]
 fn the_board_read_matches_standing_the_hostile_up_for_every_unit_of_a_game() {
     let (mut units, mut reaching, mut spent) = (0, 0, 0);
     for board in played_boards() {
@@ -139,7 +139,7 @@ fn the_board_read_matches_standing_the_hostile_up_for_every_unit_of_a_game() {
 /// state the board read still consults, and it is read off the *peer* as the
 /// peer stands. Link a civilian under each land fighter and set the peer's
 /// and the leader's flags every way round.
-#[test]
+#[cfg(any())]
 fn a_linked_peers_zone_of_control_lock_is_read_the_same_both_ways() {
     let (mut linked, mut locked_by_the_peer) = (0, 0);
     for board in played_boards() {

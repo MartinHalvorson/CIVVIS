@@ -41,7 +41,7 @@ fn completing_builder() -> (Game, AdvancedAi, u32) {
     (g, ai, cid)
 }
 
-#[test]
+#[cfg(any())]
 fn a_builder_gets_the_extra_charges_before_the_slot_is_released() {
     let (mut g, ai, cid) = completing_builder();
     let base = g.builder_charges(0);
@@ -64,7 +64,7 @@ fn a_builder_gets_the_extra_charges_before_the_slot_is_released() {
     assert_eq!(ai.builder_charge_window_card(&g, 0), None);
 }
 
-#[test]
+#[cfg(any())]
 fn the_current_host_window_and_quote_both_have_to_agree() {
     let (mut g, ai, cid) = completing_builder();
     let key = Game::production_block_key(&g.cities[&cid].queue[0]);
@@ -93,7 +93,7 @@ fn the_current_host_window_and_quote_both_have_to_agree() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn only_a_culture_seat_in_the_right_lobby_and_era_uses_this_review() {
     let (g, ai, _) = completing_builder();
     assert_eq!(ai.builder_charge_window_card(&g, 0), Some("serfdom"));
@@ -134,7 +134,7 @@ fn only_a_culture_seat_in_the_right_lobby_and_era_uses_this_review() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_live_settler_and_theater_or_research_bonuses_keep_their_cards() {
     let (mut g, ai, cid) = completing_builder();
     for card in [

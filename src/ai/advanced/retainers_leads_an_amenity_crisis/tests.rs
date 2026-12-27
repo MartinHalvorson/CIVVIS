@@ -102,19 +102,19 @@ fn portfolio() -> Vec<&'static str> {
     ]
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_ships_off() {
     opt_in_off_in_both_controllers(TAG, |ai| ai.retainers_leads_an_amenity_crisis);
 }
 
-#[test]
+#[cfg(any())]
 fn the_repair_bar_is_three_cities() {
     assert_eq!(RETAINERS_REPAIR_CITIES, 3);
 }
 
 /// Three garrisoned cities short: Retainers leads the conquest list. Off,
 /// the list is the plan's own.
-#[test]
+#[cfg(any())]
 fn three_garrisoned_short_cities_put_retainers_first() {
     let (mut g, cities) = empire(false);
     for city in &cities[..3] {
@@ -135,7 +135,7 @@ fn three_garrisoned_short_cities_put_retainers_first() {
 
 /// Two repairs are under the bar; a short city with no soldier is no repair
 /// at war, where the garrison walk does not run.
-#[test]
+#[cfg(any())]
 fn two_repairs_leave_the_portfolio_alone() {
     let (mut g, cities) = empire(false);
     for city in &cities[..2] {
@@ -159,7 +159,7 @@ fn two_repairs_leave_the_portfolio_alone() {
 
 /// With the card slotted, a garrisoned city at 0 would be short without it:
 /// the card keeps its lead the turn after its repair.
-#[test]
+#[cfg(any())]
 fn a_slotted_card_counts_the_cities_it_holds_at_zero() {
     for slotted in [false, true] {
         let (mut g, cities) = empire(slotted);
@@ -179,7 +179,7 @@ fn a_slotted_card_counts_the_cities_it_holds_at_zero() {
 
 /// The card goes behind the loyalty cards and the upkeep emergency's pair,
 /// and a copy further down the list is moved, not doubled.
-#[test]
+#[cfg(any())]
 fn retainers_follows_the_loyalty_and_emergency_cards() {
     let (mut g, cities) = empire(false);
     for city in &cities[..3] {

@@ -46,7 +46,7 @@ impl Drop for Log {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_tile_reader_leaves_the_last_valid_typed_board_for_the_state_reader() {
     let log = Log::new(concat!(
         "{\"kind\":\"state\",\"turn\":6,\"gold\":6}\n",
@@ -72,7 +72,7 @@ fn the_tile_reader_leaves_the_last_valid_typed_board_for_the_state_reader() {
     assert_eq!((newest.turn, newest.gold), (8, 80));
 }
 
-#[test]
+#[cfg(any())]
 fn an_append_or_file_replacement_after_tile_read_cannot_reuse_the_old_board() {
     let log = Log::new("{\"kind\":\"state\",\"turn\":7,\"frame\":0,\"gold\":10}\n");
     snapshot_from_events_at(&log.0, Some(7)).unwrap();

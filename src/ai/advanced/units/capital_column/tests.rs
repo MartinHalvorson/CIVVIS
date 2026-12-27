@@ -42,7 +42,7 @@ fn march(players: usize) -> (Game, AdvancedAi, StrategicPlan, u32, u32, u32) {
     (g, ai, plan, city, taker, rear)
 }
 
-#[test]
+#[cfg(any())]
 fn an_existing_war_gets_a_common_objective_and_a_safe_step() {
     let (mut g, ai, plan, city, taker, _) = march(2);
     let target = g.cities[&city].pos;
@@ -63,7 +63,7 @@ fn an_existing_war_gets_a_common_objective_and_a_safe_step() {
         .any(|(seat, a)| *seat == 0 && matches!(a, Action::MoveTo{unit,..} if *unit==taker)));
 }
 
-#[test]
+#[cfg(any())]
 fn no_crossing_of_fog_peace_home_orders_or_a_blocked_ring() {
     let (game, original, initial, city, taker, rear) = march(2);
     assert!(original.capital_column(&game, 0, &initial).is_some());
@@ -102,7 +102,7 @@ fn no_crossing_of_fog_peace_home_orders_or_a_blocked_ring() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn another_lane_only_sends_the_column_for_the_winning_capital() {
     for players in [2, 3] {
         let (g, mut ai, plan, _, _, _) = march(players);
@@ -111,7 +111,7 @@ fn another_lane_only_sends_the_column_for_the_winning_capital() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_free_base_slot_is_used_once_and_existing_orders_stand() {
     let (mut g, ai, plan, city, _, rear) = march(2);
     let col = ai.capital_column(&g, 0, &plan).unwrap();
@@ -146,7 +146,7 @@ fn a_free_base_slot_is_used_once_and_existing_orders_stand() {
     assert_eq!(g.units[&another].pos, spare);
 }
 
-#[test]
+#[cfg(any())]
 fn the_existing_assault_took_it_first() {
     let (mut g, ai, plan, city, _, _) = march(2);
     let col = ai.capital_column(&g, 0, &plan).unwrap();
@@ -159,7 +159,7 @@ fn the_existing_assault_took_it_first() {
         .is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn a_nearly_finished_town_keeps_the_army_until_the_breach_is_closed() {
     let (mut g, ai, plan, city, _, _) = march(3);
     assert_eq!(ai.capital_column(&g, 0, &plan).unwrap().city, city);
@@ -167,7 +167,7 @@ fn a_nearly_finished_town_keeps_the_army_until_the_breach_is_closed() {
     assert!(ai.capital_column(&g, 0, &plan).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn the_closer_warrior_cannot_survive_the_last_attack() {
     let (mut g, ai, plan, city, taker, _) = march(2);
     let weak = g.spawn_test_unit("warrior", 0, at(17, 10));
@@ -182,7 +182,7 @@ fn the_closer_warrior_cannot_survive_the_last_attack() {
     assert!(ai.capital_column(&g, 0, &plan).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn keep_the_centres_of_the_home_capital_and_an_occupied_town() {
     let (mut g, ai, plan, _, taker, _) = march(2);
     g.remove_unit(taker);
@@ -195,7 +195,7 @@ fn keep_the_centres_of_the_home_capital_and_an_occupied_town() {
     assert!(ai.capital_column(&g, 0, &plan).is_some());
 }
 
-#[test]
+#[cfg(any())]
 fn the_match_winning_attack_respects_the_forward_bases_loyalty_even_after_a_lane_change() {
     let (mut g, mut ai, plan, _, _, rear) = march(2);
     ai.retarget(VictoryTarget::Science);

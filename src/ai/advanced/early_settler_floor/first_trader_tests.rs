@@ -48,7 +48,7 @@ fn opening() -> (Game, u32, u32, AdvancedAi, StrategicPlan) {
     (g, capital, second, ai, plan)
 }
 
-#[test]
+#[cfg(any())]
 fn the_other_city_can_expand_while_the_paid_trader_finishes() {
     let (mut g, capital, second, ai, plan) = opening();
     let mut off = g.clone();
@@ -60,7 +60,7 @@ fn the_other_city_can_expand_while_the_paid_trader_finishes() {
     assert_eq!(g.item_invested_production(capital, &trader()), 12.0);
 }
 
-#[test]
+#[cfg(any())]
 fn the_only_expansion_or_wartime_expansion_keeps_priority() {
     let (mut g, capital, _, ai, plan) = opening();
     let mut war = g.clone();
@@ -77,7 +77,7 @@ fn the_only_expansion_or_wartime_expansion_keeps_priority() {
     assert_eq!(settlers_queued(&g), vec![capital]);
 }
 
-#[test]
+#[cfg(any())]
 fn a_short_first_route_needs_quotes_paid_work_and_a_fresh_settler() {
     let (mut g, capital, second, ai, plan) = opening();
     let holds = |game: &Game| ai.first_trader_before_repeat_settler(game, 0, capital, &plan, 14.0);

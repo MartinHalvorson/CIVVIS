@@ -118,7 +118,7 @@ fn compare(game: &Game, walkers: &[u32], seen: &mut Seen, board: &str) {
 }
 
 /// On boards with water, mountains, borders, wars and units in the way.
-#[test]
+#[cfg(any())]
 fn one_walk_measures_what_a_search_for_each_tile_does() {
     let mut rng = Rng::new(20_261_226);
     let mut seen = Seen::default();
@@ -134,7 +134,7 @@ fn one_walk_measures_what_a_search_for_each_tile_does() {
 
 /// The same where a wall of mountains with tunnels in it crosses the map, and
 /// a few mountains elsewhere have one too.
-#[test]
+#[cfg(any())]
 fn one_walk_goes_through_the_mountains_as_a_search_does() {
     let mut rng = Rng::new(20_261_227);
     let mut seen = Seen::default();

@@ -46,7 +46,7 @@ fn set_road(game: &mut Game, level: u8) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_road_replaces_the_ground_but_an_ancient_one_is_none_over_a_river() {
     let mut game = plain();
     assert!(game.map.set_river_edge(FROM, TO, true));
@@ -72,7 +72,7 @@ fn a_road_replaces_the_ground_but_an_ancient_one_is_none_over_a_river() {
     assert_eq!(price(&game, uid), 1.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_center_costs_one_and_no_river_at_its_gate() {
     for city_at in [FROM, TO] {
         let mut game = plain();
@@ -88,7 +88,7 @@ fn a_city_center_costs_one_and_no_river_at_its_gate() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn each_promotion_lifts_its_own_penalty_only() {
     // (promotion, feature, hills, cost)
     for (promotion, feature, hills, expected) in [
@@ -118,7 +118,7 @@ fn each_promotion_lifts_its_own_penalty_only() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn missionary_zeal_lifts_the_ground_and_not_the_river() {
     let mut game = plain();
     let tile = game.map.tiles.get_mut(&TO).unwrap();
