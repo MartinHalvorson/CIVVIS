@@ -22195,6 +22195,12 @@ impl AdvancedAi {
         self.base.pressed_site_sends_the_governor
     }
 
+    /// Whether `naval-hulls-wait-for-a-fast-port` is on for this seat.
+    #[cfg(test)]
+    pub(crate) fn naval_hulls_wait_for_a_fast_port_on(&self) -> bool {
+        self.base.naval_hulls_wait_for_a_fast_port
+    }
+
     /// The live mirror's prospective Loyalty result for a city founded at
     /// `site`, limited to cities that would revolt before their growth horizon.
     fn settle_site_forecast_revolt(g: &Game, pid: usize, site: Pos) -> Option<(f64, f64)> {
