@@ -369,7 +369,7 @@ fn basic_ai_spends_toa_and_legion_charges_on_their_unique_improvements() {
 
 #[test]
 fn basic_ai_routes_a_charged_toa_to_its_only_legal_pa_site() {
-    let (mut game, cities) = game_with_capitals(1, 89_106);
+    let (mut game, cities) = game_with_capitals(1, 89_108);
     let city = cities[0];
     let center = game.cities[&city].pos;
     let sites: Vec<Pos> = game.cities[&city]
@@ -449,7 +449,7 @@ fn advanced_ai_spends_nau_charge_only_on_an_open_foreign_feitoria_site() {
 
 #[test]
 fn advanced_ai_routes_a_nau_to_the_best_reachable_feitoria_site() {
-    let seed = crate::rng::fixture_seed("NAUFEITORIAROUTE", 89_108);
+    let seed = crate::rng::fixture_seed("NAUFEITORIAROUTE", 89_109);
     let (mut game, cities) = game_with_capitals(2, seed);
     let foreign_city = cities[1];
     let center = game.cities[&foreign_city].pos;

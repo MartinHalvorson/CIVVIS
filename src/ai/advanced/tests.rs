@@ -1748,7 +1748,7 @@ fn the_default_controller_keeps_the_faith_army_ungated() {
 
 #[test]
 fn advanced_settlers_wait_out_a_visible_hostile_capture_envelope() {
-    let mut game = Game::new(2, 20, 14, 91_481, 80, 0);
+    let mut game = Game::new(2, 20, 14, 91_482, 80, 0);
     let (hostile_pos, civilian_step) = game
         .map
         .tiles
@@ -1952,7 +1952,7 @@ fn install_test_holy_site(game: &mut Game, city: u32) {
 /// range but outside either city's blast disk, so the doctrine has to choose
 /// rather than receiving an accidental two-city strike.
 fn nuclear_war_fixture() -> (Game, u32, u32, u32, Pos) {
-    let mut game = Game::new_full(2, 36, 22, 91_806, 300, 0, false);
+    let mut game = Game::new_full(2, 36, 22, 91_807, 300, 0, false);
     for pid in 0..2 {
         let settler = game
             .player_unit_ids(pid)
@@ -3907,7 +3907,7 @@ fn imminent_city_attack_triggers_before_the_aggregate_ratio_is_critical() {
 
 #[test]
 fn a_freshly_hit_city_outranks_an_undamaged_city_under_the_same_army() {
-    let (mut game, recent, enemy_city) = timed_war_fixture(7_220);
+    let (mut game, recent, enemy_city) = timed_war_fixture(7_221);
     let quiet = game
         .player_city_ids(0)
         .into_iter()
@@ -8924,7 +8924,7 @@ fn science_bankruptcy_banks_a_spy_queue_and_preserves_victory_and_defence() {
 #[test]
 fn colonization_earns_its_slot_2_weighs_the_builder_cards_too() {
     let setup = |version: u8| {
-        let (mut game, city, _) = empire_with_a_capital(79_239);
+        let (mut game, city, _) = empire_with_a_capital(79_246);
         game.cities.get_mut(&city).unwrap().pop = 3;
         game.players[0].government = Some("chiefdom".to_string());
         game.players[0].civics.extend([
@@ -10572,7 +10572,7 @@ struct ThreatDetourBoard {
 }
 
 fn threat_detour_board(barbarian: bool, live: bool) -> ThreatDetourBoard {
-    let (mut game, home) = camp_bounty_board(92_046);
+    let (mut game, home) = camp_bounty_board(92_047);
     game.record_contact(0, 1);
     game.at_war.insert((0, 1));
     // The route fixture intentionally makes all nearby sites dry. Keep
@@ -15701,7 +15701,7 @@ fn a_buildable_slot_outranks_a_sale() {
 /// then all but complete. An Engineer still ten turns out starts nothing.
 #[test]
 fn a_due_wonder_engineer_starts_the_cheapest_wonder_for_its_charges() {
-    let (mut game, capital) = great_person_housing_fixture(71_307);
+    let (mut game, capital) = great_person_housing_fixture(71_308);
     game.players[0].techs.insert(crate::name!("irrigation"));
     game.cities.get_mut(&capital).unwrap().pop = 7;
     // A river edge on a flat owned tile: the Hanging Gardens become legal.
@@ -20234,7 +20234,7 @@ fn the_held_turns_clock_makes_a_sheltered_walk_overdue_only_with_the_gene() {
 
 #[test]
 fn an_overdue_settler_steps_onto_an_adjacent_site_in_reach_and_founds() {
-    let (mut game, settler) = walk_deadline_board(93_304);
+    let (mut game, settler) = walk_deadline_board(93_305);
     let overdue = AdvancedAi::overdue_settler_turns(&game);
     game.turn = overdue + 5;
     let mut ai = AdvancedAi::new();

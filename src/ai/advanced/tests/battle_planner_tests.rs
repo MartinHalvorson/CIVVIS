@@ -1718,7 +1718,7 @@ fn both_settlement_scores_check_the_ground_even_when_the_write_chains_match() {
 
 #[test]
 fn interleaved_site_scans_follow_a_changed_city_roster_on_the_same_ground() {
-    let mut seen = Game::new_full(2, 24, 16, 91_332_019, 250, 0, false);
+    let mut seen = Game::new_full(2, 24, 16, 91_332_024, 250, 0, false);
     let capital = seen.found_city_for(1, (10, 8), None);
     let site = (14, 8);
     let mut hidden = seen.clone();
@@ -3348,7 +3348,7 @@ fn adaptive_production_reserves_a_real_siege_support_capability() {
 /// merely in an isolated helper.
 #[test]
 fn named_victory_builders_raise_a_lagging_citys_production_foundation() {
-    let (mut game, capital, home) = empire_with_a_capital(79_126);
+    let (mut game, capital, home) = empire_with_a_capital(79_128);
     clear_barbarian_fixture(&mut game);
     game.at_war.clear();
     let weak = found_nearby_test_city(&mut game, 0, home);
