@@ -5284,32 +5284,56 @@ impl AdvancedAi {
             // Front slots: at depth one, on our side, the best ground first.
             let n_front = by_role.get(&SlotRole::Front).map_or(0, Vec::len);
             if n_front > 0 {
-                let mut candidates: Vec<(f64, i32, Pos)> = pool
-                    .iter()
-                    .copied()
-                    .filter(|tile| on_post(*tile))
-                    .filter(|tile| depth(*tile) == 1 && our_side(*tile))
-                    .map(|tile| {
-                        let facing = nearest_contact(tile).unwrap_or(target);
-                        let mut score = g.tile_defense_bonus(tile);
-                        if g.wdist(tile, facing) == 1 && g.map.has_river_edge(tile, facing) {
-                            score += RIVER_SLOT_BONUS;
-                        }
-                        (score, g.wdist(tile, group.anchor), tile)
-                    })
-                    .collect();
-                candidates.sort_by_shared(|a, b| {
-                    b.0.total_cmp(&a.0)
-                        .then_with(|| a.1.cmp(&b.1))
-                        .then_with(|| a.2.cmp(&b.2))
-                });
-                for (_, _, tile) in candidates.into_iter().take(n_front) {
-                    taken.insert(tile);
-                    slots.push(Slot {
-                        role: SlotRole::Front,
-                        tile,
-                        depth: 1,
+                if let Some(ring_slots) = if city_objective && defense_anchor.is_none() {
+                    self.siege_encirclement_front_slots(
+                        g,
+                        pid,
+                        target,
+                        group.anchor,
+                        &group.units,
+                        &pool,
+                        on_post,
+                        n_front,
+                    )
+                } else {
+                    None
+                } {
+                    for tile in ring_slots {
+                        taken.insert(tile);
+                        slots.push(Slot {
+                            role: SlotRole::Front,
+                            tile,
+                            depth: 1,
+                        });
+                    }
+                } else {
+                    let mut candidates: Vec<(f64, i32, Pos)> = pool
+                        .iter()
+                        .copied()
+                        .filter(|tile| on_post(*tile))
+                        .filter(|tile| depth(*tile) == 1 && our_side(*tile))
+                        .map(|tile| {
+                            let facing = nearest_contact(tile).unwrap_or(target);
+                            let mut score = g.tile_defense_bonus(tile);
+                            if g.wdist(tile, facing) == 1 && g.map.has_river_edge(tile, facing) {
+                                score += RIVER_SLOT_BONUS;
+                            }
+                            (score, g.wdist(tile, group.anchor), tile)
+                        })
+                        .collect();
+                    candidates.sort_by_shared(|a, b| {
+                        b.0.total_cmp(&a.0)
+                            .then_with(|| a.1.cmp(&b.1))
+                            .then_with(|| a.2.cmp(&b.2))
                     });
+                    for (_, _, tile) in candidates.into_iter().take(n_front) {
+                        taken.insert(tile);
+                        slots.push(Slot {
+                            role: SlotRole::Front,
+                            tile,
+                            depth: 1,
+                        });
+                    }
                 }
             }
             let front_tiles: Vec<Pos> = slots.iter().map(|slot| slot.tile).collect();
