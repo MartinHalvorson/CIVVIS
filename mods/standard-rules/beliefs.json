@@ -1,96 +1,170 @@
 {
   "enhancer": {
-    "holy_waters": {
+    "burial_grounds": {
       "effects": {
-        "holy_waters_heal": null
-      }
-    }
+        "holy_site_culture_bomb": 1
+      },
+      "note": "Each Holy Site the founder finishes takes the tiles beside it for its city (a Culture Bomb)"
+    },
+    "holy_waters": null
   },
   "follower": {
     "feed_the_world": {
       "effects": {
-        "shrine_food": null,
+        "shrine_food": 2,
         "shrine_housing": null,
-        "temple_food": null,
+        "temple_food": 4,
         "temple_housing": null
-      }
+      },
+      "note": "Shrines provide +2 Food and Temples +4 Food"
     },
     "religious_community": {
       "effects": {
+        "shrine_housing": 1,
+        "temple_housing": 1,
         "trade_gold_per_holy_building": null
-      }
+      },
+      "note": "Shrines and Temples each provide +1 Housing"
+    },
+    "warrior_monks": {
+      "effects": {
+        "holy_site_culture_bomb": null
+      },
+      "note": "The founder can buy Warrior Monks with Faith"
     },
     "work_ethic": {
       "effects": {
+        "follower_production_pct": 1,
         "holy_site_production_from_adjacency": null
-      }
+      },
+      "note": "+1% Production in a city for each of its followers of this religion"
     }
   },
   "founder": {
+    "church_property": {
+      "effects": {
+        "gold_per_city": 2
+      },
+      "note": "+2 Gold for each city following this religion"
+    },
     "cross_cultural_dialogue": {
       "effects": {
         "foreign_followers_per_science": 5,
         "science_per_followers": null
-      }
+      },
+      "note": "+1 Science for every 5 followers of this religion in other players' cities"
     },
+    "papal_primacy": {
+      "effects": {
+        "envoy_religious_pressure": null
+      },
+      "note": "City-states following this religion pay 50% more for Envoys"
+    },
+    "pilgrimage": {
+      "effects": {
+        "faith_per_city": null,
+        "faith_per_foreign_city": 2
+      },
+      "note": "+2 Faith for each city of another player that follows this religion"
+    },
+    "sacred_places": null,
     "tithe": {
       "effects": {
-        "gold_per_city": null
-      }
+        "gold_per_city": null,
+        "gold_per_followers": 0.25
+      },
+      "note": "+1 Gold for every 4 followers of this religion"
     },
     "world_church": {
       "effects": {
         "culture_per_followers": null,
         "foreign_followers_per_culture": 5
-      }
+      },
+      "note": "+1 Culture for every 5 followers of this religion in other players' cities"
     }
   },
   "pantheon": {
     "divine_spark": {
       "effects": {
-        "library_gpp": null
-      }
+        "campus_gpp": 1,
+        "district_gpp": null,
+        "holy_site_gpp": 1,
+        "library_gpp": null,
+        "theater_square_gpp": 1
+      },
+      "note": "+1 Great Scientist point from each Campus, +1 Great Prophet point from each Holy Site, and +1 Great Writer point from each Theater Square"
     },
     "earth_goddess": {
       "effects": {
-        "breathtaking_appeal_faith": null
-      }
+        "breathtaking_appeal_faith": null,
+        "charming_plot_faith": 1
+      },
+      "note": "+1 Faith from each tile with Charming Appeal or better"
     },
     "fertility_rites": {
       "effects": {
         "free_builder": null
-      }
+      },
+      "note": "Your cities grow 10% faster"
     },
-    "goddess_of_fire": {
+    "god_of_craftsmen": {
       "effects": {
-        "volcanic_geothermal_faith": null
-      }
+        "strategic_improved_faith": null,
+        "strategic_improved_production": null,
+        "strategic_mine_production": 1
+      },
+      "note": "+1 Production from each Mine on a Strategic resource"
+    },
+    "goddess_of_festivals": {
+      "effects": {
+        "festive_plantation_food": 1,
+        "plantation_culture": null
+      },
+      "note": "+1 Food from each Plantation of Cocoa, Coffee, Incense, Olives, Tea, Tobacco or Wine"
+    },
+    "goddess_of_fire": null,
+    "goddess_of_the_harvest": {
+      "effects": {
+        "harvest_faith_pct": 100
+      },
+      "note": "Harvesting a resource or removing a feature pays as much Faith as it pays otherwise"
     },
     "goddess_of_the_hunt": {
       "effects": {
         "camp_production": null
-      }
+      },
+      "note": "+1 Food from each Camp"
     },
     "initiation_rites": {
       "effects": {
         "camp_cleared_heal": null
-      }
+      },
+      "note": "+50 Faith for each Barbarian Outpost you clear"
     },
     "lady_of_the_reeds_and_marshes": {
       "effects": {
-        "reeds_production": null
-      }
+        "reeds_production": 1
+      },
+      "note": "+1 Production from each Marsh, Oasis and Desert Floodplains tile"
+    },
+    "oral_tradition": {
+      "effects": {
+        "traditional_plantation_culture": 1
+      },
+      "note": "+1 Culture from each Plantation of Bananas, Citrus, Cotton, Dyes, Silk, Spices or Sugar"
     },
     "religious_settlements": {
       "effects": {
         "free_settler": null
-      }
+      },
+      "note": "Your borders grow 15% faster"
     },
     "river_goddess": {
       "effects": {
-        "river_holy_site_amenities": null,
+        "river_holy_site_amenities": 1,
         "river_holy_site_housing": null
-      }
+      },
+      "note": "+1 Amenity in each city whose Holy Site is beside a river"
     }
   }
 }

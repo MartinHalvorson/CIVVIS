@@ -777,8 +777,11 @@ pub(crate) struct WorkedYieldTables {
     /// Indexed by `belief.id()`: slot into `belief_city_yield_entries`.
     belief_city_yield_slot: Vec<u16>,
     /// Dense `[holy_building_culture, shrine_food, temple_food, wonder_faith, work_ethic,
-    /// shrine_production, temple_production, shrine_gold, temple_gold]`.
-    belief_city_yield_entries: Vec<[f64; 9]>,
+    /// shrine_production, temple_production, shrine_gold, temple_gold,
+    /// follower_production_pct]`.
+    belief_city_yield_entries: Vec<[f64; 10]>,
+    /// Whether a belief pays a city for its followers alone, whatever stands in it.
+    belief_pays_by_follower: bool,
     /// Indexed by `rules.beliefs.pantheon` position.
     pantheon_tile_yields: Vec<Option<PantheonTileYields>>,
     /// Indexed by `rules.civs` position ([`Game::civ6_place`]).
@@ -1178,7 +1181,8 @@ impl WorkedYieldTables {
             .collect();
 
         let mut belief_city_yield_slot: Vec<u16> = Vec::new();
-        let mut belief_city_yield_entries: Vec<[f64; 9]> = Vec::new();
+        let mut belief_city_yield_entries: Vec<[f64; 10]> = Vec::new();
+        let mut belief_pays_by_follower = false;
         for belief_map in [
             &rules.beliefs.founder,
             &rules.beliefs.follower,
@@ -1211,7 +1215,11 @@ impl WorkedYieldTables {
                         .unwrap_or(0.0),
                     spec.effects.get_name(names.shrine_gold).unwrap_or(0.0),
                     spec.effects.get_name(names.temple_gold).unwrap_or(0.0),
+                    spec.effects
+                        .get_name(crate::name!("follower_production_pct"))
+                        .unwrap_or(0.0),
                 ];
+                belief_pays_by_follower |= row[9] != 0.0;
                 if row.iter().any(|&v| v != 0.0) {
                     if let Ok(slot) = u16::try_from(belief_city_yield_entries.len()) {
                         if slot < u16::MAX {
@@ -1361,6 +1369,7 @@ impl WorkedYieldTables {
             policy_district_yields,
             belief_city_yield_slot,
             belief_city_yield_entries,
+            belief_pays_by_follower,
             pantheon_tile_yields,
             civ_city_yields,
             governor_yield_slot,
@@ -1452,7 +1461,7 @@ impl WorkedYieldTables {
     }
 
     #[inline]
-    fn belief_city_yield(&self, belief: Name) -> Option<&[f64; 9]> {
+    fn belief_city_yield(&self, belief: Name) -> Option<&[f64; 10]> {
         let slot = *self.belief_city_yield_slot.get(belief.id() as usize)?;
         (slot != u16::MAX).then(|| &self.belief_city_yield_entries[slot as usize])
     }
@@ -4918,6 +4927,14 @@ impl Game {
             .unwrap_or((derived_incoming_routes, derived_incoming_foreign_routes))
     }
 
+    /// Whether a belief of these rules pays a city by its followers alone, as the
+    /// Work Ethic of the two older rule sets does.
+    pub(super) fn a_belief_pays_by_follower(&self) -> bool {
+        worked_yield_tables(&self.rules).belief_pays_by_follower
+    }
+
+    /// Adds what the city's religion pays to `ys`, and returns the percentage of
+    /// Production it adds.
     #[inline(never)]
     fn add_religion_belief_city_yields(
         &self,
@@ -4925,14 +4942,14 @@ impl Game {
         tables: &WorkedYieldTables,
         names: &CityYieldNames,
         ys: &mut Yields,
-    ) {
-        let beliefs = self
-            .city_religion(city)
+    ) -> f64 {
+        let majority = self.city_religion(city);
+        let beliefs = majority
             .and_then(|religion| self.religion_founder(religion))
             .map_or(&[][..], |founder| &self.players[founder].religion_beliefs);
         let dharma = self.gains_every_follower_belief(city.owner);
         if beliefs.is_empty() && !dharma {
-            return;
+            return 0.0;
         }
         let need_buildings = !city.buildings.is_empty();
         let need_wonders = !city.wonders.is_empty();
@@ -4942,8 +4959,12 @@ impl Game {
         let mut temple = Yields::default();
         let mut wonder_faith = 0.0;
         let mut work_ethic = 0.0;
-        let mut add = |belief: Name| {
+        let mut follower_production_pct = 0.0;
+        let mut add = |religion: &str, belief: Name| {
             if let Some(row) = tables.belief_city_yield(belief) {
+                if row[9] != 0.0 {
+                    follower_production_pct += row[9] * self.followers_shown_in(city, religion);
+                }
                 if need_buildings {
                     choral_music += row[0];
                     shrine.food += row[1];
@@ -4962,10 +4983,10 @@ impl Game {
             }
         };
         for &belief in beliefs {
-            add(belief);
+            add(majority.unwrap_or_default(), belief);
         }
         if dharma {
-            self.each_minority_follower_belief(city, |belief, _| add(belief));
+            self.each_minority_follower_belief(city, |religion, belief, _| add(religion, belief));
         }
         let pays = |building: &Yields| *building != Yields::default();
         if need_buildings && (choral_music != 0.0 || pays(&shrine) || pays(&temple)) {
@@ -5008,6 +5029,7 @@ impl Game {
             }
             ys.production += faith_sum * work_ethic;
         }
+        follower_production_pct
     }
 
     #[cold]
@@ -5580,12 +5602,15 @@ impl Game {
         if !player.is_minor {
             ys.add(self.envoy_yields_with_palace(city.owner, city, has_palace));
         }
+        let mut follower_production_pct = 0.0;
         if !city.pressure.is_empty()
             && (!city.buildings.is_empty()
                 || !city.wonders.is_empty()
-                || !city.districts.is_empty())
+                || !city.districts.is_empty()
+                || tables.belief_pays_by_follower)
         {
-            self.add_religion_belief_city_yields(city, tables, names, &mut ys);
+            follower_production_pct =
+                self.add_religion_belief_city_yields(city, tables, names, &mut ys);
         }
         if !city.districts.is_empty()
             && !player.dedications.is_empty()
@@ -5646,7 +5671,7 @@ impl Game {
             };
         // ★★★★ PERCENTAGE MODIFIERS SUM; THEY DO NOT CHAIN.
         let mut pct = Yields::default();
-        pct.production += eff.production_pct + district_production_pct;
+        pct.production += eff.production_pct + district_production_pct + follower_production_pct;
         pct.science += eff.science_pct;
         pct.gold += eff.gold_pct;
         if by_holdings {

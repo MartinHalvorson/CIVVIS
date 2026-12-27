@@ -61,7 +61,7 @@ fn a_unit_asks_for_sources_and_uses_none_up() {
     };
     for base in OLDER {
         let (mut g, city) = board(base);
-        let held = |g: &Game| g.strategic_stockpile(0, "iron");
+        let held = |g: &Game| g.strategic_stockpile(0, crate::name!("iron"));
         assert_eq!(held(&g), 0.0);
         assert!(!g.can_produce(0, city, &knight), "{base:?}: no iron");
         iron(&mut g, city, 1);
@@ -102,7 +102,7 @@ fn a_unit_asks_for_sources_and_uses_none_up() {
     let (mut g, city) = board(BaseRuleset::Civ6);
     iron(&mut g, city, 1);
     g.process_strategic_resources(0);
-    assert_eq!(g.strategic_stockpile(0, "iron"), 4.0);
+    assert_eq!(g.strategic_stockpile(0, crate::name!("iron")), 4.0);
 }
 
 /// Three parts of a colony in any order, and the third wins on the spot.

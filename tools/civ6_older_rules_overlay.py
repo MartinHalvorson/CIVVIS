@@ -135,6 +135,147 @@ CARDS = {
         ),
     },
 }
+# Beliefs that paid otherwise before Gathering Storm, and those it took out: what
+# each says and its numbers. ``write_beliefs`` reports one that is missing here.
+BELIEFS = {
+    "pantheon/divine_spark": (
+        "+1 Great Scientist point from each Campus, +1 Great Prophet point from each Holy "
+        "Site, and +1 Great Writer point from each Theater Square",
+        {
+            "campus_gpp": ability_values.by("DIVINE_SPARK_CAMPUS_MODIFIER"),
+            "holy_site_gpp": ability_values.by("DIVINE_SPARK_HOLY_SITE_MODIFIER"),
+            "theater_square_gpp": ability_values.by("DIVINE_SPARK_THEATER_MODIFIER"),
+        },
+    ),
+    "pantheon/earth_goddess": (
+        "+1 Faith from each tile with Charming Appeal or better",
+        {"charming_plot_faith": ability_values.by("EARTH_GODDESS_APPEAL_FAITH_MODIFIER", asks=("2",))},
+    ),
+    "pantheon/fertility_rites": (
+        "Your cities grow 10% faster", {"growth_pct": ability_values.by("FERTILITY_RITES_GROWTH")},
+    ),
+    "pantheon/god_of_craftsmen": (
+        "+1 Production from each Mine on a Strategic resource",
+        {
+            "strategic_mine_production":
+                ability_values.by("GOD_OF_CRAFTSMEN_STRATEGIC_MINE_PRODUCTION_MODIFIER"),
+        },
+    ),
+    "pantheon/goddess_of_festivals": (
+        "+1 Food from each Plantation of Cocoa, Coffee, Incense, Olives, Tea, Tobacco or Wine",
+        {
+            "festive_plantation_food":
+                ability_values.by("GODDESS_OF_FESTIVALS_PLANTATION_TAG_FOOD_MODIFIER"),
+        },
+    ),
+    "pantheon/goddess_of_the_harvest": (
+        "Harvesting a resource or removing a feature pays as much Faith as it pays otherwise",
+        {
+            "harvest_faith_pct": ability_values.by(
+                "GODDESS_OF_THE_HARVEST_HARVEST_MODIFIER",
+                "GODDESS_OF_THE_HARVEST_REMOVE_FEATURE_MODIFIER",
+            ),
+        },
+    ),
+    "pantheon/goddess_of_the_hunt": (
+        "+1 Food from each Camp",
+        {"camp_food": ability_values.by("GODDESS_OF_THE_HUNT_CAMP_FOOD_MODIFIER")},
+    ),
+    "pantheon/initiation_rites": (
+        "+50 Faith for each Barbarian Outpost you clear",
+        {"camp_cleared_faith": ability_values.by("INITIATION_RITES_FAITH_DISPERSAL_MODIFIER")},
+    ),
+    "pantheon/lady_of_the_reeds_and_marshes": (
+        "+1 Production from each Marsh, Oasis and Desert Floodplains tile",
+        {"reeds_production": ability_values.by("LADY_OF_THE_REEDS_PRODUCTION_MODIFIER")},
+    ),
+    "pantheon/oral_tradition": (
+        "+1 Culture from each Plantation of Bananas, Citrus, Cotton, Dyes, Silk, Spices or Sugar",
+        {
+            "traditional_plantation_culture":
+                ability_values.by("ORAL_TRADITION_PLANTATION_TAG_CULTURE_MODIFIER"),
+        },
+    ),
+    "pantheon/religious_settlements": (
+        "Your borders grow 15% faster",
+        {"border_growth_pct": ability_values.by("RELIGIOUS_SETTLEMENTS_CULTUREBORDER")},
+    ),
+    "pantheon/river_goddess": (
+        "+1 Amenity in each city whose Holy Site is beside a river",
+        {
+            "river_holy_site_amenities":
+                ability_values.by("RIVER_GODDESS_HOLY_SITE_AMENITY_MODIFIER"),
+        },
+    ),
+    "founder/church_property": (
+        "+2 Gold for each city following this religion",
+        {"gold_per_city": ability_values.by("CHURCH_PROPERTY_GOLD_CITY_MODIFIER")},
+    ),
+    "founder/cross_cultural_dialogue": (
+        "+1 Science for every 5 followers of this religion in other players' cities",
+        {
+            "foreign_followers_per_science": ability_values.by(
+                "CROSS_CULTURAL_DIALOGUE_SCIENCE_FOREIGN_FOLLOWER_MODIFIER", argument="PerXItems"
+            ),
+        },
+    ),
+    "founder/papal_primacy": (
+        "Each Envoy you send to a city-state also puts 200 pressure for this religion on it",
+        {"envoy_religious_pressure": ability_values.by("PAPAL_PRIMACY_PRESSURE_ON_ADOPTION")},
+    ),
+    "founder/pilgrimage": (
+        "+2 Faith for each city of another player that follows this religion",
+        {"faith_per_foreign_city": ability_values.by("PILGRIMAGE_FAITH_FOREIGN_CITY_MODIFIER")},
+    ),
+    "founder/tithe": (
+        "+1 Gold for every 4 followers of this religion",
+        {"gold_per_followers": ability_values.by("TITHE_GOLD_FOLLOWER_MODIFIER", scale=0.25)},
+    ),
+    "founder/world_church": (
+        "+1 Culture for every 5 followers of this religion in other players' cities",
+        {
+            "foreign_followers_per_culture": ability_values.by(
+                "WORLD_CHURCH_CULTURE_FOREIGN_FOLLOWER_MODIFIER", argument="PerXItems"
+            ),
+        },
+    ),
+    "follower/feed_the_world": (
+        "Shrines provide +2 Food and Temples +4 Food",
+        {
+            "shrine_food": ability_values.by("FEED_THE_WORLD_SHRINE_FOOD_MODIFIER"),
+            "temple_food": ability_values.by("FEED_THE_WORLD_TEMPLE_FOOD_MODIFIER"),
+        },
+    ),
+    "follower/religious_community": (
+        "Shrines and Temples each provide +1 Housing",
+        {
+            "shrine_housing": ability_values.by("RELIGIOUS_COMMUNITY_SHRINE_HOUSING_MODIFIER"),
+            "temple_housing": ability_values.by("RELIGIOUS_COMMUNITY_TEMPLE_HOUSING_MODIFIER"),
+        },
+    ),
+    "follower/warrior_monks": (
+        "The founder can buy Warrior Monks with Faith",
+        {"warrior_monk_purchase": ability_values.by("ALLOW_WARRIOR_MONKS", argument=ability_values.THERE)},
+    ),
+    "follower/work_ethic": (
+        "+1% Production in a city for each of its followers of this religion",
+        {"follower_production_pct": ability_values.by("WORK_ETHIC_FOLLOWER_PRODUCTION_MODIFIER")},
+    ),
+    "enhancer/burial_grounds": (
+        "Each Holy Site the founder finishes takes the tiles beside it for its city (a Culture Bomb)",
+        {
+            "holy_site_culture_bomb": ability_values.by(
+                "BURIAL_GROUNDS_CULTURE_BOMB_TRIGGER_HOLY_SITE_MODIFIER",
+                argument=ability_values.THERE,
+            ),
+        },
+    ),
+}
+BELIEF_NAMES = {"defender_of_faith": "defender_of_the_faith"}
+# The base game's Papal Primacy strengthens what a city-state of the religion pays.
+WITHOUT_NUMBERS = {
+    "founder/papal_primacy": "City-states following this religion pay 50% more for Envoys",
+}
 # Where effects stand.
 SYSTEM_FILES = (
     "beliefs", "buildings", "civs", "districts", "governments", "improvements", "policies",
@@ -217,6 +358,84 @@ def write_cards(older: fidelity.Database, ours: bbg.Ours) -> int:
     return count
 
 
+def beliefs_of(path: Path) -> dict[str, frozenset]:
+    """Each belief by its class and name in our words, and what its modifiers do."""
+    modifiers = {
+        name: rest for name, *rest in rows_of(
+            path,
+            "select ModifierId, ModifierType, OwnerRequirementSetId, SubjectRequirementSetId "
+            "from Modifiers",
+        )
+    }
+    arguments: dict[str, dict[str, str]] = {}
+    for name, field, value in rows_of(path, "select ModifierId, Name, Value from ModifierArguments"):
+        arguments.setdefault(name, {})[field] = value
+    asked: dict[str, set] = {}
+    for row in rows_of(
+        path,
+        "select RequirementSetId, RequirementId, RequirementType, Name, Value "
+        "from RequirementSetRequirements join Requirements using (RequirementId) "
+        "left join RequirementArguments using (RequirementId)",
+    ):
+        asked.setdefault(row[0], set()).add(row[1:])
+
+    def deed(name: str) -> tuple:
+        kind, *sets = modifiers.get(name, (None,))
+        told = dict(arguments.get(name, {}))
+        given = told.pop("ModifierId", None)
+        return (
+            kind, *(frozenset(asked.get(ask, ())) for ask in sets), frozenset(told.items()),
+            deed(given) if given else None,
+        )
+
+    beliefs: dict[str, set] = {}
+    for belief, kind, modifier in rows_of(
+        path,
+        "select BeliefType, BeliefClassType, ModifierID from Beliefs "
+        "left join BeliefModifiers using (BeliefType)",
+    ):
+        name = fidelity.slug(belief, "BELIEF_")
+        ours = f"{fidelity.slug(kind, 'BELIEF_CLASS_')}/{BELIEF_NAMES.get(name, name)}"
+        deeds = beliefs.setdefault(ours, set())
+        if modifier:
+            deeds.add(deed(modifier))
+    return {name: frozenset(deeds) for name, deeds in beliefs.items()}
+
+
+def write_beliefs(
+    older: fidelity.Database, stock_path: Path, older_path: Path, ours: bbg.Ours
+) -> tuple[int, list[str]]:
+    """Give every belief the rule set reads otherwise its row of ``BELIEFS``, and
+    take out those it does not have."""
+    eras = [row["EraType"] for row in older.tables["Eras"].values()]
+    held = ability_values.attachments(older.tables)
+    before, after = beliefs_of(stock_path), beliefs_of(older_path)
+    count, problems = 0, []
+    for path in sorted(before.keys() - after.keys()):
+        kind, name = path.split("/")
+        del ours.file("beliefs")[kind][name]
+        count += 1
+    for path, deeds in sorted(after.items()):
+        if before.get(path) == deeds:
+            continue
+        if path not in BELIEFS:
+            problems.append(f"the belief {path} does something else here, and BELIEFS lacks it")
+            continue
+        note, effects = BELIEFS[path]
+        paid = {
+            effect: bbg.whole(value) for effect, ability in effects.items()
+            if (value := worth(older.tables, held, ability, eras))
+        }
+        if not paid and path not in WITHOUT_NUMBERS:
+            problems.append(f"the belief {path} pays nothing here")
+        kind, name = path.split("/")
+        ours.file("beliefs")[kind][name] = {
+            "note": note if paid else WITHOUT_NUMBERS.get(path, note), "effects": paid,
+        }
+        count += 1
+    return count, problems
+
+
 # The game's tables that say whose place a unique unit, building or district takes.
 REPLACES = {
     "units": ("UnitReplaces", "CivUniqueUnitType", "ReplacesUnitType", "UNIT_"),
@@ -242,24 +461,182 @@ def write_replaced(stock_path: Path, older_path: Path, ours: bbg.Ours) -> int:
     return count
 
 
-def write_gifts(older_path: Path, ours: bbg.Ours) -> int:
-    """The unit a Great Person brings, where it is another one: Samori Toure's
-    were Infantry before there were Spec Ops."""
-    brought = {
-        fidelity.slug(person, "GREAT_PERSON_INDIVIDUAL_"): fidelity.slug(unit, "UNIT_")
-        for person, unit in rows_of(
-            older_path,
-            "select GreatPersonIndividualType, Value from GreatPersonIndividualActionModifiers "
-            "join ModifierArguments using (ModifierId) where Name = 'UnitType'",
-        )
+# Where a deed of a Great Person is written, by the type of its modifier. A name in
+# braces is what the modifier names: a yield, a promotion class.
+DEEDS = {
+    "PLAYER_ADJUST_TRADE_ROUTE_CAPACITY": "effects/trade_capacity",
+    "PLAYER_CITIES_ADJUST_MILITARY_UNITS_PRODUCTION": "effects/{PromotionClass}_production_pct",
+    "PLAYER_CITIES_ADJUST_TRADE_ROUTE_YIELD_PER_DESTINATION_STRATEGIC_FOR_DOMESTIC":
+        "effects/strategic_destination_trade_gold",
+    "PLAYER_CITIES_ADJUST_TRADE_ROUTE_YIELD_PER_DESTINATION_STRATEGIC_FOR_INTERNATIONAL":
+        "effects/strategic_destination_trade_gold",
+    "PLAYER_GRANT_FREE_RESOURCE_FROM_UNIT_PLOT": "effects/plot_luxury",
+    "PLAYER_GRANT_INFLUENCE_TOKEN": "effects/envoys",
+    "PLAYER_GRANT_RANDOM_TECHNOLOGY_BOOST_BY_ERA": "effects/tech_boosts",
+    "PLAYER_GRANT_YIELD": "effects/{YieldType}",
+    "PLAYER_UNIT_ADJUST_FLANKING_BONUS_MODIFIER": "effects/naval_flanking_bonus_pct",
+    "PLAYER_UNIT_ADJUST_PLUNDER_YIELDS": "effects/naval_trade_plunder_pct",
+    "PLAYER_UNIT_ADJUST_UNIT_EXPERIENCE_MODIFIER": "effects/promoted_unit_xp_pct",
+    "SINGLE_CITY_ADJUST_CITY_AMENITIES_FROM_GREAT_PEOPLE": "gifts/keeps/amenities",
+    "SINGLE_CITY_ADJUST_CITY_HOUSING_FROM_GREAT_PEOPLE": "gifts/keeps/housing",
+    "SINGLE_CITY_ADJUST_IDENTITY_PER_TURN": "gifts/keeps/loyalty",
+    "SINGLE_CITY_GRANT_RESOURCE_IN_CITY": "effects/{ResourceType}_per_turn",
+}
+# Deeds that are no amount, and the one that is not carried.
+ABSORBS = "UNIT_ABSORB_CITY_STATE_AS_GIFT_AND_APPLY_MODIFIER"
+BRINGS = "PLAYER_UNIT_GRANT_UNIT_WITH_EXPERIENCE"
+PROMOTES = "PLAYER_UNIT_ADJUST_GRANT_EXPERIENCE"
+SAILS = "PLAYER_UNITS_ADJUST_VALID_TERRAIN"
+CARD_SLOT = "PLAYER_CULTURE_ADJUST_GOVERNMENT_SLOTS_MODIFIER"
+DOMAINS = {"DOMAIN_LAND": "land", "DOMAIN_SEA": "sea"}
+
+
+def deeds_of(path: Path) -> dict[str, tuple[dict, list[tuple[str, dict]]]]:
+    """Each Great Person's row, and what they do: (type of modifier, arguments)."""
+    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    connection.row_factory = sqlite3.Row
+    people = {
+        fidelity.slug(row["GreatPersonIndividualType"], "GREAT_PERSON_INDIVIDUAL_"): (dict(row), [])
+        for row in connection.execute("select * from GreatPersonIndividuals")
     }
-    count = 0
-    for name, person in ours.file("great_people").items():
-        unit = person.get("gifts", {}).get("unit")
-        if unit and brought.get(name, unit) != unit:
-            person["gifts"]["unit"] = brought[name]
-            count += 1
-    return count
+    modifiers = {name: kind.removeprefix("MODIFIER_") for name, kind in connection.execute(
+        "select ModifierId, ModifierType from Modifiers"
+    )}
+    arguments: dict[str, dict] = {}
+    for modifier, name, value in connection.execute(
+        "select ModifierId, Name, Value from ModifierArguments"
+    ):
+        arguments.setdefault(modifier, {})[name] = value
+    abilities: dict[str, list[str]] = {}
+    for ability, modifier in connection.execute(
+        "select UnitAbilityType, ModifierId from UnitAbilityModifiers"
+    ):
+        abilities.setdefault(ability, []).append(modifier)
+
+    def deeds(modifier: str) -> list[tuple[str, dict]]:
+        kind, own = modifiers[modifier], arguments.get(modifier, {})
+        if "AbilityType" in own:
+            return [deed for given in abilities[own["AbilityType"]] for deed in deeds(given)]
+        given = deeds(own["ModifierId"]) if "ModifierId" in own else []
+        return given if kind.endswith("ATTACH_MODIFIER") else [(kind, own), *given]
+
+    for person, modifier in connection.execute(
+        "select GreatPersonIndividualType, ModifierId from GreatPersonIndividualActionModifiers"
+    ):
+        people[fidelity.slug(person, "GREAT_PERSON_INDIVIDUAL_")][1].extend(deeds(modifier))
+    connection.close()
+    return people
+
+
+def named(arguments: dict, field: str) -> str:
+    return re.sub("^(YIELD|PROMOTION_CLASS|RESOURCE|UNIT)_", "", arguments[field]).lower()
+
+
+def person_of(row: dict, deeds: list[tuple[str, dict]], eras: list[str]) -> dict | None:
+    """A Great Person as great_people.json writes one, or None when a deed has no
+    words here."""
+    out: dict = {}
+
+    def put(where: str, value) -> None:
+        *keys, last = where.split("/")
+        entry = out
+        for key in keys:
+            entry = entry.setdefault(key, {})
+        entry[last] = value
+
+    sea = row["ActionRequiresMilitaryUnitDomain"] == "DOMAIN_SEA"
+    for kind, arguments in deeds:
+        if kind in DEEDS:
+            names = {name: named(arguments, name) for name in arguments if name.endswith(("Type", "Class"))}
+            if names.get("ResourceType", "oil") != "oil":
+                return None
+            amount = arguments.get("Amount") or arguments["Percent"]
+            put(DEEDS[kind].format(**names), bbg.whole(float(amount)))
+            if "StartEraType" in arguments:
+                put("boost_targets/eras", [
+                    eras.index(arguments[name]) for name in ("StartEraType", "EndEraType")
+                ])
+        elif kind == BRINGS and (unit := named(arguments, "UnitType")) == "quadrireme":
+            put(f"effects/free_{unit}", 1)
+        elif kind == BRINGS:
+            put("gifts/unit", unit)
+            if float(arguments["Experience"]) < 0:
+                put("gifts/unit_promoted", True)
+        elif kind == PROMOTES:
+            put(f"effects/{'naval' if sea else 'land'}_unit_promotion_level", 1)
+        elif kind == SAILS and arguments["TerrainType"] == "TERRAIN_OCEAN":
+            put("effects/naval_ocean_access", 1)
+        elif kind == ABSORBS:
+            put("gifts/errand", "absorb_city_state")
+        elif kind != CARD_SLOT:
+            return None
+    district = row["ActionRequiresCompletedDistrictType"]
+    district = district and fidelity.slug(district, "DISTRICT_")
+    if row["GreatPersonClassType"] in ("GREAT_PERSON_CLASS_GENERAL", "GREAT_PERSON_CLASS_ADMIRAL"):
+        place = {
+            "with": DOMAINS.get(row["ActionRequiresMilitaryUnitDomain"]),
+            "promotable": bool(row["ActionRequiresUnitCanGainExperience"]),
+            "alone": bool(row["ActionRequiresNoMilitaryUnit"]),
+            "district": district,
+        }
+        for key, value in place.items():
+            if value:
+                put(f"retires/{key}", value)
+        keeps = "keeps" in out.get("gifts", {})
+    else:
+        keeps = True
+    if keeps and district not in (None, "city_center"):
+        put("gifts/district", district)
+    return out
+
+
+PERSON_FIELDS = ("effects", "gifts", "boost_targets", "retires")
+
+
+def write_people(stock_path: Path, older_path: Path, ours: bbg.Ours) -> tuple[int, list[str]]:
+    """The Great People who did something else: a Themistocles whose city stays
+    loyal, an Adam Smith who brings a card's place and no Governor. Returns how
+    many were written and what is wrong with them.
+
+    The same reading of Gathering Storm's rows has to give the person we ship."""
+    eras = [era for (era,) in rows_of(older_path, "select EraType from Eras order by ChronologyIndex")]
+    before, after = deeds_of(stock_path), deeds_of(older_path)
+    people = ours.file("great_people")
+    count, problems = 0, []
+    for name, (row, deeds) in after.items():
+        if name in people:
+            same = before[name][1] == deeds and all(
+                before[name][0].get(field) == row.get(field)
+                for field in row if field.startswith("ActionRequires")
+            )
+            if same:
+                continue
+            read = person_of(*before[name], eras)
+            shipped = {key: people[name][key] for key in PERSON_FIELDS if people[name].get(key)}
+            if read is not None and read != shipped:
+                problems.append(f"GreatPeople {name}: Gathering Storm's rows say {read}")
+        elif row["GreatPersonClassType"] == "GREAT_PERSON_CLASS_COMANDANTE_GENERAL":
+            continue
+        else:
+            people[name] = {
+                "name": name.replace("_", " ").title(),
+                "kind": fidelity.slug(row["GreatPersonClassType"], "GREAT_PERSON_CLASS_"),
+                "era": eras.index(row["EraType"]),
+                "cost": next(
+                    person["cost"] for person in people.values()
+                    if person["era"] == eras.index(row["EraType"])
+                ),
+            }
+        entry = person_of(row, deeds, eras)
+        if entry is None:
+            problems.append(f"GreatPeople {name}: no words for {[kind for kind, _ in deeds]}")
+            continue
+        for field in PERSON_FIELDS:
+            bbg.put(people[name], field, entry.get(field))
+        count += 1
+    for name in before.keys() - after.keys():
+        count += people.pop(name, None) is not None
+    return count, problems
 
 
 # How the one card and the one Governor's title that speak of strategic resources
@@ -353,6 +730,12 @@ def drop_systems(older_path: Path, ours: bbg.Ours) -> int:
         for entry in ours.file(file).values():
             if isinstance(entry, dict):
                 visit(entry)
+    if "Governors" not in tables:
+        for file in ("governors", "dedications"):
+            count += len(ours.file(file))
+            ours.file(file).clear()
+        for civic in ours.file("civics").values():
+            count += civic.pop("governor_title", None) is not None
     return count
 
 
@@ -394,6 +777,14 @@ def build(assets: Path, ruleset: str, folder: Path, newest: tuple):
                 left.setdefault(f"{table}: {why}", []).append(f"{entry} {field}")
         if table in REMOVED:
             gone += [(table, entry) for entry in sorted(set(before) - set(after))]
+        if table == "GoodyHuts":
+            for entry in before.keys() - after.keys():
+                category, _, reward = entry.partition("/")
+                rewards = ours.file("goody_huts")[category]
+                del rewards[reward]
+                if not rewards:
+                    del ours.file("goody_huts")[category]
+                written[table] = written.get(table, 0) + 1
         for entry in sorted(set(after) - set(before)):
             if table == "Projects" and entry.startswith("launch_mars_") or table == "Policies":
                 ours.file(bbg.FILES[table])[entry] = {"effects": {}} if table == "Policies" else {}
@@ -433,7 +824,10 @@ def build(assets: Path, ruleset: str, folder: Path, newest: tuple):
         del ours.file("civs")[civ]
         written["Civilizations"] = written.get("Civilizations", 0) + 1
     written["Replaced"] = write_replaced(stock_path, older_path, ours)
-    written["Gifts"] = write_gifts(older_path, ours)
+    written["Great People"], wrong = write_people(stock_path, older_path, ours)
+    problems += wrong
+    written["Beliefs"], wrong = write_beliefs(older, stock_path, older_path, ours)
+    problems += wrong
     written["Names"] = drop_names(ours)
     written["Sources"] = count_sources(older_path, ours)
     written["Cards"] = write_cards(older, ours)

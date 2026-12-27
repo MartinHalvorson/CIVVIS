@@ -1,10 +1,168 @@
 {
+  "adam_smith": {
+    "effects": null
+  },
+  "aethelflaed": {
+    "gifts": {
+      "keeps": null,
+      "unit": "knight"
+    },
+    "retires": {
+      "alone": true,
+      "district": null
+    }
+  },
+  "chester_nimitz": {
+    "effects": {
+      "oil_per_turn": null
+    },
+    "gifts": null,
+    "retires": null
+  },
+  "ching_shih": {
+    "effects": {
+      "gold": 100
+    }
+  },
+  "douglas_macarthur": {
+    "effects": null
+  },
+  "ferdinand_magellan": null,
+  "francis_drake": {
+    "effects": {
+      "gold": 75
+    },
+    "gifts": null,
+    "retires": null
+  },
+  "franz_von_hipper": {
+    "effects": null
+  },
+  "genghis_khan": {
+    "cost": 120,
+    "effects": {
+      "land_unit_promotion_level": 1,
+      "promoted_unit_xp_pct": 25
+    },
+    "era": 2,
+    "kind": "general",
+    "name": "Genghis Khan",
+    "retires": {
+      "promotable": true,
+      "with": "land"
+    }
+  },
+  "grace_hopper": {
+    "boost_targets": {
+      "eras": [
+        6,
+        7
+      ]
+    },
+    "effects": {
+      "free_technologies": null,
+      "tech_boosts": 1
+    }
+  },
+  "horatio_nelson": {
+    "effects": {
+      "free_lighthouse": null,
+      "free_shipyard": null
+    },
+    "retires": null
+  },
+  "irene_of_athens": {
+    "effects": {
+      "governor_titles": null,
+      "plot_luxury": 1,
+      "trade_capacity": 1
+    },
+    "gifts": null
+  },
+  "john_rockefeller": {
+    "effects": {
+      "oil_per_turn": 1
+    }
+  },
+  "leif_erikson": {
+    "effects": {
+      "naval_sight": null
+    }
+  },
   "mimar_sinan": {
-    "charges": 2
+    "charges": 2,
+    "effects": null,
+    "gifts": {
+      "keeps": {
+        "amenities": 1,
+        "housing": 1
+      }
+    }
+  },
+  "rajendra_chola": {
+    "effects": {
+      "gold": 50,
+      "naval_combat_strength": null,
+      "naval_trade_plunder_pct": 40
+    }
   },
   "samori_ture": {
     "gifts": {
       "unit": "infantry"
     }
+  },
+  "simon_bolivar": {
+    "effects": {
+      "envoys": 2
+    },
+    "gifts": null,
+    "retires": null
+  },
+  "stamford_raffles": {
+    "gifts": {
+      "keeps": null
+    }
+  },
+  "sudirman": {
+    "effects": {
+      "land_unit_promotion_level": 1,
+      "promoted_unit_xp_pct": 100
+    },
+    "gifts": null,
+    "retires": {
+      "district": null,
+      "promotable": true,
+      "with": "land"
+    }
+  },
+  "themistocles": {
+    "effects": {
+      "naval_ranged_production_pct": null
+    }
+  },
+  "timur": null,
+  "togo_heihachiro": {
+    "effects": {
+      "naval_unit_promotion_level": 1,
+      "promoted_unit_xp_pct": 75
+    },
+    "gifts": null,
+    "retires": {
+      "district": null,
+      "promotable": true,
+      "with": "sea"
+    }
+  },
+  "yi_sun_sin": {
+    "effects": null
+  },
+  "zheng_he": {
+    "effects": {
+      "destination_foreign_trade_gold": null,
+      "envoys": 1,
+      "free_trader": null,
+      "trade_capacity": null
+    },
+    "retires": null
   }
 }

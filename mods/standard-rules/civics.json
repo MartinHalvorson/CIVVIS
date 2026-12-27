@@ -10,7 +10,8 @@
     "boost": {
       "percent": 50
     },
-    "cost": 920
+    "cost": 920,
+    "governor_title": null
   },
   "civil_service": {
     "boost": {
@@ -56,7 +57,8 @@
   "defensive_tactics": {
     "boost": {
       "percent": 50
-    }
+    },
+    "governor_title": null
   },
   "digital_democracy": null,
   "diplomatic_service": {
@@ -79,7 +81,8 @@
   "early_empire": {
     "boost": {
       "percent": 50
-    }
+    },
+    "governor_title": null
   },
   "environmentalism": null,
   "exodus_imperative": null,
@@ -103,6 +106,7 @@
   "future_civic": {
     "cost": 3200,
     "era": 7,
+    "governor_title": null,
     "random_prereqs": false,
     "requires": [
       "globalization",
@@ -119,13 +123,15 @@
     "boost": {
       "count": 3,
       "percent": 50
-    }
+    },
+    "governor_title": null
   },
   "guilds": {
     "boost": {
       "percent": 50
     },
-    "cost": 385
+    "cost": 385,
+    "governor_title": null
   },
   "humanism": {
     "boost": {
@@ -141,13 +147,15 @@
     "boost": {
       "percent": 50
     },
-    "cost": 1410
+    "cost": 1410,
+    "governor_title": null
   },
   "medieval_faires": {
     "boost": {
       "percent": 50
     },
-    "cost": 385
+    "cost": 385,
+    "governor_title": null
   },
   "mercantilism": {
     "boost": {
@@ -176,6 +184,7 @@
       "percent": 50
     },
     "cost": 1410,
+    "governor_title": null,
     "requires": [
       "urbanization"
     ]
@@ -186,7 +195,8 @@
     }
   },
   "nationalism": {
-    "cost": 920
+    "cost": 920,
+    "governor_title": null
   },
   "natural_history": {
     "boost": {
@@ -231,7 +241,8 @@
   "recorded_history": {
     "boost": {
       "percent": 50
-    }
+    },
+    "governor_title": null
   },
   "reformed_church": {
     "boost": {
@@ -249,7 +260,8 @@
   "social_media": {
     "boost": {
       "percent": 50
-    }
+    },
+    "governor_title": null
   },
   "space_race": {
     "boost": {
@@ -259,7 +271,8 @@
   "state_workforce": {
     "boost": {
       "percent": 50
-    }
+    },
+    "governor_title": null
   },
   "suffrage": {
     "boost": {

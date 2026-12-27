@@ -1,42 +1,10 @@
 {
-  "amani": {
-    "promotions": {
-      "emissary": {
-        "effects": {
-          "foreign_city_loyalty": null
-        }
-      }
-    }
-  },
-  "ibrahim": {
-    "effects": {
-      "military_unit_production_pct": null
-    }
-  },
-  "magnus": {
-    "effects": {
-      "harvest_pct": null
-    },
-    "promotions": {
-      "black_marketeer": {
-        "effects": {
-          "strategic_resource_discount_pct": 100
-        }
-      }
-    }
-  },
-  "reyna": {
-    "effects": {
-      "incoming_foreign_trade_gold": null
-    }
-  },
-  "victor": {
-    "promotions": {
-      "garrison_commander": {
-        "effects": {
-          "city_unit_defense": null
-        }
-      }
-    }
-  }
+  "amani": null,
+  "ibrahim": null,
+  "liang": null,
+  "magnus": null,
+  "moksha": null,
+  "pingala": null,
+  "reyna": null,
+  "victor": null
 }

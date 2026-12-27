@@ -1,0 +1,100 @@
+{
+  "chester_nimitz": {
+    "effects": {
+      "oil_per_turn": null
+    },
+    "gifts": null,
+    "retires": null
+  },
+  "ching_shih": {
+    "effects": {
+      "gold": 100
+    }
+  },
+  "douglas_macarthur": {
+    "effects": null
+  },
+  "ferdinand_magellan": {
+    "effects": null,
+    "gifts": {
+      "district": "harbor",
+      "keeps": {
+        "loyalty": 4
+      }
+    },
+    "retires": {
+      "district": "harbor"
+    }
+  },
+  "francis_drake": {
+    "effects": {
+      "gold": 75
+    },
+    "gifts": null,
+    "retires": null
+  },
+  "franz_von_hipper": {
+    "effects": null
+  },
+  "grace_hopper": {
+    "boost_targets": {
+      "eras": [
+        6,
+        7
+      ]
+    },
+    "effects": {
+      "free_technologies": null,
+      "tech_boosts": 1
+    }
+  },
+  "horatio_nelson": {
+    "effects": {
+      "free_lighthouse": null,
+      "free_shipyard": null
+    },
+    "retires": null
+  },
+  "john_rockefeller": {
+    "effects": {
+      "oil_per_turn": 1
+    }
+  },
+  "leif_erikson": {
+    "effects": {
+      "naval_sight": null
+    }
+  },
+  "rajendra_chola": {
+    "effects": {
+      "gold": 50,
+      "naval_combat_strength": null,
+      "naval_trade_plunder_pct": 40
+    }
+  },
+  "themistocles": {
+    "effects": null,
+    "gifts": {
+      "district": "harbor",
+      "keeps": {
+        "loyalty": 2
+      }
+    },
+    "retires": {
+      "alone": null,
+      "district": "harbor"
+    }
+  },
+  "yi_sun_sin": {
+    "effects": null
+  },
+  "zheng_he": {
+    "effects": {
+      "destination_foreign_trade_gold": null,
+      "envoys": 1,
+      "free_trader": null,
+      "trade_capacity": null
+    },
+    "retires": null
+  }
+}

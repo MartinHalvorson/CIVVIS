@@ -1,4 +1,6 @@
 {
+  "diplomacy": null,
+  "meteor_goodies": null,
   "military": {
     "grant_experience": {
       "weight": 30
@@ -8,6 +10,7 @@
     },
     "heal": {
       "weight": 30
-    }
+    },
+    "resources": null
   }
 }

@@ -439,8 +439,15 @@ impl Game {
         } else {
             0.0
         };
+        let great_person = if resource == names.oil {
+            self.great_person_bonus(pid, "great_person:oil_per_turn")
+        } else if resource == names.coal {
+            self.great_person_bonus(pid, "great_person:coal_per_turn")
+        } else {
+            0.0
+        };
         if sources {
-            return improved * base + suzerain_city_states + amani;
+            return improved * base + suzerain_city_states + amani + great_person;
         }
         // `PLAYER_HAS_NO_IMPROVED_*`: any improvement that is not pillaged ends
         // the bonus, a farm on the resource too. A source under a district or a
@@ -454,13 +461,6 @@ impl Game {
             && self.grants_city_state_unique_bonus(pid, "Hattusa")
         {
             2.0
-        } else {
-            0.0
-        };
-        let great_person = if resource == names.oil {
-            self.great_person_bonus(pid, "great_person:oil_per_turn")
-        } else if resource == names.coal {
-            self.great_person_bonus(pid, "great_person:coal_per_turn")
         } else {
             0.0
         };
@@ -801,8 +801,17 @@ impl Game {
                 out[i] = 0.0;
                 continue;
             }
+            let great_person = if resource == names.oil {
+                self.great_person_bonus(pid, "great_person:oil_per_turn")
+            } else if resource == names.coal {
+                self.great_person_bonus(pid, "great_person:coal_per_turn")
+            } else {
+                0.0
+            };
             if sources {
-                out[i] = (improved[i] + amani_counts[i] as f64) * base[i] + suzerain_rates[i];
+                out[i] = (improved[i] + amani_counts[i] as f64) * base[i]
+                    + suzerain_rates[i]
+                    + great_person;
                 continue;
             }
             let extra = if improved[i] > 0.0 {
@@ -836,13 +845,6 @@ impl Game {
                     .get_or_insert_with(|| self.grants_city_state_unique_bonus(pid, "Hattusa"))
             {
                 2.0
-            } else {
-                0.0
-            };
-            let great_person = if resource == names.oil {
-                self.great_person_bonus(pid, "great_person:oil_per_turn")
-            } else if resource == names.coal {
-                self.great_person_bonus(pid, "great_person:coal_per_turn")
             } else {
                 0.0
             };

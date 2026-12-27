@@ -446,8 +446,10 @@ impl Game {
         let promoted = self.kind_starts_promoted(&target);
         self.players[pid].gold -= gold;
         if let Some(resource) = resource {
-            let held = self.strategic_stockpile(pid, resource);
-            self.spend_strategic_resource(pid, resource, held.min(resources));
+            if resources > 0.0 {
+                let held = self.strategic_stockpile(pid, resource);
+                self.spend_strategic_resource(pid, resource, held.min(resources));
+            }
         }
         let keep: Vec<Name> = unit
             .promotions

@@ -1124,7 +1124,7 @@ impl ViewRatesContext {
 
     #[inline]
     fn need_follower_counts(&self, game: &Game, other: usize) -> bool {
-        if self.chinguetti_suzerains.contains(&other) {
+        if self.chinguetti_suzerains.contains(&other) || game.a_belief_pays_by_follower() {
             return true;
         }
         let player = &game.players[other];

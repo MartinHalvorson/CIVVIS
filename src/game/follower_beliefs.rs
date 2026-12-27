@@ -49,6 +49,19 @@ impl Game {
         shown.chain(counted)
     }
 
+    /// How many of `city`'s people follow `religion`: what its banner says where
+    /// the game has shown one, for a rebuilt board has the majority's pressure alone.
+    pub(super) fn followers_shown_in(&self, city: &City, religion: &str) -> f64 {
+        match self.observed_city_faiths.get(&city.id) {
+            Some(rows) => rows
+                .iter()
+                .filter(|row| row.religion.as_deref() == Some(religion))
+                .map(|row| f64::from(row.followers))
+                .sum(),
+            None => self.religious_followers_in_city(city, religion),
+        }
+    }
+
     /// What the religions that are not `city`'s majority add to `effect`. Zero
     /// outside India.
     #[inline]
@@ -64,21 +77,21 @@ impl Game {
     #[inline(never)]
     fn minority_follower_belief_effect_in_india(&self, city: &City, effect: Name) -> f64 {
         let mut total = 0.0;
-        self.each_minority_follower_belief(city, |_, belief| {
+        self.each_minority_follower_belief(city, |_, _, belief| {
             total += belief.effects.get_name(effect).unwrap_or(0.0);
         });
         total
     }
 
     /// Show `visit` each follower belief of the religions that have a follower
-    /// in `city` and are not its majority. The caller has asked
-    /// [`Game::gains_every_follower_belief`].
+    /// in `city` and are not its majority, with its religion. The caller has
+    /// asked [`Game::gains_every_follower_belief`].
     #[cold]
     #[inline(never)]
     pub(super) fn each_minority_follower_belief(
         &self,
         city: &City,
-        mut visit: impl FnMut(Name, &crate::rules::BeliefSpec),
+        mut visit: impl FnMut(&str, Name, &crate::rules::BeliefSpec),
     ) {
         let majority = self.city_religion(city);
         for religion in self.religions_followed_in(city) {
@@ -90,7 +103,7 @@ impl Game {
             };
             for &belief in &self.players[founder].religion_beliefs {
                 if let Some(spec) = self.rules.beliefs.follower.get_interned(belief) {
-                    visit(belief, spec);
+                    visit(religion, belief, spec);
                 }
             }
         }

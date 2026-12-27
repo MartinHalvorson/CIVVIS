@@ -143,7 +143,8 @@ BELIEF_YIELD_WAIVERS = {
     "gold_per_followers": (
         "Vanilla Tithe (TITHE_GOLD_FOLLOWER, +1 Gold per 4 followers). "
         "Expansion2_RemoveData.xml deletes it; Gathering Storm's Tithe is "
-        "TITHE_GOLD_CITY, +3 Gold per following city, which `tithe` supplies."
+        "TITHE_GOLD_CITY, +3 Gold per following city, which `tithe` supplies. "
+        "The overlays of the two older rule sets have the older one."
     ),
     "culture_per_foreign_followers": (
         "Vanilla World Church (WORLD_CHURCH_CULTURE_FOREIGN_FOLLOWER, +1 "
@@ -153,7 +154,8 @@ BELIEF_YIELD_WAIVERS = {
     "faith_per_foreign_city": (
         "Vanilla Pilgrimage (PILGRIMAGE_FAITH_FOREIGN_CITY, +2 Faith per "
         "foreign following city). Deleted by Expansion2; Gathering Storm's is "
-        "PILGRIMAGE_FAITH_CITY, +2 Faith per following city."
+        "PILGRIMAGE_FAITH_CITY, +2 Faith per following city. "
+        "The overlays of the two older rule sets have the older one."
     ),
 }
 
