@@ -222,7 +222,7 @@ impl AdvancedAi {
 
             if credited_mult_lift > 0.0 {
                 yield_bonus += base_city_val * credited_mult_lift * AMENITY_YIELD_HORIZON;
-            } else if surplus >= 0 && surplus < 5 && after_total > surplus {
+            } else if (0..5).contains(&surplus) && after_total > surplus {
                 // Modest step value for moving a Content/Happy city closer to
                 // the +3 Happy or +5 Ecstatic threshold.
                 let next_band = if surplus < 3 { 3 } else { 5 };
