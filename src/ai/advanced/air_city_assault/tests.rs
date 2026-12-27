@@ -883,3 +883,99 @@ fn no_maneuver_without_aircraft_a_war_or_the_opt_in() {
         assert_eq!(g.log.len(), before, "{case}");
     }
 }
+
+// single-20261225T015830Z-p1 T94 f0. One of the four in-range bombers,
+// the Mandekalu corps and the only clear dry post one step ashore.
+fn fogged_shore(refused: bool) -> (Game, AdvancedAi, StrategicPlan, u32, u32) {
+    use crate::hex::offset_to_axial;
+    use crate::mirror::{LiveMirror, Snapshot, StateSnapshot, TilesChunk};
+    use serde_json::json;
+    let plots = (9..21)
+        .flat_map(|x| {
+            (23..33).map(move |y| {
+                let shore = (x, y) == (14, 27);
+                json!({"x":x,"y":y,"t":if shore {"TERRAIN_COAST"} else {"TERRAIN_PLAINS"},
+            "w":shore,"o":-1,"vis":matches!((x,y),(11,29)|(14,27)|(15,27)|(16,27))})
+            })
+        })
+        .collect::<Vec<_>>();
+    let chunk: TilesChunk = serde_json::from_value(json!({
+        "width":40,"height":36,"turn":94,"chunk":1,"plots":plots
+    }))
+    .unwrap();
+    let snapshot = Snapshot::from_chunks(&[chunk]);
+    let mut state: StateSnapshot = serde_json::from_value(json!({
+        "turn":94,"techs":["TECH_SHIPBUILDING","TECH_CARTOGRAPHY"],
+        "cities":[{"id":1,"name":"Base","x":11,"y":29,"capital":true,"pop":10}],
+        "units":[
+            {"id":8323090,"kind":"UNIT_BOMBER","x":11,"y":29,"hp":100,"moves":11,"max_moves":11,"attacks_remaining":1},
+            {"id":7798818,"kind":"UNIT_MALI_MANDEKALU_CAVALRY","base":"UNIT_KNIGHT","formation":1,
+             "x":14,"y":27,"hp":100,"moves":7,"max_moves":7,"attacks_remaining":1,"embarked":true}
+        ],
+        "rivals":[{"player":1,"civ":"CIVILIZATION_CREE","met":true,"at_war":true,
+            "cities":[{"id":2,"name":"Wihkasko-Kiseyin","x":17,"y":28,"pop":8,
+                       "defense":69,"max_damage":200,"max_wall_damage":100}]}]
+    })).unwrap();
+    if refused {
+        state.refused_strikes.insert((8323090, 17, 28));
+    }
+    let mirror = LiveMirror::new(&snapshot, &state, 2, 94, 500, 0);
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    ai.enable_air_surge_2();
+    ai.observe_air_assault_frame(mirror.game.host_observed.as_ref().clone(), 2);
+    let target = offset_to_axial(17, 28);
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Conquest,
+        target_player: Some(1),
+        target_city: Some(mirror.game.city_at(target).unwrap()),
+        threatened_city: None,
+        desired_cities: 12,
+        assessed_turn: 94,
+    };
+    (
+        mirror.game,
+        ai,
+        plan,
+        mirror.uid_of[&7798818],
+        mirror.uid_of[&8323090],
+    )
+}
+
+#[test]
+fn the_wing_can_scout_a_native_fog_block_without_flying_into_it() {
+    let (mut g, mut ai, plan, scout, bomber) = fogged_shore(false);
+    let target = g.cities[&plan.target_city.unwrap()].pos;
+    let spot = crate::hex::offset_to_axial(15, 27);
+    assert!(g.is_embarked(&g.units[&scout]));
+    assert!(!g.host_observed.contains(&target));
+    assert!(g.strike_blocked(bomber, target));
+    let mut probe = g.speculative_clone();
+    probe
+        .apply(
+            0,
+            &Action::Move {
+                unit: scout,
+                to: spot,
+            },
+        )
+        .unwrap();
+    assert!(probe.unit_would_see_from(scout, spot, target));
+    assert!(!probe.is_embarked(&probe.units[&scout]));
+    let before = g.log.len();
+    let reserved = ai.plan_air_city_assault(&mut g, 0, &plan);
+    assert!(reserved.contains(&scout));
+    assert_eq!(g.units[&scout].pos, spot);
+    assert_eq!(g.log.len(), before + 1);
+    assert!(ai.planned_air_city_assault().unwrap().moved_to_spot);
+    assert!(g.strike_blocked(bomber, target));
+    assert!(g
+        .apply(
+            0,
+            &Action::AirStrike {
+                unit: bomber,
+                target
+            }
+        )
+        .is_err());
+    assert_eq!(g.units[&bomber].attacks_left, 1);
+}
