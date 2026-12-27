@@ -104,6 +104,8 @@ mod production_first;
 /// Production values: the values `production_value` reads, defensive items,
 /// and the queue redirects. See `advanced/production_values.rs`.
 mod production_values;
+/// `regional-amenities-price-happiness-tiers`: see `advanced/regional_amenities_price_happiness_tiers.rs`.
+mod regional_amenities_price_happiness_tiers;
 mod regional_production_commitments;
 
 /// Local strength ratio a force group needs before it will advance or press an
@@ -9244,6 +9246,8 @@ pub struct AdvancedAi {
     /// Score short of a Normal Age near the era's close prices its first
     /// unique improvement above the Builder's other jobs. See
     /// `advanced/unique_improvement_closes_the_age.rs`. Opt-in.
+    /// Opt-in `regional-amenities-price-happiness-tiers`: see `advanced/regional_amenities_price_happiness_tiers.rs`.
+    regional_amenities_price_happiness_tiers: bool,
     unique_improvement_closes_the_dark_age: bool,
     /// Which step last ordered each of our military units, for the census of
     /// the ones that die. Read by nothing that decides; see
@@ -21839,6 +21843,14 @@ impl AdvancedAi {
                     + expansion_hall
                     + spec.housing * (22.0 + housing_need * 18.0)
                     + spec.amenity * (30.0 + amenity_need * 22.0 + regional_amenity_reach)
+                    + self.regional_happiness_tier_bonus(
+                        g,
+                        pid,
+                        city,
+                        building,
+                        spec,
+                        plan.strategy,
+                    )
                     + great_work_slots
                         * if plan.strategy == GrandStrategy::Culture {
                             180.0

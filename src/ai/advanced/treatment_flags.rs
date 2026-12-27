@@ -1221,6 +1221,8 @@ impl AdvancedAi {
         /// Opt-in gene `unique-improvement-closes-the-dark-age`: the first
         /// unique improvement closes a near-miss Dark Age; see
         /// `advanced/unique_improvement_closes_the_age.rs`.
+        /// Opt-in `regional-amenities-price-happiness-tiers`; see `advanced/regional_amenities_price_happiness_tiers.rs`.
+        regional_amenities_price_happiness_tiers => enable_regional_amenities_price_happiness_tiers, disable_regional_amenities_price_happiness_tiers;
         unique_improvement_closes_the_dark_age => enable_unique_improvement_closes_the_dark_age, disable_unique_improvement_closes_the_dark_age;
         /// Opt-in gene `wanted-deposit-outruns-the-near-job`: the work that
         /// opens a strategic deposit the army lacks keeps the untreated travel

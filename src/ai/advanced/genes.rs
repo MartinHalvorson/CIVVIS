@@ -5617,6 +5617,8 @@ pub const GENES: &[Gene] = &[
     // t51, Gran Colombia t113. One to four short with the era closing, the
     // Builder prices that tile 120 above its yields. Opt-in; see
     // `advanced/unique_improvement_closes_the_age.rs`.
+    // Opt-in; see `advanced/regional_amenities_price_happiness_tiers.rs`.
+    Gene { tag: "regional-amenities-price-happiness-tiers", field: "regional_amenities_price_happiness_tiers", kind: Kind::OptIn, enable: AdvancedAi::enable_regional_amenities_price_happiness_tiers, disable: AdvancedAi::disable_regional_amenities_price_happiness_tiers },
     Gene { tag: "unique-improvement-closes-the-dark-age", field: "unique_improvement_closes_the_dark_age", kind: Kind::OptIn, enable: AdvancedAi::enable_unique_improvement_closes_the_dark_age, disable: AdvancedAi::disable_unique_improvement_closes_the_dark_age },
     // Live Emperor duel 081847Z owned an Oil tile from turn 140 while every
     // Builder with a charge to spare took a 1-turn job worth about 24 over
