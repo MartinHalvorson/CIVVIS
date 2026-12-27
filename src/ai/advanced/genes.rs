@@ -1716,6 +1716,10 @@ pub const GENES: &[Gene] = &[
     // pressure alone; game 70 left two religion slots open. See
     // `advanced/faith_veto.rs`.
     Gene { tag: "found-against-a-rival-faith", field: "found_against_a_rival_faith", kind: Kind::OptIn, enable: AdvancedAi::enable_found_against_a_rival_faith, disable: AdvancedAi::disable_found_against_a_rival_faith },
+    // Coastal cities choosing Harbor vs Commercial Hub only compared raw Gold,
+    // ignoring Shipyard adjacency-to-Production and coast-tile Production. See
+    // `advanced/trade_district_follows_the_campus.rs`.
+    Gene { tag: "coastal-trade-claims-harbor-and-shipyard", field: "coastal_trade_claims_harbor_and_shipyard", kind: Kind::OptIn, enable: AdvancedAi::enable_coastal_trade_claims_harbor_and_shipyard, disable: AdvancedAi::disable_coastal_trade_claims_harbor_and_shipyard },
     // Live King 014503Z offered the Inca, its only war, Recovery peace at 321
     // power against 202 with Qusqu the objective. See
     // `one_war::recovery_keeps_the_war`.
