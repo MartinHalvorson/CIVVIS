@@ -3696,6 +3696,12 @@ pub const GENES: &[Gene] = &[
     // Builders and Traders bought into the besieged capital. See
     // `advanced/besieged_capital_holds_the_chest.rs`.
     Gene { tag: "besieged-capital-holds-the-chest", field: "besieged_capital_holds_the_chest", kind: Kind::OptIn, enable: AdvancedAi::enable_besieged_capital_holds_the_chest, disable: AdvancedAi::disable_besieged_capital_holds_the_chest },
+    // Prices Pantheon improvement yields (God of the Sea, Goddess of the Hunt,
+    // God of the Open Sky, Goddess of Festivals, God of Craftsmen, Religious
+    // Idols, Stone Circles, Earth Goddess) and non-civ City-State/Liang/
+    // Seastead improvements in Builder scoring. Opt-in; see
+    // `advanced/builders_price_pantheon_and_cs_improvements.rs`.
+    Gene { tag: "builders-price-pantheon-and-cs-improvements", field: "builders_price_pantheon_and_cs_improvements", kind: Kind::OptIn, enable: AdvancedAi::enable_builders_price_pantheon_and_cs_improvements, disable: AdvancedAi::disable_builders_price_pantheon_and_cs_improvements },
     // ---- append: c-d ------------------------------------------------
     // Live Deity games of 2026-12-08..26 with the Diplomatic victory on: a
     // Diplomatic-point wonder built, 17 of 18 won; none, 17 of 68. The

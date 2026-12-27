@@ -289,6 +289,16 @@ impl AdvancedAi {
         // improvement while it would turn this era's Dark Age Normal. Zero
         // with the gene off. See `advanced/unique_improvement_closes_the_age.rs`.
         value += self.unique_improvement_age_premium(g, pid, improvement);
+        value += self.pantheon_and_cs_improvement_bonus(
+            g,
+            owner.unwrap_or(pid),
+            pos,
+            tile,
+            improvement,
+            spec,
+            unworked_ring,
+            strategy,
+        );
         if let Some(resource) = &tile.resource {
             // Only the improvement that actually works the resource connects
             // it. A Farm on an Iron hill was scoring the same premium as the
