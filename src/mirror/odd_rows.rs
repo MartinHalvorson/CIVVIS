@@ -111,6 +111,10 @@ impl Sort {
     }
 }
 
+/// Where a value of a container stands: its key or place, all of the pair and
+/// the value alone.
+type Member = (Step, Range<usize>, Range<usize>);
+
 /// One step from a container to a value in it.
 #[derive(Clone, PartialEq, Eq, Debug)]
 enum Step {
@@ -265,7 +269,7 @@ impl<'a> Members<'a> {
         }
     }
 
-    fn part(&mut self) -> Option<Option<(Step, Range<usize>, Range<usize>)>> {
+    fn part(&mut self) -> Option<Option<Member>> {
         let start = loop {
             self.at = blank(self.bytes, self.at);
             match self.bytes.get(self.at)? {
@@ -292,7 +296,7 @@ impl<'a> Members<'a> {
 }
 
 impl Iterator for Members<'_> {
-    type Item = Option<(Step, Range<usize>, Range<usize>)>;
+    type Item = Option<Member>;
 
     fn next(&mut self) -> Option<Self::Item> {
         if self.done {
