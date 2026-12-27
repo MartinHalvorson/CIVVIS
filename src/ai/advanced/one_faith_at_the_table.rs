@@ -27,6 +27,7 @@ impl AdvancedAi {
     pub(super) fn a_computer_plays_for_religion(g: &Game, pid: usize) -> bool {
         let majors = || g.players.iter().filter(|p| p.is_major());
         g.victory_conditions.religious
+            && !g.is_human_seat(pid)
             && Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals > 1)
             && !super::battle_planner::mirrored_board(g, pid)
             && majors().filter(|p| g.is_human_seat(p.id)).count() == 1

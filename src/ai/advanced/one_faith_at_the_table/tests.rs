@@ -67,6 +67,9 @@ fn elsewhere_every_seat_may_found_one() {
     let mut g = table(6);
     g.host_observed = Arc::new([(0, 0)].into());
     assert!(!opened(&g, 0).leaves_the_prophets(&g, 0), "the live seat");
+    // Nor does the person's own seat, played for them.
+    let g = table(6);
+    assert!(!opened(&g, 1).leaves_the_prophets(&g, 1));
     // Nor does a seat with a plan of its own from the start.
     let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
     ai.enable_adaptive_early_victory();
