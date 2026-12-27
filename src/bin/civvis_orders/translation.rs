@@ -15,7 +15,7 @@ use civvis::mirror::{self, LiveMirror, StateCity, StateSnapshot, StateUnit};
 use civvis::{hex, Pos};
 use std::collections::BTreeMap;
 
-use super::{border_buy_ceiling, own_unit, sale_floor, sale_verb, Order};
+use super::{border_buy_ceiling, own_unit, passage_sale_floor, sale_floor, sale_verb, Order};
 
 #[path = "translation/names.rs"]
 mod names;
@@ -626,11 +626,34 @@ impl Bridge<'_> {
     }
 
     /// A sale for the rival's gold, with the least we take in `x`, or the purchase
-    /// of Open Borders, with the most we pay. See [`sale_verb`] and
-    /// [`border_buy_ceiling`]; nothing else in a `Trade` crosses.
+    /// of Open Borders, with the most we pay. A grant goes in the opposite
+    /// direction from the passage we buy, even if both sides can already trade.
     fn trade(&self, player: usize, offer: &DealItems, request: &DealItems) -> Option<Order> {
         let game = &self.mirror.game;
         let rival = || host_player_target(self.mirror, self.state, player);
+        if offer.open_borders {
+            let target = mirror::host_rival_for_seat(
+                self.state,
+                player,
+                mirror::modeled_major_player_count(game),
+            )?;
+            if target.at_war
+                || target.person == Some(true)
+                || target.open_borders_granted != Some(false)
+            {
+                return None;
+            }
+            let worth = game
+                .trade_utilities(MIRRORED_SEAT, player, offer, request)
+                .0;
+            let floor = passage_sale_floor(offer, request, worth)?;
+            return order(
+                "sell",
+                Some(target.player as i64),
+                "OPEN_BORDERS",
+                Some((floor, 0)),
+            );
+        }
         if let Some(goods) = sale_verb(offer) {
             let worth = game
                 .trade_utilities(MIRRORED_SEAT, player, offer, request)
