@@ -110,6 +110,7 @@ fn white_peace_does_not_interrupt_a_committed_domination_siege_train() {
         joint_war_target: None,
         promise: None,
         demand: false,
+        trade: None,
         expires: g.turn + SIEGE_TRAIN_WAR_LIMIT,
     };
     assert!(ai.incoming_deal_value(&g, 0, &deal, &plan) < 0.0);
@@ -237,6 +238,7 @@ fn incoming_white_peace_does_not_cash_out_a_progressing_siege() {
         joint_war_target: None,
         promise: None,
         demand: false,
+        trade: None,
         expires: 150,
     };
     assert!(ai.incoming_deal_value(&g, 0, &deal, &plan) < 0.0);

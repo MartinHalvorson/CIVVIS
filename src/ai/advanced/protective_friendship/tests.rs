@@ -408,6 +408,7 @@ fn a_pending_alliance_proposal_does_not_block_the_renewal() {
                 joint_war_target: None,
                 promise: None,
                 demand: false,
+                trade: None,
                 expires: game.turn + 10,
             });
         }
@@ -496,6 +497,7 @@ fn an_active_city_campaign_bars_friendship_offers_and_accepts() {
         joint_war_target: None,
         promise: None,
         demand: false,
+        trade: None,
         expires: game.turn + 5,
     };
     assert_eq!(ai.incoming_deal_value(&game, 0, &incoming, &plan), -1_000.0);
@@ -542,6 +544,7 @@ fn nobody_is_befriended_where_only_conquest_wins() {
             joint_war_target: None,
             promise: None,
             demand: false,
+            trade: None,
             expires: open.turn + 10,
         };
         assert!(ai.incoming_deal_value(&open, 0, &offer, &plan) > 0.0);
@@ -621,6 +624,7 @@ fn the_other_team_cannot_buy_a_pact_but_can_still_trade() {
         joint_war_target: None,
         promise: None,
         demand: false,
+        trade: None,
         expires: g.turn + 10,
     };
     let value = |game: &Game, deal: &DiplomaticDeal| ai.incoming_deal_value(game, 0, deal, &plan);
