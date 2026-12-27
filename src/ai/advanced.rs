@@ -55,7 +55,6 @@ mod capital_crossbow_watch;
 mod counterfaith_condemnation;
 mod counterfaith_source;
 mod dams_price_industry_housing_and_floods;
-||||||| 305d7e18e6
 mod dark_age_cards_price_the_board;
 /// `defender-gold-outlasts-the-full-garrison`: see
 /// `advanced/defender_gold_outlasts_the_full_garrison.rs`.
@@ -4840,14 +4839,12 @@ pub struct AdvancedAi {
     /// clean-power runway. See `advanced/dams_price_industry_housing_and_floods.rs`.
     /// Opt-in.
     dams_price_industry_housing_and_floods: bool,
-||||||| 305d7e18e6
     /// `dark-age-cards-price-the-board`: evaluate every Gathering Storm Dark
     /// Age Wildcard (`collectivism`, `automated_workforce`, `cyber_warfare`,
     /// `disinformation_campaign`, `flower_power`, `monasticism`,
     /// `robber_barons`, `isolationism`) against the empire board across all
     /// victory lanes. See `advanced/dark_age_cards_price_the_board.rs`. Opt-in.
     dark_age_cards_price_the_board: bool,
-||||||| c4dbe84f5f
     /// `commanders-lead-the-frontline`: keep era-matched Great Generals, Great
     /// Admirals, and Comandante Generals actively leading the frontline army
     /// or fleet (`+5` CS and `+1` Movement within 2 tiles) while retiring
@@ -11863,9 +11860,7 @@ impl AdvancedAi {
             builders_plant_woods_for_lumber_mills: false,
             // ---- append: c-d ----------------------------------------
             dams_price_industry_housing_and_floods: false,
-||||||| 305d7e18e6
             dark_age_cards_price_the_board: false,
-||||||| c4dbe84f5f
             commanders_lead_the_frontline: false,
             congress_results: BTreeMap::new(),
             culture_leader_war: None,
