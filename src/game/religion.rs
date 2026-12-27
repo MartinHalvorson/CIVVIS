@@ -1397,7 +1397,7 @@ impl Game {
         ground: Pos,
     ) -> (f64, f64) {
         (
-            effective_strength(
+            strength_in_a_blow(
                 self.theological_strength_against(attacker, defender, ground)
                     + self.religious_company(attacker, ground),
                 attacker.hp,
@@ -1411,7 +1411,7 @@ impl Game {
             .religion
             .as_deref()
             .map_or(0.0, |religion| self.holy_ground(religion, ground));
-        effective_strength(
+        strength_in_a_blow(
             self.theological_strength_against(defender, attacker, ground)
                 + holy_ground
                 + self.rules.parameters.fortification(defender.fortify_turns)
@@ -1483,7 +1483,7 @@ impl Game {
         if attacker.religion.as_deref()? == defender.religion.as_deref()? {
             return None;
         }
-        Some(effective_strength(
+        Some(strength_in_a_blow(
             self.theological_strength_against(attacker, defender, at)
                 + self.religious_company(attacker, at),
             attacker.hp,

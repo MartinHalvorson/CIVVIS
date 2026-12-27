@@ -16,6 +16,7 @@
 //! unchanged.
 
 use super::*;
+use crate::game::air_combat::air_strike_strength;
 use crate::game::combat_ledger::EdgeBlow;
 use crate::game::strength_reach::Reach;
 use crate::shared_sort::SharedSort;
@@ -29,17 +30,9 @@ fn is_anti_air(spec: &crate::rules::UnitSpec) -> bool {
     spec.anti_air_strength > 0.0 && spec.promotion_class != "giant_death_robot"
 }
 
-/// What an aircraft strikes with. It pays for its wounds twice: for those it
-/// took off with, and for those it has once anti-air guns and fighters have
-/// fired at it, which are the same wounds again when nobody did
-/// (`docs/FIDELITY.md`, "A wounded aircraft pays for its wounds twice").
-fn air_strike_strength(base: f64, took_off_with: i32, hp: i32) -> f64 {
-    effective_strength(base - wounded_penalty(took_off_with), hp)
-}
-
 impl Game {
     /// The two strengths `do_attack` resolves a melee blow with, `(attacker,
-    /// defender)`, each already through [`effective_strength`]. `None` when
+    /// defender)`, each already through [`strength_in_a_blow`]. `None` when
     /// either unit is gone.
     ///
     /// ★★★★ THIS IS THE ENGINE'S OWN ARITHMETIC, EXPOSED — NOT A COPY OF IT.
@@ -85,7 +78,7 @@ impl Game {
         if self.is_embarked(attacker) && unamphibious {
             att_base -= 10.0;
         }
-        let attack = effective_strength(att_base, attacker.hp);
+        let attack = strength_in_a_blow(att_base, attacker.hp);
         if let Some(afloat) = self.struck_afloat(defender) {
             return Some((attack, afloat));
         }
@@ -98,11 +91,11 @@ impl Game {
         if self.crosses_river(attacker.pos, target) && !ignores_river {
             def_base += 5.0;
         }
-        Some((attack, effective_strength(def_base, defender.hp)))
+        Some((attack, strength_in_a_blow(def_base, defender.hp)))
     }
 
     /// The two strengths `do_ranged` resolves a shot with, `(shooter,
-    /// defender)`, each already through [`effective_strength`]. `target` is
+    /// defender)`, each already through [`strength_in_a_blow`]. `target` is
     /// the tile fired at, which is the defender's own tile except for an air
     /// unit answered on patrol. `None` when either unit is gone.
     ///
@@ -147,7 +140,7 @@ impl Game {
             att_base -= 17.0;
         }
         Some((
-            effective_strength(att_base, shooter.hp),
+            strength_in_a_blow(att_base, shooter.hp),
             self.ranged_defender_strength(defender, target, shooter),
         ))
     }
@@ -159,7 +152,7 @@ impl Game {
     /// its ground or its works (0 of 253 logged strikes). Promotions against
     /// `COMBAT_RANGED` (Tortoise, Barding, Reinforced Hull) are not for this.
     /// `took_off_with` is the aircraft's hit points before anyone fired at it.
-    fn air_strike_strengths(
+    pub(in crate::game) fn air_strike_strengths(
         &self,
         aircraft: &Unit,
         defender: &Unit,
@@ -175,21 +168,16 @@ impl Game {
             return (attack, afloat);
         }
         let spec = &self.rules.units[defender.kind];
-        let own = self.unit_strength(defender, true)
-            + if spec.anti_air_strength > 0.0 {
-                self.anti_air_guns(defender)
-                    - spec.strength.max(1.0)
-                    - self.unit_formation_bonus(defender)
-                    - self.rules.parameters.fortification(defender.fortify_turns)
-                    - self.gdr_armor_bonus(defender)
-            } else {
-                self.tile_defense_bonus(target)
-            };
+        let own = if spec.anti_air_strength > 0.0 {
+            self.anti_air_defense(defender, target)
+        } else {
+            self.unit_strength(defender, true) + self.tile_defense_bonus(target)
+        };
         let defense = own
             + self.matchup_bonus(defender.id, aircraft, false)
             + self.vs_bonus(defender, aircraft.owner)
             + self.promotion_effect(defender, crate::name!("defend_air"));
-        (attack, effective_strength(defense, defender.hp))
+        (attack, strength_in_a_blow(defense, defender.hp))
     }
 
     /// What `shooter` fires with, from `base`, as wounded as it is now.
@@ -197,7 +185,7 @@ impl Game {
         if self.rules.units[shooter.kind].domain.as_deref() == Some("air") {
             air_strike_strength(base, shooter.hp, shooter.hp)
         } else {
-            effective_strength(base, shooter.hp)
+            strength_in_a_blow(base, shooter.hp)
         }
     }
 
@@ -267,7 +255,7 @@ impl Game {
                 + self.ability_facing_district(unit)
                 + self.shells_strength(unit)
                 - self.enemy_beside_penalty(unit);
-            effective_strength(base, unit.hp) + self.tile_defense_bonus(unit.pos)
+            strength_in_a_blow(base, unit.hp) + self.tile_defense_bonus(unit.pos)
         })
     }
 
@@ -787,7 +775,7 @@ impl Game {
         {
             defense += 5.0;
         }
-        let attack = effective_strength(attack_base, attacker.hp);
+        let attack = strength_in_a_blow(attack_base, attacker.hp);
         let dealt = damage(attack, defense, &self.rules.parameters, &mut self.rng);
         let received = damage(defense, attack, &self.rules.parameters, &mut self.rng);
         let (ram, tower) = self.siege_support_effects(pid, cid, target, &spec.promotion_class);
@@ -898,7 +886,7 @@ impl Game {
             + self.promotion_effect(&attacker, crate::name!("ranged_vs_district"))
             + self.siege_trait_bonus(&attacker)
             - self.ranged_district_penalty(&attacker);
-        let attack = effective_strength(attack_base, attacker.hp);
+        let attack = strength_in_a_blow(attack_base, attacker.hp);
         let dealt = damage(
             attack,
             self.defending_district_strength(cid, target),
@@ -911,13 +899,13 @@ impl Game {
         if self.defending_district_state(cid, target).unwrap().hp <= 0 {
             if spec.siege {
                 self.set_defending_district_hp(cid, target, 0);
-                self.award_initiated_combat_xp(uid, 10.0);
+                self.award_shot_at_district_xp(uid, defender, target, 10.0);
             } else {
                 self.set_defending_district_hp(cid, target, 1);
-                self.award_initiated_combat_xp(uid, 3.0);
+                self.award_shot_at_district_xp(uid, defender, target, 3.0);
             }
         } else {
-            self.award_initiated_combat_xp(uid, 3.0);
+            self.award_shot_at_district_xp(uid, defender, target, 3.0);
         }
         Ok(())
     }
@@ -1007,20 +995,7 @@ impl Game {
         // A unit garrisoned in a City Center cannot be targeted directly;
         // attacks hit the city and the garrison only affects its strength.
         if city_id.is_none() && !military.is_empty() {
-            let did = *military
-                .iter()
-                .max_by(|a, b| {
-                    let ea = effective_strength(
-                        self.unit_strength(&self.units[*a], true),
-                        self.units[*a].hp,
-                    );
-                    let eb = effective_strength(
-                        self.unit_strength(&self.units[*b], true),
-                        self.units[*b].hp,
-                    );
-                    ea.partial_cmp(&eb).unwrap()
-                })
-                .unwrap();
+            let did = self.who_is_struck(military).unwrap();
             // The strengths live in `melee_exchange_strengths` so a controller
             // can price this exact exchange before choosing to take it. They
             // are read before the attack is paid for, because a Carolean
@@ -1070,12 +1045,14 @@ impl Game {
             if !d_dead {
                 self.award_unit_combat_xp(did, &attacker, false, false, attacker_dead);
             }
-            // A survivor that loses to a Winged Hussar is pushed off its tile.
+            // A survivor a Winged Hussar did more damage to than it took is pushed
+            // off its tile.
             // Cornered, it pays for the retreat it could not make. That can
             // finish it, so the death is handled by the same path every other
             // kill takes rather than a second copy of it here.
             if !d_dead
                 && !attacker_dead
+                && dmg_out > dmg_in
                 && self.rules.units[attacker.kind]
                     .effects
                     .get("force_retreat")
@@ -1332,20 +1309,7 @@ impl Game {
         self.consume_unit_attack(uid);
         // City Center garrisons are protected while the city stands.
         if city_id.is_none() && !military.is_empty() {
-            let did = *military
-                .iter()
-                .max_by(|a, b| {
-                    let ea = effective_strength(
-                        self.unit_strength(&self.units[*a], true),
-                        self.units[*a].hp,
-                    );
-                    let eb = effective_strength(
-                        self.unit_strength(&self.units[*b], true),
-                        self.units[*b].hp,
-                    );
-                    ea.partial_cmp(&eb).unwrap()
-                })
-                .unwrap();
+            let did = self.who_is_struck(military).unwrap();
             let defender = self.units[&did].clone();
             let attacker = self.units[&uid].clone();
             let downer = defender.owner;
@@ -1426,12 +1390,12 @@ impl Game {
                 if taker_ready {
                     self.chronicle.siege.depleted_with_a_taker_ready += 1;
                 }
-                self.award_initiated_combat_xp(uid, 10.0);
+                self.award_shot_at_district_xp(uid, defender, target, 10.0);
             } else {
                 // Ordinary ranged attacks cannot reduce Garrison Health
                 // below 1 and earn the normal city-attack XP.
                 self.cities.get_mut(&cid).unwrap().hp = self.cities[&cid].hp.max(1);
-                self.award_initiated_combat_xp(uid, 3.0);
+                self.award_shot_at_district_xp(uid, defender, target, 3.0);
             }
         }
         Ok(())
@@ -1566,331 +1530,6 @@ impl Game {
             }
     }
 
-    /// What an aircraft brings to a fight in the air over `target`.
-    pub(in crate::game) fn air_fight_strength(&self, aircraft: &Unit, target: Pos) -> f64 {
-        self.unit_unembarked_strength(aircraft) + self.home_ground_cards(aircraft, target)
-    }
-
-    /// Resolve the strongest non-air interceptor and the strongest patrolling
-    /// fighter separately. Civ VI permits one interception from each category
-    /// on the same mission; adjacent same-category defenses add +5 support.
-    /// Returns whether the attacker was destroyed and whether a fighter-class
-    /// attacker was diverted into a dogfight instead of reaching its target.
-    pub(in crate::game) fn resolve_air_interceptions(
-        &mut self,
-        attacker_id: u32,
-        target: Pos,
-    ) -> (bool, bool) {
-        let attacker = self.units[&attacker_id].clone();
-        let mut ground: Vec<(f64, u32)> = Vec::new();
-        let mut fighters: Vec<(f64, u32)> = Vec::new();
-        for unit in self.units.values().filter(|unit| {
-            unit.owner != attacker.owner && self.is_at_war(attacker.owner, unit.owner)
-        }) {
-            let spec = &self.rules.units[unit.kind];
-            if spec.domain.as_deref() == Some("air")
-                && spec.promotion_class == "air_fighter"
-                && unit.air_patrol
-                && unit
-                    .air_patrol_pos
-                    .is_some_and(|patrol| self.wdist(patrol, target) <= 1)
-            {
-                let support = self
-                    .units
-                    .values()
-                    .filter(|other| {
-                        other.id != unit.id
-                            && other.owner == unit.owner
-                            && other.air_patrol
-                            && self.rules.units[other.kind].promotion_class == "air_fighter"
-                            && other
-                                .air_patrol_pos
-                                .is_some_and(|patrol| self.wdist(patrol, target) == 1)
-                    })
-                    .count() as f64
-                    * 5.0;
-                fighters.push((
-                    self.air_fight_strength(unit, target)
-                        + self.air_matchup_bonus(unit, &attacker)
-                        + support,
-                    unit.id,
-                ));
-            } else if spec.domain.as_deref() != Some("air")
-                && spec.anti_air_strength > 0.0
-                && self.wdist(unit.pos, target) <= spec.anti_air_range.max(1)
-            {
-                let support = self
-                    .units
-                    .values()
-                    .filter(|other| {
-                        other.id != unit.id
-                            && other.owner == unit.owner
-                            && self.rules.units[other.kind].domain.as_deref() != Some("air")
-                            && self.rules.units[other.kind].anti_air_strength > 0.0
-                            && self.wdist(other.pos, target) == 1
-                    })
-                    .count() as f64
-                    * 5.0;
-                ground.push((self.unit_anti_air_strength(unit) + support, unit.id));
-            }
-        }
-        ground.sort_by_shared(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
-        fighters.sort_by_shared(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
-
-        let mut fighter_engaged = false;
-        for (strength, interceptor_id, air_interceptor) in ground
-            .first()
-            .map(|(strength, id)| (*strength, *id, false))
-            .into_iter()
-            .chain(
-                fighters
-                    .first()
-                    .map(|(strength, id)| (*strength, *id, true)),
-            )
-        {
-            if !self.units.contains_key(&attacker_id) {
-                return (true, fighter_engaged);
-            }
-            let current_attacker = self.units[&attacker_id].clone();
-            let interceptor = self.units[&interceptor_id].clone();
-            self.record_war_unit_participation(&current_attacker, interceptor.owner);
-            self.record_war_unit_participation(&interceptor, current_attacker.owner);
-            let mut defense = self.air_fight_strength(&current_attacker, target);
-            if air_interceptor {
-                defense += self
-                    .promotion_effect(&current_attacker, crate::name!("defend_air_fighter"))
-                    + self.air_matchup_bonus(&current_attacker, &self.units[&interceptor_id]);
-            } else {
-                defense +=
-                    self.promotion_effect(&current_attacker, crate::name!("defend_anti_air"));
-            }
-            let incoming = damage(
-                effective_strength(strength, self.units[&interceptor_id].hp),
-                effective_strength(defense.max(1.0), current_attacker.hp),
-                &self.rules.parameters,
-                &mut self.rng,
-            );
-
-            if air_interceptor {
-                self.units.get_mut(&interceptor_id).unwrap().acted = true;
-            }
-
-            if air_interceptor
-                && self.rules.units[current_attacker.kind].promotion_class == "air_fighter"
-            {
-                fighter_engaged = true;
-                let counter_strength = self.air_fight_strength(&current_attacker, target)
-                    + self.air_matchup_bonus(&current_attacker, &interceptor);
-                let interceptor_defense = self.air_fight_strength(&interceptor, target)
-                    + self.air_matchup_bonus(&interceptor, &current_attacker);
-                let counter = damage(
-                    effective_strength(counter_strength, current_attacker.hp),
-                    effective_strength(interceptor_defense, interceptor.hp),
-                    &self.rules.parameters,
-                    &mut self.rng,
-                );
-                self.apply_unit_damage(attacker_id, interceptor_id, counter);
-                if self.units[&interceptor_id].hp <= 0 {
-                    let owner = self.units[&interceptor_id].owner;
-                    self.tally_combat_death(attacker.owner, interceptor_id);
-                    self.remove_unit(interceptor_id);
-                    self.on_unit_lost(owner);
-                }
-            }
-
-            self.apply_unit_damage(interceptor_id, attacker_id, incoming);
-            if self.units[&attacker_id].hp <= 0 {
-                self.tally_combat_death(interceptor.owner, attacker_id);
-                self.remove_unit(attacker_id);
-                self.on_unit_lost(attacker.owner);
-                return (true, fighter_engaged);
-            }
-        }
-        (false, fighter_engaged)
-    }
-
-    pub(in crate::game) fn do_air_strike(
-        &mut self,
-        pid: usize,
-        uid: u32,
-        target: Pos,
-    ) -> Result<(), String> {
-        let attacker = self.own_unit(pid, uid)?;
-        let spec = self.rules.units[attacker.kind].clone();
-        if spec.domain.as_deref() != Some("air")
-            || attacker.moves_left <= 0.0
-            || attacker.attacks_left <= 0
-            || self.strike_blocked(uid, target)
-            || self.wdist(self.air_operation_origin(uid), target) > self.unit_attack_range(uid)
-            || !self.enemy_air_strike_target_at(pid, target)
-        {
-            return Err("invalid air strike".into());
-        }
-        let visible = self.player_vision_frame(pid);
-        let viewers = self.visibility_viewers(pid);
-        if !self.combat_target_visible_at(pid, target, visible.as_ref(), &viewers) {
-            return Err("invalid air strike".into());
-        }
-        let (destroyed, fighter_engaged) = self.resolve_air_interceptions(uid, target);
-        if destroyed {
-            return Ok(());
-        }
-        if fighter_engaged {
-            self.consume_unit_attack(uid);
-            if let Some(aircraft) = self.units.get_mut(&uid) {
-                aircraft.air_patrol = false;
-                aircraft.air_patrol_pos = None;
-            }
-            return Ok(());
-        }
-        let against_owner = self
-            .city_at(target)
-            .or_else(|| self.defending_district_at(target))
-            .and_then(|cid| self.cities.owner_of(cid))
-            .map_or(0.0, |owner| {
-                let aircraft = &self.units[&uid];
-                self.vs_bonus(aircraft, owner)
-                    + self.matchup_bonus_against_player(aircraft.owner, owner)
-                    + self.ground_strength(aircraft, target)
-            });
-        let district_attack = air_strike_strength(
-            self.unit_ranged_attack_strength(&self.units[&uid]) + against_owner
-                - if spec.ranged_strength > 0.0 {
-                    17.0
-                } else {
-                    0.0
-                },
-            attacker.hp,
-            self.units[&uid].hp,
-        );
-        if let Some(cid) = self.city_at(target) {
-            if self.cities[&cid].owner != pid && self.is_at_war(pid, self.cities[&cid].owner) {
-                self.record_war_unit_participation(&attacker, self.cities[&cid].owner);
-                self.record_war_city_garrison_participation(cid, attacker.owner);
-                self.record_emergency_attack_on_city(pid, self.cities[&cid].owner);
-                let dealt = damage_to_city(
-                    district_attack,
-                    self.city_strength(cid),
-                    &self.rules.parameters,
-                    &mut self.rng,
-                );
-                self.city_take_damage(pid, cid, dealt, if spec.siege { 1.0 } else { 0.5 }, false);
-                if self.cities[&cid].hp <= 0 {
-                    self.cities.get_mut(&cid).unwrap().hp = 1;
-                }
-                self.award_initiated_combat_xp(uid, 3.0);
-            }
-        } else if let Some(cid) = self.defending_district_at(target) {
-            if self.cities[&cid].owner != pid && self.is_at_war(pid, self.cities[&cid].owner) {
-                self.record_war_unit_participation(&attacker, self.cities[&cid].owner);
-                let dealt = damage(
-                    district_attack,
-                    self.defending_district_strength(cid, target),
-                    &self.rules.parameters,
-                    &mut self.rng,
-                );
-                let effectiveness = if spec.siege { 1.0 } else { 0.5 };
-                self.defending_district_take_damage(cid, target, dealt, effectiveness, false);
-                if self.defending_district_state(cid, target).unwrap().hp <= 0 {
-                    self.set_defending_district_hp(cid, target, 1);
-                }
-                self.award_initiated_combat_xp(uid, 3.0);
-            }
-        } else if let Some(defender_id) = self.units_at(target).into_iter().find(|id| {
-            self.units[id].owner != pid
-                && self.is_at_war(pid, self.units[id].owner)
-                && self.rules.units[self.units[id].kind].class == "military"
-                && self.rules.units[self.units[id].kind].domain.as_deref() != Some("air")
-                && self.unit_currently_visible_to(*id, pid)
-        }) {
-            let defender = self.units[&defender_id].clone();
-            self.record_war_unit_participation(&attacker, defender.owner);
-            self.record_war_unit_participation(&defender, attacker.owner);
-            let (attack, defense) =
-                self.air_strike_strengths(&self.units[&uid], &defender, target, attacker.hp);
-            let dealt = damage(attack, defense, &self.rules.parameters, &mut self.rng);
-            self.apply_unit_damage(uid, defender_id, dealt);
-            let killed = self.units[&defender_id].hp <= 0;
-            self.record_emergency_combat(pid, defender.owner, killed);
-            self.leave_a_battle(target, pid, defender.owner, killed);
-            self.award_unit_combat_xp(uid, &defender, true, true, killed);
-            if killed {
-                let weapon = self.units[&uid].kind;
-                self.note_underdog_kill(pid, &attacker, &defender);
-                self.note_great_person_assisted_kill(pid, &attacker);
-                self.record_kill(pid, Some(&weapon), &defender);
-                self.note_barbarian_kill(uid);
-                self.kill_rewards(&attacker, &defender);
-                if self.has_ability(pid, "killer_of_cyrus") {
-                    if let Some(aircraft) = self.units.get_mut(&uid) {
-                        aircraft.hp = (aircraft.hp + 30).min(100);
-                    }
-                }
-                self.remove_unit(defender_id);
-                self.on_unit_lost(defender.owner);
-            }
-        } else if let Some(defender_id) = self.unit_ids_at(target).iter().find(|id| {
-            self.units[id].owner != pid
-                && self.is_at_war(pid, self.units[id].owner)
-                && self.rules.units[self.units[id].kind].class == "support"
-                && self.unit_currently_visible_to(**id, pid)
-        }) {
-            self.priority_damage_support(pid, uid, *defender_id);
-        }
-        self.consume_unit_attack(uid);
-        if let Some(aircraft) = self.units.get_mut(&uid) {
-            aircraft.air_patrol = false;
-            aircraft.air_patrol_pos = None;
-        }
-        Ok(())
-    }
-
-    pub(in crate::game) fn do_air_pillage(
-        &mut self,
-        pid: usize,
-        uid: u32,
-        target: Pos,
-    ) -> Result<(), String> {
-        let bomber = self.own_unit(pid, uid)?;
-        let spec = &self.rules.units[bomber.kind];
-        if spec.domain.as_deref() != Some("air")
-            || spec.promotion_class != "air_bomber"
-            || bomber.moves_left <= 0.0
-            || bomber.attacks_left <= 0
-            || self.strike_blocked(uid, target)
-            || (bomber.hp < 50
-                && self.promotion_effect(&bomber, crate::name!("air_pillage_at_low_health")) <= 0.0)
-            || self.wdist(self.air_operation_origin(uid), target) > self.unit_attack_range(uid)
-            || !self.player_can_see(pid, target)
-            || !self.air_pillageable_at(pid, target)
-        {
-            return Err("invalid air pillage".into());
-        }
-
-        let (destroyed, _) = self.resolve_air_interceptions(uid, target);
-        if destroyed {
-            return Ok(());
-        }
-        if self.units[&uid].hp < 50
-            && self.promotion_effect(&self.units[&uid], crate::name!("air_pillage_at_low_health"))
-                <= 0.0
-        {
-            // The official operation resolves interception before checking
-            // whether an ordinary bomber still has the required 50 HP.
-            self.consume_unit_attack(uid);
-            return Ok(());
-        }
-        // This applies exactly one normal pillage layer, including scattering
-        // aircraft from a disabled Aerodrome, but Air Pillage awards no loot.
-        self.pillage_tile(pid, uid, target, false, false)?;
-        self.consume_unit_attack(uid);
-        if let Some(aircraft) = self.units.get_mut(&uid) {
-            aircraft.air_patrol = false;
-            aircraft.air_patrol_pos = None;
-        }
-        Ok(())
-    }
-
     pub(in crate::game) fn do_air_patrol(
         &mut self,
         pid: usize,
@@ -1959,7 +1598,8 @@ impl Game {
     /// map. This includes bomber aircraft, Nuclear Submarines, and the Missile
     /// Silo." The carriers are the `Units.WMDCapable` rows. A Nuclear Submarine
     /// launches at the device's own strike range. An aircraft drops the device
-    /// and so reaches only as far as it can fly.
+    /// and so reaches only as far as it can fly. One with less than half its health
+    /// may not launch.
     pub(crate) fn wmd_carriers(&self, pid: usize, thermonuclear: bool) -> Vec<(u32, Pos, i32)> {
         let device_range = self.wmd_spec(thermonuclear).icbm_strike_range;
         self.units
@@ -1969,6 +1609,7 @@ impl Game {
                     && unit.attacks_left > 0
                     && unit.moves_left > 0.0
                     && self.rules.units[unit.kind].wmd_capable
+                    && self.healthy_enough_to_deliver(unit, unit.hp)
             })
             .map(|(uid, unit)| {
                 let flies = self.rules.units[unit.kind].domain.as_deref() == Some("air");
@@ -2138,6 +1779,11 @@ impl Game {
             .counters
             .entry(device_key.to_string())
             .or_insert(0) -= 1;
+        let launch_unit = carrier.unit.and_then(|uid| self.units.get(&uid).cloned());
+        if !self.device_gets_through(pid, carrier.unit, launched_from, target) {
+            self.announce_lost_device(pid, target, thermonuclear, &targeted_owners);
+            return Ok(());
+        }
         bump(&mut self.players[pid], "wmd_strikes");
         let mut aggrieved: BTreeSet<usize> = BTreeSet::new();
         // The cities under the blast, named for the war ledger before the
@@ -2164,16 +1810,6 @@ impl Game {
             .collect::<Vec<_>>();
         for defender in &exposed_military {
             self.record_war_unit_participation(defender, pid);
-        }
-        let launch_unit = carrier.unit.and_then(|uid| self.units.get(&uid).cloned());
-        // `UNITOPERATION_WMD_STRIKE` is an attack (`CategoryInUI="ATTACK"`,
-        // Base/Assets/Gameplay/Data/UnitOperations.xml:87), so a carrier spends
-        // its attack on it. An aircraft comes off patrol the way a sortie does.
-        if let Some(uid) = carrier.unit {
-            self.consume_unit_attack(uid);
-            let aircraft = self.units.get_mut(&uid).expect("the carrier was just read");
-            aircraft.air_patrol = false;
-            aircraft.air_patrol_pos = None;
         }
         for position in blast.iter().copied() {
             if let Some(owner) = self
@@ -2403,20 +2039,7 @@ impl Game {
         if military.is_empty() {
             return Err("no enemy military target".into());
         }
-        let did = *military
-            .iter()
-            .max_by(|a, b| {
-                let ea = effective_strength(
-                    self.unit_strength(&self.units[*a], true),
-                    self.units[*a].hp,
-                );
-                let eb = effective_strength(
-                    self.unit_strength(&self.units[*b], true),
-                    self.units[*b].hp,
-                );
-                ea.partial_cmp(&eb).unwrap()
-            })
-            .unwrap();
+        let did = self.who_is_struck(military).unwrap();
         let d = self.units[&did].clone();
         self.record_war_unit_participation(&d, pid);
         let (att, ds) = self.city_unit_strike_strengths(cid, did).unwrap();
@@ -2426,7 +2049,7 @@ impl Game {
         self.record_emergency_combat(pid, d.owner, defender_dead);
         self.leave_a_battle(target, pid, d.owner, defender_dead);
         if !defender_dead {
-            self.award_district_fire_xp(did);
+            self.award_district_fire_xp(did, pid);
         } else {
             self.record_kill(pid, None, &d);
             let downer = self.units[&did].owner;
@@ -2491,7 +2114,7 @@ impl Game {
             } else {
                 0.0
             };
-        Some((effective_strength(attack, attacker.hp), defense))
+        Some((strength_in_a_blow(attack, attacker.hp), defense))
     }
 }
 
@@ -2585,8 +2208,11 @@ mod closed_border_and_stack_combat_tests {
     #[test]
     fn anti_air_fire_counts_once_and_older_wounds_twice() {
         assert_eq!(air_strike_strength(100.0, 100, 100), 100.0);
-        assert_eq!(air_strike_strength(100.0, 100, 70), 97.0);
-        assert_eq!(air_strike_strength(100.0, 90, 50), 94.0);
-        assert_eq!(air_strike_strength(100.0, 80, 80), 96.0);
+        let left = |took_off_with: i32, hp: i32| air_strike_strength(100.0, took_off_with, hp);
+        assert_eq!(left(100, 70), 100.0 - wounded_penalty(70));
+        assert_eq!(left(90, 50), 95.0 - wounded_penalty(90));
+        assert_eq!(left(80, 80), 100.0 - 2.0 * wounded_penalty(80));
+        // One that will not come back is past its last hit point.
+        assert_eq!(left(100, -50), 85.0);
     }
 }
