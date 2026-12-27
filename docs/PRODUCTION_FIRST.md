@@ -206,7 +206,8 @@ names a victory on turn 75 at these tables and plays for it beside its industry:
 - **Culture, with four civilizations at Prince and below**, whichever victories are open
   beside it.
 
-Everywhere else it turns to Science on turn 120, as before. Queues go by payback and
+Everywhere else it turns to Science: on turn 120 at Prince and below and in duels, and on
+turn 75 above Prince (see "Above Prince the opening closes sooner"). Queues go by payback and
 citizens lean on Production to the end; Builders and research go back to the shared
 controller on turn 120.
 
@@ -304,6 +305,34 @@ turning to Culture on turn 120 won 6 of 100, for want of Theater Squares, agains
 
 Not measured: the levels below Prince, where the rules hold too, Religion closed, five
 players, and other maps than Continents. Two players are a case of their own.
+
+## Above Prince the opening closes sooner (2026-12-27)
+
+A race is over sooner where rivals have bonuses. In 114 games at King the median Science
+victory came on turn 146 with every victory open and 147 with Diplomacy closed, and in
+113 at Immortal on turns 127 and 130 (six players, the genes as they ship). ProdMaxxer
+turned to Science on turn 120 at every difficulty, made 358 Science a turn on turn 100
+at Immortal where an assigned Science seat made 529, and won 8% of its seats at the two
+levels.
+
+Above Prince, with three civilizations or more, its opening now closes on turn 75: Science
+is named, and citizens, Builders and research go back to the shared controller. Queues go by
+payback to the end, as after turn 120 before. Where it names Diplomacy on turn 75 (above)
+nothing changes, nor in duels, in team games or on live boards. The `production-first` gene
+keeps the longer opening.
+
+One ProdMaxxer a game, both ways on the same maps, half of them with Diplomacy closed
+(Online speed, Continents, random civilizations). Games it won:
+
+| Players | Difficulty | Games | Turn 120 | Turn 75 | Maps only one way won | z |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 6 | King | 300 | 21 | **38** | 23 to 6 | +3.2 |
+| 6 | Immortal | 200 | 19 | **36** | 22 to 5 | +3.3 |
+| 6 | Deity | 200 | 5 | **24** | 19 to 0 | +4.4 |
+| 4 | Immortal | 300 | 31 | **50** | 30 to 11 | +3.0 |
+
+Two other ways, on the 200 Immortal maps: Science named on turn 75 with Builders on industry
+to turn 120 and citizens to the end won 27, and an opening closed on turn 50 won 30.
 
 ## At Deity, with a victory assigned (2026-12-23)
 
