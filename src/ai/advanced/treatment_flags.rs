@@ -780,6 +780,9 @@ impl AdvancedAi {
         /// near home keeps off the tiles a raider in sight could take next
         /// turn; see `advanced/settler_founds_close_to_home.rs`.
         near_home_walk_keeps_out_of_reach => enable_near_home_walk_keeps_out_of_reach, disable_near_home_walk_keeps_out_of_reach;
+        /// Opt-in gene `levies-price-theater-reach-and-strength`; see
+        /// `advanced/levies_price_theater_reach_and_strength.rs`.
+        levies_price_theater_reach_and_strength => enable_levies_price_theater_reach_and_strength, disable_levies_price_theater_reach_and_strength;
         // ---- append: p-r --------------------------------------------
         /// Opt-in gene `queue-production-cards`: use free policy changes to
         /// shorten Settler and land unit builds after the final queue choices.

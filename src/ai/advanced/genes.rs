@@ -4755,6 +4755,12 @@ pub const GENES: &[Gene] = &[
     // take next turn, unless it founds there at once. Opt-in; see
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "near-home-walk-keeps-out-of-reach", field: "near_home_walk_keeps_out_of_reach", kind: Kind::OptIn, enable: AdvancedAi::enable_near_home_walk_keeps_out_of_reach, disable: AdvancedAi::disable_near_home_walk_keeps_out_of_reach },
+    // `levies-price-theater-reach-and-strength`: scores wartime City-State
+    // military levies by fog-honest proximity to explored enemy cities /
+    // visible enemy armies / threatened own cities, combat relevance relative
+    // to our standing army, and strength-per-Gold across all victory lanes.
+    // Opt-in; see `advanced/levies_price_theater_reach_and_strength.rs`.
+    Gene { tag: "levies-price-theater-reach-and-strength", field: "levies_price_theater_reach_and_strength", kind: Kind::OptIn, enable: AdvancedAi::enable_levies_price_theater_reach_and_strength, disable: AdvancedAi::disable_levies_price_theater_reach_and_strength },
     // ---- append: p-r ------------------------------------------------
     // Review free production cards after the cities set their queues.
     // See `advanced/queue_production_cards.rs`.

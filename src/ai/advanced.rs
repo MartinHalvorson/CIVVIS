@@ -7499,6 +7499,11 @@ pub struct AdvancedAi {
     /// sight could take next turn, unless it founds there at once. See
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     near_home_walk_keeps_out_of_reach: bool,
+    /// `levies-price-theater-reach-and-strength`: price wartime City-State
+    /// military levies by fog-honest theater reach, unit combat relevance, and
+    /// strength-per-Gold across all lanes. See
+    /// `advanced/levies_price_theater_reach_and_strength.rs`. Opt-in.
+    levies_price_theater_reach_and_strength: bool,
     // ---- append: p-r ------------------------------------------------
     /// Read free policy offers again after the cities pick their builds.
     /// See `advanced/queue_production_cards.rs`. Opt-in.
@@ -9822,6 +9827,9 @@ mod launched_racer;
 /// Nobody stays on contaminated ground who can walk off it. See
 /// `advanced/leave_the_fallout.rs`.
 mod leave_the_fallout;
+/// `levies-price-theater-reach-and-strength`: see
+/// `advanced/levies_price_theater_reach_and_strength.rs`.
+mod levies_price_theater_reach_and_strength;
 
 mod city_memory;
 /// `faith-strike-wipes-the-spreaders`: see `advanced/faith_strike.rs`.
@@ -11862,6 +11870,7 @@ impl AdvancedAi {
             opening_ranged_support: false,
             own_price_answers_the_deal: false,
             own_price_proposes_the_deal: false,
+            levies_price_theater_reach_and_strength: false,
             // ---- append: p-r ----------------------------------------
             racer_names_the_likely_winner: false,
             racer_spends_its_idle_favor: false,
