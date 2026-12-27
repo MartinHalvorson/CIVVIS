@@ -3288,126 +3288,6 @@ function CivvisK.disperseOnArrival(player, unitId)
 	end);
 end
 
--- ★ BARBARIAN CLANS: RANSOM, INCITE, HIRE, AND BRIBE REVEALED OUTPOSTS.
---
--- Mirrors `DLC/BarbarianClansMode/UI/Additions/TreatWithTribePopup.lua`:
--- all four actions are standard PlayerOperations checked via
--- `UI.CanStartPlayerOperation` on revealed `IMPROVEMENT_BARBARIAN_CAMP` plots.
--- At most one operation runs per turn so treasury stays healthy for upgrades.
-function CivvisK.treatWithClans(player, pid, turn)
-	if cfg.Play == false or PlayerOperations == nil or not (Game and Game.GetBarbarianManager) then return nil; end
-	local ransomOp = PlayerOperations.RANSOM_CLAN;
-	local inciteOp = PlayerOperations.INCITE_CLAN;
-	local hireOp = PlayerOperations.HIRE_CLAN;
-	local bribeOp = PlayerOperations.BRIBE_CLAN;
-	if ransomOp == nil and inciteOp == nil and hireOp == nil and bribeOp == nil then return nil; end
-	local campRow = GameInfo.Improvements and GameInfo.Improvements["IMPROVEMENT_BARBARIAN_CAMP"];
-	local seen = PlayersVisibility and PlayersVisibility[pid];
-	local barbMgr = try(function() return Game.GetBarbarianManager(); end);
-	if campRow == nil or seen == nil or barbMgr == nil then return nil; end
-	local cities = {};
-	eachCity(player, function(city)
-		cities[#cities + 1] = { x = city:GetX(), y = city:GetY() };
-	end);
-	if #cities == 0 then return nil; end
-	local gold = try(function() return player:GetTreasury():GetGoldBalance(); end, 0) or 0;
-	local combatCount = 0;
-	eachUnit(player, function(u)
-		local cs = try(function() return u:GetCombat(); end, 0) or 0;
-		local rs = try(function() return u:GetRangedCombat(); end, 0) or 0;
-		if cs > 0 or rs > 0 then combatCount = combatCount + 1; end
-	end);
-	local diplo = try(function() return player:GetDiplomacy(); end);
-	local atWar = false;
-	for _, otherId in ipairs(try(function() return PlayerManager.GetAliveMajorIDs(); end, {}) or {}) do
-		if otherId ~= pid and diplo ~= nil
-				and try(function() return diplo:IsAtWarWith(otherId); end, false) == true then
-			atWar = true;
-			break;
-		end
-	end
-	local plotCount = try(function() return Map.GetPlotCount(); end, 0) or 0;
-	if plotCount <= 0 then
-		local w, h = try(function() return Map.GetGridSize(); end);
-		plotCount = (tonumber(w) or 0) * (tonumber(h) or 0);
-	end
-	local best = nil;
-	local function consider(score, action, op, params, plotIndex, x, y, target)
-		if best == nil or score > best.score then
-			best = { score = score, action = action, op = op, params = params,
-				plot = plotIndex, x = x, y = y, target = target };
-		end
-	end
-	for idx = 0, plotCount - 1 do
-		local plot = Map.GetPlotByIndex(idx);
-		if plot ~= nil and plot:GetImprovementType() == campRow.Index then
-			local x, y = plot:GetX(), plot:GetY();
-			if seen:IsRevealed(x, y) == true then
-				local tribe = try(function() return barbMgr:GetTribeIndexAtLocation(x, y); end, -1);
-				if type(tribe) == "number" and tribe >= 0 then
-					local nearDist = 999;
-					for _, c in ipairs(cities) do
-						local d = try(function() return Map.GetPlotDistance(x, y, c.x, c.y); end, 999) or 999;
-						if d < nearDist then nearDist = d; end
-					end
-					local base = {};
-					base[PlayerOperations.PARAM_PLOT_ONE] = idx;
-					if ransomOp ~= nil and try(function()
-							return UI.CanStartPlayerOperation(pid, ransomOp, base, false);
-						end, false) == true then
-						consider(1000 - nearDist, "ransom", ransomOp, base, idx, x, y);
-					end
-					if atWar and inciteOp ~= nil and diplo ~= nil and try(function()
-							return UI.CanStartPlayerOperation(pid, inciteOp, base, false);
-						end, false) == true then
-						local targets = try(function() return barbMgr:GetTribeInciteTargets(tribe, pid); end);
-						local lastSrc = try(function() return barbMgr:GetTribeInciteSourcePlayer(tribe); end, -1);
-						local lastTgt = try(function() return barbMgr:GetTribeInciteTargetPlayer(tribe); end, -1);
-						for _, targetId in ipairs(type(targets) == "table" and targets or {}) do
-							if targetId ~= pid and not (lastSrc == pid and lastTgt == targetId)
-									and try(function() return diplo:IsAtWarWith(targetId); end, false) == true then
-								local cost = try(function()
-									return barbMgr:GetTribeInciteCost(tribe, pid, targetId);
-								end, 0) or 0;
-								if cost > 0 and gold >= math.max(cost + 80, cost * 2) then
-									local incParams = {};
-									incParams[PlayerOperations.PARAM_PLOT_ONE] = idx;
-									incParams[PlayerOperations.PARAM_OTHER_PLAYER] = targetId;
-									consider(700 - nearDist, "incite", inciteOp, incParams, idx, x, y, targetId);
-									break;
-								end
-							end
-						end
-					end
-					if hireOp ~= nil and gold >= 160
-							and (atWar or nearDist <= 6 or combatCount < math.max(3, #cities + 1))
-							and try(function()
-								return UI.CanStartPlayerOperation(pid, hireOp, base, false);
-							end, false) == true then
-						consider(500 - nearDist, "hire", hireOp, base, idx, x, y);
-					end
-					if bribeOp ~= nil and gold >= 180 and nearDist <= 6
-							and combatCount < math.max(2, #cities)
-							and try(function()
-								return UI.CanStartPlayerOperation(pid, bribeOp, base, false);
-							end, false) == true then
-						consider(300 - nearDist, "bribe", bribeOp, base, idx, x, y);
-					end
-				end
-			end
-		end
-	end
-	if best == nil then return nil; end
-	if not CivvisK.attempt(function() UI.RequestPlayerOperation(pid, best.op, best.params); end) then
-		return nil;
-	end
-	emit("clan_treated", {
-		turn = turn, action = best.action, plot = best.plot,
-		x = best.x, y = best.y, target = best.target,
-	});
-	return best.action;
-end
-
 -- Spend gold to bring a unit up to date before spending its life.
 -- Spend gold to bring a unit up to date before spending its life.
 --
@@ -7169,6 +7049,126 @@ function CivvisK.modeOnArrival(pid, unitId)
 			CivvisK.leadSoothsayerUnit(player, pid, turn, unit);
 		end
 	end);
+end
+
+-- ★ BARBARIAN CLANS: RANSOM, INCITE, HIRE, AND BRIBE REVEALED OUTPOSTS.
+--
+-- Mirrors `DLC/BarbarianClansMode/UI/Additions/TreatWithTribePopup.lua`:
+-- all four actions are standard PlayerOperations checked via
+-- `UI.CanStartPlayerOperation` on revealed `IMPROVEMENT_BARBARIAN_CAMP` plots.
+-- At most one operation runs per turn so treasury stays healthy for upgrades.
+function CivvisK.treatWithClans(player, pid, turn)
+	if cfg.Play == false or PlayerOperations == nil or not (Game and Game.GetBarbarianManager) then return nil; end
+	local ransomOp = PlayerOperations.RANSOM_CLAN;
+	local inciteOp = PlayerOperations.INCITE_CLAN;
+	local hireOp = PlayerOperations.HIRE_CLAN;
+	local bribeOp = PlayerOperations.BRIBE_CLAN;
+	if ransomOp == nil and inciteOp == nil and hireOp == nil and bribeOp == nil then return nil; end
+	local campRow = GameInfo.Improvements and GameInfo.Improvements["IMPROVEMENT_BARBARIAN_CAMP"];
+	local seen = PlayersVisibility and PlayersVisibility[pid];
+	local barbMgr = try(function() return Game.GetBarbarianManager(); end);
+	if campRow == nil or seen == nil or barbMgr == nil then return nil; end
+	local cities = {};
+	eachCity(player, function(city)
+		cities[#cities + 1] = { x = city:GetX(), y = city:GetY() };
+	end);
+	if #cities == 0 then return nil; end
+	local gold = try(function() return player:GetTreasury():GetGoldBalance(); end, 0) or 0;
+	local combatCount = 0;
+	eachUnit(player, function(u)
+		local cs = try(function() return u:GetCombat(); end, 0) or 0;
+		local rs = try(function() return u:GetRangedCombat(); end, 0) or 0;
+		if cs > 0 or rs > 0 then combatCount = combatCount + 1; end
+	end);
+	local diplo = try(function() return player:GetDiplomacy(); end);
+	local atWar = false;
+	for _, otherId in ipairs(try(function() return PlayerManager.GetAliveMajorIDs(); end, {}) or {}) do
+		if otherId ~= pid and diplo ~= nil
+				and try(function() return diplo:IsAtWarWith(otherId); end, false) == true then
+			atWar = true;
+			break;
+		end
+	end
+	local plotCount = try(function() return Map.GetPlotCount(); end, 0) or 0;
+	if plotCount <= 0 then
+		local w, h = try(function() return Map.GetGridSize(); end);
+		plotCount = (tonumber(w) or 0) * (tonumber(h) or 0);
+	end
+	local best = nil;
+	local function consider(score, action, op, params, plotIndex, x, y, target)
+		if best == nil or score > best.score then
+			best = { score = score, action = action, op = op, params = params,
+				plot = plotIndex, x = x, y = y, target = target };
+		end
+	end
+	for idx = 0, plotCount - 1 do
+		local plot = Map.GetPlotByIndex(idx);
+		if plot ~= nil and plot:GetImprovementType() == campRow.Index then
+			local x, y = plot:GetX(), plot:GetY();
+			if seen:IsRevealed(x, y) == true then
+				local tribe = try(function() return barbMgr:GetTribeIndexAtLocation(x, y); end, -1);
+				if type(tribe) == "number" and tribe >= 0 then
+					local nearDist = 999;
+					for _, c in ipairs(cities) do
+						local d = try(function() return Map.GetPlotDistance(x, y, c.x, c.y); end, 999) or 999;
+						if d < nearDist then nearDist = d; end
+					end
+					local base = {};
+					base[PlayerOperations.PARAM_PLOT_ONE] = idx;
+					if ransomOp ~= nil and try(function()
+							return UI.CanStartPlayerOperation(pid, ransomOp, base, false);
+						end, false) == true then
+						consider(1000 - nearDist, "ransom", ransomOp, base, idx, x, y);
+					end
+					if atWar and inciteOp ~= nil and diplo ~= nil and try(function()
+							return UI.CanStartPlayerOperation(pid, inciteOp, base, false);
+						end, false) == true then
+						local targets = try(function() return barbMgr:GetTribeInciteTargets(tribe, pid); end);
+						local lastSrc = try(function() return barbMgr:GetTribeInciteSourcePlayer(tribe); end, -1);
+						local lastTgt = try(function() return barbMgr:GetTribeInciteTargetPlayer(tribe); end, -1);
+						for _, targetId in ipairs(type(targets) == "table" and targets or {}) do
+							if targetId ~= pid and not (lastSrc == pid and lastTgt == targetId)
+									and try(function() return diplo:IsAtWarWith(targetId); end, false) == true then
+								local cost = try(function()
+									return barbMgr:GetTribeInciteCost(tribe, pid, targetId);
+								end, 0) or 0;
+								if cost > 0 and gold >= math.max(cost + 80, cost * 2) then
+									local incParams = {};
+									incParams[PlayerOperations.PARAM_PLOT_ONE] = idx;
+									incParams[PlayerOperations.PARAM_OTHER_PLAYER] = targetId;
+									consider(700 - nearDist, "incite", inciteOp, incParams, idx, x, y, targetId);
+									break;
+								end
+							end
+						end
+					end
+					if hireOp ~= nil and gold >= 160
+							and (atWar or nearDist <= 6 or combatCount < math.max(3, #cities + 1))
+							and try(function()
+								return UI.CanStartPlayerOperation(pid, hireOp, base, false);
+							end, false) == true then
+						consider(500 - nearDist, "hire", hireOp, base, idx, x, y);
+					end
+					if bribeOp ~= nil and gold >= 180 and nearDist <= 6
+							and combatCount < math.max(2, #cities)
+							and try(function()
+								return UI.CanStartPlayerOperation(pid, bribeOp, base, false);
+							end, false) == true then
+						consider(300 - nearDist, "bribe", bribeOp, base, idx, x, y);
+					end
+				end
+			end
+		end
+	end
+	if best == nil then return nil; end
+	if not CivvisK.attempt(function() UI.RequestPlayerOperation(pid, best.op, best.params); end) then
+		return nil;
+	end
+	emit("clan_treated", {
+		turn = turn, action = best.action, plot = best.plot,
+		x = best.x, y = best.y, target = best.target,
+	});
+	return best.action;
 end
 
 local function chooseCivic(player, pid)
