@@ -31198,7 +31198,7 @@ function tradeWords(items) {
     add(amount, titleCase(resource) + (strategic ? "" : " for 30 turns"));
   }
   for (const [work, amount] of Object.entries(items.great_works || {})) {
-    add(amount, `Great Work${amount > 1 ? "s" : ""} (${titleCase(work)})`);
+    add(amount, workKindWords(work, amount));
   }
   if ((items.captured_spies || []).length) parts.push("a captured Spy");
   for (const id of items.cities || []) {
@@ -37954,7 +37954,7 @@ function paintForecast(answer) {
     : walls && forecast.walls_low >= forecast.defender_walls ? ["good", "This brings the walls down"]
     : walls && forecast.walls_high >= forecast.defender_walls ? ["good", "This could bring the walls down"]
     : walls && forecast.walls_high === 0 ? ["warn", "Too weak to dent the walls"]
-    : walls ? ["warn", `Walls stand: ${forecast.defender_walls} to break first`]
+    : walls ? ["warn", `The walls hold: break their ${forecast.defender_walls} health first`]
       : forecast.ranged ? ["good", "Nothing can answer a shot"]
       : dealt > taken ? ["good", "You should win this exchange"]
       : dealt < taken ? ["warn", "You should lose this exchange"]
