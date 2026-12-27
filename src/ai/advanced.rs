@@ -4829,6 +4829,8 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// Opt-in `clean-power-improvements-feed-the-grid`: see `advanced/clean_power_improvements_feed_the_grid.rs`.
+    clean_power_improvements_feed_the_grid: bool,
     /// The option and target that won each kind of World Congress resolution
     /// last (`racer-spends-its-idle-favor`).
     congress_results: BTreeMap<String, String>,
@@ -9764,6 +9766,8 @@ mod watched_capital_keeps_its_defender_gold;
 mod watched_capital_trains_its_defender;
 
 /// `defence-holds-under-fire`: see `advanced/defence_holds.rs`.
+/// `clean-power-improvements-feed-the-grid`: see `advanced/clean_power_improvements_feed_the_grid.rs`.
+mod clean_power_improvements_feed_the_grid;
 mod defence_holds;
 /// `defend-force-holds-the-city`: see `advanced/defend_force_holds_the_city.rs`.
 mod defend_force_holds_the_city;

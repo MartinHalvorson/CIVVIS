@@ -3697,6 +3697,8 @@ pub const GENES: &[Gene] = &[
     // `advanced/besieged_capital_holds_the_chest.rs`.
     Gene { tag: "besieged-capital-holds-the-chest", field: "besieged_capital_holds_the_chest", kind: Kind::OptIn, enable: AdvancedAi::enable_besieged_capital_holds_the_chest, disable: AdvancedAi::disable_besieged_capital_holds_the_chest },
     // ---- append: c-d ------------------------------------------------
+    // Opt-in; see `advanced/clean_power_improvements_feed_the_grid.rs`.
+    Gene { tag: "clean-power-improvements-feed-the-grid", field: "clean_power_improvements_feed_the_grid", kind: Kind::OptIn, enable: AdvancedAi::enable_clean_power_improvements_feed_the_grid, disable: AdvancedAi::disable_clean_power_improvements_feed_the_grid },
     // Live Deity games of 2026-12-08..26 with the Diplomatic victory on: a
     // Diplomatic-point wonder built, 17 of 18 won; none, 17 of 68. The
     // Diplomatic lane founded no religion in 16. 192 paired simulated games:
