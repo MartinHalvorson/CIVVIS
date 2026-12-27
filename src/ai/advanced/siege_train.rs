@@ -5925,11 +5925,10 @@ mod tests {
         assert_eq!(ai.sieges[&cid].stage, SiegeStage::Hold);
         assert!(!ai.unit_is_reserved(swordsman), "the taker is released");
         // And the same city at 190 behind no wall is not within the blow, so
-        // the taker holds. It is too hurt to wear the city down before that
-        // (`safe_taker_pressure`), which would hang on the roll.
+        // the taker holds. The Warrior beside it may still strike where its own
+        // exchange pays, which hangs on the roll.
         let (mut g, cid) = walled_city();
         let swordsman = g.spawn_unit("swordsman", 0, ring[0]);
-        g.units.get_mut(&swordsman).unwrap().hp = 79;
         g.spawn_unit("warrior", 0, ring[3]);
         g.cities.get_mut(&cid).unwrap().wall_hp = 0;
         g.cities.get_mut(&cid).unwrap().hp = 190;
@@ -5939,7 +5938,10 @@ mod tests {
         play(&mut ai, &mut g, 0, &plan);
         assert_eq!(g.cities[&cid].owner, 1);
         assert_eq!(ai.sieges[&cid].taker, Some(swordsman));
-        assert_eq!(g.cities[&cid].hp, 190, "the taker waits for the guns");
+        assert!(
+            g.units[&swordsman].attacks_left > 0,
+            "the taker waits for the guns"
+        );
     }
 
     /// A catapult in range of both the city and a healthy defender shoots
