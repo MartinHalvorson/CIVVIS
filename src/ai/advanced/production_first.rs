@@ -202,9 +202,10 @@ impl AdvancedAi {
     /// where it waits for turn 120 and Science. On the same maps:
     /// - Diplomacy where the World Congress is won first
     ///   ([`Self::industry_feeds_the_congress`]).
-    /// - Else, among four civilizations at Prince, Culture: with Diplomacy closed
-    ///   62 of 300 won against 36 for Science. Among three it won 82 and Science
-    ///   75, among six 35 of 250 and 45, so those tables wait.
+    /// - Else, among four civilizations at Prince, Culture: 76 of 300 won against 15
+    ///   for Science, and with Diplomacy closed 62 against 36. Among three with
+    ///   Diplomacy closed it won 82 and Science 75, among six 35 of 250 and 45, so
+    ///   those tables wait.
     ///
     /// Turning to Culture on turn 120 comes too late, with hardly a Theater Square
     /// by then. Not on a live Civilization VI board, nor for a bench seat told to

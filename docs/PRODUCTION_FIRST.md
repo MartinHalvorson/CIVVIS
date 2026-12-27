@@ -184,13 +184,14 @@ Diplomacy").
 
 **Culture.** One ProdMaxxer a game at Prince, both ways on the same maps, on two builds of
 2026-12-26: `ba68ab4ad`, and `ac1bc6720` with the bigger World Leader bid of #10525. Games
-it won, both builds together:
+it won, both builds together. The row since #11085 is main of 2026-12-27:
 
 | Players | Diplomacy | Games | Science at turn 120 | Culture from turn 75 | Maps only one way won | z |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | 3 | open | 300 | 44 | 86 | 62 to 20 | +4.6 |
 | 3 | closed | 300 | **75** | 82 | 47 to 40 | +0.8 |
 | 4 | open | 300 | 30 | **48** | 35 to 17 | +2.5 |
+| 4 | open, since #11085 | 300 | 15 | **76** | 65 to 4 | +7.3 |
 | 4 | closed | 300 | 36 | **62** | 50 to 24 | +3.0 |
 | 6 | both (`ba68ab4ad` only) | 250 | **45** | 35 | 19 to 29 | -1.4 |
 
