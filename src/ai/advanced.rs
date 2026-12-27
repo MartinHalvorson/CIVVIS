@@ -9353,6 +9353,8 @@ pub struct AdvancedAi {
     /// `vanguard-holds-the-opening` counts an unwalled city's ready
     /// attackers where they stand. See `Self::vanguard_in_position`.
     vanguard_holds_the_opening: bool,
+    /// Opt-in gene `traders-transfer-to-new-cities`: transfer idle Traders to freshly founded young cities for internal Food+Production jumpstarts. See `advanced/traders_transfer_to_new_cities.rs`.
+    traders_transfer_to_new_cities: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.
@@ -10787,6 +10789,8 @@ mod trader_braves_the_far_raid;
 #[cfg(test)]
 mod trader_braves_the_far_raid_tests;
 mod trader_fills_the_idle_route;
+/// `traders-transfer-to-new-cities`: see `advanced/traders_transfer_to_new_cities.rs`.
+mod traders_transfer_to_new_cities;
 /// `tribute-and-friendship-land`: see
 /// `advanced/tribute_and_friendship_land.rs`.
 mod tribute_and_friendship_land;
@@ -11905,6 +11909,7 @@ impl AdvancedAi {
             wounded_ship_sails_on: false,
             unfriendly_soldiers_make_a_neighbour: false,
             world_religion_condemns_the_faith_2: false,
+            traders_transfer_to_new_cities: false,
             ..Default::default()
         }
     }
@@ -22390,6 +22395,7 @@ impl AdvancedAi {
         let mut value = self.yield_value(yields, strategy);
         value += self.trade_growth_to_district_premium(g, pid, origin, yields);
         value += self.trade_production_to_launch_premium(g, pid, origin, yields);
+        value += self.young_city_trade_route_premium(g, pid, origin, city.owner, yields);
         // `quest_trade_route`: the Envoy a city-state asking us for a route
         // pays for one. See `advanced/city_state_quests.rs`.
         value += self.quest_trade_route_premium(g, pid, city.owner, strategy);
