@@ -806,5 +806,261 @@
         }
       ]
     }
+  },
+  "rhai5_strategics": {
+    "effects": {
+      "source_accumulation_horses": 1,
+      "source_accumulation_iron": 1,
+      "source_accumulation_niter": 2,
+      "source_accumulation_coal": 1,
+      "source_accumulation_oil": 1,
+      "source_accumulation_uranium": 1,
+      "source_accumulation_aluminum": 1
+    }
+  },
+  "rhai5_strategics_military_engineering": {
+    "effects": {
+      "source_accumulation_horses": 1,
+      "source_accumulation_iron": 1
+    },
+    "requirements": {
+      "all": [
+        {
+          "technology": "military_engineering"
+        }
+      ]
+    }
+  },
+  "rhai5_strategics_industrialization": {
+    "effects": {
+      "source_accumulation_horses": 1,
+      "source_accumulation_iron": 1,
+      "source_accumulation_niter": 2
+    },
+    "requirements": {
+      "all": [
+        {
+          "technology": "industrialization"
+        }
+      ]
+    }
+  },
+  "rhai5_strategics_chemistry": {
+    "effects": {
+      "source_accumulation_niter": 2,
+      "source_accumulation_coal": 1,
+      "source_accumulation_oil": 1,
+      "source_accumulation_aluminum": 1
+    },
+    "requirements": {
+      "all": [
+        {
+          "technology": "chemistry"
+        }
+      ]
+    }
+  },
+  "rhai5_strategics_combined_arms": {
+    "effects": {
+      "source_accumulation_coal": 2,
+      "source_accumulation_oil": 2,
+      "source_accumulation_aluminum": 1
+    },
+    "requirements": {
+      "all": [
+        {
+          "technology": "combined_arms"
+        }
+      ]
+    }
+  },
+  "rhai5_strategics_nuclear_fusion": {
+    "effects": {
+      "source_accumulation_uranium": 2
+    },
+    "requirements": {
+      "all": [
+        {
+          "technology": "nuclear_fusion"
+        }
+      ]
+    }
+  },
+  "rhai5_strategics_classical_king": {
+    "effects": {
+      "source_accumulation_oil": 2,
+      "strategic_stockpile_cap": 10
+    },
+    "requirements": {
+      "any": [
+        {
+          "technology": "celestial_navigation"
+        },
+        {
+          "technology": "construction"
+        },
+        {
+          "technology": "currency"
+        },
+        {
+          "technology": "engineering"
+        },
+        {
+          "technology": "horseback_riding"
+        },
+        {
+          "technology": "iron_working"
+        },
+        {
+          "technology": "mathematics"
+        },
+        {
+          "technology": "shipbuilding"
+        },
+        {
+          "civic": "defensive_tactics"
+        },
+        {
+          "civic": "drama_poetry"
+        },
+        {
+          "civic": "games_recreation"
+        },
+        {
+          "civic": "military_training"
+        },
+        {
+          "civic": "political_philosophy"
+        },
+        {
+          "civic": "recorded_history"
+        },
+        {
+          "civic": "theology"
+        }
+      ]
+    }
+  },
+  "rhai5_strategics_classical_emperor": {
+    "effects": {
+      "source_accumulation_horses": 1,
+      "source_accumulation_iron": 1,
+      "source_accumulation_niter": 2,
+      "source_accumulation_coal": 1,
+      "source_accumulation_oil": 2,
+      "source_accumulation_aluminum": 1,
+      "source_accumulation_uranium": 2,
+      "strategic_stockpile_cap": 10
+    },
+    "requirements": {
+      "any": [
+        {
+          "technology": "celestial_navigation"
+        },
+        {
+          "technology": "construction"
+        },
+        {
+          "technology": "currency"
+        },
+        {
+          "technology": "engineering"
+        },
+        {
+          "technology": "horseback_riding"
+        },
+        {
+          "technology": "iron_working"
+        },
+        {
+          "technology": "mathematics"
+        },
+        {
+          "technology": "shipbuilding"
+        },
+        {
+          "civic": "defensive_tactics"
+        },
+        {
+          "civic": "drama_poetry"
+        },
+        {
+          "civic": "games_recreation"
+        },
+        {
+          "civic": "military_training"
+        },
+        {
+          "civic": "political_philosophy"
+        },
+        {
+          "civic": "recorded_history"
+        },
+        {
+          "civic": "theology"
+        }
+      ]
+    }
+  },
+  "rhai5_strategics_classical_immortal": {
+    "effects": {
+      "source_accumulation_horses": 2,
+      "source_accumulation_iron": 2,
+      "source_accumulation_niter": 5,
+      "source_accumulation_coal": 2,
+      "source_accumulation_oil": 3,
+      "source_accumulation_aluminum": 6,
+      "source_accumulation_uranium": 5,
+      "strategic_stockpile_cap": 50
+    },
+    "requirements": {
+      "any": [
+        {
+          "technology": "celestial_navigation"
+        },
+        {
+          "technology": "construction"
+        },
+        {
+          "technology": "currency"
+        },
+        {
+          "technology": "engineering"
+        },
+        {
+          "technology": "horseback_riding"
+        },
+        {
+          "technology": "iron_working"
+        },
+        {
+          "technology": "mathematics"
+        },
+        {
+          "technology": "shipbuilding"
+        },
+        {
+          "civic": "defensive_tactics"
+        },
+        {
+          "civic": "drama_poetry"
+        },
+        {
+          "civic": "games_recreation"
+        },
+        {
+          "civic": "military_training"
+        },
+        {
+          "civic": "political_philosophy"
+        },
+        {
+          "civic": "recorded_history"
+        },
+        {
+          "civic": "theology"
+        }
+      ]
+    }
   }
 }
