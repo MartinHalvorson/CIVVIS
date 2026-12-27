@@ -1,22 +1,15 @@
 use super::*;
 use crate::game::Game;
-use crate::setup::{GameSpeed, MapSize, VictoryConditions};
 
 fn board_building_game() -> (Game, u32) {
-    let mut g = Game::new_full(
-        4242,
-        2,
-        MapSize::Tiny,
-        GameSpeed::Online,
-        VictoryConditions::all(),
-    );
+    let mut g = Game::new_full(2, 24, 16, 4242, 200, 0, false);
     let settler = g
         .units
         .values()
         .find(|u| u.owner == 0 && u.kind == "settler")
         .map(|u| u.pos)
         .expect("player 0 starts with a settler");
-    let cid = g.found_city_for(0, settler, None).expect("found city");
+    let cid = g.found_city_for(0, settler, None);
     (g, cid)
 }
 
@@ -32,7 +25,10 @@ fn off_by_default_and_frozen_parity() {
             tile.district = None;
             tile.wonder = None;
         }
-        g.cities.get_mut(&cid).unwrap().owned_tiles.insert(pos);
+        let city = g.cities.get_mut(&cid).unwrap();
+        if !city.owned_tiles.contains(&pos) {
+            city.owned_tiles.push(pos);
+        }
     }
 
     let city = &g.cities[&cid];
@@ -81,7 +77,10 @@ fn shipyard_and_lighthouse_price_coastal_board_and_housing() {
             tile.district = None;
             tile.wonder = None;
         }
-        g.cities.get_mut(&cid).unwrap().owned_tiles.insert(pos);
+        let city = g.cities.get_mut(&cid).unwrap();
+        if !city.owned_tiles.contains(&pos) {
+            city.owned_tiles.push(pos);
+        }
     }
     g.cities.get_mut(&cid).unwrap().pop = 5;
 
@@ -134,7 +133,10 @@ fn water_mill_and_zoo_price_cereal_and_jungle_tiles() {
                 tile.feature = Some(crate::name!("rainforest"));
             }
         }
-        g.cities.get_mut(&cid).unwrap().owned_tiles.insert(pos);
+        let city = g.cities.get_mut(&cid).unwrap();
+        if !city.owned_tiles.contains(&pos) {
+            city.owned_tiles.push(pos);
+        }
     }
     g.cities.get_mut(&cid).unwrap().pop = 6;
 

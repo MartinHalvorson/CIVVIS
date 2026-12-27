@@ -178,7 +178,7 @@ impl AdvancedAi {
 
         // Modest naval production multiplier for Seaport when fielding ships.
         if fleet_prod_pct > 0.0
-            && (strategy == GrandStrategy::Domination || g.at_war_with_a_major(pid))
+            && (strategy == GrandStrategy::Conquest || g.at_war_with_a_major(pid))
         {
             let naval_units = g
                 .units
