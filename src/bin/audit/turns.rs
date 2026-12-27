@@ -179,6 +179,12 @@ impl Reported {
     }
 }
 
+/// Whether the player has the wonder in one of its cities.
+fn holds(g: &Game, pid: usize, wonder: &str) -> bool {
+    let mut own = g.cities.values().filter(|city| city.owner == pid);
+    own.any(|city| city.wonders.keys().any(|built| built.as_str() == wonder))
+}
+
 fn is_religious(g: &Game, kind: Name) -> bool {
     g.rules.units[kind].class == "religious"
 }
@@ -314,14 +320,16 @@ fn audit_moves(g: &Game, before: &Before, found: &mut Findings) {
         let Some(host) = owner_at(unit.pos) else {
             continue;
         };
-        // Religious units, Traders and Rock Bands cross any border, and a melee
-        // attacker follows its victim in: a live Horseman did on turn 112 of
+        // Religious units, Traders and Rock Bands cross any border, Archaeologists
+        // with the Terracotta Army behind them, and a melee attacker follows its
+        // victim in: a live Horseman did on turn 112 of
         // civvis-t12-20261222T080057Z. It is the one clean case in 600 logs.
         if host == pid
             || owner_at(was.pos) == Some(host)
             || is_religious(g, unit.kind)
             || unit.kind == "trader"
             || unit.kind == "rock_band"
+            || (unit.kind == "archaeologist" && holds(g, pid, "terracotta_army"))
             || before.wars.contains(&host)
             || g.is_at_war(pid, host)
             || before.open.contains(&host)
@@ -846,6 +854,30 @@ mod tests {
             let ours = g.player_unit_ids(0)[0];
             g.units.get_mut(&ours).unwrap().pos = inside;
             assert_eq!(violations(&g, &before).contains(&crossed), !sent);
+        }
+    }
+
+    #[test]
+    fn the_terracotta_army_lets_archaeologists_across_closed_borders() {
+        let crossed = "a unit entered closed borders at peace".to_string();
+        for built in [false, true] {
+            let mut g = Game::new_with(GameOptions::new(2, 24, 16, 6_106, 250, 1));
+            let city = g.cities.values().next().expect("a city-state's city");
+            let (minor, inside) = (city.owner, city.pos);
+            g.players[minor].borders_enforced = Some(true);
+            let settler = g.player_unit_ids(0)[0];
+            g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+            let home = g.player_city_ids(0)[0];
+            if built {
+                let home = g.cities.get_mut(&home).unwrap();
+                let army = civvis::name!("terracotta_army");
+                home.wonders.insert(army, home.pos);
+            }
+            let ours = g.player_unit_ids(0)[0];
+            g.units.get_mut(&ours).unwrap().kind = civvis::name!("archaeologist");
+            let before = Before::read(&g, 0);
+            g.units.get_mut(&ours).unwrap().pos = inside;
+            assert_eq!(violations(&g, &before).contains(&crossed), !built);
         }
     }
 

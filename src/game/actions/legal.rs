@@ -1863,6 +1863,7 @@ impl Game {
                     if !self.denounced_active(pid, o.id)
                         && !self.denounced_active(o.id, pid)
                         && !self.are_friends(pid, o.id)
+                        && self.alliance_with(pid, o.id).is_none()
                     {
                         acts.push(Action::Denounce { player: o.id });
                     }

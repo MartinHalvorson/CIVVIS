@@ -2202,6 +2202,9 @@ impl Game {
                 // from `luxury_amenity_allocations` on partial hits).
                 shared_h.u64(u64::from(c.id));
                 shared_h.pos(c.pos);
+                // Sweden's museums pay by the kinds of ground its cities stand on, and
+                // Snow turns to Tundra as the world warms.
+                shared_h.u64(u64::from(self.map.tiles[&c.pos].terrain.id()));
                 shared_h.bool(c.is_capital);
                 shared_h.u64(c.palace_key());
                 shared_h.usize(c.original_owner);
@@ -5921,6 +5924,37 @@ mod public_city_rates_cache_tests {
         g.players[1].techs.extend(paying_nothing);
         let after = g.player_decision_view(0);
         assert!(g.public_science_and_culture(1).0 > science);
+        assert_view_matches_direct(&g, &after, 1);
+    }
+
+    /// An Open-Air Museum pays by the kinds of ground under Sweden's cities. The Snow under
+    /// another city can turn to Tundra.
+    #[test]
+    fn a_museums_yield_follows_the_ground_under_the_other_cities() {
+        let mut g = Game::new_full(2, 40, 26, 42, 250, 0, false);
+        g.players[1].civ = "Sweden".to_string();
+        let settler = g.player_unit_ids(1)[0];
+        let home = g.units[&settler].pos;
+        let near = g.found_city_for(1, home, None);
+        let far = (g.wdisk(home, 8).into_iter())
+            .find(|&pos| g.wdist(home, pos) >= 6 && g.terrain_allows_founding(&g.map.tiles[&pos]))
+            .unwrap();
+        g.found_city_for(1, far, None);
+        g.record_contact(0, 1);
+        let museum = g.cities[&near].owned_tiles[1];
+        let tile = g.map.tiles.get_mut(&museum).unwrap();
+        *tile = crate::world::Tile::new(museum);
+        tile.terrain = crate::name!("grassland");
+        tile.improvement = Some(crate::name!("open_air_museum"));
+        tile.owner_city = Some(near);
+        g.map.tiles.get_mut(&home).unwrap().terrain = crate::name!("tundra");
+        g.map.tiles.get_mut(&far).unwrap().terrain = crate::name!("snow");
+        let before = g.player_decision_view(0);
+        assert_view_matches_direct(&g, &before, 1);
+        let culture = g.public_science_and_culture(1).1;
+        g.map.tiles.get_mut(&far).unwrap().terrain = crate::name!("tundra");
+        let after = g.player_decision_view(0);
+        assert!(g.public_science_and_culture(1).1 < culture);
         assert_view_matches_direct(&g, &after, 1);
     }
 

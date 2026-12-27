@@ -5924,6 +5924,30 @@ fn a_cornered_survivor_pays_for_the_retreat_it_cannot_make() {
     }
 }
 
+/// The Builder of a third player stands in the Encampment that falls: he keeps his tile.
+#[test]
+fn whoever_storms_an_encampment_leaves_a_neutral_builder_his_tile() {
+    for neutral in [true, false] {
+        let (mut g, city_pos, _) = controlled_game_of(3, 317);
+        let city = g.found_city_for(1, city_pos, None);
+        crate::game::install_test_district(&mut g, city, "encampment");
+        let encampment = Some(crate::name!("encampment"));
+        let is_fort = |pos: &Pos| g.map.tiles[pos].district == encampment;
+        let fort = g.map.tiles.keys().copied().find(is_fort).unwrap();
+        let from = (g.nbrs(fort).into_iter())
+            .find(|pos| *pos != city_pos && g.city_at(*pos).is_none())
+            .unwrap();
+        let soldier = g.spawn_unit("warrior", 0, from);
+        let builder = g.spawn_unit("builder", if neutral { 2 } else { 1 }, fort);
+        assert!(g.is_at_war(0, 1) && !g.is_at_war(0, 2));
+        g.pillage_encampment(soldier, city, fort);
+        assert!(g.map.tiles[&fort].pillaged);
+        assert_eq!(g.units[&soldier].pos, if neutral { from } else { fort });
+        assert_eq!(g.units[&builder].pos, fort);
+        assert_eq!(g.units[&builder].owner, if neutral { 2 } else { 0 });
+    }
+}
+
 /// The host resolves a blow at the enemy soldier on the plot, and a peaceful
 /// civilian beside it is neither hurt nor brought into a war. See
 /// `Game::peaceful_foreign_unit_at` for the live count.
