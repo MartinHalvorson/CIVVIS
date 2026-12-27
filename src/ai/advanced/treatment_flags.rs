@@ -206,6 +206,10 @@ impl AdvancedAi {
         /// `ai/pressed_site_sends_the_governor.rs`.
         base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
         // ---- append: c-d --------------------------------------------
+        /// Opt-in `counterspies-guard-every-pad-and-hub`: extend Counterspy
+        /// protection to every lane's Spaceports and top home economic hubs.
+        /// See `advanced/counterspies_guard_every_pad_and_hub.rs`.
+        counterspies_guard_every_pad_and_hub => enable_counterspies_guard_every_pad_and_hub, disable_counterspies_guard_every_pad_and_hub;
         /// At Deity, where Diplomacy settles the lobby, a seat plays the
         /// Religion opening until the Mahabodhi Temple is settled, then
         /// Diplomacy. See

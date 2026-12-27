@@ -2367,8 +2367,11 @@ impl AdvancedAi {
                 (!pad, *spy)
             });
         // No Spy of ours at our own Spaceport: one goes. See
-        // `advanced/home_counterspy.rs`.
-        let guard_post = self.spaceport_guard_post(g, pid, plan, &racer_spy_racers);
+        // `advanced/home_counterspy.rs` and
+        // `advanced/counterspies_guard_every_pad_and_hub.rs`.
+        let guard_post = self
+            .spaceport_guard_post(g, pid, plan, &racer_spy_racers)
+            .or_else(|| self.counterspy_home_guard_post(g, pid, &racer_spy_racers));
         for spy_id in ids {
             // `denial-spies-cover-every-racer`: the co-leader this Spy covers
             // plays the leader's part for it below. `racer_spy_leader` itself
@@ -2491,13 +2494,21 @@ impl AdvancedAi {
                 continue;
             }
             let current_city = g.spies.get(&spy_id).and_then(|spy| spy.city);
-            if Some(spy_id) == home_defender
+            let stock_home_guard = Some(spy_id) == home_defender
                 && matches!(
                     plan.strategy,
                     GrandStrategy::Science | GrandStrategy::Recovery
                 )
-                && current_city.is_some_and(|city| g.cities[&city].owner == pid)
-            {
+                && current_city.is_some_and(|city| g.cities[&city].owner == pid);
+            let expanded_home_guard = self.counterspy_guards_home_city(
+                g,
+                pid,
+                spy_id,
+                current_city,
+                &infiltrated_cities,
+                &racer_spy_racers,
+            );
+            if stock_home_guard || expanded_home_guard {
                 let spaceport = current_city.and_then(|city| {
                     g.cities[&city]
                         .districts
@@ -2506,16 +2517,28 @@ impl AdvancedAi {
                             (g.district_family(*district) == "spaceport").then_some(*position)
                         })
                 });
+                let use_hub_ranking =
+                    self.counterspies_guard_every_pad_and_hub && self.plays_planning_rules();
                 if let Some(action) = legal
                     .iter()
                     .filter(|action| {
                         matches!(action, Action::SpyMission { mission, .. } if mission == "counterspy")
                     })
-                    .max_by_key(|action| match action {
-                        Action::SpyMission { target, .. } => {
-                            (Some(*target) == spaceport, std::cmp::Reverse(*target))
+                    .max_by(|left, right| match (left, right) {
+                        (
+                            Action::SpyMission { target: lt, .. },
+                            Action::SpyMission { target: rt, .. },
+                        ) if use_hub_ranking => {
+                            let cid = current_city.unwrap_or(0);
+                            Self::counterspy_target_priority(g, pid, cid, *lt)
+                                .cmp(&Self::counterspy_target_priority(g, pid, cid, *rt))
                         }
-                        _ => unreachable!(),
+                        (
+                            Action::SpyMission { target: lt, .. },
+                            Action::SpyMission { target: rt, .. },
+                        ) => (Some(*lt) == spaceport, std::cmp::Reverse(*lt))
+                            .cmp(&(Some(*rt) == spaceport, std::cmp::Reverse(*rt))),
+                        _ => std::cmp::Ordering::Equal,
                     })
                 {
                     let _ = g.apply(pid, action);
