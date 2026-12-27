@@ -203,11 +203,11 @@ mod tests {
         let off_bought = g_off
             .units
             .values()
-            .filter(|u| u.owner == 0 && u.kind == Name::new("missionary"))
+            .filter(|u| u.owner == 0 && matches!(u.kind.as_str(), "missionary" | "apostle"))
             .count();
         assert!(
             off_bought > 0,
-            "off: buys defensive Missionary for non-Holy-Site city"
+            "off: spends Faith bank on religious spreaders for non-Holy-Site city"
         );
 
         let (mut g_on, _) = non_religious_founder_board();
@@ -221,7 +221,7 @@ mod tests {
         let on_bought = g_on
             .units
             .values()
-            .filter(|u| u.owner == 0 && u.kind == Name::new("missionary"))
+            .filter(|u| u.owner == 0 && matches!(u.kind.as_str(), "missionary" | "apostle"))
             .count();
         assert_eq!(
             on_bought, 0,
