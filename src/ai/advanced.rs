@@ -9359,6 +9359,8 @@ pub struct AdvancedAi {
     /// `vanguard-holds-the-opening` counts an unwalled city's ready
     /// attackers where they stand. See `Self::vanguard_in_position`.
     vanguard_holds_the_opening: bool,
+    /// A named Workshop rival uses the same sea opening as its simulated seat.
+    workshop_sea_opening: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.
@@ -21421,6 +21423,25 @@ impl AdvancedAi {
                         return -2_000.0;
                     }
                     if unit == "scout" && counts.scouts >= 1 {
+                        return -2_000.0;
+                    }
+                    // Live Game 7 (`rhai5-ffa-20261227T211101Z`, seat 3, T78):
+                    // while losing a major war to Vietnam (power 80 vs 512)
+                    // with Konya falling and enemy troops at Istanbul's gates,
+                    // `scout` collected combat premiums (`role_gap`, `force_gap`,
+                    // `threatened`, `outmatched_war_unit_premium`) at half an
+                    // Archer's cost, causing Istanbul to switch into a
+                    // 10-strength Scout (`worth 60` vs Archer `54`). Never score
+                    // a 10-strength Scout as a combat defender during major war,
+                    // city threat, or barbarian defense; peaceful exploration
+                    // remains unchanged. Guarded on `self.plays_planning_rules()`.
+                    if self.plays_planning_rules()
+                        && unit == "scout"
+                        && (threatened
+                            || barbarian_defense_gap > 0
+                            || barbarian_threat
+                            || g.at_war_with_a_major(pid))
+                    {
                         return -2_000.0;
                     }
                     let power = spec.strength.max(spec.ranged_attack_strength());

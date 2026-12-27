@@ -38,13 +38,12 @@ away, whatever a saved game says. Up to version 12 CIVVIS played there too: in a
 scenario choose **Firaxis (original AI)**, and for the tutorial switch the mod
 off under **Additional Content → Mods**.
 
-To try the extra rules used in CIVVIS test games, check **CIVVIS experimental
-tactics** under **Single Player → Advanced Setup**. The selected rivals keep
-their victory goals. A domination rival with a strong army can go to war
-earlier. The [experimental settings](CIV6_PLANNER.md) run inside the mod
-and can also affect economic decisions. Leave the box unchecked for the
-regular civvis.ai strategies. This setting is independent of **Faster
-CIVVIS turns**.
+New Single Player games use **CIVVIS competition tactics**. Rivals
+keep their victory goals and use the [competition settings](CIV6_PLANNER.md)
+for economic and military decisions. A domination rival with a strong
+army can go to war earlier. Uncheck **CIVVIS competition tactics**
+in **Single Player → Advanced Setup** for the civvis.ai settings.
+**Faster CIVVIS turns** works independently.
 
 In Single Player or Hot Seat, check **Show CIVVIS strategies** below
 **Choose AI** to identify opponents as you meet them. Hover over a leader
@@ -477,8 +476,10 @@ friend or an ally gets any loan that pays.
 What Civ VI's AI refuses stays refused. Gifts, peace deals and the offers a
 rival makes you stay as the game has them. A war, an alliance, a city or a
 Corporation's Product has no price here, so the game decides, as long as the
-rest of the deal costs the rival little. Deals made through the mod Quick
-Deals go straight to the game's AI.
+rest of the deal costs the rival little and does not disguise underpriced goods.
+When the optional mod Quick Deals is installed, CIVVIS rivals are quoted with
+the same valuation across Sale, Purchase and Exchange and routed through Details
+for review while stock Firaxis rivals keep their native behavior.
 
 ### Research, cards and envoys
 

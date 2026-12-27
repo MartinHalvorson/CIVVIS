@@ -257,8 +257,15 @@ FOLDED_CHECKS = {
 #:
 #: The comparison is of the job, not of each test in it: while `main` is red
 #: for one test, a pull request that breaks another is let through.
+#:
+#: `control-mod` runs the tests of the mod that players have on Steam. It was
+#: advice until 2026-12-27, when #11468 merged with it red for what the change
+#: itself did: it stayed red on `main` for 14 minutes and on 12 runs of other
+#: pull requests. Of that day's last 500 runs 279 finished the job and 18 had
+#: it red, every one at a test or a comparison and none for a failed install.
 HELD_UNLESS_RED_ON_MAIN = {
     "published-build": "cargo-test",
+    "control-mod": "cargo-test",
 }
 
 #: Checks only some pull requests get, which hold those that do: each job that
@@ -314,12 +321,6 @@ ADVISORY_CHECKS = {
         "and ready-for-review transitions retrigger it), and GitHub does not "
         "restart a cancelled run on its own. Requiring it before `ship` retries "
         "a cancellation would strand pull requests on a non-verdict.",
-    "control-mod":
-        "A job inside `cargo-test`'s workflow, and skipped by design on a diff "
-        "of zero bytes. It compiles the mod's Lua and nothing else; its one "
-        "red on a merged pull request in three days (#7398, a change to "
-        "documents) was the package install, not the Lua. Promote it when "
-        "there is evidence it can be red for what a change did.",
     "workshop-planner":
         "Only a manual Hot Seat draft or publication runs this job. Its "
         "success is a prerequisite for hotseat-release. Pull requests skip "

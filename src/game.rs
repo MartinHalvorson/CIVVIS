@@ -600,6 +600,8 @@ mod comandantes;
 /// and promotions. See `game/combat.rs`.
 mod combat;
 mod combat_forecast;
+/// Formations of three and four units. See `game/formations.rs`.
+mod formations;
 /// Whose land, and whose tile, a combat row asks about. See
 /// `game/friendly_ground.rs`.
 mod friendly_ground;
@@ -776,6 +778,9 @@ mod pillaged_buildings;
 /// What a saved game holds, and loading one. See `game/save.rs`.
 mod save;
 use save::GameSer;
+/// How long a rival waits between its offers to a person. See
+/// `game/gaps_between_offers.rs`.
+mod gaps_between_offers;
 /// The extra units a computer player opens with. See `game/start_units.rs`.
 mod start_era;
 mod start_units;
@@ -792,6 +797,8 @@ mod study_tests;
 /// Villages and Barbarian Outposts that borders reach. See
 /// `game/swallowed_sites.rs`.
 mod swallowed_sites;
+/// One city hands a tile to another of the same empire. See `game/tile_swap.rs`.
+mod tile_swap;
 /// Tourism and Great Works: tourism, tourists and slots. See
 /// `game/tourism.rs`.
 mod tourism;
@@ -942,6 +949,9 @@ mod governor_runtime_tests;
 
 #[cfg(test)]
 mod action_family_tests;
+
+#[cfg(test)]
+mod any_order_tests;
 
 #[cfg(test)]
 mod arena_only_the_fighting_tests;
@@ -1648,7 +1658,15 @@ impl Game {
         observations: BTreeMap<Name, Vec<Name>>,
     ) -> Result<(), String> {
         if let Some(base) = self.host_research_base_rules.take() {
-            self.rules = base;
+            if self.host_civic_base_rules.is_some() {
+                let mut rules = Arc::clone(&self.rules);
+                let restored = Rules::edit(&mut rules);
+                restored.techs = base.techs.clone();
+                restored.index_tech_ancestors();
+                self.rules = rules;
+            } else {
+                self.rules = base;
+            }
         }
         self.host_revealed_research = Arc::new(BTreeSet::new());
         self.host_research_eligibility = Arc::new(BTreeMap::new());
@@ -1736,6 +1754,90 @@ impl Game {
             })
             .map(|(node, spec)| (*node, spec.requires.clone()))
             .collect()
+    }
+
+    /// Replace native civic-tree observations without modifying the shared
+    /// constructor rules, clobbering any active tech-tree overlay, or
+    /// retaining knowledge from a newer export after a rewind.
+    pub(crate) fn set_host_civic_prerequisites(
+        &mut self,
+        observations: BTreeMap<Name, Vec<Name>>,
+    ) -> Result<(), String> {
+        if let Some(base) = self.host_civic_base_rules.take() {
+            if self.host_research_base_rules.is_some() {
+                let mut rules = Arc::clone(&self.rules);
+                let restored = Rules::edit(&mut rules);
+                restored.civics = base.civics.clone();
+                restored.index_civic_ancestors();
+                self.rules = rules;
+            } else {
+                self.rules = base;
+            }
+        }
+        self.host_revealed_civics = Arc::new(BTreeSet::new());
+        self.host_civic_eligibility = Arc::new(BTreeMap::new());
+        let revealed: BTreeSet<_> = observations.keys().copied().collect();
+        let mut changes = BTreeMap::new();
+        for (node, mut parents) in observations {
+            let Some(spec) = self.rules.civics.get(node) else {
+                return Err(format!("unknown node {node}"));
+            };
+            if parents
+                .iter()
+                .any(|parent| !self.rules.civics.contains_key(parent))
+            {
+                return Err(format!("unknown prerequisite for {node}"));
+            }
+            parents.sort();
+            parents.dedup();
+            let mut generated = spec.requires.clone();
+            generated.sort();
+            generated.dedup();
+            if parents != generated {
+                changes.insert(node, parents);
+            }
+        }
+        if changes.is_empty() {
+            self.host_revealed_civics = Arc::new(revealed);
+            return Ok(());
+        }
+        let base = self
+            .host_research_base_rules
+            .as_ref()
+            .map(Arc::clone)
+            .unwrap_or_else(|| Arc::clone(&self.rules));
+        let mut rules = Arc::clone(&self.rules);
+        let observed = Rules::edit(&mut rules);
+        for (node, parents) in changes {
+            observed.civics.get_mut(node).unwrap().requires = parents;
+        }
+        observed.index_civic_ancestors();
+        let cyclic = |rules: &crate::rules::RuleSheet| {
+            rules
+                .civic_ancestors
+                .iter()
+                .any(|(node, ancestors)| ancestors.contains(node.as_str()))
+        };
+        if cyclic(observed) {
+            for (node, spec) in observed.civics.iter_mut() {
+                if !spec.random_prereqs || revealed.contains(node) {
+                    continue;
+                }
+                spec.requires.retain(|parent| {
+                    !(revealed.contains(parent)
+                        && base.civics[parent].random_prereqs
+                        && observed.civic_ancestors[parent].contains(node.as_str()))
+                });
+            }
+            observed.index_civic_ancestors();
+            if cyclic(observed) {
+                return Err("cyclic prerequisites".into());
+            }
+        }
+        self.host_civic_base_rules = Some(base);
+        self.host_revealed_civics = Arc::new(revealed);
+        self.rules = rules;
+        Ok(())
     }
     pub fn tech_cost(&self, technology: &str) -> f64 {
         let spec = &self.rules.techs[technology];
@@ -2534,6 +2636,9 @@ impl KeptThreatReach {
         let Some(mover) = g.units.get_shared(&uid) else {
             return false;
         };
+        if g.further_passengers(mover).next().is_some() {
+            return false;
+        }
         let peer = mover.linked_to.and_then(|peer| g.units.get_shared(&peer));
         let movers_hold = match (self.movers.as_slice(), peer) {
             ([kept], None) => same(kept, mover),
@@ -3954,6 +4059,8 @@ enum MovesCap {
     Peer(u32),
     /// The slower of the unit's own and the linked peer's.
     Min(u32),
+    /// The slowest of a formation of three or four.
+    Slowest,
 }
 
 /// The terms of [`Game::formation_enters_enemy_zoc`] which name the formation
@@ -10031,6 +10138,12 @@ pub enum Action {
         #[serde(default)]
         cost: f64,
     },
+    /// `CITYCOMMAND_SWAP_TILE_OWNER`: `city` takes a tile from another city of the same
+    /// empire, for nothing.
+    SwapTile {
+        city: u32,
+        pos: Pos,
+    },
     Research {
         tech: Name,
     },
@@ -10288,6 +10401,23 @@ pub enum Action {
     BuildRailroad {
         unit: u32,
     },
+    /// A Military Engineer spends a build charge on the best road there is for its
+    /// tile. With Steam Power that is the Railroad, and this order is gone.
+    BuildRoad {
+        unit: u32,
+    },
+    /// A soldier wrecks the road under it, for the Movement of any pillage and no loot.
+    PillageRoad {
+        unit: u32,
+    },
+    /// Whatever has a build charge mends the pillaged road under it and keeps the charge.
+    RepairRoad {
+        unit: u32,
+    },
+    /// Whatever has a build charge clears the improvement under it and keeps the charge.
+    RemoveImprovement {
+        unit: u32,
+    },
     EncampmentStrike {
         city: u32,
         target: Pos,
@@ -10356,6 +10486,7 @@ impl Action {
                 | Action::Trade { .. }
                 | Action::CongressVote { .. }
                 | Action::CallSpecialSession { .. }
+                | Action::SwapTile { .. }
                 | Action::AssignSpy { .. }
                 | Action::SpyMission { .. }
                 | Action::PromoteSpy { .. }
@@ -10937,7 +11068,8 @@ impl ActionFamilies {
     /// `Produce`, `Buy`, `BuyBuilding`, `BuyDistrict` and `BuyPlot` in each city.
     pub const PURCHASES: ActionFamilies = ActionFamilies(4);
     /// Governments, policies, governors, religion, great people, envoys,
-    /// trade routes and WMD strikes — the major-only management block.
+    /// tiles swapped between cities, trade routes and WMD strikes — the
+    /// major-only management block.
     pub const EMPIRE: ActionFamilies = ActionFamilies(8);
     /// Incoming deals, quick offers to make, dedications and congress ballots.
     /// Valuing offers is the single most expensive block of the enumeration.
@@ -11757,6 +11889,13 @@ pub struct HostMirror {
     /// Instantaneous native CanResearch readings, by mirrored player and node.
     /// Hypothetical prerequisite searches continue to use the rules graph.
     pub(crate) host_research_eligibility: Arc<BTreeMap<usize, BTreeMap<Name, bool>>>,
+    /// Generated rules before the native mirror applied revealed civic-tree
+    /// prerequisite observations. Restored on every refresh.
+    pub(crate) host_civic_base_rules: Option<Arc<Rules>>,
+    /// Civic nodes whose complete prerequisite list was revealed in this frame.
+    pub(crate) host_revealed_civics: Arc<BTreeSet<Name>>,
+    /// Instantaneous native CanProgress readings, by mirrored player and civic.
+    pub(crate) host_civic_eligibility: Arc<BTreeMap<usize, BTreeMap<Name, bool>>>,
     /// Native strategic-resource prices for units and formations in each city,
     /// from `BuildQueue:GetUnitResourceCost(index, formation)`. These already
     /// include the host's modifiers; absent prices use the ordinary rules.
@@ -12547,9 +12686,9 @@ impl Game {
         Rules::edit(&mut self.rules)
     }
 
-    /// Remove the generated settlements before a foreign authoritative board is
-    /// planted. Map generation seats city-states immediately; a mirror needs their
-    /// player slots but must not retain their invented cities or borders.
+    /// Clear the generated settlements and borders for a test fixture that
+    /// keeps the rest of a simulated game. The host mirror starts empty.
+    #[cfg(test)]
     pub(crate) fn clear_mirror_cities(&mut self) {
         self.invalidate_routing_paths();
         self.cities.clear();
@@ -15647,8 +15786,7 @@ impl Game {
                 for member in self.company_of(uid) {
                     self.relocate(member, anchor);
                 }
-                let peer = self.units[&uid].linked_to;
-                for walker in std::iter::once(uid).chain(peer) {
+                for walker in self.formation_of(uid) {
                     self.units.update_in_place(&walker, |unit| {
                         // It spent this turn's movement on the attempt either way,
                         // and a walk that reaches here has already paid for the

@@ -55,12 +55,11 @@ fn family(tag: &str) -> &str {
         .map_or(tag, |(name, _)| name)
 }
 
-/// Match the companion's deployed treatments for unnamed victory lanes.
+/// Competition lanes use the live table, including its per-goal additions.
 /// A named roster entry supplies its own genome via --workshop-agent.
 fn deployment(lane: &str) -> Vec<&'static str> {
     let mut defaults = Vec::new();
     for tag in tags(include_str!("../../../deploy/live-force-on.txt"))
-        .chain(["no-city-limit"])
         .chain(tags(include_str!("../../../deploy/hotseat-force-on.txt")))
     {
         if !defaults.contains(&tag) {

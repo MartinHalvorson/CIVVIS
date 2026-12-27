@@ -163,6 +163,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			items[i] = setmetatable({ GetFromPlayerID = function() return term.from; end,
 				GetType = function() return term.kind; end, GetSubType = function() return term.sub; end,
 				GetValueType = function() return term.value; end, GetAmount = function() return term.amount; end,
+				IsLocked = function() return term.locked; end,
 				GetParameterValue = function(_, name) if name == "WarType" then return term.war_type; end end,
 				GetDuration = function() return term.duration; end }, quiet);
 		end
@@ -175,6 +176,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	-- Only what the shipped screen would let a person choose
 	-- (DiplomacyStatementSupport.lua:167).
 	function CivvisSolo.act(to, kind, choice)
+		if DiplomacyActionTypes == nil or DiplomacyActionTypes[kind] == nil then return false; end
 		local valid, why = Players[CivvisSolo.seat]:GetDiplomacy():IsDiplomaticActionValid(choice, to, true);
 		if valid ~= true then
 			-- The game's own reasons, for our log (DiplomacyStatementSupport.lua:176 shows a person them).
@@ -286,6 +288,14 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			end
 			local war = string.find(tostring(kind), "^DECLARE_.*WAR") ~= nil;
 			if kind == "DENOUNCE" and not CivvisSolo.act(to, kind, "DIPLOACTION_DENOUNCE") then return; end
+			if kind == "DIPLOMATIC_DELEGATION" and to ~= CivvisSolo.person() and CivvisSolo.fellow(to) then
+				CivvisSolo.act(to, "SET_DELEGATION", "DIPLOACTION_DIPLOMATIC_DELEGATION");
+				return;
+			end
+			if kind == "RESIDENT_EMBASSY" and to ~= CivvisSolo.person() and CivvisSolo.fellow(to) then
+				CivvisSolo.act(to, "SET_EMBASSY", "DIPLOACTION_RESIDENT_EMBASSY");
+				return;
+			end
 			if kind == "DECLARE_FRIEND" and CivvisSolo.fellow(to) then CivvisSolo.pact(to); return; end
 			if kind == "MAKE_DEAL" then
 				-- Answered at once: the agent has one session at a time, and turned down

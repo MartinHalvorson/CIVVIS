@@ -3181,9 +3181,11 @@ class PlayerScreens(unittest.TestCase):
             ["1 Envoy", "+2 Gold"], ["3 Envoys", "+4 Gold"], ["6 Envoys", "+6 Gold"],
             ["As Suzerain", "Cinnamon and Cloves"], ["How to be Suzerain", "Have 3 Envoys"]]}
         lines = [next(line for line in source.splitlines() if line.startswith(start))
-                 for start in ("function titleCase(", "const governorWords = ")]
+                 for start in ("function titleCase(", "const governorWords = ", "const POLICY_KINDS = ",
+                               "const fitsPolicySlot = ")]
         code = "\n".join(lines + [block("function " + name + "(") for name in (
-            "studyName", "empireGreatWorks", "empireCityStates", "suzerainWords", "cityStateGains", "empireGovernment")])
+            "studyName", "empireGreatWorks", "empireCityStates", "suzerainWords", "cityStateGains", "emptySlotCard",
+            "empireGovernment")])
         script = (PLAYER_SCREEN_SCENARIOS.replace("__RULES__", json.dumps(catalog))
                   .replace("__CODE__", code))
         done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=60)

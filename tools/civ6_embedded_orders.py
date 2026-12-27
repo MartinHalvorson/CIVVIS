@@ -470,12 +470,11 @@ def reply_line(stamp: dict, rows: list[tuple]) -> bytes:
 
 def live_profiles(native: Path, run: Path, plans: list[str]) -> dict[str, list[str]]:
     import civ6_hotseat
-    import civ6_solo
     lanes = sorted({p for p in plans if not p.startswith("workshop:")})
     if not lanes:
         return {}
     table = argparse.Namespace(genome="live")
-    civ6_hotseat.live_genome(table, native, run, lambda _: None, roster=civ6_solo.ROSTER_GENES)
+    civ6_hotseat.live_genome(table, native, run, lambda _: None)
     return {p: civ6_hotseat.seat_treatments(table.treatments, table.lane_treatments, p) for p in lanes}
 
 
