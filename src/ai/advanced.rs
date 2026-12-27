@@ -7505,6 +7505,12 @@ pub struct AdvancedAi {
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     near_home_walk_keeps_out_of_reach: bool,
     // ---- append: p-r ------------------------------------------------
+    /// `power-grid-claims-all-fuels-and-high-iz`: claims Oil and Nuclear Power
+    /// Plants across all lanes when Coal is absent, and lets Spaceport or
+    /// high-adjacency Industrial Zone cities claim their own Factory and Coal
+    /// Power Plant. See `advanced/industrial_zone_claims_the_factory.rs`.
+    /// Opt-in.
+    power_grid_claims_all_fuels_and_high_iz: bool,
     /// Read free policy offers again after the cities pick their builds.
     /// See `advanced/queue_production_cards.rs`. Opt-in.
     queue_production_cards: bool,
@@ -11875,6 +11881,7 @@ impl AdvancedAi {
             own_price_answers_the_deal: false,
             own_price_proposes_the_deal: false,
             // ---- append: p-r ----------------------------------------
+            power_grid_claims_all_fuels_and_high_iz: false,
             racer_names_the_likely_winner: false,
             racer_spends_its_idle_favor: false,
             racer_wastes_no_late_ballot: false,

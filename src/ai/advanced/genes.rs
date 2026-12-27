@@ -4764,6 +4764,12 @@ pub const GENES: &[Gene] = &[
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "near-home-walk-keeps-out-of-reach", field: "near_home_walk_keeps_out_of_reach", kind: Kind::OptIn, enable: AdvancedAi::enable_near_home_walk_keeps_out_of_reach, disable: AdvancedAi::disable_near_home_walk_keeps_out_of_reach },
     // ---- append: p-r ------------------------------------------------
+    // `power-grid-claims-all-fuels-and-high-iz`: claims Oil and Nuclear Power
+    // Plants across every victory lane when Coal is unavailable (honoring
+    // Diplomatic fossil-power refusal), and lets Spaceport or >=3 adjacency
+    // Industrial Zone cities claim their own Factory and Coal Power Plant. See
+    // `advanced/industrial_zone_claims_the_factory.rs`.
+    Gene { tag: "power-grid-claims-all-fuels-and-high-iz", field: "power_grid_claims_all_fuels_and_high_iz", kind: Kind::OptIn, enable: AdvancedAi::enable_power_grid_claims_all_fuels_and_high_iz, disable: AdvancedAi::disable_power_grid_claims_all_fuels_and_high_iz },
     // Review free production cards after the cities set their queues.
     // See `advanced/queue_production_cards.rs`.
     Gene { tag: "queue-production-cards", field: "queue_production_cards", kind: Kind::OptIn, enable: AdvancedAi::enable_queue_production_cards, disable: AdvancedAi::disable_queue_production_cards },

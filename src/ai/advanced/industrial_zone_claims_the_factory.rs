@@ -102,6 +102,24 @@ fn industry_origin(g: &Game, city: &crate::game::City) -> Pos {
         .unwrap_or(city.pos)
 }
 
+/// Minimum Industrial Zone adjacency Production for a city to warrant its own
+/// Factory and Coal Power Plant even when already within another Factory's
+/// regional range (`power-grid-claims-all-fuels-and-high-iz`).
+const HIGH_IZ_ADJACENCY_PRODUCTION: f64 = 3.0;
+
+/// Whether `city` holds a Spaceport or an unpillaged Industrial Zone with at
+/// least [`HIGH_IZ_ADJACENCY_PRODUCTION`] adjacency Production.
+fn city_high_iz_or_spaceport(g: &Game, city: &crate::game::City) -> bool {
+    g.city_has_district_family(city, crate::name!("spaceport"))
+        || city.districts.iter().any(|&(district, pos)| {
+            g.district_family(district) == crate::name!("industrial_zone")
+                && g.map.get(pos).is_some_and(|tile| !tile.pillaged)
+                && g.district_adjacency_assuming(district, pos, None, None)
+                    .production
+                    >= HIGH_IZ_ADJACENCY_PRODUCTION
+        })
+}
+
 impl AdvancedAi {
     /// Our cities a Factory in `cid` would newly reach: city centres within
     /// the Factory's regional range of `cid`'s zone that no standing Factory
@@ -189,41 +207,62 @@ impl AdvancedAi {
             return None;
         }
         let (item, reach) = if let Some(factory) = BasicAi::civ_building(g, pid, cid, "factory") {
-            (factory, Self::factory_new_reach(g, pid, cid))
+            let mut reach = Self::factory_new_reach(g, pid, cid);
+            if reach == 0
+                && self.power_grid_claims_all_fuels_and_high_iz
+                && city_high_iz_or_spaceport(g, city)
+            {
+                reach = 1;
+            }
+            (factory, reach)
         } else if let Some(plant) = self.grid_plant_claim(g, pid, cid) {
             // `plant-reads-the-grid`: the plant our fuel can run, Oil included.
             // See `advanced/plant_reads_the_grid.rs`.
             plant
         } else {
-            // Try Coal first; on a driving Science seat also fall back to Oil
+            // Try Coal first; on a driving Science seat (or every lane under
+            // `power-grid-claims-all-fuels-and-high-iz`) also fall back to Oil
             // and Nuclear Power Plants when Coal is unavailable, keeping the
             // diplomatic lane's fossil-power refusal on Coal and Oil plants.
             let reach = Self::plant_new_power(g, pid, cid);
             if reach == 0 {
-                return None;
-            }
-            let science_alt_plants =
-                self.science_drive_active() && self.victory_target == Some(VictoryTarget::Science);
-            let candidates: &[(&str, &str)] = if science_alt_plants {
-                &[
-                    ("coal", "coal_power_plant"),
-                    ("oil", "oil_power_plant"),
-                    ("uranium", "nuclear_power_plant"),
-                ]
-            } else {
-                &[("coal", "coal_power_plant")]
-            };
-            let plant = candidates.iter().find_map(|&(fuel, building)| {
-                if self.diplomatic_lane_refuses_fossil_power(building) {
+                if self.power_grid_claims_all_fuels_and_high_iz
+                    && city_high_iz_or_spaceport(g, city)
+                    && !self.diplomatic_lane_refuses_fossil_power("coal_power_plant")
+                    && (g.strategic_resource_rate(pid, "coal") > 0.0
+                        || g.strategic_stockpile(pid, crate::name!("coal"))
+                            >= FACTORY_CLAIM_COAL_STOCK)
+                {
+                    let coal_plant = BasicAi::civ_building(g, pid, cid, "coal_power_plant")?;
+                    (coal_plant, 1)
+                } else {
                     return None;
                 }
-                let fuelled = g.strategic_resource_rate(pid, fuel) > 0.0
-                    || g.strategic_stockpile(pid, Name::new(fuel)) >= FACTORY_CLAIM_COAL_STOCK;
-                fuelled
-                    .then(|| BasicAi::civ_building(g, pid, cid, building))
-                    .flatten()
-            })?;
-            (plant, reach)
+            } else {
+                let all_fuel_plants = self.power_grid_claims_all_fuels_and_high_iz
+                    || (self.science_drive_active()
+                        && self.victory_target == Some(VictoryTarget::Science));
+                let candidates: &[(&str, &str)] = if all_fuel_plants {
+                    &[
+                        ("coal", "coal_power_plant"),
+                        ("oil", "oil_power_plant"),
+                        ("uranium", "nuclear_power_plant"),
+                    ]
+                } else {
+                    &[("coal", "coal_power_plant")]
+                };
+                let plant = candidates.iter().find_map(|&(fuel, building)| {
+                    if self.diplomatic_lane_refuses_fossil_power(building) {
+                        return None;
+                    }
+                    let fuelled = g.strategic_resource_rate(pid, fuel) > 0.0
+                        || g.strategic_stockpile(pid, Name::new(fuel)) >= FACTORY_CLAIM_COAL_STOCK;
+                    fuelled
+                        .then(|| BasicAi::civ_building(g, pid, cid, building))
+                        .flatten()
+                })?;
+                (plant, reach)
+            }
         };
         if reach == 0 {
             return None;
@@ -266,7 +305,9 @@ impl AdvancedAi {
         let industry = matches!(item, Item::Building { building }
             if is_factory(g, building)
                 || is_coal_plant(g, building)
-                || ((self.plant_reads_the_grid || science_alt_plants)
+                || ((self.plant_reads_the_grid
+                    || science_alt_plants
+                    || self.power_grid_claims_all_fuels_and_high_iz)
                     && is_fuel_plant(g, building)));
         industry && g.can_produce(pid, cid, item)
     }
