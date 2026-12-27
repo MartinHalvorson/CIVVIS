@@ -1163,6 +1163,8 @@ impl AdvancedAi {
         /// `advanced/settler_founds_close_to_home.rs`.
         settler_turns_home_at_once => enable_settler_turns_home_at_once, disable_settler_turns_home_at_once;
         // ---- append: t-z --------------------------------------------
+        /// Opt-in `tech-and-forge-wonders-claim-ruhr-and-oxford`; see `advanced/tech_and_forge_wonders_claim_ruhr_and_oxford.rs`.
+        tech_and_forge_wonders_claim_ruhr_and_oxford => enable_tech_and_forge_wonders_claim_ruhr_and_oxford, disable_tech_and_forge_wonders_claim_ruhr_and_oxford;
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.
         trader_braves_the_far_raid => enable_trader_braves_the_far_raid, disable_trader_braves_the_far_raid;

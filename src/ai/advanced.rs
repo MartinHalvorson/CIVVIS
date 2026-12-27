@@ -8980,6 +8980,8 @@ pub struct AdvancedAi {
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     settler_turns_home_at_once: bool,
     // ---- append: t-z ------------------------------------------------
+    /// Opt-in `tech-and-forge-wonders-claim-ruhr-and-oxford`: see `advanced/tech_and_forge_wonders_claim_ruhr_and_oxford.rs`.
+    tech_and_forge_wonders_claim_ruhr_and_oxford: bool,
     /// A person is at the table and one computer seat was dealt Religion, so
     /// the others leave it to that one. See
     /// `advanced/one_faith_at_the_table.rs`.
@@ -9763,13 +9765,15 @@ mod watched_capital_keeps_its_defender_gold;
 /// `advanced/watched_capital_trains_its_defender.rs`.
 mod watched_capital_trains_its_defender;
 
-/// `defence-holds-under-fire`: see `advanced/defence_holds.rs`.
 mod defence_holds;
 /// `defend-force-holds-the-city`: see `advanced/defend_force_holds_the_city.rs`.
 mod defend_force_holds_the_city;
 mod defense_formation;
 /// `early-route-feeds-production`: see `advanced/early_route_production.rs`.
 mod early_route_production;
+/// `defence-holds-under-fire`: see `advanced/defence_holds.rs`.
+/// `tech-and-forge-wonders-claim-ruhr-and-oxford`: see `advanced/tech_and_forge_wonders_claim_ruhr_and_oxford.rs`.
+mod tech_and_forge_wonders_claim_ruhr_and_oxford;
 
 /// `embassy-finds-the-capital`: see `advanced/embassy_capital.rs`.
 mod embassy_capital;
