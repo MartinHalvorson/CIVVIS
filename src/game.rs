@@ -12686,9 +12686,9 @@ impl Game {
         Rules::edit(&mut self.rules)
     }
 
-    /// Remove the generated settlements before a foreign authoritative board is
-    /// planted. Map generation seats city-states immediately; a mirror needs their
-    /// player slots but must not retain their invented cities or borders.
+    /// Clear the generated settlements and borders for a test fixture that
+    /// keeps the rest of a simulated game. The host mirror starts empty.
+    #[cfg(test)]
     pub(crate) fn clear_mirror_cities(&mut self) {
         self.invalidate_routing_paths();
         self.cities.clear();
