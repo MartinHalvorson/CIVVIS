@@ -1675,11 +1675,39 @@ With Religion or Diplomacy closed, above Prince, at larger tables, in teams and 
 live Civilization VI board an assigned Culture seat keeps playing for Culture. Only
 these duels were measured.
 
+### With four to six players a race given up goes to Diplomacy too (2026-12-27)
+
+The rule below was for exactly three players. It now covers three to six
+(`a_race_given_up_goes_to_diplomacy` in `stalled_conquest_takes_science.rs`).
+In 1,000 games at each size, at Prince with every victory open, about half of the
+seats assigned Domination or Science followed it and the others left for Culture as
+before (main `3821ca786`, random civilizations, opening plans dealt at random):
+
+| Players | Assigned | To Culture | To Diplomacy | z |
+|---:|---|---:|---:|---:|
+| 6 | Domination | 101 of 761 (13%) | **191 of 783 (24%)** | +5.6 |
+| 6 | Science | 53 of 377 (14%) | **101 of 352 (29%)** | +4.8 |
+| 4 | Domination | 109 of 513 (21%) | **162 of 523 (31%)** | +3.6 |
+| 4 | Science | 62 of 246 (25%) | 69 of 228 (30%) | +1.2 |
+
+**It pays by how many other seats are on Diplomacy**, assigned to it or gone over to it:
+
+| Others on Diplomacy | 6 players: to Culture | to Diplomacy | 4 players: to Culture | to Diplomacy |
+|---:|---:|---:|---:|---:|
+| 0 | 13 of 99 | **98 of 195** | 44 of 153 | **137 of 289** |
+| 1 | 37 of 374 | **120 of 477** | 66 of 381 | 78 of 362 |
+| 2 | 56 of 431 | 51 of 334 | 48 of 195 | 14 of 92 |
+| 3 or more | 48 of 234 | 23 of 129 | 13 of 30 | 2 of 8 |
+
+So a second seat that leaves adds little, and with four players a third loses. A seat
+cannot tell how many others there are, so the rule does not ask. Five players were not
+played apart, and tables of more than six keep going to Culture.
+
 ### With three players a race given up goes to Diplomacy (2026-12-26)
 
 At Prince and below, with exactly three players and every victory open, a Domination
 seat whose conquest stalls and a Science seat that trails now leave for Diplomacy
-instead of Culture (`congress_among_three` in `stalled_conquest_takes_science.rs`).
+instead of Culture. Section above: up to six players since 2026-12-27.
 When they leave has not changed. With Religion or Diplomacy closed they still leave for
 Culture.
 
