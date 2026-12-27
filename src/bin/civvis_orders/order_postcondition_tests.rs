@@ -1230,6 +1230,55 @@ fn renewal_needs_a_declared_friendship_even_when_the_turn_matches() {
 }
 
 #[test]
+fn a_trade_requires_the_right_session_and_the_original_request() {
+    use serde_json::json;
+
+    let sale = order("sell", Some(2), Some("OPEN_BORDERS"), Some((26, 0)));
+    let buy = order("buy", Some(2), Some("OPEN_BORDERS"), Some((26, 0)));
+    let before = frame(80);
+    let after = frame(81);
+    let verify = |events: &[serde_json::Value]| check(&sale, &before, &after, events);
+    let legacy = json!({"kind":"deal_session", "target":2, "phase":"answered", "turn":80});
+    assert_eq!(verify(&[legacy.clone()]), Verdict::Unverifiable);
+    let reply = json!({
+        "kind":"deal_session", "target":2, "phase":"answered", "turn":81,
+        "asked_turn":80, "session_kind":"sell", "asked_verb":"OPEN_BORDERS"
+    });
+    assert_eq!(verify(&[reply.clone()]), Verdict::Verified);
+    assert_eq!(
+        check(&buy, &before, &after, &[reply.clone()]),
+        failed("no_deal_response")
+    );
+    for (key, different) in [
+        ("target", json!(3)),
+        ("target", json!(null)),
+        ("asked_turn", json!(79)),
+        ("session_kind", json!("alliance")),
+        ("session_kind", json!("peace")),
+        ("asked_verb", json!("RESOURCE_IRON=10")),
+        ("phase", json!("opening")),
+    ] {
+        let mut other = reply.clone();
+        other[key] = different;
+        assert_eq!(verify(&[other]), failed("no_deal_response"), "{key}");
+    }
+    for kind in ["deal_closed", "deal_declined"] {
+        let mut event = json!({"kind":kind, "turn":81, "asked_turn":80, "from":2,
+            "direction":"sell", "asked_verb":"OPEN_BORDERS"});
+        assert_eq!(verify(&[legacy.clone(), event.clone()]), Verdict::Verified);
+        event["direction"] = json!("buy");
+        assert_eq!(verify(&[event.clone()]), failed("no_deal_response"));
+        assert_eq!(
+            check(&buy, &before, &after, &[event.clone()]),
+            Verdict::Verified
+        );
+        event["direction"] = json!("sell");
+        event["asked_verb"] = json!("RESOURCE_IRON=10");
+        assert_eq!(verify(&[event]), failed("no_deal_response"));
+    }
+}
+
+#[test]
 fn diplomacy_is_verified_by_the_answer_and_the_war_flag() {
     let rival = |at_war: bool| StateRival {
         player: 2,

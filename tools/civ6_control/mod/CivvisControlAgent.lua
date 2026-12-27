@@ -16017,7 +16017,7 @@ CivvisTrade.awaitsAnswer = function(pid, subject, turn)
 	CivvisTrade.pending[subject] = nil;
 	CivvisTrade.abandon(subject, "expired");
 	pcall(function() DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, subject); end);
-	emit("deal_expired", { turn = turn, target = subject, asked_turn = pending.turn });
+	emit("deal_expired", { turn = turn, target = subject, asked_turn = pending.asked_turn or pending.turn });
 	return false;
 end;
 
@@ -16744,7 +16744,10 @@ CivvisOnDiplomacyStatement = function(fromPlayer, toPlayer, kVariants)
 		return;
 	end
 	trade.unanswered = 0;
-	emit("deal_session", { turn = turn, target = other, kind = session.kind, phase = "answered",
+	-- emit writes the event name into kind. Keep the original request
+	-- separate so an alliance reply cannot verify a sale to this rival.
+	emit("deal_session", { turn = turn, target = other, session_kind = session.kind, phase = "answered",
+		asked_turn = session.turn, asked_verb = pending and pending.asked_verb,
 		session = session.sessionID or -1, deal_action = tostring(dealAction) });
 	if session.kind == "peace" then
 		local accepted = dealAction == DealProposalAction.ACCEPTED;
@@ -19030,7 +19033,7 @@ CivvisOnIncomingDeal = function(fromPlayer, toPlayer, action)
 		ours = table.concat(mineText, ","),
 		theirs = table.concat(theirsText, ","),
 		want = pending and pending.want or nil,
-		asked = pending ~= nil, asked_turn = pending and pending.turn or nil,
+		asked = pending ~= nil, asked_turn = pending and (pending.asked_turn or pending.turn) or nil,
 		floor = pending and pending.floor or nil,
 		ceiling = pending and pending.ceiling or nil, matches = matches,
 		session = session ~= nil and session or -1,
@@ -19077,6 +19080,8 @@ CivvisOnIncomingDeal = function(fromPlayer, toPlayer, action)
 			and activeSession ~= nil and activeSession.kind == "buy" and activeSession.sent
 			and matches and foreign == 0 and pay > 0 and withinBudget then
 		pending.quote_awaited = true;
+		-- Renew the timeout without changing which turn's purchase this answers.
+		pending.asked_turn = pending.turn;
 		pending.turn = turn;
 		activeSession.reply_at = try(function() return CivvisClock.now(); end, nil);
 		activeSession.end_turn_hold_expired = nil;
@@ -19100,6 +19105,7 @@ CivvisOnIncomingDeal = function(fromPlayer, toPlayer, action)
 		end
 		emit("deal_declined", {
 			turn = turn, from = fromPlayer, action = action, worth = worth,
+			asked_turn = pending.asked_turn or pending.turn, asked_verb = pending.asked_verb,
 			direction = buying and "buy" or "sell", pay = pay,
 			floor = pending.floor, ceiling = pending.ceiling, want = pending.want,
 			matches = matches, foreign = foreign,
@@ -19128,6 +19134,7 @@ CivvisOnIncomingDeal = function(fromPlayer, toPlayer, action)
 	end);
 	emit("deal_closed", {
 		turn = turn, from = fromPlayer, gold = gold, gold_per_turn = gpt, worth = worth,
+		asked_turn = pending.asked_turn or pending.turn, asked_verb = pending.asked_verb,
 		finished = finished or nil,
 		direction = buying and "buy" or "sell", pay = pay,
 		floor = pending.floor, ceiling = pending.ceiling, want = pending.want,
@@ -21971,6 +21978,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			-- synchronously, from inside this very call, the handler must
 			-- already know what was offered and at what floor.
 			trade.pending[subject] = {
+				asked_verb = row.verb,
 				turn = turn, floor = floor, gave = gave, verb = table.concat(text, ","),
 			};
 			-- A quarantined rival is sent nothing (`CivvisTrade.ask`).
@@ -22330,6 +22338,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			-- `want` is the key the handler matches their side against.
 			trade.pending[subject] = {
 				turn = turn, ceiling = ceiling, direction = "buy", verb = name, want = want,
+				asked_verb = row.verb,
 				luxury = luxury and string.match(name, "^([^;]+)") or nil,
 				want_amount = wantAmount, strategic = strategicAsk ~= nil or nil,
 				gave = type(barter) == "table" and barter or nil,

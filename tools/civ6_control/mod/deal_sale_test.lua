@@ -560,6 +560,8 @@ check("the accept names both players", answer.sends[1][2] .. ":" .. answer.sends
 check("the answer settles the ask", trade.pending[3], nil)
 check("the close is in the ledger", eventField(lastEvent("deal_closed"), "gold"), "90")
 check("the close records the send", eventField(lastEvent("deal_closed"), "sent"), "true")
+check("the close names the original sale", eventField(lastEvent("deal_closed"), "asked_verb"), "RESOURCE_DYES=1,FAVOR=10")
+check("the close names its original turn", eventField(lastEvent("deal_closed"), "asked_turn"), "50")
 check("the response is in the ledger", eventField(lastEvent("deal_response"), "closable"), "true")
 
 -- After a close the same rival is on cooldown, then free again.
@@ -583,6 +585,8 @@ check("a lowball is not accepted", low.sends, nil)
 check("a lowball clears the outgoing deal", low.clearArgs and low.clearArgs[1], "outgoing")
 check("a lowball settles the ask", trade.pending[3], nil)
 check("the decline is in the ledger", eventField(lastEvent("deal_declined"), "worth"), "20")
+check("the decline names the original sale", eventField(lastEvent("deal_declined"), "asked_verb"), "RESOURCE_DYES=1")
+check("the decline belongs to the new ask", eventField(lastEvent("deal_declined"), "asked_turn"), "53")
 
 -- Per-turn gold counts at 25× — 3 a turn clears a floor of 60.
 reset()
@@ -1073,6 +1077,8 @@ check("the luxury close is in the ledger", eventField(lastEvent("deal_closed"), 
 check("the luxury close knows its direction", eventField(lastEvent("deal_closed"), "direction"), "buy")
 check("the luxury close names the copy", eventField(lastEvent("deal_closed"), "want"), "RESOURCES:3")
 check("the luxury close names the resource", eventField(lastEvent("deal_closed"), "gave"), "RESOURCE_AMBER")
+check("the purchase keeps its original request", eventField(lastEvent("deal_closed"), "asked_verb"), "LUXURY_ANY")
+check("the purchase keeps its original turn", eventField(lastEvent("deal_closed"), "asked_turn"), "160")
 check("the response records their side", eventField(lastEvent("deal_response"), "theirs"), "RESOURCES:3=1x30")
 
 -- Above the ceiling: declined, cleared, settled.
