@@ -154,6 +154,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `every-plaza-seats-the-ministry` | off (unmeasured) | Opt-in gene `every-plaza-seats-the-ministry`: the Foreign Ministry is the second Plaza building on every lane while the Diplomatic victory is open. | 1 \| 1 |
 | `industrial-aqueducts-lift-housing-and-output` | off (unmeasured) | Opt-in gene `industrial-aqueducts-lift-housing-and-output`: Select Aqueduct plots maximizing Industrial Zone adjacency and Geothermal amenities and proactively claim Aqueducts before housing slowdown. | 1 \| 1 |
 | `racer-wastes-no-late-ballot` | off (unmeasured) | Opt-in gene `racer-wastes-no-late-ballot`: near the Diplomatic Victory a racing seat votes against itself only from 19 points; see `CivvisRacerBraces` in `CivvisControlAgent.lua` and `advanced/diplomacy/live_world_leader.rs`. | 1 \| 1 |
+| `route-safety-dodges-hostile-plunder` | off (unmeasured) | Opt-in gene `route-safety-dodges-hostile-plunder`: Penalize trade-route corridors and destinations exposed to visible warring military units or barbarian camps. | 1 \| 1 |
 | `siege-encirclement-blocks-city-healing` | off (unmeasured) | Opt-in gene `siege-encirclement-blocks-city-healing`: Position Front slots around besieged enemy cities via ZOC set-cover to block +20 HP/turn city healing. | 1 \| 1 |
 
 ## Removed from the code

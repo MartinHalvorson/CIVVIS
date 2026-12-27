@@ -789,6 +789,8 @@ impl AdvancedAi {
         /// turn; see `advanced/settler_founds_close_to_home.rs`.
         near_home_walk_keeps_out_of_reach => enable_near_home_walk_keeps_out_of_reach, disable_near_home_walk_keeps_out_of_reach;
         // ---- append: p-r --------------------------------------------
+        /// Opt-in gene `route-safety-dodges-hostile-plunder`: Penalize trade-route corridors and destinations exposed to visible warring military units or barbarian camps. See `advanced/route_safety_dodges_hostile_plunder.rs`.
+        route_safety_dodges_hostile_plunder => enable_route_safety_dodges_hostile_plunder, disable_route_safety_dodges_hostile_plunder;
         /// Opt-in gene `queue-production-cards`: use free policy changes to
         /// shorten Settler and land unit builds after the final queue choices.
         /// See `advanced/queue_production_cards.rs`.
