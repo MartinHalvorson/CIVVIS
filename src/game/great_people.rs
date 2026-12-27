@@ -831,6 +831,7 @@ impl Game {
         self.add_historic_moment(pid, moment);
         self.dedication_trigger(pid, "great_person", 1);
         bump(&mut self.players[pid], "great_people");
+        self.refresh_great_person_offers();
     }
 
     fn retire_class_policies(&mut self, kind: &str) {

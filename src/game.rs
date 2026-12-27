@@ -12373,7 +12373,7 @@ pub struct Game {
     pub last_special_session: u32,
     pub pending_emergencies: Vec<EmergencyProposal>,
     pub active_emergencies: Vec<Emergency>,
-    /// The units on each tile, in the order they arrived. Asked about one
+    /// The units on each tile, in the order of their ids. Asked about one
     /// tile at a time by every movement flood, zone-of-control test and combat
     /// reach, so it is hashed rather than ordered: nothing iterates it.
     occ: pos_map::UnitIndex,
