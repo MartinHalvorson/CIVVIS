@@ -3958,7 +3958,7 @@ def check_doctor_strange(bar: Bar, address: str) -> None:
                     "branch": ["⑂ 1-(player strategy)1-Jack", False], "search": ["Autosearch", False],
                     "swan": ["🦢 Generate Black Swan", False], "swan-kind": ["AnyPandemicInstant nuclear war", False],
                     "omen": ["", False], "send": ["Send it", False], "scale": ["Log scale", False],
-                    "say": ["One world so far. Play, and each player strategy takes it its own way", False],
+                    "say": ["The same game in each box, with a different AI playing it. Press Play Time to watch them part", False],
                     "follow-a": ["Following", True], "follow-b": ["Follow", False],
                     "close-a": ["✕", False], "close-b": ["✕", False],
                     "games": ["2", False], "turn": ["1", False], "limit": ["", False], "era": ["Ancient era", False]}, said

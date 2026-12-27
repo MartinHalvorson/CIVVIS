@@ -458,6 +458,23 @@ fn host_memory_percent() -> Option<f64> {
     None
 }
 
+/// The Production already in `item` were seat 0's `city` to turn to it now,
+/// what it put in before and what the last build left over, and how many times
+/// its Production goes into it each turn: 1.5 for a Settler under Colonization.
+/// The page divided by the plain Production, so that Settler read half as long
+/// again as it took.
+fn offered_work(game: &Game, city: u32, item: &crate::game::Item) -> (f64, f64) {
+    let home = &game.cities[&city];
+    let at_hand = home.queue.first();
+    let done = if at_hand.is_some_and(|head| Game::same_item_work(head, item)) {
+        home.production
+    } else {
+        let left = at_hand.map_or(home.production, |_| Game::leftover_production(home));
+        Game::saved_item_progress(home, item) + left
+    };
+    (done, game.item_prod_mult(0, city, Some(item)))
+}
+
 /// What the page should print beside an action the played seat is offered,
 /// where the page cannot work it out from the ruleset it was sent.
 ///
@@ -3183,6 +3200,16 @@ impl Session {
             for (row, action) in rows.iter_mut().zip(&legal) {
                 if let Some(cost) = offered_cost(&self.game, action) {
                     row["cost"] = json!(cost);
+                }
+                // What is done of it already, and how fast this city builds it.
+                if let Action::Produce { city, item } = action {
+                    let (done, speed) = offered_work(&self.game, *city, item);
+                    if done >= 0.05 {
+                        row["done"] = json!(crate::obs::round1(done));
+                    }
+                    if speed != 1.0 {
+                        row["speed"] = json!((speed * 100.0).round() / 100.0);
+                    }
                 }
                 // A route is chosen for what it pays.
                 if let Action::TradeRoute { unit, city } = action {

@@ -9189,7 +9189,7 @@ function strangeMount() {
       <nav class="strange-top" aria-label="Pages">
         <a href="home" target="_top">Home</a><a href="charts/general/" target="_top">Other</a><a class="strange-civvis" href="./" target="_top">CIVVIS</a>
       </nav>
-      <b title="One world, many timelines: each is the same game, with another player strategy playing your civilization from some turn on. In the chart time runs to the right, the upright line is the open turn, and right of it is each world's future">Doctor Strange's CIVVIS</b>
+      <b title="One world, many timelines: each is the same game, with another player strategy playing your civilization from some turn on. In the chart time runs to the right, the upright line is the open turn, and right of it is each world's future">${STRANGE_SENDS ? "Doctor Strange's CIVVIS" : "Doctor Strange's Debugger"}</b>
       <div class="strange-news" role="group" aria-label="New game">
         <button data-strange="new2" data-players="2" data-map="pangaea" title="A new game: a new world of 2 civilizations on a Pangaea, one timeline again. The worlds open now are let go of"><span class="strange-news-map">2P Pangaea</span> <span class="strange-news-new">New Game</span></button>
         <button data-strange="new6" data-players="6" data-map="continents" title="A new game: a new world of 6 civilizations on Continents, one timeline again. The worlds open now are let go of"><span class="strange-news-map">6P Continents</span> <span class="strange-news-new">New Game</span></button>
@@ -9699,11 +9699,11 @@ function strangeDraw() {
         (take.length < Math.min(count, nextBest.length) ? ` (room for ${take.length})` : "");
   }
   const seats = new Set(open.map(letter => panes[letter].strategy));
-  set("say", strange.said || (!many ? `World ${strangeName(open[0])} is the one open. Branch opens another beside it`
+  set("say", strange.said || (!many ? `One world is open. A branch is the same game again, played from here by another AI`
     : one ? (seats.size === 1 ? "The worlds seat the same player strategy: they are one world until one is given another"
-      : "One world so far. Play, and each player strategy takes it its own way")
+      : "The same game in each box, with a different AI playing it. Press Play Time to watch them part")
     : open.length === 2 ? `${strangeName(open[0])} and ${strangeName(open[1])} parted on turn ${tree.splits}`
-    : `The worlds first parted on turn ${tree.splits}`));
+    : `Every world is the same game, played by a different AI. They first parted on turn ${tree.splits}`));
   for (const letter of open) {
     const pane = panes[letter], numbers = strangeNumbers(letter), name = strangeName(letter);
     const picker = hud.querySelector(`[data-strange-agent="${letter}"]`);
