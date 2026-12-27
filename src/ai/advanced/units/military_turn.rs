@@ -192,6 +192,9 @@ impl AdvancedAi {
         if let Some(acted) = self.answers_the_raiders(g, &unit, &front) {
             return acted;
         }
+        if self.try_airlift_or_paradrop_to_front(g, pid, uid, plan) {
+            return true;
+        }
         self.marches_to_war(g, &unit, &front)
     }
 

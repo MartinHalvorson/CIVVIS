@@ -1234,6 +1234,10 @@ impl AdvancedAi {
         /// Opt-in gene `vanguard-holds-the-opening` counts ready soldiers
         /// already within two tiles of an unwalled campaign objective.
         vanguard_holds_the_opening => enable_vanguard_holds_the_opening, disable_vanguard_holds_the_opening;
+        /// Opt-in gene `units-airlift-and-paradrop-to-fronts`: airlift land
+        /// units between Airports/Airstrips and paradrop Spec Ops into distant
+        /// war theaters; see `advanced/units_airlift_and_paradrop_to_fronts.rs`.
+        units_airlift_and_paradrop_to_fronts => enable_units_airlift_and_paradrop_to_fronts, disable_units_airlift_and_paradrop_to_fronts;
     }
 
     toggles! {
