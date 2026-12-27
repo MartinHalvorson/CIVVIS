@@ -94,12 +94,15 @@ fn guards_spaceport_for_any_lane_and_falls_back_to_economic_hub() {
         Some((spy_id, pad_city))
     );
 
-    // Once no uncovered Spaceport remains, an idle home Spy guards the IZ/Hub capital.
+    // Once no uncovered Spaceport remains, an idle Spy stationed elsewhere is
+    // assigned to our IZ/Hub capital and then runs Counterspy there.
     g.cities.get_mut(&pad_city).unwrap().districts.clear();
+    g.spies.get_mut(&spy_id).unwrap().city = Some(pad_city);
     assert_eq!(
         ai.counterspy_home_guard_post(&g, 0, &BTreeSet::new()),
         Some((spy_id, cap))
     );
+    g.spies.get_mut(&spy_id).unwrap().city = Some(cap);
     assert!(ai.counterspy_guards_home_city(
         &g,
         0,
