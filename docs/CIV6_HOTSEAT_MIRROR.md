@@ -65,6 +65,10 @@ the only change was to an empire's totals. There are no locations in that
 record. The map and city lists still follow the rules above. Other people’s
 boards keep the ordinary visibility rules for the standings as well.
 
+A free-for-all Hot Seat table (`HotseatFreeForAll`) writes no such record. There
+the log of a CIVVIS seat is read afterwards to check what the seat was told
+about its rivals.
+
 ## It plays nothing
 
 The script issues no order, takes no click or key, moves no camera and changes

@@ -71,6 +71,7 @@ end
 missing = 4
 us, met, unmet = report()
 assert(met.production == nil and met.food == 120 and met.unit_count == 1, "never publish a partial sum")
-assert(source:find("if eventKind == nil and cfg.SoloEmbedded ~= true then%s+CivvisK.guard%(function%(%)%s+local rows = CivvisK.mirrorStandings"))
+-- Never at a free-for-all Hot Seat table: a seat's log is read as evidence there.
+assert(source:find("if eventKind == nil and cfg.SoloEmbedded ~= true and cfg.HotseatFreeForAll ~= true then%s+CivvisK.guard%(function%(%)%s+local rows = CivvisK.mirrorStandings"))
 assert(source:find('emit("mirror_standings", { turn = turn, frame = frame or 0, local_player = pid, rows = rows })', 1, true))
 print("playtest standings checks passed")
