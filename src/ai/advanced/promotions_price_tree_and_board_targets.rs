@@ -20,8 +20,9 @@
 //!   `rolling_barrage`), and Recon Tier-1 (`alpine` vs `ranger`) ignores local
 //!   visible Hills vs Woods/Rainforest terrain.
 //!
-//! Uses only visible board tiles/units (`Game::tile_visible_to`) and rules
-//! data (`Rules::promotions`). Opt-in; off by default; `self.plays_planning_rules()`
+//! Uses only visible/explored board state (`Game::unit_visible_to`,
+//! `Game::player_visibility`, `Player::explored`) and rules data
+//! (`Rules::promotions`). Opt-in; off by default; `self.plays_planning_rules()`
 //! gated.
 
 use super::*;
@@ -45,7 +46,8 @@ impl AdvancedAi {
         let mut visible_enemy_air = false;
         let mut enemy_walls = false;
 
-        for u in g.units.values() {
+        let visible = g.player_visibility(pid);
+        for (&uid, u) in &g.units {
             if u.owner == pid {
                 continue;
             }
@@ -53,7 +55,7 @@ impl AdvancedAi {
                 || g.players.get(u.owner).is_some_and(|p| {
                     p.alive && p.is_major() && g.players[pid].met.contains(&u.owner)
                 });
-            if !hostile || !g.tile_visible_to(pid, u.pos) {
+            if !hostile || !g.unit_visible_to(uid, pid) {
                 continue;
             }
             let Some(spec) = g.rules.units.get(&u.kind) else {
@@ -72,7 +74,7 @@ impl AdvancedAi {
         if let Some(cid) = target_city {
             if let Some(city) = g.cities.get(&cid) {
                 if city.owner != pid
-                    && g.tile_visible_to(pid, city.pos)
+                    && visible.contains(&city.pos)
                     && (city.wall_hp > 0 || g.city_max_wall_hp(city) > 0)
                 {
                     enemy_walls = true;
@@ -83,7 +85,7 @@ impl AdvancedAi {
             for city in g.cities.values() {
                 if city.owner != pid
                     && g.is_at_war(pid, city.owner)
-                    && g.tile_visible_to(pid, city.pos)
+                    && visible.contains(&city.pos)
                     && (city.wall_hp > 0 || g.city_max_wall_hp(city) > 0)
                 {
                     enemy_walls = true;
@@ -172,12 +174,12 @@ impl AdvancedAi {
         }
 
         // Recon Tier-1 terrain lookahead: alpine (hills) vs ranger (woods/rainforest)
-        // based solely on visible tiles around the unit.
+        // based solely on explored tiles around the unit.
         if promo_name == "alpine" || promo_name == "ranger" {
             let mut hills = 0_u32;
             let mut forest = 0_u32;
             for pos in g.wdisk(unit_pos, 4) {
-                if !g.tile_visible_to(pid, pos) {
+                if !g.players[pid].explored.contains(&pos) {
                     continue;
                 }
                 if let Some(tile) = g.map.get(pos) {

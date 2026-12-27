@@ -95,4 +95,8 @@ fn light_cavalry_looks_ahead_from_caparison_to_depredation_pillage_branch() {
         cap_score > crs_score,
         "Caparison unlocking 1-MP Depredation should beat Coursers ({cap_score} vs {crs_score})"
     );
+    assert_eq!(
+        on.choose_board_and_tree_promotion(&g, 0, horse, GrandStrategy::Conquest, &choices, None),
+        Some(crate::name!("caparison"))
+    );
 }
