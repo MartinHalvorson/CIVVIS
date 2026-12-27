@@ -459,7 +459,8 @@ impl AdvancedAi {
                         && (self.near_done_head_holds(g, pid, cid, plan, item)
                             || self.stuck_trade_slot_market_holds(g, pid, cid, plan, item)
                             || self.science_road_build_holds(g, pid, cid, plan, item)
-                            || self.capital_door_defender_holds(g, pid, cid, item)))
+                            || self.capital_door_defender_holds(g, pid, cid, item)
+                            || self.post_peace_defender_holds(g, pid, item)))
                     || !Self::culture_theater_may_defer(g, pid, cid, item, at_major_war)
                 {
                     continue;
@@ -588,7 +589,8 @@ impl AdvancedAi {
                             && (self.near_done_head_holds(g, pid, cid, plan, item)
                                 || self.stuck_trade_slot_market_holds(g, pid, cid, plan, item)
                                 || self.science_road_build_holds(g, pid, cid, plan, item)
-                                || self.capital_door_defender_holds(g, pid, cid, item)))
+                                || self.capital_door_defender_holds(g, pid, cid, item)
+                                || self.post_peace_defender_holds(g, pid, item)))
                         || !Self::culture_theater_may_defer(g, pid, cid, item, at_major_war)
                     {
                         continue;
@@ -881,7 +883,8 @@ impl AdvancedAi {
                             && (self.near_done_head_holds(g, pid, cid, plan, head)
                                 || self.stuck_trade_slot_market_holds(g, pid, cid, plan, head)
                                 || self.science_road_build_holds(g, pid, cid, plan, head)
-                                || self.capital_door_defender_holds(g, pid, cid, head)))
+                                || self.capital_door_defender_holds(g, pid, cid, head)
+                                || self.post_peace_defender_holds(g, pid, head)))
                         || !Self::culture_theater_may_defer(g, pid, cid, head, at_major_war)
                     {
                         return None;
