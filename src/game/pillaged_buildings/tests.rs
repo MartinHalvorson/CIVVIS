@@ -81,20 +81,19 @@ fn a_new_owner_starts_over() {
 /// building: 4 of 4 whole ones in a pillaged district were paid in the logged games.
 #[test]
 fn a_whole_building_pays_in_a_pillaged_district() {
-    let science = |ruined: bool, library: bool| {
-        let (mut game, city, _) = controlled_game(41);
-        let campus = crate::game::install_test_district(&mut game, city, "campus");
-        if library {
-            let home = game.cities.get_mut(&city).unwrap();
-            home.buildings.push(crate::name!("library"));
-        }
-        game.map.tiles.get_mut(&campus).unwrap().pillaged = ruined;
+    let library = crate::name!("library");
+    let (mut game, city, _) = controlled_game(41);
+    let campus = crate::game::install_test_district(&mut game, city, "campus");
+    game.map.tiles.get_mut(&campus).unwrap().pillaged = true;
+    let science = |game: &mut Game| {
         game.board_written();
         game.city_yields(city).science
     };
-    let paid = science(false, true) - science(false, false);
-    assert!(paid >= 2.0);
-    assert!((science(true, true) - science(true, false) - paid).abs() < 1e-9);
+    let bare = science(&mut game);
+    game.cities.get_mut(&city).unwrap().buildings.push(library);
+    assert!(science(&mut game) - bare >= 2.0);
+    game.pillage_buildings(city, [library]);
+    assert!((science(&mut game) - bare).abs() < 1e-9);
 }
 
 /// 18 of 18 logged Shopping Malls and Food Markets stood in the city's first Neighborhood.
@@ -108,7 +107,9 @@ fn a_shopping_mall_falls_with_its_own_neighborhood_alone() {
     assert_ne!(first, second);
     let home = game.cities.get_mut(&city).unwrap();
     home.buildings.push(mall);
-    game.players[0].civics.insert(crate::name!("urbanization"));
+    for civic in ["urbanization", "capitalism"] {
+        game.players[0].civics.insert(Name::new(civic));
+    }
     let repair_at = |game: &mut Game, pos: Pos| {
         game.board_written();
         game.can_produce(0, city, &Item::Repair { repair: mall, pos })
