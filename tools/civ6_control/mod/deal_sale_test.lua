@@ -1112,6 +1112,10 @@ check("a name the ruleset lacks is unknown", why, "buy_unknown_item")
 			kind = "buy", subject = "3", verb = "RESOURCE_JADE;GPT_CAP=1", x = 51, y = 26,
 		}, 142)
 		assert(sent and itemOfKind(request, DealItemTypes.RESOURCES).valueType == 18)
+		local offer = lastEvent("deal_offer")
+		assert(eventField(offer, "verb") == "RESOURCE_JADE")
+		assert(eventField(offer, "ceiling") == "51" and eventField(offer, "gold_cap") == "26")
+		assert(eventField(offer, "gpt_cap") == "1" and eventField(offer, "submitted") == "true")
 		local terms = {
 			{ kind = DealItemTypes.RESOURCES, from = 3, duration = turns or 30, amount = 1, valueType = item or 18 },
 		}
