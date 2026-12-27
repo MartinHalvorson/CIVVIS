@@ -187,15 +187,15 @@ mod tests {
     fn closing_era_board(era_score: i64, normal: i64, golden: i64, turns_left: u32) -> Game {
         let mut g = Game::new_full(2, 32, 20, 71_409, 250, 0, false);
         g.turn = 40;
+        if g.player_city_ids(0).is_empty() {
+            g.found_city_for(0, crate::hex::offset_to_axial(6, 6), None);
+        }
         g.world_era_countdown_end = Some(40 + turns_left);
         g.players[0].era_score = era_score;
         g.players[0].normal_age_threshold = normal;
         g.players[0].golden_age_threshold = golden;
         g.players[0].gold = 1500.0;
         g.players[0].gold_per_turn = 30.0;
-        if g.player_city_ids(0).is_empty() {
-            g.found_city_for(0, crate::hex::offset_to_axial(6, 6), None);
-        }
         g.board_written();
         g
     }
