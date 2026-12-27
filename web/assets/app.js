@@ -38350,7 +38350,7 @@ function advanceTurn(force = false) {
   const next = blockers.find(b => b.kind !== "capture");
   if (blockers.some(b => b.kind === "capture")) return;
   // The next step may be on the map or in the corner, under a screen left open.
-  if (next && !force) closeScreens();
+  if (next && !force) { endSitePick(); closeScreens(); }
   if (!force && PHONE_CORNER.matches && cornerAsks(next)) return flashSection(document.getElementById("actionoptions"));
   if (next && !force) { next.act(); drawTurnLoop(); return; }
   sel = null;
