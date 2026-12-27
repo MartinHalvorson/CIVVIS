@@ -132,6 +132,9 @@ impl AdvancedAi {
         let Some(civic) = player.civic.as_deref() else {
             return false;
         };
+        if !g.rules.civics.contains_key(civic) {
+            return false;
+        }
         let unlocked_at_swap = (g.policy_available(pid, crate::name!("diplomatic_league"))
             && g.gov_slots(pid).diplomatic > 0)
             || civic == "political_philosophy";

@@ -124,8 +124,8 @@ fn holds_envoys_when_free_swap_is_imminent_and_deck_is_closed() {
     g.players[0].policy_clock.civic = None;
     g.players[0].policy_clock.opened = None;
     g.players[0].policy_clock.changed = Some(g.turn - 2);
-    g.players[0].civic = Some("games_and_recreation".to_string());
-    let cost = g.civic_cost("games_and_recreation");
+    g.players[0].civic = Some("games_recreation".to_string());
+    let cost = g.civic_cost("games_recreation");
     let rate = AdvancedAi::research_rate(&g, 0, false).max(1.0);
     g.players[0].civic_progress = (cost - 1.5 * rate).max(0.0);
 
