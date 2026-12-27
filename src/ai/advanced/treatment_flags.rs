@@ -206,6 +206,8 @@ impl AdvancedAi {
         /// `ai/pressed_site_sends_the_governor.rs`.
         base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
         // ---- append: c-d --------------------------------------------
+        /// Opt-in gene `deterrence-holds-through-midgame-window`: Extend peacetime deterrence past standard turn 120 through turn 270 against >= 1.25x non-allied bordering majors. See `advanced/deterrence_holds_through_midgame_window.rs`.
+        deterrence_holds_through_midgame_window => enable_deterrence_holds_through_midgame_window, disable_deterrence_holds_through_midgame_window;
         /// At Deity, where Diplomacy settles the lobby, a seat plays the
         /// Religion opening until the Mahabodhi Temple is settled, then
         /// Diplomacy. See
@@ -459,6 +461,8 @@ impl AdvancedAi {
         /// `advanced/charge_spent_at_the_gate.rs`.
         charge_spent_at_the_gate => enable_charge_spent_at_the_gate, disable_charge_spent_at_the_gate;
         // ---- append: e-f --------------------------------------------
+        /// Opt-in gene `frontier-fortresses-garrison-and-upgrade-defenders`: Upgrade obsolete land defenders and garrison ungarrisoned frontier City Centers when facing a threatening bordering major. See `advanced/frontier_fortresses_garrison_and_upgrade_defenders.rs`.
+        frontier_fortresses_garrison_and_upgrade_defenders => enable_frontier_fortresses_garrison_and_upgrade_defenders, disable_frontier_fortresses_garrison_and_upgrade_defenders;
         /// Opt-in gene `every-plaza-seats-the-ministry`: the Foreign Ministry
         /// is the second Plaza building on every lane while the Diplomatic
         /// victory is open. See `advanced/plaza_serves_the_scientist_2.rs`.
@@ -785,6 +789,8 @@ impl AdvancedAi {
         /// turn; see `advanced/settler_founds_close_to_home.rs`.
         near_home_walk_keeps_out_of_reach => enable_near_home_walk_keeps_out_of_reach, disable_near_home_walk_keeps_out_of_reach;
         // ---- append: p-r --------------------------------------------
+        /// Opt-in gene `point-blank-barbarian-dodge-saves-builders`: Point-blank barbarian survival reflex for unstacked Builders without paralyzing work against distant raiders. See `advanced/point_blank_barbarian_dodge_saves_builders.rs`.
+        point_blank_barbarian_dodge_saves_builders => enable_point_blank_barbarian_dodge_saves_builders, disable_point_blank_barbarian_dodge_saves_builders;
         /// Opt-in gene `queue-production-cards`: use free policy changes to
         /// shorten Settler and land unit builds after the final queue choices.
         /// See `advanced/queue_production_cards.rs`.
@@ -950,6 +956,8 @@ impl AdvancedAi {
         /// imminent; see `advanced/research_parks_at_boost_line.rs`.
         research_parks_at_boost_line => enable_research_parks_at_boost_line, disable_research_parks_at_boost_line;
         // ---- append: s-s --------------------------------------------
+        /// Opt-in gene `settlers-keep-escort-near-hostiles-and-camps`: Hold an unstacked Settler up to 2 turns for a catching-up guard (2-3 tiles back) near explored camps or unfriendly majors. See `advanced/settlers_keep_escort_near_hostiles_and_camps.rs`.
+        settlers_keep_escort_near_hostiles_and_camps => enable_settlers_keep_escort_near_hostiles_and_camps, disable_settlers_keep_escort_near_hostiles_and_camps;
         /// `science-seat-appoints-pingala-first`: see
         /// `advanced/culture_pingala_first.rs`.
         science_seat_appoints_pingala_first => enable_science_seat_appoints_pingala_first, disable_science_seat_appoints_pingala_first;

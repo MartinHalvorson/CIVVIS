@@ -592,6 +592,7 @@ impl AdvancedAi {
         // that did not choose the declaration timing gets the wartime upgrade
         // pass now.
         self.surprise_defense_modernize(g, pid);
+        self.frontier_fortress_upgrade_defenders(g, pid, plan);
         // A nearby barbarian quality gap is an undeclared war at home. Spend
         // the upgrade budget before the strategic purchase portfolio can use
         // it on a district or Great Person; the shared pass keeps its normal

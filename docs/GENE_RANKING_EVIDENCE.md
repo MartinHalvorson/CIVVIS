@@ -150,8 +150,12 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
+| `deterrence-holds-through-midgame-window` | off (unmeasured) | Opt-in gene `deterrence-holds-through-midgame-window`: Extend peacetime deterrence past standard turn 120 through turn 270 against >= 1.25x non-allied bordering majors. | 1 \| 1 |
 | `every-plaza-seats-the-ministry` | off (unmeasured) | Opt-in gene `every-plaza-seats-the-ministry`: the Foreign Ministry is the second Plaza building on every lane while the Diplomatic victory is open. | 1 \| 1 |
+| `frontier-fortresses-garrison-and-upgrade-defenders` | off (unmeasured) | Opt-in gene `frontier-fortresses-garrison-and-upgrade-defenders`: Upgrade obsolete land defenders and garrison ungarrisoned frontier City Centers when facing a threatening bordering major. | 1 \| 1 |
+| `point-blank-barbarian-dodge-saves-builders` | off (unmeasured) | Opt-in gene `point-blank-barbarian-dodge-saves-builders`: Point-blank barbarian survival reflex for unstacked Builders without paralyzing work against distant raiders. | 1 \| 1 |
 | `racer-wastes-no-late-ballot` | off (unmeasured) | Opt-in gene `racer-wastes-no-late-ballot`: near the Diplomatic Victory a racing seat votes against itself only from 19 points; see `CivvisRacerBraces` in `CivvisControlAgent.lua` and `advanced/diplomacy/live_world_leader.rs`. | 1 \| 1 |
+| `settlers-keep-escort-near-hostiles-and-camps` | off (unmeasured) | Opt-in gene `settlers-keep-escort-near-hostiles-and-camps`: Hold an unstacked Settler up to 2 turns for a catching-up guard (2-3 tiles back) near explored camps or unfriendly majors. | 1 \| 1 |
 
 ## Removed from the code
 

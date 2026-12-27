@@ -4826,6 +4826,8 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// Opt-in gene `deterrence-holds-through-midgame-window`: Extend peacetime deterrence past standard turn 120 through turn 270 against >= 1.25x non-allied bordering majors. See `advanced/deterrence_holds_through_midgame_window.rs`.
+    deterrence_holds_through_midgame_window: bool,
     /// The option and target that won each kind of World Congress resolution
     /// last (`racer-spends-its-idle-favor`).
     congress_results: BTreeMap<String, String>,
@@ -5870,6 +5872,8 @@ pub struct AdvancedAi {
     /// `spare-charges-hold-the-majority`: this turn's errands of the corps.
     corps_errands: RefCell<spare_charges_hold_the_majority::CorpsErrands>,
     // ---- append: e-f ------------------------------------------------
+    /// Opt-in gene `frontier-fortresses-garrison-and-upgrade-defenders`: Upgrade obsolete land defenders and garrison ungarrisoned frontier City Centers when facing a threatening bordering major. See `advanced/frontier_fortresses_garrison_and_upgrade_defenders.rs`.
+    frontier_fortresses_garrison_and_upgrade_defenders: bool,
     /// Opt-in gene `every-plaza-seats-the-ministry`: every lane's Plaza takes
     /// the Foreign Ministry (3 Diplomatic Favor a turn) as its second tier.
     /// See `advanced/plaza_serves_the_scientist_2.rs`.
@@ -7505,6 +7509,8 @@ pub struct AdvancedAi {
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     near_home_walk_keeps_out_of_reach: bool,
     // ---- append: p-r ------------------------------------------------
+    /// Opt-in gene `point-blank-barbarian-dodge-saves-builders`: Point-blank barbarian survival reflex for unstacked Builders without paralyzing work against distant raiders. See `advanced/point_blank_barbarian_dodge_saves_builders.rs`.
+    point_blank_barbarian_dodge_saves_builders: bool,
     /// Read free policy offers again after the cities pick their builds.
     /// See `advanced/queue_production_cards.rs`. Opt-in.
     queue_production_cards: bool,
@@ -8118,6 +8124,8 @@ pub struct AdvancedAi {
     /// See `advanced/research_parks_at_boost_line.rs`. Off by default.
     research_parks_at_boost_line: bool,
     // ---- append: s-s ------------------------------------------------
+    /// Opt-in gene `settlers-keep-escort-near-hostiles-and-camps`: Hold an unstacked Settler up to 2 turns for a catching-up guard (2-3 tiles back) near explored camps or unfriendly majors. See `advanced/settlers_keep_escort_near_hostiles_and_camps.rs`.
+    settlers_keep_escort_near_hostiles_and_camps: bool,
     /// `science-seat-appoints-pingala-first`: a Science target gives its first
     /// Governor titles to Pingala. See `advanced/culture_pingala_first.rs`.
     /// Off by default.
@@ -11089,9 +11097,11 @@ mod capital_walls_before_the_surprise;
 /// gene: it changes no decision. See `docs/COMMITMENTS.md`.
 pub mod commitments;
 mod competitive_economy;
+mod deterrence_holds_through_midgame_window;
 mod forward_airfield_project;
 /// `four-faces-bars-the-surprise`: see `advanced/four_faces_bars_the_surprise.rs`.
 mod four_faces_bars_the_surprise;
+mod frontier_fortresses_garrison_and_upgrade_defenders;
 mod frontier_walls_before_the_surprise;
 mod fuel_units_wait_for_the_income;
 /// `mobilization-hears-the-declaration`: the surprise mobilization's window
@@ -11102,6 +11112,7 @@ mod mobilization_hears_the_declaration;
 /// none after it from a rival over 1.5x our military. See
 /// `advanced/passage_waits_past_the_opening.rs`.
 mod passage_waits_past_the_opening;
+mod point_blank_barbarian_dodge_saves_builders;
 /// `policy-swap-keeps-the-army-paid`: see
 /// `advanced/policy_swap_keeps_the_army_paid.rs`.
 mod policy_swap_keeps_the_army_paid;
@@ -11112,6 +11123,7 @@ mod research;
 /// asks for a Research Alliance, ranked by science, and feeds its level with
 /// routes. Opt-in gene `research-alliance-first`.
 mod research_alliance;
+mod settlers_keep_escort_near_hostiles_and_camps;
 /// `solvent-or-hold` and `bankruptcy-exits-the-drain`: the bankruptcy spiral's
 /// two opt-in genes. See `advanced/solvency.rs`.
 mod solvency;
@@ -11845,6 +11857,7 @@ impl AdvancedAi {
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
             // ---- append: c-d ----------------------------------------
+            deterrence_holds_through_midgame_window: false,
             congress_results: BTreeMap::new(),
             culture_leader_war: None,
             diplomat_founds_for_the_mahabodhi: false,
@@ -11859,6 +11872,7 @@ impl AdvancedAi {
             disrupt_from_the_first_landing: false,
             defender_gold_outlasts_the_full_garrison: false,
             // ---- append: e-f ----------------------------------------
+            frontier_fortresses_garrison_and_upgrade_defenders: false,
             exalted_goddess_buys_the_coastal_guard: false,
             exalted_goddess_guard_bought: BTreeMap::new(),
             faith_bank_raises_the_chapel: false,
@@ -11875,6 +11889,7 @@ impl AdvancedAi {
             own_price_answers_the_deal: false,
             own_price_proposes_the_deal: false,
             // ---- append: p-r ----------------------------------------
+            point_blank_barbarian_dodge_saves_builders: false,
             racer_names_the_likely_winner: false,
             racer_spends_its_idle_favor: false,
             racer_wastes_no_late_ballot: false,
@@ -11890,6 +11905,7 @@ impl AdvancedAi {
             racer_spies_steal_while_they_wait: false,
             research_parks_at_boost_line: false,
             // ---- append: s-s ----------------------------------------
+            settlers_keep_escort_near_hostiles_and_camps: false,
             science_seat_builds_the_statue: false,
             science_seat_races_the_congress: false,
             science_chain_crosses_window: false,

@@ -113,6 +113,7 @@ impl AdvancedAi {
         // race and the routine claims. Exact no-op while the gene is off.
         // See `advanced/near_rival_deterrence.rs`.
         self.claim_deterrence_unit(g, pid, plan);
+        self.claim_midgame_deterrence_unit(g, pid, plan);
         // `trader-fills-the-idle-route`: an empty trade route slot's
         // Trader, after the floor's Settler, the Granary and the deterrent
         // and ahead of the Prophet race and the routine claims. Exact

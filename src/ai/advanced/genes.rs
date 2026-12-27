@@ -3697,6 +3697,8 @@ pub const GENES: &[Gene] = &[
     // `advanced/besieged_capital_holds_the_chest.rs`.
     Gene { tag: "besieged-capital-holds-the-chest", field: "besieged_capital_holds_the_chest", kind: Kind::OptIn, enable: AdvancedAi::enable_besieged_capital_holds_the_chest, disable: AdvancedAi::disable_besieged_capital_holds_the_chest },
     // ---- append: c-d ------------------------------------------------
+    // `deterrence-holds-through-midgame-window`: Extend peacetime deterrence past standard turn 120 through turn 270 against >= 1.25x non-allied bordering majors. Opt-in; see `advanced/deterrence_holds_through_midgame_window.rs`.
+    Gene { tag: "deterrence-holds-through-midgame-window", field: "deterrence_holds_through_midgame_window", kind: Kind::OptIn, enable: AdvancedAi::enable_deterrence_holds_through_midgame_window, disable: AdvancedAi::disable_deterrence_holds_through_midgame_window },
     // Live Deity games of 2026-12-08..26 with the Diplomatic victory on: a
     // Diplomatic-point wonder built, 17 of 18 won; none, 17 of 68. The
     // Diplomatic lane founded no religion in 16. 192 paired simulated games:
@@ -4200,6 +4202,8 @@ pub const GENES: &[Gene] = &[
     // `advanced/charge_spent_at_the_gate.rs`.
     Gene { tag: "charge-spent-at-the-gate", field: "charge_spent_at_the_gate", kind: Kind::OptIn, enable: AdvancedAi::enable_charge_spent_at_the_gate, disable: AdvancedAi::disable_charge_spent_at_the_gate },
     // ---- append: e-f ------------------------------------------------
+    // `frontier-fortresses-garrison-and-upgrade-defenders`: Upgrade obsolete land defenders and garrison ungarrisoned frontier City Centers when facing a threatening bordering major. Opt-in; see `advanced/frontier_fortresses_garrison_and_upgrade_defenders.rs`.
+    Gene { tag: "frontier-fortresses-garrison-and-upgrade-defenders", field: "frontier_fortresses_garrison_and_upgrade_defenders", kind: Kind::OptIn, enable: AdvancedAi::enable_frontier_fortresses_garrison_and_upgrade_defenders, disable: AdvancedAi::disable_frontier_fortresses_garrison_and_upgrade_defenders },
     // `every-plaza-seats-the-ministry`: the Foreign Ministry (3 Diplomatic
     // Favor a turn) is the second Plaza building on every lane while the
     // Diplomatic victory is open, and a Domination seat builds a Plaza too.
@@ -4764,6 +4768,8 @@ pub const GENES: &[Gene] = &[
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "near-home-walk-keeps-out-of-reach", field: "near_home_walk_keeps_out_of_reach", kind: Kind::OptIn, enable: AdvancedAi::enable_near_home_walk_keeps_out_of_reach, disable: AdvancedAi::disable_near_home_walk_keeps_out_of_reach },
     // ---- append: p-r ------------------------------------------------
+    // `point-blank-barbarian-dodge-saves-builders`: Point-blank barbarian survival reflex for unstacked Builders without paralyzing work against distant raiders. Opt-in; see `advanced/point_blank_barbarian_dodge_saves_builders.rs`.
+    Gene { tag: "point-blank-barbarian-dodge-saves-builders", field: "point_blank_barbarian_dodge_saves_builders", kind: Kind::OptIn, enable: AdvancedAi::enable_point_blank_barbarian_dodge_saves_builders, disable: AdvancedAi::disable_point_blank_barbarian_dodge_saves_builders },
     // Review free production cards after the cities set their queues.
     // See `advanced/queue_production_cards.rs`.
     Gene { tag: "queue-production-cards", field: "queue_production_cards", kind: Kind::OptIn, enable: AdvancedAi::enable_queue_production_cards, disable: AdvancedAi::disable_queue_production_cards },
@@ -5077,6 +5083,8 @@ pub const GENES: &[Gene] = &[
     // `advanced/research_parks_at_boost_line.rs`.
     Gene { tag: "research-parks-at-boost-line", field: "research_parks_at_boost_line", kind: Kind::OptIn, enable: AdvancedAi::enable_research_parks_at_boost_line, disable: AdvancedAi::disable_research_parks_at_boost_line },
     // ---- append: s-s ------------------------------------------------
+    // `settlers-keep-escort-near-hostiles-and-camps`: Hold an unstacked Settler up to 2 turns for a catching-up guard (2-3 tiles back) near explored camps or unfriendly majors. Opt-in; see `advanced/settlers_keep_escort_near_hostiles_and_camps.rs`.
+    Gene { tag: "settlers-keep-escort-near-hostiles-and-camps", field: "settlers_keep_escort_near_hostiles_and_camps", kind: Kind::OptIn, enable: AdvancedAi::enable_settlers_keep_escort_near_hostiles_and_camps, disable: AdvancedAi::disable_settlers_keep_escort_near_hostiles_and_camps },
     // Live six-player games of 2026-12-12..24: Science seats gave their first
     // three titles to Magnus in 20 of 22 games. Opt-in; see
     // `advanced/culture_pingala_first.rs`.
