@@ -202,8 +202,13 @@ mod tests {
         on.enable_flood_barriers_protect_coastal_cities();
         let counts = off.counts(&g, 0);
 
-        let raw_bonus =
-            on.flood_barrier_building_bonus(&g, 0, cap, barrier, GrandStrategy::Science);
+        let raw_bonus = on.flood_barrier_protection_bonus(
+            &g,
+            0,
+            cap,
+            &g.rules.buildings[barrier],
+            GrandStrategy::Science,
+        );
         assert!(
             raw_bonus > 300.0,
             "Flood Barrier raw protection score should price coastal Campus at risk, got {raw_bonus:.1}"
