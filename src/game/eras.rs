@@ -11,7 +11,7 @@
 //! The notes that award moments as things happen: a unit or formation
 //! created (`note_unit_created_moments`, `note_formation_moment`), a
 //! district, building or project completed, an underdog kill
-//! (`note_underdog_kill`), and the world-first moments that repeat
+//! (`note_kill_moment`), and the world-first moments that repeat
 //! (`repeatable_world_first_moment`). These moved verbatim out of the main
 //! `impl Game` block in `game.rs` later the same day.
 //!
@@ -30,18 +30,14 @@ impl Game {
     /// so every value reaching here can actually be cut at.
     ///
     /// Every civilization on the board is handed it: majors and city-states
-    /// alike get every technology and civic of an earlier era, and each of
-    /// their starting units is walked as far up its own upgrade chain as that
-    /// knowledge reaches. A world where the majors have rifles and the minors
-    /// have slings is not the setting anybody asked for, and neither is a
-    /// Modern-era start defended by Warriors. Barbarians are left alone
+    /// alike get every technology and civic of an earlier era, and the boosts
+    /// the shipped table gives for the era itself. Barbarians are left alone
     /// deliberately: their camps spawn against the world era, which this
     /// moves, so they arrive era-appropriate without being handed a start.
     ///
-    /// What this does not do is grant the extra Settlers, gold and finished
-    /// districts a shipped Advanced Start also hands out. Those are balance
-    /// dials; an era's worth of research is the part that decides what the
-    /// game *is*.
+    /// The units, buildings and terms of the era are `start_era`'s. An arena
+    /// has an army of its own instead, each unit of it walked as far up its
+    /// upgrade chain as that knowledge reaches.
     pub(super) fn open_in_start_era(&mut self) {
         if self.start_era == 0 {
             return;
@@ -86,6 +82,13 @@ impl Game {
             }
         }
         self.world_era = era;
+        if !self.map_script.is_battlefield() {
+            self.grant_start_boosts();
+            for city in self.cities.keys().copied().collect::<Vec<u32>>() {
+                self.put_up_start_buildings(city, crate::name!("city_center"));
+            }
+            return;
+        }
 
         // Re-spawn rather than rewrite: `spawn_unit` owns charges, religion
         // and the strongest-built counters, so a Musketman that arrives this
@@ -101,9 +104,9 @@ impl Game {
         // pool's Nth era, cycling, so both sides carry the identical mix and
         // every pooled era puts something real on the field. The count is
         // kept per side because the two armies are dealt one after the other
-        // and must come out the same. Everywhere else the pool is empty and
-        // nothing is capped.
-        let pool = if self.map_script.is_battlefield() && !self.map_script.is_scenario() {
+        // and must come out the same. A scenario's pool is empty and nothing is
+        // capped.
+        let pool = if !self.map_script.is_scenario() {
             self.tactics.era.pool_eras()
         } else {
             Vec::new()
@@ -170,16 +173,37 @@ impl Game {
             if self.players[founder].converted_cities.insert(*cid) {
                 self.dedication_trigger(founder, "city_converted", 1);
             }
-            let owner = self.cities[cid].owner;
-            if owner != founder && self.is_at_war(founder, owner) {
-                self.add_historic_moment(
-                    founder,
-                    "MOMENT_CITY_CHANGED_RELIGION_ENEMY_CITY_DURING_WAR",
-                );
+            let City { owner, pos, .. } = self.cities[cid];
+            if self.is_at_war(founder, owner) && !self.players[owner].is_free_city {
+                let moment = "MOMENT_CITY_CHANGED_RELIGION_ENEMY_CITY_DURING_WAR";
+                self.once_for(founder, moment, format_args!("{},{}", pos.0, pos.1));
             }
-            if owner != founder && self.players[owner].holy_city == Some(*cid) {
-                self.add_historic_moment(founder, "MOMENT_CITY_CHANGED_RELIGION_OTHER_HOLY_CITY");
+            let other_faith = (self.players.iter())
+                .find(|player| player.id != founder && player.holy_city == Some(*cid))
+                .map(|player| player.id);
+            if let Some(other) = other_faith {
+                let moment = "MOMENT_CITY_CHANGED_RELIGION_OTHER_HOLY_CITY";
+                self.once_for(founder, moment, format_args!("{other}"));
             }
+        }
+    }
+
+    /// A city is back with its founder (`610b78`, `6122e4`): once for each city.
+    pub(in crate::game) fn mark_homecoming(&mut self, cid: u32) {
+        let City {
+            original_owner,
+            pos,
+            ..
+        } = self.cities[&cid];
+        let moment = "MOMENT_CITY_TRANSFERRED_TO_ORIGINAL_OWNER";
+        self.once_for(original_owner, moment, format_args!("{},{}", pos.0, pos.1));
+    }
+
+    /// Award `moment` to `pid` unless they had it for the same `subject` before (`60f7e8`).
+    fn once_for(&mut self, pid: usize, moment: &str, subject: std::fmt::Arguments) {
+        let key = format!("historic_moment:{moment}:{subject}");
+        if self.players[pid].counters.insert(key, 1).is_none() {
+            self.add_historic_moment(pid, moment);
         }
     }
 
@@ -300,6 +324,44 @@ impl Game {
         }
         eras.sort_unstable();
         eras[eras.len() / 2]
+    }
+
+    /// The era of a world that has none. Standard Rules know no world era and
+    /// the host sends none, but our players time their plans by one: to them
+    /// such a world was an Ancient one to its end, with no plan for Culture, no
+    /// factories for the launch and no boosts of a later era to chase. This is
+    /// what our own clock ([`Self::process_eras`]) would show, the era of the
+    /// civilization in the middle, none shorter or longer than an era may be.
+    ///
+    /// `others` are how many technologies and civics each known rival has.
+    /// Which ones is not known, so it counts as if they were the earliest.
+    pub(crate) fn era_of_the_field(
+        &self,
+        others: impl Iterator<Item = [Option<usize>; 2]>,
+    ) -> usize {
+        let rules = &self.rules;
+        let mut techs: Vec<usize> = rules.techs.values().map(|tech| tech.era).collect();
+        let mut civics: Vec<usize> = rules.civics.values().map(|civic| civic.era).collect();
+        techs.sort_unstable();
+        civics.sort_unstable();
+        let reached = |known: Option<usize>, eras: &[usize]| {
+            let last = known?.checked_sub(1)?;
+            eras.get(last).or(eras.last()).copied()
+        };
+        let mut field = vec![self.player_era(0)];
+        field.extend(
+            others.filter_map(|[known, adopted]| {
+                reached(known, &techs).max(reached(adopted, &civics))
+            }),
+        );
+        field.sort_unstable();
+        let turns = self.turn.saturating_sub(1);
+        let eras = |length: u32| (turns / self.game_speed.scale_whole(length).max(1)) as usize;
+        let least = self.start_era + eras(ERA_MAXIMUM_TURNS);
+        let most = self.start_era + eras(ERA_MINIMUM_TURNS);
+        field[field.len() / 2]
+            .clamp(least, most)
+            .min(ERA_NAMES.len() - 1)
     }
 
     pub fn available_dedications(&self, pid: usize) -> Vec<Name> {
@@ -423,12 +485,16 @@ impl Game {
         if dedication == "sky_and_stars" && self.dedication_active(pid, dedication) {
             // COMMEMORATION_AERONAUTICAL_GA_* uses REQUIREMENT_GAME_ERA_IS,
             // even if this player's research is ahead of or behind the world.
-            let grants = match self.world_era {
-                7 => ["satellites", "nanotechnology", "nuclear_fusion"],
-                8 => ["smart_materials", "offworld_mission", "predictive_systems"],
+            // Rise and Fall offers it an era earlier, and Robotics beside the rest.
+            let earlier = self.rules.dedications[dedication].available_in(6);
+            let grants: &[&str] = match self.world_era {
+                6 => &["advanced_flight", "nuclear_fission", "rocketry"],
+                7 if earlier => &["satellites", "nanotechnology", "nuclear_fusion", "robotics"],
+                7 => &["satellites", "nanotechnology", "nuclear_fusion"],
+                8 => &["smart_materials", "offworld_mission", "predictive_systems"],
                 _ => return Ok(()),
             };
-            for tech in grants {
+            for &tech in grants {
                 if self.rules.techs.contains_key(tech) {
                     self.grant_eureka(pid, Name::new(tech));
                 }
@@ -475,37 +541,30 @@ impl Game {
     /// `StartEras_XP2`. All 100 logged Online games begin with 5 Gold, half the
     /// Ancient era's 10.
     pub(super) fn pay_start_era(&mut self) {
-        /// `StartEras.Gold` and `.Faith`, Ancient to Information.
-        const GRANTS: [(u32, u32); 8] = [
-            (10, 0),
-            (110, 10),
-            (210, 20),
-            (250, 20),
-            (360, 400),
-            (485, 800),
-            (550, 1600),
-            (710, 2400),
-        ];
-        /// `StartEras_XP2.DiploVP`, for the same eras.
-        const VICTORY_POINTS: [i64; 8] = [0, 0, 0, 0, 4, 6, 10, 14];
         // An arena's two sides have the army it deals them and nothing else.
         if self.is_arena() {
             return;
         }
-        let opening = self.start_era.min(GRANTS.len() - 1);
-        let (gold, faith) = GRANTS[opening];
+        let era = self.opening_era();
         let speed = self.game_speed;
         for player in self.players.iter_mut() {
             if player.is_major() {
-                player.gold += f64::from(speed.scale_whole(gold));
-                player.faith += f64::from(speed.scale_whole(faith));
-                player.dvp += VICTORY_POINTS[opening];
+                player.gold += f64::from(speed.scale_whole(era.gold));
+                player.faith += f64::from(speed.scale_whole(era.faith));
+                player.dvp += era.victory_points;
             }
         }
     }
 
-    /// Ask every player of a new game for the opening era's score.
+    /// Ask every player of a new game for the opening era's score. Where no era
+    /// ends in an age nothing is asked for.
     pub(super) fn open_age_thresholds(&mut self) {
+        if !self.rules.has_ages() {
+            for player in self.players.iter_mut() {
+                (player.normal_age_threshold, player.golden_age_threshold) = (0, 0);
+            }
+            return;
+        }
         let (normal, golden) = Self::age_thresholds(
             self.rules.parameters.dark_age_score_base_threshold,
             self.game_speed,
@@ -787,10 +846,7 @@ impl Game {
             "operation_ivy" => {
                 self.add_historic_moment(pid, "MOMENT_PROJECT_FOUNDED_OPERATION_IVY");
             }
-            "launch_earth_satellite"
-            | "launch_moon_landing"
-            | "launch_mars_colony"
-            | "exoplanet_expedition" => {
+            _ if Game::is_space_project(project) => {
                 let first_in_world = !self
                     .players
                     .iter()
@@ -804,15 +860,15 @@ impl Game {
                         "MOMENT_PROJECT_FOUNDED_MOON_LANDING",
                         "MOMENT_PROJECT_FOUNDED_MOON_LANDING_FIRST_IN_WORLD",
                     ),
-                    "launch_mars_colony" => (
-                        "MOMENT_PROJECT_FOUNDED_MARS",
-                        "MOMENT_PROJECT_FOUNDED_MARS_FIRST_IN_WORLD",
-                    ),
                     "exoplanet_expedition" => (
                         "MOMENT_PROJECT_FOUNDED_EXOPLANET",
                         "MOMENT_PROJECT_FOUNDED_EXOPLANET_FIRST_IN_WORLD",
                     ),
-                    _ => unreachable!(),
+                    // The colony on Mars, or a part of it.
+                    _ => (
+                        "MOMENT_PROJECT_FOUNDED_MARS",
+                        "MOMENT_PROJECT_FOUNDED_MARS_FIRST_IN_WORLD",
+                    ),
                 };
                 self.add_historic_moment(
                     pid,
@@ -827,19 +883,21 @@ impl Game {
         }
     }
 
-    /// Record a combat kill with the detail the Eureka triggers ask about:
-    /// what did the killing, what died, and whether it was a Barbarian.
-    pub(super) fn note_underdog_kill(&mut self, pid: usize, attacker: &Unit, victim: &Unit) {
-        if self.rules.units[attacker.kind].class != "military"
-            || self.rules.units[victim.kind].class != "military"
+    /// What a kill is worth to the history of who struck, one Moment at most (`61ff64`):
+    /// the first for a General or an Admiral, or a victim two levels up, or one in a
+    /// larger formation. Whoever kills in defence gets none.
+    pub(super) fn note_kill_moment(&mut self, pid: usize, attacker: &Unit, victim: &Unit) {
+        let is_soldier = |unit: &Unit| self.rules.units[unit.kind].class == "military";
+        if !is_soldier(attacker)
+            || !is_soldier(victim)
+            || self.note_great_person_assisted_kill(pid, attacker)
         {
             return;
         }
-        if attacker.formation < victim.formation {
-            self.add_historic_moment(pid, "MOMENT_UNIT_KILLED_UNDERDOG_MILITARY_FORMATION");
-        }
-        if victim.promotions.len() >= attacker.promotions.len().saturating_add(2) {
+        if victim.level >= attacker.level + 2 {
             self.add_historic_moment(pid, "MOMENT_UNIT_KILLED_UNDERDOG_PROMOTIONS");
+        } else if victim.formation > attacker.formation {
+            self.add_historic_moment(pid, "MOMENT_UNIT_KILLED_UNDERDOG_MILITARY_FORMATION");
         }
     }
 }

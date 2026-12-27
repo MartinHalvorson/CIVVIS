@@ -507,7 +507,8 @@ fn the_tourism_multipliers_are_the_ones_the_parameters_name() {
     // TOURISM_CULTURE_PER_CITIZEN 100 and TOURISM_TOURISM_TO_MOVE_CITIZEN 200.
     g.players[0].culture_lifetime = 950.0;
     assert_eq!(g.domestic_tourists(0), 9);
-    assert_eq!(TOURISM_PER_VISITOR, 200.0);
+    let visitor = g.tourism_per_visitor() / g.starting_major_count() as f64;
+    assert_eq!(visitor, 200.0);
 }
 
 #[test]
@@ -5625,7 +5626,17 @@ fn every_religious_unit_carries_its_shipped_strength_and_eviction() {
     g.players[0].religion = Some("Ours".to_string());
     g.do_remove_heresy(0, inquisitor).unwrap();
     assert_eq!(g.cities[&cid].pressure["Rival"], 100.0, "75% removed");
-    let _ = ring;
+    assert_eq!(g.cities[&cid].pressure["Ours"], 150.0, "twice its 75");
+    // From the tile beside the city as well, 20 points of damage lighter.
+    let hurt = g.spawn_unit("inquisitor", 0, ring[0]);
+    let unit = g.units.get_mut(&hurt).unwrap();
+    unit.religion = Some("Ours".to_string());
+    unit.hp = 80;
+    let legal = g.legal_actions(0);
+    assert!(legal.contains(&Action::RemoveHeresy { unit: hurt }));
+    g.do_remove_heresy(0, hurt).unwrap();
+    assert_eq!(g.cities[&cid].pressure["Rival"], 25.0);
+    assert_eq!(g.cities[&cid].pressure["Ours"], 280.0);
 }
 
 #[test]
@@ -5742,7 +5753,9 @@ fn religious_spreads_combat_and_guru_healing_follow_gathering_storm() {
     let guru = g.spawn_unit("guru", 0, guru_pos);
     let faithful = g.spawn_unit("missionary", 0, guru_pos);
     let other_faith = g.spawn_unit("missionary", 0, guru_pos);
-    for uid in [guru, faithful] {
+    let beside = g.nbrs(guru_pos)[0];
+    let abroad = g.spawn_unit("missionary", 1, beside);
+    for uid in [guru, faithful, abroad] {
         let unit = g.units.get_mut(&uid).unwrap();
         unit.religion = Some("Our".to_string());
         unit.hp = 50;
@@ -5755,6 +5768,7 @@ fn religious_spreads_combat_and_guru_healing_follow_gathering_storm() {
     g.apply(0, &Action::HealReligious { unit: guru }).unwrap();
     assert_eq!(g.units[&guru].hp, 90, "a Guru heals itself");
     assert_eq!(g.units[&faithful].hp, 90);
+    assert_eq!(g.units[&abroad].hp, 90, "whoever owns it");
     assert_eq!(g.units[&other_faith].hp, 50);
 }
 
@@ -5787,10 +5801,28 @@ fn a_winged_hussar_pushes_the_survivor_off_its_tile() {
         g.unit_ids_at(defender_now).contains(&defender),
         "the occupancy index moves with it, or `units_at` hands out a stale id"
     );
+    assert_eq!(g.units[&hussar].pos, target, "and the Hussar follows");
 }
 
-/// A linked pair is pushed back as one. Where no tile takes both, the soldier
-/// goes and the link ends with it.
+/// Straight away first, else the tile clockwise of it, else the other.
+#[test]
+fn a_unit_pushed_back_goes_straight_away_if_it_can() {
+    let (g, target, ring) = controlled_game(5101);
+    let toward = g.map.direction_to(target, ring[0]).unwrap();
+    let ways = [3, 2, 4].map(|turn| g.map.step(target, toward + turn).unwrap());
+    for taken in 0..3 {
+        let mut g = g.clone();
+        let defender = g.spawn_unit("musketman", 1, target);
+        for pos in &ways[..taken] {
+            g.spawn_unit("musketman", 1, *pos);
+        }
+        assert!(g.force_retreat(defender, ring[0]));
+        assert_eq!(g.units[&defender].pos, ways[taken], "{taken} taken");
+    }
+}
+
+/// A linked pair is pushed back as one. Where no tile takes both, they stay, and the
+/// soldier pays for it.
 #[test]
 fn a_winged_hussar_pushes_a_linked_pair_back_together() {
     for room in [true, false] {
@@ -5808,14 +5840,10 @@ fn a_winged_hussar_pushes_a_linked_pair_back_together() {
         g.do_attack(0, hussar, target).expect("the attack resolves");
 
         let (soldier, support) = (&g.units[&defender], &g.units[&tower]);
-        assert_ne!(soldier.pos, target);
-        if room {
-            assert_eq!(support.pos, soldier.pos);
-            assert_eq!(support.linked_to, Some(defender));
-        } else {
-            assert_eq!(support.pos, target);
-            assert_eq!((soldier.linked_to, support.linked_to), (None, None));
-        }
+        assert_eq!(soldier.pos != target, room);
+        assert_eq!(support.pos, soldier.pos);
+        assert_eq!(support.linked_to, Some(defender));
+        assert_eq!(g.units[&hussar].pos == target, room);
         assert!(g.unit_ids_at(support.pos).contains(&tower));
     }
 }
@@ -6034,6 +6062,214 @@ fn a_forecast_brackets_the_blow_the_engine_then_strikes() {
     }
 }
 
+/// Every kind of blow on a city, at every state of its walls: what the card
+/// says the city and the walls lose is what the blow then takes.
+#[test]
+fn a_forecast_of_a_blow_on_a_city_brackets_what_the_city_and_its_walls_lose() {
+    let mut behind_walls = 0;
+    for seed in 0..12 {
+        for (kind, support, ranged) in [
+            ("warrior", None, false),
+            ("warrior", Some("battering_ram"), false),
+            ("warrior", Some("siege_tower"), false),
+            ("knight", None, false),
+            ("archer", None, true),
+            ("catapult", None, true),
+        ] {
+            for walls in [0, 35, 100] {
+                let (mut g, target, ring) = controlled_game(3200 + seed);
+                let cid = g.found_city_for(1, target, None);
+                let city = g.cities.get_mut(&cid).unwrap();
+                city.buildings.push(crate::name!("walls"));
+                city.wall_hp = walls;
+                let attacker = g.spawn_unit(kind, 0, ring[0]);
+                if let Some(support) = support {
+                    g.spawn_unit(support, 0, ring[1]);
+                }
+                g.units.get_mut(&attacker).unwrap().moves_left = 4.0;
+                let forecast = g
+                    .combat_forecast(0, attacker, target, ranged)
+                    .unwrap_or_else(|| panic!("{kind} may strike the city"));
+                assert_eq!(forecast.defender_walls_max, 100, "{kind}");
+                let [health_low, _, health_high] = forecast.health_lost(&g.rules.parameters);
+                let [walls_low, _, walls_high] = forecast.walls_lost(&g.rules.parameters);
+                let before = g.cities[&cid].hp;
+                let blow = if ranged {
+                    Action::Ranged {
+                        unit: attacker,
+                        target,
+                    }
+                } else {
+                    Action::Attack {
+                        unit: attacker,
+                        target,
+                    }
+                };
+                g.apply(0, &blow).unwrap();
+                let (health, stones) = (before - g.cities[&cid].hp, walls - g.cities[&cid].wall_hp);
+                let what = format!("{kind} with {support:?} at walls {walls}, seed {seed}");
+                assert!(
+                    (health_low..=health_high).contains(&health),
+                    "{what}: the city lost {health}, not {health_low} to {health_high}"
+                );
+                assert!(
+                    (walls_low..=walls_high).contains(&stones),
+                    "{what}: the walls lost {stones}, not {walls_low} to {walls_high}"
+                );
+                if walls == 100 && support != Some("siege_tower") {
+                    behind_walls += 1;
+                    assert_eq!(health_high, 1, "{what}: whole walls hold back the blow");
+                }
+            }
+        }
+    }
+    assert_eq!(behind_walls, 60);
+}
+
+/// An Encampment of player 1 on the tile of [`controlled_game`], with a city of
+/// its own out of the way, walls and garrison at the health given.
+fn held_encampment(seed: u64, garrison: i32, walls: i32) -> (Game, u32, Pos, Vec<Pos>) {
+    let (mut g, target, ring) = controlled_game(seed);
+    let center = *g
+        .map
+        .tiles
+        .keys()
+        .find(|pos| g.wdist(**pos, target) == 3)
+        .unwrap();
+    let cid = g.found_city_for(1, center, None);
+    let fort = crate::name!("encampment");
+    let tile = g.map.tiles.get_mut(&target).unwrap();
+    tile.district = Some(fort);
+    tile.owner_city = Some(cid);
+    let city = g.cities.get_mut(&cid).unwrap();
+    city.districts.insert(fort, target);
+    city.owned_tiles.push(target);
+    city.buildings.push(crate::name!("walls"));
+    (city.encampment_hp, city.encampment_wall_hp) = (garrison, walls);
+    (g, cid, target, ring)
+}
+
+/// The same for an Encampment: at whole, broken and no walls, and by every kind
+/// of blow, the card brackets what garrison, walls and attacker lose.
+#[test]
+fn a_forecast_of_a_blow_on_an_encampment_brackets_what_both_sides_lose() {
+    for seed in 0..12 {
+        for (kind, support, ranged) in [
+            ("warrior", None, false),
+            ("warrior", Some("battering_ram"), false),
+            ("warrior", Some("siege_tower"), false),
+            ("knight", None, false),
+            ("archer", None, true),
+            ("catapult", None, true),
+        ] {
+            for walls in [0, 35, 100] {
+                let (mut g, cid, target, ring) = held_encampment(3300 + seed, 100, walls);
+                let attacker = g.spawn_unit(kind, 0, ring[0]);
+                if let Some(support) = support {
+                    g.spawn_unit(support, 0, ring[1]);
+                }
+                g.units.get_mut(&attacker).unwrap().moves_left = 4.0;
+                let forecast = g
+                    .combat_forecast(0, attacker, target, ranged)
+                    .unwrap_or_else(|| panic!("{kind} may strike the Encampment"));
+                assert!(forecast.defender_is_fort && !forecast.defender_is_city);
+                assert_eq!(forecast.defender_name, "encampment");
+                assert_eq!(
+                    (forecast.defender_hp, forecast.defender_walls),
+                    (100, walls)
+                );
+                let [health_low, _, health_high] = forecast.health_lost(&g.rules.parameters);
+                let [walls_low, _, walls_high] = forecast.walls_lost(&g.rules.parameters);
+                let (taken_low, taken_high) =
+                    CombatForecast::roll_range(forecast.damage_taken, &g.rules.parameters);
+                let (unit, to) = (attacker, target);
+                let blow = if ranged {
+                    Action::Ranged { unit, target: to }
+                } else {
+                    Action::Attack { unit, target: to }
+                };
+                g.apply(0, &blow).unwrap();
+                let after = g.defending_district_state(cid, target).unwrap();
+                let what = format!("{kind} with {support:?} at walls {walls}, seed {seed}");
+                let (health, stones) = (100 - after.hp, walls - after.wall_hp);
+                assert!(
+                    (health_low..=health_high).contains(&health),
+                    "{what}: {health}"
+                );
+                assert!(
+                    (walls_low..=walls_high).contains(&stones),
+                    "{what}: {stones}"
+                );
+                let taken = 100 - g.units.get(&attacker).map_or(0, |unit| unit.hp);
+                assert!(
+                    (taken_low..=taken_high).contains(&taken),
+                    "{what}: took {taken}"
+                );
+                assert_eq!(taken == 0, ranged, "{what}: nothing answers a shot");
+            }
+        }
+    }
+}
+
+#[test]
+fn an_encampment_nobody_is_left_in_takes_no_blow() {
+    let (mut g, cid, target, ring) = held_encampment(3350, 0, 0);
+    let attacker = g.spawn_unit("warrior", 0, ring[0]);
+    let forecast = g.combat_forecast(0, attacker, target, false).unwrap();
+    assert_eq!((forecast.defender_hp, forecast.damage_taken), (0, 0.0));
+    assert_eq!(forecast.health_lost(&g.rules.parameters), [0; 3]);
+    let unit = attacker;
+    g.apply(0, &Action::Attack { unit, target }).unwrap();
+    assert_eq!(g.units[&attacker].hp, 100);
+    assert!(g.defending_district_state(cid, target).unwrap().pillaged);
+}
+
+/// What a city and its Encampment fire themselves, at a whole and a wounded unit.
+#[test]
+fn a_forecast_of_a_citys_own_strike_brackets_the_blow() {
+    for seed in 0..12 {
+        for (from_fort, hp) in [(false, 100), (false, 40), (true, 100), (true, 40)] {
+            let (mut g, cid, fort, ring) = held_encampment(3400 + seed, 100, 100);
+            g.cities.get_mut(&cid).unwrap().wall_hp = 100;
+            let center = g.cities[&cid].pos;
+            let stand = if from_fort {
+                ring[0]
+            } else {
+                g.nbrs(center)[0]
+            };
+            let struck = g.spawn_unit("swordsman", 0, stand);
+            g.units.get_mut(&struck).unwrap().hp = hp;
+            g.current = 1;
+            let (city, target) = (cid, stand);
+            let strike = if from_fort {
+                Action::EncampmentStrike { city, target }
+            } else {
+                Action::CityStrike { city, target }
+            };
+            assert!(
+                g.city_strike_forecast(0, &strike).is_none(),
+                "it is not ours to fire"
+            );
+            let forecast = g
+                .city_strike_forecast(1, &strike)
+                .unwrap_or_else(|| panic!("the strike from {fort:?} or {center:?} is on offer"));
+            assert_eq!(forecast.defender_name, "swordsman");
+            assert_eq!((forecast.defender_hp, forecast.damage_taken), (hp, 0.0));
+            let [low, _, high] = forecast.health_lost(&g.rules.parameters);
+            g.apply(1, &strike).unwrap();
+            let lost = hp - g.units.get(&struck).map_or(0, |unit| unit.hp);
+            assert!(
+                (low.min(hp)..=high).contains(&lost),
+                "from the fort: {from_fort}, at {hp}: lost {lost}, not {low} to {high}"
+            );
+            assert!(
+                g.city_strike_forecast(1, &strike).is_none(),
+                "a city strikes once a turn"
+            );
+        }
+    }
+}
+
 #[test]
 fn a_forecast_answers_only_for_a_strike_on_offer() {
     let (g, target, ring) = {
@@ -6222,7 +6458,11 @@ fn fortify_rejects_already_fortified_and_stacked_land_combat_units() {
 fn a_leader_without_the_unique_unit_trains_the_ordinary_one() {
     // (civilization, a leader with the unique unit, one without it)
     let leaders = [
-        ("America", "LEADER_T_ROOSEVELT", "LEADER_ABRAHAM_LINCOLN"),
+        (
+            "America",
+            "LEADER_T_ROOSEVELT_ROUGHRIDER",
+            "LEADER_T_ROOSEVELT",
+        ),
         ("Byzantium", "LEADER_BASIL", "LEADER_THEODORA"),
         ("England", "LEADER_VICTORIA", "LEADER_ELIZABETH"),
         ("Norway", "LEADER_HARDRADA", "LEADER_HARALD_ALT"),
@@ -6268,5 +6508,29 @@ fn a_leader_without_the_unique_unit_trains_the_ordinary_one() {
                 assert_eq!(sold, on, "{leader} {unit} for Gold");
             }
         }
+    }
+}
+
+/// No leader is named in a game of ours, and `data/civs.json` has Lincoln lead
+/// America. His cities were offered the Cuirassier on 2,919 logged city-turns and
+/// the Rough Rider on none.
+#[test]
+fn an_unnamed_leader_has_the_units_of_the_one_who_plays_the_civilization() {
+    let (mut game, _, _) = controlled_game(31_438);
+    assert!(game.observed_leader_types.is_empty());
+    for row in crate::game::LEADER_UNITS.iter() {
+        game.players[0].civ = row.civ.to_string();
+        let (unique, ordinary) = (Name::new(row.unit), Name::new(row.replaces));
+        let trains = if row.civ == "America" {
+            ordinary
+        } else {
+            unique
+        };
+        assert_eq!(
+            game.player_unit_replacement(0, ordinary),
+            trains,
+            "{}",
+            row.civ
+        );
     }
 }

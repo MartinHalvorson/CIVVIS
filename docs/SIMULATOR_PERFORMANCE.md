@@ -361,8 +361,9 @@ spent planning a turn again, and 94 in 100 of those replans ordered no
 production. The next frame now keeps the queues when the last one reached its
 ordinary orders, had no production refused and ended with the same cities, no
 queue is empty, and the frame has ordered only trades, deals or unit upgrades
-so far (`src/ai/advanced/standing_production.rs`). The live bridge still plans
-every frame in full.
+so far (`src/ai/advanced/standing_production.rs`). The live ladder still plans
+every frame in full. A rival of the Workshop mod keeps its queues the same way
+since 2026-12-27, from its second look at a turn on.
 
 | Kept against planned again | Games | Result |
 |---|---:|---:|
@@ -461,6 +462,11 @@ reconciliation and audit (3,060 lines) was read on its own afterwards:
 
 The yields kept inside one read-only pass and across passes of one turn
 (`query_memo`, `keep_rival_yields`, `keep_own_yields`) are unchanged.
+
+**The district store is gone too (2026-12-27).** `DISTRICT_YIELD_CACHE` answered
+22 of 512 reads in a whole Deity game and 135 to 341 of 2,048 to 4,096 among
+eight of our own seats. Without it (322 lines) six games take between -0.10% and
++0.16% of the instructions, and play the same.
 
 **The two sight tables are gone as well.** `TLS_RAYS_FROM` (2,048 sets of four
 rays a thread) and `VISION_FRAME_TLS` (256 sets of eight whole frames) stood in

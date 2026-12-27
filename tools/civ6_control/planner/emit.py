@@ -16,6 +16,7 @@ from .reuse import Graph, share
 
 ASSIGN = re.compile(r"((?:[vwst]\d+)(?:,[vwst]\d+)*)=(?!=)")
 REGISTER = re.compile(r"\b[qstuvw]\d+\b")
+DIRECT_RETURN = re.compile(r"(?m)^s0=([qstuvw]?\d+)\nreturn s0$")
 
 
 def compact(blocks: list[Block]) -> list[Block]:
@@ -465,6 +466,12 @@ class Output:
             head += "".join(f"r[{where[n]}]=0\n" for n in self.zeros)
             yield from self.chunked(head, parts, where, chunk_locals)
             return
+        # Each exit can return its register or integer directly. A call may
+        # yield extra results, and split functions have a separate protocol.
+        if "s0" in names and "return s0\n" in code:
+            code = DIRECT_RETURN.sub(r"return \1", code)
+            if "s0" not in code:
+                names.remove("s0")
         if len(self.given) + len(names) > 150:
             # The registers used most stay registers.
             used = Counter(REGISTER.findall(code))
@@ -502,9 +509,19 @@ class Output:
         for i in range(0, len(parts), width):
             text = dispatch(parts[i:i+width])
             text = re.sub(r"(?m)^return ?(.*)$", lambda m: "return nil" + ("," + m[1] if m[1] else ""), text)
-            text = frame(text, where)
-            yield (f"L[{f.index}][{i // width}]=function(m,r,p)\n{temps}"
-                   f"while p>={i} and p<{i+width} do\n" + text + "end\nreturn p\nend\n")
+            # A chunk runs until the next jump out of its range. Keep its
+            # busiest registers local for that whole visit. Only a jump to
+            # another chunk needs them back in r. A return ends the call.
+            used = Counter(REGISTER.findall(text))
+            keep = [name for name, uses in used.most_common(16) if uses >= 20]
+            load = save = ""
+            if keep:
+                slots = [f"r[{where[name]}]" for name in keep]
+                load = f"local {','.join(keep)}={','.join(slots)}\n"
+                save = "".join(f"{slot}={name}\n" for slot, name in zip(slots, keep, strict=True))
+            text = frame(text, {name: slot for name, slot in where.items() if name not in keep})
+            yield (f"L[{f.index}][{i // width}]=function(m,r,p)\n{temps}{load}"
+                   f"while p>={i} and p<{i+width} do\n{text}end\n{save}return p\nend\n")
         yield (head + "local p,result,high=0\n"
                f"while p do p,result,high=L[{f.index}][(p-p%{width})/{width}](m,r,p) end\n"
                "return result,high\nend\n")

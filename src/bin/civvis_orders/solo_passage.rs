@@ -1,12 +1,11 @@
-//! An ordinary engine passage sale is immediate when both sides gain.
-//! In Solo the seller instead puts its exact offer in CivvisSoloMail. The
-//! buyer may have the optional Hot Seat bargaining strategy off. In that
-//! case apply the engine's ordinary trade test to this exchange only.
+//! An ordinary engine passage sale or a bid for a spare luxury is immediate
+//! when both sides gain. In Solo the proposer puts its terms in CivvisSoloMail.
+//! With optional bargaining off, apply the engine's trade test to those terms.
 //! Never counter, transact for a person or ask Firaxis to price a peer.
 
 use super::Order;
 use civvis::game::DealItems;
-use civvis::mirror::{self, LiveMirror, StateSnapshot};
+use civvis::mirror::{self, LiveMirror, StateRival, StateSnapshot};
 use civvis::trade_decider::value::DEAL_TURNS;
 use serde_json::Value;
 
@@ -43,6 +42,48 @@ fn side(items: &Value) -> Option<DealItems> {
     Some(side)
 }
 
+/// Only a bid for a single spare we can sell. Imported copies are counted by
+/// the host as owned, but the trade catalogue determines what we can part with.
+fn spare(
+    mirror: &LiveMirror,
+    state: &StateSnapshot,
+    rival: &StateRival,
+    board: &Value,
+    items: &Value,
+) -> Option<DealItems> {
+    let [item] = items.as_array()?.as_slice() else {
+        return None;
+    };
+    let name = item["name"].as_str()?;
+    let resource = name.strip_prefix("RESOURCE_")?.to_ascii_lowercase();
+    let owned = *state.luxury_counts.as_ref()?.get(name)?;
+    if item["type"] != "RESOURCE"
+        || item["class"] != "luxury"
+        || item["amount"] != 1
+        || item["duration"].as_u64()? != u64::from(DEAL_TURNS)
+        || mirror.game.rules.resources.get(&resource)?.class != "luxury"
+        || !owned.is_finite()
+        || owned < 2.0
+        || *rival.our_tradeable_resources.as_ref()?.get(name)? < 1
+    {
+        return None;
+    }
+    // Another buyer or an outstanding offer can claim the same spare.
+    let claims = ["incoming", "outgoing"]
+        .into_iter()
+        .flat_map(|key| board[key].as_array().into_iter().flatten())
+        .flat_map(|offer| offer["give"].as_array().into_iter().flatten())
+        .filter(|part| part["name"] == name)
+        .count();
+    if claims != 1 {
+        return None;
+    }
+    Some(DealItems {
+        resources: [(resource, 1)].into(),
+        ..Default::default()
+    })
+}
+
 fn reply(mirror: &LiveMirror, state: &StateSnapshot, board: &Value, deal: &Value) -> Option<Order> {
     let from = deal["from"].as_u64()?;
     let player = usize::try_from(from).ok()?;
@@ -65,11 +106,15 @@ fn reply(mirror: &LiveMirror, state: &StateSnapshot, board: &Value, deal: &Value
         return None;
     }
     let get = side(&deal["get"])?;
-    let give = side(&deal["give"])?;
-    if !give.open_borders && !get.open_borders {
+    let rival = state.rivals.iter().find(|r| r.player == player)?;
+    let give = if get.open_borders {
+        side(&deal["give"])?
+    } else {
+        side(&deal["give"]).or_else(|| spare(mirror, state, rival, board, &deal["give"]))?
+    };
+    if !give.open_borders && !get.open_borders && give.resources.is_empty() {
         return None;
     }
-    let rival = state.rivals.iter().find(|r| r.player == player)?;
     if rival.at_war
         || rival.person == Some(true)
         || (give.open_borders && rival.open_borders_granted != Some(false))

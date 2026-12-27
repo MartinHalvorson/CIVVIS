@@ -367,15 +367,13 @@ impl Game {
     }
 
     fn kilwa_city_pct(&self, city: &City) -> f64 {
-        if city.wonder_works(&crate::name!("kilwa_kisiwani")) {
-            self.rules.wonders["kilwa_kisiwani"]
-                .effects
-                .get("suzerain_type_city_bonus_pct")
-                .copied()
-                .unwrap_or(0.0)
-        } else {
-            0.0
+        if !city.wonder_works(&crate::name!("kilwa_kisiwani")) {
+            return 0.0;
         }
+        let kilwa = self.rules.wonders.get("kilwa_kisiwani");
+        kilwa
+            .and_then(|spec| spec.effects.get("suzerain_type_city_bonus_pct").copied())
+            .unwrap_or(0.0)
     }
 
     /// Most cities have neither modifier. When one does apply, count the
@@ -872,7 +870,8 @@ impl Game {
             })
             .map(|_| self.civ_effect(pid, crate::name!("same_religion_envoy_bonus")) as i64)
             .unwrap_or(0);
-        let amount = 1 + first + different_government + same_religion;
+        let by_route = self.corollary_envoys(pid, minor);
+        let amount = 1 + first + different_government + same_religion + by_route;
         self.land_envoys(pid, minor, amount);
         self.papal_primacy_presses(pid, minor, amount);
     }

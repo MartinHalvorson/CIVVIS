@@ -1,6 +1,9 @@
 -- The in-process decision path, with the actual agent's emitter, polling
 -- loop and order reads. Run under lua5.1 from the checkout.
 local here = arg[0]:match("(.*)/[^/]*$") or "."
+-- late_start_test.lua runs all of this again in a game that opened on a later turn.
+-- What is open and what the log says is that much more than the seats' own count.
+local late = LATE_START or 0
 local function run(name, env)
     env._G = env
     setmetatable(env, {__index = _G})
@@ -32,6 +35,7 @@ local function game(mode, quick, rules)
         ExposedMembers=X, CivvisControlConfig={RequireHarness=true, SoloDeploymentLanes={moonshot="science",forward="civvis"}},
         GameConfiguration={
             IsAnyMultiplayer=function() return mode == "multiplayer" end,
+            GetStartTurn=function() return late + 1 end,
             GetValue=function(key)
                 if key == "CIVVIS_QUICK_TURNS" then return quick end
                 if key == "CIVVIS_LIVE_RULES" then return rules end
@@ -42,8 +46,13 @@ local function game(mode, quick, rules)
         Players=setmetatable({}, {__index=function(_, id)
             return {IsAlive=function() return id ~= h.dead end}
         end}),
-        Automation={Log=function(s) table.insert(h.log, s) end},
+        Automation={Log=function(s)
+            table.insert(h.log, (s:gsub("(%a+=)(%d+)", function(name, turn)
+                if name == "turn=" or name == "again=" then return name..(turn - late) end
+            end)))
+        end},
         CivvisSoloLive=function() return mode == "app" end,
+        CivvisSoloLineup=function() return mode == "scenario" and "firaxis" or mode end,
     }
     if mode == "no_threads" then env.coroutine = false end
     function env.include(name)
@@ -84,9 +93,10 @@ local function game(mode, quick, rules)
         return a
     end
     function h.open(seat, turn)
-        X.CivvisSoloOpen = {seat=seat, turn=turn}
+        X.CivvisSoloOpen = {seat=seat, turn=turn + late}
         return X.CivvisSoloOpen
     end
+    function h.turn(unmarked, turn) X.CivvisSoloPlanner.turn(unmarked, turn + late) end
     function h.frame(dt)
         h.scheduler.advance(X.CivvisSoloOpen, dt or 0.03)
     end
@@ -111,7 +121,7 @@ do
 end
 
 -- Skip the include altogether while the desktop app is in charge.
-for _, mode in ipairs({"app", "multiplayer", "firaxis", "missing", "old", "no_threads"}) do
+for _, mode in ipairs({"app", "multiplayer", "firaxis", "scenario", "missing", "old", "no_threads"}) do
     local g = game(mode)
     assert(not g.scheduler and not g.X.CivvisSoloPlanner and g.live() == (mode == "app"), mode)
     if mode ~= "old" then assert(g.loaded == 0, mode) end
@@ -261,25 +271,40 @@ end
 -- In game the clock may advance only between callbacks. Replay the
 -- checkpoint counts of a late Culture turn and its two replans. Model
 -- both render time added to the script and a refresh cap hiding its cost.
-local function pace(fps, perTick, scale, capped)
+local function pace(fps, perTick, scale, capped, warm, report)
     local h = game()
     local agent = h.agent(1)
     h.X.CivvisTimeScale = scale
     assert(h.scheduler.start({1}))
     local draw = 1 / fps
-    for i=1,4 do h.frame(draw*scale) end
+    for i=1,4 do h.frame(scale/(warm or fps)) end
     h.open(1,118)
     local dt, elapsed, longest, total = draw, 0, 0, 0
+    local previous, carried, quiet = draw, 0, 0
+    if report=="fine" then h.delay = perTick*scale end
     for index, work in ipairs({93993, 160026, 82175}) do
         local frame = index-1
         h.response, h.work = "118\t"..frame.."\t0\n", work
         agent.send("state", {turn=118,frame=frame})
         repeat
             local before = h.ticks or 0
-            h.frame(dt*scale)
+            local shown = dt
+            if report=="late" then
+                shown, previous = previous, dt
+            elseif report=="uneven" then
+                -- The same two draws, reported as a long and a short frame.
+                if carried==0 then
+                    carried=math.min(0.029, dt*0.66)
+                    shown=dt-carried
+                else
+                    shown, carried=dt+carried, 0
+                end
+            end
+            h.frame(shown*scale)
             assert(h.live(), "slow rendering starved the planner at "..fps.." Hz")
             local ticks = h.ticks-before
             assert(ticks <= 1536)
+            if ticks==0 then quiet=quiet+1 end
             local spent = ticks*perTick
             longest = math.max(longest,spent)
             dt = capped and math.max(draw,spent) or draw+spent
@@ -289,7 +314,7 @@ local function pace(fps, perTick, scale, capped)
         total = total+work
         assert(h.ticks == total and #h.inputs == index)
     end
-    return elapsed,longest
+    return elapsed,longest,quiet
 end
 for _, scale in ipairs({1,3}) do
     local elapsed, slice = pace(30,0.00004,scale,false)
@@ -300,6 +325,20 @@ for _, scale in ipairs({1,3}) do
     assert(elapsed < 30 and slice < 0.072)
     elapsed, slice = pace(15,0.00008,scale,false)
     assert(elapsed < 110 and slice < 0.043)
+end
+
+-- The camera was drawing at 60 Hz before the seat opened. A change
+-- during a decision must not spend the two-minute limit on tiny batches.
+for _, scale in ipairs({1,3}) do
+    local elapsed, slice, quiet = pace(24,0.00006,scale,false,60)
+    assert(elapsed < 65 and slice < 0.04 and quiet==5)
+    elapsed, slice, quiet = pace(12,0.00008,scale,false,60,"late")
+    assert(elapsed < 110 and slice < 0.05 and quiet==5)
+    elapsed, slice, quiet = pace(30,0.00004,scale,false,60,"uneven")
+    assert(elapsed < 45 and slice < 0.04 and quiet==5)
+    -- A clock that advances inside each callback needs no quiet frames.
+    elapsed, slice, quiet = pace(24,0.00008,scale,false,60,"fine")
+    assert(elapsed < 80 and slice < 0.025 and quiet==0)
 end
 
 -- One delayed frame before the handoff cannot hide a slow slice.
@@ -421,7 +460,7 @@ for _, failure in ipairs({"time limit", "wrong seat"}) do
         end
         h.frame(2.5)
     end
-    h.X.CivvisSoloPlanner.turn(1, 3) -- the next unmarked turn must not revive a stopped engine
+    h.turn(1, 3) -- the next unmarked turn must not revive a stopped engine
     assert(not h.live() and not agent.CivvisSolo.channel.live())
     assert(open.close == "planner" and not h.X.CivvisAiFixRest, failure)
     assert(not agent.CivvisOrdersReady(2) and not table.concat(h.log):match("Dido"))
@@ -449,7 +488,7 @@ for _, failure in ipairs({"error", "duplicate", "stale", "bad row", "truncated",
         h.response, h.work = turn.."\t0\t1\nunit\t1\tMOVE_TO\t2\t4\n", 1
     end
     local function trouble(turn)
-        X.CivvisSoloPlanner.turn(nil, turn)
+        h.turn(nil, turn)
         local open = h.open(1,turn)
         if failure == "idle" then
             for i = 1, 20 do h.frame(2.5); assert(not open.close) end
@@ -486,7 +525,7 @@ for _, failure in ipairs({"error", "duplicate", "stale", "bad row", "truncated",
         return open
     end
     agent.send("seat", {local_player=1, leader="Dido"})
-    X.CivvisSoloPlanner.turn(nil, 1)
+    h.turn(nil, 1)
     h.open(1,1)
     board(1)
     h.frame()
@@ -505,7 +544,7 @@ for _, failure in ipairs({"error", "duplicate", "stale", "bad row", "truncated",
     assert(table.concat(h.log):match("CIVVIS_SOLO embedded [%a ]+ seat=1 turn=2 again=3\n"))
 
     -- The other rival's turn is none of its business.
-    X.CivvisSoloPlanner.turn(nil, 2)
+    h.turn(nil, 2)
     h.open(2,2)
     other.send("seat", {local_player=2})
     other.send("state", {turn=2})
@@ -515,7 +554,7 @@ for _, failure in ipairs({"error", "duplicate", "stale", "bad row", "truncated",
     other.send("orders", {turn=2, frame=0, source="civvis"})
     assert(X.CivvisRivalsEngine == "missed turn", "another seat's receipt is not its own")
 
-    X.CivvisSoloPlanner.turn(nil, 3)
+    h.turn(nil, 3)
     assert(not rests() and not h.scheduler.rests(1) and X.CivvisAiFixRest == ",3,")
     h.open(1,3)
     assert(port.live() and port.whole(), "it asks for the whole map")
@@ -534,13 +573,13 @@ for _, failure in ipairs({"error", "duplicate", "stale", "bad row", "truncated",
     trouble(4)
     local said = #h.log
     for turn = 5, 11 do
-        X.CivvisSoloPlanner.turn(nil, turn)
+        h.turn(nil, turn)
         assert(h.scheduler.rests(1) and rests() and not port.live() and not h.scheduler.rests(2), turn)
-        X.CivvisSoloPlanner.turn(1, turn) -- it opens as the computer it is
+        h.turn(1, turn) -- it opens as the computer it is
         assert(rests() and X.CivvisAiFixRest == ",3,1,", X.CivvisAiFixRest)
     end
     assert(#h.log == said, "a rest is said once")
-    X.CivvisSoloPlanner.turn(nil, 12)
+    h.turn(nil, 12)
     assert(not h.scheduler.rests(1) and not rests() and h.live())
     local waited = failure == "idle" or failure == "watchdog"
     trouble(12)
@@ -548,13 +587,13 @@ for _, failure in ipairs({"error", "duplicate", "stale", "bad row", "truncated",
         -- Three waits of most of a minute, one soon after the other.
         assert(not h.live() and not X.CivvisAiFixRest and X.CivvisRivalsEngine == "time limit")
     else
-        X.CivvisSoloPlanner.turn(nil, 38)
+        h.turn(nil, 38)
         assert(h.live() and h.scheduler.rests(1))
-        X.CivvisSoloPlanner.turn(nil, 39)
+        h.turn(nil, 39)
         assert(not h.scheduler.rests(1))
         -- Ten good turns, and it is back at once after the next failure.
         trouble(50)
-        X.CivvisSoloPlanner.turn(nil, 51)
+        h.turn(nil, 51)
         assert(h.live() and not h.scheduler.rests(1))
     end
     assert(not table.concat(h.log):match("Dido") and not table.concat(h.log):match("private"))
@@ -570,12 +609,12 @@ do
     assert(h.scheduler.start({1}, ","))
     for _, turn in ipairs({50, 80, 110, 140}) do
         -- Loaded in the middle of a game: this turn began before the engine did.
-        if turn > 50 then h.X.CivvisSoloPlanner.turn(nil, turn) end
+        if turn > 50 then h.turn(nil, turn) end
         local open = h.open(1, turn)
         for _ = 1, 22 do h.frame(2) end
         assert(open.close == "planner" and h.live() and h.scheduler.rests(1))
         assert(table.concat(h.log):match("time limit seat=1 turn="..turn.." again="..(turn + 1).."\n"))
-        h.X.CivvisSoloPlanner.turn(nil, turn + 1)
+        h.turn(nil, turn + 1)
         assert(not h.scheduler.rests(1))
     end
     h.scheduler.shutdown()
@@ -587,7 +626,7 @@ do
     local h = game()
     local one, two = h.agent(1), h.agent(2)
     assert(h.scheduler.start({1,2}, ","))
-    h.X.CivvisSoloPlanner.turn(nil, 2)
+    h.turn(nil, 2)
     local open = h.open(2,2)
     two.send("state", {turn=2})
     h.response, h.work = "2\t0\t0\n", 3000

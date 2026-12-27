@@ -103,11 +103,7 @@ impl Game {
                     }
                 }
                 if !spec.siege && u.attacks_left > 0 {
-                    for to in self.wdisk(u.pos, spec.moves.floor() as i32) {
-                        if self.can_air_patrol_at(pid, to) {
-                            actions.push(Action::AirPatrol { unit: uid, to });
-                        }
-                    }
+                    self.add_air_patrols(u, &mut actions);
                 }
             }
             return actions;
@@ -204,19 +200,18 @@ impl Game {
         if u.kind == "inquisitor"
             && u.charges > 0
             && u.moves_left > 0.0
-            && self
-                .city_at(u.pos)
-                .is_some_and(|cid| self.cities[&cid].owner == pid)
+            && self.heresy_city(pid, u.pos).is_some()
         {
             acts.push(Action::RemoveHeresy { unit: uid });
         }
-        if self.may_launch_an_inquisition(u) && self.is_an_inquisition_seat(pid, u.pos) {
+        if self.may_launch_an_inquisition(u) && self.stands_on_own_land(u) {
             acts.push(Action::LaunchInquisition { unit: uid });
         }
         if u.kind == "apostle"
             && u.moves_left > 0.0
             && u.religion == p.religion
             && u.charges >= crate::game::religion::APOSTLE_UNSPENT_CHARGES
+            && self.stands_on_own_land(u)
             && self.religion_belief_count(pid) < 4
         {
             let taken = |belief: Name| {
@@ -640,7 +635,10 @@ impl Game {
                 return;
             };
             let tile = &tiles[idx];
-            if tile.owner_city.is_some() || !explored.contains(&position) {
+            if tile.owner_city.is_some()
+                || !explored.contains(&position)
+                || self.is_seen_to_be_anothers(pid, position)
+            {
                 return;
             }
             let ring = self.wdist(city.pos, position);
@@ -1006,11 +1004,7 @@ impl Game {
                         }
                     }
                     if !spec.siege && u.attacks_left > 0 {
-                        for to in self.wdisk(u.pos, spec.moves.floor() as i32) {
-                            if self.can_air_patrol_at(pid, to) {
-                                acts.push(Action::AirPatrol { unit: uid, to });
-                            }
-                        }
+                        self.add_air_patrols(u, acts);
                     }
                 }
                 continue;
@@ -1201,10 +1195,7 @@ impl Game {
                 acts.push(Action::PlunderTradeRoute { unit: uid });
             }
             self.push_religious_special_actions(pid, p, uid, u, acts);
-            if u.kind == "apostle"
-                && u.moves_left > 0.0
-                && u.charges > 0
-                && self.promotion_effect(u, crate::name!("convert_barbarians")) > 0.0
+            if self.may_convert_barbarians(u)
                 && self.barb_pid.is_some_and(|barbarian| {
                     self.wdisk(u.pos, 1)
                         .into_iter()
@@ -1815,11 +1806,16 @@ impl Game {
                     // Suzerain is. That derived war must be ended with the
                     // Suzerain, not through an inapplicable bilateral
                     // peace action against the city-state itself.
-                    if self.at_war.contains(&pair(pid, o.id))
+                    if !p.is_minor
+                        && self.at_war.contains(&pair(pid, o.id))
                         && !self.emergency_bars_peace(pid, o.id)
                         && self.peace_available_at(pid, o.id).is_none()
                     {
-                        acts.push(Action::MakePeace { player: o.id });
+                        if o.is_minor {
+                            acts.push(Action::MakePeace { player: o.id });
+                        } else if !self.peace_offer_waits(pid, o.id) {
+                            acts.push(Action::offer_peace(o.id));
+                        }
                     }
                 } else if !p.is_minor && !o.is_minor {
                     // A peace treaty is binding while it runs: no casus
@@ -1862,13 +1858,16 @@ impl Game {
                     {
                         acts.push(Action::Denounce { player: o.id });
                     }
-                    if p.gold + f64::EPSILON >= self.diplomatic_mission_gold(DELEGATION_GOLD)
+                    let waits = self.waits_for_an_answer(pid, o.id, true);
+                    if !waits
+                        && p.gold + f64::EPSILON >= self.diplomatic_mission_gold(DELEGATION_GOLD)
                         && self.diplomatic_mission_open(pid, o.id, "delegation")
                         && self.diplomatic_mission_to(pid, o.id).is_none()
                     {
                         acts.push(Action::SendDelegation { player: o.id });
                     }
-                    if p.gold + f64::EPSILON >= self.diplomatic_mission_gold(EMBASSY_GOLD)
+                    if !waits
+                        && p.gold + f64::EPSILON >= self.diplomatic_mission_gold(EMBASSY_GOLD)
                         && self.diplomatic_mission_open(pid, o.id, "embassy")
                         && !self
                             .diplomatic_mission_to(pid, o.id)
@@ -2049,8 +2048,7 @@ impl Game {
             .floor();
         let remaining = (price - lump).max(0.0);
         let gpt = ((remaining / 25.0) * 10.0).ceil() / 10.0;
-        if gpt > self.empire_gold_per_turn(payer).max(0.0) || lump + gpt > self.players[payer].gold
-        {
+        if gpt > self.available_deal_gpt(payer) + 1e-9 {
             return None;
         }
         Some(DealItems {

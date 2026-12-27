@@ -32,6 +32,12 @@ in Gathering Storm with five computer opponents and all victories enabled. If a 
 cannot recruit a Great Prophet, an eligible opponent can take the
 religion opening instead.
 
+The tutorial, the scenarios and the rulesets of other mods keep their own
+opponents. Their screens show none of these choices and the CIVVIS report stays
+away, whatever a saved game says. Up to version 12 CIVVIS played there too: in a
+scenario choose **Firaxis (original AI)**, and for the tutorial switch the mod
+off under **Additional Content → Mods**.
+
 To try the extra rules used in CIVVIS test games, check **CIVVIS experimental
 tactics** under **Single Player → Advanced Setup**. The selected rivals keep
 their victory goals. A domination rival with a strong army can go to war
@@ -49,7 +55,9 @@ its immediate goal. **CIVVIS open playbooks** controls recent decisions
 separately. Leave the box unchecked for the usual tooltips.
 
 Use **Reports → Global → CIVVIS AI fix** after a rival plays. In version 13
-Single Player, **CIVVIS active** confirms the built-in planner answered.
+Single Player, **CIVVIS active** confirms that the game received the
+built-in planner's orders for a rival. Civ VI can decline individual orders.
+**Connected** confirms only that the mod answered a request for priorities.
 The mod plans units, cities and deals on your computer. Large empires
 can take longer to play. For faster planning in Gathering Storm, the
 [optional desktop app](#the-full-engine-in-single-player) runs the same
@@ -102,7 +110,7 @@ After a turn, hover over the confirmed level in **Reports → Global →
 CIVVIS AI fix**. The display reads what opponents received. A version 9
 Prince save still shows **Prince / Firaxis bonuses**. Keep the mod enabled
 on reload. Start a new game to change levels. The picker stays hidden for
-**Firaxis (original AI)**, WorldBuilder and custom scenario rulesets.
+**Firaxis (original AI)**, WorldBuilder, scenarios and other rulesets.
 Single Player works with or without the companion app.
 
 **Still on the original Steam version 8?** Open **Single Player** in the
@@ -123,7 +131,10 @@ continuing a save that uses it.
 
 For **Multiplayer → Hot Seat**, leave at least one slot set to **Computer**.
 The same **Choose AI** and **CIVVIS bonuses** settings apply to computer
-opponents. Pass the game between human players as usual.
+opponents. The [local scripts](#strategy-priorities-and-fallback-behavior)
+set priorities and give selected orders, such as choosing research and
+moving Settlers. Civ VI handles combat. The mod runs its full battle
+planner only in Single Player. Pass the game between human players as usual.
 
 **Network play is experimental.** In a new LAN, Internet, cross-play or
 Play by Cloud game, the host opens game options and changes **Choose AI**
@@ -145,6 +156,7 @@ Civ VI warns you when another civilization nears a Culture Victory, but has
 no such warning for the other victories. In a game with CIVVIS opponents you
 get a notification when:
 
+- a foreign religion leads in a third of the civilizations, then in two thirds
 - a foreign religion leads in your civilization, or is one city short of it
 - a foreign religion leads in every civilization but one
 - a rival needs two more launches for a Science Victory, then one, and when
@@ -566,7 +578,7 @@ the companion download. Neither command launches Civ VI or logs into Steam.
 
 ```sh
 node tools/workshop_parity.mjs --release civvis.wasm ~/AI-fix-stage/content
-node tools/workshop_parity.mjs --release civvis.wasm CIVVIS.app/Contents/Resources/civvis_orders ~/AI-fix-stage/content
+node tools/workshop_parity.mjs --release civvis.wasm CIVVIS.app/Contents/Frameworks/civvis_orders ~/AI-fix-stage/content
 ```
 
 The check compares the picker with the website's named players, reads
@@ -579,12 +591,23 @@ enabled setting unchanged. A change only to the real-game adapter or the
 website's presentation can leave the shared ID unchanged.
 
 When you provide a companion with `--release`, the check also runs that
-executable and the staged Lua pages on both the opening and midgame
-recordings. Each deployment strategy starts fresh on each recording.
+executable and the staged Lua pages on every qualification recording,
+including the two battles. Each strategy starts fresh on each recording.
 The check compares every ordered action and replan, including unit IDs,
 city IDs and destinations. The report’s `app_replay` section gives counts
 by strategy and recording. This can take several minutes. It covers
 these recorded decisions only. The browser-only command omits this step.
+
+Matching orders alone could let a broken planner pass if every build
+stopped attacking. The [planner build](CIV6_PLANNER.md#what-the-build-checks)
+also checks the `battle_actions` in both `replay` and `live_replay`.
+Every strategy must fire from a city and a ranged unit at visible enemies
+on the turn 101 recording and its Rise and Fall and Standard Rules variants.
+SiegeTheDay and the experimental Domination profile must also declare war
+on the rival who becomes an enemy between observations, using an available
+form of declaration. In the second battle every strategy must order both
+bombardment and a melee attack on the last enemy city. These checks apply
+to those recordings only. They cannot confirm that an attack landed.
 
 Use `--release` before publishing. It requires both source identities
 and stops on a missing revision, a different fingerprint, a missing
@@ -594,6 +617,32 @@ A null `shared_source_match` means that the sources are unverified.
 A match identifies the common source before browser optimizations.
 It cannot establish identical outcomes in two different games. Also
 check the actual [Single Player handoffs](CIV6_PLANNER.md#isolated-game-check-on-macos).
+After a release, [compare the installed item with the live site](#check-the-installed-item-after-a-website-update).
+
+### Compare a longer game
+
+Use a trusted local stage and an uninterrupted recording of one seat to
+test decisions that depend on earlier turns. This runs the native program
+and the actual staged Lua pages. It works without Steam or a running game.
+
+```sh
+python3 tools/workshop_campaign.py ~/AI-fix-stage/content target/release/civvis_orders RUN/events.jsonl
+```
+
+By default this tests the entire picker and each distinct experimental
+profile offered by the package. For a quicker check, add
+`--plan workshop:siege --plan domination` to compare SiegeTheDay and
+its experimental settings with their respective native decisions. Add
+`--wasm OUT.wasm` if you kept the decision module used to generate the
+Lua. The check verifies its ID and compares every reply byte as well.
+
+The input may be gzip compressed (`events.jsonl.gz`). Some older runs
+logged the seat setup after the first board. For those use `--late-seat`.
+The replay moves only that setup row in a temporary copy, requires the
+same run ID and reports `seat_moved`. Keep the JSON alongside the
+release evidence. It includes the recording digest, the tested files'
+digests and each strategy's settings and order digests. Later boards
+still reflect the recorded game, so this cannot measure a win rate.
 
 ### Check the installed item after a website update
 
@@ -603,7 +652,7 @@ module. This reads the download in place. It never opens Steam or Civ VI,
 changes the subscription or executes scripts from the installed folder.
 
 ```sh
-python3 tools/workshop_status.py STAGE/content
+python3 tools/workshop_status.py STAGE/content --public-steam
 python3 tools/workshop_status.py STAGE --installed ITEM_FOLDER --site-wasm civvis.wasm
 python3 tools/workshop_status.py STAGE/upload-BUILD.json
 ```
@@ -614,6 +663,13 @@ public `civvis.wasm`. With `--site-wasm` the result covers only the supplied
 artifact. Use trusted inputs. The command runs the approved planner on a
 temporary copy with Lua 5.1 and reads the browser module with Node.js.
 The site's stamped commit must be available in the local Git clone.
+
+Use `--public-steam` after publishing. It compares Steam's public manifest
+ID and item size with the installed entry in `appworkshop_289070.acf`
+and checks the size on disk. It reads the entry for this library's
+installed files even if Steam already lists a newer download. A stale
+or unconfirmed installation fails this check. Omit the option to compare
+the local files without contacting Steam.
 
 `installed.exact` compares every filename and SHA-256. A completed upload
 receipt suffices for this check, including version 12. To compare the

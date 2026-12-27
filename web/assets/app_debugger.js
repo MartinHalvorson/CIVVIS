@@ -98,6 +98,9 @@ const DEBUG_BAR_STYLE = `
   /* Edge of Tomorrow has a bar of its own and none of the debugger's tools. */
   html.tomorrow #debugbar { display: none !important; }
   html.moneyball #debugbar { display: none !important; }
+  /* Put away on a phone (\`debugFolded\`), with it as it was everywhere else:
+     the left panel does not grow a second set of auto-play buttons. */
+  html.dbg-folded #humanfooter { display: none !important; }
   /* While the screen is split the box stays up, over the two halves, and has
      the window's whole width: the halves cover the left panel. */
   html.dbg-split-open #debugbar { z-index: 100001; left: 0; }
@@ -1598,8 +1601,25 @@ function debugLayersFromForm() {
 // reading the game, so going to it puts the selection and the seat's own
 // screens away; coming back picks up the next unit waiting for orders, as
 // the top of a turn does.
+// Who plays a seat by hand on a phone has the screen for the game. The box
+// took 313 of its 844 points, and with the yields, the launch bar and the unit
+// panel a strip of 170 was left to see the map in. It is put away there, and
+// the turn in the yields bar (`drawCivTop`) brings it back and puts it away
+// again. A question it asks, a split and the Debugger view show it as ever.
+let debugPhoneOpen = false;
+function debugFoldable() {
+  return window.CIVVIS_PHONE_BOX === true && window.CIVVIS_PAGE_MODE === "play" && DEBUG_PANE === null &&
+    debugSplit === null && civ6Frame() && !!debugTimeline();
+}
+function debugFolded() { return debugFoldable() && !debugPhoneOpen && debugAsk === null; }
+function debugToggleFold() {
+  debugPhoneOpen = debugFolded();
+  if (!debugPhoneOpen) debugPopOpen = null;
+  drawDebugBar(); drawCivTop();
+}
 function setSoloUi(on) {
   SOLO_UI = !!on;
+  debugPhoneOpen = false;
   try { localStorage.setItem("civvis-debugger-view-v1", SOLO_UI ? "single" : "debugger"); } catch (_) {}
   if (!state || SPEC) return;
   if (!SOLO_UI) {
@@ -2552,7 +2572,7 @@ function debugDeckNow() {
     ? `The Civ AI took ${timeline.assisted} decision${timeline.assisted === 1 ? "" : "s"} in its layers this turn` : "";
   // A round being stepped a seat at a time is not the person's turn, and the
   // bar says whose it is for as long as nothing newer is being said.
-  const round = timeline.playing
+  const round = timeline.playing && !gameFinished()
     ? `${debugPlaysNext(timeline.playing)} · ▸| steps it, 1▶ lets the round finish` : "";
   // Turns ahead that another Civ AI played are said for as long as they
   // stand there: it is why going on from here plays instead of walking.
@@ -2590,9 +2610,11 @@ function drawDebugBar(measure = true) {
   // A window held for a move is drawn once, by the move (`debugSwap`).
   if (debugHeld) return;
   const timeline = debugTimeline();
-  bar.hidden = !timeline;
+  const folded = debugFolded();
+  bar.hidden = !timeline || folded;
+  document.documentElement.classList.toggle("dbg-folded", folded);
   document.documentElement.classList.toggle("dbg-pane-locked", DEBUG_PANE !== null && debugPaneLocked);
-  if (!timeline) { debugDock(bar); return; }
+  if (bar.hidden) { debugDock(bar); return; }
   bar.classList.toggle("dbg-split-on", debugSplit !== null);
   bar.classList.toggle("dbg-pane", DEBUG_PANE !== null);
   document.documentElement.classList.toggle("dbg-split-open", debugSplit !== null);
@@ -4765,7 +4787,7 @@ const DEBUG_READS = {
   my_grievances: "My Grievances against it", grievances_against_me: "Its Grievances against me",
   opinion_of_me: "Its opinion of me, from its agenda", relationship_opinion_of_me: "Its opinion of me, from our relations",
 };
-const DEBUG_READS_KEPT_BACK = new Set(["id", "is_minor", "is_barbarian", "is_free_city", "player_rated", "my_envoys", "victory_eta",
+const DEBUG_READS_KEPT_BACK = new Set(["id", "is_minor", "is_barbarian", "is_free_city", "player_rated", "my_envoys", "rival_envoys", "victory_eta",
   "p10_amenity_city", "odds_start", "odds_handicap_elo", "odds_prior_elo", "odds_standing_elo"]);
 const debugReadName = key => DEBUG_READS[key] || key.replaceAll("_", " ");
 function debugReadsOffered(readable) {
@@ -4926,6 +4948,15 @@ function debugSearchRoot() {
 function debugSearchPost(path, body) {
   return fetchJSON(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)}, 600000);
 }
+// Why nothing can be played ahead here, for the player. The downloaded program
+// serves this page and keeps one engine, so it has no address for the copies
+// Autosearch and Moneyball play on, nor for the climb. Until 2026-12-27 the
+// player read "/autosearch returned HTTP 404".
+function debugCopiesRefused(what, why) {
+  return / returned HTTP 404$/.test(why)
+    ? `${what} plays many futures at once on copies of the game, and the downloaded program cannot make them. It runs on civvis.ai, in the browser`
+    : `${what} plays on copies of the game, and this build could not make them (${why}). It runs on civvis.ai, in the browser`;
+}
 // One request to one copy of the engine, answered lean. A search that has
 // been stopped hears nothing more from its copies.
 const DEBUG_SEARCH_OVER = "the search was stopped";
@@ -4978,7 +5009,10 @@ async function debugSearchStart() {
       begun = {error: String(error.message || error)};
     }
     if (search !== debugSearch || !search.live) return;
-    if (!begun || begun.error) throw new Error(`The engine could not begin this search: ${(begun && begun.error) || "it gave no answer"}`);
+    if (!begun || begun.error) {
+      const why = (begun && begun.error) || "it gave no answer";
+      throw new Error(why.endsWith(" returned HTTP 404") ? debugCopiesRefused("Autosearch", why) : `The engine could not begin this search: ${why}`);
+    }
     search.report = begun;
     let made;
     try {
@@ -4991,8 +5025,7 @@ async function debugSearchStart() {
     }
     if (search !== debugSearch || !search.live) return;
     if (!made || made.error || !(made.forks > 0)) {
-      throw new Error("Autosearch plays on copies of the game, and this build could not make them" +
-        ` (${(made && made.error) || "it has no forks"}). It runs in the browser build`);
+      throw new Error(debugCopiesRefused("Autosearch", (made && made.error) || "it has no forks"));
     }
     search.memory = made.memory_bytes || 0;
     // As many cores as copies were made: the tab may have had room for
@@ -11747,8 +11780,7 @@ async function moneyballDealBoard() {
   }
   if (deal !== moneyball.deal) return;
   if (!made || made.error || !(made.forks > 0)) {
-    moneyballSay("Moneyball plays its columns on copies of the game, and this build could not make them" +
-      ` (${(made && made.error) || "it has no forks"}). It runs on civvis.ai, in the browser`);
+    moneyballSay(debugCopiesRefused("Moneyball", (made && made.error) || "it has no forks"));
     return;
   }
   const queue = [...moneyball.dealt.columns];

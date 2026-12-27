@@ -4114,7 +4114,7 @@ fn cultural_religious_and_economic_alliance_levels_execute() {
         ends: religion.turn + 30,
     });
     let pressure_before = religion.cities[&own_city].pressure["Allied"];
-    religion.process_pressure(0);
+    religion.process_pressure(1);
     assert_eq!(
         religion.cities[&own_city].pressure["Allied"],
         pressure_before
@@ -4543,6 +4543,7 @@ fn a_pending_offer_cannot_settle_a_war_before_its_minimum_turns() {
         joint_war_target: None,
         promise: None,
         demand: false,
+        trade: None,
         expires: earliest + 5,
     });
 
@@ -4598,6 +4599,7 @@ fn emergency_combat_qualifies_a_remote_member_and_blocks_deal_peace() {
         joint_war_target: None,
         promise: None,
         demand: false,
+        trade: None,
         expires: game.turn + 10,
     });
     assert!(game.do_accept_deal(1, 902).is_err());

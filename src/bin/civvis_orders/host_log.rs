@@ -468,7 +468,7 @@ pub(super) fn sibling_killed_target_at(
             .and_then(|v| v.as_i64());
         match (killed_player, killed_id) {
             (Some(player), Some(id)) => {
-                !foreign_units(after).any(|u| u.player == player && u.id == id)
+                !foreign_units_by_owner(after).any(|(owner, u)| owner == player && u.id == id)
             }
             (None, Some(id)) => !foreign_units(after).any(|u| u.id == id),
             _ => plot_empty,
@@ -564,8 +564,10 @@ pub(super) fn trade_reply(ask: &Readback) -> Verdict {
             ambiguous = true;
             continue;
         }
-        if event.get("asked_verb").is_none_or(|sent| sent == verb) {
-            return Verdict::Verified;
+        match event.get("asked_verb") {
+            Some(sent) if sent != verb => continue,
+            None if trade_counter::conflicting_offer(ask, rival) => ambiguous = true,
+            _ => return Verdict::Verified,
         }
     }
     if trade_counter::answered(ask) {

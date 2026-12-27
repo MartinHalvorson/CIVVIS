@@ -295,6 +295,14 @@ impl<'a> RivalReader<'a> {
             copy_row_of(pid, &mut shown.friends_until, &source.friends_until);
             copy_row_of(pid, &mut shown.alliances, &source.alliances);
         }
+        // Whether they have denounced us, and since when: the relationship panel
+        // says so, and it lets us answer with a Formal War at once. Not shown, our
+        // seat denounced them back every frame, was refused, and never declared.
+        copy_row_of(pid, &mut shown.denounced_until, &source.denounced_until);
+        copy_row_of(pid, &mut shown.denounced_since, &source.denounced_since);
+        // Their half of the Grievances between us, on the same panel. The live
+        // mirror fills in all three (`mirror/rivals.rs`).
+        copy_row_of(pid, &mut shown.grievances, &source.grievances);
         copy_row_of(
             pid,
             &mut shown.open_borders_until,

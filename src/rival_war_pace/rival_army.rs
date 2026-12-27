@@ -46,6 +46,16 @@
 //! stays short of the live army and of the live number of soldiers by the
 //! soldiers the measured seats killed, and [`LIVE_REFILL`] of what it is short
 //! comes back a turn. See [`Losses`] and [`wanted`].
+//!
+//! **And for longer in a duel (2026-12-27).** A duel's chair was still back at
+//! once, so a seat that beat an attack met the next one at full strength. In 50
+//! live duels against v5 from Emperor up a rival that lost six or more soldiers
+//! to our seat in ten turns stood 12% under the rivals that lost none at their
+//! end, 8% ten turns on and level with them twenty turns on (52 decades); at
+//! Prince and King, 14 duels, 35%, 40% and 29% (32). [`DUEL_REFILL`] and
+//! [`LEAST_IN_A_DUEL`] are read off the kills and armies of those 64 duels.
+//! [`DUEL_ARMY`] and [`DUEL_SOLDIERS`] are means over rivals that had lost
+//! soldiers, so a chair that has lost none keeps more: both over [`DUEL_KEPT`].
 use crate::game::{Action, Game, Item};
 use crate::name::Name;
 use crate::shared_sort::SharedSort;
@@ -124,46 +134,77 @@ const LIVE_SOLDIERS_PRINCE: [(u32, f64); 8] = [
 const DUEL_TURNS: [u32; 14] = [1, 20, 30, 40, 50, 60, 80, 100, 125, 150, 175, 200, 225, 249];
 
 /// The mean army of a live RHAI v5 rival in a two-player game, Prince to
-/// Deity: its strength without the treasury in 15, 15, 28, 25 and 45 duels of
-/// 2026-12-01..22 (Pangaea, Duel size, Online), over the games still played on
-/// that turn. The first point is extrapolated, and where the Prince mean falls
-/// again late (6 of 15 games left) it is held level. A duel's rival arms less
-/// than one of six at Prince and King, and far more late at Deity.
+/// Deity: its strength without the treasury in 7, 7, 13, 13 and 24 duels of
+/// 2026-12-16..22 (Pangaea, Duel size, Online), over the games still played on
+/// that turn. The first point is extrapolated, a mean that falls again is held
+/// level, and so is one of under three games. No Immortal game had met the
+/// rival by turn 20 and two by turn 30: those points lie midway between
+/// Emperor and Deity.
+///
+/// ⚠ `rival_mods` tells RHAI's versions apart: `rhai` is 3.2.8. Until
+/// 2026-12-27 the duel tables were means over 64 games of it as well, and v5 is
+/// far stronger: at Emperor on turn 100 an army of 1349 against 871, and 14.2
+/// cities against 10.7.
 const DUEL_ARMY: [[f64; 14]; 5] = [
     [
-        30., 62., 94., 147., 189., 241., 327., 405., 516., 490., 707., 713., 713., 713.,
+        30., 69., 107., 190., 263., 323., 467., 503., 625., 685., 878., 878., 878., 878.,
     ],
     [
-        50., 120., 135., 191., 214., 282., 479., 566., 763., 882., 1257., 1257., 1556., 1747.,
+        50., 137., 152., 238., 287., 370., 602., 755., 1011., 1011., 1370., 1370., 1391., 1543.,
     ],
     [
-        70., 146., 225., 264., 358., 509., 739., 1101., 1227., 1795., 2430., 2514., 3457., 4299.,
+        70., 199., 259., 337., 443., 626., 884., 1349., 1460., 2121., 2694., 2694., 3527., 3527.,
     ],
     [
-        85., 213., 296., 362., 455., 582., 968., 1259., 1724., 2401., 3622., 4468., 6235., 9462.,
+        85., 217., 298., 332., 484., 657., 1191., 1499., 2066., 3142., 3283., 3283., 4252., 6918.,
     ],
     [
-        100., 223., 349., 451., 603., 829., 1237., 1582., 2073., 3369., 4307., 7947., 10453.,
-        14447.,
+        100., 234., 337., 485., 687., 938., 1402., 1725., 2292., 3529., 5067., 7202., 7364., 10711.,
     ],
 ];
 
 /// The soldiers of [`DUEL_ARMY`], by the rival's own public count.
 const DUEL_SOLDIERS: [[f64; 14]; 5] = [
     [
-        2.0, 4.0, 6.3, 8.8, 10.2, 10.9, 11.9, 12.7, 13.2, 13.2, 13.2, 13.2, 13.2, 13.2,
+        2.0, 4.0, 6.7, 10.4, 13.4, 14.6, 16.3, 16.3, 16.3, 16.3, 16.3, 16.3, 16.3, 16.3,
     ],
     [
-        3.0, 7.2, 7.9, 9.7, 9.7, 11.4, 15.5, 15.7, 17.9, 17.9, 19.1, 19.1, 19.1, 21.1,
+        3.0, 8.0, 9.2, 12.4, 13.4, 14.8, 19.9, 21.0, 23.3, 23.3, 23.3, 23.3, 23.3, 23.3,
     ],
     [
-        4.0, 9.0, 12.2, 13.1, 14.4, 17.8, 21.6, 25.5, 25.5, 26.6, 32.0, 32.0, 36.9, 46.1,
+        4.0, 10.3, 14.2, 15.1, 16.5, 21.2, 25.9, 30.2, 30.2, 30.4, 37.0, 37.0, 39.3, 39.3,
     ],
     [
-        5.0, 11.7, 15.5, 17.1, 18.4, 20.2, 24.9, 27.3, 28.1, 32.1, 39.8, 48.4, 66.1, 100.3,
+        5.0, 11.3, 14.0, 15.3, 18.0, 21.8, 29.7, 31.5, 31.7, 38.1, 38.1, 38.1, 45.6, 73.0,
     ],
     [
-        6.0, 12.5, 17.2, 19.7, 23.1, 27.4, 30.7, 32.0, 32.0, 42.5, 46.8, 86.9, 110.5, 148.8,
+        6.0, 12.3, 16.9, 19.7, 25.4, 30.0, 34.1, 34.6, 34.6, 41.8, 50.0, 79.0, 79.0, 91.0,
+    ],
+];
+
+/// The share of a duel chair's missing soldiers that comes back in a turn. From
+/// 64 live duels against v5, each rival's army beside the soldiers our seat had
+/// killed: of 3%, 5% and 8% it fits best at Prince and King, and as well as 8%
+/// from Emperor up.
+pub const DUEL_REFILL: f64 = 0.05;
+
+/// The least of its army a duel chair's losses leave it wanting, fitted with
+/// [`DUEL_REFILL`].
+const LEAST_IN_A_DUEL: f64 = 0.5;
+
+/// How far over the army it wants a duel's chair may stand before it drops
+/// soldiers.
+const DUEL_ARMY_SLACK: f64 = 1.05;
+
+/// The mean share of its soldiers a live duel rival had kept from our seat by
+/// [`DUEL_TURNS`], on [`DUEL_REFILL`] and [`LEAST_IN_A_DUEL`]: Prince and King
+/// (14 duels), then Emperor to Deity (50).
+const DUEL_KEPT: [[f64; 14]; 2] = [
+    [
+        1.00, 1.00, 1.00, 0.99, 1.00, 0.94, 0.91, 0.89, 0.80, 0.69, 0.69, 0.58, 0.64, 0.69,
+    ],
+    [
+        1.00, 1.00, 1.00, 1.00, 0.99, 0.98, 0.96, 0.92, 0.87, 0.88, 0.91, 0.92, 0.98, 1.00,
     ],
 ];
 
@@ -174,7 +215,16 @@ pub(super) fn is_a_duel(g: &Game) -> bool {
 
 /// A duel table's row for `order` (Prince 3, Deity 7) on raw `turn`.
 pub(super) fn in_a_duel(table: &[[f64; 14]; 5], order: usize, turn: u32) -> f64 {
-    let row = &table[order.clamp(3, 7) - 3];
+    on_duel_turns(&table[order.clamp(3, 7) - 3], turn)
+}
+
+/// [`DUEL_KEPT`] for `order` on raw `turn`.
+fn duel_kept(order: usize, turn: u32) -> f64 {
+    on_duel_turns(&DUEL_KEPT[usize::from(order >= 5)], turn)
+}
+
+/// `row`, read at [`DUEL_TURNS`], on raw `turn`.
+fn on_duel_turns(row: &[f64; 14], turn: u32) -> f64 {
     let mut points = [(0, 0.0); 14];
     for (point, at) in points.iter_mut().zip(DUEL_TURNS.into_iter().zip(*row)) {
         *point = at;
@@ -245,9 +295,10 @@ impl Losses {
         self.short
     }
 
-    /// Take this turn's share back and add the soldiers the measured seats
-    /// killed since the chair's last turn (`CombatLedger::units_lost_to_seat`).
-    fn settle(&mut self, g: &Game, pid: usize, targets: &[usize]) {
+    /// Take this turn's share back, `refill`, and add the soldiers the measured
+    /// seats killed since the chair's last turn
+    /// (`CombatLedger::units_lost_to_seat`).
+    fn settle(&mut self, g: &Game, pid: usize, targets: &[usize], refill: f64) {
         let killed_now: u32 = targets
             .iter()
             .filter(|&&target| target != pid)
@@ -255,8 +306,14 @@ impl Losses {
             .sum();
         let killed = killed_now.saturating_sub(self.killed);
         self.killed = killed_now;
-        self.short = self.short * (1.0 - LIVE_REFILL) + f64::from(killed);
+        self.short = self.short * (1.0 - refill) + f64::from(killed);
     }
+}
+
+/// The share of its `most` soldiers a chair that is `short` of them keeps,
+/// never under `least`.
+fn share_kept(most: f64, short: f64, least: f64) -> f64 {
+    (1.0 - short / most).max(least)
 }
 
 /// The army and the number of soldiers a chair that is `short` soldiers wants
@@ -269,33 +326,46 @@ impl Losses {
 /// them with 83% of the live number and 9% under the chairs that lost none,
 /// where a live rival is 18% under.
 fn wanted(army: f64, most: usize, short: f64) -> (f64, usize) {
-    let kept = (1.0 - short / most.max(1) as f64).max(LEAST_OF_LIVE);
+    let kept = share_kept(most.max(1) as f64, short, LEAST_OF_LIVE);
     (army * kept, ((most as f64 * kept).round() as usize).max(1))
+}
+
+/// The army and the number of soldiers a duel's chair wants: the live means over
+/// the share the live rivals had kept, times the share this chair has.
+fn duel_wanted(order: usize, turn: u32, short: f64) -> (f64, usize) {
+    let most = in_a_duel(&DUEL_SOLDIERS, order, turn);
+    let kept = share_kept(most, short, LEAST_IN_A_DUEL) / duel_kept(order, turn);
+    (
+        in_a_duel(&DUEL_ARMY, order, turn) * kept,
+        (most * kept).round().max(3.0) as usize,
+    )
 }
 
 /// Bring chair `pid` toward [`live_army`] and hold it to [`live_soldiers`]. See
 /// the module. `targets` are the measured seats.
 pub fn keep(g: &mut Game, pid: usize, seed: u64, losses: &mut Losses, targets: &[usize]) {
     let order = g.difficulty_spec().order;
-    let (want, most) = if is_a_duel(g) {
-        let most = in_a_duel(&DUEL_SOLDIERS, order, g.turn);
-        (
-            in_a_duel(&DUEL_ARMY, order, g.turn),
-            most.round().max(3.0) as usize,
-        )
-    } else {
-        (live_army(order, g.turn), live_soldiers(order, g.turn))
-    };
     let mix = super::rival_cities::follows(g);
-    // The live refill was read where the live curves were: elsewhere a chair
-    // is back at once, as before.
-    let (want, most) = if mix {
-        losses.settle(g, pid, targets);
-        wanted(want, most, losses.short)
+    // The live refill was read in duels and where the live curves were:
+    // elsewhere a chair is back at once, as before.
+    let (want, most) = if is_a_duel(g) {
+        losses.settle(g, pid, targets, DUEL_REFILL);
+        duel_wanted(order, g.turn, losses.short)
     } else {
-        (want, most)
+        let (want, most) = (live_army(order, g.turn), live_soldiers(order, g.turn));
+        if mix {
+            losses.settle(g, pid, targets, LIVE_REFILL);
+            wanted(want, most, losses.short)
+        } else {
+            (want, most)
+        }
     };
-    if hold_to(g, pid, most, mix) && army(g, pid) >= want {
+    let full = hold_to(g, pid, most, mix);
+    // One that drops soldiers for their strength arms no city on that turn.
+    if is_a_duel(g) && trim_to(g, pid, want * DUEL_ARMY_SLACK) {
+        return;
+    }
+    if full && army(g, pid) >= want {
         upgrade_the_oldest(g, pid);
     } else {
         raise_to(g, pid, seed, want, mix);
@@ -381,6 +451,39 @@ fn ships_of(g: &Game, pid: usize, city: u32) -> Vec<Name> {
             .then_with(|| a.0.as_str().cmp(b.0.as_str()))
     });
     picks.into_iter().map(|(name, _)| name).collect()
+}
+
+/// Disband a duel chair's weakest soldiers until its army is no more than
+/// `most`, down to the fewest a duel's chair keeps. Whether any went.
+///
+/// The number alone did not hold it: what our seat kills is the front line, and
+/// what a chair drops over the number is its Warriors. In 100 duels at King it
+/// stood 24% under the chairs that had lost none after six or more kills, and
+/// 16% ten turns on, where a live rival is 39% and 46% under.
+fn trim_to(g: &mut Game, pid: usize, most: f64) -> bool {
+    let before = soldier_count(g, pid);
+    let mut left = before;
+    while left > 3 && army(g, pid) > most {
+        hold_to(g, pid, left - 1, false);
+        let now = soldier_count(g, pid);
+        if now >= left {
+            break;
+        }
+        left = now;
+    }
+    left < before
+}
+
+/// How many soldiers `pid` has, as [`hold_to`] counts them.
+fn soldier_count(g: &Game, pid: usize) -> usize {
+    g.player_unit_ids(pid)
+        .into_iter()
+        .filter(|uid| {
+            g.units
+                .get(uid)
+                .is_some_and(|unit| g.rules.units[unit.kind].strength > 0.0)
+        })
+        .count()
 }
 
 /// Disband the chair's soldiers over `most`, its Scouts last. Whether it now
@@ -674,12 +777,12 @@ mod tests {
 
     #[test]
     fn a_duel_reads_its_own_curve() {
-        for (order, army, soldiers) in [(3, 405.0, 12.7), (4, 566.0, 15.7), (7, 1582.0, 32.0)] {
+        for (order, army, soldiers) in [(3, 503.0, 16.3), (4, 755.0, 21.0), (7, 1725.0, 34.6)] {
             assert_eq!(in_a_duel(&DUEL_ARMY, order, 100), army);
             assert_eq!(in_a_duel(&DUEL_SOLDIERS, order, 100), soldiers);
         }
-        assert_eq!(in_a_duel(&DUEL_ARMY, 4, 35), (135.0 + 191.0) / 2.0);
-        assert_eq!(in_a_duel(&DUEL_ARMY, 7, 400), 14447.0);
+        assert_eq!(in_a_duel(&DUEL_ARMY, 4, 35), (152.0 + 238.0) / 2.0);
+        assert_eq!(in_a_duel(&DUEL_ARMY, 7, 400), 10711.0);
         assert!(is_a_duel(&chair_with_a_city(1)));
         let six = Game::new_full(6, 40, 30, 44_800_000, 250, 0, false);
         assert!(!is_a_duel(&six));
@@ -718,7 +821,7 @@ mod tests {
                 .filter(|unit| unit.owner == 1 && unit.kind == kind)
                 .count()
         };
-        keep(&mut g, 1, front_line_seed(), &mut Losses::default(), &[0]);
+        hold_to(&mut g, 1, 6, false);
         assert_eq!(count(&g, "scout"), 3, "Scouts go last");
         assert_eq!(count(&g, "swordsman"), 3);
         assert_eq!(count(&g, "warrior") + count(&g, "slinger"), 0);
@@ -992,16 +1095,16 @@ mod tests {
     fn a_chair_is_short_the_soldiers_the_seat_killed_and_a_share_comes_back_a_turn() {
         let mut g = a_game_of_the_live_curves(50);
         let mut losses = Losses::default();
-        losses.settle(&g, 1, &[0]);
+        losses.settle(&g, 1, &[0], LIVE_REFILL);
         assert_eq!(losses.short(), 0.0, "nothing lost yet");
         g.players[1].combat_ledger.units_lost_to_seat[0] = 3;
-        losses.settle(&g, 1, &[0]);
+        losses.settle(&g, 1, &[0], LIVE_REFILL);
         assert_eq!(losses.short(), 3.0);
-        losses.settle(&g, 1, &[0]);
+        losses.settle(&g, 1, &[0], LIVE_REFILL);
         assert!((losses.short() - 3.0 * (1.0 - LIVE_REFILL)).abs() < 1e-9);
         // Ten turns on over two fifths is still missing.
         for _ in 0..9 {
-            losses.settle(&g, 1, &[0]);
+            losses.settle(&g, 1, &[0], LIVE_REFILL);
         }
         let left = losses.short() / 3.0;
         assert!((0.40..0.47).contains(&left), "{left}");
@@ -1015,13 +1118,13 @@ mod tests {
         g.players[1].combat_ledger.units_lost_to_seat[2] = 4;
         g.players[1].combat_ledger.units_lost_to_majors = 4;
         g.players[1].combat_ledger.units_lost_to_barbarians = 2;
-        losses.settle(&g, 1, &[0]);
+        losses.settle(&g, 1, &[0], LIVE_REFILL);
         assert_eq!(losses.short(), 0.0);
         // Every measured seat's kills count, and the chair's own seat is none.
         g.players[1].combat_ledger.units_lost_to_seat[0] = 1;
         g.players[1].combat_ledger.units_lost_to_seat[3] = 2;
         g.players[1].combat_ledger.units_lost_to_seat[1] = 9;
-        losses.settle(&g, 1, &[0, 1, 3]);
+        losses.settle(&g, 1, &[0, 1, 3], LIVE_REFILL);
         assert_eq!(losses.short(), 3.0);
     }
 
@@ -1031,6 +1134,72 @@ mod tests {
         assert_eq!(wanted(600.0, 24, 6.0), (450.0, 18));
         assert_eq!(wanted(600.0, 24, 500.0), (600.0 * LEAST_OF_LIVE, 10));
         assert_eq!(wanted(600.0, 0, 2.0).1, 1);
+    }
+
+    #[test]
+    fn a_duel_chair_that_lost_none_keeps_more_than_the_mean_and_one_that_lost_many_less() {
+        for (order, turn) in [(4, 150), (5, 125), (7, 100)] {
+            let mean = in_a_duel(&DUEL_ARMY, order, turn);
+            let soldiers = in_a_duel(&DUEL_SOLDIERS, order, turn);
+            let kept = duel_kept(order, turn);
+            let (whole, most) = duel_wanted(order, turn, 0.0);
+            assert!((whole - mean / kept).abs() < 1e-9 && whole > mean);
+            assert_eq!(most, (soldiers / kept).round() as usize);
+            // Short the live rivals' own share of them, it wants the live mean.
+            let (usual, _) = duel_wanted(order, turn, soldiers * (1.0 - kept));
+            assert!((usual - mean).abs() < 1e-6, "{usual} against {mean}");
+            // And half of a whole army is the least it wants.
+            let (least, _) = duel_wanted(order, turn, 500.0);
+            assert!((least - whole * LEAST_IN_A_DUEL).abs() < 1e-9);
+        }
+        // Few soldiers fall before turn 50, so nothing is added there.
+        assert_eq!(duel_wanted(4, 30, 0.0).0, in_a_duel(&DUEL_ARMY, 4, 30));
+    }
+
+    #[test]
+    fn a_duel_chair_is_short_what_the_seat_killed_and_a_twentieth_comes_back_a_turn() {
+        let mut g = a_game_of_the_live_curves(50);
+        while g.players.iter().filter(|player| player.is_major()).count() > 2 {
+            let last = g.players.iter().rposition(|p| p.is_major()).unwrap();
+            g.players[last].is_minor = true;
+        }
+        assert!(is_a_duel(&g));
+        g.players[1].combat_ledger.units_lost_to_seat[0] = 4;
+        let mut losses = Losses::default();
+        keep(&mut g, 1, front_line_seed(), &mut losses, &[0]);
+        assert_eq!(losses.short(), 4.0);
+        keep(&mut g, 1, front_line_seed(), &mut losses, &[0]);
+        assert!((losses.short() - 4.0 * (1.0 - DUEL_REFILL)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_duel_chair_drops_its_weakest_until_its_army_is_the_one_it_wants() {
+        let mut g = chair_with_a_city(50);
+        g.difficulty = "king".into();
+        assert!(is_a_duel(&g));
+        let home = g.cities[&g.player_city_ids(1)[0]].pos;
+        for kind in ["warrior", "warrior", "swordsman", "swordsman", "swordsman"] {
+            g.spawn_unit(kind, 1, home);
+        }
+        let of = |g: &Game, kind: &str| {
+            g.units
+                .values()
+                .filter(|unit| unit.owner == 1 && unit.kind == kind)
+                .count()
+        };
+        let before = army(&g, 1);
+        assert!(!trim_to(&mut g, 1, before));
+        assert_eq!(army(&g, 1), before, "no more than it wants: nothing goes");
+        let swords = of(&g, "swordsman");
+        assert!(trim_to(&mut g, 1, before * 0.75));
+        assert!(army(&g, 1) <= before * 0.75);
+        assert_eq!(of(&g, "swordsman"), swords, "the weakest went first");
+        trim_to(&mut g, 1, 0.0);
+        assert_eq!(
+            soldier_count(&g, 1),
+            3,
+            "and three are left whatever it wants"
+        );
     }
 
     #[test]
@@ -1105,16 +1274,19 @@ mod tests {
             "the weakest went"
         );
 
-        // Outside the live curves the chair is back at once, as before.
-        let mut duel = chair_with_a_city(50);
-        duel.players[1].gold = 1_000.0;
-        let before = duel.player_unit_ids(1).len();
+        // Six players below Deity are no game the losses were read in: there the
+        // chair is back at once, as before.
+        let mut lower = a_game_of_the_live_curves(50);
+        lower.difficulty = "king".into();
+        assert!(!is_a_duel(&lower) && !super::super::rival_cities::follows(&lower));
+        lower.players[1].gold = 1_000.0;
+        let before = lower.player_unit_ids(1).len();
         let mut losses = Losses {
             short: 500.0,
             ..Losses::default()
         };
-        keep(&mut duel, 1, front_line_seed(), &mut losses, &[0]);
-        assert!(duel.player_unit_ids(1).len() > before);
+        keep(&mut lower, 1, front_line_seed(), &mut losses, &[0]);
+        assert!(lower.player_unit_ids(1).len() > before);
         assert_eq!(losses.short(), 500.0, "the losses are not read there");
     }
 }

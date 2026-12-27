@@ -54,6 +54,42 @@ fn queue_previews_reuse_the_search_without_copying_their_changes_back() {
 }
 
 #[test]
+fn the_next_finishing_city_reuses_a_search_the_plan_never_made() {
+    let (game, from, to, _) = route();
+    let mut first = game.clone_for_live_orders();
+    let home = first.city_at(from).unwrap();
+    first.cities.get_mut(&home).unwrap().queue.clear();
+    let made = first.trade_route_way(0, from, to).unwrap();
+    game.keep_forecast_routes(&mut first);
+
+    let mut next = game.clone_for_live_orders();
+    assert!(matches!(next.cities[&home].queue[0], Item::Building { .. }));
+    let again = next.trade_route_way(0, from, to).unwrap();
+    assert!(Arc::ptr_eq(&made.tiles, &again.tiles));
+    assert_eq!(next.clone().trade_route_way(0, from, to), Some(again));
+    next.players[0].techs.insert(crate::name!("shipbuilding"));
+    let revised = next.trade_route_way(0, from, to).unwrap();
+    assert!(!Arc::ptr_eq(&made.tiles, &revised.tiles));
+}
+
+#[test]
+fn the_plan_never_imports_a_search_across_a_tile_write() {
+    for before in [true, false] {
+        let (game, from, to, _) = route();
+        let mut copy = game.clone_for_live_orders();
+        if before {
+            copy.map.tiles.get_mut(&from).unwrap().road = 5;
+        }
+        assert!(copy.trade_route_way(0, from, to).is_some());
+        if !before {
+            copy.map.tiles.get_mut(&from).unwrap().road = 5;
+        }
+        game.keep_forecast_routes(&mut copy);
+        assert!(game.query_memo.trade_reaches.borrow().kept.is_empty());
+    }
+}
+
+#[test]
 fn a_preview_rechecks_research_and_the_post_that_extends_the_route() {
     let (game, from, to, post) = route();
     let before = game.trade_route_way(0, from, to).unwrap();

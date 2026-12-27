@@ -160,6 +160,9 @@ impl AdvancedAi {
         deal: &DiplomaticDeal,
         plan: &StrategicPlan,
     ) -> f64 {
+        if let Some(worth) = g.trade_offer_worth(deal) {
+            return if worth > 0.25 { worth } else { -1.0 };
+        }
         let partner = deal.from;
         let my_power = g.military_power(pid);
         let partner_power = g.military_power(partner);
@@ -335,6 +338,7 @@ impl AdvancedAi {
             joint_war_target: target,
             promise: None,
             demand: false,
+            trade: None,
             expires: g.turn,
         };
         !g.is_at_war(pid, from)

@@ -149,6 +149,9 @@ pub fn game_from_save(value: Value) -> Result<Game, String> {
 }
 
 #[cfg(test)]
+mod released_saves_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

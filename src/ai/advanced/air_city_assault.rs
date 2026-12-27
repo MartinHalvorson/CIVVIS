@@ -309,6 +309,11 @@ impl AdvancedAi {
         // After an observed volley, the aircraft may be spent but the cavalry
         // still has its capture/retreat decision. Never scout for spent planes.
         if !ready && !visible {
+            if let Some((scout, wing)) = self.scout_native_air_city(g, pid, plan, target, &aircraft)
+            {
+                reserved.insert(scout);
+                reserved.extend(wing);
+            }
             return reserved;
         }
         if ready
@@ -657,6 +662,106 @@ impl AdvancedAi {
             aircraft: sorties,
         });
         reserved
+    }
+
+    /// T94 at Wihkasko-Kiseyin: all four bombers were classified as
+    /// unavailable before a spotter could be considered. Native fog can
+    /// justify a single step onto observed dry ground, never a blind sortie.
+    fn scout_native_air_city(
+        &mut self,
+        g: &mut Game,
+        pid: usize,
+        plan: &StrategicPlan,
+        target: Pos,
+        aircraft: &[u32],
+    ) -> Option<(u32, Vec<u32>)> {
+        let (visible, left) = self.air_assault_observation.as_ref()?;
+        if *left < 2 || plan.threatened_city.is_some() || g.air_city_fog_only.is_empty() {
+            return None;
+        }
+        let wing: Vec<_> = aircraft
+            .iter()
+            .copied()
+            .filter(|uid| {
+                let unit = &g.units[uid];
+                unit.moves_left > 0.0
+                    && unit.attacks_left > 0
+                    && !unit.acted
+                    && g.air_city_fog_only.contains(&(*uid, target))
+            })
+            .collect();
+        if wing.is_empty() {
+            return None;
+        }
+        // A single adjacent step from the third ring. Never leave a soldier
+        // embarked, walk through fog, or claim a guard or garrison.
+        let soldiers = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .filter(|uid| {
+                let unit = &g.units[uid];
+                let spec = &g.rules.units[unit.kind];
+                spec.class == "military"
+                    && spec.is_melee_capable()
+                    && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
+                    && unit.hp >= 60
+                    && unit.moves_left > 0.0
+                    && !unit.acted
+                    && unit.linked_to.is_none()
+                    && g.wdist(unit.pos, target) == 3
+                    && g.city_at(unit.pos).is_none()
+                    && !self.guard_is_reserved_for_civilian(*uid)
+            })
+            .take(4)
+            .collect::<Vec<_>>();
+        for uid in soldiers {
+            for spot in g.map.neighbors(g.units[&uid].pos) {
+                if g.wdist(spot, target) != 2
+                    || !visible.contains(&spot)
+                    || g.city_at(spot).is_some()
+                    || !g.unit_ids_at(spot).is_empty()
+                    || g.rules.is_water(&g.map.tiles[&spot])
+                {
+                    continue;
+                }
+                let step = Action::Move {
+                    unit: uid,
+                    to: spot,
+                };
+                let mut probe = g.speculative_clone();
+                if probe.apply(pid, &step).is_err()
+                    || probe.is_embarked(&probe.units[&uid])
+                    || !probe.unit_would_see_from(uid, spot, target)
+                    || self.air_assault_danger(&probe, pid, spot, uid)
+                        >= f64::from(probe.units[&uid].hp) * 0.5
+                {
+                    continue;
+                }
+                // Price one possible sortie after the step, on the probe alone.
+                // Every real pair stays blocked until a fresh host board.
+                if !wing.iter().any(|plane| {
+                    std::sync::Arc::make_mut(&mut probe.blocked_strikes).remove(&(*plane, target));
+                    let value = self.air_strike_value(&probe, pid, *plane, target, plan);
+                    value.is_finite() && value > 0.0
+                }) {
+                    continue;
+                }
+                g.apply(pid, &step).ok()?;
+                self.air_city_assault = Some(AirCityAssault {
+                    target,
+                    cavalry: Some(uid),
+                    spot,
+                    moved_to_spot: true,
+                    aircraft: Vec::new(),
+                });
+                crate::think!(self.journal(), Military, Decision,
+                    "A soldier seeks sight of the wing's objective";
+                    "unit {} steps to {:?}; the bombers wait for fresh host sight", uid, spot;
+                    target);
+                return Some((uid, wing));
+            }
+        }
+        None
     }
 
     fn air_assault_opening(

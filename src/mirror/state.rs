@@ -337,6 +337,10 @@ pub struct StateWorkedPlot {
 pub struct StateGreatWork {
     #[serde(default, rename = "type")]
     pub kind: String,
+    /// GetGreatWorkInSlot, the value the deal screen uses to identify
+    /// the instance. Old recordings only know the GreatWorks row.
+    #[serde(default)]
+    pub instance: Option<u32>,
     #[serde(default)]
     pub object: String,
     #[serde(default)]
@@ -923,6 +927,10 @@ pub struct StateUnit {
     /// An empty list is authoritative; missing means the API was not read.
     #[serde(default)]
     pub concert_plots: Option<Vec<StateActivationPlot>>,
+    /// A fighter's actual Deploy destinations as row-major host plot indices.
+    /// An empty menu rules out a patrol. Older observations omit the field.
+    #[serde(default)]
+    pub patrol_plots: Option<Vec<i32>>,
     #[serde(default)]
     pub id: i64,
     /// ★★★★★ `type` IS AN ALIAS AND IT WAS MISSING, SO EVERY BARBARIAN WAS DROPPED.
@@ -1001,6 +1009,10 @@ pub struct StateUnit {
     /// question on its own — keep it for fidelity checks and diagnostics.
     #[serde(default = "unknown_strength")]
     pub moves: f64,
+    /// On this board an awake Trader with movement is unready and the host
+    /// denies both starting a route and changing its origin.
+    #[serde(default)]
+    pub trader_held: bool,
     /// Where a multi-turn host path will carry this unit at the start of its
     /// NEXT turn (`UnitManager.GetQueuedDestination`), in offset coordinates.
     /// A unit with one enters the next turn having already spent movement on
@@ -1020,10 +1032,8 @@ pub struct StateUnit {
     #[serde(default)]
     pub attacks_remaining: Option<i32>,
     /// The unit's live range (`Unit:GetRange()`, `Panels/UnitPanel.lua:2250`).
-    /// For an aircraft this is the operational range from the plot it stands
-    /// on, which is its base — a Civilization VI aircraft sits on its
-    /// airfield, city or carrier between sorties, so `x`/`y` name the base and
-    /// this names how far `AIR_ATTACK`, `REBASE` and `PATROL` reach from it.
+    /// A fighter on intercept can be away from its base. The Deploy menu
+    /// above tells us where it can patrol next, independently of strike range.
     /// Exported for the seat's own units; absent on an older export.
     #[serde(default)]
     pub range: Option<i32>,
@@ -1169,6 +1179,10 @@ pub struct StateUnit {
 
 #[derive(Clone, Debug, Default, serde::Deserialize)]
 pub struct StateGreatPerson {
+    /// The host-validated Industry reserved for this exact Great Merchant.
+    /// Older controllers and ordinary recruits leave it unset.
+    #[serde(default)]
+    pub corporation_site: Option<[i32; 2]>,
     #[serde(default)]
     pub individual: Option<String>,
     #[serde(default)]
@@ -2363,6 +2377,9 @@ pub struct StateSnapshot {
     /// this empire alone.
     #[serde(default)]
     pub world_era: Option<i64>,
+    /// The game has its winner and goes on: somebody pressed "One more turn".
+    #[serde(default)]
+    pub played_on: Option<bool>,
     /// The turn `world_era` was first read on. Not exported: `era_history`
     /// reads it off the event log.
     #[serde(skip)]
@@ -2600,6 +2617,10 @@ pub struct StateSnapshot {
     /// their gift in one city.
     #[serde(default)]
     pub great_people_used_at: Vec<(String, crate::Pos)>,
+    /// Where Kenzo Tange acted, once for every charge, with the districts that
+    /// were finished then, AXIAL.
+    #[serde(default)]
+    pub tourist_districts: Vec<(crate::Pos, std::collections::BTreeSet<crate::Pos>)>,
     /// Which of them each city of ours came too late for, by its place, AXIAL:
     /// a city taken after Newton was used never gets his Science.
     #[serde(default)]

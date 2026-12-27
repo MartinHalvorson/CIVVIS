@@ -923,8 +923,16 @@ pub fn city_citizen(session: &mut Session, parsed: &Value) -> Value {
 /// `POST /forecast` — what a blow would do, before it is struck.
 ///
 /// Read-only, and it answers only for a strike the seat could order right now
-/// (`Game::combat_forecast`), so it reveals nothing the map does not show.
+/// (`Game::combat_forecast`), so it reveals nothing the map does not show. A
+/// strike of the seat's own city is asked about by the order itself, `action`.
 pub fn forecast(session: &Session, parsed: &Value) -> Value {
+    if !parsed["action"].is_null() {
+        let strike = serde_json::from_value::<crate::game::Action>(parsed["action"].clone());
+        let blow = strike
+            .ok()
+            .and_then(|strike| session.game.city_strike_forecast(0, &strike));
+        return forecast_answer(session, blow);
+    }
     let unit = parsed["unit"].as_u64().map(|unit| unit as u32);
     let target = parsed["target"]
         .as_array()
@@ -933,12 +941,22 @@ pub fn forecast(session: &Session, parsed: &Value) -> Value {
         return json!({"error": "a forecast needs a unit and a target"});
     };
     let ranged = parsed["ranged"].as_bool().unwrap_or(false);
-    let Some(blow) = session.game.combat_forecast(0, unit, target, ranged) else {
+    forecast_answer(
+        session,
+        session.game.combat_forecast(0, unit, target, ranged),
+    )
+}
+
+fn forecast_answer(session: &Session, blow: Option<crate::game::CombatForecast>) -> Value {
+    let Some(blow) = blow else {
         return json!({"forecast": Value::Null, "error": Value::Null});
     };
     let parameters = &session.game.rules.parameters;
     let range = |mean| crate::game::CombatForecast::roll_range(mean, parameters);
-    let (dealt_low, dealt_high) = range(blow.damage_dealt);
+    // What the defender's health loses, not the blow: a city's walls hold back
+    // most of one, and lose their own share of it.
+    let [dealt_low, dealt, dealt_high] = blow.health_lost(parameters);
+    let [walls_low, walls_lost, walls_high] = blow.walls_lost(parameters);
     let (taken_low, taken_high) = range(blow.damage_taken);
     json!({
         "forecast": {
@@ -947,9 +965,14 @@ pub fn forecast(session: &Session, parsed: &Value) -> Value {
             "defender_strength": blow.defender_strength,
             "defender_name": blow.defender_name,
             "defender_is_city": blow.defender_is_city,
+            "defender_is_fort": blow.defender_is_fort,
             "defender_hp": blow.defender_hp,
             "defender_walls": blow.defender_walls,
-            "damage_dealt": blow.damage_dealt,
+            "defender_walls_max": blow.defender_walls_max,
+            "walls_lost": walls_lost,
+            "walls_low": walls_low,
+            "walls_high": walls_high,
+            "damage_dealt": dealt,
             "damage_taken": blow.damage_taken,
             "dealt_low": dealt_low,
             "dealt_high": dealt_high,
@@ -1039,7 +1062,7 @@ pub fn action(
         .and_then(|action| match action {
             crate::game::Action::MoveTo { unit, to } => {
                 let start = session.game.units.get(&unit)?.pos;
-                let mut path = session.game.path_to(unit, to)?;
+                let mut path = session.game.path_as_seen(unit, to)?;
                 path.insert(0, start);
                 Some((unit, path))
             }
