@@ -42,8 +42,7 @@ impl AdvancedAi {
             }
             _ => 80.0,
         };
-        self.conversion_faith_reserve(g, pid, base)
-            + self.culture_band_bank(g, pid)
+        base + self.culture_band_bank(g, pid)
             + self.religion_seat_apostle_reserve(g, pid)
             + self.inquisition_faith_reserve(g, pid)
             + self.counterweight_bank_held(g, pid)
@@ -100,7 +99,7 @@ impl AdvancedAi {
                 pos,
                 currency,
             } if currency == "faith" => {
-                let city = g.cities.get(cid)?;
+                let _city = g.cities.get(cid)?;
                 let item = Item::District {
                     district: *district,
                     pos: *pos,
