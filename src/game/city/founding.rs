@@ -43,6 +43,7 @@ impl City {
             encampment_struck: false,
             encampment_extra_strikes_used: 0,
             encampment_last_attacked: 0,
+            rebels: None,
             encampment_pillaged: false,
             center_pillaged: false,
             defending_districts: Vec::new(),
@@ -103,7 +104,6 @@ impl Game {
         let is_minor = self.players[pid].is_minor;
         let cid = self.stand_city(pid, pos);
         self.cities.get_mut(&cid).unwrap().name = name.clone();
-        self.claim_opening_tiles(cid);
         let opening = self.cities[&cid].owned_tiles.clone();
         self.take_sites_inside(cid, &opening);
         if self.cities[&cid].is_capital {
@@ -175,13 +175,16 @@ impl Game {
                 .values()
                 .any(|other| other.original_owner == pid && other.is_capital);
         city.palace = self.palace_passes_by_a_new_city(pid).then_some(false);
+        city.pop = self.start_population(&city);
         // It receives any Urban Defenses already unlocked.
         city.wall_hp = self.city_max_wall_hp(&city);
         if is_major
             && self.dedication_active(pid, "hic_sunt_dracones")
             && self.on_foreign_continent(pid, pos)
         {
-            city.pop = 3;
+            // `COMMEMORATION_EXPLORATION_GA_NEW_CITY_POPULATION` 3, on top of its own: both
+            // logged cities founded this way opened with 4.
+            city.pop += 3;
         }
         let colonists_faith = self.faith_of_new_cities(pid).map(str::to_string);
         if is_major && self.founds_with_a_monument(pid) {
@@ -190,12 +193,14 @@ impl Game {
                 .insert(crate::name!("monument"), self.world_era);
         }
         Self::prepare_city_center(self.map.tiles.get_mut(&pos).unwrap());
-        city.owned_tiles = self.claim_opening_land(cid, pos);
+        city.owned_tiles = self.claim_opening_land(cid, pid, pos);
         self.city_by_pos.insert(&self.map.tiles, pos, cid);
         self.cities.insert(cid, city);
         if let Some(religion) = colonists_faith {
             self.outweigh_other_faiths(cid, &religion, TWICE_OVER);
         }
+        self.claim_opening_tiles(cid);
+        self.put_up_start_buildings(cid, crate::name!("city_center"));
         cid
     }
 
@@ -207,26 +212,36 @@ impl Game {
         })
     }
 
-    /// The new city `cid` takes its center, which another city of its owner's may have, and
-    /// the land around it that nobody has.
+    /// The new city `cid` of `pid`'s takes its center, and of the six tiles around it those
+    /// nobody has and those its owner's other cities have without a district or Wonder there
+    /// (library `2df250`). What it goes without is made up by [`Game::claim_opening_tiles`].
     ///
-    /// A city-state included: `CivilizationLevels.StartingTilesForCity` is 6
-    /// for a full civilization and 5 for a city-state — calibrated by
-    /// Russia's `MODIFIER_PLAYER_ADJUST_CITY_TILES` Amount 5, which reads
-    /// as "+5 tiles beyond the ring", so 6 is the ring and the shipped
-    /// minor really does open one tile short. CIVVIS diverges here on
-    /// purpose: a deliberately neutral hole inside a city's own first ring
-    /// is unreadable on the map, and which of the six it should be is not
-    /// in the database anyway. The rule that keeps a city-state small is
-    /// the annexation gate, not this one tile — a minor still never takes
-    /// ground with its own Culture or Gold and grows only on Envoys.
-    fn claim_opening_land(&mut self, cid: u32, center: Pos) -> Vec<Pos> {
+    /// A city-state takes all six too. `CivilizationLevels.StartingTilesForCity` is 5 for it,
+    /// but the game goes round the whole ring before it looks at the number, which only says
+    /// how many tiles have to be made up.
+    fn claim_opening_land(&mut self, cid: u32, pid: usize, center: Pos) -> Vec<Pos> {
         let before = self.map.tiles[&center].owner_city;
         if let Some(before) = before.filter(|city| self.cities.contains_key(city)) {
             self.lose_tile(before, center);
         }
         let mut land = vec![center];
         land.extend(self.nbrs(center));
+        for &position in &land[1..] {
+            let sibling = self.map.get(position).and_then(|tile| {
+                let built_on =
+                    tile.district.is_some() || tile.wonder.is_some() || tile.is_a_building_site();
+                tile.owner_city.filter(|_| !built_on)
+            });
+            let sibling = sibling.filter(|city| {
+                let city = self.cities.get(city);
+                city.is_some_and(|city| city.owner == pid)
+            });
+            if let Some(sibling) = sibling {
+                self.lose_tile(sibling, position);
+                let tile = self.map.tiles.get_mut(&position).unwrap();
+                tile.change_hands(None);
+            }
+        }
         land.retain(|position| {
             let Some(tile) = self.map.tiles.get_mut(position) else {
                 return false;
@@ -310,17 +325,17 @@ impl Game {
         }) {
             self.add_historic_moment(pid, "MOMENT_CITY_BUILT_NEAR_OTHER_CIV_CITY");
         }
-        if self.on_foreign_continent(pid, pos) {
-            if let Some(continent) = self.map.tiles[&pos].continent {
-                self.first_historic_moment(
-                    pid,
-                    &format!("settlement_on_continent:{continent}"),
-                    Some("MOMENT_CITY_BUILT_NEW_CONTINENT"),
-                    None,
-                );
-            }
+        // `60f0c8`: none of the player's other cities is on this continent.
+        let continent_of = |at: Pos| self.map.tiles[&at].continent;
+        let cities = self.player_city_ids(pid);
+        let elsewhere = (cities.iter())
+            .map(|cid| self.cities[cid].pos)
+            .filter(|&other| other != pos)
+            .all(|other| continent_of(other) != continent_of(pos));
+        if cities.len() > 1 && elsewhere {
+            self.add_historic_moment(pid, "MOMENT_CITY_BUILT_NEW_CONTINENT");
         }
-        let city_count = self.player_city_ids(pid).len();
+        let city_count = cities.len();
         let largest_other = self
             .players
             .iter()

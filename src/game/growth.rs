@@ -96,6 +96,7 @@ impl Game {
         amenities: i64,
     ) -> f64 {
         let mut growth_bonus = self.empire_wonder_effect(pid, crate::name!("empire_growth_pct"));
+        growth_bonus += self.opening_era().growth;
         growth_bonus += self.governor_effect(pid, cid, crate::name!("growth_pct"));
         let colonial = self.policy_effect(pid, crate::name!("foreign_continent_growth_pct"));
         if colonial != 0.0 && self.is_colony_ground(pid, self.cities[&cid].pos) {

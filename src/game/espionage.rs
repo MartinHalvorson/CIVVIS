@@ -396,7 +396,9 @@ impl Game {
         if self.are_allied(spy.owner, city.owner) {
             return actions;
         }
-        if self.players[city.owner].is_minor {
+        // Every other mission is refused at a city-state and nowhere else (`f7586c` in the
+        // installed library), so a Spy in a city that turned free keeps its whole menu.
+        if self.players[city.owner].is_city_state() {
             add("fabricate_scandal", city.pos);
             return actions;
         }
@@ -1067,8 +1069,15 @@ impl Game {
             "foment_unrest" => {
                 // Shipped ESPIONAGE_FOMENT_UNREST_BASE_LOYALTY_CHANGE -15 plus
                 // ESPIONAGE_FOMENT_UNREST_LEVEL_LOYALTY_CHANGE -5 per level.
-                self.cities.get_mut(&city.id).unwrap().loyalty =
-                    (city.loyalty - 15.0 - 5.0 * spy.level_shown() as f64).max(0.0);
+                let level = spy.level_shown() as f64;
+                let incited = self.cities.get_mut(&city.id).unwrap();
+                incited.loyalty = (city.loyalty - 15.0 - 5.0 * level).max(0.0);
+                // A Free City also leans to the Spy's owner (`f768c8`, `2ce5b0`):
+                // ESPIONAGE_FOMENT_UNREST_BASE_IDENTITY_CHANGE 75 and 25 per level.
+                if self.players[defender].is_free_city {
+                    *incited.free_city_pressure.entry(spy.owner).or_insert(0.0) +=
+                        75.0 + 25.0 * level;
+                }
             }
             "neutralize_governor" => {
                 // ESPIONAGE_NEUTRALIZE_GOVERNOR_BASE_TURNS 6 and the Spy's level,

@@ -112,23 +112,42 @@ impl Game {
         (great, comandante)
     }
 
-    /// A unit of `attacker`'s has killed another: the first time one of its
-    /// owner's Generals or Admirals helped it to, that is a Historic Moment.
-    pub(super) fn note_great_person_assisted_kill(&mut self, pid: usize, attacker: &Unit) {
-        if self.great_commanders.is_empty() || self.rules.units[attacker.kind].class != "military" {
-            return;
+    /// A soldier of `pid`'s has killed another with the help of a General, a Comandante or an
+    /// Admiral. The nearest of them without such a kill yet has a Historic Moment for it.
+    /// Whether one had.
+    pub(super) fn note_great_person_assisted_kill(&mut self, pid: usize, attacker: &Unit) -> bool {
+        if self.great_commanders.is_empty() {
+            return false;
         }
-        let Some((person, sea)) = self.commanders_of(attacker).0.and_then(|commander| {
-            Some((commander.person?, matches!(commander.leads, Leads::Sea(_))))
-        }) else {
-            return;
+        let (great, comandante) = self.commanders_of(attacker);
+        let nearest = (self.great_commanders.iter())
+            .filter(|commander| {
+                commander.owner == attacker.owner
+                    && match commander.leads {
+                        Leads::EveryLandUnit => comandante,
+                        leads => great.is_some_and(|great| {
+                            std::mem::discriminant(&great.leads) == std::mem::discriminant(&leads)
+                        }),
+                    }
+            })
+            .filter_map(|commander| {
+                let key = format!("assisted_kill:{}", commander.person?);
+                let paid = format!("historic_moment:{key}");
+                let distance = self.wdist(commander.pos, attacker.pos);
+                (distance <= AURA_RANGE && !self.players[pid].counters.contains_key(&paid))
+                    .then_some((distance, matches!(commander.leads, Leads::Sea(_)), key))
+            })
+            .min_by_key(|(distance, ..)| *distance);
+        let Some((_, sea, key)) = nearest else {
+            return false;
         };
         let moment = if sea {
             "MOMENT_UNIT_KILLED_ASSISTED_BY_ADMIRAL"
         } else {
             "MOMENT_UNIT_KILLED_ASSISTED_BY_GENERAL"
         };
-        self.first_historic_moment(pid, &format!("assisted_kill:{person}"), Some(moment), None);
+        self.first_historic_moment(pid, &key, Some(moment), None);
+        true
     }
 }
 
