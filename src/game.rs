@@ -5119,7 +5119,7 @@ pub struct Unit {
     /// are save-compatible and remain empty for ordinary units.
     #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub levied_from: Option<usize>,
-    #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
+    #[serde(default)]
     pub levied_until: u32,
     /// Combat beliefs of a religion its owner did not found
     /// (`game/borrowed_beliefs.rs`).
