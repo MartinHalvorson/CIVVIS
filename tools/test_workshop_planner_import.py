@@ -11,6 +11,7 @@ import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import workshop_planner as planner  # noqa: E402
+from test_workshop_battles import sample_actions  # noqa: E402
 
 HEAD, MODULE, SHARED = "a" * 40, "b" * 64, "c" * 64
 
@@ -36,7 +37,8 @@ class QualifiedPages(unittest.TestCase):
             replay[recording.name] = {
                 "workshop:" + name: dict(frames=len(frames), replans=sum(h["frame"] > 0 for h in frames),
                                          orders=3, by_kind=dict(unit=1, produce=1, order_verified=1),
-                                         orders_sha256="a" * 64, genome_sha256="b" * 64)
+                                         orders_sha256="a" * 64, genome_sha256="b" * 64,
+                                         battle_actions=sample_actions(recording.name))
                 for name in roster}
         self.receipt = dict(source="inputs", shared_sha256=SHARED, sha256=planner.checksums(self.pages),
                             roster=roster, replay=replay,
@@ -82,6 +84,13 @@ class QualifiedPages(unittest.TestCase):
             self.assertEqual(installed, (self.pages, self.receipt))
             self.assertEqual(planner.certified(), installed)
             self.assertNotIn("lua_cpu_us", installed[1])
+
+    def test_reject_matching_reports_that_no_longer_exercise_the_assault(self):
+        for record in (self.receipt, self.tested):
+            record["replay"][planner.worker.ASSAULT]["workshop:siege"]["battle_actions"] = ["bombardment"]
+        with patch.object(subprocess, "run", side_effect=self.download), self.assertRaisesRegex(ValueError, "melee assault"):
+            planner.from_run(17)
+        self.assertEqual(self.cache.read_bytes(), b"previous build")
 
     def test_reject_the_wrong_run_before_download(self):
         with patch.object(subprocess, "run") as download:
