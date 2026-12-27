@@ -6814,6 +6814,8 @@ pub struct AdvancedAi {
     /// [`AdvancedAi::set_keeps_its_assignment`].
     keeps_its_assignment: bool,
     // ---- append: l-o ------------------------------------------------
+    /// Opt-in gene `loyalty-governors-save-rebellious-frontier-cities`: Appoint or reassign a non-essential Governor directly to any ungoverned city losing Loyalty (< 85 loyalty, rate < -1/t) for instant +8 Loyalty/turn stabilization. See `advanced/loyalty_governors_save_rebellious_frontier_cities.rs`.
+    loyalty_governors_save_rebellious_frontier_cities: bool,
     /// `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
     /// purchases while a standing land combat unit has a legal, resource-ready
     /// upgrade within four turns of income, and run city-lifting upgrades
@@ -11094,6 +11096,7 @@ mod forward_airfield_project;
 mod four_faces_bars_the_surprise;
 mod frontier_walls_before_the_surprise;
 mod fuel_units_wait_for_the_income;
+mod loyalty_governors_save_rebellious_frontier_cities;
 /// `mobilization-hears-the-declaration`: the surprise mobilization's window
 /// opens on a declaration the host announced. See
 /// `advanced/mobilization_hears_the_declaration.rs`.
@@ -11869,6 +11872,7 @@ impl AdvancedAi {
             // ---- append: g-k ----------------------------------------
             guards_its_faith: false,
             // ---- append: l-o ----------------------------------------
+            loyalty_governors_save_rebellious_frontier_cities: false,
             nusantara_settles_the_shore: false,
             outmatched_war_prices_the_army: false,
             opening_ranged_support: false,

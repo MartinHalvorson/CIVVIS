@@ -4513,6 +4513,8 @@ pub const GENES: &[Gene] = &[
     // `advanced/holdable_land_outwaits_the_queue.rs`.
     Gene { tag: "holdable-land-outwaits-the-queue", field: "holdable_land_outwaits_the_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_holdable_land_outwaits_the_queue, disable: AdvancedAi::disable_holdable_land_outwaits_the_queue },
     // ---- append: l-o ------------------------------------------------
+    // `loyalty-governors-save-rebellious-frontier-cities`: Appoint or reassign a non-essential Governor directly to any ungoverned city losing Loyalty (< 85 loyalty, rate < -1/t) for instant +8 Loyalty/turn stabilization. Opt-in; see `advanced/loyalty_governors_save_rebellious_frontier_cities.rs`.
+    Gene { tag: "loyalty-governors-save-rebellious-frontier-cities", field: "loyalty_governors_save_rebellious_frontier_cities", kind: Kind::OptIn, enable: AdvancedAi::enable_loyalty_governors_save_rebellious_frontier_cities, disable: AdvancedAi::disable_loyalty_governors_save_rebellious_frontier_cities },
     // `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
     // purchases while a standing land combat unit has a legal, resource-ready
     // upgrade within four turns of income, and take city-lifting upgrades
