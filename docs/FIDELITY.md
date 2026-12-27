@@ -15046,7 +15046,7 @@ Giant Death Robots, 6 Missile Cruisers and 5 Artillery, and right for none. It n
 in Ranged, Bombard and Anti-Air Strength too (`unpaid_fuel_strength`).
 
 **A unit at sea keeps every bonus (2026-12-27).** It has its player's era Strength in place
-of its kind's own, and all the rest as on land: cards, promotions, Support, terrain, leader
+of its kind's own, and all the rest as on land: cards, promotions, its own ability, Support, terrain, leader
 and difficulty. This section said until today that it has nothing else, from 2,253 previews
 that name only its wounds and its player's fuel. The preview is wrong and the fight is not.
 `0xad5998` works out what a fighter brings and also writes the preview's lines. For an
