@@ -8,7 +8,7 @@ const BEHIND_OURS: Pos = (3, 4);
 
 /// Two Romes at war on open grassland with nothing standing on it.
 fn board() -> Game {
-    let mut game = Game::new_full(2, 24, 16, 620_519, 250, 2, false);
+    let mut game = Game::new_full(2, 24, 16, 620_520, 250, 2, false);
     for id in game.units.keys().copied().collect::<Vec<_>>() {
         game.remove_unit(id);
     }

@@ -3524,8 +3524,25 @@ A globe has no side that faces the camera, so a wonder may lie in any heading
 there. A map of Earth still seats each wonder at its real address, and is the
 only one that may change the climate of the ground or shrink a wonder.
 
-Not settled: whether a wonder may replace Woods or Rainforest. CIVVIS says no,
-and nothing in the logs shows the ground before the wonder was laid.
+The script asks `TerrainBuilder.CanHaveFeature` about each hex, and what that tests was
+read in the game's library (`b3d2c0`, 2026-12-27). It confirms the list above and adds:
+
+- **Far from Ice.** `Feature_NotNearFeatures` names Ice for the Great Barrier Reef, the
+  Galápagos, Hạ Long Bay and the Bermuda Triangle, and "near" is a distance: the map's plots
+  times `AVOID_FEATURE_MAX_MULTIPLIER` (0.004, which its fixed point makes 1/256), and
+  `AVOID_FEATURE_MAX_THRESHOLD` (24) at most. That is 4 hexes on a Duel map, 13 on a Small
+  one and 17 on a Standard one. In 660 logged games the nearest of their hexes to any Ice
+  seen was 14 on Small maps (315 hexes) and 5 on Duel ones (108). On Small maps all four
+  came that close, while Reefs and the four wonders of the shore came within 1 to 3. CIVVIS
+  only kept them from touching it.
+- **A lake beside no lake.** The three wonders that are lakes may not stand beside one. None
+  of their 225 logged hexes does; of 773 hexes of eight wonders without the rule, 99 do.
+- **A lake may become Crater Lake**, though its rule names Plains and Tundra: a wonder that
+  is a lake may take over one. With the rule before, only a lake of a single hex will do. 2
+  of 58 logged Crater Lakes still count as a lake, which one laid on dry land does not.
+- **Nothing is cleared.** A hex that holds any feature is refused, so no wonder replaces
+  Woods or Rainforest, which CIVVIS had right. The script's third argument says only to test
+  the one hex and not the whole footprint.
 
 ## Closed: one disaster roll a turn, by river and by volcano
 
@@ -11545,6 +11562,24 @@ count; the engine, the live board's history of rivals and the AI ask it.
 In `civvis-t12-20261222T202908Z`, 52 turns with a robot, `live_divergence` had the strike
 wrong on all 580 readings by 30 to 50 and now has all 580 right. Of 612 readings of the
 defence it had 16 right and now has 439; 171 of the others are 10 too low.
+
+## The units one starts with arm no city (2026-12-27)
+
+The game remembers a unit's Strength for its owner's cities in two places: where a unit is
+made for one, by a city or by a Great Person's gift (library `a2c6c8`), and where one is
+upgraded (`a2cc54`). A player's first units come another way, and so does a prisoner. The
+only soldier anyone starts with that is stronger than the 20 every civilization begins at is
+the Aztec Eagle Warrior (28):
+
+| First Aztec city up to turn 60, nobody inside, nothing stronger than an Archer besides | Banner below 21 | 21 or more |
+|---|---|---|
+| Only the first Eagle Warrior ever seen | 1,209 readings, 998 of them 13 | 4 |
+| Another one trained | 1 | 476 |
+
+That is 48 games. A Capital reads 13 with a Warrior's 20 and 21 with an Eagle Warrior's 28,
+less 10 and with 3 for the Palace; districts add to both. CIVVIS took every new unit, so
+an Aztec Capital stood at 21 from the first turn, 8 too strong. Armies set out for a
+Tactics battle still arm theirs. 🟡 That a prisoner arms no city is from the library alone.
 
 ## A unit upgraded at sea (2026-12-26)
 
