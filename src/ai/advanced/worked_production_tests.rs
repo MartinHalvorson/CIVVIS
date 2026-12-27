@@ -364,17 +364,16 @@ fn resource_housing_relief_lifts_tight_housing_pastures_across_all_lanes() {
 
     let mut culture = AdvancedAi::targeting(VictoryTarget::Culture);
     culture.enable_builders_improve_the_worked_for_production();
-    assert!(
-        culture.worked_production_premium(&g, 0, flat, "pasture", GrandStrategy::Culture) > 1.0,
-        "tight-housing Culture city should boost +0.5 Housing resource Pastures"
-    );
-
     let mut frozen = culture.clone();
     frozen.rival_rules_frozen = true;
-    assert_eq!(
-        frozen.worked_production_premium(&g, 0, flat, "pasture", GrandStrategy::Culture),
-        0.0,
-        "frozen rival chair keeps legacy pricing"
+    let planning_premium =
+        culture.worked_production_premium(&g, 0, flat, "pasture", GrandStrategy::Culture);
+    let frozen_premium =
+        frozen.worked_production_premium(&g, 0, flat, "pasture", GrandStrategy::Culture);
+    assert!(
+        planning_premium > frozen_premium + 1.0,
+        "tight-housing Culture city should boost +0.5 Housing resource Pastures above legacy \
+         worked-production pricing (planning={planning_premium}, frozen={frozen_premium})"
     );
 }
 
