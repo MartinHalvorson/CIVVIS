@@ -9,7 +9,6 @@
 //! an experimental policy, not evidence of a stronger strategy.
 
 use super::*;
-use crate::ai::VictoryTarget;
 
 struct LaunchMove {
     city: u32,
