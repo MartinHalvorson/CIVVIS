@@ -1,36 +1,37 @@
 use super::*;
-use crate::ai::Controller;
 
 fn setup_two_city_space_race() -> (Game, u32, u32, StrategicPlan) {
-    let mut g = Game::new_with_seed(910_303, 2, 24, 16);
+    let mut g = Game::new_full(2, 24, 16, 910_303, 250, 0, false);
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    g.cities.clear();
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+        tile.mountain = false;
+        tile.owner_city = None;
+        tile.district = None;
+        tile.improvement = None;
+        tile.wonder = None;
+    }
     g.players[0].techs.insert(crate::name!("rocketry"));
     g.players[0]
         .science_projects
         .insert("launch_earth_satellite".to_string());
-    let cap = g.player_city_ids(0)[0];
-    let cap_pos = g.cities[&cap].pos;
-    // Place a standing Spaceport in the capital.
-    let pad_pos = g
-        .nbrs(cap_pos)
-        .into_iter()
-        .find(|p| g.map.get(*p).is_some_and(|t| !t.is_water() && !t.mountain))
-        .unwrap();
+    let cap = g.found_city_for(0, (5, 6), Some("Capital".to_string()));
+    let pad_pos = (6, 6);
     g.cities
         .get_mut(&cap)
         .unwrap()
         .districts
         .insert(crate::name!("spaceport"), pad_pos);
-    // Found a second strong city with clear tiles and high production.
-    let second_pos = (0..g.map.width)
-        .flat_map(|x| (0..g.map.height).map(move |y| (x, y)))
-        .find(|&p| {
-            g.wdist(p, cap_pos) >= 5
-                && g.map.get(p).is_some_and(|t| !t.is_water() && !t.mountain)
-                && g.city_at(p).is_none()
-        })
-        .unwrap();
-    let second = g.found_city_for(0, second_pos, Some("Forge".to_string()));
+    g.cities.get_mut(&cap).unwrap().pop = 12;
+    g.cities.get_mut(&cap).unwrap().loyalty = 100.0;
+    let second = g.found_city_for(0, (12, 6), Some("Forge".to_string()));
     g.cities.get_mut(&second).unwrap().pop = 12;
+    g.cities.get_mut(&second).unwrap().loyalty = 100.0;
     g.cities
         .get_mut(&second)
         .unwrap()
@@ -41,6 +42,12 @@ fn setup_two_city_space_race() -> (Game, u32, u32, StrategicPlan) {
         .unwrap()
         .buildings
         .push(crate::name!("workshop"));
+    for pos in g.nbrs((12, 6)) {
+        if let Some(tile) = g.map.get_mut(pos) {
+            tile.hills = true;
+            tile.improvement = Some(crate::name!("mine"));
+        }
+    }
     let plan = StrategicPlan {
         strategy: GrandStrategy::Science,
         target_player: None,
