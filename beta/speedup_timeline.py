@@ -116,6 +116,7 @@ import functools
 import json
 import math
 import pathlib
+import re
 import sys
 
 import control_times
@@ -377,12 +378,14 @@ def beside(source: pathlib.Path, stop: dict) -> dict | None:
         return None
     ledger = json.loads((source / LEDGER).read_text(encoding="utf-8"))
     other = readings(source, next(one for one in ledger["stops"] if one["key"] == held["of"]))[-1]
+    counted = f"Worked out, not timed: {held['ratio']:g} times a self-play game's {clock(other['seconds'])}, its newest reading."
     return {
         "taken": other["taken"],
         "seconds": held["ratio"] * other["seconds"],
         "worked": True,
         "sum": f"{held['ratio']:g} × {figure(other['seconds'])} s",
-        "from": f"Worked out, not timed: {held['ratio']:g} times a self-play game's {clock(other['seconds'])}, its newest reading. {held['from']}",
+        "from": f"{counted} {held['from']}",
+        **({"words": f"{counted} {held['words']}"} if held.get("words") else {}),
     }
 
 
@@ -1153,13 +1156,13 @@ def gap(ledger: dict, measured: list[tuple[dict, list[dict]]], base: float, goal
         {"key": asked["fast"], "time": clock(quick), "share": round(quick / whole, 4), "parts": [{"key": cut[-1]["key"], "time": clock(quick), "share": round(quick / whole, 4)}]},
     ]
     counted = [
-        f"The slower game, {clock(whole)}: {clock(parts['setup'])} from launching it to its first turn, {clock(play)} of play and {clock(parts['ending'])} of ending."
+        f"The slower game took {clock(whole)}: {clock(parts['setup'])} from launching it to its first turn, {clock(play)} of play and {clock(parts['ending'])} of ending."
     ]
     facts = []
     if slow.get("turns") and fast.get("turns"):
         one, other = play / slow["turns"], quick / fast["turns"]
         facts.append({"key": "turn", "slow": clock(one), "fast": clock(other), "times": times(one / other)})
-        counted.append(f"Its play was {figure(slow['turns'])} turns, and the faster game's {clock(quick)} were {figure(fast['turns'])}.")
+        counted.append(f"It played {figure(slow['turns'])} turns. The faster game played {figure(fast['turns'])} in its {clock(quick)}.")
     if threads:
         cores = threads["cpu_seconds"] / threads["play_seconds"]
         if fast.get("cpu_seconds"):
@@ -1167,8 +1170,8 @@ def gap(ledger: dict, measured: list[tuple[dict, list[dict]]], base: float, goal
             facts.append({"key": "cores", "slow": f"{cores:.1f}", "fast": f"{alone:.1f}".replace(".0", "")})
             facts.append({"key": "busy", "slow": share(busy), "fast": share(alone)})
         counted.append(
-            f"Its threads were read over {clock(threads['play_seconds'])} of a game's play: the game thread was on a processor for {share(busy)} of that,"
-            f" and the whole process for {cores:.1f} processors' worth."
+            f"How busy the slower game keeps the computer was recorded over {clock(threads['play_seconds'])} of play: its game thread was at work for {share(busy)} of that,"
+            f" and the whole program kept {cores:.1f} processors busy."
         )
         if threads.get("note"):
             counted.append(threads["note"])
@@ -1465,6 +1468,17 @@ def processors(source: pathlib.Path, measured: list[tuple[dict, list[dict]]], ba
         return None
 
 
+def for_a_reader(reading: dict) -> str:
+    """How a reading was taken, as the page says it: the reading's own `words`,
+    or its `from` without the files, runs and builds that account names for
+    whoever checks it, and with its days as the page writes them."""
+    if reading.get("words"):
+        return reading["words"]
+    said = re.sub(r"\s*\((?=[^()]*(?:\w\.(?:py|md|jsonl?|rs)\b|\d{8}T\d{6}Z))[^()]*\)", "", reading["from"])
+    said = re.sub(r",? (?:of )?build [0-9a-f]{7,40}\b", "", said)
+    return re.sub(r"\b20\d\d-\d\d-\d\d\b(?=( \d\d:)?)", lambda found: named_day(found[0]) + ("," if found[1] else ""), said)
+
+
 def worked(source: pathlib.Path) -> dict | None:
     """What the CIVVIS Performance page opens on: the readings as two tables,
     every figure with the sum that gives it. `None` when the revision has no
@@ -1509,7 +1523,7 @@ def worked(source: pathlib.Path) -> dict | None:
                 "taken": now["taken"][:10],
             }
             if now.get("from"):
-                row["from"] = now["from"]
+                row["from"] = for_a_reader(now)
             if now.get("worked"):
                 row["worked"] = True
             if "goal_seconds" in stop:
