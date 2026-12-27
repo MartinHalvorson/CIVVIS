@@ -122,10 +122,15 @@ fn retreat_from_edges(wm: &WorldMap, layers: &mut [Vec<Pos>]) {
                 // Finish this rim before exposing the next. A single rise
                 // may take several rims on a small cap.
                 let start = layer.len();
+                // Start at open water. A narrow finger in an inlet is
+                // exposed too, but a single side against land should not
+                // open a pool behind an otherwise solid ice front.
                 let exposed = |p| {
-                    wm.neighbors(p).into_iter().any(|n| {
-                        wm.tiles[&n].feature.as_deref() != Some("ice") || opened.contains(&n)
-                    })
+                    let sides = wm.neighbors(p);
+                    sides
+                        .into_iter()
+                        .any(|n| can_freeze(&wm.tiles[&n]) || opened.contains(&n))
+                        || adjacent_ice(wm, p) * 2 < sides.len()
                 };
                 pending.retain(|&(_, _, p)| {
                     if layer.len() < target && exposed(p) {
@@ -136,8 +141,8 @@ fn retreat_from_edges(wm: &WorldMap, layers: &mut [Vec<Pos>]) {
                     }
                 });
                 if layer.len() == start {
-                    // Permanent ice can seal off the remaining tiles.
-                    // In that case keep their relative thaw order.
+                    // Land and permanent ice can seal off the remaining
+                    // tiles. In that case keep their relative thaw order.
                     layer.extend(pending.drain(..target - start).map(|(_, _, p)| p));
                 }
                 opened.extend(&layer[start..]);
@@ -236,4 +241,14 @@ fn an_enclosed_tile_trades_places_only_with_its_own_rim() {
     let mut layers = [vec![inside], vec![other_pole], vec![rim]];
     retreat_from_edges(&wm, &mut layers);
     assert_eq!(layers, [vec![rim], vec![other_pole], vec![inside]]);
+
+    // Turning one side of the pocket into snowy land still leaves
+    // the water behind five sides of ice.
+    let shore = crate::hex::offset_to_axial(4, 1);
+    let tile = wm.tiles.get_mut(&shore).unwrap();
+    tile.feature = None;
+    tile.terrain = "snow".into();
+    let mut layers = [vec![inside], vec![rim]];
+    retreat_from_edges(&wm, &mut layers);
+    assert_eq!(layers, [vec![rim], vec![inside]]);
 }

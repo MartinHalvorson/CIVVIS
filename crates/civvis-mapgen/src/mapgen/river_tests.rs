@@ -254,7 +254,7 @@ fn the_same_seed_generates_the_same_world_on_every_platform() {
     assert!(thaw.iter().flatten().flatten().count() > 100);
     assert_eq!(
         format!("{:016x}", digest_of(&thaw)),
-        "00c9bc70ff2dc216",
+        "2db1261b619cc168",
         "the polar thaw differs across platforms"
     );
 }
