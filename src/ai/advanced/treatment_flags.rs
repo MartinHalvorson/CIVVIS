@@ -1226,6 +1226,11 @@ impl AdvancedAi {
         /// option B World Congress targeting and peacetime heretic hunt; see
         /// `advanced/world_religion_condemns_2.rs`.
         world_religion_condemns_the_faith_2 => enable_world_religion_condemns_the_faith_2, disable_world_religion_condemns_the_faith_2;
+        /// Opt-in gene `trade-routes-price-full-yields`: price Democracy,
+        /// Wisselbanken, Collectivization, E-Commerce, Suzerain, Wonder, and
+        /// Trading Post trade yields plus active-build Production turn shaving;
+        /// see `advanced/trade_routes_price_full_yields.rs`.
+        trade_routes_price_full_yields => enable_trade_routes_price_full_yields, disable_trade_routes_price_full_yields;
     }
 
     toggles! {

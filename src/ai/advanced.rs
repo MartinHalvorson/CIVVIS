@@ -9338,6 +9338,11 @@ pub struct AdvancedAi {
     /// a Domination seat or at war with a major. See
     /// `advanced/wanted_deposit_outruns_the_near_job.rs`. Opt-in.
     wanted_deposit_outruns_the_near_job: bool,
+    /// `trade-routes-price-full-yields`: price Democracy, Wisselbanken,
+    /// Collectivization, E-Commerce, Reform the Coinage, Suzerain, Wonder, and
+    /// Trading Post route yields plus active-build Production turn shaving.
+    /// See `advanced/trade_routes_price_full_yields.rs`. Opt-in.
+    trade_routes_price_full_yields: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.
@@ -10766,6 +10771,9 @@ mod sweden_builds_open_air_museums;
 /// `trade-district-follows-the-campus`: see
 /// `advanced/trade_district_follows_the_campus.rs`.
 mod trade_district_follows_the_campus;
+/// `trade-routes-price-full-yields`: see
+/// `advanced/trade_routes_price_full_yields.rs`.
+mod trade_routes_price_full_yields;
 /// `trader-braves-the-far-raid`: see the module.
 mod trader_braves_the_far_raid;
 #[cfg(test)]
@@ -11888,6 +11896,7 @@ impl AdvancedAi {
             wounded_ship_sails_on: false,
             unfriendly_soldiers_make_a_neighbour: false,
             world_religion_condemns_the_faith_2: false,
+            trade_routes_price_full_yields: false,
             ..Default::default()
         }
     }
@@ -22338,6 +22347,15 @@ impl AdvancedAi {
             value += self.international_gold_route_premium(g, pid, city.owner, yields);
         }
         value += self.early_route_production_premium(g, yields);
+        value += self.trade_route_full_yield_and_build_premium(
+            g,
+            pid,
+            origin,
+            city,
+            strategy,
+            observed.is_some(),
+            yields,
+        );
 
         value
     }
