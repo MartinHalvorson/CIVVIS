@@ -163,6 +163,36 @@ fn a_standing_scout_the_opening_and_a_charted_walk_need_no_claim() {
 }
 
 #[test]
+fn a_fogged_pass_counts_once_and_does_not_lead_to_the_far_side() {
+    let (mut g, _) = board();
+    g.map.topology = crate::world::Topology::Rectangle;
+    for tile in g.map.tiles.keys().copied().collect::<Vec<_>>() {
+        g.players[0].explored.insert(tile);
+    }
+    for row in 0..g.map.height {
+        if row != 10 {
+            g.map.tiles.get_mut(&at(12, row)).unwrap().terrain = name!("coast");
+        }
+    }
+    let pass = at(12, 10);
+    for tile in [pass, at(25, 8), at(25, 17)] {
+        g.players[0].explored.remove(&tile);
+    }
+    let fog = |g: &Game| AdvancedAi::land_fog_within_a_walk(g, 0, usize::MAX);
+    assert_eq!(fog(&g), 1);
+    // Around the seam our cities reach the same pass from the other side
+    // as well. Both sides now have reachable fog.
+    g.map.topology = crate::world::Topology::Cylinder;
+    assert_eq!(fog(&g), 3);
+    assert_eq!(AdvancedAi::land_fog_within_a_walk(&g, 0, 2), 2);
+    g.map.topology = crate::world::Topology::Rectangle;
+    g.players[0].explored.insert(pass);
+    assert_eq!(fog(&g), 2);
+    g.map.tiles.get_mut(&pass).unwrap().terrain = name!("coast");
+    assert_eq!(fog(&g), 0);
+}
+
+#[test]
 fn fog_behind_a_shut_border_or_across_water_is_no_frontier() {
     let (mut g, _) = board();
     for tile in g.map.tiles.keys().copied().collect::<Vec<_>>() {

@@ -291,6 +291,10 @@ impl AdvancedAi {
         if !self.trader_fills_the_idle_route || Self::empty_trade_slots(g, pid, None) <= 0 {
             return;
         }
+        // Timing the Trader and deciding whether its predecessor can wait
+        // both read the same production. Every origin shares the empire's
+        // amenity split until the winning city changes its queue.
+        let memo = g.query_memo();
         let at_major_war = g.at_war_with_a_major(pid);
         let city_ids = g.player_city_ids(pid);
         let n_cities = city_ids.len();
@@ -338,6 +342,7 @@ impl AdvancedAi {
         let Some((turns, cid, trader)) = best else {
             return;
         };
+        drop(memo);
         let head = g.cities[&cid].queue.first().cloned();
         let name = g.cities[&cid].name.clone();
         let slots = Self::empty_trade_slots(g, pid, None);
