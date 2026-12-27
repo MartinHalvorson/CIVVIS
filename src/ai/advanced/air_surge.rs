@@ -1361,6 +1361,26 @@ impl AdvancedAi {
         self.surge_plays_domination(g) && self.conquest_keeps_the_live_clock(g, pid)
     }
 
+    /// Whether a peace treaty suspends a plan against `rival` instead of ending
+    /// it: on the live clock, while a Bomber of ours stands or heads a queue
+    /// and `rival` is no friend and no ally. The treaty runs out in ten turns
+    /// and the wing does not, while a plan ended here waited out the cooldown.
+    /// A Science or Culture seat drops the plan at the first turn it could
+    /// declare again, as before.
+    fn standing_wing_waits_out_the_treaty(&self, g: &Game, pid: usize, rival: usize) -> bool {
+        self.plays_planning_rules()
+            && self.conquest_keeps_the_live_clock(g, pid)
+            && !g.are_friends(pid, rival)
+            && g.alliance_with(pid, rival).is_none()
+            && (self.air_surge_standing_package(g, pid).1 > 0
+                || g.player_city_ids(pid).into_iter().any(|city| {
+                    matches!(
+                        g.cities[&city].queue.first(),
+                        Some(Item::Unit { unit }) if Self::air_surge_is_bomber(g, *unit)
+                    )
+                }))
+    }
+
     /// `air-surge-2`, Domination lane: a replacement objective for a surge
     /// that has not declared yet, with the appointment's clocks carried over.
     fn air_surge_reaim(&self, g: &Game, pid: usize, plan: &AirSurge) -> Option<AirSurge> {
@@ -1577,6 +1597,13 @@ impl AdvancedAi {
             } else if !target_alive {
                 self.record_air_surge_abort(g, "target no longer alive");
                 ended = true;
+            } else if !at_war
+                && !declaration_in_flight
+                && (fought || !self.campaign_target_legal(g, pid, plan.target_player))
+                && self.standing_wing_waits_out_the_treaty(g, pid, plan.target_player)
+            {
+                plan.declared_turn = None;
+                plan.opened_at_war = false;
             } else if !at_war && !self.campaign_target_legal(g, pid, plan.target_player) {
                 self.record_air_surge_abort(g, "diplomacy made war illegal");
                 ended = true;
@@ -3286,6 +3313,9 @@ mod modernization_budget_tests;
 
 #[cfg(test)]
 mod front_hold_tests;
+
+#[cfg(test)]
+mod winning_war_tests;
 
 #[cfg(test)]
 mod open_foothold_tests;

@@ -31,6 +31,14 @@ mod native_apostle_foothold;
 #[path = "war_pillage.rs"]
 mod war_pillage;
 
+/// What the last blow on a city the siege has opened adds to an air strike.
+const OPENED_CITY_FINISH: f64 = 600.0;
+/// How near a land soldier must stand to walk into it.
+const OPENED_CITY_TAKER_REACH: i32 = 6;
+/// The worth of damage from the air to an Encampment, as a share of the same
+/// damage to a city: nobody takes a city by its fort.
+const ENCAMPMENT_AIR_BLOW_WORTH: f64 = 0.3;
+
 impl AdvancedAi {
     pub(super) fn guard_is_bound_to_any_settler(&self, guard: u32) -> bool {
         self.settler_guards
@@ -902,6 +910,35 @@ impl AdvancedAi {
         g.melee_order_is_legal(pid, uid, target)
     }
 
+    /// What an air strike on `city` is worth above its damage once a siege has
+    /// opened it: [`OPENED_CITY_FINISH`] times the share of its walls and
+    /// health already gone, while a land soldier of ours fit to walk in stands
+    /// within [`OPENED_CITY_TAKER_REACH`] tiles of it.
+    ///
+    /// Every city healed while the wing went round them. In the filmed games
+    /// 57 of 122 bombing runs at a city hit one that never fell, and Game 4's
+    /// China (rhai5-ffa-20261227T061532Z) spread a two-Bomber wing over two
+    /// Korean cities and a fort.
+    fn opened_city_finish_value(g: &Game, pid: usize, city: &crate::game::City) -> f64 {
+        let full = f64::from(g.city_max_wall_hp(city) + CITY_MAX_HP);
+        let gone = (1.0 - f64::from(city.wall_hp + city.hp) / full).clamp(0.0, 1.0);
+        let taker = gone > 0.0
+            && g.units.values().any(|unit| {
+                let spec = &g.rules.units[unit.kind];
+                unit.owner == pid
+                    && unit.hp >= 50
+                    && spec.class == "military"
+                    && spec.is_melee_capable()
+                    && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
+                    && g.wdist(unit.pos, city.pos) <= OPENED_CITY_TAKER_REACH
+            });
+        if taker {
+            OPENED_CITY_FINISH * gone
+        } else {
+            0.0
+        }
+    }
+
     /// Evaluate an air strike by making it on a cloned position. This captures
     /// the seeded combat roll, interception damage, wall-vs-city damage, and
     /// kills in one bounded result score instead of ordering targets by their
@@ -1004,11 +1041,25 @@ impl AdvancedAi {
             {
                 value += 200.0;
             }
+            // While our own home is in danger the attackers come first
+            // (`finish_native_recovery_breach`).
+            if progress > 0.0
+                && plan.strategy != GrandStrategy::Recovery
+                && self.plays_planning_rules()
+            {
+                value += Self::opened_city_finish_value(g, pid, before);
+            }
         } else if let Some(city) = target_encampment {
             let before = g.defending_district_state(city, target).unwrap();
             let after_district = after.defending_district_state(city, target).unwrap();
-            value += (before.wall_hp - after_district.wall_hp).max(0) as f64 * 1.35
-                + (before.hp - after_district.hp).max(0) as f64;
+            let worth = if self.plays_planning_rules() {
+                ENCAMPMENT_AIR_BLOW_WORTH
+            } else {
+                1.0
+            };
+            value += worth
+                * ((before.wall_hp - after_district.wall_hp).max(0) as f64 * 1.35
+                    + (before.hp - after_district.hp).max(0) as f64);
         }
         value
     }

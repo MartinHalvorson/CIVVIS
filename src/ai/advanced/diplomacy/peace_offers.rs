@@ -46,6 +46,9 @@ impl PeaceReason {
     }
 }
 
+/// How many times a rival's army ours is when a stalled war on it goes on.
+const WINNING_WAR_EDGE: f64 = 1.5;
+
 impl AdvancedAi {
     /// Ask for peace where there is a reason to. `my_power` is our military
     /// power this turn.
@@ -176,10 +179,45 @@ impl AdvancedAi {
             && !self.domination_front_crushed(g, pid, rival)
             && !self.stalled_peace_spares(g, pid, rival)
             && g.player_city_ids(rival).len() > 1
+            && !self.winning_war_goes_on(g, pid, rival, plan, my_power, their_power)
         {
             reasons.push(PeaceReason::Stalled);
         }
         reasons
+    }
+
+    /// On the live clock, a war without a recent capture goes on against the
+    /// rival the plan is aimed at while our army is [`WINNING_WAR_EDGE`] times theirs, no city of
+    /// ours is threatened and no stronger second enemy fights us.
+    ///
+    /// The filmed seats signed 39 peaces because "the war has stalled", 18 of
+    /// them at that edge or more, and after 37 peaces from such a lead the
+    /// rival's army was 2.1 times its size twenty turns later. Game 4
+    /// (rhai5-ffa-20261227T061532Z): China let Korea go at 2,039 power against
+    /// 836 on turn 196; Korea had 1,924 by turn 225 and took China's launch
+    /// city at 248.
+    fn winning_war_goes_on(
+        &self,
+        g: &Game,
+        pid: usize,
+        rival: usize,
+        plan: &StrategicPlan,
+        my_power: f64,
+        their_power: f64,
+    ) -> bool {
+        self.plays_planning_rules()
+            && self.conquest_keeps_the_live_clock(g, pid)
+            && plan.target_player == Some(rival)
+            && plan.threatened_city.is_none()
+            && my_power >= their_power * WINNING_WAR_EDGE
+            && !g.players.iter().any(|other| {
+                other.id != pid
+                    && other.id != rival
+                    && other.alive
+                    && other.is_major()
+                    && g.is_at_war(pid, other.id)
+                    && g.military_power(other.id) > my_power
+            })
     }
 
     /// Whether the war is one that asking can end, and no answer is due.
