@@ -4523,6 +4523,11 @@ pub const GENES: &[Gene] = &[
     // `advanced/holdable_land_outwaits_the_queue.rs`.
     Gene { tag: "holdable-land-outwaits-the-queue", field: "holdable_land_outwaits_the_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_holdable_land_outwaits_the_queue, disable: AdvancedAi::disable_holdable_land_outwaits_the_queue },
     // ---- append: l-o ------------------------------------------------
+    // `low-housing-claims-granary-lighthouse-and-sewer`: claims a Granary at
+    // pop + 2 >= housing (one citizen before the -50% housing penalty) and
+    // claims Lighthouse or Sewer when a housing-bound city already holds a
+    // Granary. See `advanced/granary_claims_the_bound_queue.rs`.
+    Gene { tag: "low-housing-claims-granary-lighthouse-and-sewer", field: "low_housing_claims_granary_lighthouse_and_sewer", kind: Kind::OptIn, enable: AdvancedAi::enable_low_housing_claims_granary_lighthouse_and_sewer, disable: AdvancedAi::disable_low_housing_claims_granary_lighthouse_and_sewer },
     // `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
     // purchases while a standing land combat unit has a legal, resource-ready
     // upgrade within four turns of income, and take city-lifting upgrades

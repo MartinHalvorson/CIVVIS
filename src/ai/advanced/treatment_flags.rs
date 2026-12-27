@@ -600,6 +600,9 @@ impl AdvancedAi {
         /// `advanced/holdable_land_outwaits_the_queue.rs`.
         holdable_land_outwaits_the_queue => enable_holdable_land_outwaits_the_queue, disable_holdable_land_outwaits_the_queue;
         // ---- append: l-o --------------------------------------------
+        /// Opt-in gene `low-housing-claims-granary-lighthouse-and-sewer`; see
+        /// `advanced/granary_claims_the_bound_queue.rs`.
+        low_housing_claims_granary_lighthouse_and_sewer => enable_low_housing_claims_granary_lighthouse_and_sewer, disable_low_housing_claims_granary_lighthouse_and_sewer;
         /// Opt-in gene `obsolete-army-holds-its-upgrade-gold`: hold back
         /// discretionary Gold purchases while a standing land combat unit has
         /// a legal, resource-ready upgrade within four turns of income; see

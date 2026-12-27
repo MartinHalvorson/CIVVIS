@@ -644,3 +644,55 @@ fn bound_granary_yields_when_domination_monument_would_reclaim_and_keeps_frozen_
         "frozen rival preserves pre-fix Granary claim"
     );
 }
+
+#[test]
+fn low_housing_claims_granary_early_and_sewer_when_bound() {
+    let Some((mut g, capital, granary)) = bound_capital(1) else {
+        panic!("fixture: a capital that can build its Granary");
+    };
+    let housing = g.city_housing(&g.cities[&capital]);
+    assert!(housing >= 3.0, "fixture: housing >= 3 ({housing})");
+    // 1. Two pop under housing (1 pop before -50% growth penalty):
+    // gene off returns None, gene on claims Granary proactively.
+    g.cities.get_mut(&capital).unwrap().pop = (housing.floor() as i32 - 2).max(1);
+    let off = armed();
+    assert!(!off.low_housing_claims_granary_lighthouse_and_sewer);
+    let plan = off.assess(&g, 0);
+    assert!(off.bound_granary_item(&g, 0, capital, &plan).is_none());
+
+    let mut on = armed();
+    on.enable_low_housing_claims_granary_lighthouse_and_sewer();
+    assert_eq!(
+        on.bound_granary_item(&g, 0, capital, &plan).map(|(i, _)| i),
+        Some(granary)
+    );
+
+    // 2. Once Granary stands and city hits housing cap with Sanitation known:
+    // gene off returns None, gene on claims and holds Sewer (+2 Housing).
+    g.cities
+        .get_mut(&capital)
+        .unwrap()
+        .buildings
+        .push(crate::name!("granary"));
+    g.players[0].techs.insert(crate::name!("sanitation"));
+    let new_housing = g.city_housing(&g.cities[&capital]);
+    g.cities.get_mut(&capital).unwrap().pop = new_housing.floor() as i32;
+    std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+        capital,
+        crate::rules::Yields {
+            production: 40.0,
+            ..Default::default()
+        },
+    );
+    let sewer = Item::Building {
+        building: crate::name!("sewer"),
+    };
+    assert!(g.can_produce(0, capital, &sewer));
+    assert!(off.bound_granary_item(&g, 0, capital, &plan).is_none());
+    assert_eq!(
+        on.bound_granary_item(&g, 0, capital, &plan).map(|(i, _)| i),
+        Some(sewer.clone())
+    );
+    assert!(on.bound_granary_holds(&g, 0, capital, &plan, &sewer));
+    assert!(!AdvancedAi::legacy().low_housing_claims_granary_lighthouse_and_sewer);
+}
