@@ -63,6 +63,7 @@ impl AdvancedAi {
             // +1 (+2 Industrial+) Production on all shallow water tiles.
             "Auckland" => {
                 let coast = crate::name!("coast");
+                let lake = crate::name!("lake");
                 let per_tile = if is_industrial { 2.0 } else { 1.0 };
                 let mut worked_water = 0.0_f64;
                 for &cid in &cids {
@@ -73,7 +74,9 @@ impl AdvancedAi {
                         .filter(|&&pos| {
                             g.wdist_capped(city.pos, pos, crate::game::CITY_WORK_RANGE)
                                 <= crate::game::CITY_WORK_RANGE
-                                && g.map.get(pos).is_some_and(|t| t.terrain == coast || t.lake)
+                                && g.map
+                                    .get(pos)
+                                    .is_some_and(|t| t.terrain == coast || t.terrain == lake)
                         })
                         .count();
                     let cap = (city.pop.max(1) as f64 * 0.6).ceil();
@@ -90,15 +93,20 @@ impl AdvancedAi {
             // +2 Culture to every district on or adjacent to coast or lake.
             "Nan Madol" => {
                 let coast = crate::name!("coast");
+                let lake = crate::name!("lake");
                 let mut coastal_districts = 0usize;
                 for &cid in &cids {
                     let city = &g.cities[&cid];
-                    for &pos in city.districts.values() {
-                        let on_or_beside_water =
-                            g.map.get(pos).is_some_and(|t| t.terrain == coast || t.lake)
-                                || g.nbrs(pos).into_iter().any(|n| {
-                                    g.map.get(n).is_some_and(|t| t.terrain == coast || t.lake)
-                                });
+                    for (_, &pos) in &city.districts {
+                        let on_or_beside_water = g
+                            .map
+                            .get(pos)
+                            .is_some_and(|t| t.terrain == coast || t.terrain == lake)
+                            || g.nbrs(pos).into_iter().any(|n| {
+                                g.map
+                                    .get(n)
+                                    .is_some_and(|t| t.terrain == coast || t.terrain == lake)
+                            });
                         if on_or_beside_water {
                             coastal_districts += 1;
                         }
@@ -406,31 +414,10 @@ impl AdvancedAi {
             }
             // +2 Science per Great Work of Writing, +1 per Relic/Artifact.
             "Anshan" => {
-                let writings: i32 = cids
-                    .iter()
-                    .map(|&cid| {
-                        g.cities[&cid]
-                            .great_works
-                            .get("writing")
-                            .copied()
-                            .unwrap_or(0)
-                    })
-                    .sum();
-                let others: i32 = cids
-                    .iter()
-                    .map(|&cid| {
-                        g.cities[&cid]
-                            .great_works
-                            .get("relic")
-                            .copied()
-                            .unwrap_or(0)
-                            + g.cities[&cid]
-                                .great_works
-                                .get("artifact")
-                                .copied()
-                                .unwrap_or(0)
-                    })
-                    .sum();
+                let works = &g.players[pid].great_works;
+                let writings = works.get("writing").copied().unwrap_or(0);
+                let others = works.get("relic").copied().unwrap_or(0)
+                    + works.get("artifact").copied().unwrap_or(0);
                 gain.science += writings as f64 * 2.0 + others as f64;
             }
             // Melee & anti-cavalry deal full damage to walls.
@@ -506,15 +493,21 @@ mod tests {
             }
         }
         g.found_city_for(1, crate::hex::offset_to_axial(34, 18), None);
-        let auckland = g.players.len();
-        g.players
-            .push(crate::game::Player::new(auckland, "Auckland", true));
-        let zanzibar = g.players.len();
-        g.players
-            .push(crate::game::Player::new(zanzibar, "Zanzibar", true));
-        let generic = g.players.len();
-        g.players
-            .push(crate::game::Player::new(generic, "Preslav", true));
+        let mut add_cs = |name: &str| -> usize {
+            let id = g.players.len();
+            let mut cs = g.players[1].clone();
+            cs.id = id;
+            cs.civ = name.to_string();
+            cs.is_minor = true;
+            cs.is_barbarian = false;
+            cs.is_free_city = false;
+            cs.alive = true;
+            g.players.push(cs);
+            id
+        };
+        let auckland = add_cs("Auckland");
+        let zanzibar = add_cs("Zanzibar");
+        let generic = add_cs("Preslav");
         g.board_written();
         (g, auckland, zanzibar, generic)
     }
