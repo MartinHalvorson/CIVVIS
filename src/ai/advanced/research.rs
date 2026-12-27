@@ -520,10 +520,16 @@ impl AdvancedAi {
         pid: usize,
         objective: GrandStrategy,
     ) -> Option<&'static str> {
-        if !self.government_ladder_2
-            && !self.government_ladder_3
-            && !self.all_lanes_climb_government_ladder
-        {
+        if self.all_lanes_climb_government_ladder {
+            if !g.players[pid]
+                .civics
+                .contains(&crate::name!("political_philosophy"))
+            {
+                return None;
+            }
+            return self.all_lanes_government_ladder_route(g, pid, objective);
+        }
+        if !self.government_ladder_2 && !self.government_ladder_3 {
             return None;
         }
         if !g.players[pid]
@@ -532,7 +538,7 @@ impl AdvancedAi {
         {
             return None;
         }
-        if self.government_ladder_3 || self.all_lanes_climb_government_ladder {
+        if self.government_ladder_3 {
             return self.government_ladder_route(g, pid, objective);
         }
         self.government_ladder_rung(g, pid, objective)
@@ -716,6 +722,9 @@ impl AdvancedAi {
         pid: usize,
         objective: GrandStrategy,
     ) -> Option<&'static str> {
+        if self.all_lanes_climb_government_ladder {
+            return self.all_lanes_government_ladder_rung(g, pid, objective);
+        }
         let capacity = |name: &str| {
             g.rules.governments.get(name).map_or(0, |spec| {
                 spec.slots.military
@@ -730,8 +739,10 @@ impl AdvancedAi {
             .iter()
             .filter(|rival| rival.id != pid && rival.alive && rival.is_major())
             .any(|rival| rival.government.as_deref().map_or(0, capacity) > ours);
-        let tier3_climb = self.tier3_government_climb_active(ours, objective);
-        let window = if behind || tier3_climb {
+        let science_tier3 = (6..8).contains(&ours)
+            && (objective == GrandStrategy::Science
+                || self.victory_target == Some(VictoryTarget::Science));
+        let window = if behind || science_tier3 {
             GOVERNMENT_LADDER_BEHIND_WINDOW
         } else {
             GOVERNMENT_LADDER_WINDOW
@@ -746,10 +757,11 @@ impl AdvancedAi {
         if let Some(civic) = self.science_merchant_republic_rung(g, pid, objective) {
             return Some(civic);
         }
-        let ladder_objective = self.tier3_ladder_objective(ours, objective);
-        if let Some(civic) = self.all_lanes_merchant_republic_rung(g, pid, ladder_objective) {
-            return Some(civic);
-        }
+        let ladder_objective = if science_tier3 {
+            GrandStrategy::Science
+        } else {
+            objective
+        };
         let priorities = Self::government_priorities(ladder_objective, false);
         let culture_match = Self::culture_government_match(g, pid, ladder_objective);
         g.rules
@@ -760,37 +772,20 @@ impl AdvancedAi {
                     || culture_match.as_deref() == Some(name.as_str())
             })
             .filter(|(name, _)| capacity(name.as_str()) > ours)
-            .filter_map(|(name, spec)| {
-                let civic = spec.civic.as_ref()?;
-                if g.players[pid].civics.contains(civic)
-                    || g.rules.civics.get(civic.as_str()).is_none()
-                {
-                    return None;
-                }
-                let rank = if self.all_lanes_climb_government_ladder {
-                    priorities
-                        .iter()
-                        .position(|listed| *listed == name.as_str())
-                        .unwrap_or(usize::MAX)
-                } else {
-                    0
-                };
-                Some((civic, rank))
-            })
+            .filter_map(|(_, spec)| spec.civic.as_ref())
+            .filter(|civic| !g.players[pid].civics.contains(*civic))
+            .filter(|civic| g.rules.civics.get(civic.as_str()).is_some())
             // Cheapest gate first: civic cost rises with era, so this walks the
             // ladder a rung at a time instead of beelining the last government
-            // in the game from the Classical era. Equal-cost ties break by the
-            // lane's priority order when `all-lanes-climb-government-ladder` is
-            // on (so Conquest picks Totalitarianism/Fascism over Communism).
-            .min_by(|(a, ra), (b, rb)| {
+            // in the game from the Classical era.
+            .min_by(|a, b| {
                 g.rules.civics[a.as_str()]
                     .cost
                     .partial_cmp(&g.rules.civics[b.as_str()].cost)
                     .unwrap_or(std::cmp::Ordering::Equal)
-                    .then_with(|| ra.cmp(rb))
                     .then_with(|| a.as_str().cmp(b.as_str()))
             })
-            .map(|(civic, _)| civic.as_str())
+            .map(|civic| civic.as_str())
     }
 
     /// Whether this seat can still found a religion: none of its own yet, a

@@ -7,7 +7,7 @@ use super::{
 use std::collections::BTreeSet;
 
 /// A late government must leave twenty Standard turns to use its extra slots.
-const GOVERNMENT_USE_STANDARD_TURNS: u32 = 20;
+pub(super) const GOVERNMENT_USE_STANDARD_TURNS: u32 = 20;
 
 impl AdvancedAi {
     pub fn enable_government_ladder_3(&mut self) {
@@ -19,13 +19,13 @@ impl AdvancedAi {
         self.government_ladder_3 = false;
     }
 
-    fn government_route_capacity(g: &Game, name: &str) -> i64 {
+    pub(super) fn government_route_capacity(g: &Game, name: &str) -> i64 {
         g.rules.governments.get(name).map_or(0, |spec| {
             spec.slots.military + spec.slots.economic + spec.slots.diplomatic + spec.slots.wildcard
         })
     }
 
-    fn government_route_cost(g: &Game, pid: usize, goal: Name) -> f64 {
+    pub(super) fn government_route_cost(g: &Game, pid: usize, goal: Name) -> f64 {
         let player = &g.players[pid];
         let path: BTreeSet<Name> = g
             .rules
@@ -57,7 +57,10 @@ impl AdvancedAi {
     ) -> Option<&'static str> {
         // One memo for the whole sweep; see `Game::query_memo`.
         let _memo = g.query_memo();
-        if !self.government_ladder_3 && !self.all_lanes_climb_government_ladder {
+        if self.all_lanes_climb_government_ladder {
+            return self.all_lanes_government_ladder_route(g, pid, objective);
+        }
+        if !self.government_ladder_3 {
             return None;
         }
         let capacity = |name: &str| Self::government_route_capacity(g, name);
@@ -68,14 +71,17 @@ impl AdvancedAi {
             .iter()
             .filter(|rival| rival.id != pid && rival.alive && rival.is_major())
             .any(|rival| rival.government.as_deref().map_or(0, &capacity) > ours);
-        // A Science seat (or, under `all-lanes-climb-government-ladder`, any
-        // non-Religious lane) on a tier-2 government (6 slots) still climbs to
-        // its tier-3 8-slot government past the halfway turn even if rivals
-        // have not reached 8 slots yet, so it does not stall in Monarchy.
-        let tier3_climb = self.tier3_government_climb_active(ours, objective);
+        // A Science seat already on a tier-2 government (6 slots) still climbs
+        // to tier-3 Communism (`class_struggle`, 8 slots + 10% Science + 0.6
+        // Prod/citizen) past the halfway turn even if rivals have not reached
+        // 8 slots yet, so it does not stall in Monarchy or detour into
+        // Cold War / Capitalism after Ideology lands.
+        let science_tier3 = (6..8).contains(&ours)
+            && (objective == GrandStrategy::Science
+                || self.victory_target == Some(super::VictoryTarget::Science));
         // Preserve v2's initiation window. The extra check below asks when the
         // path will finish, rather than treating today's date as completion.
-        let window = if behind || tier3_climb {
+        let window = if behind || science_tier3 {
             GOVERNMENT_LADDER_BEHIND_WINDOW
         } else {
             GOVERNMENT_LADDER_WINDOW
@@ -83,7 +89,11 @@ impl AdvancedAi {
         if g.turn as f64 > g.max_turns.max(1) as f64 * window {
             return None;
         }
-        let ladder_objective = self.tier3_ladder_objective(ours, objective);
+        let ladder_objective = if science_tier3 {
+            GrandStrategy::Science
+        } else {
+            objective
+        };
         let priorities = Self::government_priorities(ladder_objective, false);
         let culture_match = Self::culture_government_match(g, pid, ladder_objective);
         let culture: f64 = g
@@ -95,17 +105,11 @@ impl AdvancedAi {
             .max_turns
             .saturating_sub(g.turn)
             .saturating_sub(g.standard_duration(GOVERNMENT_USE_STANDARD_TURNS));
-        // Mid-game Culture ramps substantially from t85..t145, so project
-        // modest growth on the tier-3 climb rather than dropping off the
-        // ladder and detouring into unrelated civics.
+        // Mid-game Science Culture ramps substantially from t85..t145, so
+        // project modest growth on the tier-3 Communism climb rather than
+        // dropping off the ladder at t95 and detouring into unrelated civics.
         let budget =
-            culture.max(0.0) * f64::from(research_turns) * if tier3_climb { 1.45 } else { 1.0 };
-        if let Some(civic) = self.all_lanes_merchant_republic_rung(g, pid, ladder_objective) {
-            let cost = Self::government_route_cost(g, pid, Name::new(civic));
-            if research_turns > 0 && cost <= budget {
-                return Some(civic);
-            }
-        }
+            culture.max(0.0) * f64::from(research_turns) * if science_tier3 { 1.45 } else { 1.0 };
         let has_ideology = player.civics.contains(&crate::name!("ideology"));
         g.rules
             .governments
@@ -124,32 +128,18 @@ impl AdvancedAi {
                 }
                 let cost = Self::government_route_cost(g, pid, goal);
                 let affordable = cost <= budget
-                    || (tier3_climb
+                    || (science_tier3
                         && has_ideology
-                        && self.is_preferred_tier3_civic(goal, ladder_objective)
+                        && goal == crate::name!("class_struggle")
                         && cost <= culture.max(1.0) * f64::from(research_turns) * 2.0);
-                let rank = if self.all_lanes_climb_government_ladder {
-                    priorities
-                        .iter()
-                        .position(|listed| *listed == name.as_str())
-                        .unwrap_or(usize::MAX)
-                } else {
-                    0
-                };
-                (research_turns > 0 && affordable).then_some((
-                    cost / extra as f64,
-                    cost,
-                    rank,
-                    goal,
-                ))
+                (research_turns > 0 && affordable).then_some((cost / extra as f64, cost, goal))
             })
             .min_by(|a, b| {
                 a.0.total_cmp(&b.0)
                     .then(a.1.total_cmp(&b.1))
                     .then(a.2.cmp(&b.2))
-                    .then(a.3.cmp(&b.3))
             })
-            .map(|(_, _, _, goal)| goal.as_str())
+            .map(|(_, _, goal)| goal.as_str())
     }
 }
 

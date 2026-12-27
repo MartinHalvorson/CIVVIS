@@ -150,6 +150,163 @@ impl AdvancedAi {
             .is_some()
             .then_some("exploration")
     }
+
+    /// Standalone cost-budgeted government ladder route for
+    /// `all-lanes-climb-government-ladder`. Climbs sideways to Merchant
+    /// Republic before Ideology when ranked higher than Monarchy/Theocracy,
+    /// extends Tier-3 8-slot climbs to every non-Religious lane past the 50%
+    /// turn mark, and breaks equal-cost Tier-3 ties by the lane's government
+    /// priority order so Conquest picks Totalitarianism/Fascism and Culture /
+    /// Diplomacy pick Suffrage/Democracy.
+    pub(super) fn all_lanes_government_ladder_route(
+        &self,
+        g: &Game,
+        pid: usize,
+        objective: GrandStrategy,
+    ) -> Option<&'static str> {
+        let capacity = |name: &str| Self::government_route_capacity(g, name);
+        let player = &g.players[pid];
+        let ours = player.government.as_deref().map_or(0, &capacity);
+        let behind = g
+            .players
+            .iter()
+            .filter(|rival| rival.id != pid && rival.alive && rival.is_major())
+            .any(|rival| rival.government.as_deref().map_or(0, &capacity) > ours);
+        let tier3_climb = self.tier3_government_climb_active(ours, objective);
+        let window = if behind || tier3_climb {
+            GOVERNMENT_LADDER_BEHIND_WINDOW
+        } else {
+            GOVERNMENT_LADDER_WINDOW
+        };
+        if g.turn as f64 > g.max_turns.max(1) as f64 * window {
+            return None;
+        }
+        let ladder_objective = self.tier3_ladder_objective(ours, objective);
+        let priorities = Self::government_priorities(ladder_objective, false);
+        let culture_match = Self::culture_government_match(g, pid, ladder_objective);
+        let culture: f64 = g
+            .player_city_ids(pid)
+            .iter()
+            .map(|cid| g.city_yields(*cid).culture)
+            .sum();
+        let research_turns = g
+            .max_turns
+            .saturating_sub(g.turn)
+            .saturating_sub(g.standard_duration(government_ladder::GOVERNMENT_USE_STANDARD_TURNS));
+        let budget =
+            culture.max(0.0) * f64::from(research_turns) * if tier3_climb { 1.45 } else { 1.0 };
+        if let Some(civic) = self.all_lanes_merchant_republic_rung(g, pid, ladder_objective) {
+            let cost = Self::government_route_cost(g, pid, Name::new(civic));
+            if research_turns > 0 && cost <= budget {
+                return Some(civic);
+            }
+        }
+        let has_ideology = player.civics.contains(&crate::name!("ideology"));
+        g.rules
+            .governments
+            .iter()
+            .filter(|(name, _)| {
+                priorities.contains(&name.as_str())
+                    || culture_match.as_deref() == Some(name.as_str())
+            })
+            .filter_map(|(name, spec)| {
+                let extra = capacity(name)
+                    .checked_sub(ours)
+                    .filter(|extra| *extra > 0)?;
+                let goal = spec.civic?;
+                if player.civics.contains(&goal) || !g.rules.civics.contains_key(&goal) {
+                    return None;
+                }
+                let cost = Self::government_route_cost(g, pid, goal);
+                let affordable = cost <= budget
+                    || (tier3_climb
+                        && has_ideology
+                        && self.is_preferred_tier3_civic(goal, ladder_objective)
+                        && cost <= culture.max(1.0) * f64::from(research_turns) * 2.0);
+                let rank = priorities
+                    .iter()
+                    .position(|listed| *listed == name.as_str())
+                    .unwrap_or(usize::MAX);
+                (research_turns > 0 && affordable).then_some((
+                    cost / extra as f64,
+                    cost,
+                    rank,
+                    goal,
+                ))
+            })
+            .min_by(|a, b| {
+                a.0.total_cmp(&b.0)
+                    .then(a.1.total_cmp(&b.1))
+                    .then(a.2.cmp(&b.2))
+                    .then(a.3.cmp(&b.3))
+            })
+            .map(|(_, _, _, goal)| goal.as_str())
+    }
+
+    /// Cost-ordered government rung for `all-lanes-climb-government-ladder`
+    /// when `government_ladder_rung` is called directly.
+    pub(super) fn all_lanes_government_ladder_rung(
+        &self,
+        g: &Game,
+        pid: usize,
+        objective: GrandStrategy,
+    ) -> Option<&'static str> {
+        let capacity = |name: &str| Self::government_route_capacity(g, name);
+        let ours = g.players[pid].government.as_deref().map_or(0, capacity);
+        let behind = g
+            .players
+            .iter()
+            .filter(|rival| rival.id != pid && rival.alive && rival.is_major())
+            .any(|rival| rival.government.as_deref().map_or(0, capacity) > ours);
+        let tier3_climb = self.tier3_government_climb_active(ours, objective);
+        let window = if behind || tier3_climb {
+            GOVERNMENT_LADDER_BEHIND_WINDOW
+        } else {
+            GOVERNMENT_LADDER_WINDOW
+        };
+        if g.turn as f64 > g.max_turns.max(1) as f64 * window {
+            return None;
+        }
+        if let Some(civic) = self.science_merchant_republic_rung(g, pid, objective) {
+            return Some(civic);
+        }
+        let ladder_objective = self.tier3_ladder_objective(ours, objective);
+        if let Some(civic) = self.all_lanes_merchant_republic_rung(g, pid, ladder_objective) {
+            return Some(civic);
+        }
+        let priorities = Self::government_priorities(ladder_objective, false);
+        let culture_match = Self::culture_government_match(g, pid, ladder_objective);
+        g.rules
+            .governments
+            .iter()
+            .filter(|(name, _)| {
+                priorities.contains(&name.as_str())
+                    || culture_match.as_deref() == Some(name.as_str())
+            })
+            .filter(|(name, _)| capacity(name.as_str()) > ours)
+            .filter_map(|(name, spec)| {
+                let civic = spec.civic.as_ref()?;
+                if g.players[pid].civics.contains(civic)
+                    || g.rules.civics.get(civic.as_str()).is_none()
+                {
+                    return None;
+                }
+                let rank = priorities
+                    .iter()
+                    .position(|listed| *listed == name.as_str())
+                    .unwrap_or(usize::MAX);
+                Some((civic, rank))
+            })
+            .min_by(|(a, ra), (b, rb)| {
+                g.rules.civics[a.as_str()]
+                    .cost
+                    .partial_cmp(&g.rules.civics[b.as_str()].cost)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+                    .then_with(|| ra.cmp(rb))
+                    .then_with(|| a.as_str().cmp(b.as_str()))
+            })
+            .map(|(civic, _)| civic.as_str())
+    }
 }
 
 #[cfg(test)]
@@ -282,6 +439,11 @@ mod tests {
         dom_on.enable_government_ladder_3();
         dom_on.enable_all_lanes_climb_government_ladder();
         let dom_goal = dom_on.government_ladder_route(&g, 0, GrandStrategy::Conquest);
+        assert_eq!(
+            dom_goal,
+            Some("totalitarianism"),
+            "on: Domination breaks equal-cost Tier-3 tie in favor of Totalitarianism (Fascism)"
+        );
         // Standalone check: works even when government-ladder-2 and -3 are off
         // (matching the live genome where both are disabled).
         let mut standalone = AdvancedAi::targeting(VictoryTarget::Culture);
