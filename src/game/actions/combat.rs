@@ -1460,6 +1460,39 @@ impl Game {
             && self.pillageable_at(pid, unit.pos)
     }
 
+    /// `UNITOPERATION_PILLAGE_ROUTE` (`bd3ad0`): any unit that pillages wrecks a road too,
+    /// for the same Movement: an enemy's or nobody's, and none that a district stands on.
+    pub(in crate::game) fn can_pillage_road(&self, pid: usize, unit: &Unit) -> bool {
+        let tile = &self.map.tiles[&unit.pos];
+        let spec = &self.rules.units[unit.kind];
+        let price = self.pillage_price(unit).min(self.unit_max_moves(unit.id));
+        unit.owner == pid
+            && spec.class == "military"
+            && spec.domain.as_deref() != Some("air")
+            && !self.is_embarked(unit)
+            && unit.moves_left > 0.0
+            && unit.moves_left + 1e-9 >= price
+            && tile.road > 0
+            && tile.district.is_none()
+            && self.city_at(unit.pos).is_none()
+            && (self.territory_owner_at(unit.pos))
+                .is_none_or(|owner| owner != pid && self.is_at_war(pid, owner))
+    }
+
+    /// It brings no loot, and the road is there to be repaired (`bd3c58`).
+    pub(in crate::game) fn do_pillage_road(&mut self, pid: usize, uid: u32) -> Result<(), String> {
+        let unit = self.own_unit(pid, uid)?;
+        if !self.can_pillage_road(pid, &unit) {
+            return Err("the unit cannot pillage a road here".into());
+        }
+        let price = self.pillage_price(&unit);
+        self.map.tiles.get_mut(&unit.pos).unwrap().pillage_road();
+        let unit = self.units.get_mut(&uid).unwrap();
+        unit.moves_left = (unit.moves_left - price).max(0.0);
+        unit.acted = true;
+        Ok(())
+    }
+
     pub(in crate::game) fn do_pillage(&mut self, pid: usize, uid: u32) -> Result<(), String> {
         let unit = self.own_unit(pid, uid)?;
         let cost = self

@@ -1156,6 +1156,9 @@ impl Game {
             if self.can_build_railroad(pid, uid) {
                 acts.push(Action::BuildRailroad { unit: uid });
             }
+            if self.can_build_road(pid, uid) {
+                acts.push(Action::BuildRoad { unit: uid });
+            }
             if self.rock_concert_tourism(pid, uid).is_some() {
                 acts.push(Action::PerformConcert { unit: uid });
             }
@@ -1170,6 +1173,15 @@ impl Game {
             }
             if self.can_unit_pillage(pid, u) {
                 acts.push(Action::Pillage { unit: uid });
+            }
+            if self.can_pillage_road(pid, u) {
+                acts.push(Action::PillageRoad { unit: uid });
+            }
+            if self.can_repair_road(pid, u) {
+                acts.push(Action::RepairRoad { unit: uid });
+            }
+            if self.can_remove_improvement(pid, u) {
+                acts.push(Action::RemoveImprovement { unit: uid });
             }
             for target in self.coastal_raid_targets(pid, u) {
                 acts.push(Action::CoastalRaid { unit: uid, target });
@@ -1422,6 +1434,7 @@ impl Game {
                 });
             }
         }
+        acts.extend(self.tile_swaps(pid));
         // An idle Trader may change its origin city with no route slot free.
         for uid in self.player_unit_ids(pid) {
             if self.units[&uid].kind != "trader" || self.noncombat_action_blocked_by_zoc(uid) {
