@@ -600,6 +600,8 @@ mod comandantes;
 /// and promotions. See `game/combat.rs`.
 mod combat;
 mod combat_forecast;
+/// Formations of three and four units. See `game/formations.rs`.
+mod formations;
 /// Whose land, and whose tile, a combat row asks about. See
 /// `game/friendly_ground.rs`.
 mod friendly_ground;
@@ -2540,6 +2542,9 @@ impl KeptThreatReach {
         let Some(mover) = g.units.get_shared(&uid) else {
             return false;
         };
+        if g.further_passengers(mover).next().is_some() {
+            return false;
+        }
         let peer = mover.linked_to.and_then(|peer| g.units.get_shared(&peer));
         let movers_hold = match (self.movers.as_slice(), peer) {
             ([kept], None) => same(kept, mover),
@@ -3960,6 +3965,8 @@ enum MovesCap {
     Peer(u32),
     /// The slower of the unit's own and the linked peer's.
     Min(u32),
+    /// The slowest of a formation of three or four.
+    Slowest,
 }
 
 /// The terms of [`Game::formation_enters_enemy_zoc`] which name the formation
@@ -15653,8 +15660,7 @@ impl Game {
                 for member in self.company_of(uid) {
                     self.relocate(member, anchor);
                 }
-                let peer = self.units[&uid].linked_to;
-                for walker in std::iter::once(uid).chain(peer) {
+                for walker in self.formation_of(uid) {
                     self.units.update_in_place(&walker, |unit| {
                         // It spent this turn's movement on the attempt either way,
                         // and a walk that reaches here has already paid for the

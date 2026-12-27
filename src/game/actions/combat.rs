@@ -1185,30 +1185,28 @@ impl Game {
     }
 
     pub(in crate::game) fn enter_tile(&mut self, uid: u32, pos: Pos) {
-        let linked = self
-            .units
-            .get(&uid)
-            .and_then(|unit| unit.linked_to)
-            .filter(|_| self.is_linked_leader(uid));
+        let mut linked = if self.is_linked_leader(uid) {
+            self.formation_of(uid).split_off(1)
+        } else {
+            Vec::new()
+        };
         self.resolve_entered_units(uid, pos);
         // A civilian taken here fills the place of one that came along. The
         // winner goes in all the same: all 22 with a unit linked to them did in
         // 598 live games. The other stays behind, and the link ends.
-        if let Some(peer) = linked.filter(|peer| !self.can_stop(*peer, pos)) {
-            for unit in [uid, peer] {
-                self.units.get_mut(&unit).unwrap().linked_to = None;
+        for &peer in &linked {
+            if !self.can_stop(peer, pos) {
+                self.unlink(peer);
             }
         }
         self.relocate(uid, pos);
-        let linked = linked.filter(|peer| {
+        linked.retain(|peer| {
+            let owner = self.units.get(&uid).map(|unit| unit.owner);
             self.units
-                .get(&uid)
-                .is_some_and(|unit| unit.linked_to == Some(*peer))
-                && self.units.get(peer).is_some_and(|unit| {
-                    unit.linked_to == Some(uid) && unit.owner == self.units[&uid].owner
-                })
+                .get(peer)
+                .is_some_and(|unit| unit.linked_to == Some(uid) && Some(unit.owner) == owner)
         });
-        if let Some(peer) = linked {
+        for &peer in &linked {
             self.relocate(peer, pos);
             let peer_max = self.unit_max_moves(peer);
             self.units.get_mut(&peer).unwrap().moves_left =
@@ -1218,7 +1216,7 @@ impl Game {
         self.units.get_mut(&uid).unwrap().moves_left = self.units[&uid].moves_left.min(unit_max);
         if self.formation_enters_enemy_zoc(uid, pos) {
             self.stop_unit_by_zoc(uid);
-            if let Some(peer) = linked {
+            for peer in linked {
                 self.stop_unit_by_zoc(peer);
             }
         }
