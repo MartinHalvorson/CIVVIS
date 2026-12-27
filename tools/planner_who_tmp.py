@@ -1,4 +1,4 @@
-"""TEMPORARY, never merged. Where the Lua instructions of the built-in planner go, by line of the generated Lua.
+"""TEMPORARY, never merged. Which engine functions the Lua instructions belong to, line by line, and who calls each helper.
 
 Every recorded live game is played by one named plan. The module plays up to a turn in Node, its memory
 is loaded into the generated Lua, and the boards of that turn are answered under an instruction hook."""
@@ -130,56 +130,34 @@ def engine(pages):
         if pages>m.size then assert(M.grow(m,pages-m.size)~=4294967295) end
         for i=0,pages-1 do M.write(m,i*65536,s:sub(i*65536+1,i*65536+65536)) end
     end
+    local e0=CivvisPlanner.new(0)
+    local F=up(e0.decide,"F")
+    local who={}; for i=0,200000 do if F[i] then who[F[i]]=i end end
+    e0=nil
     PATHS={}
-    local info=debug.getinfo
+    local info,concat=debug.getinfo,table.concat
+    local function add(k) PATHS[k]=(PATHS[k] or 0)+1 end
     local function hook()
-        local a=info(2,"Sl"); local k=a.source.."|"..a.currentline
-        PATHS[k]=(PATHS[k] or 0)+1
+        local a=info(2,"fSl"); local w=who[a.func]
+        if w and a.source:find("CivvisPlanner%d") then add("L|"..w.."|"..a.source:match("CivvisPlanner%d+").."|"..a.currentline) return end
+        -- A helper, or one of the engine's functions written by hand: who asked for it?
+        local h=w and "F"..w or tostring(a.linedefined)
+        local at,first,s,n=w and 3 or 3,nil,{},0
+        for l=at,40 do
+            local b=info(l,"fSl"); if not b then break end
+            local v=who[b.func]
+            if v then
+                if not first then first=v.."|"..(b.source:match("CivvisPlanner%d+") or "CivvisPlanner").."|"..b.currentline end
+                n=n+1; s[n]=v; if n==7 then break end
+            end
+        end
+        add("H|"..h.."|"..(first or "-1||0")); add("C|"..h.."|"..concat(s," "))
     end
     function asked(s) debug.sethook(hook,"",EVERY); local r=E:decide(s,function() end); debug.sethook(); return r end
     function plain(s) local b=os.clock(); local r=E:decide(s,function() end); return r,os.clock()-b end
     function fresh() PATHS={} end
     '''.replace(b'EVERY', str(EVERY).encode()))
     return lua
-
-
-OPS = ("MOVE LOADK LOADBOOL LOADNIL GETUPVAL GETGLOBAL GETTABLE SETGLOBAL SETUPVAL SETTABLE NEWTABLE SELF ADD SUB MUL DIV MOD POW UNM NOT LEN "
-       "CONCAT JMP EQ LT LE TEST TESTSET CALL TAILCALL RETURN FORLOOP FORPREP TFORLOOP SETLIST CLOSE CLOSURE VARARG").split()
-
-
-def by_line(page):
-    """line -> how many instructions of each kind stand on it"""
-    import lupa.lua51 as lupa
-    lua = lupa.LuaRuntime(encoding=None)
-    b = lua.eval(b'function(f) return string.dump(assert(loadfile(f))) end')(str(page).encode())
-    assert b[:5] == b'\x1bLua\x51' and b[7:11] == b'\x04\x08\x04\x08', b[:12]
-    at, out = 12, {}
-    def u32():
-        nonlocal at
-        v = struct.unpack_from('<I', b, at)[0]; at += 4; return v
-    def text():
-        nonlocal at
-        n = struct.unpack_from('<Q', b, at)[0]; at += 8 + n
-    def function():
-        nonlocal at
-        text(); u32(); u32(); at += 4
-        n = u32(); code = struct.unpack_from(f'<{n}I', b, at); at += 4 * n
-        for _ in range(u32()):
-            kind = b[at]; at += 1
-            if kind == 1: at += 1
-            elif kind == 3: at += 8
-            elif kind == 4: text()
-            else: assert kind == 0, kind
-        for _ in range(u32()): function()
-        n = u32(); lines = struct.unpack_from(f'<{n}I', b, at); at += 4 * n
-        for w, line in zip(code, lines):
-            row = out.setdefault(line, {}); op = OPS[w & 63]; row[op] = row.get(op, 0) + 1
-        for _ in range(u32()): text(); u32(); u32()
-        for _ in range(u32()): text()
-    sys.setrecursionlimit(10000)
-    function()
-    assert at == len(b), (at, len(b))
-    return out
 
 
 def one(job):
@@ -217,6 +195,10 @@ def main():
     embedded.build(wasm, 4, symbols=True)
     print(f'built in {time.time() - began:.0f} s', flush=True)
     planner._compact = lambda code: code
+    # Without the renumbering, so that F[i] is the module's function i.
+    def chunks(m):
+        yield from planner._image(m); yield from planner._functions(m); yield from planner._links(m)
+    planner._chunks = chunks
     pages = OUT / 'pages'; pages.mkdir(exist_ok=True)
     for name, text in planner.render(wasm.read_bytes()).items(): (pages / name).write_text(text)
     print(f'rendered by {time.time() - began:.0f} s', flush=True)
@@ -225,35 +207,31 @@ def main():
     jobs = [(path, wasm, pages) for path in sorted(games.glob('*.gz')) if path.name.split('--')[0] in PLAN]
     print(len(jobs), 'games', [p.name for p, _, _ in jobs], flush=True)
     with multiprocessing.Pool(3) as pool: rows = [row for one_game in pool.imap_unordered(one, jobs) for row in one_game]
-    lines = collections.Counter(); per = {}
+    known = names(wasm.read_bytes())
+    book = {}
+    def text(page, line):
+        if page not in book:
+            f = pages / (page + '.lua'); book[page] = f.read_text(encoding='latin-1').split('\n') if f.is_file() else ['']
+        return book[page][int(line) - 1] if 0 < int(line) <= len(book[page]) else ''
+    lines, helpers, chains = collections.Counter(), collections.Counter(), collections.Counter()
     for row in rows:
-        turn = per.setdefault(row['turn'], collections.Counter())
-        for key, n in row['paths'].items(): lines[key] += n; turn[key] += n
-    total = sum(lines.values())
-    book, texts, ops = {}, {}, collections.Counter()
-    for key in lines:
-        name, line = key.rsplit('|', 1)
-        name = name.lstrip('@').rsplit('/', 1)[-1]
-        if name not in book:
-            f = pages / name
-            book[name] = (f.read_text(encoding='latin-1').split('\n'), by_line(f)) if f.is_file() else None
-        if book[name] is None: texts[key] = [name, {}]; continue
-        text, mix = book[name][0][int(line) - 1], book[name][1].get(int(line), {})
-        texts[key] = [text, mix]
-    for key, n in lines.items():
-        mix = texts[key][1]; size = sum(mix.values())
-        for op, k in mix.items(): ops[op] += n * k / size
-        if not size: ops['unknown'] += n
-    print('dynamic share of each opcode')
-    for op, n in ops.most_common(): print(f'  {op:10} {100 * n / total:5.2f}%')
-    same = {}
-    for key, n in lines.items():
-        text, mix = texts[key]
-        row = same.setdefault(text, [0, sum(mix.values()), mix]); row[0] += n
-    top = sorted(same.items(), key=lambda kv: -kv[1][0])
-    (REPORT / 'lines.json').write_text(json.dumps(dict(every=EVERY, total=total, ops=ops, lines=[[t, *r] for t, r in top[:80000]],
-        rest=sum(r[0] for _, r in top[80000:]), rows=[{k: v for k, v in row.items() if k not in ('paths', 'looks')} for row in rows])))
-    (REPORT / 'places.json').write_text(json.dumps(dict(places=[[k.rsplit('/', 1)[-1], n] for k, n in lines.most_common(60000)])))
+        for key, n in row['paths'].items():
+            kind, rest = key.split('|', 1)
+            if kind == 'L': f, page, line = rest.split('|'); lines[int(f), text(page, line)] += n
+            elif kind == 'H':
+                h, f, page, line = rest.split('|'); helpers[h, int(f), text(page, line)] += n
+            else: h, chain = rest.split('|'); chains[h, chain] += n
+    total = sum(lines.values()) + sum(helpers.values())
+    print('all samples', total, 'in helpers', sum(helpers.values()))
+    title = {h: (known.get(int(h[1:]), '?') if h[0] == 'F' else text('CivvisPlanner', h)) for h, _, _ in helpers}
+    used = {f for f, _ in lines} | {f for _, f, _ in helpers} | {int(i) for _, c in chains for i in c.split()}
+    (REPORT / 'who.json').write_text(json.dumps(dict(every=EVERY, total=total, title=title, names={i: known.get(i, '?') for i in sorted(used)},
+        lines=[[f, t, n] for (f, t), n in lines.most_common(90000)], helpers=[[h, f, t, n] for (h, f, t), n in helpers.most_common(60000)],
+        chains=[[h, c, n] for (h, c), n in chains.most_common(60000)],
+        rows=[{k: v for k, v in row.items() if k not in ('paths', 'looks')} for row in rows])))
+    by = collections.Counter()
+    for (h, _, _), n in helpers.items(): by[h] += n
+    for h, n in by.most_common(30): print(f'{100 * n / total:5.2f}%  {title[h][:110]}')
     print(f'done in {time.time() - began:.0f} s')
 
 
