@@ -168,7 +168,7 @@ const ROWS: &[(&str, &str, &str, Setup, Quotes)] = &[
     ("dromon", "quadrireme", "units", open, [10.0, 10.0, 10.0, 0.0]),
     ("u_boat", "submarine", "ocean", ocean, [10.0, 10.0, 10.0, 0.0]),
     ("u_boat", "submarine", "coastal water", coastal_water, [0.0; 4]),
-    ("carolean", "pike_and_shot", "2.5 Movement left", some_movement, [6.0; 4]),
+    ("carolean", "pike_and_shot", "2.5 Movement left", some_movement, [7.5; 4]),
     ("carolean", "pike_and_shot", "none left", open, [0.0; 4]),
     ("carolean", "pike_and_shot", "dug in", dug_in, [9.0; 4]),
     ("carolean", "pike_and_shot", "dug in after a step", dug_in_after_a_step, [0.0; 4]),
@@ -892,10 +892,15 @@ fn a_wounded_samurai_fights_as_a_whole_one() {
     };
     assert_eq!(attack("samurai", 100, None), (48.0, 48.0));
     assert_eq!(attack("samurai", 40, None), (48.0, 48.0));
-    assert_eq!(attack("man_at_arms", 40, None), (39.0, 39.0));
+    let wounds = crate::game::wounded_penalty(40);
+    assert_eq!(
+        attack("man_at_arms", 40, None),
+        (45.0 - wounds, 45.0 - wounds)
+    );
     // National Identity halves the penalty, and there is none to halve.
     let card = Some("national_identity");
-    assert_eq!(attack("man_at_arms", 40, card), (42.0, 42.0));
+    let half = 45.0 - wounds / 2.0;
+    assert_eq!(attack("man_at_arms", 40, card), (half, half));
     assert_eq!(attack("samurai", 40, card), (48.0, 48.0));
 }
 

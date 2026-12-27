@@ -83,7 +83,8 @@ fn runtime_modifier_attachments_survive_save_round_trip() {
     let restored: Game = serde_json::from_str(&serde_json::to_string(&game).unwrap()).unwrap();
     assert!(restored.players[0]
         .attached_modifiers
-        .contains("congress_public_works"));
+        .iter()
+        .any(|name| name.as_str() == "congress_public_works"));
     assert!(restored.players[1].attached_modifiers.is_empty());
 }
 
@@ -189,4 +190,126 @@ fn an_attachment_opens_only_the_effects_it_carries() {
         .policies
         .insert(crate::name!("urban_planning"));
     assert_eq!(game.policy_effect(0, "builder_production_pct"), 25.0);
+}
+
+/// The shipped bundles and these, each worth its amount of one effect.
+fn rules_with_bundles(bundles: &[(&str, f64)]) -> Rules {
+    let mut added = serde_json::Map::new();
+    for &(name, worth) in bundles {
+        added.insert(
+            name.to_string(),
+            json!({"effects": {"builder_production_pct": worth}}),
+        );
+    }
+    Rules::from_values(Rules::shipped_values_with(added.into())).unwrap()
+}
+
+#[test]
+fn a_seats_bundles_are_kept_added_and_saved_in_the_order_of_their_text() {
+    // A name's number follows the order names were first met. These three
+    // are met last name first, here and nowhere else in the tests.
+    let met = [
+        "zz_order_bundle_86005",
+        "mm_order_bundle_86005",
+        "aa_order_bundle_86005",
+    ]
+    .map(crate::name::Name::new);
+    assert!(
+        met[0].id() < met[1].id() && met[1].id() < met[2].id(),
+        "the test needs them met in this order"
+    );
+
+    // Worth amounts whose sum depends on the order they are added in:
+    // by text it is (1e16 - 1e16) + 1, by number (1 - 1e16) + 1e16, which
+    // is nothing, because 1 is lost beside 1e16.
+    let mut game = game_with_capitals(2, 86_005, 80);
+    game.edit_rules().modifiers = rules_with_bundles(&[
+        ("aa_order_bundle_86005", 1e16),
+        ("mm_order_bundle_86005", -1e16),
+        ("zz_order_bundle_86005", 1.0),
+    ])
+    .modifiers
+    .clone();
+    for name in met {
+        assert!(game.attach_modifier_to_player(0, name.as_str()).unwrap());
+    }
+
+    let held: Vec<&str> = game.players[0]
+        .attached_modifiers
+        .iter()
+        .map(|name| name.as_str())
+        .collect();
+    let by_text = [
+        "aa_order_bundle_86005",
+        "mm_order_bundle_86005",
+        "zz_order_bundle_86005",
+    ];
+    assert_eq!(held, by_text);
+    assert_eq!(
+        game.policy_effect(0, crate::name!("builder_production_pct")),
+        1.0
+    );
+    assert_eq!(
+        game.player_modifier_effect(0, "builder_production_pct"),
+        1.0
+    );
+
+    let saved = serde_json::to_value(&game.players[0]).unwrap();
+    assert_eq!(saved["attached_modifiers"], json!(by_text));
+    let restored: Player = serde_json::from_value(saved).unwrap();
+    assert!(restored.attached_modifiers == game.players[0].attached_modifiers);
+}
+
+#[test]
+fn a_bundle_found_by_name_is_the_one_its_text_finds() {
+    let mut game = game_with_capitals(2, 86_006, 80);
+    game.edit_rules().modifiers = rules_with_bundles(&[("lookup_bundle_86006", 0.25)])
+        .modifiers
+        .clone();
+    let names: Vec<String> = game
+        .rules
+        .modifiers
+        .keys()
+        .map(|name| name.as_str().to_string())
+        .collect();
+    assert!(names.len() > 1, "the shipped bundles are in the table too");
+    for text in &names {
+        let by_text = game.rules.modifiers.get(text).map(std::ptr::from_ref);
+        let by_name = game
+            .rules
+            .modifiers
+            .get_interned(crate::name::Name::new(text))
+            .map(std::ptr::from_ref);
+        assert!(by_text.is_some(), "{text}");
+        assert_eq!(by_text, by_name, "{text}");
+    }
+
+    // A bundle the seat still carries after the table that held it is
+    // replaced counts for nothing, by name as it did by text.
+    game.attach_modifier_to_player(0, "lookup_bundle_86006")
+        .unwrap();
+    assert_eq!(
+        game.policy_effect(0, crate::name!("builder_production_pct")),
+        0.25
+    );
+    install_runtime_modifier(&mut game);
+    assert_eq!(game.players[0].attached_modifiers.len(), 1);
+    assert_eq!(
+        game.policy_effect(0, crate::name!("builder_production_pct")),
+        0.0
+    );
+}
+
+#[test]
+fn only_the_seat_that_carries_a_bundle_can_lose_it() {
+    let mut game = game_with_capitals(2, 86_007, 80);
+    install_runtime_modifier(&mut game);
+    game.attach_modifier_to_player(0, "congress_public_works")
+        .unwrap();
+    assert!(!game.detach_modifier_from_player(0, "a_bundle_no_rules_ever_named_86007"));
+    assert!(!game.detach_modifier_from_player(1, "congress_public_works"));
+    assert!(!game.detach_modifier_from_player(9, "congress_public_works"));
+    assert_eq!(game.players[0].attached_modifiers.len(), 1);
+    assert!(game.detach_modifier_from_player(0, "congress_public_works"));
+    assert!(game.players[0].attached_modifiers.is_empty());
 }
