@@ -285,6 +285,13 @@ impl<'a> Table<'a> {
         // SCRATCH HX_HUMAN: the strong seat counts as a person's.
         if std::env::var_os("HX_HUMAN").is_some() {
             world.human_seats = [(seed % profile.players as u64) as usize].into();
+            // It keeps the bonuses it has in the unmarked rig: King's rung.
+            let king = (1..=6).find(|&level| {
+                world.rules.cheat_rung(level).is_some_and(|rung| rung.order == world.difficulty_spec().order)
+            });
+            if let Some(level) = king {
+                world.seat_cheat_levels = [((seed % profile.players as u64) as usize, level)].into();
+            }
         }
         // ⭐ The live host's World Congress join (`Game::congress_host_joiners`):
         // live, our seat's ballots are moved onto the side the rivals' cast votes

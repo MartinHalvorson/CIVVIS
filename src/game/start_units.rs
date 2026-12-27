@@ -132,7 +132,7 @@ impl Game {
                 }
             }
         }
-        let bonus = self
+        let mut bonus = self
             .ai_handicap_spec(pid)
             .map(|spec| spec.ai_bonus_units.clone())
             .unwrap_or_default();
