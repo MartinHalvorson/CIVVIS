@@ -4773,6 +4773,11 @@ pub const GENES: &[Gene] = &[
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "near-home-walk-keeps-out-of-reach", field: "near_home_walk_keeps_out_of_reach", kind: Kind::OptIn, enable: AdvancedAi::enable_near_home_walk_keeps_out_of_reach, disable: AdvancedAi::disable_near_home_walk_keeps_out_of_reach },
     // ---- append: p-r ------------------------------------------------
+    // Opt-in `production-first-crews-repair-and-synergize`: execute 0-charge
+    // pillage repairs first and price IZ adjacency, Feudalism Farm Triangles,
+    // and tight-Housing improvements in `production-first` Builder runs. See
+    // `advanced/production_first_crews_repair_and_synergize.rs`.
+    Gene { tag: "production-first-crews-repair-and-synergize", field: "production_first_crews_repair_and_synergize", kind: Kind::OptIn, enable: AdvancedAi::enable_production_first_crews_repair_and_synergize, disable: AdvancedAi::disable_production_first_crews_repair_and_synergize },
     // Review free production cards after the cities set their queues.
     // See `advanced/queue_production_cards.rs`.
     Gene { tag: "queue-production-cards", field: "queue_production_cards", kind: Kind::OptIn, enable: AdvancedAi::enable_queue_production_cards, disable: AdvancedAi::disable_queue_production_cards },
