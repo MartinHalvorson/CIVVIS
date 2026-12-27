@@ -25,9 +25,7 @@ fn sweden_with_a_hall(seed: u64) -> (Game, u32) {
     g.players[0].civ = "Sweden".to_string();
     g.players[0].civics.insert(crate::name!("state_workforce"));
     // Its buildings wait for a government of their tier.
-    g.players[0]
-        .past_governments
-        .insert("democracy".to_string());
+    g.players[0].government = Some("democracy".to_string());
     let cid = g.player_city_ids(0)[0];
     let center = g.cities[&cid].pos;
     let site = g.cities[&cid]
