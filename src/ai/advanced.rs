@@ -9755,6 +9755,8 @@ mod early_route_production;
 /// `embassy-finds-the-capital`: see `advanced/embassy_capital.rs`.
 mod embassy_capital;
 
+#[cfg(test)]
+mod infant_city_military_tests;
 /// `racer-chart-buys-the-passage`: see
 /// `advanced/racer_chart_buys_the_passage.rs`.
 mod racer_chart_buys_the_passage;
@@ -20858,6 +20860,26 @@ impl AdvancedAi {
         }
     }
 
+    fn faster_core_city_trains_unit(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        item: &Item,
+        plan: &StrategicPlan,
+        slow_turns: f64,
+    ) -> bool {
+        let cap_turns = (slow_turns * 0.5).min(12.0);
+        g.player_city_ids(pid).into_iter().any(|other| {
+            other != cid
+                && plan.threatened_city != Some(other)
+                && !(g.cities[&other].last_attacked > 0
+                    && g.turn.saturating_sub(g.cities[&other].last_attacked) <= 4)
+                && g.can_produce(pid, other, item)
+                && self.production_build_turns(g, pid, other, item) <= cap_turns
+        })
+    }
+
     fn production_value(
         &self,
         g: &Game,
@@ -21335,7 +21357,7 @@ impl AdvancedAi {
                     } else {
                         (counts.ranged >= counts.melee) as i32 as f64 * 55.0
                     };
-                    power * if force_gap > 0.0 { 4.0 } else { 0.65 }
+                    let military_score = power * if force_gap > 0.0 { 4.0 } else { 0.65 }
                         + role_gap
                         + force_gap * 58.0
                         + if threatened { 210.0 } else { 0.0 }
@@ -21380,7 +21402,29 @@ impl AdvancedAi {
                             siege_production::FIRST_WEAPON_RESERVATION
                         } else {
                             0.0
-                        }
+                        };
+                    // Delegate 18+ turn peacetime land military builds away
+                    // from slow infant frontier cities when a core city can
+                    // train the exact same unit at least 2x faster (<= 12
+                    // turns), letting new cities build Granary/Monument/Builder
+                    // and grow instead of freezing for 30-55 turns.
+                    if self.plays_planning_rules()
+                        && !naval
+                        && !aircraft
+                        && unit != "scout"
+                        && !threatened
+                        && barbarian_defense_gap == 0
+                        && !barbarian_threat
+                        && !missing_siege
+                        && early_archer <= 0.0
+                        && !g.at_war_with_a_major(pid)
+                        && turns >= 18.0
+                        && self.faster_core_city_trains_unit(g, pid, cid, item, plan, turns)
+                    {
+                        military_score * 0.25
+                    } else {
+                        military_score
+                    }
                 } else if spec.class == "support" {
                     self.support_unit_value(g, pid, cid, unit, plan, counts)
                 } else {
