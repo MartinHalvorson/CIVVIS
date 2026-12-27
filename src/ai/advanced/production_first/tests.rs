@@ -456,8 +456,8 @@ fn the_plan_opens_on_no_race_and_names_its_victory_late() {
 }
 
 /// Among three or four civilizations ProdMaxxer names a victory at turn 75 and
-/// its opening goes on: Diplomacy with every victory open, Culture among four
-/// without it. Everywhere else it waits for turn 120.
+/// its opening goes on: Diplomacy with every victory open, Culture among four at
+/// Prince. Everywhere else it waits for turn 120.
 #[test]
 fn prodmaxxer_plays_for_a_victory_beside_its_industry() {
     let table = |players: usize, rung: &str| {
@@ -486,7 +486,9 @@ fn prodmaxxer_plays_for_a_victory_beside_its_industry() {
         (table(3, "prince"), VictoryTarget::Diplomacy),
         (table(3, "king"), VictoryTarget::Diplomacy),
         (table(3, "emperor"), VictoryTarget::Diplomacy),
-        (table(4, "prince"), VictoryTarget::Diplomacy),
+        (table(4, "king"), VictoryTarget::Diplomacy),
+        (table(4, "emperor"), VictoryTarget::Diplomacy),
+        (table(4, "prince"), VictoryTarget::Culture),
         (
             without("diplomatic", table(4, "prince")),
             VictoryTarget::Culture,
@@ -519,7 +521,11 @@ fn prodmaxxer_plays_for_a_victory_beside_its_industry() {
         (three("diplomatic"), "three players with Diplomacy closed"),
         (three("religious"), "three players with Religion closed"),
         (table(3, "immortal"), "three players above Emperor"),
-        (table(4, "king"), "four players above Prince"),
+        (table(4, "immortal"), "four players above Emperor"),
+        (
+            without("diplomatic", table(4, "king")),
+            "four players above Prince with Diplomacy closed",
+        ),
         (without("culture", table(4, "prince")), "Culture is closed"),
         (live, "a live board"),
     ] {

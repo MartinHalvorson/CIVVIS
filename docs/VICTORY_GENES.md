@@ -1762,9 +1762,10 @@ much overlap.
 A Culture seat keeps its race: it gains only while the others do not follow it, and loses
 once they do.
 
-**With four players only ProdMaxxer leaves for Diplomacy.** One tested seat a game at
-Prince with every victory open (60x38, six city-states, main `2cb32ea96`). In the lower
-rows the other seats followed the rule named:
+**With four players, a second test.** Beside the 1,000 games of the section above, one
+tested seat a game was played both ways on the same maps, at Prince with every victory
+open (60x38, six city-states, main `2cb32ea96`). In the lower rows the other seats
+followed the rule named:
 
 | Tested seat | Others that leave for Diplomacy | Maps | As main plays | To Diplomacy | Only Diplomacy : only main | z |
 |---|---|---:|---:|---:|---:|---:|
@@ -1779,7 +1780,7 @@ ProdMaxxer's own rows are in `docs/PRODUCTION_FIRST.md`.
 The cost is variety: most of these games are won by Diplomacy. At King, with three
 players, a Domination seat that left for Diplomacy won 78 of 300 against 67 for Science
 (z +1.2), so from King up both keep what they do now. ProdMaxxer names Diplomacy up to
-Emperor. Larger tables, teams and live boards keep theirs too.
+Emperor. Teams and live boards keep theirs too.
 
 ### The same rules, counted against other strategies only (2026-12-25)
 

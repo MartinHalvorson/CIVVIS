@@ -51,7 +51,7 @@
 //! industry is only how it gets there. ProdMaxxer opens on no race: it builds
 //! until the opening closes and names its victory then. Among three or four
 //! civilizations it may name one at turn 75 and play for it beside the industry:
-//! Diplomacy with every victory open, or Culture among four
+//! Diplomacy with every victory open, or Culture among four at Prince
 //! ([`AdvancedAi::industry_feeds`]). Its queues and citizens then stay with the
 //! industry to the end of the game.
 //!
@@ -92,9 +92,8 @@ const ATTACK_MEMORY: u32 = 4;
 /// victory beside the rest of its opening.
 const BESIDE_SHARE: f64 = 0.3;
 
-/// The highest difficulty, Emperor, at which ProdMaxxer names Diplomacy among
-/// three civilizations.
-const CONGRESS_AMONG_THREE_ORDER: usize = 5;
+/// The highest difficulty, Emperor, at which ProdMaxxer names Diplomacy.
+const INDUSTRY_CONGRESS_ORDER: usize = 5;
 
 /// What ProdMaxxer turns its industry on, the first the lobby allows. Science
 /// is what Production buys most directly. A Prophet is long gone by then.
@@ -231,12 +230,13 @@ impl AdvancedAi {
     /// Whether ProdMaxxer names Diplomacy, with every victory open. Its leader
     /// bids all the Favor it can spare (#10525), so the World Congress is won
     /// first at these tables:
-    /// - three civilizations up to [`CONGRESS_AMONG_THREE_ORDER`]: at Prince 133 of
-    ///   300 won against 41 for Science, at King 208 of 600 against 124, at
-    ///   Emperor 109 of 300 against 61. At Immortal it gained nothing.
-    /// - four on level terms: 203 of 600 against 111 for Culture. No other
-    ///   strategy leaves for Diplomacy there: Domination gained less and Science
-    ///   lost when several did.
+    /// - three civilizations up to Emperor: at Prince 133 of 300 won against 41 for
+    ///   Science, at King 208 of 600 against 124, at Emperor 109 of 300 against 61.
+    ///   At Immortal it gained nothing.
+    /// - four above Prince, up to Emperor: at King 91 of 300 against 31, at Emperor
+    ///   57 of 300 against 32. On level terms Domination and Science seats leave for Diplomacy too
+    ///   ([`Self::a_race_given_up_goes_to_diplomacy`]), and there it won no more
+    ///   than Culture.
     ///
     /// Prince was measured, the levels below it were not.
     fn industry_feeds_the_congress(&self, g: &Game, pid: usize) -> bool {
@@ -244,9 +244,10 @@ impl AdvancedAi {
         rules.diplomatic
             && rules.religious
             && rules.culture
+            && g.difficulty_spec().order <= INDUSTRY_CONGRESS_ORDER
             && match Self::rivals_without_teams(g, pid) {
-                Some(2) => g.difficulty_spec().order <= CONGRESS_AMONG_THREE_ORDER,
-                Some(3) => Self::on_level_terms(g),
+                Some(2) => true,
+                Some(3) => !Self::on_level_terms(g),
                 _ => false,
             }
     }

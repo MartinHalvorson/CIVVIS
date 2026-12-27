@@ -43,7 +43,7 @@ deployment genome as it was before, without the gene.
 | Research | Once Construction is in: Apprenticeship, Education, Industrialization | |
 | Citizens | Each city's governor leans on Production | +0.4 a point |
 | Victory | On turn 120 a seat with no assigned lane turns to Science, unless it opened on Religion, Culture or Diplomacy (`docs/VICTORY_GENES.md`, section 12) | 48% of the clock |
-| ProdMaxxer's victory with three or four civilizations | Every victory open: Diplomacy, with three up to Emperor and with four up to Prince. Diplomacy or Religion closed: Culture, with four up to Prince. Named on turn 75 beside the industry, which goes on to the end | 30% of the clock |
+| ProdMaxxer's victory with three or four civilizations | Every victory open: Diplomacy, with three up to Emperor and with four at King and Emperor. Culture with four up to Prince. Named on turn 75 beside the industry, which goes on to the end | 30% of the clock |
 
 Builders, research and citizens go back to the shared controller on turn 120.
 Queues go back too in a seat assigned a lane other than Science.
@@ -143,16 +143,17 @@ Science finishes too late there: in 7,355 seats of the tournament batch
 `20261225T041659Z-cc88` the plan won 10.3%, where an even share is 16.7%. ProdMaxxer now
 names a victory on turn 75 at these tables and plays for it beside its industry:
 
-- **Every victory open: Diplomacy**, with three civilizations up to Emperor, and with four
-  at Prince and below.
-- **Diplomacy or Religion closed: Culture**, with four at Prince and below.
+- **Diplomacy, where every victory is open:** with three civilizations up to Emperor, and
+  with four at King and Emperor.
+- **Culture, with four civilizations at Prince and below**, whichever victories are open
+  beside it.
 
 Everywhere else it turns to Science on turn 120, as before. Queues go by payback and
 citizens lean on Production to the end; Builders and research go back to the shared
 controller on turn 120.
 
 **Diplomacy.** One ProdMaxxer a game, both ways on the same maps with every victory open
-(Online speed, random civilizations, mains `08c984880` and `2cb32ea96`). Games it won:
+(Online speed, random civilizations, mains of 2026-12-26 and 27). Games it won:
 
 | Players | Difficulty | Games | The other way | Won that way | Diplomacy from turn 75 | Maps only one way won | z |
 | --- | --- | ---: | --- | ---: | ---: | ---: | ---: |
@@ -161,22 +162,25 @@ controller on turn 120.
 | 3 | Prince, others leave for it too | 300 | Science at turn 120 | 17 | **122** | 113 to 8 | +9.5 |
 | 3 | King | 600 | Science at turn 120 | 124 | **208** | 137 to 53 | +6.1 |
 | 3 | Emperor | 300 | Science at turn 120 | 61 | **109** | 68 to 20 | +5.1 |
-| 3 | Immortal | 196 | Science at turn 120 | **59** | 66 | 30 to 23 | +1.0 |
-| 4 | Prince | 300 | Culture from turn 75 | 64 | **107** | 75 to 32 | +4.2 |
-| 4 | Prince, SiegeTheDay leaves for it too | 300 | Culture from turn 75 | 47 | **96** | 78 to 29 | +4.7 |
+| 3 | Immortal | 300 | Science at turn 120 | **84** | 97 | 47 to 34 | +1.4 |
+| 4 | King | 300 | Science at turn 120 | 31 | **91** | 71 to 11 | +6.6 |
+| 4 | Emperor | 300 | Science at turn 120 | 32 | **57** | 39 to 14 | +3.4 |
+| 4 | Prince, before #11085 | 600 | Culture from turn 75 | 111 | 203 | 153 to 61 | +6.3 |
+| 4 | Prince, since #11085 | 300 | Culture from turn 75 | **76** | 82 | 53 to 47 | +0.6 |
 
 Bold is the rule. The Congress is won first since its leader bids all the Favor it can
 spare (#10525); before that Diplomacy won it 19 of 96 with three at Prince, and Science 12
 of 88.
 
-A second seat in that race takes the gain away with four players: with one assigned
-Diplomacy seat among the others it won 36 of 228 in the last two rows, against 35 by
-Culture. With three players it keeps part of it: 25 of 92 against 6 in the first row. No
-rival's race can be read off the board by turn 75 (`docs/VICTORY_GENES.md`, "With three
-players a race given up goes to Diplomacy").
+**With four at Prince it plays for Culture.** #11085 sends Domination and Science seats that
+give their race up to Diplomacy there, and ProdMaxxer's gain went with it. The two are
+level now, and Culture keeps the strategies apart. Above Prince #11085 is not in force.
 
-With four players no other strategy leaves for Diplomacy. When several did, a Domination
-seat won 75 of 300 against 57 by Culture (z +2.0) and a Science seat 54 against 68.
+A second seat in that race takes part of the gain, and with four at Prince all of it. With
+one assigned Diplomacy seat among the others ProdMaxxer won 25 of 92 against 6 with three
+at Prince, and 29 of 109 against 7 with four at King. No rival's race can be read off the
+board by turn 75 (`docs/VICTORY_GENES.md`, "With three players a race given up goes to
+Diplomacy").
 
 **Culture.** One ProdMaxxer a game at Prince, both ways on the same maps, on two builds of
 2026-12-26: `ba68ab4ad`, and `ac1bc6720` with the bigger World Leader bid of #10525. Games
@@ -186,11 +190,11 @@ it won, both builds together:
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | 3 | open | 300 | 44 | 86 | 62 to 20 | +4.6 |
 | 3 | closed | 300 | **75** | 82 | 47 to 40 | +0.8 |
-| 4 | open | 300 | 30 | 48 | 35 to 17 | +2.5 |
+| 4 | open | 300 | 30 | **48** | 35 to 17 | +2.5 |
 | 4 | closed | 300 | 36 | **62** | 50 to 24 | +3.0 |
 | 6 | both (`ba68ab4ad` only) | 250 | **45** | 35 | 19 to 29 | -1.4 |
 
-Bold is the rule; where Diplomacy is open it is Diplomacy, above. With three players the
+Bold is the rule; with three players and Diplomacy open it is Diplomacy, above. There the
 first column has the rule of #10507, by which a seat on Science fights the leader of the
 Culture race; before it ProdMaxxer won 42 of the first 300 maps there and with it 57. With
 Diplomacy closed that is as good as Culture, so there, and with more than four
