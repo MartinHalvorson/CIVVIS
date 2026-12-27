@@ -34,6 +34,7 @@
 //! `AdvancedAi::legacy()`).
 
 use super::*;
+use crate::game::adjacency::PlanAssumption;
 
 const NEIGHBOR_LIFT_CAP: f64 = 180.0;
 const THRESHOLD_CROSSING_BONUS: f64 = 35.0;
@@ -176,6 +177,7 @@ impl AdvancedAi {
 #[cfg(test)]
 mod tests {
     use super::*;
+use crate::game::adjacency::PlanAssumption;
 
     fn synergy_board() -> (Game, u32, Pos, Pos) {
         let mut g = Game::new_full(2, 32, 20, 88_401, 250, 0, false);
