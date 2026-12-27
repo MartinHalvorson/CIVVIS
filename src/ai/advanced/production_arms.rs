@@ -1120,6 +1120,13 @@ impl AdvancedAi {
         let repeatable_economic_project =
             spec.repeatable && (!spec.completion_gpp.is_empty() || !spec.ongoing_yields.is_empty());
         let forbidden_project = (strategic_land_force_gap && repeatable_economic_project)
+            // Never destroy our own Power Plants for a Climate Accords
+            // competition score (mirrors `diplo_competition_claim.rs`, which
+            // explicitly skips `consumes_buildings` projects; Game 4 p5
+            // Thessalonica t231 scored decommission_coal_power_plant at 546).
+            || (self.plays_planning_rules()
+                && spec.requires_host_competition()
+                && !spec.consumes_buildings.is_empty())
             || (space_race
                 && (!g.victory_conditions.science
                     || (self.victory_target.is_some()
@@ -1196,45 +1203,36 @@ impl AdvancedAi {
                 | "build_nuclear_device"
                 | "build_thermonuclear_device" => self.nuclear_project_value(g, pid, project, plan),
                 _ if spec.requires_host_competition() => {
-                    // Never destroy our own Power Plants for a Climate Accords
-                    // competition score (mirrors `diplo_competition_claim.rs`,
-                    // which explicitly skips `consumes_buildings` projects;
-                    // Game 4 p5 Thessalonica t231 scored decommission_coal_power_plant
-                    // at 546 while under siege in Recovery).
-                    if self.plays_planning_rules() && !spec.consumes_buildings.is_empty() {
-                        -10_000.0
+                    // See `competition_victory_points`: first place in
+                    // a scored competition pays one or two of the
+                    // twenty a diplomatic victory needs, and only the
+                    // competition's own score was ever priced.
+                    let value = spec
+                        .host_competition_kinds()
+                        .map(|kind| {
+                            self.host_competition_score_value(
+                                g,
+                                pid,
+                                kind,
+                                spec.competition_score,
+                                turns,
+                            ) + self.competition_victory_point_value(
+                                g,
+                                pid,
+                                plan,
+                                kind,
+                                spec.competition_score,
+                            )
+                        })
+                        .fold(0.0, f64::max);
+                    // A host-unlocked project that cannot complete
+                    // before the current competition expires is not a
+                    // neutral fallback: letting it win a tie would
+                    // replace a real build with a refused stale order.
+                    if value > 0.0 {
+                        value
                     } else {
-                        // See `competition_victory_points`: first place in
-                        // a scored competition pays one or two of the
-                        // twenty a diplomatic victory needs, and only the
-                        // competition's own score was ever priced.
-                        let value = spec
-                            .host_competition_kinds()
-                            .map(|kind| {
-                                self.host_competition_score_value(
-                                    g,
-                                    pid,
-                                    kind,
-                                    spec.competition_score,
-                                    turns,
-                                ) + self.competition_victory_point_value(
-                                    g,
-                                    pid,
-                                    plan,
-                                    kind,
-                                    spec.competition_score,
-                                )
-                            })
-                            .fold(0.0, f64::max);
-                        // A host-unlocked project that cannot complete
-                        // before the current competition expires is not a
-                        // neutral fallback: letting it win a tie would
-                        // replace a real build with a refused stale order.
-                        if value > 0.0 {
-                            value
-                        } else {
-                            -10_000.0
-                        }
+                        -10_000.0
                     }
                 }
                 _ if space_race => {

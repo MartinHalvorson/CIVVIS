@@ -90,7 +90,7 @@ fn spears_answer_the_horse_changes_the_final_defense_queue_only_when_enabled() {
 
 #[test]
 fn spears_answer_the_horse_keeps_paid_and_one_turn_defenders() {
-    let (mut g, mut ai, cid, _) = fixture();
+    let (mut g, ai, cid, _) = fixture();
     for paid in [1.0, 32.0] {
         g.cities.get_mut(&cid).unwrap().production = paid;
         ai.redirect_unsafe_city_queue_for_defense(&mut g, 0, Some(cid));
@@ -174,7 +174,7 @@ fn spears_answer_the_horse_respects_war_cart_immunity_and_stronger_mixed_melee()
 
 #[test]
 fn spears_answer_the_horse_does_not_create_an_emergency_or_replace_fortification() {
-    let (mut g, mut ai, cid, _) = fixture();
+    let (mut g, ai, cid, _) = fixture();
     let selected = unit("heavy_chariot");
     for protected in [
         Item::Building {
@@ -208,7 +208,7 @@ fn spears_answer_the_horse_does_not_create_an_emergency_or_replace_fortification
 
 #[test]
 fn spears_answer_the_horse_fresh_refinement_yields_to_an_existing_unsafe_queue() {
-    let (mut g, mut ai, cid, _) = fixture();
+    let (mut g, ai, cid, _) = fixture();
     let center = g.cities[&cid].pos;
     let pos = g
         .wdisk(center, 6)

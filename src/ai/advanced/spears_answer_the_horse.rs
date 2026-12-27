@@ -196,7 +196,7 @@ impl AdvancedAi {
             return false;
         };
         let threatened = plan.threatened_city == Some(cid)
-            || city.hp < crate::game::CITY_MAX_HP
+            || city.hp < CITY_MAX_HP
             || (city.wall_hp > 0 && city.wall_hp < g.city_max_wall_hp(city))
             || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4);
         if !threatened || !Self::production_commitment_is_legal(g, pid, cid, item) {
