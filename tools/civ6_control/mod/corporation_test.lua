@@ -45,16 +45,20 @@ UnitOperationTypes = { PARAM_X = "x", PARAM_Y = "y",
 	PARAM_IMPROVEMENT_TYPE = "im" }
 UnitCommandTypes = {}
 local x = 3
+local gameplay = false
 local function merchant(id)
 	local props = {}
 	return {
-		GetUnitType = function() return 1 end, GetOwner = function() return 0 end,
+		GetUnitType = function() assert(not gameplay) return 1 end,
+		GetType = function() assert(gameplay) return 1 end,
+		GetOwner = function() return 0 end,
 		GetX = function() return x end, GetY = function() return 5 end,
 		GetID = function() return id + 100 end,
 		GetProperty = function(_, k) return props[k] end,
 		SetProperty = function(_, k, v) props[k] = v end,
 		GetGreatPerson = function() return {
-			IsGreatPerson = function() return true end, GetClass = function() return 1 end,
+			IsGreatPerson = not gameplay and function() return true end or nil,
+			GetClass = function() return 1 end,
 			GetIndividual = function() return id end
 		} end
 	}
@@ -105,7 +109,9 @@ assert(claim(8, 5) and offers == 2)
 assert(CivvisCorporation.site(hired, 100)[1] == 8 and not CivvisCorporation.site(other, 100))
 assert(retire(player, hired, 104, 100, true, {}) == "moving")
 assert(not build(104))
+gameplay = true
 press(0)
+gameplay = false
 ExposedMembers.CivvisSoloOpen = { seat = 0, turn = 101 }
 assert(CivvisCorporation.site(hired, 101)[2] == 5 and not CivvisCorporation.site(other, 101))
 x = 8
