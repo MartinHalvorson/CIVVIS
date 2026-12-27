@@ -2880,22 +2880,23 @@ scale down to them; they keep the compact generators.
 | Plates in the continental field (`Continents.lua:304`) | 4 on every size: the lookup is keyed by size name and asked by size number, so it always falls back | 9 |
 | Climate (`TerrainGenerator.lua:72`) | Snow from latitude 0.8, Tundra from 0.65, Grass under 0.1, Desert on the top quarter of its field between 0.2 and 0.5, Plains on the top half of its field | the same bands on a different fractal |
 | Shallow water (`TerrainGenerator.lua:244`) | Coast beside land, then three passes at one in four | the same |
-| Cliffs (`MountainsCliffs.lua:276`) | every water edge of a Hills plot that touches the sea and no ice, on a landmass with flat coast; never flat ground | 35% of every coastal edge, flat or not |
+| Cliffs (`MountainsCliffs.lua:276`) | every water edge of a Hills plot that touches the sea, no ice and no plot on a river, on a landmass with flat coast; never flat ground | 35% of every coastal edge, flat or not |
 
 The port is held to the scripts by running them. `tools/civ6_map_script_golden.py`
 loads the shipped Lua unmodified under Lua 5.1, gives it CIVVIS's dice and a
-second copy of the fractal, and writes down the world each script draws; 65 of
-65 worlds over the six scripts and four sizes matched the port plot for plot,
-and 18 of them are committed as fixtures that
-`the_port_draws_the_world_the_shipped_script_draws` reads on every run.
+second copy of the fractal, and writes down the world each script draws, rivers
+and all. 396 of 396 worlds over eleven scripts matched the port plot for plot and
+river edge for river edge (2026-12-26), and 55 of them are committed as fixtures
+that `the_port_draws_the_world_the_shipped_script_draws` reads on every run.
 
 Some of what the scripts do is not what they say, and the port follows what
 they do. Pangaea's shift toward a pole compares an area object with an area id
-and never fires (`Pangaea.lua:230`). `IsAdjacentToRiver` reads two globals
-nobody sets (`MapUtilities.lua:46`), so a river spares no hill its cliff. The
+and never fires (`Pangaea.lua:230`). `IsAdjacentToRiver` (`MapUtilities.lua:46`)
+asks the six plots around a plot and never the plot itself, so a Hill whose own
+river touches no other plot still gets its cliff. The
 64% test reads the land before the shift and the centre rift, and the rift
-drifts three plots a side at any width: about one Duel world in eight and one
-Small world in a hundred rejoins round the seam. `Lakes.lua` declares its own
+drifts three plots a side at any width: about one Duel world in fourteen, one Tiny
+world in forty and one in three hundred from Small up rejoins round the seam. `Lakes.lua` declares its own
 `world_age` of 1 over the one it is handed (`:133`).
 
 What the scripts draw on the Small map, over 200 seeds each, before the seam
@@ -2903,21 +2904,22 @@ relief and the lakes:
 
 | Script | Land | Biggest landmass | Second | Mountains | Hills |
 |---|---|---|---|---|---|
-| Continents | 34.5% | 52% of the land | 39% | 6.6% of the land | 24.5% |
-| Pangaea | 40.0% | 98% | 1% | 4.1% | 24.9% |
-| Small Continents | 36.0% | 26% | 20% | 6.0% | 29.4% |
-| Island Plates | 32.3% | 38% | 18% | 11.5% | 19.6% |
-| Inland Sea | 84.1% | all of it | | 6.6% | 21.9% |
-| Lakes | 87.5% | all of it | | 9.1% | 13.8% |
+| Continents | 34.6% | 53% of the land | 39% | 6.6% of the land | 24.3% |
+| Pangaea | 39.9% | 98% | 2% | 4.3% | 25.0% |
+| Small Continents | 36.0% | 27% | 20% | 6.0% | 29.3% |
+| Island Plates | 32.3% | 38% | 18% | 11.5% | 19.4% |
+| Inland Sea | 84.1% | all of it | | 6.6% | 22.0% |
+| Lakes | 87.5% | all of it | | 9.1% | 13.7% |
 
-On finished 84x54 Continents worlds the generator now gives 10.1% Mountains,
-27.2% Hills and 186 land plots per volcano. The 64 recorded live games show
+On finished 84x54 Continents worlds the generator now gives 9.2% Mountains,
+25.5% Hills and 174 land plots per volcano. The 64 recorded live games show
 8.2%, 26.3% and 198, over revealed plots only. The generator before this change
 gave 9.8%, 24.3% and 204 (`a_standard_continents_world_has_the_live_games_relief`).
 
 🟡 `Fractal.Create`, `CreateRifts`, `BuildRidges` and `GetHeight` are compiled.
 The port follows Civilization V's public `CvFractal.cpp`, which takes the same
-arguments in the same order. 🟡 The engine's random stream is not exposed, so a
+arguments in the same order, and the ridges the installed game's own library:
+which way one plot lies from another, and how often a rift or a peak is drawn over. 🟡 The engine's random stream is not exposed, so a
 seed is not the same world here and there; the worlds come from the same rules.
 Rivers, sea ice, coastal lowlands and resources followed on 2026-12-06 (next
 section). Floodplains and start positions are still CIVVIS's own passes.
@@ -2963,13 +2965,13 @@ rainforest and reefs band its equator, and its sea luxuries split into cold
 and warm water as a flat map's do.
 
 🟡 The dice are CIVVIS's, and Lua's `table.sort` leaves equal scores in an
-order of its own, so a seed is not plot for plot the game's world. 🟡 A river's
-direction is counted in turns here, not named by compass point, and each step
-is valued by the plot at the far end of the edge it lays; the script values a
-plot one further on for four of its six directions. 🟡 `GetInlandCorner` and
-`FindWater` are compiled; CIVVIS's read of them is unchanged. `StampContinents` has
-[its own section](#how-land-becomes-continents-2026-12-25). 🟡 `InlandSea.lua` lays its rivers outward from its sea and
-`Lakes.lua` places its own lakes; both worlds still take the common passes.
+order of its own, so a seed is not plot for plot the game's world. Rivers run by
+`RiversLakes.lua` itself since 2026-12-26, by compass point and with the plot each
+of the six directions really asks for; `GetInlandCorner`, `FindWater` and the areas
+they count in are read in the installed game's library ([below](#rivers-lakes-and-what-lies-by-them-2026-12-26)).
+A globe and CIVVIS's own world types, which have no compass to steer by, keep the
+older walk. `StampContinents` has
+[its own section](#how-land-becomes-continents-2026-12-25).
 The division of the land among the starts, and the score that puts a part's
 plots in order, have [their own section](#how-the-land-is-dealt-among-the-starts-2026-12-25).
 What a site has to pass is the script's ([start sites](#closed-the-tests-a-start-site-has-to-pass)).
@@ -3022,6 +3024,42 @@ along the seams.
 🟡 On a globe an island goes tile by tile, because its tiles' coordinates have no
 mean. 🟡 Which tile is taken among equally far ones depends on the order the game
 walks the map in, and is ours.
+
+## Rivers, lakes and what lies by them (2026-12-26)
+
+A visitor compared CIVVIS's map generator with the shipped scripts and listed
+where they part (#10727). Each point below was read in the scripts and in the
+installed game's library, and counted in 650 recorded games.
+
+| Rule | Shipped | CIVVIS before |
+|---|---|---|
+| River walk (`DoRiver`) | steered by six compass points. For four of them the plot it values lies one farther than the edge it lays | counted in turns, each edge valued by the plot at its far end |
+| River ground (`GetRiverValueAtPlot`) | 4 more for each flat Desert plot beside it; 40 for each side off the map | Desert Hills counted too |
+| River source (`GetInlandCorner`) | a corner of the plot drawn at random from those that touch no river and no water | the first such corner |
+| River ration (`AddRivers`) | land is counted by area, and a Mountain parts areas | by landmass |
+| Coastal land | beside a body of `OCEAN_MIN_WATER_SIZE` (10) plots or more, so a pond's shore is inland | any water |
+| Lakes (`AddLakes`) | a plot by no river and off the coast, one in `LAKE_PLOT_RANDOM` (40). So a pond the land came with may grow; two that this pass makes never touch | no lake beside any water |
+| Cliffs (`AddCliffs`) | none on a Hill with a river on a plot beside it (`IsAdjacentToRiver`) | rivers not asked after |
+| Oases, Reefs, wonders with `NoRiver` | no river on the plot or on any beside it. Live: 0 of 718 Oases and 0 of 13,003 Reefs | the plot alone |
+| Resources in a lake | whatever lies on Coast, but Whales (`Resources.LakeEligible`). Live, over 6,784 lake plots: Fish 256, Crabs 241, Amber 131, Pearls 104, Oil 70 and no Whales | none |
+| Amber at sea | beside land (`AdjacentToLand`). Live: 1,503 of 1,533 | anywhere |
+| Beside Torres del Paine | no resource (`Features.NoResource`). Live: 0 on 450 plots, but for four Antiquity Sites | as anywhere |
+
+What it comes to, over every recorded map seen whole (115 and 74) and 200 worlds of
+each generator. The figure after ± is the standard error.
+
+| | Continents, Small: live | before | now | Pangaea, Duel: live | before | now |
+|---|---:|---:|---:|---:|---:|---:|
+| Land on a river | 27.7% ± 0.3 | 20.1% | 28.4% ± 0.3 | 22.1% ± 0.6 | 17.0% | 22.7% ± 0.4 |
+| Hills on a river | 24.6% ± 0.4 | 11.8% | 24.7% ± 0.3 | 18.6% ± 0.6 | 8.6% | 19.0% ± 0.4 |
+| Mountains on a river | 28.6% ± 0.6 | 8.0% | 27.8% ± 0.4 | 30.2% ± 1.8 | 8.3% | 30.8% ± 1.0 |
+| Flat Desert on a river | 18.8% ± 0.8 | 10.3% | 20.1% ± 0.6 | 17.1% ± 1.4 | 9.7% | 15.7% ± 0.9 |
+| Shore on a river | 11.7% ± 0.2 | 6.5% | 11.6% ± 0.2 | 9.1% ± 0.3 | 5.6% | 9.5% ± 0.2 |
+| Lakes a map | 7.6 ± 0.3 | 10.6 | 7.5 ± 0.2 | 3.9 ± 0.2 | 4.8 | 3.6 ± 0.1 |
+| Resources in lakes, a map | 2.8 ± 0.2 | 0 | 2.7 ± 0.1 | 1.6 ± 0.1 | 0 | 1.4 ± 0.1 |
+| Oases a map | 2.1 ± 0.2 | 3.7 | 2.2 ± 0.1 | 0.8 ± 0.1 | 0.9 | 0.8 ± 0.1 |
+| Reefs a map | 40.1 ± 0.6 | 44.1 | 39.3 ± 0.5 | 14.4 ± 0.4 | 15.2 | 14.1 ± 0.2 |
+| Floodplains a map | 86.3 ± 1.8 | 84.6 | 91.2 ± 1.5 | 29.6 ± 1.2 | 30.1 | 30.6 ± 0.8 |
 
 ## Nuclear accidents, and an audit that had never run (2026-12-24)
 
@@ -3307,7 +3345,7 @@ Natural Wonders of 210 different maps in the live event logs (499 wonders,
 | Crater Lake, the Dead Sea, Lake Retba | `Features.Lake`. Live: all 82 hexes are water | dry land |
 | Fresh water | `Features.AddsFreshWater` on Crater Lake, Ik-Kil, Pamukkale and the Fountain of Youth as on the Oasis. Live: 384 of 384 river-less land hexes beside them read `IsFreshWater()`; beside the two salt lakes 17 of 290, and all but one of those touch other water (the last has a neighbour nobody saw) | none of the four, so a city there had 2 Housing for 5 |
 | A wonder that fits nowhere | gets no roll (`:123`); one whose best site is taken is skipped (`:152`) and the map ends one short | drawn like any other, and the land rewritten to hold it |
-| Distance between two | `MinDistanceNW` 8, never less. Live: 472 pairs, the nearest 9 apart | 8 where it could, then down to 3, then to 1 |
+| Distance between two | more than `MinDistanceNW` 8, never less. Live: the nearest of any pair in 650 games are 9 apart, 15 times | 8 where it could, then down to 3, then to 1 |
 | Choice of site | 100 points a hex up to 10 hexes from the nearest wonder, 1 a hex beyond, plus 0 to 99 (`:204`) | any site far enough away |
 | Torres del Paine, Yosemite, Eyjafjallajökull | the second hex lies due east. Live: 51 of 51 | any heading |
 | Païtiti | a triangle pointing north. Live: 16 of 16 | any heading |
@@ -3554,17 +3592,31 @@ World here, which the game does not have.
 
 | Major starts | Live | CIVVIS before | CIVVIS now |
 |---|---:|---:|---:|
-| no fresh water and no coast | 0 of 982 | 8% | 0 of 720 |
+| no fresh water and no coast | 0 of 982 | 8% | 1 of 720 |
 | 2 or more impassable neighbors | 0 | 4% | 1 |
-| no luxury within 2 | 2% | 31% | 1 |
-| on Hills | 55% | 21% | 47% |
-| on Woods, Rainforest, Marsh or another feature | 63% | 0 | 70% |
+| no luxury within two plots | 16% of 528 | 31% | 12% |
+| no luxury within the script's square | 1% of 528 | | 0 of 718 that pass |
+| on Hills | 55% | 21% | 60% |
+| on Woods, Rainforest, Marsh or another feature | 63% | 0 | 67% |
 
 CIVVIS now is 120 worlds of Continents at Small; before it was six stock scripts, 12
-worlds each. Of those 720 starts 717 pass every test, and so do 862 of 864 on
-Pangaea, Small Continents, Inland Sea, Lakes, Seven Seas and Water World, 24 worlds
-each. Island Plates has 138 of 144. 🟡 Why fewer stand on Hills than in the recorded
-games, and more on a feature, is not settled.
+worlds each. Of those 720 starts 718 pass every test, and so do 1,006 of 1,008 on
+Pangaea, Small Continents, Island Plates, Inland Sea, Lakes, Seven Seas and Water
+World, 24 worlds each.
+
+**"Within 2" is not two plots.** The scripts walk `dx` and `dy` from -2 to 2 and hand
+`Map.GetPlotXY` the range as well, and the library does not read it
+(`GetPlotXYWithRangeCheck` does). The walk is over a slanted square of 25 plots, two
+corners of which lie four plots off. Luxuries, Natural Wonders, start biases and the
+gifts of Balanced and Legendary are all looked for that way (2026-12-26). In 77 of 528
+recorded starts the only luxury of the square is in those corners, and 5 have none in
+it at all. (The 2% this table gave for no luxury within two plots does not come out of
+the same logs: it is 14% of the 350 starts whose surroundings were all seen on turn 1.)
+
+**A start that fails is left as it lies.** `return pFallback` gives the best plot of a
+region with none that passes, and neither removes the resource under it nor adds
+Production. CIVVIS did both. `Tilted_Axis.lua` hands over no polar rows, and the test
+compares with nothing, so there no plot passes and every start is one of these.
 
 **Production is topped up and Food is not.** A major that passed every test, and
 whose six neighbours pay less than 5 Production between them or 2 at best, is
@@ -3627,11 +3679,11 @@ in itself. On a water map they may stand 6 plots from a civilization, not 7.
 | Continents, Small, six civilizations and nine city-states | Live | CIVVIS |
 |---|---:|---:|
 | Worlds | 228 | 120 |
-| No better ground within three | 52% | 55% |
+| No better ground within three | 52% | 57% |
 | Nearest rival Capital: 10%, median, 90% | 11, 13, 18 | 11, 13, 18 |
 | Nearest city-state: median, 90%, most | 8, 10, 19 | 7, 10, 19 |
-| City-states 5 plots or less from another | 2.7% of 1,538 | 2.1% of 1,080 |
-| City-states 6 plots or less from a civilization | 5.2% of 1,543 | 0.5% of 1,080 |
+| City-states 5 plots or less from another | 2.7% of 1,538 | 2.8% of 1,080 |
+| City-states 6 plots or less from a civilization | 5.2% of 1,543 | 0.6% of 1,080 |
 | Civilizations that are the nearest to no city-state | 16% of 504 | 16% of 720 |
 
 The best-ground row asks whether any plot within three that passes the same tests
@@ -3848,9 +3900,11 @@ ground around it (`__AddResourcesBalanced`):
   resource, but it searches the list of all of them in table order. So a start
   with no bonus resource in reach loses a luxury. Bananas, the first row, are
   never taken, because `ipairs` starts at the second.
-- **Each strategic resource of the opening era and the eras beside it is within
-  three plots,** laid within two where one of them can take it. From the Ancient
-  era that is Horses and Iron (`RevealedEra` files Iron under Classical).
+- **Each strategic resource of the opening era and the eras beside it is laid,**
+  within two plots where one of them can take it, or else three. From the Ancient
+  era that is Horses and Iron (`RevealedEra` files Iron under Classical). One that
+  is there already makes no difference: `__FindSpecificStrategic` compares a
+  `Hash` with an `Index` and never finds it.
 - **No luxury and no bonus resource is added.** The script has a loop for each,
   which runs while the fertility of the start's own plot is at least 250 or 75.
   A plot's fertility is [twice its yields and at most 15 more](#how-the-land-is-dealt-among-the-starts-2026-12-25),
@@ -3858,18 +3912,21 @@ ground around it (`__AddResourcesBalanced`):
   game.
 
 **Legendary** keeps Standard's tests, asks for no distance from a Natural Wonder,
-lays the same strategic resources, and shares out three luxuries and five bonus
-resources. The script counts both down over all the starts together, so the first
-start in line gets nearly all of them. A start with two continents within four
-plots spends a luxury and gets none; water counts as another continent there
-(`GetContinentType` is -1).
+lays the same strategic resources, and means to share out three luxuries and five
+bonus resources. No luxury is ever laid: `__AddLuxury` draws from the luxuries
+nearby, lists them with the same mistaken comparison, and so has an empty list. The
+script counts both over all the starts together and turns every luxury still to give
+into two bonus resources, for each start again. So the first gets eleven and every
+other six. A start with two continents within four plots takes one off the luxuries,
+for itself and all after it; water counts as another continent there
+(`GetContinentType` is -1). CIVVIS had laid the luxuries (2026-12-26).
 
 Neither setting reaches a True Start, a mirrored world, a Portals world or an
 arena, which place their starts by rules of their own. A globe has no west to
 walk from, so its plots are tried in the order of its lattice.
 
-Over 120 starts on six-player Continents, Horses and Iron are both in reach of 5%
-at Standard, 93% at Balanced and 89% at Legendary. The rest have no plot that can
+Over 360 starts on six-player Continents, Horses and Iron are both in reach of 7%
+at Standard, 96% at Balanced and 94% at Legendary. The rest have no plot that can
 take one.
 
 ## Closed: Tribal Villages and the wonder buffer

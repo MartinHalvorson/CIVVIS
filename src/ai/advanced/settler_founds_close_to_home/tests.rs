@@ -5,7 +5,7 @@ use super::*;
 /// Settler of ours three tiles from home, away from the rival. Returns the
 /// board, our capital and the Settler.
 fn board() -> (Game, Pos, u32) {
-    let mut game = Game::new_full(2, 30, 20, 8_133, 120, 0, false);
+    let mut game = Game::new_full(2, 30, 20, 8_145, 120, 0, false);
     for pid in 0..2 {
         let settler = game
             .player_unit_ids(pid)
