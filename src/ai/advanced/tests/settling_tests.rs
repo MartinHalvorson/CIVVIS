@@ -1656,7 +1656,7 @@ fn a_lagging_guard_does_not_expire_on_a_visibly_capturable_step() {
 fn a_threatened_settler_falls_back_toward_its_guard_instead_of_waiting() {
     // Two majors at war, flat explored ground, our capital and theirs.
     let build = |with_enemy: bool| -> (Game, u32, u32, Pos) {
-        let mut game = Game::new_full(2, 30, 20, 8_122, 120, 0, false);
+        let mut game = Game::new_full(2, 30, 20, 8_123, 120, 0, false);
         for pid in 0..2 {
             let settler = game
                 .player_unit_ids(pid)
@@ -3212,7 +3212,7 @@ fn a_settler_stops_waiting_for_a_guard_that_is_not_coming() {
     // ceiling — a visible hostile within reach of the settler's next route
     // step — because that is the state the opening actually sits in.
     let held = |waited: u8, gene: bool| {
-        let (mut game, _capital, home) = empire_with_a_capital(71_610);
+        let (mut game, _capital, home) = empire_with_a_capital(71_611);
         game.turn = 20;
         let ring: Vec<Pos> = {
             let mut r: Vec<Pos> = game

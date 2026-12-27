@@ -217,6 +217,12 @@ PREBUILD_LIFTED_SPEEDUP = 3.0
 PREBUILD_LIFT_SECONDS = 1500.0
 PREBUILD_LIFT_POLL_SECONDS = 30.0
 PREBUILD_READY_MARGIN_SECONDS = 900.0
+# A prebuild that ended with nothing ready is started again after this long:
+# ``main`` may compile by now. On mbp-m5-pro-64 (2026-12-26, batch
+# 20261226T210754Z-1aeb) it met a ``main`` that did not. The repair merged half
+# an hour before the boundary, nothing tried again, and every game worker
+# waited for the whole build.
+PREBUILD_RETRY_SECONDS = 600.0
 # Off macOS, where there is no darwin-background, the prebuild is niced.
 PREBUILD_NICENESS = 10
 # A serial daemon (no --overlap-publication) pins the next batch only after
@@ -2437,8 +2443,9 @@ def learn_prebuild_lead(state_root: Path, *, waited: float, ready_for: float) ->
 
 
 class Prebuilder:
-    """Start one background ``prebuild`` a batch, once its boundary is near.
+    """Start a background ``prebuild`` for a batch, once its boundary is near.
 
+    One that ends with nothing ready is tried again (``PREBUILD_RETRY_SECONDS``).
     One still running within ``PREBUILD_LIFT_SECONDS`` of the boundary is lifted
     out of the background, so that the games do not stop to wait for it.
     """
@@ -2450,6 +2457,7 @@ class Prebuilder:
         self.spawn = spawn or self._spawn
         self.lead_seconds = lead_seconds
         self.started_for: str | None = None
+        self.retry_due = 0.0
         self.lifted_for: str | None = None
         self.lift_due = 0.0
 
@@ -2480,7 +2488,8 @@ class Prebuilder:
         eta = ((int(batch["goal_completed_games"]) - int(batch.get("complete_games") or 0))
                * 3600.0 / recent if recent is not None else boundary_eta_seconds(batch))
         self.lift_when_late(state_root, batch["id"], eta)
-        if self.started_for == batch["id"]:
+        again = self.started_for == batch["id"]
+        if again and time.monotonic() < self.retry_due:
             return None
         if eta is None or eta > learned_prebuild_lead(state_root, self.lead_seconds):
             return None
@@ -2500,7 +2509,8 @@ class Prebuilder:
                    *(["--jobs", str(self.build_jobs)] if self.build_jobs is not None else [])]
         self.spawn(command, state_root / "logs" / "prebuild.log")
         self.started_for = batch["id"]
-        line = (f"{utc_now()} prebuild_started for the batch after {batch['id']} "
+        self.retry_due = time.monotonic() + PREBUILD_RETRY_SECONDS
+        line = (f"{utc_now()} prebuild_started {'again ' if again else ''}for the batch after {batch['id']} "
                 f"(boundary in about {eta / 60:.0f} min)")
         print(line, flush=True)
         return line

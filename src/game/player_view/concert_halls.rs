@@ -19,24 +19,30 @@
 use super::*;
 
 impl Game {
-    /// The best concert building of `city` in its `district`: the Tourism a
-    /// concert there plays for, or zero with none standing.
-    pub(in crate::game) fn concert_building_tourism(&self, city: &City, district: Name) -> f64 {
-        city.buildings
-            .iter()
-            .filter(|building| !city.pillaged_buildings.contains(*building))
-            .filter(|building| {
-                self.rules.buildings[building]
-                    .district
-                    .is_some_and(|family| self.district_is_family(district, family))
-            })
-            .filter_map(|building| {
-                self.rules.buildings[building]
-                    .effects
-                    .get("rock_concert_tourism")
-                    .copied()
-            })
-            .fold(0.0_f64, f64::max)
+    /// The Tourism of every concert building of `city` in its `district`, and
+    /// whether one of them stands unpillaged. A pillaged one opens no stage of
+    /// its own and still counts in the sum, as in the shipped library (`af1bac`
+    /// asks whether a band may play, `af22c0` what for).
+    pub(in crate::game) fn concert_building_tourism(
+        &self,
+        city: &City,
+        district: Name,
+    ) -> (f64, bool) {
+        let mut stage = (0.0, false);
+        for building in &city.buildings {
+            let spec = &self.rules.buildings[building];
+            let Some(tourism) = spec.effects.get("rock_concert_tourism") else {
+                continue;
+            };
+            if spec
+                .district
+                .is_some_and(|family| self.district_is_family(district, family))
+            {
+                stage.0 += tourism;
+                stage.1 |= !city.pillaged_buildings.contains(building);
+            }
+        }
+        stage
     }
 
     /// The concert value of each rival district on `view`, `pid`'s board, for
@@ -64,8 +70,8 @@ impl Game {
                 if !remembered || !self.players[pid].explored.contains(position) {
                     continue;
                 }
-                let tourism = self.concert_building_tourism(city, *district);
-                if tourism > 0.0 {
+                let (tourism, open) = self.concert_building_tourism(city, *district);
+                if open {
                     halls.insert(*position, tourism);
                 }
             }

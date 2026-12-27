@@ -4364,7 +4364,7 @@ mod helicopter_native_movement_tests {
     use super::*;
 
     fn open_ground() -> Game {
-        let mut game = Game::new_full(2, 40, 24, 154247, 250, 0, false);
+        let mut game = Game::new_full(2, 40, 24, 154249, 250, 0, false);
         let initial: Vec<_> = game.units.keys().copied().collect();
         for uid in initial {
             game.remove_unit(uid);
