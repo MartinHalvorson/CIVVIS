@@ -104,6 +104,10 @@ mod production_first;
 /// and the queue redirects. See `advanced/production_values.rs`.
 mod production_values;
 mod regional_production_commitments;
+/// `research-prices-improvement-yields`: price empire-wide tile improvement
+/// yield upgrades from `TechSpec::effects` in `tech_value` and `civic_value`.
+/// See `advanced/research_prices_improvement_yields.rs`.
+mod research_prices_improvement_yields;
 
 /// Local strength ratio a force group needs before it will advance or press an
 /// attack unsupported. Below it the group holds on its own account, whatever
@@ -7502,6 +7506,10 @@ pub struct AdvancedAi {
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     near_home_walk_keeps_out_of_reach: bool,
     // ---- append: p-r ------------------------------------------------
+    /// `research-prices-improvement-yields`: price standing empire tile
+    /// improvement yield upgrades in `tech_value` and `civic_value`. See
+    /// `advanced/research_prices_improvement_yields.rs`. Off by default.
+    research_prices_improvement_yields: bool,
     /// Read free policy offers again after the cities pick their builds.
     /// See `advanced/queue_production_cards.rs`. Opt-in.
     queue_production_cards: bool,
@@ -11857,6 +11865,7 @@ impl AdvancedAi {
             own_price_answers_the_deal: false,
             own_price_proposes_the_deal: false,
             // ---- append: p-r ----------------------------------------
+            research_prices_improvement_yields: false,
             racer_names_the_likely_winner: false,
             racer_spends_its_idle_favor: false,
             plaza_waits_for_the_backlog_builder: false,

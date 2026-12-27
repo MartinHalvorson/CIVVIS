@@ -781,6 +781,10 @@ impl AdvancedAi {
         /// turn; see `advanced/settler_founds_close_to_home.rs`.
         near_home_walk_keeps_out_of_reach => enable_near_home_walk_keeps_out_of_reach, disable_near_home_walk_keeps_out_of_reach;
         // ---- append: p-r --------------------------------------------
+        /// Opt-in gene `research-prices-improvement-yields`: price standing
+        /// tile improvement yield upgrades in `tech_value` and `civic_value`;
+        /// see `advanced/research_prices_improvement_yields.rs`.
+        research_prices_improvement_yields => enable_research_prices_improvement_yields, disable_research_prices_improvement_yields;
         /// Opt-in gene `queue-production-cards`: use free policy changes to
         /// shorten Settler and land unit builds after the final queue choices.
         /// See `advanced/queue_production_cards.rs`.

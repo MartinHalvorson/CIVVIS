@@ -4756,6 +4756,13 @@ pub const GENES: &[Gene] = &[
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "near-home-walk-keeps-out-of-reach", field: "near_home_walk_keeps_out_of_reach", kind: Kind::OptIn, enable: AdvancedAi::enable_near_home_walk_keeps_out_of_reach, disable: AdvancedAi::disable_near_home_walk_keeps_out_of_reach },
     // ---- append: p-r ------------------------------------------------
+    // `research-prices-improvement-yields`: price empire-wide standing tile
+    // improvement yield upgrades (Mines at Apprenticeship/Industrialization,
+    // Lumber Mills at Steel, Pastures, Quarries, Plantations, Camps, Fishing
+    // Boats, Farm adjacencies) directly from `TechSpec::effects` in
+    // `tech_value` and `civic_value`. Opt-in; see
+    // `advanced/research_prices_improvement_yields.rs`.
+    Gene { tag: "research-prices-improvement-yields", field: "research_prices_improvement_yields", kind: Kind::OptIn, enable: AdvancedAi::enable_research_prices_improvement_yields, disable: AdvancedAi::disable_research_prices_improvement_yields },
     // Review free production cards after the cities set their queues.
     // See `advanced/queue_production_cards.rs`.
     Gene { tag: "queue-production-cards", field: "queue_production_cards", kind: Kind::OptIn, enable: AdvancedAi::enable_queue_production_cards, disable: AdvancedAi::disable_queue_production_cards },
