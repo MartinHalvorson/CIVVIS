@@ -23,6 +23,33 @@
 use super::*;
 use crate::shared_sort::SharedSort;
 
+/// `space-race-prebuilds-parallel-pads`: minimum cities before opening a
+/// second parallel Spaceport immediately at Rocketry.
+const PARALLEL_TWO_PAD_MIN_CITIES: usize = 4;
+/// `space-race-prebuilds-parallel-pads`: minimum cities before opening the
+/// third Spaceport as soon as Moon Landing starts.
+const PARALLEL_THREE_PAD_MIN_CITIES: usize = 6;
+/// `space-race-prebuilds-parallel-pads`: Integrated Space Cell (+15% on space
+/// projects in cities with a Military Academy or Seaport).
+const INTEGRATED_SPACE_CELL_BONUS: f64 = 1.15;
+
+fn has_integrated_space_cell_building(g: &Game, cid: u32) -> bool {
+    let Some(city) = g.cities.get(&cid) else {
+        return false;
+    };
+    city.buildings.iter().any(|building| {
+        !city.pillaged_buildings.contains(building) && {
+            let base = g
+                .rules
+                .buildings
+                .get(building)
+                .and_then(|spec| spec.replaces)
+                .unwrap_or(*building);
+            matches!(base.as_str(), "military_academy" | "seaport")
+        }
+    })
+}
+
 impl AdvancedAi {
     /// The number of Spaceports the current Science plan is allowed to keep
     /// building. The milestones deliberately stage the investment; the hard
@@ -53,7 +80,7 @@ impl AdvancedAi {
         let earth_satellite_started = !completed.contains("launch_earth_satellite")
             && Self::science_project_is_queued(g, pid, "launch_earth_satellite");
         let adaptive_science = self.adaptive_science_spaceport_lane(g, pid);
-        let desired = if self.science_drive_active()
+        let mut desired = if self.science_drive_active()
             || (self.victory_planning
                 && (self.space_race_lane(g, pid)
                     || self.raced_target() == Some(VictoryTarget::Science)))
@@ -85,6 +112,21 @@ impl AdvancedAi {
         } else {
             1
         };
+        if self.space_race_prebuilds_parallel_pads
+            && Self::spaceport_family_unlocked(g, pid)
+            && (self.science_drive_active()
+                || self.space_race_lane(g, pid)
+                || self.raced_target() == Some(VictoryTarget::Science)
+                || adaptive_science)
+        {
+            let moon_started = completed.contains("launch_moon_landing")
+                || Self::science_project_is_queued(g, pid, "launch_moon_landing");
+            if moon_started && city_count >= PARALLEL_THREE_PAD_MIN_CITIES {
+                desired = desired.max(3);
+            } else if city_count >= PARALLEL_TWO_PAD_MIN_CITIES {
+                desired = desired.max(2);
+            }
+        }
         desired.min(SCIENCE_SPACEPORT_CAP).min(city_count)
     }
 
@@ -201,7 +243,15 @@ impl AdvancedAi {
                                 g.can_produce(pid, *cid, &Item::District { district: pad, pos })
                             })))
             })
-            .map(|cid| (g.city_yields(cid).production, cid))
+            .map(|cid| {
+                let mut prod = g.city_yields(cid).production;
+                if self.space_race_prebuilds_parallel_pads
+                    && has_integrated_space_cell_building(g, cid)
+                {
+                    prod *= INTEGRATED_SPACE_CELL_BONUS;
+                }
+                (prod, cid)
+            })
             .collect();
         candidates.sort_by_shared(|left, right| {
             right

@@ -749,6 +749,12 @@ pub const GENES: &[Gene] = &[
     // first screen. Appended at the END so a running screen keeps its
     // positional genome.
     Gene { tag: "science-victory-drive", field: "science_victory_drive", kind: Kind::OptIn, enable: AdvancedAi::enable_science_victory_drive, disable: AdvancedAi::disable_science_victory_drive },
+    // `space-race-prebuilds-parallel-pads`: once Rocketry is known on a
+    // Science-racing seat, prebuild two Spaceports in parallel immediately
+    // (4+ cities) and the third by Moon Landing (6+ cities), preferring cities
+    // with a Military Academy or Seaport for Integrated Space Cell (+15%).
+    // See `advanced/spaceports.rs`.
+    Gene { tag: "space-race-prebuilds-parallel-pads", field: "space_race_prebuilds_parallel_pads", kind: Kind::OptIn, enable: AdvancedAi::enable_space_race_prebuilds_parallel_pads, disable: AdvancedAi::disable_space_race_prebuilds_parallel_pads },
     // Over 218 completed live runs every one of the nine wins came from an
     // empire holding four to six cities at turn 60, and none of the 128 runs
     // outside that band won (Fisher p = 2.6e-4); the median loss loses the

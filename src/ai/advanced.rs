@@ -8567,6 +8567,13 @@ pub struct AdvancedAi {
     /// runs the race, two pads by the Earth Satellite. Opt-in gene
     /// `science-victory-drive`; see `advanced/science_victory_drive.rs`.
     science_victory_drive: bool,
+    /// `space-race-prebuilds-parallel-pads`: on a Science-racing seat with
+    /// Rocketry, start two Spaceports in parallel immediately (when >= 4
+    /// cities) and open the third Spaceport at Moon Landing (when >= 6
+    /// cities), ranking candidate sites with Integrated Space Cell (+15% for
+    /// Military Academy / Seaport). See `advanced/spaceports.rs`. Off by
+    /// default.
+    space_race_prebuilds_parallel_pads: bool,
     /// Version 2 of `science_victory_drive`: preserve the measured first
     /// implementation while separately pricing the continuation planner's
     /// stronger lead gate, legal-pad routing, research funnel, and live
