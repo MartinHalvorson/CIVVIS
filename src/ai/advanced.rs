@@ -4412,6 +4412,11 @@ pub struct AdvancedAi {
     // verified by merging rather than asserted.
 
     // ---- append: a-b ------------------------------------------------
+    /// Opt-in gene `audience-chamber-lifts-tall-housing`: prefer Audience
+    /// Chamber (+4 Housing, +2 Amenities per Governor city) over Ancestral
+    /// Hall once core expansion is settled or crowded. See
+    /// `advanced/audience_chamber_lifts_tall_housing.rs`.
+    audience_chamber_lifts_tall_housing: bool,
     /// Opt-in gene `adaptive-and-diplomat-monuments`: locally-held three-city
     /// Monument claim for adaptive (`civvis`) and Diplomatic seats, plus
     /// post-Prophet Holy Site discipline on adaptive seats. See
@@ -9637,6 +9642,9 @@ pub use genes::{
 mod treatment_flags;
 
 mod age_closer;
+/// Opt-in gene `audience-chamber-lifts-tall-housing`; see
+/// `advanced/audience_chamber_lifts_tall_housing.rs`.
+mod audience_chamber_lifts_tall_housing;
 mod domination_research_commitment;
 /// `doomed-capture-reads-the-host`: see `advanced/doomed_capture_reads_the_host.rs`.
 mod doomed_capture_reads_the_host;
@@ -11840,6 +11848,7 @@ impl AdvancedAi {
             // a follow-up once those have landed.
             // ---- append: a-b ----------------------------------------
             adaptive_and_diplomat_monuments: false,
+            audience_chamber_lifts_tall_housing: false,
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
             // ---- append: c-d ----------------------------------------

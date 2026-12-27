@@ -80,6 +80,9 @@ impl AdvancedAi {
     // `tools/test_treatment_append_points.py` holds the block below to its size.
     toggles! {
         // ---- append: a-b --------------------------------------------
+        /// Opt-in gene `audience-chamber-lifts-tall-housing`; see
+        /// `advanced/audience_chamber_lifts_tall_housing.rs`.
+        audience_chamber_lifts_tall_housing => enable_audience_chamber_lifts_tall_housing, disable_audience_chamber_lifts_tall_housing;
         /// Opt-in gene `adaptive-and-diplomat-monuments`; see
         /// `advanced/adaptive_and_diplomat_monuments.rs`.
         adaptive_and_diplomat_monuments => enable_adaptive_and_diplomat_monuments, disable_adaptive_and_diplomat_monuments;

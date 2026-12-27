@@ -60,6 +60,9 @@ pub(super) struct Works {
     plants: Vec<Pos>,
     /// What a point of Science or Culture is worth in Production.
     learning: f64,
+    /// Optional empire-wide return of `audience_chamber` when
+    /// `audience-chamber-lifts-tall-housing` is active (`0.0` when off).
+    pub(super) audience_chamber_gain: f64,
 }
 
 impl Works {
@@ -235,6 +238,8 @@ fn building_gain(g: &Game, pid: usize, cid: u32, building: Name, works: &Works) 
         gain += plant_gain(g, city, spec, works)?;
     } else if is(spec, building, "market") || is(spec, building, "lighthouse") {
         gain += ROUTE;
+    } else if works.audience_chamber_gain > 0.0 && is(spec, building, "audience_chamber") {
+        gain += works.audience_chamber_gain;
     }
     gain += worth(yields, works.learning);
     if spec.amenity > 0.0 {

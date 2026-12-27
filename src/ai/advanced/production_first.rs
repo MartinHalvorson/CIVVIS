@@ -58,6 +58,11 @@ use super::*;
 pub(super) use crews::Job;
 use returns::Works;
 
+/// Expose `returns::cheer` for sibling `audience_chamber_lifts_tall_housing`.
+pub(super) fn cheer_for_building(g: &Game, cid: u32, more: f64, learning: f64) -> f64 {
+    returns::cheer(g, cid, more, learning)
+}
+
 mod crews;
 mod returns;
 #[cfg(test)]
@@ -289,13 +294,38 @@ impl AdvancedAi {
             if !Self::production_first_city_free(g, city, plan) {
                 continue;
             }
-            if let Some(item) = Self::production_first_choice(g, pid, city, learning) {
+            if let Some(item) = self.production_first_choice_for(g, pid, city, learning) {
                 let _ = g.apply(pid, &Action::Produce { city, item });
             }
         }
     }
 
     /// The build in `cid` with the shortest payback inside [`QUEUE_PAYBACK`].
+    fn production_first_choice_for(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        learning: f64,
+    ) -> Option<Item> {
+        let _memo = g.query_memo();
+        let mut works = Works::read(g, pid, learning);
+        works.audience_chamber_gain = self.audience_chamber_production_first_gain(g, pid, learning);
+        let made = g.city_yields(cid).production;
+        let limit = g.game_speed.scale(QUEUE_PAYBACK);
+        g.producible_items(pid, cid)
+            .into_iter()
+            .filter_map(|item| {
+                let payback = returns::item_return(g, pid, cid, &item, &works)?.payback(made);
+                (payback <= limit).then_some((payback, item))
+            })
+            // The list's own order breaks a tie.
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, item)| item)
+    }
+
+    /// The build in `cid` with the shortest payback inside [`QUEUE_PAYBACK`].
+    #[cfg(test)]
     fn production_first_choice(g: &Game, pid: usize, cid: u32, learning: f64) -> Option<Item> {
         let _memo = g.query_memo();
         let works = Works::read(g, pid, learning);
