@@ -38547,7 +38547,11 @@ function focusSection(id) {
   if (!section) return;
   document.body.classList.remove("sidebar-hidden");
   if (section.tagName === "DETAILS") openSidebarSection(section);
-  section.scrollIntoView({block: "nearest", behavior: "smooth"});
+  // The deck of a phone is a low sheet: its top is the name and New Game.
+  section.scrollIntoView({block: PHONE_CORNER.matches ? "start" : "nearest", behavior: "smooth"});
+  flashSection(section);
+}
+function flashSection(section) {
   section.classList.add("section-flash");
   setTimeout(() => section.classList.remove("section-flash"), 1200);
 }
@@ -38786,6 +38790,12 @@ function actionOptionsFor(next) {
   if (kind === "capture") return `<div class="action-more">Decide in the dialog over the map.</div>`;
   return "";
 }
+// What the big button asks that has no screen of its own to open. On a phone
+// the corner shows the choices of these alone, and the button points at them:
+// the command deck it opens elsewhere would cover the game and the button.
+const CORNER_CHOICES = ["deal", "congress", "dedication"];
+const PHONE_CORNER = matchMedia("(max-width: 640px)");
+function cornerAsks(next) { return !!next && civ6Frame() && CORNER_CHOICES.includes(next.kind); }
 function paintActionCorner() {
   const panel = document.getElementById("actionpanel");
   const head = document.getElementById("actionhead");
@@ -38823,6 +38833,7 @@ function paintActionCorner() {
   // a list that is re-laid-out under the pointer loses its scroll and its hover.
   const list = next && !autoplaying && !turnAdvancePending && !over && !eliminated ? actionOptionsFor(next) : "";
   if (list !== actionOptionsHtml) { actionOptionsHtml = list; options.innerHTML = list; }
+  panel.classList.toggle("asks", !!list && cornerAsks(next));
   publishSoloHeight(panel, "--solo-action-height");
 }
 function advanceTurn(force = false) {
@@ -38835,6 +38846,7 @@ function advanceTurn(force = false) {
   const blockers = turnBlockers();
   const next = blockers.find(b => b.kind !== "capture");
   if (blockers.some(b => b.kind === "capture")) return;
+  if (!force && PHONE_CORNER.matches && cornerAsks(next)) return flashSection(document.getElementById("actionoptions"));
   if (next && !force) { next.act(); drawTurnLoop(); return; }
   sel = null;
   send({type: "end_turn"});
