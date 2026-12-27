@@ -10,7 +10,7 @@ fn break_runaway_suzerainties_is_opt_in_off_in_both_controllers() {
 
 #[test]
 fn runaway_suzerain_flip_scores_high_while_off_and_frozen_stay_zero() {
-    let mut g = Game::new_full(4, 24, 16, 82_303, 250, 0, false);
+    let mut g = Game::new_full(4, 24, 16, 82_303, 250, 2, false);
     let minor = g
         .players
         .iter()
