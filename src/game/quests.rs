@@ -526,11 +526,11 @@ impl Game {
             "zone_district_type" => format!("Build {} district.", with_article(&quest.target)),
             "trigger_tech_boost" => format!(
                 "Trigger the Eureka moment for the {} technology.",
-                pretty(&quest.target)
+                pretty(&quest.target).trim_start_matches("The ")
             ),
             "trigger_civic_boost" => format!(
                 "Trigger the Inspiration moment for the {} civic.",
-                pretty(&quest.target)
+                pretty(&quest.target).trim_start_matches("The ")
             ),
             "recruit_great_person_class" => {
                 format!("Recruit one Great {}.", pretty(&quest.target))
@@ -543,6 +543,25 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// "for the The Enlightenment civic": a name with its own article keeps one.
+    #[test]
+    fn a_quest_says_the_once() {
+        let game = Game::new_full(2, 28, 18, 5, 300, 0, false);
+        let quest = |kind: &str, target: &str| CityStateQuest {
+            kind: kind.to_string(),
+            target: target.to_string(),
+            ..CityStateQuest::default()
+        };
+        assert_eq!(
+            game.quest_description(&quest("trigger_civic_boost", "the_enlightenment")),
+            "Trigger the Inspiration moment for the Enlightenment civic."
+        );
+        assert_eq!(
+            game.quest_description(&quest("trigger_tech_boost", "sailing")),
+            "Trigger the Eureka moment for the Sailing technology."
+        );
+    }
 
     /// A game with two civilizations that have founded their capitals, plus a
     /// city-state seated with a city of its own.
