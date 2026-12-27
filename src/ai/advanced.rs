@@ -10682,6 +10682,9 @@ mod passed_person_needs_a_taker;
 mod queue_production_cards;
 pub use passed_person_needs_a_taker::UnwantedPerson;
 mod peacetime_republic;
+/// `renewables-and-hydro-power-the-grid`: see
+/// `advanced/renewables_and_hydro_power_the_grid.rs`.
+mod renewables_and_hydro_power_the_grid;
 /// `research-parks-at-boost-line`: see
 /// `advanced/research_parks_at_boost_line.rs`.
 mod research_parks_at_boost_line;
@@ -21697,6 +21700,7 @@ impl AdvancedAi {
                     + nobel_peace_favor
                     + wartime_infrastructure_debt
                     + self.culture_floor_building_bonus(g, pid, spec)
+                    + self.renewable_power_building_bonus(g, pid, city, spec, plan.strategy)
                     + self.dig_museum_bonus(g, pid, *building)
                     + self.base.wrong_museum_tiebreak(
                         g,

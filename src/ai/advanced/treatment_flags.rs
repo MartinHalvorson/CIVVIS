@@ -952,6 +952,9 @@ impl AdvancedAi {
         /// Opt-in gene `patronage-prices-named-great-people`; see
         /// `advanced/patronage_prices_named_great_people.rs`.
         patronage_prices_named_great_people => enable_patronage_prices_named_great_people, disable_patronage_prices_named_great_people;
+        /// Opt-in gene `renewables-and-hydro-power-the-grid`; see
+        /// `advanced/renewables_and_hydro_power_the_grid.rs`.
+        renewables_and_hydro_power_the_grid => enable_renewables_and_hydro_power_the_grid, disable_renewables_and_hydro_power_the_grid;
         // ---- append: s-s --------------------------------------------
         /// `science-seat-appoints-pingala-first`: see
         /// `advanced/culture_pingala_first.rs`.

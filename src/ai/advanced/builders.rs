@@ -329,6 +329,11 @@ impl AdvancedAi {
             // technology's Eureka counts. Zero with the gene off. See
             // `advanced/science_road_builds.rs`.
             + self.science_road_builder_premium(g, pos, improvement)
+            // `renewables-and-hydro-power-the-grid`: powered city yields,
+            // clean fuel displacement, and Biosphere Tourism from Geothermal
+            // Plants, Solar Farms, Wind Farms, and Offshore Wind Farms. Zero
+            // with the gene off. See `advanced/renewables_and_hydro_power_the_grid.rs`.
+            + self.renewable_power_improvement_bonus(g, pid, pos, improvement, strategy)
     }
 
     /// How far this own city remains from the output that lets it construct
