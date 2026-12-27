@@ -299,6 +299,18 @@ impl<'a> Table<'a> {
                     .unwrap_or_else(|why| panic!("--rival-mod: {why}"));
             }
         }
+        // EXPERIMENT ONLY (`CIVVIS_EXP_ARMS` with `i`): the mod's extra strategic resources.
+        if self.rival_bundles().is_some()
+            && std::env::var("CIVVIS_EXP_ARMS").is_ok_and(|flags| flags.contains('i'))
+        {
+            for bundle in ["rhai5_strategics", "rhai5_strategics_classical", "rhai5_strategics_military_engineering"] {
+                for index in (0..profile.players).filter(|&index| self.rival_chair(index).is_some()) {
+                    world
+                        .attach_modifier_to_player(index, bundle)
+                        .unwrap_or_else(|why| panic!("experiment: {why}"));
+                }
+            }
+        }
         if self.rhai_live {
             // The measured seats are off the handicap, so the rung's bonus is the
             // chairs' alone.

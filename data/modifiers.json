@@ -806,5 +806,8 @@
         }
       ]
     }
-  }
+  },
+  "rhai5_strategics": {"effects": {"early_strategic_resource_rate": 1, "industrial_strategic_resource_rate": 1, "modern_strategic_resource_rate": 1}},
+  "rhai5_strategics_classical": {"effects": {"early_strategic_resource_rate": 3, "industrial_strategic_resource_rate": 3, "modern_strategic_resource_rate": 5}, "requirements": {"any": [{"technology": "celestial_navigation"}, {"technology": "construction"}, {"technology": "currency"}, {"technology": "engineering"}, {"technology": "horseback_riding"}, {"technology": "iron_working"}, {"technology": "mathematics"}, {"technology": "shipbuilding"}, {"civic": "defensive_tactics"}, {"civic": "drama_poetry"}, {"civic": "games_recreation"}, {"civic": "military_training"}, {"civic": "political_philosophy"}, {"civic": "recorded_history"}, {"civic": "theology"}]}},
+  "rhai5_strategics_military_engineering": {"effects": {"early_strategic_resource_rate": 1}, "requirements": {"all": [{"technology": "military_engineering"}]}}
 }

@@ -619,6 +619,16 @@ impl Game {
             c.hp -= dmg;
         }
         let (after_hp, after_wall) = (c.hp, c.wall_hp);
+        // EXPERIMENT ONLY: `CIVVIS_EXP_CITYBLOWS`: every blow on a city, for the fidelity read.
+        if std::env::var("CIVVIS_EXP_CITYBLOWS").is_ok() {
+            let victim = self.cities[&cid].owner;
+            eprintln!(
+                "BLOW seed={} turn={} city={} victim={} ours={} attacker={} major={} roll={} mult={} hp={}>{} wall={}>{} wallmax={}",
+                self.seed, self.turn, cid, victim, self.is_handicap_exempt(victim) as u8, attacker,
+                self.players.get(attacker).is_some_and(|p| p.is_major()) as u8,
+                dmg, wall_mult, before_hp, after_hp, wall, after_wall, max
+            );
+        }
         self.chronicle.siege.blows += 1;
         self.chronicle.siege.damage += i64::from(before_hp - after_hp);
         if wall > 0 && after_wall == 0 {

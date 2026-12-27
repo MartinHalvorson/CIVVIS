@@ -227,13 +227,20 @@ pub fn keep(g: &mut Game, pid: usize, seed: u64) {
 /// Disband the weakest of the chair's soldiers over `most`, its Scouts last.
 /// Whether it now has that many.
 fn hold_to(g: &mut Game, pid: usize, most: usize) -> bool {
+    if super::rival_arms::exp('c') {
+        return hold_the_mix_to(g, pid, most);
+    }
     let mut soldiers: Vec<(bool, f64, u32)> = g
         .player_unit_ids(pid)
         .into_iter()
         .filter_map(|uid| {
             let spec = &g.rules.units[g.units.get(&uid)?.kind];
             let scout = spec.promotion_class == "recon";
-            let best = spec.strength.max(spec.ranged_strength);
+            let best = if super::rival_arms::exp('h') {
+                spec.strength
+            } else {
+                spec.strength.max(spec.ranged_strength)
+            };
             (spec.strength > 0.0).then_some((scout, best, uid))
         })
         .collect();
@@ -243,6 +250,59 @@ fn hold_to(g: &mut Game, pid: usize, most: usize) -> bool {
         let _ = g.apply(pid, &Action::DisbandUnit { unit });
     }
     soldiers.len() >= most
+}
+
+/// EXPERIMENT (`c`): the share of a live army in siege, shooters and the
+/// front line.
+const LIVE_MIX: [f64; 3] = [0.12, 0.22, 0.66];
+
+/// EXPERIMENT (`c`): disband over `most` from the kind the chair has most too
+/// many of by [`LIVE_MIX`], its weakest first; its Scouts last.
+fn hold_the_mix_to(g: &mut Game, pid: usize, most: usize) -> bool {
+    let mut kept: Vec<(bool, usize, f64, u32)> = g
+        .player_unit_ids(pid)
+        .into_iter()
+        .filter_map(|uid| {
+            let spec = &g.rules.units[g.units.get(&uid)?.kind];
+            let scout = spec.promotion_class == "recon";
+            let kind = if spec.siege {
+                0
+            } else if spec.ranged_strength > 0.0 {
+                1
+            } else {
+                2
+            };
+            let best = spec.strength.max(spec.ranged_strength);
+            (spec.strength > 0.0).then_some((scout, kind, best, uid))
+        })
+        .collect();
+    let total = kept.len();
+    for _ in 0..total.saturating_sub(most) {
+        let fighters = kept.iter().filter(|soldier| !soldier.0).count();
+        let mut counts = [0usize; 3];
+        for soldier in kept.iter().filter(|soldier| !soldier.0) {
+            counts[soldier.1] += 1;
+        }
+        let surplus = |kind: usize| counts[kind] as f64 - LIVE_MIX[kind] * fighters as f64;
+        let too_many = (0..3)
+            .filter(|&kind| counts[kind] > 0)
+            .max_by(|&a, &b| surplus(a).total_cmp(&surplus(b)).then(b.cmp(&a)));
+        let pick = kept
+            .iter()
+            .enumerate()
+            .filter(|(_, soldier)| match too_many {
+                Some(kind) => !soldier.0 && soldier.1 == kind,
+                None => true,
+            })
+            .min_by(|a, b| a.1 .2.total_cmp(&b.1 .2).then(a.1 .3.cmp(&b.1 .3)))
+            .map(|(index, _)| index);
+        let Some(index) = pick else {
+            break;
+        };
+        let (_, _, _, unit) = kept.remove(index);
+        let _ = g.apply(pid, &Action::DisbandUnit { unit });
+    }
+    total >= most
 }
 
 fn raise_to(g: &mut Game, pid: usize, seed: u64, want: f64) {
@@ -304,7 +364,59 @@ fn upgrade_the_oldest(g: &mut Game, pid: usize) {
 /// (in `[0, 1)`) names: siege one time in five, a shooter two, a front-liner
 /// two.
 fn soldiers(g: &Game, pid: usize, city: u32, draw: f64) -> Vec<Name> {
-    let slot = (draw * 5.0) as u32;
+    if super::rival_arms::exp('d') {
+        // EXPERIMENT: train the kind the chair is most short of by the live
+        // mix; one its city cannot train yet gives way to the next.
+        let mut counts = [0usize; 3];
+        for uid in g.player_unit_ids(pid) {
+            let Some(unit) = g.units.get(&uid) else { continue };
+            let spec = &g.rules.units[unit.kind];
+            if spec.strength > 0.0 && spec.promotion_class != "recon" {
+                let kind = if spec.siege {
+                    0
+                } else if spec.ranged_strength > 0.0 {
+                    1
+                } else {
+                    2
+                };
+                counts[kind] += 1;
+            }
+        }
+        let fighters = counts.iter().sum::<usize>() as f64 + 1.0;
+        let short = |kind: usize| LIVE_MIX[kind] * fighters - counts[kind] as f64;
+        let mut kinds = [2usize, 1, 0];
+        kinds.sort_by(|&a, &b| short(b).total_cmp(&short(a)));
+        for kind in kinds {
+            let picks: Vec<Name> = soldiers_of(g, pid, city, [0, 1, 3][kind])
+                .into_iter()
+                .filter(|unit| kind != 2 || !g.rules.units[*unit].siege)
+                .collect();
+            if !picks.is_empty() {
+                return picks;
+            }
+        }
+        return Vec::new();
+    }
+    if super::rival_arms::exp('m') {
+        // EXPERIMENT: the live mix, 12% siege, 22% shooters, the rest in the
+        // front line; a kind the city cannot train yet is a front-liner.
+        let slot = if draw < 0.12 {
+            0
+        } else if draw < 0.34 {
+            1
+        } else {
+            3
+        };
+        let picks = soldiers_of(g, pid, city, slot);
+        if !picks.is_empty() || slot == 3 {
+            return picks;
+        }
+        return soldiers_of(g, pid, city, 3);
+    }
+    soldiers_of(g, pid, city, (draw * 5.0) as u32)
+}
+
+fn soldiers_of(g: &Game, pid: usize, city: u32, slot: u32) -> Vec<Name> {
     let mut picks: Vec<(Name, f64)> = g
         .rules
         .units

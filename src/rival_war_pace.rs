@@ -201,6 +201,7 @@ use crate::ai::{AdvancedAi, Ai, PlanReport, VictoryTarget};
 use crate::game::{Action, DiplomaticDeal, Game, Item};
 use crate::reasoning::Journal;
 
+pub mod rival_arms;
 pub mod rival_army;
 pub mod rival_cities;
 pub mod rival_eras;
@@ -780,6 +781,11 @@ impl Ai for PacedSeat {
                 // Ahead of the army: it leaves a city alone that trains a unit.
                 if rival_cities::follows(g) {
                     rival_cities::keep(g, pid);
+                    if rival_arms::exp('g') {
+                        rival_arms::grant_due(g, pid, pace.seed);
+                    } else if rival_arms::exp('r') {
+                        rival_arms::keep(g, pid, pace.seed);
+                    }
                     rival_eras::keep(g, pid, pace.seed, &pace.targets);
                 }
                 rival_army::keep(g, pid, pace.seed);

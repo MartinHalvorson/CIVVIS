@@ -1837,7 +1837,7 @@ impl Game {
 
     /// A free technology can also finish the current research and give
     /// teammates a Eureka. Do not pay those effects again for a known node.
-    pub(super) fn grant_free_technology(&mut self, pid: usize, node: Name) {
+    pub fn grant_free_technology(&mut self, pid: usize, node: Name) {
         let player = &mut self.players[pid];
         if !player.techs.insert(node) {
             return;

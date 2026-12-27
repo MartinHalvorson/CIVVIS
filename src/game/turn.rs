@@ -416,6 +416,36 @@ impl Game {
     }
 
     pub(super) fn begin_turn(&mut self, pid: usize) {
+        // EXPERIMENT ONLY: `CIVVIS_EXP_CITYBLOWS`: what a rival major fields at the marks.
+        if [30u32, 40, 45, 50, 60, 70, 80, 90, 100].contains(&self.turn)
+            && std::env::var("CIVVIS_EXP_CITYBLOWS").is_ok()
+            && self.players[pid].is_major()
+            && !self.is_handicap_exempt(pid)
+        {
+            let mut kinds: std::collections::BTreeMap<String, u32> = Default::default();
+            for uid in self.player_unit_ids(pid) {
+                let unit = &self.units[&uid];
+                if self.rules.units[unit.kind].class == "military" {
+                    *kinds.entry(unit.kind.as_str().to_string()).or_default() += 1;
+                }
+            }
+            let mut held = String::new();
+            for tech in [
+                "bronze_working", "iron_working", "horseback_riding", "machinery", "apprenticeship",
+                "military_engineering", "military_tactics", "stirrups", "gunpowder", "metal_casting",
+                "military_science", "ballistics", "replaceable_parts",
+            ] {
+                held.push_str(&format!(" {}={}", tech, self.players[pid].techs.contains(tech) as u8));
+            }
+            let science: f64 = self.player_city_ids(pid).into_iter().map(|c| self.city_yields(c).science).sum();
+            eprintln!(
+                "ARMY seed={} turn={} pid={} techs={} science={:.1} cities={}{} iron={:.0} horses={:.0} niter={:.0} gold={:.0} kinds={:?}",
+                self.seed, self.turn, pid, self.players[pid].techs.len(), science,
+                self.player_city_ids(pid).len(), held,
+                self.strategic_stockpile(pid, crate::name::Name::new("iron")), self.strategic_stockpile(pid, crate::name::Name::new("horses")),
+                self.strategic_stockpile(pid, crate::name::Name::new("niter")), self.players[pid].gold, kinds
+            );
+        }
         self.forget_districts_finished(pid);
         self.process_anarchy(pid);
         self.process_levies(pid);
@@ -1049,6 +1079,14 @@ impl Game {
             )
         };
         let heal_city = need_city_heal && !self.city_under_siege(cid);
+        // EXPERIMENT ONLY: `CIVVIS_EXP_CITYBLOWS`: whether a damaged city mends this turn.
+        if need_city_heal && std::env::var("CIVVIS_EXP_CITYBLOWS").is_ok() {
+            eprintln!(
+                "MEND seed={} turn={} city={} victim={} ours={} mends={} hp={}",
+                self.seed, self.turn, cid, pid, self.is_handicap_exempt(pid) as u8,
+                heal_city as u8, self.cities[&cid].hp
+            );
+        }
         let heal_encampment = need_encampment_heal
             && self
                 .city_district_family_position(&self.cities[&cid], crate::name!("encampment"))
