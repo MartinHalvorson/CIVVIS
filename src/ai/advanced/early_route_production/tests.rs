@@ -87,16 +87,19 @@ fn forge_routes_feed_production_is_opt_in_and_prioritizes_forge_and_frontier_ori
     g.turn = g.standard_duration(EARLY_ROUTE_STANDARD_TURNS) + 10;
     // Grow and empower the origin city so only its active build distinguishes it.
     g.cities.get_mut(&origin).unwrap().pop = 8;
-    g.cities
-        .get_mut(&origin)
-        .unwrap()
-        .buildings
-        .push(crate::name!("workshop"));
-    g.cities
-        .get_mut(&origin)
-        .unwrap()
-        .buildings
-        .push(crate::name!("factory"));
+    for b in [
+        "workshop",
+        "factory",
+        "barracks",
+        "armory",
+        "military_academy",
+    ] {
+        g.cities
+            .get_mut(&origin)
+            .unwrap()
+            .buildings
+            .push(Name::new(b));
+    }
     g.board_written();
     assert!(
         g.city_yields(origin).production >= 10.0,
