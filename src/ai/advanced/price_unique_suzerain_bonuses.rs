@@ -415,9 +415,21 @@ impl AdvancedAi {
             // +2 Science per Great Work of Writing, +1 per Relic/Artifact.
             "Anshan" => {
                 let counters = &g.players[pid].counters;
-                let writings = counters.get("great_work:writing").copied().unwrap_or(0).max(0);
-                let others = counters.get("great_work:relic").copied().unwrap_or(0).max(0)
-                    + counters.get("great_work:artifact").copied().unwrap_or(0).max(0);
+                let writings = counters
+                    .get("great_work:writing")
+                    .copied()
+                    .unwrap_or(0)
+                    .max(0);
+                let others = counters
+                    .get("great_work:relic")
+                    .copied()
+                    .unwrap_or(0)
+                    .max(0)
+                    + counters
+                        .get("great_work:artifact")
+                        .copied()
+                        .unwrap_or(0)
+                        .max(0);
                 gain.science += writings as f64 * 2.0 + others as f64;
             }
             // Melee & anti-cavalry deal full damage to walls.
