@@ -12683,6 +12683,24 @@ missions its rows name, not for Foment Unrest, Neutralize Governor or Breach Dam
 its text names no exception. Surveillance adds one level at the post and beside it, as
 its text says.
 
+**What a catch does to it (2026-12-27).** A Counterspy that catches a Spy at its mission
+gains a level, goes back to the City Center and waits there for a new order (`ae7244`):
+26 of 26 in 1,000 logged games. Whoever is caught on the way out is the police's catch
+(`ae7810`): the Counterspy gains nothing and stays at its post, both times it was seen.
+CIVVIS gave it a level in both cases and left it on duty. The defender's Science for a
+lost Spy is paid either way.
+
+**What a Chancery pays for it (2026-12-27).** `CHANCERY_COUNTERYSPY_SCIENCE` is 50 Science
+for each level of the lost Spy at Standard speed: the library scales the amount as it does
+costs (`6c3aac`, `ade784`), halves and all. The logged games are Online. In 189 of their
+turns our seat held a Chancery, caught a Spy and kept to one technology with none learned;
+the progress beyond the turn's Science was 25 a level in 115, 25 for one level less in 26,
+50 a level in 5. CIVVIS paid 50 at every speed.
+
+If several could answer, the first in the owner's list of units does, whoever is best
+(`ae4da8`); CIVVIS took the best. 🟡 A Spy joins the list when it arrives, in the place of
+a unit lost before or at the end. Here the first to have arrived answers.
+
 **Travel.** Distance does not matter: the destination's best way in does, by
 `Districts.TravelTime` (Aerodrome 1, Harbor 2, Commercial Hub 3, City Center 4)
 shortened by game speed, plus the time to settle in abroad. Over 1,246 trips the
@@ -12700,11 +12718,46 @@ district to come in by took the longer of the two usual times 8 times of 52 unde
 dedication in a Golden Age, and 494 times of 1,130 without. 🟡 Those 8 are not explained.
 
 **Siphon Funds** takes one more than the city's whole Gold a turn, for each turn the
-mission took, up to what its owner has (`be2e34`): 506 of 511 hauls divide by those
+mission took (`be2e34`): 506 of 511 hauls divide by those
 turns, and of the rivals' hauls from our own cities, whose Gold we know, 1,227 fit with
 the one and 56 without. The engine left it out until 2026-12-26, and before that took
 eight turns at every speed. A mission whose reductions leave no turns still takes one,
 and brought nothing all 15 times.
+
+**When it pays, and who loses it (2026-12-27).** The haul is looked at in every turn of
+the mission before the last and only grows (`be2af4`), so the city's best turn counts. A
+mission of one turn has no such turn, which is why those 15 brought nothing. Where our
+city's Gold changed during the mission, the best turn before the last explains 335 of 409
+hauls and the last one 150.
+
+The thief has it all at once, however little the victim owns: 247 of 947 hauls from our
+cities were more than we had. The victim's treasury is left alone. The city owes the sum,
+and its whole Gold a turn stays away until that is paid (`a52bb8`); the empire's rate on
+the screen does not show it. The median of 310 thefts from our own cities, as a share of
+the city's Gold a turn:
+
+| Turn after the theft | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---:|---:|---:|---:|---:|---:|
+| Missing from the treasury | 98% | 98% | 98% | 97% | 25% | 2% |
+
+CIVVIS took the whole sum out of the treasury at once, and no more than was in it. A city
+that changes hands owes nothing. 🟡 That last is read, not seen.
+
+**The loot of a Spy that has to run (2026-12-27).** Gold, a technology and a Great Work
+belong to their thief only once the Spy is out (`ae7fa8`), and so do the level it gains and
+all else that a success brings. Caught on the way, it brings nothing, and the city loses
+nothing. What the other missions break is broken before the Spy runs (`f75e64` and its
+like). CIVVIS paid for all of them before the escape. Our own hauls in 330 logged games,
+as the share of the haul our treasury gained:
+
+| The mission ended | Hauls | By the same turn | A turn later |
+|---|---:|---:|---:|
+| Not detected | 372 | 100% | 0 |
+| Detected, escaped | 63 | 0 | 101% |
+| Detected, caught | 16 | 0 | 0 |
+
+Rivals' hauls from our cities agree: nothing went missing after the 24 whose Spy was
+caught.
 
 **Grievances.** 25, only when the Spy is captured or killed, and only in peace.
 With no grievances standing, the target gained them after 147 of 198 Spies lost
