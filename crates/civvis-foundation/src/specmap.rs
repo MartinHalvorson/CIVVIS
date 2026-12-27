@@ -434,42 +434,13 @@ impl<T> SpecMap<T> {
     }
 }
 
-/// Temporary: what was asked for and is not there, by place and name, and the
-/// orders that were refused.
-pub static MISSING: std::sync::Mutex<BTreeMap<String, u64>> =
-    std::sync::Mutex::new(BTreeMap::new());
-
-#[cold]
-#[inline(never)]
-pub fn note(text: String) {
-    // A test's thread has the test's name.
-    let thread = std::thread::current();
-    let text = format!("{} | {text}", thread.name().unwrap_or("?"));
-    *MISSING.lock().unwrap().entry(text).or_default() += 1;
-}
-
-impl<T> SpecMap<T> {
-    /// Temporary: writes the place down and plays on with the first entry.
-    #[cold]
-    #[inline(never)]
-    #[track_caller]
-    fn stand_in(&self, key: &str) -> &T {
-        let at = std::panic::Location::caller();
-        note(format!("MISSING {}:{} {key}", at.file(), at.line()));
-        self.values.first().expect("an empty table of the rules")
-    }
-}
-
 impl<T> std::ops::Index<&str> for SpecMap<T> {
     type Output = T;
 
     #[inline]
-    #[track_caller]
     fn index(&self, key: &str) -> &T {
-        match self.get(key) {
-            Some(found) => found,
-            None => self.stand_in(key),
-        }
+        self.get(key)
+            .unwrap_or_else(|| panic!("no ruleset entry named {key:?}"))
     }
 }
 
@@ -477,7 +448,6 @@ impl<T> std::ops::Index<&String> for SpecMap<T> {
     type Output = T;
 
     #[inline]
-    #[track_caller]
     fn index(&self, key: &String) -> &T {
         &self[key.as_str()]
     }
@@ -487,7 +457,6 @@ impl<T> std::ops::Index<String> for SpecMap<T> {
     type Output = T;
 
     #[inline]
-    #[track_caller]
     fn index(&self, key: String) -> &T {
         &self[key.as_str()]
     }
@@ -497,7 +466,6 @@ impl<T> std::ops::Index<&&str> for SpecMap<T> {
     type Output = T;
 
     #[inline]
-    #[track_caller]
     fn index(&self, key: &&str) -> &T {
         &self[*key]
     }
@@ -507,7 +475,6 @@ impl<T> std::ops::Index<&&String> for SpecMap<T> {
     type Output = T;
 
     #[inline]
-    #[track_caller]
     fn index(&self, key: &&String) -> &T {
         &self[(*key).as_str()]
     }
@@ -517,7 +484,6 @@ impl<T> std::ops::Index<&&Name> for SpecMap<T> {
     type Output = T;
 
     #[inline]
-    #[track_caller]
     fn index(&self, key: &&Name) -> &T {
         &self[**key]
     }
@@ -527,12 +493,9 @@ impl<T> std::ops::Index<Name> for SpecMap<T> {
     type Output = T;
 
     #[inline]
-    #[track_caller]
     fn index(&self, key: Name) -> &T {
-        match self.get_interned(key) {
-            Some(found) => found,
-            None => self.stand_in(key.as_str()),
-        }
+        self.get_interned(key)
+            .unwrap_or_else(|| panic!("no ruleset entry named {:?}", key.as_str()))
     }
 }
 
@@ -540,7 +503,6 @@ impl<T> std::ops::Index<&Name> for SpecMap<T> {
     type Output = T;
 
     #[inline]
-    #[track_caller]
     fn index(&self, key: &Name) -> &T {
         &self[*key]
     }
