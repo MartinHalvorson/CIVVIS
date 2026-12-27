@@ -339,18 +339,20 @@ const TREE_WORDS: &[(&str, &str)] = &[
 fn tree_own_words(id: &str) -> &'static [&'static str] {
     match id {
         "foreign_trade" => &["You can agree on a Joint War with another civilization that has this civic"],
-        "early_empire" => &["You can declare a Retribution War on a civilization that broke a promise to you"],
+        "early_empire" => &["You can declare a Retribution War on a civilization that broke a promise to you, at least 5 turns after you denounce it, or at once if it denounced you"],
         "defensive_tactics" => &[
-            "You can declare a Reconquest War to take back a city of yours, or a Protectorate War for a city-state you are Suzerain of",
+            "You can declare a Reconquest War on a civilization that holds a city you founded, at least 5 turns after you denounce it, or at once if it denounced you",
+            "You can declare a Protectorate War on a civilization at war with a city-state you are Suzerain of, as soon as either of you has denounced the other",
         ],
         "civil_service" => &["You can form Alliances with civilizations that also have this civic"],
         "diplomatic_service" => &[
             "You send Resident Embassies instead of Delegations",
-            "You can declare a Holy War on a civilization whose religion took over a city of yours, or a Liberation War to free a friend's or an ally's city",
+            "You can declare a Holy War on a civilization whose religion took over a city of yours, at least 5 turns after you denounce it, or at once if it denounced you",
+            "You can declare a Liberation War on a civilization that holds a city founded by a friend or an ally of yours, at least 5 turns after you denounce it, or at once if it denounced you",
         ],
-        "nationalism" => &["You can declare a Colonial War on a civilization two or more eras behind you"],
-        "mobilization" => &["You can declare a Territorial War on a neighbor with two cities within 10 tiles of two of yours"],
-        "ideology" => &["You can declare an Ideological War when you and the other civilization have different tier 3 governments"],
+        "nationalism" => &["You can declare a Colonial War on a civilization two or more eras behind you, at least 5 turns after you denounce it, or at once if it denounced you"],
+        "mobilization" => &["You can declare a Territorial War on a civilization when two of your cities are each within 10 tiles of a city of its own, at least 5 turns after you denounce it, or at once if it denounced you"],
+        "ideology" => &["You can declare an Ideological War on a civilization when you both have a tier 3 government and not the same one, at least 5 turns after you denounce it, or at once if it denounced you"],
         "steam_power" => &["Military Engineers can lay railroads, for 1 Iron and 1 Coal a tile"],
         _ => &[],
     }

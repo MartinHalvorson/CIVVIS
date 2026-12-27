@@ -42,6 +42,7 @@ use std::sync::Arc;
 
 use serde::Deserialize;
 
+mod air_deployment;
 mod air_fog_targets;
 mod band_closed_hosts;
 mod band_concert_history;
@@ -1007,6 +1008,7 @@ struct EventsRead {
     deaths: host_deaths::Kept,
     people: Option<great_people_used::Kept>,
     climate: climate_history::Kept,
+    previews: previewed_cards::Kept,
     prizes: Option<competition_prizes::Kept>,
     dedications: dedication_history::Kept,
     /// The tile reader must validate the selected state even though it only
@@ -1113,6 +1115,7 @@ pub fn append_embedded_events(path: &std::path::Path, lines: &str, reset: bool) 
                 deaths: Default::default(),
                 people: None,
                 climate: Default::default(),
+                previews: Default::default(),
                 prizes: None,
                 dedications: Default::default(),
                 requested_state: None,
@@ -1239,6 +1242,7 @@ fn read_events_uncaptured(path: &std::path::Path) -> std::io::Result<std::rc::Rc
             deaths: Default::default(),
             people: None,
             climate: Default::default(),
+            previews: Default::default(),
             prizes: None,
             dedications: Default::default(),
             requested_state: None,
@@ -3409,6 +3413,7 @@ const UNIT_KEYS: &[&str] = &[
     "spy_mission_targets",
     "spy_city",
     "concert_plots",
+    "patrol_plots",
 ];
 
 const PUBLIC_STATS_KEYS: &[&str] = &[
@@ -3611,7 +3616,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         // (`CivvisLedger.momentCensus`, 2026-11-13). Read by the analysis
         // tools; the mirror does not consume it.
         "historic_moments",
-        "golden_age_threshold", "world_era", "era_countdown", "dark_age", "golden_age",
+        "golden_age_threshold", "world_era", "played_on", "era_countdown", "dark_age", "golden_age",
         "heroic_golden_age", "dedications", "dedication_choices", "resolutions",
         "attitude_rules",
         "congress_turns_left",
@@ -5694,6 +5699,7 @@ fn record_host_unit_facts(game: &mut crate::game::Game, uid: u32, unit: &StateUn
     }
     let finite = |value: Option<f64>| value.filter(|value| value.is_finite());
     let exported = unit.concert_plots.is_some()
+        || unit.patrol_plots.is_some()
         || (unit.kind == "UNIT_ROCK_BAND" && unit.rock_band_level.is_some())
         || unit.upgrade_to.is_some()
         || unit.upgrade_cost.is_some()
@@ -5811,10 +5817,12 @@ fn record_host_unit_facts(game: &mut crate::game::Game, uid: u32, unit: &StateUn
                 live.kind,
             )
         });
+    let fighter_deployment = air_deployment::observe(game, uid, unit);
     Arc::make_mut(&mut game.host_unit_facts).insert(
         uid,
         crate::game::HostUnitFacts {
             civ6_id: Some(unit.id),
+            fighter_deployment,
             concert_plots: unit.concert_plots.as_ref().map(|plots| {
                 plots
                     .iter()
@@ -8085,6 +8093,19 @@ fn step_max_turns(ctx: &mut HostStepCtx<'_>) {
     //
     // The sync never rewrites it: the horizon is the reconstruction's answer.
     ctx.game.max_turns = ctx.max_turns;
+    // "One more turn" has no end at all. The winner of a Domination victory still
+    // holds every original Capital, so the first unit lost on this board would crown
+    // it again and refuse the rest of the turn's orders ("game over"). Nobody asks
+    // the board who won: `Indefinite` refuses every crown.
+    if ctx.state.played_on == Some(true) {
+        ctx.game.decided = Some(crate::game::Decided {
+            winner: 0,
+            victory_type: String::new(),
+            mercy_lanes: Vec::new(),
+            turn: ctx.state.turn,
+            mode: crate::game::PlayOnMode::Indefinite,
+        });
+    }
 }
 
 fn step_host_gold(ctx: &mut HostStepCtx<'_>) {
