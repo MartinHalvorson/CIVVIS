@@ -80,6 +80,10 @@ impl AdvancedAi {
     // `tools/test_treatment_append_points.py` holds the block below to its size.
     toggles! {
         // ---- append: a-b --------------------------------------------
+        /// Opt-in gene `front-line-levy-raises-the-guard`: focus wartime
+        /// City-State levies on nearby multi-unit forces across all victory
+        /// lanes; see `ai/front_line_levy_raises_the_guard.rs`.
+        base.front_line_levy_raises_the_guard => enable_front_line_levy_raises_the_guard, disable_front_line_levy_raises_the_guard;
         /// Opt-in gene `adaptive-and-diplomat-monuments`; see
         /// `advanced/adaptive_and_diplomat_monuments.rs`.
         adaptive_and_diplomat_monuments => enable_adaptive_and_diplomat_monuments, disable_adaptive_and_diplomat_monuments;

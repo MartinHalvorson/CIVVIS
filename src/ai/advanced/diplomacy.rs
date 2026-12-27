@@ -1851,14 +1851,10 @@ impl AdvancedAi {
         self.ask_for_peace(g, pid, plan, my_power);
         // The host can keep an eliminated major alive and at war. That war
         // still matters tactically, but cannot veto a new capital campaign.
-        if matches!(
-            plan.strategy,
-            GrandStrategy::Conquest | GrandStrategy::Recovery
-        ) && !self.one_war_enemies(g, pid).is_empty()
-        {
+        if let Some(urgent) = self.front_line_levy_urgency(g, pid, plan, my_power) {
             // The levy leaves the held upgrade bills behind.
             let floor = self.purchase_upkeep_floor(g, pid, 0.0);
-            self.base.levy_city_state_military(g, pid, true, floor);
+            self.base.levy_city_state_military(g, pid, urgent, floor);
         }
 
         // The turn's one declaration goes to the first war that opens. Each of

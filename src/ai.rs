@@ -439,6 +439,7 @@ mod diplomacy_turn;
 /// pantheon and religion, Great People, governors. See `ai/empire_turn.rs`.
 mod empire_turn;
 mod first_pad_in_the_forge;
+mod front_line_levy_raises_the_guard;
 mod garrison_before_the_surprise;
 /// Gold spending: what the AI buys with gold. See `ai/gold_spending.rs`.
 mod gold_spending;
@@ -3211,6 +3212,10 @@ pub struct BasicAi {
     /// bridge); native constructors and the frozen anchor keep the burning
     /// slot. See `cities` and `play_pending_book_settler`.
     pub(crate) opening_settler_waits: bool,
+    /// Opt-in gene `front-line-levy-raises-the-guard`: focus wartime City-State
+    /// levies on nearby multi-unit forces across all victory lanes. See
+    /// `ai/front_line_levy_raises_the_guard.rs`.
+    pub(crate) front_line_levy_raises_the_guard: bool,
     /// Each owned Settler's last seen tile and how many consecutive turns it
     /// has stood on it. See [`BasicAi::stranded_settlers`] for why the
     /// expansion gate needs this and nothing else does.
@@ -4302,6 +4307,7 @@ impl BasicAi {
             pantheon_for_the_prophet_race: false,
             fertility_rites_last: false,
             opening_settler_waits: false,
+            front_line_levy_raises_the_guard: false,
             settler_idle: BTreeMap::new(),
             settler_idle_turn: None,
             journal: Journal::default(),

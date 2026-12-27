@@ -65,6 +65,10 @@ mod fortify_waits_a_turn;
 /// The simulated seat's last frame steps past a refused order: see
 /// `advanced/frame_steps_past_a_refusal.rs`.
 mod frame_steps_past_a_refusal;
+/// `front-line-levy-raises-the-guard`: focus wartime City-State levies on
+/// nearby multi-unit forces across all victory lanes. See
+/// `advanced/front_line_levy_raises_the_guard.rs`.
+mod front_line_levy_raises_the_guard;
 mod native_capital_air_cover;
 mod native_capital_workshop_commitment;
 /// `purchases-and-founds-go-once-a-turn`: see

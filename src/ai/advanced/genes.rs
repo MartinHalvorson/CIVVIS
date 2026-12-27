@@ -4200,6 +4200,12 @@ pub const GENES: &[Gene] = &[
     // `advanced/charge_spent_at_the_gate.rs`.
     Gene { tag: "charge-spent-at-the-gate", field: "charge_spent_at_the_gate", kind: Kind::OptIn, enable: AdvancedAi::enable_charge_spent_at_the_gate, disable: AdvancedAi::disable_charge_spent_at_the_gate },
     // ---- append: e-f ------------------------------------------------
+    // `front-line-levy-raises-the-guard`: focus wartime City-State levies on
+    // nearby multi-unit forces within 16 hexes of our cities or visible war
+    // enemies, skip overkill levies when already 2x stronger with no threatened
+    // city, and let every victory lane levy front-line Suzerain forces in
+    // defensive wars. Opt-in; see `ai/front_line_levy_raises_the_guard.rs`.
+    Gene { tag: "front-line-levy-raises-the-guard", field: "front_line_levy_raises_the_guard", kind: Kind::OptIn, enable: AdvancedAi::enable_front_line_levy_raises_the_guard, disable: AdvancedAi::disable_front_line_levy_raises_the_guard },
     // Live 6P RHAI v5, 2026-12-20..22 (98 games): a Neutral rival at +1 or
     // better turned Friendly on 303 of 328 turns, one met by turn 40 at -5 to
     // 0 on 2 of 24, and an Unfriendly one at +4 to +9 on none of 124 by turn 60.

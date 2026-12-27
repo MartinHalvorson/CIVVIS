@@ -495,37 +495,40 @@ impl BasicAi {
         let spendable = (g.players[pid].gold * (1.0 - reserve_share) - 20.0)
             .min(g.players[pid].gold - floor)
             .max(0.0);
-        let best = g
-            .players
-            .iter()
-            .filter(|minor| minor.is_city_state() && minor.alive)
-            .filter_map(|minor| {
-                let cost = g.levy_cost(pid, minor.id)?;
-                if cost > spendable + f64::EPSILON {
-                    return None;
-                }
-                let strength = g
-                    .units
-                    .values()
-                    .filter(|unit| unit.owner == minor.id && unit.levied_from.is_none())
-                    .filter(|unit| g.rules.units[unit.kind].class == "military")
-                    .map(|unit| g.unit_strength(unit, true))
-                    .sum::<f64>();
-                Some((
-                    strength / cost.max(1.0),
-                    strength,
-                    std::cmp::Reverse(minor.id),
-                    minor.id,
-                ))
-            })
-            .max_by(|left, right| {
-                left.0
-                    .partial_cmp(&right.0)
-                    .unwrap()
-                    .then_with(|| left.1.partial_cmp(&right.1).unwrap())
-                    .then(left.2.cmp(&right.2))
-            })
-            .map(|(_, _, _, minor)| minor);
+        let best = if self.front_line_levy_raises_the_guard {
+            self.front_line_levy_target(g, pid, spendable)
+        } else {
+            g.players
+                .iter()
+                .filter(|minor| minor.is_city_state() && minor.alive)
+                .filter_map(|minor| {
+                    let cost = g.levy_cost(pid, minor.id)?;
+                    if cost > spendable + f64::EPSILON {
+                        return None;
+                    }
+                    let strength = g
+                        .units
+                        .values()
+                        .filter(|unit| unit.owner == minor.id && unit.levied_from.is_none())
+                        .filter(|unit| g.rules.units[unit.kind].class == "military")
+                        .map(|unit| g.unit_strength(unit, true))
+                        .sum::<f64>();
+                    Some((
+                        strength / cost.max(1.0),
+                        strength,
+                        std::cmp::Reverse(minor.id),
+                        minor.id,
+                    ))
+                })
+                .max_by(|left, right| {
+                    left.0
+                        .partial_cmp(&right.0)
+                        .unwrap()
+                        .then_with(|| left.1.partial_cmp(&right.1).unwrap())
+                        .then(left.2.cmp(&right.2))
+                })
+                .map(|(_, _, _, minor)| minor)
+        };
         if let Some(player) = best {
             let _ = g.apply(pid, &Action::LevyMilitary { player });
         }
