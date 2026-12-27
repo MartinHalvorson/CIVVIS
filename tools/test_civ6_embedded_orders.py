@@ -11,6 +11,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import civ6_embedded_orders as worker  # noqa: E402
+from test_workshop_battles import sample_actions  # noqa: E402
 
 
 class Transport(unittest.TestCase):
@@ -24,7 +25,7 @@ class Transport(unittest.TestCase):
             frames = [h for h, _ in worker.frames(event, 0)]
             return {p: dict(frames=len(frames), replans=sum(h["frame"] > 0 for h in frames),
                             orders=2, by_kind=dict(unit=1, produce=1), orders_sha256="a" * 64,
-                            genome_sha256="b" * 64) for p in profiles}
+                            genome_sha256="b" * 64, battle_actions=sample_actions(event.name)) for p in profiles}
 
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(worker, "PackagedPlanner") as lua, \
                 mock.patch.object(release.solo, "planner_lanes", return_value=lanes), \
