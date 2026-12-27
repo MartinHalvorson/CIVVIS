@@ -530,6 +530,7 @@ pub(crate) use query_tables::QueryTables;
 use query_tables::NEXT_CITY;
 
 mod actions;
+mod air_bases;
 mod air_combat;
 mod airborne;
 use actions::Currency;
@@ -15371,7 +15372,7 @@ impl Game {
         self.units
             .get(&uid)
             .filter(|unit| self.rules.units[unit.kind].domain.as_deref() == Some("air"))
-            .map(|unit| (self.rules.units[unit.kind].moves * 2.0).floor() as i32)
+            .map(|unit| (self.unit_max_moves(unit.id) * 2.0).floor() as i32)
             .unwrap_or(0)
     }
 

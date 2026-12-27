@@ -33,7 +33,7 @@ class Rollout(unittest.TestCase):
         shutil.copytree(self.package, self.item)
         self.proof = dict.fromkeys(status.CHECKS, True)
 
-    def check(self, approved=None):
+    def check(self, approved=None, **options):
         def website(wasm, folder):
             self.assertEqual(wasm, self.wasm)
             if folder is None:
@@ -43,7 +43,68 @@ class Rollout(unittest.TestCase):
             return self.proof
 
         with patch.object(status, "website", side_effect=website):
-            return status.status(approved or self.stage, self.item, self.wasm)
+            return status.status(approved or self.stage, self.item, self.wasm, **options)
+
+    def workshop(self):
+        app, item = status.upload.APP, status.upload.ITEM
+        folder = self.root / "workshop"
+        actual = folder / "content" / str(app) / str(item)
+        actual.parent.mkdir(parents=True)
+        self.item.rename(actual)
+        self.item = actual
+        # The metadata cache already knows about the new manifest, but
+        # WorkshopItemsInstalled still names the version on disk.
+        size = sum(f.stat().st_size for f in actual.iterdir())
+        manifest = folder / f"appworkshop_{app}.acf"
+        manifest.write_text(f'''"AppWorkshop" {{
+            "appid" "{app}"
+            "WorkshopItemsInstalled" {{ "{item}" {{ "manifest" "123" "size" "{size}" }} }}
+            "WorkshopItemDetails" {{ "{item}" {{ "manifest" "456" }} }}
+        }}''')
+        return manifest, dict(result=1, consumer_app_id=app, file_size=str(size), manifest="123")
+
+    def test_public_check_uses_installed_manifest_even_if_the_available_version_is_newer(self):
+        from civ6_control import steam_workshop
+        _, row = self.workshop()
+        with patch.object(steam_workshop, "details", return_value={status.upload.ITEM: row}) as get:
+            self.assertTrue(self.check()["matched"])
+            get.assert_not_called()
+            self.assertTrue(self.check(public_steam=True)["matched"])
+            get.assert_called_once_with([status.upload.ITEM])
+            row["manifest"] = "456"
+            report = self.check(public_steam=True)
+            self.assertFalse(report["matched"])
+            self.assertTrue(report["installed"]["exact"])
+            self.assertEqual(report["steam"]["installed_manifest"], "123")
+            self.assertEqual(report["steam"]["published_manifest"], "456")
+            row["manifest"] = "123"
+            (self.item / status.PLANNER).write_bytes(b"tampered")
+            changed = self.check(public_steam=True)
+            self.assertTrue(changed["steam"]["matched"])
+            self.assertFalse(changed["installed"]["exact"])
+            self.assertFalse(changed["matched"])
+
+    def test_public_check_keeps_independent_results_when_steam_cannot_confirm_the_download(self):
+        from civ6_control import steam_workshop
+        path, row = self.workshop()
+        with patch.object(steam_workshop, "details") as get:
+            for change in (dict(result=9), dict(consumer_app_id=1), dict(file_size="1"),
+                           dict(manifest=None), dict(manifest="0")):
+                with self.subTest(change=change):
+                    get.return_value = {status.upload.ITEM: dict(row, **change)}
+                    self.assertFalse(self.check(public_steam=True)["matched"])
+            get.side_effect = OSError("offline")
+            report = self.check(public_steam=True)
+            self.assertTrue(report["installed"]["exact"])
+            self.assertTrue(report["approved_vs_site"]["deals_match"])
+            self.assertFalse(report["matched"])
+            self.assertIn("offline", report["steam"]["error"])
+            get.side_effect = None
+            get.return_value = {status.upload.ITEM: row}
+            path.write_text(path.read_text().replace("WorkshopItemsInstalled", "Unknown"))
+            self.assertFalse(self.check(public_steam=True)["matched"])
+            path.unlink()
+            self.assertFalse(self.check(public_steam=True)["matched"])
 
     def test_exact_files_do_not_establish_play_or_follow_a_later_website(self):
         self.assertTrue(self.check()["matched"])
