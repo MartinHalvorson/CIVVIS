@@ -181,7 +181,11 @@ ON_MAIN_FAILED = "failure"
 ON_MAIN_PENDING = "pending"
 
 
-def api_json(url: str, token: str) -> dict:
+# Successful reads of the pages of one workflow run, local to one wait.
+JobPages = dict[str, tuple[str, dict]]
+
+
+def api_json(url: str, token: str, *, cache: JobPages | None = None) -> dict:
     request = urllib.request.Request(
         url,
         headers={
@@ -191,8 +195,25 @@ def api_json(url: str, token: str) -> dict:
             "X-GitHub-Api-Version": "2022-11-28",
         },
     )
-    with urllib.request.urlopen(request, timeout=30) as response:
-        return json.load(response)
+    # A queue can be unchanged for minutes. Revalidate it on every poll.
+    # GitHub's authenticated 304 replies spend no primary rate allowance.
+    previous = cache.get(url) if cache is not None else None
+    if previous is not None:
+        request.add_header("If-None-Match", previous[0])
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            answer = json.load(response)
+            if cache is not None:
+                if tag := response.headers.get("ETag"):
+                    cache[url] = tag, answer
+                else:
+                    cache.pop(url, None)
+            return answer
+    except urllib.error.HTTPError as error:
+        if error.code != 304 or previous is None:
+            raise
+        error.close()
+        return previous[1]
 
 
 def conclusion_on_main(
@@ -400,7 +421,9 @@ def beyond_main(
     return sorted(scripts - on_main)
 
 
-def run_jobs(api: str, repository: str, run_id: str, token: str) -> list[dict]:
+def run_jobs(
+    api: str, repository: str, run_id: str, token: str, *, pages: JobPages | None = None,
+) -> list[dict]:
     """The latest execution of every job in the run.
 
     `filter=latest` is what makes "Re-run failed jobs" read correctly: a job
@@ -412,7 +435,7 @@ def run_jobs(api: str, repository: str, run_id: str, token: str) -> list[dict]:
     while True:
         batch = api_json(
             f"{api}/repos/{repository}/actions/runs/{run_id}/jobs"
-            f"?filter=latest&per_page=100&page={page}", token).get("jobs") or []
+            f"?filter=latest&per_page=100&page={page}", token, cache=pages).get("jobs") or []
         jobs.extend(batch)
         if len(batch) < 100:
             return jobs
@@ -513,9 +536,10 @@ def main(argv: list[str] | None = None) -> int:
     def beyond(name: str, here: dict) -> list[str] | None:
         return beyond_main(here, seen_on_main.get(name, ("", {}))[1], token)
 
+    pages: JobPages = {}
     passed = wait(
         lambda: with_the_site_read(
-            run_jobs(api, env["GITHUB_REPOSITORY"], env["GITHUB_RUN_ID"], token),
+            run_jobs(api, env["GITHUB_REPOSITORY"], env["GITHUB_RUN_ID"], token, pages=pages),
             args.site_lane if args.site_gate == "true" else (), args.site_here),
         lambda jobs: verdict(
             jobs,
