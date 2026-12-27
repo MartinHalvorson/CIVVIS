@@ -11591,6 +11591,29 @@ they stand; other districts do not, whatever `Districts.ZOC` says; and a unit's 
 at a river. The 56 are mostly units seen a moment too late: the list of enemies is from
 before the step.
 
+## A unit nobody sees bends no path (2026-12-27)
+
+`game/unseen_units.rs`. The game's test for a zone of control (`aeb988`) goes over the
+enemy units beside a plot and counts one only if the mover's side sees the plot it stands
+on (`a7e050`) and, for a unit that hides, has found it out. So a move is planned as if an
+enemy in the fog were not there. The walk stops beside them once they are seen. A
+district's zone counts in the game's test whether or not anybody sees it, and here too:
+only units are left out.
+
+CIVVIS planned on the whole board. The tiles offered to a person stopped short of an enemy
+nobody had seen, which told them where it stood, and an order past it was refused as
+"unreachable". Now the page's `reachable` and `reach_steps`, and `MoveTo`, leave out the
+foreign units the seat does not see, at peace or at war, and the walk itself meets whoever
+is there. The report was issue #10766, point 7.
+
+**`MoveTo` is an order for one turn** (point 11 there). The game takes an order to a far
+tile and goes on next turn. Here that is the page's `/travel`, which walks this turn's
+stretch and is asked again; `MoveTo` to a tile further than this turn's Movement is an
+error.
+
+🟡 The computer players still read `reachable` and `path_to` off the whole board when they
+choose a move.
+
 ## The Giant Death Robot's own class, and the last level (2026-12-25)
 
 The Robot's one tag is `CLASS_GIANT_DEATH_ROBOT` and its class
