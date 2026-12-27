@@ -5617,6 +5617,19 @@ impl Game {
             player.remembered_tiles.remember(pos, tile, seen);
         }
         for city in &news.cities {
+            // One tile holds one city. Where a city was razed and another
+            // founded, the later sighting counts and the other is forgotten.
+            let elsewhere = |known: &RememberedCity| known.id == city.id || known.pos != city.pos;
+            let rival = player
+                .remembered_cities
+                .values()
+                .find(|&known| !elsewhere(known));
+            if let Some(known) = rival {
+                if (known.seen_turn, known.id) > (city.seen_turn, city.id) {
+                    continue;
+                }
+                player.remembered_cities.retain(|_, known| elsewhere(known));
+            }
             player.remembered_cities.insert(city.id, city.clone());
         }
         let changed = !(news.ground.is_empty() && news.tiles.is_empty() && news.cities.is_empty());

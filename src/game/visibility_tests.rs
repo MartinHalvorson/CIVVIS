@@ -1515,6 +1515,56 @@ fn shared_exploration_keeps_the_newest_memory_without_copying_units() {
     );
 }
 
+/// A city was razed out of sight and another founded on its tile. One seat
+/// remembers the first, the other the second: once they share their maps, both
+/// know the later one alone, and a view built from that memory agrees with its
+/// own index of cities by tile.
+#[test]
+fn shared_maps_remember_one_city_a_tile_and_the_later_sighting_wins() {
+    for holder in [0, 1] {
+        let mut game = Game::new_full(4, 26, 16, 91_500, 250, 0, false);
+        let site = game
+            .map
+            .tiles
+            .values()
+            .filter(|tile| {
+                let terrain = &game.rules.terrains[&tile.terrain];
+                !terrain.water && terrain.passable
+            })
+            .nth(60)
+            .map(|tile| tile.pos)
+            .expect("a land tile");
+        let razed = game.found_city_for(3, site, None);
+        let everything = game.player_visibility(holder);
+        let mut old = game.remember_city_for_viewer(&game.cities[&razed], holder, &everything);
+        old.seen_turn = 10;
+        game.mirror_remove_city(razed);
+        let founded = game.found_city_for(2, site, None);
+        let mut new = game.remember_city_for_viewer(&game.cities[&founded], holder, &everything);
+        new.seen_turn = 20;
+        for seat in 0..2 {
+            game.players[seat].remembered_cities.clear();
+        }
+        game.players[holder].remembered_cities.insert(razed, old);
+        game.players[1 - holder]
+            .remembered_cities
+            .insert(founded, new);
+        game.share_visibility_memories(&[0, 1]);
+        for seat in 0..2 {
+            let known: Vec<u32> = game.players[seat]
+                .remembered_cities
+                .keys()
+                .copied()
+                .collect();
+            assert_eq!(
+                known,
+                vec![founded],
+                "seat {seat}, the razed city known to {holder}"
+            );
+        }
+    }
+}
+
 /// Members end up knowing what the plain way gives them: pool everything any
 /// of them knows, then hand all of it to each.
 #[test]
