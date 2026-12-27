@@ -590,6 +590,11 @@ impl AdvancedAi {
         /// `advanced/holdable_land_outwaits_the_queue.rs`.
         holdable_land_outwaits_the_queue => enable_holdable_land_outwaits_the_queue, disable_holdable_land_outwaits_the_queue;
         // ---- append: l-o --------------------------------------------
+        /// Opt-in gene `non-conquest-unchosen-war-seeks-peace`: extend
+        /// `unchosen-war-takes-the-first-peace`'s peaceful-lane bypass to every
+        /// non-Domination planning seat not campaigning against that rival; see
+        /// `advanced/non_conquest_unchosen_war_seeks_peace.rs`.
+        non_conquest_unchosen_war_seeks_peace => enable_non_conquest_unchosen_war_seeks_peace, disable_non_conquest_unchosen_war_seeks_peace;
         /// Opt-in gene `obsolete-army-holds-its-upgrade-gold`: hold back
         /// discretionary Gold purchases while a standing land combat unit has
         /// a legal, resource-ready upgrade within four turns of income; see
