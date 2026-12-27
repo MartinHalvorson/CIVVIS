@@ -785,6 +785,8 @@ impl AdvancedAi {
         /// turn; see `advanced/settler_founds_close_to_home.rs`.
         near_home_walk_keeps_out_of_reach => enable_near_home_walk_keeps_out_of_reach, disable_near_home_walk_keeps_out_of_reach;
         // ---- append: p-r --------------------------------------------
+        /// Opt-in `petra-chichen-and-etemenanki-exploit-terrain`; see `advanced/petra_chichen_and_etemenanki_exploit_terrain.rs`.
+        petra_chichen_and_etemenanki_exploit_terrain => enable_petra_chichen_and_etemenanki_exploit_terrain, disable_petra_chichen_and_etemenanki_exploit_terrain;
         /// Opt-in gene `queue-production-cards`: use free policy changes to
         /// shorten Settler and land unit builds after the final queue choices.
         /// See `advanced/queue_production_cards.rs`.
