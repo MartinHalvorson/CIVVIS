@@ -32,7 +32,7 @@ use super::*;
 const SAME_TIER_INERTIA: f64 = 25.0;
 
 impl AdvancedAi {
-    fn gov_slot_capacity(g: &Game, name: &str) -> usize {
+    fn gov_slot_capacity(g: &Game, name: &str) -> i64 {
         g.rules.governments.get(name).map_or(0, |spec| {
             spec.slots.military + spec.slots.economic + spec.slots.diplomatic + spec.slots.wildcard
         })
@@ -419,7 +419,7 @@ mod tests {
         // At major war without Allied routes, Fascism (+5 CS / +50% Unit Prod) wins.
         g.players[0].alliances.clear();
         g.routes.clear();
-        g.declare_war(0, 1);
+        g.apply(0, &Action::DeclareWar { target: 1 }).unwrap();
         g.board_written();
         let wartime = ai.board_priced_government_choice(
             &g,

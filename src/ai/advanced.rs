@@ -15381,6 +15381,7 @@ impl AdvancedAi {
                 && g.players[pid].faith >= 600.0
                 && unlocked("theocracy");
         let priorities = Self::government_priorities(objective, faith_mobilization);
+        let culture_matched = culture_match.is_some();
         let choice = culture_match.or_else(|| {
             priorities
                 .iter()
@@ -15396,7 +15397,7 @@ impl AdvancedAi {
         // See `advanced/outgunned_seat_opens_armed.rs`.
         let choice = self.armed_government_choice(g, pid, choice);
         let choice =
-            self.board_priced_government_choice(g, pid, objective, culture_match.is_some(), choice);
+            self.board_priced_government_choice(g, pid, objective, culture_matched, choice);
         if let Some(government) = choice
             .filter(|government| g.players[pid].government.as_deref() != Some(government.as_str()))
         {
