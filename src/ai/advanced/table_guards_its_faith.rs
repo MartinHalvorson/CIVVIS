@@ -31,9 +31,7 @@
 //! Part of `adaptive-early-victory`. A live Civilization VI seat keeps the
 //! genes it was given, and so does a bench seat that stands for one
 //! (`gene_screen --assigned-lanes-stay`): Prince pays the host's players 20%
-//! Production, so a founder there has more bonuses than ours. Rivals that were
-//! told their table (`a_race_each`) and leave Religion to one of theirs do
-//! answer the person's faith.
+//! Production, so a founder there has more bonuses than ours.
 use super::*;
 
 /// The most civilizations, ourselves included, one faith soon converts.
@@ -53,14 +51,15 @@ impl AdvancedAi {
                     && Self::another_is_no_stronger(g, pid, rival.id)
             })
         };
-        let live = self.plays_as_a_live_seat(g, pid);
         self.guards_its_faith = self.adaptive_early_victory
             && g.victory_conditions.religious
             && Self::rivals_without_teams(g, pid).is_some_and(|rivals| {
                 rivals > 0
-                    && (self.has_met_the_persons_faith(g, pid)
-                        || (!live && (rivals < SMALL_TABLE || stronger_founder())))
-            });
+                    && (rivals < SMALL_TABLE
+                        || stronger_founder()
+                        || self.has_met_the_persons_faith(g, pid))
+            })
+            && !self.plays_as_a_live_seat(g, pid);
     }
 
     /// Whether `rival` plays with more of a level's bonuses than we do. Less than
