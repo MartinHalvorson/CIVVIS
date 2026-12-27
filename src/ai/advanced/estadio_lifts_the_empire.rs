@@ -191,7 +191,12 @@ mod tests {
             .map
             .tiles
             .iter()
-            .filter(|(_, t)| !t.water && !t.impassable)
+            .filter(|(_, t)| {
+                !g.is_water(t)
+                    && t.terrain != "mountain"
+                    && t.feature.as_deref() != Some("ice")
+                    && t.owner_city.is_none()
+            })
             .map(|(&p, _)| p)
             .collect();
         for pos in candidates {
@@ -199,9 +204,11 @@ mod tests {
                 break;
             }
             if placed.iter().all(|&other| g.wdist(pos, other) >= 4) {
-                let s = g.spawn_unit(0, "settler", pos);
+                let s = g.spawn_unit("settler", 0, pos);
                 if g.apply(0, &Action::FoundCity { unit: s }).is_ok() {
                     placed.push(pos);
+                } else {
+                    g.remove_unit(s);
                 }
             }
         }
@@ -218,37 +225,36 @@ mod tests {
             .get_mut(&cap)
             .unwrap()
             .buildings
-            .insert(crate::name!("stadium"));
+            .push(crate::name!("stadium"));
 
         // Ensure an owned flat land tile adjacent to the Entertainment Complex
         // can host Estadio do Maracana.
+        let cap_pos = g.cities[&cap].pos;
         let wonder_pos = g
             .map
             .neighbors(ec_pos)
             .into_iter()
-            .find(|&p| p != g.cities[&cap].pos)
-            .expect("neighbor of EC");
+            .find(|&p| p != cap_pos && g.wdist(p, cap_pos) <= 3 && g.map.tiles.contains_key(&p))
+            .expect("neighbor of EC within 3 tiles of capital");
         if let Some(tile) = g.map.tiles.get_mut(&wonder_pos) {
             tile.terrain = crate::name!("plains");
             tile.hills = false;
-            tile.water = false;
-            tile.impassable = false;
+            tile.flooded = false;
             tile.feature = None;
+            tile.improvement = None;
+            tile.resource = None;
             tile.district = None;
             tile.district_foundation = None;
             tile.wonder = None;
-            tile.wonder_foundation = None;
-            tile.owner = Some(0);
             tile.owner_city = Some(cap);
         }
-        g.cities
-            .get_mut(&cap)
-            .unwrap()
-            .owned_tiles
-            .insert(wonder_pos);
+        let owned = &mut g.cities.get_mut(&cap).unwrap().owned_tiles;
+        if !owned.contains(&wonder_pos) {
+            owned.push(wonder_pos);
+        }
 
         // Keep wonder cost reachable within ESTADIO_MAX_TURNS on a low-pop capital.
-        Arc::make_mut(&mut g.rules)
+        g.edit_rules()
             .wonders
             .get_mut(ESTADIO_DO_MARACANA)
             .expect("estadio in rules")
@@ -256,7 +262,7 @@ mod tests {
 
         for cid in g.player_city_ids(0) {
             let cur = g.city_amenity_surplus(&g.cities[&cid]);
-            g.observed_city_amenity_adjustments.insert(cid, 1 - cur);
+            std::sync::Arc::make_mut(&mut g.observed_city_amenity_adjustments).insert(cid, 1 - cur);
         }
         g.board_written();
         (g, cap)
