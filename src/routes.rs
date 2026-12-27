@@ -947,6 +947,28 @@ pub fn forecast(session: &Session, parsed: &Value) -> Value {
     )
 }
 
+/// `POST /shop` — what a city of the seat sells for more than the seat has,
+/// each with its price. What it can pay for is among `legal_actions`.
+pub fn shop(session: &Session, parsed: &Value) -> Value {
+    let Some(city) = parsed["city"]
+        .as_u64()
+        .and_then(|id| u32::try_from(id).ok())
+    else {
+        return json!({"error": "a shop needs a city"});
+    };
+    let beyond = session.game.purchases_out_of_reach(0, city).into_iter();
+    let offers = beyond.map(|(purchase, price)| {
+        let mut offer = json!(purchase);
+        offer["cost"] = json!(price);
+        let takes = session.game.resource_still_to_pay(&purchase);
+        if takes > 0.0 {
+            offer["takes"] = json!(takes);
+        }
+        offer
+    });
+    json!({"offers": offers.collect::<Vec<_>>()})
+}
+
 fn forecast_answer(session: &Session, blow: Option<crate::game::CombatForecast>) -> Value {
     let Some(blow) = blow else {
         return json!({"forecast": Value::Null, "error": Value::Null});

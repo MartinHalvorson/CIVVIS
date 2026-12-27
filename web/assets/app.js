@@ -31099,6 +31099,40 @@ function yieldWords(yields) {
     .map(([kind, amount]) => `${amount > 0 ? "+" : ""}${Math.round(amount * 10) / 10} ` +
       `${YIELD_MARKS[kind] || ""}${titleCase(kind)}`);
 }
+// What the open city sells for more Gold or Faith than the player has. The legal
+// orders cannot name it, so a player could not learn what a Missionary costs until
+// they could pay for one. The engine is asked once for each new list of orders.
+let dearGoods = {city: null, orders: null, offers: []};
+function goodsOutOfReach(cityId) {
+  if (dearGoods.city !== cityId) dearGoods = {city: cityId, orders: null, offers: []};
+  const held = dearGoods, orders = state.legal_actions;
+  if (gameFinished()) return [];
+  if (held.orders !== orders) {
+    held.orders = orders;
+    fetchJSON("/shop", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({city: cityId})})
+      .then(answer => {
+        const offers = answer?.offers || [];
+        if (held !== dearGoods || held.orders !== orders || JSON.stringify(offers) === JSON.stringify(held.offers)) return;
+        held.offers = offers;
+        if (cityScreenOpen() && cityScreenId === cityId) drawCityScreen();
+      }).catch(() => {});
+  }
+  return held.offers;
+}
+// How much is wanting, and when this turn's income will have brought it.
+function wantingWords(cost, currency) {
+  const me = state.me || {}, purse = Number(me[currency]) || 0;
+  const rate = Number(currency === "gold" ? me.gold_per_turn : me.yields?.[currency]) || 0;
+  const wanting = Math.max(1, Math.ceil(cost - purse)), turns = rate > 0 ? Math.max(1, Math.ceil((cost - purse) / rate)) : Infinity;
+  return `${wanting} more ${titleCase(currency)}${turns <= 99 ? `, in about ${turns === 1 ? "1 turn" : `${turns} turns`}` : ""}`;
+}
+// A Missionary spreads the religion of the city that sells it, a rival's too.
+function soldFaithNote(unit, city) {
+  const spec = RULES?.units?.[unit], own = state.me?.religion;
+  if (spec?.class !== "religious" || !city.religion) return "";
+  const named = `${spec.religious_spread ? "spreads" : "follows"} ${escapeAttr(titleCase(city.religion))}`;
+  return own && own !== city.religion ? `<span class="ubar-warn"><b>⚠ ${named}, not your ${escapeAttr(titleCase(own))}</b></span>` : named;
+}
 function itemNote(item, takes = 0) {
   if (!RULES) return "";
   if (item.unit) {
@@ -31319,12 +31353,12 @@ function toggleCityDetails() { cityDetailsOpen = !cityDetailsOpen; drawCityScree
 const CITY_BUILD_TABS = [["production", "⚙ Production"], ["gold", "💰 Buy · Gold"],
                          ["faith", "☼ Buy · Faith"]];
 function cityBuildRow({glyph, name, note, cost, onclick, title, current}) {
-  return `<button class="build-item${current ? " current" : ""}" type="button" ` +
-    `title="${escapeAttr(title)}" onclick='${onclick}'>` +
+  return (onclick ? `<button class="build-item${current ? " current" : ""}" type="button" ` +
+    `title="${escapeAttr(title)}" onclick='${onclick}'>` : `<div class="build-item dear" title="${escapeAttr(title)}">`) +
     `<span class="build-glyph">${glyph}</span>` +
     `<span class="build-text"><span class="build-name">${name}</span>` +
     (note ? `<span class="build-note">${note}</span>` : "") + `</span>` +
-    `<span class="build-cost">${cost}</span></button>`;
+    `<span class="build-cost">${cost}</span></${onclick ? "button" : "div"}>`;
 }
 function drawCityScreen() {
   if (!cityScreenOpen()) return;
@@ -31500,11 +31534,12 @@ function drawCityScreen() {
     entries.get(key).buys.push(action);
   }
 
-  // The Faith page exists once Faith can buy something here; a page that
+  // The Faith page exists once something here is sold for Faith; a page that
   // could never hold a row is a tab nobody should have to open to find out.
   const paidIn = action => action.currency || "gold";
+  const dear = goodsOutOfReach(city.id);
   const tabs = CITY_BUILD_TABS.filter(([tab]) =>
-    tab !== "faith" || buys.some(action => paidIn(action) === "faith"));
+    tab !== "faith" || buys.concat(dear).some(action => paidIn(action) === "faith"));
   if (!tabs.some(([tab]) => tab === cityBuildTab)) cityBuildTab = "production";
   const purchasing = cityBuildTab !== "production";
   const order = ["Repairs", "Districts", "Buildings", "Wonders", "Units", "Projects"];
@@ -31590,7 +31625,8 @@ function drawCityScreen() {
           // The engine quotes every purchase it offers. A server that
           // predates the quote still gets a row that says what it is for.
           const price = offers[0].cost;
-          return lead + cityBuildRow({glyph, name, note,
+          return lead + cityBuildRow({glyph, name,
+            note: [note, soldFaithNote(entry.item.unit, city)].filter(Boolean).join(" · "),
             cost: price === undefined ? `<b>Buy</b>`
               : `<b>${Math.round(price)}</b><small>${titleCase(cityBuildTab)}</small>`,
             onclick: offers.length > 1
@@ -31621,6 +31657,21 @@ function drawCityScreen() {
       ? `Nothing here can be bought with ${titleCase(cityBuildTab)} this turn.`
       : gameFinished() ? "The game is over." : "Nothing can be started this turn."}</div>`;
   }
+  // Under what can be bought now: what the money is short for, cheapest first.
+  const saving = new Map();
+  if (purchasing) for (const offer of dear) {
+    const item = offer.unit ? {unit: offer.unit, formation: offer.formation || 0}
+      : offer.building ? {building: offer.building} : {district: offer.district, pos: offer.pos};
+    const key = itemKey(item);
+    if (paidIn(offer) === cityBuildTab && !entries.get(key)?.buys.some(action => paidIn(action) === cityBuildTab)) saving.set(key, {...offer, item});
+  }
+  if (saving.size) build += `<div class="city-group"><div class="city-group-head">Not enough ${titleCase(cityBuildTab)} yet<span>${saving.size}</span></div>` +
+    `<div class="build-list">` + [...saving.values()].sort((a, b) => a.cost - b.cost).map(({item, cost, takes}) => {
+      const wanting = wantingWords(cost, cityBuildTab);
+      return cityBuildRow({glyph: item.unit ? "⚔" : prodGlyph(item), name: escapeAttr(itemPlainName(item)), title: `You need ${wanting}`,
+        note: [itemNote(item, takes), soldFaithNote(item.unit, city)].filter(Boolean).join(" · ") + `<span class="build-wanting">${wanting}</span>`,
+        cost: `<b>${Math.round(cost)}</b><small>${titleCase(cityBuildTab)}</small>`});
+    }).join("") + `</div></div>`;
   // Land last, and folded. Civilization VI does not open a city on its tile
   // market: the panel opens on what the city can build, and buying a plot is
   // a separate mode behind its own button. The fold lists the same plots the

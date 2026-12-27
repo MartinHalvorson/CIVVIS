@@ -84,6 +84,8 @@ const UF_LAND_MILITARY: u8 = 1 << 1;
 struct CachedBoostRules {
     techs: Vec<ParsedNodeBoost>,
     civics: Vec<ParsedNodeBoost>,
+    /// What finding a second continent boosts.
+    of_a_continent: Vec<Name>,
     by_trigger: crate::fast_map::FastMap<Box<str>, ParsedBoostTrigger>,
     unit_flags: Vec<u8>,
 }
@@ -260,9 +262,16 @@ fn build_cached_boost_rules(rules: &crate::rules::Rules) -> CachedBoostRules {
             unit_flags[u.id() as usize] = f;
         }
     }
+    let of_a_continent = techs
+        .iter()
+        .chain(&civics)
+        .filter(|entry| matches!(entry.trigger, ParsedBoostTrigger::DiscoverContinent))
+        .map(|entry| entry.node)
+        .collect();
     CachedBoostRules {
         techs,
         civics,
+        of_a_continent,
         by_trigger,
         unit_flags,
     }
@@ -1308,6 +1317,22 @@ impl Game {
                 .is_some_and(|state| state.is_city_state() && !state.is_free_city)
         };
         self.players[pid].met.iter().filter(met).count() as i64
+    }
+
+    /// Whether finding a second continent would still boost something: the only boost that
+    /// reads which tiles a player has seen.
+    fn seeks_a_continent(&self, pid: usize) -> bool {
+        let p = &self.players[pid];
+        let has = |node: &Name| {
+            p.techs.contains(node)
+                || p.boosted_techs.contains(node)
+                || p.civics.contains(node)
+                || p.boosted_civics.contains(node)
+        };
+        !cached_boost_rules(&self.rules)
+            .of_a_continent
+            .iter()
+            .all(has)
     }
 
     fn boost_discovered_continent(&self, pid: usize) -> bool {
