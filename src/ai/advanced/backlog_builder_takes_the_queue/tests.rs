@@ -1015,3 +1015,65 @@ fn backlog_builder_skips_science_road_eureka_build_and_keeps_frozen_parity() {
         "frozen rival chair preserves pre-fix selection"
     );
 }
+
+#[test]
+fn backlog_builder_skips_royal_society_launch_hold_and_keeps_frozen_parity() {
+    let (mut game, capital, second) = backlogged_empire();
+    game.victory_conditions.science = true;
+    game.players[0].techs.insert(crate::name!("chemistry"));
+    let plaza_pos = game.cities[&capital].pos;
+    game.cities
+        .get_mut(&capital)
+        .unwrap()
+        .districts
+        .insert(crate::name!("government_plaza"), plaza_pos);
+    let royal_society = Item::Building {
+        building: crate::name!("royal_society"),
+    };
+    game.cities.get_mut(&capital).unwrap().queue = vec![royal_society.clone()];
+    game.cities.get_mut(&capital).unwrap().production = 0.0;
+    game.cities.get_mut(&second).unwrap().queue = vec![unit("warrior")];
+    // Make `capital` faster so it would otherwise win the 1/turn backlog
+    // Builder claim, while still needing >1 turn on Royal Society.
+    std::sync::Arc::make_mut(&mut game.observed_city_yield_adjustments).insert(
+        capital,
+        crate::rules::Yields {
+            production: 10.0,
+            ..Default::default()
+        },
+    );
+    game.board_written();
+
+    let mut ai = armed();
+    ai.victory_target = Some(VictoryTarget::Science);
+    ai.enable_the_worked_backlog_gets_its_builder_first();
+    ai.enable_royal_society_feeds_the_launch();
+    let plan = ai.assess(&game, 0);
+    assert!(
+        ai.keep_royal_society_launch_item(&game, 0, capital, &royal_society),
+        "fixture: capital holds Royal Society under royal-society-feeds-the-launch"
+    );
+
+    let mut live_g = game.clone();
+    ai.claim_worked_backlog_builder_first(&mut live_g, 0, &plan);
+    assert_eq!(
+        live_g.cities[&capital].queue.first(),
+        Some(&royal_society),
+        "backlog Builder leaves Royal Society intact instead of bouncing against claim_royal_society_launch"
+    );
+    assert_eq!(
+        live_g.cities[&second].queue.first(),
+        Some(&unit("builder")),
+        "empire's 1/turn backlog Builder routes cleanly to the second city"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    let mut frozen_g = game;
+    frozen.claim_worked_backlog_builder_first(&mut frozen_g, 0, &plan);
+    assert_eq!(
+        frozen_g.cities[&capital].queue.first(),
+        Some(&unit("builder")),
+        "frozen rival chair preserves pre-fix selection"
+    );
+}

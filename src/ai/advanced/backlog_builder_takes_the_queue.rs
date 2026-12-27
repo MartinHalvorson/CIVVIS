@@ -566,7 +566,9 @@ impl AdvancedAi {
                                 || self.near_done_head_holds(g, pid, cid, plan, item)
                                 || self.science_road_build_holds(g, pid, cid, plan, item)
                                 || self.capital_door_defender_holds(g, pid, cid, item)
-                                || self.post_peace_defender_holds(g, pid, item)))
+                                || self.post_peace_defender_holds(g, pid, item)
+                                || self.keep_native_royal_society(g, pid, cid, item)
+                                || self.keep_royal_society_launch_item(g, pid, cid, item)))
                         || !Self::idle_route_trader_may_defer(g, pid, cid, item, at_major_war))
                 {
                     continue;

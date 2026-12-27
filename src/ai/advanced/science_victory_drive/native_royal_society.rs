@@ -162,7 +162,7 @@ impl AdvancedAi {
         }
     }
 
-    pub(super) fn keep_native_royal_society(
+    pub(in crate::ai::advanced) fn keep_native_royal_society(
         &self,
         g: &Game,
         pid: usize,
