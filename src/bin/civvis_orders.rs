@@ -1404,7 +1404,16 @@ fn passage_sale_floor(
         open_borders: true,
         ..Default::default()
     };
-    if *offer != passage || !worth.is_finite() || worth < 0.0 {
+    if *offer != passage {
+        return None;
+    }
+    quoted_sale_floor(request, worth)
+}
+
+/// Never round a planner quote down when the host asks for a single
+/// integer price. A turn of Gold is worth 25 here, as in `sale_floor`.
+fn quoted_sale_floor(request: &civvis::game::DealItems, worth: f64) -> Option<i32> {
+    if !worth.is_finite() || worth < 0.0 {
         return None;
     }
     let floor = sale_floor(request, worth)?;
@@ -2226,6 +2235,44 @@ fn amenity_deficit(state: &civvis::mirror::StateSnapshot) -> f64 {
         .filter_map(|city| city.amenity_ledger())
         .map(|(amenities, needed)| (needed - amenities).max(0.0))
         .sum()
+}
+
+/// Keep an engine purchase inside the same treasury and income reserves
+/// as our other asks. The engine values Gold per turn at 25 times the
+/// payment, but Civ VI takes whole numbers. Pay the fractional part up
+/// front, rounding down. Never raise the total bid or promise extra income.
+fn luxury_bid(
+    state: &civvis::mirror::StateSnapshot,
+    offer: &civvis::game::DealItems,
+) -> Option<(i32, i32, i32)> {
+    let cash = offer.gold;
+    let gpt = offer.gold_per_turn;
+    let price = cash + 25.0 * gpt;
+    if *offer
+        != (civvis::game::DealItems {
+            gold: cash,
+            gold_per_turn: gpt,
+            ..Default::default()
+        })
+        || !(1.0..=f64::from(LUXURY_BUY_CEILING_MAX)).contains(&price)
+        || cash < 0.0
+        || cash.fract() != 0.0
+        || gpt < 0.0
+    {
+        return None;
+    }
+    let gpt = gpt.floor();
+    let cash = price.floor() - 25.0 * gpt;
+    if state.gold < LUXURY_BUY_GOLD_RESERVE + (cash + gpt) as i64 {
+        return None;
+    }
+    if gpt > 0.0 {
+        let income = state.gold_per_turn?;
+        if !income.is_finite() || income - gpt < LUXURY_BUY_INCOME_FLOOR {
+            return None;
+        }
+    }
+    Some((price as i32, cash as i32, gpt as i32))
 }
 
 /// Why no luxury-purchase order was appended this turn, for the note; `None`
@@ -3865,6 +3912,9 @@ fn append_work_sale_order(
     };
     if state.turn % WORK_SALE_CADENCE != WORK_SALE_PHASE {
         return Some("work_sale_hold:cadence");
+    }
+    if work_sale::queued(orders) {
+        return Some("work_sale_hold:already_planned");
     }
     // One placed work the starved person could replace. Any placed work of
     // the class's own object kind frees a slot that accepted it; base works

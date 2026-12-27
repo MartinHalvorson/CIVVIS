@@ -564,8 +564,10 @@ pub(super) fn trade_reply(ask: &Readback) -> Verdict {
             ambiguous = true;
             continue;
         }
-        if event.get("asked_verb").is_none_or(|sent| sent == verb) {
-            return Verdict::Verified;
+        match event.get("asked_verb") {
+            Some(sent) if sent != verb => continue,
+            None if trade_counter::conflicting_offer(ask, rival) => ambiguous = true,
+            _ => return Verdict::Verified,
         }
     }
     if trade_counter::answered(ask) {

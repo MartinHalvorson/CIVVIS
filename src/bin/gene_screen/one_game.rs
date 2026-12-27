@@ -282,6 +282,10 @@ impl<'a> Table<'a> {
         // field. Every game holds its competitions; a profile may still ask for a
         // field without them, to compare with screens from before 2026-12-24.
         world.native_competitions = profile.native_competitions;
+        // SCRATCH HX_HUMAN: the strong seat counts as a person's.
+        if std::env::var_os("HX_HUMAN").is_some() {
+            world.human_seats = [(seed % profile.players as u64) as usize].into();
+        }
         // ⭐ The live host's World Congress join (`Game::congress_host_joiners`):
         // live, our seat's ballots are moved onto the side the rivals' cast votes
         // carry (`CivvisWcJoinCast`, `DvJoinCast`). See `host_joiners`.

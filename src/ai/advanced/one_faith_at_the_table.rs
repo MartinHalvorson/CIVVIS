@@ -1,0 +1,51 @@
+//! Beside a person the computer seats leave Religion to the one that plays for
+//! it (2026-12-27).
+//!
+//! The lobby deals one computer seat Diplomacy, one Religion and the rest
+//! Culture ([`AdvancedAi::split_opening`]). The Culture and Diplomacy seats still
+//! raced for a Prophet, for the beliefs, and founded a religion in 60 to 80 games
+//! of 100. The Religion seat leaves its race once a rival it has met holds to a
+//! faith of its own. So the table spoiled its own crusade: in six-player games it
+//! was still played for at the end in 84 of 520, and won 6.
+//!
+//! With the rule the other seats found no religion, and the Religion seat plays
+//! its race to the end. A strong person was stood in for by a seat with King's
+//! bonuses that nobody else had, every victory open, on the same maps:
+//!
+//! TABLE
+//!
+//! Only beside one person. In a game among computers a seat that founds nothing
+//! hands the game to another, and more people were not tried. With Religion closed, in teams, where no computer
+//! seat is dealt Religion and on a live Civilization VI board nothing changes. A
+//! seat with a religion already keeps it.
+
+use super::*;
+
+impl AdvancedAi {
+    /// Whether one person is at the table and one of the computer seats was dealt
+    /// Religion. Asked once, when the seats open.
+    pub(super) fn a_computer_plays_for_religion(g: &Game, pid: usize) -> bool {
+        let majors = || g.players.iter().filter(|p| p.is_major());
+        g.victory_conditions.religious
+            && !g.is_human_seat(pid)
+            && Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals > 1)
+            && !super::battle_planner::mirrored_board(g, pid)
+            && majors().filter(|p| g.is_human_seat(p.id)).count() == 1
+            && majors()
+                .filter(|p| p.alive && !g.is_human_seat(p.id))
+                .any(|p| {
+                    Self::split_opening(g, p.id, majors().count()) == Some(VictoryTarget::Religion)
+                })
+    }
+
+    /// Whether this seat leaves the Great Prophets to the seat that plays for
+    /// Religion.
+    pub(super) fn leaves_the_prophets(&self, g: &Game, pid: usize) -> bool {
+        self.table_has_one_faith
+            && g.players[pid].religion.is_none()
+            && self.victory_target != Some(VictoryTarget::Religion)
+    }
+}
+
+#[cfg(test)]
+mod tests;

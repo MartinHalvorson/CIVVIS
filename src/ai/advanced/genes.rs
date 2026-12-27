@@ -4772,6 +4772,12 @@ pub const GENES: &[Gene] = &[
     // 100 to 300 Favor in the bank. Live only; a bench seat that plays as a
     // live one reads it too (`advanced/diplomacy/live_world_leader.rs`).
     Gene { tag: "racer-spends-its-idle-favor", field: "racer_spends_its_idle_favor", kind: Kind::OptIn, enable: AdvancedAi::enable_racer_spends_its_idle_favor, disable: AdvancedAi::disable_racer_spends_its_idle_favor },
+    // `racer-wastes-no-late-ballot`: a racing seat near the Diplomatic Victory
+    // votes against itself only from 19 points, where the point that vote earns
+    // can win, not from 16 or, after any vote on it, from 14. 301 to 343 of 576
+    // Quick games won. Live only; a bench seat that plays as a live one reads
+    // it too.
+    Gene { tag: "racer-wastes-no-late-ballot", field: "racer_wastes_no_late_ballot", kind: Kind::OptIn, enable: AdvancedAi::enable_racer_wastes_no_late_ballot, disable: AdvancedAi::disable_racer_wastes_no_late_ballot },
     // `royal-society-feeds-the-launch`: claims the Government Plaza chain
     // through Royal Society for Science-committed seats, reserves Builder
     // `ContributeProject` for Space Race launches and Laser Stations, and

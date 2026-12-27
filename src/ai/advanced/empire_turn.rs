@@ -293,7 +293,7 @@ impl AdvancedAi {
             || (self.found_against_a_rival_faith && lane.target == Some(VictoryTarget::Domination));
         let prophet_race_open = self.prophet_race_enterable_for(g, pid, lane.target);
         self.base.enter_prophet_race = prophet_race_open;
-        self.base.hx_no_founding = self.hx_leaves_the_prophet(g, pid);
+        self.base.founds_no_religion = self.leaves_the_prophets(g, pid);
         // `prophet-race-takes-divine-spark`: see
         // `advanced/astrology_before_the_second_city.rs`.
         self.base.pantheon_for_the_prophet_race =

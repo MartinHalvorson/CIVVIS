@@ -42,6 +42,57 @@ fn game_with_spy_cities(seed: u64) -> (Game, u32, u32, Pos) {
     (game, cities[0], target, district)
 }
 
+/// A Spy in a city that turns free keeps every mission, and unrest there makes the city
+/// lean to the Spy's owner.
+#[test]
+fn a_spy_in_a_city_turned_free_wins_it_over() {
+    let (mut game, _, target, _) = game_with_spy_cities(88_131);
+    let (spy, center) = (900, game.cities[&target].pos);
+    game.spies.insert(
+        spy,
+        Spy {
+            id: spy,
+            owner: 0,
+            level: 0,
+            promotions: BTreeSet::new(),
+            city: Some(target),
+            ready_turn: game.turn,
+            mission: None,
+            sources_city: None,
+            sources_until: 0,
+            captured_by: None,
+        },
+    );
+    let offered = |game: &Game| -> BTreeSet<String> {
+        game.spy_operation_actions(&game.spies[&spy], &game.cities[&target])
+            .into_iter()
+            .filter_map(|action| match action {
+                Action::SpyMission { mission, .. } => Some(mission),
+                _ => None,
+            })
+            .collect()
+    };
+    let before = offered(&game);
+    assert!(before.contains("foment_unrest") && before.contains("siphon_funds"));
+
+    let free = game.ensure_free_city_player();
+    game.cities.get_mut(&target).unwrap().owner = free;
+    assert_eq!(offered(&game), before);
+
+    let loyalty = game.cities[&target].loyalty;
+    let mission = SpyMission {
+        kind: "foment_unrest".to_string(),
+        city: target,
+        target: center,
+        started: game.turn,
+        ends: game.turn,
+    };
+    game.apply_spy_mission_effect(spy, &mission, true);
+    let city = &game.cities[&target];
+    assert_eq!(city.loyalty, loyalty - 20.0);
+    assert_eq!(city.free_city_pressure[&0], 100.0);
+}
+
 #[test]
 fn spies_train_to_capacity_assign_run_sources_and_survive_saves() {
     let (mut game, home, target, district) = game_with_spy_cities(774_260);

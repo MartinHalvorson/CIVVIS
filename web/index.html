@@ -961,6 +961,9 @@
   .sim-guide summary { padding: 10px 4px 0; color: var(--gold-bright); cursor: pointer; font-weight: 650; }
   .sim-guide summary:focus-visible, .sim-guide a:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
   .sim-guide p { margin: 7px 4px 0; }
+  /* Words for a finger, and words for a mouse with a keyboard. */
+  @media (hover: hover) { .by-finger { display: none; } }
+  @media (hover: none) { .by-mouse { display: none; } }
   .sim-guide b { color: var(--text); }
   .sim-guide a { color: #a8d8f5; text-underline-offset: 3px; }
   /* The command card (Pause/Restart while watching, End turn while playing)
@@ -7865,12 +7868,14 @@
       <summary>AI vs. AI · How to watch</summary>
       <p>CIVVIS runs this game in your browser. AI controls every civilization.</p>
       <p>Press <b>Pause</b>, then open <b>AI strategy</b> and pick a civilization to see its plan. <b>Game setup</b> lets you start a new world.</p>
+      <p class="by-finger">Press and hold a button to read what it does.</p>
       <p><a href="debugger" target="_top">Try a strategy yourself</a> or <a href="/home" target="_top">learn about CIVVIS</a>.</p>
     </details>
     <details class="sim-guide play">
       <summary>AI Debugger · First steps</summary>
       <p>Choose a strategy under <b>Civ AI</b>. Pick a turn on the timeline to let it play your civilization up to that point.</p>
       <p>Go back to an earlier turn and choose <b>Branch</b> to compare two strategies from the same position.</p>
+      <p class="by-finger">Press and hold a button to read what it does.</p>
       <p><a href="./" target="_top">Watch an AI game instead</a></p>
     </details>
     <div class="side-actions" aria-label="Simulation controls">
@@ -8819,6 +8824,7 @@
 <script src="/assets/app_setup.js"></script>
 <script src="/assets/app_moments.js"></script>
 <script src="/assets/app_frontdoor.js"></script>
+<script src="/assets/app_touch.js"></script>
 <script data-lazy-script="/assets/app_debugger.js">
 (() => {
   const src = document.currentScript.getAttribute("data-lazy-script");

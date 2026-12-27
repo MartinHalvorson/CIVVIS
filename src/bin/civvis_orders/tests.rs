@@ -7112,6 +7112,116 @@ fn a_passage_purchase_crosses_as_a_buy_order_with_a_ceiling() {
 }
 
 #[test]
+fn a_planned_luxury_bid_keeps_the_resource_the_seller_and_the_payment() {
+    use civvis::game::DealItems;
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 84,
+        width: 12,
+        height: 12,
+        chunk: 1,
+        plots: (0..12)
+            .flat_map(|x| (0..12).map(move |y| grass(x, y)))
+            .collect(),
+    }]);
+    let mut state = StateSnapshot {
+        turn: 84,
+        gold: 300,
+        gold_per_turn: Some(10.0),
+        luxury_counts: Some([("RESOURCE_SILK".into(), 1.0)].into()),
+        rivals: vec![StateRival {
+            player: 2,
+            gold: 300.0,
+            tradeable_luxuries: Some(vec![
+                "RESOURCE_TEA".into(),
+                "RESOURCE_SILK".into(),
+                "RESOURCE_IRON".into(),
+            ]),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let mirror = civvis::mirror::LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
+    let purchase = |s: &StateSnapshot, name: &str, amount: i32, price: f64| {
+        translate(
+            &Action::Trade {
+                player: 1,
+                offer: Box::new(DealItems {
+                    gold: price,
+                    gold_per_turn: 1.0,
+                    ..Default::default()
+                }),
+                request: Box::new(DealItems {
+                    resources: [(name.to_owned(), amount)].into(),
+                    ..Default::default()
+                }),
+            },
+            &mirror,
+            s,
+        )
+    };
+    let ask = purchase(&state, "tea", 1, 26.0).unwrap();
+    assert_eq!(
+        (ask.kind, ask.subject, ask.verb.as_deref(), ask.pos),
+        (
+            "buy",
+            Some(2),
+            Some("RESOURCE_TEA;GPT_CAP=1"),
+            Some((51, 26))
+        )
+    );
+    assert!(purchase(&state, "silk", 1, 26.0).is_none());
+    assert!(purchase(&state, "tea", 2, 26.0).is_none());
+    assert!(purchase(&state, "iron", 1, 26.0).is_none());
+    assert!(purchase(&state, "tea", 1, 210.0).is_none());
+    assert!(purchase(&state, "jade", 1, 26.0).is_none());
+    for change in [0, 1, 2, 3, 4] {
+        let mut s = state.clone();
+        match change {
+            0 => s.rivals[0].at_war = true,
+            1 => s.rivals[0].person = Some(true),
+            2 => s.rivals[0].tradeable_luxuries = None,
+            3 => s.rivals[0].luxury_asks_unpriced = true,
+            _ => s.luxury_counts = None,
+        }
+        assert!(purchase(&s, "tea", 1, 26.0).is_none());
+    }
+    state.seat.computer = true;
+    state.rivals[0].our_tradeable_resources = Some([("RESOURCE_SILK".into(), 1)].into());
+    state.deals = Some(serde_json::json!({
+        "v":1, "counterparts":[{"player":2,"kind":"civvis"}], "outgoing":[],
+        "incoming":[{"from":2,"from_kind":"civvis","id":67,"pending_turns":1,
+            "give":[{"type":"RESOURCE","name":"RESOURCE_SILK","class":"luxury","amount":1,"duration":30}],
+            "get":[{"type":"GOLD","amount":26,"duration":0}]}]
+    }));
+    let reply = |s: &StateSnapshot| {
+        let mirror = civvis::mirror::LiveMirror::new(&snapshot, s, 4, 1, 250, 0);
+        let mut orders = Vec::new();
+        solo_passage::replies(&mirror, s, &mut orders);
+        orders
+            .into_iter()
+            .map(|o| o.verb.unwrap())
+            .collect::<Vec<_>>()
+    };
+    assert!(reply(&state).is_empty(), "the last copy stays at home");
+    state.luxury_counts = Some([("RESOURCE_SILK".into(), 2.0)].into());
+    assert_eq!(reply(&state), ["ACCEPT"]);
+    for price in [20, 200] {
+        let mut s = state.clone();
+        s.deals.as_mut().unwrap()["incoming"][0]["get"][0]["amount"] = serde_json::json!(price);
+        assert_eq!(reply(&s), ["REJECT"]);
+    }
+    let mut s = state.clone();
+    s.rivals[0].our_tradeable_resources = None;
+    assert!(reply(&s).is_empty());
+    let mut s = state.clone();
+    s.deals.as_mut().unwrap()["incoming"][0]["give"][0]["duration"] = serde_json::json!(1);
+    assert!(reply(&s).is_empty());
+    let mut s = state.clone();
+    s.deals.as_mut().unwrap()["outgoing"] = s.deals.as_ref().unwrap()["incoming"].clone();
+    assert!(reply(&s).is_empty());
+}
+
+#[test]
 fn solo_peers_check_both_prices_and_the_actual_incoming_grant() {
     use serde_json::json;
     let snapshot = Snapshot::from_chunks(&[TilesChunk {

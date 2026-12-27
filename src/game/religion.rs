@@ -899,7 +899,9 @@ impl Game {
             // replaces them with the per-city and per-follower forms below.
             // #2049 read the domestic/foreign distinction out of a compiled
             // cache that happened to hold the base game and changed these to
-            // match it; #2050 put them back. See `docs/FIDELITY.md`.
+            // match it; #2050 put them back. See `docs/FIDELITY.md`. The base
+            // game's forms belong to `mods/standard-rules` and
+            // `mods/rise-and-fall`, which set them.
             gold: gold_per_city * following
                 + (gold_per_followers * followers).floor()
                 + gold_per_commercial_hub * commercial_hubs

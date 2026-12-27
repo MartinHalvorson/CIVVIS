@@ -34,6 +34,8 @@
 //! silently comes back empty would put the simulator on ground that does not
 //! exist, which is a worse failure than any of those.
 use crate::name_set::NameSet;
+use crate::rules::space_race::LAUNCHES;
+use crate::setup::BaseRuleset;
 use crate::shared_sort::SharedSort;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -78,7 +80,6 @@ mod laser_power;
 mod native_builder_denials;
 mod native_city_rules;
 mod odd_rows;
-use native_city_rules::NativeCityRules;
 mod plot_index;
 mod previewed_cards;
 pub use great_people_used::UsedGreatPeople;
@@ -587,6 +588,12 @@ impl Snapshot {
     /// shape of the bug that cost an hour once already.
     pub fn revealed_positions(&self) -> impl Iterator<Item = (i32, i32)> + '_ {
         self.revealed.keys().copied()
+    }
+
+    /// Whether the map reaches this far. A board has no tile for a plot past its
+    /// edge, whatever the row that names it says.
+    pub(crate) fn has_place(&self, (x, y): (i32, i32)) -> bool {
+        (0..self.width.max(1)).contains(&x) && (0..self.height.max(1)).contains(&y)
     }
 
     pub fn revealed_count(&self) -> usize {
@@ -1839,7 +1846,7 @@ struct NativeBaseKey {
     height: i32,
     seed: u64,
     city_states: usize,
-    city_rules: NativeCityRules,
+    base_ruleset: BaseRuleset,
 }
 
 thread_local! {
@@ -1861,14 +1868,7 @@ pub(crate) fn native_base_game(
     seed: u64,
     city_states: usize,
 ) -> crate::game::Game {
-    native_base_game_with_rules(
-        players,
-        width,
-        height,
-        seed,
-        city_states,
-        NativeCityRules::Current,
-    )
+    native_base_game_with_rules(players, width, height, seed, city_states, BaseRuleset::Civ6)
 }
 
 fn native_base_game_with_rules(
@@ -1877,7 +1877,7 @@ fn native_base_game_with_rules(
     height: i32,
     seed: u64,
     city_states: usize,
-    city_rules: NativeCityRules,
+    base_ruleset: BaseRuleset,
 ) -> crate::game::Game {
     let key = NativeBaseKey {
         players: players.max(2),
@@ -1885,7 +1885,7 @@ fn native_base_game_with_rules(
         height: height.max(1),
         seed,
         city_states,
-        city_rules,
+        base_ruleset,
     };
     NATIVE_BASE_GAME.with(|cached| {
         let mut cached = cached.borrow_mut();
@@ -1894,35 +1894,25 @@ fn native_base_game_with_rules(
                 return game.clone_for_native_rebuild();
             }
         }
-        let change = |rules: &mut crate::rules::RuleSheet| {
-            rules.enable_unknown_terrain();
-            key.city_rules.apply(rules);
-        };
+        let mut options = crate::game::GameOptions::new(
+            key.players,
+            key.width,
+            key.height,
+            key.seed,
+            500,
+            key.city_states,
+        );
+        options.base_ruleset = key.base_ruleset;
         #[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
         let mut game = {
-            let mut game = crate::game::Game::new(
-                key.players,
-                key.width,
-                key.height,
-                key.seed,
-                500,
-                key.city_states,
-            );
-            change(game.edit_rules());
+            let mut game = crate::game::Game::new_with(options);
+            game.edit_rules().enable_unknown_terrain();
             game
         };
         #[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
-        let mut game = crate::game::Game::empty_mirror(
-            crate::game::GameOptions::new(
-                key.players,
-                key.width,
-                key.height,
-                key.seed,
-                500,
-                key.city_states,
-            ),
-            change,
-        );
+        let mut game = crate::game::Game::empty_mirror(options, |rules| {
+            rules.enable_unknown_terrain();
+        });
         // This board plans and never plays. Every decision starts from this one
         // clone, so whatever the stream holds here is rolled again each time.
         // Up to 2026-12-24 that was what map making had left over: over ten
@@ -1974,13 +1964,7 @@ fn rebuild_game_with_city_states(
     seed: u64,
     city_states: usize,
 ) -> crate::game::Game {
-    rebuild_game_with_rules(
-        snapshot,
-        players,
-        seed,
-        city_states,
-        NativeCityRules::Current,
-    )
+    rebuild_game_with_rules(snapshot, players, seed, city_states, BaseRuleset::Civ6)
 }
 
 fn rebuild_game_with_rules(
@@ -1988,9 +1972,9 @@ fn rebuild_game_with_rules(
     players: usize,
     seed: u64,
     city_states: usize,
-    city_rules: NativeCityRules,
+    base_ruleset: BaseRuleset,
 ) -> crate::game::Game {
-    let mut game = rebuild_ground(snapshot, players, seed, city_states, city_rules);
+    let mut game = rebuild_ground(snapshot, players, seed, city_states, base_ruleset);
     apply_tile_memory(&mut game, snapshot);
     game
 }
@@ -2001,7 +1985,7 @@ fn rebuild_ground(
     players: usize,
     seed: u64,
     city_states: usize,
-    city_rules: NativeCityRules,
+    base_ruleset: BaseRuleset,
 ) -> crate::game::Game {
     let mut game = native_base_game_with_rules(
         players,
@@ -2009,7 +1993,7 @@ fn rebuild_ground(
         snapshot.height,
         seed,
         city_states,
-        city_rules,
+        base_ruleset,
     );
     // The embedded template is blank, see `Game::empty_mirror`.
     let blank = cfg!(all(target_arch = "wasm32", feature = "embedded-orders"));
@@ -3056,6 +3040,16 @@ const GOVERNOR_PROMOTION_TYPES: &[(&str, &str)] = &[
         "GOVERNOR_PROMOTION_AMBASSADOR_FOREIGN_INVESTOR",
     ),
     ("puppeteer", "GOVERNOR_PROMOTION_AMBASSADOR_PUPPETEER"),
+    // From here to Foreign Exchange: titles that only Rise and Fall has.
+    ("prestige", "GOVERNOR_PROMOTION_AMBASSADOR_PRESTIGE"),
+    ("promoter", "GOVERNOR_PROMOTION_AMBASSADOR_PROMOTER"),
+    ("infrastructure", "GOVERNOR_PROMOTION_INFRASTRUCTURE"),
+    ("architect", "GOVERNOR_PROMOTION_ARCHITECT"),
+    ("security_expert", "GOVERNOR_PROMOTION_SECURITY_EXPERT"),
+    (
+        "foreign_exchange",
+        "GOVERNOR_PROMOTION_MERCHANT_FOREIGN_EXCHANGE",
+    ),
     (
         "zoning_commissioner",
         "GOVERNOR_PROMOTION_ZONING_COMMISSIONER",
@@ -4018,15 +4012,9 @@ fn blocked_policies_from(
         .collect()
 }
 
-/// Translate the completed one-time projects from Civilization VI's project
-/// table into the milestones CIVVIS models.
-///
-/// Civilization VI's base game represents the Mars launch as three independent
-/// parts, whereas Gathering Storm replaces those with `PROJECT_LAUNCH_MARS_BASE`.
-/// CIVVIS deliberately models one Mars-colony milestone, so base-game parts only
-/// count once *all* three are complete. Treating one part as the whole colony
-/// would make a nearly finished science victory look terminal; ignoring the three
-/// parts makes the base game perpetually retry a finished program.
+/// The completed one-time projects of Civilization VI's project table that
+/// CIVVIS keeps, under its names: the launches of the space race and the two
+/// great weapons.
 ///
 /// `None` preserves a persistent mirror built by an older control mod. An empty
 /// vector is instead an authoritative statement that no milestones are complete.
@@ -4034,73 +4022,26 @@ fn completed_strategic_projects(
     civ6_projects: Option<&[String]>,
     unmapped: &mut Vec<String>,
 ) -> Option<BTreeSet<String>> {
-    let civ6_projects = civ6_projects?;
-    let reported: BTreeSet<&str> = civ6_projects.iter().map(String::as_str).collect();
     let mut completed = BTreeSet::new();
-
-    let known = |project: &str| {
-        matches!(
-            project,
-            "PROJECT_MANHATTAN_PROJECT"
-                | "manhattan_project"
-                | "PROJECT_OPERATION_IVY"
-                | "operation_ivy"
-                | "PROJECT_LAUNCH_EARTH_SATELLITE"
-                | "launch_earth_satellite"
-                | "PROJECT_LAUNCH_MOON_LANDING"
-                | "launch_moon_landing"
-                | "PROJECT_LAUNCH_MARS_BASE"
-                | "PROJECT_LAUNCH_MARS_REACTOR"
-                | "PROJECT_LAUNCH_MARS_HABITATION"
-                | "PROJECT_LAUNCH_MARS_HYDROPONICS"
-                | "launch_mars_colony"
-                | "PROJECT_LAUNCH_EXOPLANET_EXPEDITION"
-                | "exoplanet_expedition"
-        )
-    };
-    for project in civ6_projects {
-        if !known(project) {
-            let issue = format!("science_project:{project}");
-            if !unmapped.contains(&issue) {
-                unmapped.push(issue);
-            }
+    for project in civ6_projects? {
+        // A saved board may carry our own name.
+        let name = match project.strip_prefix("PROJECT_") {
+            Some("LAUNCH_MARS_BASE") => "launch_mars_colony".to_string(),
+            Some("LAUNCH_EXOPLANET_EXPEDITION") => "exoplanet_expedition".to_string(),
+            Some(name) => name.to_ascii_lowercase(),
+            None => project.clone(),
+        };
+        if LAUNCHES.contains(&name.as_str())
+            || matches!(name.as_str(), "manhattan_project" | "operation_ivy")
+        {
+            completed.insert(name);
+            continue;
+        }
+        let issue = format!("science_project:{project}");
+        if !unmapped.contains(&issue) {
+            unmapped.push(issue);
         }
     }
-
-    for (civ6, civvis) in [
-        ("PROJECT_MANHATTAN_PROJECT", "manhattan_project"),
-        ("manhattan_project", "manhattan_project"),
-        ("PROJECT_OPERATION_IVY", "operation_ivy"),
-        ("operation_ivy", "operation_ivy"),
-        ("PROJECT_LAUNCH_EARTH_SATELLITE", "launch_earth_satellite"),
-        ("launch_earth_satellite", "launch_earth_satellite"),
-        ("PROJECT_LAUNCH_MOON_LANDING", "launch_moon_landing"),
-        ("launch_moon_landing", "launch_moon_landing"),
-        (
-            "PROJECT_LAUNCH_EXOPLANET_EXPEDITION",
-            "exoplanet_expedition",
-        ),
-        ("exoplanet_expedition", "exoplanet_expedition"),
-    ] {
-        if reported.contains(civ6) {
-            completed.insert(civvis.to_string());
-        }
-    }
-
-    let base_game_mars = [
-        "PROJECT_LAUNCH_MARS_REACTOR",
-        "PROJECT_LAUNCH_MARS_HABITATION",
-        "PROJECT_LAUNCH_MARS_HYDROPONICS",
-    ];
-    if reported.contains("PROJECT_LAUNCH_MARS_BASE")
-        || reported.contains("launch_mars_colony")
-        || base_game_mars
-            .iter()
-            .all(|project| reported.contains(project))
-    {
-        completed.insert("launch_mars_colony".to_string());
-    }
-
     Some(completed)
 }
 
@@ -5543,11 +5484,27 @@ fn host_menus_from(
     out
 }
 
+/// Whether the board has the plot that queued work is to stand on. Work without one
+/// is left out: whoever reads the queue takes the tile for granted.
+fn queued_on_the_board(map: &crate::world::WorldMap, item: &crate::game::Item) -> bool {
+    use crate::game::Item;
+    match item {
+        Item::District { pos, .. } | Item::Wonder { pos, .. } | Item::Repair { pos, .. } => {
+            map.tiles.contains_key(pos)
+        }
+        _ => true,
+    }
+}
+
 /// The queue behind the head, translated. A district row has no plot until it
 /// is the head (`ProductionHelper.lua`: "invalid coordinates for everything
 /// but the head node"), so it needs one of the city's placed districts to name
 /// it and is otherwise dropped rather than planted on invented ground.
-fn host_queue_tail(rules: &crate::rules::Rules, city: &StateCity) -> Vec<crate::game::Item> {
+fn host_queue_tail(
+    rules: &crate::rules::Rules,
+    map: &crate::world::WorldMap,
+    city: &StateCity,
+) -> Vec<crate::game::Item> {
     let centre = Some(crate::hex::offset_to_axial(city.x, city.y));
     city.queue
         .as_deref()
@@ -5565,6 +5522,7 @@ fn host_queue_tail(rules: &crate::rules::Rules, city: &StateCity) -> Vec<crate::
                 (item, _) => item,
             })
         })
+        .filter(|item| queued_on_the_board(map, item))
         .collect()
 }
 
@@ -7394,7 +7352,8 @@ fn art_object(object: &str) -> Option<crate::name::Name> {
     }
 }
 
-fn great_work_kind(object: &str) -> Option<&'static str> {
+/// The inventory class an observed Great Work counts toward in a trade.
+pub fn great_work_kind(object: &str) -> Option<&'static str> {
     match object {
         "GREATWORKOBJECT_WRITING" => Some("writing"),
         "GREATWORKOBJECT_LANDSCAPE" | "GREATWORKOBJECT_PORTRAIT" | "GREATWORKOBJECT_SCULPTURE" => {
@@ -8500,7 +8459,7 @@ pub fn rebuild_from_state(
                 .filter(|minor| minor.is_city_state())
                 .count(),
         ),
-        NativeCityRules::for_seat(&state.seat),
+        state.seat.base_ruleset(),
     );
     // Keep the generated minor player slots, but none of their generated cities
     // or territory describes the Firaxis world being mirrored.
@@ -8832,6 +8791,7 @@ pub fn rebuild_from_state(
                     Some(wonder_in_production_plot(snapshot, city)),
                 )
                 .map(center_work_is_a_repair)
+                .filter(|item| queued_on_the_board(&game.map, item))
                 {
                     if built.queue.is_empty() {
                         built.queue.push(item);
@@ -8839,7 +8799,7 @@ pub fn rebuild_from_state(
                 }
                 // The queue behind the head, so a Settler two places back reads
                 // as coming rather than as absent.
-                for queued in host_queue_tail(&game.rules, city) {
+                for queued in host_queue_tail(&game.rules, &game.map, city) {
                     if !built.queue.contains(&queued) {
                         built.queue.push(queued);
                     }
@@ -10595,7 +10555,8 @@ impl LiveMirror {
                     &city.districts,
                     Some(wonder_in_production_plot(snapshot, city)),
                 )
-                .map(center_work_is_a_repair);
+                .map(center_work_is_a_repair)
+                .filter(|item| queued_on_the_board(&self.game.map, item));
                 // This must run before replacing `live.queue`: the old queue is the
                 // only exact identity of an abandoned district foundation.
                 apply_observed_city_infrastructure(&mut self.game, *cid, city, &mut self.unmapped);
@@ -10624,7 +10585,7 @@ impl LiveMirror {
                     if let Some(item) = queued {
                         live.queue.push(item);
                     }
-                    for queued in host_queue_tail(&self.game.rules, city) {
+                    for queued in host_queue_tail(&self.game.rules, &self.game.map, city) {
                         if !live.queue.contains(&queued) {
                             live.queue.push(queued);
                         }

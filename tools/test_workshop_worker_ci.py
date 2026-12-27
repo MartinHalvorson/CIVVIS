@@ -1,5 +1,6 @@
 """The real planner replay runs on release, including failures in staged output."""
 from pathlib import Path
+import inspect
 import io
 import os
 import re
@@ -61,6 +62,26 @@ class WorkshopCertification(unittest.TestCase):
                 self.assertTrue(controller.relevant({path}))
         self.assertTrue(controller.relevant(None))  # missing comparison
         self.assertFalse(controller.relevant({"src/game/map.rs", "README.md"}))
+
+    def test_lane_loaders_invalidate_cached_replays_and_trigger_qualification(self):
+        import check_workshop_controller as controller
+        import civ6_hotseat as hotseat
+        import workshop_planner as planner
+
+        flow = (FLOWS / "wasm-qualify.yml").read_text()
+        paths = flow.partition("  pull_request:")[2].partition("  workflow_dispatch:")[0].splitlines()
+        # Exercise the cache key without writing to the checkout or reading all
+        # the game data. Only one native loader's contents change at a time.
+        edits = {}
+        with patch.object(Path, "read_bytes", lambda file: edits.get(file, b"unchanged")):
+            baseline = planner.source_id()
+            for read in (hotseat.lane_force.read, hotseat.play.read_policy_value):
+                file = Path(inspect.getsourcefile(read)).resolve()
+                name = file.relative_to(ROOT).as_posix()
+                with self.subTest(path=name), patch.dict(edits, {file: b"changed"}):
+                    self.assertNotEqual(planner.source_id(), baseline)
+                    self.assertIn("      - " + name, paths)
+                    self.assertTrue(controller.relevant({name}))
 
     def test_missing_lua_wheel_fails_the_gate_only_where_required(self):
         import check_workshop_controller as controller
@@ -207,7 +228,7 @@ class WorkshopCertification(unittest.TestCase):
         other = [row(name) for name in collab.REQUIRED_CHECKS] + [row(shown.replace("wasm-qualify", "paired-cost"), "SKIPPED")]
         self.assertEqual(collab.required_check_state(other), ("success", []))
 
-    def exercise(self, site, fail="", publish=False):
+    def exercise(self, site, fail="", publish=False, jobs="2", cores=4):
         # Run the actual CI script under a temporary checkout. Only the tools
         # invoked by the script are stand-ins. No caller's cache can satisfy it.
         with tempfile.TemporaryDirectory() as temp:
@@ -245,7 +266,10 @@ fi
 echo '{}'
 """)
                 tool.chmod(0o755)
-            env = dict(os.environ, PATH=temp + os.pathsep + os.environ["PATH"], FAIL=fail, WORKSHOP_JOBS="2",
+            probe = root / "nproc"
+            probe.write_text("#!/bin/sh\n" + (f"echo {cores}\n" if cores else "exit 1\n"))
+            probe.chmod(0o755)
+            env = dict(os.environ, PATH=temp + os.pathsep + os.environ["PATH"], FAIL=fail, WORKSHOP_JOBS=jobs,
                        CARGO_TARGET_DIR="restored-site-target",
                        OVERLAP="yes" if publish else "no")
             build = ["publisher", "--symbols-out", "output folder"] if publish else []
@@ -255,6 +279,13 @@ echo '{}'
             self.assertEqual(sorted(p.name for p in (root / "workshop-reports").glob("*.json")),
                              [] if fail else ["parity.json", "planner.json"])
             return (root / "calls").read_text()
+
+    @unittest.skipUnless(shutil.which("bash"), "requires the Linux runner shell")
+    def test_replay_uses_the_available_cores_up_to_four_unless_given_a_budget(self):
+        for cores, jobs, expected in ((1, "", 1), (4, "", 4), (32, "", 4), (0, "", 2), (4, "1", 1)):
+            with self.subTest(cores=cores, jobs=jobs):
+                calls = self.exercise("qualification/civvis.wasm", cores=cores, jobs=jobs, publish=True)
+                self.assertIn(f"workshop_planner.py --jobs {expected} --refresh", calls)
 
     @unittest.skipUnless(shutil.which("bash"), "requires the Linux runner shell")
     def test_jobs_overlap_and_both_must_finish_before_comparison(self):

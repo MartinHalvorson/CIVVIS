@@ -481,6 +481,14 @@ impl<'a> Menu<'a> {
     /// Whether the player and the city meet what a unit asks of them, its age aside.
     /// `refund` is what an order it takes over gives back of its resource.
     fn is_fit_for(&self, unit: &Unit, refund: f64) -> bool {
+        self.is_fit_but_for_its_resource(unit)
+            && unit.spec.requires_resource.is_none_or(|resource| {
+                let item = Item::Unit { unit: unit.name };
+                self.is_committed(&item) || self.has_resource_for(&item, resource, refund)
+            })
+    }
+
+    fn is_fit_but_for_its_resource(&self, unit: &Unit) -> bool {
         let (name, spec) = (unit.name, unit.spec);
         self.city_owned
             && unit.row.is_trained
@@ -502,10 +510,23 @@ impl<'a> Menu<'a> {
             && (name != crate::name!("trader") || self.has_trader_slot())
             && (name != crate::name!("archaeologist")
                 || self.game.museum_wants_an_archaeologist(self.pid, self.cid))
-            && spec.requires_resource.is_none_or(|resource| {
-                let item = Item::Unit { unit: name };
-                self.is_committed(&item) || self.has_resource_for(&item, resource, refund)
+    }
+
+    /// Every unit the city could train if it had the resource for it. A unit of its
+    /// civilization's own counts as the one it replaces.
+    pub(super) fn units_but_for_resources(&self) -> Vec<Name> {
+        self.tables
+            .units(self.rules)
+            .filter(|unit| {
+                self.is_open(unit)
+                    && !self.is_obsolete(unit)
+                    && self.is_fit_but_for_its_resource(unit)
             })
+            .filter_map(|unit| match unit.row.civ {
+                Some(_) => unit.spec.replaces,
+                None => Some(unit.name),
+            })
+            .collect()
     }
 
     /// Whether the city may train a formation it is ready for. `alone` is whether it

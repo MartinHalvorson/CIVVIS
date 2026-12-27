@@ -124,6 +124,18 @@ fn declaring_a_surprise_war_costs_cyrus_a_formal_wars_grievances() {
     assert_eq!(g.players[0].grievances[&1], 150.0);
 }
 
+/// Two of the attacker's cities, and any city of the other's within ten tiles of each.
+#[test]
+fn a_war_of_expansion_counts_the_attackers_cities_alone() {
+    let (mut g, _) = board("India", None);
+    let open = |g: &Game| [(0, 1), (1, 0)].map(|(a, b)| g.territorial_war_available(a, b));
+    assert_eq!(open(&g), [false, false]);
+    g.place_city(0, (10, 17), None);
+    assert_eq!(open(&g), [true, false]);
+    g.place_city(1, (16, 17), None);
+    assert_eq!(open(&g), [true, true]);
+}
+
 #[test]
 fn chandragupta_can_expand_with_military_training() {
     let chandragupta = Some("LEADER_CHANDRAGUPTA");

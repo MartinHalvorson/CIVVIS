@@ -212,7 +212,7 @@ impl AdvancedAi {
     }
 
     pub(super) fn religion_race_closed_for(&self, g: &Game, pid: usize) -> bool {
-        if self.hx_leaves_the_prophet(g, pid) {
+        if self.leaves_the_prophets(g, pid) {
             return true;
         }
         self.religion_race_is_closed
@@ -225,7 +225,7 @@ impl AdvancedAi {
 
     pub(super) fn prophet_race_open_for(&self, g: &Game, pid: usize) -> bool {
         let player = &g.players[pid];
-        if player.religion.is_some() {
+        if player.religion.is_some() || self.leaves_the_prophets(g, pid) {
             return false;
         }
         if player.prophet_pending {

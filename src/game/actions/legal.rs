@@ -640,7 +640,10 @@ impl Game {
                 return;
             };
             let tile = &tiles[idx];
-            if tile.owner_city.is_some() || !explored.contains(&position) {
+            if tile.owner_city.is_some()
+                || !explored.contains(&position)
+                || self.is_seen_to_be_anothers(pid, position)
+            {
                 return;
             }
             let ring = self.wdist(city.pos, position);

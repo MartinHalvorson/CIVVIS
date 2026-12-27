@@ -52,6 +52,15 @@
 //! cities at turn 60 against 4.52, makes 71 production at turn 100 against
 //! 88, and is alive at turn 100 in 85 games against 92.
 //!
+//! **On the rivals as they are now** (2026-12-26, main 0e58cba799: the live
+//! era clock, army strength and losses), 300 fresh maps from 965000000 and
+//! 965100000: 172 won with the rule and 162 without (49 gained, 39 lost, z
+//! 1.07; the bar set before the games was z 1.0). On 192 maps from 961000000
+//! and 962000000 (main dc2a33eae8) it was 102 both ways. The rule pays where
+//! the seat takes a wonder's points (144 of the 300 games: 116 won against
+//! 98) and costs where it does not (156 games: 56 against 64). Cities at turn
+//! 60: 3.83 against 4.39.
+//!
 //! **The race for the Temple** (2026-12-26, read from the real board, never
 //! from a seat's view). On the first 96 maps the seat built it first in 59
 //! games, at a median turn 79, and a rival in 32, at a median turn 109. With

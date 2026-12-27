@@ -24,8 +24,9 @@
 
 use super::*;
 
-/// `StartingTilesForCity`.
+/// `CivilizationLevels.StartingTilesForCity` of a civilization and of a city-state.
 const FOUNDING_TILES: usize = 6;
+const CITY_STATE_FOUNDING_TILES: usize = 5;
 /// `TRAIT_INCREASED_TILES`.
 const RUSSIAN_TILES: usize = 5;
 
@@ -44,15 +45,18 @@ impl Game {
         yields.faith += 1.0;
     }
 
-    /// How many tiles beyond its first ring a new city of `owner` opens with.
+    /// How many tiles beside its center a new city of `owner` opens with.
     fn opening_tiles(&self, owner: usize) -> usize {
+        if self.players[owner].is_minor {
+            return CITY_STATE_FOUNDING_TILES;
+        }
         let settlements = self.pantheon_effect(owner, crate::name!("new_city_tiles")) as usize;
         let russian = if self.has_mother_russia(owner) {
             RUSSIAN_TILES
         } else {
             0
         };
-        settlements + russian
+        FOUNDING_TILES + settlements + russian + self.opening_era().tiles
     }
 
     /// The tiles `city` holds that its Culture cannot have taken, for a board
@@ -60,40 +64,24 @@ impl Game {
     /// first ring, what it opened with, and what its Wonders brought. Bought
     /// tiles cannot be told apart.
     pub(crate) fn tiles_that_came_free(&self, city: &City) -> usize {
-        1 + FOUNDING_TILES
-            + self.opening_tiles(city.owner)
+        1 + self.opening_tiles(city.owner)
             + city.wonders.len() * crate::game::completion::WONDER_FREE_TILES
     }
 
-    /// The second-ring tiles a new city opens with: five for Russia, and two for
-    /// the league's Religious Settlements, by the same kind of row
-    /// (`BBG_RELIGIOUS_SETTLEMENT_TILE_GRAB_MODIFIER`). Ties go to the lower position: the stock draw is
-    /// random, and a turn planned on a copy of the board has to find the same
-    /// land when it is played.
+    /// The tiles a new city opens with past what it got of its first ring: one for each it
+    /// had to do without, five for Russia, and two for the league's Religious Settlements, by
+    /// the same kind of row (`BBG_RELIGIOUS_SETTLEMENT_TILE_GRAB_MODIFIER`). They are the ones
+    /// its borders would grow to. Of 107 logged cities that missed one to four tiles of the
+    /// ring, 91 opened with just as many beyond it and 8 of Russia's with five more. Ties go to
+    /// the lower position: the stock draw is random, and a turn planned on a copy of the board
+    /// has to find the same land when it is played.
     pub(in crate::game) fn claim_opening_tiles(&mut self, cid: u32) {
         let Some(city) = self.cities.get(&cid) else {
             return;
         };
-        let (center, owner) = (city.pos, city.owner);
-        let extra = self.opening_tiles(owner);
-        if extra == 0 {
-            return;
-        }
-        while self.cities[&cid].owned_tiles.len() <= FOUNDING_TILES + extra {
-            let cheapest = self
-                .map
-                .disk(center, 2)
-                .into_iter()
-                .filter(|&pos| {
-                    self.wdist(pos, center) == 2
-                        && self
-                            .map
-                            .get(pos)
-                            .is_some_and(|tile| tile.owner_city.is_none())
-                })
-                .map(|pos| (self.border_influence_cost(owner, center, pos), pos))
-                .min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-            let Some((_, pos)) = cheapest else {
+        let wanted = self.opening_tiles(city.owner);
+        while self.cities[&cid].owned_tiles.len() <= wanted {
+            let Some(&pos) = self.next_border_tiles(cid).first() else {
                 return;
             };
             let claimed = self.map.tiles.get_mut(&pos).unwrap();

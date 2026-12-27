@@ -198,3 +198,48 @@ fn a_city_starts_afresh_with_each_owner() {
         assert_eq!(new.owned_tiles.len(), before, "it keeps its land");
     }
 }
+
+/// 24 of 24 logged cities whose owner had Steel stood at 400 as Free Cities, and 66 of
+/// 67 whose owner had not kept the Walls they had. Who takes one in goes by their own
+/// Steel.
+#[test]
+fn a_city_turned_free_keeps_the_urban_defenses_of_its_owner() {
+    for (steel, walls, free) in [
+        (true, false, 400),
+        (true, true, 400),
+        (false, true, 100),
+        (false, false, 0),
+    ] {
+        let (mut game, city) = world();
+        if walls {
+            let held = game.cities.get_mut(&city).unwrap();
+            held.buildings.push(crate::name!("walls"));
+        }
+        if steel {
+            game.players[0].techs.insert(crate::name!("steel"));
+        }
+        let full = game.city_max_wall_hp(&game.cities[&city]);
+        assert_eq!(full, free, "steel {steel}, walls {walls}");
+        game.cities.get_mut(&city).unwrap().wall_hp = (full - 30).max(0);
+
+        game.revolt_to_free_cities(city, 0);
+        let held = &game.cities[&city];
+        assert_eq!(
+            game.city_max_wall_hp(held),
+            free,
+            "steel {steel}, walls {walls}"
+        );
+        // Urban Defenses hand the damage on; bare Walls are as new.
+        assert_eq!(held.wall_hp, if steel { free - 30 } else { free });
+        assert_eq!(
+            game.city_allows_siege_support(city, "battering_ram"),
+            !steel
+        );
+
+        game.transfer_city(city, 1, false);
+        let built = if walls { 100 } else { 0 };
+        let held = &game.cities[&city];
+        assert_eq!(game.city_max_wall_hp(held), built, "player 1 has no Steel");
+        assert_eq!(held.wall_hp, built);
+    }
+}

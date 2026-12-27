@@ -28396,8 +28396,8 @@ function playerHudStats(player, rank) {
     ["tourism", "TOUR", player.tourism_per_turn,
       `Tourism: ${exactStat(player.tourism_per_turn)} per turn · ` +
       `${exactStat(player.foreign_tourists)} visiting · ${exactStat(player.domestic_tourists)} domestic`],
-    ["faith", "FPT", y.faith, `Faith: ${exactStat(y.faith)} per turn · ${exactStat(player.faith)} banked`, foundedReligionMarker(player)],
-    ["gold", "GPT", goldPerTurn, `Net Gold: ${exactStat(goldPerTurn)} per turn · ${exactStat(player.gold)} banked`],
+    ["faith", "FPT", y.faith, `Faith: ${exactStat(y.faith)} per turn · ${exactStat(player.faith)} saved`, foundedReligionMarker(player)],
+    ["gold", "GPT", goldPerTurn, `Net Gold: ${exactStat(goldPerTurn)} per turn · ${exactStat(player.gold)} saved`],
     ["units", "UNIT", playerUnitCount(player), unitCountTitle(player)],
     ["military", "MIL", player.military, `Military strength: ${exactStat(player.military)}`],
     ["nukes", "NUK", playerNuclearStockpile(player), nuclearStockpileTitle(player)],
@@ -29583,8 +29583,8 @@ function civDossier(p, rank, relation) {
   const goldPerTurn = Number.isFinite(+p.gold_per_turn) ? +p.gold_per_turn : +(y.gold || 0);
   const projects = (p.science_projects || []).length;
   const ledger =
-    row("Treasury", `${exactStat(p.gold)} (${goldPerTurn >= 0 ? "+" : ""}${exactStat(goldPerTurn)})`, "Gold banked, and net Gold per turn") +
-    row("Faith", `${exactStat(p.faith)} (+${exactStat(y.faith)})`, "Faith banked, and Faith per turn") +
+    row("Treasury", `${exactStat(p.gold)} (${goldPerTurn >= 0 ? "+" : ""}${exactStat(goldPerTurn)})`, "Gold saved, and net Gold per turn") +
+    row("Faith", `${exactStat(p.faith)} (+${exactStat(y.faith)})`, "Faith saved, and Faith per turn") +
     row("Output", `${exactStat(y.production)}⚒ ${exactStat(y.science)}🔬 ${exactStat(y.culture)}🎭`,
       `Production ${exactStat(y.production)} · Science ${exactStat(y.science)} · Culture ${exactStat(y.culture)} · Food ${exactStat(y.food)} per turn`) +
     row("Military", exactStat(p.military), "Total strength of every unit in the field") +
@@ -31963,7 +31963,7 @@ function drawCityScreen() {
           (queueTurns === Infinity ? "stalled" : turnsWord(queueTurns)),
           prog(banked, queueCost, "#d7b66a"))
       : meter("Production", "nothing",
-          `<span class="small">${Math.round(banked)} ⚙ banked</span>`)) +
+          Math.round(banked) ? `<span class="small">${Math.round(banked)} ⚙ saved for the next build</span>` : "")) +
     `</div><div class="city-facts">` +
     fact("Housing", `${city.pop} of ${Math.round(city.housing * 10) / 10}`) +
     fact("Amenities", `${city.amenities} of ${city.amenities_required} needed`) +
@@ -32093,7 +32093,7 @@ function drawCityScreen() {
       prog(banked, queueCost, "#d7b66a") + `</span></div></div>`;
   } else {
     build += `<div class="city-group"><div class="city-group-head">Producing<span>nothing</span></div>` +
-      `<div class="empty-state">${Math.round(banked)} ⚙ banked and waiting for an order.</div></div>`;
+      `<div class="empty-state">${Math.round(banked) ? `${Math.round(banked)} ⚙ saved for the next build.` : "Choose what to build below."}</div></div>`;
   }
   if (!purchasing) {
     const queued = cityQueueFor(city.id);
@@ -32108,7 +32108,7 @@ function drawCityScreen() {
       `<button type="button" class="build-queue-mode" aria-pressed="${cityQueueMode}" ` +
       `title="While this is on, a row is added after what the city is building instead of replacing it. Shift-click does the same for one row." ` +
       `onclick="toggleCityQueueMode()">☰ ${cityQueueMode
-        ? "Adding to the queue" : "Add to queue"}<small>or Shift-click a row</small></button></div>`;
+        ? "Adding to the queue" : "Add to queue"}<small class="by-mouse">or Shift-click a row</small></button></div>`;
   }
   let listed = 0;
   for (const category of order) {

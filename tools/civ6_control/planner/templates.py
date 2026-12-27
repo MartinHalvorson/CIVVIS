@@ -9,7 +9,7 @@ import re
 # Ten page bindings and 25 helper aliases leave room for 25 more
 # upvalues under Lua 5.1's limit of 60. Leave one spare.
 CAPTURES = 24
-_HEAD = re.compile(r"^F\[(\d+)\]=(?=function\(m\b)")
+_HEAD = re.compile(r"^(?:F\[\d+\]|L\[\d+\]\[\d+\])=(?=function\(m\b)")
 _NUMBER = re.compile(r"\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b")
 # The emitter never uses K followed by a digit. Skip strings and comments
 # altogether. In particular, no part of a data segment is program text.
@@ -34,6 +34,12 @@ def _share(parts: list[str], group: list[int], limit: int) -> None:
             if len(params) > CAPTURES:
                 return
     if not params:
+        # Whole functions were already deduplicated by Wasm body. Two
+        # different functions can still have an identical chunk. Its L
+        # entry, unlike a native wrapper in F, is never replaced.
+        if heads[0].startswith("L"):
+            for i, head in zip(group[1:], heads[1:], strict=True):
+                parts[i] = f"{head}={heads[0]}\n"
         return
 
     # D is the temporary image shared between pages. The constructor goes
@@ -41,7 +47,7 @@ def _share(parts: list[str], group: list[int], limit: int) -> None:
     # including for indirect calls. No extra call in a running turn.
     args = iter(tokens)
     template = _NUMBER.sub(lambda _: next(args), body)
-    make = "D.make" + heads[0][2:-1]
+    make = "D.make" + heads[0][2:-1].replace("][", "_")
     instances = [f"{head}={make}({','.join(row)})\n"
                  for head, row in zip(heads, zip(*params), strict=True)]
     instances[0] = f"{make}=function({','.join(params.values())})\nreturn {template}end\n" + instances[0]
@@ -58,7 +64,7 @@ def share_bodies(chunks: Iterable[str], limit: int) -> list[str]:
     for i, code in enumerate(parts):
         match = _HEAD.match(code)
         if match and not _UNSAFE.search(code):
-            groups[_NUMBER.sub("#", code[match.end():])].append(i)
+            groups[code[0], _NUMBER.sub("#", code[match.end():])].append(i)
     for group in groups.values():
         if len(group) > 1:
             _share(parts, group, limit)
