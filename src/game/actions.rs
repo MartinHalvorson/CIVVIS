@@ -1011,7 +1011,7 @@ impl Game {
     /// `UNIT_NATURALIST`) retreat to their owner's nearest friendly city rather
     /// than being captured or destroyed when a hostile military unit enters
     /// their tile.
-    fn unit_retreats_when_captured(kind: &str) -> bool {
+    pub(super) fn unit_retreats_when_captured(kind: &str) -> bool {
         matches!(
             kind,
             "rock_band"
