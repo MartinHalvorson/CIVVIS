@@ -968,7 +968,6 @@ impl AdvancedAi {
             if desired == 0 || counts.air_defense >= desired {
                 return -10_000.0;
             }
-            let can_train = g.can_train(pid, cid);
             let best_available = g
                 .rules
                 .units
@@ -976,7 +975,7 @@ impl AdvancedAi {
                 .filter(|(name, candidate)| {
                     candidate.class == "support"
                         && candidate.anti_air_strength > 0.0
-                        && can_train(**name)
+                        && g.can_produce(pid, cid, &Item::Unit { unit: **name })
                 })
                 .map(|(_, candidate)| candidate.anti_air_strength)
                 .fold(0.0_f64, f64::max);

@@ -25,20 +25,6 @@ impl Game {
         }
         board
     }
-
-    /// A finishing city can be the first one to ask where a new Trader
-    /// could go. Pass its searches on to the next queue preview of this
-    /// same plan. Never take the child's writes, even at the same tile.
-    pub(crate) fn keep_forecast_routes(&self, preview: &mut Self) {
-        let routes = preview.query_memo.trade_reaches.get_mut();
-        if routes.state != 0
-            && routes.state == self.map.tiles.state_id()
-            && routes.state == preview.map.tiles.state_id()
-            && !routes.kept.is_empty()
-        {
-            *self.query_memo.trade_reaches.borrow_mut() = std::mem::take(routes);
-        }
-    }
 }
 
 #[cfg(test)]

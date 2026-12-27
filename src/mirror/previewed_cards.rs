@@ -15,7 +15,7 @@
 //! Cyber Warfare was named 16 times in all, 11 of them after a preview that
 //! had named it and with 4 false: too few to go by.
 
-use super::{line_ranges_containing_rc, HostStepCtx, StateRival, EVENTS_READ};
+use super::{line_ranges_containing_rc, HostStepCtx, StateRival};
 use crate::game::PreviewedCard;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -126,110 +126,67 @@ fn board_before(raw: &str, states: &[(usize, usize)]) -> Option<Board> {
     })
 }
 
-/// What the previews of a prefix of the kept log said.
-#[derive(Default)]
-pub(super) struct Kept {
-    /// The cards a rival's last preview named, with the government it had then.
-    named: BTreeMap<(usize, PreviewedCard), String>,
-    /// Every preview that starts before this byte has been read.
-    pub(super) seen: usize,
-}
-
-impl Kept {
-    /// Read the next `previews`, in the order they were asked for.
-    fn read(&mut self, raw: &str, previews: &[(usize, usize)], states: &[(usize, usize)]) {
-        if previews.is_empty() {
-            return;
-        }
-        let cards = CARDS.map(|card| memchr::memmem::Finder::new(words(card)));
-        let mut read: Option<(usize, Board)> = None;
-        for &(start, end) in previews {
-            let line = &raw[start..end];
-            // Few previews name a card. Another can only take back what one
-            // before it said.
-            if self.named.is_empty()
-                && cards
-                    .iter()
-                    .all(|card| card.find(line.as_bytes()).is_none())
-            {
-                continue;
-            }
-            let Some(asked) = serde_json::from_str::<Asked>(line)
-                .ok()
-                .filter(|asked| asked.kind == "preview")
-            else {
-                continue;
-            };
-            let at = states.partition_point(|&(state, _)| state < start);
-            if read.as_ref().is_none_or(|&(kept, _)| kept != at) {
-                read = board_before(raw, &states[..at]).map(|board| (at, board));
-            }
-            let Some((_, board)) = &read else {
-                continue;
-            };
-            let text = asked.preview.defender_modifier_text.to_string();
-            for card in CARDS {
-                let met = |rival: &&Rival| rival.shows(card, asked.x, asked.y);
-                let Some(rival) = board.rivals.iter().find(met) else {
-                    continue;
-                };
-                match &rival.government {
-                    Some(then) if text.contains(words(card)) => {
-                        self.named.insert((rival.player, card), then.clone());
-                    }
-                    _ => {
-                        self.named.remove(&(rival.player, card));
-                    }
-                }
-            }
-        }
-    }
-
-    /// Whether the rival still has the government its last preview named `card` under.
-    fn holds(&self, rival: &StateRival, card: PreviewedCard) -> bool {
-        // An Oligarchy has the bonus of its government, not the card's.
-        let now = rival.government.as_ref().filter(|government| {
-            card != PreviewedCard::OligarchicLegacy || *government != OLIGARCHY
-        });
-        now.is_some() && self.named.get(&(rival.player, card)) == now
-    }
-}
-
 /// The cards each host player's last preview before the state row at
 /// `state_start` named, under the government it still has.
-///
-/// The kept log is asked again on every look of every turn, and a war adds its
-/// previews to it all game: read each once.
 pub(super) fn through(
     raw: &str,
     state_start: usize,
     rivals: &[StateRival],
 ) -> BTreeSet<(usize, PreviewedCard)> {
     let previews = line_ranges_containing_rc(raw, "\"preview\"");
-    let states = line_ranges_containing_rc(raw, "\"state\"");
-    EVENTS_READ.with_borrow_mut(|slot| {
-        let mut fresh = Kept::default();
-        let kept = match slot.as_mut().filter(|read| read.is_current_text(raw)) {
-            Some(read) => &mut read.previews,
-            None => &mut fresh,
-        };
-        if kept.seen > state_start {
-            *kept = Kept::default();
-        }
-        let before = |byte: usize| previews.partition_point(|&(start, _)| start < byte);
-        kept.read(
-            raw,
-            &previews[before(kept.seen)..before(state_start)],
-            &states,
-        );
-        kept.seen = state_start;
-        rivals
+    let previews = &previews[..previews.partition_point(|&(start, _)| start < state_start)];
+    let mut open: BTreeMap<(usize, PreviewedCard), &str> = BTreeMap::new();
+    for card in CARDS {
+        let words = memchr::memmem::Finder::new(words(card));
+        if !previews
             .iter()
-            .flat_map(|rival| CARDS.map(|card| (rival, card)))
-            .filter(|&(rival, card)| kept.holds(rival, card))
-            .map(|(rival, card)| (rival.player, card))
-            .collect()
-    })
+            .any(|&(start, end)| words.find(&raw.as_bytes()[start..end]).is_some())
+        {
+            continue;
+        }
+        for rival in rivals {
+            // An Oligarchy has the bonus of its government, not the card's.
+            if let Some(now) = rival.government.as_deref().filter(|government| {
+                card != PreviewedCard::OligarchicLegacy || *government != OLIGARCHY
+            }) {
+                open.insert((rival.player, card), now);
+            }
+        }
+    }
+    let states = line_ranges_containing_rc(raw, "\"state\"");
+    let mut held = BTreeSet::new();
+    let mut read: Option<(usize, Board)> = None;
+    for &(start, end) in previews.iter().rev() {
+        if open.is_empty() {
+            break;
+        }
+        let Some(asked) = serde_json::from_str::<Asked>(&raw[start..end])
+            .ok()
+            .filter(|asked| asked.kind == "preview")
+        else {
+            continue;
+        };
+        let at = states.partition_point(|&(state, _)| state < start);
+        if read.as_ref().is_none_or(|&(kept, _)| kept != at) {
+            read = board_before(raw, &states[..at]).map(|board| (at, board));
+        }
+        let Some((_, board)) = &read else {
+            continue;
+        };
+        let text = asked.preview.defender_modifier_text.to_string();
+        for card in CARDS {
+            let met = |rival: &&Rival| rival.shows(card, asked.x, asked.y);
+            let Some(rival) = board.rivals.iter().find(met) else {
+                continue;
+            };
+            if let Some(now) = open.remove(&(rival.player, card)) {
+                if text.contains(words(card)) && rival.government.as_deref() == Some(now) {
+                    held.insert((rival.player, card));
+                }
+            }
+        }
+    }
+    held
 }
 
 pub(super) fn apply(ctx: &mut HostStepCtx<'_>) {

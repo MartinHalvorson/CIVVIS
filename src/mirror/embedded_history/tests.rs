@@ -75,7 +75,7 @@ fn retirement_preserves_the_snapshot_active_board_refusals_and_dormant_ledgers()
 }
 
 #[test]
-fn retain_era_climate_and_era_spelling_and_read_the_rest_once() {
+fn retain_era_climate_preview_and_era_spelling_and_read_the_rest_once() {
     use crate::mirror::dedication_history::Observation;
     let mut board = serde_json::json!({
         "kind":"state", "run":"seat", "turn":31, "world_era":2,
@@ -92,14 +92,14 @@ fn retain_era_climate_and_era_spelling_and_read_the_rest_once() {
     });
     let said = |line: &str| format!("{:?}", serde_json::from_str::<Observation>(line).unwrap());
     for line in [board.to_string(), board.to_string().replace(":", ": ")] {
-        let record = serde_json::from_str::<Record>(&line).unwrap();
-        let fallback = serde_json::from_value::<Record>(board.clone()).unwrap();
+        let mut record = serde_json::from_str::<Record>(&line).unwrap();
+        let mut fallback = serde_json::from_value::<Record>(board.clone()).unwrap();
         assert_eq!(record.board(), Some(31));
         assert_eq!(record.receipt(), fallback.receipt());
-        let text = record.text(&line).unwrap();
-        assert_eq!(fallback.text(&line).unwrap(), text);
+        let text = record.text(&line, true).unwrap();
+        assert_eq!(fallback.text(&line, true).unwrap(), text);
         let mut kept = board.clone();
-        for once in ["boosted_techs", "boosted_civics", "cities", "rivals"] {
+        for once in ["boosted_techs", "boosted_civics", "cities"] {
             kept.as_object_mut().unwrap().remove(once);
         }
         assert_eq!(serde_json::from_str::<Value>(&text).unwrap(), kept);
@@ -108,6 +108,10 @@ fn retain_era_climate_and_era_spelling_and_read_the_rest_once() {
             text.contains("\"world_era\":2"),
             line.contains("\"world_era\":2")
         );
+        // Nobody asks where the rivals stood unless a blow was previewed.
+        kept.as_object_mut().unwrap().remove("rivals");
+        let text = record.text(&line, false).unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&text).unwrap(), kept);
         assert_eq!(format!("{:?}", record.observation().unwrap()), said(&line));
     }
     // What the reader of the whole row makes nothing of, this one does not either.
@@ -575,8 +579,6 @@ fn the_cut_log_tells_a_board_what_the_whole_log_tells_it() {
         kept.matches("\"host_move\"").count(),
         kept.matches("\"order_verified\"").count()
     );
-    // What a preview said is remembered, and the row is gone with its turn.
-    assert!(!kept.contains("\"preview\""));
     // A barter ledger may not have come that far.
     assert_eq!(kept.matches("LUXURY_ANY;").count(), 2);
     append_embedded_events(seat, "", true);

@@ -9,7 +9,7 @@ use super::*;
 
 /// Movement in quarters: a Railroad's step, the least there is.
 fn quarters(moves: f64) -> u32 {
-    nearest_whole(moves * 4.0) as u32
+    (moves * 4.0).round() as u32
 }
 
 /// What the search takes each tile still to go to cost, in quarters. Open ground costs 4, but

@@ -19,7 +19,7 @@ use record::Record;
 /// Rows about the orders of their own turn. Once those are settled nobody reads
 /// them again, and they were half of a long game's log. The last kind is not
 /// read at all.
-const SETTLED: [&str; 9] = [
+const SETTLED: [&str; 8] = [
     "host_move",
     "orders_peek_wake",
     "combat_policy_applied",
@@ -27,7 +27,6 @@ const SETTLED: [&str; 9] = [
     "order_verified",
     "order_failed",
     "turn_verified",
-    "preview",
     "builder_naval_land_clear",
 ];
 
@@ -217,10 +216,11 @@ impl EventsRead {
     /// already. Their cities and boosts are read here for the last time.
     fn cut_boards(&mut self, pending: Vec<Board>, through: usize, oldest: u32) -> Vec<Edit> {
         let boards = self.lines_with("\"state\"");
+        let previews = self.lines_with("\"preview\"");
         let mut pending = pending.into_iter().peekable();
         let mut edits = Vec::new();
         let first = boards.partition_point(|line| line.0 < self.history.through);
-        for &(start, end) in &boards[first..] {
+        for (i, &(start, end)) in boards.iter().enumerate().skip(first) {
             if start >= through {
                 break;
             }
@@ -229,7 +229,7 @@ impl EventsRead {
             let record = known
                 .map(|board| board.record)
                 .or_else(|| serde_json::from_str::<Record>(line).ok());
-            let Some(record) = record else {
+            let Some(mut record) = record else {
                 // An unusual shape. It keeps its bytes, and may still say what
                 // the one other reader asks of it.
                 if let Ok(observation) = serde_json::from_str(line) {
@@ -238,7 +238,10 @@ impl EventsRead {
                 continue;
             };
             if record.board().is_some_and(|turn| turn < oldest) {
-                if let Some(text) = record.text(line) {
+                let next = boards.get(i + 1).map_or(self.text.len(), |board| board.0);
+                let after = previews.partition_point(|preview| preview.0 < end);
+                let asked = previews.get(after).is_some_and(|preview| preview.0 < next);
+                if let Some(text) = record.text(line, asked) {
                     if text.len() < end - start {
                         edits.push(Edit { start, end, text });
                     }
@@ -351,11 +354,9 @@ impl EventsRead {
         });
         self.history.through = shifted(through, &edits);
         self.dedications.seen = self.history.through;
-        // The boards keep their climate, no blow is ever taken out, and the
-        // previews that go have been read (`previewed_cards::Kept`).
+        // The boards keep their climate, and no blow is ever taken out.
         self.deaths.seen = shifted(self.deaths.seen, &edits);
         self.climate.seen = shifted(self.climate.seen, &edits);
-        self.previews.seen = shifted(self.previews.seen, &edits);
         // Who was really used and who won a competition is known by now, and
         // the cut rows no longer say.
         if let Some(prizes) = &mut self.prizes {

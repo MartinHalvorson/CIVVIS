@@ -273,19 +273,3 @@ fn no_march_over_a_real_map_takes_longer_than_the_quickest_road() {
     // The page draws the turn it arrives, over water too.
     assert!(misdrawn.is_empty(), "{misdrawn:?}");
 }
-
-/// [`nearest_whole`] is `f64::round`, at the halves and right beside them too.
-#[test]
-fn the_cheap_rounding_is_the_librarys() {
-    let powers = (8..53).flat_map(|power| [-1, 0, 1].map(|beside| (1i64 << power) + beside));
-    for whole in (0..200).chain(powers) {
-        for half in [0.0, 0.5] {
-            let bits = (whole as f64 + half).to_bits();
-            for x in (bits.saturating_sub(3)..=bits + 3).map(f64::from_bits) {
-                assert_eq!(nearest_whole(x), x.round(), "{x:?}");
-                assert_eq!(nearest_whole(-x), (-x).round(), "-{x:?}");
-            }
-        }
-    }
-    assert!(nearest_whole(f64::NAN).is_nan());
-}
