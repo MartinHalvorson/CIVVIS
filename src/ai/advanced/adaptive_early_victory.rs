@@ -453,7 +453,8 @@ impl AdvancedAi {
 
     /// No major plays with a difficulty bonus.
     pub(super) fn on_level_terms(g: &Game) -> bool {
-        g.difficulty_spec().order <= LEVEL_TERMS_ORDER
+        // SCRATCH: HX_LEVEL plays the table of a Prince game beside a strong person.
+        g.difficulty_spec().order <= LEVEL_TERMS_ORDER || std::env::var_os("HX_LEVEL").is_some()
     }
 
     /// The race this lobby favours with Religion left out of it.

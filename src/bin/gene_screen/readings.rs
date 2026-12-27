@@ -251,6 +251,24 @@ impl<'a> Readings<'a> {
                 }
             });
         }
+        if std::env::var_os("HX_LUX").is_some() && game.turn % 5 == 0 && game.turn <= 80 {
+            // Each seat: luxuries owned and unimproved, by whether they can be improved now, and what they are.
+            for &seat in &self.seating.majors {
+                let cities: Vec<_> = game.cities.values().filter(|c| c.owner == seat).collect();
+                let mut can = Vec::new();
+                let mut cannot = Vec::new();
+                for c in &cities {
+                    for pos in &c.owned_tiles {
+                        let Some(t) = game.map.get(*pos).filter(|t| t.improvement.is_none() && t.district.is_none() && t.wonder.is_none() && *pos != c.pos) else { continue };
+                        let Some(r) = t.resource.filter(|r| game.rules.resources.get(r.as_str()).is_some_and(|x| x.class == "luxury")) else { continue };
+                        if game.has_valid_builder_improvement(seat, *pos) { can.push(r.to_string()) } else { cannot.push(r.to_string()) }
+                    }
+                }
+                let builders: i64 = game.units.values().filter(|u| u.owner == seat && u.kind.as_str() == "builder").map(|u| i64::from(u.charges)).sum();
+                println!("LUX {} {seat} cities {} short {} builders {builders} can {} cannot {}", game.turn, cities.len(), cities.iter().filter(|c| game.city_amenity_surplus(c) < 0).count(),
+                    if can.is_empty() { "-".into() } else { can.join(",") }, if cannot.is_empty() { "-".into() } else { cannot.join(",") });
+            }
+        }
         if std::env::var_os("HX_AUD").is_some() && game.turn % 25 == 0 {
             let lux = |t: &civvis::world::Tile| {
                 t.resource.filter(|r| game.rules.resources.get(r.as_str()).is_some_and(|x| x.class == "luxury"))
