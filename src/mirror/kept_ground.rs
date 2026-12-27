@@ -152,7 +152,7 @@ impl KeptGround {
     /// A board of its own on this ground.
     fn open(&self) -> (Game, Laid) {
         let (game, since) = self.game.open_ground();
-        let explored = (game.players.first()).map(|seat| seat.explored.clone());
+        let explored = (game.players.get(0)).map(|seat| seat.explored.clone());
         let laid = Laid {
             since,
             explored: explored.unwrap_or_default(),
