@@ -905,7 +905,7 @@
           <p class="rank-note" id="int-plans-note"></p>
           <p class="rank-note">
             One tournament batch of self-play: six players a game, a Continents map, Online speed, 250 turns.
-            A player aims for one of the six victories, told which or left to choose. Some are told to build up Production first and choose late.
+            A player aims for one of the six victories, told which or left to choose. Some are told to build up Production first, then play for Science.
             Six players share a game, so an even share of the wins is one in six.
           </p>
         </details>
@@ -1837,7 +1837,7 @@
         $("int-genes-key").replaceChildren();
         if (spread.length) {
           $("int-genes-say").replaceChildren(el("b", "", counted(helps) + " clearly " + (helps === 1 ? "adds" : "add") + " wins and " + fmt(hurt) + " clearly " + (hurt === 1 ? "costs" : "cost") + " them" + (hurt > 1 && hurtOn < 2 ? (hurtOn ? " (all but one of those " + fmt(hurt) + " are switched off)." : " (" + (hurt === 2 ? "both" : "all " + fmt(hurt)) + " are switched off).") : ".")),
-            " The other " + fmt(rows.length - helps - hurt) + " are too near zero to tell, one by one, from rules that do nothing. Each is known to about " + margin(spread[Math.floor(spread.length / 2)]) + " points.");
+            " The other " + fmt(rows.length - helps - hurt) + " are too near zero to tell, one by one, from rules that do nothing. Half of the rules are known to " + margin(spread[Math.floor(spread.length / 2)]) + " points or better.");
         }
         for (const [colour, text] of [["var(--g-on)", "On (" + fmt(on) + ")"], ["var(--g-off)", "Off (" + fmt(rows.length - on) + ")"]]) {
           const item = el("li");
@@ -2048,7 +2048,7 @@
           $("int-apart-title").textContent = "The rules that depend on which victories are on";
           $("int-apart-say").append(el("b", "", "What " + fmt(depend.length) + " of " + counted(split.priced) + " " + (depend.length === 1 ? "is" : "are") + " worth depends on which victories are allowed."),
             both ? " " + fmt(both) + (both === 1 ? " helps" : " help") + " under one set of victories and " + (both === 1 ? "costs" : "cost") + " wins under another." : "");
-          $("int-apart-sub").textContent = "Win-rate points a rule adds, in the batches of " + day(split.from) + " to " + day(split.to) + ", each known to about " + margin(medianApartSe) + ". The charts above add all three kinds of game together.";
+          $("int-apart-sub").textContent = "Win-rate points a rule adds, in the batches of " + day(split.from) + " to " + day(split.to) + ", half of them known to " + margin(medianApartSe) + " or better. The charts above add all three kinds of game together, over other batches, so their figures differ.";
           for (const [cls, text] of [
             ["", "All victories (" + fmt(split.games[0]) + " games)"],
             [" is-rel", "Diplomatic off, Religious on (" + fmt(split.games[1]) + " games)"],

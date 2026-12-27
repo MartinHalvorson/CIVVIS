@@ -292,7 +292,15 @@ impl<'a> Table<'a> {
         test_setup(&mut world);
         // ⭐ `--rival-mod`: the chairs carry the mod's AI-only rules as runtime
         // player attachments, which the engine's consumers already sum.
-        for &bundle in self.rival_bundles().unwrap_or(&[]) {
+        let by_handicap = profile.rival_mod.as_deref().map_or(&[][..], |name| {
+            rival_mod_handicap_bundles(name, &self.difficulty)
+        });
+        for &bundle in self
+            .rival_bundles()
+            .unwrap_or(&[])
+            .iter()
+            .chain(by_handicap)
+        {
             for index in (0..profile.players).filter(|&index| self.rival_chair(index).is_some()) {
                 world
                     .attach_modifier_to_player(index, bundle)

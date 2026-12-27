@@ -316,6 +316,7 @@ class ShippedListsTest(unittest.TestCase):
                  "diplo-wonder-leans-on-production": ("live",),
                  "domination-and-adaptive-race-the-congress": ("live",),
                  "food-focus-grows-the-small-city": ("live",),
+                 "racer-spends-its-idle-favor": ("live",),
                  "science-seat-races-the-congress": ("science",),
                  "settler-pump-leans-on-production": (),
                  "space-city-leans-on-production": ("science",),

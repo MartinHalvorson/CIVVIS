@@ -138,11 +138,12 @@ impl AdvancedAi {
         g: &Game,
         strategy: GrandStrategy,
     ) -> bool {
-        self.diplomat_budgets_the_congress
-            && g.victory_conditions.diplomatic
-            && (self.active_victory_target(g) == Some(VictoryTarget::Diplomacy)
-                || strategy == GrandStrategy::Diplomacy
-                || self.active_victory_target(g).is_none())
+        g.victory_conditions.diplomatic
+            && (self.racer_splits_its_favor()
+                || self.diplomat_budgets_the_congress
+                    && (self.active_victory_target(g) == Some(VictoryTarget::Diplomacy)
+                        || strategy == GrandStrategy::Diplomacy
+                        || self.active_victory_target(g).is_none()))
     }
 
     /// Choose `(choice, votes)` for `world_leader` using public DVP, living
@@ -390,6 +391,9 @@ impl AdvancedAi {
                 left = left.saturating_sub(1);
                 continue;
             };
+            let choice = self
+                .vote_that_won_before(g, pid, resolution)
+                .unwrap_or(choice);
             let wr_v2_native = resolution.id == "world_religion"
                 && self.world_religion_v2_native_override(g, pid, strategy);
             let affordable = g.congress_affordable_votes(pid);
