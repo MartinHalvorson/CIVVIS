@@ -114,9 +114,8 @@ def own_ai(version: str = "") -> dict[str, str]:
         "CivvisRivals.lua": game,
         "CivvisReport.xml": source("CivvisReport.xml"),
         "CivvisReport.lua": pace + "".join(source(name + ".lua") for name in (
-            "Observe", "Governments", "Governors", "Crew", "Settle", "Cards", "Cities", "Swaps", "Warn", "Price", "Deals", "CivvisReport")),
-        # The game's trade screen loads every file whose name begins with its own.
-        "DiplomacyDealView_CivvisRivals.lua": source("DealScreen.lua"),
+            "Observe", "Governments", "Governors", "Crew", "Settle", "Cards", "Cities", "Swaps", "Warn",
+            "Price", "Deals", "CivvisReport")),
     }
     payload["CivvisReport.lua"] += "\n" + source("PlayerElo.lua")
     payload["CivvisReport.lua"] += f'\nlocal strategyVersion = "{version}"\n' + source("StrategyNames.lua")
@@ -177,6 +176,14 @@ BONUS_ACTIONS = """    <UpdateDatabase id="CivvisBonusesModifiers" criteria="Civ
 """
 
 
+#: Civ VI's trade screen loads every script whose name begins with its own. This one asks a CIVVIS rival (Deals.lua).
+DEAL_SCREEN = "DiplomacyDealView_CivvisRivals.lua"
+DEAL_ACTIONS = f"""    <ImportFiles id="CivvisRivalsDeals">
+      <File>{DEAL_SCREEN}</File>
+    </ImportFiles>
+"""
+
+
 def release() -> dict[str, str]:
     """Only this assembly goes to subscribers. No stale or missing planner fallback at build time."""
     from workshop_planner import certified
@@ -196,12 +203,12 @@ def version_date() -> str:
 
 def files(pages: dict[str, str] | None = None) -> dict[str, str]:
     """The benchmark can exercise the fallback scripts alone. Steam always supplies the pages."""
-    extra = bonuses()
+    extra = {**bonuses(), DEAL_SCREEN: (SOURCE / "DealScreen.lua").read_text(encoding="utf-8")}
     seats = solo.payload(embedded=pages is not None)
     # Only stamp the subscriber build. Benchmark identities depend on content alone.
     payload = {**own_ai(version_date() if pages is not None else ""), **extra, **seats}
     listed = "".join(f"    <File>{name}</File>\n" for name in (*extra, *seats))
-    actions = BONUS_ACTIONS + solo.actions()
+    actions = BONUS_ACTIONS + DEAL_ACTIONS + solo.actions()
     if pages is not None:
         if "CivvisPlanner.lua" not in pages or payload.keys() & pages.keys():
             raise ValueError("missing or conflicting Workshop planner")
@@ -232,8 +239,7 @@ _TRIAL_NAMES = ((re.compile(r"\bCIVVIS_(?!LINEUP\b|OPEN_BOOK\b|SHOW_STRATEGIES\b
                 (re.compile(r"\bCivvisSoloPlans\b"), "CivvisTrialEnginePlans"),
                 (re.compile(r"\bCivvisSoloOpen\b"), "CivvisTrialEngineOpen"),
                 (re.compile(r"\bCivvisAiFix(?=Only\b|Build\b|Rest\b)"), "CivvisAiFixTrial"),
-                # Also behind an underscore: DiplomacyDealView_CivvisRivals.lua.
-                (re.compile(r"(?<![A-Za-z0-9])Civvis(?=Rivals|Report|Priorities|Votes)"), "CivvisTrial"))
+                (re.compile(r"\bCivvis(?=Rivals|Report|Priorities|Votes)"), "CivvisTrial"))
 
 
 def trial_names(text: str) -> str:

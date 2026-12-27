@@ -41,9 +41,6 @@
     <AddGameplayScripts id="CivvisRivalsAI">
       <File>CivvisRivals.lua</File>
     </AddGameplayScripts>
-    <ImportFiles id="CivvisRivalsDeals">
-      <File>DiplomacyDealView_CivvisRivals.lua</File>
-    </ImportFiles>
     <AddUserInterfaces id="CivvisRivalsReport">
       <Properties><Context>InGame</Context></Properties>
       <File>CivvisReport.xml</File>
@@ -56,6 +53,5 @@
     <File>CivvisRivals.lua</File>
     <File>CivvisReport.xml</File>
     <File>CivvisReport.lua</File>
-    <File>DiplomacyDealView_CivvisRivals.lua</File>
   </Files>
 </Mod>
