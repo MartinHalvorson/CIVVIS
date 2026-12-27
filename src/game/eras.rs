@@ -508,7 +508,7 @@ impl Game {
     /// ends in an age nothing is asked for.
     pub(super) fn open_age_thresholds(&mut self) {
         if !self.rules.has_ages() {
-            for player in &mut self.players {
+            for player in self.players.iter_mut() {
                 (player.normal_age_threshold, player.golden_age_threshold) = (0, 0);
             }
             return;

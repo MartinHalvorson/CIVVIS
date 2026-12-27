@@ -160,7 +160,8 @@ fn prices_an_expansion_changed_are_the_older_ones() {
         (BaseRuleset::Civ6, 110.0, 10.0, 2.0, 200.0),
     ] {
         let (mut g, city) = board(base);
-        let quoted = g.unit_upgrade_price_to(0, "warrior", "swordsman");
+        let (warrior, swordsman) = (crate::name!("warrior"), crate::name!("swordsman"));
+        let quoted = g.unit_upgrade_price_to(0, warrior, swordsman);
         assert_eq!(quoted.unwrap().0, upgrade, "{base:?}");
 
         let whole = g.city_max_wall_hp(&g.cities[&city]);
@@ -169,7 +170,7 @@ fn prices_an_expansion_changed_are_the_older_ones() {
         assert_eq!(repair, 60.0 / mended, "{base:?}");
 
         let hall = crate::name!("amphitheater");
-        g.cities.get_mut(&city).unwrap().buildings.insert(hall);
+        g.cities.get_mut(&city).unwrap().buildings.push(hall);
         g.board_written();
         let culture = |g: &Game| g.city_yields(city).culture;
         let bare = culture(&g);
