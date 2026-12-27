@@ -45,6 +45,26 @@ fn a_trader_bought_this_turn_is_not_sent_on_a_route() {
 }
 
 #[test]
+fn a_trader_after_reload_waits_only_while_both_operations_are_denied() {
+    let held: StateUnit = serde_json::from_str(
+        r#"{"kind":"UNIT_TRADER","id":524293,"x":56,"y":10,"moves":2,"trader_held":true}"#,
+    )
+    .unwrap();
+    let next: StateUnit =
+        serde_json::from_str(r#"{"kind":"UNIT_TRADER","id":524293,"x":56,"y":10,"moves":2}"#)
+            .unwrap();
+    let mut transfer = route(524293);
+    transfer.verb = Some("TELEPORT_TO_CITY".into());
+    let mut orders = vec![route(524293), transfer, route(9)];
+    let mut board = state(vec![held, trader(9, 2.0)], true);
+    assert_eq!(hold_routes(&mut orders, &board), 2);
+    assert_eq!(orders[0].subject, Some(9));
+    board.units[0] = next;
+    orders.push(route(524293));
+    assert_eq!(hold_routes(&mut orders, &board), 0);
+}
+
+#[test]
 fn a_trader_with_movement_is_sent_as_before() {
     // Turn 17 of the same game: `moves: 2`, and the host accepted the route.
     let state = state(vec![trader(393220, 2.0)], true);
