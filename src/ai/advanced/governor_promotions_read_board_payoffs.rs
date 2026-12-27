@@ -573,16 +573,18 @@ mod tests {
         for id in g.units.keys().copied().collect::<Vec<_>>() {
             g.remove_unit(id);
         }
-        // Grant plenty of Governor Titles via civics.
+        // Grant plenty of Governor Titles via civics (10 title-granting civics).
         for civic in [
             "state_workforce",
             "early_empire",
             "defensive_tactics",
             "recorded_history",
-            "civil_service",
             "guilds",
-            "diplomatic_service",
+            "medieval_faires",
+            "civil_engineering",
             "nationalism",
+            "mass_media",
+            "mobilization",
         ] {
             g.players[0].civics.insert(Name::new(civic));
         }
@@ -590,6 +592,8 @@ mod tests {
         let c2 = g.found_city_for(0, crate::hex::offset_to_axial(10, 8), None);
         g.players[2].is_minor = true;
         g.players[2].civ = "Geneva".to_string();
+        g.players[0].met.insert(2);
+        g.players[2].met.insert(0);
         let cs = g.found_city_for(2, crate::hex::offset_to_axial(16, 8), None);
         g.board_written();
         (g, c1, c2, cs)
