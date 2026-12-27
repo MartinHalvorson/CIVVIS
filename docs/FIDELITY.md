@@ -10818,16 +10818,31 @@ price as before.
 **A rival lets turns pass between its offers to a person.** `GlobalParameters.xml` has
 `AI_TURNS_BETWEEN_FRIENDSHIP_OFFERS` 5, `AI_TURNS_BETWEEN_PEACE_OFFERS` 3 and
 `AI_TURNS_BETWEEN_TRADES` 10. In the installed library each player keeps one turn number for
-each other player, that of its last offer to them of any of the three kinds, set when the
-offer is sent and whatever is answered (`926c58`). A friendship may be offered from the fifth
-turn after it (`4d90e4`), a trade from the eleventh (`4cddb0`), and peace from the third or
-the fourth, by the path (`4c9dc4`, `4cab04`): CIVVIS takes the third. No test there scales
-with the game's speed. This is read from the code and not yet checked against logged games.
+each other player, that of its last offer to them of any kind below, set when the offer is
+sent and whatever is answered (`926c58`). No test there scales with the game's speed. In 738
+logged games our seat had a second offer from the same rival:
+
+| Offer | The number it goes by | First turn after the last offer | Seen then | Seen sooner |
+|---|---|---:|---:|---:|
+| Friendship (`4d90e4`) | friendship, 5 | 5th | 43 | 1, after a trade |
+| Alliance (`4d91e0`) | friendship, 5 | 5th | – | – |
+| Peace (`4c9dc4`) | peace, 3 | 3rd | – | – |
+| Delegation (`4cab04`), Embassy (`4caf58`) | peace, 3, and more than that | 4th | 111 | 2, after a trade |
+| A trade (`4cddb0`) | trades, 10, and more than that | 11th | 3 | 21 of 82 |
+
 CIVVIS had no such gap, and a refused offer came back on the next turn. It is
-`game/gaps_between_offers.rs` now. 🟡 The rest wait as long as a friendship, and count as an
-offer too: Alliances, Open Borders alone, Joint Wars, demands, Delegations and Embassies. What
-the game does with those is not read. Between computer players there is no gap here: one that
-is refused asks again as soon as it likes.
+`game/gaps_between_offers.rs` now. 🟡 The log calls every deal `MAKE_DEAL`, so a sooner one may
+be a peace or an alliance. Eight came after two turns, which no number allows, and in none of
+them was the rival at war with us.
+
+The game's computer players never open a talk about a Joint War, joining a war, Open Borders
+alone, a research agreement, a defensive pact, a demand or a request for help: for those the
+function that would send it is empty (`4cb308`, `4cc290`, `4cd4c4`, `4cd7e8`, `4ca570`,
+`4ca868`, `4ce44c`). In 1,400 logged games rivals asked our seat for 3,207 Embassies, 1,230
+Delegations, 248 friendships and 164 deals, and opened none of those. 🟡 Ours may
+propose a Joint War or make a demand, and wait as long as for a friendship. Between computer
+players there is no gap here, where the game has the same one: one that is refused asks again
+as soon as it likes.
 
 **A Delegation and an Embassy are asked for in the same way.** The rival's request opens a
 session of its own (`DIPLOMATIC_DELEGATION`, `RESIDENT_EMBASSY`) with a choice, and closes
