@@ -1,4 +1,5 @@
 """Make a release exercise both battle recordings even if all workers agree."""
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -14,6 +15,13 @@ def row(kind, subject, verb, x=None, y=None):
 
 def opening(recording):
     return json.loads(next(worker.frames(worker.FIXTURE.with_name(recording), 1))[1].splitlines()[-1])
+
+
+def sample_orders(plan: str) -> str:
+    """Synthetic reply digests for the plans in the release tests."""
+    if plan == "workshop:forward":
+        plan = "workshop:jack"
+    return hashlib.sha256(plan.encode()).hexdigest()
 
 
 def sample_actions(recording):
