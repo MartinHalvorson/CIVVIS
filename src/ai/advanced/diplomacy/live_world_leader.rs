@@ -19,7 +19,9 @@
 //!   itself with what its Favor buys after three votes on each other
 //!   resolution, while no rival ahead of it stands at
 //!   [`GANGED_DVP`] or more. With fewer than [`RACE_VOTES`] it casts the free
-//!   vote against the leading rival and keeps its Favor.
+//!   vote against the leading rival and keeps its Favor. Under
+//!   `racer-names-the-likely-winner` that free vote is an `A` for the leading
+//!   rival below [`GANGED_DVP`]: whoever names the winner earns a point.
 //! - Any other seat keeps [`CLAIM_RESERVE`] Favor back and votes `B` on the
 //!   leading rival with three votes, or with half its Favor from
 //!   [`VOTE_FLOOR_DVP`] points on (all of it from [`MATCH_POINT_DVP`]). It
@@ -165,6 +167,8 @@ impl AdvancedAi {
             let votes = votes_for(favor - kept);
             if (points < GANGED_DVP || ours > points) && votes >= RACE_VOTES {
                 claim(votes)
+            } else if self.racer_names_the_likely_winner && points < GANGED_DVP {
+                (format!("A:{leader}"), 1)
             } else {
                 against(1)
             }
@@ -336,6 +340,29 @@ mod tests {
         for (armed, races) in [(false, true), (true, false)] {
             assert!(trade_votes(armed, races, 8, 100.0) <= 1, "{armed} {races}");
         }
+    }
+
+    #[test]
+    fn a_racer_short_of_a_claim_names_the_likely_winner() {
+        let cast = |armed: bool, races: bool, favor: f64, lead: i64| {
+            let mut ai = seat(Some(VictoryTarget::Domination));
+            if races {
+                ai.enable_domination_and_adaptive_race_the_congress();
+            }
+            if armed {
+                ai.enable_racer_names_the_likely_winner();
+            }
+            ballot(&ai, &session(8, favor, lead)).expect("a ballot")
+        };
+        assert_eq!(cast(true, true, 100.0, 9), ("A:4".into(), 1));
+        assert_eq!(cast(true, true, 100.0, 15), ("A:4".into(), 1));
+        // At sixteen the others vote against the leader, and +3 is near the end.
+        assert_eq!(cast(true, true, 100.0, 16), ("B:4".into(), 1));
+        // A seat that can claim the points still does.
+        assert_eq!(cast(true, true, 300.0, 9), ("A:0".into(), 10));
+        // Without the rule, or for a seat that does not race: the old vote.
+        assert_eq!(cast(false, true, 100.0, 9), ("B:4".into(), 1));
+        assert_eq!(cast(true, false, 100.0, 9).0, "B:4");
     }
 
     #[test]

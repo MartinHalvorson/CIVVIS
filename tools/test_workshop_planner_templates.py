@@ -1,6 +1,7 @@
 """Closure creation must leave every function's constants and call sites intact."""
 from pathlib import Path
 import re
+import subprocess
 import sys
 import unittest
 from unittest.mock import patch
@@ -40,10 +41,48 @@ class Templates(unittest.TestCase):
             self.assertEqual(share_bodies(parts, 3000), parts)
 
     @bench.TOOLS
+    def test_closure_can_use_every_page_binding_and_the_full_constant_allowance(self):
+        bindings = ["D", "F", "J", "L", "M", "N", "O", "P", "W", "floor", *planner._ALIASES]
+        chunks = functions(lambda i: ",".join([*bindings, *(str(i + n) for n in range(CAPTURES))]))
+        shared = share_bodies(chunks, 5000)
+        self.assertIn("D.make20=function(", shared[0])
+        program = "CivvisPlannerImage={F={},M={},N={}}\n" + planner.BIND + "".join(shared)
+        program += f"""
+            for i=20,55 do
+                assert(debug.getupvalue(F[i],{len(bindings) + CAPTURES}))
+                local values={{F[i]({{}},0)}}
+                for n=1,{CAPTURES} do assert(values[{len(bindings)}+n]==i+n-1) end
+            end
+        """
+        subprocess.run(["lua5.1", "-"], input=program, text=True, check=True, timeout=10)
+
+    @bench.TOOLS
+    def test_void_fallthrough_preserves_early_returns_and_values(self):
+        module = bench.Builder()
+        # Return while the caller's argument is zero. Otherwise write it
+        # to the answer's second word pair and fall through.
+        write = module.add((bench.I32,), 0, [],
+                           bench.get(0) + b"\x45\x04\x40\x0f\x0b" + bench.get(0) + b"\x24\x01")
+        root = module.add(bench.ROOT, bench.I64, [],
+                          bench.get(0) + b"\x10" + bench.leb(write) + bench.get(0) + b"\xad")
+        binary = bench.finish(module)
+        page = next(iter(planner.render(binary).values()))
+        body = page.split(f"F[{write}]=function(", 1)[1].split(f"F[{root}]=", 1)[0]
+        self.assertEqual(body.count("return \n"), 1)
+        self.assertFalse(body.endswith("return \nend\n"))
+        inputs = [(0, (root + 1).to_bytes(4, "little") + n.to_bytes(4, "little") + bytes(24))
+                  for n in (0, 12, 0, 24, 0)]
+        replies = bench.compare(binary, inputs)
+        self.assertNotIn("trap", replies)
+        self.assertEqual(len(set(replies)), len(inputs))
+
+    @bench.TOOLS
     def test_cross_page_indirect_calls_with_two_memories(self):
         module = bench.Builder()
         roots = []
-        for i in range(73, 915):
+        # The compact indirect table comes after the factories. Make the
+        # bindings alone span pages, including more than two link batches.
+        for i in range(73, 2450):
             # Read an address from the request, add a distinct constant,
             # write through that address, and return the updated word.
             data = bench.get(0) + bench.access(0x28, 2) + bench.i32(i) + b"\x6a"

@@ -77,6 +77,7 @@ mod host_deaths;
 mod laser_power;
 mod native_builder_denials;
 mod native_city_rules;
+mod odd_rows;
 use native_city_rules::NativeCityRules;
 mod plot_index;
 mod previewed_cards;
@@ -701,7 +702,7 @@ pub fn snapshot_from_events_at(
     }
     let mut keep = generation.is_some();
     for &(start, end) in &head[done..] {
-        if let Ok(chunk) = serde_json::from_str::<TilesChunk>(&raw[start..end]) {
+        if let Some(chunk) = tiles_chunk(&raw[start..end]) {
             if !chunk.plots.is_empty() {
                 if turn.is_none_or(|limit| chunk.turn <= limit) {
                     merge_chunk(&mut snapshot, &raw[start..end], &chunk);
@@ -736,7 +737,7 @@ pub fn snapshot_from_events_at(
         if !same_board {
             continue;
         }
-        if let Ok(chunk) = serde_json::from_str::<TilesChunk>(line) {
+        if let Some(chunk) = tiles_chunk(line) {
             if !chunk.plots.is_empty() && turn.is_none_or(|limit| chunk.turn <= limit) {
                 merge_chunk(&mut snapshot, line, &chunk);
             }
@@ -752,6 +753,12 @@ pub fn snapshot_from_events_at(
         }
     }
     Ok(snapshot)
+}
+
+fn tiles_chunk(line: &str) -> Option<TilesChunk> {
+    serde_json::from_str(line)
+        .ok()
+        .or_else(|| Some(odd_rows::read(line, "tiles")?.0))
 }
 
 /// The merged tiles up to some `tiles` line of the log `read_events` holds:
@@ -3904,8 +3911,15 @@ pub fn state_from_json(line: &str) -> serde_json::Result<StateSnapshot> {
     }
 
     let value: serde_json::Value = serde_json::from_str(line)?;
-    let schema_gaps = state_schema_gaps(&value);
-    let mut state: StateSnapshot = serde_json::from_value(value)?;
+    let mut schema_gaps = state_schema_gaps(&value);
+    let mut state = match serde_json::from_value::<StateSnapshot>(value) {
+        Ok(state) => state,
+        Err(error) => {
+            let (state, odd) = odd_rows::read::<StateSnapshot>(line, "state").ok_or(error)?;
+            schema_gaps.extend(odd.iter().map(|name| format!("schema:odd state.{name}")));
+            state
+        }
+    };
     state.schema_gaps = schema_gaps;
     Ok(state)
 }
@@ -3949,7 +3963,12 @@ pub fn state_from_events(path: &std::path::Path, turn: Option<u32>) -> Option<St
     if let Some(seat) = line_ranges_containing_rc(&raw, "\"seat\"")
         .iter()
         .rev()
-        .filter_map(|&(start, end)| serde_json::from_str::<Seat>(&raw[start..end]).ok())
+        .filter_map(|&(start, end)| {
+            let line = &raw[start..end];
+            serde_json::from_str::<Seat>(line)
+                .ok()
+                .or_else(|| Some(odd_rows::read(line, "seat")?.0))
+        })
         .find(|seat| !seat.civ.is_empty())
     {
         state.seat = seat;

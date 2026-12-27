@@ -6237,3 +6237,185 @@ Instructions retired, against `main` at `d80b743222`:
 | --- | ---: | ---: | --- |
 | globe, 100 turns, 8 seeds | -0.39% | -0.32% to -0.75% | yes |
 | flat, 100 turns, 4 seeds, two rounds | -0.37% | -0.27% to -0.45% | yes |
+
+## 2026-12-26 — a seat's bundles are found by name, not by text
+
+Every question about what a seat's attached bundles add (`policy_effect`,
+`has_ability`, a unit's or a city's modifiers) reads the seat's
+`attached_modifiers` and finds each bundle in `rules.modifiers`. The set held
+the bundles' names as text, so each lookup hashed the name and compared it:
+some forty bytes, for every bundle, on every question.
+
+Most seats carry no bundle and never get there, which is why no entry above
+met it: none of the three boards `tools/speed_ab.py` times seats a rival with
+bundles. A Deity screen does. Each of the five rivals of a `--rival-mod` field
+carries the mod's AI rules as bundles, and a profile of 72 whole games of
+`rhai-5-live-whole` (`main` at `60e8eb80d9`, `sample`, eight threads) had
+`SpecMap<ModifierSpec>::get::<&String>` first of every function at 9.0% of the
+samples, and 22% under the walk over a seat's bundles.
+
+The set holds interned names now, and a lookup is one read of an array
+(`get_interned`). A name sorts by its text and is saved as its text, so the
+order the bundles are added in and a saved game are what they were:
+`a_seats_bundles_are_kept_added_and_saved_in_the_order_of_their_text` has
+three bundles whose sum depends on the order, met last name first.
+
+### Evidence
+
+Whole Deity games against five RHAI rivals (the arguments of
+`deity_gene_screen.py --profile rhai-5-live-whole`), one game a process on one
+thread, the two builds by turns on the same seed, user time of the process,
+against `main` at `400640a8c4`:
+
+| games | change | pair by pair | same games |
+| --- | ---: | ---: | --- |
+| 12 whole Deity games, 250 turns | -8.5% | -16.5% to +0.9% | yes |
+
+All twelve together took 158.7 s before and 146.3 s after.
+
+### What is left there
+
+A profile of the new build has a quarter of the samples still under the same
+questions, asked of each bundle's own table of effects by text:
+`effects.contains_key` for `policy_effect` (5%) and a range search for the
+`grant_ability:` keys behind `has_ability`, most of it from
+`strike_reach_reading` (10%) and `modifier_grants_ability` (6%). Rules are
+never changed in place (`Rules::edit` makes new ones), so what a bundle
+carries can be worked out once for a set of rules. The next entry does.
+
+## 2026-12-26 — the rules know what each of their bundles names
+
+With the entry above in, a quarter of the samples of a whole Deity game were
+still under one question: does a bundle this seat carries name this effect?
+(`attachments_carry`, and its sibling for a family of keys.) It is asked
+behind nearly every effect lookup of a seat that carries bundles, and the
+answer is nearly always no. Each bundle answered from its own `effects`, a
+search of sorted strings, and a Deity rival of a `--rival-mod` field carries
+six. `modifier_grants_ability`, which is behind `has_ability`, was 12% of the
+samples by itself.
+
+`Rules::bundle_index` works the answer out once for a set of rules: every
+effect some bundle names, a row of bits for each bundle, and the families each
+has a key of. An effect no bundle names ends at the first read, an array read
+where the caller holds a `Name`; the seat's own bundles are then asked a bit
+each.
+
+`modifiers` is the one table that is replaced in the middle of a game (a World
+Congress resolution installs a bundle), which is why nothing indexed it
+before. Replacing it is an edit, and `Rules::edit` leaves rules that have no
+index yet: `a_seat_is_asked_about_its_own_bundles_of_its_own_rules` gives a
+copy of a game another table and asks the copy and the first game.
+
+### Evidence
+
+Whole Deity games as in the entry above, against that entry
+(`f7951d6be7`):
+
+| games | change | pair by pair | same games |
+| --- | ---: | ---: | --- |
+| 12 whole Deity games, 250 turns | -14.5% | -23.6% to -2.6% | yes |
+
+All twelve together took 145.9 s before and 125.5 s after. With the entry
+above that is 158.7 s to 125.5 s, a fifth less.
+
+Both entries against `main` before either (`400640a8c4`), on 36 other whole
+Deity games:
+
+| games | change | pair by pair | same games |
+| --- | ---: | ---: | --- |
+| 36 whole Deity games, 250 turns | -21.5% | -30.2% to -12.5% | yes |
+
+`tools/compare_games.py` draws no game whose rivals carry bundles, so its
+hundred games say nothing of either entry: these games are the proof that
+play is what it was.
+
+A profile of the result has these questions at 2% of the samples
+(`modifier_grants_ability`), and nothing above 5%.
+
+## 2026-12-26 — a bundle that says nothing of units costs a unit nothing
+
+Several short ways through the engine were open only to a seat that carries no
+bundle at all. Every rival of a `--rival-mod` field carries six, and not one of
+those names a unit's sight, shores, rivers, hills or woods: they are discounts,
+stockpiles and one permission for siege units that is asked of the seat. So
+five of the six major seats of a whole Deity game took the long way each time:
+
+- `player_has_unit_effect_modifiers` said yes for any bundle, so a rival's sight
+  was put together unit by unit on every look, past the union and the stamp
+  that are kept for a seat whose units see as their kind does;
+- `unit_modifier_effect` worked out what the unit is and does, then found no
+  bundle that asked;
+- `player_modifier_effect_in_collections` looked in each bundle's own table by
+  text;
+- `card_effects` asked for its effects one at a time instead of adding up the
+  cards once;
+- `modifier_grants_ability` asked all six bundles whether they grant any
+  ability, whichever one was meant (`BundleIndex::ability` now looks for that
+  one among the three the shipped bundles grant).
+
+Each now asks the index of the entry above whether a bundle of the seat names
+the effect, and takes the long way only then.
+
+### A kept view that was not dropped
+
+The new test for this failed on an old fault. `attach_modifier_to_player` and
+`detach_modifier_from_player` dropped two of the three things kept of a seat's
+sight and left the third, the stamps its finished view is found by. A seat
+given a bundle with two more tiles of sight went on seeing 37 tiles until one
+of its units moved. Both now go through `forget_kept_sight`, which drops all
+three. No game that was played is touched: a screen hands its bundles out
+before the first turn.
+
+### Evidence
+
+`tools/speed_ab.py --workload deity`, against the commit this branch left
+`main` at (`6da9da2eeb`):
+
+| games | instructions | game by game | time a turn | same games |
+| --- | ---: | ---: | ---: | --- |
+| 6 whole Deity games, seeds from 951000400 | -9.4% | -9.9% to -8.0% | -4.6% (±2.0) | yes |
+| 6 whole Deity games, seeds from 951000406 | -10.0% | -11.0% to -7.4% | -4.6% (±3.1) | yes |
+
+A third of that is the ability question: before it was asked about one ability,
+the same twelve games read -6.4% and -6.7%.
+
+`tools/compare_games.py` played 100 random games on both, one in ten of them
+against this field: 1,040,854 lines, 0 differ.
+
+## 2026-12-26 — one reading for a pass over the cities, one budget a siege
+
+Two answers of a whole Deity game were worked out again where nothing had
+changed since the last time.
+
+- `follow_live_yields` pulls the field's rivals toward the yields live ones
+  make, once a world turn, and asks every rival city what it makes. Each city
+  opened a `QueryMemo` of its own, so what it reads of its empire (the
+  luxuries, the Amenities, the shares in per cent) was worked out once a city.
+  The pass now opens one for all of them, as `public_science_and_culture` does,
+  and shuts it before the factors are written.
+- `assess_siege` asked whether the damage budget was ready, which works the
+  budget out, and on the next line worked out the same budget for its own use.
+  Each one draws a firing post for every gun of the train. It is now worked out
+  once and asked whether it is ready (`conversion_siege_budget_is_ready`).
+
+### Evidence
+
+`tools/speed_ab.py --workload deity`, against the commit this branch left
+`main` at (`fffa19fd3c`):
+
+| games | instructions | game by game | time a turn | same games |
+| --- | ---: | ---: | ---: | --- |
+| 6 whole Deity games, seeds from 951000400 | -2.3% | -2.7% to -1.9% | -1.9% (±3.4) | yes |
+| 6 whole Deity games, seeds from 951000406 | -2.4% | -3.8% to -2.0% | -1.5% (±3.8) | yes |
+
+The time is inside what the runs can tell apart; the count is the measure.
+`tools/compare_games.py` played 100 random games on both: 1,040,952 lines, 0
+differ.
+
+### What is not left there
+
+A private build counted, by the asker, every question for a city's yields that
+no memo was open for. With the first change in, six whole games spend 0.37
+seconds in all of them together, about half a per cent. The rest of what city
+yields cost (an eighth of a game) is asked under a memo already, so another
+memo buys nothing.

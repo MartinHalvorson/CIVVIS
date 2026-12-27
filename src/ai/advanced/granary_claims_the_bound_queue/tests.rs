@@ -491,3 +491,38 @@ fn the_gene_is_an_opt_in_off_by_default() {
     assert!(matches!(gene.kind, crate::ai::advanced::genes::Kind::OptIn));
     assert!(!AdvancedAi::new().granary_claims_the_bound_queue);
 }
+
+/// Live Game 3 (Medina t138-141): `granary-claims-the-bound-queue` and
+/// `plaza-serves-the-scientist-3` ping-ponged twice per turn because
+/// `bound_granary_may_defer` deferred the Government Plaza while the Plaza
+/// claim deferred the Granary. The Granary leaves the Government Plaza and its
+/// tier buildings alone, matching `capped_aqueduct_may_defer`.
+#[test]
+fn bound_granary_does_not_displace_government_plaza_or_its_buildings() {
+    let Some((mut g, capital, _granary)) = bound_capital(1) else {
+        panic!("fixture: bound capital");
+    };
+    let site = g
+        .nbrs(g.cities[&capital].pos)
+        .into_iter()
+        .find(|pos| g.map.get(*pos).is_some_and(|t| !g.rules.is_water(t)))
+        .expect("land plot");
+    let plaza = Item::District {
+        district: crate::name!("government_plaza"),
+        pos: site,
+    };
+    let hall = Item::Building {
+        building: crate::name!("ancestral_hall"),
+    };
+    assert!(!AdvancedAi::bound_granary_may_defer(
+        &g, 0, capital, &plaza, false
+    ));
+    assert!(!AdvancedAi::bound_granary_may_defer(
+        &g, 0, capital, &hall, false
+    ));
+    queue(&mut g, capital, plaza.clone());
+    let ai = armed();
+    let plan = ai.assess(&g, 0);
+    ai.claim_bound_granaries(&mut g, 0, &plan);
+    assert_eq!(head(&g, capital), Some(plaza));
+}

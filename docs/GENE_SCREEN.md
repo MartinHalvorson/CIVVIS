@@ -2149,10 +2149,12 @@ target/ci/gene_screen --analyze target/<tag>.jsonl \
   --json docs/gene_screens/fires/<tag>.json
 ```
 
-Make the record before the first push that has the rule in the registry. A
+Make the record before the first push that has the rule in the registry: ten
+seconds of games once `gene_screen` is built. The pre-push hook names a rule
+that lacks it, with these commands filled in (`gene_fires.record_advice`). A
 push without it is red at this gate whatever else it holds, and the gate's
 other jobs run all the same: on 2026-12-26 that was 47 of 80 red gate runs in
-six hours, 43 of them with no other job red (`AGENTS.md`).
+six hours, 36 of them with nothing else red (`AGENTS.md`).
 
 The current independent treatment draw requires care: a nonzero contrast can
 come from different seeds or seats even when the candidate changes no action.

@@ -4908,7 +4908,8 @@ class WhatThePolicyCheckAsksGitHubTests(unittest.TestCase):
         with mock.patch.object(collab, "github_json", side_effect=github):
             self.assertEqual(collab.pr_files("o/r", 7, "token")[-1], "src/f149.rs")
             self.assertEqual(len(collab.pr_file_ranges("o/r", 7, "token")), 150)
-            self.assertEqual(collab.pr_added_lines("o/r", 7, "token")["src/f149.rs"], ["added"])
+            files = collab.pr_file_rows("o/r", 7, "token")
+            self.assertEqual(collab.added_lines_of(files)["src/f149.rs"], ["added"])
 
     def test_the_101st_commit_is_read_for_its_subject(self):
         commits = [{"commit": {"message": f"subject {n}\n\nbody"}} for n in range(120)]
@@ -4918,7 +4919,7 @@ class WhatThePolicyCheckAsksGitHubTests(unittest.TestCase):
             return commits[(page - 1) * 100: page * 100]
 
         with mock.patch.object(collab, "github_json", side_effect=github):
-            subjects = collab.pr_commit_subjects("o/r", 7, "token")
+            subjects = collab.commit_subjects_of(collab.pr_commits("o/r", 7, "token"))
         self.assertEqual(subjects[0], "subject 0")
         self.assertEqual(subjects[-1], "subject 119")
 
@@ -4969,7 +4970,7 @@ class WhatThePolicyCheckAsksGitHubTests(unittest.TestCase):
             self.assertEqual(collab.other_pr_file_rows("o/r", [], "token"), {})
         asked.assert_not_called()
 
-    def check(self, others, *, mine=None, draft=False, graphql=None):
+    def check(self, others, *, mine=None, draft=False, graphql=None, commits=None, counts=None):
         """Run the whole check on pull request 77 beside `others`, a map of
         number to the rows GitHub gives for that pull request's files. Returns
         the exit code, what was printed and every path asked for. `graphql`
@@ -4990,6 +4991,8 @@ class WhatThePolicyCheckAsksGitHubTests(unittest.TestCase):
             window = slice((page - 1) * 100, page * 100)
             if "/pulls?state=open" in path:
                 return listing[window]
+            if "/commits?" in path:
+                return (commits or [self.commit("work")])[window]
             files = re.search(r"/pulls/(\d+)/files\?", path)
             if files:
                 number = int(files.group(1))
@@ -5016,12 +5019,12 @@ class WhatThePolicyCheckAsksGitHubTests(unittest.TestCase):
                      "sha": "head1234"},
             "base": {"sha": "base5678"},
             "draft": draft,
+            **(counts or {}),
             "body": body(machine="mbp-m5-max-128", agent="claude-1", paths="`docs/X.md`"),
         }}))
         printed = io.StringIO()
         with mock.patch.object(collab, "github_json", side_effect=github), \
                 mock.patch.object(collab, "github_graphql", side_effect=graphql or paths), \
-                mock.patch.object(collab, "pr_commit_subjects", return_value=["work"]), \
                 mock.patch.object(collab, "machine_registry", return_value=None), \
                 contextlib.redirect_stdout(printed):
             code = collab.check_pr_action(event, "token", "o/r")
@@ -5029,6 +5032,96 @@ class WhatThePolicyCheckAsksGitHubTests(unittest.TestCase):
 
     def other(self, patch, path="docs/X.md"):
         return [{"filename": path, "patch": patch}]
+
+    def commit(self, message):
+        account = {"login": "martbot-1"}
+        return {"author": account, "committer": account, "commit": {"message": message}}
+
+    def empty_claim(self, **changes):
+        def person():
+            return {"name": "martbot-1", "email": "author@example.org",
+                    "user": {"login": "martbot-1", "id": 285244636}}
+
+        commit = {"oid": "head1234", "message": "claim: docs",
+                  "author": person(), "committer": person()}
+        return {"repository": {"pullRequest": {
+            "headRefOid": "head1234", "isDraft": True, "changedFiles": 0,
+            "commits": {"totalCount": 1, "nodes": [{"commit": commit}]},
+            **changes,
+        }}}
+
+    def test_one_query_reads_the_empty_drafts_commit_and_checks_all_credits(self):
+        counts = {"commits": 1, "changed_files": 0}
+        for case in ("clean", "author", "committer", "trailer", "subject"):
+            with self.subTest(case):
+                answer = self.empty_claim()
+                commit = answer["repository"]["pullRequest"]["commits"]["nodes"][0]["commit"]
+                if case in ("author", "committer"):
+                    commit[case]["user"] = None
+                if case == "trailer":
+                    commit["message"] += "\n\nCo-authored-by: Nobody <nobody@example.org>"
+                if case == "subject":
+                    commit["message"] = "autosync: docs"
+                graphql = mock.Mock(return_value=answer)
+                code, said, asked = self.check({}, mine=[], draft=True, counts=counts, graphql=graphql)
+                self.assertEqual(code, 0 if case == "clean" else 1, said)
+                self.assertEqual(asked, [])
+                graphql.assert_called_once_with(
+                    collab.EMPTY_CLAIM_QUERY, {"owner": "o", "name": "r", "number": self.MINE}, "token"
+                )
+
+    def test_stale_incomplete_or_unavailable_claims_still_read_files_and_commits(self):
+        counts = {"commits": 1, "changed_files": 0}
+        wrong = self.empty_claim()
+        wrong["repository"]["pullRequest"]["commits"]["nodes"][0]["commit"]["oid"] = "old"
+        for answer in (self.empty_claim(changedFiles=1), self.empty_claim(isDraft=False),
+                       self.empty_claim(headRefOid="old"), self.empty_claim(commits=None),
+                       self.empty_claim(commits={"totalCount": 1, "nodes": []}),
+                       wrong, collab.CommandError("unavailable")):
+            with self.subTest(answer=answer):
+                graphql = mock.Mock(side_effect=[answer])
+                bad = self.commit("claim: docs")
+                bad["committer"] = None
+                code, said, asked = self.check({}, mine=[], draft=True, graphql=graphql,
+                                               commits=[bad], counts=counts)
+                self.assertEqual(code, 1, said)
+                self.assertIn("committed by", said)
+                self.assertEqual(asked, [f"/repos/o/r/pulls/{self.MINE}/{key}?per_page=100&page=1"
+                                         for key in ("files", "commits")])
+
+    def test_other_drafts_do_not_pay_for_a_query_about_an_empty_claim(self):
+        for counts in ({"commits": 2, "changed_files": 0}, {"commits": 1, "changed_files": 1}):
+            graphql = mock.Mock(side_effect=AssertionError("unexpected query"))
+            code, said, asked = self.check({}, mine=[], draft=True, graphql=graphql, counts=counts)
+            self.assertEqual(len(asked), 2, said)
+            graphql.assert_not_called()
+
+    def test_empty_claim_still_checks_identity_without_asking_about_other_prs(self):
+        bad = self.commit("claim: docs")
+        bad["author"] = None
+        graphql = mock.Mock(side_effect=AssertionError("nothing to compare"))
+        code, said, asked = self.check({}, mine=[], draft=True, graphql=graphql, commits=[bad])
+        self.assertEqual(code, 1, said)
+        self.assertIn("address GitHub ties to no allowed account", said)
+        self.assertEqual(asked, [f"/repos/o/r/pulls/{self.MINE}/{key}?per_page=100&page=1"
+                                 for key in ("files", "commits")])
+
+    def test_all_four_checks_get_the_second_page_without_fetching_it_twice(self):
+        mine = [{"filename": f"docs/{i}.md", "patch": self.LINES_10_TO_12} for i in range(100)]
+        mine.append({"filename": "docs/X.md", "patch": self.LINES_90_TO_92})
+        commits = [self.commit(f"change {i}") for i in range(101)]
+        commits[-1]["committer"] = None
+        with mock.patch.object(collab, "validate_pr", return_value=[]) as validate:
+            code, said, asked = self.check({}, mine=mine, commits=commits)
+        self.assertEqual(code, 1, said)
+        self.assertIn("committed by", said)
+        given = validate.call_args.kwargs
+        self.assertEqual(given["commit_subjects"][-1], "change 100")
+        self.assertEqual(given["ranges"]["docs/X.md"], [(90, 92)])
+        self.assertEqual(given["added_lines"]["docs/X.md"], collab.patch_added_lines(self.LINES_90_TO_92))
+        self.assertEqual([p for p in asked if f"/pulls/{self.MINE}/" in p],
+                         [f"/repos/o/r/pulls/{self.MINE}/{key}?per_page=100&page={page}"
+                          for key in ("files", "commits") for page in (1, 2)])
 
     def test_another_pull_request_on_the_same_lines_is_still_a_collision(self):
         code, said, _ = self.check({80: self.other(self.LINES_10_TO_12)})
@@ -5109,8 +5202,8 @@ class WhatThePolicyCheckAsksGitHubTests(unittest.TestCase):
     def test_the_check_does_not_ask_about_itself_among_the_others(self):
         _, _, asked = self.check({80: self.other(self.LINES_90_TO_92)})
         mine = [path for path in asked if f"/pulls/{self.MINE}/files" in path]
-        # Once for the lines it rewrites and once for the lines it adds.
-        self.assertEqual(len(mine), 2)
+        # The same patch supplies the lines it rewrites and the lines it adds.
+        self.assertEqual(len(mine), 1)
 
 
 class ComparisonUnavailableTests(unittest.TestCase):
@@ -5153,10 +5246,8 @@ class ComparisonUnavailableTests(unittest.TestCase):
         tmp = Path(tempfile.mkdtemp(prefix="civvis-compare-"))
         self.addCleanup(shutil.rmtree, tmp, True)
         with patch.object(collab, "github_json", side_effect=fake_github_json), \
-                patch.object(collab, "pr_file_ranges", return_value={"docs/X.md": None}), \
-                patch.object(collab, "pr_files", return_value=["docs/X.md"]), \
-                patch.object(collab, "pr_commit_subjects", return_value=["work"]), \
-                patch.object(collab, "pr_added_lines", return_value={}), \
+                patch.object(collab, "pr_file_rows", return_value=[{"filename": "docs/X.md"}]), \
+                patch.object(collab, "commit_subjects_of", return_value=["work"]), \
                 patch.object(collab, "machine_registry", return_value=None), \
                 patch("builtins.print", side_effect=lambda *a, **k: printed.append(" ".join(str(x) for x in a))):
             code = collab.check_pr_action(

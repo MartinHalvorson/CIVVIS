@@ -4121,7 +4121,45 @@ The engine before this change measures **17,525 decisions /
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
 
-## v157 (2026-12-26) — a road is the one of fewest turns
+## v157 (2026-12-26) — an air strike always lands, and a blow is reckoned in 256ths
+
+An aircraft strikes even when it is shot down, one fighter and one gun at the most meet
+it, and damage, wounds and the fuel penalty round where the installed game's library
+rounds them. Which unit of a tile takes a blow no longer depends on wounds, ground or
+promotions.
+
+The engine before this change measures **16,687 decisions / `0xce24_e101_7c56_1862`**. The
+corrected engine measures **16,896 decisions /
+`0x52e3_7f0d_52d4_e0a2`**. The legacy planning configuration and the five
+anchor profiles are unchanged. This re-pin records a rules boundary and does not establish
+stronger play.
+
+## v158 (2026-12-26) — Spies, raids, growth and an empty treasury follow the shipped library
+
+A Spy's level counts in full in its missions, a raid pays by the raider's own technologies
+or civics, a city grows after its build, a project that can run once runs in one city at a
+time, and an empty treasury costs one unit a turn and not the dearest. A visitor listed them
+(#10766). The rules are in `FIDELITY.md`.
+
+The engine before this change measures **16,896 decisions / `0x52e3_7f0d_52d4_e0a2`**. The
+corrected engine measures **16,753 decisions /
+`0x76e7_4a12_e748_9a70`**. The legacy planning configuration and the five
+anchor profiles are unchanged. This re-pin records a rules boundary and does not establish
+stronger play.
+
+## v159 (2026-12-26) — first meetings, boosts at once and Free City claims follow the shipped library
+
+Who has met whom, the moment a Eureka or Inspiration is paid, the quest to clear a camp and
+which civilization a Free City joins are read as the installed game's library reads them. A
+visitor listed them (#10766). The rules are in `FIDELITY.md`.
+
+The engine before this change measures **16,753 decisions / `0x76e7_4a12_e748_9a70`**. The
+corrected engine measures **17,101 decisions /
+`0x0d9a_b433_9ec5_33c3`**. The legacy planning configuration and the five
+anchor profiles are unchanged. This re-pin records a rules boundary and does not establish
+stronger play.
+
+## v160 (2026-12-26) — a road is the one of fewest turns
 
 A planned road was the one of fewest tiles, and the common march took the neighbour nearest its
 goal in a straight line. Now both take the road that arrives in the fewest turns, priced as the
@@ -4130,8 +4168,8 @@ its road and keeps its errand; that used to read as "no way there", and it was s
 Searches for the nearest of many places, dry roads and roads that avoid danger still count
 tiles. The numbers are in `FIDELITY.md`, "The road of fewest turns".
 
-The engine before this change measures **16,687 decisions /
-`0xce24_e101_7c56_1862`**. The corrected engine measures **15,852 decisions /
-`0xa612_981d_774d_2cba`**. The legacy
+The engine before this change measures **17,101 decisions /
+`0x0d9a_b433_9ec5_33c3`**. The corrected engine is being measured on this pull
+request. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.

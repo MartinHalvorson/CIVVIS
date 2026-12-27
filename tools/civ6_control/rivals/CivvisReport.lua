@@ -135,6 +135,21 @@ if localGame and ExposedMembers then
     ExposedMembers.CivvisRivalsSettle = settleOrders
     ExposedMembers.CivvisRivalsWarnings = warnings
     ExposedMembers.CivvisRivalsDeal = answerDeal
+    -- Civ VI keeps ExposedMembers from one game to the next, and a second game of the same session runs its game script
+    -- before its interface. What this context lends goes when the context does: until the new one has loaded, a rival
+    -- looks at the board from the game script and never through the interface of a game that is over.
+    if ContextPtr.SetShutdown then
+        local lent = {}
+        for _, name in ipairs({"Wars", "Original", "Observe", "Swaps", "Beyond", "CivicOpen", "Modern", "Cards", "Cities",
+            "Earning", "Crew", "Settle", "Warnings", "Deal", "Governments", "Governors"}) do
+            lent["CivvisRivals" .. name] = ExposedMembers["CivvisRivals" .. name]
+        end
+        ContextPtr:SetShutdown(function()
+            for name, mine in pairs(lent) do
+                if ExposedMembers[name] == mine then ExposedMembers[name] = nil end
+            end
+        end)
+    end
 end
 
 local books = {
@@ -282,8 +297,9 @@ local function engineStatus()
     if state == "ready" or state == "active" or state == "missed turn" then
         if type(ExposedMembers.CivvisAiFixRest) ~= "string" then return end
         if state == "missed turn" then
-            return "CIVVIS partial", "Civ VI took a CIVVIS opponent's turn. AI fix priorities are available."
-                .. " The built-in engine will retry automatically on that opponent's next turn."
+            return "CIVVIS partial", "A CIVVIS opponent's turn went by without the built-in engine."
+                .. " Civ VI and the AI fix priorities are there for it until the engine comes back."
+                .. " It will retry automatically on a later turn. Other opponents keep their engine."
         end
         if state == "ready" then
             return "CIVVIS ready", "The built-in engine is ready for a CIVVIS opponent's first turn."

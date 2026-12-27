@@ -42,10 +42,11 @@ v11 q6 q5 v12 v13 v14 t0 q7 s2 v15 v16 q8 v17 v18""".split()
 _REGISTERS = {prefix + str(n): prefix + suffix
               for prefix in "qstvw" for n, suffix in enumerate(ascii_letters, 10)}
 _REGISTERS.update(zip(_FREQUENT, "loqstuvw_ijkCEHIKQRSTUVXYZabcdefg", strict=True))
-# Lua 5.1 folds these two powers exactly when it compiles the page. Leave
+# Lua 5.1 folds these powers exactly when it compiles the page. Leave
 # decimal fractions and the base of any other exponentiation alone.
-_SHORT = _CALLS | _REGISTERS | {"2147483648": "2^31", "4294967296": "2^32"}
-_TOKEN = re.compile(r"\b(?:[MN]\.\w+\(|[qstvw]\d+\b|(?<!\.)(?:2147483648|4294967296)\b(?!\.|\s*\^))")
+_POWERS = {str(1 << n): f"2^{n}" for n in (16, 24, 31, 32)}
+_SHORT = _CALLS | _REGISTERS | _POWERS
+_TOKEN = re.compile(r"\b(?:[MN]\.\w+\(|[qstvw]\d+\b|(?<!\.)(?:" + "|".join(_POWERS) + r")\b(?!\.|\s*\^))")
 _ASSIGN = re.compile(r"""(?m)^([a-zA-Z_][\w.\[\]+*/%-]*=)(\([^\n"']+\))$""")
 BIND += f"local {','.join(_ALIASES)}={','.join(_HELPERS)}\n"
 
@@ -134,11 +135,25 @@ def _shorten(code: str) -> str:
     return _ASSIGN.sub(_ungroup, code)
 
 
+def _links(m: Module):
+    """One compact run of function and signature numbers per contiguous span."""
+    run = []
+    start = 0
+    for slot, index in sorted(m.table.items()):
+        # Bound each constructor independently of the number of table entries.
+        if run and (slot != start + len(run) or len(run) >= 1024):
+            yield f"D.link({start},{{{','.join(run)}}})\n"
+            run.clear()
+        if not run:
+            start = slot
+        run.append(f"{index},{m.type_ids[m.signatures[index]]}")
+    if run:
+        yield f"D.link({start},{{{','.join(run)}}})\n"
+
+
 def _chunks(m: Module):
     own = natives(m)
     yield from _image(m)
-    for i, j in m.table.items():
-        yield f"D.targets[{i}]={j}\nD.signatures[{i}]={m.type_ids[m.signatures[j]]}\n"
     # Rust emits many identical helpers. A body refers to functions by
     # absolute index and receives the seat's memory as its first argument.
     # Share its Lua closure while retaining every index for indirect calls.
@@ -162,6 +177,8 @@ def _chunks(m: Module):
             raise ValueError(f"planner function {i} failed to compile: {exc}") from exc
         if i in own:
             yield f"F[{i}]=D.X.{own[i]}(F[{i}])\n"
+    # Finalize aliases and native wrappers before resolving any indirect call.
+    yield from _links(m)
 
 
 def _pages(m: Module):
@@ -208,7 +225,13 @@ end
 {(HERE / "Memory.lua").read_text(encoding="utf-8")}
 {(HERE / "Runtime.lua").read_text(encoding="utf-8")}
 {(HERE / "Natives.lua").read_text(encoding="utf-8")}
-CivvisPlannerImage={{F=F,J=J,L=L,M=M,N=N,P=P,W=W,O=O,X=X,targets=targets,signatures=signatures,pages=0}}
+CivvisPlannerImage={{F=F,J=J,L=L,M=M,N=N,P=P,W=W,O=O,X=X,pages=0}}
+function CivvisPlannerImage.link(slot,entries)
+    for k=1,#entries,2 do
+        targets[slot],signatures[slot]=F[entries[k]],entries[k+1]
+        slot=slot+1
+    end
+end
 {includes}
 local loaded=CivvisPlannerImage.pages
 CivvisPlannerImage=nil

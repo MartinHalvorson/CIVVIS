@@ -5,8 +5,21 @@ name: wasm-qualify
 # merge with source_ref=<their exact SHA>; the publisher comes from the
 # workflow revision, just as the production pipeline builds a pinned lane.
 # The PR self-test builds the base revision to exercise that cross-ref path.
+#
+# A DRAFT IS NOT BUILT; MARKING IT READY BUILDS IT, as `speed.yml` does for
+# `paired-cost`. `ship` waits for this check, so nothing merges without it. In
+# the 12.6 hours to 2026-12-27 02:35Z this ran 254 times for 77 merges, 49 of
+# its hours: 232 runs were of drafts, and for 58 of the 77 merges the run that
+# counted began within a minute of `ship` marking the pull request ready. The
+# price: a head that had passed as a draft waits for this once it is ready,
+# 14 minutes at the median (14 of the 77).
+#
+# To have a draft built, start it by hand, which needs nothing pushed again:
+#   gh workflow run wasm-qualify.yml --ref <its branch>
+# or begin its title with `Experiment`, and every push of it is built.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - .github/workflows/wasm-qualify.yml
       # Full replay belongs on changes to the boundary, deployment roster or
@@ -71,6 +84,10 @@ on:
         description: Accept an old baseline that predates compact map patches
         type: boolean
         default: false
+      keep_workshop_pages:
+        description: Keep the tested Workshop Lua for packaging this revision of main
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -92,6 +109,11 @@ concurrency:
 
 jobs:
   wasm-qualify:
+    # GitHub shows a skipped job by this expression itself, so a draft has no
+    # check called `wasm-qualify`, and `ship` reads from it that one is owed
+    # (`checks_held_to` in tools/civvis_collab.py).
+    name: ${{ github.event.pull_request.draft && !startsWith(github.event.pull_request.title, 'Experiment') && 'wasm-qualify waits until the pull request is ready' || 'wasm-qualify' }}
+    if: ${{ !github.event.pull_request.draft || startsWith(github.event.pull_request.title, 'Experiment') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -235,3 +257,19 @@ jobs:
             beta/verify-root.png
           if-no-files-found: error
           retention-days: 14
+      # No native binary, named Wasm or Cargo tree. The ZIP contains the
+      # tested Lua pages and receipt. A rerun must supply its own pages.
+      - name: Keep the pages tested alongside this site
+        if: >-
+          success() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+          inputs.keep_workshop_pages && inputs.source_ref == ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: civvis-workshop-pages-${{ github.run_attempt }}
+          path: |
+            target/workshop-planner.zip
+            workshop-reports/planner.json
+            workshop-reports/parity.json
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 3

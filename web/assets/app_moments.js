@@ -927,6 +927,56 @@ function cannotGoWords(unit, tile) {
   if (state.units.some(other => other.id !== unit.id && key(other.pos) === at)) return "Another of your units is there";
   return "There is no way there for this unit";
 }
+// What an order does, for its button's hover: a player new to the game knows
+// "Condemn Heretic" or "Priority target" by nothing but the name.
+const ORDER_TIPS = {
+  found_city: "Start a new city on this tile. The Settler is used up",
+  pillage: "Wreck what stands on this tile and take loot. It gives nothing until it is repaired",
+  repair_improvement: "Mend what was pillaged here, so that it pays again. Uses no charge",
+  clear_contamination: "Clean the nuclear fallout off this tile. Uses 1 charge",
+  coastal_raid: "Wreck what stands on that tile from the sea and take loot",
+  air_rebase: "Fly to another base. Ends this unit's turn",
+  air_strike: "Attack that tile from the air. Fighters and anti-air guns near it can hit back",
+  air_pillage: "Wreck what stands on that tile from the air. It brings no loot",
+  priority_target: "Strike the support unit there, and not the unit that guards it",
+  air_patrol: "Guard the sky here against enemy aircraft that come near. Ends this unit's turn",
+  swap: "The two units change places",
+  build_railroad: "The fastest way over land. Takes 1 Iron and 1 Coal",
+  contribute_district: "Puts 20% of its cost into what is being built here, or 15% into a wonder. Uses 1 charge",
+  contribute_project: "Puts Production into the project this city runs. Uses up the Builder, and counts each charge it has left",
+  disband_unit: "Removes this unit for good. You get nothing for it",
+  combine_units: "The two become one stronger unit",
+  upgrade_unit: "Becomes the newer unit and keeps its promotions",
+  upgrade: "Becomes the newer unit and keeps its promotions",
+  spread: "Preach here, so that more of this city follows your religion. Uses 1 charge",
+  theological_attack: "Fight that unit with words. The loser's religion fades in the cities around, and the winner's grows",
+  condemn_heretic: "Destroys that religious unit",
+  heal_religious: "Heals 40 health of each of your religious units here and beside it. Uses 1 charge",
+  remove_heresy: "Drives most of the other religions out of this city. Uses 1 charge",
+  launch_inquisition: "Lets you buy Inquisitors, who drive other religions out of your cities. Usually uses up the Apostle",
+  convert_barbarians: "The Barbarian units beside it join you. Uses 1 charge",
+  perform_concert: "Play here for a burst of Tourism. The band may break up afterwards",
+};
+// A Builder's job: what it pays at once, what the tile and the city gain, and the charge it takes.
+function jobTip(action, u) {
+  const spec = RULES.improvements[action.improvement] || {}, tile = TMAP.get(key(action.pos || u.pos)) || {};
+  const sums = yields => Object.entries(yields || {}).filter(([, n]) => Math.abs(n) >= .05)
+    .map(([kind, n]) => `${n > 0 ? "+" : "−"}${Math.abs(Math.round(n * 10) / 10)} ${titleCase(kind)}`).join(", ");
+  const once = sums(action.once), gain = sums(action.gain), resource = RULES.resources[tile.resource] || {};
+  const left = u.charges === 1 ? `the ${titleCase(u.type)}'s last charge` : `1 of ${u.charges} charges`;
+  return [once && `At once: ${once}`, gain && `Each turn a Citizen works this tile: ${gain}`,
+    spec.housing && `The city: +${spec.housing} Housing`,
+    ["luxury", "strategic"].includes(resource.class) && (spec.resources || []).includes(tile.resource) && `You get its ${titleCase(tile.resource)}`,
+    `Uses ${left}`].filter(Boolean).join(". ");
+}
+function orderTip(action, u) {
+  if (action.gain) return escapeAttr(jobTip(action, u));
+  if (action.type === "evangelize_belief") {
+    const belief = Object.values(RULES.beliefs).map(kind => kind[action.belief]).find(Boolean) || {};
+    return escapeAttr(`Adds this belief to your religion: ${belief.note || titleCase(action.belief)}. Uses up the Apostle`);
+  }
+  return escapeAttr(ORDER_TIPS[action.type] || "");
+}
 // Why the Settler on this tile has no Found city button. "" where it has one.
 function noCityHereWords(unit) {
   const tile = unit.type === "settler" && TMAP.get(key(unit.pos));

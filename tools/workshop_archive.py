@@ -33,11 +33,15 @@ def read(path: Path) -> dict:
     return json.loads(path.read_bytes())
 
 
-def replay(binary: Path, events: Path, name: str, victory: str) -> tuple[dict, dict, str]:
+def replay(binary: Path, events: Path, name: str, victory: str,
+           live: list[str] | None = None) -> tuple[dict, dict, str]:
     """Ask the app's persistent decider, exposing each frame only when it arrives."""
     with tempfile.TemporaryDirectory() as tmp:
         run = Path(tmp)
-        decider = civ6_brain.Decider(binary, run, "workshop:" + name, with_=[], explain=False)
+        plan = "workshop:" + name if live is None else victory
+        # Quiet mode retains the startup genome only for named plans.
+        # Keep stderr for experimental plans too, in this private replay.
+        decider = civ6_brain.Decider(binary, run, plan, with_=live or [], explain=live is not None)
         replies = []
         decider.start()
         server = decider.proc
@@ -57,20 +61,36 @@ def replay(binary: Path, events: Path, name: str, victory: str) -> tuple[dict, d
             raise ValueError(f"{name} did not finish {events.name}")
         # Reuse the frozen app's exact receipt format, including the settings and
         # SQLite order hashes. Also compare the rest of the native genome.
-        line = app._check_planner(run, name, victory, replies[-1][1])
-        genome = json.loads((run / "planner.log").read_bytes().splitlines()[0])
+        line = app._check_planner(run, name, victory, replies[-1][1]) if live is None else ""
+        receipt = run / ("planner.log" if live is None else "why.log")
+        with receipt.open("rb") as log:
+            genome = json.loads(log.readline())
         genome.pop("revision", None)
         stats = dict(frames=len(replies), replans=sum(s["frame"] > 0 for s, _ in replies),
                      orders=sum(len(rows) for _, rows in replies),
                      by_kind=dict(Counter(row[0] for _, rows in replies for row in rows)),
-                     sha256=digest(json.dumps(replies, sort_keys=True, separators=(",", ":")).encode()))
+                     sha256=digest(b"".join(worker.reply_line(s, rows) for s, rows in replies)))
         return stats, genome, line
+
+
+def recorded_profile(binary: Path, name: str, victory: str, genome: dict | None = None,
+                     live: list[str] | None = None) -> dict:
+    rows = {}
+    for event in planner.EVENTS:
+        stats, observed, _ = replay(binary, event, name, victory, live)
+        if genome is None:
+            genome = observed
+        if observed != genome or not stats["replans"] or not planner.has_actions(stats):
+            raise ValueError(f"{name} changed settings or omitted actions or replans on {event.name}")
+        rows[event.name] = stats
+    return dict(genome=digest(json.dumps(genome, sort_keys=True).encode()), replay=rows)
 
 
 def capture(binary: Path, selfcheck: Path | None = None) -> dict:
     """Include the app's SQLite smoke board and every certified replan."""
     targets = app._workshop_targets()
-    if not targets or set(targets) != set(solo.planner_lanes()):
+    lanes = solo.planner_lanes()
+    if not targets or set(targets) != set(lanes):
         raise ValueError("app and Workshop controller rosters differ")
     binary = binary.resolve(strict=True)
     agents = {}
@@ -79,19 +99,23 @@ def capture(binary: Path, selfcheck: Path | None = None) -> dict:
         _, genome, line = replay(binary, app.FIXTURE, name, victory)
         lines.append(line)
         tags = sorted(genome["production_on"] + genome["treatments"])
-        record = dict(settings=len(tags), sha256=digest(("\n".join(tags) + "\n").encode()),
-                      genome=digest(json.dumps(genome, sort_keys=True).encode()), selfcheck=line, replay={})
-        for event in planner.EVENTS:
-            stats, observed, _ = replay(binary, event, name, victory)
-            if observed != genome or not stats["replans"] or not planner.has_actions(stats):
-                raise ValueError(f"{name} changed settings or omitted actions or replans on {event.name}")
-            record["replay"][event.name] = stats
-        agents[name] = record
+        agents[name] = dict(settings=len(tags), sha256=digest(("\n".join(tags) + "\n").encode()),
+                            selfcheck=line, **recorded_profile(binary, name, victory, genome))
     if selfcheck is not None:
         frozen = selfcheck.read_bytes().decode("utf-8", errors="replace").splitlines()
         if sorted(line for line in frozen if line.startswith("Workshop ")) != sorted(lines):
             raise ValueError("frozen app's settings or ordered SQLite decisions differ from its worker")
-    return dict(revision=os.environ["GITHUB_SHA"], worker=sha256_file(binary), agents=agents)
+    # The published SQLite smoke check is for the ranked menu. Exercise
+    # each experimental configuration on the actual packaged worker too.
+    with tempfile.TemporaryDirectory() as tmp:
+        run = Path(tmp) / "probe"
+        run.mkdir()
+        profiles = worker.live_profiles(binary, run, list(lanes.values()))
+    if set(profiles) != set(lanes.values()):
+        raise ValueError("missing experimental companion profiles")
+    experimental = {lane: recorded_profile(binary, lane, lane, live=tags) for lane, tags in profiles.items()}
+    return dict(revision=os.environ["GITHUB_SHA"], worker=sha256_file(binary), agents=agents,
+                experimental=experimental)
 
 
 def certify(reference: dict, parity: dict, certificate: dict) -> None:
@@ -106,12 +130,17 @@ def certify(reference: dict, parity: dict, certificate: dict) -> None:
     if sorted(parity["agents"], key=lambda row: row["name"]) != expected:
         raise ValueError("reference settings differ from browser parity report")
     planner.validate_replay(certificate, ["workshop:" + name for name in agents])
-    for name, row in agents.items():
-        for event in planner.EVENTS:
-            planned = certificate["replay"][event.name]["workshop:" + name]
-            observed = row["replay"][event.name]
-            if any(observed[key] != planned[key] for key in ("frames", "replans", "orders", "by_kind")):
-                raise ValueError(f"reference coverage differs for {name} on {event.name}")
+    experimental = reference.get("experimental", {})
+    if set(experimental) != set(solo.planner_lanes().values()):
+        raise ValueError("missing experimental companion profiles")
+    for section, roster, prefix in (("replay", agents, "workshop:"), ("live_replay", experimental, "")):
+        for name, row in roster.items():
+            for event in planner.EVENTS:
+                planned = certificate[section][event.name][prefix + name]
+                observed = row["replay"][event.name]
+                if (observed["sha256"] != planned["orders_sha256"] or row["genome"] != planned["genome_sha256"]
+                        or any(observed[key] != planned[key] for key in ("frames", "replans", "orders", "by_kind"))):
+                    raise ValueError(f"reference settings or decisions differ for {prefix}{name} on {event.name}")
 
 
 def members(asset: str) -> tuple[str, str]:
@@ -145,6 +174,7 @@ def compare(folder: Path, revision: str, reference: dict | None) -> str:
     if reference is not None and (reference["revision"] != revision or not reference["agents"]):
         raise ValueError("stale reference revision or missing roster")
     expected = None if reference is None else reference["agents"]
+    live = None if reference is None else reference.get("experimental", {})
     checksums = []
     for asset in sorted(assets):
         path = folder / asset
@@ -160,7 +190,12 @@ def compare(folder: Path, revision: str, reference: dict | None) -> str:
         if not agents or agents != expected:
             different = sorted(k for k in agents.keys() | expected.keys() if agents.get(k) != expected.get(k))
             raise ValueError(f"{asset} differs in roster, settings or decisions: {different}")
-        print(f"{asset}: {len(agents)} planners matched")
+        observed = receipt.get("experimental", {})
+        if live is None:
+            live = observed
+        if not observed or observed != live:
+            raise ValueError(f"{asset} differs in experimental settings or decisions")
+        print(f"{asset}: {len(agents)} ranked and {len(live)} experimental planners matched")
     return digest("".join(checksums).encode()) if reference is not None else ""
 
 

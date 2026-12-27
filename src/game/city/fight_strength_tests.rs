@@ -87,11 +87,12 @@ fn a_garrison_counts_its_strength_and_formation_less_its_wounds() {
     let militia = game.militia_or_garrison_strength(1, pos);
     assert_eq!(militia, knight);
     game.units.get_mut(&garrison).unwrap().hp = 45;
-    assert_eq!(game.militia_or_garrison_strength(1, pos), knight - 5.5);
+    let wounds = crate::game::wounded_penalty(45);
+    assert_eq!(game.militia_or_garrison_strength(1, pos), knight - wounds);
     game.units.get_mut(&garrison).unwrap().formation = 1;
     assert_eq!(
         game.militia_or_garrison_strength(1, pos),
-        knight + 10.0 - 5.5
+        knight + 10.0 - wounds
     );
     game.remove_unit(garrison);
     assert_eq!(game.city_banner_strength(city), empty);

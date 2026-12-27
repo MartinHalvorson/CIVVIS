@@ -285,6 +285,7 @@ pub(super) fn propose_order(
     state: &civvis::mirror::StateSnapshot,
     lane: Option<civvis::ai::VictoryTarget>,
     refusals: &super::HostOrderRefusals,
+    passage_sales: &[(usize, i32)],
 ) -> Option<(super::Order, String)> {
     if state.frame != 0 {
         return None;
@@ -297,12 +298,13 @@ pub(super) fn propose_order(
         i64::from(state.turn),
     );
     let refused = refused_offer_items(refusals, state.turn);
-    let proposal = civvis::trade_decider::propose::propose_where(
+    let proposal = civvis::trade_decider::propose::propose_with_passage_sales(
         &position,
         &state.rivals,
         &board,
         &own_works(state),
         person_window,
+        passage_sales,
         |partner, terms| {
             !terms.give.iter().any(|item| {
                 item.class.as_deref() == Some("luxury")
@@ -460,19 +462,35 @@ pub(super) fn withheld_deal_orders(
 /// one unsent as `deal_human_seat`, every turn it is planned. At a hotseat
 /// table a trade goes as a `deal` order. Only a board that carries `deals`
 /// (hotseat) is touched, and only orders whose counterpart the board calls
-/// `person` or `civvis`. Returns how many were dropped.
+/// `person` or `civvis`. Keep a passage price for a CIVVIS peer so it
+/// can compete with the other proposals in the seat's own mailbox.
 pub(super) fn drop_human_seat_asks(
     state: &civvis::mirror::StateSnapshot,
     orders: &mut Vec<super::Order>,
-) -> usize {
+) -> (usize, Vec<(usize, i32)>) {
+    let mut passage_sales = Vec::new();
     let Some(board) = state.deals.as_ref().and_then(DealBoard::from_json) else {
-        return 0;
+        return (0, passage_sales);
     };
     let before = orders.len();
     orders.retain(|order| {
-        !(matches!(order.kind, "sell" | "buy") && human_counterpart(&board, order.subject))
+        if !matches!(order.kind, "sell" | "buy") || !human_counterpart(&board, order.subject) {
+            return true;
+        }
+        if order.kind == "sell" && order.verb.as_deref() == Some("OPEN_BORDERS") {
+            if let (Some(other), Some((floor, _))) = (order.subject, order.pos) {
+                if board
+                    .counterparts
+                    .get(&(other as usize))
+                    .is_some_and(|kind| kind == "civvis")
+                {
+                    passage_sales.push((other as usize, floor));
+                }
+            }
+        }
+        false
     });
-    before - orders.len()
+    (before - orders.len(), passage_sales)
 }
 
 /// Whether `player` can answer a `sell` or `buy` ask: everyone away from a Hot
@@ -618,6 +636,7 @@ mod tests {
             &state,
             Some(civvis::ai::VictoryTarget::Religion),
             &Default::default(),
+            &[],
         )
         .expect("a proposal");
         assert_eq!(
@@ -628,12 +647,12 @@ mod tests {
         let mut later = state.clone();
         later.frame = 1;
         assert!(
-            propose_order(&later, None, &Default::default()).is_none(),
+            propose_order(&later, None, &Default::default(), &[]).is_none(),
             "the opening frame only"
         );
         let mut bare = state;
         bare.deals = None;
-        assert!(propose_order(&bare, None, &Default::default()).is_none());
+        assert!(propose_order(&bare, None, &Default::default(), &[]).is_none());
     }
 
     #[test]
@@ -1046,7 +1065,8 @@ mod tests {
         let mut state = ottoman_with_table();
         state.luxury_counts = Some(BTreeMap::from([("RESOURCE_COCOA".into(), 2.0)]));
         let proposal = |state: &_, refusals: &_| {
-            let (order, _) = propose_order(state, None, refusals).expect("a trade with Canada");
+            let (order, _) =
+                propose_order(state, None, refusals, &[]).expect("a trade with Canada");
             assert_eq!(order.subject, Some(3));
             order.verb.unwrap()
         };
@@ -1115,7 +1135,7 @@ mod tests {
                 Some(offers.iter().map(|(n, v)| (n.to_string(), *v)).collect());
         };
         let offers_cocoa = |state: &_, refusals: &_| {
-            propose_order(state, None, refusals)
+            propose_order(state, None, refusals, &[])
                 .and_then(|(order, _)| order.verb)
                 .is_some_and(|verb| verb.starts_with("PROPOSE;give=RESOURCE_COCOA="))
         };
@@ -1196,6 +1216,46 @@ mod tests {
     }
 
     #[test]
+    fn a_priced_grant_competes_in_the_other_seats_mailbox_only_once() {
+        let mut state = ottoman_with_table();
+        state.rivals = vec![civvis::mirror::StateRival {
+            player: 3,
+            gold: 65.0,
+            open_borders: Some(true),
+            open_borders_granted: Some(false),
+            our_tradeable_resources: Some(Default::default()),
+            ..Default::default()
+        }];
+        let sale = |id| super::super::Order {
+            kind: "sell",
+            subject: Some(id),
+            verb: Some("OPEN_BORDERS".to_string()),
+            pos: Some((40, 0)),
+        };
+        let mut orders = vec![sale(0), sale(3)];
+        let (dropped, quotes) = drop_human_seat_asks(&state, &mut orders);
+        assert!(orders.is_empty());
+        assert_eq!(dropped, 2);
+        assert_eq!(
+            quotes,
+            [(3, 40)],
+            "a person's seat receives no automatic quote"
+        );
+        let proposal = |state: &_, quotes: &[(usize, i32)]| {
+            propose_order(state, None, &Default::default(), quotes)
+                .and_then(|(order, _)| order.verb)
+        };
+        let expected = Some("PROPOSE;give=OPEN_BORDERS@30;get=GOLD=40".to_string());
+        assert_ne!(proposal(&state, &[]), expected);
+        assert_eq!(proposal(&state, &quotes), expected);
+        state.frame = 1;
+        assert_ne!(proposal(&state, &quotes), expected);
+        state.frame = 0;
+        state.rivals[0].open_borders_granted = Some(true);
+        assert_ne!(proposal(&state, &quotes), expected);
+    }
+
+    #[test]
     fn no_equalize_ask_goes_to_a_human_seat_at_a_hotseat_table() {
         let state = ottoman_with_table();
         let ask = |kind: &'static str, subject: i64| super::super::Order {
@@ -1211,7 +1271,7 @@ mod tests {
             ask("deal", 3),
             ask("friendship", 0),
         ];
-        assert_eq!(drop_human_seat_asks(&state, &mut orders), 2);
+        assert_eq!(drop_human_seat_asks(&state, &mut orders), (2, vec![]));
         assert_eq!(
             orders
                 .iter()
@@ -1229,7 +1289,7 @@ mod tests {
         let mut kept = vec![ask("sell", 0)];
         assert_eq!(
             drop_human_seat_asks(&bare, &mut kept),
-            0,
+            (0, vec![]),
             "off hotseat, nothing changes"
         );
     }
@@ -1248,7 +1308,8 @@ mod tests {
         assert!(propose_order(
             &state,
             Some(civvis::ai::VictoryTarget::Religion),
-            &Default::default()
+            &Default::default(),
+            &[],
         )
         .is_none());
         state.turn = 39;
@@ -1256,6 +1317,7 @@ mod tests {
             &state,
             Some(civvis::ai::VictoryTarget::Religion),
             &Default::default(),
+            &[],
         )
         .expect("the person, in our window");
         assert_eq!(order.subject, Some(0));
@@ -1264,7 +1326,8 @@ mod tests {
         assert!(propose_order(
             &state,
             Some(civvis::ai::VictoryTarget::Religion),
-            &Default::default()
+            &Default::default(),
+            &[],
         )
         .is_none());
     }

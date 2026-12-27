@@ -140,6 +140,14 @@ impl Game {
         f64::from(self.broken_wall(city)) / super::turn::WALL_MENDED_PER_PRODUCTION
     }
 
+    /// What the game's menu asks for Repair Outer Defenses. The work goes by the
+    /// wall and not by this, but this is what a finished repair is taken to have
+    /// cost: on Online half of what went in.
+    pub(super) fn wall_repair_price(&self, city: &City) -> f64 {
+        let price = self.wall_repair_production(city).floor();
+        self.game_speed.scale(price).floor()
+    }
+
     /// Whether `city` may work on Repair Outer Defenses: a wall is broken,
     /// nothing that carries one was hit in the last three turns, and no
     /// defending district is pillaged. The live menu never offered it beside
@@ -306,15 +314,10 @@ impl Game {
         let max = self.city_max_wall_hp(&self.cities[&cid]);
         state.last_attacked = self.turn;
         if state.wall_hp > 0 && max > 0 {
-            let fraction = state.wall_hp as f64 / max as f64;
             let through = if bypass_walls {
                 damage
-            } else if fraction >= 0.8 {
-                1
-            } else if fraction >= 0.2 {
-                damage / 2
             } else {
-                damage
+                Self::city_damage_through_walls(damage, state.wall_hp, max)
             };
             state.wall_hp =
                 (state.wall_hp - ((damage as f64 * wall_mult).round() as i32).max(1)).max(0);
