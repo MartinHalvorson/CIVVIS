@@ -218,7 +218,7 @@ impl AdvancedAi {
                 let spaceport_name = crate::name!("spaceport");
                 let has_spaceport = city_ids
                     .iter()
-                    .any(|&cid| g.cities[&cid].districts.contains_key(&spaceport_name));
+                    .any(|&cid| g.cities[&cid].districts.contains_key(spaceport_name));
                 match strategy {
                     GrandStrategy::Science => {
                         if has_spaceport {
@@ -322,8 +322,7 @@ impl AdvancedAi {
                     .iter()
                     .filter(|r| r.owner == pid && r.ends > g.turn)
                     .count()
-                    .max(1)
-                    .min(6) as f64;
+                    .clamp(1, 6) as f64;
                 self.yield_value(
                     Yields {
                         culture: avg_spec * 2.0 * routes * 0.65,
@@ -359,7 +358,7 @@ impl AdvancedAi {
                     .filter_map(|r| g.cities.get(&r.dest).map(|c| c.owner))
                     .filter(|&o| o != pid)
                     .collect();
-                let partners = foreign_partners.len().max(1).min(5) as f64;
+                let partners = foreign_partners.len().clamp(1, 5) as f64;
                 self.yield_value(
                     Yields {
                         production: partners * 2.0 * n_cities,
