@@ -565,15 +565,57 @@ pub(super) fn apply_observed_city_infrastructure(
     }
 }
 
-/// A city at work on its own City Center is repairing it: no city builds a
-/// second one.
-pub(super) fn center_work_is_a_repair(item: crate::game::Item) -> crate::game::Item {
+/// A city at work on its own City Center, a completed pillaged district, or a
+/// pillaged building is repairing it, not building a second one.
+///
+/// Firaxis exports in-progress repairs under their underlying `DISTRICT_*` or
+/// `BUILDING_*` type name. Leaving them as `Item::District` / `Item::Building`
+/// made `pillaged-districts-repair-first` re-order the active repair every
+/// sub-frame and let Great Person activation resume displace a pillaged
+/// building repair (Series 3 Game 5 `Hariharalaya` t128-129 7x ping-pong).
+pub(super) fn pillaged_work_is_a_repair(
+    rules: &crate::rules::Rules,
+    city: &StateCity,
+    item: crate::game::Item,
+) -> crate::game::Item {
     match item {
         crate::game::Item::District { district, pos }
-            if district == crate::name!("city_center") =>
+            if district == crate::name!("city_center")
+                || city.districts.iter().any(|d| {
+                    d.complete && d.pillaged && crate::hex::offset_to_axial(d.x, d.y) == pos
+                }) =>
         {
             crate::game::Item::Repair {
                 repair: crate::name!("district"),
+                pos,
+            }
+        }
+        crate::game::Item::Building { building }
+            if city.pillaged_buildings.as_deref().is_some_and(|list| {
+                list.iter().any(|civ6| {
+                    civvis_node_name(&rules.buildings, civ6, "BUILDING_")
+                        .is_some_and(|name| name == building.as_str())
+                })
+            }) =>
+        {
+            let city_center = crate::hex::offset_to_axial(city.x, city.y);
+            let pos = match rules.buildings.get(building).and_then(|spec| spec.district) {
+                Some(family) if family != "city_center" => city
+                    .districts
+                    .iter()
+                    .find(|d| {
+                        civvis_node_name(&rules.districts, &d.kind, "DISTRICT_").is_some_and(
+                            |name| {
+                                rules.district_family_of(crate::name::Name::new(&name)) == family
+                            },
+                        )
+                    })
+                    .map(|d| crate::hex::offset_to_axial(d.x, d.y))
+                    .unwrap_or(city_center),
+                _ => city_center,
+            };
+            crate::game::Item::Repair {
+                repair: building,
                 pos,
             }
         }
