@@ -8,6 +8,30 @@ pub(super) fn enabled(state: &StateSnapshot) -> bool {
     state.seat.modes.iter().any(|m| m == "GAMEMODE_MONOPOLIES")
 }
 
+/// A rich seat can afford two Merchants in the simulation. Both requests
+/// would hit the same offered individual in this host frame, and one hire
+/// would count as two successes. Ask again once the next offer is visible.
+pub(super) fn reserve_offer(orders: &mut Vec<Order>) {
+    let merchant = |o: &Order| {
+        matches!(o.kind, "gp_recruit" | "gp_patronize" | "gp_patronize_faith")
+            && o.verb.as_deref() == Some("GREAT_PERSON_CLASS_MERCHANT")
+    };
+    let job = |o: &Order| o.kind == "gp_recruit" && o.pos.is_some() && merchant(o);
+    if orders.iter().any(job) {
+        let mut reserved = false;
+        orders.retain(|o| {
+            if !merchant(o) {
+                return true;
+            }
+            if reserved || !job(o) {
+                return false;
+            }
+            reserved = true;
+            true
+        });
+    }
+}
+
 pub(super) fn assignment(
     state: &StateSnapshot,
     unit: &StateUnit,

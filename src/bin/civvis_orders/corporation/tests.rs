@@ -21,6 +21,34 @@ fn a_corporation_recruits_with_its_offset_site_and_only_in_the_mode() {
     assert_eq!(claim.subject, None);
 }
 
+#[test]
+fn only_one_claim_can_reach_the_merchants_current_offer() {
+    let claim = |kind, pos| Order {
+        kind,
+        pos,
+        verb: Some("GREAT_PERSON_CLASS_MERCHANT".into()),
+        subject: None,
+    };
+    let mut other = claim("gp_recruit", None);
+    other.verb = Some("GREAT_PERSON_CLASS_ENGINEER".into());
+    let mut orders = vec![claim("gp_patronize", None), other];
+    reserve_offer(&mut orders);
+    assert_eq!(orders.len(), 2);
+    orders.extend([
+        claim("gp_recruit", Some((7, 9))),
+        claim("gp_recruit", None),
+        claim("gp_patronize_faith", None),
+        claim("gp_recruit", Some((4, 8))),
+    ]);
+    reserve_offer(&mut orders);
+    assert_eq!(orders.len(), 2);
+    assert_eq!(
+        orders[0].verb.as_deref(),
+        Some("GREAT_PERSON_CLASS_ENGINEER")
+    );
+    assert_eq!(orders[1].pos, Some((7, 9)));
+}
+
 fn reserved() -> StateSnapshot {
     let mut state = StateSnapshot::default();
     state.seat.modes.push("GAMEMODE_MONOPOLIES".into());
