@@ -460,7 +460,8 @@ impl Game {
     }
 
     /// Whether a pillage leaves `item` what it needs in `city`: the district it is
-    /// built, run or placed beside, and the buildings it stands on.
+    /// built, run or placed beside, and the buildings it stands on. A one-off project
+    /// another city has finished has nothing left to do either.
     fn order_survives_the_pillage(&self, city: &City, item: &Item) -> bool {
         let stands = |needed: &Name| self.city_has_whole_building(city, *needed);
         let has = |all: &[Name], any: &[Name]| {
@@ -490,7 +491,10 @@ impl Game {
                     && has(spec.requires_building.as_slice(), &[])
             }
             Item::Project { project } => {
-                self.project_has_active_district(city, &self.rules.projects[project])
+                let spec = &self.rules.projects[project];
+                let done = &self.players[city.owner].science_projects;
+                self.project_has_active_district(city, spec)
+                    && (spec.repeatable || !done.contains(project.as_str()))
             }
             _ => true,
         }
@@ -1187,6 +1191,11 @@ impl Game {
         refund: f64,
     ) -> bool {
         Menu::of(self, pid, cid).may_take_over(unit, refund)
+    }
+
+    /// Whether the city may run `project` as soon as the city now at work on it stops.
+    pub(crate) fn could_run_in_its_place(&self, pid: usize, cid: u32, project: Name) -> bool {
+        Menu::of(self, pid, cid).could_run_in_its_place(project)
     }
 
     /// The `Item::Repair`s of [`Game::producible_items`], in its order,

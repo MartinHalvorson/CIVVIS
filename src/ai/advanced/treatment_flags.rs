@@ -1231,6 +1231,9 @@ impl AdvancedAi {
         /// high-adjacency sites; see
         /// `advanced/wide_empire_scales_industrial_zones.rs`.
         wide_empire_scales_industrial_zones => enable_wide_empire_scales_industrial_zones, disable_wide_empire_scales_industrial_zones;
+        /// Opt-in gene `vanguard-holds-the-opening` counts ready soldiers
+        /// already within two tiles of an unwalled campaign objective.
+        vanguard_holds_the_opening => enable_vanguard_holds_the_opening, disable_vanguard_holds_the_opening;
     }
 
     toggles! {

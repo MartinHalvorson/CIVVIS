@@ -9338,6 +9338,9 @@ pub struct AdvancedAi {
     /// a Domination seat or at war with a major. See
     /// `advanced/wanted_deposit_outruns_the_near_job.rs`. Opt-in.
     wanted_deposit_outruns_the_near_job: bool,
+    /// `vanguard-holds-the-opening` counts an unwalled city's ready
+    /// attackers where they stand. See `Self::vanguard_in_position`.
+    vanguard_holds_the_opening: bool,
     /// `wide-empire-scales-industrial-zones`: scale Industrial Zone & Workshop
     /// placement with empire width, 6-tile Factory regional coverage, and
     /// high-adjacency sites. See
@@ -15543,6 +15546,79 @@ impl AdvancedAi {
         reach
     }
 
+    /// A soldier already closer than the assembly ring can deliver a shot
+    /// or walk up to an unwalled city and strike on a fresh turn. Keep the
+    /// ordinary stands for the rest of the formation. Counting an empty tile
+    /// here would march the rest of the army into the same exposed position.
+    fn vanguard_in_position(
+        &self,
+        g: &Game,
+        pid: usize,
+        target: usize,
+        uid: u32,
+        objective: Pos,
+    ) -> bool {
+        let unit = &g.units[&uid];
+        let spec = &g.rules.units[unit.kind];
+        if unit.owner != pid
+            || unit.hp < 70
+            || !spec.is_land_soldier()
+            || g.is_embarked(unit)
+            || self.capital_staging_garrison(g, pid, uid).is_some()
+            || g.is_at_war(pid, target)
+            || !g.sees(&self.battlefront_visibility(g, pid), objective)
+        {
+            return false;
+        }
+        let Some(cid) = g.city_at(objective) else {
+            return false;
+        };
+        let city = &g.cities[&cid];
+        if city.owner != target || city.wall_hp > 0 {
+            return false;
+        }
+        // At Nishapur the army could deal only 37 of 200 damage. Holding
+        // its lead Crossbowman there left the column short of the strike
+        // and blocked the next march. Use the declaration's own forecast,
+        // without advancing its patience clock while scanning stands.
+        if self.unwalled_target_declares_into_the_strike
+            && self
+                .first_strike_blows(g, pid, cid)
+                .is_none_or(|blows| blows < f64::from(city.hp) * siege_train::FIRST_STRIKE_SHARE)
+        {
+            return false;
+        }
+        let dist = g.wdist(unit.pos, objective);
+        if spec.has_ranged_attack()
+            && dist <= g.unit_attack_range(uid)
+            && g.unit_has_line_of_sight(uid, objective)
+        {
+            return true;
+        }
+        if !spec.is_melee_capable() {
+            return false;
+        }
+        dist == 1
+            || g.nbrs(unit.pos).into_iter().any(|step| {
+                g.wdist(step, objective) == 1
+                    && !g.rules.is_water(&g.map.tiles[&step])
+                    && g.unit_can_traverse(uid, step)
+                    && g.city_at(step).is_none()
+                    && g.map.tiles[&step].owner_city.is_none_or(|cid| {
+                        g.cities.get(&cid).is_some_and(|city| {
+                            city.owner == pid
+                                || city.owner == target
+                                || g.has_open_borders(pid, city.owner)
+                        })
+                    })
+                    && g.unit_ids_at(step)
+                        .iter()
+                        .all(|other| !g.unit_visible_to(*other, pid))
+                    && g.step_cost_for(uid, unit.pos, step) + g.step_cost_for(uid, step, objective)
+                        <= g.unit_max_moves(uid)
+            })
+    }
+
     /// A peacetime tile from which a ground force can begin the selected
     /// campaign without trespassing through the target's borders. Keeping the
     /// ring several tiles outside the city leaves room for different combat
@@ -15563,7 +15639,11 @@ impl AdvancedAi {
         let distance = g.wdist(position, objective);
         // `staging-reaches-the-border`: see `campaign_staging_reach`.
         let reach = self.campaign_staging_reach(g, pid, target, objective);
-        if !(3..=reach).contains(&distance)
+        let forward = self.vanguard_holds_the_opening
+            && (1..=2).contains(&distance)
+            && g.units[&uid].pos == position
+            && self.vanguard_in_position(g, pid, target, uid, objective);
+        if (!forward && !(3..=reach).contains(&distance))
             || g.city_at(position).is_some()
             || !g.unit_can_traverse(uid, position)
         {
