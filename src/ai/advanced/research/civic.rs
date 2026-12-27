@@ -363,6 +363,19 @@ impl AdvancedAi {
 mod tests {
     use super::*;
 
+    fn grant_civic_ancestors(g: &mut Game, target: &str) {
+        let mut stack = vec![Name::new(target)];
+        while let Some(civic) = stack.pop() {
+            if g.players[0].civics.insert(civic) {
+                if let Some(spec) = g.rules.civics.get(&civic) {
+                    for req in &spec.requires {
+                        stack.push(Name::new(req.as_str()));
+                    }
+                }
+            }
+        }
+    }
+
     fn late_science_board() -> (Game, StrategicPlan) {
         let (mut g, _) = crate::ai::industrial_zones::tests::producer_empire("SCIEND", 91_374, 3);
         g.current = 0;
@@ -370,40 +383,12 @@ mod tests {
         g.max_turns = 330;
         g.world_era = 6;
         g.players[0].government = Some("communism".to_string());
-        // Own the prerequisite chain through `space_race` and `class_struggle`,
-        // leaving Ancient/Classical filler unowned (matching live Game 5 p5 t195).
-        for civic in [
-            "code_of_laws",
-            "craftsmanship",
-            "foreign_trade",
-            "early_empire",
-            "state_workforce",
-            "political_philosophy",
-            "drama_poetry",
-            "recorded_history",
-            "games_recreation",
-            "defensive_tactics",
-            "feudalism",
-            "civil_service",
-            "guilds",
-            "medieval_faires",
-            "humanism",
-            "diplomatic_service",
-            "mercantilism",
-            "the_enlightenment",
-            "civil_engineering",
-            "nationalism",
-            "urbanization",
-            "scorched_earth",
-            "mobilization",
-            "mass_media",
-            "ideology",
-            "class_struggle",
-            "cold_war",
-            "space_race",
-        ] {
-            g.players[0].civics.insert(Name::new(civic));
-        }
+        // Own the exact prerequisite chains through `space_race` and
+        // `class_struggle`, leaving optional Ancient/Medieval/Renaissance
+        // filler (`military_tradition`, `reformed_church`, etc.) unowned
+        // (matching Live Game 5 seat 5 at turn 195).
+        grant_civic_ancestors(&mut g, "space_race");
+        grant_civic_ancestors(&mut g, "class_struggle");
         let plan = StrategicPlan {
             strategy: GrandStrategy::Science,
             target_player: None,
