@@ -304,7 +304,11 @@ mod tests {
         // `craftsmen` (+100% IZ adjacency) doubles BOTH IZ and Coal Plant
         // Production (+10+ Production/t).
         crate::game::install_test_district(&mut g, cap, "industrial_zone");
-        let iz_pos = g.cities[&cap].districts[&crate::name!("industrial_zone")];
+        let iz_pos = g.cities[&cap]
+            .districts
+            .get(&crate::name!("industrial_zone"))
+            .copied()
+            .unwrap();
         for nbr in g.nbrs(iz_pos) {
             if nbr != center {
                 if let Some(tile) = g.map.tiles.get_mut(&nbr) {
