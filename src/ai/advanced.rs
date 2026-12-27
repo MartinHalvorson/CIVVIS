@@ -8133,6 +8133,11 @@ pub struct AdvancedAi {
     /// See `advanced/research_parks_at_boost_line.rs`. Off by default.
     research_parks_at_boost_line: bool,
     // ---- append: s-s ------------------------------------------------
+    /// `surplus-gold-buys-housing-and-production-core`: extends
+    /// `young_empire_purchase` beyond first Builder and Monument to buy a
+    /// Granary for housing-bound cities and a Water Mill for river cities
+    /// above the working reserve. See `advanced/gold_and_cards.rs`. Opt-in.
+    surplus_gold_buys_housing_and_production_core: bool,
     /// `science-seat-appoints-pingala-first`: a Science target gives its first
     /// Governor titles to Pingala. See `advanced/culture_pingala_first.rs`.
     /// Off by default.
@@ -11908,6 +11913,7 @@ impl AdvancedAi {
             racer_spies_steal_while_they_wait: false,
             research_parks_at_boost_line: false,
             // ---- append: s-s ----------------------------------------
+            surplus_gold_buys_housing_and_production_core: false,
             science_seat_builds_the_statue: false,
             science_seat_races_the_congress: false,
             science_chain_crosses_window: false,

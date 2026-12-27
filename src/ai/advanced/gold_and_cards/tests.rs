@@ -405,3 +405,58 @@ fn the_upgrade_floor_keeps_the_armys_bill_only_while_on() {
     ai.disable_upkeep_reserve();
     assert_eq!(ai.upgrade_treasury_floor(&g, 0, 30.0), 30.0);
 }
+
+#[test]
+fn surplus_gold_buys_housing_and_production_core_buys_granary_and_water_mill() {
+    let (mut g, city) = board();
+    g.players[0]
+        .techs
+        .extend([crate::name!("pottery"), crate::name!("wheel")]);
+    let pos = g.cities[&city].pos;
+    g.map.tiles.get_mut(&pos).unwrap().river_edges[0] = true;
+    g.board_written();
+    g.spawn_unit("builder", 0, pos);
+    {
+        let capital = g.cities.get_mut(&city).unwrap();
+        capital.queue.clear();
+        if !capital.buildings.contains(&crate::name!("monument")) {
+            capital.buildings.push(crate::name!("monument"));
+        }
+        capital
+            .buildings
+            .retain(|b| b != "granary" && b != "water_mill");
+    }
+    let housing = g.city_housing(&g.cities[&city]);
+    g.cities.get_mut(&city).unwrap().pop = housing.floor().max(2.0) as i32;
+    g.players[0].gold = 5_000.0;
+    let reserve = 100.0;
+
+    let mut off = AdvancedAi::new();
+    off.enable_treasury_at_work_2();
+    assert!(!off.surplus_gold_buys_housing_and_production_core);
+    let mut off_g = g.clone();
+    assert!(
+        !off.young_empire_purchase(&mut off_g, 0, reserve),
+        "gene off stops after Builder and Monument"
+    );
+
+    let mut on = off.clone();
+    on.enable_surplus_gold_buys_housing_and_production_core();
+    assert!(
+        on.young_empire_purchase(&mut g, 0, reserve),
+        "gene on buys Granary for housing-bound city"
+    );
+    assert!(g.cities[&city].buildings.contains(&crate::name!("granary")));
+    assert!(g.players[0].gold >= reserve);
+
+    // Next turn, buys Water Mill in the river city.
+    assert!(
+        on.young_empire_purchase(&mut g, 0, reserve),
+        "gene on buys Water Mill in river city"
+    );
+    assert!(g.cities[&city]
+        .buildings
+        .contains(&crate::name!("water_mill")));
+    assert!(g.players[0].gold >= reserve);
+    assert!(!AdvancedAi::legacy().surplus_gold_buys_housing_and_production_core);
+}
