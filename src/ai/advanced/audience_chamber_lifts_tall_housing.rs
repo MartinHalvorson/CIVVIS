@@ -119,7 +119,7 @@ impl AdvancedAi {
                 .filter(|cid| !governed.contains(cid))
                 .map(|cid| (g.cities[cid].pop, *cid))
                 .collect();
-            by_pop.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+            by_pop.sort_by_shared(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
             for (_, cid) in by_pop {
                 if target_cities.len() >= 2 {
                     break;
