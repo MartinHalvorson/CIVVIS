@@ -1880,11 +1880,17 @@ impl AdvancedAi {
         self.open_the_planned_war(g, pid, plan, my_power);
     }
 
-    fn dedicate_the_age(&mut self, g: &mut Game, pid: usize) {
+    pub(super) fn dedicate_the_age(&mut self, g: &mut Game, pid: usize) {
         // `religious-seat-dedicates-to-the-evangelists`: a Religion seat takes
         // Exodus of the Evangelists first; any Dedication left is the ordinary
         // chooser's. See `advanced/religious_seat_dedicates_to_the_evangelists.rs`.
         self.dedicate_to_the_evangelists(g, pid);
+        // `lane-golden-dedications`: Golden/Heroic Age Dedications tailored to
+        // Culture, Science, Diplomacy, and Adaptive lanes before falling back
+        // to the Conquest list. See `advanced/lane_golden_dedications.rs`.
+        if self.choose_lane_golden_dedications(g, pid) {
+            return;
+        }
         if !self.golden_dedication_serves_the_conquest {
             crate::ai::choose_dedications(g, pid, self.base.w.dedication_choice);
             return;
