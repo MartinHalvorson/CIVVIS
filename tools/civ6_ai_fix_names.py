@@ -86,6 +86,14 @@ WITHOUT = {
     "GetAssignedCity": "there are no Governors in the standard rules",
     "GetAssignedGovernor": "there are no Governors in the standard rules",
     "GetNeutralizedTurns": "there are no Governors in the standard rules",
+    "GetCurrentEra": "a trade is priced by the rival's own era: there is no world era in the standard rules",
+    "GetCulturalIdentity": "no city loses Loyalty, so a luxury is not needed against it",
+    "GetResourceStockpileCap": "a strategic resource is counted in copies, and a trade never overfills",
+    "GetResourceAccumulationPerTurn": "a strategic resource is counted in copies: none comes in by the turn",
+    "GetResourceImportPerTurn": "a strategic resource is counted in copies: none comes in by the turn",
+    "GetBonusResourcePerTurn": "a strategic resource is counted in copies: none comes in by the turn",
+    "GetUnitResourceDemandPerTurn": "no unit burns a resource by the turn, so none is kept for it",
+    "GetPowerResourceDemandPerTurn": "no plant burns a resource, so none is kept for it",
 }
 #: Came to Civ VI together: a script that has looked for the second may call the first.
 TOGETHER = {"GetCoastalLowlandType": "IsProtected"}
