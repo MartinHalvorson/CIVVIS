@@ -932,6 +932,11 @@ impl AdvancedAi {
         /// See `advanced/racer_spies_steal.rs`.
         racer_spies_steal_while_they_wait => enable_racer_spies_steal_while_they_wait, disable_racer_spies_steal_while_they_wait;
         // ---- append: s-s --------------------------------------------
+        /// Opt-in gene `space-race-protects-its-queues`: keep active Space
+        /// Race seats from building off-lane `lane_lost` wonders, evicting
+        /// Spaceports for Diplomatic claims, or blocking live Spaceport Trader
+        /// transfers. See `advanced/space_race_protects_its_queues.rs`.
+        space_race_protects_its_queues => enable_space_race_protects_its_queues, disable_space_race_protects_its_queues;
         /// `science-seat-appoints-pingala-first`: see
         /// `advanced/culture_pingala_first.rs`.
         science_seat_appoints_pingala_first => enable_science_seat_appoints_pingala_first, disable_science_seat_appoints_pingala_first;

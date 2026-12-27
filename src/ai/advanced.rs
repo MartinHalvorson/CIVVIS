@@ -8100,6 +8100,12 @@ pub struct AdvancedAi {
     /// a Listening Post. See `advanced/racer_spies_steal.rs`. Off by default.
     racer_spies_steal_while_they_wait: bool,
     // ---- append: s-s ------------------------------------------------
+    /// `space-race-protects-its-queues`: close the `lane_opens` off-lane wonder
+    /// bypass during an active Space Race, protect queued Spaceports and
+    /// Exoplanet Spaceport cities from Diplomatic preemption, and keep live
+    /// Spaceport Trader transfers active even when `self.lane_lost` is set.
+    /// See `advanced/space_race_protects_its_queues.rs`. Opt-in.
+    space_race_protects_its_queues: bool,
     /// `science-seat-appoints-pingala-first`: a Science target gives its first
     /// Governor titles to Pingala. See `advanced/culture_pingala_first.rs`.
     /// Off by default.
@@ -10710,6 +10716,9 @@ mod space_people_call_the_projects;
 /// `space-person-is-worth-the-wait`: see
 /// `advanced/space_person_is_worth_the_wait.rs`.
 mod space_person_is_worth_the_wait;
+/// `space-race-protects-its-queues`: see
+/// `advanced/space_race_protects_its_queues.rs`.
+mod space_race_protects_its_queues;
 mod spaceport_above_sea;
 /// The Science lane's launch sites: how many Spaceports it wants, which cities
 /// carry them, and what those cities build. See `advanced/spaceports.rs`.
@@ -11856,6 +11865,7 @@ impl AdvancedAi {
             republican_legacy_claims_its_seat: false,
             racer_spies_steal_while_they_wait: false,
             // ---- append: s-s ----------------------------------------
+            space_race_protects_its_queues: false,
             science_seat_builds_the_statue: false,
             science_seat_races_the_congress: false,
             science_chain_crosses_window: false,

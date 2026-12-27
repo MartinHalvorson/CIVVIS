@@ -853,6 +853,7 @@ impl AdvancedAi {
                     || self.idle_route_trader_holds(g, pid, cid, plan, head)
                     || self.backlog_builder_holds(g, pid, cid, plan, head)
                     || self.capped_aqueduct_holds(g, pid, cid, plan, head)
+                    || self.space_race_holds_spaceport_head(g, head)
                     || Self::queued_wall_breaker(g, head)
                     || !Self::culture_theater_may_defer(g, pid, cid, head, at_major_war)
                 {

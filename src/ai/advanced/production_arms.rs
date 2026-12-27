@@ -867,6 +867,7 @@ impl AdvancedAi {
         // actively at war with a major civilization.
         let lane_opens = plan.strategy == GrandStrategy::Culture
             || (!at_major_war
+                && !self.space_race_closes_off_lane_wonders(g, pid, plan)
                 && (self.victory_target == Some(VictoryTarget::Score)
                     || self.lane_lost
                     || (wonder_civ && self.victory_target.is_none())));

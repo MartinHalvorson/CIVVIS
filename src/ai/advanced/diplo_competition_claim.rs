@@ -385,6 +385,7 @@ impl AdvancedAi {
                 .queue
                 .first()
                 .is_some_and(competition_project)
+                || self.space_race_exoplanet_spares_spaceport_city(g, pid, cid)
             {
                 continue;
             }
@@ -400,6 +401,7 @@ impl AdvancedAi {
                     || self.capped_aqueduct_holds(g, pid, cid, plan, head)
                     || self.diplo_wonder_holds(g, pid, cid, plan, head)
                     || self.statue_harbor_holds(g, pid, cid, plan, head)
+                    || self.space_race_holds_spaceport_head(g, head)
                     || Self::queued_wall_breaker(g, head)
                     || !Self::culture_theater_may_defer(g, pid, cid, head, at_major_war)
                 {

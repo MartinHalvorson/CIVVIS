@@ -260,8 +260,10 @@ impl AdvancedAi {
         proposed_destination: u32,
     ) -> Option<u32> {
         let modern_major = self.plays_planning_rules() && !self.base.minor && !self.base.barb;
+        let lane_blocked =
+            self.lane_lost && !self.space_race_keeps_launch_trader_relocation(g, pid);
         if (!self.trade_production_to_launch && !modern_major)
-            || self.lane_lost
+            || lane_blocked
             || g.host_unit_facts.get(&uid)?.civ6_id.is_none()
         {
             return None;
