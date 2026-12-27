@@ -1130,6 +1130,12 @@ impl Game {
             // does after an ordinary pillage.
             "disrupt_rocketry" => {
                 self.map.tiles.get_mut(&mission.target).unwrap().pillaged = true;
+                // Counted for the game rows (#10664): how many of its
+                // Disrupt Rocketry missions a seat landed.
+                *self.players[spy.owner]
+                    .counters
+                    .entry("rocketry_disrupted".to_string())
+                    .or_insert(0) += 1;
             }
             "breach_dam" => {
                 self.map.tiles.get_mut(&mission.target).unwrap().pillaged = true;

@@ -2432,6 +2432,9 @@ struct Row {
     /// showed the seat that it had not explored.
     #[serde(default)]
     cities_charted: i64,
+    /// The Disrupt Rocketry missions this seat's Spies landed (#10664).
+    #[serde(default)]
+    rocketry_disrupted: i64,
     /// ⭐ WHERE THIS SEAT STOOD IN THE TWO LANES THAT ACTUALLY BEAT US, and
     /// where the best rival stood.
     ///
@@ -3855,6 +3858,7 @@ fn row_for_seat(
         invaders_removed: counter("price:invaders_removed"),
         city_states_taken: counter("price:city_states_taken"),
         cities_charted: counter("price:cities_charted"),
+        rocketry_disrupted: counter("rocketry_disrupted"),
         commit_made: counter("commit:made"),
         commit_completed: counter("commit:completed"),
         commit_retargeted: counter("commit:retargeted"),
@@ -9083,6 +9087,7 @@ mod tests {
             invaders_removed: 0,
             city_states_taken: 0,
             cities_charted: 0,
+            rocketry_disrupted: 0,
             commit_made: 0,
             commit_completed: 0,
             commit_retargeted: 0,
