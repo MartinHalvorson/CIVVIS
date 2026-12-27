@@ -30,18 +30,11 @@ fn favor_market_board(turn: u32) -> Game {
     g
 }
 
-fn enable_all_congress_racers(ai: &mut AdvancedAi) {
-    ai.enable_science_seat_races_the_congress();
-    ai.enable_culture_and_religion_race_the_congress();
-    ai.enable_domination_and_adaptive_race_the_congress();
-}
-
 #[test]
 fn off_by_default_and_legacy_and_frozen_rival_do_not_protect_favor() {
     let g = favor_market_board(6);
 
-    let mut off = AdvancedAi::targeting(VictoryTarget::Science);
-    enable_all_congress_racers(&mut off);
+    let off = AdvancedAi::targeting(VictoryTarget::Science);
     assert!(!off.racer_keeps_diplomatic_favor(&g, 0));
     assert!(!off.keeps_racer_favor_on_bridge(&g, 0));
 
@@ -49,7 +42,6 @@ fn off_by_default_and_legacy_and_frozen_rival_do_not_protect_favor() {
     assert!(!legacy.racer_keeps_diplomatic_favor(&g, 0));
 
     let mut frozen = AdvancedAi::targeting(VictoryTarget::Science);
-    enable_all_congress_racers(&mut frozen);
     frozen.enable_congress_racers_keep_their_favor();
     frozen.set_rival_rules_frozen();
     assert!(!frozen.racer_keeps_diplomatic_favor(&g, 0));
@@ -75,11 +67,10 @@ fn non_diplomatic_racers_keep_favor_across_bilateral_surplus_and_culture_trades(
                 "fixture must offer a profitable Favor sale on turn {turn}"
             );
 
-            let mut off_ai = match target {
+            let off_ai = match target {
                 Some(lane) => AdvancedAi::targeting(lane),
                 None => AdvancedAi::new(),
             };
-            enable_all_congress_racers(&mut off_ai);
             let mut off_g = base.clone();
             off_ai.strategic_bilateral_trade(&mut off_g, 0, None, strategy);
             assert!(
@@ -91,7 +82,6 @@ fn non_diplomatic_racers_keep_favor_across_bilateral_surplus_and_culture_trades(
                 Some(lane) => AdvancedAi::targeting(lane),
                 None => AdvancedAi::new(),
             };
-            enable_all_congress_racers(&mut on_ai);
             on_ai.enable_congress_racers_keep_their_favor();
             let mut on_g = base;
             on_ai.strategic_bilateral_trade(&mut on_g, 0, None, strategy);
@@ -107,7 +97,6 @@ fn non_diplomatic_racers_keep_favor_across_bilateral_surplus_and_culture_trades(
 fn releases_favor_when_diplomatic_victory_off_or_treasury_draining_without_threat() {
     let mut g = favor_market_board(6);
     let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
-    enable_all_congress_racers(&mut ai);
     ai.enable_congress_racers_keep_their_favor();
     assert!(ai.racer_keeps_diplomatic_favor(&g, 0));
 
