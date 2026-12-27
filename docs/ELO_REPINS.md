@@ -4158,3 +4158,17 @@ corrected engine measures **17,101 decisions /
 `0x0d9a_b433_9ec5_33c3`**. The legacy planning configuration and the five
 anchor profiles are unchanged. This re-pin records a rules boundary and does not establish
 stronger play.
+
+## v160 (2026-12-26) — a blow on a city is two rolls, and the World Congress breaks its ties as the library does
+
+The city and its walls each take their own roll of a blow. A civilization that says nothing
+in the World Congress votes A, and level options and targets go the library's way. Free
+Cities stand by each other, defend with their founder's best unit and teach little, and
+Kabul's experience joins the other bonuses. Visitors listed them (#10727, #10766). The rules
+are in `FIDELITY.md`.
+
+The engine before this change measures **17,101 decisions / `0x0d9a_b433_9ec5_33c3`**. The
+corrected engine measures **16,988 decisions /
+`0x38ba_ad2c_12a7_6a7e`**. The legacy planning configuration and the five
+anchor profiles are unchanged. This re-pin records a rules boundary and does not establish
+stronger play.

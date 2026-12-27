@@ -16017,7 +16017,7 @@ CivvisTrade.awaitsAnswer = function(pid, subject, turn)
 	CivvisTrade.pending[subject] = nil;
 	CivvisTrade.abandon(subject, "expired");
 	pcall(function() DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, subject); end);
-	emit("deal_expired", { turn = turn, target = subject, asked_turn = pending.turn });
+	emit("deal_expired", { turn = turn, target = subject, asked_turn = pending.asked_turn or pending.turn });
 	return false;
 end;
 
@@ -16744,7 +16744,10 @@ CivvisOnDiplomacyStatement = function(fromPlayer, toPlayer, kVariants)
 		return;
 	end
 	trade.unanswered = 0;
-	emit("deal_session", { turn = turn, target = other, kind = session.kind, phase = "answered",
+	-- emit writes the event name into kind. Keep the original request
+	-- separate so an alliance reply cannot verify a sale to this rival.
+	emit("deal_session", { turn = turn, target = other, session_kind = session.kind, phase = "answered",
+		asked_turn = session.turn, asked_verb = pending and pending.asked_verb,
 		session = session.sessionID or -1, deal_action = tostring(dealAction) });
 	if session.kind == "peace" then
 		local accepted = dealAction == DealProposalAction.ACCEPTED;
@@ -18884,6 +18887,7 @@ CivvisOnIncomingDeal = function(fromPlayer, toPlayer, action)
 	-- hold gold and nothing else, totalled into `pay`.
 	local buying = pending ~= nil and pending.direction == "buy";
 	local passage = pending and pending.passage_turns;
+	local luxuryTurns = pending and pending.luxury_turns;
 	local readAll = false;
 	local gold, gpt, foreign, mine, offered = 0, 0, 0, {}, 0;
 	local theirs, payGold, payGpt = {}, 0, 0;
@@ -18924,10 +18928,18 @@ CivvisOnIncomingDeal = function(fromPlayer, toPlayer, action)
 				local kind = item:GetType();
 				local from = item:GetFromPlayerID();
 				local duration = item:GetDuration();
-				if passage and duration == nil then return; end
+				if (passage or luxuryTurns) and duration == nil then return; end
 				duration = duration or 0;
 				local amount = item:GetAmount() or 0;
-				if passage then
+				if luxuryTurns then
+					-- A named bid pays for a full copy. Only our own Gold
+					-- at the quoted duration can appear on the other side.
+					if from == fromPlayer then
+						if kind ~= DealItemTypes.RESOURCES or duration ~= luxuryTurns or amount ~= 1 then return; end
+					elseif from ~= pid or kind ~= DealItemTypes.GOLD
+							or not (amount > 0 and amount < math.huge and amount % 1 == 0)
+							or (duration ~= 0 and duration ~= luxuryTurns) then return; end
+				elseif passage then
 					-- A longer grant, another grantor or unverified money
 					-- is a different offer. A partial read never closes it.
 					if from == pid then
@@ -18994,6 +19006,7 @@ CivvisOnIncomingDeal = function(fromPlayer, toPlayer, action)
 		for key, _ in pairs(theirs) do
 			if key ~= want then matches = false; end
 		end
+		if luxuryTurns and not readAll then matches = false; end
 	elseif pending ~= nil then
 		for key, amount in pairs(pending.gave or {}) do
 			offered = offered + 1;
@@ -19055,7 +19068,7 @@ CivvisOnIncomingDeal = function(fromPlayer, toPlayer, action)
 		ours = table.concat(mineText, ","),
 		theirs = table.concat(theirsText, ","),
 		want = pending and pending.want or nil,
-		asked = pending ~= nil, asked_turn = pending and pending.turn or nil,
+		asked = pending ~= nil, asked_turn = pending and (pending.asked_turn or pending.turn) or nil,
 		floor = pending and pending.floor or nil,
 		ceiling = pending and pending.ceiling or nil, matches = matches,
 		session = session ~= nil and session or -1,
@@ -19102,6 +19115,8 @@ CivvisOnIncomingDeal = function(fromPlayer, toPlayer, action)
 			and activeSession ~= nil and activeSession.kind == "buy" and activeSession.sent
 			and matches and foreign == 0 and pay > 0 and withinBudget then
 		pending.quote_awaited = true;
+		-- Renew the timeout without changing which turn's purchase this answers.
+		pending.asked_turn = pending.turn;
 		pending.turn = turn;
 		activeSession.reply_at = try(function() return CivvisClock.now(); end, nil);
 		activeSession.end_turn_hold_expired = nil;
@@ -19125,6 +19140,7 @@ CivvisOnIncomingDeal = function(fromPlayer, toPlayer, action)
 		end
 		emit("deal_declined", {
 			turn = turn, from = fromPlayer, action = action, worth = worth,
+			asked_turn = pending.asked_turn or pending.turn, asked_verb = pending.asked_verb,
 			direction = buying and "buy" or "sell", pay = pay,
 			floor = pending.floor, ceiling = pending.ceiling, want = pending.want,
 			matches = matches, foreign = foreign,
@@ -19153,6 +19169,7 @@ CivvisOnIncomingDeal = function(fromPlayer, toPlayer, action)
 	end);
 	emit("deal_closed", {
 		turn = turn, from = fromPlayer, gold = gold, gold_per_turn = gpt, worth = worth,
+		asked_turn = pending.asked_turn or pending.turn, asked_verb = pending.asked_verb,
 		finished = finished or nil,
 		direction = buying and "buy" or "sell", pay = pay,
 		floor = pending.floor, ceiling = pending.ceiling, want = pending.want,
@@ -22015,6 +22032,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			-- synchronously, from inside this very call, the handler must
 			-- already know what was offered and at what floor.
 			trade.pending[subject] = {
+				asked_verb = row.verb,
 				turn = turn, floor = floor, gave = gave, verb = table.concat(text, ","), passage_turns = turns,
 			};
 			-- A quarantined rival is sent nothing (`CivvisTrade.ask`).
@@ -22103,13 +22121,15 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			return false, "deal_human_seat";
 		end
 		-- Explicit component budgets from the AI; y is the maximum lump Gold.
-		local workGptCap = tonumber(string.match(verb, "^GREATWORK_ANY;GPT_CAP=(%d+)$"));
-		local workGoldCap = nil;
-		if workGptCap ~= nil then
-			if workGptCap == math.huge or y == nil or y == math.huge or y < 0 or y ~= math.floor(y)
+		local namedLuxury, luxuryGpt = string.match(verb, "^(RESOURCE_[%w_]+);GPT_CAP=(%d+)$");
+		local gptCap = tonumber(luxuryGpt or string.match(verb, "^GREATWORK_ANY;GPT_CAP=(%d+)$"));
+		local goldCap = nil;
+		if gptCap ~= nil then
+			if gptCap == math.huge or y == nil or y == math.huge or y < 0 or y ~= math.floor(y)
 					or y > (x or 0) then return false, "buy_invalid_budget"; end
-			workGoldCap = y;
-			verb = "GREATWORK_ANY";
+			if namedLuxury and x ~= y + 25 * gptCap then return false, "buy_invalid_budget"; end
+			goldCap = y;
+			verb = namedLuxury or "GREATWORK_ANY";
 		end
 		-- `RESOURCE_X=N;RESOURCE_A=a,...` barters our spares for it
 		-- (`CivvisBarterGive`), Gold topping up to the ceiling.
@@ -22374,10 +22394,11 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			-- `want` is the key the handler matches their side against.
 			trade.pending[subject] = {
 				turn = turn, ceiling = ceiling, direction = "buy", verb = name, want = want,
+				asked_verb = row.verb,
 				luxury = luxury and string.match(name, "^([^;]+)") or nil,
 				want_amount = wantAmount, strategic = strategicAsk ~= nil or nil,
 				gave = type(barter) == "table" and barter or nil,
-				gold_cap = workGoldCap, gpt_cap = workGptCap,
+				gold_cap = goldCap, gpt_cap = gptCap, luxury_turns = namedLuxury and 30 or nil,
 				cash_bid_requested = cashBid ~= nil, cash_offer_bid = cashBid, cash_reserve = cashReserve,
 			};
 			local sent = CivvisTrade.ask(pid, subject, cashBid ~= nil and "PROPOSED" or "EQUALIZE", "buy", turn);
@@ -22421,7 +22442,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		emit("deal_offer", {
 			turn = turn, target = subject, verb = verb, direction = "buy", action = offeredCash ~= nil and "PROPOSED" or "EQUALIZE",
 			cash_bid = offeredCash, cash_reserve = protectedCash,
-			ceiling = ceiling, want = wantName, gold_cap = workGoldCap, gpt_cap = workGptCap,
+			ceiling = ceiling, want = wantName, gold_cap = goldCap, gpt_cap = gptCap,
 			submitted = submitted and true or false, reason = reason,
 			threw = reason == "throw",
 		});
@@ -40866,13 +40887,12 @@ function Initialize()
 		-- but anywhere else InGameTopOptionsMenu.lua:OnRequestClose opens its
 		-- "are you sure" modal, and only a screenshot-read click answered it:
 		-- civvis-20261005T123242Z's look failed under a capture stall, the menu
-		-- window ran out, and SIGTERM closed the game 28 s after the hold. This mod
-		-- is installed only for an automated game, and the modal's Yes
-		-- (`OnExitGame`) is exactly this call.
-		-- Not in the person-facing install (`RequireHarness`): its harness never
-		-- quits the game, and a person's Exit keeps the game's own question.
+		-- window ran out, and SIGTERM closed the game 28 s after the hold.
+		-- OnExitGame is the player's Yes. A standalone rival passes the
+		-- seat gate during its turn without a companion heartbeat, so both
+		-- kinds of player session must leave the question to Civ VI.
 		UserRequestClose = function()
-			if cfg.RequireHarness == true then return; end
+			if cfg.RequireHarness == true or cfg.SoloEmbedded == true then return; end
 			if cfg.Play ~= false then pcall(function() Events.UserConfirmedClose(); end); end
 		end,
 		-- The tactical ledger: see CivvisLedger.

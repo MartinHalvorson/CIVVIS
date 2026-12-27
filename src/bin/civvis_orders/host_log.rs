@@ -534,21 +534,47 @@ pub(super) fn anonymous_air_combat(
     })
 }
 
-pub(super) fn deal_answered(evidence: &[serde_json::Value], subject: Option<i64>) -> bool {
-    evidence.iter().any(|event| {
-        let kind = event.get("kind").and_then(|k| k.as_str()).unwrap_or("");
-        let party = event
-            .get("from")
-            .or_else(|| event.get("target"))
-            .and_then(|p| p.as_i64());
-        let same_party = subject.is_none() || party.is_none() || party == subject;
-        same_party
-            && match kind {
-                "deal_closed" | "deal_declined" => true,
-                "deal_session" => event.get("phase").and_then(|p| p.as_str()) == Some("answered"),
-                _ => false,
+/// A refusal proves the rival answered. A verdict on peace or an alliance
+/// says nothing about a purchase or sale, even in the same turn and session.
+pub(super) fn trade_reply(ask: &Readback) -> Verdict {
+    let order = ask.order;
+    let (Some(rival), Some(verb)) = (order.subject, order.verb.as_deref()) else {
+        return Verdict::Unverifiable;
+    };
+    let mut ambiguous = false;
+    for event in ask.evidence {
+        let (party, direction, session) = match event["kind"].as_str() {
+            Some("deal_closed" | "deal_declined") if event["market"] != true => {
+                (&event["from"], &event["direction"], false)
             }
-    })
+            Some("deal_session") if event["phase"] == "answered" => {
+                (&event["target"], &event["session_kind"], true)
+            }
+            _ => continue,
+        };
+        if *party != rival
+            || event.get("asked_turn").unwrap_or(&event["turn"]) != ask.turn
+            || (!direction.is_null() && *direction != order.kind)
+        {
+            continue;
+        }
+        // Old session rows lost the request kind when emit set the event
+        // name. Keep looking for an actual close, decline or counteroffer.
+        if session && (direction.is_null() || event["asked_verb"].is_null()) {
+            ambiguous = true;
+            continue;
+        }
+        if event.get("asked_verb").is_none_or(|sent| sent == verb) {
+            return Verdict::Verified;
+        }
+    }
+    if trade_counter::answered(ask) {
+        Verdict::Verified
+    } else if ambiguous {
+        Verdict::Unverifiable
+    } else {
+        Verdict::Failed("no_deal_response".into())
+    }
 }
 
 /// A repair spends no charge and can be queued behind a walk. Use the tile

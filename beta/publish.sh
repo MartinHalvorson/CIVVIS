@@ -1262,6 +1262,9 @@ fi
 # What a chat shows for a link to a page: its name, its words and a picture.
 python3 "$repo_root/beta/link_preview.py" "$out"
 
+# What a page says in its hovers, for a finger that holds or taps.
+python3 "$repo_root/beta/touch_words.py" "$out"
+
 # Browser caches cannot be purged by a deployment. Give every JS, WASM, and
 # atlas dependency a URL derived from its actual bytes, so fresh HTML always
 # asks for fresh content while unchanged files remain reusable across builds.

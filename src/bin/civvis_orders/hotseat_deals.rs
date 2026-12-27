@@ -11,6 +11,7 @@
 
 use civvis::trade_decider::answer::{self, Answer, Exchange};
 use civvis::trade_decider::board::DealBoard;
+use civvis::trade_decider::propose::EngineOffer;
 use civvis::trade_decider::value::Position;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -285,7 +286,7 @@ pub(super) fn propose_order(
     state: &civvis::mirror::StateSnapshot,
     lane: Option<civvis::ai::VictoryTarget>,
     refusals: &super::HostOrderRefusals,
-    passage_sales: &[(usize, i32)],
+    engine_offers: &[(usize, EngineOffer)],
 ) -> Option<(super::Order, String)> {
     if state.frame != 0 {
         return None;
@@ -298,20 +299,30 @@ pub(super) fn propose_order(
         i64::from(state.turn),
     );
     let refused = refused_offer_items(refusals, state.turn);
-    let proposal = civvis::trade_decider::propose::propose_with_passage_sales(
+    // Replies and proposals share one snapshot. A bid just accepted can
+    // take our last spare before a new proposal reaches another buyer.
+    let committed = |name: &str| {
+        let claimed = board
+            .incoming
+            .iter()
+            .flat_map(|deal| &deal.terms.give)
+            .filter(|item| item.name.as_deref() == Some(name))
+            .count();
+        claimed > 0 && position.luxuries.get(name).copied().unwrap_or(0) <= 1 + claimed as i64
+    };
+    let proposal = civvis::trade_decider::propose::propose_with_engine_offers(
         &position,
         &state.rivals,
         &board,
         &own_works(state),
         person_window,
-        passage_sales,
+        engine_offers,
         |partner, terms| {
             !terms.give.iter().any(|item| {
                 item.class.as_deref() == Some("luxury")
-                    && item
-                        .name
-                        .as_deref()
-                        .is_some_and(|name| repeats_a_refusal(&refused, partner, name))
+                    && item.name.as_deref().is_some_and(|name| {
+                        committed(name) || repeats_a_refusal(&refused, partner, name)
+                    })
             })
         },
     )?;
@@ -455,6 +466,31 @@ pub(super) fn withheld_deal_orders(
     held
 }
 
+fn peer_offer(board: &DealBoard, order: &super::Order) -> Option<(usize, EngineOffer)> {
+    let peer = usize::try_from(order.subject?).ok()?;
+    if board.counterparts.get(&peer)? != "civvis" {
+        return None;
+    }
+    let (price, cash) = order.pos?;
+    let offer = match (order.kind, order.verb.as_deref()?) {
+        ("sell", "OPEN_BORDERS") => EngineOffer::GrantPassage(price),
+        ("buy", verb) if verb.starts_with("RESOURCE_") => {
+            let (name, gpt) = verb.split_once(";GPT_CAP=")?;
+            let per_turn = gpt.parse::<i32>().ok()?;
+            if i64::from(price) != i64::from(cash) + 25 * i64::from(per_turn) {
+                return None;
+            }
+            EngineOffer::BuyLuxury {
+                name: name.into(),
+                cash,
+                per_turn,
+            }
+        }
+        _ => return None,
+    };
+    Some((peer, offer))
+}
+
 /// No `sell` or `buy` ask toward a hotseat human seat. Both are EQUALIZE /
 /// INSPECT asks a deal AI answers, and a human seat has none (the owner's
 /// self-play duel `selfplay-duel-20261127T0654Z-p0`: `deal_offer OPEN_BORDERS
@@ -462,35 +498,27 @@ pub(super) fn withheld_deal_orders(
 /// one unsent as `deal_human_seat`, every turn it is planned. At a hotseat
 /// table a trade goes as a `deal` order. Only a board that carries `deals`
 /// (hotseat) is touched, and only orders whose counterpart the board calls
-/// `person` or `civvis`. Keep a passage price for a CIVVIS peer so it
+/// `person` or `civvis`. Keep the planner's offer for a CIVVIS peer so it
 /// can compete with the other proposals in the seat's own mailbox.
 pub(super) fn drop_human_seat_asks(
     state: &civvis::mirror::StateSnapshot,
     orders: &mut Vec<super::Order>,
-) -> (usize, Vec<(usize, i32)>) {
-    let mut passage_sales = Vec::new();
+) -> (usize, Vec<(usize, EngineOffer)>) {
+    let mut engine_offers = Vec::new();
     let Some(board) = state.deals.as_ref().and_then(DealBoard::from_json) else {
-        return (0, passage_sales);
+        return (0, engine_offers);
     };
     let before = orders.len();
     orders.retain(|order| {
         if !matches!(order.kind, "sell" | "buy") || !human_counterpart(&board, order.subject) {
             return true;
         }
-        if order.kind == "sell" && order.verb.as_deref() == Some("OPEN_BORDERS") {
-            if let (Some(other), Some((floor, _))) = (order.subject, order.pos) {
-                if board
-                    .counterparts
-                    .get(&(other as usize))
-                    .is_some_and(|kind| kind == "civvis")
-                {
-                    passage_sales.push((other as usize, floor));
-                }
-            }
+        if let Some(quote) = peer_offer(&board, order) {
+            engine_offers.push(quote);
         }
         false
     });
-    (before - orders.len(), passage_sales)
+    (before - orders.len(), engine_offers)
 }
 
 /// Whether `player` can answer a `sell` or `buy` ask: everyone away from a Hot
@@ -1216,6 +1244,69 @@ mod tests {
     }
 
     #[test]
+    fn an_incoming_bid_and_a_new_offer_cannot_spend_the_same_spare() {
+        let mut state = ottoman_with_table();
+        let gives_cocoa = |state: &_| {
+            propose_order(state, None, &Default::default(), &[])
+                .and_then(|(order, _)| order.verb)
+                .is_some_and(|verb| verb.starts_with("PROPOSE;give=RESOURCE_COCOA="))
+        };
+        state.luxury_counts = Some([("RESOURCE_COCOA".into(), 2.0)].into());
+        assert!(gives_cocoa(&state));
+        state.deals.as_mut().unwrap()["incoming"] = serde_json::json!([{
+            "from":0, "from_kind":"civvis", "id":6, "pending_turns":0,
+            "give":[{"type":"RESOURCE","name":"RESOURCE_COCOA","class":"luxury","amount":1,"duration":30}],
+            "get":[{"type":"GOLD","amount":26,"duration":0}]
+        }]);
+        assert!(!gives_cocoa(&state));
+        state.luxury_counts = Some([("RESOURCE_COCOA".into(), 3.0)].into());
+        assert!(gives_cocoa(&state));
+    }
+
+    #[test]
+    fn only_the_selected_peer_can_answer_a_missing_luxury_bid() {
+        let mut state = ottoman_with_table();
+        state.gold = 120;
+        state.rivals = vec![civvis::mirror::StateRival {
+            player: 3,
+            tradeable_luxuries: Some(vec!["RESOURCE_TEA".into()]),
+            ..Default::default()
+        }];
+        let ask = |id| super::super::Order {
+            kind: "buy",
+            subject: Some(id),
+            verb: Some("RESOURCE_TEA;GPT_CAP=0".to_string()),
+            pos: Some((26, 26)),
+        };
+        let mut orders = vec![ask(0), ask(3)];
+        let (dropped, quotes) = drop_human_seat_asks(&state, &mut orders);
+        assert_eq!(dropped, 2);
+        assert!(orders.is_empty());
+        assert_eq!(
+            quotes,
+            [(
+                3,
+                EngineOffer::BuyLuxury {
+                    name: "RESOURCE_TEA".into(),
+                    cash: 26,
+                    per_turn: 0
+                }
+            )]
+        );
+        let proposal =
+            |s: &_| propose_order(s, None, &Default::default(), &quotes).and_then(|(o, _)| o.verb);
+        assert_eq!(
+            proposal(&state).as_deref(),
+            Some("PROPOSE;give=GOLD=26;get=RESOURCE_TEA=1@30")
+        );
+        state.rivals[0].tradeable_luxuries = Some(Vec::new());
+        let ordinary =
+            propose_order(&state, None, &Default::default(), &[]).and_then(|(order, _)| order.verb);
+        assert_eq!(proposal(&state), ordinary);
+        assert!(!ordinary.is_some_and(|verb| verb.contains("RESOURCE_TEA")));
+    }
+
+    #[test]
     fn a_priced_grant_competes_in_the_other_seats_mailbox_only_once() {
         let mut state = ottoman_with_table();
         state.rivals = vec![civvis::mirror::StateRival {
@@ -1238,10 +1329,10 @@ mod tests {
         assert_eq!(dropped, 2);
         assert_eq!(
             quotes,
-            [(3, 40)],
+            [(3, EngineOffer::GrantPassage(40))],
             "a person's seat receives no automatic quote"
         );
-        let proposal = |state: &_, quotes: &[(usize, i32)]| {
+        let proposal = |state: &_, quotes: &[(usize, EngineOffer)]| {
             propose_order(state, None, &Default::default(), quotes)
                 .and_then(|(order, _)| order.verb)
         };
