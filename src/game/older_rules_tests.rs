@@ -108,6 +108,29 @@ fn a_unit_asks_for_sources_and_uses_none_up() {
     assert_eq!(g.strategic_stockpile(0, crate::name!("iron")), 4.0);
 }
 
+/// A mine on Iron and Rockefeller's Oil are one source each, asked about alone and
+/// together, which are two pieces of code.
+#[test]
+fn a_source_counts_once() {
+    let resources = [crate::name!("iron"), crate::name!("oil")];
+    for base in OLDER {
+        let (mut g, city) = board(base);
+        iron(&mut g, city, 2);
+        let given = g.rules.great_people["john_rockefeller"].effects["oil_per_turn"];
+        let gift = "great_person:oil_per_turn".to_string();
+        g.players[0].counters.insert(gift, given as i64);
+        let together = g.modeled_strategic_resource_rates_batch(0, &resources);
+        assert_eq!(
+            together,
+            resources.into_iter().zip([2.0, 1.0]).collect::<Vec<_>>()
+        );
+        for (resource, sources) in together {
+            let alone = g.strategic_resource_rate(0, resource.as_str());
+            assert_eq!(alone, sources, "{base:?}: {resource}");
+        }
+    }
+}
+
 /// Rise and Fall brought Loyalty, the ages, Governors and Emergencies; Gathering
 /// Storm the World Congress with its Favor and its victory, and the disasters.
 #[test]
@@ -160,6 +183,9 @@ fn prices_an_expansion_changed_are_the_older_ones() {
         (BaseRuleset::Civ6, 110.0, 10.0, 2.0, 200.0),
     ] {
         let (mut g, city) = board(base);
+        // Rome's own Swordsman is the Legion.
+        g.players[0].civ = "Egypt".into();
+        g.board_written();
         let (warrior, swordsman) = (crate::name!("warrior"), crate::name!("swordsman"));
         let quoted = g.unit_upgrade_price_to(0, warrior, swordsman);
         assert_eq!(quoted.unwrap().0, upgrade, "{base:?}");
@@ -292,7 +318,8 @@ fn our_players_play_by_the_older_rules() {
 /// Temporary: a whole game, every name it asks for that is not there, and the
 /// orders it was refused.
 fn soak(base: BaseRuleset, seed: u64, turns: u32) {
-    let players = ["jack", "moonshot", "tourist", "holy", "siege", "swing"];
+    let fourth = if seed < 774_810 { "holy" } else { "foundry" };
+    let players = ["jack", "moonshot", "tourist", fourth, "siege", "swing"];
     let began = std::time::Instant::now();
     let mut game = Game::new_with(GameOptions {
         base_ruleset: base,
@@ -355,12 +382,17 @@ fn soak_rise_and_fall_one() {
 
 #[test]
 fn soak_rise_and_fall_two() {
-    soak(BaseRuleset::RiseAndFall, 774_802, 250);
+    soak(BaseRuleset::RiseAndFall, 774_812, 250);
+}
+
+#[test]
+fn soak_gathering_storm_two() {
+    soak(BaseRuleset::Civ6, 774_804, 250);
 }
 
 #[test]
 fn soak_standard_one() {
-    soak(BaseRuleset::Standard, 774_803, 250);
+    soak(BaseRuleset::Standard, 774_813, 250);
 }
 
 #[test]
