@@ -520,7 +520,10 @@ impl AdvancedAi {
         pid: usize,
         objective: GrandStrategy,
     ) -> Option<&'static str> {
-        if !self.government_ladder_2 && !self.government_ladder_3 {
+        if !self.government_ladder_2
+            && !self.government_ladder_3
+            && !self.all_lanes_climb_government_ladder
+        {
             return None;
         }
         if !g.players[pid]
@@ -529,7 +532,7 @@ impl AdvancedAi {
         {
             return None;
         }
-        if self.government_ladder_3 {
+        if self.government_ladder_3 || self.all_lanes_climb_government_ladder {
             return self.government_ladder_route(g, pid, objective);
         }
         self.government_ladder_rung(g, pid, objective)

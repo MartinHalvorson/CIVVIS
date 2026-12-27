@@ -57,7 +57,7 @@ impl AdvancedAi {
     ) -> Option<&'static str> {
         // One memo for the whole sweep; see `Game::query_memo`.
         let _memo = g.query_memo();
-        if !self.government_ladder_3 {
+        if !self.government_ladder_3 && !self.all_lanes_climb_government_ladder {
             return None;
         }
         let capacity = |name: &str| Self::government_route_capacity(g, name);
