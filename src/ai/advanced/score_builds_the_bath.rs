@@ -135,20 +135,7 @@ impl AdvancedAi {
         {
             return None;
         }
-        let pos = g
-            .district_sites(cid, bath)
-            .into_iter()
-            .filter(|pos| {
-                g.can_produce(
-                    pid,
-                    cid,
-                    &Item::District {
-                        district: bath,
-                        pos: *pos,
-                    },
-                )
-            })
-            .min()?;
+        let pos = self.best_aqueduct_site(g, pid, cid, bath)?;
         let item = Item::District {
             district: bath,
             pos,
