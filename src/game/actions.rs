@@ -6304,8 +6304,7 @@ impl Game {
                     && items.cities.iter().all(|city_id| {
                         self.cities.get(city_id).is_some_and(|city| {
                             city.owner == owner
-                                && !city.is_capital
-                                && !self.city_has_palace(city)
+                                && !self.city_is_kept_out_of_deals(city)
                                 && city.captured_from.is_none()
                         })
                     })))
@@ -6324,18 +6323,20 @@ impl Game {
         })
     }
 
-    /// Whether `receiver` may be handed the cities among `items`. One held by
-    /// occupation goes only to the civilization it was taken from, and one with
-    /// damage to its center, its Walls or its Encampment to nobody else (`41f05c`).
+    /// Whether `receiver` may be handed the cities among `items`: one held by occupation
+    /// goes only to the civilization it was taken from (`41f05c`).
     fn cities_may_go(&self, receiver: usize, items: &DealItems) -> bool {
-        items.cities.iter().all(|cid| {
-            self.cities
-                .get(cid)
-                .is_some_and(|city| match city.occupied_from {
-                    Some(loser) => loser == receiver,
-                    None => !self.city_bears_damage(city),
-                })
+        items.cities.iter().all(|city| {
+            let loser = self.cities[city].occupied_from;
+            loser.is_none_or(|loser| loser == receiver)
         })
+    }
+
+    /// Whether `city` is a seat no deal moves: a civilization's first Capital (`41ecd8`), or
+    /// the city with the Palace (`41f05c`). One held by occupation may go back.
+    fn city_is_kept_out_of_deals(&self, city: &City) -> bool {
+        let first_capital = city.is_capital && self.players[city.original_owner].is_major();
+        city.occupied_from.is_none() && (first_capital || self.city_has_palace(city))
     }
 
     fn city_bears_damage(&self, city: &City) -> bool {
@@ -6395,8 +6396,33 @@ impl Game {
         Ok(utilities)
     }
 
-    /// Whether the two could hand over what a trade says, whatever it is worth to them.
+    /// Whether the two could make a trade, whatever it is worth to them. One that only TAKES
+    /// is a demand, and a demand is `Action::DemandGold`: refusable, with a grievance.
     pub(super) fn trade_can_be_carried_out(
+        &self,
+        from: usize,
+        to: usize,
+        offer: &DealItems,
+        request: &DealItems,
+    ) -> Result<(), String> {
+        if offer.is_empty() || (to < self.players.len() && self.is_at_war(from, to)) {
+            return Err("invalid trade terms".into());
+        }
+        let bears_damage = |city: &u32| self.city_bears_damage(&self.cities[city]);
+        self.goods_can_change_hands(from, to, offer, request)?;
+        // "Not offered": only a peace moves a damaged city, or one whose loser gets it back.
+        let whole = |items: &DealItems| {
+            (items.cities.iter())
+                .all(|city| self.cities[city].occupied_from.is_some() || !bears_damage(city))
+        };
+        if !whole(offer) || !whole(request) {
+            return Err("a damaged city changes hands in no trade".into());
+        }
+        Ok(())
+    }
+
+    /// Whether each of the two has what it would give and could take what it would get.
+    pub(super) fn goods_can_change_hands(
         &self,
         from: usize,
         to: usize,
@@ -6412,12 +6438,7 @@ impl Game {
             || self.players[to].is_minor
             || self.players[from].is_barbarian
             || self.players[to].is_barbarian
-            || self.is_at_war(from, to)
             || (offer.is_empty() && request.is_empty())
-            // A one-sided deal that only TAKES is a demand, and a demand is
-            // `Action::DemandGold`: refusable, with a grievance. It never
-            // executes as a trade.
-            || (offer.is_empty() && !request.is_empty())
             || !self.items_are_valid(from, offer)
             || !self.items_are_valid(to, request)
             || offer
@@ -6679,6 +6700,23 @@ impl Game {
         offer: &DealItems,
         request: &DealItems,
     ) {
+        self.hand_over_goods(from, to, offer, request);
+        bump(&mut self.players[from], "trades_completed");
+        bump(&mut self.players[to], "trades_completed");
+        if request.is_empty() {
+            self.record_gift(from, to);
+            self.score_aid_gift(from, to, offer.gold);
+        }
+    }
+
+    /// Move what both sides give, at once or by the turn.
+    pub(super) fn hand_over_goods(
+        &mut self,
+        from: usize,
+        to: usize,
+        offer: &DealItems,
+        request: &DealItems,
+    ) {
         self.drop_spent_deal_quotes(from, to, offer, request);
 
         self.transfer_gold(from, to, offer.gold);
@@ -6730,18 +6768,6 @@ impl Game {
                 started: self.turn,
                 ends: self.turn + self.diplomatic_deal_turns(),
             });
-        }
-        *self.players[from]
-            .counters
-            .entry("trades_completed".to_string())
-            .or_insert(0) += 1;
-        *self.players[to]
-            .counters
-            .entry("trades_completed".to_string())
-            .or_insert(0) += 1;
-        if request.is_empty() {
-            self.record_gift(from, to);
-            self.score_aid_gift(from, to, offer.gold);
         }
     }
 

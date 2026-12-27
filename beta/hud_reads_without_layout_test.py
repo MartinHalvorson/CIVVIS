@@ -882,6 +882,7 @@ const elements = {viewplayer: control("viewplayer"), "map-search-civ": control("
                   swapmaps: control("swapmaps"), "dbg-agent": control("dbg-agent"), modeline: control("modeline", {style: {}})};
 const document = {activeElement: null, getElementById: id => elements[id] || null,
                   createElement: () => ({value: "", textContent: ""})};
+const window = {};
 const escapeAttr = text => String(text);
 const state = {seed: 7, view_player: null, players: [{id: 0, civ: "Rome"}, {id: 1, civ: "Egypt"}]};
 let viewChanging = false, mapSearchCivId = "", mapLens = null, unitIntel = null, tackMode = false, interfaceMode = null;

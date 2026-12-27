@@ -8,7 +8,7 @@ local block = assert(source:match(
     "\tlocal function (publicEmpireStats%(subject, suzerainCounts%).-\n\tend)\n"),
     "publicEmpireStats is no longer where the exporter keeps it")
 local env = setmetatable({
-    pid = 3,
+    pid = 3, CivvisK = {},
     try = function(fn, fallback)
         local ok, value = pcall(fn)
         if ok then return value end
@@ -27,7 +27,8 @@ local env = setmetatable({
         WMDs = {},
     },
 }, {__index = _G})
-local chunk = assert(loadstring("local function " .. block .. "\nreturn publicEmpireStats"))
+local roster = assert(source:match("(function CivvisK%.unitTotals.-\nend)"))
+local chunk = assert(loadstring(roster .. "\nlocal function " .. block .. "\nreturn publicEmpireStats"))
 setfenv(chunk, env)
 local publicEmpireStats = chunk()
 

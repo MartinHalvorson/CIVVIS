@@ -27449,7 +27449,7 @@ function rankVictoryTracksBySoonest(tracks, contenders) {
 
 function playerHudOverview() {
   const contenders = state.players
-    .filter(p => p.alive && !p.is_minor && !p.is_barbarian && metPlayer(p));
+    .filter(p => p.alive && !p.is_minor && !p.is_barbarian && (metPlayer(p) || p.mirror_standing));
   const capitals = capitalIndex(), known = amongMet();
   const focusId = SPEC ? state.view_player : state.player;
   const focusPlayer = Number.isInteger(focusId)
@@ -27582,6 +27582,7 @@ function compactStat(value) {
 // every value to a whole number and abbreviate only once five digits would no
 // longer fit comfortably in its cell.
 function ribbonStat(value) {
+  if (value == null) return "—";
   const n = Math.round(Number(value) || 0);
   const abs = Math.abs(n);
   const [suffix, divisor] = abs >= 999500000 ? ["b", 1e9]
@@ -27601,6 +27602,7 @@ function ribbonScore(value) {
 // presentation.
 const EXACT_STAT_FORMAT = new Intl.NumberFormat();
 function exactStat(value) {
+  if (value == null) return "—";
   const n = Number(value) || 0;
   return EXACT_STAT_FORMAT.format(Math.round(n));
 }
@@ -27867,7 +27869,7 @@ function playerHudStandings() {
   // Rank remains the score standing even when the visible rows are sorted by
   // another fact, so a #2 badge never starts meaning "second alphabetically".
   const scoreRankedMajors = state.players
-    .filter(p => !p.is_minor && !p.is_barbarian && metPlayer(p))
+    .filter(p => !p.is_minor && !p.is_barbarian && (metPlayer(p) || p.mirror_standing))
     .sort((a, b) => b.score - a.score || a.id - b.id);
   const rankById = new Map(scoreRankedMajors.map((p, index) => [p.id, index + 1]));
   const statsByPlayer = new Map(scoreRankedMajors.map(p =>
@@ -28003,6 +28005,7 @@ function drawPlayerHud() {
       const strategy = p.ai_strategy || "";
       const strategyText = strategy ? `${titleCase(strategy)} plan` : "";
       const relation = !p.alive ? "Defeated"
+        : p.met === false ? "Not met"
         : atWar ? "At war"
         : p.id === acting ? "Acting civilization"
         : !whom || p.id === state.view_player ? "At peace"
@@ -28196,7 +28199,7 @@ function drawPlayerHud() {
           `title="${label}${marker ? " · * Founded a religion" : ""}${isLeader ? ` · Category leader${known}` : ""} · ${escapeAttr(does)}" ` +
           `aria-label="${label}; ${escapeAttr(does[0].toLowerCase() + does.slice(1))}">` +
           `<b>${kind === "score" ? ribbonScore(value)
-            : PLAYER_HUD_AVERAGES.has(kind) ? ribbonAverage(kind, value) : kind === "units" && value === null ? "—" : ribbonStat(value)}</b>${markerHtml}</button>`;
+            : PLAYER_HUD_AVERAGES.has(kind) ? ribbonAverage(kind, value) : ribbonStat(value)}</b>${markerHtml}</button>`;
       };
       const citiesOpen = openCityPlayer?.id === p.id;
       // Every cell the jersey plate runs under says so, so its type can take
@@ -30605,7 +30608,7 @@ function dealWords(action, theirs = false) {
       return theirs ? `they send you ${what}` : `you send them ${what}`;
     }
     const [given, asked] = [tradeWords(offer), tradeWords(request)];
-    return [given && `${theirs ? "they give you" : "you give them"} ${given}`,
+    return [action.peace && "peace", given && `${theirs ? "they give you" : "you give them"} ${given}`,
       asked && `${theirs ? "you give them" : "they give you"} ${asked}`].filter(Boolean).join(" · ");
   }
   const parts = [];
@@ -30646,6 +30649,7 @@ function drawDiplomacy() {
   const peace = byPlayer("make_peace");
   const denounce = byPlayer("denounce");
   const proposals = byPlayer("propose_deal");
+  const peaceTerms = byPlayer("peace_terms");
   const delegations = byPlayer("send_delegation");
   const embassies = byPlayer("send_embassy");
   const missionGold = state.mission_gold || {};
@@ -30738,6 +30742,11 @@ function drawDiplomacy() {
             "Both sides keep the cities they hold now. They answer on their turn and may refuse")
           : diploButton(action, `🤝 Propose ${dealWords(action)}`, "",
             "They may refuse; Quick Deals shows what they would accept today")))
+        .concat((peaceTerms.get(player.id) || []).map(action => {
+          const [back, taken] = [tradeWords(action.offer), tradeWords(action.request)];
+          return diploButton(action, back ? `🕊 Offer peace and give back ${back}` : `🕊 Ask for peace and ${taken} back`, "",
+            `${back ? "The Grievances over taking it go too. " : ""}Every other city changes hands for good. They answer on their turn and may refuse`);
+        }))
         .concat((state.pending_deals || []).some(deal => deal.peace && deal.from === 0 && deal.to === player.id)
           ? [`<button disabled title="They answer on their turn">🕊 Peace offered</button>`] : [])
         .concat((wars.get(player.id) || []).map(action =>
@@ -35688,9 +35697,20 @@ function modeline() {
   if (tackMode) m.push("MAP TACK — click a tile to put a 📍 there or take it away (Shift+A or Esc to stop)");
   if (interfaceMode && INTERFACE_MODE_NOTE[interfaceMode]) m.push(INTERFACE_MODE_NOTE[interfaceMode]);
   const el = document.getElementById("modeline");
-  setTextIfChanged(el, m.join("   "));
+  setTextIfChanged(el, window.CIVVIS_PHONE ? wordsForATap(m.join("   ")) : m.join("   "));
   el.style.display = m.length ? "block" : "none";
 }
+// A phone has no pointer to click with and no Escape: the words themselves are the way out.
+function wordsForATap(words) {
+  return words.replace(/\bclick\b/g, "tap").replace(/\((?:Shift\+A or )?Esc (?:to )?(cancel|clears|stop)\)/g,
+    (_, does) => `(tap here to ${does.replace(/s$/, "")})`);
+}
+document.getElementById("modeline").onclick = () => {
+  if (clearInterfaceMode()) return;
+  if (tackMode) tackMode = false;
+  else if (!clearUnitIntel()) return;
+  syncMapLensControls(); modeline(); draw();
+};
 syncMapLensControls();
 modeline();
 

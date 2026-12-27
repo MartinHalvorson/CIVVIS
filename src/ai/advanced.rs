@@ -22,6 +22,8 @@ use crate::Pos;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::sync::Arc;
+mod a_race_each;
+pub use a_race_each::TableSeat;
 /// `acropolis-before-the-deterrent`: see `advanced/acropolis_before_the_deterrent.rs`.
 mod acropolis_before_the_deterrent;
 /// `adaptive-and-diplomat-monuments`: see `advanced/adaptive_and_diplomat_monuments.rs`.
@@ -7535,6 +7537,8 @@ pub struct AdvancedAi {
     /// and supplies the Spaceport with Gold-bought and nearby-trained Builders.
     /// See `advanced/royal_society_feeds_the_launch.rs`. Off by default.
     royal_society_feeds_the_launch: bool,
+    /// This seat among `table_seats`.
+    place_at_the_table: usize,
     /// `plaza-waits-for-the-backlog-builder`: the Science Plaza's claims leave
     /// a city's queue to the worked backlog's held Builder. See
     /// `advanced/plaza_waits_for_the_backlog_builder.rs`. Off by default.
@@ -8998,6 +9002,9 @@ pub struct AdvancedAi {
     /// soldier or camp within three tiles of its origin, not the home ring's
     /// alarm. See `advanced/trader_braves_the_far_raid.rs`. Off by default.
     trader_braves_the_far_raid: bool,
+    /// The computer seats of a table we dealt ourselves, in their order. See
+    /// `advanced/a_race_each.rs`.
+    table_seats: Vec<TableSeat>,
     /// `wounded-ship-sails-on`: a wounded sea scout with no healing water in
     /// reach keeps charting instead of fortifying where it can never recover.
     /// See `advanced/wounded_ship_sails_on.rs`. Off by default.

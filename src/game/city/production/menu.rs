@@ -266,12 +266,9 @@ impl<'a> Menu<'a> {
                 is_open_here()
                     && game.can_produce_repair(self.pid, self.cid, self.city, item, repair, pos)
             }
-            Item::Project { project } => {
-                is_open_here()
-                    && tables
-                        .project(rules, project)
-                        .is_some_and(|project| self.may_run(&project))
-            }
+            Item::Project { project } => tables
+                .project(rules, project)
+                .is_some_and(|project| is_open_here() && self.may_run(&project)),
             Item::Product { product } => is_open_here() && self.may_make(product),
             Item::District { district, pos } => {
                 self.is_free_ground(pos)
