@@ -6814,6 +6814,11 @@ pub struct AdvancedAi {
     /// [`AdvancedAi::set_keeps_its_assignment`].
     keeps_its_assignment: bool,
     // ---- append: l-o ------------------------------------------------
+    /// `low-housing-claims-granary-lighthouse-and-sewer`: triggers Granary
+    /// claims one population before the housing growth penalty hits and
+    /// extends housing-bound claims to Lighthouse and Sewer once a Granary
+    /// stands. See `advanced/granary_claims_the_bound_queue.rs`. Opt-in.
+    low_housing_claims_granary_lighthouse_and_sewer: bool,
     /// `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
     /// purchases while a standing land combat unit has a legal, resource-ready
     /// upgrade within four turns of income, and run city-lifting upgrades
@@ -11869,6 +11874,7 @@ impl AdvancedAi {
             // ---- append: g-k ----------------------------------------
             guards_its_faith: false,
             // ---- append: l-o ----------------------------------------
+            low_housing_claims_granary_lighthouse_and_sewer: false,
             nusantara_settles_the_shore: false,
             outmatched_war_prices_the_army: false,
             opening_ranged_support: false,

@@ -62,11 +62,31 @@ impl AdvancedAi {
         let city = &g.cities[&cid];
         if plan.threatened_city == Some(cid)
             || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
-            || (city.pop as f64) + 1.0 < g.city_housing(city)
         {
             return None;
         }
-        let granary = BasicAi::civ_building(g, pid, cid, "granary")?;
+        let housing = g.city_housing(city);
+        let pop = city.pop as f64;
+        let granary = if self.low_housing_claims_granary_lighthouse_and_sewer {
+            let early_granary = if pop + 2.0 >= housing {
+                BasicAi::civ_building(g, pid, cid, "granary")
+            } else {
+                None
+            };
+            early_granary.or_else(|| {
+                (pop + 1.0 >= housing)
+                    .then(|| {
+                        BasicAi::civ_building(g, pid, cid, "lighthouse")
+                            .or_else(|| BasicAi::civ_building(g, pid, cid, "sewer"))
+                    })
+                    .flatten()
+            })?
+        } else {
+            if pop + 1.0 < housing {
+                return None;
+            }
+            BasicAi::civ_building(g, pid, cid, "granary")?
+        };
         let production = g.city_yields(cid).production;
         let turns = g.host_production_turns(cid, &granary).unwrap_or_else(|| {
             let remaining = g.item_cost_for_city(pid, cid, &granary)
