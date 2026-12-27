@@ -4515,6 +4515,7 @@ pub const GENES: &[Gene] = &[
     // `advanced/holdable_land_outwaits_the_queue.rs`.
     Gene { tag: "holdable-land-outwaits-the-queue", field: "holdable_land_outwaits_the_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_holdable_land_outwaits_the_queue, disable: AdvancedAi::disable_holdable_land_outwaits_the_queue },
     // ---- append: l-o ------------------------------------------------
+    Gene { tag: "midgame-envoys-break-runaway-suzerainties", field: "midgame_envoys_break_runaway_suzerainties", kind: Kind::OptIn, enable: AdvancedAi::enable_midgame_envoys_break_runaway_suzerainties, disable: AdvancedAi::disable_midgame_envoys_break_runaway_suzerainties },
     // `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
     // purchases while a standing land combat unit has a legal, resource-ready
     // upgrade within four turns of income, and take city-lifting upgrades

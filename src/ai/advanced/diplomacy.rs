@@ -2071,7 +2071,8 @@ impl AdvancedAi {
                     let denial = denied_rival
                         .is_some_and(|leader| g.suzerain_of(minor.id) == Some(leader))
                         as i64
-                        * 140;
+                        * 140
+                        + self.runaway_suzerain_flip_bonus(g, pid, minor.id, needed);
                     // The amortised type bonus dips at exactly one envoy: a
                     // fresh city-state buys its level-1 yields for a single
                     // envoy, while one already opened needs two more before it

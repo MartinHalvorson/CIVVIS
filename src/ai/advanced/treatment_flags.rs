@@ -598,6 +598,8 @@ impl AdvancedAi {
         /// `advanced/holdable_land_outwaits_the_queue.rs`.
         holdable_land_outwaits_the_queue => enable_holdable_land_outwaits_the_queue, disable_holdable_land_outwaits_the_queue;
         // ---- append: l-o --------------------------------------------
+        /// Opt-in gene `midgame-envoys-break-runaway-suzerainties`: Prize flipping a runaway rival's narrow City-State Suzerainty lead within 3 Envoys for double-swing denial and Favor. See `advanced/midgame_envoys_break_runaway_suzerainties.rs`.
+        midgame_envoys_break_runaway_suzerainties => enable_midgame_envoys_break_runaway_suzerainties, disable_midgame_envoys_break_runaway_suzerainties;
         /// Opt-in gene `obsolete-army-holds-its-upgrade-gold`: hold back
         /// discretionary Gold purchases while a standing land combat unit has
         /// a legal, resource-ready upgrade within four turns of income; see
