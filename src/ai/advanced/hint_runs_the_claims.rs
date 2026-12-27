@@ -108,6 +108,11 @@ impl AdvancedAi {
         // breaker could have. Exact no-op while the gene is off. See
         // `advanced/domination_target_gets_its_breaker.rs`.
         let _ = self.claim_domination_breaker(g, pid, plan);
+        // `siege-auras-bring-balloons-drones-and-convoys`: bring a range
+        // spotter (Drone/Balloon) for siege guns and a Supply Convoy/Medic
+        // during major wars. Exact no-op while the gene is off. See
+        // `advanced/siege_auras_bring_balloons_drones_and_convoys.rs`.
+        self.claim_siege_aura_supports(g, pid, plan);
         // `near-rival-deterrence`: a land unit while a neighbour at peace
         // out-guns us, after the floor's Settler and ahead of the Prophet
         // race and the routine claims. Exact no-op while the gene is off.
