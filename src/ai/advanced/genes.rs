@@ -1196,6 +1196,11 @@ pub const GENES: &[Gene] = &[
     // and a live launch-chain estimate. Appended at the END so a running
     // screen keeps its positional genome.
     Gene { tag: "science-victory-drive-2", field: "science_victory_drive_2", kind: Kind::OptIn, enable: AdvancedAi::enable_science_victory_drive_2, disable: AdvancedAi::disable_science_victory_drive_2 },
+    // `science-drive-builds-parallel-industry`: open Science-drive industrial
+    // bonuses at Apprenticeship and extend 65% of the industrial chain bonus
+    // to the 2nd Spaceport / 2nd-highest-Production city on 4+ city empires.
+    // See `advanced/science_victory_drive.rs`.
+    Gene { tag: "science-drive-builds-parallel-industry", field: "science_drive_builds_parallel_industry", kind: Kind::OptIn, enable: AdvancedAi::enable_science_drive_builds_parallel_industry, disable: AdvancedAi::disable_science_drive_builds_parallel_industry },
     // A capital at population two can legally begin a Settler, yet the
     // ordinary production ranking may spend its newly empty queue on an
     // Archer or filler instead. Once its whole queue drains, reserve that

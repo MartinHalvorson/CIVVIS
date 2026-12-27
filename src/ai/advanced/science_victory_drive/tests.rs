@@ -1162,3 +1162,81 @@ fn hybrid_science_drive_combines_v2_safeguards_with_assigned_economy_and_preserv
         "support horizon cuts slow non-Spaceport buildings when rival flight lands next turn"
     );
 }
+
+#[test]
+fn science_drive_builds_parallel_industry_is_opt_in_and_lifts_two_cores_from_apprenticeship() {
+    crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
+        "science-drive-builds-parallel-industry",
+        |ai| ai.science_drive_builds_parallel_industry,
+    );
+
+    let mut g = Game::new_full(2, 36, 24, 9_153, 300, 0, false);
+    g.players[0].civ = "Rome".to_string();
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+        tile.resource = None;
+    }
+    let settler = g
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|uid| g.units[uid].kind == "settler")
+        .unwrap();
+    g.remove_unit(settler);
+
+    let c1 = g.found_city_for(0, (6, 6), None);
+    let c2 = g.found_city_for(0, (12, 6), None);
+    let c3 = g.found_city_for(0, (18, 6), None);
+    let _c4 = g.found_city_for(0, (24, 6), None);
+    // Give c1 highest production, c2 second-highest, c3/c4 lower.
+    g.cities.get_mut(&c1).unwrap().buildings.extend([
+        crate::name!("barracks"),
+        crate::name!("armory"),
+        crate::name!("military_academy"),
+    ]);
+    g.cities
+        .get_mut(&c2)
+        .unwrap()
+        .buildings
+        .push(crate::name!("armory"));
+    g.players[0].techs.insert(crate::name!("apprenticeship"));
+    g.world_era = 3; // Medieval: below SCIENCE_DRIVE_PRODUCTION_ERA (4)
+    g.board_written();
+
+    let mut off = AdvancedAi::targeting(VictoryTarget::Science);
+    off.enable_science_victory_drive_2();
+    off.maintain_science_drive(&g, 0);
+    let mut on = off.clone();
+    on.enable_science_drive_builds_parallel_industry();
+
+    let workshop = Item::Building {
+        building: crate::name!("workshop"),
+    };
+    assert_eq!(
+        off.science_drive_production_bonus(&g, 0, c1, &workshop),
+        0.0,
+        "off: Medieval era waits for world_era 4"
+    );
+    assert_eq!(
+        on.science_drive_production_bonus(&g, 0, c1, &workshop),
+        500.0,
+        "on: Apprenticeship opens launch-city Workshop bonus immediately"
+    );
+    assert_eq!(
+        off.science_drive_production_bonus(&g, 0, c2, &workshop),
+        0.0
+    );
+    assert!(
+        (on.science_drive_production_bonus(&g, 0, c2, &workshop)
+            - 500.0 * SCIENCE_DRIVE_SECONDARY_INDUSTRY_SHARE)
+            .abs()
+            < 1e-6,
+        "on: 2nd-highest-Production city gets 65% industrial chain bonus"
+    );
+    assert_eq!(
+        on.science_drive_production_bonus(&g, 0, c3, &workshop),
+        0.0,
+        "3rd city stays unaffected"
+    );
+}

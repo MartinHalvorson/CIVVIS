@@ -197,6 +197,15 @@ pub const SCIENCE_DRIVE_BUILDING_BONUS: [(&str, f64); 7] = [
     ("military_academy", 350.0),
     ("royal_society", 400.0),
 ];
+/// Share of the launch city's industrial-chain bonus paid to the empire's
+/// second-highest-Production city under `science-drive-builds-parallel-industry`.
+const SCIENCE_DRIVE_SECONDARY_INDUSTRY_SHARE: f64 = 0.65;
+/// Minimum owned cities before `science-drive-builds-parallel-industry`
+/// develops a second industrial/laser core alongside the launch city.
+const SCIENCE_DRIVE_SECONDARY_MIN_CITIES: usize = 4;
+/// Bonus for a Seaport in an industrial core once `space_race` unlocks
+/// Integrated Space Cell (+15% Space Race Production for Academy or Seaport).
+const SCIENCE_DRIVE_SEAPORT_BONUS: f64 = 350.0;
 /// Pingala's preference for the launch city once a pad stands there.
 pub const SCIENCE_DRIVE_PINGALA_BONUS: f64 = 1_500.0;
 /// Version 2's credit for a Campus while the science drive is active.
@@ -792,6 +801,109 @@ impl AdvancedAi {
             .count()
     }
 
+    fn science_drive_industrial_ready(&self, g: &Game, pid: usize) -> bool {
+        let player = &g.players[pid];
+        player.techs.contains(&crate::name!("rocketry"))
+            || g.world_era >= SCIENCE_DRIVE_PRODUCTION_ERA
+            || (self.science_drive_builds_parallel_industry
+                && player.techs.contains(&crate::name!("apprenticeship")))
+    }
+
+    fn science_drive_secondary_city(
+        &self,
+        g: &Game,
+        pid: usize,
+        launch_city: Option<u32>,
+    ) -> Option<u32> {
+        if !self.science_drive_builds_parallel_industry {
+            return None;
+        }
+        let launch = launch_city?;
+        let owned = g.player_city_ids(pid);
+        if owned.len() < SCIENCE_DRIVE_SECONDARY_MIN_CITIES {
+            return None;
+        }
+        owned
+            .into_iter()
+            .filter(|cid| *cid != launch)
+            .max_by(|a, b| {
+                g.city_yields(*a)
+                    .production
+                    .total_cmp(&g.city_yields(*b).production)
+                    .then_with(|| b.cmp(a))
+            })
+    }
+
+    fn science_drive_industry_item_bonus(
+        &self,
+        g: &Game,
+        pid: usize,
+        city: &crate::game::City,
+        item: &Item,
+        industrial: bool,
+        allow_spaceport: bool,
+    ) -> f64 {
+        let player = &g.players[pid];
+        let rocketry = player.techs.contains(&crate::name!("rocketry"));
+        match item {
+            Item::District { district, .. } => {
+                let family = g.district_family(*district);
+                if allow_spaceport && family == "spaceport" {
+                    let pad_queued = (self.science_victory_drive_2
+                        || self.science_drive_uses_hybrid())
+                        && city.queue.iter().any(|queued| {
+                            matches!(queued, Item::District { district, .. }
+                                if g.district_family(*district) == "spaceport")
+                        });
+                    if rocketry
+                        && !city.districts.contains_key(crate::name!("spaceport"))
+                        && !pad_queued
+                    {
+                        SCIENCE_DRIVE_PAD_BONUS
+                    } else {
+                        0.0
+                    }
+                } else if family == "industrial_zone"
+                    && industrial
+                    && !city
+                        .districts
+                        .keys()
+                        .any(|held| g.district_family(*held) == "industrial_zone")
+                {
+                    SCIENCE_DRIVE_ZONE_BONUS
+                } else {
+                    0.0
+                }
+            }
+            Item::Building { building } if industrial => {
+                let base = Self::base_building(g, building);
+                let held_power_plant = city
+                    .buildings
+                    .iter()
+                    .any(|held| POWER_PLANTS.contains(&Self::base_building(g, held)));
+                if POWER_PLANTS.contains(&base) && held_power_plant {
+                    return 0.0;
+                }
+                if base == "military_academy"
+                    && !player.civics.contains(&crate::name!("space_race"))
+                {
+                    return 0.0;
+                }
+                if self.science_drive_builds_parallel_industry
+                    && base == "seaport"
+                    && player.civics.contains(&crate::name!("space_race"))
+                {
+                    return SCIENCE_DRIVE_SEAPORT_BONUS;
+                }
+                SCIENCE_DRIVE_BUILDING_BONUS
+                    .iter()
+                    .find(|(name, _)| *name == base)
+                    .map_or(0.0, |(_, bonus)| *bonus)
+            }
+            _ => 0.0,
+        }
+    }
+
     /// The race's bottleneck, priced in the launch city: the zone chain
     /// from the Industrial era, the pad once Rocketry is known, the Academy
     /// once the policy card exists, the Royal Society. Zero elsewhere.
@@ -833,7 +945,15 @@ impl AdvancedAi {
         {
             return assigned_bonus.min(0.0);
         }
+        let industrial = self.science_drive_industrial_ready(g, pid);
         if launch_city != Some(cid) {
+            if self.science_drive_secondary_city(g, pid, launch_city) == Some(cid) {
+                let city = &g.cities[&cid];
+                let secondary_bonus = self
+                    .science_drive_industry_item_bonus(g, pid, city, item, industrial, false)
+                    * SCIENCE_DRIVE_SECONDARY_INDUSTRY_SHARE;
+                return assigned_bonus + secondary_bonus;
+            }
             return assigned_bonus;
         }
         let city = &g.cities[&cid];
@@ -849,60 +969,7 @@ impl AdvancedAi {
         } else {
             assigned_bonus
         };
-        let player = &g.players[pid];
-        let rocketry = player.techs.contains(&crate::name!("rocketry"));
-        let industrial = rocketry || g.world_era >= SCIENCE_DRIVE_PRODUCTION_ERA;
-        econ_bonus
-            + match item {
-                Item::District { district, .. } => {
-                    let family = g.district_family(*district);
-                    if family == "spaceport" {
-                        let pad_queued = is_hybrid
-                            && city.queue.iter().any(|queued| {
-                                matches!(queued, Item::District { district, .. }
-                                    if g.district_family(*district) == "spaceport")
-                            });
-                        if rocketry
-                            && !city.districts.contains_key(crate::name!("spaceport"))
-                            && !pad_queued
-                        {
-                            SCIENCE_DRIVE_PAD_BONUS
-                        } else {
-                            0.0
-                        }
-                    } else if family == "industrial_zone"
-                        && industrial
-                        && !city
-                            .districts
-                            .keys()
-                            .any(|held| g.district_family(*held) == "industrial_zone")
-                    {
-                        SCIENCE_DRIVE_ZONE_BONUS
-                    } else {
-                        0.0
-                    }
-                }
-                Item::Building { building } if industrial => {
-                    let base = Self::base_building(g, building);
-                    let held_power_plant = city
-                        .buildings
-                        .iter()
-                        .any(|held| POWER_PLANTS.contains(&Self::base_building(g, held)));
-                    if POWER_PLANTS.contains(&base) && held_power_plant {
-                        return econ_bonus;
-                    }
-                    if base == "military_academy"
-                        && !player.civics.contains(&crate::name!("space_race"))
-                    {
-                        return econ_bonus;
-                    }
-                    SCIENCE_DRIVE_BUILDING_BONUS
-                        .iter()
-                        .find(|(name, _)| *name == base)
-                        .map_or(0.0, |(_, bonus)| *bonus)
-                }
-                _ => 0.0,
-            }
+        econ_bonus + self.science_drive_industry_item_bonus(g, pid, city, item, industrial, true)
     }
 
     /// Empire-wide mid-game economy adjustments for an assigned Science seat:
@@ -1047,7 +1114,6 @@ impl AdvancedAi {
             return 0.0;
         };
         let city = &g.cities[&cid];
-        let player = &g.players[pid];
         // Support that cannot finish before a known rival flight arrives
         // cannot accelerate our launch. Keep racing projects themselves alive:
         // a deadline is a reason to cut detours, not abandon the race.
@@ -1073,61 +1139,18 @@ impl AdvancedAi {
         } else {
             0.0
         };
+        let industrial = self.science_drive_industrial_ready(g, pid);
         if launch_city != Some(cid) {
+            if self.science_drive_secondary_city(g, pid, launch_city) == Some(cid) {
+                return research_bonus
+                    + self
+                        .science_drive_industry_item_bonus(g, pid, city, item, industrial, false)
+                        * SCIENCE_DRIVE_SECONDARY_INDUSTRY_SHARE;
+            }
             return research_bonus;
         }
-        let rocketry = player.techs.contains(&crate::name!("rocketry"));
-        let industrial = rocketry || g.world_era >= SCIENCE_DRIVE_PRODUCTION_ERA;
         research_bonus
-            + match item {
-                Item::District { district, .. } => {
-                    let family = g.district_family(*district);
-                    if family == "spaceport" {
-                        let pad_queued = city.queue.iter().any(|queued| {
-                            matches!(queued, Item::District { district, .. }
-                            if g.district_family(*district) == "spaceport")
-                        });
-                        if rocketry
-                            && !city.districts.contains_key(crate::name!("spaceport"))
-                            && !pad_queued
-                        {
-                            SCIENCE_DRIVE_PAD_BONUS
-                        } else {
-                            0.0
-                        }
-                    } else if family == "industrial_zone"
-                        && industrial
-                        && !city
-                            .districts
-                            .keys()
-                            .any(|held| g.district_family(*held) == "industrial_zone")
-                    {
-                        SCIENCE_DRIVE_ZONE_BONUS
-                    } else {
-                        0.0
-                    }
-                }
-                Item::Building { building } if industrial => {
-                    let base = Self::base_building(g, building);
-                    let held_power_plant = city
-                        .buildings
-                        .iter()
-                        .any(|held| POWER_PLANTS.contains(&Self::base_building(g, held)));
-                    if POWER_PLANTS.contains(&base) && held_power_plant {
-                        return 0.0;
-                    }
-                    if base == "military_academy"
-                        && !player.civics.contains(&crate::name!("space_race"))
-                    {
-                        return 0.0;
-                    }
-                    SCIENCE_DRIVE_BUILDING_BONUS
-                        .iter()
-                        .find(|(name, _)| *name == base)
-                        .map_or(0.0, |(_, bonus)| *bonus)
-                }
-                _ => 0.0,
-            }
+            + self.science_drive_industry_item_bonus(g, pid, city, item, industrial, true)
     }
 
     /// Earliest observable flight deadline; unmet rivals never supply private
