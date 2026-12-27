@@ -846,16 +846,27 @@ fn plaza_tier_spares_paused_district_finish_and_keeps_frozen_parity() {
         },
     )
     .expect("fixture: Commercial Hub foundation starts");
-    std::sync::Arc::make_mut(&mut g.host_buildable)
+    let hall = Item::Building {
+        building: crate::name!("ancestral_hall"),
+    };
+    let host_menu = std::sync::Arc::make_mut(&mut g.host_buildable)
         .entry(city)
-        .or_default()
-        .insert(
-            Game::production_block_key(&hub),
-            crate::game::HostMenuEntry {
-                cost: Some(87.0),
-                turns: Some(2.0),
-            },
-        );
+        .or_default();
+    host_menu.insert(
+        Game::production_block_key(&hub),
+        crate::game::HostMenuEntry {
+            cost: Some(87.0),
+            turns: Some(2.0),
+        },
+    );
+    host_menu.insert(
+        Game::production_block_key(&hall),
+        crate::game::HostMenuEntry {
+            cost: Some(150.0),
+            turns: Some(6.0),
+        },
+    );
+    assert!(g.can_produce(0, city, &hall));
 
     let mut ai = scientist(VictoryTarget::Science);
     ai.enable_paused_district_finishes();
