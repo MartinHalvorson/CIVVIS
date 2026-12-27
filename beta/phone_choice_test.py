@@ -89,7 +89,7 @@ class PhoneCorner(unittest.TestCase):
             "#actionpanel.asks #actionoptions": "display: grid",
             ".ballot select": "min-height: 44px",
             ":is(#map-controls-dock, #notify)": "display: none",
-            "#moments": "top: 8px",
+            "#moments": "top: 8px; z-index: 8",
         }.items():
             self.assertTrue(any(name in key and rule in value for key, value in rules.items()), f"{name}: {found}")
 
