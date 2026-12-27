@@ -423,6 +423,10 @@ pub struct PacedSeat {
     /// when, and those of them this one declared on.
     rival_wars: BTreeMap<usize, u32>,
     rivals_attacked: BTreeSet<usize>,
+    /// [`Pace::opening`]: the measured seats whose own declaration this chair
+    /// is answering, for as long as that war runs. See
+    /// [`PacedSeat::answer_the_seats_wars`].
+    answered: BTreeSet<usize>,
     /// [`Pace::live_army`]: the city-state this chair went to war to take.
     prey: Option<usize>,
     /// Friendships, alliances and pacts the knob turned down or withdrew.
@@ -457,6 +461,7 @@ impl PacedSeat {
             at_war_since: BTreeMap::new(),
             rival_wars: BTreeMap::new(),
             rivals_attacked: BTreeSet::new(),
+            answered: BTreeSet::new(),
             prey: None,
             refused: 0,
             vetoed_walls: 0,
@@ -718,6 +723,28 @@ impl PacedSeat {
         }
     }
 
+    /// A war a measured seat opened on this chair puts the chair on the same
+    /// footing as one the chair opened. Until 2026-12-26 only the chair's own
+    /// declarations did, so a seat that raided a calibrated rival was answered
+    /// from the rival's drawn lane, and a rule that opens a war screened better
+    /// than it would play. The game's war record says who declared.
+    fn answer_the_seats_wars(&mut self, g: &Game, pid: usize, pace: &Pace) {
+        self.answered.retain(|&seat| g.is_at_war(pid, seat));
+        for &seat in &pace.targets {
+            if self.answered.contains(&seat) || !g.is_at_war(pid, seat) {
+                continue;
+            }
+            let opened_by_the_seat = g
+                .wars
+                .values()
+                .any(|war| war.aggressor == seat && war.defender == pid);
+            if opened_by_the_seat {
+                self.answered.insert(seat);
+                self.take_war_footing(g.turn);
+            }
+        }
+    }
+
     /// Drop the drawn lane for the war just declared. See the module.
     fn take_war_footing(&mut self, turn: u32) {
         if self.footing.is_none() {
@@ -785,6 +812,11 @@ impl Ai for PacedSeat {
                 rival_army::keep(g, pid, pace.seed);
                 rival_wonders::keep(g, pid, &pace.targets);
             }
+            // A measured seat's own declaration is answered on the same
+            // footing. See `answer_the_seats_wars`.
+            if pace.opening {
+                self.answer_the_seats_wars(g, pid, &pace);
+            }
             // The war footing ends on its clock or at peace with every seat
             // the knob declared on; the drawn lane returns.
             if let Some((lane, until)) = self.footing {
@@ -792,6 +824,7 @@ impl Ai for PacedSeat {
                     .declared
                     .iter()
                     .any(|&(_, _, target)| g.is_at_war(pid, target))
+                    || self.answered.iter().any(|&seat| g.is_at_war(pid, seat))
                     || self.hunts(g, pid)
                     || self
                         .rivals_attacked
@@ -1376,6 +1409,36 @@ mod tests {
             PacedSeat::new(AdvancedAi::new(), Some(pace.clone())),
             pace,
         )
+    }
+
+    /// A war the measured seat opened puts the chair on its war footing, at
+    /// Deity; one the chair opened is left to the roll that declared it, and
+    /// a rung below Deity keeps the lane.
+    #[test]
+    fn a_war_the_seat_opened_is_answered_on_the_war_footing() {
+        let (mut g, mut chair, pace) = bonded(40, true, 7);
+        chair.answer_the_seats_wars(&g, 1, &pace);
+        assert!(chair.footing.is_none(), "no war, no footing");
+        g.current = 0;
+        g.apply(0, &Action::DeclareWar { player: 1 })
+            .expect("the seat may declare");
+        g.current = 1;
+        chair.answer_the_seats_wars(&g, 1, &pace);
+        assert!(chair.answered.contains(&0));
+        assert_eq!(
+            chair.footing.map(|(_, until)| until),
+            Some(40 + WAR_FOOTING_TURNS)
+        );
+
+        let (mut g, mut chair, pace) = bonded(40, true, 7);
+        g.apply(1, &Action::DeclareWar { player: 0 })
+            .expect("the chair may declare");
+        chair.answer_the_seats_wars(&g, 1, &pace);
+        assert!(
+            chair.answered.is_empty(),
+            "the chair's own war is not an answer"
+        );
+        assert!(chair.footing.is_none());
     }
 
     fn friendship_from(g: &mut Game, from: usize, to: usize) {
