@@ -374,23 +374,23 @@ impl Game {
     /// hostile one anybody's who is asked to join. A call opens the session at
     /// the turn's end. In live games calls are blocked from the last special
     /// session's result until 15 turns later (`WC_PROPOSAL_BLOCKER_CONGRESS_LOCKOUT`),
-    /// and until then a request waits. A seat in [`Game::congress_host_joiners`]
-    /// calls none, as the live one.
+    /// and until then a request waits. As in the control mod, seats in
+    /// [`Game::congress_host_joiners`] request only their own disaster aid.
     pub fn requests_open_to(&self, pid: usize) -> Vec<&EmergencyProposal> {
         if self.league_skips_special_session(pid) {
             return Vec::new();
         }
         let blocked = self.last_special_session > 0
             && self.turn + 1 < self.last_special_session + SPECIAL_SESSION_SPACING;
-        if blocked
-            || self.congress_host_joiners.contains(&pid)
-            || self.players[pid].diplomatic_favor + f64::EPSILON < SPECIAL_SESSION_FAVOR
-        {
+        if blocked || self.players[pid].diplomatic_favor + f64::EPSILON < SPECIAL_SESSION_FAVOR {
             return Vec::new();
         }
         self.pending_emergencies
             .iter()
             .filter(|request| {
+                if request.kind != "send_aid" && self.congress_host_joiners.contains(&pid) {
+                    return false;
+                }
                 let asks = if emergency_is_aid(&request.kind) {
                     request.target == pid
                 } else {
