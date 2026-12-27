@@ -7500,6 +7500,10 @@ pub struct AdvancedAi {
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     near_home_walk_keeps_out_of_reach: bool,
     // ---- append: p-r ------------------------------------------------
+    /// `promotions-price-tree-and-board-targets`: board-aware promotion
+    /// scoring and 1-tier promotion-tree lookahead. See
+    /// `advanced/promotions_price_tree_and_board_targets.rs`. Off by default.
+    promotions_price_tree_and_board_targets: bool,
     /// Read free policy offers again after the cities pick their builds.
     /// See `advanced/queue_production_cards.rs`. Opt-in.
     queue_production_cards: bool,
@@ -10853,6 +10857,9 @@ mod plaza_waits_for_the_backlog_builder;
 mod praetorium_holds_until_loyal;
 #[cfg(test)]
 mod praetorium_holds_until_loyal_tests;
+/// `promotions-price-tree-and-board-targets`: see
+/// `advanced/promotions_price_tree_and_board_targets.rs`.
+mod promotions_price_tree_and_board_targets;
 /// `prophet-race-holds-the-queue`: see
 /// `advanced/prophet_race_holds_the_queue.rs`.
 mod prophet_race_holds_the_queue;
@@ -11863,6 +11870,7 @@ impl AdvancedAi {
             own_price_answers_the_deal: false,
             own_price_proposes_the_deal: false,
             // ---- append: p-r ----------------------------------------
+            promotions_price_tree_and_board_targets: false,
             racer_names_the_likely_winner: false,
             racer_spends_its_idle_favor: false,
             racer_wastes_no_late_ballot: false,
@@ -22967,7 +22975,15 @@ impl AdvancedAi {
             });
             let wall_choice =
                 self.wall_campaign_promotion(g, pid, uid, strategy, &promotions, target_city);
-            if let Some(promotion) = wall_choice.or(legacy_choice) {
+            let board_promo_choice = self.choose_board_and_tree_promotion(
+                g,
+                pid,
+                uid,
+                strategy,
+                &promotions,
+                target_city,
+            );
+            if let Some(promotion) = wall_choice.or(board_promo_choice).or(legacy_choice) {
                 let applied = g.apply(
                     pid,
                     &Action::Promote {
