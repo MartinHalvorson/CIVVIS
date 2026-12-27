@@ -4265,6 +4265,9 @@ impl Game {
             let holds = entry.units_epoch == units_epoch || entry.units_hold_for(self, uid);
             holds.then(|| {
                 entry.units_epoch = units_epoch;
+                if !Arc::ptr_eq(&entry.commanders, &self.great_commanders) {
+                    entry.commanders = Arc::clone(&self.great_commanders);
+                }
                 read(entry)
             })
         });
@@ -4443,19 +4446,20 @@ impl Game {
         occupants: Vec<Arc<Unit>>,
     ) -> Option<KeptThreatReach> {
         let mover = self.units.get_shared(&uid)?;
-        let mut movers = vec![Arc::clone(mover)];
-        if let Some(peer) = mover
+        let peer = mover
             .linked_to
-            .and_then(|peer| self.units.get_shared(&peer))
-        {
-            movers.push(Arc::clone(peer));
-        }
+            .and_then(|peer| self.units.get_shared(&peer));
+        let commanded = self.commanded_movement(mover, peer);
+        let mut movers = vec![Arc::clone(mover)];
+        movers.extend(peer.map(Arc::clone));
         Some(KeptThreatReach {
             reach,
             units_epoch: self.units.vision_epoch(),
             movers,
             region,
             occupants,
+            commanded,
+            commanders: Arc::clone(&self.great_commanders),
             patrols: self.air_patrols(),
             parents: None,
         })
