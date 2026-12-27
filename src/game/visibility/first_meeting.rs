@@ -1,48 +1,50 @@
-//! A first meeting between two major civilizations shows a city.
+//! A first meeting between a person and a computer player shows a city.
 //!
-//! Civilization VI opens a first meeting with an offer that depends on where
-//! it happened (`Base/Assets/Gameplay/Data/DiplomacyStatements_FirstMeet.xml`):
+//! Civilization VI opens it with an offer that depends on where it happened
+//! (`Base/Assets/Gameplay/Data/DiplomacyStatements_FirstMeet.xml`):
 //! `FIRST_MEET_NEAR_RECIPIENT` leads to a visit to their nearby city
 //! (`FIRST_MEET_VISIT_RECIPIENT`), `FIRST_MEET_NO_MANS` to an exchange of
 //! capitals (`FIRST_MEET_NO_MANS_INFO_EXCHANGE`), and
 //! `FIRST_MEET_NEAR_INITIATOR` offers them our city.
 //!
-//! **Measured** on the 28 live Deity games of 2026-12-23 and 24, 109 first
-//! meetings with a logged offer:
+//! The rest is in the compiled library (`GameCore_XP2.dll`, `9ea2d8`). It makes
+//! the offer only when exactly one of the two is a person, so two computer
+//! players who meet learn nothing of each other's cities, and neither do two
+//! people. The distances are from the tile they meet on to the nearest city of
+//! each, and `DIPLOMACY_FIRST_MEET_HOSPITALITY_DISTANCE` is 6:
 //!
-//! | where | meetings | a city of theirs known within 2 turns |
-//! |---|---:|---:|
-//! | our unit near a city of theirs | 59 | 90% |
-//! | neutral ground | 11 | 91% (the capital every time, 10 of 10) |
-//! | their unit near a city of ours | 39 | none (the median waits 25 turns) |
+//! * the computer player's city is within 6, and the person's is not nearer:
+//!   the person sees that city;
+//! * the person's city is within 6 and nearer: the computer player sees it;
+//! * neither: each sees the other's capital.
 //!
-//! The text of the game does not say how near is near: that is in its
-//! compiled code. Over the 40 of those meetings where both distances are
-//! known, "the nearer of our unit to their city and their unit to our city,
-//! if it is within 8 tiles" names the logged offer 33 times, and no pair of
-//! limits from 4 to 19 tiles does better.
-//!
-//! So the visitor sees the host's nearest city and the host sees nothing, and
-//! on neutral ground each side sees the other's capital. Every major seat
-//! takes the offer. Only a meeting made by sight counts: a contact the World
-//! Congress makes has no place, and none was measured.
+//! The person takes the offer here. Only a meeting made by sight counts: a
+//! contact the World Congress makes has no place. `docs/FIDELITY.md`, "What a
+//! first meeting shows".
 use super::*;
 
-/// How near a city its owner's guest is taken to be at that city.
-const NEAR_A_CITY: i32 = 8;
+/// `DIPLOMACY_FIRST_MEET_HOSPITALITY_DISTANCE`.
+const NEAR_A_CITY: i32 = 6;
 
 impl Game {
     /// Record a contact `observer`'s sight has just made, and what the first
-    /// meeting shows if both are major civilizations.
-    pub(super) fn record_contact_in_sight(&mut self, observer: usize, other: usize) {
+    /// meeting shows if one of the two is a person. `place` finds the tile they
+    /// meet on.
+    pub(super) fn record_contact_in_sight(
+        &mut self,
+        observer: usize,
+        other: usize,
+        place: impl FnOnce(&Game) -> Option<Pos>,
+    ) {
         let major = |player: &Player| player.alive && player.is_major();
-        let first_meeting = !self.has_met(observer, other)
+        let makes_an_offer = self.is_human_seat(observer) != self.is_human_seat(other)
+            && !self.has_met(observer, other)
             && self.players.get(observer).is_some_and(major)
             && self.players.get(other).is_some_and(major);
         self.record_contact(observer, other);
         // A planning copy must not learn what its seat has not been shown,
         // and a mirrored host board already holds what the host showed.
-        if !first_meeting
+        if !makes_an_offer
             || self.visibility_suppressed
             || self.planning_role != PlanningRole::Off
             || !self.host_observed.is_empty()
@@ -50,34 +52,40 @@ impl Game {
         {
             return;
         }
-        for (viewer, city) in self.shown_at_a_first_meeting(observer, other) {
+        let Some(place) = place(self) else {
+            return;
+        };
+        let (person, computer) = if self.is_human_seat(observer) {
+            (observer, other)
+        } else {
+            (other, observer)
+        };
+        for (viewer, city) in self.shown_at_a_first_meeting(person, computer, place) {
             self.show_city(viewer, city);
         }
     }
 
-    /// Who is shown which city when `observer` first sees `other`. A tie goes
-    /// to the observer as the guest.
-    fn shown_at_a_first_meeting(&self, observer: usize, other: usize) -> Vec<(usize, u32)> {
-        let visit = |guest: usize, host: usize| {
-            self.units
+    /// Who is shown which city when `person` and `computer` meet at `place`.
+    fn shown_at_a_first_meeting(
+        &self,
+        person: usize,
+        computer: usize,
+        place: Pos,
+    ) -> Vec<(usize, u32)> {
+        let nearest = |host: usize| {
+            self.cities
                 .values()
-                .filter(|unit| unit.owner == guest)
-                .filter_map(|unit| {
-                    self.cities
-                        .values()
-                        .filter(|city| city.owner == host)
-                        .map(|city| (self.wdist(unit.pos, city.pos), city.id))
-                        .min()
-                })
+                .filter(|city| city.owner == host)
+                .map(|city| (self.wdist(place, city.pos), city.id))
                 .min()
                 .filter(|(distance, _)| *distance <= NEAR_A_CITY)
         };
-        match (visit(observer, other), visit(other, observer)) {
-            (Some(ours), theirs) if theirs.is_none_or(|theirs| ours.0 <= theirs.0) => {
-                vec![(observer, ours.1)]
+        match (nearest(person), nearest(computer)) {
+            (ours, Some(theirs)) if ours.is_none_or(|ours| ours.0 >= theirs.0) => {
+                vec![(person, theirs.1)]
             }
-            (_, Some(theirs)) => vec![(other, theirs.1)],
-            _ => [(observer, other), (other, observer)]
+            (Some(ours), _) => vec![(computer, ours.1)],
+            _ => [(person, computer), (computer, person)]
                 .into_iter()
                 .filter_map(|(viewer, host)| {
                     self.cities

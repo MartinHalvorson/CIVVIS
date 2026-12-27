@@ -19491,7 +19491,7 @@ impl AdvancedAi {
     /// return the item it would start.  The caller carries that item as a
     /// deferred hint; no authoritative game or controller state is mutated.
     pub fn preview_live_production(&self, g: &Game, pid: usize, city: u32) -> Option<Item> {
-        self.preview_production_on_seat(g, pid, city, g.current, None)
+        self.preview_production_on_seat(g, pid, city, false, None)
     }
 
     /// The native host can still need a queue after its planning board has
@@ -19503,7 +19503,7 @@ impl AdvancedAi {
         pid: usize,
         city: u32,
     ) -> Option<Item> {
-        self.preview_production_on_seat(g, pid, city, pid, None)
+        self.preview_production_on_seat(g, pid, city, true, None)
     }
 
     /// Exclude an authoritative, non-repeatable finishing head from this
@@ -19515,7 +19515,7 @@ impl AdvancedAi {
         city: u32,
         finishing_key: &str,
     ) -> Option<Item> {
-        self.preview_production_on_seat(g, pid, city, pid, Some(finishing_key))
+        self.preview_production_on_seat(g, pid, city, true, Some(finishing_key))
     }
 
     fn preview_production_on_seat(
@@ -19523,14 +19523,19 @@ impl AdvancedAi {
         g: &Game,
         pid: usize,
         city: u32,
-        current: usize,
+        after_end_turn: bool,
         finishing_key: Option<&str>,
     ) -> Option<Item> {
         let plan = self.plan.clone()?;
         g.cities.get(&city)?;
         let mut preview = self.clone();
-        let mut board = g.clone();
-        board.current = current;
+        let mut board = if after_end_turn {
+            let mut board = g.clone_for_live_orders();
+            board.current = pid;
+            board
+        } else {
+            g.clone()
+        };
         if let Some(key) = finishing_key {
             std::sync::Arc::make_mut(&mut board.blocked_production)
                 .entry(city)

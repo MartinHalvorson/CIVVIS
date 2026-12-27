@@ -250,7 +250,7 @@ impl<'a> Turn<'a> {
                 asked: ours.clone(),
             });
 
-        let mut planned = game.clone();
+        let mut planned = game.clone_for_live_orders();
         // A hostile seen as the frame opened stays known while our own units walk out
         // of sight of it. See `Game::rival_unit_sight`.
         planned.mark_observed_by(0);
