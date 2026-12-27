@@ -409,6 +409,109 @@ do
 	reset()
 end
 
+-- Private Solo Rome, T70 f0. A wounded Warrior swaps with the carrier
+-- and a new Siege Tower walks onto the carrier's future tile. Firaxis
+-- refused the link before either arrival. Both were there next turn.
+do
+	local cfg
+	for i = 1, 60 do
+		local name, value = debug.getupvalue(applyOrders, i)
+		if name == "cfg" then cfg = value; break end
+	end
+	local keys, saved = {"SoloSeat", "CivvisDecides", "OrderQueueGraceTicks", "Hotseat"}, {}
+	for _, key in ipairs(keys) do saved[key] = rawget(cfg, key) end
+	local oldSolo, oldEnd = rawget(_G, "CivvisSolo"), UI.HasSentTurnComplete
+	local oldCommand, params = UnitManager.CanStartCommand, UnitCommandTypes
+	UnitCommandTypes = { PARAM_UNIT_PLAYER = "player", PARAM_UNIT_ID = "unit" }
+	local carrier, hurt, tower, other = 131073, 589830, 2752521, 1966083
+	local mode, asks
+	CivvisSolo = { seat = PID, person = function() return mode == "human" and PID or 2 end,
+		open = function() return mode ~= "handoff" end }
+	UI.HasSentTurnComplete = function() return false end
+	UnitManager.CanStartCommand = function(unit, hash, args)
+		if hash ~= "UNITCOMMAND_ENTER_FORMATION" then return oldCommand(unit, hash) end
+		asks = asks + 1
+		local target = host.units[args.unit]
+		return mode ~= "denied" and args.player == PID and args.unit == tower and unit:GetID() == carrier
+			and unit:GetX() == target.x and unit:GetY() == target.y
+	end
+	local function start(case)
+		reset()
+		mode, asks, LOG = case, 0, {}
+		rawset(cfg, "SoloSeat", case ~= "ordinary")
+		rawset(cfg, "CivvisDecides", true)
+		rawset(cfg, "Hotseat", true)
+		rawset(cfg, "OrderQueueGraceTicks", 4)
+		host.units[carrier] = { id = carrier, kind = "UNIT_WARRIOR", x = 16, y = 11, moves = 2 }
+		host.units[hurt] = { id = hurt, kind = "UNIT_WARRIOR", x = 17, y = 10, moves = 2, damage = 56 }
+		host.units[tower] = { id = tower, kind = "UNIT_SIEGE_TOWER", x = 15, y = 10, moves = 2 }
+		host.units[other] = { id = other, kind = "UNIT_WARRIOR", x = 14, y = 11, moves = 2 }
+		if case == "refused" then host.refuse[tower] = { UNITOPERATION_MOVE_TO = true } end
+		if case == "swap_refused" then host.refuse[hurt] = { UNITOPERATION_SWAP_UNITS = true } end
+		if case == "medic" then host.units[tower].kind = "UNIT_MEDIC" end
+		if case == "ram" then host.units[tower].kind = "UNIT_BATTERING_RAM" end
+		local orders = {
+			row(tower, "MOVE_TO", 17, 10),
+			row(carrier, "ENTER_FORMATION", PID, tower), row(other, "MOVE_TO", 13, 11),
+			case == "denied" and row(carrier, "MOVE_TO", 16, 9) or nil,
+		}
+		if case == "stationary" then
+			host.units[hurt].gone = true
+			host.units[carrier].x, host.units[carrier].y = 17, 10
+		else
+			table.insert(orders, 1, row(hurt, "SWAP", 16, 11))
+		end
+		applyOrders(player, PID, 7, orders)
+		host.arrive(other)
+	end
+	local function exchange()
+		host.units[carrier].x, host.units[carrier].y = 17, 10
+		host.units[hurt].x, host.units[hurt].y = 16, 11
+	end
+	local function tick() queue.drain(player, PID, 7) end
+	for _, case in ipairs({"tower", "ram"}) do
+		start(case)
+		check("siege escort waits for the pair", asks, 0)
+		check("tracks the ordered partner", field(lastEvent("queue_siege_link_wait"), "partner"), tower)
+		check("unrelated walk runs immediately", ops(other), "UNITOPERATION_MOVE_TO")
+		if case == "tower" then host.arrive(tower) else exchange() end
+		tick()
+		check("one arrival cannot release the link", asks, 0)
+		if case == "tower" then exchange() else host.arrive(tower) end
+		tick(); tick()
+		check("host checks the link once", asks, 1)
+		check("the requested " .. case .. " joins", host.commands[1] and host.commands[1].command, "UNITCOMMAND_ENTER_FORMATION")
+		check("link drains", queue.pendingCount(), 0)
+	end
+	start("stationary")
+	host.units[tower].x = 16
+	queue.noteUnitEvent(PID, PID, tower); tick()
+	check("intermediate step cannot link", asks, 0)
+	host.arrive(tower); tick()
+	check("arrives on stationary carrier", #host.commands, 1)
+	for _, case in ipairs({"wrong", "spent", "gone", "denied", "handoff"}) do
+		start(case == "handoff" and "tower" or case)
+		exchange(); host.arrive(tower)
+		mode = case
+		if case == "wrong" then host.units[tower].x, host.units[carrier].x = 14, 14 end
+		if case == "spent" then host.units[tower].x, host.units[tower].moves = 16, 0 end
+		if case == "gone" then host.units[tower].gone = true end
+		for _ = 1, 4 do tick() end
+		check("link bounded after " .. case, queue.pendingCount(), 0)
+		check("no link after " .. case, #host.commands, 0)
+		check("no credit after " .. case, field(lastEvent("orders_queue"), "applied"), 0)
+		check("no dependent walk after " .. case, ops(carrier), "")
+	end
+	for _, case in ipairs({"human", "ordinary", "medic", "refused", "swap_refused"}) do
+		start(case)
+		check("no new link wait for " .. case, queue.pending[carrier], nil)
+	end
+	for _, key in ipairs(keys) do rawset(cfg, key, saved[key]) end
+	UnitManager.CanStartCommand, UnitCommandTypes = oldCommand, params
+	CivvisSolo, UI.HasSentTurnComplete = oldSolo, oldEnd
+	reset()
+end
+
 -- Quoted path turn indices come from the two exact archived Deity orders.
 -- This fake-host test drives the shipped bridge. It does not model native combat.
 do
