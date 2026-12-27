@@ -264,9 +264,10 @@ impl Losses {
 ///
 /// The number matters as much as the army. A chair's own play trains soldiers
 /// all game (a quarter of its cities have one in hand on any turn) and the
-/// pace drops the weakest over the live number, so a chair that lost eight
-/// soldiers and was only asked for a smaller army was back to nine tenths of
-/// its number within the decade, for nothing.
+/// pace drops the weakest over the live number. So a chair that lost eight of
+/// its 23 soldiers in ten turns and was only asked for a smaller army ended
+/// them with 83% of the live number and 9% under the chairs that lost none,
+/// where a live rival is 18% under.
 fn wanted(army: f64, most: usize, short: f64) -> (f64, usize) {
     let kept = (1.0 - short / most.max(1) as f64).max(LEAST_OF_LIVE);
     (army * kept, ((most as f64 * kept).round() as usize).max(1))
