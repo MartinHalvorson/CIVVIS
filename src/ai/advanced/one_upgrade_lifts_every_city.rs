@@ -80,7 +80,7 @@ impl CityLift {
     /// What upgrading `uid` into `target` adds, as the engine will count it:
     /// a Corps or Army with its bonus, a unit at sea with its embarked
     /// strength, and an aircraft not at all.
-    fn of(g: &Game, uid: u32, target: Name, melee: f64, ranged: f64) -> CityLift {
+    pub(super) fn of(g: &Game, uid: u32, target: Name, melee: f64, ranged: f64) -> CityLift {
         let to = &g.rules.units[target];
         let bonus = g.unit_formation_bonus(&g.units[&uid]);
         if !to.arms_cities() {
@@ -98,7 +98,7 @@ impl CityLift {
         CityLift { defence, strike }
     }
 
-    fn qualifies(self) -> bool {
+    pub(super) fn qualifies(self) -> bool {
         self.defence >= CITY_LIFT_MIN || self.strike >= CITY_LIFT_MIN
     }
 

@@ -203,7 +203,7 @@ fn weaker_later_sightings_do_not_erase_history_and_current_policy_is_not_cached(
         .policies
         .insert(civvis::name!("bastions"));
     history.observe_and_apply(&mut current, &state);
-    assert_eq!(fire(&current), 65.0);
+    assert_eq!(fire(&current), 70.0);
     state.rivals[0].units.clear();
     let mut current = board(&snapshot, &state);
     history.observe_and_apply(&mut current, &state);

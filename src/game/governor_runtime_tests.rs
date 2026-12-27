@@ -600,7 +600,7 @@ fn magnus_executes_harvest_logistics_resources_power_and_integration() {
     // 20 shipped base x 1.5 Black Marketeer at the Ancient era.
     assert_eq!(
         game.cities[&city].production - production,
-        (20.0 * (game.builder_harvest_scale(0) * 1.5)).floor()
+        (game.builder_harvest_base(0, 20.0) * 1.5).floor()
     );
 
     game.players[0].techs.insert(crate::name!("iron_working"));
