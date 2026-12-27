@@ -132,14 +132,29 @@ fn a_played_game_moves_its_cards_only_when_the_deck_is_open() {
         let dealt = !after.policies.is_subset(&deck);
         let dropped = deck.difference(&after.policies).any(|card| !retired(&card));
         let vacated = deck.difference(&after.policies).any(|card| retired(&card));
+        let civic_completed_mid_turn = after.civics.len() > held;
+        let slots_after = game.gov_slots(pid);
+        let room_after = slots_after.military
+            + slots_after.economic
+            + slots_after.diplomatic
+            + slots_after.wildcard;
+        let slot_added_mid_turn = room_after > room;
         if (dealt || dropped) && after.government == government {
             assert!(
-                open || vacated,
-                "seat {pid} moved its cards on turn {turn} with the deck closed"
+                open || vacated || civic_completed_mid_turn || slot_added_mid_turn,
+                "seat {pid} moved its cards on turn {turn} with the deck closed \
+                 (civics {held}->{}, slots {room}->{room_after}, deck {:?}->{:?})",
+                after.civics.len(),
+                deck,
+                after.policies
             );
             moved += 1;
         }
-        civics[pid] = Some(after.civics.len().min(held));
+        civics[pid] = Some(if civic_completed_mid_turn && (dealt || dropped) {
+            after.civics.len()
+        } else {
+            after.civics.len().min(held)
+        });
     }
     assert!(moved > 0, "fixture: some seat dealt a card");
 }

@@ -48,7 +48,7 @@ fn chops_unworked_forest_into_settler_but_spares_worked_forest() {
         .owned_tiles
         .push(unworked_pos);
     g.map.tiles.get_mut(&unworked_pos).unwrap().owner_city = Some(cid);
-    g.map.tiles.get_mut(&worked_pos).unwrap().terrain = name!("plains");
+    g.map.tiles.get_mut(&worked_pos).unwrap().terrain = name!("grassland");
     g.map.tiles.get_mut(&worked_pos).unwrap().hills = true;
     g.map.tiles.get_mut(&worked_pos).unwrap().feature = Some(name!("forest"));
     g.map.tiles.get_mut(&unworked_pos).unwrap().feature = Some(name!("forest"));
@@ -123,7 +123,7 @@ fn chops_space_project_on_non_science_lane_and_stays_inert_for_legacy_ai() {
     let wood = (at.0 + 1, at.1);
     g.map.tiles.get_mut(&wood).unwrap().feature = Some(name!("forest"));
     g.cities.get_mut(&cid).unwrap().queue = vec![Item::Project {
-        project: name!("earth_satellite"),
+        project: name!("launch_earth_satellite"),
     }];
     g.cities.get_mut(&cid).unwrap().production = 0.0;
 
