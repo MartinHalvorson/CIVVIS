@@ -876,22 +876,18 @@ impl Game {
                 if u1.linked_to.is_some() {
                     continue;
                 }
-                let u1_can_combine = u1.moves_left > 0.0 && u1.levied_from.is_none();
                 for &other in &owned_units[index + 1..] {
                     let u2 = &self.units[&other];
                     if u2.linked_to.is_some() {
                         continue;
                     }
-                    if u1_can_combine
-                        && u1.kind == u2.kind
-                        && u2.moves_left > 0.0
-                        && u2.levied_from.is_none()
-                        && self.can_combine_units(pid, uid, other).is_some()
-                    {
-                        acts.push(Action::CombineUnits {
-                            unit: uid,
-                            with: other,
-                        });
+                    // Either may give the order, and the one that does needs Movement.
+                    let pairs = [(uid, other), (other, uid)];
+                    let ordered = |(unit, with): &(u32, u32)| {
+                        u1.kind == u2.kind && self.can_combine_units(pid, *unit, *with).is_some()
+                    };
+                    if let Some((unit, with)) = pairs.into_iter().find(ordered) {
+                        acts.push(Action::CombineUnits { unit, with });
                     }
                     if u1.pos == u2.pos && self.can_link_units(pid, uid, other) {
                         let uid_military = self.rules.units[u1.kind].class == "military";
@@ -1507,15 +1503,19 @@ impl Game {
                 })
                 .collect();
             for enemy in self.cities.values() {
-                if !self.is_at_war(pid, enemy.owner) || !p.explored.contains(&enemy.pos) {
+                if !self.is_at_war(pid, enemy.owner)
+                    || !p.explored.contains(&enemy.pos)
+                    || !self.blast_spares_the_peaceful(pid, &self.wdisk(enemy.pos, blast_radius))
+                {
                     continue;
                 }
+                let in_reach = |from: Pos, reach: i32| {
+                    let distance = self.wdist(from, enemy.pos);
+                    distance > blast_radius && distance <= reach
+                };
                 let mut offered = false;
                 for (launch, silos) in &launchers {
-                    if silos
-                        .iter()
-                        .any(|position| self.wdist(*position, enemy.pos) <= range)
-                    {
+                    if silos.iter().any(|position| in_reach(*position, range)) {
                         offered = true;
                         acts.push(Action::WmdStrike {
                             city: *launch,
@@ -1529,7 +1529,7 @@ impl Game {
                 if !offered
                     && carriers
                         .iter()
-                        .any(|(_, from, reach)| self.wdist(*from, enemy.pos) <= *reach)
+                        .any(|(_, from, reach)| in_reach(*from, *reach))
                 {
                     if let Some((launch, _)) = launchers.first() {
                         acts.push(Action::WmdStrike {

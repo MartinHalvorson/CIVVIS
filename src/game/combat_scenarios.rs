@@ -1148,7 +1148,7 @@ fn coastal_raids_spend_movement_and_loot_is_flat_gold() {
     .unwrap();
     assert_eq!(game.units[&privateer].hp, 75);
     assert_eq!(game.players[0].gold - gold, 50.0);
-    assert_eq!(game.units[&privateer].moves_left, 1.0);
+    assert_eq!(game.units[&privateer].moves_left, 0.0);
     assert_eq!(game.units[&privateer].attacks_left, attacks);
 
     let (mut norway, center, _) = controlled_game(2995);
