@@ -6237,3 +6237,97 @@ Instructions retired, against `main` at `d80b743222`:
 | --- | ---: | ---: | --- |
 | globe, 100 turns, 8 seeds | -0.39% | -0.32% to -0.75% | yes |
 | flat, 100 turns, 4 seeds, two rounds | -0.37% | -0.27% to -0.45% | yes |
+
+## 2026-12-26 — a seat's bundles are found by name, not by text
+
+Every question about what a seat's attached bundles add (`policy_effect`,
+`has_ability`, a unit's or a city's modifiers) reads the seat's
+`attached_modifiers` and finds each bundle in `rules.modifiers`. The set held
+the bundles' names as text, so each lookup hashed the name and compared it:
+some forty bytes, for every bundle, on every question.
+
+Most seats carry no bundle and never get there, which is why no entry above
+met it: none of the three boards `tools/speed_ab.py` times seats a rival with
+bundles. A Deity screen does. Each of the five rivals of a `--rival-mod` field
+carries the mod's AI rules as bundles, and a profile of 72 whole games of
+`rhai-5-live-whole` (`main` at `60e8eb80d9`, `sample`, eight threads) had
+`SpecMap<ModifierSpec>::get::<&String>` first of every function at 9.0% of the
+samples, and 22% under the walk over a seat's bundles.
+
+The set holds interned names now, and a lookup is one read of an array
+(`get_interned`). A name sorts by its text and is saved as its text, so the
+order the bundles are added in and a saved game are what they were:
+`a_seats_bundles_are_kept_added_and_saved_in_the_order_of_their_text` has
+three bundles whose sum depends on the order, met last name first.
+
+### Evidence
+
+Whole Deity games against five RHAI rivals (the arguments of
+`deity_gene_screen.py --profile rhai-5-live-whole`), one game a process on one
+thread, the two builds by turns on the same seed, user time of the process,
+against `main` at `400640a8c4`:
+
+| games | change | pair by pair | same games |
+| --- | ---: | ---: | --- |
+| 12 whole Deity games, 250 turns | -8.5% | -16.5% to +0.9% | yes |
+
+All twelve together took 158.7 s before and 146.3 s after.
+
+### What is left there
+
+A profile of the new build has a quarter of the samples still under the same
+questions, asked of each bundle's own table of effects by text:
+`effects.contains_key` for `policy_effect` (5%) and a range search for the
+`grant_ability:` keys behind `has_ability`, most of it from
+`strike_reach_reading` (10%) and `modifier_grants_ability` (6%). Rules are
+never changed in place (`Rules::edit` makes new ones), so what a bundle
+carries can be worked out once for a set of rules. The next entry does.
+
+## 2026-12-26 — the rules know what each of their bundles names
+
+With the entry above in, a quarter of the samples of a whole Deity game were
+still under one question: does a bundle this seat carries name this effect?
+(`attachments_carry`, and its sibling for a family of keys.) It is asked
+behind nearly every effect lookup of a seat that carries bundles, and the
+answer is nearly always no. Each bundle answered from its own `effects`, a
+search of sorted strings, and a Deity rival of a `--rival-mod` field carries
+six. `modifier_grants_ability`, which is behind `has_ability`, was 12% of the
+samples by itself.
+
+`Rules::bundle_index` works the answer out once for a set of rules: every
+effect some bundle names, a row of bits for each bundle, and the families each
+has a key of. An effect no bundle names ends at the first read, an array read
+where the caller holds a `Name`; the seat's own bundles are then asked a bit
+each.
+
+`modifiers` is the one table that is replaced in the middle of a game (a World
+Congress resolution installs a bundle), which is why nothing indexed it
+before. Replacing it is an edit, and `Rules::edit` leaves rules that have no
+index yet: `a_seat_is_asked_about_its_own_bundles_of_its_own_rules` gives a
+copy of a game another table and asks the copy and the first game.
+
+### Evidence
+
+Whole Deity games as in the entry above, against that entry
+(`f7951d6be7`):
+
+| games | change | pair by pair | same games |
+| --- | ---: | ---: | --- |
+| 12 whole Deity games, 250 turns | -14.5% | -23.6% to -2.6% | yes |
+
+All twelve together took 145.9 s before and 125.5 s after. With the entry
+above that is 158.7 s to 125.5 s, a fifth less.
+
+Both entries against `main` before either (`400640a8c4`), on 36 other whole
+Deity games:
+
+| games | change | pair by pair | same games |
+| --- | ---: | ---: | --- |
+| 36 whole Deity games, 250 turns | -21.5% | -30.2% to -12.5% | yes |
+
+`tools/compare_games.py` draws no game whose rivals carry bundles, so its
+hundred games say nothing of either entry: these games are the proof that
+play is what it was.
+
+A profile of the result has these questions at 2% of the samples
+(`modifier_grants_ability`), and nothing above 5%.

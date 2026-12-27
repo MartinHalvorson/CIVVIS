@@ -29555,7 +29555,7 @@ end;
 -- The plan crossed two Archers to (42,35). The first Archer's plot
 -- cannot be a destination. Ask for the final plot only if the game
 -- quotes exactly those steps in one move, including the occupied ones.
-CivvisQueue.throughColumn = function(player, pid, turn, rows, index, unit, ordered)
+CivvisQueue.throughColumn = function(player, pid, turn, rows, index, unit, ordered, reserved)
 	if unit:GetDamage() <= 0 then return nil; end
 	local subject = unit:GetID();
 	local x, y = unit:GetX(), unit:GetY();
@@ -29575,11 +29575,25 @@ CivvisQueue.throughColumn = function(player, pid, turn, rows, index, unit, order
 			local plot = Map.GetPlotByIndex(target);
 			if plot == nil or plot:IsWater() ~= false or plot:IsImpassable() ~= false
 					or PlayersVisibility[pid]:IsVisible(dx, dy) ~= true or hostile[dx .. "," .. dy] then return nil; end
+			if reserved then
+				if plot:IsCity() ~= false or CivvisLedger.warStarters(unit, dx, dy) ~= nil then return nil; end
+				-- No capture or interception in the middle of a combined walk.
+				for _, other in ipairs(Units.GetUnitsInPlotLayerID(dx, dy, MapLayers.ANY)) do
+					if other:GetOwner() ~= pid and PlayersVisibility[pid]:IsUnitVisible(other) ~= false then return nil; end
+				end
+			end
 			expected[#expected + 1] = target;
 			x, y, last = dx, dy, i;
 		end
 	end
 	if last <= index then return nil; end
+	if reserved then
+		-- Do not join walks that would still end in another unit's path.
+		for _, other in ipairs(rows) do
+			if other.kind == "unit" and tonumber(other.subject) ~= subject
+					and tonumber(other.x) == x and tonumber(other.y) == y then return nil; end
+		end
+	end
 	for _, holder in ipairs(CivvisQueue.holdersAt(player, x, y) or {}) do
 		if holder.class ~= "FORMATION_CLASS_CIVILIAN" then return nil; end
 	end
@@ -29594,6 +29608,42 @@ CivvisQueue.throughColumn = function(player, pid, turn, rows, index, unit, order
 			or not canOperate(unit, OP["UNITOPERATION_MOVE_TO"], params) then return nil; end
 	rows[last]._civvis_transit = expected;
 	return last;
+end;
+-- single-20261224T140811Z-p1 t93f0. The host delivered Cavalry
+-- 9895998 to (45,11), then answered the wounded Courser's first stop
+-- there with no_path. Its walk to (46,13) was lost. A pending arrival
+-- does not appear in holdersAt. Preserve both endpoints only when the
+-- game quotes every step of the Courser's route, including the crossing.
+CivvisQueue.throughSoloLanding = function(player, pid, turn, rows, index, subject, ordered)
+	local row, follow = rows[index], rows[index + 1];
+	if cfg.SoloSeat ~= true or cfg.CivvisDecides ~= true or cfg.CapMovesToReach == false
+			or row.verb ~= "MOVE_TO" or not follow or follow.kind ~= "unit" or follow.verb ~= "MOVE_TO"
+			or tonumber(follow.subject) ~= subject or CivvisQueue.pending[subject] ~= nil then return nil; end
+	return try(function()
+		local person = CivvisSolo.person();
+		if CivvisSolo.seat ~= pid or CivvisSolo.open() ~= true or Game.GetLocalPlayer() ~= pid
+				or type(person) ~= "number" or person < 0 or person == pid or UI.HasSentTurnComplete() ~= false then return nil; end
+		local function soldier(id)
+			local unit = liveUnit(pid, id);
+			if unit and unit:IsEmbarked() == false
+					and GameInfo.Units[unit:GetUnitType()].FormationClass == "FORMATION_CLASS_LAND_COMBAT" then return unit; end
+		end
+		local unit = soldier(subject);
+		if not unit or unit:GetDamage() <= 0 or unit:GetMovesRemaining() <= 0 then return nil; end
+		for _, id in ipairs(CivvisQueue.order) do
+			local entry = CivvisQueue.pending[id];
+			local to = entry and entry.expect;
+			if to and not to.capped and to.x == tonumber(row.x) and to.y == tonumber(row.y)
+					and entry.opening_verb == "MOVE_TO" and #entry.rows == 0 and CivvisQueue.departing[id]
+					and entry.origin and (entry.origin.x ~= to.x or entry.origin.y ~= to.y) and soldier(id) then
+				-- A peer with a later order may itself be passing through.
+				for i = index + 1, #rows do
+					if rows[i].kind == "unit" and tonumber(rows[i].subject) == id then return nil; end
+				end
+				return CivvisQueue.throughColumn(player, pid, turn, rows, index, unit, ordered, true);
+			end
+		end
+	end, nil);
 end;
 -- Native T9 Gilgamesh t57: a 35-HP War-Cart's first destination held our
 -- Slinger, whose actual order was UPGRADE, not a departure. The refused first
@@ -34552,7 +34602,8 @@ local function applyOrders(player, pid, turn, rows)
 				local dispatchIndex = index;
 				local bypass;
 				if queueOn and isUnit and firstRun[subject] == nil then
-					bypass = CivvisQueue.aroundStationaryStack(player, pid, turn, rows, index, subject, ordered);
+					bypass = CivvisQueue.aroundStationaryStack(player, pid, turn, rows, index, subject, ordered)
+						or CivvisQueue.throughSoloLanding(player, pid, turn, rows, index, subject, ordered);
 					if bypass ~= nil then dispatchIndex = bypass; end
 				end
 				local sentRow = rows[dispatchIndex];
