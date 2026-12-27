@@ -7,7 +7,7 @@
 //! "A city taken later gets nothing from Newton").
 
 use super::*;
-use crate::rules::GreatPersonBuildingYields;
+use crate::rules::{GreatPersonBuildingYields, GreatPersonSpec};
 
 /// Where one of them acted, and what they give.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
