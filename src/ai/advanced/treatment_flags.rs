@@ -206,6 +206,8 @@ impl AdvancedAi {
         /// `ai/pressed_site_sends_the_governor.rs`.
         base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
         // ---- append: c-d --------------------------------------------
+        /// Opt-in `congress-denies-runaway-space-and-gp`; see `advanced/congress_denies_runaway_space_and_gp.rs`.
+        congress_denies_runaway_space_and_gp => enable_congress_denies_runaway_space_and_gp, disable_congress_denies_runaway_space_and_gp;
         /// At Deity, where Diplomacy settles the lobby, a seat plays the
         /// Religion opening until the Mahabodhi Temple is settled, then
         /// Diplomacy. See
