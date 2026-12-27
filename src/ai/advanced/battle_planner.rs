@@ -2893,6 +2893,7 @@ impl AdvancedAi {
         // plan claim the soldier that can reach it. Nothing with the gene off.
         // See `advanced/emptied_camp_is_taken.rs`.
         self.take_emptied_camps(g, pid, &mut field);
+        self.sweep_nearby_barbarian_camps(g, pid, &mut field);
         if self.doomed_blow_veto_2 {
             doomed.retain(|uid| !strikers.contains(uid));
         }
