@@ -197,6 +197,9 @@ impl AdvancedAi {
                     || matches!(spec.domain.as_deref(), Some("sea" | "air"))
                     || Self::queued_wall_breaker(g, item)
                     || self.first_capital_training_holds(g, pid, cid, item)
+                    || (self.plays_planning_rules()
+                        && (self.capital_door_defender_holds(g, pid, cid, item)
+                            || self.post_peace_defender_holds(g, pid, item)))
                 {
                     return None;
                 }

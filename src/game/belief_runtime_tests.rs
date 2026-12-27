@@ -2801,17 +2801,22 @@ fn the_production_pantheons_open_and_close_their_shipped_windows() {
         district: crate::name!("holy_site"),
         pos: plot,
     };
-    let bare = game.item_prod_mult(0, city, Some(&district));
+    // Every district's percentage is part of the city's own Production.
+    let paid = |game: &Game| {
+        let kind = crate::game::build_speed::OrderKind::of(Some(&district));
+        game.order_production_pct(&game.cities[&city], kind)
+    };
+    let bare = (game.item_prod_mult(0, city, Some(&district)), paid(&game));
     game.players[0].pantheon = Some("city_patron_goddess".to_string());
     assert_eq!(
-        game.item_prod_mult(0, city, Some(&district)) - bare,
-        0.25,
+        (game.item_prod_mult(0, city, Some(&district)), paid(&game)),
+        (bare.0, bare.1 + 25.0),
         "a city with no specialty district builds its first one faster"
     );
     place_district(&mut game, city, "campus");
     assert_eq!(
-        game.item_prod_mult(0, city, Some(&district)),
-        bare,
+        paid(&game),
+        bare.1,
         "and the window shuts the moment one stands"
     );
 
