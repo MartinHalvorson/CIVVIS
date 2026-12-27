@@ -20,6 +20,7 @@ fn setup_modern_spaceport_game() -> (Game, u32, StrategicPlan) {
     g.players[0].techs.insert(crate::name!("rocketry"));
     let cid = g.found_city_for(0, (6, 6), Some("Launch".to_string()));
     let pad_pos = (7, 6);
+    g.map.tiles.get_mut(&pad_pos).unwrap().district = Some(crate::name!("spaceport"));
     g.cities
         .get_mut(&cid)
         .unwrap()
@@ -41,11 +42,14 @@ fn setup_modern_spaceport_game() -> (Game, u32, StrategicPlan) {
 #[test]
 fn off_by_default_and_frozen_parity() {
     let (mut g, cid, plan) = setup_modern_spaceport_game();
-    let off = AdvancedAi::new();
+    let mut off = AdvancedAi::new();
+    off.victory_planning = true;
     off.claim_hub_anti_air(&mut g, 0, &plan);
     assert!(g.cities[&cid].queue.is_empty());
 
     let mut frozen = AdvancedAi::legacy();
+    frozen.victory_planning = true;
+    frozen.rival_rules_frozen = true;
     frozen.enable_anti_air_shields_spaceports_and_hubs();
     frozen.claim_hub_anti_air(&mut g, 0, &plan);
     assert!(g.cities[&cid].queue.is_empty());
@@ -55,6 +59,7 @@ fn off_by_default_and_frozen_parity() {
 fn claims_mobile_sam_for_uncovered_spaceport_and_spares_launch() {
     let (mut g, cid, plan) = setup_modern_spaceport_game();
     let mut ai = AdvancedAi::new();
+    ai.victory_planning = true;
     ai.enable_anti_air_shields_spaceports_and_hubs();
     ai.claim_hub_anti_air(&mut g, 0, &plan);
     assert!(
