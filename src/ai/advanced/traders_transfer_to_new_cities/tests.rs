@@ -10,7 +10,6 @@ fn setup_young_city_transfer_game() -> (Game, u32, u32, u32) {
         tile.terrain = crate::name!("grassland");
         tile.feature = None;
         tile.hills = false;
-        tile.mountain = false;
         tile.owner_city = None;
         tile.district = None;
         tile.improvement = None;
