@@ -177,7 +177,6 @@ impl AdvancedAi {
 #[cfg(test)]
 mod tests {
     use super::*;
-use crate::game::adjacency::PlanAssumption;
 
     fn synergy_board() -> (Game, u32, Pos, Pos) {
         let mut g = Game::new_full(2, 32, 20, 88_401, 250, 0, false);
