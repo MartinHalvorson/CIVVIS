@@ -45,8 +45,8 @@ fn two_city_army_board() -> (Game, u32, u32) {
 #[test]
 fn slow_peaceful_satellite_defers_crossbowman_to_fast_core_city() {
     let (mut g, core, baby) = two_city_army_board();
-    quote(&mut g, core, "UNIT_CROSSBOWMAN", 180.0, 6.0);
-    quote(&mut g, baby, "UNIT_CROSSBOWMAN", 180.0, 45.0);
+    quote(&mut g, core, "unit:crossbowman", 180.0, 6.0);
+    quote(&mut g, baby, "unit:crossbowman", 180.0, 45.0);
     let xbow = crate::name!("crossbowman");
 
     let off = BasicAi::new();
