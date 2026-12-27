@@ -1144,7 +1144,9 @@ impl Game {
             || tile.flooded
             || tile.submerged
             || self.enemy_holds(pid, pos)
-            || !self.may_mend(pid, repair, tile.district)
+            // A live game's own menu, read below, has asked this already.
+            || !(self.host_buildable.contains_key(&cid)
+                || self.may_mend(pid, repair, tile.district))
         {
             return false;
         }
