@@ -63,9 +63,23 @@ impl AdvancedAi {
             / crate::setup::GameSpeed::Online.cost_percent() as f64
     }
 
+    /// Route slots the empire is short of the floor for this seat: normally
+    /// `1 + cities / 3`, or `1 + cities / 2` from 4+ cities under
+    /// `trade-hub-in-half-the-empire`.
+    pub(super) fn stuck_trade_slot_shortfall_for_seat(&self, g: &Game, pid: usize) -> usize {
+        let cities = g.player_city_ids(pid).len();
+        let capacity = g.trade_capacity(pid);
+        if cities < TRADE_FLOOR_CITIES_PER_DISTRICT || capacity < 1 {
+            return 0;
+        }
+        let floor = 1 + self.trade_floor_districts(cities) as i64;
+        floor.saturating_sub(capacity).max(0) as usize
+    }
+
     /// Route slots the empire is short of the floor: `1 + cities / 3`
     /// against the capacity it holds. Zero below three cities and before
     /// Foreign Trade's first slot.
+    #[cfg(test)]
     pub(super) fn stuck_trade_slot_shortfall(g: &Game, pid: usize) -> usize {
         let cities = g.player_city_ids(pid).len();
         let capacity = g.trade_capacity(pid);
@@ -146,7 +160,7 @@ impl AdvancedAi {
         if !self.stuck_trade_slot_reclaims_the_market {
             return;
         }
-        let shortfall = Self::stuck_trade_slot_shortfall(g, pid);
+        let shortfall = self.stuck_trade_slot_shortfall_for_seat(g, pid);
         if shortfall == 0 {
             return;
         }
@@ -207,10 +221,18 @@ impl AdvancedAi {
                 || "an idle queue".to_string(),
                 |item| format!("{} (it keeps its progress)", Self::plain_item(&item)),
             );
+            let cities_per = if self.trade_hub_in_half_the_empire
+                && self.plays_planning_rules()
+                && cities >= 4
+            {
+                2
+            } else {
+                TRADE_FLOOR_CITIES_PER_DISTRICT
+            };
             think!(self.journal(), Cities, Decision,
                    "{name} takes its {what} back for a trade route slot";
                    "stuck-trade-slot-reclaims-the-market: capacity {capacity} for {cities} cities, \
-                    {shortfall} short of one slot per {TRADE_FLOOR_CITIES_PER_DISTRICT}; \
+                    {shortfall} short of one slot per {cities_per}; \
                     {turns:.1} turns, ahead of {ahead}");
         }
     }

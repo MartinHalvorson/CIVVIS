@@ -208,3 +208,46 @@ fn the_threatened_city_keeps_its_queue() {
     seat(true).claim_stuck_trade_slot_market(&mut g, 0, &threatened);
     assert_eq!(heads(&g, &ranked)[1], Some(amphitheater));
 }
+
+#[test]
+fn trade_hub_in_half_the_empire_raises_floor_at_four_plus_cities_and_respects_legacy_and_frozen() {
+    let amphitheater = building("amphitheater");
+    // 6-city empire at trade capacity 3 with 3 standing Hubs (two have filled
+    // the 1-per-3 floor; the third sits without a Market).
+    let (mut g, ranked) = empire("TRADEHALF", 3, &amphitheater, &[1, 2, 3]);
+
+    // Off by default, legacy, and frozen rivals see 0 shortfall at capacity 3.
+    let mut off = seat(true);
+    off.enable_trade_district_before_the_library();
+    assert_eq!(off.stuck_trade_slot_shortfall_for_seat(&g, 0), 0);
+    assert_eq!(off.trade_floor_districts(6), 2);
+    assert_eq!(off.trade_floor_districts(3), 1);
+
+    let mut legacy = AdvancedAi::legacy();
+    legacy.enable_stuck_trade_slot_reclaims_the_market();
+    assert_eq!(legacy.stuck_trade_slot_shortfall_for_seat(&g, 0), 0);
+
+    let mut frozen = seat(true);
+    frozen.enable_trade_hub_in_half_the_empire();
+    frozen.set_rival_rules_frozen();
+    assert_eq!(frozen.stuck_trade_slot_shortfall_for_seat(&g, 0), 0);
+    assert_eq!(frozen.trade_floor_districts(6), 2);
+
+    // With the gene on, 6 cities want 3 Hubs (4 total routes), while 3 cities
+    // stay untouched at 1 Hub.
+    let mut on = seat(true);
+    on.enable_trade_district_before_the_library();
+    on.enable_trade_hub_in_half_the_empire();
+    assert_eq!(on.trade_floor_districts(3), 1);
+    assert_eq!(on.trade_floor_districts(4), 2);
+    assert_eq!(on.trade_floor_districts(6), 3);
+    assert_eq!(on.stuck_trade_slot_shortfall_for_seat(&g, 0), 1);
+
+    // Reclaims one Market (bringing capacity toward 1 + 6/2 = 4).
+    claim(&mut on, &mut g);
+    let markets = heads(&g, &ranked)
+        .into_iter()
+        .filter(|h| h.as_ref() == Some(&building("market")))
+        .count();
+    assert_eq!(markets, 1);
+}

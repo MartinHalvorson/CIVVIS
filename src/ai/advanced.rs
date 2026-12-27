@@ -8978,6 +8978,11 @@ pub struct AdvancedAi {
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     settler_turns_home_at_once: bool,
     // ---- append: t-z ------------------------------------------------
+    /// `trade-hub-in-half-the-empire`: raises the trade-district and
+    /// Market/Lighthouse floor from 1 per 3 cities to 1 per 2 cities once the
+    /// empire reaches 4+ cities. See
+    /// `advanced/trade_district_follows_the_campus.rs`. Off by default.
+    trade_hub_in_half_the_empire: bool,
     /// A Builder prices a unique improvement at what its plot will pay
     /// (`Game::unique_improvement_clauses`). On in every current controller and
     /// off in the frozen anchor, like `BasicAi::adjacent_camp_clear`.
@@ -11898,6 +11903,7 @@ impl AdvancedAi {
             science_gold_buys_the_library: false,
             stalled_expansion_hands_over_the_lane: false,
             // ---- append: t-z ----------------------------------------
+            trade_hub_in_half_the_empire: false,
             trader_braves_the_far_raid: false,
             wounded_ship_sails_on: false,
             unfriendly_soldiers_make_a_neighbour: false,

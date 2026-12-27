@@ -5472,6 +5472,15 @@ pub const GENES: &[Gene] = &[
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "settler-turns-home-at-once", field: "settler_turns_home_at_once", kind: Kind::OptIn, enable: AdvancedAi::enable_settler_turns_home_at_once, disable: AdvancedAi::disable_settler_turns_home_at_once },
     // ---- append: t-z ------------------------------------------------
+    // Across 300 paired whole-game sims and live Series 3 Games 1-2, CIVVIS
+    // lagged RHAI at 2.8 vs 6.1 trade routes at t100 and 3.9 vs 9.1 at t150
+    // (+53 vs +550 net GPT; live 11-city seats at 2/2 and 4/4 routes), leaving
+    // army upgrades underfunded because `TRADE_FLOOR_CITIES_PER_DISTRICT = 3`
+    // capped trade hubs and Market/Lighthouse claims at 1 per 3 cities. Raise
+    // the floor to 1 per 2 cities once the empire has 4+ cities (leaving 1-3
+    // city openings untouched). Opt-in; see
+    // `advanced/trade_district_follows_the_campus.rs`.
+    Gene { tag: "trade-hub-in-half-the-empire", field: "trade_hub_in_half_the_empire", kind: Kind::OptIn, enable: AdvancedAi::enable_trade_hub_in_half_the_empire, disable: AdvancedAi::disable_trade_hub_in_half_the_empire },
     // `trader-braves-the-far-raid`: live T11 Deity 2026-12-05/06 held a route
     // slot empty with no Trader a median 26 turns before the first route; on
     // 11 of 19 replayed boards the home ring's barbarian alarm (a Scout, a

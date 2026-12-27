@@ -281,16 +281,28 @@ impl AdvancedAi {
             })
     }
 
+    /// Trade-district floor for an empire of `cities` cities: normally
+    /// `cities / 3`; under `trade-hub-in-half-the-empire`, `cities / 2` once
+    /// the empire has at least four cities (leaving 1-3 city openings intact).
+    pub(super) fn trade_floor_districts(&self, cities: usize) -> usize {
+        if self.trade_hub_in_half_the_empire && self.plays_planning_rules() && cities >= 4 {
+            cities / 2
+        } else {
+            cities / TRADE_FLOOR_CITIES_PER_DISTRICT
+        }
+    }
+
     /// `trade-district-before-the-library`: whether the empire holds or has
-    /// queued fewer Commercial Hubs and Harbors (one per city) than one for
-    /// every [`TRADE_FLOOR_CITIES_PER_DISTRICT`] cities. Always false with
-    /// the gene off and below three cities.
+    /// queued fewer Commercial Hubs and Harbors (one per city) than the
+    /// empire's trade-district floor (`cities / 3`, or `cities / 2` from 4+
+    /// cities under `trade-hub-in-half-the-empire`). Always false with the
+    /// gene off and below three cities.
     pub(super) fn trade_floor_open(&self, g: &Game, pid: usize) -> bool {
         if !self.trade_district_before_the_library {
             return false;
         }
         let cities = g.player_city_ids(pid);
-        let floor = cities.len() / TRADE_FLOOR_CITIES_PER_DISTRICT;
+        let floor = self.trade_floor_districts(cities.len());
         let held = cities
             .iter()
             .filter(|cid| Self::trade_district_held_or_queued(g, **cid))
