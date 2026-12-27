@@ -11573,6 +11573,25 @@ civilization. 18 of 41 concerts on Wonders under the card started from 1,500, an
 703 without it. CIVVIS sent half to every civilization at peace with the band's owner
 and nothing more to the host.
 
+**What it counts for.** A concert's Tourism joins the running total toward its host as it
+is (`8e89e0`, from the concert's start `fc2e5c`; the turn's own goes through `8e8694`
+first). Open borders, trade routes and governments change what a turn sends, and the
+visitor count (`8e8c78`) only divides the total by 200 and by the number of players.
+CIVVIS put the concert through the turn's percentages too, up to half as much again with a
+route and open borders, so a Culture victory by concerts came early. A turn's own Tourism
+arrives between turns, so the visitors gained inside one turn across our concerts show it. In 43 logged games of six
+players, by the civilization that owns the tile:
+
+| | Stretches | Tourism, shared by the six players | Visitors | Tourism for one |
+|---|---:|---:|---:|---:|
+| A route of ours to it, and open borders | 253 | 147,759 | 724 | 204 |
+| A route alone | 225 | 114,493 | 567 | 202 |
+| Open borders alone | 22 | 17,136 | 85 | 202 |
+| Neither | 80 | 35,583 | 175 | 203 |
+
+With 25% each for the route and the borders the first row would show about 133. The half that "Goes to 11" sends to the
+neighbours and a Court Festival's Tourism use the same function and count the same way.
+
 ## The luxuries a live board holds, and Buenos Aires (2026-12-25)
 
 A live board counted the Luxuries on our own plots, in the city-states we lead and
