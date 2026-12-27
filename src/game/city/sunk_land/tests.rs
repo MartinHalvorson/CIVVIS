@@ -211,15 +211,18 @@ fn nan_madol_passes_over_districts_the_sea_came_to_later() {
             district(&mut game, city, campus, site);
         }
         let case = format!("{suzerain_first} {campus_first}");
-        assert_eq!(still_refused(&mut game, city).0, refused, "{case}");
+        // A difference of two sums, to a thousandth.
+        let culture_refused =
+            |game: &mut Game| (still_refused(game, city).0 * 1_000.0).round() / 1_000.0;
+        assert_eq!(culture_refused(&mut game), refused, "{case}");
         game.ask_sunk_land_again(0);
-        assert_eq!(still_refused(&mut game, city).0, refused, "{case}, later");
+        assert_eq!(culture_refused(&mut game), refused, "{case}, later");
         // Lost and won again, it is a new one.
         let envoys = std::mem::take(&mut game.players[0].envoys);
         game.board_written();
         game.ask_sunk_land_again(0);
         game.players[0].envoys = envoys;
-        assert_eq!(still_refused(&mut game, city).0, 0.0, "{case}, won again");
+        assert_eq!(culture_refused(&mut game), 0.0, "{case}, won again");
     }
 }
 
