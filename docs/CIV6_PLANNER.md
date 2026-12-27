@@ -91,6 +91,14 @@ message (`walled`). The planner's board then has a wall at both ends
 (`WorldMap::walled`). Without it, a Scout at the edge would keep trying to walk on
 to the other side of the world.
 
+## Scenarios and other rulesets
+
+The planner knows Standard Rules, Rise and Fall and Gathering Storm. A scenario,
+the tutorial or another mod's ruleset has its own technologies, units, victories
+and turn limit, so no rival there is given to the planner
+(`CivvisSoloLineup` in `CivvisSoloLive.lua`), and the Workshop's priorities stay
+away as well (`civvisGame` in `rivals/Observe.lua`).
+
 ## Optional game modes
 
 The planner plans by the rules of Gathering Storm. A game with one of Civ VI's

@@ -30,21 +30,21 @@ class Package(unittest.TestCase):
         self.addCleanup(hook.stop)
         return hook.start()
 
-    def test_new_boards_are_discovered_and_missing_battles_fail_closed(self):
+    def test_new_boards_are_discovered_and_missing_required_boards_fail_closed(self):
         opening = self.folder / release.worker.FIXTURE.name
         for event in release.EVENTS:
             (self.folder / event.name).touch()
         extra = self.folder / "live_mirror_next_events.jsonl"
         extra.touch()
         self.assertIn(extra, release.recordings(opening))
-        for case in ("war", "assault", "rise_and_fall", "standard_rules"):
+        for case in ("war", "assault", "rise_and_fall", "standard_rules", "rival"):
             board = self.folder / f"live_mirror_{case}_events.jsonl"
             board.unlink()
             with self.assertRaisesRegex(FileNotFoundError, board.name):
                 release.recordings(opening)
             board.touch()
 
-    def test_replans_cover_a_change_of_war_status_and_a_last_city_breach(self):
+    def test_replans_cover_nonzero_seats_war_and_a_last_city_breach(self):
         def observations(case):
             path = next(p for p in release.EVENTS if p.name == f"live_mirror_{case}_events.jsonl")
             events = list(map(json.loads, path.read_bytes().splitlines()))
@@ -53,6 +53,10 @@ class Package(unittest.TestCase):
 
         def opponent(board):
             return next(r for r in board["rivals"] if r["player"] == 3)
+
+        seat, rival = observations("rival")
+        self.assertGreater(seat["local_player"], 0)
+        self.assertIn(0, [r["player"] for r in rival[0]["rivals"]])
 
         _, war = observations("war")
         self.assertTrue(opponent(war[0])["can_declare"])
@@ -160,6 +164,14 @@ class Package(unittest.TestCase):
             self.assertEqual(a, release.certified(samples=samples))
             self.assertFalse(samples)
             coverage = a[1]["replay"][release.EVENTS[0].name]
+            frames = release.worker.frames
+
+            def zero_seats(event, limit):
+                for stamp, data in frames(event, limit):
+                    yield dict(stamp, seat=0), data
+
+            with patch.object(release.worker, "frames", zero_seats), self.assertRaisesRegex(ValueError, "nonzero seat"):
+                release.validate_replay(a[1], list(coverage))
             with self.assertRaisesRegex(ValueError, "live_replay"):
                 release.validate_replay(dict(a[1], live_replay={}), list(coverage))
             war = a[1]["live_replay"]["live_mirror_war_events.jsonl"]
