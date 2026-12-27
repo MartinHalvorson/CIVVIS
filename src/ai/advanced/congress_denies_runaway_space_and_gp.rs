@@ -169,9 +169,10 @@ impl AdvancedAi {
                 Some(score)
             }
             "public_relations" => {
-                let at_major_war = g.players.iter().any(|p| {
-                    p.alive && !p.is_city_state() && p.id != pid && g.is_at_war(pid, p.id)
-                });
+                let at_major_war = g
+                    .players
+                    .iter()
+                    .any(|p| p.alive && p.is_major() && p.id != pid && g.is_at_war(pid, p.id));
                 let score = match (outcome, target_player) {
                     ("B", Some(t))
                         if t == pid && (strategy == GrandStrategy::Conquest || at_major_war) =>
@@ -199,7 +200,7 @@ mod tests {
     fn resolution(id: &str, choices: &[&str]) -> CongressResolution {
         CongressResolution {
             id: id.to_string(),
-            name: id.to_string(),
+            title: id.to_string(),
             choices: choices.iter().map(|s| (*s).to_string()).collect(),
             ballots: BTreeMap::new(),
         }
@@ -208,11 +209,10 @@ mod tests {
     fn space_threat_board() -> Game {
         let mut g = Game::new_with(crate::game::GameOptions::new(3, 24, 16, 222_001, 200, 0));
         g.world_era = 6;
-        g.met.insert((0, 1));
-        g.met.insert((1, 0));
+        g.record_contact(0, 1);
         g.players[1]
             .science_projects
-            .insert(crate::name!("launch_earth_satellite"));
+            .insert("launch_earth_satellite".to_string());
         g.board_written();
         g
     }
@@ -256,14 +256,14 @@ mod tests {
             &["A:exoplanet_expedition", "B:exoplanet_expedition"],
         );
         assert_eq!(
-            on.choose_congress_vote(&g, 0, &pwp, GrandStrategy::Diplomacy)
+            on.congress_choice(&g, 0, &pwp, GrandStrategy::Diplomacy)
                 .as_deref(),
             Some("B:exoplanet_expedition")
         );
 
         let pat = resolution("patronage", &["A:merchant", "B:scientist", "A:scientist"]);
         assert_eq!(
-            on.choose_congress_vote(&g, 0, &pat, GrandStrategy::Diplomacy)
+            on.congress_choice(&g, 0, &pat, GrandStrategy::Diplomacy)
                 .as_deref(),
             Some("B:scientist")
         );
@@ -273,7 +273,7 @@ mod tests {
             &["A:siphon_funds", "A:disrupt_rocketry", "B:disrupt_rocketry"],
         );
         assert_eq!(
-            on.choose_congress_vote(&g, 0, &esp, GrandStrategy::Diplomacy)
+            on.congress_choice(&g, 0, &esp, GrandStrategy::Diplomacy)
                 .as_deref(),
             Some("A:disrupt_rocketry")
         );
