@@ -4199,6 +4199,11 @@ pub const GENES: &[Gene] = &[
     // owed city at peace spent one on 25% to 41% of its turns. Opt-in; see
     // `advanced/charge_spent_at_the_gate.rs`.
     Gene { tag: "charge-spent-at-the-gate", field: "charge_spent_at_the_gate", kind: Kind::OptIn, enable: AdvancedAi::enable_charge_spent_at_the_gate, disable: AdvancedAi::disable_charge_spent_at_the_gate },
+    // `builders-work-through-raiders` let Builders work beside Barbarians and won
+    // 2.2 points more games. This does the same for every civilian while no major
+    // is at war with the seat. Not on a live Civilization VI board. Opt-in; see
+    // `advanced/civilians_take_the_risk.rs`.
+    Gene { tag: "civilians-ignore-raiders", field: "civilians_ignore_raiders", kind: Kind::OptIn, enable: AdvancedAi::enable_civilians_ignore_raiders, disable: AdvancedAi::disable_civilians_ignore_raiders },
     // ---- append: e-f ------------------------------------------------
     // Live 6P RHAI v5, 2026-12-20..22 (98 games): a Neutral rival at +1 or
     // better turned Friendly on 303 of 328 turns, one met by turn 40 at -5 to
@@ -4755,6 +4760,11 @@ pub const GENES: &[Gene] = &[
     // take next turn, unless it founds there at once. Opt-in; see
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "near-home-walk-keeps-out-of-reach", field: "near_home_walk_keeps_out_of_reach", kind: Kind::OptIn, enable: AdvancedAi::enable_near_home_walk_keeps_out_of_reach, disable: AdvancedAi::disable_near_home_walk_keeps_out_of_reach },
+    // 0.19 more cities at turn 75 won 1.4 points more games (batch 2138,
+    // 2026-12-27), so try the other way to them: one Settler more under way, up
+    // to the city target. Not on a live Civilization VI board. Opt-in; see
+    // `advanced/civilians_take_the_risk.rs`.
+    Gene { tag: "one-more-settler-walks", field: "one_more_settler_walks", kind: Kind::OptIn, enable: AdvancedAi::enable_one_more_settler_walks, disable: AdvancedAi::disable_one_more_settler_walks },
     // ---- append: p-r ------------------------------------------------
     // Review free production cards after the cities set their queues.
     // See `advanced/queue_production_cards.rs`.
@@ -5463,6 +5473,11 @@ pub const GENES: &[Gene] = &[
     // against 277. Not on a live Civilization VI board. Opt-in; see
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "settler-turns-home-at-once", field: "settler_turns_home_at_once", kind: Kind::OptIn, enable: AdvancedAi::enable_settler_turns_home_at_once, disable: AdvancedAi::disable_settler_turns_home_at_once },
+    // A Settler that walks at once loses more to Barbarians and still wins more
+    // (batch 2138, 2026-12-27). Under this gene no site and no step to it is
+    // priced for Barbarians. Not on a live Civilization VI board. Opt-in; see
+    // `advanced/civilians_take_the_risk.rs`.
+    Gene { tag: "settlers-walk-through-raiders", field: "settlers_walk_through_raiders", kind: Kind::OptIn, enable: AdvancedAi::enable_settlers_walk_through_raiders, disable: AdvancedAi::disable_settlers_walk_through_raiders },
     // ---- append: t-z ------------------------------------------------
     // `trader-braves-the-far-raid`: live T11 Deity 2026-12-05/06 held a route
     // slot empty with no Trader a median 26 turns before the first route; on

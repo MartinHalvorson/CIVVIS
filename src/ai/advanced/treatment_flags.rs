@@ -458,6 +458,10 @@ impl AdvancedAi {
         /// `charge-spent-at-the-gate`: see
         /// `advanced/charge_spent_at_the_gate.rs`.
         charge_spent_at_the_gate => enable_charge_spent_at_the_gate, disable_charge_spent_at_the_gate;
+        /// Opt-in gene `civilians-ignore-raiders`: none of the seat's civilians
+        /// reads a Barbarian's reach while no major is at war with it; see
+        /// `advanced/civilians_take_the_risk.rs`.
+        civilians_ignore_raiders => enable_civilians_ignore_raiders, disable_civilians_ignore_raiders;
         // ---- append: e-f --------------------------------------------
         /// Opt-in gene `friend-gift-grants-borders`: the gift that warms a
         /// cold rival grants our Open Borders too; see
@@ -780,6 +784,10 @@ impl AdvancedAi {
         /// near home keeps off the tiles a raider in sight could take next
         /// turn; see `advanced/settler_founds_close_to_home.rs`.
         near_home_walk_keeps_out_of_reach => enable_near_home_walk_keeps_out_of_reach, disable_near_home_walk_keeps_out_of_reach;
+        /// Opt-in gene `one-more-settler-walks`: one Settler more under way
+        /// than the pipeline allows, up to the city target; see
+        /// `advanced/civilians_take_the_risk.rs`.
+        one_more_settler_walks => enable_one_more_settler_walks, disable_one_more_settler_walks;
         // ---- append: p-r --------------------------------------------
         /// Opt-in gene `queue-production-cards`: use free policy changes to
         /// shorten Settler and land unit builds after the final queue choices.
@@ -1153,6 +1161,10 @@ impl AdvancedAi {
         /// home starts on the Settler's first turn; see
         /// `advanced/settler_founds_close_to_home.rs`.
         settler_turns_home_at_once => enable_settler_turns_home_at_once, disable_settler_turns_home_at_once;
+        /// Opt-in gene `settlers-walk-through-raiders`: no site and no step to
+        /// it is priced for the Barbarians near it, while no major is at war
+        /// with the seat; see `advanced/civilians_take_the_risk.rs`.
+        settlers_walk_through_raiders => enable_settlers_walk_through_raiders, disable_settlers_walk_through_raiders;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.

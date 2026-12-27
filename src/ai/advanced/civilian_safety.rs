@@ -479,6 +479,12 @@ impl AdvancedAi {
         around: Pos,
         radius: i32,
     ) -> BarbarianReach {
+        // `civilians-ignore-raiders`; see `advanced/civilians_take_the_risk.rs`.
+        if self.civilians_take_the_risk(g, pid) {
+            return BarbarianReach {
+                raiders: Vec::new(),
+            };
+        }
         self.raider_reach(g, pid, around, radius, true)
     }
 

@@ -2448,6 +2448,11 @@ impl AdvancedAi {
         visible: &TileBits,
         read: SettlementRiskRead<'_>,
     ) -> f64 {
+        // `settlers-walk-through-raiders`; see
+        // `advanced/civilians_take_the_risk.rs`.
+        if self.settlers_take_the_risk(g, pid) {
+            return 0.0;
+        }
         let discount_support = match read {
             SettlementRiskRead::Sites {
                 discount_support, ..

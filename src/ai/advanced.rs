@@ -5868,6 +5868,10 @@ pub struct AdvancedAi {
     charge_spent_at_the_gate: bool,
     /// `spare-charges-hold-the-majority`: this turn's errands of the corps.
     corps_errands: RefCell<spare_charges_hold_the_majority::CorpsErrands>,
+    /// `civilians-ignore-raiders`: none of the seat's civilians reads a
+    /// Barbarian's reach while no major is at war with it. See
+    /// `advanced/civilians_take_the_risk.rs`. Off by default.
+    civilians_ignore_raiders: bool,
     // ---- append: e-f ------------------------------------------------
     /// `friend-gift-grants-borders`: the live bridge's gift to a cold rival
     /// grants our Open Borders too. See
@@ -7501,6 +7505,10 @@ pub struct AdvancedAi {
     /// sight could take next turn, unless it founds there at once. See
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     near_home_walk_keeps_out_of_reach: bool,
+    /// `one-more-settler-walks`: one Settler more under way than the pipeline
+    /// allows, up to the city target. See
+    /// `advanced/civilians_take_the_risk.rs`. Off by default.
+    one_more_settler_walks: bool,
     // ---- append: p-r ------------------------------------------------
     /// Read free policy offers again after the cities pick their builds.
     /// See `advanced/queue_production_cards.rs`. Opt-in.
@@ -8965,6 +8973,10 @@ pub struct AdvancedAi {
     /// starts on the Settler's first turn. See
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     settler_turns_home_at_once: bool,
+    /// `settlers-walk-through-raiders`: no site and no step to it is priced for
+    /// the Barbarians near it, while no major is at war with the seat. See
+    /// `advanced/civilians_take_the_risk.rs`. Off by default.
+    settlers_walk_through_raiders: bool,
     // ---- append: t-z ------------------------------------------------
     /// A Builder prices a unique improvement at what its plot will pay
     /// (`Game::unique_improvement_clauses`). On in every current controller and
@@ -10897,6 +10909,9 @@ mod camps_close_the_age;
 /// `advanced/hint_runs_the_claims.rs`.
 mod hint_runs_the_claims;
 
+/// Civilians that do not price Barbarians, and one Settler more under way: three
+/// opt-in genes. See `advanced/civilians_take_the_risk.rs`.
+mod civilians_take_the_risk;
 /// `delegated-settler-asks-the-walker`: the delegated governor's Settlers
 /// pass the same gate. See `advanced/delegated_settler_asks_the_walker.rs`.
 mod delegated_settler_asks_the_walker;
@@ -20202,6 +20217,8 @@ impl AdvancedAi {
             return 0;
         }
         let width = self.settler_in_flight_allowed(g, desired_cities, city_count, settlers);
+        // See `advanced/civilians_take_the_risk.rs`.
+        let width = self.one_more_settler(g, pid, width, desired_cities.saturating_sub(city_count));
         // `no-city-limit`: several Settlers at once, never more than the
         // seats still short. `None` with the gene off. See
         // `advanced/no_city_limit.rs`.
