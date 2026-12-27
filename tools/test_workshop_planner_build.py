@@ -1,6 +1,7 @@
 """The reference and all Lua pages must be ready before the first replay."""
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -46,7 +47,8 @@ class Build(unittest.TestCase):
             return {"CivvisPlanner.lua": 'include("CivvisPlanner0000")\n',
                     "CivvisPlanner0000.lua": "-- page\n"}
 
-        def replay(folder, wasm, recordings, agents, samples):
+        def replay(folder, wasm, recordings, agents, samples, compiled):
+            self.assertEqual(compiled, folder / "replay")
             self.assertTrue(native.is_set() and translated.is_set())
             self.assertEqual((folder / "CivvisPlanner0000.lua").read_bytes(), b"-- page\n")
             self.assertIn('CivvisPlanner.shared="tested"', (folder / "CivvisPlanner.lua").read_text())
@@ -61,6 +63,7 @@ class Build(unittest.TestCase):
                 patch.object(release.solo, "planner_lanes", return_value=lanes), \
                 patch.object(release, "plans", return_value=plans), \
                 patch.object(release.workshop_sources, "local", return_value="tested"), \
+                patch.object(release, "_compile_pages", return_value=Path(tmp) / "replay") as compile_pages, \
                 patch.object(release.subprocess, "run", side_effect=reference), \
                 patch.object(release.planner, "render", side_effect=render), \
                 patch.object(release, "replay", side_effect=replay) as check:
@@ -69,10 +72,12 @@ class Build(unittest.TestCase):
                 with self.assertRaises(ValueError if fail == "lua" else subprocess.CalledProcessError):
                     release.compile_and_test(jobs, Path(tmp))
                 check.assert_not_called()
+                compile_pages.assert_not_called()
                 self.assertTrue((native if fail == "lua" else translated).is_set())
                 return
             samples = {}
             pages, receipt = release.compile_and_test(jobs, Path(tmp), samples)
+            compile_pages.assert_called_once_with(Path(tmp), pages)
             self.assertEqual(check.call_count, jobs)
             self.assertEqual(receipt["sha256"], release.checksums(pages))
             self.assertEqual(set(samples), {event.name for event in release.EVENTS})
@@ -96,6 +101,25 @@ class Build(unittest.TestCase):
 
 
 class Replay(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    def test_bytecode_is_local_to_the_verified_pages_and_runs_in_a_fresh_process(self):
+        pages = {"CivvisPlanner.lua": 'include("CivvisPlanner0000")\n',
+                 "CivvisPlanner0000.lua": 'count=(count or 0)+1\nio.write("page ",count,"\\n")\n'}
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp)
+            for name, text in pages.items():
+                (source / name).write_text(text)
+            folder = release._compile_pages(source, pages)
+            self.assertCountEqual((p.name for p in folder.iterdir()), pages)
+            for name, text in pages.items():
+                self.assertEqual((source / name).read_bytes(), text.encode())
+                self.assertTrue((folder / name).read_bytes().startswith(b"\x1bLua"))
+            for directory in (source, folder, folder):
+                reply = subprocess.check_output(["lua5.1", "-e", release.DRIVER], cwd=directory, input=b"")
+                self.assertEqual(reply, b"page 1\n")
+            with self.assertRaises(FileExistsError):
+                release._compile_pages(source, pages)
+
     def test_lua_gets_the_genome_and_every_verified_frame_once(self):
         plans = ["workshop:jack", "civvis"]
         expected = bytearray()
@@ -161,6 +185,7 @@ class Replay(unittest.TestCase):
 
         ticks = iter([b"100\n1\n2\n3\n4\n", b"101\n5\n6\n7\n8\n9\n"])
         seats = iter([0, 3])
+        folders = iter([Path("."), Path("replay")])
         with (patch.object(worker.Instance, "__enter__", lambda x: x),
               patch.object(worker.Instance, "__exit__") as closed,
               patch.object(worker.Instance, "reset") as reset,
@@ -169,15 +194,17 @@ class Replay(unittest.TestCase):
               patch.object(subprocess, "run") as lua):
             def read(cmd, *, stdin, **kwargs):
                 closed.assert_called_once()
+                self.assertEqual(kwargs["cwd"], next(folders))
                 self.assertTrue(stdin.read().startswith(f"reset {next(seats)} 0\njack/genome/".encode()))
                 return subprocess.CompletedProcess(cmd, 0, next(ticks))
 
             lua.side_effect = read
             samples = {}
-            rows = release.replay(Path("."), Path("worker"), boards, ["jack"], samples)
+            rows = release.replay(Path("."), Path("worker"), boards, ["jack"], samples, Path("replay"))
             self.assertEqual((reset.call_count, lua.call_count), (2, 2))
             self.assertEqual([row["jack"]["frames"] for row in rows.values()], [2, 3])
             self.assertEqual([sample["load"] for sample in samples.values()], [100, 101])
+            self.assertEqual([sample["loader"] for sample in samples.values()], ["source", "bytecode"])
             self.assertEqual(samples[boards[1].name]["seats"]["jack"]["slowest_turn"], 15)
 
 

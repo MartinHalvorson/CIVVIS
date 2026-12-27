@@ -1008,6 +1008,7 @@ struct EventsRead {
     deaths: host_deaths::Kept,
     people: Option<great_people_used::Kept>,
     climate: climate_history::Kept,
+    previews: previewed_cards::Kept,
     prizes: Option<competition_prizes::Kept>,
     dedications: dedication_history::Kept,
     /// The tile reader must validate the selected state even though it only
@@ -1114,6 +1115,7 @@ pub fn append_embedded_events(path: &std::path::Path, lines: &str, reset: bool) 
                 deaths: Default::default(),
                 people: None,
                 climate: Default::default(),
+                previews: Default::default(),
                 prizes: None,
                 dedications: Default::default(),
                 requested_state: None,
@@ -1240,6 +1242,7 @@ fn read_events_uncaptured(path: &std::path::Path) -> std::io::Result<std::rc::Rc
             deaths: Default::default(),
             people: None,
             climate: Default::default(),
+            previews: Default::default(),
             prizes: None,
             dedications: Default::default(),
             requested_state: None,
@@ -3613,7 +3616,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         // (`CivvisLedger.momentCensus`, 2026-11-13). Read by the analysis
         // tools; the mirror does not consume it.
         "historic_moments",
-        "golden_age_threshold", "world_era", "era_countdown", "dark_age", "golden_age",
+        "golden_age_threshold", "world_era", "played_on", "era_countdown", "dark_age", "golden_age",
         "heroic_golden_age", "dedications", "dedication_choices", "resolutions",
         "attitude_rules",
         "congress_turns_left",
@@ -8090,6 +8093,19 @@ fn step_max_turns(ctx: &mut HostStepCtx<'_>) {
     //
     // The sync never rewrites it: the horizon is the reconstruction's answer.
     ctx.game.max_turns = ctx.max_turns;
+    // "One more turn" has no end at all. The winner of a Domination victory still
+    // holds every original Capital, so the first unit lost on this board would crown
+    // it again and refuse the rest of the turn's orders ("game over"). Nobody asks
+    // the board who won: `Indefinite` refuses every crown.
+    if ctx.state.played_on == Some(true) {
+        ctx.game.decided = Some(crate::game::Decided {
+            winner: 0,
+            victory_type: String::new(),
+            mercy_lanes: Vec::new(),
+            turn: ctx.state.turn,
+            mode: crate::game::PlayOnMode::Indefinite,
+        });
+    }
 }
 
 fn step_host_gold(ctx: &mut HostStepCtx<'_>) {

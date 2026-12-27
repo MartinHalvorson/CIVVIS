@@ -2377,6 +2377,9 @@ pub struct StateSnapshot {
     /// this empire alone.
     #[serde(default)]
     pub world_era: Option<i64>,
+    /// The game has its winner and goes on: somebody pressed "One more turn".
+    #[serde(default)]
+    pub played_on: Option<bool>,
     /// The turn `world_era` was first read on. Not exported: `era_history`
     /// reads it off the event log.
     #[serde(skip)]
@@ -2614,6 +2617,10 @@ pub struct StateSnapshot {
     /// their gift in one city.
     #[serde(default)]
     pub great_people_used_at: Vec<(String, crate::Pos)>,
+    /// Where Kenzo Tange acted, once for every charge, with the districts that
+    /// were finished then, AXIAL.
+    #[serde(default)]
+    pub tourist_districts: Vec<(crate::Pos, std::collections::BTreeSet<crate::Pos>)>,
     /// Which of them each city of ours came too late for, by its place, AXIAL:
     /// a city taken after Newton was used never gets his Science.
     #[serde(default)]

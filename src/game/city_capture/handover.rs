@@ -136,6 +136,7 @@ impl Game {
             missed,
             ..Default::default()
         };
+        city.tourist_districts.clear();
         city.great_person_foreign_route_gold = 0.0;
         for held in &city.owned_tiles {
             let tile = self.map.tiles.get_mut(held).unwrap();
