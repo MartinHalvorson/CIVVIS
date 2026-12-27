@@ -128,10 +128,10 @@ mod tests {
         g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
         let cids = g.player_city_ids(0);
         g.world_era = 7;
-        g.players[0].age = crate::game::Age::Dark;
+        g.players[0].age = "dark".to_string();
         g.cities.get_mut(&cids[0]).unwrap().loyalty = 100.0;
         let cur = g.city_amenity_surplus(&g.cities[&cids[0]]);
-        g.observed_city_amenity_adjustments.insert(cids[0], 3 - cur);
+        std::sync::Arc::make_mut(&mut g.observed_city_amenity_adjustments).insert(cids[0], 3 - cur);
         g.board_written();
         (g, cids)
     }
