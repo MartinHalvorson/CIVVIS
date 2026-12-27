@@ -459,6 +459,10 @@ impl AdvancedAi {
         /// `advanced/charge_spent_at_the_gate.rs`.
         charge_spent_at_the_gate => enable_charge_spent_at_the_gate, disable_charge_spent_at_the_gate;
         // ---- append: e-f --------------------------------------------
+        /// Opt-in gene `formations-lift-empire-strength`: form Corps, Armies,
+        /// Fleets, and Armadas decisively across all lanes; see
+        /// `advanced/formations_lift_empire_strength.rs`.
+        formations_lift_empire_strength => enable_formations_lift_empire_strength, disable_formations_lift_empire_strength;
         /// Opt-in gene `friend-gift-grants-borders`: the gift that warms a
         /// cold rival grants our Open Borders too; see
         /// `bin/civvis_orders/friend_price.rs`.
