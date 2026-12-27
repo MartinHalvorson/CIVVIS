@@ -2185,6 +2185,20 @@ local function unitClass(name)
 	return try(function() return row.PromotionClass; end);
 end
 
+-- Zombie Defense: every zombie that falls makes the others stronger, by half a
+-- point shared out among the civilizations the game began with
+-- (`TOWERDEFENSE_ZOMBIE_COMBAT_STRENGTH_FROM_PROPERTY`, Portugal_GameEffects_
+-- MODE.xml:308-325: `Scalar` .5, `InversePlayerScaling`). The unit's row keeps
+-- saying 20. The count is a property of the game, where that effect reads it.
+function CivvisK.zombieGrowth(name)
+	if name ~= "UNIT_MODE_ZOMBIE" then return 0; end
+	return try(function()
+		local fallen = Game:GetProperty("GAME_NUMBER_OF_ZOMBIE_DEATHS") or 0;
+		local players = PlayerManager.GetWasEverAliveMajorsCount();
+		return players > 0 and math.floor(0.5 * fallen / players) or 0;
+	end, 0) or 0;
+end
+
 -- ★★★ THE MILITARY FORMATION TIER, WITHOUT WHICH ARMY IS UNREACHABLE LIVE.
 --
 -- #2373 wired `Action::CombineUnits` to Firaxis' TWO merge commands --
@@ -3080,6 +3094,46 @@ local function commandUnit(unit, hash, loose)
 	end);
 end
 
+-- ★ BARBARIAN CLANS: WALKING ONTO AN OUTPOST DOES NOT CLEAR IT.
+--
+-- That mode sets the camp's `RemoveOnEntry="false"` and gives the soldier that
+-- stands on one two commands of its own (BarbarianClansMode_GameplayData.xml:
+-- 10-11, 124-125). DISPERSE destroys the Outpost. RAID pays Gold, leaves it
+-- standing and puts a fresh defender in the soldier's place the same turn (the
+-- mode's Civilopedia page, "Raiding and Dispersing Clans"). CIVVIS walks onto a
+-- camp to be rid of it, so it disperses. Without the order its soldier stood
+-- on the camp for nothing, and the clan went on raising units beside it.
+--
+-- The host refuses the command to a unit with no movement left, so a soldier
+-- that fought its way in gives it as its next turn opens, before the board goes
+-- out. It ends the unit's turn; `cleared` lets that board say so already.
+-- The row exists in this mode only, so `resolveActions` does not ask for it: it
+-- would report the name as missing in every other game.
+CivvisK.clans = { turn = -1, cleared = {} };
+function CivvisK.disperseClan(unit, turn)
+	if unit == nil or cfg.Play == false then return false; end
+	local hash = cmdHash("UNITCOMMAND_TREAT_WITH_CLAN_DISPERSE");
+	if hash == nil or not commandUnit(unit, hash) then return false; end
+	local id = try(function() return unit:GetID(); end, -1);
+	local clans = CivvisK.clans;
+	if clans.turn ~= turn then clans.turn, clans.cleared = turn, {}; end
+	clans.cleared[id] = true;
+	emit("clan_dispersed", {
+		turn = turn, unit = id,
+		x = try(function() return unit:GetX(); end, -1),
+		y = try(function() return unit:GetY(); end, -1),
+	});
+	return true;
+end
+
+-- One of our units has come to rest (`UnitMoveComplete`).
+function CivvisK.disperseOnArrival(player, unitId)
+	CivvisK.guard(function()
+		if player ~= Game.GetLocalPlayer() then return; end
+		CivvisK.disperseClan(UnitManager.GetUnit(player, unitId), Game.GetCurrentGameTurn());
+	end);
+end
+
 -- Spend gold to bring a unit up to date before spending its life.
 -- Spend gold to bring a unit up to date before spending its life.
 --
@@ -3401,13 +3455,13 @@ findSettleSite = function(player, pid, unit, turn)
 								if ring ~= nil
 										and plotDistance(px, py, ring:GetX(), ring:GetY()) <= 2 then
 									food = food + (try(function()
-										return ring:GetYield(YieldTypes.YIELD_FOOD);
+										return ring:GetYield(YieldTypes.FOOD);
 									end, 0) or 0);
 									prod = prod + (try(function()
-										return ring:GetYield(YieldTypes.YIELD_PRODUCTION);
+										return ring:GetYield(YieldTypes.PRODUCTION);
 									end, 0) or 0);
 									gold = gold + (try(function()
-										return ring:GetYield(YieldTypes.YIELD_GOLD);
+										return ring:GetYield(YieldTypes.GOLD);
 									end, 0) or 0);
 								end
 							end
@@ -11014,6 +11068,8 @@ local function exportState(player, pid, turn, frame, eventKind)
 		local unitX = try(function() return unit:GetX(); end, -1);
 		local unitY = try(function() return unit:GetY(); end, -1);
 		local unitMoves = try(function() return unit:GetMovesRemaining(); end, -1);
+		-- The order to disperse a clan is on its way: see `CivvisK.disperseClan`.
+		if CivvisK.clans.turn == turn and CivvisK.clans.cleared[unitId] then unitMoves = 0; end
 		local unitMaxMoves = try(function() return unit:GetMaxMoves(); end, nil);
 		local fortifyTurns = try(function() return unit:GetFortifyTurns(); end, nil);
 		local embarked = try(function() return unit:IsEmbarked(); end, nil);
@@ -12156,6 +12212,11 @@ local function exportState(player, pid, turn, frame, eventKind)
 						id = try(function() return unit:GetID(); end, nil),
 						x = ux, y = uy, player = bid,
 						type = name,
+						-- Clans claim the unique units of civilizations over a
+						-- game, so what the mirror falls back on for a rival's
+						-- unit serves here too.
+						base = unitBaseType(name),
+						class = unitClass(name),
 						free = isFree or nil,
 						hp = 100 - (try(function() return unit:GetDamage(); end, 0) or 0),
 						moves = try(function() return unit:GetMovesRemaining(); end, -1),
@@ -12169,7 +12230,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 						build_charges = progress.build_charges,
 						spread_charges = progress.spread_charges,
 						religion = progress.religion,
-						combat = row ~= nil and (row.Combat or 0) or 0,
+						combat = row ~= nil and (row.Combat or 0) + CivvisK.zombieGrowth(name) or 0,
 						ranged = row ~= nil and (row.RangedCombat or 0) or 0,
 						fortify_turns = try(function() return unit:GetFortifyTurns(); end, 0),
 						fortified = try(function()
@@ -35252,6 +35313,9 @@ local function beginTurn(player, pid, turn)
 	warTarget = findWarTarget(player, pid);
 	CivvisBoard.reset();
 	if cfg.CancelQueuedPaths ~= false then CivvisBoard.cancelQueuedPaths(player, pid, turn); end
+	if cmdHash("UNITCOMMAND_TREAT_WITH_CLAN_DISPERSE") ~= nil then
+		eachUnit(player, function(unit) CivvisK.disperseClan(unit, turn); end);
+	end
 	CivvisNameRockBands(player, pid, turn);
 	-- The worker wakes on state. Finish the terrain export before that
 	-- trigger so its captured board cannot contain the previous turn's map.
@@ -40886,6 +40950,7 @@ function Initialize()
 		GameCoreEventPublishComplete = onGameCoreTick,
 		EndTurnBlockingChanged = onEndTurnBlockingChanged,
 		UnitMoveComplete = function(player, unitId)
+			CivvisK.disperseOnArrival(player, unitId);
 			CivvisQueue.onUnitSettled(player, unitId);
 			CivvisPace.settle(player, unitId);
 		end,

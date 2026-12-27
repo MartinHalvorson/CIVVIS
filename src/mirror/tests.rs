@@ -9368,6 +9368,70 @@ fn a_georgian_khevsureti_is_planted_as_itself() {
     );
 }
 
+/// A zombie has no promotion class and a vampire one of its own, so their
+/// strength is all that says what they are worth on the board. See `stand_ins`.
+#[test]
+fn a_soldier_without_a_name_or_a_class_lands_by_its_strength() {
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 40,
+        width: 8,
+        height: 8,
+        chunk: 1,
+        plots: vec![plot(2, 2, "TERRAIN_GRASS"), plot(4, 4, "TERRAIN_GRASS")],
+    }]);
+    let seen = |unit: &str| {
+        let state: StateSnapshot = serde_json::from_str(&format!(
+            r#"{{"turn":40,"hostiles":[{{"id":7,"x":4,"y":4,"player":63,"hp":70,
+                "moves":2,"max_moves":2,{unit}}}]}}"#
+        ))
+        .unwrap();
+        let built = rebuild_from_state(&snapshot, &state, 4, 1, 500, 0);
+        let on_board = built.game.units.values().next().map(|unit| {
+            assert_eq!(Some(unit.owner), built.game.barb_pid);
+            assert_eq!(unit.hp, 70.0);
+            unit.kind.to_string()
+        });
+        (on_board, built.dropped_units, built.unmapped)
+    };
+    // As strong as its row says, then as strong as the dead have made it. A tie
+    // goes to the stronger, and past the last of the line there is no other.
+    for (combat, kind) in [
+        (20.0, "warrior"),
+        (27.0, "warrior"),
+        (27.5, "swordsman"),
+        (31.0, "swordsman"),
+        (52.0, "musketman"),
+        (200.0, "mechanized_infantry"),
+    ] {
+        let (on_board, dropped, unmapped) = seen(&format!(
+            r#""type":"UNIT_MODE_ZOMBIE","combat":{combat},"ranged":0"#
+        ));
+        assert_eq!(on_board.as_deref(), Some(kind), "{combat}");
+        assert_eq!(
+            dropped,
+            [format!(
+                "UNIT_MODE_ZOMBIE@4,4:approximated_as_{kind}_by_strength"
+            )]
+        );
+        assert!(unmapped.is_empty(), "{unmapped:?}");
+    }
+    let (vampire, ..) =
+        seen(r#""type":"UNIT_VAMPIRE","class":"PROMOTION_CLASS_VAMPIRE","combat":20"#);
+    assert_eq!(vampire.as_deref(), Some("warrior"));
+    let (shooter, ..) = seen(r#""type":"UNIT_NOT_A_REAL_UNIT","combat":15,"ranged":38"#);
+    assert_eq!(shooter.as_deref(), Some("crossbowman"));
+    // A class the rules know says more than a number.
+    let (hero, dropped, _) =
+        seen(r#""type":"UNIT_HERO_HIPPOLYTA","class":"PROMOTION_CLASS_ANTI_CAVALRY","combat":32"#);
+    assert_eq!(hero.as_deref(), Some("spearman"));
+    assert!(dropped[0].ends_with("_from_anti_cavalry"), "{dropped:?}");
+    // And what does not fight still has no place on the board.
+    let (cultist, dropped, unmapped) = seen(r#""type":"UNIT_CULTIST","combat":0"#);
+    assert_eq!(cultist, None);
+    assert_eq!(dropped, ["UNIT_CULTIST@4,4:untranslatable"]);
+    assert_eq!(unmapped, ["UNIT_CULTIST"]);
+}
+
 /// ★★★★★ A STANDALONE unique — no `UnitReplaces` row — must land by its class.
 ///
 /// Run `civvis-20260801T175955Z` was lost with two `UNIT_MAPUCHE_MALON_RAIDER`

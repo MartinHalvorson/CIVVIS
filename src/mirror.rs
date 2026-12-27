@@ -95,6 +95,7 @@ mod seat;
 pub(crate) use seat::*;
 mod settlement_loyalty;
 mod spy_posting;
+mod stand_ins;
 mod state;
 pub use state::*;
 mod strategic_income;
@@ -9015,6 +9016,16 @@ pub fn rebuild_from_state(
                         ));
                         name = rep.to_string();
                     }
+                }
+            }
+            // Neither, but it fights: a zombie, a vampire. See `stand_ins`.
+            if !game.rules.units.contains_key(&name) {
+                if let Some(rep) = stand_ins::by_strength(&game.rules, u.combat, u.ranged) {
+                    dropped.push(format!(
+                        "{}@{},{}:approximated_as_{rep}_by_strength",
+                        u.kind, u.x, u.y
+                    ));
+                    name = rep.to_string();
                 }
             }
         }
