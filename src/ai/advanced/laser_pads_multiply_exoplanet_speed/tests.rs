@@ -21,6 +21,7 @@ fn setup_two_city_space_race() -> (Game, u32, u32, StrategicPlan) {
         .insert("launch_earth_satellite".to_string());
     let cap = g.found_city_for(0, (5, 6), Some("Capital".to_string()));
     let pad_pos = (6, 6);
+    g.map.tiles.get_mut(&pad_pos).unwrap().district = Some(crate::name!("spaceport"));
     g.cities
         .get_mut(&cap)
         .unwrap()
@@ -62,10 +63,13 @@ fn setup_two_city_space_race() -> (Game, u32, u32, StrategicPlan) {
 fn off_by_default_and_frozen_parity() {
     let (g, _, second, _) = setup_two_city_space_race();
     let mut off = AdvancedAi::new();
+    off.victory_planning = true;
     off.victory_target = Some(VictoryTarget::Science);
     assert_eq!(off.laser_pad_spaceport_bonus(&g, 0, second, 1, false), 0.0);
 
     let mut frozen = AdvancedAi::legacy();
+    frozen.victory_planning = true;
+    frozen.rival_rules_frozen = true;
     frozen.victory_target = Some(VictoryTarget::Science);
     frozen.enable_laser_pads_multiply_exoplanet_speed();
     assert_eq!(
@@ -78,6 +82,7 @@ fn off_by_default_and_frozen_parity() {
 fn lifts_second_and_third_pad_targets_and_bonus() {
     let (mut g, _, second, _) = setup_two_city_space_race();
     let mut ai = AdvancedAi::new();
+    ai.victory_planning = true;
     ai.victory_target = Some(VictoryTarget::Science);
     ai.enable_laser_pads_multiply_exoplanet_speed();
     assert_eq!(ai.laser_pad_desired_count(&g, 0), 2);
