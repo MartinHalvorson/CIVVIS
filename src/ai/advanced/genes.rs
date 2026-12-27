@@ -4200,6 +4200,12 @@ pub const GENES: &[Gene] = &[
     // `advanced/charge_spent_at_the_gate.rs`.
     Gene { tag: "charge-spent-at-the-gate", field: "charge_spent_at_the_gate", kind: Kind::OptIn, enable: AdvancedAi::enable_charge_spent_at_the_gate, disable: AdvancedAi::disable_charge_spent_at_the_gate },
     // ---- append: e-f ------------------------------------------------
+    // `formations-combine-fleets-corps-and-veterans`: smart Fleet, Armada,
+    // Corps, and Army combination pass covering Mercantilism Fleets,
+    // veteran+rookie promotion inheritance, wounded-veteran rescues, and
+    // frontline survivor hexes. See
+    // `advanced/formations_combine_fleets_corps_and_veterans.rs`.
+    Gene { tag: "formations-combine-fleets-corps-and-veterans", field: "formations_combine_fleets_corps_and_veterans", kind: Kind::OptIn, enable: AdvancedAi::enable_formations_combine_fleets_corps_and_veterans, disable: AdvancedAi::disable_formations_combine_fleets_corps_and_veterans },
     // Live 6P RHAI v5, 2026-12-20..22 (98 games): a Neutral rival at +1 or
     // better turned Friendly on 303 of 328 turns, one met by turn 40 at -5 to
     // 0 on 2 of 24, and an Unfriendly one at +4 to +9 on none of 124 by turn 60.

@@ -5870,6 +5870,12 @@ pub struct AdvancedAi {
     /// `spare-charges-hold-the-majority`: this turn's errands of the corps.
     corps_errands: RefCell<spare_charges_hold_the_majority::CorpsErrands>,
     // ---- append: e-f ------------------------------------------------
+    /// Opt-in gene `formations-combine-fleets-corps-and-veterans`: combine
+    /// Mercantilism Fleets, Armadas, Corps, and Armies prioritizing veteran +
+    /// rookie promotion inheritance, wounded rescues, siege/naval roles, and
+    /// frontline survivor hex positioning. See
+    /// `advanced/formations_combine_fleets_corps_and_veterans.rs`.
+    formations_combine_fleets_corps_and_veterans: bool,
     /// `friend-gift-grants-borders`: the live bridge's gift to a cold rival
     /// grants our Open Borders too. See
     /// `bin/civvis_orders/friend_price.rs`. Off by default.
@@ -9888,6 +9894,7 @@ mod faith_veto;
 /// `advanced/forcing_reply.rs`.
 mod forcing_reply;
 mod formation_refusals;
+mod formations_combine_fleets_corps_and_veterans;
 mod native_capital_formation;
 mod siege_resource_purchase;
 mod strategic_deposit_prey;
@@ -11848,6 +11855,7 @@ impl AdvancedAi {
             disrupt_from_the_first_landing: false,
             defender_gold_outlasts_the_full_garrison: false,
             // ---- append: e-f ----------------------------------------
+            formations_combine_fleets_corps_and_veterans: false,
             exalted_goddess_buys_the_coastal_guard: false,
             exalted_goddess_guard_bought: BTreeMap::new(),
             faith_bank_raises_the_chapel: false,
