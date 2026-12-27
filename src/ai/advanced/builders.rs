@@ -1203,6 +1203,9 @@ impl AdvancedAi {
             Err(found) => found,
         };
         let Some(target) = target else {
+            if let Some(acted) = self.plant_woods_for_lumber_mills_step(g, pid, uid, &reserved) {
+                return acted;
+            }
             return false;
         };
         self.builder_targets.insert(uid, target);

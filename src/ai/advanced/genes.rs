@@ -3696,6 +3696,10 @@ pub const GENES: &[Gene] = &[
     // Builders and Traders bought into the besieged capital. See
     // `advanced/besieged_capital_holds_the_chest.rs`.
     Gene { tag: "besieged-capital-holds-the-chest", field: "besieged_capital_holds_the_chest", kind: Kind::OptIn, enable: AdvancedAi::enable_besieged_capital_holds_the_chest, disable: AdvancedAi::disable_besieged_capital_holds_the_chest },
+    // Post-Conservation Builders plant Woods on barren flatland in core cities
+    // so the next charge builds a +3..+5 Production Lumber Mill (+1 Appeal).
+    // Opt-in; see `advanced/builders_plant_woods_for_lumber_mills.rs`.
+    Gene { tag: "builders-plant-woods-for-lumber-mills", field: "builders_plant_woods_for_lumber_mills", kind: Kind::OptIn, enable: AdvancedAi::enable_builders_plant_woods_for_lumber_mills, disable: AdvancedAi::disable_builders_plant_woods_for_lumber_mills },
     // ---- append: c-d ------------------------------------------------
     // `dams-price-industry-housing-and-floods`: prices Dam districts across all
     // victory lanes by Industrial Zone +2 major adjacency (scaling with Coal

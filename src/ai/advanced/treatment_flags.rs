@@ -205,6 +205,10 @@ impl AdvancedAi {
         /// Governor we can send, and it goes at once; see
         /// `ai/pressed_site_sends_the_governor.rs`.
         base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
+        /// Opt-in gene `builders-plant-woods-for-lumber-mills`: plant Woods on
+        /// barren flat tiles after Conservation so the next charge builds a
+        /// Lumber Mill; see `advanced/builders_plant_woods_for_lumber_mills.rs`.
+        builders_plant_woods_for_lumber_mills => enable_builders_plant_woods_for_lumber_mills, disable_builders_plant_woods_for_lumber_mills;
         // ---- append: c-d --------------------------------------------
         /// Opt-in gene `dams-price-industry-housing-and-floods`; see
         /// `advanced/dams_price_industry_housing_and_floods.rs`.

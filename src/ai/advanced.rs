@@ -4828,6 +4828,11 @@ pub struct AdvancedAi {
     /// building branches stand down, so the Gold is kept for the war. See
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
+    /// `builders-plant-woods-for-lumber-mills`: post-Conservation Builders
+    /// plant Woods on barren flat tiles in core cities so the next charge
+    /// builds a high-Production Lumber Mill. See
+    /// `advanced/builders_plant_woods_for_lumber_mills.rs`. Off by default.
+    builders_plant_woods_for_lumber_mills: bool,
     // ---- append: c-d ------------------------------------------------
     /// `dams-price-industry-housing-and-floods`: price Dam districts across all
     /// victory lanes by Industrial Zone `+2` major adjacency, future IZ
@@ -10125,6 +10130,8 @@ mod builder_travel_turns;
 /// `builders-dodge-the-war-reach`: see
 /// `advanced/builders_dodge_the_war_reach.rs`.
 mod builders_dodge_the_war_reach;
+/// `builders-plant-woods-for-lumber-mills`: see the module.
+mod builders_plant_woods_for_lumber_mills;
 /// `chop-feeds-the-long-build`: a Builder clears a forest into a district, a
 /// wonder or a space-race project. See `advanced/chop_feeds_the_long_build.rs`.
 mod chop_feeds_the_long_build;
@@ -11853,6 +11860,7 @@ impl AdvancedAi {
             adaptive_and_diplomat_monuments: false,
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
+            builders_plant_woods_for_lumber_mills: false,
             // ---- append: c-d ----------------------------------------
             dams_price_industry_housing_and_floods: false,
 ||||||| 305d7e18e6
