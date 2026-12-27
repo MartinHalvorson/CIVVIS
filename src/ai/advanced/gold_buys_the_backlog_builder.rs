@@ -91,7 +91,12 @@ impl AdvancedAi {
 
     /// Whether `cid` is clear of recent attacks, local visible barbarian
     /// raiders, and nearby visible wartime hostile soldiers.
-    fn monumentality_city_safe(g: &Game, pid: usize, cid: u32, plan: &StrategicPlan) -> bool {
+    pub(super) fn monumentality_city_safe(
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        plan: &StrategicPlan,
+    ) -> bool {
         if plan.threatened_city == Some(cid) {
             return false;
         }
@@ -458,6 +463,8 @@ impl AdvancedAi {
         plan: &StrategicPlan,
     ) -> bool {
         let faith_bought = self.monumentality_faith_purchase(g, pid, plan);
+        let settler_bought = self.gold_early_settler_purchase(g, pid, plan);
+        let prior_bought = faith_bought || settler_bought;
         // `watched-capital-keeps-its-defender-gold`: the capital's missing
         // defenders keep their price in the bank. Zero with the gene off.
         let budget = g.players[pid].gold
@@ -466,10 +473,10 @@ impl AdvancedAi {
         let price_in = |g: &Game, cid| g.unit_purchase_cost(pid, cid, "builder", "gold");
         let affords = |cid| price_in(g, cid).is_some_and(|price| price <= budget + 1e-9);
         if budget <= 0.0 || !g.player_city_ids(pid).into_iter().any(affords) {
-            return faith_bought;
+            return prior_bought;
         }
         let Some((quota, held)) = self.backlog_builder_shortfall(g, pid, plan) else {
-            return faith_bought;
+            return prior_bought;
         };
         let builder = Item::Unit {
             unit: crate::name!("builder"),
@@ -524,7 +531,7 @@ impl AdvancedAi {
             }
         }
         let Some((std::cmp::Reverse(own), _, _, price, cid)) = best else {
-            return faith_bought;
+            return prior_bought;
         };
         if g.apply(
             pid,
@@ -537,7 +544,7 @@ impl AdvancedAi {
         )
         .is_err()
         {
-            return faith_bought;
+            return prior_bought;
         }
         think!(self.journal(), Economy, Decision,
             "{} buys a Builder for its unimproved worked tiles", g.cities[&cid].name;

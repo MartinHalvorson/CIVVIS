@@ -6819,6 +6819,11 @@ pub struct AdvancedAi {
     /// assigned, as a live seat does. See
     /// [`AdvancedAi::set_keeps_its_assignment`].
     keeps_its_assignment: bool,
+    /// `gold-buys-early-settlers`: buy early/mid-game expansion Settlers with
+    /// surplus peacetime Gold above `science_library_gold_floor`, preferring
+    /// Magnus Provision and populous safe cities. See
+    /// `advanced/gold_buys_early_settlers.rs`. Off by default.
+    gold_buys_early_settlers: bool,
     // ---- append: l-o ------------------------------------------------
     /// `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
     /// purchases while a standing land combat unit has a legal, resource-ready
@@ -10591,6 +10596,10 @@ mod fresh_water_site;
 /// `generals-lead-the-army`: the live bridge keeps a General with each front
 /// instead of retiring it. See `advanced/generals_lead_the_army.rs`.
 mod generals_lead_the_army;
+/// `gold-buys-early-settlers`: buy early/mid-game expansion Settlers with
+/// surplus peacetime Gold above defense/upgrade reserves. See
+/// `advanced/gold_buys_early_settlers.rs`.
+mod gold_buys_early_settlers;
 /// `gold-buys-the-backlog-builder`: see `advanced/gold_buys_the_backlog_builder.rs`.
 mod gold_buys_the_backlog_builder;
 /// `gold-buys-the-opening-builder`: a builderless opening buys its Builder
@@ -11870,6 +11879,7 @@ impl AdvancedAi {
             frontier_massings: BTreeMap::new(),
             // ---- append: g-k ----------------------------------------
             guards_its_faith: false,
+            gold_buys_early_settlers: false,
             // ---- append: l-o ----------------------------------------
             nusantara_settles_the_shore: false,
             outmatched_war_prices_the_army: false,
