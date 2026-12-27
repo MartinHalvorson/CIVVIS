@@ -27,6 +27,9 @@ mod acropolis_before_the_deterrent;
 mod adaptive_and_diplomat_monuments;
 mod adaptive_early_victory;
 mod adopted_faith_sanctuary;
+/// `all-lanes-found-national-parks`: see
+/// `advanced/all_lanes_found_national_parks.rs`.
+mod all_lanes_found_national_parks;
 /// The turn's assessment: `assess` and how it reads war and land. See
 /// `advanced/assessment.rs`.
 /// `asks-go-once-a-turn`: see `advanced/asks_go_once_a_turn.rs`.
@@ -4824,6 +4827,11 @@ pub struct AdvancedAi {
     /// building branches stand down, so the Gold is kept for the war. See
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
+    /// `all-lanes-found-national-parks`: every non-Culture victory lane
+    /// converts surplus Faith after Conservation into National Parks for +6
+    /// empire Amenities and Era Score. See
+    /// `advanced/all_lanes_found_national_parks.rs`. Opt-in.
+    all_lanes_found_national_parks: bool,
     // ---- append: c-d ------------------------------------------------
     /// The option and target that won each kind of World Congress resolution
     /// last (`racer-spends-its-idle-favor`).
@@ -11834,6 +11842,7 @@ impl AdvancedAi {
             adaptive_and_diplomat_monuments: false,
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
+            all_lanes_found_national_parks: false,
             // ---- append: c-d ----------------------------------------
             congress_results: BTreeMap::new(),
             culture_leader_war: None,
@@ -17013,7 +17022,7 @@ impl AdvancedAi {
             GrandStrategy::Conquest | GrandStrategy::Recovery
         ) || (below_modelled_floor && g.host_purchasable.is_empty())
         {
-            return false;
+            return self.maybe_buy_amenity_national_park(g, pid, plan);
         }
         // See `counterweight_faith_reserve` (`counterweight-spends-the-bank`).
         let reserve = 180.0
@@ -17023,6 +17032,7 @@ impl AdvancedAi {
             // See `counterweight_bank_held` (`counterweight-finishes-one-shrine`).
             + self.counterweight_bank_held(g, pid);
         self.military_faith_spending_above(g, pid, plan, reserve)
+            || self.maybe_buy_amenity_national_park(g, pid, plan)
     }
 
     /// `military_faith_spending` against an explicit reserve: the bank it

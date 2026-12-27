@@ -205,6 +205,11 @@ impl AdvancedAi {
         /// Governor we can send, and it goes at once; see
         /// `ai/pressed_site_sends_the_governor.rs`.
         base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
+        /// Opt-in gene `all-lanes-found-national-parks`: non-Culture victory
+        /// lanes convert surplus Faith after Conservation into National Parks
+        /// for +6 permanent Amenities and Era Score. See
+        /// `advanced/all_lanes_found_national_parks.rs`.
+        all_lanes_found_national_parks => enable_all_lanes_found_national_parks, disable_all_lanes_found_national_parks;
         // ---- append: c-d --------------------------------------------
         /// At Deity, where Diplomacy settles the lobby, a seat plays the
         /// Religion opening until the Mahabodhi Temple is settled, then
