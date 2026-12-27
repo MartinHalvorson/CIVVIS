@@ -1309,7 +1309,7 @@ impl Turn<'_> {
     fn one_session_at_a_time(&mut self, buys_material: bool) {
         let held = joint_war::one_session(&mut self.orders, buys_material);
         self.note("joint_war_session_held", held);
-        let dropped = drop_deals_beside_war_or_peace(&mut self.orders);
+        let dropped = drop_deals_beside_war_or_peace(&mut self.orders, self.state);
         self.note("deals_dropped_for_war_or_peace", dropped);
         let waiting = defer_alliances_for_defensive_material(&mut self.orders, buys_material);
         self.note("alliances_deferred_for_upgrade_material", waiting);
