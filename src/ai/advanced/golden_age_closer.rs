@@ -116,17 +116,17 @@ impl AdvancedAi {
         let legal = g.legal_purchase_actions(pid);
         for action in legal {
             let (cid, currency, price) = match &action {
-                Action::BuyUnit {
+                Action::Buy {
                     city,
                     unit,
+                    formation: 0,
                     currency,
                 } => {
-                    let p = match currency.as_str() {
-                        "gold" => g.unit_gold_purchase_cost(pid, *city, unit.as_str()),
-                        "faith" => g.unit_faith_purchase_cost(pid, *city, unit.as_str()),
-                        _ => None,
+                    let Some(price) =
+                        g.unit_purchase_cost(pid, *city, unit.as_str(), currency.as_str())
+                    else {
+                        continue;
                     };
-                    let Some(price) = p else { continue };
                     (*city, currency.as_str(), price)
                 }
                 Action::BuyBuilding {
@@ -251,7 +251,7 @@ mod tests {
         g.players[0].techs.insert(crate::name!("animal_husbandry"));
         g.players[0].techs.insert(crate::name!("horseback_riding"));
         *g.players[0]
-            .strategic_stock
+            .strategic_resources
             .entry(crate::name!("horses"))
             .or_insert(0.0) += 40.0;
         // Ensure city center tile is clear for unit purchase.
@@ -262,7 +262,14 @@ mod tests {
             }
         }
         g.board_written();
-        let plan = StrategicPlan::new(GrandStrategy::Science, 4);
+        let plan = StrategicPlan {
+            strategy: GrandStrategy::Science,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 4,
+            assessed_turn: g.turn,
+        };
 
         let off = AdvancedAi::targeting(VictoryTarget::Science);
         assert!(!off.golden_age_moment_purchase(&mut g, 0, &plan));
