@@ -446,6 +446,9 @@ mod modifier_attachment_tests;
 mod rival_mod_rules_tests;
 
 #[cfg(test)]
+mod unseen_city_border_tests;
+
+#[cfg(test)]
 mod domestic_tourist_tests;
 
 #[cfg(test)]
@@ -13905,6 +13908,16 @@ impl Game {
         }
     }
 
+    /// Whether `seat` can see that `pos` is another player's though the city it
+    /// belongs to is not one it knows. Such a tile names no city on the seat's
+    /// board (`player_view`, "Unseen city borders redact `owner_city`"), so a
+    /// rule that reads the city alone takes it for free land. On a board that
+    /// is no seat's observation both lists are empty and every tile has its city.
+    pub(crate) fn is_seen_to_be_anothers(&self, seat: usize, pos: Pos) -> bool {
+        self.observed_by.is_none_or(|observer| observer == seat)
+            && (self.closed_borders.contains(&pos) || self.unseen_major_borders.contains(&pos))
+    }
+
     /// The observed native price for annexing `pos` to `cid`, or the ordinary
     /// connected, three-ring model price when no native menu was supplied.
     /// A present native menu authorizes only its quoted plots. Ownership and
@@ -13916,6 +13929,7 @@ impl Game {
             // `CanAnnexTilesWithGold` is a full-civilization privilege.
             || !self.annexes_tiles_with_own_yields(pid)
             || tile.owner_city.is_some()
+            || self.is_seen_to_be_anothers(pid, pos)
             || !self.players.get(pid)?.explored.contains(&pos)
         {
             return None;

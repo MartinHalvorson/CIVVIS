@@ -4,7 +4,14 @@
 # Civ VI installation, desktop app, account or downloaded engine is needed.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-jobs=${WORKSHOP_JOBS:-2}
+# The public Linux runner has four cores. The longest recording keeps one
+# Lua process busy per slot, long after the site build finishes. Keep the
+# caller's budget when set and don't grow more than four Lua heaps.
+jobs=${WORKSHOP_JOBS:-}
+if [[ -z "$jobs" ]]; then
+  jobs=$(nproc 2>/dev/null || echo 2)
+  if (( jobs > 4 )); then jobs=4; fi
+fi
 site=${1:?supply a matching browser module or --build-browser}
 shift
 scratch=$(mktemp -d)
