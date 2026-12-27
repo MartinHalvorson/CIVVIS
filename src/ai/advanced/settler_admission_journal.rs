@@ -22,7 +22,7 @@ use super::*;
 /// of every game without a line per city per review.
 pub(crate) const SETTLER_ADMISSION_JOURNAL_STRIDE: u32 = 3;
 
-fn admission_census() -> bool {
+pub(super) fn admission_census() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var_os("HX_ADMIT").is_some())
 }

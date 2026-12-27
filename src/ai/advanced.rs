@@ -13936,6 +13936,21 @@ impl AdvancedAi {
         }
     }
 
+    fn print_settler_census(&self, g: &Game, pid: usize) {
+        if settler_admission_journal::admission_census() && !self.base.minor && !self.base.barb {
+            let ids = g.player_city_ids(pid);
+            let n = ids.len();
+            let afoot = g.player_unit_ids(pid).into_iter().filter(|u| g.units[u].kind == "settler").count();
+            let queued = ids.iter().filter(|c| matches!(g.cities[c].queue.first(), Some(Item::Unit { unit }) if unit == "settler")).count();
+            let width = self.base.settler_pipeline_width(g, n, afoot + queued);
+            let work: Vec<String> = ids.iter().map(|cid| {
+                let c = &g.cities[cid];
+                format!("{}:{}:{:.1}:{}", cid, c.pop, g.city_yields(*cid).production, c.queue.first().map_or("-".to_string(), |i| format!("{i:?}").replace([' ', '\t'], "")))
+            }).collect();
+            println!("WRK\t{}\t{pid}\t{n}\t{afoot}\t{queued}\t{:.1}\t{width}\t{}\t{}\t{}", g.turn, self.base.w.city_target, self.base.delegated_wanderer_hold, self.base.has_practical_settle_site(g, pid), work.join(" "));
+        }
+    }
+
     /// Run the proven baseline city governor with the strategic expansion
     /// contract temporarily threaded through it.
     ///
@@ -14029,6 +14044,7 @@ impl AdvancedAi {
         if !self.plan_city_target && !self.rapid_city_expansion_2 {
             // `delegated-settler-asks-the-walker`: `None` with it off.
             self.base.settler_seat_caps = self.delegated_settler_seat_caps(g, pid);
+            self.print_settler_census(g, pid);
             self.culture_budgeted_base_cities(g, pid);
             self.base.settler_seat_caps = None;
             self.base.delegated_wanderer_hold = restore_wanderer_hold;
@@ -14074,6 +14090,7 @@ impl AdvancedAi {
         }
         // `delegated-settler-asks-the-walker`: `None` with it off.
         self.base.settler_seat_caps = self.delegated_settler_seat_caps(g, pid);
+            self.print_settler_census(g, pid);
         self.culture_budgeted_base_cities(g, pid);
         self.base.settler_seat_caps = None;
         self.base.delegated_wanderer_hold = restore_wanderer_hold;
