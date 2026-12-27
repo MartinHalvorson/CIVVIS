@@ -266,20 +266,26 @@ mod tests {
         g.players[0].gold = 500.0;
         g.players[0].gold_per_turn = 40.0;
 
-        // Place Mountains ONLY on the straight outer spoke (`center + 2*d`) of
-        // each ring-1 hex so EVERY ring-1 hex is a legal Mountain-fed Aqueduct
-        // site while all 6 diagonal ring-2 hexes remain open flat Grassland!
-        let ring1: Vec<Pos> = g.nbrs(center).into_iter().collect();
-        for &r1 in &ring1 {
-            if let Some(tile) = g.map.tiles.get_mut(&r1) {
-                tile.owner_city = Some(cap);
-                if !g.cities[&cap].owned_tiles.contains(&r1) {
-                    g.cities.get_mut(&cap).unwrap().owned_tiles.push(r1);
-                }
-            }
-            let spoke = (r1.0 + (r1.0 - center.0), r1.1 + (r1.1 - center.1));
-            if let Some(tile) = g.map.tiles.get_mut(&spoke) {
+        // Place Mountains on the 3 alternating ring-1 hexes so ONLY the other
+        // 3 pairwise-disjoint ring-1 hexes (`min_site`, `iz_adjacent_site`,
+        // `geo_adjacent_site`) are legal Aqueduct sites. That way each site's
+        // outer spoke in ring 2 touches ONLY that single candidate site.
+        let (cq, cr) = center;
+        let min_site = (cq - 1, cr);
+        let iz_adjacent_site = (cq, cr + 1);
+        let geo_adjacent_site = (cq + 1, cr - 1);
+        let mountain_ring1 = [(cq - 1, cr + 1), (cq + 1, cr), (cq, cr - 1)];
+        for &m in &mountain_ring1 {
+            if let Some(tile) = g.map.tiles.get_mut(&m) {
                 tile.terrain = crate::name!("mountain");
+            }
+        }
+        for &site in &[min_site, iz_adjacent_site, geo_adjacent_site] {
+            if let Some(tile) = g.map.tiles.get_mut(&site) {
+                tile.owner_city = Some(cap);
+                if !g.cities[&cap].owned_tiles.contains(&site) {
+                    g.cities.get_mut(&cap).unwrap().owned_tiles.push(site);
+                }
             }
         }
         let city = g.cities.get_mut(&cap).unwrap();
@@ -290,40 +296,15 @@ mod tests {
         let aqueduct = BasicAi::civ_district(&g, 0, "aqueduct");
         let mut sites = g.district_sites(cap, aqueduct);
         sites.sort();
-        assert!(
-            sites.len() >= 4,
-            "fixture needs at least 4 legal Aqueduct sites, got {sites:?}"
+        assert_eq!(
+            sites,
+            vec![min_site, iz_adjacent_site, geo_adjacent_site],
+            "fixture must offer exactly the 3 disjoint candidate Aqueduct sites"
         );
-        let min_site = sites[0];
-        // Pick `iz_adjacent_site` opposite `min_site` so their ring-2 neighbors
-        // are completely disjoint, and pick a distinct `geo_adjacent_site`.
-        let iz_adjacent_site = *sites
-            .iter()
-            .find(|&&s| s != min_site && g.wdist(s, min_site) == 2)
-            .unwrap_or(sites.last().unwrap());
-        let geo_adjacent_site = *sites
-            .iter()
-            .find(|&&s| {
-                s != min_site
-                    && s != iz_adjacent_site
-                    && g.wdist(s, min_site) == 2
-                    && g.wdist(s, iz_adjacent_site) == 2
-            })
-            .unwrap_or(&sites[sites.len() / 2]);
 
-        // Put a standing Industrial Zone on a ring-2 non-mountain tile touching
-        // `iz_adjacent_site` (and NOT `min_site` or `geo_adjacent_site`).
-        let iz_pos = g
-            .nbrs(iz_adjacent_site)
-            .into_iter()
-            .find(|&p| {
-                p != center
-                    && !ring1.contains(&p)
-                    && !g.nbrs(min_site).into_iter().any(|x| x == p)
-                    && !g.nbrs(geo_adjacent_site).into_iter().any(|x| x == p)
-                    && g.map.tiles[&p].terrain != crate::name!("mountain")
-            })
-            .expect("ring-2 hex adjacent only to iz_adjacent_site");
+        // Put a standing Industrial Zone on `iz_adjacent_site`'s outer spoke
+        // (touches ONLY `iz_adjacent_site` among legal sites).
+        let iz_pos = (cq, cr + 2);
         {
             let tile = g.map.tiles.get_mut(&iz_pos).unwrap();
             tile.owner_city = Some(cap);
@@ -333,20 +314,9 @@ mod tests {
             c.districts.insert(crate::name!("industrial_zone"), iz_pos);
         }
 
-        // Put a Geothermal Fissure adjacent to `geo_adjacent_site` (and NOT
-        // `min_site` or `iz_adjacent_site`).
-        let geo_pos = g
-            .nbrs(geo_adjacent_site)
-            .into_iter()
-            .find(|&p| {
-                p != center
-                    && p != iz_pos
-                    && !ring1.contains(&p)
-                    && !g.nbrs(min_site).into_iter().any(|x| x == p)
-                    && !g.nbrs(iz_adjacent_site).into_iter().any(|x| x == p)
-                    && g.map.tiles[&p].terrain != crate::name!("mountain")
-            })
-            .expect("ring-2 hex adjacent only to geo_adjacent_site");
+        // Put a Geothermal Fissure on `geo_adjacent_site`'s outer spoke
+        // (touches ONLY `geo_adjacent_site` among legal sites).
+        let geo_pos = (cq + 2, cr - 2);
         g.map.tiles.get_mut(&geo_pos).unwrap().feature = Some(crate::name!("geothermal_fissure"));
 
         // Put a productive Hill Mine on `min_site` to ensure `on` avoids crushing it.
