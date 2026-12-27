@@ -4200,6 +4200,8 @@ pub const GENES: &[Gene] = &[
     // `advanced/charge_spent_at_the_gate.rs`.
     Gene { tag: "charge-spent-at-the-gate", field: "charge_spent_at_the_gate", kind: Kind::OptIn, enable: AdvancedAi::enable_charge_spent_at_the_gate, disable: AdvancedAi::disable_charge_spent_at_the_gate },
     // ---- append: e-f ------------------------------------------------
+    // Opt-in; see `advanced/eiffel_cristo_and_biosphere_claim_tourism.rs`.
+    Gene { tag: "eiffel-cristo-and-biosphere-claim-tourism", field: "eiffel_cristo_and_biosphere_claim_tourism", kind: Kind::OptIn, enable: AdvancedAi::enable_eiffel_cristo_and_biosphere_claim_tourism, disable: AdvancedAi::disable_eiffel_cristo_and_biosphere_claim_tourism },
     // `every-plaza-seats-the-ministry`: the Foreign Ministry (3 Diplomatic
     // Favor a turn) is the second Plaza building on every lane while the
     // Diplomatic victory is open, and a Domination seat builds a Plaza too.

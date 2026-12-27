@@ -5873,6 +5873,8 @@ pub struct AdvancedAi {
     /// `spare-charges-hold-the-majority`: this turn's errands of the corps.
     corps_errands: RefCell<spare_charges_hold_the_majority::CorpsErrands>,
     // ---- append: e-f ------------------------------------------------
+    /// Opt-in `eiffel-cristo-and-biosphere-claim-tourism`: see `advanced/eiffel_cristo_and_biosphere_claim_tourism.rs`.
+    eiffel_cristo_and_biosphere_claim_tourism: bool,
     /// Opt-in gene `every-plaza-seats-the-ministry`: every lane's Plaza takes
     /// the Foreign Ministry (3 Diplomatic Favor a turn) as its second tier.
     /// See `advanced/plaza_serves_the_scientist_2.rs`.
@@ -9763,13 +9765,15 @@ mod watched_capital_keeps_its_defender_gold;
 /// `advanced/watched_capital_trains_its_defender.rs`.
 mod watched_capital_trains_its_defender;
 
-/// `defence-holds-under-fire`: see `advanced/defence_holds.rs`.
 mod defence_holds;
 /// `defend-force-holds-the-city`: see `advanced/defend_force_holds_the_city.rs`.
 mod defend_force_holds_the_city;
 mod defense_formation;
 /// `early-route-feeds-production`: see `advanced/early_route_production.rs`.
 mod early_route_production;
+/// `defence-holds-under-fire`: see `advanced/defence_holds.rs`.
+/// `eiffel-cristo-and-biosphere-claim-tourism`: see `advanced/eiffel_cristo_and_biosphere_claim_tourism.rs`.
+mod eiffel_cristo_and_biosphere_claim_tourism;
 
 /// `embassy-finds-the-capital`: see `advanced/embassy_capital.rs`.
 mod embassy_capital;

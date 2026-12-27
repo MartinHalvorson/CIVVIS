@@ -459,6 +459,8 @@ impl AdvancedAi {
         /// `advanced/charge_spent_at_the_gate.rs`.
         charge_spent_at_the_gate => enable_charge_spent_at_the_gate, disable_charge_spent_at_the_gate;
         // ---- append: e-f --------------------------------------------
+        /// Opt-in `eiffel-cristo-and-biosphere-claim-tourism`; see `advanced/eiffel_cristo_and_biosphere_claim_tourism.rs`.
+        eiffel_cristo_and_biosphere_claim_tourism => enable_eiffel_cristo_and_biosphere_claim_tourism, disable_eiffel_cristo_and_biosphere_claim_tourism;
         /// Opt-in gene `every-plaza-seats-the-ministry`: the Foreign Ministry
         /// is the second Plaza building on every lane while the Diplomatic
         /// victory is open. See `advanced/plaza_serves_the_scientist_2.rs`.
