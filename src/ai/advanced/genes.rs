@@ -5463,6 +5463,10 @@ pub const GENES: &[Gene] = &[
     // against 277. Not on a live Civilization VI board. Opt-in; see
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "settler-turns-home-at-once", field: "settler_turns_home_at_once", kind: Kind::OptIn, enable: AdvancedAi::enable_settler_turns_home_at_once, disable: AdvancedAi::disable_settler_turns_home_at_once },
+    // Live Series 3 Game 3 t212: wartime Recovery zeroed Spaceport priority
+    // in safe cities, dropping Spaceport for train_athletes. Opt-in; see
+    // `advanced/safe_cities_keep_victory_progress_during_war.rs`.
+    Gene { tag: "safe-cities-keep-victory-progress-during-war", field: "safe_cities_keep_victory_progress_during_war", kind: Kind::OptIn, enable: AdvancedAi::enable_safe_cities_keep_victory_progress_during_war, disable: AdvancedAi::disable_safe_cities_keep_victory_progress_during_war },
     // ---- append: t-z ------------------------------------------------
     // `trader-braves-the-far-raid`: live T11 Deity 2026-12-05/06 held a route
     // slot empty with no Trader a median 26 turns before the first route; on
