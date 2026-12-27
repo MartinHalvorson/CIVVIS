@@ -6584,6 +6584,10 @@ pub struct AdvancedAi {
     /// showed a column beside one of our cities, by (city, rival).
     frontier_massings: BTreeMap<(u32, usize), u32>,
     // ---- append: g-k ------------------------------------------------
+    /// Opt-in gene `harvests-with-magnus-burst-growth-and-builds`: non-hill
+    /// Magnus Production bursts and Marsh / breakpoint Food harvests. See
+    /// `advanced/harvests_with_magnus_burst_growth_and_builds.rs`.
+    harvests_with_magnus_burst_growth_and_builds: bool,
     /// `idle-army-takes-the-open-city`: on the Science, Culture and Diplomatic
     /// lanes, the army that stands idle takes a neighbour's open city with the Score seat's machinery: no new soldiers, no city-state,
     /// no stronger owner. See `advanced/score_takes_what_pays.rs`. Opt-in.
@@ -9677,6 +9681,9 @@ mod futile_siege;
 mod great_person_housing;
 /// `great-works-never-wait`: see `advanced/great_works_never_wait.rs`.
 mod great_works_never_wait;
+/// Opt-in gene `harvests-with-magnus-burst-growth-and-builds`; see
+/// `advanced/harvests_with_magnus_burst_growth_and_builds.rs`.
+mod harvests_with_magnus_burst_growth_and_builds;
 mod host_war_losses;
 mod live_gp_commitment;
 /// Opt-in gene `military-civics-unlock-flanks-upgrades-and-corps`; see
@@ -11892,6 +11899,7 @@ impl AdvancedAi {
             frontier_massings: BTreeMap::new(),
             // ---- append: g-k ----------------------------------------
             guards_its_faith: false,
+            harvests_with_magnus_burst_growth_and_builds: false,
             // ---- append: l-o ----------------------------------------
             military_civics_unlock_flanks_upgrades_and_corps: false,
             nusantara_settles_the_shore: false,

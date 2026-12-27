@@ -562,6 +562,9 @@ impl AdvancedAi {
         /// `advanced/frontier_walls_before_the_surprise.rs`.
         frontier_walls_read_the_massing => enable_frontier_walls_read_the_massing, disable_frontier_walls_read_the_massing;
         // ---- append: g-k --------------------------------------------
+        /// Opt-in gene `harvests-with-magnus-burst-growth-and-builds`; see
+        /// `advanced/harvests_with_magnus_burst_growth_and_builds.rs`.
+        harvests_with_magnus_burst_growth_and_builds => enable_harvests_with_magnus_burst_growth_and_builds, disable_harvests_with_magnus_burst_growth_and_builds;
         /// Opt-in `idle-army-takes-the-open-city`; see
         /// `advanced/score_takes_what_pays.rs`.
         idle_army_takes_the_open_city => enable_idle_army_takes_the_open_city, disable_idle_army_takes_the_open_city;
