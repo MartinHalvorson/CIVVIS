@@ -419,7 +419,7 @@ mod tests {
         // At major war without Allied routes, Fascism (+5 CS / +50% Unit Prod) wins.
         g.players[0].alliances.clear();
         g.routes.clear();
-        g.apply(0, &Action::DeclareWar { target: 1 }).unwrap();
+        g.apply(0, &Action::DeclareWar { player: 1 }).unwrap();
         g.board_written();
         let wartime = ai.board_priced_government_choice(
             &g,
