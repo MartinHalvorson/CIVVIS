@@ -150,6 +150,8 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
+| `builders-price-amenity-improvements` | off (unmeasured) | Opt-in gene `builders-price-amenity-improvements`; see `advanced/builders_price_amenity_improvements.rs`. | 1 \| 1 |
+| `faith-buys-unlocked-buildings-and-districts` | off (unmeasured) | Opt-in gene `faith-buys-unlocked-buildings-and-districts`: spend surplus Faith on Valletta, Jesuit Education, Worship, and Moksha Divine Architect buildings and districts; see `advanced/faith_buys_unlocked_buildings_and_districts.rs`. | 1 \| 1 |
 | `governors-relocate-to-peak-cities` | off (unmeasured) | Opt-in gene `governors-relocate-to-peak-cities`; see `advanced/governors_relocate_to_peak_cities.rs`. | 1 \| 1 |
 | `near-home-walk-keeps-out-of-reach` | off (unmeasured) | Opt-in gene `near-home-walk-keeps-out-of-reach`: the walk to a site near home keeps off the tiles a raider in sight could take next turn; see `advanced/settler_founds_close_to_home.rs`. | 1 \| 1 |
 | `queue-production-cards` | off (unmeasured) | Opt-in gene `queue-production-cards`: use free policy changes to shorten Settler and land unit builds after the final queue choices. | 1 \| 1 |
