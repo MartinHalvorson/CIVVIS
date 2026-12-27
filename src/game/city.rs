@@ -1837,6 +1837,7 @@ impl Game {
             .get("strongest_ranged_built")
             .map(|v| *v as f64)
             .unwrap_or(current)
+            .max(self.start_strengths(owner).1)
             .max(3.0);
         base + cards
     }
@@ -1921,7 +1922,8 @@ impl Game {
                     .filter(|spec| spec.arms_cities())
                     .map(|spec| spec.strength)
                     .fold(20.0, f64::max)
-            });
+            })
+            .max(self.start_strengths(trained_by).0);
         let garrison = self
             .unit_ids_at(pos)
             .iter()

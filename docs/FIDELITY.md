@@ -754,15 +754,34 @@ the direction nobody looks in.
 
 ⚠ **The other 23 rows are not a difficulty rule and must not be transcribed as
 one.** They are `MinorOnly = 0` with no `MinDifficulty`, keyed on `Era` from
-Medieval up: a Renaissance start gives a major civilization a finished
-Monument, Granary, Library, Shrine, Walls and Grove, an Information start adds
-a Sewer, Zoo, Ferris Wheel and Aquarium. That is a **start-era** rule, it is a
-real gap — CIVVIS's `open_in_start_era` grants an era's research and upgrades
-its units and deliberately grants no buildings — and it belongs to whoever
-audits Advanced Start, not to the ladder. The shipped table does not say when a
-non-City-Center row is granted (there is no `OnDistrictCreated` column as
-`MajorStartingUnits` has), so transcribing it needs an answer this database
-does not carry.
+Medieval up: a **start-era** rule. See "Games that open in a later era".
+
+### Games that open in a later era (2026-12-26)
+
+The tournament lobby starts in the Ancient era. The other start eras of our lobby
+gave an era's research, its Gold, Faith and Diplomatic Victory points, and
+upgraded the Ancient era's Settler and Warrior. The shipped `StartEras` table and
+the rows of each era give much more, and `src/game/start_era.rs` now has all of
+it, as the installed library reads it (`9b3758`, `327850`, `9b52b4`):
+
+| What | Rule |
+|---|---|
+| Units | `MajorStartingUnits` of the era. Those marked `OnDistrictCreated` come one of each kind with each new city. A computer player's extra soldiers are the era's own kind, 1 at King and 1 more a level |
+| City-states | `BonusMinorStartingUnits`, with extra soldiers from Emperor up |
+| Boosts | `StartingBoostedTechnologies` and `StartingBoostedCivics` of the era, for everybody |
+| A player's first city | The `Capital` columns: Citizens, Housing, Amenities. City-states have them too |
+| Every later city | The `OtherCities` columns, all game long |
+| Buildings | `StartingBuildings` of the era and all before it, complete the moment their district is. The City Center's go up when the city is founded. The civilization's own building stands in for the one named |
+| Prices | `ProductionRate` off buildings, Wonders and projects, `DistrictProductionRate` off districts, after the game speed and in 256ths. A Factory of 330 is 262 in an Industrial game. A district costs at least 1, which is its price from a Modern start on |
+| Growth | `GrowthRate` percent on every city |
+| City Strength | `StartingMeleeStrength` and `StartingRangedStrength` count as the strongest units ever trained |
+| Land | `Tiles` more for every new city of a civilization |
+
+A game that opens in the Future era uses the Information era's row, the last the
+shipped table has. Arenas and battlefields
+deal their own armies and have none of this. Where a unit beside the start stands
+is measured for the Ancient Warriors only. `FirstTurnCivicChange`,
+`IgnoreGoodyHutTurn` and `ObsoleteReligion` of the same table are not modelled.
 
 ### What the ladder does not carry
 
@@ -1844,6 +1863,17 @@ Wounds are taken as the fraction and not as the whole number the preview
 prints, as for a unit ("The host's blow"). Where the two differ by enough to
 tell, 19 previews miss the fraction by 0.45 of a hit point and the whole number
 by 0.61, which leans that way and does not settle it.
+
+**City-states start at 25 (2026-12-26).** The first line of the table has a floor:
+`StartEras.StartingMeleeStrength`, 20 for a civilization and 25 for a city-state
+in the Ancient era, counts as the strongest unit built from the first turn. A
+bare city-state so defends with 15, and 3 for the Palace. Ours started from its
+Warriors' 20. It also has 1 for each Envoy (`COMBAT_STRENGTH_FROM_ENVOYS`) of the
+largest delegation there, whoever sent it (library `9a9e44`); ours asked for a
+Suzerain, who needs 3. In 200 games there are 3,431 banners up to turn 60 of
+city-states without walls, districts or a unit in sight. 2,618 read exactly 18
+and the largest delegation. None reads less; the others have something stronger
+trained, or a unit inside that was not seen.
 
 `Game::city_banner_strength` is the banner and `Game::city_strength` the blow's.
 `observed_city_strength` holds banners, from the host or from a player's own
@@ -4814,26 +4844,44 @@ more owned tiles is more worked tiles is more Food.
 
 `annexes_tiles_with_own_yields` now gates both paths.
 
-### Deliberate divergence: a founding city-state takes its whole first ring
+### The land a new city opens with (2026-12-26)
 
-`StartingTilesForCity` is the one number in that table CIVVIS does not follow.
-The column counts tiles *besides* the centre — Russia's Mother Russia is
-`MODIFIER_PLAYER_ADJUST_CITY_TILES` with `Amount` **5**, and Russian cities
-visibly open with the whole first ring plus five more, which only adds up if
-the base 6 *is* the ring. So the shipped minor really does found one plot
-short.
+The game goes round the six tiles beside the center first and looks at
+`StartingTilesForCity` afterwards (library `2db4f0`, `2df250`):
 
-CIVVIS grants the full ring anyway. The count is shipped but the **choice**
-is not: nothing in the database says which of the six a city-state gives up,
-so it fell to the plot-influence picker, and the result was a neutral hole
-inside a city's own first ring on every single city-state — measured at 5 of 6
-owned across 96 city-states over 8 map seeds, always exactly one, never taken
-by anybody else. On the map that reads as a rendering fault rather than a
-rule. The gate above is what keeps a city-state small; this tile is worth
-about 2 Food and costs the map its legibility.
+1. The new city takes every ring tile nobody has, and every one another city of
+   the same player has, unless a district or a Wonder stands on it. It does so
+   even when its number is used up.
+2. If it still has fewer tiles than its number, it takes the difference beyond
+   the ring: the tiles its borders would grow to next (`2ddc74`), ties by lot.
+   Russia's five and the start era's tiles are added to the number.
 
-The grant is still free ground only: a ring plot a neighbouring city already
-holds stays with that neighbour, exactly as for a full civilization.
+So a city-state's 5 does not leave a hole in its ring. It only means that the
+first tile it cannot have is not made up. This section used to call the whole
+ring of ours a divergence; it is what the game does.
+
+The simulator left a ring tile with whichever city of the empire had it, and
+made up nothing except for Russia. In 420 logged games, 3,693 cities of ours
+were founded:
+
+| Ring tile, before | Goes to the new city |
+|---|---|
+| Nobody's | 21,232 of 21,254 |
+| Another city's of ours, no district | 430 of 430 |
+| Another city's of ours, with a district | 0 of 35 |
+
+107 of those cities missed one to four tiles of their ring. 91 opened with just
+as many beyond it, and 8 of Russia's with just as many and five more.
+
+Two differences stay. Where several tiles are equally cheap, ours takes the
+lowest position and not one by lot, so that a turn planned on a copy of the board
+finds the same land when it is played. And "a district or a Wonder" includes one
+whose foundation is laid.
+
+**Hic Sunt Dracones.** In a Golden Age this Dedication gives a city founded on
+another continent 3 Citizens on top of its first
+(`COMMEMORATION_EXPLORATION_GA_NEW_CITY_POPULATION`). Both logged ones opened
+with 4; ours had 3.
 
 ### Founding across a channel (2026-12-24)
 

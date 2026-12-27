@@ -767,6 +767,7 @@ mod pillaged_buildings;
 mod save;
 use save::GameSer;
 /// The extra units a computer player opens with. See `game/start_units.rs`.
+mod start_era;
 mod start_units;
 /// Strategic resources: connections, per-turn income, stockpiles. See
 /// `game/strategic_resources.rs`.

@@ -30,18 +30,14 @@ impl Game {
     /// so every value reaching here can actually be cut at.
     ///
     /// Every civilization on the board is handed it: majors and city-states
-    /// alike get every technology and civic of an earlier era, and each of
-    /// their starting units is walked as far up its own upgrade chain as that
-    /// knowledge reaches. A world where the majors have rifles and the minors
-    /// have slings is not the setting anybody asked for, and neither is a
-    /// Modern-era start defended by Warriors. Barbarians are left alone
+    /// alike get every technology and civic of an earlier era, and the boosts
+    /// the shipped table gives for the era itself. Barbarians are left alone
     /// deliberately: their camps spawn against the world era, which this
     /// moves, so they arrive era-appropriate without being handed a start.
     ///
-    /// What this does not do is grant the extra Settlers, gold and finished
-    /// districts a shipped Advanced Start also hands out. Those are balance
-    /// dials; an era's worth of research is the part that decides what the
-    /// game *is*.
+    /// The units, buildings and terms of the era are `start_era`'s. An arena
+    /// has an army of its own instead, each unit of it walked as far up its
+    /// upgrade chain as that knowledge reaches.
     pub(super) fn open_in_start_era(&mut self) {
         if self.start_era == 0 {
             return;
@@ -86,6 +82,13 @@ impl Game {
             }
         }
         self.world_era = era;
+        if !self.map_script.is_battlefield() {
+            self.grant_start_boosts();
+            for city in self.cities.keys().copied().collect::<Vec<u32>>() {
+                self.put_up_start_buildings(city, crate::name!("city_center"));
+            }
+            return;
+        }
 
         // Re-spawn rather than rewrite: `spawn_unit` owns charges, religion
         // and the strongest-built counters, so a Musketman that arrives this
@@ -101,9 +104,9 @@ impl Game {
         // pool's Nth era, cycling, so both sides carry the identical mix and
         // every pooled era puts something real on the field. The count is
         // kept per side because the two armies are dealt one after the other
-        // and must come out the same. Everywhere else the pool is empty and
-        // nothing is capped.
-        let pool = if self.map_script.is_battlefield() && !self.map_script.is_scenario() {
+        // and must come out the same. A scenario's pool is empty and nothing is
+        // capped.
+        let pool = if !self.map_script.is_scenario() {
             self.tactics.era.pool_eras()
         } else {
             Vec::new()
@@ -475,31 +478,17 @@ impl Game {
     /// `StartEras_XP2`. All 100 logged Online games begin with 5 Gold, half the
     /// Ancient era's 10.
     pub(super) fn pay_start_era(&mut self) {
-        /// `StartEras.Gold` and `.Faith`, Ancient to Information.
-        const GRANTS: [(u32, u32); 8] = [
-            (10, 0),
-            (110, 10),
-            (210, 20),
-            (250, 20),
-            (360, 400),
-            (485, 800),
-            (550, 1600),
-            (710, 2400),
-        ];
-        /// `StartEras_XP2.DiploVP`, for the same eras.
-        const VICTORY_POINTS: [i64; 8] = [0, 0, 0, 0, 4, 6, 10, 14];
         // An arena's two sides have the army it deals them and nothing else.
         if self.is_arena() {
             return;
         }
-        let opening = self.start_era.min(GRANTS.len() - 1);
-        let (gold, faith) = GRANTS[opening];
+        let era = self.opening_era();
         let speed = self.game_speed;
         for player in self.players.iter_mut() {
             if player.is_major() {
-                player.gold += f64::from(speed.scale_whole(gold));
-                player.faith += f64::from(speed.scale_whole(faith));
-                player.dvp += VICTORY_POINTS[opening];
+                player.gold += f64::from(speed.scale_whole(era.gold));
+                player.faith += f64::from(speed.scale_whole(era.faith));
+                player.dvp += era.victory_points;
             }
         }
     }
