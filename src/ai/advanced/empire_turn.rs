@@ -1454,6 +1454,7 @@ impl AdvancedAi {
             self.advanced_command_actions(g, pid, plan);
         }
         self.upgrade_units_preserving_air_wing(g, pid);
+        self.promote_military_units_tactically(g, pid);
         self.advanced_units(g, pid, plan);
         // `commitment-owner-acts`: the owners the unit pass left standing with
         // movement and an open decision act on it now, or the decision is
