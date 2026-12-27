@@ -81,7 +81,8 @@ impl AdvancedAi {
             };
             let defender_id = g
                 .unit_ids_at(camp)
-                .into_iter()
+                .iter()
+                .copied()
                 .find(|other| g.units.get(other).is_some_and(|u| u.owner != pid));
             let sees_camp = g.sees(&visible, camp);
             let acted =
@@ -201,27 +202,24 @@ impl AdvancedAi {
         let reachable = g.reachable(uid);
         let best_step = reachable
             .into_iter()
-            .filter(|pos| {
-                let d = g.wdist(*pos, camp);
+            .filter_map(|pos| {
+                let d = g.wdist(pos, camp);
                 if d >= dist {
-                    return false;
+                    return None;
                 }
-                if *pos == camp && defender_id.is_some() {
-                    return false;
+                if pos == camp && defender_id.is_some() {
+                    return None;
                 }
-                let margin = if *pos == camp { 15.0 } else { 35.0 };
-                field.upper_danger(*pos, uid) < f64::from(unit.hp) - margin
+                let margin = if pos == camp { 15.0 } else { 35.0 };
+                let danger = field.upper_danger(pos, uid);
+                (danger < f64::from(unit.hp) - margin).then_some((d, danger, pos))
             })
             .min_by(|a, b| {
-                g.wdist(*a, camp)
-                    .cmp(&g.wdist(*b, camp))
-                    .then_with(|| {
-                        field
-                            .upper_danger(*a, uid)
-                            .total_cmp(&field.upper_danger(*b, uid))
-                    })
-                    .then_with(|| a.cmp(b))
-            });
+                a.0.cmp(&b.0)
+                    .then_with(|| a.1.total_cmp(&b.1))
+                    .then_with(|| a.2.cmp(&b.2))
+            })
+            .map(|(_, _, pos)| pos);
         let Some(step) = best_step else {
             return false;
         };
