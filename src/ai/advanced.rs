@@ -7507,6 +7507,11 @@ pub struct AdvancedAi {
     /// sight could take next turn, unless it founds there at once. See
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     near_home_walk_keeps_out_of_reach: bool,
+    /// `orszaghaz-doubles-the-favor`: claims Országház across all planning
+    /// lanes once the empire holds at least two City-State Suzerainties and
+    /// Diplomatic Victory is enabled. See
+    /// `advanced/orszaghaz_doubles_the_favor.rs`. Off by default.
+    orszaghaz_doubles_the_favor: bool,
     // ---- append: p-r ------------------------------------------------
     /// Read free policy offers again after the cities pick their builds.
     /// See `advanced/queue_production_cards.rs`. Opt-in.
@@ -10686,6 +10691,9 @@ mod one_faith_at_the_table;
 /// `one-upgrade-lifts-every-city`: see
 /// `advanced/one_upgrade_lifts_every_city.rs`.
 mod one_upgrade_lifts_every_city;
+/// `orszaghaz-doubles-the-favor`: see
+/// `advanced/orszaghaz_doubles_the_favor.rs`.
+mod orszaghaz_doubles_the_favor;
 /// `outgunned-seat-opens-armed`: see
 /// `advanced/outgunned_seat_opens_armed.rs`.
 mod outgunned_seat_opens_armed;
@@ -11885,6 +11893,7 @@ impl AdvancedAi {
             opening_ranged_support: false,
             own_price_answers_the_deal: false,
             own_price_proposes_the_deal: false,
+            orszaghaz_doubles_the_favor: false,
             // ---- append: p-r ----------------------------------------
             racer_names_the_likely_winner: false,
             racer_spends_its_idle_favor: false,

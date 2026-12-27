@@ -4763,6 +4763,11 @@ pub const GENES: &[Gene] = &[
     // take next turn, unless it founds there at once. Opt-in; see
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "near-home-walk-keeps-out-of-reach", field: "near_home_walk_keeps_out_of_reach", kind: Kind::OptIn, enable: AdvancedAi::enable_near_home_walk_keeps_out_of_reach, disable: AdvancedAi::disable_near_home_walk_keeps_out_of_reach },
+    // Országház doubles every City-State Suzerainty's Diplomatic Favor/turn
+    // (+2 to +5+ Favor/turn permanently), yet no claim rule builds it and
+    // non-Diplomacy lanes never price suzerain_diplomatic_favor_pct. Opt-in;
+    // see `advanced/orszaghaz_doubles_the_favor.rs`.
+    Gene { tag: "orszaghaz-doubles-the-favor", field: "orszaghaz_doubles_the_favor", kind: Kind::OptIn, enable: AdvancedAi::enable_orszaghaz_doubles_the_favor, disable: AdvancedAi::disable_orszaghaz_doubles_the_favor },
     // ---- append: p-r ------------------------------------------------
     // Review free production cards after the cities set their queues.
     // See `advanced/queue_production_cards.rs`.

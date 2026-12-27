@@ -784,6 +784,11 @@ impl AdvancedAi {
         /// near home keeps off the tiles a raider in sight could take next
         /// turn; see `advanced/settler_founds_close_to_home.rs`.
         near_home_walk_keeps_out_of_reach => enable_near_home_walk_keeps_out_of_reach, disable_near_home_walk_keeps_out_of_reach;
+        /// Opt-in gene `orszaghaz-doubles-the-favor`: claims Országház across
+        /// all planning lanes when holding at least two City-State Suzerainties
+        /// and Diplomatic Victory is on; see
+        /// `advanced/orszaghaz_doubles_the_favor.rs`.
+        orszaghaz_doubles_the_favor => enable_orszaghaz_doubles_the_favor, disable_orszaghaz_doubles_the_favor;
         // ---- append: p-r --------------------------------------------
         /// Opt-in gene `queue-production-cards`: use free policy changes to
         /// shorten Settler and land unit builds after the final queue choices.

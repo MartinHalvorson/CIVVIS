@@ -311,6 +311,23 @@ impl AdvancedAi {
             GrandStrategy::Expansion | GrandStrategy::Recovery => {}
         }
 
+        // `orszaghaz-doubles-the-favor`: price Országház's Suzerain Diplomatic
+        // Favor multiplier on non-Diplomacy lanes when Diplomatic Victory is
+        // enabled so routine rescoring agrees with the claim. Exact no-op
+        // while the gene is off.
+        if self.orszaghaz_doubles_the_favor
+            && self.plays_planning_rules()
+            && g.victory_conditions.diplomatic
+            && !matches!(lane, GrandStrategy::Diplomacy | GrandStrategy::Recovery)
+        {
+            let suzerain_favor_pct = effect("suzerain_diplomatic_favor_pct");
+            if suzerain_favor_pct != 0.0 {
+                let suzerainties = Self::active_suzerainty_count(g, pid) as f64;
+                direct +=
+                    suzerain_favor_pct / 100.0 * DIPLOMATIC_ENVOY_PRODUCTION_VALUE * suzerainties;
+            }
+        }
+
         Self::add_cross_lane_strategic_wonder_effects(
             g,
             pid,

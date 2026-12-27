@@ -245,6 +245,11 @@ impl AdvancedAi {
         // Diplomatic-point wonder. Exact no-op while the gene is off. See
         // `advanced/diplo_competition_claim.rs`.
         self.claim_diplo_competition(g, pid, plan);
+        // `orszaghaz-doubles-the-favor`: claim Országház across all planning
+        // lanes when at least two City-State Suzerainties are held. Exact
+        // no-op while the gene is off. See
+        // `advanced/orszaghaz_doubles_the_favor.rs`.
+        self.claim_orszaghaz(g, pid, plan);
         // `duel-peace-takes-the-bargain-wonders`: a Domination seat in a
         // two-player game at peace starts the wonder one of its strongest
         // cities finishes within twelve turns, after the Diplomatic claims.
