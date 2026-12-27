@@ -6555,6 +6555,7 @@ impl Game {
                             !self.owns_civ_unique(pid, owner)
                                 && (!can_cs || !self.grants_city_state_unique_bonus(pid, owner))
                         })))
+                    || (t.hills && spec.flat_terrain.contains(&t.terrain))
                     || (spec.requires_flat
                         && t.hills
                         && !seaside_volcanic
@@ -7168,7 +7169,7 @@ mod adj_yield_mask_tests {
 
     #[test]
     fn city_yields_follow_a_factory_mexico_city_stretches() {
-        let mut game = Game::new_full(2, 28, 20, 781, 250, 2, false);
+        let mut game = Game::new_full(2, 28, 20, 782, 250, 2, false);
         let settler = *game
             .units
             .keys()

@@ -1777,7 +1777,8 @@ missed where the two part.
 | Taught in a training building | `ABILITY_*_TRAINED_UNIT_XP` | The Armory and the Military Academy taught recon and the Giant Death Robot, and the Barracks ranged cavalry. The Ranger (`CLASS_RANGED`), the Keshig (the Ordu's list) and the Basilikoi Paides' Hetairoi and siege units were left out |
 | Sets up before it fires | `ABILITY_NO_MOVE_AND_SHOOT` for `CLASS_SIEGE_SETUP` and `CLASS_FIELD_SETUP` | The Domrey is `CLASS_SIEGE` alone and may move and fire; the Hwacha is `CLASS_FIELD_SETUP` and may not. They were the other way round |
 | Detects a raider at sight | `ABILITY_SEE_HIDDEN` for `CLASS_REVEAL_STEALTH` | The Scout carries it, with the Destroyer and the raiders |
-| The Venetian Arsenal's copy | `VENETIAN_ARSENAL_EXTRANAVALMELEE`, `_EXTRANAVALRANGED`, `_EXTRANAVALCARRIER` | Raiders were copied too, and have no row |
+| The Venetian Arsenal's copy | `VENETIAN_ARSENAL_EXTRANAVALMELEE`, `_EXTRANAVALRANGED`, `_EXTRANAVALCARRIER` | Nothing: every raider is `CLASS_NAVAL_RANGED` as well as `CLASS_NAVAL_RAIDER`, so all ships are copied. From 2026-12-24 to 2026-12-26 we left the raiders out, having read the rows' names and not the units' tags |
+| Attacks a turn | `ABILITY_EXPERT_MARKSMAN` for `CLASS_WARAKAQ` ("+1 additional attack per turn") | The Warak'aq had one attack (2026-12-26) |
 
 The first is confirmed by the host. In 18 logged games a Tank or Modern Armor that
 began its turn on open ground never had fewer than 5 Movement (442 readings), and
@@ -2880,22 +2881,23 @@ scale down to them; they keep the compact generators.
 | Plates in the continental field (`Continents.lua:304`) | 4 on every size: the lookup is keyed by size name and asked by size number, so it always falls back | 9 |
 | Climate (`TerrainGenerator.lua:72`) | Snow from latitude 0.8, Tundra from 0.65, Grass under 0.1, Desert on the top quarter of its field between 0.2 and 0.5, Plains on the top half of its field | the same bands on a different fractal |
 | Shallow water (`TerrainGenerator.lua:244`) | Coast beside land, then three passes at one in four | the same |
-| Cliffs (`MountainsCliffs.lua:276`) | every water edge of a Hills plot that touches the sea and no ice, on a landmass with flat coast; never flat ground | 35% of every coastal edge, flat or not |
+| Cliffs (`MountainsCliffs.lua:276`) | every water edge of a Hills plot that touches the sea, no ice and no plot on a river, on a landmass with flat coast; never flat ground | 35% of every coastal edge, flat or not |
 
 The port is held to the scripts by running them. `tools/civ6_map_script_golden.py`
 loads the shipped Lua unmodified under Lua 5.1, gives it CIVVIS's dice and a
-second copy of the fractal, and writes down the world each script draws; 65 of
-65 worlds over the six scripts and four sizes matched the port plot for plot,
-and 18 of them are committed as fixtures that
-`the_port_draws_the_world_the_shipped_script_draws` reads on every run.
+second copy of the fractal, and writes down the world each script draws, rivers
+and all. 396 of 396 worlds over eleven scripts matched the port plot for plot and
+river edge for river edge (2026-12-26), and 55 of them are committed as fixtures
+that `the_port_draws_the_world_the_shipped_script_draws` reads on every run.
 
 Some of what the scripts do is not what they say, and the port follows what
 they do. Pangaea's shift toward a pole compares an area object with an area id
-and never fires (`Pangaea.lua:230`). `IsAdjacentToRiver` reads two globals
-nobody sets (`MapUtilities.lua:46`), so a river spares no hill its cliff. The
+and never fires (`Pangaea.lua:230`). `IsAdjacentToRiver` (`MapUtilities.lua:46`)
+asks the six plots around a plot and never the plot itself, so a Hill whose own
+river touches no other plot still gets its cliff. The
 64% test reads the land before the shift and the centre rift, and the rift
-drifts three plots a side at any width: about one Duel world in eight and one
-Small world in a hundred rejoins round the seam. `Lakes.lua` declares its own
+drifts three plots a side at any width: about one Duel world in fourteen, one Tiny
+world in forty and one in three hundred from Small up rejoins round the seam. `Lakes.lua` declares its own
 `world_age` of 1 over the one it is handed (`:133`).
 
 What the scripts draw on the Small map, over 200 seeds each, before the seam
@@ -2903,21 +2905,22 @@ relief and the lakes:
 
 | Script | Land | Biggest landmass | Second | Mountains | Hills |
 |---|---|---|---|---|---|
-| Continents | 34.5% | 52% of the land | 39% | 6.6% of the land | 24.5% |
-| Pangaea | 40.0% | 98% | 1% | 4.1% | 24.9% |
-| Small Continents | 36.0% | 26% | 20% | 6.0% | 29.4% |
-| Island Plates | 32.3% | 38% | 18% | 11.5% | 19.6% |
-| Inland Sea | 84.1% | all of it | | 6.6% | 21.9% |
-| Lakes | 87.5% | all of it | | 9.1% | 13.8% |
+| Continents | 34.6% | 53% of the land | 39% | 6.6% of the land | 24.3% |
+| Pangaea | 39.9% | 98% | 2% | 4.3% | 25.0% |
+| Small Continents | 36.0% | 27% | 20% | 6.0% | 29.3% |
+| Island Plates | 32.3% | 38% | 18% | 11.5% | 19.4% |
+| Inland Sea | 84.1% | all of it | | 6.6% | 22.0% |
+| Lakes | 87.5% | all of it | | 9.1% | 13.7% |
 
-On finished 84x54 Continents worlds the generator now gives 10.1% Mountains,
-27.2% Hills and 186 land plots per volcano. The 64 recorded live games show
+On finished 84x54 Continents worlds the generator now gives 9.2% Mountains,
+25.5% Hills and 174 land plots per volcano. The 64 recorded live games show
 8.2%, 26.3% and 198, over revealed plots only. The generator before this change
 gave 9.8%, 24.3% and 204 (`a_standard_continents_world_has_the_live_games_relief`).
 
 🟡 `Fractal.Create`, `CreateRifts`, `BuildRidges` and `GetHeight` are compiled.
 The port follows Civilization V's public `CvFractal.cpp`, which takes the same
-arguments in the same order. 🟡 The engine's random stream is not exposed, so a
+arguments in the same order, and the ridges the installed game's own library:
+which way one plot lies from another, and how often a rift or a peak is drawn over. 🟡 The engine's random stream is not exposed, so a
 seed is not the same world here and there; the worlds come from the same rules.
 Rivers, sea ice, coastal lowlands and resources followed on 2026-12-06 (next
 section). Floodplains and start positions are still CIVVIS's own passes.
@@ -2963,13 +2966,13 @@ rainforest and reefs band its equator, and its sea luxuries split into cold
 and warm water as a flat map's do.
 
 🟡 The dice are CIVVIS's, and Lua's `table.sort` leaves equal scores in an
-order of its own, so a seed is not plot for plot the game's world. 🟡 A river's
-direction is counted in turns here, not named by compass point, and each step
-is valued by the plot at the far end of the edge it lays; the script values a
-plot one further on for four of its six directions. 🟡 `GetInlandCorner` and
-`FindWater` are compiled; CIVVIS's read of them is unchanged. `StampContinents` has
-[its own section](#how-land-becomes-continents-2026-12-25). 🟡 `InlandSea.lua` lays its rivers outward from its sea and
-`Lakes.lua` places its own lakes; both worlds still take the common passes.
+order of its own, so a seed is not plot for plot the game's world. Rivers run by
+`RiversLakes.lua` itself since 2026-12-26, by compass point and with the plot each
+of the six directions really asks for; `GetInlandCorner`, `FindWater` and the areas
+they count in are read in the installed game's library ([below](#rivers-lakes-and-what-lies-by-them-2026-12-26)).
+A globe and CIVVIS's own world types, which have no compass to steer by, keep the
+older walk. `StampContinents` has
+[its own section](#how-land-becomes-continents-2026-12-25).
 The division of the land among the starts, and the score that puts a part's
 plots in order, have [their own section](#how-the-land-is-dealt-among-the-starts-2026-12-25).
 What a site has to pass is the script's ([start sites](#closed-the-tests-a-start-site-has-to-pass)).
@@ -3022,6 +3025,42 @@ along the seams.
 🟡 On a globe an island goes tile by tile, because its tiles' coordinates have no
 mean. 🟡 Which tile is taken among equally far ones depends on the order the game
 walks the map in, and is ours.
+
+## Rivers, lakes and what lies by them (2026-12-26)
+
+A visitor compared CIVVIS's map generator with the shipped scripts and listed
+where they part (#10727). Each point below was read in the scripts and in the
+installed game's library, and counted in 650 recorded games.
+
+| Rule | Shipped | CIVVIS before |
+|---|---|---|
+| River walk (`DoRiver`) | steered by six compass points. For four of them the plot it values lies one farther than the edge it lays | counted in turns, each edge valued by the plot at its far end |
+| River ground (`GetRiverValueAtPlot`) | 4 more for each flat Desert plot beside it; 40 for each side off the map | Desert Hills counted too |
+| River source (`GetInlandCorner`) | a corner of the plot drawn at random from those that touch no river and no water | the first such corner |
+| River ration (`AddRivers`) | land is counted by area, and a Mountain parts areas | by landmass |
+| Coastal land | beside a body of `OCEAN_MIN_WATER_SIZE` (10) plots or more, so a pond's shore is inland | any water |
+| Lakes (`AddLakes`) | a plot by no river and off the coast, one in `LAKE_PLOT_RANDOM` (40). So a pond the land came with may grow; two that this pass makes never touch | no lake beside any water |
+| Cliffs (`AddCliffs`) | none on a Hill with a river on a plot beside it (`IsAdjacentToRiver`) | rivers not asked after |
+| Oases, Reefs, wonders with `NoRiver` | no river on the plot or on any beside it. Live: 0 of 718 Oases and 0 of 13,003 Reefs | the plot alone |
+| Resources in a lake | whatever lies on Coast, but Whales (`Resources.LakeEligible`). Live, over 6,784 lake plots: Fish 256, Crabs 241, Amber 131, Pearls 104, Oil 70 and no Whales | none |
+| Amber at sea | beside land (`AdjacentToLand`). Live: 1,503 of 1,533 | anywhere |
+| Beside Torres del Paine | no resource (`Features.NoResource`). Live: 0 on 450 plots, but for four Antiquity Sites | as anywhere |
+
+What it comes to, over every recorded map seen whole (115 and 74) and 200 worlds of
+each generator. The figure after ± is the standard error.
+
+| | Continents, Small: live | before | now | Pangaea, Duel: live | before | now |
+|---|---:|---:|---:|---:|---:|---:|
+| Land on a river | 27.7% ± 0.3 | 20.1% | 28.4% ± 0.3 | 22.1% ± 0.6 | 17.0% | 22.7% ± 0.4 |
+| Hills on a river | 24.6% ± 0.4 | 11.8% | 24.7% ± 0.3 | 18.6% ± 0.6 | 8.6% | 19.0% ± 0.4 |
+| Mountains on a river | 28.6% ± 0.6 | 8.0% | 27.8% ± 0.4 | 30.2% ± 1.8 | 8.3% | 30.8% ± 1.0 |
+| Flat Desert on a river | 18.8% ± 0.8 | 10.3% | 20.1% ± 0.6 | 17.1% ± 1.4 | 9.7% | 15.7% ± 0.9 |
+| Shore on a river | 11.7% ± 0.2 | 6.5% | 11.6% ± 0.2 | 9.1% ± 0.3 | 5.6% | 9.5% ± 0.2 |
+| Lakes a map | 7.6 ± 0.3 | 10.6 | 7.5 ± 0.2 | 3.9 ± 0.2 | 4.8 | 3.6 ± 0.1 |
+| Resources in lakes, a map | 2.8 ± 0.2 | 0 | 2.7 ± 0.1 | 1.6 ± 0.1 | 0 | 1.4 ± 0.1 |
+| Oases a map | 2.1 ± 0.2 | 3.7 | 2.2 ± 0.1 | 0.8 ± 0.1 | 0.9 | 0.8 ± 0.1 |
+| Reefs a map | 40.1 ± 0.6 | 44.1 | 39.3 ± 0.5 | 14.4 ± 0.4 | 15.2 | 14.1 ± 0.2 |
+| Floodplains a map | 86.3 ± 1.8 | 84.6 | 91.2 ± 1.5 | 29.6 ± 1.2 | 30.1 | 30.6 ± 0.8 |
 
 ## Nuclear accidents, and an audit that had never run (2026-12-24)
 
@@ -3307,7 +3346,7 @@ Natural Wonders of 210 different maps in the live event logs (499 wonders,
 | Crater Lake, the Dead Sea, Lake Retba | `Features.Lake`. Live: all 82 hexes are water | dry land |
 | Fresh water | `Features.AddsFreshWater` on Crater Lake, Ik-Kil, Pamukkale and the Fountain of Youth as on the Oasis. Live: 384 of 384 river-less land hexes beside them read `IsFreshWater()`; beside the two salt lakes 17 of 290, and all but one of those touch other water (the last has a neighbour nobody saw) | none of the four, so a city there had 2 Housing for 5 |
 | A wonder that fits nowhere | gets no roll (`:123`); one whose best site is taken is skipped (`:152`) and the map ends one short | drawn like any other, and the land rewritten to hold it |
-| Distance between two | `MinDistanceNW` 8, never less. Live: 472 pairs, the nearest 9 apart | 8 where it could, then down to 3, then to 1 |
+| Distance between two | more than `MinDistanceNW` 8, never less. Live: the nearest of any pair in 650 games are 9 apart, 15 times | 8 where it could, then down to 3, then to 1 |
 | Choice of site | 100 points a hex up to 10 hexes from the nearest wonder, 1 a hex beyond, plus 0 to 99 (`:204`) | any site far enough away |
 | Torres del Paine, Yosemite, Eyjafjallajökull | the second hex lies due east. Live: 51 of 51 | any heading |
 | Païtiti | a triangle pointing north. Live: 16 of 16 | any heading |
@@ -3554,17 +3593,31 @@ World here, which the game does not have.
 
 | Major starts | Live | CIVVIS before | CIVVIS now |
 |---|---:|---:|---:|
-| no fresh water and no coast | 0 of 982 | 8% | 0 of 720 |
+| no fresh water and no coast | 0 of 982 | 8% | 1 of 720 |
 | 2 or more impassable neighbors | 0 | 4% | 1 |
-| no luxury within 2 | 2% | 31% | 1 |
-| on Hills | 55% | 21% | 47% |
-| on Woods, Rainforest, Marsh or another feature | 63% | 0 | 70% |
+| no luxury within two plots | 16% of 528 | 31% | 12% |
+| no luxury within the script's square | 1% of 528 | | 0 of 718 that pass |
+| on Hills | 55% | 21% | 60% |
+| on Woods, Rainforest, Marsh or another feature | 63% | 0 | 67% |
 
 CIVVIS now is 120 worlds of Continents at Small; before it was six stock scripts, 12
-worlds each. Of those 720 starts 717 pass every test, and so do 862 of 864 on
-Pangaea, Small Continents, Inland Sea, Lakes, Seven Seas and Water World, 24 worlds
-each. Island Plates has 138 of 144. 🟡 Why fewer stand on Hills than in the recorded
-games, and more on a feature, is not settled.
+worlds each. Of those 720 starts 718 pass every test, and so do 1,006 of 1,008 on
+Pangaea, Small Continents, Island Plates, Inland Sea, Lakes, Seven Seas and Water
+World, 24 worlds each.
+
+**"Within 2" is not two plots.** The scripts walk `dx` and `dy` from -2 to 2 and hand
+`Map.GetPlotXY` the range as well, and the library does not read it
+(`GetPlotXYWithRangeCheck` does). The walk is over a slanted square of 25 plots, two
+corners of which lie four plots off. Luxuries, Natural Wonders, start biases and the
+gifts of Balanced and Legendary are all looked for that way (2026-12-26). In 77 of 528
+recorded starts the only luxury of the square is in those corners, and 5 have none in
+it at all. (The 2% this table gave for no luxury within two plots does not come out of
+the same logs: it is 14% of the 350 starts whose surroundings were all seen on turn 1.)
+
+**A start that fails is left as it lies.** `return pFallback` gives the best plot of a
+region with none that passes, and neither removes the resource under it nor adds
+Production. CIVVIS did both. `Tilted_Axis.lua` hands over no polar rows, and the test
+compares with nothing, so there no plot passes and every start is one of these.
 
 **Production is topped up and Food is not.** A major that passed every test, and
 whose six neighbours pay less than 5 Production between them or 2 at best, is
@@ -3627,11 +3680,11 @@ in itself. On a water map they may stand 6 plots from a civilization, not 7.
 | Continents, Small, six civilizations and nine city-states | Live | CIVVIS |
 |---|---:|---:|
 | Worlds | 228 | 120 |
-| No better ground within three | 52% | 55% |
+| No better ground within three | 52% | 57% |
 | Nearest rival Capital: 10%, median, 90% | 11, 13, 18 | 11, 13, 18 |
 | Nearest city-state: median, 90%, most | 8, 10, 19 | 7, 10, 19 |
-| City-states 5 plots or less from another | 2.7% of 1,538 | 2.1% of 1,080 |
-| City-states 6 plots or less from a civilization | 5.2% of 1,543 | 0.5% of 1,080 |
+| City-states 5 plots or less from another | 2.7% of 1,538 | 2.8% of 1,080 |
+| City-states 6 plots or less from a civilization | 5.2% of 1,543 | 0.6% of 1,080 |
 | Civilizations that are the nearest to no city-state | 16% of 504 | 16% of 720 |
 
 The best-ground row asks whether any plot within three that passes the same tests
@@ -3848,9 +3901,11 @@ ground around it (`__AddResourcesBalanced`):
   resource, but it searches the list of all of them in table order. So a start
   with no bonus resource in reach loses a luxury. Bananas, the first row, are
   never taken, because `ipairs` starts at the second.
-- **Each strategic resource of the opening era and the eras beside it is within
-  three plots,** laid within two where one of them can take it. From the Ancient
-  era that is Horses and Iron (`RevealedEra` files Iron under Classical).
+- **Each strategic resource of the opening era and the eras beside it is laid,**
+  within two plots where one of them can take it, or else three. From the Ancient
+  era that is Horses and Iron (`RevealedEra` files Iron under Classical). One that
+  is there already makes no difference: `__FindSpecificStrategic` compares a
+  `Hash` with an `Index` and never finds it.
 - **No luxury and no bonus resource is added.** The script has a loop for each,
   which runs while the fertility of the start's own plot is at least 250 or 75.
   A plot's fertility is [twice its yields and at most 15 more](#how-the-land-is-dealt-among-the-starts-2026-12-25),
@@ -3858,18 +3913,21 @@ ground around it (`__AddResourcesBalanced`):
   game.
 
 **Legendary** keeps Standard's tests, asks for no distance from a Natural Wonder,
-lays the same strategic resources, and shares out three luxuries and five bonus
-resources. The script counts both down over all the starts together, so the first
-start in line gets nearly all of them. A start with two continents within four
-plots spends a luxury and gets none; water counts as another continent there
-(`GetContinentType` is -1).
+lays the same strategic resources, and means to share out three luxuries and five
+bonus resources. No luxury is ever laid: `__AddLuxury` draws from the luxuries
+nearby, lists them with the same mistaken comparison, and so has an empty list. The
+script counts both over all the starts together and turns every luxury still to give
+into two bonus resources, for each start again. So the first gets eleven and every
+other six. A start with two continents within four plots takes one off the luxuries,
+for itself and all after it; water counts as another continent there
+(`GetContinentType` is -1). CIVVIS had laid the luxuries (2026-12-26).
 
 Neither setting reaches a True Start, a mirrored world, a Portals world or an
 arena, which place their starts by rules of their own. A globe has no west to
 walk from, so its plots are tried in the order of its lattice.
 
-Over 120 starts on six-player Continents, Horses and Iron are both in reach of 5%
-at Standard, 93% at Balanced and 89% at Legendary. The rest have no plot that can
+Over 360 starts on six-player Continents, Horses and Iron are both in reach of 7%
+at Standard, 96% at Balanced and 94% at Legendary. The rest have no plot that can
 take one.
 
 ## Closed: Tribal Villages and the wonder buffer
@@ -9094,7 +9152,7 @@ Each of these had a row or a text of its own that the engine read differently.
 | a Cathedral's slot | `GREATWORKSLOT_CATHEDRAL`: religious art only | any art |
 | Disrupt Rocketry | "pillaging of the enemy Spaceport district" | also wiped the Production of every project there |
 | Steal Tech Boost | "No Tech Boost to steal" | offered with every Eureka already known |
-| Flower Power | civilizations at peace receive 50% of a concert's Tourism | quoted, never paid |
+| Flower Power | 50% more Tourism from a concert, see "What a concert pays" | quoted, never paid |
 | turning to another technology or civic | "Any research progress on a technology is not lost" (`LOC_META_69_BODY`); every node keeps its own | refused until the node was finished |
 
 `ScalingFactor` is a percentage of the whole. St. Basil's Cathedral has 200 and
@@ -9492,7 +9550,9 @@ or in its specialist's district:
 Six agree and two are one short, which a citizen grown on the same turn explains. Half
 was right for two of the seven that lost anybody. `Game::detonate` counts
 them before the first tile is hit, in every city whose land is in the blast. A city
-keeps its last citizen.
+whose every citizen works there loses **none**: the game takes the loss in one piece, and
+its function for that (`2f6498`) does nothing where fewer than 1 would be left. Until
+2026-12-26 CIVVIS left one.
 
 **Work.** `CITY_CENTER_TRAIN_WHEN_CONTAMINATED` is 0, and `NUKES_3` says "Production
 cannot be applied to anything in tiles containing contamination". Here only repairs of
@@ -9539,10 +9599,12 @@ of them ended with the Trader taken.
 | Francis Drake +50%, Ching Shih +60%, Elizabeth +100%, for naval units | `ABILITY_*_PLUNDER_BONUS` | none logged |
 | Safe: a Golden Age with Reform the Coinage; at sea under Mogadishu's Suzerain; within 4 tiles of the owner's Bireme at sea or Mandekalu Cavalry on land | `ADJUST_TRADE_ROUTE_PLUNDER_IMMUNITY` rows | none logged |
 
-The Gold was read on Online only. CIVVIS takes it for the half of a Standard price,
-as for pillaging, so Standard pays 10, 20 and 100. 🟡 It also ends the raider's
-turn, as Condemn Heretic does, which the Civilopedia says "works similarly"; the
-logs do not show the raider's movement left.
+The logs are all Online. The shipped library (`b5a668`) has the other speeds: a point of
+Gold pays half of `TRADE_ROUTE_TURN_DURATION_BASE` 20 at the game's speed, in whole
+numbers (6 on Quick, 10 on Standard, 15 on Epic and 30 on Marathon), a point of another
+yield twice that (`GOLD_EQUIVALENT_OTHER_YIELDS`), and the least is 50 Gold **at every
+speed**. Until 2026-12-26 CIVVIS scaled the least too, to 100 on Standard. The order
+also ends the raider's turn (`b86498` sets its movement to 0).
 
 Gilgamesh's `TRAIT_ADJUST_JOINTWAR_PLUNDER`, which shares pillage with an ally, is in
 "What Poundmaker, Qin, Jadwiga and Gilgamesh were never given".
@@ -10020,6 +10082,14 @@ within two turns. Ours shrank 0 to 5 times in 1,000 turns, over two games.
 
 No log shows a lone citizen starving; here it stays. Only Online was measured, and
 the other speeds use their own growth costs.
+
+**One citizen at a time, and the rest is cut** (2026-12-26). The shipped library puts
+all Food in a city's box through one function (`2e8118`), the turn's surplus and a
+Builder's harvest alike. A full box grows the city by one citizen, and if what is left
+would fill the next growth too it is set to one less than that. So a harvest grows a city
+at once, not at the end of the turn. Two cities of 300 logged games had lost citizens and
+held more than two growths: Pella went from 45 of 12 to 15 of 16, and Arretium from 23
+of 7 to 11 of 12. CIVVIS kept all of it and grew the city turn after turn.
 
 ## Improvements that house more later (2026-12-25)
 
@@ -10526,6 +10596,36 @@ the same, as if the deck starts over there; that is not settled.
 What the game does once all are taken was not seen: CIVVIS then draws evenly. Yerevan,
 Hallyu and Non-State Actors still open the whole list, and a live board still uses the
 offer the game reports.
+
+
+## What a concert pays (2026-12-26)
+
+Everything on the tile adds up (`af22c0` in the shipped library, and `af3810` for the
+band's level): every row of `Building_TourismBombs_XP2` standing there, the band's own
+bonus for the district or improvement, 1,000 on a World Wonder, and 1,000 each for a
+National Park and a natural wonder with Music Festival. CIVVIS played for the best
+building alone, so a Theater Square with an Amphitheater and a Broadcast Center paid 750
+and not 1,000.
+
+In 1,500 logged games 1,734 concerts were played. Without Flower Power, those in a
+Theater Square, an Entertainment Complex or a Water Park and their replacements started
+from:
+
+| Tourism | Concerts |
+|---|---:|
+| 250, the first building alone | 354 |
+| 750, the third alone | 0 |
+| 1,000, both | 194 |
+
+A stage opens for one building that is not pillaged, or for the band's own bonus
+(`af1bac`), and the pillaged ones then count in the sum. No logged concert shows that.
+
+**Flower Power.** The card says "All Civilizations not currently at war receive +100% of
+the Tourism from your Concerts". Its row says 50, and the game (`91de90`) adds it to what
+the host of the concert receives, if that host is at war with no other living
+civilization. 18 of 41 concerts on Wonders under the card started from 1,500, and 1 of
+703 without it. CIVVIS sent half to every civilization at peace with the band's owner
+and nothing more to the host.
 
 ## The luxuries a live board holds, and Buenos Aires (2026-12-25)
 
@@ -11438,21 +11538,39 @@ captured and a 3 is killed.
 The engine rolled success alone, then 25% or 70% for being detected, and never
 captured or killed a Spy without an escape first.
 
-**The escape.** A second roll must exceed `ESPIONAGE_ESCAPE_BASE_CHANCE` (10),
-less one for each level gained and four for Ace Driver. The two rolls just short
-of it are captured and the rest killed. Failed missions of both sides, by level:
+**The escape.** A second roll must reach `ESPIONAGE_ESCAPE_BASE_CHANCE` (10), less one
+for each level gained and four for Ace Driver, and four more when the police wait at the
+way out the Spy took (`ae5ae0` in the shipped library). They pick one finished exit of
+the city, each as often as 5 less its `Districts.TravelTime`: City Center 1, Commercial
+Hub 2, Harbor 3, Aerodrome 4 (`ae7d54`). So they always wait where there is only a City
+Center. The two rolls just short of the needed one are captured and the rest killed. A
+Counterspy changes nothing: the game passes none.
 
-| Level | Spies | Escaped | Expected |
-|---|---|---|---|
-| 1 | 294 | 50% | 50% |
-| 2 | 114 | 56% | 63% |
-| 3 | 59 | 71% | 74% |
-| 4 | 102 | 87% | 84% |
+Until 2026-12-26 a fresh Spy needed 11 everywhere, which is what the mixture looks like
+over all cities. Rival Spies caught after a failed mission in our own cities, whose
+exits we know, in 101 games without a mod that favours the computer players' Spies:
 
-The parameters also name a Counterspy and a police guess. Neither showed in
-these games, so neither is modelled. An escaped Spy is home after the four turns
-of the City Center's `Districts.TravelTime` (426 of 510), the way out our seat
-always picks. Game speed does not shorten it.
+| Exits | Spies | Escaped | This rule, leaving by the City Center | 11 everywhere |
+|---|---:|---:|---:|---:|
+| City Center alone | 32 | 8 | 7.0 | 18.0 |
+| and a Commercial Hub | 117 | 74 | 68.5 | 73.7 |
+| others | 55 | 33 | 35.5 | 33.7 |
+| all | 204 | 115 | 111.0 | 125.4 |
+
+The way out is the player's to choose, and a nearer one brings the Spy home sooner. 🟡
+Here every Spy leaves by the City Center, which the police watch least. It is home after
+the four turns of its `TravelTime` (426 of 510), and game speed does not shorten it.
+
+**A city-state takes no prisoners.** Where the roll says captured, in the mission or in
+the escape, and the city is a city-state's, the game kills the Spy instead (`2d97d4`,
+`ae7988`). Here the city-state held it for good. That is from the library alone.
+
+**A Counterspy** takes `EnemyProbChange` 3 levels off an intruder and one more for each
+level it has gained (`ae82ac`); we charged a fresh one 4. Fabricate Scandal has no such
+columns, so a Counterspy does nothing there. Seduction's 2 levels are for the six
+missions its rows name, not for Foment Unrest, Neutralize Governor or Breach Dam, though
+its text names no exception. Surveillance adds one level at the post and beside it, as
+its text says.
 
 **Travel.** Distance does not matter: the destination's best way in does, by
 `Districts.TravelTime` (Aerodrome 1, Harbor 2, Commercial Hub 3, City Center 4)

@@ -20,9 +20,11 @@ do
         end
         for i = 0, size * size - 1 do O[i] = wider[i] end
     end
-    -- Half of all calls end in the first three lines. A shared function for
-    -- the rest would cost as much as it does.
+    -- The two halves of an i64 arrive separately. Many upper words are
+    -- zero, equal, or all ones after sign extension. Handle those before
+    -- splitting a full word into four pairs of bytes.
     function N.band(x, y)
+        if x == 0 or y == 0 then return 0 end
         if x == y then return x end
         if y < 256 then return O[x % 256 * 256 + y] end
         if x < 256 then return O[x * 256 + y % 256] end
@@ -33,7 +35,8 @@ do
             + O[(x - e) / 65536 + (y - f) / 16777216] * 16777216
     end
     function N.bor(x, y)
-        if x == y then return x end
+        if y == 0 then return x end
+        if x == 0 then return y end
         if y < 256 then return x + y - O[x % 256 * 256 + y] end
         if x < 256 then return x + y - O[x * 256 + y % 256] end
         local a, b, c, d = x % 256, y % 256, x % 65536, y % 65536
@@ -43,8 +46,10 @@ do
             + O[(x - e) / 65536 + (y - f) / 16777216] * 16777216)
     end
     function N.bxor(x, y)
-        if x == 0 then return y end
         if x == y then return 0 end
+        if y == 0 then return x end
+        if x == 0 then return y end
+        if y == 4294967295 then return 4294967295 - x end
         if x < 256 then return x + y - 2 * O[x * 256 + y % 256] end
         if y < 256 then return x + y - 2 * O[x % 256 * 256 + y] end
         local a, b, c, d = x % 256, y % 256, x % 65536, y % 65536

@@ -1503,7 +1503,7 @@ impl Game {
             match yield_type.as_str() {
                 "production" => self.cities.get_mut(&cid).unwrap().production += amount,
                 "gold" => self.players[pid].gold += amount,
-                _ => self.cities.get_mut(&cid).unwrap().food += amount,
+                _ => self.bank_city_food(cid, amount),
             }
         }
         if removed_feature.as_deref().is_some_and(|feature| {
@@ -2118,105 +2118,93 @@ impl Game {
         // deferring the counter probe (and formatting the key on the stack)
         // skips both the heap allocation and the B-tree lookup on ~95% of
         // scanned foreign tiles.
-        let venue = if tile.wonder.is_some() {
-            (
-                1_000.0,
-                effect_on(crate::rules::ROCK_BAND_LEVEL_DISTRICT_PREFIX, "wonder") as i32,
-                city.id,
-            )
-        } else {
+        //
+        // Everything on the tile adds up, in Tourism and in levels: a Broadcast
+        // Center plays for its own 750 and the Amphitheater's 250 (`af22c0` and
+        // `af3810` in the shipped library).
+        let mut tourism = 0.0;
+        let mut levels = 0.0;
+        if tile.wonder.is_some() {
+            tourism += 1_000.0;
+            levels += effect_on(crate::rules::ROCK_BAND_LEVEL_DISTRICT_PREFIX, "wonder");
+        }
+        if effect("rock_nature_venue") > 0.0 {
             let natural_wonder = tile.feature.as_ref().is_some_and(|feature| {
                 self.rules
                     .features
                     .get(feature)
                     .is_some_and(|spec| spec.natural_wonder)
             });
-            let imp_venue = tile
-                .improvement
-                .filter(|_| !tile.pillaged)
-                .and_then(|improvement| {
-                    let imp_bomb = effect_on(
-                        crate::rules::TOURISM_BOMB_IMPROVEMENT_PREFIX,
-                        improvement.as_str(),
-                    );
-                    (imp_bomb > 0.0).then(|| {
-                        let imp_levels = effect_on(
-                            crate::rules::ROCK_BAND_LEVEL_IMPROVEMENT_PREFIX,
-                            improvement.as_str(),
-                        ) as i32;
-                        (imp_bomb, imp_levels, city.id)
-                    })
-                });
-            if (natural_wonder || tile.improvement.as_deref() == Some("national_park"))
-                && effect("rock_nature_venue") > 0.0
-            {
-                (1_000.0, effect("rock_nature_levels") as i32, city.id)
-            } else if let Some(venue) = imp_venue {
-                venue
-            } else {
-                let district = tile.district?;
-                if tile.pillaged {
-                    return None;
-                }
-                let family = self.district_family(district);
-                // A decision view holds no rival buildings, but the seat can read
-                // them off any district it has revealed.
-                let building_tourism = self
-                    .concert_building_tourism(city, district)
-                    .max(self.concert_halls.get(&position).copied().unwrap_or(0.0));
-                // SelectedUnit_Expansion2.lua:65-70 uses the RockBand component's
-                // activation highlights. An affirmative native venue remains usable
-                // when public foreign-city data omits its buildings. Estimate its
-                // unknown tier with the least valuable compatible modeled building;
-                // do not invent buildings or discard a known higher-tier value.
-                let building_tourism = if building_tourism <= 0.0 && native_plots.is_some() {
-                    self.rules
-                        .buildings
-                        .values()
-                        .filter(|spec| {
-                            spec.district
-                                .is_some_and(|required| self.district_is_family(district, required))
-                        })
-                        .filter_map(|spec| spec.effects.get("rock_concert_tourism").copied())
-                        .filter(|value| value.is_finite() && *value > 0.0)
-                        .min_by(f64::total_cmp)
-                        .unwrap_or(0.0)
-                } else {
-                    building_tourism
-                };
-                // Civ VI emits one row per concrete district and replacement
-                // (e.g. Entertainment Complex, Street Carnival, Hippodrome), so
-                // read the exact district first and fall back to its family
-                // only when the exact key is absent.
-                let district_bonus = |prefix: &str| {
-                    let exact = effect_on(prefix, district.as_str());
-                    if exact != 0.0 || district == family {
-                        exact
-                    } else {
-                        effect_on(prefix, family.as_str())
-                    }
-                };
-                let bomb_bonus = district_bonus(crate::rules::TOURISM_BOMB_DISTRICT_PREFIX);
-                let level_bonus = district_bonus(crate::rules::ROCK_BAND_LEVEL_DISTRICT_PREFIX);
-                let (base, level_bonus) = if bomb_bonus > 0.0 {
-                    (bomb_bonus + building_tourism, level_bonus)
-                } else {
-                    match family.as_str() {
-                        "entertainment_complex" | "theater_square" | "water_park"
-                            if building_tourism > 0.0 =>
-                        {
-                            (building_tourism, level_bonus)
-                        }
-                        // Building_TourismBombs_XP2 gives Universities (and replacements)
-                        // and Shipyards a concert of their own. Only the district bonus
-                        // and extra performance level above require Space or Surf Rock.
-                        "campus" | "harbor" if building_tourism > 0.0 => (building_tourism, 0.0),
-                        _ => return None,
-                    }
-                };
-                (base, level_bonus as i32, city.id)
+            let park = tile.improvement.as_deref() == Some("national_park");
+            for _ in [natural_wonder, park].into_iter().filter(|&here| here) {
+                tourism += 1_000.0;
+                levels += effect("rock_nature_levels");
             }
-        };
+        }
+        if let Some(improvement) = tile.improvement.filter(|_| !tile.pillaged) {
+            let bomb = effect_on(
+                crate::rules::TOURISM_BOMB_IMPROVEMENT_PREFIX,
+                improvement.as_str(),
+            );
+            if bomb > 0.0 {
+                tourism += bomb;
+                levels += effect_on(
+                    crate::rules::ROCK_BAND_LEVEL_IMPROVEMENT_PREFIX,
+                    improvement.as_str(),
+                );
+            }
+        }
+        if let Some(district) = tile.district.filter(|_| !tile.pillaged) {
+            let family = self.district_family(district);
+            // A decision view holds no rival buildings, but the seat can read
+            // them off any district it has revealed.
+            let (mut buildings, mut open) = self.concert_building_tourism(city, district);
+            if let Some(&seen) = self.concert_halls.get(&position) {
+                buildings = buildings.max(seen);
+                open |= seen > 0.0;
+            }
+            // SelectedUnit_Expansion2.lua:65-70 uses the RockBand component's
+            // activation highlights. An affirmative native venue remains usable
+            // when public foreign-city data omits its buildings. Estimate its
+            // unknown tier with the least valuable compatible modeled building;
+            // do not invent buildings or discard a known higher-tier value.
+            if buildings <= 0.0 && native_plots.is_some() {
+                buildings = self
+                    .rules
+                    .buildings
+                    .values()
+                    .filter(|spec| {
+                        spec.district
+                            .is_some_and(|required| self.district_is_family(district, required))
+                    })
+                    .filter_map(|spec| spec.effects.get("rock_concert_tourism").copied())
+                    .filter(|value| value.is_finite() && *value > 0.0)
+                    .min_by(f64::total_cmp)
+                    .unwrap_or(0.0);
+                open = buildings > 0.0;
+            }
+            // Civ VI emits one row per concrete district and replacement
+            // (e.g. Entertainment Complex, Street Carnival, Hippodrome), so
+            // read the exact district first and fall back to its family
+            // only when the exact key is absent.
+            let district_bonus = |prefix: &str| {
+                let exact = effect_on(prefix, district.as_str());
+                if exact != 0.0 || district == family {
+                    exact
+                } else {
+                    effect_on(prefix, family.as_str())
+                }
+            };
+            let bomb = district_bonus(crate::rules::TOURISM_BOMB_DISTRICT_PREFIX);
+            if open || bomb > 0.0 {
+                tourism += buildings + bomb;
+                levels += district_bonus(crate::rules::ROCK_BAND_LEVEL_DISTRICT_PREFIX);
+            }
+        }
+        if tourism <= 0.0 {
+            return None;
+        }
+        let venue = (tourism, levels as i32, city.id);
         if let Some(unit) = band {
             if self.band_already_played_at(pid, unit.id, position) {
                 return None;
@@ -2538,8 +2526,18 @@ impl Game {
             5 => (0.0, 150, true, false),
             _ => (200.0, 200, true, false),
         };
-        let tourism =
-            venue_tourism * (1.0 + tourism_bomb / 100.0 + band.album_sales as f64 / 100.0);
+        let mut tourism = (venue_tourism
+            * (1.0 + tourism_bomb / 100.0 + band.album_sales as f64 / 100.0))
+            .floor();
+        // Flower Power, `EFFECT_ADJUST_UNIT_ROCK_BAND_TOURISM_BOMB_VALUE_PEACE`:
+        // half as much again from a host at war with no other civilization
+        // (`91de90` in the shipped library). The card's text promises 100% and
+        // "all Civilizations not currently at war"; the row and the game pay 50,
+        // and pay it where the band plays.
+        let peace_pct = self.policy_effect(pid, crate::name!("rock_band_concert_tourism_pct"));
+        if peace_pct > 0.0 && !self.at_war_with_a_major(host) {
+            tourism = (tourism * (1.0 + peace_pct / 100.0)).floor();
+        }
         self.add_targeted_tourism(pid, host, tourism);
         self.players[pid].counters.insert(
             format!("rock_concert:{uid}:{},{}", position.0, position.1),
@@ -2571,29 +2569,7 @@ impl Game {
                 .map(|city| city.owner)
                 .collect();
             for target in nearby {
-                self.add_targeted_tourism(pid, target, tourism * nearby_pct);
-            }
-        }
-        // Flower Power: `EFFECT_ADJUST_UNIT_ROCK_BAND_TOURISM_BOMB_VALUE_PEACE`.
-        // Every civilization the band's owner is at peace with receives half
-        // the concert's Tourism as well.
-        let peace_pct =
-            self.policy_effect(pid, crate::name!("rock_band_concert_tourism_pct")) / 100.0;
-        if peace_pct > 0.0 && tourism > 0.0 {
-            let at_peace: Vec<usize> = self
-                .players
-                .iter()
-                .filter(|other| {
-                    other.id != pid
-                        && other.id != host
-                        && other.alive
-                        && other.is_major()
-                        && !self.is_at_war(pid, other.id)
-                })
-                .map(|other| other.id)
-                .collect();
-            for target in at_peace {
-                self.add_targeted_tourism(pid, target, tourism * peace_pct);
+                self.add_targeted_tourism(pid, target, (tourism * nearby_pct).floor());
             }
         }
         self.players[pid].gold +=
