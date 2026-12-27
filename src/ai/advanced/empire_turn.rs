@@ -114,6 +114,7 @@ impl AdvancedAi {
         // nothing they were chosen from has moved.
         let production_stands = production_stands
             && standing_production::production_has_nothing_new(g, pid, spending_begins);
+        self.production_kept = production_stands;
         let openings = if production_stands {
             Openings {
                 first_keshig_queues: self.native_duel_first_keshig_queues(g, pid, plan),
