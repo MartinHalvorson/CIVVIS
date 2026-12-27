@@ -42,12 +42,14 @@ class KeepYourGame(unittest.TestCase):
         self.assertIn(': SPEC ? [`data-hud-action="watch"`', STANDINGS)
 
     def test_a_name_in_the_war_log_goes_to_a_capital_the_player_knows(self):
-        link = """let SPEC = false; const state = {players: [{civ: "Rome"}, {civ: "Netherlands"}]}, empireCapital = id => id ? {pos: [1, 1]} : null;
+        link = """let SPEC = false; const state = {players: [{civ: "Rome"}, {civ: "Netherlands"}, {civ: "Kabul", is_minor: true}]}, empireCapital = id => id ? {pos: [1, 1]} : null;
           const civPossessive = civ => civ + (civ.endsWith("s") ? "'" : "'s"), warPartyName = id => `Player ${id}`;\n""" + function(APP, "warCapitalLink") + function(APP, "warEntityLink")
-        unknown, known, watched = run(link + "const out = [warEntityLink(0), warEntityLink(1)]; SPEC = true; console.log(JSON.stringify([...out, warEntityLink(1)]));")
+        unknown, known, watched, minor = run(link + "const out = [warEntityLink(0), warEntityLink(1)]; SPEC = true; console.log(JSON.stringify([...out, warEntityLink(1), warEntityLink(2)]));")
         self.assertEqual(unknown, "Rome")
         self.assertRegex(known, r'onclick="focusCapital\(1\)" title="Go to Netherlands\' capital"')
         self.assertIn('onclick="spectatePlayer(1)"', watched)
+        # Nobody watches from a city-state.
+        self.assertIn('class="war-entity-link city-state" onclick="focusCapital(2)" title="Go to Kabul\'s capital"', minor)
 
     def test_the_debugger_says_in_words_what_the_engine_turned_down(self):
         words = "const debugReadName = key => ({score: 'Score'})[key] || key;\n" + function(DEBUGGER, "debugRefusalWords") + function(DEBUGGER, "debugFailureWords")

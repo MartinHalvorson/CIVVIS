@@ -492,6 +492,10 @@ pub(super) const UNVERIFIABLE_ORDER_KINDS: &[(&str, &str)] = &[
         "joint_war",
         "the next board cannot attribute a war to this invitation or distinguish refusal from a pending offer",
     ),
+    (
+        "request_aid",
+        "an offer can disappear on lockout or expiry and the next board does not identify who called a session",
+    ),
     // Aid is a contribution to an emergency score the host reveals late and
     // rounds; the frame has no per-turn contribution field to compare.
     ("aid_gift", "no contribution field in the frame"),

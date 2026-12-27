@@ -440,6 +440,14 @@ impl AdvancedAi {
         self.napoleon_cool_head || self.plays_planning_rules()
     }
 
+    /// XVIII: a well defended city can lead the raw pressure ranking. Look
+    /// for an uncovered front before settling on it. If every threat is met,
+    /// keep the original reading for the cool head's two-turn memory. The
+    /// plan still checks the held city against the troops there now.
+    fn relief_priority(&self, g: &Game, pid: usize) -> Option<u32> {
+        self.ranked_threatened_city(g, pid, |city| !self.napoleon_meets_the_threat(g, pid, city))
+    }
+
     /// LXXIII `napoleon-cool-head`: reads this turn's threatened city once,
     /// through the cool head. Nothing with the gene off.
     pub(crate) fn napoleon_read_the_threat(&mut self, g: &Game, pid: usize) {
@@ -449,7 +457,7 @@ impl AdvancedAi {
         if self.napoleon_cool_head_state.turn == g.turn && g.turn != 0 {
             return;
         }
-        let raw = self.threatened_city(g, pid);
+        let raw = self.relief_priority(g, pid);
         let urgent = raw.is_some_and(|cid| {
             g.cities.get(&cid).is_some_and(|city| {
                 let hit = city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 1;
@@ -479,8 +487,8 @@ impl AdvancedAi {
         }
     }
 
-    /// The threatened city the turn plans around: the cool head's reading when
-    /// `napoleon-cool-head` read it this turn, else the raw one.
+    /// The threatened city the turn plans around, using the cool head's
+    /// reading when it has already assessed this turn.
     pub(crate) fn planned_threatened_city(&self, g: &Game, pid: usize) -> Option<u32> {
         if self.napoleon_cool_head_active() && self.napoleon_cool_head_state.turn == g.turn {
             return self
@@ -490,7 +498,7 @@ impl AdvancedAi {
         }
         // `napoleon-marches-to-meet-it`: not a threat the soldiers there
         // already outweigh. See `advanced/napoleon_campaign.rs`.
-        self.threatened_city(g, pid)
+        self.relief_priority(g, pid)
             .filter(|city| !self.napoleon_meets_the_threat(g, pid, *city))
     }
 

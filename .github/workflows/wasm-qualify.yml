@@ -77,9 +77,18 @@ permissions:
 
 # Independent of deployments and of other source refs. Never cancel another
 # manual build merely because a new experiment was requested.
+#
+# On a pull request a newer push does end the run before it: `ship` reads the
+# checks of the newest commit and no other. Left at work, the older run held
+# its runner to the end, and the newer one stood behind it, a group having one
+# run at work. In six hours of 2026-12-26 a push arrived under 42 of 172 runs:
+# 6.6 of their 32.9 runner-hours went to a commit nobody would merge, and 31
+# newer runs started a median of 9.8 minutes late, while some 120 jobs of the
+# gate waited for a runner. `tools/test_workflow_concurrency.py` holds every
+# workflow of a pull request to this.
 concurrency:
   group: wasm-qualify-${{ github.ref }}-${{ inputs.source_ref || github.event.pull_request.number || github.sha }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   wasm-qualify:
