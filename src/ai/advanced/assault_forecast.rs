@@ -84,7 +84,7 @@ use super::fight_model::model::{
 };
 use super::AdvancedAi;
 use crate::fast_map::FastMap;
-use crate::game::{Game, Item};
+use crate::game::{City, Game, Item};
 use crate::name::Name;
 use crate::rules::UnitSpec;
 use crate::think;
@@ -2597,6 +2597,14 @@ fn forecast_short_of(
     Some(forecast)
 }
 
+/// Whether a siege's reading is low enough to stand it down, if no one more
+/// unit would lift it: the force has gathered, P(capture) is under
+/// [`HOPELESS_P`], and the city is not falling already.
+fn looks_hopeless(city: &City, forecast: &AssaultForecast) -> bool {
+    let falling = city.wall_hp <= 0 && city.hp <= FALLING_CITY_HP;
+    !falling && forecast.gathered() && forecast.p() < HOPELESS_P
+}
+
 fn probe_short_of_extras(
     g: &Game,
     pid: usize,
@@ -2712,6 +2720,28 @@ impl AdvancedAi {
         force: &[u32],
     ) -> Option<AssaultForecast> {
         self.forecast_with(g, pid, city, force, true)
+    }
+
+    /// [`Self::assault_forecast`] for a siege under way: what the force is
+    /// short of is read only where someone asks. The journal's line prints
+    /// it, and [`Self::note_forecast_hopeless`] needs it for a gathered
+    /// force under [`HOPELESS_P`]. Every other siege decision is the
+    /// curve's, and those rollouts were 3% of a Deity game among five
+    /// rivals.
+    pub(super) fn siege_forecast(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        force: &[u32],
+    ) -> Option<AssaultForecast> {
+        if !self.journal().wants(crate::reasoning::Level::Decision) {
+            let curve = self.assault_capture_curve(g, pid, cid, force)?;
+            if !looks_hopeless(&g.cities[&cid], &curve) {
+                return Some(curve);
+            }
+        }
+        self.assault_forecast(g, pid, cid, force)
     }
 
     /// [`Self::assault_forecast`] without the limiting factor: a quarter of
@@ -3224,14 +3254,12 @@ impl AdvancedAi {
             return false;
         };
         let (pos, name) = (city.pos, city.name.clone());
-        let falling = city.wall_hp <= 0 && city.hp <= FALLING_CITY_HP;
+        let low = looks_hopeless(city, forecast);
         let turn = g.turn;
         self.siege_forecast_hopeless
             .retain(|_, run| run.last + HOPELESS_STAND_DOWN_TURNS >= turn || turn < run.down_until);
-        let hopeless = !falling
-            && forecast.gathered()
-            && forecast.p() < HOPELESS_P
-            && (!hopeless_needs_nothing_short() || forecast.short_of == Some(ShortOf::Nothing));
+        let hopeless =
+            low && (!hopeless_needs_nothing_short() || forecast.short_of == Some(ShortOf::Nothing));
         let run = self.siege_forecast_hopeless.entry(pos).or_default();
         if turn < run.down_until {
             return false;
