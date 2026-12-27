@@ -174,9 +174,11 @@ mod tests {
         }
         let cap = g.found_city_for(0, (5, 5), None);
         let campus_pos = crate::game::install_test_district(&mut g, cap, "campus");
+        let _iz_pos = crate::game::install_test_district(&mut g, cap, "industrial_zone");
         let t = g.map.tiles.get_mut(&campus_pos).unwrap();
         t.coastal_lowland = 1;
         t.submerged = false;
+        g.game_speed = crate::setup::GameSpeed::Online;
         g.cities
             .get_mut(&cap)
             .unwrap()
