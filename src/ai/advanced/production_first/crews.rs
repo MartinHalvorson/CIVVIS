@@ -38,6 +38,7 @@ pub(in crate::ai::advanced) struct Job {
 /// Every job in our land that adds something: what the improvement yields a
 /// citizen who works the tile, or would move to it once it is laid, and what
 /// a resource it opens brings the empire.
+#[cfg(test)]
 pub(super) fn jobs(g: &Game, pid: usize) -> Vec<Job> {
     jobs_with_synergy(g, pid, false)
 }
