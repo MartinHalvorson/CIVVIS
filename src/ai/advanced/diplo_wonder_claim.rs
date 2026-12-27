@@ -105,6 +105,16 @@
 //! (ours was placed in six); the 2026-11-05 census read the same. No native
 //! screen prices either side of the hold: the native Congress has no bloc.
 //!
+//! *It lands early where the hold buys nothing* (2026-12-27). Against stronger
+//! rivals the wait is not free. Both Statues ever held in a filmed Hot Seat
+//! game went to a rival: held from t157 on 4 points, gone at t160; held from
+//! t160 on 10 points, gone at t184. The second seat stood on 16 at the t202
+//! session, where the Statue was the win. The hold protects two points, in one
+//! session, from a vote that comes at fifteen or more. So a finisher also
+//! lands when the board would still show fewer than
+//! [`LESSER_WONDER_FROM_POINTS`], and when the next regular session is more
+//! than [`DIPLO_FINISHER_SESSION_NEAR`] turns off.
+//!
 //! **`religion-seat-claims-the-mahabodhi`** (2026-12-07): a seat aiming at a
 //! Religious victory claims the Mahabodhi Temple, and only it unless
 //! `culture-and-religion-build-the-statue` or `diplo-seat-statue-harbor-2`
@@ -189,6 +199,12 @@ pub(super) const DIPLO_FINISHER_HOLD_TURNS: f64 = 1.0;
 /// on Online, and a wider window would put the points on the board for the
 /// session that votes them away.
 pub(super) const DIPLO_FINISHER_LAST_TURNS: f64 = 3.0;
+
+/// `diplo-seat-statue-is-the-finisher`: with the next regular session this
+/// many turns off or fewer (at Standard's pace) a finisher waits for it. Any
+/// longer and a rival may complete the wonder first, which costs all four of
+/// its points where the session costs two.
+pub(super) const DIPLO_FINISHER_SESSION_NEAR: u32 = 10;
 
 /// `diplo-seat-statue-is-the-finisher`: a finisher past the 30-turn bar is
 /// started in a city only if it needs at most this many times the turns of
@@ -598,9 +614,19 @@ impl AdvancedAi {
             .min_by(f64::total_cmp)
     }
 
+    /// Turns until the next regular session: the last one's laws stand until
+    /// it, on a simulated board and on a live one. `None` with none in force.
+    fn turns_to_the_next_session(g: &Game) -> Option<u32> {
+        g.active_congress_effects
+            .iter()
+            .map(|law| law.expires.saturating_sub(1).saturating_sub(g.turn))
+            .max()
+    }
+
     /// Why a finisher worth `points` is completed now, if it is: our points
-    /// and its own make twenty, or the game is about to end and the points
-    /// go on the last board (a rival's Exoplanet Expedition arrives, by the
+    /// and its own make twenty, or are too few for rivals to vote away, or no
+    /// session is near enough to do it; or the game is about to end and the
+    /// points go on the last board (a rival's Exoplanet Expedition arrives, by the
     /// host's own reading of its trip where the board carries one, or the
     /// turn limit falls, within [`DIPLO_FINISHER_LAST_TURNS`]). `None` is the
     /// hold. See the module for what is not read here.
@@ -613,6 +639,14 @@ impl AdvancedAi {
         let have = g.players[pid].dvp as f64;
         if have + points >= crate::game::DIPLOMATIC_VICTORY_POINTS as f64 {
             return Some("its points make twenty");
+        }
+        if have + points < LESSER_WONDER_FROM_POINTS as f64 {
+            return Some("rivals leave a seat on so few points alone");
+        }
+        if Self::turns_to_the_next_session(g)
+            .is_some_and(|turns| turns > g.standard_duration(DIPLO_FINISHER_SESSION_NEAR))
+        {
+            return Some("no session is near, and a rival may complete it first");
         }
         if g.turn_limit()
             .is_some_and(|limit| limit.saturating_sub(g.turn) as f64 <= DIPLO_FINISHER_LAST_TURNS)
@@ -865,6 +899,7 @@ impl AdvancedAi {
                     || (self.plays_planning_rules()
                         && (self.near_done_head_holds(g, pid, cid, plan, head)
                             || self.capital_door_defender_holds(g, pid, cid, head)
+                            || self.post_peace_defender_holds(g, pid, head)
                             || self.stuck_trade_slot_market_holds(g, pid, cid, plan, head)
                             || self.science_road_build_holds(g, pid, cid, plan, head)))
                     || Self::queued_wall_breaker(g, head)
