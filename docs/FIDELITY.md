@@ -10550,6 +10550,31 @@ No log shows a refusal. The engine sends the city back as it does any that rebel
 with two defenders 🟡, and the refusal holds until that civilization takes the city
 itself 🟡.
 
+## Peace takes both sides (2026-12-27)
+
+Peace with a civilization is a deal, and every leader has a line for turning it down
+(`LOC_DIPLO_MAKE_PEACE_AI_REFUSE_DEAL_*`). Only a city-state's own screen has a button that
+makes peace (`CityStates.lua:811`, `DIPLOMACY_MAKE_PEACE`).
+
+| Asked for peace | Logged | CIVVIS had |
+|---|---|---|
+| a civilization, 2,340 turns with a request in 330 games | at peace the next turn on 360 | always at peace |
+| a city-state we had declared on, 990 games | 4 of 4 at peace the same turn | the same |
+
+`Action::MakePeace` ended any war at once, on the word of one side. The page had it as a
+button and the baseline computer player (`BasicAi`) used it whenever it was losing. Now it
+is for a city-state alone, and a civilization is offered peace with `propose_deal`, which
+is on the menu with nothing paid by either side. The other side answers on its own turn.
+
+**A city-state does not ask.** Its computer player used the same order, so a weak one ended
+a siege after the ten turns a war has to last. Of our own 15 wars on a city-state in 990
+logged games none ended without our asking or their Suzerain's doing, and three ended with
+the city-state gone. 🟡 Few cases, and we did not ask in most of them.
+
+`AdvancedAi` always made offers. The chairs that stand in for RHAI (`rival_war_pace.rs`)
+end their wars with each other at the same measured rate as before, by an offer the other
+chair signs.
+
 ## Joining a war that is already running (2026-12-24)
 
 `DiplomaticActions` has two agreements to fight a third civilization together:

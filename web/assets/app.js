@@ -31315,10 +31315,14 @@ function drawDiplomacy() {
           diploButton(action, `💰 Demand ${Math.round(action.gold)} Gold`, "",
             "They may refuse")))
         .concat((peace.get(player.id) || []).map(action =>
-          diploButton(action, "🕊 Make peace", "primary", "End the war on the current terms")))
-        .concat((proposals.get(player.id) || []).map(action =>
-          diploButton(action, `🤝 Propose ${dealWords(action)}`, "",
+          diploButton(action, "🕊 Make peace", "primary", "A city-state agrees at once")))
+        .concat((proposals.get(player.id) || []).map(action => action.peace
+          ? diploButton(action, "🕊 Offer peace", "primary",
+            "Both sides keep the cities they hold now. They answer on their turn and may refuse")
+          : diploButton(action, `🤝 Propose ${dealWords(action)}`, "",
             "They may refuse; Quick Deals shows what they would accept today")))
+        .concat((state.pending_deals || []).some(deal => deal.peace && deal.from === 0 && deal.to === player.id)
+          ? [`<button disabled title="They answer on their turn">🕊 Peace offered</button>`] : [])
         .concat((wars.get(player.id) || []).map(action =>
           diploButton(action, "⚔ Declare war", "danger",
             `${warWords("surprise_war", player)}${joined}`)))

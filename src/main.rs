@@ -2855,7 +2855,10 @@ mod tests {
             assert!(until > game.turn, "the gate must advance the clock");
             game.turn = until;
         }
-        game.apply(0, &Action::MakePeace { player: 1 }).unwrap();
+        game.apply(0, &Action::offer_peace(1)).unwrap();
+        let deal = game.pending_deals[0].id;
+        game.current = 1;
+        game.apply(1, &Action::AcceptDeal { deal }).unwrap();
 
         assert!(
             game.wars.is_empty(),
