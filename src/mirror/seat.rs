@@ -302,9 +302,10 @@ pub(super) fn apply_identity(game: &mut crate::game::Game, state: &StateSnapshot
     // a real second civilization rather than a seat nobody has met yet.
     let taken: std::collections::BTreeSet<String> =
         known.values().map(|name| name.to_string()).collect();
+    let rules = std::sync::Arc::clone(&game.rules);
     let mut spare = crate::game::CIV_NAMES
         .iter()
-        .filter(|name| !taken.contains(**name));
+        .filter(|name| rules.civs.contains_key(**name) && !taken.contains(**name));
     for seat in 0..game.players.len() {
         if known.contains_key(&seat) || game.players[seat].is_minor {
             continue;

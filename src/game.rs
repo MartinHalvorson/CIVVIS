@@ -428,6 +428,8 @@ mod league_cards_tests;
 #[cfg(test)]
 mod league_constants_tests;
 #[cfg(test)]
+mod older_rules_tests;
+#[cfg(test)]
 mod orders_on_offer_tests;
 
 #[cfg(test)]
@@ -1153,7 +1155,6 @@ pub struct VictoryRaces {
     pub score: f64,
     pub score_points: i64,
 }
-pub const TOURISM_PER_VISITOR: f64 = 200.0;
 
 /// Faith for a pantheon at STANDARD speed. Read it through
 /// `Game::pantheon_faith_cost`, never directly: the number that matters is this one
@@ -1754,6 +1755,10 @@ impl Game {
     }
 
     fn era_cost_percent(&self, era: usize, percent_ahead: f64) -> f64 {
+        // Standard Rules have one price: both rows came with Rise and Fall.
+        if !self.rules.has_ages() {
+            return 0.0;
+        }
         match era.cmp(&self.world_era) {
             std::cmp::Ordering::Less => ERA_COST_PERCENT_BEFORE_WORLD_ERA,
             std::cmp::Ordering::Equal => 0.0,
@@ -2684,6 +2689,12 @@ impl GovernorEffectTable {
             establish_turns,
             by_effect,
         }
+    }
+
+    /// The Governor with a title for `effect`, where the rules give it to one of them.
+    fn first_with(&self, effect: Name) -> Option<Name> {
+        let sources = self.by_effect.get(effect.id() as usize)?;
+        sources.first().map(|source| source.governor)
     }
 
     #[inline]
@@ -10780,7 +10791,7 @@ pub fn seat_civs(
     }
     let stock: Vec<&str> = roster
         .into_iter()
-        .filter(|civ| !taken.contains(*civ))
+        .filter(|civ| known.contains(&Name::new(civ)) && !taken.contains(*civ))
         .collect();
     assert!(
         !stock.is_empty(),
@@ -12692,18 +12703,12 @@ impl Game {
         self.handicap_exempt.contains(&pid)
     }
 
-    /// One of the four space projects a Science victory is built from.
+    /// One of the launches a Science victory is built from.
     pub fn is_space_project(project: &str) -> bool {
-        matches!(
-            project,
-            "launch_earth_satellite"
-                | "launch_moon_landing"
-                | "launch_mars_colony"
-                | "exoplanet_expedition"
-        )
+        crate::rules::space_race::LAUNCHES.contains(&project)
     }
 
-    /// Projects.SpaceRace includes the four launches and both laser stations.
+    /// Projects.SpaceRace includes the launches and both laser stations.
     /// Train Astronauts uses the same district but has SpaceRace = 0.
     pub(crate) fn is_space_race_project(project: &str) -> bool {
         Self::is_space_project(project)
@@ -15039,7 +15044,8 @@ impl Game {
             "uranium" => ("nuclear_power_plant", "uranium_per_power", 3),
             _ => return None,
         };
-        let effects = &self.rules.buildings[plant].effects;
+        // The rule sets without Power have no plant that burns the fuel.
+        let effects = &self.rules.buildings.get(plant)?.effects;
         let fuel_per_power = effects.get(consumption_key).copied().unwrap_or(0.0);
         let power_per_resource = effects.get("power_generated").copied().unwrap_or(0.0);
         let co2_per_power = effects.get("co2_per_power").copied().unwrap_or(0.0);
@@ -15713,6 +15719,9 @@ impl Game {
     }
 
     pub fn governor_titles_available(&self, pid: usize) -> usize {
+        if self.rules.governors.is_empty() {
+            return 0;
+        }
         self.governor_titles(pid)
             .saturating_sub(self.players[pid].governor_titles_spent)
     }
@@ -16565,6 +16574,9 @@ impl Game {
                 self.grant_random_boosts(pid, era_boosts, false);
             }
         }
+        if !self.rules.has_ages() {
+            return;
+        }
         let speed = self.game_speed;
         let dark_base = self.rules.parameters.dark_age_score_base_threshold;
         for pid in majors.iter().copied() {
@@ -16789,6 +16801,10 @@ impl Game {
     }
 
     fn advance_exoplanet(&mut self, pid: usize) {
+        if self.rules.mars_in_parts() {
+            self.stand_on_mars(pid);
+            return;
+        }
         if !self.victory_eligible(pid)
             || !self.players[pid]
                 .science_projects
@@ -16803,6 +16819,15 @@ impl Game {
         self.players[pid].exoplanet_distance =
             (self.players[pid].exoplanet_distance + speed).min(destination);
         if self.players[pid].exoplanet_distance >= destination {
+            self.set_winner(pid, "science");
+        }
+    }
+
+    /// Before Gathering Storm the third part of the colony wins.
+    fn stand_on_mars(&mut self, pid: usize) {
+        let launched = &self.players[pid].science_projects;
+        let complete = |launch: &&str| launched.contains(*launch);
+        if self.rules.space_race().iter().all(complete) && self.victory_eligible(pid) {
             self.set_winner(pid, "science");
         }
     }

@@ -314,6 +314,26 @@ impl BuildSpeed<'_> {
         }
         self.add_government_works(family);
         self.add_cards_of_a_base(family);
+        self.add_governor_of_a_district(family, building);
+    }
+
+    /// The titles of Rise and Fall's Governors that hurry what stands in one kind of
+    /// district, and Infrastructure, which names four buildings of a City Center too.
+    fn add_governor_of_a_district(&mut self, family: Name, building: Name) {
+        let effect = match (family.as_str(), building.as_str()) {
+            ("campus", _) => crate::name!("campus_building_production_pct"),
+            ("theater_square", _) => crate::name!("theater_square_building_production_pct"),
+            ("holy_site", _) => crate::name!("holy_site_building_production_pct"),
+            ("industrial_zone", _) => crate::name!("industrial_zone_building_production_pct"),
+            ("entertainment_complex" | "water_park", _) => {
+                crate::name!("entertainment_building_production_pct")
+            }
+            ("government_plaza", _) | (_, "granary" | "monument" | "sewer" | "water_mill") => {
+                crate::name!("infrastructure_production_pct")
+            }
+            _ => return,
+        };
+        self.add_governor(effect);
     }
 
     /// The cards for an Encampment, a Harbor or an Aerodrome and what stands in it.

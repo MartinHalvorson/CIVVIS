@@ -3,6 +3,7 @@
 use super::super::StrategicPlan;
 use super::*;
 use crate::game::Action;
+use crate::rules::space_race::{reached_mars, LAUNCHES};
 
 const MAX_BUILD_TURNS: f64 = 10.0;
 const MAX_PAD_TURNS: f64 = 12.0;
@@ -10,12 +11,6 @@ const MIN_CREW: u32 = 2;
 const MIN_CHARGES: u32 = 6;
 const LOCAL_CREW_REACH: i32 = 6;
 const MAX_CREW_WALK: usize = 8;
-const LAUNCHES: [&str; 4] = [
-    "launch_earth_satellite",
-    "launch_moon_landing",
-    "launch_mars_colony",
-    "exoplanet_expedition",
-];
 
 impl AdvancedAi {
     fn native_royal_society_lane(&self, g: &Game, pid: usize) -> bool {
@@ -50,9 +45,7 @@ impl AdvancedAi {
         plan: &StrategicPlan,
     ) -> Option<(u32, u32, f64, u32)> {
         if !self.native_royal_society_lane(g, pid)
-            || g.players[pid]
-                .science_projects
-                .contains("launch_mars_colony")
+            || reached_mars(&g.players[pid].science_projects)
             || (g.players[pid].gold_per_turn < 0.0 && g.players[pid].gold < 50.0)
         {
             return None;
