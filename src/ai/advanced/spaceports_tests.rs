@@ -97,24 +97,41 @@ fn space_race_prebuilds_parallel_pads_is_opt_in_and_opens_pads_earlier() {
     assert_eq!(on.science_spaceport_target(&game, 0), 3);
 
     // Integrated Space Cell preference: give `second` slightly more raw
-    // Production than `academy_city` (so OFF prefers `second`), while
-    // `academy_city` holds a Military Academy (+15% space projects, so ON
-    // ranks `academy_city` ahead).
+    // Production than `academy_city` (so OFF prefers `second`: 9 vs 8), while
+    // `academy_city` holds a Military Academy (+15% space projects -> 9.2 vs 9,
+    // so ON ranks `academy_city` ahead).
     let second = cids[1];
     let academy_city = cids[2];
-    for b in ["workshop", "factory", "armory", "barracks", "water_mill"] {
-        game.cities
-            .get_mut(&second)
-            .unwrap()
-            .buildings
-            .push(Name::new(b));
-    }
-    for b in ["workshop", "factory", "military_academy"] {
-        game.cities
-            .get_mut(&academy_city)
-            .unwrap()
-            .buildings
-            .push(Name::new(b));
+    for (cid, iz_pos, enc_pos, buildings) in [
+        (
+            second,
+            (11, 6),
+            (13, 6),
+            &["workshop", "barracks", "armory", "water_mill"][..],
+        ),
+        (
+            academy_city,
+            (17, 6),
+            (19, 6),
+            &["workshop", "military_academy"][..],
+        ),
+    ] {
+        let city = game.cities.get_mut(&cid).unwrap();
+        city.districts
+            .insert(crate::name!("industrial_zone"), iz_pos);
+        city.districts.insert(crate::name!("encampment"), enc_pos);
+        for b in buildings {
+            city.buildings.push(Name::new(b));
+        }
+        for (pos, dist) in [
+            (iz_pos, crate::name!("industrial_zone")),
+            (enc_pos, crate::name!("encampment")),
+        ] {
+            let tile = game.map.tiles.get_mut(&pos).unwrap();
+            tile.district = Some(dist);
+            tile.owner_city = Some(cid);
+            tile.pillaged = false;
+        }
     }
     game.board_written();
     assert!(
