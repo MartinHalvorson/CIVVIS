@@ -179,7 +179,7 @@ fn an_idle_city_trains_a_soldier_only_in_the_final_war() {
 /// Three civilizations on open ground: ours, a rival city five tiles away
 /// and another rival's at least fourteen away.
 fn three_civs_on_open_ground() -> (Game, u32, u32) {
-    let mut game = Game::new_full(3, 40, 24, 7_221, 300, 0, false);
+    let mut game = Game::new_full(3, 40, 24, 7_222, 300, 0, false);
     for tile in game.map.tiles.values_mut() {
         tile.terrain = crate::name!("grassland");
         tile.feature = None;

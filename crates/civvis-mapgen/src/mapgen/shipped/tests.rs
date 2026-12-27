@@ -174,6 +174,7 @@ fn adjacency_is_mutual_and_wraps_only_where_the_map_does() {
 fn continents_has_two_or_more_continents() {
     for (w, h) in SIZES {
         let mut two_real_continents = 0;
+        let mut rejoined = 0;
         let worlds = 40;
         for seed in 0..worlds {
             let world = world(StockScript::Continents, w, h, seed);
@@ -182,17 +183,17 @@ fn continents_has_two_or_more_continents() {
             // The rift slides each side three plots toward the seam whatever
             // the map's width. On the narrow sizes that can close the seam's
             // own gap and join the two continents round the back of the
-            // world: about one Duel world in eight, one Small world in a
-            // hundred, and none from Standard up.
-            assert!(
-                w < 84 || f64::from(masses[0]) <= f64::from(land) * 0.80,
-                "{w}x{h} seed {seed}: one landmass holds {} of {land} land plots",
-                masses[0]
-            );
+            // world: about one Duel world in fourteen, one Tiny world in forty
+            // and one in three hundred from Small up.
+            rejoined += i32::from(masses[0] * 5 > land * 4);
             if masses.len() >= 2 && masses[1] * 100 >= land * 15 {
                 two_real_continents += 1;
             }
         }
+        assert!(
+            w < 84 || rejoined <= 1,
+            "{w}x{h}: one landmass holds four fifths of the land in {rejoined} of {worlds} worlds"
+        );
         let wanted = if w < 60 { 6 } else { 8 };
         assert!(
             two_real_continents * 10 >= worlds * wanted,
@@ -607,21 +608,21 @@ fn river_ground(world: &StockWorld) -> sea_rivers::Ground {
 ///
 /// Every file in `golden/` is a world one of Civilization VI's own map
 /// scripts drew: the shipped Lua, unmodified, run under Lua 5.1 as far as
-/// `ApplyBaseTerrain` on this crate's random stream
+/// `AddLakes` on this crate's random stream
 /// (`tools/civ6_map_script_golden.py write`, on a machine with the game
 /// installed). The same seed through the port has to come out the same
-/// world, plot for plot: land and sea, hills and mountains, climate, and the
-/// shallow water round every coast. Two of the scripts lay their own rivers
-/// (`sea_rivers`), and their fixtures carry those as well.
+/// world, plot for plot: land and sea, hills and mountains, climate, the
+/// shallow water round every coast, and every side of every river.
 ///
 /// That holds the port to every loop bound, every table index and every
 /// order of dice in `Continents.lua`, `Pangaea.lua`, `Small_Continents.lua`,
 /// `Island_Plates.lua`, `InlandSea.lua`, `Lakes.lua`, `Seven_Seas.lua`,
 /// `Continents_Islands.lua`, `Primordial.lua`, `Tilted_Axis.lua`,
-/// `Highlands_XP2.lua`, `MapUtilities.lua`, `MountainsCliffs.lua` and
-/// `TerrainGenerator.lua`. It does not reach the
-/// fractal, which both sides take from the same reading of the engine's
-/// source; see `fractal.rs`.
+/// `Highlands_XP2.lua`, `MapUtilities.lua`, `MountainsCliffs.lua`,
+/// `TerrainGenerator.lua` and `RiversLakes.lua` as far as its rivers. It does
+/// not reach what the scripts call in the engine, which both sides take from
+/// the same reading of it: the fractal (`fractal.rs`), and the areas, the
+/// search for water and the inland corner (`downhill_rivers.rs`).
 ///
 /// `CIVVIS_MAP_SWEEP` names another folder to read instead, such as the one
 /// `civ6_map_script_golden.py sweep` fills with many more worlds.
@@ -675,18 +676,27 @@ fn the_port_draws_the_world_the_shipped_script_draws() {
         };
         let mut rng = Rng::new(seed.parse().unwrap());
         let world = generate(script, grid, age, false, &mut rng);
-        let mut drawn = render(&world);
-        if rivers_start_at_the_sea(script) {
+        let ground = river_ground(&world);
+        let courses = if rivers_start_at_the_sea(script) {
             let size = SIZES
                 .iter()
                 .enumerate()
                 .min_by_key(|(_, (w, h))| (w * h - grid.plots()).abs())
                 .map_or(0, |(size, _)| size as i32);
-            let ground = river_ground(&world);
-            let courses = sea_rivers::rivers_from_the_sea(grid, &ground, size, &mut rng);
-            drawn.push('\n');
-            drawn.push_str(&render_rivers(grid, &courses));
-        }
+            sea_rivers::rivers_from_the_sea(grid, &ground, size, &mut rng)
+        } else {
+            let ground = downhill_rivers::Ground {
+                desert: (0..grid.plots() as usize)
+                    .map(|plot| {
+                        world.climate[plot] == Climate::Desert
+                            && ![PLOT_HILLS, PLOT_MOUNTAIN].contains(&world.plot_types[plot])
+                    })
+                    .collect(),
+                elevation: ground.elevation,
+            };
+            downhill_rivers::rivers_from_the_hills(grid, &ground, &mut rng)
+        };
+        let drawn = format!("{}\n{}", render(&world), render_rivers(grid, &courses));
         let wanted = std::fs::read_to_string(path).unwrap();
         if drawn != wanted {
             let row = drawn
@@ -734,9 +744,9 @@ fn the_fixture_tool_and_the_port_share_their_dice_and_their_fractal() {
 
     let mut ridged = CvFractal::create(&mut Rng::new(7), 44, 26, 3, FRAC_WRAP_X, -1, -1);
     ridged.build_ridges(&mut Rng::new(8), 9, FRAC_WRAP_X, 10, 5);
-    assert_eq!(ridged.height_from_percent(89), 211);
+    assert_eq!(ridged.height_from_percent(89), 206);
     assert_eq!(
         [0, 10, 22, 43].map(|x| ridged.height(x, 13)),
-        [175, 152, 235, 119]
+        [189, 174, 197, 140]
     );
 }

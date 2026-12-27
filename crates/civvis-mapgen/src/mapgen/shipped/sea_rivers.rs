@@ -24,7 +24,10 @@
 //! river repair" wants a river running north-west along the map's last row,
 //! and the side before a north-west one always leaves that row.
 
-use super::{roll, Grid, EAST, NORTHEAST, NORTHWEST, NUM_DIRECTIONS, SOUTHEAST, SOUTHWEST, WEST};
+use super::{
+    areas, roll, Grid, EAST, NORTHEAST, NORTHWEST, NUM_DIRECTIONS, OCEAN_MIN_WATER_SIZE, SOUTHEAST,
+    SOUTHWEST, WEST,
+};
 use crate::rng::Rng;
 
 /// `FlowDirectionTypes`, clockwise. A turn to the right is one more. A river
@@ -70,6 +73,8 @@ pub type RiverSide = (i32, i32);
 struct SeaRivers<'a> {
     grid: Grid,
     ground: &'a Ground,
+    /// The water a plot beside is coastal for.
+    sea: Vec<bool>,
     /// `8 + (Map.GetMapSize() * 3)`.
     min_length: i32,
     /// Three bits a plot, one for each side it answers for.
@@ -91,9 +96,15 @@ pub fn rivers_from_the_sea(
     rng: &mut Rng,
 ) -> Vec<Vec<RiverSide>> {
     let plots = grid.plots() as usize;
+    let (area_of, sizes) = areas(grid, &|plot| {
+        let plot = plot as usize;
+        (ground.water[plot], ground.elevation[plot] == 4)
+    });
+    let sea = |plot: usize| ground.water[plot] && sizes[area_of[plot]] >= OCEAN_MIN_WATER_SIZE;
     let mut rivers = SeaRivers {
         grid,
         ground,
+        sea: (0..plots).map(sea).collect(),
         min_length: 8 + map_size * 3,
         sides: vec![0; plots],
         river_plots: vec![0; plots],
@@ -125,7 +136,7 @@ impl SeaRivers<'_> {
         !self.water(plot)
             && (0..NUM_DIRECTIONS)
                 .filter_map(|direction| self.adjacent(plot, direction))
-                .any(|adjacent| self.water(adjacent))
+                .any(|adjacent| self.sea[adjacent as usize])
     }
 
     fn has_side(&self, plot: i32, side: i32) -> bool {
