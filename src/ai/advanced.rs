@@ -6579,6 +6579,12 @@ pub struct AdvancedAi {
     /// showed a column beside one of our cities, by (city, rival).
     frontier_massings: BTreeMap<(u32, usize), u32>,
     // ---- append: g-k ------------------------------------------------
+    /// `gold-buys-the-trade-building`: Gold-buy the Market of a standing
+    /// Commercial Hub or Lighthouse of a standing Harbor above defense and
+    /// upgrade reserves across every lane, and claim standing Markets and
+    /// Lighthouses in safe cities. See
+    /// `advanced/gold_buys_the_trade_building.rs`. Opt-in.
+    gold_buys_the_trade_building: bool,
     /// `idle-army-takes-the-open-city`: on the Science, Culture and Diplomatic
     /// lanes, the army that stands idle takes a neighbour's open city with the Score seat's machinery: no new soldiers, no city-state,
     /// no stronger owner. See `advanced/score_takes_what_pays.rs`. Opt-in.
@@ -10403,6 +10409,9 @@ mod expansion_scales_with_difficulty;
 /// priced as the engine runs the race, two pads by the Earth Satellite. One
 /// opt-in gene; see `advanced/science_victory_drive.rs`.
 mod expansion_schedule;
+/// `gold-buys-the-trade-building`: see
+/// `advanced/gold_buys_the_trade_building.rs`.
+mod gold_buys_the_trade_building;
 mod government_ladder;
 mod governor_dividends;
 mod higher_level_strategy;
