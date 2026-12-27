@@ -1728,6 +1728,10 @@ pub const GENES: &[Gene] = &[
     // lane and prices Kilwa Kisiwani's +15% Industrial Production multiplier.
     // See `advanced/saved_envoys_work_the_takeover.rs`.
     Gene { tag: "saved-envoys-invest-in-industrial-tiers", field: "saved_envoys_invest_in_industrial_tiers", kind: Kind::OptIn, enable: AdvancedAi::enable_saved_envoys_invest_in_industrial_tiers, disable: AdvancedAi::disable_saved_envoys_invest_in_industrial_tiers },
+    // Arms Archers early when a non-friend major at >=2.0x power masses land
+    // soldiers within 6 tiles of any unwalled city. See
+    // `advanced/capital_archers_before_the_surprise.rs`.
+    Gene { tag: "frontier-threat-arms-archers", field: "frontier_threat_arms_archers", kind: Kind::OptIn, enable: AdvancedAi::enable_frontier_threat_arms_archers, disable: AdvancedAi::disable_frontier_threat_arms_archers },
     // Live King 014503Z offered the Inca, its only war, Recovery peace at 321
     // power against 202 with Qusqu the objective. See
     // `one_war::recovery_keeps_the_war`.

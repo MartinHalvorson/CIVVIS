@@ -2596,6 +2596,9 @@ impl AdvancedAi {
         /// Opt-in gene `saved-envoys-invest-in-industrial-tiers`; see
         /// `advanced/saved_envoys_work_the_takeover.rs`.
         saved_envoys_invest_in_industrial_tiers => enable_saved_envoys_invest_in_industrial_tiers, disable_saved_envoys_invest_in_industrial_tiers;
+        /// Opt-in gene `frontier-threat-arms-archers`; see
+        /// `advanced/capital_archers_before_the_surprise.rs`.
+        frontier_threat_arms_archers => enable_frontier_threat_arms_archers, disable_frontier_threat_arms_archers;
         /// Opt-in gene `outclassed-siege-stands-down`; see
         /// [`Self::outclassed_siege_stands_down`].
         outclassed_siege_stands_down => enable_outclassed_siege_stands_down, disable_outclassed_siege_stands_down;

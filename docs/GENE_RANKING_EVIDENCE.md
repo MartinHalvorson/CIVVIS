@@ -153,6 +153,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `city-state-quests-price-tier-and-industry` | off (unmeasured) | Opt-in gene `city-state-quests-price-tier-and-industry`; see `advanced/city_state_quests.rs`. | 1 \| 1 |
 | `coastal-trade-claims-harbor-and-shipyard` | off (unmeasured) | Opt-in gene `coastal-trade-claims-harbor-and-shipyard`; see `advanced/trade_district_follows_the_campus.rs`. | 1 \| 1 |
 | `every-plaza-seats-the-ministry` | off (unmeasured) | Opt-in gene `every-plaza-seats-the-ministry`: the Foreign Ministry is the second Plaza building on every lane while the Diplomatic victory is open. | 1 \| 1 |
+| `frontier-threat-arms-archers` | off (unmeasured) | Opt-in gene `frontier-threat-arms-archers`; see `advanced/capital_archers_before_the_surprise.rs`. | 1 \| 1 |
 | `racer-wastes-no-late-ballot` | off (unmeasured) | Opt-in gene `racer-wastes-no-late-ballot`: near the Diplomatic Victory a racing seat votes against itself only from 19 points; see `CivvisRacerBraces` in `CivvisControlAgent.lua` and `advanced/diplomacy/live_world_leader.rs`. | 1 \| 1 |
 | `saved-envoys-invest-in-industrial-tiers` | off (unmeasured) | Opt-in gene `saved-envoys-invest-in-industrial-tiers`; see `advanced/saved_envoys_work_the_takeover.rs`. | 1 \| 1 |
 | `vanguard-holds-the-opening` | off (unmeasured) | Opt-in gene `vanguard-holds-the-opening` counts ready soldiers already within two tiles of an unwalled campaign objective. | 1 \| 1 |

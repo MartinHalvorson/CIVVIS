@@ -6748,6 +6748,12 @@ pub struct AdvancedAi {
     /// tier thresholds (1st, 3rd, 6th Envoy). See
     /// `advanced/city_state_quests.rs`. Off by default.
     city_state_quests_price_tier_and_industry: bool,
+||||||| fcd12f2299
+    /// `frontier-threat-arms-archers`: triggers early Archer preparation when
+    /// a visible non-friend major at >=2.0x our power masses land soldiers
+    /// within 6 tiles of any unwalled city (not only the original capital).
+    /// See `advanced/capital_archers_before_the_surprise.rs`. Off by default.
+    frontier_threat_arms_archers: bool,
     /// `inquisition-defends-the-diplomat`: a Diplomatic seat prepares and
     /// funds the defensive Inquisition as a Domination seat does. See
     /// `advanced/defensive_apostle.rs`. Off by default.
