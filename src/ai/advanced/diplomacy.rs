@@ -1864,6 +1864,7 @@ impl AdvancedAi {
             let floor = self.purchase_upkeep_floor(g, pid, 0.0);
             self.base.levy_city_state_military(g, pid, true, floor);
         }
+        self.levy_emergency_frontier_defense(g, pid, plan);
 
         // The turn's one declaration goes to the first war that opens. Each of
         // these has a module that says what it is for.
