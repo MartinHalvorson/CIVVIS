@@ -20,7 +20,7 @@ fn quarters(moves: f64) -> u32 {
 const PER_TILE: u32 = 8;
 const PER_TILE_WITH_MODERN_ROADS: u32 = 6;
 
-/// The least Movement any unit has on any ground.
+/// The least Movement any unit has on any ground, and the least a step off the roads costs.
 const ONE_MOVE: u32 = 4;
 
 /// No tile comes before the first.
@@ -229,6 +229,13 @@ impl Game {
             let whole = whole_on(position(from)).min(day - 1);
             let river = from.river_edges != [false; 6] && !tables.is_water(from);
             let bridge = from.wonder == Some(tables.golden_gate_bridge);
+            // No way on from here spends less than this, so a tile already reached for that
+            // or less is passed over before its step is priced.
+            let least_step = if from.road == 0 {
+                whole.min(ONE_MOVE)
+            } else {
+                1
+            };
             let mut facility = None;
             let beside = match adjacent {
                 Some(table) => table[at],
@@ -249,7 +256,7 @@ impl Game {
                 let there = roads.reached[index];
                 let known = there.search == search;
                 let no_better = |after| known && (after, steps) >= (there.spent, there.steps);
-                if no_better(spent) {
+                if no_better(spent + least_step) {
                     continue;
                 }
                 let tile = &tiles[index];
@@ -294,7 +301,7 @@ impl Game {
                     (left - cost).min(room)
                 };
                 let after = night - left;
-                debug_assert!(after >= spent && (left > 0 || after > least));
+                debug_assert!(after >= spent + least_step && (left > 0 || after > least));
                 if no_better(after) {
                     continue;
                 }
