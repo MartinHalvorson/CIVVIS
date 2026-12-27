@@ -1106,6 +1106,45 @@ check("a named luxury the rival lacks is refused", why, "buy_no_luxury")
 ok, why = luxuryOrder(7, 4, unheldPlayer, 142, 200, "RESOURCE_BOGUS")
 check("a name the ruleset lacks is unknown", why, "buy_unknown_item")
 
+-- A planner bid is for a particular copy. A rival may improve either
+-- component of the price, but cannot trade our reserves for higher income.
+;(function()
+	local function bid(cash, income, turns, item, extra, payer)
+		reset()
+		local request, player = fixture({ theirPossible = { RESOURCE_AMBER = 4, RESOURCE_JADE = 1 } })
+		local sent = applyOrder(player, 7, {
+			kind = "buy", subject = "3", verb = "RESOURCE_JADE;GPT_CAP=1", x = 51, y = 26,
+		}, 142)
+		assert(sent and itemOfKind(request, DealItemTypes.RESOURCES).valueType == 18)
+		local offer = lastEvent("deal_offer")
+		assert(eventField(offer, "verb") == "RESOURCE_JADE")
+		assert(eventField(offer, "ceiling") == "51" and eventField(offer, "gold_cap") == "26")
+		assert(eventField(offer, "gpt_cap") == "1" and eventField(offer, "submitted") == "true")
+		local terms = {
+			{ kind = DealItemTypes.RESOURCES, from = 3, duration = turns or 30, amount = 1, valueType = item or 18 },
+		}
+		if cash > 0 then terms[#terms+1] = { kind = DealItemTypes.GOLD, from = payer or 7, duration = 0, amount = cash } end
+		if income > 0 then terms[#terms+1] = { kind = DealItemTypes.GOLD, from = 7, duration = 30, amount = income } end
+		if extra then terms[#terms+1] = extra end
+		local answer = fixture({ incoming = terms })
+		onIncoming(3, 7, DealProposalAction.ADJUSTED)
+		return answer.sends and answer.sends[1] and answer.sends[1][1] == "accepted" or false
+	end
+	check("a full term at both caps closes", bid(26,1), true)
+	check("a cheaper Jade copy closes", bid(11,0), true)
+	check("a bigger lump is refused under the total", bid(27,0), false)
+	check("higher income is refused under the total", bid(0,2), false)
+	check("a shorter supply cannot close", bid(10,0,29), false)
+	check("an Amber substitution cannot close", bid(10,0,30,3), false)
+	check("a third party cannot pay for the copy", bid(10,0,30,18,nil,4), false)
+	check("a late extra item invalidates a complete quote", bid(11,0,30,18,
+		{ kind = DealItemTypes.RESOURCES, from = 7, duration = 30, amount = 1, valueType = 3 }), false)
+	reset()
+	local _, player = fixture({ theirPossible = { RESOURCE_JADE = 1 } })
+	local _, invalid = luxuryOrder(7, 3, player, 142, 26, "RESOURCE_JADE;GPT_CAP=1")
+	check("a damaged bid is refused", invalid, "buy_invalid_budget")
+end)()
+
 -- A strategic on their table is not a luxury; nothing lacking is a named
 -- refusal that starts the cooldown and leaves nothing in flight.
 reset()
