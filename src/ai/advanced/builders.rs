@@ -903,6 +903,12 @@ impl AdvancedAi {
         if let Some(acted) = self.chop_feeds_the_long_build_step(g, pid, uid, strategy) {
             return acted;
         }
+        // All-lane strategic chopping (guarded on `self.plays_planning_rules()`):
+        // clears unworked features into Settlers, Wonders, and core districts,
+        // and any Production feature into Emergency Walls or Space Race builds.
+        if let Some(acted) = self.strategic_chop_step(g, pid, uid, strategy) {
+            return acted;
+        }
         // `edge-unit-takes-the-soft-city`: a source of the edge unit's
         // resource inside our borders is improved first while its window is
         // open and nothing supplies it. `None` with the gene off.

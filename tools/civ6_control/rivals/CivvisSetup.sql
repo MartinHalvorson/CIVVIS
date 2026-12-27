@@ -35,6 +35,15 @@ VALUES
   ('CivvisNetworkLineup', 'Choose AI', 'Experimental multiplayer. Choose CIVVIS strategies for Computer slots, then set CIVVIS bonuses. Civ VI handles orders. The desktop app stays off.',
    'CivvisLineups', 'firaxis', 'Game', 'CIVVIS_LINEUP', 'GameOptions', 45, 0, 0);
 
+-- The tutorial, the scenarios and the rulesets of other mods keep the
+-- opponents made for them. Without this their screens offer our AI too,
+-- and picked.
+INSERT INTO ParameterDependencies
+  (ParameterId, ConfigurationGroup, ConfigurationId, Operator, ConfigurationValue)
+SELECT ParameterId, 'Game', 'RULESET', 'Exists', 'RULESET_STANDARD,RULESET_EXPANSION_1,RULESET_EXPANSION_2'
+FROM Parameters WHERE ParameterId IN ('CivvisLineup', 'CivvisNetworkLineup', 'CivvisShowStrategies',
+  'CivvisOpenBook', 'CivvisQuickTurns', 'CivvisLiveRules');
+
 INSERT INTO ParameterDependencies
   (ParameterId, ConfigurationGroup, ConfigurationId, Operator, ConfigurationValue)
 VALUES
@@ -42,7 +51,6 @@ VALUES
   ('CivvisShowStrategies', 'Game', 'WORLD_BUILDER', 'NotEquals', 1),
   ('CivvisShowStrategies', 'Game', 'CIVVIS_LINEUP', 'NotEquals', 'firaxis'),
   ('CivvisNetworkLineup', 'Game', 'WORLD_BUILDER', 'NotEquals', 1),
-  ('CivvisNetworkLineup', 'Game', 'RULESET', 'Exists', 'RULESET_STANDARD,RULESET_EXPANSION_1,RULESET_EXPANSION_2'),
   ('CivvisOpenBook', 'Game', 'WORLD_BUILDER', 'NotEquals', 1),
   ('CivvisOpenBook', 'Game', 'CIVVIS_LINEUP', 'NotEquals', 'firaxis'),
   ('CivvisQuickTurns', 'Game', 'WORLD_BUILDER', 'NotEquals', 1),
