@@ -224,9 +224,11 @@ mod tests {
 
     fn coastal_raid_fixture() -> (Game, Pos, u32) {
         let mut g = Game::new_full(2, 24, 16, 42_937, 200, 0, false);
+        g.units.clear();
         g.turn = 110;
-        let enemy_cap = g.player_city_ids(1)[0];
-        let enemy_pos = g.cities[&enemy_cap].pos;
+        g.found_city_for(0, crate::hex::offset_to_axial(6, 8), None);
+        let enemy_pos = crate::hex::offset_to_axial(16, 8);
+        let enemy_cap = g.found_city_for(1, enemy_pos, None);
         g.players[0].met.insert(1);
         g.players[1].met.insert(0);
         g.apply(0, &Action::DeclareWar { player: 1 }).unwrap();
