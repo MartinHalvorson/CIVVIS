@@ -94,8 +94,8 @@ impl AdvancedAi {
         if !g.can_produce(pid, cid, &trader) {
             return None;
         }
-        let production = g.city_yields(cid).production;
         let turns = g.host_production_turns(cid, &trader).unwrap_or_else(|| {
+            let production = g.city_yields(cid).production;
             let remaining =
                 g.item_cost_for_city(pid, cid, &trader) - g.item_invested_production(cid, &trader);
             remaining.max(0.0) / production.max(0.5)
