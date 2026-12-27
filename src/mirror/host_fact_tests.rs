@@ -2049,6 +2049,41 @@ fn firaxis_escort_formation_survives_the_fresh_board_rebuild() {
     assert_eq!(rebuilt.game.units[&warrior].linked_to, Some(settler));
 }
 
+#[test]
+fn a_formation_of_three_survives_the_fresh_board_rebuild() {
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 93,
+        width: 8,
+        height: 8,
+        chunk: 1,
+        plots: vec![host_grass(3, 3)],
+    }]);
+    let kinds = ["UNIT_SETTLER", "UNIT_BATTERING_RAM", "UNIT_WARRIOR"];
+    let units = kinds.iter().zip(501..).map(|(kind, id)| StateUnit {
+        id,
+        kind: kind.to_string(),
+        x: 3,
+        y: 3,
+        hp: 100.0,
+        formation_count: 3,
+        ..StateUnit::default()
+    });
+    let state = StateSnapshot {
+        turn: 93,
+        units: units.collect(),
+        ..StateSnapshot::default()
+    };
+    let rebuilt = rebuild_from_state(&snapshot, &state, 4, 1, 250, 0);
+    let of_kind = |kind: &str| {
+        let mut units = rebuilt.game.units.values();
+        units.find(|unit| unit.kind == kind).expect("it crosses")
+    };
+    let warrior = of_kind("warrior");
+    assert_eq!(of_kind("settler").linked_to, Some(warrior.id));
+    assert_eq!(of_kind("battering_ram").linked_to, Some(warrior.id));
+    assert!(warrior.linked_to.is_some());
+}
+
 /// ★★★★★ A CORPS EXPORTED BY THE HOST HAS TO ARRIVE AS A CORPS.
 ///
 /// #2373 wired `Action::CombineUnits` to Firaxis's two merge commands and
