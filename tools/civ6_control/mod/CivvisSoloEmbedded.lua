@@ -65,7 +65,7 @@ do
 	end
 
 	local function setup()
-		if GameConfiguration.IsAnyMultiplayer() or GameConfiguration.GetValue("CIVVIS_LINEUP") == "firaxis" then return; end
+		if GameConfiguration.IsAnyMultiplayer() or CivvisSoloLineup() == "firaxis" then return; end
 		local plans = CivvisControlConfig.SoloDeploymentLanes;
 		assert(type(plans) == "table");
 		if CivvisSoloLive() then

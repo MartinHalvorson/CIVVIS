@@ -280,7 +280,9 @@ end
             Network = {IsInSession=function() return connected end, IsNetSessionHost=host, IsGameHost=host,
                        GetLocalPlayerID=function() return 0 end}
             Modding = {UpdateParameter=function() end}
-            Locale = {Lookup=function(s) return s end}
+            -- Two choices with one place in the list are sorted by name.
+            Locale = {Lookup=function(s) return s end,
+                      Compare=function(a, b) return a == b and 0 or a < b and -1 or 1 end}
             function refresh()
                 menu:Refresh()
                 menu:Refresh()  -- the default lineup can make the bonus picker appear
@@ -324,7 +326,7 @@ end
                         self.assertEqual(g.settings.CIVVIS_LINEUP, choice)
                         expected = {which, "CivvisShowStrategies", "CivvisOpenBook"} if local else {which}
                         if lobby == "single":
-                            expected.add("CivvisQuickTurns")
+                            expected |= {"CivvisQuickTurns", "CivvisLiveRules"}
                         if era in verify.START_ERAS:
                             expected.add("CivvisBonuses")
                         self.assertEqual(set(params), expected, (lobby, rules, era, choice))
@@ -364,6 +366,19 @@ end
                         self.assertIsNone(g.settings.CIVVIS_QUICK_TURNS)
                     g.settings.WORLD_BUILDER = True
                     self.assertFalse(list(g.refresh()))
+            # The opponents of the tutorial, a scenario or another mod's ruleset are left alone.
+            for rules in ("RULESET_TUTORIAL", "RULESET_SCENARIO_VIKINGS", "RULESET_OF_A_MOD"):
+                g.guest, g.connected = False, False
+                g.settings = lua.table_from({"WORLD_BUILDER": False, "GAME_START_ERA": numbers["ERA_ANCIENT"], "RULESET": rules})
+                self.assertFalse(list(g.create()), (lobby, rules))
+                self.assertIsNone(g.settings.CIVVIS_LINEUP)
+                # Another choice on the same screen brings the default back, and the way back clears it.
+                g.settings.RULESET = "RULESET_EXPANSION_2"
+                self.assertIn(which, set(g.refresh()))
+                self.assertEqual(g.settings.CIVVIS_LINEUP, "site" if local else "firaxis")
+                g.settings.RULESET = rules
+                self.assertFalse(list(g.refresh()))
+                self.assertIsNone(g.settings.CIVVIS_LINEUP)
 
     def test_exact_openings_use_the_built_files_and_leave_the_default_alone(self) -> None:
         from lupa.lua51 import LuaError

@@ -32,6 +32,12 @@ in Gathering Storm with five computer opponents and all victories enabled. If a 
 cannot recruit a Great Prophet, an eligible opponent can take the
 religion opening instead.
 
+The tutorial, the scenarios and the rulesets of other mods keep their own
+opponents. Their screens show none of these choices and the CIVVIS report stays
+away, whatever a saved game says. Up to version 12 CIVVIS played there too: in a
+scenario choose **Firaxis (original AI)**, and for the tutorial switch the mod
+off under **Additional Content → Mods**.
+
 To try the extra rules used in CIVVIS test games, check **CIVVIS experimental
 tactics** under **Single Player → Advanced Setup**. The selected rivals keep
 their victory goals. A domination rival with a strong army can go to war
@@ -104,7 +110,7 @@ After a turn, hover over the confirmed level in **Reports → Global →
 CIVVIS AI fix**. The display reads what opponents received. A version 9
 Prince save still shows **Prince / Firaxis bonuses**. Keep the mod enabled
 on reload. Start a new game to change levels. The picker stays hidden for
-**Firaxis (original AI)**, WorldBuilder and custom scenario rulesets.
+**Firaxis (original AI)**, WorldBuilder, scenarios and other rulesets.
 Single Player works with or without the companion app.
 
 **Still on the original Steam version 8?** Open **Single Player** in the
