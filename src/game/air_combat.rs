@@ -9,6 +9,8 @@
 
 use super::*;
 
+mod patrol;
+
 #[cfg(test)]
 mod tests;
 

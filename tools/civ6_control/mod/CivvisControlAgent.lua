@@ -2418,6 +2418,34 @@ do
 
 end
 
+-- WorldInput.lua:2431-2439 highlights the Deploy operation's PLOTS directly.
+-- A fighter on intercept is away from its base. Counting movement from
+-- the current plot can send it to the same refused station turn after turn.
+-- Ask once per ready fighter. Plot indices keep the complete list compact.
+function CivvisK.patrolPlots(unit, class, moves)
+	if class ~= "PROMOTION_CLASS_AIR_FIGHTER" or not moves or moves <= 0 then return nil; end
+	local op = OP.UNITOPERATION_DEPLOY;
+	if op == nil then return nil; end
+	local ok, plots = pcall(function()
+		local menu = UnitManager.GetOperationTargets(unit, op);
+		if type(menu) ~= "table" then return nil; end
+		local indices = menu[UnitOperationResults.PLOTS];
+		if type(indices) ~= "table" then return nil; end
+		local width, height = Map.GetGridSize();
+		local count, size = 0, width * height;
+		for k, index in pairs(indices) do
+			if type(k) ~= "number" or k < 1 or k > #indices or k % 1 ~= 0
+				or type(index) ~= "number" or index < 0 or index >= size or index % 1 ~= 0 then
+				return nil;
+			end
+			count = count + 1;
+		end
+		if count == #indices and count <= size then return indices; end
+	end);
+	if ok then return plots; end
+	return nil;
+end
+
 -- SelectedUnit_Expansion2.lua:65-70 asks this unit's RockBand component for
 -- activation highlights. Do not replace an unreadable API with "no venues".
 function CivvisRockBandConcertPlots(unit, name)
@@ -11307,13 +11335,15 @@ local function exportState(player, pid, turn, frame, eventKind)
 		if unitId >= 0 and unitX >= 0 and unitY >= 0 then
 			CivvisLedger.positions[tostring(unitId)] = { x = unitX, y = unitY };
 		end
+		local class = unitClass(name);
 		units[#units + 1] = {
 			id = unitId,
 			kind = name,
 			-- See `unitBaseType`: what this replaces, when it is a civ unique.
 			base = unitBaseType(name),
 			-- See `unitClass`: the fallback for a unique that replaces nothing.
-			class = unitClass(name),
+			class = class,
+			patrol_plots = CivvisK.patrolPlots(unit, class, unitMoves),
 			x = unitX,
 			y = unitY,
 			hp = 100 - (try(function() return unit:GetDamage(); end, 0) or 0),
@@ -11380,10 +11410,8 @@ local function exportState(player, pid, turn, frame, eventKind)
 			attacks_remaining = try(function() return unit:GetAttacksRemaining(); end, nil),
 			-- The unit's live range (`Unit:GetRange()`, the shipped
 			-- `UnitPanel.lua:2250` read). For an aircraft this is its
-			-- operational range from the plot it stands on — which IS its base:
-			-- a Civilization VI aircraft sits on its airfield, city or carrier
-			-- between sorties, so `x`/`y` name the base and this names how far
-			-- an AIR_ATTACK, REBASE or PATROL may reach from it.
+			-- operational range. On intercept, its reported position can be
+			-- a patrol station. Read Deploy destinations separately above.
 			range = try(function() return unit:GetRange(); end, nil),
 			-- The host's upgrade verdict: see the block above `units[#units + 1]`.
 			-- `upgrade_to` is the successor's UnitType, `upgrade_cost` the Gold

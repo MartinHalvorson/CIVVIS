@@ -927,6 +927,10 @@ pub struct StateUnit {
     /// An empty list is authoritative; missing means the API was not read.
     #[serde(default)]
     pub concert_plots: Option<Vec<StateActivationPlot>>,
+    /// A fighter's actual Deploy destinations as row-major host plot indices.
+    /// An empty menu rules out a patrol. Older observations omit the field.
+    #[serde(default)]
+    pub patrol_plots: Option<Vec<i32>>,
     #[serde(default)]
     pub id: i64,
     /// ★★★★★ `type` IS AN ALIAS AND IT WAS MISSING, SO EVERY BARBARIAN WAS DROPPED.
@@ -1028,10 +1032,8 @@ pub struct StateUnit {
     #[serde(default)]
     pub attacks_remaining: Option<i32>,
     /// The unit's live range (`Unit:GetRange()`, `Panels/UnitPanel.lua:2250`).
-    /// For an aircraft this is the operational range from the plot it stands
-    /// on, which is its base — a Civilization VI aircraft sits on its
-    /// airfield, city or carrier between sorties, so `x`/`y` name the base and
-    /// this names how far `AIR_ATTACK`, `REBASE` and `PATROL` reach from it.
+    /// A fighter on intercept can be away from its base. The Deploy menu
+    /// above tells us where it can patrol next, independently of strike range.
     /// Exported for the seat's own units; absent on an older export.
     #[serde(default)]
     pub range: Option<i32>,
