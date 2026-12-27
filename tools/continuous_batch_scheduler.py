@@ -3985,7 +3985,7 @@ def publish_batch(state_root: Path, state_pathname: Path, state: dict[str, Any],
         try:
             run_checked(publication_ship_command(), cwd=worktree,
                         description="ship publication PR")
-        except SchedulerError:
+        except SchedulerError as refused:
             # The PR may have merged in the narrow interval after the lookup.
             # Only absorb this error if GitHub now proves that exact outcome.
             if mark_published_if_already_merged(
@@ -3994,7 +3994,13 @@ def publish_batch(state_root: Path, state_pathname: Path, state: dict[str, Any],
                 return
             if not regenerate_on_main(worktree, report, batch,
                                       batch_directory(state_root, batch).parent):
-                raise
+                if not refused_over_newcomers(refused, named, worktree, number):
+                    raise
+                print(f"{utc_now()} pull requests opened beside the publication; "
+                      "naming them and shipping again", flush=True)
+                publish_batch(state_root, state_pathname, state, repo=repo, machine=machine,
+                              agent=agent, build_jobs=build_jobs, games_stopped=games_stopped)
+                return
             publication["regenerations"] = int(publication.get("regenerations") or 0) + 1
             publication["stage"] = "committed"
             atomic_json(state_pathname, state)
@@ -4009,6 +4015,20 @@ def publish_batch(state_root: Path, state_pathname: Path, state: dict[str, Any],
         publication["merged_at"] = utc_now()
         batch["phase"] = "published"
         atomic_json(state_pathname, state)
+
+
+def refused_over_newcomers(refused: SchedulerError, named: str, worktree: Path,
+                           number: int) -> bool:
+    """Whether only pull requests opened since `named` was written stopped `ship`.
+
+    The gate runs half an hour, and the policy check refuses a publication
+    that does not name a pull request opened meanwhile on the same lines. On
+    2026-12-27 #10983 lost a whole gate run to #11001 and #11002 and then
+    waited for its next attempt. Each pass names at least one more, so this ends.
+    """
+    failed = re.search(r"required checks failed: (.+)", str(refused))
+    return (failed is not None and failed.group(1).strip() == "collaboration-policy"
+            and with_colliding_prs(named, worktree, number) != named)
 
 
 def publication_ship_command() -> list[str]:
