@@ -6530,8 +6530,6 @@ pub struct AdvancedAi {
     /// across frames and turns and cleared once the seat holds a city. Empire
     /// memory, so a rebuilt board's new unit ids do not turn it.
     founding_voyage_heading: Cell<Option<maori_founds_from_the_sea::VoyageLine>>,
-    /// A named Workshop rival uses the same sea opening as its simulated seat.
-    workshop_sea_opening: bool,
     /// `futile-siege-stands-down`: a Siege row staging ten turns without
     /// taking anything off a city whose owner has twice our power or more
     /// leaves the board for twenty turns. See `advanced/futile_siege.rs`.
@@ -9361,6 +9359,8 @@ pub struct AdvancedAi {
     /// `vanguard-holds-the-opening` counts an unwalled city's ready
     /// attackers where they stand. See `Self::vanguard_in_position`.
     vanguard_holds_the_opening: bool,
+    /// A named Workshop rival uses the same sea opening as its simulated seat.
+    workshop_sea_opening: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.
