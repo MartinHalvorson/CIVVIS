@@ -367,7 +367,7 @@ mod tests {
         let mut stack = vec![Name::new(target)];
         while let Some(civic) = stack.pop() {
             if g.players[0].civics.insert(civic) {
-                if let Some(spec) = g.rules.civics.get(&civic) {
+                if let Some(spec) = g.rules.civics.get(civic) {
                     for req in &spec.requires {
                         stack.push(Name::new(req));
                     }
