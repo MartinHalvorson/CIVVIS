@@ -150,6 +150,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
+| `air-patrols-guard-spaceports` | off (unmeasured) | Opt-in gene `air-patrols-guard-spaceports`: prioritize Fighter and Jet Fighter AirPatrol coverage over Spaceport cities, Capitals, and Aerodromes during wartime air threats. | 1 \| 1 |
 | `bastion-victor-defends-threatened-front` | off (unmeasured) | Opt-in gene `bastion-victor-defends-threatened-front`: appoint and reassign Victor to threatened border cities across all lanes and prioritize Garrison Commander and Embrasure. | 1 \| 1 |
 | `every-plaza-seats-the-ministry` | off (unmeasured) | Opt-in gene `every-plaza-seats-the-ministry`: the Foreign Ministry is the second Plaza building on every lane while the Diplomatic victory is open. | 1 \| 1 |
 | `pillage-raids-cripple-enemy-economy` | off (unmeasured) | Opt-in gene `pillage-raids-cripple-enemy-economy`: execute high-value wartime land pillages on enemy Spaceports, districts, and strategic/yield improvements ahead of routine movement. | 1 \| 1 |

@@ -83,6 +83,9 @@ impl AdvancedAi {
         /// Opt-in gene `bastion-victor-defends-threatened-front`: appoint and reassign Victor to threatened border cities across all lanes and prioritize Garrison Commander and Embrasure.
         /// See `advanced/bastion_victor_defends_threatened_front.rs`.
         bastion_victor_defends_threatened_front => enable_bastion_victor_defends_threatened_front, disable_bastion_victor_defends_threatened_front;
+        /// Opt-in gene `air-patrols-guard-spaceports`: prioritize Fighter and Jet Fighter AirPatrol coverage over Spaceport cities, Capitals, and Aerodromes during wartime air threats.
+        /// See `advanced/air_patrols_guard_spaceports.rs`.
+        air_patrols_guard_spaceports => enable_air_patrols_guard_spaceports, disable_air_patrols_guard_spaceports;
         /// Opt-in gene `adaptive-and-diplomat-monuments`; see
         /// `advanced/adaptive_and_diplomat_monuments.rs`.
         adaptive_and_diplomat_monuments => enable_adaptive_and_diplomat_monuments, disable_adaptive_and_diplomat_monuments;

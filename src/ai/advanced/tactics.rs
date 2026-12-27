@@ -1764,7 +1764,8 @@ impl AdvancedAi {
                             90.0
                         } else {
                             0.0
-                        };
+                        }
+                        + self.air_patrol_spaceport_city_bonus(g, pid, city);
                     own_cities.push((city.pos, score));
                 }
             });
@@ -1841,6 +1842,7 @@ impl AdvancedAi {
         });
         let patrol_value = hostile_air_threat
             + if defended_city { 55.0 } else { 0.0 }
+            + self.air_patrol_spaceport_threat_bonus(g, pid, uid, &legal)
             + if g
                 .players
                 .iter()
