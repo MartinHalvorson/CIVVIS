@@ -156,7 +156,8 @@ impl AdvancedAi {
                     } else {
                         return None;
                     }
-                } else if let Some(by) = stands {
+                } else {
+                    let by = stands?;
                     let (reach, ground) = Self::all_lanes_colosseum_ground(g, cid, by, &centers)?;
                     if !g.can_produce(pid, cid, &arena) {
                         return None;
@@ -170,8 +171,6 @@ impl AdvancedAi {
                     .max(0.0)
                         + g.item_cost_for_city(pid, cid, &w);
                     (reach, arena.clone(), c)
-                } else {
-                    return None;
                 };
                 if reach < min_reach {
                     return None;
