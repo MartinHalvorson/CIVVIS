@@ -1,0 +1,76 @@
+"""The turns and prices the played game shows are the engine's.
+
+A city says when it will grow by the Food its Citizens leave, and not by all it makes.
+The map's plate, the Reports list and the city screen each divided what growth needs by the whole harvest: a
+city of 9 that makes 32 Food and eats 18 read as growing more than twice as fast as it did, and a starving city
+read as growing. The page's own function runs in Node."""
+import json
+import shutil
+import subprocess
+import unittest
+from pathlib import Path
+
+ASSETS = Path(__file__).resolve().parent.parent / "web/assets"
+APP = (ASSETS / "app.js").read_text(encoding="utf-8")
+DEBUGGER = (ASSETS / "app_debugger.js").read_text(encoding="utf-8")
+
+
+def function(name, text=APP):
+    at = text.index(f"function {name}(")
+    return text[at:text.index("\n}\n", at) + 3]
+
+
+def run(script):
+    done = subprocess.run(["node", "-"], input=script, capture_output=True, text=True, encoding="utf-8", timeout=60)
+    if done.returncode:
+        raise AssertionError(done.stderr)
+    return json.loads(done.stdout)
+
+
+@unittest.skipUnless(shutil.which("node"), "needs Node")
+class Growth(unittest.TestCase):
+    def words(self, **city):
+        return run(f"{function('cityGrowth')}console.log(JSON.stringify(cityGrowth({json.dumps(city)})))")["words"]
+
+    def test_only_the_food_left_over_grows_a_city(self):
+        self.assertEqual(self.words(pop=3, food=2, growth_need=16, yields={"food": 8}, food_surplus=2), "grows in 7 turns")
+        self.assertEqual(self.words(pop=9, food=49.6, growth_need=50, yields={"food": 32}, food_surplus=14), "grows in 1 turn")
+
+    def test_a_city_with_nothing_left_does_not_grow_and_a_hungry_one_starves(self):
+        self.assertEqual(self.words(pop=2, food=1, growth_need=12, yields={"food": 4}, food_surplus=0), "not growing")
+        self.assertEqual(self.words(pop=4, food=5, growth_need=22, yields={"food": 6}, food_surplus=-2), "starving, loses a Citizen in 3 turns")
+        self.assertEqual(self.words(pop=1, food=0, growth_need=8, yields={"food": 1}, food_surplus=-1), "not growing")
+
+    def test_an_engine_that_does_not_say_what_is_left_is_counted_by_hand(self):
+        self.assertEqual(self.words(pop=3, food=0, growth_need=16, yields={"food": 10}), "grows in 4 turns")
+
+    def test_every_place_that_says_it_asks_the_one_function(self):
+        self.assertEqual(APP.count("cityGrowth(c"), 5)
+        self.assertNotIn("growth_need - c.food", APP)
+        self.assertNotIn("growth_need - city.food", APP)
+
+    def test_a_build_and_a_study_take_the_turns_the_engine_takes(self):
+        said = run("""const RULES = {techs: {a: {cost: 465, era: 1}, b: {cost: 465, era: 2}, c: {cost: 465, era: 3}}};
+          const state = {me: {study_price_change: {techs: [-20, -20, 0, 20]}}}, gameSpeedPercent = () => 50, itemCost = () => 99;
+          const orderCost = action => action.cost;
+          """ + "".join(map(function, ("studyChange", "studyCost", "turnsFor", "buildTurns", "orderTurns", "orderWords"))) + """
+          const settler = {queue_cost: 130, queue: [{unit: "settler"}], yields: {production: 12}, production: 56};
+          console.log(JSON.stringify([["a", "b", "c"].map(name => studyCost("techs", name)), buildTurns(settler), buildTurns({...settler, queue_speed: 1.5}),
+            orderTurns({cost: 130}, 12), orderTurns({cost: 130, speed: 1.5, done: 56}, 12), orderTurns({cost: 130, speed: 0}, 12) === Infinity,
+            orderWords({cost: 130}), orderWords({speed: 1.5, done: 56.4}), orderWords({speed: .7})]));""")
+        self.assertEqual(said, [[186, 232, 279], 7, 5, 11, 5, True, "",
+                                ". +50% Production toward it here. 56 Production already in it", ". −30% Production toward it here"])
+
+    def test_moneyball_says_who_wins_and_not_only_how(self):
+        ends = [[{"kind": "era", "text": "The Atomic Era"}, {"kind": "over", "text": "Macedon wins the game"}],
+                [{"kind": "won", "text": "Rome wins the game"}], [{"kind": "over", "text": "Rome is out of the game"}],
+                [{"kind": "over", "text": "The game ends"}], [], None]
+        said = run(f"""const state = {{players: [{{civ: "Rome"}}, {{civ: "Gaul"}}]}};
+          {function("moneyballWinner", DEBUGGER)}{function("moneyballEnding", DEBUGGER)}
+          console.log(JSON.stringify([{json.dumps(ends)}.map(moneyballEnding), [0, 1, null].map(moneyballWinner)]))""")
+        self.assertEqual(said, [["Macedon wins", "You win", "You are out", "Nobody wins", None, None],
+                                ["You win", "Gaul wins", "Nobody wins"]])
+
+
+if __name__ == "__main__":
+    unittest.main()

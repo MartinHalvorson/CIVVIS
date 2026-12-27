@@ -458,6 +458,23 @@ fn host_memory_percent() -> Option<f64> {
     None
 }
 
+/// The Production already in `item` were seat 0's `city` to turn to it now,
+/// what it put in before and what the last build left over, and how many times
+/// its Production goes into it each turn: 1.5 for a Settler under Colonization.
+/// The page divided by the plain Production, so that Settler read half as long
+/// again as it took.
+fn offered_work(game: &Game, city: u32, item: &crate::game::Item) -> (f64, f64) {
+    let home = &game.cities[&city];
+    let at_hand = home.queue.first();
+    let done = if at_hand.is_some_and(|head| Game::same_item_work(head, item)) {
+        home.production
+    } else {
+        let left = at_hand.map_or(home.production, |_| Game::leftover_production(home));
+        Game::saved_item_progress(home, item) + left
+    };
+    (done, game.item_prod_mult(0, city, Some(item)))
+}
+
 /// What the page should print beside an action the played seat is offered,
 /// where the page cannot work it out from the ruleset it was sent.
 ///
@@ -466,6 +483,11 @@ fn host_memory_percent() -> Option<f64> {
 /// looked each up, found nothing, and the city could not be opened for as long
 /// as one was on offer, which is to say whenever a district had been pillaged.
 /// The quote is for printing; applying the action recomputes everything.
+///
+/// Everything else a city can make is quoted where its price is not the
+/// ruleset's at this speed: each Settler, Builder and Spy costs more than the
+/// last, and a district or a Trader more as the game goes on. The page had
+/// only the ruleset's price, so a sixth Settler read 40 Production, 3 turns.
 pub(crate) fn offered_cost(game: &Game, action: &Action) -> Option<f64> {
     match action {
         Action::Buy { .. } | Action::BuyBuilding { .. } | Action::BuyDistrict { .. } => {
@@ -475,6 +497,11 @@ pub(crate) fn offered_cost(game: &Game, action: &Action) -> Option<f64> {
             city,
             item: item @ (crate::game::Item::Repair { .. } | crate::game::Item::Product { .. }),
         } => Some(game.item_cost_for_city(0, *city, item)),
+        Action::Produce { city, item } => {
+            let cost = game.item_cost_for_city(0, *city, item);
+            let listed = game.game_speed.scale(game.base_item_cost(item));
+            (cost.is_finite() && cost != listed).then_some(cost)
+        }
         // Favor: the first vote is free and each one after it costs more.
         Action::CongressVote { votes, .. } => Some(game.congress_vote_cost(*votes)),
         Action::LevyMilitary { player } => game.levy_cost(0, *player),
@@ -3174,6 +3201,23 @@ impl Session {
                 if let Some(cost) = offered_cost(&self.game, action) {
                     row["cost"] = json!(cost);
                 }
+                // What is done of it already, and how fast this city builds it.
+                if let Action::Produce { city, item } = action {
+                    let (done, speed) = offered_work(&self.game, *city, item);
+                    if done >= 0.05 {
+                        row["done"] = json!(crate::obs::round1(done));
+                    }
+                    if speed != 1.0 {
+                        row["speed"] = json!((speed * 100.0).round() / 100.0);
+                    }
+                }
+                // A route is chosen for what it pays.
+                if let Action::TradeRoute { unit, city } = action {
+                    if let Some(origin) = self.game.city_at(self.game.units[unit].pos) {
+                        let pays = self.game.quoted_route_yields(0, origin, *city);
+                        row["yields"] = json!(pays);
+                    }
+                }
                 if let Action::SpyMission {
                     spy,
                     mission,
@@ -4915,8 +4959,15 @@ fn serve_opening_at_pace(
     initially_paused: bool,
     pace_ms: u64,
 ) {
-    let listener = TcpListener::bind(("127.0.0.1", port))
-        .unwrap_or_else(|e| panic!("cannot bind port {port}: {e}"));
+    let listener = TcpListener::bind(("127.0.0.1", port)).unwrap_or_else(|error| {
+        let said = http::no_port(port, &error);
+        // A test's thread fails alone; a program says it and ends.
+        if cfg!(test) {
+            panic!("{said}");
+        }
+        eprintln!("{said}");
+        std::process::exit(1)
+    });
     let actual = listener.local_addr().unwrap().port();
     let url = format!("http://127.0.0.1:{actual}/");
     let mut session = match opening {

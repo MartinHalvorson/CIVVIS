@@ -1713,14 +1713,13 @@ def patch_added_lines(patch: str) -> List[str]:
     ]
 
 
-def pr_added_lines(repository: str, number: int, token: str) -> Dict[str, List[str]]:
+def added_lines_of(rows: Iterable[Dict[str, Any]]) -> Dict[str, List[str]]:
     """Map every changed path to the lines this PR adds to it.
 
     A path with no inlined patch (binary, or a diff too large) maps to an empty
     list: the effect-size gate can only judge text it can see, and silently
     passing an unreadable diff is the correct failure direction for a lint.
     """
-    rows = pr_file_rows(repository, number, token)
     added: Dict[str, List[str]] = {}
     for row in rows:
         patch = row.get("patch")
@@ -1728,11 +1727,73 @@ def pr_added_lines(repository: str, number: int, token: str) -> Dict[str, List[s
     return added
 
 
-def pr_commit_subjects(repository: str, number: int, token: str) -> List[str]:
-    return [
-        str(row["commit"]["message"]).splitlines()[0]
-        for row in pr_commits(repository, number, token)
-    ]
+def commit_subjects_of(commits: Iterable[Dict[str, Any]]) -> List[str]:
+    return [str(row["commit"]["message"]).splitlines()[0] for row in commits]
+
+
+EMPTY_CLAIM_QUERY = """
+query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      headRefOid isDraft changedFiles
+      commits(first: 1) {
+        totalCount
+        nodes {
+          commit {
+            oid message
+            author { name email user { login id: databaseId } }
+            committer { name email user { login id: databaseId } }
+          }
+        }
+      }
+    }
+  }
+}
+"""
+
+
+def empty_claim_commit(
+    repository: str, current: Dict[str, Any], token: str
+) -> Optional[Dict[str, Any]]:
+    """Read a single empty draft commit and its credits in one request.
+
+    The first commit from `start` changes no files. Both REST reads still
+    use the installation's quota, even for an empty file list. Only take
+    this path when the event and the live pull request agree on that head,
+    its size and its empty diff. Otherwise use the ordinary paged reads.
+    """
+    head = (current.get("head") or {}).get("sha")
+    if not (head and current.get("draft") is True and current.get("commits") == 1
+            and current.get("changed_files") == 0):
+        return None
+    owner, name = repository.split("/", 1)
+    try:
+        data = github_graphql(
+            EMPTY_CLAIM_QUERY,
+            {"owner": owner, "name": name, "number": current["number"]},
+            token,
+        )
+        pull = data["repository"]["pullRequest"]
+        if (pull["headRefOid"] != head or pull["isDraft"] is not True
+                or pull["changedFiles"] != 0 or pull["commits"]["totalCount"] != 1):
+            return None
+        (node,) = pull["commits"]["nodes"]
+        commit = node["commit"]
+        if commit["oid"] != head or not commit["message"]:
+            return None
+        # Match pr_commits. Keep both the raw address and the account it
+        # resolves to. A null user is an uncredited address, still checked.
+        row = {"sha": head, "commit": commit}
+        for role in ("author", "committer"):
+            person = commit[role]
+            if not person["email"] or not person["name"]:
+                return None
+            if person["user"] is not None and not person["user"]["login"]:
+                return None
+            row[role] = person["user"]
+        return row
+    except (CommandError, KeyError, TypeError, ValueError):
+        return None
 
 
 def pr_commits(repository: str, number: int, token: str) -> List[Dict[str, Any]]:
@@ -1862,6 +1923,10 @@ def edits_of_other_prs(
     second ship. When such a pull request is itself checked, it is compared
     with every other one as before.
     """
+    # A claim commit changes no paths, so the intersection below is empty
+    # for every other PR. Save both the open list and its GraphQL query.
+    if not files:
+        return {}, {}
     others = [
         other
         for other in github_pages(f"/repos/{repository}/pulls?state=open", token)
@@ -1909,26 +1974,31 @@ def check_pr_action(event_path: Path, token: str, repository: str) -> int:
     current["headRefName"] = current.get("head", {}).get("ref", "")
     current["isDraft"] = current.get("draft", False)
     number = int(current["number"])
-    ranges = pr_file_ranges(repository, number, token)
+    # Two reads of the same pages spent the installation's API allowance
+    # even on draft claims. Keep each answer for this check only, so both
+    # consumers of a patch or a commit see exactly the same rows.
+    claim = empty_claim_commit(repository, current, token)
+    rows = [] if claim else pr_file_rows(repository, number, token)
+    ranges = file_ranges_of(rows)
     files = sorted(ranges)
-    subjects = pr_commit_subjects(repository, number, token)
+    commits = [claim] if claim else pr_commits(repository, number, token)
     other_ranges, other_coordination = edits_of_other_prs(repository, number, files, token)
     advisories: List[str] = []
     errors = validate_pr(
         current,
         files=files,
-        commit_subjects=subjects,
+        commit_subjects=commit_subjects_of(commits),
         ranges=ranges,
         other_ranges=other_ranges,
         other_coordination=other_coordination,
         advisories=advisories,
-        added_lines=pr_added_lines(repository, number, token),
+        added_lines=added_lines_of(rows),
     )
     # Who GitHub would credit: checked on drafts too, because a draft's
     # commits are already public and its body is the squash message.
     errors.extend(
         commit_identity.identity_errors(
-            pr_commits(repository, number, token),
+            commits,
             str(current.get("body") or ""),
             expected_commits=current.get("commits"),
         )

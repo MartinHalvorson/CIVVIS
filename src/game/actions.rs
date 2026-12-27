@@ -310,7 +310,7 @@ impl Game {
         })
     }
 
-    pub(super) fn enemy_air_strike_target_at(&self, pid: usize, pos: Pos) -> bool {
+    pub(super) fn enemy_air_strike_target_at(&self, pid: usize, uid: u32, pos: Pos) -> bool {
         if self.enemy_combat_target_at(pid, pos) {
             return true;
         }
@@ -327,6 +327,10 @@ impl Game {
                 && self.rules.units[unit.kind].class == "support"
         }) {
             return true;
+        }
+        // A patrol alone is a target for a fighter, and never for a bomber.
+        if !self.strikes_patrols(&self.units[&uid]) {
+            return false;
         }
         let patrols = self.air_patrols();
         !patrols.is_empty()
@@ -486,7 +490,7 @@ impl Game {
                 self.tile_defense_bonus(target)
             }
             + self.vs_bonus(defender, shooter.owner);
-        effective_strength(def_base, defender.hp)
+        strength_in_a_blow(def_base, defender.hp)
     }
 
     /// A ranged target must be in current shared vision, and a stealthed unit
@@ -1854,6 +1858,17 @@ impl Game {
         Ok(())
     }
 
+    /// A host repair repeats the original district's type and plot in the
+    /// production queue. Only a new foundation can receive a build charge.
+    fn contribution_foundation(&self, cid: u32, district: Name, pos: Pos) -> Option<Pos> {
+        let tile = self.map.get(pos)?;
+        (tile.owner_city == Some(cid)
+            && !self.cities[&cid].districts.contains_key(district)
+            && !tile.pillaged
+            && !tile.submerged)
+            .then_some(pos)
+    }
+
     /// Tile on which a Military Engineer may accelerate the city's current
     /// work: an engineering district (`District_BuildChargeProductions`), or
     /// its Flood Barrier (`Building_BuildChargeProductions`) from the City
@@ -1865,13 +1880,12 @@ impl Game {
             return None;
         }
         match city.queue.first()? {
-            Item::District { district, pos } => matches!(
-                self.district_family(*district).as_str(),
-                "aqueduct" | "canal" | "dam"
-            )
-            .then_some(*pos),
-            Item::Building { building } => {
-                (*building == crate::name!("flood_barrier")).then_some(city.pos)
+            Item::District { district, pos } => match self.district_family(*district).as_str() {
+                "aqueduct" | "canal" | "dam" => self.contribution_foundation(cid, *district, *pos),
+                _ => None,
+            },
+            Item::Building { building } if *building == crate::name!("flood_barrier") => {
+                (!city.buildings.contains(building)).then_some(city.pos)
             }
             _ => None,
         }
@@ -1887,12 +1901,7 @@ impl Game {
         let Some(Item::District { district, pos }) = city.queue.first() else {
             return None;
         };
-        let tile = self.map.get(*pos)?;
-        (tile.owner_city == Some(cid)
-            && !city.districts.contains_key(district)
-            && !tile.pillaged
-            && !tile.submerged)
-            .then_some(*pos)
+        self.contribution_foundation(cid, *district, *pos)
     }
 
     pub(crate) fn can_build_railroad(&self, pid: usize, uid: u32) -> bool {
@@ -2686,13 +2695,17 @@ impl Game {
             })
     }
 
-    pub(super) fn scaled_pillage_amount(&self, pid: usize, yield_type: &str, base: f64) -> f64 {
+    /// What a raid pays `pid` where the row says `base`: more the further the raider has
+    /// come in the technologies or the civics, whichever is further (`adbec8`, `adbd68` and
+    /// `adc028` in the library; 36 of 36 logged raids).
+    pub(crate) fn scaled_pillage_amount(&self, pid: usize, yield_type: &str, base: f64) -> f64 {
         if yield_type == "heal" {
             return base;
         }
-        self.game_speed.scale(base).floor()
-            * (self.world_era as f64 + 1.0)
-            * (1.0 + self.policy_effect(pid, crate::name!("pillage_yield_pct")) / 100.0)
+        // `GAME_COST_ESCALATION` 1000: ten times the base with either tree finished.
+        let grown = (base * (100.0 + 9.0 * self.game_progress_percent(pid)) / 100.0).floor();
+        let card = 100.0 + self.policy_effect(pid, crate::name!("pillage_yield_pct"));
+        (self.game_speed.scale(grown).floor() * card / 100.0).floor()
     }
 
     pub(super) fn grant_pillage_yield(
@@ -3123,36 +3136,25 @@ impl Game {
         }
     }
 
+    /// The Anti-Air Strength a unit brings to a fight by itself. A soldier has all
+    /// that adds to its Combat Strength, but nothing from its ground, its works or
+    /// its formation, whose tiers add a flat 7 here.
     pub(super) fn unit_anti_air_strength(&self, unit: &Unit) -> f64 {
-        self.anti_air_guns(unit)
-            + self.unpaid_fuel_strength(unit)
-            + if self.rules.units[unit.kind].class == "military" {
-                // Intercepting an incoming strike is defending.
-                self.government_combat_bonus(unit, false)
-                    + self.congress_military_strength_bonus(unit)
-            } else {
-                0.0
-            }
+        let spec = &self.rules.units[unit.kind];
+        let guns = self.anti_air_guns(unit);
+        if spec.class != "military" {
+            return guns + self.unpaid_fuel_strength(unit);
+        }
+        guns + self.unit_strength(unit, true)
+            - spec.strength.max(1.0)
+            - self.unit_formation_bonus(unit)
+            - self.rules.parameters.fortification(unit.fortify_turns)
+            - self.gdr_armor_bonus(unit)
     }
 
     /// Anti-Air Strength itself, before what a unit has of its player.
     pub(super) fn anti_air_guns(&self, unit: &Unit) -> f64 {
         let spec = &self.rules.units[unit.kind];
-        let governor = if spec.class == "support" {
-            self.map.tiles[&unit.pos]
-                .owner_city
-                .filter(|city_id| {
-                    self.cities
-                        .get(city_id)
-                        .is_some_and(|city| city.owner == unit.owner)
-                })
-                .map(|city_id| {
-                    self.governor_effect(unit.owner, city_id, crate::name!("air_defense"))
-                })
-                .unwrap_or(0.0)
-        } else {
-            0.0
-        };
         // Since the Maya & Gran Colombia update, both formation tiers add a
         // flat +7 Anti-Air Strength rather than their +10/+17 combat bonus.
         spec.anti_air_strength
@@ -3166,7 +3168,6 @@ impl Game {
             } else {
                 0.0
             }
-            + governor
     }
 
     pub(super) fn air_matchup_bonus(&self, unit: &Unit, opponent: &Unit) -> f64 {
@@ -3178,41 +3179,6 @@ impl Game {
             "air_bomber" => self.promotion_effect(unit, crate::name!("vs_air_bomber")),
             _ => 0.0,
         }
-    }
-
-    /// Strongest single interception layer at a target. Kept as a read-only
-    /// diagnostic for rules tests and combat previews; mission resolution
-    /// below can apply both the non-air and fighter layers independently.
-    #[cfg(test)]
-    pub(super) fn air_interception_strength(&self, attacker: &Unit, target: Pos) -> f64 {
-        self.units
-            .values()
-            .filter(|unit| {
-                unit.owner != attacker.owner && self.is_at_war(attacker.owner, unit.owner)
-            })
-            .filter_map(|unit| {
-                let spec = &self.rules.units[unit.kind];
-                if spec.domain.as_deref() == Some("air")
-                    && spec.promotion_class == "air_fighter"
-                    && unit.air_patrol
-                    && unit
-                        .air_patrol_pos
-                        .is_some_and(|patrol| self.wdist(patrol, target) <= 1)
-                {
-                    Some(
-                        self.air_fight_strength(unit, target)
-                            + self.air_matchup_bonus(unit, attacker),
-                    )
-                } else if spec.domain.as_deref() != Some("air")
-                    && spec.anti_air_strength > 0.0
-                    && self.wdist(unit.pos, target) <= spec.anti_air_range.max(1)
-                {
-                    Some(self.unit_anti_air_strength(unit))
-                } else {
-                    None
-                }
-            })
-            .fold(0.0, f64::max)
     }
 
     pub(super) fn priority_damage_support(&mut self, pid: usize, uid: u32, defender_id: u32) {
@@ -3268,25 +3234,10 @@ impl Game {
         };
 
         if air {
-            let (destroyed, fighter_engaged) = self.resolve_air_interceptions(uid, target);
-            if destroyed {
-                return Ok(());
-            }
-            if fighter_engaged {
-                self.consume_unit_attack(uid);
-                if let Some(aircraft) = self.units.get_mut(&uid) {
-                    aircraft.air_patrol = false;
-                    aircraft.air_patrol_pos = None;
-                }
-                return Ok(());
-            }
-        }
-        self.priority_damage_support(pid, uid, defender_id);
-        self.consume_unit_attack(uid);
-        if air {
-            let aircraft = self.units.get_mut(&uid).unwrap();
-            aircraft.air_patrol = false;
-            aircraft.air_patrol_pos = None;
+            self.do_priority_air_strike(pid, uid, defender_id, target);
+        } else {
+            self.priority_damage_support(pid, uid, defender_id);
+            self.consume_unit_attack(uid);
         }
         Ok(())
     }
@@ -4076,6 +4027,7 @@ impl Game {
                 .promotions_taken
                 .insert(Name::new(promotion));
         }
+        let fights = self.can_fight(&self.units[&uid]);
         let distinguished = {
             let unit = self.units.get_mut(&uid).unwrap();
             let extra_first_promotion = unit.extra_first_promotion;
@@ -4094,7 +4046,11 @@ impl Game {
                     unit.xp = unit.xp.max(Self::promotion_threshold(unit.level));
                 }
             }
-            unit.hp = (unit.hp + 50).min(100);
+            // `EXPERIENCE_PROMOTE_HEALED`: not for an Apostle or a Rock Band, which
+            // have no Strength to fight a soldier with.
+            if fights {
+                unit.hp = (unit.hp + 50).min(100);
+            }
             if !promotion_keeps_moves {
                 unit.moves_left = 0.0;
                 unit.attacks_left = 0;
@@ -4413,23 +4369,15 @@ impl Game {
         if self.peaceful_foreign_unit_at(pid, target) {
             return Err("a unit we are at peace with stands there".into());
         }
+        let military = self.units_at(target).into_iter().filter(|id| {
+            let unit = &self.units[id];
+            unit.owner != pid
+                && self.is_at_war(pid, unit.owner)
+                && self.rules.units[unit.kind].class == "military"
+                && self.unit_currently_visible_to(*id, pid)
+        });
         let defender_id = self
-            .units_at(target)
-            .into_iter()
-            .filter(|id| {
-                let unit = &self.units[id];
-                unit.owner != pid
-                    && self.is_at_war(pid, unit.owner)
-                    && self.rules.units[unit.kind].class == "military"
-                    && self.unit_currently_visible_to(*id, pid)
-            })
-            .max_by(|a, b| {
-                let a_strength =
-                    effective_strength(self.unit_strength(&self.units[a], true), self.units[a].hp);
-                let b_strength =
-                    effective_strength(self.unit_strength(&self.units[b], true), self.units[b].hp);
-                a_strength.partial_cmp(&b_strength).unwrap()
-            })
+            .who_is_struck(military)
             .ok_or_else(|| "no enemy military target".to_string())?;
         let defender = self.units[&defender_id].clone();
         self.record_war_unit_participation(&defender, pid);
@@ -4448,7 +4396,7 @@ impl Game {
         self.record_emergency_combat(pid, defender.owner, defender_dead);
         self.leave_a_battle(target, pid, defender.owner, defender_dead);
         if !defender_dead {
-            self.award_district_fire_xp(defender_id);
+            self.award_district_fire_xp(defender_id, pid);
         } else {
             self.record_kill(pid, None, &defender);
             let owner = self.units[&defender_id].owner;
@@ -5683,55 +5631,63 @@ impl Game {
     }
 
     /// Apply the recurring budget after city income and maintenance have been
-    /// calculated. Civ VI never stores a negative treasury, and the two
-    /// bankruptcy penalties start on different lines: the shipped
-    /// `GOLD_NEGATIVE_BALANCE_AMENITY_LOSS_LINE` is **0**, so an empire in the
-    /// red loses an Amenity everywhere the moment its balance goes negative,
-    /// while `GOLD_NEGATIVE_BALANCE_DISBAND_UNIT_LINE` is **-10** and no unit
-    /// is disbanded until then. Both step every -10 from their own line
-    /// (`GOLD_NEGATIVE_BALANCE_SUBSEQUENT_AMENITY_LOSS` /
-    /// `..._SUBSEQUENT_DISBAND_UNIT`), so the Amenity is always one ahead.
+    /// calculated. Civ VI never stores a negative treasury: what the treasury
+    /// cannot pay is the shortfall, a whole number, and the two penalties start
+    /// on different lines of it. `GOLD_NEGATIVE_BALANCE_AMENITY_LOSS_LINE` is
+    /// **0**, so an empire in the red loses an Amenity everywhere at once and
+    /// one more every -10 (`..._SUBSEQUENT_AMENITY_LOSS`), while
+    /// `GOLD_NEGATIVE_BALANCE_DISBAND_UNIT_LINE` is **-10** and no unit is
+    /// disbanded until then (docs/FIDELITY.md, "An empty treasury").
     pub(super) fn settle_gold_budget(&mut self, pid: usize, local_gold: f64) {
         let budget = local_gold + self.contracted_gold_per_turn(pid);
-        let treasury = (self.players[pid].gold + local_gold).max(0.0);
-        let deficit = if !self.players[pid].is_barbarian && treasury <= f64::EPSILON && budget < 0.0
-        {
-            -budget
-        } else {
+        // The treasury pays what it can first; only what it cannot counts.
+        let balance = self.players[pid].gold + local_gold;
+        let treasury = balance.max(0.0);
+        let deficit = if self.players[pid].is_barbarian {
             0.0
+        } else {
+            (-balance.floor()).max(0.0)
         };
-        let disbands = (deficit / 10.0).floor() as i64;
-        let penalty = if deficit > 0.0 { 1 + disbands } else { 0 };
+        let penalty = if deficit > 0.0 {
+            1 + (deficit / 10.0).floor() as i64
+        } else {
+            0
+        };
         {
             let player = &mut self.players[pid];
             player.gold = treasury;
             player.gold_per_turn = budget;
             player.bankruptcy_amenity_penalty = penalty;
         }
-        if disbands <= 0 {
-            return;
+        // One unit a turn, however deep the debt: the game counts one for every -10 and
+        // picks the same one each time.
+        if deficit >= 10.0 {
+            if let Some(unit) = self.unit_the_treasury_drops(pid) {
+                self.remove_unit(unit);
+            }
         }
+    }
 
-        // The commercial game does not expose a player choice here. Pick the
-        // costliest maintained units first, then by ID, so saves and replays
-        // remain deterministic while each disband materially relieves upkeep.
-        let mut candidates: Vec<(u32, f64)> = self
-            .player_unit_ids(pid)
-            .into_iter()
-            .filter_map(|uid| {
-                let maintenance = self.unit_gold_maintenance_cost(pid, &self.units[&uid]);
-                (maintenance > 0.0).then_some((uid, maintenance))
-            })
-            .collect();
-        candidates.sort_by_shared(|left, right| {
-            right
-                .1
-                .total_cmp(&left.1)
-                .then_with(|| left.0.cmp(&right.0))
-        });
-        for (unit, _) in candidates.into_iter().take(disbands as usize) {
-            self.remove_unit(unit);
+    /// The unit `pid` loses to an empty treasury (`a54224` in the library): of those that
+    /// cost Gold to keep, whatever they cost, the last in the order they were made to have
+    /// fewer promotions, or fewer units under escort, than every one before it. It names
+    /// 188 of 253 logged losses, the dearest unit 24.
+    fn unit_the_treasury_drops(&self, pid: usize) -> Option<u32> {
+        let mut dropped = None;
+        let (mut fewest_escorted, mut fewest_promotions) = (usize::MAX, usize::MAX);
+        for uid in self.player_unit_ids(pid) {
+            let unit = &self.units[&uid];
+            if self.unit_gold_maintenance_cost(pid, unit) <= 0.0 {
+                continue;
+            }
+            let escorted = usize::from(unit.linked_to.is_some());
+            if escorted < fewest_escorted || unit.promotions.len() < fewest_promotions {
+                dropped = Some(uid);
+            }
+            fewest_escorted = fewest_escorted.min(escorted);
+            fewest_promotions = fewest_promotions.min(unit.promotions.len());
         }
+        dropped
     }
 
     pub(super) fn primary_resource_value(&self, pid: usize, resource: &str) -> f64 {

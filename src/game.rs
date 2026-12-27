@@ -525,6 +525,7 @@ pub(crate) use query_tables::QueryTables;
 use query_tables::NEXT_CITY;
 
 mod actions;
+mod air_combat;
 mod airborne;
 use actions::Currency;
 /// The percentages that speed what a city builds. See `game/build_speed.rs`.
@@ -1384,18 +1385,34 @@ const BARBARIAN_CAMP_MINIMUM_DISTANCE_CITY: i32 = 4;
 /// within seven tiles of another. The nearest two stand eight apart.
 const BARBARIAN_CAMP_MINIMUM_DISTANCE_ANOTHER_CAMP: i32 = 7;
 
-/// Combat Strength a unit loses to its wounds: a tenth of a point for each hit
-/// point lost. The host's preview prints the whole number (0 at 95, 1 at 94 and
-/// at 85, 2 at 84) and strikes with the fraction: over 2,120 live previews the
-/// damage it names is this formula's to the point in 93%, and in 83% with the
-/// printed number (`docs/FIDELITY.md`, "The host's blow").
+/// Combat Strength a unit loses to its wounds: `WOUNDED_DAMAGE_MULTIPLIER`, 10,
+/// times the share of its health that is gone. The game reckons in 256ths and
+/// cuts the share to one before it multiplies, so 5 hit points lost cost 120/256
+/// and not half a point. Its preview prints the whole number (0 at 95, 1 at 94
+/// and at 85, 2 at 84) and the blow has the fraction (`docs/FIDELITY.md`, "The
+/// host's blow").
 #[inline]
 pub fn wounded_penalty(hp: i32) -> f64 {
-    f64::from(100 - hp.clamp(0, 100)) / 10.0
+    wounds_cost(100 - hp.clamp(0, 100))
+}
+
+/// [`wounded_penalty`] for so many hit points lost, which for an aircraft that is
+/// not coming back may be more than it had.
+#[inline]
+pub(crate) fn wounds_cost(lost: i32) -> f64 {
+    f64::from(10 * (lost.max(0) * 256 / 100)) / 256.0
 }
 
 pub fn effective_strength(base: f64, hp: i32) -> f64 {
-    (base - wounded_penalty(hp)).max(0.0)
+    strength_in_a_blow(base, hp).max(0.0)
+}
+
+/// [`effective_strength`] as a blow is struck with it: below zero where the
+/// wounds take more than there is. The preview prints 0 for such a unit and
+/// strikes it as the weaker one it is.
+#[inline]
+pub fn strength_in_a_blow(base: f64, hp: i32) -> f64 {
+    base - wounded_penalty(hp)
 }
 
 /// What the stock host rolls for a blow between equals: a whole number, each of
@@ -1416,14 +1433,26 @@ pub const BLOW_MEAN: f64 = 29.5;
 /// The lowest and the highest blow as shares of the mean one.
 pub const BLOW_LOW_SHARE: f64 = BLOW_LOW / BLOW_MEAN;
 pub const BLOW_HIGH_SHARE: f64 = BLOW_HIGH / BLOW_MEAN;
-/// The natural logarithm of 1.04: a point of strength is 4% more damage,
-/// compounding (shipped `COMBAT_POWER_SCALING` 0.04).
-const LN_BLOW_STEP: f64 = 0.039_220_713_153_281_33;
+/// The shipped `COMBAT_POWER_SCALING`, 0.04, as the game holds it: 10 of 256.
+const BLOW_STEP: f64 = 10.0;
+/// More than any blow can take.
+const PAST_ANY_HEALTH: f64 = 100.0;
 
-/// How much harder than an even blow one lands at these strengths.
+/// How much harder than an even blow one lands at these strengths: `e` to the
+/// power of 0.04 for each point between them, reckoned in 256ths and cut to one
+/// at each step. A side with a strength of exactly 0 is not reckoned with at
+/// all: struck, it takes all a blow can take, and its own blow the least one can.
 #[inline]
 pub fn blow_scale(att: f64, def: f64) -> f64 {
-    crate::math::exp((att - def) * LN_BLOW_STEP)
+    if def == 0.0 {
+        return PAST_ANY_HEALTH;
+    }
+    if att == 0.0 {
+        return 0.0;
+    }
+    // What a sum of strengths loses to binary fractions is far below a 256th.
+    let apart = ((att - def) * 256.0 + 1e-6).floor();
+    crate::math::exp((apart * BLOW_STEP / 256.0).floor() / 256.0)
 }
 
 /// The mean blow, before any rounding or clamp.
@@ -1707,12 +1736,30 @@ impl Game {
     /// through progress: of 1,461 unboosted completions from an era behind the
     /// world, 86% fall inside the live bound at 80% against 10% at the base cost.
     fn tree_cost(&self, cost: f64, era: usize, percent_ahead: f64) -> f64 {
-        let percent = match era.cmp(&self.world_era) {
+        let percent = self.era_cost_percent(era, percent_ahead);
+        (cost * f64::from(self.game_speed.cost_percent()) * (100.0 + percent) / 10_000.0).floor()
+    }
+
+    fn era_cost_percent(&self, era: usize, percent_ahead: f64) -> f64 {
+        match era.cmp(&self.world_era) {
             std::cmp::Ordering::Less => ERA_COST_PERCENT_BEFORE_WORLD_ERA,
             std::cmp::Ordering::Equal => 0.0,
             std::cmp::Ordering::Greater => percent_ahead,
-        };
-        (cost * f64::from(self.game_speed.cost_percent()) * (100.0 + percent) / 10_000.0).floor()
+        }
+    }
+
+    /// The change to the price of a technology and of a civic, in percent, for
+    /// each era from the Ancient on. The page prices its two trees with it.
+    pub(crate) fn study_price_changes(&self) -> [Vec<f64>; 2] {
+        let techs = self
+            .rules
+            .parameters
+            .tech_cost_percent_change_after_game_era;
+        [techs, CIVIC_COST_PERCENT_AFTER_WORLD_ERA].map(|ahead| {
+            (0..ERA_NAMES.len())
+                .map(|era| self.era_cost_percent(era, ahead))
+                .collect()
+        })
     }
 
     pub fn growth_cost(&self, population: i32) -> f64 {
@@ -9327,8 +9374,17 @@ pub struct Player {
     /// Congress and mod-defined systems use this for Civ VI's
     /// `ATTACH_MODIFIER_TO_PLAYERTYPE`; the IDs resolve through
     /// `rules.modifiers` and survive save/load.
+    ///
+    /// Interned names, in the order of their text: a name is written and read
+    /// as its text and sorts by it, so a save and the order the bundles are
+    /// summed in are what a set of strings gave. What differs is the lookup.
+    /// Every question about a seat's bundles finds each in `rules.modifiers`,
+    /// and by text that hashed and compared the name each time: with the
+    /// five rivals of a `--rival-mod` field carrying bundles it was a fifth of
+    /// a whole Deity game's processor time (`docs/SIMULATOR_PERFORMANCE.md`,
+    /// 2026-12-26). By interned name it is one read of an array.
     #[serde(default)]
-    pub attached_modifiers: CowSet<String>,
+    pub attached_modifiers: CowSet<Name>,
     #[serde(default)]
     pub influence: f64,
     #[serde(default)]
@@ -14610,7 +14666,7 @@ impl Game {
     /// What `u` is struck at in any fight if it is embarked.
     fn struck_afloat(&self, u: &Unit) -> Option<f64> {
         self.is_embarked(u)
-            .then(|| effective_strength(self.strength_afloat(u), u.hp))
+            .then(|| strength_in_a_blow(self.strength_afloat(u), u.hp))
     }
 
     pub fn unit_strength(&self, u: &Unit, defending: bool) -> f64 {

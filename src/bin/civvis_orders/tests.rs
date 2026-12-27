@@ -925,16 +925,98 @@ fn a_deal_is_dropped_beside_a_war_or_peace_with_the_same_rival() {
         order("buy", 3, "LUXURY_ANY"),
         order("peace", 3, "MAKE_PEACE"),
     ];
-    assert_eq!(drop_deals_beside_war_or_peace(&mut orders), 2);
+    assert_eq!(
+        drop_deals_beside_war_or_peace(&mut orders, &StateSnapshot::default()),
+        2
+    );
     let left: Vec<(&str, i64)> = orders
         .iter()
         .map(|order| (order.kind, order.subject.unwrap()))
         .collect();
     assert_eq!(left, vec![("war", 1), ("sell", 2), ("peace", 3)]);
     let mut quiet = vec![order("sell", 2, "FAVOR=20")];
-    assert_eq!(drop_deals_beside_war_or_peace(&mut quiet), 0);
+    assert_eq!(
+        drop_deals_beside_war_or_peace(&mut quiet, &StateSnapshot::default()),
+        0
+    );
     assert_eq!(quiet.len(), 1);
 }
+
+#[test]
+fn own_price_proposals_yield_only_to_their_rivals_war_or_peace() {
+    // single-20261225T001615Z-p3, turn 53. The next frame verified
+    // the declaration and refused the open borders offered beside it.
+    let offer = "PROPOSE;give=OPEN_BORDERS@30;get=OPEN_BORDERS@30";
+    let row = |kind, subject, verb: &str| Order {
+        kind,
+        subject: Some(subject),
+        verb: Some(verb.to_owned()),
+        pos: None,
+    };
+    let mut orders = vec![
+        row("deal", 2, offer),
+        row("war", 2, "DECLARE"),
+        row("deal", 1, offer),
+        row("peace", 0, "MAKE_PEACE"),
+        row("deal", 0, "PROPOSE;give=RESOURCE_HORSES=10;get=GOLD=40"),
+    ];
+    assert_eq!(
+        drop_deals_beside_war_or_peace(&mut orders, &StateSnapshot::default()),
+        2
+    );
+    assert_eq!(
+        orders
+            .iter()
+            .map(|o| (o.kind, o.subject))
+            .collect::<Vec<_>>(),
+        [("war", Some(2)), ("deal", Some(1)), ("peace", Some(0))]
+    );
+}
+
+#[test]
+fn declaring_holds_only_positive_replies_to_a_matching_solo_peer_offer() {
+    // single-20261225T185725Z-p4, turn 93. The same batch declared
+    // on seat 1 and countered that seat's offer for Marble.
+    let counter = "COUNTER;give=GOLD=83@30;get=RESOURCE_MARBLE=1@30,GOLD=39@30";
+    let id = 738729272;
+    let check = |computer, from_kind: &str, target, reply_id, kind, verb: &str| {
+        let mut state = StateSnapshot::default();
+        state.seat.computer = computer;
+        state.deals = Some(serde_json::json!({"v":1, "incoming":[{
+            "from":1, "from_kind":from_kind, "id":id
+        }]}));
+        let mut orders = vec![
+            Order {
+                kind,
+                subject: Some(target),
+                verb: None,
+                pos: None,
+            },
+            Order {
+                kind: "deal",
+                subject: Some(target),
+                verb: Some(verb.to_owned()),
+                pos: Some((reply_id, 0)),
+            },
+        ];
+        let dropped = drop_deals_beside_war_or_peace(&mut orders, &state);
+        assert_eq!(orders[0].kind, kind);
+        dropped
+    };
+    for verb in ["ACCEPT", counter] {
+        assert_eq!(check(true, "civvis", 1, id, "war", verb), 1);
+        assert_eq!(check(true, "civvis", 1, id, "peace", verb), 0);
+        assert_eq!(check(true, "civvis", 1, id + 1, "war", verb), 0);
+        assert_eq!(check(true, "civvis", 3, id, "war", verb), 0);
+        assert_eq!(check(false, "civvis", 1, id, "war", verb), 0);
+        assert_eq!(check(true, "person", 1, id, "war", verb), 0);
+        assert_eq!(check(true, "ai", 1, id, "war", verb), 0);
+    }
+    for verb in ["REJECT", "WITHDRAW"] {
+        assert_eq!(check(true, "civvis", 1, id, "war", verb), 0);
+    }
+}
+
 use civvis::mirror::{
     Plot, Snapshot, StateActivationPlot, StateCity, StateDistrict, StateEmergency,
     StateEmergencyOurs, StateEmergencyScore, StateGovernor, StateGreatPerson, StateGreatWork,
@@ -12250,8 +12332,7 @@ fn tribute_and_friendship_land_prices_the_gift_by_the_era() {
     assert_eq!(tribute_amount(2.5, 10.0), 30);
 }
 
-#[test]
-fn aztec_district_contribution_needs_the_observed_builder_on_the_active_foundation() {
+fn contribution_board(unit: &str) -> (Snapshot, StateSnapshot) {
     use civvis::mirror::StateDistrict;
     let snapshot = Snapshot::from_chunks(&[TilesChunk {
         turn: 85,
@@ -12282,7 +12363,7 @@ fn aztec_district_contribution_needs_the_observed_builder_on_the_active_foundati
         }],
         units: vec![StateUnit {
             id: 131073,
-            kind: "UNIT_BUILDER".into(),
+            kind: unit.into(),
             x: 3,
             y: 2,
             moves: 2.0,
@@ -12292,6 +12373,12 @@ fn aztec_district_contribution_needs_the_observed_builder_on_the_active_foundati
         ..StateSnapshot::default()
     };
     state.seat.civ = "CIVILIZATION_AZTEC".into();
+    (snapshot, state)
+}
+
+#[test]
+fn aztec_district_contribution_needs_the_observed_builder_on_the_active_foundation() {
+    let (snapshot, state) = contribution_board("UNIT_BUILDER");
     let mirror = civvis::mirror::LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
     let action = Action::ContributeDistrict {
         unit: mirror.uid_of[&131073],
@@ -12328,11 +12415,136 @@ fn aztec_district_contribution_needs_the_observed_builder_on_the_active_foundati
 }
 
 #[test]
-fn aztec_district_command_sends_each_observed_builder_charge_once_per_turn() {
+fn engineer_contributions_use_the_observed_foundation_or_barrier_site() {
+    let (snapshot, mut state) = contribution_board("UNIT_MILITARY_ENGINEER");
+    state.seat.civ = "CIVILIZATION_GERMANY".into();
+    let mirror = civvis::mirror::LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+    let unit = mirror.uid_of[&131073];
+    let city = mirror.cid_of[&65536];
+    let action = Action::ContributeDistrict { unit, city };
+    let send = |state: &StateSnapshot| translate(&action, &mirror, state);
+    assert!(send(&state).is_none(), "a Campus is ineligible");
+    for head in [
+        "DISTRICT_CANAL",
+        "DISTRICT_AQUEDUCT",
+        "DISTRICT_BATH",
+        "DISTRICT_DAM",
+    ] {
+        state.cities[0].producing = Some(head.into());
+        state.cities[0].districts[0].kind = head.into();
+        let order = send(&state).expect(head);
+        assert_eq!(order.verb.as_deref(), Some("CONTRIBUTE_DISTRICT"));
+        assert_eq!((order.subject, order.pos), (Some(131073), Some((3, 2))));
+    }
+    for variant in 0..8 {
+        let mut bad = state.clone();
+        match variant {
+            0 => bad.units[0].x = 4,
+            1 => bad.units[0].build_charges = None,
+            2 => bad.units[0].moves = 0.0,
+            3 => bad.cities[0].districts[0].complete = true,
+            4 => bad.cities[0].districts[0].pillaged = true,
+            5 => bad.cities[0].producing = Some("DISTRICT_CANAL".into()),
+            6 => bad.units[0].kind = "UNIT_BUILDER".into(),
+            _ => bad.units[0].build_charges = Some(0),
+        }
+        assert!(send(&bad).is_none(), "variant {variant}");
+    }
+    state.cities[0].producing = Some("PROJECT_LAUNCH_EARTH_SATELLITE".into());
+    state.cities[0].districts[0].complete = true;
+    assert!(translate(&Action::ContributeProject { unit, city }, &mirror, &state).is_none());
+
+    let barrier = "BUILDING_FLOOD_BARRIER";
+    state.cities[0].producing = Some(barrier.into());
+    assert!(send(&state).is_none(), "away from city center");
+    state.units[0].x = 2;
+    let order = send(&state).unwrap();
+    assert_eq!(order.verb.as_deref(), Some("CONTRIBUTE_BUILDING"));
+    assert_eq!((order.subject, order.pos), (Some(131073), Some((2, 2))));
+    assert!(unverifiable_unit_verb("CONTRIBUTE_BUILDING"));
+    let mut moved = std::collections::BTreeMap::from([(unit, civvis::hex::offset_to_axial(3, 2))]);
+    assert!(translate_with_pos(&action, &mirror, &state, &mut moved).is_none());
+    state.cities[0].buildings.push(barrier.into());
+    assert!(send(&state).is_none(), "repair");
+    state.cities[0].buildings.clear();
+    state.cities[0].producing = Some("BUILDING_WATER_MILL".into());
+    assert!(send(&state).is_none());
+}
+
+#[test]
+fn qin_charges_only_the_wonder_on_the_observed_plot() {
+    let (_, mut state) = contribution_board("UNIT_BUILDER");
+    state.seat.civ = "CIVILIZATION_CHINA".into();
+    state.seat.leader = "LEADER_QIN".into();
+    state.cities[0].districts.clear();
+    state.cities[0].producing = Some("BUILDING_PYRAMIDS".into());
+    let observed = |wonder: &str, state: &StateSnapshot| {
+        let mut plots = (0..8)
+            .flat_map(|x| (0..8).map(move |y| grass(x, y)))
+            .collect::<Vec<_>>();
+        for tile in &mut plots {
+            if tile.y == 2 && (tile.x == 2 || tile.x == 3) {
+                tile.o = 0;
+                tile.oc = Some(65536);
+                tile.vis = true;
+                if tile.x == 2 {
+                    tile.d = Some("DISTRICT_CITY_CENTER".into());
+                } else {
+                    tile.d = Some("DISTRICT_WONDER".into());
+                    tile.wo = Some(wonder.into());
+                }
+            }
+        }
+        let snapshot = Snapshot::from_chunks(&[TilesChunk {
+            turn: 85,
+            width: 8,
+            height: 8,
+            chunk: 1,
+            plots,
+        }]);
+        let mirror = civvis::mirror::LiveMirror::new(&snapshot, state, 2, 1, 250, 0);
+        let action = Action::ContributeDistrict {
+            unit: mirror.uid_of[&131073],
+            city: mirror.cid_of[&65536],
+        };
+        translate(&action, &mirror, state)
+    };
+    let pyramids = "BUILDING_PYRAMIDS";
+    let order = observed(pyramids, &state).unwrap();
+    assert_eq!(order.verb.as_deref(), Some("CONTRIBUTE_WONDER"));
+    assert_eq!((order.subject, order.pos), (Some(131073), Some((3, 2))));
+    assert!(unverifiable_unit_verb("CONTRIBUTE_WONDER"));
+    state.units[0].x = 2;
+    assert!(observed(pyramids, &state).is_none(), "has yet to arrive");
+    assert!(
+        observed("BUILDING_ORACLE", &state).is_none(),
+        "center placeholder"
+    );
+    state.units[0].x = 3;
+    state.seat.leader = "LEADER_QIN_ALT".into();
+    assert!(observed(pyramids, &state).is_none());
+    state.seat.leader = "LEADER_QIN".into();
+    state.cities[0].producing = Some("BUILDING_ALHAMBRA".into());
+    assert!(observed("BUILDING_ALHAMBRA", &state).is_none());
+}
+
+#[test]
+fn production_commands_send_each_observed_charge_once_per_turn() {
+    for (kind, verb) in [
+        ("UNIT_BUILDER", "CONTRIBUTE_DISTRICT"),
+        ("UNIT_BUILDER", "CONTRIBUTE_WONDER"),
+        ("UNIT_MILITARY_ENGINEER", "CONTRIBUTE_DISTRICT"),
+        ("UNIT_MILITARY_ENGINEER", "CONTRIBUTE_BUILDING"),
+    ] {
+        check_production_replay(kind, verb);
+    }
+}
+
+fn check_production_replay(kind: &str, verb: &str) {
     let (_, mut state) = production_board();
     state.units.push(StateUnit {
         id: 66,
-        kind: "UNIT_BUILDER".into(),
+        kind: kind.into(),
         x: 3,
         y: 3,
         moves: 2.0,
@@ -12343,7 +12555,7 @@ fn aztec_district_command_sends_each_observed_builder_charge_once_per_turn() {
         vec![Order {
             kind: "unit",
             subject: Some(66),
-            verb: Some("CONTRIBUTE_DISTRICT".into()),
+            verb: Some(verb.into()),
             pos: Some((3, 3)),
         }]
     };

@@ -278,7 +278,8 @@ green; something simply asserts a fact that nothing verifies.
   evening (`python3 tools/ci_runners.py gate` counts it again). The record
   needs the local build the rule's own test needs: make it
   (`docs/GENE_SCREEN.md`, "And since 2026-08-23 a gate says so") before the
-  first push that has the rule in the registry.
+  first push that has the rule in the registry. The pre-push hook names a rule
+  that lacks it and the commands that make it; the push goes on.
 - **A change to the live decider that should not change play is replayed.**
   Build `civvis_orders` before and after it and run
   `python3 tools/compare_deciders.py OLD NEW`, then again with

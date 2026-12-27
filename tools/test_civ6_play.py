@@ -3717,7 +3717,7 @@ class MapSelectionTests(unittest.TestCase):
 
 class DialogueCloseConfigTests(unittest.TestCase):
     @staticmethod
-    def _config(dialogue_seconds):
+    def _config(dialogue_seconds, **changes):
         class Defaults(SimpleNamespace):
             def __getattr__(self, name):
                 return None
@@ -3726,10 +3726,17 @@ class DialogueCloseConfigTests(unittest.TestCase):
             Defaults(tag="t", game_mode=[], dialogue_seconds=dialogue_seconds,
                      difficulty="DIFFICULTY_SETTLER", map_size="MAPSIZE_SMALL",
                      speed="GAMESPEED_ONLINE", map="Continents.lua",
-                     leader="LEADER_TRAJAN"))
+                     leader="LEADER_TRAJAN", **changes))
 
     def test_dialogue_timer_reaches_the_baked_config(self):
         self.assertEqual(self._config(0.25)["DialogueSeconds"], 0.25)
+
+    def test_the_orders_path_is_baked_as_the_mod_can_attach_it(self):
+        # `sqlSafe` strips backslashes, so on Windows the mod would open
+        # `C:Usersname...` and wait for orders that never come.
+        with patch.object(civ6_play, "mod_path", side_effect=lambda path: f"slashed {path}"):
+            config = self._config(1.0, orders_db="orders.sqlite")
+        self.assertEqual(config["OrdersDb"], "slashed orders.sqlite")
 
     def test_dialogue_timer_cannot_be_configured_past_two_seconds(self):
         self.assertEqual(self._config(9.0)["DialogueSeconds"], 2.0)

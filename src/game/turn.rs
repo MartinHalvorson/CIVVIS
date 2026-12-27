@@ -563,71 +563,16 @@ impl Game {
         self.settle_gold_budget(pid, gold);
         self.players[pid].faith += faith;
         self.study_with_science(pid, sci);
-        let mut completed_tech = None;
-        if let Some(cost) = self.players[pid]
-            .research
-            .as_deref()
-            .map(|tech| self.tech_cost(tech))
-        {
-            let p = &mut self.players[pid];
-            if p.research_progress >= cost {
-                let tech = p.research.take().expect("checked research is Some");
-                let first = p.techs.insert(Name::new(&tech));
-                p.research_overflow += p.research_progress - cost;
-                p.research_progress = 0.0;
-                completed_tech = Some((tech, first));
-            }
-        }
-        let tech_finished = completed_tech.is_some();
-        if let Some((node, first)) = completed_tech {
-            self.note(
-                pid,
-                "Science",
-                format!("researched {}", pretty(&node)),
-                None,
-            );
-            self.apply_tree_completion(pid, true, &node, first);
-            if first {
-                self.share_team_technology_boost(pid, &node);
-            }
-            for city in turn_city_ids.iter().copied() {
-                self.modernize_unit_queue(pid, city);
-            }
-            self.drop_obsolete_production(pid);
-        }
+        let tech_finished = self.finish_paid_technology(pid);
         self.study_with_culture(pid, cul);
-        let mut completed_civic = None;
-        if let Some(cost) = self.players[pid]
-            .civic
-            .as_deref()
-            .map(|cv| self.civic_cost(cv))
-        {
-            let p = &mut self.players[pid];
-            if p.civic_progress >= cost {
-                let cv = p.civic.take().expect("checked civic is Some");
-                let first = p.civics.insert(Name::new(&cv));
-                p.civic_overflow += p.civic_progress - cost;
-                p.civic_progress = 0.0;
-                completed_civic = Some((cv, first));
-            }
-        }
-        let civic_finished = completed_civic.is_some();
-        if let Some((node, first)) = completed_civic {
-            self.note(
-                pid,
-                "Culture",
-                match crate::pedia::title_in("civics", &node) {
-                    name if name.starts_with("The ") => format!("completed {name} civic"),
-                    name => format!("completed the {name} civic"),
-                },
-                None,
-            );
-            self.apply_tree_completion(pid, false, &node, first);
-        }
+        let civic_finished = self.finish_paid_civic(pid);
         if self.players[pid].is_city_state() {
             self.city_state_learns(pid, tech_finished, civic_finished);
         }
         self.forget_districts_finished(pid);
+        if !self.players[pid].is_minor && !self.is_arena() {
+            self.earn_boosts_now(pid);
+        }
     }
 
     /// Only the turn processing that finished a district holds it back from
@@ -831,10 +776,6 @@ impl Game {
         } else {
             self.cities[&cid].pop
         };
-        let city_ref = &self.cities[&cid];
-        let pay_settler_first = pop >= 2
-            && matches!(city_ref.queue.first(), Some(Item::Unit { unit }) if unit == "settler")
-            && self.settler_consumes_population(pid, cid);
         let (ys, surplus) = if let Some(saved) = carried.as_deref_mut() {
             let reused = saved.good;
             let (ys, surplus) = {
@@ -901,9 +842,6 @@ impl Game {
             )
         };
         let base_produced = ys.production;
-        if !pay_settler_first {
-            self.bank_city_food(cid, surplus);
-        }
         {
             let produced = base_produced * production_multiplier;
             if repair_project {
@@ -961,6 +899,7 @@ impl Game {
                 None => None,
             }
         };
+        let mut finished = None;
         if let Some((item, cost)) = completion_ready {
             let (completed, changed_upkeep) =
                 self.complete_item_and_collect_upkeep(pid, cid, &item);
@@ -976,23 +915,24 @@ impl Game {
                 if let Some(next) = city.queue.first().cloned() {
                     city.production += Self::take_saved_item_progress(city, &next);
                 }
+                finished = Some(item);
             } else if self.cities[&cid].queue.first() == Some(&item) {
                 // A completed unit waiting for an open placement tile
                 // does not bank more Production every turn.
                 self.cities.get_mut(&cid).unwrap().production = cost;
             }
         }
-        if pay_settler_first {
-            // A placed Settler has already taken its citizen. Civ VI now
-            // works the smaller city for Food, even when it grows straight
-            // back. An unfinished or blocked job keeps the original reading.
-            let surplus = if self.cities[&cid].pop < pop {
-                self.city_turn_yields(pid, cid).1
-            } else {
-                surplus
-            };
-            self.bank_city_food(cid, surplus);
-        }
+        // The build comes first and the growth after it (`33445c` in the library). A
+        // placed Settler has already taken its citizen: the smaller city works for its
+        // Food, even when it grows straight back.
+        let surplus = if self.cities[&cid].pop < pop {
+            self.city_turn_yields(pid, cid).1
+        } else {
+            finished
+                .and_then(|item| self.surplus_with_the_new(pid, cid, &item, ys.food))
+                .unwrap_or(surplus)
+        };
+        self.bank_city_food(cid, surplus);
         if self.annexes_tiles_with_own_yields(pid)
             && (self.active_congress_effects.is_empty()
                 || !self.active_congress_effects.iter().any(|e| {

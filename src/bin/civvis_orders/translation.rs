@@ -529,21 +529,25 @@ impl Bridge<'_> {
         (!busy_walk).then_some(order)
     }
 
-    /// A Builder with a charge left, and the host's record of the city it would
-    /// give the charge to.
-    fn builder_and_city(&self, unit: u32, city: u32) -> Option<(&StateUnit, &StateCity)> {
+    /// Only spend a charge observed by the host. A simulated arrival or
+    /// newly purchased unit must wait for the next board.
+    fn contributor_and_city(&self, unit: u32, city: u32) -> Option<(&StateUnit, &StateCity)> {
         let actor = own_unit(self.state, *self.mirror.civ6_of.get(&unit)?)?;
+        if actor.build_charges? <= 0 {
+            return None;
+        }
         let city = host_city_id(self.mirror, city)?;
         let city = self.state.cities.iter().find(|host| host.id == city)?;
-        let able =
-            actor.kind == "UNIT_BUILDER" && actor.build_charges.is_some_and(|charges| charges > 0);
-        able.then_some((actor, city))
+        Some((actor, city))
     }
 
     /// The Royal Society's `PROJECT_PRODUCTION` acts where the Builder stands and
     /// takes no parameter; the plot crosses for the mod to check.
     fn contribute_project(&self, unit: u32, city: u32) -> Option<Order> {
-        let (actor, city) = self.builder_and_city(unit, city)?;
+        let (actor, city) = self.contributor_and_city(unit, city)?;
+        if actor.kind != "UNIT_BUILDER" {
+            return None;
+        }
         let here = (actor.x, actor.y);
         let runs = city.producing.as_deref()?.starts_with("PROJECT_");
         let on_district = city
@@ -556,16 +560,54 @@ impl Bridge<'_> {
         self.unit(unit, "CONTRIBUTE_PROJECT", Some(here))
     }
 
-    /// The Aztecs' `DISTRICT_PRODUCTION`, sent only from the foundation itself.
-    fn contribute_district(&self, unit: u32, city: u32) -> Option<Order> {
-        let (actor, city) = self.builder_and_city(unit, city)?;
+    /// Gathering Storm lists Engineer targets in District_BuildChargeProductions
+    /// and Building_BuildChargeProductions. The barrier and Qin's early Wonders
+    /// each have their own command. A repair can share a new build's location.
+    fn contribute_district(&self, unit: u32, cid: u32) -> Option<Order> {
+        // The plan may already have changed the queue and moved from an
+        // eligible plot to another. Require a fresh observation after movement
+        // so the old site cannot spend a charge meant for the new one.
+        if self.running_pos.contains_key(&unit) {
+            return None;
+        }
+        let (actor, city) = self.contributor_and_city(unit, cid)?;
+        if actor.moves <= 0.0 {
+            return None;
+        }
         let here = (actor.x, actor.y);
         let head = city.producing.as_deref()?;
+        match actor.kind.as_str() {
+            "UNIT_BUILDER" if self.state.seat.civ == "CIVILIZATION_AZTEC" => {}
+            "UNIT_BUILDER" if self.state.seat.leader == "LEADER_QIN" => {
+                let game = &self.mirror.game;
+                let site = game.first_emperor_site(MIRRORED_SEAT, cid)?;
+                let item = game.cities[&cid].queue.first()?;
+                if here != plot(site)
+                    || here == (city.x, city.y)
+                    || civ6_build_name(item).as_deref() != Some(head)
+                    || city.wonders.iter().any(|w| w.kind == head)
+                {
+                    return None;
+                }
+                return self.unit(unit, "CONTRIBUTE_WONDER", Some(here));
+            }
+            "UNIT_MILITARY_ENGINEER" => match head {
+                "BUILDING_FLOOD_BARRIER" => {
+                    if here != (city.x, city.y) || city.buildings.iter().any(|b| b == head) {
+                        return None;
+                    }
+                    return self.unit(unit, "CONTRIBUTE_BUILDING", Some(here));
+                }
+                "DISTRICT_AQUEDUCT" | "DISTRICT_BATH" | "DISTRICT_CANAL" | "DISTRICT_DAM" => {}
+                _ => return None,
+            },
+            _ => return None,
+        }
         let on_foundation = city
             .districts
             .iter()
             .any(|d| d.kind == head && !d.complete && !d.pillaged && (d.x, d.y) == here);
-        if self.state.seat.civ != "CIVILIZATION_AZTEC" || actor.moves <= 0.0 || !on_foundation {
+        if !on_foundation {
             return None;
         }
         self.unit(unit, "CONTRIBUTE_DISTRICT", Some(here))

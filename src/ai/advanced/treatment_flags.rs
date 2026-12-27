@@ -936,6 +936,10 @@ impl AdvancedAi {
         /// A Spy waiting in a space racer's city steals from it at good odds.
         /// See `advanced/racer_spies_steal.rs`.
         racer_spies_steal_while_they_wait => enable_racer_spies_steal_while_they_wait, disable_racer_spies_steal_while_they_wait;
+        /// Opt-in gene `research-parks-at-boost-line`: park an in-progress
+        /// Technology or Civic at its boost line when its boost is visibly
+        /// imminent; see `advanced/research_parks_at_boost_line.rs`.
+        research_parks_at_boost_line => enable_research_parks_at_boost_line, disable_research_parks_at_boost_line;
         // ---- append: s-s --------------------------------------------
         /// `science-seat-appoints-pingala-first`: see
         /// `advanced/culture_pingala_first.rs`.
@@ -1222,6 +1226,9 @@ impl AdvancedAi {
         /// option B World Congress targeting and peacetime heretic hunt; see
         /// `advanced/world_religion_condemns_2.rs`.
         world_religion_condemns_the_faith_2 => enable_world_religion_condemns_the_faith_2, disable_world_religion_condemns_the_faith_2;
+        /// Opt-in gene `vanguard-holds-the-opening` counts ready soldiers
+        /// already within two tiles of an unwalled campaign objective.
+        vanguard_holds_the_opening => enable_vanguard_holds_the_opening, disable_vanguard_holds_the_opening;
     }
 
     toggles! {

@@ -79,6 +79,9 @@ class ArchiveParity(unittest.TestCase):
                           agents=[dict(name="jack", settings=2, sha256=row["sha256"])])
             certificate = dict(shared_sha256="shared", roster=targets, replay={
                 key: {"workshop:jack": stats} for key, stats in row["replay"].items()})
+            with self.assertRaisesRegex(ValueError, "live_replay"):
+                archive.certify(reference, parity, certificate)
+            certificate["live_replay"] = {key: {"civvis": stats} for key, stats in row["replay"].items()}
             archive.certify(reference, parity, certificate)
             for changed in (dict(parity, orders_sha256="other"), dict(parity, agents=[]),
                             dict(parity, agents=[dict(parity["agents"][0], sha256="other")])):

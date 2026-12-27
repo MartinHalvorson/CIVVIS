@@ -182,6 +182,7 @@
   "tools/path_steps.py"
  ],
  "phone_page_test.py": [],
+ "play_growth_test.py": [],
  "portals_test.py": [],
  "press_shows_first_test.py": [],
  "promotion_test.py": [],
