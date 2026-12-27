@@ -1073,6 +1073,7 @@ fn dar_e_mehr_ages_from_construction_and_resets_when_repaired() {
 #[test]
 fn flooded_district_and_building_repairs_wait_for_dry_ground() {
     let (mut game, city, position) = one_city(926_3776);
+    game.players[0].techs.insert(crate::name!("writing"));
     install_district(&mut game, city, position, "campus");
     game.cities
         .get_mut(&city)
@@ -1181,6 +1182,10 @@ fn a_tile_the_sea_has_taken_holds_a_harbor_and_a_water_wonder() {
 #[test]
 fn a_pillaged_prerequisite_is_repaired_before_the_building_that_needs_it() {
     let (mut game, city, position) = one_city(144_0205);
+    game.players[0].techs.insert(crate::name!("apprenticeship"));
+    game.players[0]
+        .techs
+        .insert(crate::name!("industrialization"));
     install_district(&mut game, city, position, "industrial_zone");
     for building in ["workshop", "factory", "coal_power_plant"] {
         let city = game.cities.get_mut(&city).unwrap();
