@@ -1779,6 +1779,25 @@ def from_outside(pr: Dict[str, Any]) -> bool:
     return (head["repo"] or {}).get("full_name") != base["repo"].get("full_name")
 
 
+#: How the title of a pull request that is only an experiment begins
+#: (`docs/VERSION_CONTROL.md`, "An experiment on a runner"; the gate measures
+#: such a draft's cost by the same word, `.github/workflows/speed.yml`).
+EXPERIMENT_TITLE = "Experiment"
+
+
+def experiment_draft(pr: Dict[str, Any]) -> bool:
+    """Whether a pull request is a draft titled as an experiment: made to
+    measure something, and never merged.
+
+    Both must hold. Marked ready it can merge, and without the title it is
+    ordinary work that is not finished yet. The word stands alone: a change to
+    the site's Experiments page is titled `Experiments page: ...` and merges.
+    """
+    draft = pr.get("draft", pr.get("isDraft", False))
+    title = str(pr.get("title") or "")
+    return bool(draft) and re.match(rf"{EXPERIMENT_TITLE}(?![A-Za-z])", title) is not None
+
+
 #: What two pull requests are compared on: for each other one that shares a
 #: path with this one, the lines it rewrites, and the numbers it coordinates with.
 OtherEdits = Tuple[Dict[int, Dict[str, Optional[List[Tuple[int, int]]]]], Dict[int, Set[int]]]
@@ -1791,11 +1810,22 @@ def edits_of_other_prs(
 
     One from outside is not waited for: anybody can open one, and it would
     refuse every change to the lines it names for as long as it stays open.
+
+    Nor is a draft titled as an experiment (`experiment_draft`). It is never
+    merged, so no change of ours will have to merge with its lines, and it
+    stays open for hours over hundreds of files. None of the 56 opened from
+    2026-12-23 to 12-26 merged. On 12-26 two of them (#10498 over 357 files,
+    #10531 over 450) were named by at least 42 refused ships in ten hours,
+    each answered with a note on a pull request nobody will merge and a
+    second ship. When such a pull request is itself checked, it is compared
+    with every other one as before.
     """
     others = [
         other
         for other in github_pages(f"/repos/{repository}/pulls?state=open", token)
-        if int(other["number"]) != number and not from_outside(other)
+        if int(other["number"]) != number
+        and not from_outside(other)
+        and not experiment_draft(other)
     ]
     other_rows = other_pr_file_rows(
         repository,
