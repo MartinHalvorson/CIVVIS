@@ -6585,6 +6585,11 @@ pub struct AdvancedAi {
     /// Lighthouses in safe cities. See
     /// `advanced/gold_buys_the_trade_building.rs`. Opt-in.
     gold_buys_the_trade_building: bool,
+    /// `golden-age-closer`: inside the era-closing window when 1-4 Era Score
+    /// short of a Golden Age, patronize a Great Person or buy the cheapest
+    /// Historic-Moment unit/building above defense reserves to reach the
+    /// Golden Age threshold. See `advanced/golden_age_closer.rs`. Opt-in.
+    golden_age_closer: bool,
     /// `idle-army-takes-the-open-city`: on the Science, Culture and Diplomatic
     /// lanes, the army that stands idle takes a neighbour's open city with the Score seat's machinery: no new soldiers, no city-state,
     /// no stronger owner. See `advanced/score_takes_what_pays.rs`. Opt-in.
@@ -10412,6 +10417,8 @@ mod expansion_schedule;
 /// `gold-buys-the-trade-building`: see
 /// `advanced/gold_buys_the_trade_building.rs`.
 mod gold_buys_the_trade_building;
+/// `golden-age-closer`: see `advanced/golden_age_closer.rs`.
+mod golden_age_closer;
 mod government_ladder;
 mod governor_dividends;
 mod higher_level_strategy;
@@ -15588,6 +15595,12 @@ impl AdvancedAi {
                 || (self.active_victory_target(g) == Some(VictoryTarget::Science)
                     && !g.victory_conditions.religious));
         let age_deadline = self.age_closing_deadline(g, pid);
+        let golden_deadline = if age_deadline.is_none() {
+            self.golden_age_closing_deadline(g, pid)
+        } else {
+            None
+        };
+        let closing_deadline = age_deadline.or(golden_deadline);
         let faith_reserve = match strategy {
             GrandStrategy::Religion => 250.0,
             GrandStrategy::Culture if g.players[pid].civics.contains(&crate::name!("cold_war")) => {
@@ -15746,15 +15759,15 @@ impl AdvancedAi {
                 } else {
                     limit
                 };
-                // Preserve the cheap original rejection outside v2's short
+                // Preserve the cheap original rejection outside the short
                 // deadline window; those seats need no price or simulation.
-                if age_deadline.is_none() && close_fraction > ordinary_limit {
+                if closing_deadline.is_none() && close_fraction > ordinary_limit {
                     continue;
                 }
                 let Some(price) = g.great_person_patronage_price(pid, kind, currency) else {
                     continue;
                 };
-                if age_deadline.is_some()
+                if closing_deadline.is_some()
                     && cheapest_closer
                         .as_ref()
                         .is_none_or(|(best, ..)| price < *best)
@@ -15768,8 +15781,10 @@ impl AdvancedAi {
                 if bank + f64::EPSILON < price + reserve {
                     continue;
                 }
-                let closes_age =
-                    age_deadline.is_some() && Self::purchase_reaches_normal_age(g, pid, &action);
+                let closes_age = (age_deadline.is_some()
+                    && Self::purchase_reaches_normal_age(g, pid, &action))
+                    || (golden_deadline.is_some()
+                        && Self::purchase_reaches_golden_age(g, pid, &action));
                 // Version two relaxes the ordinary gate only for a purchase
                 // whose actual result covers the era shortfall in time.
                 // Idle Faith and version one's original arm keep their rules.

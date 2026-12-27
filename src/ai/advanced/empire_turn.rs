@@ -568,6 +568,10 @@ impl AdvancedAi {
         // Lighthouse across every lane, opening +1 trade route immediately.
         // See `advanced/gold_buys_the_trade_building.rs`.
         self.trade_building_purchase(g, pid, plan);
+        // `golden-age-closer`: inside the era-closing window when 1-4 Era
+        // Score short of a Golden Age, buy the cheapest Historic-Moment unit
+        // or building above defense reserves to reach Golden Age.
+        self.golden_age_moment_purchase(g, pid, plan);
         // `chokepoint-claim` + `encampment-seals-the-pass`: buy an unowned
         // ring-2/3 frontier mountain pass tile ahead of generic production
         // tiles at peace while keeping emergency defender, upkeep,

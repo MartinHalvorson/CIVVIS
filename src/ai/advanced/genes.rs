@@ -4436,6 +4436,11 @@ pub const GENES: &[Gene] = &[
     // reserves across every lane, and claim standing Markets/Lighthouses in
     // safe cities. See `advanced/gold_buys_the_trade_building.rs`.
     Gene { tag: "gold-buys-the-trade-building", field: "gold_buys_the_trade_building", kind: Kind::OptIn, enable: AdvancedAi::enable_gold_buys_the_trade_building, disable: AdvancedAi::disable_gold_buys_the_trade_building },
+    // `golden-age-closer`: inside the era-closing window when 1-4 Era Score
+    // short of a Golden Age, patronize a Great Person or buy the cheapest
+    // Historic-Moment unit/building above defense reserves to reach the Golden
+    // Age threshold. See `advanced/golden_age_closer.rs`.
+    Gene { tag: "golden-age-closer", field: "golden_age_closer", kind: Kind::OptIn, enable: AdvancedAi::enable_golden_age_closer, disable: AdvancedAi::disable_golden_age_closer },
     // In 45 Single Player games of 2026-12-24 five engine rivals declared one
     // war on the person, who held one unwalled city, for 25-29 idle soldiers
     // five to eight tiles away. The same machinery on the Science, Culture and

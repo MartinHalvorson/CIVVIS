@@ -565,6 +565,11 @@ impl AdvancedAi {
         /// Gold above defense/upgrade reserves across every lane; see
         /// `advanced/gold_buys_the_trade_building.rs`.
         gold_buys_the_trade_building => enable_gold_buys_the_trade_building, disable_gold_buys_the_trade_building;
+        /// Opt-in gene `golden-age-closer`: inside the era-closing window when
+        /// 1-4 Era Score short of a Golden Age, patronize a Great Person or
+        /// buy the cheapest Historic-Moment unit/building above defense
+        /// reserves; see `advanced/golden_age_closer.rs`.
+        golden_age_closer => enable_golden_age_closer, disable_golden_age_closer;
         /// Opt-in `idle-army-takes-the-open-city`; see
         /// `advanced/score_takes_what_pays.rs`.
         idle_army_takes_the_open_city => enable_idle_army_takes_the_open_city, disable_idle_army_takes_the_open_city;
