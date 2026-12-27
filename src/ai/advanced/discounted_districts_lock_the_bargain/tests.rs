@@ -28,7 +28,7 @@ fn setup_discounted_iz_game() -> (Game, u32, Pos, StrategicPlan) {
         if n == center {
             continue;
         }
-        if let Some(tile) = g.map.get_mut(n) {
+        if let Some(tile) = g.map.tiles.get_mut(&n) {
             tile.hills = true;
             tile.improvement = Some(crate::name!("mine"));
             mines += 1;
