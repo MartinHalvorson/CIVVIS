@@ -137,8 +137,10 @@ struct Worker {
 
 impl Worker {
     fn ask(slot: &mut Option<Box<Self>>, bytes: Vec<u8>) -> Result<String, String> {
-        let text = std::str::from_utf8(&bytes).map_err(|err| err.to_string())?;
-        let (header, lines) = text.split_once('\n').unwrap_or((text, ""));
+        // The host's texts are in the player's language, and other mods write
+        // some of them. One stray byte in a name must not cost the seat its board.
+        let text = String::from_utf8_lossy(&bytes);
+        let (header, lines) = text.split_once('\n').unwrap_or((&text, ""));
         let request: Request = serde_json::from_str(header).map_err(|err| err.to_string())?;
         let stamp = (request.turn, request.frame);
         if matches!(request.format, Output::Roster) {
@@ -183,6 +185,7 @@ impl Worker {
         mirror::append_embedded_events(path, lines, worker.last.is_none());
         // The journal has them now. Lua keeps every byte this memory ever grew
         // to, times four, so nothing stays that the decision does not need.
+        drop(text);
         drop(bytes);
         let answer = worker
             .session

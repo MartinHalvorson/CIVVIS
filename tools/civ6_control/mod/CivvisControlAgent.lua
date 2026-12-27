@@ -747,11 +747,13 @@ local defeatReported = false;
 -- on a miss. The memo never keeps values from another observation.
 local wireQuote;
 do
-	local escapes = { ['\\'] = '\\\\', ['"'] = '\\"', ['\n'] = '\\n', ['\r'] = '\\r', ['\t'] = '\\t' };
+	local escapes = {};
+	for code = 0, 31 do escapes[string.char(code)] = string.format("\\u%04x", code); end
+	escapes['\\'], escapes['"'], escapes['\n'], escapes['\r'], escapes['\t'] = '\\\\', '\\"', '\\n', '\\r', '\\t';
 	wireQuote = function(s, memo)
 		local token = memo and memo[s];
 		if token ~= nil then return token; end
-		token = '"' .. s:gsub('[\\"\n\r\t]', escapes) .. '"';
+		token = '"' .. s:gsub('[%z\1-\31\\"]', escapes) .. '"';
 		if memo ~= nil then memo[s] = token; end
 		return token;
 	end;
@@ -813,6 +815,9 @@ do
 			if v == math.floor(v) and v == v and v ~= math.huge and v ~= -math.huge then
 				out[at] = string.format("%d", v);
 				if memo then memo[v] = out[at]; end
+			elseif v ~= v or v == math.huge or v == -math.huge then
+				-- JSON has no such number, and "inf" costs the reader the whole line.
+				out[at] = "null";
 			else
 				out[at] = string.format("%.6g", v);
 			end
@@ -1206,6 +1211,30 @@ CivvisCaptivesHeld = function(pid, captor)
 	return #possible;
 end;
 
+-- A ledger the host writes for its own tooltips. Icon tags carry nothing the
+-- key does not, the markup newline becomes a real one, and what is over `most`
+-- bytes is cut. The text is in the player's language, so the cut moves back to
+-- the start of a character: half of one is no UTF-8, and the engine then could
+-- not read the board around it (Chinese, Japanese, Korean and Russian take two
+-- or three bytes each). `%s` is no help here: in some C locales it also matches
+-- bytes from inside a character.
+--
+-- The engine built into the Workshop mod has no reader for these and keeps no
+-- log, so its seats do not ask the host for them.
+CivvisK.ledgerText = function(text, most)
+	if text == nil then return nil; end
+	text = tostring(text):gsub("%[ICON_[%w_]+%]", ""):gsub("%[NEWLINE%]", "\n"):gsub("[ \t]+", " ");
+	text = text:gsub("^[ \n\r\t]+", ""):gsub("[ \n\r\t]+$", "");
+	if #text <= most then return text; end
+	while most > 0 do
+		local after = text:byte(most + 1);
+		-- 128 to 191 only ever continue a character.
+		if after < 128 or after > 191 then break; end
+		most = most - 1;
+	end
+	return text:sub(1, most);
+end;
+
 -- What a rival thinks of us, reason by reason: the rows the shipped Intel
 -- tab lists under the relationship bar (DiplomacyActionView.lua:895
 -- `selectedPlayerDiplomaticAI:GetDiplomaticModifiers(ms_LocalPlayerID)`,
@@ -1214,19 +1243,26 @@ end;
 -- this says why -- an agenda, a denouncement (-9, Leaders.xml
 -- STANDARD_DIPLOMATIC_DENOUNCED), a delegation (+3), a one-sided trade
 -- (STANDARD_DIPLOMATIC_ONE_SIDED_TRADES, up to +20) -- and so which lever
--- could move it. Read only. Rows keep the LOC key (language-independent)
--- and the score; zero rows are dropped as the screen drops them. A bare
--- global: the main chunk is at its local ceiling. nil when unreadable.
+-- could move it. Read only. `Text` arrives in the player's language, and
+-- zero rows are dropped as the screen drops them. The engine looks for one row
+-- by its English words, the one a paid gift leaves (`TRIBUTE_FAVORABLE_TRADE_ROW`
+-- in src/bin/civvis_orders.rs): in any other language it would not know that it
+-- has paid this rival already. A bare global: the main chunk is at its local
+-- ceiling. nil when unreadable.
 CivvisOpinionModifiers = function(other, pid)
 	local ai = other:GetDiplomaticAI();
 	if ai == nil then return nil; end
 	local tips = ai:GetDiplomaticModifiers(pid);
 	if type(tips) ~= "table" then return nil; end
+	local gift = "LOC_TOOLTIP_SAMPLE_DIPLOMACY_ONE_SIDED_TRADES";
+	local paid = try(function() return Locale.Lookup(gift); end, nil);
 	local out = {};
 	for _, tip in ipairs(tips) do
 		local score = tonumber(tip.Score);
 		if score ~= nil and score ~= 0 then
-			out[#out + 1] = { text = tostring(tip.Text or ""), score = score };
+			local text = tostring(tip.Text or "");
+			if text == paid or text == gift then text = "Favorable trade deals to them"; end
+			out[#out + 1] = { text = text, score = score };
 		end
 	end
 	return out;
@@ -10452,20 +10488,11 @@ local function exportState(player, pid, turn, frame, eventKind)
 		-- yield: the consumer parses the amounts, and nothing here has to know
 		-- the wording. Absent when the accessor is missing on a build.
 		local yieldSources = try(function()
-			-- Compacted, not paraphrased: icon tags carry no information the
-			-- yield key does not, and the markup newline becomes a real one so
-			-- the record stays a few hundred bytes per yield. The amounts and
-			-- the source names are untouched.
-			local function compact(text)
-				if text == nil then return nil; end
-				text = tostring(text):gsub("%[ICON_[%w_]+%]", "");
-				text = text:gsub("%[NEWLINE%]", "\n"):gsub("[ \t]+", " ");
-				-- Parenthesised: gsub returns (string, count) and the caller
-				-- wants exactly one value. Capped: a ledger is a dozen short
-				-- lines, and a state record already reaches ~75 KB on a large
-				-- empire; six of these per city must not double it.
-				return (text:gsub("^%s+", ""):gsub("%s+$", "")):sub(1, 400);
-			end
+			if cfg.SoloEmbedded == true then return nil; end
+			-- Capped: a ledger is a dozen short lines, and a state record
+			-- already reaches ~75 KB on a large empire; six of these per city
+			-- must not double it.
+			local function compact(text) return CivvisK.ledgerText(text, 400); end
 			return {
 				food = compact(city:GetYieldToolTip(YieldTypes.FOOD)),
 				production = compact(city:GetYieldToolTip(YieldTypes.PRODUCTION)),
@@ -11559,12 +11586,8 @@ local function exportState(player, pid, turn, frame, eventKind)
 				-- turn; nothing plays by it, and it is how the Tourism rules are
 				-- checked (docs/FIDELITY.md).
 				tourists_sources = try(function()
-					if Game.GetCurrentGameTurn() % 5 ~= 0 then return nil; end
-					local text = Players[pid]:GetCulture():GetTouristsFromTooltip(otherId);
-					if text == nil then return nil; end
-					text = tostring(text):gsub("%[ICON_[%w_]+%]", "");
-					text = text:gsub("%[NEWLINE%]", "\n"):gsub("[ \t]+", " ");
-					return (text:gsub("^%s+", ""):gsub("%s+$", "")):sub(1, 800);
+					if cfg.SoloEmbedded == true or Game.GetCurrentGameTurn() % 5 ~= 0 then return nil; end
+					return CivvisK.ledgerText(Players[pid]:GetCulture():GetTouristsFromTooltip(otherId), 800);
 				end, nil),
 				-- The rival's Era Score and foreign-to-foreign outgoing trade
 				-- routes are intentionally omitted: Civ VI's UI only reads
@@ -12659,11 +12682,8 @@ local function exportState(player, pid, turn, frame, eventKind)
 		-- the per-city `yield_sources`, so a gap between the two games is named
 		-- rather than guessed at.
 		faith_sources = try(function()
-			local text = player:GetReligion():GetFaithYieldToolTip();
-			if text == nil then return nil; end
-			text = tostring(text):gsub("%[ICON_[%w_]+%]", "");
-			text = text:gsub("%[NEWLINE%]", "\n"):gsub("[ \t]+", " ");
-			return (text:gsub("^%s+", ""):gsub("%s+$", "")):sub(1, 400);
+			if cfg.SoloEmbedded == true then return nil; end
+			return CivvisK.ledgerText(player:GetReligion():GetFaithYieldToolTip(), 400);
 		end, nil),
 		science = try(function() return player:GetTechs():GetScienceYield(); end, -1),
 		culture = try(function() return player:GetCulture():GetCultureYield(); end, -1),
@@ -12682,12 +12702,8 @@ local function exportState(player, pid, turn, frame, eventKind)
 		-- Keep each answer independent and unknown where its API is absent.
 		favor_per_turn = try(function() return player.GetFavorPerTurn and player:GetFavorPerTurn(); end, nil),
 		favor_sources = try(function()
-			if not player.GetFavorPerTurnToolTip then return nil; end
-			local text = player:GetFavorPerTurnToolTip();
-			if text == nil then return nil; end
-			text = tostring(text):gsub("%[ICON_[%w_]+%]", "");
-			text = text:gsub("%[NEWLINE%]", "\n"):gsub("[ \t]+", " ");
-			return (text:gsub("^%s+", ""):gsub("%s+$", "")):sub(1, 1600);
+			if cfg.SoloEmbedded == true or not player.GetFavorPerTurnToolTip then return nil; end
+			return CivvisK.ledgerText(player:GetFavorPerTurnToolTip(), 1600);
 		end, nil),
 		-- The World Congress standing as of the last session, recorded where
 		-- the review is read. Every alive major appears, including ones this
@@ -13863,8 +13879,10 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 	-- and would have to turn 24. The opening is where settling and the first army
 	-- are decided, so that is precisely the window that cannot be handed to a
 	-- fallback. Export on the first turn, then on the cadence; between sweeps
-	-- (and on a frame) send the delta — see `CivvisTiles`.
-	local full = not deltaOnly and (turn <= 1 or turn % every == 0);
+	-- (and on a frame) send the delta — see `CivvisTiles`. An engine that starts
+	-- in the middle of a game (CivvisSoloEmbedded.lua, `fail`) has no map either.
+	local full = not deltaOnly and (turn <= 1 or turn % every == 0
+		or (cfg.SoloEmbedded == true and CivvisSolo.channel.whole()));
 	if not full and cfg.TileDelta == false then return 0; end
 	local shortfalls;
 	if not full and not deltaOnly and cfg.TileYields ~= false then
