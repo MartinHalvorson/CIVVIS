@@ -10,15 +10,15 @@ import planner_profile_tmp as profile
 OUT, REPORT = profile.OUT, profile.REPORT
 TURNS = profile.TURNS = (70, 140)
 VERSION = 'version_134.a'
-FEATURES = ['--enable-bulk-memory', '--enable-sign-ext', '--enable-mutable-globals', '--enable-nontrapping-float-to-int']
+FEATURES = ['--mvp-features', '--enable-bulk-memory', '--enable-sign-ext', '--enable-mutable-globals', '--enable-nontrapping-float-to-int']
 WAYS = {
     'as it is': None,
-    'O1': ['-O1'],
     'Os': ['-Os'],
     'Os, no inlining': ['--no-inline=*', '-Os'],
     'O3': ['-O3'],
     'O3, no inlining': ['--no-inline=*', '-O3'],
-    'Os converge': ['-Os', '--converge'],
+    'O2, few inlined': ['-O2', '--always-inline-max-function-size=2', '--one-caller-inline-max-function-size=20', '--flexible-inline-max-function-size=2'],
+    'Os, shared parts': ['--local-cse', '-Os', '--local-cse', '--simplify-locals', '--coalesce-locals', '--vacuum'],
 }
 
 
