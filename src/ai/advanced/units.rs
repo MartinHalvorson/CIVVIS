@@ -1131,7 +1131,7 @@ impl AdvancedAi {
                     .unwrap_or_else(|| self.base.military_engineer_step(g, pid, uid)),
                 "naturalist" => self.base.naturalist_step(g, pid, uid),
                 "great_general" | "great_admiral" | "comandante_general" => {
-                    self.base.commander_step(g, pid, uid)
+                    self.advanced_commander_step(g, pid, uid, plan)
                 }
                 // `culture-digs-every-site`: see `advanced/culture_digs_every_site.rs`.
                 "archaeologist" if self.dig_every_site_active(g) => {
