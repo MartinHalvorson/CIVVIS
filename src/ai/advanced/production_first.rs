@@ -49,9 +49,11 @@
 //! ([`AdvancedAi::play_industry_first`]). The gene is in the default genome, and
 //! there a seat with no assigned lane opens on a race on turn 1 and keeps it, so
 //! industry is only how it gets there. ProdMaxxer opens on no race: it builds
-//! until the opening closes and names its victory then. In a duel that is too
-//! late, so there it names one at turn 75 and plays for it beside the industry
-//! ([`AdvancedAi::industry_joins_a_duel`]).
+//! until the opening closes and names its victory then. With two to four
+//! civilizations it may name one at turn 75 and play for it beside the industry:
+//! the one that decides a duel, Diplomacy among three or four with every victory
+//! open, or Culture among four at Prince ([`AdvancedAi::industry_feeds`]). Its queues and citizens then stay with the
+//! industry to the end of the game.
 //!
 //! What it measured, and what was tried and dropped, is in
 //! `docs/PRODUCTION_FIRST.md`; `production_curve` is the instrument.
@@ -86,9 +88,12 @@ const RESEARCH: [&str; 3] = ["apprenticeship", "education", "industrialization"]
 /// Turns after a hit on a city during which its queue is its defenders'.
 const ATTACK_MEMORY: u32 = 4;
 
-/// The share of the clock, turn 75 Online, from which ProdMaxxer plays for the
-/// victory that decides a duel, beside the rest of its opening.
-const DUEL_SHARE: f64 = 0.3;
+/// The share of the clock, turn 75 Online, from which ProdMaxxer may play for a
+/// victory beside the rest of its opening.
+const BESIDE_SHARE: f64 = 0.3;
+
+/// The highest difficulty, Emperor, at which ProdMaxxer names Diplomacy.
+const INDUSTRY_CONGRESS_ORDER: usize = 5;
 
 /// What ProdMaxxer turns its industry on, the first the lobby allows. Science
 /// is what Production buys most directly. A Prophet is long gone by then.
@@ -144,20 +149,21 @@ impl AdvancedAi {
 
     /// What the queue claim counts a point of Science or Culture at, or `None`
     /// when queues are the ordinary governor's. The claim outlives the opening
-    /// in a seat that has turned to Science, and in ProdMaxxer in a duel.
+    /// in a seat that has turned to Science, and in ProdMaxxer on the victory
+    /// it named at turn 75.
     fn production_first_learning(&self, g: &Game, pid: usize) -> Option<f64> {
         match self.production_first_elapsed(g)? {
             gone if gone < EARLY_SHARE => Some(EARLY_LEARNING),
             gone if gone < OPENING_SHARE => Some(returns::LEARNING),
             _ => (self.victory_target == Some(VictoryTarget::Science)
-                || self.industry_joined_a_duel(g, pid))
+                || self.industry_outlives_the_opening(g, pid))
             .then_some(LATE_LEARNING),
         }
     }
 
     /// Lean every city's citizens on Production while the opening lasts, and
     /// give them back to the ordinary governor when it closes. ProdMaxxer keeps
-    /// the lean in a duel.
+    /// the lean on a victory it named at turn 75.
     pub(super) fn production_first_citizens(&self, g: &mut Game, pid: usize) {
         if !self.grows_industry_first() {
             return;
@@ -165,7 +171,7 @@ impl AdvancedAi {
         let mut lean = crate::game::CityDirective::default();
         lean.emphasis.production = CITIZENS_LEAN;
         let want: std::collections::BTreeMap<_, _> =
-            if self.production_first_open(g) || self.industry_joined_a_duel(g, pid) {
+            if self.production_first_open(g) || self.industry_outlives_the_opening(g, pid) {
                 g.player_city_ids(pid)
                     .into_iter()
                     .map(|cid| (cid, lean))
@@ -192,27 +198,73 @@ impl AdvancedAi {
             .find(|tech| !techs.contains(tech))
     }
 
-    /// The victory ProdMaxxer plays for from turn 75 of a duel, beside its
-    /// industry: the one a stalled conquest takes there
-    /// ([`AdvancedAi::stalled_duel_lane`]). Against the other agents at
-    /// Prince it won 63 of 108 duels this way, 58 of 98 when it gave the industry
-    /// back on turn 75, and 9 of 87 when it turned to Science on turn 120
-    /// (`docs/PRODUCTION_FIRST.md`).
-    fn industry_joins_a_duel(&self, g: &Game, pid: usize) -> Option<VictoryTarget> {
+    /// The victory ProdMaxxer has begun on while its industry goes on, or `None`
+    /// where it waits for turn 120 and Science. On the same maps:
+    /// - In a duel the victory a stalled conquest takes there
+    ///   ([`Self::stalled_duel_lane`]): at Prince it won 63 of 108 duels this way, 58
+    ///   of 98 when it gave the industry back on turn 75, and 9 of 87 by Science.
+    /// - Diplomacy where the World Congress is won first
+    ///   ([`Self::industry_feeds_the_congress`]).
+    /// - Else, among four civilizations at Prince, Culture: 76 of 300 won against 15
+    ///   for Science, and with Diplomacy closed 62 against 36. Among three with
+    ///   Diplomacy closed it won 82 and Science 75, among six 35 of 250 and 45, so
+    ///   those tables wait.
+    ///
+    /// Turning to Culture on turn 120 comes too late, with hardly a Theater Square
+    /// by then. Not on a live Civilization VI board, nor for a bench seat told to
+    /// play as on one.
+    fn industry_feeds(&self, g: &Game, pid: usize) -> Option<VictoryTarget> {
         if !self.plays_industry_first
+            || self.plays_as_a_live_seat(g, pid)
             || !self
                 .production_first_elapsed(g)
-                .is_some_and(|gone| gone >= DUEL_SHARE)
+                .is_some_and(|gone| gone >= BESIDE_SHARE)
         {
             return None;
         }
-        self.stalled_duel_lane(g, pid)
+        if Self::rivals_without_teams(g, pid) == Some(1) {
+            return self.stalled_duel_lane(g, pid);
+        }
+        if self.industry_feeds_the_congress(g, pid) {
+            return Some(VictoryTarget::Diplomacy);
+        }
+        (Self::rivals_without_teams(g, pid) == Some(3)
+            && Self::on_level_terms(g)
+            && g.victory_conditions.culture)
+            .then_some(VictoryTarget::Culture)
     }
 
-    /// Whether ProdMaxxer is playing for that victory, so that its queues and
-    /// citizens stay with the industry to the end of the game.
-    fn industry_joined_a_duel(&self, g: &Game, pid: usize) -> bool {
-        self.victory_target.is_some() && self.victory_target == self.industry_joins_a_duel(g, pid)
+    /// Whether ProdMaxxer names Diplomacy, with every victory open. Its leader
+    /// bids all the Favor it can spare (#10525), so the World Congress is won
+    /// first at these tables:
+    /// - three civilizations up to Emperor: at Prince 133 of 300 won against 41 for
+    ///   Science, at King 208 of 600 against 124, at Emperor 109 of 300 against 61.
+    ///   At Immortal it gained nothing.
+    /// - four above Prince, up to Emperor: at King 91 of 300 against 31, at Emperor
+    ///   57 of 300 against 32. On level terms Domination and Science seats leave for Diplomacy too
+    ///   ([`Self::a_race_given_up_goes_to_diplomacy`]), and there it won no more
+    ///   than Culture.
+    ///
+    /// Prince was measured, the levels below it were not.
+    fn industry_feeds_the_congress(&self, g: &Game, pid: usize) -> bool {
+        let rules = &g.victory_conditions;
+        rules.diplomatic
+            && rules.religious
+            && rules.culture
+            && g.difficulty_spec().order <= INDUSTRY_CONGRESS_ORDER
+            && match Self::rivals_without_teams(g, pid) {
+                Some(2) => true,
+                Some(3) => !Self::on_level_terms(g),
+                _ => false,
+            }
+    }
+
+    /// Whether ProdMaxxer plays for that victory, so that its queues and citizens
+    /// stay with the industry to the end of the game: 98 of 437 seats on Culture
+    /// won with this and 73 of 480 that gave both back on turn 120, on the main it
+    /// was first measured on.
+    fn industry_outlives_the_opening(&self, g: &Game, pid: usize) -> bool {
+        self.victory_target.is_some() && self.victory_target == self.industry_feeds(g, pid)
     }
 
     /// The victory a seat's industry turns to: Science, or for ProdMaxxer, which
@@ -236,9 +288,9 @@ impl AdvancedAi {
     /// turned 9 of 60; with every victory open, seats that kept Diplomacy won
     /// 47 of 244 and seats that turned 18 of 253.
     pub(super) fn production_first_names_its_victory(&mut self, g: &Game, pid: usize) {
-        let duel = self.industry_joins_a_duel(g, pid);
+        let named = self.industry_feeds(g, pid);
         if !self.grows_industry_first()
-            || (self.production_first_open(g) && duel.is_none())
+            || (self.production_first_open(g) && named.is_none())
             || self.base.minor
             || self.base.barb
             || (self.victory_target.is_some() && !self.chose_its_lane)
@@ -251,7 +303,7 @@ impl AdvancedAi {
         {
             return;
         }
-        let Some(victory) = duel.or_else(|| self.production_first_victory(g)) else {
+        let Some(victory) = named.or_else(|| self.production_first_victory(g)) else {
             return;
         };
         self.chose_its_lane = false;
