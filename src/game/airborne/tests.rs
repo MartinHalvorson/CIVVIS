@@ -229,6 +229,17 @@ fn an_airlift_runs_from_beside_one_airport_to_beside_another() {
 
     let stray = game.spawn_unit("infantry", 0, (14, 4));
     assert!(game.airlift_destinations(0, stray).is_empty());
+
+    let general = game.spawn_unit("great_general", 0, start);
+    assert!(!game.airlift_destinations(0, general).is_empty());
+    Arc::make_mut(&mut game.great_commanders).push(GreatCommander {
+        owner: 0,
+        pos: start,
+        leads: Leads::Land(2),
+        unit: Some(general),
+        person: Some(crate::name!("el_cid")),
+    });
+    assert!(game.airlift_destinations(0, general).is_empty());
 }
 
 #[test]
