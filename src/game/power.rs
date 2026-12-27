@@ -85,7 +85,13 @@ impl Game {
             .collect()
     }
 
+    /// The Power a city's buildings ask for. Only a major civilization's city
+    /// asks for any (`329a3c`): a city-state's and a Free City's have none, so
+    /// they burn no fuel and their buildings pay as powered ones.
     pub fn city_power_demand(&self, city: &City) -> f64 {
+        if !self.players[city.owner].is_major() {
+            return 0.0;
+        }
         city.buildings
             .iter()
             .filter(|building| {

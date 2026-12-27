@@ -6644,7 +6644,7 @@ the tiles export.
 | `RandomEvent_Features`: Forest for `RANDOM_EVENT_FOREST_FIRE`, Jungle for `RANDOM_EVENT_JUNGLE_FIRE`; no `AvoidTerritory` | the fire breaks out on any tile of its feature, owned or not |
 | `RandomEvent_Yields` Turn 0 / 2 / 6 | the tile turns Burning on the turn it catches, Burnt with +1 Food on its second turn, and its own feature again with +1 Production on its sixth |
 | `SPREAD` 50%, turns 1–2 | on each of its next two turns a burning tile lights each neighbour of its own feature half the time; a lit tile keeps its own clock |
-| `UNIT_KILLED_CIVILIAN`, `UNIT_DAMAGE_LAND` 50–100 HP, `IMPROVEMENT_PILLAGED`, turns 0–2 | each burning turn kills civilians, takes 50–100 HP from every other unit and pillages a buildable improvement; Reinforced Materials spares the tile |
+| `UNIT_KILLED_CIVILIAN`, `UNIT_DAMAGE_LAND` 50–100 HP, `IMPROVEMENT_PILLAGED`, turns 0–2 | each burning turn kills civilians except those that retreat ("Whom a disaster kills"), takes 50–100 HP from every other unit and pillages a buildable improvement; Reinforced Materials spares the tile |
 | `Features.Settlement="false"` on the four fire features | no city is founded on Burning or Burnt ground |
 
 The timing and the spread were also measured from those exports. On 40 of
@@ -14833,3 +14833,42 @@ Each offer now asks the function that the order itself asks. The save check foun
 - 🟢 An Oppidum that the rising sea took left its strength behind in the city's record.
 - 🟡 In 2 of the 72 games one unit was gone a round later in the game that played on and not in
   the one that was loaded (seeds 75045 at turn 200, 75051 at turn 120). The cause is not found.
+
+## A full stockpile stays full while its income covers the fuel (2026-12-27)
+
+A visitor wrote that the cap on a strategic resource comes after the turn's fuel (#11321).
+The engine cut the income to the cap first and took the fuel from what was left, so 25 Oil at a
+cap of 25, with 6 a turn coming in and 3 burnt, was 22 on the next turn. In the live games it
+is 25. The logs give the stock, the income, the cap and the units on every turn:
+
+| Turns on which the orders of cap and fuel give different stocks | cap last | cap first |
+|---|---|---|
+| fuel of the units, 94 games | 2,489 | 87 |
+| fuel of the Coal Power Plants as well, 195 games | 3,822 | 15 |
+
+- 🟢 The stock a turn begins with is what was held, plus income, less what the units and the
+  Power Plants burn, and then no more than the cap.
+- The stock is never above the cap in between. The visitor expected 52 Oil to spend at a cap of
+  50; in 28,093 readings of 60 games, at the start of a turn and during it, none is above.
+  The library cuts it (`a14530`) as the player's turn is switched off.
+- 🟢 Only a major civilization's cities need Power: the count of what a city needs (`329a3c`)
+  asks for that first. A city that needs none is powered (`32a2d8`). City-states and Free Cities
+  burn no fuel, warm no climate, and their buildings pay in full.
+
+## Whom a disaster kills (2026-12-27)
+
+From the same visitor, and read in the installed library. A row of `RandomEvent_Damages` is rolled
+once for a tile and strikes every unit there that it is about.
+
+| Unit | Flood, storm, eruption, reactor | Fire |
+|---|---|---|
+| Settler, Builder, Trader, religious unit | killed by `UNIT_KILLED_CIVILIAN` (`647f40`) | killed |
+| Great General, Great Admiral, Archaeologist, Naturalist, Rock Band: `CanRetreatWhenCaptured` | nothing | nothing |
+| support unit | wounded as a soldier is (`6482d4`) | wounded |
+
+- 🟢 The engine killed all who have no Combat Strength: a flood drowned a Battering Ram or a
+  Great General whole. A fire killed Great Generals and only wounded religious units.
+- 🟢 An Encampment loses garrison and walls as a City Center does. The library asks whether the
+  district on the tile has any (`648884`, `648690`), not which one it is.
+- 🟢 The damage is the lower bound plus a roll of the difference, so the upper bound itself
+  never comes up. Fires had this already.
