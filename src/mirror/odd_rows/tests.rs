@@ -113,10 +113,11 @@ fn a_value_that_does_not_fit_is_left_out_and_the_rest_of_the_board_is_read() {
         json!(true),
     ];
     let (mut refused, mut fitting) = (0, 0);
+    let stride = stride();
     for (i, way) in ways.iter().enumerate() {
         for (j, value) in odd.iter().enumerate() {
             // Every third pair: each field meets two or three of the values.
-            if (i + j) % STRIDE != 0 {
+            if (i + j) % stride != 0 {
                 continue;
             }
             let mut changed = board.clone();
@@ -186,12 +187,13 @@ const WHOLE: [&str; 11] = [
     "great_person_offers",
 ];
 
-/// `CIVVIS_ODD_ROWS=1` in the build tries every value at every field.
-const STRIDE: usize = if option_env!("CIVVIS_ODD_ROWS").is_some() {
-    1
-} else {
-    3
-};
+/// With `CIVVIS_ODD_ROWS` set the test tries every value at every field.
+fn stride() -> usize {
+    match std::env::var_os("CIVVIS_ODD_ROWS") {
+        Some(_) => 1,
+        None => 3,
+    }
+}
 
 #[test]
 fn the_same_odd_value_in_every_row_of_a_list_is_one_round() {
