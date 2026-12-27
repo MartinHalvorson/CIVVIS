@@ -26,7 +26,7 @@ fn three_way_war_board() -> (Game, StrategicPlan) {
     for a in 0..3 {
         for b in 0..3 {
             if a != b {
-                g.met.insert((a, b));
+                g.players[a].met.insert(b);
             }
         }
     }
