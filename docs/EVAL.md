@@ -33,6 +33,9 @@ The current machine-readable registry and live-ladder snapshot are generated in
 `docs/civ6_ladder.json`. Run `python3 tools/eval_manifest.py --write` after a
 registry or ladder update; CI rejects a stale snapshot.
 
+Since 2026-12-27 `civvis simulate` and `civvis soak` seat the AI that ships; add
+`--genome stock` to compare with a number recorded before.
+
 ```bash
 civvis soak --games 12 --players 4 --turns 350 --start-seed 100
 civvis tournament --ais advanced-20260801-diplomacy=advanced,advanced_v1,basic-20260801-diplomacy=basic,random-20260730=random \

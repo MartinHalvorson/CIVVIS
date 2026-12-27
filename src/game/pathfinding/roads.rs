@@ -44,8 +44,6 @@ pub(super) struct Roads {
     waiting: Vec<Vec<(u32, u32)>>,
     /// The first and last kinds that may hold a tile.
     held: (usize, usize),
-    /// Someone stands on a first step that is otherwise open.
-    pub(super) first_step_taken: bool,
     /// A first step leads off the ground this unit's roads keep to.
     pub(super) first_step_off_ground: bool,
 }
@@ -63,7 +61,6 @@ impl Roads {
         let end = self.waiting.len().min(self.held.1 + 1);
         let start = self.held.0.min(end);
         self.waiting[start..end].iter_mut().for_each(Vec::clear);
-        self.first_step_taken = false;
         self.first_step_off_ground = false;
     }
 
@@ -92,6 +89,11 @@ impl Roads {
     pub(super) fn tiles(&self) -> impl Iterator<Item = usize> + '_ {
         let of_it = self.reached.iter().enumerate();
         of_it.filter_map(|(index, tile)| (tile.search == self.search).then_some(index))
+    }
+
+    /// Whether the last search came to this tile.
+    pub(super) fn came_to(&self, index: usize) -> bool {
+        self.reached[index].search == self.search
     }
 
     fn road_to(&self, mut at: usize, tiles: &[Tile]) -> Vec<Pos> {
@@ -187,7 +189,8 @@ impl Game {
         // A trip through the mountains is one step however long it is, so where there are
         // tunnels the way to one and on from another may be shorter than the way across.
         let goal = self.map.tiles.index_of(to);
-        let per_tile = if self.road_level_for(unit.owner) >= 4 {
+        let at_home = self.road_level_for(unit.owner) + self.satrapies_road_level(unit.owner);
+        let per_tile = if at_home >= 4 {
             PER_TILE_WITH_MODERN_ROADS
         } else {
             PER_TILE
@@ -310,7 +313,6 @@ impl Game {
                 let open = if at == start {
                     let steps = self.can_enter_neighbor(uid, from.pos, tile.pos);
                     let ground = ground.open(self, index);
-                    roads.first_step_taken |= !steps && ground;
                     roads.first_step_off_ground |= steps && !ground;
                     steps
                 } else {

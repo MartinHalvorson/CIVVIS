@@ -256,12 +256,14 @@ def _chunks(m: Module):
 
 
 def _compact(code: str) -> str:
-    """Drop redundant spaces after choosing which functions share a body."""
+    """Compact generated code after choosing which functions share a body."""
     if '"' in code or "'" in code or "[[" in code or "--" in code:
         return code
-    # These delimiters already separate tokens. Keep line breaks and
-    # leave spaces between names and numerals alone (e.g. 0 then).
-    return code.replace(" (", "(").replace(") ", ")").replace("] ", "]").replace(" \n", "\n")
+    # These delimiters already separate tokens. Keep whitespace between names
+    # and numerals (e.g. 0 then) and the final newline of each fragment so
+    # that search_helpers can still recognize standalone native bindings.
+    code = code.replace(" (", "(").replace(") ", ")").replace("] ", "]").replace(" \n", "\n")
+    return code[:-1].replace(")\n", ")").replace("]\n", "]") + code[-1:]
 
 
 def _pages(m: Module):
@@ -284,6 +286,11 @@ def render(binary: bytes) -> dict[str, str]:
     """Compile only the local build's validated wasm, never a subscriber-supplied module."""
     subprocess.run(["node", "-e", 'new WebAssembly.Module(require("fs").readFileSync(0))'],
                    input=binary, check=True)
+    return _render_validated(binary)
+
+
+def _render_validated(binary: bytes) -> dict[str, str]:
+    """Translate bytes already accepted by WebAssembly.Module in this build or reference test."""
     m = Module.read(binary)
     abi = {"input": (b"\x7f", b"\x7f"), "decide": (b"\x7f", b"\x7f"), "output_len": (b"", b"\x7f")}
     for name, sig in abi.items():

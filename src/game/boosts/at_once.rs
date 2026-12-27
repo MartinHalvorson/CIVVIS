@@ -12,7 +12,8 @@
 
 use super::*;
 
-/// What a boost looks at that a unit on the move can change.
+/// What a boost looks at that a unit on the move can change: its player and the cities, and,
+/// while one asks for a second continent, how much of the map that player has seen.
 type OnTheWay = (Option<u64>, u64, usize);
 
 /// Whether an action can earn a boost.
@@ -79,7 +80,11 @@ impl Game {
         (
             self.players.seat_epoch(pid),
             self.cities.generation(),
-            self.players[pid].explored.len(),
+            if self.seeks_a_continent(pid) {
+                self.players[pid].explored.len()
+            } else {
+                0
+            },
         )
     }
 

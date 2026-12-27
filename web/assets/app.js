@@ -9598,7 +9598,7 @@ function finishTurnPicture(st, newWorld) {
   drawCityScreen();
   if (newWorld) {
     unitOrders.clear(); cityQueues.clear(); noticeLog = []; noticeDismissed.clear();
-    loopTurn = null; noticeSeenTurn = 0;
+    loopTurn = null; noticeSeenTurn = 0; eventsHeard.clear();
   }
   openTurnIfNew();
   drawDiplomacy();
@@ -29915,6 +29915,25 @@ function empireCities() {
     empireGrid(cards, "You have founded no cities yet."));
 }
 
+// An empty slot leads to the cards that fit it, or says there is none. The hand is below
+// the slots, on a phone a screen further down. A wildcard slot takes any card.
+const POLICY_KINDS = ["military", "economic", "diplomatic", "wildcard"];
+const fitsPolicySlot = (id, kind) => kind === "wildcard" || policySlotOf(id) === kind;
+function emptySlotCard(kind, ready, hand) {
+  const fits = ready.filter(id => fitsPolicySlot(id, kind)).length;
+  return empireCard({
+    title: "Empty", kind: `${kind} slot`, cls: `empty empire-slot-${kind}`,
+    note: fits ? "" : hand.some(id => fitsPolicySlot(id, kind)) ? "No card can be changed right now."
+      : "No card you have unlocked fits here.",
+    actions: fits ? [`<button onclick="showCardsFor('${kind}')">${fits} card${fits === 1 ? " fits" : "s fit"} ↓</button>`] : [],
+  });
+}
+function showCardsFor(kind) {
+  const card = document.querySelector("#empire-body .in-hand" + (kind === "wildcard" ? "" : `.empire-slot-${kind}`));
+  if (!card) return;
+  card.scrollIntoView({block: "start"});
+  card.querySelector("button").focus({preventScroll: true});
+}
 function empireGovernment() {
   const me = state.me;
   const anarchy = me.anarchy_turns || 0;
@@ -29946,7 +29965,7 @@ function empireGovernment() {
   // first; whatever is left over lands in the wildcards, which take anything.
   const slots = me.policy_slots || {};
   const frames = [];
-  for (const kind of ["military", "economic", "diplomatic", "wildcard"])
+  for (const kind of POLICY_KINDS)
     for (let i = 0; i < (slots[kind] || 0); i++) frames.push({kind, policy: null});
   const held = [...(me.policies || [])];
   for (const frame of frames) {
@@ -29968,11 +29987,12 @@ function empireGovernment() {
   // What each slotted card is worth this turn, and the deck together.
   const ledger = currentPolicyLedger();
   const worthOf = new Map(((ledger && ledger.cards) || []).map(card => [card.policy, card.worth]));
+  const hand = (me.available_policies || []).filter(id => !(me.policies || []).includes(id));
+  // The cards of one kind stand together, in the order of the slots.
+  const ready = legalFor("slot_policy").sort((a, b) =>
+    POLICY_KINDS.indexOf(policySlotOf(a.policy)) - POLICY_KINDS.indexOf(policySlotOf(b.policy)));
   const frameCards = frames.map(frame => {
-    if (!frame.policy) return empireCard({
-      title: "Empty", kind: `${frame.kind} slot`, cls: `empty empire-slot-${frame.kind}`,
-      note: "Slot a card below.",
-    });
+    if (!frame.policy) return emptySlotCard(frame.kind, ready.map(a => a.policy), hand);
     const spec = policySpec(frame.policy);
     const drop = unslot.get(frame.policy);
     const worth = ledger ? policyWorthHtml(worthOf.get(frame.policy)) : "";
@@ -29986,11 +30006,11 @@ function empireGovernment() {
     });
   });
 
-  const slottable = legalFor("slot_policy").map(a => {
+  const slottable = ready.map(a => {
     const spec = policySpec(a.policy);
     return empireCard({
       title: titleCase(a.policy), kind: `${policySlotOf(a.policy)} card`,
-      cls: `empire-slot-${policySlotOf(a.policy)}`, note: spec.note || "",
+      cls: `in-hand empire-slot-${policySlotOf(a.policy)}`, note: spec.note || "",
       actions: [empireAct(a, priced("Slot it"), "primary")],
     });
   });
@@ -29999,7 +30019,7 @@ function empireGovernment() {
   const known = new Set(me.civics || []);
   const others = Object.entries(RULES.governments || {})
     .filter(([id, spec]) => id !== me.government && spec.civic && known.has(spec.civic)).length;
-  const inHand = (me.available_policies || []).filter(id => !(me.policies || []).includes(id)).length;
+  const inHand = hand.length;
   return empireGroup("Government", current, empireGrid(govs, over ||
       (others ? me.government_change_cost > 0
         ? `Changing government costs ${Math.round(me.government_change_cost)} Gold now, more than you have. It is free on a turn you finish a civic.`
@@ -30865,6 +30885,7 @@ function cancelSitePick() {
 function chooseSite(pos) {
   const action = sitePick.sites.get(key(pos));
   if (!action) return;
+  if (sitePick.citizens && action.swap) { swapCityTile(sitePick.cityId, action.swap); return; }
   if (sitePick.citizens) { toggleCitizenLock(sitePick.cityId, pos); return; }
   if (sitePick.queue) {
     // Chosen for the queue: the order keeps its tile and waits its turn, and
@@ -30931,6 +30952,10 @@ function beginCitizenPick(cityId, said) {
     sites.set(key(slot.pos), {pos: slot.pos, specialist: slot.family, slots: slot.slots,
       held: slot.placed, seated: seatedIn(slot.family)});
   }
+  // A tile another city of the player's would hand over.
+  const swaps = state.legal_actions.filter(action =>
+    action.type === "swap_tile" && action.city === cityId);
+  for (const swap of swaps) sites.set(key(swap.pos), {pos: swap.pos, swap});
   const placed = new Set((city.citizens.locked || []).map(key));
   sitePick = {cityId, citizens: true, lens: sitePick ? sitePick.lens : mapLens, sites,
     worked: new Set(city.citizens.worked_tiles.map(key)), placed};
@@ -30941,12 +30966,17 @@ function beginCitizenPick(cityId, said) {
     (inDistricts ? `, ${inDistricts} in districts` : "") +
     (placed.size ? `, ${placed.size} placed by hand (ringed)` : "") +
     ` · press a tile to place a citizen there or release one` +
-    ((city.citizens.specialist_slots || []).length ? `, a district to seat a specialist` : "");
+    ((city.citizens.specialist_slots || []).length ? `, a district to seat a specialist` : "") +
+    (swaps.length ? `, a tile marked ⇄ to take it from your other city` : "");
   document.getElementById("site-pick").hidden = false;
   document.body.classList.add("site-picking");
   if (arriving) centerOn(city.pos);
   modeline(); draw(); drawUbar();
   return true;
+}
+// Civilization VI's Swap Tile: this city takes a tile from another of the player's.
+function swapCityTile(cityId, swap) {
+  send(swap).then(() => { if (sitePick && sitePick.citizens) beginCitizenPick(cityId); });
 }
 async function toggleCitizenLock(cityId, pos) { if (window.civvisSeatHandsOff) return;
   const city = state.cities.find(candidate => candidate.id === cityId);
@@ -30971,6 +31001,17 @@ async function toggleCitizenLock(cityId, pos) { if (window.civvisSeatHandsOff) r
 function markCitizenPick(site, x, y, size) {
   if (!sitePick.citizens) return;
   const slot = sitePick.sites.get(site);
+  if (slot && slot.swap) {
+    cx.save();
+    cx.beginPath(); cx.arc(x, y, size * .5, 0, Math.PI * 2);
+    cx.fillStyle = "#0b0f0ecc"; cx.fill();
+    cx.fillStyle = "#9fd0ff";
+    cx.font = `800 ${size * .8}px system-ui, -apple-system, BlinkMacSystemFont, sans-serif`;
+    cx.textAlign = "center"; cx.textBaseline = "middle";
+    cx.fillText("⇄", x, y + size * .04);
+    cx.restore();
+    return;
+  }
   if (slot && slot.specialist) {
     // A district reads as seated of slots, ringed while any are held by hand.
     cx.save();
@@ -31101,6 +31142,40 @@ function yieldWords(yields) {
     .filter(([, amount]) => amount)
     .map(([kind, amount]) => `${amount > 0 ? "+" : ""}${Math.round(amount * 10) / 10} ` +
       `${YIELD_MARKS[kind] || ""}${titleCase(kind)}`);
+}
+// What the open city sells for more Gold or Faith than the player has. The legal
+// orders cannot name it, so a player could not learn what a Missionary costs until
+// they could pay for one. The engine is asked once for each new list of orders.
+let dearGoods = {city: null, orders: null, offers: []};
+function goodsOutOfReach(cityId) {
+  if (dearGoods.city !== cityId) dearGoods = {city: cityId, orders: null, offers: []};
+  const held = dearGoods, orders = state.legal_actions;
+  if (gameFinished()) return [];
+  if (held.orders !== orders) {
+    held.orders = orders;
+    fetchJSON("/shop", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({city: cityId})})
+      .then(answer => {
+        const offers = answer?.offers || [];
+        if (held !== dearGoods || held.orders !== orders || JSON.stringify(offers) === JSON.stringify(held.offers)) return;
+        held.offers = offers;
+        if (cityScreenOpen() && cityScreenId === cityId) drawCityScreen();
+      }).catch(() => {});
+  }
+  return held.offers;
+}
+// How much is wanting, and when this turn's income will have brought it.
+function wantingWords(cost, currency) {
+  const me = state.me || {}, purse = Number(me[currency]) || 0;
+  const rate = Number(currency === "gold" ? me.gold_per_turn : me.yields?.[currency]) || 0;
+  const wanting = Math.max(1, Math.ceil(cost - purse)), turns = rate > 0 ? Math.max(1, Math.ceil((cost - purse) / rate)) : Infinity;
+  return `${wanting} more ${titleCase(currency)}${turns <= 99 ? `, in about ${turns === 1 ? "1 turn" : `${turns} turns`}` : ""}`;
+}
+// A Missionary spreads the religion of the city that sells it, a rival's too.
+function soldFaithNote(unit, city) {
+  const spec = RULES?.units?.[unit], own = state.me?.religion;
+  if (spec?.class !== "religious" || !city.religion) return "";
+  const named = `${spec.religious_spread ? "spreads" : "follows"} ${escapeAttr(titleCase(city.religion))}`;
+  return own && own !== city.religion ? `<span class="ubar-warn"><b>⚠ ${named}, not your ${escapeAttr(titleCase(own))}</b></span>` : named;
 }
 function itemNote(item, takes = 0) {
   if (!RULES) return "";
@@ -31322,12 +31397,12 @@ function toggleCityDetails() { cityDetailsOpen = !cityDetailsOpen; drawCityScree
 const CITY_BUILD_TABS = [["production", "⚙ Production"], ["gold", "💰 Buy · Gold"],
                          ["faith", "☼ Buy · Faith"]];
 function cityBuildRow({glyph, name, note, cost, onclick, title, current}) {
-  return `<button class="build-item${current ? " current" : ""}" type="button" ` +
-    `title="${escapeAttr(title)}" onclick='${onclick}'>` +
+  return (onclick ? `<button class="build-item${current ? " current" : ""}" type="button" ` +
+    `title="${escapeAttr(title)}" onclick='${onclick}'>` : `<div class="build-item dear" title="${escapeAttr(title)}">`) +
     `<span class="build-glyph">${glyph}</span>` +
     `<span class="build-text"><span class="build-name">${name}</span>` +
     (note ? `<span class="build-note">${note}</span>` : "") + `</span>` +
-    `<span class="build-cost">${cost}</span></button>`;
+    `<span class="build-cost">${cost}</span></${onclick ? "button" : "div"}>`;
 }
 function drawCityScreen() {
   if (!cityScreenOpen()) return;
@@ -31503,11 +31578,12 @@ function drawCityScreen() {
     entries.get(key).buys.push(action);
   }
 
-  // The Faith page exists once Faith can buy something here; a page that
+  // The Faith page exists once something here is sold for Faith; a page that
   // could never hold a row is a tab nobody should have to open to find out.
   const paidIn = action => action.currency || "gold";
+  const dear = goodsOutOfReach(city.id);
   const tabs = CITY_BUILD_TABS.filter(([tab]) =>
-    tab !== "faith" || buys.some(action => paidIn(action) === "faith"));
+    tab !== "faith" || buys.concat(dear).some(action => paidIn(action) === "faith"));
   if (!tabs.some(([tab]) => tab === cityBuildTab)) cityBuildTab = "production";
   const purchasing = cityBuildTab !== "production";
   const order = ["Repairs", "Districts", "Buildings", "Wonders", "Units", "Projects"];
@@ -31593,7 +31669,8 @@ function drawCityScreen() {
           // The engine quotes every purchase it offers. A server that
           // predates the quote still gets a row that says what it is for.
           const price = offers[0].cost;
-          return lead + cityBuildRow({glyph, name, note,
+          return lead + cityBuildRow({glyph, name,
+            note: [note, soldFaithNote(entry.item.unit, city)].filter(Boolean).join(" · "),
             cost: price === undefined ? `<b>Buy</b>`
               : `<b>${Math.round(price)}</b><small>${titleCase(cityBuildTab)}</small>`,
             onclick: offers.length > 1
@@ -31624,6 +31701,21 @@ function drawCityScreen() {
       ? `Nothing here can be bought with ${titleCase(cityBuildTab)} this turn.`
       : gameFinished() ? "The game is over." : "Nothing can be started this turn."}</div>`;
   }
+  // Under what can be bought now: what the money is short for, cheapest first.
+  const saving = new Map();
+  if (purchasing) for (const offer of dear) {
+    const item = offer.unit ? {unit: offer.unit, formation: offer.formation || 0}
+      : offer.building ? {building: offer.building} : {district: offer.district, pos: offer.pos};
+    const key = itemKey(item);
+    if (paidIn(offer) === cityBuildTab && !entries.get(key)?.buys.some(action => paidIn(action) === cityBuildTab)) saving.set(key, {...offer, item});
+  }
+  if (saving.size) build += `<div class="city-group"><div class="city-group-head">Not enough ${titleCase(cityBuildTab)} yet<span>${saving.size}</span></div>` +
+    `<div class="build-list">` + [...saving.values()].sort((a, b) => a.cost - b.cost).map(({item, cost, takes}) => {
+      const wanting = wantingWords(cost, cityBuildTab);
+      return cityBuildRow({glyph: item.unit ? "⚔" : prodGlyph(item), name: escapeAttr(itemPlainName(item)), title: `You need ${wanting}`,
+        note: [itemNote(item, takes), soldFaithNote(item.unit, city)].filter(Boolean).join(" · ") + `<span class="build-wanting">${wanting}</span>`,
+        cost: `<b>${Math.round(cost)}</b><small>${titleCase(cityBuildTab)}</small>`});
+    }).join("") + `</div></div>`;
   // Land last, and folded. Civilization VI does not open a city on its tile
   // market: the panel opens on what the city can build, and buying a plot is
   // a separate mode behind its own button. The fold lists the same plots the
@@ -31728,8 +31820,10 @@ function drawUbar() {
   }
   const u = sel;
   const linked = u.linked_to !== null && u.linked_to !== undefined;
-  const escortPeer = linked && state.units.find(candidate => candidate.id === u.linked_to);
-  const escortName = escortPeer ? titleCase(escortPeer.type) : null;
+  // A leader's link names the first of those it leads, and theirs name the leader.
+  const escortPeers = linked ? state.units.filter(candidate => candidate.id !== u.id &&
+    [candidate.id, candidate.linked_to].includes(u.linked_to) || candidate.linked_to === u.id) : [];
+  const escortName = escortPeers.map(peer => titleCase(peer.type)).join(" and ") || null;
   const noCity = noCityHereWords(u);
   let h = unitPlaque(u, {linked, escortName}) + (noCity && `<div class="ubar-deed">${escapeAttr(noCity)}</div>`);
   // One button each, and the map asks where to: a drop has hundreds of tiles.
@@ -31775,6 +31869,14 @@ function drawUbar() {
     }
     if (a.type === "build_railroad")
       h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>⚒ Build railroad</button>`;
+    if (a.type === "build_road")
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>⚒ Build road</button>`;
+    if (a.type === "pillage_road")
+      h += `<button class="danger" title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>🔥 Pillage road</button>`;
+    if (a.type === "repair_road")
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>⚒ Repair road</button>`;
+    if (a.type === "remove_improvement")
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>⚒ Remove improvement</button>`;
     if (a.type === "contribute_district") {
       const city = state.cities.find(candidate => candidate.id === a.city);
       h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>⚒ Contribute to ${city ? city.name : "city"}</button>`;
@@ -37869,6 +37971,8 @@ function standingNotices() {
   // envoys — belong to a world. A battlefield has none of those and never
   // says otherwise, whatever a seat's counters happen to read.
   const empire = !watchingBattlefield();
+  for (const {lane, rival, last, label, detail} of victoryThreats().filter(threat => !threat.passing))
+    out.push({kind: `race:${lane}:${rival}:${last}`, icon: "⚠", tone: "bad", label, detail, act: () => toggleRankingsReport(true)});
   if (empire && legal("choose_pantheon").length)
     out.push({kind: "pantheon", icon: "☼", tone: "good", topic: "pantheon",
       label: "A pantheon may be founded",
@@ -37913,8 +38017,7 @@ const NOTICE_TONES = { War: "bad", World: "warn", Diplomacy: "warn" };
 // never tell different stories about the same turn.
 let knownLaws = null;
 function captureTurnNotices() {
-  const fresh = (state.events || []).filter(e => e.turn > noticeSeenTurn);
-  noticeSeenTurn = state.turn;
+  const fresh = freshEvents(), losses = tellLosses(true);
   announceMoments(fresh);
   // The log has no line for a resolution that passes, so its notice is here.
   const laws = congressLaws();
@@ -37933,6 +38036,8 @@ function captureTurnNotices() {
       tone: NOTICE_TONES[event.category] || "good",
       label: event.text, detail: `${event.category === "CityState" ? "City-states" : event.category} · turn ${event.turn}`});
   }
+  // Newest last, and the rail shows the newest first: the worst loss leads.
+  noticeLog.push(...losses.reverse().filter(n => !noticeDismissed.has(n.kind)));
   noticeLog = noticeLog.filter(n => state.turn - n.turn < NOTICE_LIFE).slice(-14);
 }
 function focusSection(id) {
@@ -38252,7 +38357,7 @@ function escapeAttr(text) {
 // that happened while the rivals played, and hand the player their first unit.
 function openTurnIfNew() {
   if (!state || SPEC) return;
-  if (loopTurn === state.turn) { drawTurnLoop(); return; }
+  if (loopTurn === state.turn) { announceMoments(freshEvents()); tellLosses(false); drawTurnLoop(); return; }
   refreshSaves();
   const first = loopTurn === null;
   loopTurn = state.turn;

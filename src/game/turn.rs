@@ -370,6 +370,8 @@ impl Game {
         for (slot, cid) in turn_city_ids.iter().copied().enumerate() {
             let (ys, city_upkeep, upkeep_updates) =
                 self.process_city_carrying(pid, cid, carried.as_mut());
+            // Beside the income and not off it: the rate a player is shown stays whole.
+            self.players[pid].gold -= self.gold_kept_from_its_owner(cid, ys.gold);
             totals.science += ys.science;
             totals.culture += ys.culture;
             totals.gold += ys.gold;

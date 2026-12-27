@@ -1300,10 +1300,13 @@ impl Turn<'_> {
         let refusals = &self.memory.host_order_refusals;
         // Strategic agreements use the receiver's plan, even for a named
         // seat that has not opted into pricing resource and gold trades.
-        let replies =
-            hotseat_deals::answer_orders_with_invitations(state, target, answers, |from, rival| {
-                joint_war::welcome(ai, mirror, state, from, rival)
-            });
+        let replies = hotseat_deals::answer_orders_with_invitations(
+            state,
+            target,
+            answers,
+            refusals,
+            |from, rival| joint_war::welcome(ai, mirror, state, from, rival),
+        );
         let mut deals = replies.orders;
         self.notes.extend(replies.notes);
         if proposes && !replies.invitation {
@@ -1325,6 +1328,8 @@ impl Turn<'_> {
             self.notes
                 .push(format!("own_price_deal_withheld={count} [{withheld}]"));
         }
+        let held_sessions = hotseat_deals::keep_one_hotseat_session(state, &mut deals);
+        self.note("hotseat_deal_sessions_held", held_sessions);
         let replying = replies.invitation && !deals.is_empty();
         if replying && !joint_war::reserve_reply(&mut self.orders, buys_material) {
             self.note("joint_war_reply_held", 1);

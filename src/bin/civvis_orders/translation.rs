@@ -381,6 +381,11 @@ pub(crate) fn translate_with_pos(
         | Action::RefuseCity { .. }
         | Action::ProposeDefensivePact { .. }
         | Action::RequestPromise { .. }
+        | Action::SwapTile { .. }
+        | Action::BuildRoad { .. }
+        | Action::PillageRoad { .. }
+        | Action::RepairRoad { .. }
+        | Action::RemoveImprovement { .. }
         | Action::Upgrade { .. } => None,
     }
 }

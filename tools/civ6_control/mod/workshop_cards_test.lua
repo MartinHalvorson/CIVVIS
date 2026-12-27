@@ -104,6 +104,7 @@ local function choose(slots, cities, options)
         GetNumPolicySlotsOpen = constant(options.open or open),
         PolicyChangeMade = constant(options.changed == true),
         GovernmentChangeMade = constant(options.government == true),
+        GetCurrentGovernment = options.under and constant(options.under),
         GetSlotType = function(_, i) return slots[i+1][1] end,
         GetSlotPolicy = function(_, i) return slots[i+1][2] and info.Policies["POLICY_" .. slots[i+1][2]].Index or -1 end,
         IsPolicyUnlocked = function(_, hash) return known[hash] == true end, IsPolicyObsolete = is("obsolete"), IsPolicyBanned = is("banned"),
@@ -211,7 +212,7 @@ local function choose(slots, cities, options)
     else
         pick(1, options.job)
     end
-    assert(asks <= 1, "one request covers every slot")
+    assert(asks <= (options.most or 1), "one request covers every slot")
     if not asked then assert(asks == 0) return nil end
     -- The government screen clears every slot and names what goes in each.
     assert(#clears == #slots)
@@ -285,6 +286,11 @@ do
         end
         same(choose(usual, scholar, options), {"LIMES", "NATURAL_PHILOSOPHY", "DIPLOMATIC_LEAGUE"})
     end
+    -- What the rival is building goes along.
+    same(choose({{WILD, "HERITAGE_TOURISM"}}, {}, {mars = 1, known = {"FUTURE_VICTORY_SCIENCE"}, drive = function(pick, activate)
+        pick(1, "LASER", 40)
+        activate(1)
+    end}), {"FUTURE_VICTORY_SCIENCE"})
     choose(usual, scholar, {enabled = false, drive = function(_, activate)
         assert(not activate, "a game without these rivals adds no listener")
     end})
@@ -622,6 +628,30 @@ assert(not choose({{WILD, lateUpkeep}}, campus, broke))
 same(choose({{WILD, early}}, campus, broke), {"NATURAL_PHILOSOPHY"})
 broke.treasury.gold = 17
 same(choose({{WILD, lateUpkeep}}, campus, broke), {"NATURAL_PHILOSOPHY"})
+-- A new government puts the cards to sleep. Send the whole set once more, also
+-- where every card stays, and then leave it alone until the next one.
+do
+    local kept = {"LIMES", "CIVIL_PRESTIGE", "DIPLOMATIC_LEAGUE"}
+    same(choose(usual, {}, {known = {}, under = 3}), kept)
+    same(choose(usual, scholar, {under = 3}), {"LIMES", "NATURAL_PHILOSOPHY", "DIPLOMATIC_LEAGUE"})
+    for _, closed in ipairs({{government = true}, {cost = 1}, {civic = false}, {permission = false}, {eligible = false}}) do
+        assert(not choose(usual, {}, setmetatable(closed, {__index = {known = {}, under = 3}})))
+    end
+    local slots = {{MIL, "LIMES"}, {ECO, "CIVIL_PRESTIGE"}, {WILD, "DIPLOMATIC_LEAGUE"}}
+    same(choose(slots, {}, {known = {}, most = 2, drive = function(pick, _, _, culture, _, asks)
+        local function under(government, want)
+            culture.GetCurrentGovernment = constant(government)
+            for _ = 1, 3 do pick(1) end
+            assert(asks() == want, government .. ": " .. asks() .. " requests, not " .. want)
+        end
+        under(3, 1)
+        -- Never send a partial set, and one that was not sent does not count.
+        slots[2][2] = nil
+        under(4, 1)
+        slots[2][2] = "CIVIL_PRESTIGE"
+        under(4, 2)
+    end}), kept)
+end
 do
     local held = {{ECO, "LIBERALISM"}}
     same(choose(held, {}, {job = "STATUE", known = {"SKYSCRAPERS"}}), {"SKYSCRAPERS"})

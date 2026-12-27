@@ -3689,9 +3689,7 @@ fn the_capital_wants_one_plaza_then_its_tier_buildings() {
     let city = g.player_city_ids(0)[0];
     g.players[0].civics.insert(crate::name!("state_workforce"));
     // Its buildings wait for a government of their tier.
-    g.players[0]
-        .past_governments
-        .insert("democracy".to_string());
+    g.players[0].government = Some("democracy".to_string());
     assert!(BasicAi::plaza_absent(&g, 0), "no Plaza yet");
     assert_eq!(
         BasicAi::plaza_building_item(&g, 0, city),
@@ -3761,9 +3759,7 @@ fn plaza_serves_the_scientist_takes_the_hall_then_the_agency() {
     let city = g.player_city_ids(0)[0];
     g.players[0].civics.insert(crate::name!("state_workforce"));
     // Its buildings wait for a government of their tier.
-    g.players[0]
-        .past_governments
-        .insert("democracy".to_string());
+    g.players[0].government = Some("democracy".to_string());
     let site = g.cities[&city]
         .owned_tiles
         .iter()
@@ -11170,7 +11166,7 @@ fn one_queued_spaceport_reserves_the_empire_launch_site() {
         1,
         30,
         20,
-        crate::rng::fixture_seed("SPACEPORT", 324_013),
+        crate::rng::fixture_seed("SPACEPORT", 324_014),
         100,
         0,
         false,

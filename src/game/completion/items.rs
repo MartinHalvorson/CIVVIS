@@ -259,6 +259,8 @@ impl Game {
             self.compare_district_family(pid, family);
         }
         self.note_district_completed_moments(pid, &district, pos);
+        let family = self.district_family(district);
+        self.quest_is_met(pid, "zone_district_type", family.as_str());
         self.launch_from_dockyard(pid, &district, pos);
         if self.district_has_defenses(district) {
             let max_wall = self.city_max_wall_hp(&self.cities[&cid]);

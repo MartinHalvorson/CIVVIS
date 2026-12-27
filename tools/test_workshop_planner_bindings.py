@@ -25,6 +25,14 @@ class Bindings(unittest.TestCase):
         self.assertFalse(registers & planner._REGISTERS.keys())
         self.assertFalse((registers | set(names)) & {"if", "in", "or", "do"})
 
+    def test_compact_keeps_each_helper_binding_on_its_own_line(self):
+        body = "F[1]=function()\na=b[1]\nc=f(a)\nreturn c\nend\n"
+        wrapper = "F[2]=D.X.helper(F[2])\n"
+        self.assertEqual(planner._compact(body) + planner._compact(wrapper),
+                         "F[1]=function()a=b[1]c=f(a)return c\nend\n" + wrapper)
+        for text in ("a=1\nb=c\n", "a=b[1]\n", "x=1 -- ]\ny=2\n", "x=[[a)\nb]]\n", ""):
+            self.assertEqual(planner._compact(text), text)
+
     def test_only_whole_register_names_are_shortened(self):
         keep = "v100,v80,v62,s70,s91,q88,t62,w0,xv1,v0x,w11x,at10,M.unknown(m)"
         self.assertEqual(planner._shorten(keep), keep)

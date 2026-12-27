@@ -147,25 +147,16 @@ impl Game {
         crate::rules::government_tier(self.players.get(pid)?.government.as_deref()?)
     }
 
-    /// The highest government tier `pid` has held, now or before; 0 for none.
-    pub(in crate::game) fn highest_government_tier(&self, pid: usize) -> u8 {
-        let past = &self.players[pid].past_governments;
-        self.government_tier(pid)
-            .into_iter()
-            .chain(past.iter().filter_map(|g| crate::rules::government_tier(g)))
-            .max()
-            .unwrap_or(0)
-    }
-
-    /// Whether `pid` may build what asks for government tier `tier`.
+    /// Whether `pid` may start what asks for government tier `tier`.
     /// `Expansion1_Buildings.xml` gives each Government Plaza building a
     /// `GovernmentTierRequirement`, and the live production menu follows it:
     /// over 150 games of 2026-12-12..22, a second- or third-tier building was
-    /// offered in none of the 1,865 readings taken below its tier. No seat in
-    /// them went back to a lower tier, so whether the host then takes the
-    /// offer away is not known; here it stands.
+    /// offered in none of the 1,865 readings taken below its tier. The game's
+    /// own test (`2ab530` in the installed library) looks at the government of
+    /// this moment alone: one of a lower tier takes the offer away again, and
+    /// under Anarchy there is none.
     pub(in crate::game) fn government_tier_reached(&self, pid: usize, tier: u8) -> bool {
-        tier == 0 || self.highest_government_tier(pid) >= tier
+        self.government_tier(pid).unwrap_or(0) >= tier
     }
 
     /// Whether two of `pid`'s cities have a city of `other`'s within ten tiles, the same
@@ -709,8 +700,8 @@ impl Game {
             || other >= self.players.len()
             || !self.players[other].alive
             || !self.has_met(pid, other)
-            || self.players[other].is_barbarian
-            || self.players[pid].is_barbarian
+            || !self.players[other].is_major()
+            || !self.players[pid].is_major()
             || self.is_at_war(pid, other)
             || self.are_friends(pid, other)
             || self.alliance_with(pid, other).is_some()

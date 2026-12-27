@@ -314,20 +314,13 @@ impl Game {
         {
             return true;
         }
-        let Some(peer_id) = unit.linked_to else {
-            return false;
-        };
-        if !self.is_linked_leader(unit.id) {
-            return false;
-        }
-        let Some(peer) = self.units.get(&peer_id) else {
-            return false;
-        };
-        peer.zoc_stopped
-            || (peer.started_turn_in_zoc
-                && peer.acted
-                && !peer.moved
-                && self.action_locked_by_zoc_ref(peer))
+        self.passengers(unit).any(|peer| {
+            peer.zoc_stopped
+                || (peer.started_turn_in_zoc
+                    && peer.acted
+                    && !peer.moved
+                    && self.action_locked_by_zoc_ref(peer))
+        })
     }
 
     pub(super) fn formation_movement_locked_by_zoc(&self, uid: u32) -> bool {
@@ -335,15 +328,6 @@ impl Game {
             return true;
         };
         self.formation_movement_locked_by_zoc_for(unit)
-    }
-
-    /// The half of [`Self::formation_movement_locked_by_zoc`] one unit can
-    /// answer for itself: it began the turn in a zone of control, has acted
-    /// there without moving, and is still inside one.
-    fn action_locked_by_zoc(&self, id: u32) -> bool {
-        self.units
-            .get(&id)
-            .is_some_and(|unit| self.action_locked_by_zoc_ref(unit))
     }
 
     /// [`Self::formation_movement_locked_by_zoc`] as it will read when this
@@ -361,11 +345,8 @@ impl Game {
         let Some(unit) = self.units.get(&uid) else {
             return true;
         };
-        self.is_linked_leader(uid)
-            && unit.linked_to.is_some_and(|peer| {
-                self.units.get(&peer).is_some_and(|peer| peer.zoc_stopped)
-                    || self.action_locked_by_zoc(peer)
-            })
+        self.passengers(unit)
+            .any(|peer| peer.zoc_stopped || self.action_locked_by_zoc_ref(peer))
     }
 
     /// Which units of a formation a tile has to be tested against, decided
@@ -389,11 +370,9 @@ impl Game {
         let mover = (!self.unit_ignores_zoc_ref(unit, tables))
             .then(|| self.zoc_mover_with_mask(unit, tables))
             .filter(|m| m.religion.is_some() || m.war_mask != Some(0));
-        let peer = unit
-            .linked_to
-            .filter(|_| self.is_linked_leader(unit.id))
-            .and_then(|peer_id| self.units.get(&peer_id))
-            .filter(|peer| !self.unit_ignores_zoc_ref(peer, tables))
+        let peer = self
+            .passengers(unit)
+            .find(|peer| !self.unit_ignores_zoc_ref(peer, tables))
             .map(|peer| self.zoc_mover_with_mask(peer, tables))
             .filter(|m| m.religion.is_some() || m.war_mask != Some(0));
         ZocTest {
@@ -586,10 +565,8 @@ impl Game {
         if mover.is_some_and(|m| self.in_enemy_zoc_at_with(m, index, tables, names)) {
             return true;
         }
-        unit.linked_to
-            .filter(|_| self.is_linked_leader(uid))
-            .and_then(|peer_id| self.units.get(&peer_id))
-            .filter(|peer| !self.unit_ignores_zoc_ref(peer, tables))
+        self.passengers(unit)
+            .find(|peer| !self.unit_ignores_zoc_ref(peer, tables))
             .map(|peer| self.zoc_mover(peer))
             .filter(|other| Some(*other) != mover)
             .is_some_and(|peer| self.in_enemy_zoc_at_with(peer, index, tables, names))
