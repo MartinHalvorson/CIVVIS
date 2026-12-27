@@ -26,6 +26,10 @@ mod words;
 
 pub use words::congress_words;
 
+/// The kind of a war an Emergency starts between its target and its members. No row
+/// of `DiplomaticActions` is for it, so no `WarmongerPercent` either.
+const EMERGENCY_WAR: &str = "emergency_war";
+
 /// The most votes [`Game::join_the_cast`] prices a Diplomatic Victory claim
 /// at: far past any bank (40 votes cost 3,120 Favor at Online).
 const HOST_CLAIM_VOTE_LIMIT: u32 = 40;
@@ -1520,7 +1524,7 @@ impl Game {
                     declarer: coalition_leader,
                     target,
                     declared_front: *member == coalition_leader,
-                    casus_belli: None,
+                    casus_belli: Some(EMERGENCY_WAR.to_string()),
                     joint_war_until: None,
                 },
             );

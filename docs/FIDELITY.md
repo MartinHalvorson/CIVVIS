@@ -7943,6 +7943,9 @@ the first lines after a loaded save; a single total per player misses 179.
 
 `(WARMONGER_BASE 16 + Eras.WarmongerPoints x WarmongerPercent) x place`
 
+(the product of the last two cut to a whole number, 4 for a Golden Age War in the
+Renaissance)
+
 with the world era's points and the casus belli's percentage. A Surprise War costs
 34 a blow in the Medieval era, 43 in the Renaissance and 52 from the Industrial.
 
@@ -7953,7 +7956,7 @@ with the world era's points and the casus belli's percentage. A Surprise War cos
 | A city or an Encampment shoots, any land | 2 |
 | The attacker dies of its own blow | 3 more (`PER_UNIT_KILLED`) |
 | The defender dies | nothing more |
-| Being attacked, with or without a loss | 0 |
+| Being attacked, with or without a loss, in a war at 25 percent or more | 0 |
 | Striking a city-state (53 blows); any blow with the Free Cities (43) | 0 |
 
 An air strike that harms nothing still costs its entry. The older fit gave kills
@@ -7989,6 +7992,36 @@ on 1,892, and the older rule on 1,769, all among them. On 3,952 turns with citie
 only both give 3,769. The misses have the right cities and two of them the other way
 round, as the host counts citizens before the turn's growth. A log does not name the
 accounts, so what a captured city pays is taken for its first owner's.
+
+**The side that is attacked** (2026-12-26). The library writes a second entry of each
+fight (`3753b4`), `Getting Attacked`, for the side struck:
+
+`(16 - WarmongerPercent) x place`, if above 0
+
+so 16 for a blow taken on its own land or an ally's and 32 elsewhere, 3 more on the
+place if its unit dies of it, in a war at 0 percent and none in any other: the lowest
+other row is the 25 of a Golden Age War. That is why the seven logs above have none.
+At 0 percent are the Liberation, Reconquest and Protectorate Wars, and every kind of
+war without a row of its own (`92723c`): those of an Emergency and those a Defensive
+Pact brings a third party into. Those counted here as Formal Wars.
+
+One logged game shows both. In `civvis-t12-20261222T152134Z` a Military Emergency was
+called on us on turn 133, our other war ended that turn, and the war with the one
+member went on as the only one:
+
+| Turn | 135 | 137 | 141 | 143 | 145 | 149 | 151 | 153 | 155 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Amenities our cities lost | 0 | 1 | 1 | 2 | 3 | 4 | 5 | 5 | 6 |
+| 16 a blow, given or taken | 0.7 | 1.2 | 1.9 | 2.5 | 3.2 | 3.9 | 4.6 | 4.6 | 5.0 |
+| As a Formal War, ours alone | 0 | 0 | 0 | 0 | 0 | 0.5 | 1.4 | 1.4 | 2.2 |
+
+**The percentages add up.** What the enemy adds (Gandhi's 100), our own cards and
+governments, Alexander's 100 less and Defense of the Motherland make one sum, so
+Alexander's people do tire of Gandhi, and a little under Fascism. The last works on an ally's
+land as on our own, and not for a shot of a city.
+
+**A nuclear strike** weighs 10 (`PER_WMD_LAUNCHED`) on top of the place: 12, where
+CIVVIS charged 10. A bomber's over its own land would weigh 11, which is not modelled.
 
 Not settled: five Protectorate Wars fit 0.75 or more where the shipped percentage
 is 0, and no log holds a nuclear strike. The engine uses the shipped values.
@@ -11124,7 +11157,8 @@ undamaged.)
 
 **To World's End** (Alexander). `TRAIT_TOWORLDSEND_NO_WAR_WEARINESS` is -100%
 of all war weariness: that same game shows none on any of its 22 turns at war,
-where six other logged games show it on 42 to 91 of their turns.
+where six other logged games show it on 42 to 91 of their turns. It is one part of a
+sum (see "War Weariness").
 `TRAIT_TOWORLDSEND_HEAL_ON_WONDER_CAPTURE` heals every military unit when he
 conquers a city with a World Wonder. A Free City's Wonder counts, because that
 row has no such exception.
@@ -12752,10 +12786,22 @@ of Cavalry on an Eagle Warrior had 92 where the rule says 100.
   no promotion (`civvis-t9-20261203T004851Z` t161, `civvis-t9-20261203T085120Z`
   t127), so the winner stays where it struck from.
 
-**Assumed:** a unit on land does not take a Sea Dog, and an air strike takes nobody.
-No logged capture had a second enemy on the tile: here a captured fighting unit takes
-a Settler or Builder it stood with, and a Builder made of the beaten unit stands
-beside the tile if another unit is still on it.
+**In the library** (2026-12-26, `36b514` and `adc810`):
+
+- Attacker and loser are of one domain, so a ship makes no Builder of an Eagle
+  Warrior, a unit on land takes no Sea Dog and an aircraft nobody. Before, a ship did.
+- The attacker counts its best strength, Bombard Strength too: a Catapult has 67 in
+  100 against an Eagle Warrior, by its 35 and not its 25.
+- 2.5 a point, cut to whole numbers twice: 8 points are 69, -3 are 42 and -17 are 7,
+  the odds the previews above print. The roll is 0 to 99 and may equal them.
+- Only a loser who is a Barbarian cannot be taken. Barbarians take whom they beat.
+- A unit that escorts another takes nobody in a fight: whoever it takes would have to
+  join the two, which takes standing on their tile.
+- A prisoner that cannot stand where it was beaten is lost: if another enemy unit is
+  still there, a Settler or Builder too, or if a Builder made at sea cannot embark.
+  Before, one stood beside the tile or took what was on it.
+
+No logged capture had a second enemy on the tile.
 
 ## The Ptolemaic Cleopatra's Floodplains (2026-12-24)
 

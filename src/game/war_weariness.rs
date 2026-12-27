@@ -10,8 +10,10 @@
 //!   `(16 + Eras.WarmongerPoints x WarmongerPercent) x place`, where the
 //!   percentage is that of the casus belli the war was declared under, and 3
 //!   more to the place if the attacker dies of it;
-//! * being attacked, killing, and fighting anyone but a civilization add
-//!   nothing;
+//! * the side it strikes adds `(16 - WarmongerPercent) x place` if that is
+//!   above 0, and 3 more to the place if its unit dies: only a war at 0
+//!   percent, such as a Protectorate War or an Emergency's, wearies it;
+//! * killing, and fighting anyone but a civilization, add nothing;
 //! * every 400 points on one account take one Amenity from the empire, not
 //!   from each city: the cities taken from that enemy pay first, then other
 //!   captured ones, then our own, the most populous before the rest and each
@@ -31,10 +33,10 @@ const PER_COMBAT_AT_HOME: f64 = 1.0;
 /// `WAR_WEARINESS_PER_COMBAT_IN_FOREIGN_LANDS`. A city's or an Encampment's
 /// own shot weighs this much wherever it lands.
 const PER_COMBAT_ABROAD: f64 = 2.0;
-/// `WAR_WEARINESS_PER_UNIT_KILLED`: on top of the place, when the unit that
-/// struck the blow dies of it. Killing the other side's adds nothing.
-const PER_ATTACKER_LOST: f64 = 3.0;
-/// `WAR_WEARINESS_PER_WMD_LAUNCHED`.
+/// `WAR_WEARINESS_PER_UNIT_KILLED`: on top of the place, when one's own unit
+/// dies. Killing the other side's adds nothing.
+const PER_UNIT_LOST: f64 = 3.0;
+/// `WAR_WEARINESS_PER_WMD_LAUNCHED`, on top of the place.
 const PER_WMD_LAUNCHED: f64 = 10.0;
 /// `WAR_WEARINESS_DECAY_TURN_AT_WAR`, on the account of an enemy.
 const DECAY_AT_WAR: f64 = 50.0;
@@ -55,10 +57,12 @@ const OVER_REQUIRED_NOT_FOUNDED: i64 = 1;
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Blow {
     foe: usize,
-    /// On this side's own land, which is where Defense of the Motherland works.
-    own_land: bool,
+    /// The unit of `foe` that takes it, if no city or Encampment does.
+    struck: Option<u32>,
     /// On this side's land or an ally's.
     home: bool,
+    /// On `foe`'s land or an ally's of it.
+    foe_home: bool,
 }
 
 impl Game {
@@ -73,7 +77,7 @@ impl Game {
             if fights(unit.owner) {
                 let military = self.rules.units[unit.kind].class == "military";
                 if military || defender.is_none() {
-                    defender = Some(unit.owner);
+                    defender = Some((uid, unit.owner));
                 }
                 if military {
                     break;
@@ -86,11 +90,17 @@ impl Game {
             .and_then(|tile| tile.owner_city)
             .and_then(|cid| self.cities.get(&cid))
             .map(|city| city.owner);
-        let foe = defender.or_else(|| land.filter(|&owner| fights(owner)))?;
+        let foe = defender
+            .map(|(_, owner)| owner)
+            .or_else(|| land.filter(|&owner| fights(owner)))?;
+        let walled = self.city_at(target).is_some() || self.defending_district_at(target).is_some();
+        let home_of =
+            |side: usize| land.is_some_and(|owner| owner == side || self.are_allied(side, owner));
         Some(Blow {
             foe,
-            own_land: land == Some(pid),
-            home: land.is_some_and(|owner| owner == pid || self.are_allied(pid, owner)),
+            struck: defender.map(|(uid, _)| uid).filter(|_| !walled),
+            home: home_of(pid),
+            foe_home: home_of(foe),
         })
     }
 
@@ -98,70 +108,109 @@ impl Game {
     /// have survived.
     pub(super) fn weary_of_blow(&mut self, pid: usize, attacker: u32, blow: Option<Blow>) {
         let Some(blow) = blow else { return };
-        let place = if blow.home {
+        let weight = self.weight_for_a_unit(attacker, blow.home);
+        self.weary_of_striking(pid, blow.foe, weight, blow.home);
+    }
+
+    /// The place of a fight for the side of the unit `uid`, and what is added if
+    /// it did not survive.
+    fn weight_for_a_unit(&self, uid: u32, home: bool) -> f64 {
+        let place = if home {
             PER_COMBAT_AT_HOME
         } else {
             PER_COMBAT_ABROAD
         };
-        let lost = if self.units.contains_key(&attacker) {
-            0.0
+        if self.units.contains_key(&uid) {
+            place
         } else {
-            PER_ATTACKER_LOST
+            place + PER_UNIT_LOST
+        }
+    }
+
+    /// Charge the side `pid` has struck: `Getting Attacked`, a flat 16 less the
+    /// percentage of the war.
+    pub(super) fn weary_of_being_struck(&mut self, pid: usize, blow: Option<Blow>) {
+        let Some(blow) = blow else { return };
+        let base = WARMONGER_BASE - self.war_percent(blow.foe, pid);
+        if base <= 0.0 {
+            return;
+        }
+        let (weight, home) = match blow.struck {
+            Some(uid) => (self.weight_for_a_unit(uid, blow.foe_home), blow.foe_home),
+            None => (PER_COMBAT_ABROAD, false),
         };
-        self.weary(pid, blow, place + lost);
+        self.weary(blow.foe, pid, base * weight, home);
     }
 
     /// Charge `pid` for a shot from a city or an Encampment.
     pub(super) fn weary_of_city_shot(&mut self, pid: usize, blow: Option<Blow>) {
         if let Some(blow) = blow {
-            self.weary(pid, blow, PER_COMBAT_ABROAD);
+            self.weary_of_striking(pid, blow.foe, PER_COMBAT_ABROAD, false);
         }
     }
 
-    /// Charge `pid` for launching a nuclear weapon.
+    /// Charge `pid` for launching a nuclear weapon. No unit strikes from a Missile
+    /// Silo, so it counts as a blow abroad wherever it lands.
     pub(super) fn weary_of_launch(&mut self, pid: usize, blow: Option<Blow>) {
         if let Some(blow) = blow {
-            self.weary(pid, blow, PER_WMD_LAUNCHED);
+            let weight = PER_COMBAT_ABROAD + PER_WMD_LAUNCHED;
+            self.weary_of_striking(pid, blow.foe, weight, false);
         }
     }
 
     /// Charge `pid` for a mass driver slug that hit `foe`. It is CIVVIS's own
     /// weapon: as tiring as any other blow struck far from home.
     pub(super) fn weary_of_slug(&mut self, pid: usize, foe: usize) {
-        self.add_war_weariness(pid, foe, WARMONGER_BASE * PER_COMBAT_ABROAD);
+        self.weary(pid, foe, WARMONGER_BASE * PER_COMBAT_ABROAD, false);
     }
 
-    fn weary(&mut self, pid: usize, blow: Blow, weight: f64) {
-        let points = (WARMONGER_BASE + self.war_weight(pid, blow.foe))
-            * weight
-            * self.leader_enemy_weariness(blow.foe)
-            * self.war_weariness_multiplier(pid, blow.own_land);
-        self.add_war_weariness(pid, blow.foe, points);
-    }
-
-    /// The era's `WarmongerPoints` at the casus belli's `WarmongerPercent`:
-    /// 150 for a Surprise War, 100 for a Formal War. It counts the same for
-    /// the side that was declared on.
-    fn war_weight(&self, pid: usize, foe: usize) -> f64 {
-        let percent = self
-            .wars
-            .get(&pair(pid, foe))
-            .and_then(|war| war.casus_belli.as_deref())
-            .and_then(casus_belli_profile)
-            .map_or(1.0, |profile| {
-                self.war_profile_of(pid, profile).declaration_multiplier
-            });
-        let points = ERA_NAMES
+    fn weary_of_striking(&mut self, pid: usize, foe: usize, weight: f64, home: bool) {
+        let era = ERA_NAMES
             .get(self.world_era)
             .and_then(|era| self.rules.eras.get(era))
             .map_or(0.0, |era| era.warmonger_points);
-        percent * points
+        let base = WARMONGER_BASE + (era * self.war_percent(pid, foe) / 100.0).floor();
+        self.weary(pid, foe, base * weight, home);
+    }
+
+    /// Put `points` on what `pid` holds against `foe`, by the percentages of both,
+    /// which are added up. `home`: a unit of `pid` fights on its land or an ally's,
+    /// where Defense of the Motherland works.
+    fn weary(&mut self, pid: usize, foe: usize, points: f64, home: bool) {
+        let percent = 100.0 * (self.leader_enemy_weariness(foe) - 1.0)
+            + self.war_weariness_percent(pid, home);
+        let points = (points * percent / 100.0).floor();
+        if points > 0.0 {
+            self.add_war_weariness(pid, foe, points);
+        }
+    }
+
+    /// The `WarmongerPercent` of the war between `pid` and `foe` for `pid`: 150
+    /// for a Surprise War, 100 for a Formal War. It counts the same for the side
+    /// that was declared on. Whoever a Defensive Pact or an Emergency brought in
+    /// fights at 0. A war without a record, as on a live board, counts as Formal.
+    fn war_percent(&self, pid: usize, foe: usize) -> f64 {
+        let Some(war) = self.wars.get(&pair(pid, foe)) else {
+            return 100.0;
+        };
+        let Some(casus_belli) = war.casus_belli.as_deref() else {
+            return 100.0;
+        };
+        let named = |player: usize| player == war.declarer || player == war.target;
+        let signed = casus_belli == "joint_war" && [pid, foe].contains(&war.target);
+        if !signed && !(named(pid) && named(foe)) {
+            return 0.0;
+        }
+        casus_belli_profile(casus_belli).map_or(0.0, |profile| {
+            100.0 * self.war_profile_of(pid, profile).declaration_multiplier
+        })
     }
 
     /// Add `points` to what `pid` holds against `foe`. No one tires of
     /// fighting a city-state or the Free Cities.
     pub(super) fn add_war_weariness(&mut self, pid: usize, foe: usize, points: f64) {
-        if !self.players[foe].is_major() || self.is_never_war_weary(pid) {
+        let majors = self.players[foe].is_major() && self.players[pid].is_major();
+        if !majors {
             return;
         }
         *self.players[pid]
@@ -207,16 +256,21 @@ impl Game {
     /// The share of a blow's weariness that policies, Great People and the
     /// government leave standing.
     pub fn war_weariness_multiplier(&self, pid: usize, home_territory: bool) -> f64 {
+        (self.war_weariness_percent(pid, home_territory) / 100.0).max(0.0)
+    }
+
+    fn war_weariness_percent(&self, pid: usize, home_territory: bool) -> f64 {
         let reduction = self.policy_effect(pid, crate::name!("war_weariness_reduction_pct"))
             + self.great_person_bonus(pid, "great_person:war_weariness_reduction_pct")
             + self.gov_effects(pid).war_weariness_reduction_pct
+            + self.worlds_end_weariness_reduction_pct(pid)
             + if home_territory {
                 self.policy_effect(pid, crate::name!("home_war_weariness_reduction_pct"))
             } else {
                 0.0
             }
             - self.betrayer_weariness_pct(pid);
-        (1.0 - reduction / 100.0).max(0.0)
+        100.0 - reduction
     }
 
     /// Put on `pid` the weariness its cities pay, `(city, Amenities)`, as a live
