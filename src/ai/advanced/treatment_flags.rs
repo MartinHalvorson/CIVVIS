@@ -206,6 +206,9 @@ impl AdvancedAi {
         /// `ai/pressed_site_sends_the_governor.rs`.
         base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
         // ---- append: c-d --------------------------------------------
+        /// Opt-in gene `dams-price-industry-housing-and-floods`; see
+        /// `advanced/dams_price_industry_housing_and_floods.rs`.
+        dams_price_industry_housing_and_floods => enable_dams_price_industry_housing_and_floods, disable_dams_price_industry_housing_and_floods;
         /// At Deity, where Diplomacy settles the lobby, a seat plays the
         /// Religion opening until the Mahabodhi Temple is settled, then
         /// Diplomacy. See

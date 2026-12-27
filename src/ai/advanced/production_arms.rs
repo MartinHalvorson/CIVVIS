@@ -778,8 +778,11 @@ impl AdvancedAi {
         }
         let bounded_neighbor_nudge =
             self.iz_support_neighbor_adjacency_nudge(g, pid, *district, *pos, pricing_lane);
+        let dam_industry_bonus =
+            self.dam_industry_and_flood_bonus(g, pid, cid, *district, *pos, plan, pricing_lane);
         self.yield_value(site, pricing_lane) * 60.0
             + bounded_neighbor_nudge
+            + dam_industry_bonus
             - self.seowon_site_loss_value(g, pid, *district, *pos, pricing_lane) * 60.0
             + adjacency_threshold
             + rationalism_triangle_bonus
