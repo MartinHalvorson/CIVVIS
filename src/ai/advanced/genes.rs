@@ -3697,6 +3697,12 @@ pub const GENES: &[Gene] = &[
     // `advanced/besieged_capital_holds_the_chest.rs`.
     Gene { tag: "besieged-capital-holds-the-chest", field: "besieged_capital_holds_the_chest", kind: Kind::OptIn, enable: AdvancedAi::enable_besieged_capital_holds_the_chest, disable: AdvancedAi::disable_besieged_capital_holds_the_chest },
     // ---- append: c-d ------------------------------------------------
+    // `domination-befriends-its-flanks`: in a three-or-more-major game, let a
+    // Domination seat secure its non-target flanks with declared friendships
+    // and renewals while keeping its active conquest target, prey, and weakest
+    // open corridor attackable. Opt-in; see
+    // `advanced/domination_befriends_its_flanks.rs`.
+    Gene { tag: "domination-befriends-its-flanks", field: "domination_befriends_its_flanks", kind: Kind::OptIn, enable: AdvancedAi::enable_domination_befriends_its_flanks, disable: AdvancedAi::disable_domination_befriends_its_flanks },
     // Live Deity games of 2026-12-08..26 with the Diplomatic victory on: a
     // Diplomatic-point wonder built, 17 of 18 won; none, 17 of 68. The
     // Diplomatic lane founded no religion in 16. 192 paired simulated games:

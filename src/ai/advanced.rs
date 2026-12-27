@@ -4826,6 +4826,11 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// `domination-befriends-its-flanks`: in a three-or-more-major game, let a
+    /// Domination seat befriend and renew non-target flanks while sparing its
+    /// active conquest targets and weakest open corridor. See
+    /// `advanced/domination_befriends_its_flanks.rs`. Opt-in.
+    domination_befriends_its_flanks: bool,
     /// The option and target that won each kind of World Congress resolution
     /// last (`racer-spends-its-idle-favor`).
     congress_results: BTreeMap<String, String>,
@@ -10123,6 +10128,9 @@ mod chop_feeds_the_long_build;
 /// one. See `advanced/chop_for_expansion.rs`.
 mod chop_for_expansion;
 
+/// `domination-befriends-its-flanks`: see
+/// `advanced/domination_befriends_its_flanks.rs`.
+mod domination_befriends_its_flanks;
 /// `safe-capital-yields-the-falling-city`: see
 /// `advanced/safe_capital_yields_the_falling_city.rs`.
 mod safe_capital_yields_the_falling_city;
@@ -11844,6 +11852,7 @@ impl AdvancedAi {
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
             // ---- append: c-d ----------------------------------------
+            domination_befriends_its_flanks: false,
             congress_results: BTreeMap::new(),
             culture_leader_war: None,
             diplomat_founds_for_the_mahabodhi: false,
