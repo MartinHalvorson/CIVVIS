@@ -31185,12 +31185,41 @@ function opinionWord(opinion) {
   if (opinion > -30) return "Unfriendly";
   return "Hostile";
 }
+// One side of a trade, in words.
+function tradeWords(items) {
+  const parts = [];
+  const add = (amount, words) => { if (+amount > 0) parts.push(`${compactStat(amount)} ${words}`); };
+  add(items.gold, "Gold");
+  add(items.gold_per_turn, "Gold a turn for 30 turns");
+  add(items.diplomatic_favor, "Diplomatic Favor");
+  const mine = (state.me || {}).resources || [];
+  for (const [resource, amount] of Object.entries(items.resources || {})) {
+    const strategic = mine.some(entry => entry.id === resource && entry.class === "strategic");
+    add(amount, titleCase(resource) + (strategic ? "" : " for 30 turns"));
+  }
+  for (const [work, amount] of Object.entries(items.great_works || {})) {
+    add(amount, `Great Work${amount > 1 ? "s" : ""} (${titleCase(work)})`);
+  }
+  if ((items.captured_spies || []).length) parts.push("a captured Spy");
+  for (const id of items.cities || []) {
+    const city = (state.cities || []).find(city => city.id === id);
+    parts.push(city ? `the city of ${city.name}` : "a city");
+  }
+  if (items.open_borders) parts.push("Open Borders for 30 turns");
+  return parts.join(", ");
+}
 // A proposed pact is a bundle of flags, not a name. Say what is actually in
 // it rather than calling every one of them "a deal".
 // What a deal is, from this seat's side of the table. An offer's fields are
 // written by whoever makes it, so in a rival's offer (`theirs`) what it gives
 // is what we are paid.
 function dealWords(action, theirs = false) {
+  if (action.trade) {
+    const {offer, request} = action.trade;
+    const [given, asked] = [tradeWords(offer), tradeWords(request)];
+    return [given && `${theirs ? "they give you" : "you give them"} ${given}`,
+      asked && `${theirs ? "you give them" : "they give you"} ${asked}`].filter(Boolean).join(" · ");
+  }
   const parts = [];
   const pays = (ours, amount, per = "") => {
     if (amount > 0) parts.push(`${ours ? "you pay them" : "they pay you"} ${Math.round(amount)} Gold${per}`);
@@ -38518,7 +38547,11 @@ function focusSection(id) {
   if (!section) return;
   document.body.classList.remove("sidebar-hidden");
   if (section.tagName === "DETAILS") openSidebarSection(section);
-  section.scrollIntoView({block: "nearest", behavior: "smooth"});
+  // The deck of a phone is a low sheet: its top is the name and New Game.
+  section.scrollIntoView({block: PHONE_CORNER.matches ? "start" : "nearest", behavior: "smooth"});
+  flashSection(section);
+}
+function flashSection(section) {
   section.classList.add("section-flash");
   setTimeout(() => section.classList.remove("section-flash"), 1200);
 }
@@ -38757,6 +38790,12 @@ function actionOptionsFor(next) {
   if (kind === "capture") return `<div class="action-more">Decide in the dialog over the map.</div>`;
   return "";
 }
+// What the big button asks that has no screen of its own to open. On a phone
+// the corner shows the choices of these alone, and the button points at them:
+// the command deck it opens elsewhere would cover the game and the button.
+const CORNER_CHOICES = ["deal", "congress", "dedication"];
+const PHONE_CORNER = matchMedia("(max-width: 640px)");
+function cornerAsks(next) { return !!next && civ6Frame() && CORNER_CHOICES.includes(next.kind); }
 function paintActionCorner() {
   const panel = document.getElementById("actionpanel");
   const head = document.getElementById("actionhead");
@@ -38794,6 +38833,7 @@ function paintActionCorner() {
   // a list that is re-laid-out under the pointer loses its scroll and its hover.
   const list = next && !autoplaying && !turnAdvancePending && !over && !eliminated ? actionOptionsFor(next) : "";
   if (list !== actionOptionsHtml) { actionOptionsHtml = list; options.innerHTML = list; }
+  panel.classList.toggle("asks", !!list && cornerAsks(next));
   publishSoloHeight(panel, "--solo-action-height");
 }
 function advanceTurn(force = false) {
@@ -38806,6 +38846,7 @@ function advanceTurn(force = false) {
   const blockers = turnBlockers();
   const next = blockers.find(b => b.kind !== "capture");
   if (blockers.some(b => b.kind === "capture")) return;
+  if (!force && PHONE_CORNER.matches && cornerAsks(next)) return flashSection(document.getElementById("actionoptions"));
   if (next && !force) { next.act(); drawTurnLoop(); return; }
   sel = null;
   send({type: "end_turn"});
