@@ -150,12 +150,16 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
+| `buildings-price-unique-and-plaza-effects` | off (unmeasured) | Opt-in gene `buildings-price-unique-and-plaza-effects`: ruleset-driven valuation for Water Mill/Palgum, Government Plaza Tier 1/2/3 buildings, Grove/Sanctuary, Military Academy, Mosque, and Unique Civ buildings; see `advanced/buildings_price_unique_and_plaza_effects.rs`. | 1 \| 1 |
 | `near-home-walk-keeps-out-of-reach` | off (unmeasured) | Opt-in gene `near-home-walk-keeps-out-of-reach`: the walk to a site near home keeps off the tiles a raider in sight could take next turn; see `advanced/settler_founds_close_to_home.rs`. | 1 \| 1 |
+| `non-religious-preserves-faith-bank` | off (unmeasured) | Opt-in gene `non-religious-preserves-faith-bank`: preserve saved Faith on non-Religious seats when no rival threatens Religious Victory; see `advanced/non_religious_preserves_faith_bank.rs`. | 1 \| 1 |
 | `queue-production-cards` | off (unmeasured) | Opt-in gene `queue-production-cards`: use free policy changes to shorten Settler and land unit builds after the final queue choices. | 1 \| 1 |
 | `racer-names-the-likely-winner` | off (unmeasured) | Opt-in gene `racer-names-the-likely-winner`: a racing seat that cannot win World Leader casts its free vote for the likely winner; see `CivvisRacerLikelyWinner` in `CivvisControlAgent.lua` and `advanced/diplomacy/live_world_leader.rs`. | 1 \| 1 |
 | `racer-spends-its-idle-favor` | off (unmeasured) | Opt-in gene `racer-spends-its-idle-favor`: a seat racing for the Congress points spends its Favor on every resolution and repeats the vote that won one before; see `CivvisRacerIdleVotes` in `CivvisControlAgent.lua` and `advanced/diplomacy/live_world_leader.rs`. | 1 \| 1 |
 | `research-parks-at-boost-line` | off (unmeasured) | Opt-in gene `research-parks-at-boost-line`: park an in-progress Technology or Civic at its boost line when its boost is visibly imminent; see `advanced/research_parks_at_boost_line.rs`. | 1 \| 1 |
 | `settler-turns-home-at-once` | off (unmeasured) | Opt-in gene `settler-turns-home-at-once`: the walk to a site near home starts on the Settler's first turn; see `advanced/settler_founds_close_to_home.rs`. | 1 \| 1 |
+| `trade-routes-price-full-yields` | off (unmeasured) | Opt-in gene `trade-routes-price-full-yields`: price Democracy, Wisselbanken, Collectivization, E-Commerce, Suzerain, Wonder, and Trading Post trade yields plus active-build Production turn shaving; see `advanced/trade_routes_price_full_yields.rs`. | 1 \| 1 |
+| `train-discounted-formations` | off (unmeasured) | Opt-in gene `train-discounted-formations`: price directly trained Corps, Armies, Fleets, and Armadas in Military Academy / Ikanda / Seaport cities by their Civ VI combat edge and 25% discount; see `advanced/train_discounted_formations.rs`. | 1 \| 1 |
 | `vanguard-holds-the-opening` | off (unmeasured) | Opt-in gene `vanguard-holds-the-opening` counts ready soldiers already within two tiles of an unwalled campaign objective. | 1 \| 1 |
 
 ## Removed from the code
