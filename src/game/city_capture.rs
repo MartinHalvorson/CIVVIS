@@ -462,6 +462,7 @@ impl Game {
         }
         self.city_by_pos.remove(&self.map.tiles, city.pos);
         self.cities.remove(&cid);
+        self.spies_leave(cid, None);
         self.take_down_the_banner(cid);
         self.players[city.owner]
             .empty_roster_places
