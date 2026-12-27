@@ -910,6 +910,32 @@ neither.
 🟡 The settling scan, which weighs land for a city not yet founded, still leaves a
 pillaged district out for Japan and Poland. No yield is read from it.
 
+## A boost comes the moment it is earned (2026-12-26)
+
+CIVVIS looked for boosts once a turn, as it began. The game hears of each kill,
+improvement, purchase and meeting as it happens, and if the boost pays for the rest of
+what is under study, that is finished at once and what it opens can be ordered in the
+same turn (item 8 of issue #10766: meeting the first rival can finish Writing).
+
+- Of 43 first meetings on our own turn that brought Writing's Eureka, it was there in the
+  same reading in 28 and by the next reading of that turn in 11.
+- In 200 games boosts that an action earns came within our turn as well as at its start:
+  for improvements 599 against 516, for kills 122 against 185.
+- In 400 games 274 boosts came within our turn to a study at least 60% paid, and 261 of
+  them finished it there. Of 313 to a study less than 60% paid, 53 did; why was not looked
+  into.
+
+Now every action that can earn a boost is followed by a look for one, and so is the end of
+the turn's own processing: a building finished as the turn begins counts in that turn, and
+its boost can finish a study too. A study that Science left over pays in full still waits
+for the turn to end here; whether the game does that was not looked into. A computer
+player chooses its next study when its next turn begins, and what it earns until then is
+kept for it.
+
+**A city-state that has fallen was met all the same** (item 9). Political Philosophy asks
+for three met. In 10 logged games it was boosted with three ever met and two left, and in
+none was it held back.
+
 ## When a Mine brings a Eureka (2026-12-25)
 
 Two kinds of Eureka ask for an improvement on a resource, and the host judges them
@@ -4907,6 +4933,13 @@ Read against the shipped rows on 2026-11-09.
 | Sumeria | `TRAIT_LEVY_DISCOUNT` Percent 50 | no discount |
 | Tamar | `ADJUST_DUPLICATE_INFLUENCE_TOKEN_WHEN_SAME_RELIGION` 1: an Envoy counts double at a city-state following her religion | one Envoy |
 
+## A city-state sees what its Suzerain sees (2026-12-26)
+
+`IsResourceVisible` in `GameCore_XP2.dll` (`a0e9d0`) answers yes for a city-state if its
+Suzerain can see the resource. So its Mine on Coal brings it Coal from the turn the
+Suzerain learns Industrialization (item 25 of issue #10766). CIVVIS waited for the
+city-state's own discovery. No log shows a city-state's stockpile.
+
 ## What a city-state asks, and when (2026-12-24)
 
 `Quests.xml` names eight quests and their reward, one Envoy. Nothing shipped says
@@ -4931,6 +4964,14 @@ turn on which the player entered a new one. A district or unit now counts when
 there are more of them than when the city-state asked, so one that is captured
 counts too; the logs do not say whether it should. The next quest is drawn evenly
 from the kinds that can be done, as the live ones are.
+
+**Any Barbarian Outpost near by will do (2026-12-26).** Its quest names none. When one
+falls, `GameCore_XP2.dll` (`a91e58`) looks at every quest of this kind. It is done, at
+once, if the asked civilization destroyed it and it stood within 5 tiles of the
+city-state's Capital. It is dropped if none is left that near. CIVVIS picked one of them
+as it asked, paid only for that one, and paid at the start of the next turn (item 13 of
+issue #10766). A quest to convert the city-state is done by its Capital's religion, not
+by that of any city it holds.
 
 ### What is on each list (2026-12-24)
 
@@ -9054,13 +9095,12 @@ gives. The stock read 0 in all of them.
 The live board now reads the same penalty for our own units, from a stock of 0
 and the host's income (`Game::read_unpaid_fuel`). A rival's bill is not visible.
 
-## What a first meeting shows (2026-12-24)
+## What a first meeting shows (2026-12-24, corrected 2026-12-26)
 
 Civilization VI opens a first meeting between two major civilizations with an
 offer that depends on where it happened
-(`Base/Assets/Gameplay/Data/DiplomacyStatements_FirstMeet.xml`). The engine
-recorded the contact and showed nothing. Over the 28 live Deity games of
-December 23 and 24, 109 first meetings have a logged offer:
+(`Base/Assets/Gameplay/Data/DiplomacyStatements_FirstMeet.xml`). Over the 28 live
+Deity games of December 23 and 24, 109 first meetings have a logged offer:
 
 | Where | Offer | Meetings | A city of theirs known within 2 turns |
 |---|---|---:|---:|
@@ -9068,18 +9108,26 @@ December 23 and 24, 109 first meetings have a logged offer:
 | neutral ground | exchange capitals | 11 | 91%, the capital in 10 of 10 |
 | their unit near a city of ours | they visit ours | 39 | none; the median waits 25 turns |
 
-So the guest now sees the host's nearest city, the host sees nothing, and on
-neutral ground each side sees the other's capital
-(`src/game/visibility/first_meeting.rs`). "Near" is in the game's compiled code.
-Eight tiles, with the nearer side taken as the guest, names the logged offer in
-33 of the 40 meetings where both distances are known; no limit from 4 to 19 tiles
-does better.
+The rest was a guess here, and `GameCore_XP2.dll` (`9ea2d8`) has it (items 2 and 10
+of issue #10766):
 
-Two things are taken, not measured: the ring around a shown city is seen with
-it, and every seat accepts the offer. Our live seat shows no rival where it
-lives (operator, 2026-12-25): it declines to show a guest its own city and to
-exchange capitals, so a rival may know less than the engine says, and so may we.
-A contact the World Congress makes shows nothing.
+| Rule | The game | CIVVIS before |
+|---|---|---|
+| Who gets an offer | exactly one of the two is a person | every pair, so two computer players learned where both capitals are |
+| Measured from | the tile they meet on: the unit or the land that is seen, or the tile a computer player looks from when it sees a person's unit | the closest unit of either side to a city of the other, anywhere on the map |
+| Near is | 6 tiles, `DIPLOMACY_FIRST_MEET_HOSPITALITY_DISTANCE` | 8 |
+| With both near | the nearer city is visited, the computer player's if they are as near | the observer was the guest |
+| Neither near | the capitals are exchanged | the same |
+| A person is seen | they have met only if the person sees the place they are seen from, so two people meet when each sees the other | they had met |
+
+On a map without a person nobody is shown anything (`src/game/visibility/first_meeting.rs`,
+`strangers.rs`).
+
+Two things are taken, not measured: the ring around a shown city is seen with it, and
+the person accepts every offer. Our live seat shows no rival where it lives
+(operator, 2026-12-25): it declines to show a guest its own city and to exchange
+capitals, so a rival may know less than the engine says, and so may we. A contact the
+World Congress makes shows nothing.
 
 ## Combat experience by difficulty (2026-12-25)
 
@@ -10527,6 +10575,36 @@ number, and 53% did.
 - Not known: whether anyone can be culturally dominant over a city-state or a Free City.
   CIVVIS says no.
 
+## Who gets a city whose Loyalty is gone (2026-12-26)
+
+Item 28 of issue #10766, read in `GameCore_XP2.dll`. No logged game settles it.
+
+**A Free City keeps a tally** (`2cdd04`). Every turn it adds, for each civilization, what
+presses on it for them: the Citizens of their cities near by, their Governors that take
+Loyalty abroad (Amani as an Emissary 2, a Governor of the Mapuche's 4) and Eleanor's
+Great Works. A city of 10 Citizens four tiles away weighs 6, and 12 if it is the Capital
+(`2d1850`), so Amani's 2 counts. CIVVIS counted the Citizens alone. At 0 Loyalty it joins
+the one with the most. **If two are level it joins nobody** and stays a Free City; it went
+to the first of them here.
+
+**A major civilization's city goes to an Eleanor** (`2cf1e0`) if the same three, on that
+turn alone, are more for her than for anyone else. Her Great Works did not count here.
+
+**What a Governor and a Great Work do not press on** (`2d0a88`, `2d0de4`):
+
+| The city's owner is | Citizens | Governors | Great Works |
+|---|---|---|---|
+| their cultural ally or team mate | no | no, and CIVVIS had yes | no, and CIVVIS had yes |
+| host to a Grand Vizier of theirs that keeps pressure out | no | no, and CIVVIS had yes | no, and CIVVIS had yes |
+| not met yet | no | yes | no, and CIVVIS had yes |
+
+A city they set free, or that they did not take when it asked to join, feels neither
+their Citizens nor their Governors. For the Mapuche's Governors CIVVIS forgot that.
+
+**Great Works reach ten tiles.** The text says nine.
+`CITIZEN_IDENTITY_GREAT_WORK_RADIUS_CUTOFF` is 10 and ten tiles are within it, as for a
+Governor.
+
 ## A civilization hands out only the tourists it has (2026-12-25)
 
 Items 4, 7, 12 and 13 of issue #9962, read in the logged games.
@@ -11128,14 +11206,14 @@ Mapuche with these rules; Kublai and Eleanor only play where a game names them.
   it on that turn (t92, t99 and t130), and the three in a city without one
   brought nothing.
 
-**From the rows and the text alone:** the Loyalty that Eleanor's Great Works take
-(she had none in that game) and Cyrus's 5 Loyalty for a garrison in an occupied
+**From the rows and the text alone:** Cyrus's 5 Loyalty for a garrison in an occupied
 city.
 
-**Our readings where the text is short:** Eleanor takes a city if her Citizens
-press on it harder than any other civilization's, her Great Works not counted.
-A city-state still becomes a Free City first. A kill by a city's or an
-Encampment's strike does not shake the city it fell in.
+**Our readings where the text is short:** A city-state still becomes a Free City first.
+A kill by a city's or an Encampment's strike does not shake the city it fell in.
+
+**From the library alone:** what Eleanor's Great Works take (she had none in that game),
+and when a city goes to her. See "Who gets a city whose Loyalty is gone".
 
 ## What Mvemba and the Maori never have (2026-12-24)
 

@@ -11,6 +11,8 @@ use super::*;
 use crate::game::city::parks::is_unimproved;
 use crate::small_list::SmallList;
 
+pub(in crate::game) mod at_once;
+
 #[derive(Clone)]
 enum ParsedBoostTrigger {
     Counter(Box<str>),
@@ -1289,13 +1291,15 @@ impl Game {
     }
 
     /// "Meet 3 city-states": contact, by unit or by city, is the condition.
-    /// Seeing the city is only one way to make it.
+    /// Seeing the city is only one way to make it. One that has fallen since
+    /// was met all the same: 10 logged games had the Inspiration with three met
+    /// and two left, and none went without.
     fn boost_met_city_states_count(&self, pid: usize) -> i64 {
-        self.players[pid]
-            .met
-            .iter()
-            .filter(|&&minor| self.is_living_city_state(minor))
-            .count() as i64
+        let met = |minor: &&usize| {
+            (self.players.get(**minor))
+                .is_some_and(|state| state.is_city_state() && !state.is_free_city)
+        };
+        self.players[pid].met.iter().filter(met).count() as i64
     }
 
     fn boost_discovered_continent(&self, pid: usize) -> bool {

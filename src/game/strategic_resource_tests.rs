@@ -741,3 +741,45 @@ fn strategic_trade_is_an_immediate_permanent_stockpile_transfer() {
     assert_eq!(game.strategic_stockpile(0, crate::name!("iron")), 20.0);
     assert_eq!(game.strategic_stockpile(1, crate::name!("iron")), 10.0);
 }
+
+/// A city-state's Mine on Coal brings it Coal from the turn its Suzerain can
+/// see Coal, whatever it has learned itself. Nobody else's discovery counts.
+#[test]
+fn a_city_state_works_what_its_suzerain_has_discovered() {
+    let mut game = Game::new_full(2, 40, 26, 84_061, 200, 1, false);
+    let state = (game.players.iter())
+        .find(|player| player.is_city_state() && !player.is_free_city)
+        .map(|player| player.id)
+        .unwrap();
+    let city = match game.player_city_ids(state).first() {
+        Some(city) => *city,
+        None => {
+            let settler = game.player_unit_ids(state)[0];
+            game.found_city_for(state, game.units[&settler].pos, None);
+            game.player_city_ids(state)[0]
+        }
+    };
+    let coal = crate::name!("coal");
+    let site = (game.cities[&city].owned_tiles.iter().copied())
+        .find(|pos| *pos != game.cities[&city].pos)
+        .unwrap();
+    let tile = game.map.tiles.get_mut(&site).unwrap();
+    tile.terrain = crate::name!("plains");
+    tile.hills = true;
+    tile.feature = None;
+    tile.resource = Some(coal);
+    tile.improvement = Some(crate::name!("mine"));
+    tile.pillaged = false;
+    let rate = |game: &Game| game.strategic_resource_rate(state, "coal");
+    let reveals = game.rules.resources[&coal].tech.unwrap();
+
+    game.players[0].techs.insert(reveals);
+    assert!(!game.resource_visible_to(state, coal));
+    assert_eq!(rate(&game), 0.0, "no Suzerain");
+    game.players[1].envoys.push((state, 3));
+    assert_eq!(rate(&game), 0.0, "a Suzerain that has not found it");
+    game.players[0].envoys.push((state, 4));
+    assert!(game.resource_visible_to(state, coal));
+    assert!(rate(&game) > 0.0);
+    assert!(!game.resource_visible_to(1, coal), "a rival learns nothing");
+}

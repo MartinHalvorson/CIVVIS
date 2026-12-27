@@ -563,71 +563,16 @@ impl Game {
         self.settle_gold_budget(pid, gold);
         self.players[pid].faith += faith;
         self.study_with_science(pid, sci);
-        let mut completed_tech = None;
-        if let Some(cost) = self.players[pid]
-            .research
-            .as_deref()
-            .map(|tech| self.tech_cost(tech))
-        {
-            let p = &mut self.players[pid];
-            if p.research_progress >= cost {
-                let tech = p.research.take().expect("checked research is Some");
-                let first = p.techs.insert(Name::new(&tech));
-                p.research_overflow += p.research_progress - cost;
-                p.research_progress = 0.0;
-                completed_tech = Some((tech, first));
-            }
-        }
-        let tech_finished = completed_tech.is_some();
-        if let Some((node, first)) = completed_tech {
-            self.note(
-                pid,
-                "Science",
-                format!("researched {}", pretty(&node)),
-                None,
-            );
-            self.apply_tree_completion(pid, true, &node, first);
-            if first {
-                self.share_team_technology_boost(pid, &node);
-            }
-            for city in turn_city_ids.iter().copied() {
-                self.modernize_unit_queue(pid, city);
-            }
-            self.drop_obsolete_production(pid);
-        }
+        let tech_finished = self.finish_paid_technology(pid);
         self.study_with_culture(pid, cul);
-        let mut completed_civic = None;
-        if let Some(cost) = self.players[pid]
-            .civic
-            .as_deref()
-            .map(|cv| self.civic_cost(cv))
-        {
-            let p = &mut self.players[pid];
-            if p.civic_progress >= cost {
-                let cv = p.civic.take().expect("checked civic is Some");
-                let first = p.civics.insert(Name::new(&cv));
-                p.civic_overflow += p.civic_progress - cost;
-                p.civic_progress = 0.0;
-                completed_civic = Some((cv, first));
-            }
-        }
-        let civic_finished = completed_civic.is_some();
-        if let Some((node, first)) = completed_civic {
-            self.note(
-                pid,
-                "Culture",
-                match crate::pedia::title_in("civics", &node) {
-                    name if name.starts_with("The ") => format!("completed {name} civic"),
-                    name => format!("completed the {name} civic"),
-                },
-                None,
-            );
-            self.apply_tree_completion(pid, false, &node, first);
-        }
+        let civic_finished = self.finish_paid_civic(pid);
         if self.players[pid].is_city_state() {
             self.city_state_learns(pid, tech_finished, civic_finished);
         }
         self.forget_districts_finished(pid);
+        if !self.players[pid].is_minor && !self.is_arena() {
+            self.earn_boosts_now(pid);
+        }
     }
 
     /// Only the turn processing that finished a district holds it back from
