@@ -6489,6 +6489,8 @@ pub struct AdvancedAi {
     /// a Normal Age before the era closes trains or buys its first ship, a
     /// 2-point Historic Moment. See `advanced/first_ship_closes_the_age.rs`.
     /// Off by default.
+    /// Opt-in `dark-age-cards-weaponize-endgame`: see `advanced/dark_age_cards_weaponize_endgame.rs`.
+    dark_age_cards_weaponize_endgame: bool,
     first_ship_closes_the_dark_age: bool,
     /// `foreign-site-buys-the-open-border`: a held Margaret Mead or Charles
     /// Darwin with no reachable site buys one Open Borders grant from the
@@ -9764,6 +9766,8 @@ mod watched_capital_keeps_its_defender_gold;
 mod watched_capital_trains_its_defender;
 
 /// `defence-holds-under-fire`: see `advanced/defence_holds.rs`.
+/// `dark-age-cards-weaponize-endgame`: see `advanced/dark_age_cards_weaponize_endgame.rs`.
+mod dark_age_cards_weaponize_endgame;
 mod defence_holds;
 /// `defend-force-holds-the-city`: see `advanced/defend_force_holds_the_city.rs`.
 mod defend_force_holds_the_city;

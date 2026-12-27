@@ -507,6 +507,8 @@ impl AdvancedAi {
         /// Opt-in gene `first-ship-closes-the-dark-age`: the first ship, a
         /// Historic Moment, when it closes the Age; see
         /// `advanced/first_ship_closes_the_age.rs`.
+        /// Opt-in `dark-age-cards-weaponize-endgame`; see `advanced/dark_age_cards_weaponize_endgame.rs`.
+        dark_age_cards_weaponize_endgame => enable_dark_age_cards_weaponize_endgame, disable_dark_age_cards_weaponize_endgame;
         first_ship_closes_the_dark_age => enable_first_ship_closes_the_dark_age, disable_first_ship_closes_the_dark_age;
         /// Opt-in gene `foreign-site-buys-the-open-border`: a held Mead or
         /// Darwin with no reachable site buys one Open Borders grant; see

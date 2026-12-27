@@ -4324,6 +4324,8 @@ pub const GENES: &[Gene] = &[
     // two short with the era closing, the coastal city that finishes the
     // cheapest ship in time builds it, else it is bought. Opt-in; see
     // `advanced/first_ship_closes_the_age.rs`.
+    // Opt-in; see `advanced/dark_age_cards_weaponize_endgame.rs`.
+    Gene { tag: "dark-age-cards-weaponize-endgame", field: "dark_age_cards_weaponize_endgame", kind: Kind::OptIn, enable: AdvancedAi::enable_dark_age_cards_weaponize_endgame, disable: AdvancedAi::disable_dark_age_cards_weaponize_endgame },
     Gene { tag: "first-ship-closes-the-dark-age", field: "first_ship_closes_the_dark_age", kind: Kind::OptIn, enable: AdvancedAi::enable_first_ship_closes_the_dark_age, disable: AdvancedAi::disable_first_ship_closes_the_dark_age },
     // Live T7/T8 2026-11-26: Margaret Mead (only a foreign Campus) stood idle
     // 35-46 turns beside our own Campuses with no Open Borders anywhere, and
