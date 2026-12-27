@@ -11966,7 +11966,13 @@ now asks `Game::unit_maintenance_discount`, which has cards and leader both.
 
 **Harald's raids were on both Haralds.** Raiding with melee ships, and Science
 and Culture from pillaging, are rows of `TRAIT_LEADER_MELEE_COASTAL_RAIDS`,
-which the Varangian does not have. Not modelled: his Influence from a Stave Church.
+which the Varangian does not have.
+
+**A Stave Church pays the Varangian 1 Influence a turn (2026-12-27).** Under Theocracy
+with five of them two Envoys came every 7 or 8 turns, where 5 Influence a turn toward 75
+takes 15. Of 60 gaps between two such payments in his games, 13 fit only with the Influence
+of his Stave Churches and none fit only without it; 4 fit both, and 43 have Envoys from
+quests among them. CIVVIS paid him nothing for one.
 
 ## Governed and captured cities (2026-12-24)
 
