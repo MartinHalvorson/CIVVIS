@@ -6574,6 +6574,12 @@ pub struct AdvancedAi {
     /// showed a column beside one of our cities, by (city, rival).
     frontier_massings: BTreeMap<(u32, usize), u32>,
     // ---- append: g-k ------------------------------------------------
+    /// `governors-relocate-to-peak-cities`: relocate Pingala to peak
+    /// Science/Culture pop hubs, Magnus (`vertical_integration`) to overlapping
+    /// Industrial Zone hubs across all lanes, and Liang (`guildmaster`) to
+    /// active Builder / unimproved-tile hubs. See
+    /// `advanced/governors_relocate_to_peak_cities.rs`. Opt-in.
+    governors_relocate_to_peak_cities: bool,
     /// `idle-army-takes-the-open-city`: on the Science, Culture and Diplomatic
     /// lanes, the army that stands idle takes a neighbour's open city with the Score seat's machinery: no new soldiers, no city-state,
     /// no stronger owner. See `advanced/score_takes_what_pays.rs`. Opt-in.
@@ -10405,6 +10411,7 @@ mod expansion_scales_with_difficulty;
 mod expansion_schedule;
 mod government_ladder;
 mod governor_dividends;
+mod governors_relocate_to_peak_cities;
 mod higher_level_strategy;
 mod host_government_deck;
 /// The Settler lens beside an unread site, inside
@@ -11852,6 +11859,7 @@ impl AdvancedAi {
             frontier_walls_read_the_massing: false,
             frontier_massings: BTreeMap::new(),
             // ---- append: g-k ----------------------------------------
+            governors_relocate_to_peak_cities: false,
             guards_its_faith: false,
             // ---- append: l-o ----------------------------------------
             nusantara_settles_the_shore: false,

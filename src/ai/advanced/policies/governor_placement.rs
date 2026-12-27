@@ -226,6 +226,9 @@ impl AdvancedAi {
         self.relocate_amani_for_suzerain_flip(g, pid, plan.strategy, &mut occupied);
         self.relocate_curator_pingala(g, pid, plan, &mut occupied);
         self.relocate_vertical_integration_magnus(g, pid, plan, &mut occupied);
+        if self.governors_relocate_to_peak_cities {
+            self.relocate_governors_to_peak_cities(g, pid, plan, &mut occupied);
+        }
     }
 
     fn relocate_amani_for_suzerain_flip(

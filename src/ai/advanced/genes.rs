@@ -4426,6 +4426,12 @@ pub const GENES: &[Gene] = &[
     // `advanced/frontier_walls_before_the_surprise.rs`.
     Gene { tag: "frontier-walls-read-the-massing", field: "frontier_walls_read_the_massing", kind: Kind::OptIn, enable: AdvancedAi::enable_frontier_walls_read_the_massing, disable: AdvancedAi::disable_frontier_walls_read_the_massing },
     // ---- append: g-k ------------------------------------------------
+    // `governors-relocate-to-peak-cities`: relocates Pingala to peak
+    // Science/Culture population hubs, Magnus (Vertical Integration) to
+    // overlapping regional Industrial Zone hubs across all lanes (not only
+    // Spaceports), and Liang (Guildmaster) to active Builder / unimproved-tile
+    // hubs. Opt-in; see `advanced/governors_relocate_to_peak_cities.rs`.
+    Gene { tag: "governors-relocate-to-peak-cities", field: "governors_relocate_to_peak_cities", kind: Kind::OptIn, enable: AdvancedAi::enable_governors_relocate_to_peak_cities, disable: AdvancedAi::disable_governors_relocate_to_peak_cities },
     // In 45 Single Player games of 2026-12-24 five engine rivals declared one
     // war on the person, who held one unwalled city, for 25-29 idle soldiers
     // five to eight tiles away. The same machinery on the Science, Culture and
