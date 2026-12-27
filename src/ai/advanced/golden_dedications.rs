@@ -86,7 +86,16 @@ impl AdvancedAi {
         let expanding = cids.len() < desired_cities;
         let unimproved = BasicAi::unimproved_worked_tiles(g, pid);
         let routes = g.active_routes(pid).max(g.trade_capacity(pid)).max(0) as f64;
-        let parks = g.established_national_parks(pid).len();
+        let park_tiles: usize = cids
+            .iter()
+            .flat_map(|cid| g.cities[cid].owned_tiles.iter())
+            .filter(|pos| {
+                g.map
+                    .get(**pos)
+                    .is_some_and(|tile| tile.improvement == Some(crate::name!("national_park")))
+            })
+            .count();
+        let parks = park_tiles / 4;
         let wonders: usize = cids.iter().map(|cid| g.cities[cid].wonders.len()).sum();
 
         match dedication {

@@ -67,7 +67,7 @@ fn atomic_culture_seat_picks_wish_you_were_here_and_science_picks_sky_and_stars(
             .get_mut(&cap)
             .unwrap()
             .wonders
-            .insert(crate::name!(w), nbrs[idx]);
+            .insert(Name::new(w), nbrs[idx]);
     }
     let mut culture = AdvancedAi::targeting(VictoryTarget::Culture);
     culture.dedicate_the_age(&mut culture_game, 0);
@@ -140,7 +140,7 @@ fn culture_seat_overrides_conquest_dedication_list_for_wish_you_were_here() {
             .get_mut(&cap)
             .unwrap()
             .wonders
-            .insert(crate::name!(w), nbrs[idx]);
+            .insert(Name::new(w), nbrs[idx]);
     }
     let mut culture = AdvancedAi::targeting(VictoryTarget::Culture);
     culture.enable_golden_dedication_serves_the_conquest();
