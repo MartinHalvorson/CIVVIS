@@ -40,7 +40,9 @@ fn valletta_buys_flood_barrier_with_faith_when_coastal_tiles_threatened() {
         .unwrap();
     g.players[cs].civ = "Valletta".to_string();
     g.record_contact(0, cs);
+    g.players[0].envoys.retain(|&(m, _)| m != cs);
     g.players[0].envoys.push((cs, 3));
+    assert_eq!(g.suzerain_of(cs), Some(0));
     g.players[0].techs.insert(crate::name!("computers"));
     g.players[0].faith = 1_500.0;
     g.climate_phase = 2;
