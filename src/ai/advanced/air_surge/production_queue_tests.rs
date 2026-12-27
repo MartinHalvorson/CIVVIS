@@ -753,3 +753,33 @@ fn air_surge_skips_damaged_second_front_city_for_safe_bomber_city() {
         "frozen rival chair stays bit-identical"
     );
 }
+
+#[test]
+fn unrelated_production_does_not_count_the_air_wing() {
+    let (g, ai, _, first, _) = fixture();
+    let bomber = Item::Unit {
+        unit: name!("bomber"),
+    };
+    let expected = ai.air_surge_city_production_value(&g, 0, first, &bomber, 2.0);
+    assert!(expected.is_some());
+    let _frame = ai.open_air_surge_status_frame();
+    for item in [
+        Item::Building {
+            building: name!("monument"),
+        },
+        Item::Project {
+            project: name!("campus_research_grants"),
+        },
+    ] {
+        assert_eq!(
+            ai.air_surge_city_production_value(&g, 0, first, &item, 2.0),
+            None
+        );
+    }
+    assert!(matches!(*ai.air_surge_status_frame.borrow(), Some(None)));
+    assert_eq!(
+        ai.air_surge_city_production_value(&g, 0, first, &bomber, 2.0),
+        expected
+    );
+    assert!(matches!(*ai.air_surge_status_frame.borrow(), Some(Some(_))));
+}
