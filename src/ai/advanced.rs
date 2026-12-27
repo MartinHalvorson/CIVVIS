@@ -9353,6 +9353,11 @@ pub struct AdvancedAi {
     /// `vanguard-holds-the-opening` counts an unwalled city's ready
     /// attackers where they stand. See `Self::vanguard_in_position`.
     vanguard_holds_the_opening: bool,
+    /// Opt-in gene `trade-district-follows-every-lane-anchor`: gives Religion,
+    /// Domination, Score, and adaptive seats a trade-district anchor and
+    /// raises the trade-district floor from 1 per 3 cities to 1 per 2 cities.
+    /// See `advanced/trade_district_follows_the_campus.rs`. Off by default.
+    trade_district_follows_every_lane_anchor: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.
@@ -11907,6 +11912,7 @@ impl AdvancedAi {
             wounded_ship_sails_on: false,
             unfriendly_soldiers_make_a_neighbour: false,
             world_religion_condemns_the_faith_2: false,
+            trade_district_follows_every_lane_anchor: false,
             ..Default::default()
         }
     }

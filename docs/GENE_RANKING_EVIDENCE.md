@@ -152,6 +152,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 |---|---|---|---:|
 | `every-plaza-seats-the-ministry` | off (unmeasured) | Opt-in gene `every-plaza-seats-the-ministry`: the Foreign Ministry is the second Plaza building on every lane while the Diplomatic victory is open. | 1 \| 1 |
 | `racer-wastes-no-late-ballot` | off (unmeasured) | Opt-in gene `racer-wastes-no-late-ballot`: near the Diplomatic Victory a racing seat votes against itself only from 19 points; see `CivvisRacerBraces` in `CivvisControlAgent.lua` and `advanced/diplomacy/live_world_leader.rs`. | 1 \| 1 |
+| `trade-district-follows-every-lane-anchor` | off (unmeasured) | Opt-in gene `trade-district-follows-every-lane-anchor`: adds trade district anchors for Religion, Domination, Score, and adaptive seats and raises the trade-district floor to 1 per 2 cities; see `advanced/trade_district_follows_the_campus.rs`. | 1 \| 1 |
 
 ## Removed from the code
 
