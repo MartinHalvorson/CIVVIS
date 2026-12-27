@@ -15203,6 +15203,47 @@ fn the_missing_land_eye_claims_one_idle_queue() {
     );
 }
 
+#[test]
+fn modernize_core_defenders_every_lane_upgrades_wartime_culture_archers_and_is_noop_when_off() {
+    let (mut game, _capital, home) = empire_with_a_capital(71_229);
+    for uid in game.units.keys().copied().collect::<Vec<_>>() {
+        game.remove_unit(uid);
+    }
+    game.players[0].techs.insert(Name::new("machinery"));
+    game.players[0].gold = 220.0;
+    game.players[0].gold_per_turn = 10.0;
+    game.record_contact(0, 1);
+    game.at_war.insert((0, 1));
+    let archer = game.spawn_test_unit("archer", 0, home);
+    let (_, price, _) = game
+        .unit_gold_upgrade_offer(0, archer)
+        .expect("archer upgrade offer");
+    // Give enough gold to pass the 20-Gold wartime reserve, and ensure a Culture
+    // seat with gene off leaves the Archer un-upgraded.
+    game.players[0].gold = price + 35.0;
+    game.board_written();
+
+    let off = AdvancedAi::targeting(VictoryTarget::Culture);
+    assert!(!off.modernize_core_defenders_every_lane);
+    let mut off_g = game.clone();
+    off.modernize_science_core(&mut off_g, 0);
+    assert_eq!(
+        off_g.units[&archer].kind,
+        crate::name!("archer"),
+        "gene off restricts core modernization to Science"
+    );
+
+    let mut on = AdvancedAi::targeting(VictoryTarget::Culture);
+    on.enable_modernize_core_defenders_every_lane();
+    let mut on_g = game;
+    on.modernize_science_core(&mut on_g, 0);
+    assert_eq!(
+        on_g.units[&archer].kind,
+        crate::name!("crossbowman"),
+        "gene on upgrades a wartime Culture defender into a Crossbowman"
+    );
+}
+
 /// Three mutually adjacent land tiles with nothing on them, and a unit with
 /// movement to spare, so a whole loop fits inside one turn.
 fn hex_triangle(game: &crate::game::Game) -> Option<[(i32, i32); 3]> {
