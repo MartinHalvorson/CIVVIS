@@ -32,10 +32,10 @@ impl AdvancedAi {
         let has_spaceport = city
             .districts
             .iter()
-            .any(|(d, _)| g.district_is_family(*d, crate::name!("spaceport")));
+            .any(|(d, _)| g.district_family(*d) == crate::name!("spaceport"));
         if has_spaceport {
             bonus += 180.0;
-            if matches!(city.producing, Some(Item::Project { .. })) {
+            if matches!(city.queue.first(), Some(Item::Project { .. })) {
                 bonus += 90.0;
             }
         }
@@ -45,7 +45,7 @@ impl AdvancedAi {
         if city
             .districts
             .iter()
-            .any(|(d, _)| g.district_is_family(*d, crate::name!("aerodrome")))
+            .any(|(d, _)| g.district_family(*d) == crate::name!("aerodrome"))
         {
             bonus += 45.0;
         }
@@ -77,7 +77,7 @@ impl AdvancedAi {
             let has_pad = city
                 .districts
                 .iter()
-                .any(|(d, _)| g.district_is_family(*d, crate::name!("spaceport")));
+                .any(|(d, _)| g.district_family(*d) == crate::name!("spaceport"));
             has_pad
                 && legal.iter().any(|action| {
                     matches!(action, Action::AirPatrol { unit, to }

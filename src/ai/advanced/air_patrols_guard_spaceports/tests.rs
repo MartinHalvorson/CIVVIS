@@ -1,20 +1,20 @@
 use super::*;
 
 fn spaceport_air_board() -> (Game, u32, u32) {
-    let mut g = Game::new_with_players(18, 12, 2, 9011);
+    let mut g = Game::new_full(2, 24, 16, 9011, 200, 0, false);
     g.players[0].civ = "Rome".into();
     g.players[1].civ = "Greece".into();
-    let cap = g.found_city(0, Pos(3, 3), "Rome").unwrap();
-    let pad_city = g.found_city(0, Pos(9, 3), "Ostia").unwrap();
+    let cap = g.found_city_for(0, (3, 3), Some("Rome"));
+    let pad_city = g.found_city_for(0, (9, 3), Some("Ostia"));
     g.cities
         .get_mut(&pad_city)
         .unwrap()
         .districts
-        .insert(crate::name!("spaceport"), Pos(10, 3));
-    g.map.tiles.get_mut(&Pos(10, 3)).unwrap().district = Some(crate::name!("spaceport"));
-    g.cities.get_mut(&pad_city).unwrap().producing = Some(Item::Project {
+        .insert(crate::name!("spaceport"), (10, 3));
+    g.map.tiles.get_mut(&(10, 3)).unwrap().district = Some(crate::name!("spaceport"));
+    g.cities.get_mut(&pad_city).unwrap().queue = vec![Item::Project {
         project: crate::name!("launch_earth_satellite"),
-    });
+    }];
     (g, cap, pad_city)
 }
 
@@ -46,8 +46,8 @@ fn enemy_bomber_at_war_raises_spaceport_patrol_urgency() {
     let (mut g, _cap, pad_city) = spaceport_air_board();
     g.at_war.insert((0, 1));
     g.at_war.insert((1, 0));
-    let fighter = g.spawn_test_unit("fighter", 0, Pos(9, 3));
-    let _bomber = g.spawn_test_unit("bomber", 1, Pos(14, 3));
+    let fighter = g.spawn_test_unit("fighter", 0, (9, 3));
+    let _bomber = g.spawn_test_unit("bomber", 1, (14, 3));
     let legal = vec![Action::AirPatrol {
         unit: fighter,
         to: g.cities[&pad_city].pos,
