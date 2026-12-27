@@ -6582,6 +6582,9 @@ pub struct AdvancedAi {
     /// showed a column beside one of our cities, by (city, rival).
     frontier_massings: BTreeMap<(u32, usize), u32>,
     // ---- append: g-k ------------------------------------------------
+    /// Opt-in gene `golden-dedications-price-board-payoffs`: choose Golden and Heroic Age Dedications by concrete board payoff instead of alphabetical fallback.
+    /// See `advanced/golden_dedications_price_board_payoffs.rs`.
+    golden_dedications_price_board_payoffs: bool,
     /// `idle-army-takes-the-open-city`: on the Science, Culture and Diplomatic
     /// lanes, the army that stands idle takes a neighbour's open city with the Score seat's machinery: no new soldiers, no city-state,
     /// no stronger owner. See `advanced/score_takes_what_pays.rs`. Opt-in.
@@ -9635,6 +9638,8 @@ pub use genes::{
     Kind, GENES,
 };
 
+/// Opt-in gene `golden-dedications-price-board-payoffs`; see `advanced/golden_dedications_price_board_payoffs.rs`.
+mod golden_dedications_price_board_payoffs;
 /// Opt-in gene `liberation-prices-favor-suzerainty-and-grievances`; see `advanced/liberation_prices_favor_suzerainty_and_grievances.rs`.
 mod liberation_prices_favor_suzerainty_and_grievances;
 /// Opt-in gene `trade-routes-price-policies-bonuses-and-jumpstarts`; see `advanced/trade_routes_price_policies_bonuses_and_jumpstarts.rs`.
@@ -11876,6 +11881,7 @@ impl AdvancedAi {
             frontier_walls_read_the_massing: false,
             frontier_massings: BTreeMap::new(),
             // ---- append: g-k ----------------------------------------
+            golden_dedications_price_board_payoffs: false,
             guards_its_faith: false,
             // ---- append: l-o ----------------------------------------
             liberation_prices_favor_suzerainty_and_grievances: false,

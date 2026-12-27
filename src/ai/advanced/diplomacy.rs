@@ -1820,7 +1820,7 @@ impl AdvancedAi {
         } else {
             self.recovery_since = None;
         }
-        self.dedicate_the_age(g, pid);
+        self.dedicate_the_age(g, pid, plan);
         // Nobody is left to befriend in a final war. See `last_civ_standing`.
         if !last_civ_standing::fights_the_final_war(g, pid) {
             self.propose_protective_friendship(g, pid);
@@ -1881,11 +1881,14 @@ impl AdvancedAi {
         self.open_the_planned_war(g, pid, plan, my_power);
     }
 
-    fn dedicate_the_age(&mut self, g: &mut Game, pid: usize) {
+    fn dedicate_the_age(&mut self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         // `religious-seat-dedicates-to-the-evangelists`: a Religion seat takes
         // Exodus of the Evangelists first; any Dedication left is the ordinary
         // chooser's. See `advanced/religious_seat_dedicates_to_the_evangelists.rs`.
         self.dedicate_to_the_evangelists(g, pid);
+        if self.choose_golden_dedications_by_board(g, pid, plan) {
+            return;
+        }
         if !self.golden_dedication_serves_the_conquest {
             crate::ai::choose_dedications(g, pid, self.base.w.dedication_choice);
             return;

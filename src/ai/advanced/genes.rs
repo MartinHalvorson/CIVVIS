@@ -4443,6 +4443,15 @@ pub const GENES: &[Gene] = &[
     // `advanced/frontier_walls_before_the_surprise.rs`.
     Gene { tag: "frontier-walls-read-the-massing", field: "frontier_walls_read_the_massing", kind: Kind::OptIn, enable: AdvancedAi::enable_frontier_walls_read_the_massing, disable: AdvancedAi::disable_frontier_walls_read_the_massing },
     // ---- append: g-k ------------------------------------------------
+    // `golden-dedications-price-board-payoffs`: choose Golden and Heroic Age Dedications by concrete board payoff instead of alphabetical fallback.
+    // See `advanced/golden_dedications_price_board_payoffs.rs`.
+    Gene {
+        tag: "golden-dedications-price-board-payoffs",
+        field: "golden_dedications_price_board_payoffs",
+        kind: Kind::OptIn,
+        enable: AdvancedAi::enable_golden_dedications_price_board_payoffs,
+        disable: AdvancedAi::disable_golden_dedications_price_board_payoffs,
+    },
     // In 45 Single Player games of 2026-12-24 five engine rivals declared one
     // war on the person, who held one unwalled city, for 25-29 idle soldiers
     // five to eight tiles away. The same machinery on the Science, Culture and
