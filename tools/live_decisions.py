@@ -281,6 +281,8 @@ def main(argv: list[str] | None = None) -> int:
         with gzip.open(args.out, "wt", encoding="utf-8") as sink:
             json.dump(made, sink, separators=(",", ":"))
         print(f"{len(made['games'])} games, {sum(len(g['decisions']) for g in made['games']):,} decisions")
+        import planner_fuzz_tmp  # TEMPORARY, for the runs of this draft
+        planner_fuzz_tmp.fuzz(args.binary, args.games, args.jobs, 20000, 660)
         return 0
     new = read(args.new)
     result = compare(read(args.old) if args.old.is_file() else {"commit": "", "games": []}, new)
