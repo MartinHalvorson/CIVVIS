@@ -8974,6 +8974,9 @@ pub struct AdvancedAi {
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     settler_turns_home_at_once: bool,
     // ---- append: t-z ------------------------------------------------
+    /// Opt-in `veterancy-and-legacy-cards-lift-economy`. Off by default; see
+    /// `advanced/veterancy_and_legacy_cards_lift_economy.rs`.
+    veterancy_and_legacy_cards_lift_economy: bool,
     /// A person is at the table and one computer seat was dealt Religion, so
     /// the others leave it to that one. See
     /// `advanced/one_faith_at_the_table.rs`.
@@ -11901,6 +11904,7 @@ impl AdvancedAi {
             science_gold_buys_the_library: false,
             stalled_expansion_hands_over_the_lane: false,
             // ---- append: t-z ----------------------------------------
+            veterancy_and_legacy_cards_lift_economy: false,
             trader_braves_the_far_raid: false,
             wounded_ship_sails_on: false,
             unfriendly_soldiers_make_a_neighbour: false,
@@ -24667,6 +24671,7 @@ mod builder_job_safety_tests;
 
 #[cfg(test)]
 mod gold_pass_tests;
+mod veterancy_and_legacy_cards_lift_economy;
 
 /// The race `AdvancedAi::culture_forecast_race` hands the Culture forecast.
 struct CultureRace {

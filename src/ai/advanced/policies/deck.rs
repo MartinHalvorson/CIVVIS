@@ -521,6 +521,13 @@ impl AdvancedAi {
         if !now.at_major_war && iz_adj >= 3.0 && offered("craftsmen") {
             core_power.push("craftsmen");
         }
+        self.apply_veterancy_and_legacy_cards(
+            g,
+            now.pid,
+            &now.cities,
+            now.at_major_war,
+            &mut core_power,
+        );
 
         core_power.retain(|card| !deck.wants(card) && !deck.without_yield.contains(*card));
         if core_power.is_empty() {
