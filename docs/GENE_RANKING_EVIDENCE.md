@@ -150,7 +150,10 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
+| `barbarian-camp-sweeps-claim-gold-and-era` | off (unmeasured) | Opt-in gene `barbarian-camp-sweeps-claim-gold-and-era`: Coordinate healthy idle peacetime soldiers to sweep explored Barbarian Camps within 7 hexes of our cities (+50 Gold, +2..3 Era Score). | 1 \| 1 |
 | `every-plaza-seats-the-ministry` | off (unmeasured) | Opt-in gene `every-plaza-seats-the-ministry`: the Foreign Ministry is the second Plaza building on every lane while the Diplomatic victory is open. | 1 \| 1 |
+| `housing-claims-sewers-and-neighborhoods` | off (unmeasured) | Opt-in gene `housing-claims-sewers-and-neighborhoods`: Claim Charming/Breathtaking Neighborhoods (+4..6 Housing, 0 specialty slots) or Sewers (+2 Housing) in safe housing-bound cities and lift Neighborhood pricing across all non-Recovery lanes. | 1 \| 1 |
+| `liquidity-buys-builders-and-production-buildings` | off (unmeasured) | Opt-in gene `liquidity-buys-builders-and-production-buildings`: Deploy surplus peacetime Gold strictly above the working treasury reserve into backlog Builders or instant compounding production/trade buildings. | 1 \| 1 |
 | `racer-wastes-no-late-ballot` | off (unmeasured) | Opt-in gene `racer-wastes-no-late-ballot`: near the Diplomatic Victory a racing seat votes against itself only from 19 points; see `CivvisRacerBraces` in `CivvisControlAgent.lua` and `advanced/diplomacy/live_world_leader.rs`. | 1 \| 1 |
 | `water-mills-and-shipyards-compound-city-output` | off (unmeasured) | Opt-in gene `water-mills-and-shipyards-compound-city-output`: Claim high-ROI peacetime Shipyards, Lighthouses, and Water Mills across every victory lane to compound Production, Housing, and Trade Routes. | 1 \| 1 |
 
