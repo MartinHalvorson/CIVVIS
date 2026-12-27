@@ -25,9 +25,13 @@ fn liquidity_board() -> (Game, u32) {
     g.players[0].techs.insert(name!("apprenticeship"));
     crate::game::install_test_district(&mut g, cid, "industrial_zone");
     let cpos = g.cities[&cid].pos;
-    for (&pos, tile) in g.map.tiles.iter_mut() {
-        if pos != cpos && tile.district.is_none() {
-            tile.improvement = Some(name!("farm"));
+    for pos in g.cities[&cid].owned_tiles.clone() {
+        if pos != cpos {
+            if let Some(tile) = g.map.tiles.get_mut(&pos) {
+                if tile.district.is_none() {
+                    tile.improvement = Some(name!("farm"));
+                }
+            }
         }
     }
     g.board_written();
