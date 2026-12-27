@@ -419,15 +419,7 @@ fn multi_slot_and_weighted_colonization_keeps_settler_card_active() {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
     ai.enable_expansion_scales_with_difficulty();
     ai.enable_colonization_earns_its_slot_2();
-    let plan = StrategicPlan {
-        strategy: GrandStrategy::Expansion,
-        target_player: None,
-        target_city: None,
-        threatened_city: None,
-        desired_cities: 8,
-        assessed_turn: g.turn,
-    };
-    ai.advanced_policies(&mut g, 0, &plan);
+    ai.strategic_policies(&mut g, 0, GrandStrategy::Expansion);
     assert!(
         g.has_policy(0, "colonization"),
         "Classical Republic with 2 Economic slots should slot Colonization alongside Urban Planning"
