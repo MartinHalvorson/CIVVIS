@@ -1477,7 +1477,8 @@ impl Game {
             if p.counters.get(device_key).copied().unwrap_or(0) <= 0 {
                 continue;
             }
-            let range = self.rules.wmds[weapon].icbm_strike_range;
+            let weapon = &self.rules.wmds[weapon];
+            let (range, blast_radius) = (weapon.icbm_strike_range, weapon.blast_radius);
             // Hoisted once rather than rebuilt per candidate target: a
             // carrier's reach does not depend on which city the order names,
             // and rescanning every unit inside a doubly-nested city loop
