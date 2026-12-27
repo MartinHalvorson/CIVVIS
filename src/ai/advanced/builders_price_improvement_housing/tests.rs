@@ -28,8 +28,7 @@ fn housing_capped_early_city_prices_farm_housing_across_all_lanes() {
     g.cities.get_mut(&cap).unwrap().pop = housing;
     let farm_spec = &g.rules.improvements["farm"];
 
-    let mut off = AdvancedAi::new();
-    off.enable_victory_planning();
+    let off = AdvancedAi::new();
     assert_eq!(
         off.improvement_housing_relief_bonus(
             &g,
@@ -43,7 +42,6 @@ fn housing_capped_early_city_prices_farm_housing_across_all_lanes() {
     );
 
     let mut on = AdvancedAi::new();
-    on.enable_victory_planning();
     on.enable_builders_price_improvement_housing();
     let capped_bonus = on.improvement_housing_relief_bonus(
         &g,
