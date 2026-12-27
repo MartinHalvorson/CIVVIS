@@ -593,6 +593,11 @@ impl AdvancedAi {
         /// Online turns at peace takes the next safe queue; see
         /// `advanced/holdable_land_outwaits_the_queue.rs`.
         holdable_land_outwaits_the_queue => enable_holdable_land_outwaits_the_queue, disable_holdable_land_outwaits_the_queue;
+        /// Opt-in gene `gold-runway-guards-every-threatened-war`: lets wars
+        /// with at least 8 turns of deficit runway keep military queues when
+        /// matched in power or defending a threatened city; see
+        /// `advanced/war_defense_spends_the_runway.rs`.
+        gold_runway_guards_every_threatened_war => enable_gold_runway_guards_every_threatened_war, disable_gold_runway_guards_every_threatened_war;
         // ---- append: l-o --------------------------------------------
         /// Opt-in gene `obsolete-army-holds-its-upgrade-gold`: hold back
         /// discretionary Gold purchases while a standing land combat unit has
