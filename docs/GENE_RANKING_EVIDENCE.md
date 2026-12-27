@@ -150,6 +150,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
+| `all-lanes-slot-production-and-yield-cards` | off (unmeasured) | Opt-in gene `all-lanes-slot-production-and-yield-cards`: prune dead multipliers and promote high-yield Production/economy policies counterfactually across all lanes. | 1 \| 1 |
 | `domination-and-adaptive-race-the-congress` | off (unmeasured) | Opt-in gene `domination-and-adaptive-race-the-congress`: the same live-only ballot change for a Domination seat and for one that chooses its own victory; see `CivvisCongressRacer` in `CivvisControlAgent.lua`. | 1 \| 1 |
 | `duel-grows-first-then-guards` | off (unmeasured) | With one rival: no Walls to turn 60, the Colosseum from turn 85, and from turn 110 an army close to the rival's. | 1 \| 1 |
 | `near-home-walk-keeps-out-of-reach` | off (unmeasured) | Opt-in gene `near-home-walk-keeps-out-of-reach`: the walk to a site near home keeps off the tiles a raider in sight could take next turn; see `advanced/settler_founds_close_to_home.rs`. | 1 \| 1 |

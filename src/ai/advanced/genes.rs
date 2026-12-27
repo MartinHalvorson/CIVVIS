@@ -3696,6 +3696,12 @@ pub const GENES: &[Gene] = &[
     // Builders and Traders bought into the besieged capital. See
     // `advanced/besieged_capital_holds_the_chest.rs`.
     Gene { tag: "besieged-capital-holds-the-chest", field: "besieged_capital_holds_the_chest", kind: Kind::OptIn, enable: AdvancedAi::enable_besieged_capital_holds_the_chest, disable: AdvancedAi::disable_besieged_capital_holds_the_chest },
+    // Extend counterfactual dead-multiplier pruning and high-yield Production
+    // and economy policy promotion (`craftsmen`, `five_year_plan`,
+    // `naval_infrastructure`, `economic_union`, `natural_philosophy`,
+    // `wisselbanken`, `collectivization`) across all victory lanes. Opt-in;
+    // see `advanced/all_lanes_slot_production_and_yield_cards.rs`.
+    Gene { tag: "all-lanes-slot-production-and-yield-cards", field: "all_lanes_slot_production_and_yield_cards", kind: Kind::OptIn, enable: AdvancedAi::enable_all_lanes_slot_production_and_yield_cards, disable: AdvancedAi::disable_all_lanes_slot_production_and_yield_cards },
     // ---- append: c-d ------------------------------------------------
     // Live Deity games of 2026-12-08..26 with the Diplomatic victory on: a
     // Diplomatic-point wonder built, 17 of 18 won; none, 17 of 68. The

@@ -146,6 +146,9 @@ impl AdvancedAi {
         pid: usize,
         desired: &mut Vec<&'static str>,
     ) -> BTreeSet<String> {
+        if self.all_lanes_slot_production_and_yield_cards {
+            return self.all_lanes_productive_policy_fallbacks(g, pid, desired);
+        }
         if self.active_victory_target(g) != Some(VictoryTarget::Domination) {
             return BTreeSet::new();
         }

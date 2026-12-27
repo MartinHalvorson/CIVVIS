@@ -205,6 +205,11 @@ impl AdvancedAi {
         /// Governor we can send, and it goes at once; see
         /// `ai/pressed_site_sends_the_governor.rs`.
         base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
+        /// Opt-in gene `all-lanes-slot-production-and-yield-cards`: prune
+        /// dead multipliers and promote high-yield Production/economy policies
+        /// counterfactually across all lanes. See
+        /// `advanced/all_lanes_slot_production_and_yield_cards.rs`.
+        all_lanes_slot_production_and_yield_cards => enable_all_lanes_slot_production_and_yield_cards, disable_all_lanes_slot_production_and_yield_cards;
         // ---- append: c-d --------------------------------------------
         /// At Deity, where Diplomacy settles the lobby, a seat plays the
         /// Religion opening until the Mahabodhi Temple is settled, then

@@ -27,6 +27,9 @@ mod acropolis_before_the_deterrent;
 mod adaptive_and_diplomat_monuments;
 mod adaptive_early_victory;
 mod adopted_faith_sanctuary;
+/// `all-lanes-slot-production-and-yield-cards`: see
+/// `advanced/all_lanes_slot_production_and_yield_cards.rs`.
+mod all_lanes_slot_production_and_yield_cards;
 /// The turn's assessment: `assess` and how it reads war and land. See
 /// `advanced/assessment.rs`.
 /// `asks-go-once-a-turn`: see `advanced/asks_go_once_a_turn.rs`.
@@ -4824,6 +4827,11 @@ pub struct AdvancedAi {
     /// building branches stand down, so the Gold is kept for the war. See
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
+    /// `all-lanes-slot-production-and-yield-cards`: extend counterfactual
+    /// dead-multiplier pruning and Production/yield policy promotion across
+    /// all victory lanes. See
+    /// `advanced/all_lanes_slot_production_and_yield_cards.rs`. Opt-in.
+    all_lanes_slot_production_and_yield_cards: bool,
     // ---- append: c-d ------------------------------------------------
     /// The option and target that won each kind of World Congress resolution
     /// last (`racer-spends-its-idle-favor`).
@@ -11826,6 +11834,7 @@ impl AdvancedAi {
             adaptive_and_diplomat_monuments: false,
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
+            all_lanes_slot_production_and_yield_cards: false,
             // ---- append: c-d ----------------------------------------
             congress_results: BTreeMap::new(),
             culture_leader_war: None,
