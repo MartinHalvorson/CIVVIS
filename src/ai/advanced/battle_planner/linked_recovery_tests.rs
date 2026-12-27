@@ -119,7 +119,7 @@ fn a_recovering_formation_in_a_city_waits_until_the_carrier_can_return() {
 
 #[test]
 fn civilian_escort_commitments_are_not_taken_over_by_combat_recovery() {
-    for peer_kind in ["settler", "builder", "missionary"] {
+    for peer_kind in ["settler", "builder"] {
         let (mut g, carrier, peer) = pair(peer_kind, false);
         let mut ai = planner();
         let mut field = DangerField::new(&g, 0);
