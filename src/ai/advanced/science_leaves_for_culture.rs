@@ -46,7 +46,7 @@ impl AdvancedAi {
         }
         let lane = match Self::rivals_without_teams(g, pid) {
             Some(1) => self.stalled_duel_lane(g, pid),
-            Some(2) if self.congress_among_three(g, pid) => Some(VictoryTarget::Diplomacy),
+            Some(2..) if self.congress_among_three(g, pid) => Some(VictoryTarget::Diplomacy),
             Some(2..) if Self::on_level_terms(g) && g.victory_conditions.culture => {
                 Some(VictoryTarget::Culture)
             }

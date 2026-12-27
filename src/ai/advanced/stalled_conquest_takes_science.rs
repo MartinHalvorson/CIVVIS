@@ -109,7 +109,9 @@ impl AdvancedAi {
         rules.diplomatic
             && rules.religious
             && Self::on_level_terms(g)
-            && Self::rivals_without_teams(g, pid) == Some(2)
+            && Self::rivals_without_teams(g, pid).is_some_and(|rivals| {
+                rivals == 2 || (rivals > 2 && crate::ai::hx("HX_DIP", pid).is_some())
+            })
             && !self.conquest_keeps_the_live_clock(g, pid)
     }
 

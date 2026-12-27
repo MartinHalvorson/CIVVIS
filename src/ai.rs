@@ -8738,7 +8738,7 @@ pub(crate) fn hx_turn_seat(name: &'static str, g: &Game) -> Option<f64> {
 pub(crate) fn hx(name: &'static str, pid: usize) -> Option<f64> {
     static ALL: std::sync::OnceLock<Vec<(&str, Option<f64>)>> = std::sync::OnceLock::new();
     let all = ALL.get_or_init(|| {
-        ["HX_PRICE", "HX_BRAVE", "HX_BCAP", "HX_WIDE", "HX_IMMUNE", "HX_REACH", "HX_IDLE", "HX_TOUGH", "HX_SIEGE"]
+        ["HX_PRICE", "HX_BRAVE", "HX_BCAP", "HX_WIDE", "HX_IMMUNE", "HX_REACH", "HX_IDLE", "HX_TOUGH", "HX_SIEGE", "HX_DIP"]
             .map(|n| (n, std::env::var(n).ok().and_then(|v| v.parse().ok())))
             .to_vec()
     });
