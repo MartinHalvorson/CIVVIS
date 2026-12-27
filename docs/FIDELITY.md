@@ -12792,6 +12792,11 @@ and learns at once whether the Spy got away. A computer player's Spy takes any w
 stands. With one way out there is nothing to ask, and a turn that ends without an answer
 sends the Spy out on foot.
 
+A mission that succeeds gives the Spy its level at once (`ae75a8`, called by each
+mission's end), so it has the level when it runs. Siphon Funds, Steal Tech Boost and
+Great Work Heist give it after the escape (`ae7fa8`). CIVVIS let every Spy run at its old
+level.
+
 **A city-state takes no prisoners.** Where the roll says captured, in the mission or in
 the escape, and the city is a city-state's, the game kills the Spy instead (`2d97d4`,
 `ae7988`). Here the city-state held it for good. That is from the library alone.

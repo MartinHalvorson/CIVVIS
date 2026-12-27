@@ -160,3 +160,35 @@ fn one_way_out_is_no_choice() {
     by_person(&mut game, spy, &mission);
     assert!(game.spies.get(&spy).is_none_or(|spy| spy.mission.is_none()));
 }
+
+/// A mission gives its level when it succeeds, so the Spy has it on the run. One with
+/// something to carry off has not succeeded before it is out.
+#[test]
+fn a_mission_that_is_done_helps_the_spy_get_away() {
+    for (kind, learned) in [("fabricate_scandal", true), ("siphon_funds", false)] {
+        let (mut game, target, spy, mission) = seen(774_305, &["commercial_hub"]);
+        game.human_seats.insert(0);
+        let city = game.cities.get_mut(&target).unwrap();
+        city.siphoned.hauls.insert(spy, 50);
+        let mission = SpyMission {
+            kind: kind.to_string(),
+            ends: mission.started + 8,
+            ..mission
+        };
+        let mut start = game.spies[&spy].clone();
+        start.mission = Some(mission.clone());
+        let mut levels = [0, 0];
+        for _ in 0..600 {
+            game.spies.insert(spy, start.clone());
+            game.players[0].counters.remove(&on_the_run(spy));
+            game.resolve_spy_mission(spy);
+            let running = game.players[0].counters.contains_key(&on_the_run(spy));
+            if running {
+                assert_eq!(game.spies[&spy].mission.as_ref(), Some(&mission));
+                levels[game.spies[&spy].level as usize] += 1;
+            }
+        }
+        assert!(levels[0] > 0, "{kind}: a failure teaches nothing");
+        assert_eq!(levels[1] > 0, learned, "{kind}: {levels:?}");
+    }
+}
