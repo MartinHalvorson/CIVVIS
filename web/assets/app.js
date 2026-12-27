@@ -30175,9 +30175,9 @@ function drawCivTop() {
     (envoys > 0
       ? `<div class="civtop-meter" title="Envoys waiting to be sent to a city-state">` +
         `<span class="civtop-icon">◈</span><b>${envoys}</b></div>` : "") +
-    (favor > 0
-      ? `<div class="civtop-meter" title="Diplomatic Favor — the currency of the World Congress">` +
-        `<span class="civtop-icon">⚖</span><b>${favor}</b></div>` : "");
+    (favor > 0 || me.favor_per_turn
+      ? `<div class="civtop-meter" title="Diplomatic Favor — ${favor} saved, ${soloRate(me.favor_per_turn)} per turn. You vote in the World Congress with it">` +
+        `<span class="civtop-icon">⚖</span><b>${favor}</b><span>${soloRate(me.favor_per_turn)}</span></div>` : "");
   const cap = Number(state.turn_limit ?? state.max_turns) || 0;
   const turnTitle = `Turn ${state.turn}${cap ? ` of ${cap}` : ""} · ` +
     `${titleCase(state.game_speed || "standard")} speed`;
@@ -30707,6 +30707,13 @@ function empireGreatPeople() {
     const points = Math.round((me.gpp || {})[kind] || 0);
     const claimed = (me.gp_claimed || {})[kind] || 0;
     const offer = offered[kind];
+    // Nobody of this kind is left for this empire: its points pay Faith.
+    if ((me.gpp_as_faith || []).includes(kind) && !recruit.has(kind)) return empireCard({
+      title: `Great ${titleCase(kind)}`, kind: "No more to recruit",
+      note: `<div class="empire-meter">You have recruited <b>${claimed}</b></div>` +
+        `${escapeAttr(((offer || {}).blocked || "every one in the game has been recruited").replace(/^./, c => c.toUpperCase()))}. ` +
+        `Your points toward one, <b>+${Math.round(((me.gpp_per_turn || {})[kind] || 0) * 10) / 10}</b> a turn, now come in as Faith.`,
+    });
     const offers = patronise.filter(a => a.kind === kind).map(a => {
       const currency = a.currency || "gold";
       const price = offer ? offer[currency] : null;
@@ -30719,7 +30726,7 @@ function empireGreatPeople() {
         : `Great ${titleCase(kind)}`,
       cls: recruit.has(kind) ? "filled" : "",
       note: `<div class="empire-meter"><b>${points}</b>` +
-        (offer ? ` of <b>${Math.round(offer.points)}</b> points` : " points") +
+        (offer ? ` of <b>${Math.round(offer.points)}</b> points` : " points") + greatPersonPace(kind, offer) +
         ` · you have recruited <b>${claimed}</b></div>` +
         (offer && greatPersonWords(offer.id).length
           ? greatPersonWords(offer.id).map(escapeAttr).join("<br>")
@@ -30746,6 +30753,14 @@ function empireGreatPeople() {
 // What a Governor (`amani`) or a promotion (`amani/emissary`) does, in the
 // Civilopedia's own words (crates/civvis-rules/src/pedia/people.rs).
 const governorWords = key => ((RULES.governor_words || {})[key] || []).join(" · ");
+// The points a kind of Great Person brings in, and the turns until the next
+// one at that pace: whoever has the points first gets them.
+function greatPersonPace(kind, offer) {
+  const pace = Number((state.me.gpp_per_turn || {})[kind]) || 0, left = offer ? offer.points - ((state.me.gpp || {})[kind] || 0) : 0;
+  if (!pace) return "";
+  const turns = Math.ceil(left / pace);
+  return `, <b>+${Math.round(pace * 10) / 10}</b> a turn` + (left > 0 ? ` (${turns} turn${turns === 1 ? "" : "s"}, if no one is faster)` : "");
+}
 function empireGovernors() {
   const me = state.me, specs = RULES.governors || {};
   const appoint = legalFor("appoint_governor");
@@ -31648,7 +31663,7 @@ function yieldWords(yields) {
     .map(([kind, amount]) => `${amount > 0 ? "+" : ""}${Math.round(amount * 10) / 10} ` +
       `${YIELD_MARKS[kind] || ""}${titleCase(kind)}`);
 }
-function itemNote(item) {
+function itemNote(item, takes = 0) {
   if (!RULES) return "";
   if (item.unit) {
     const spec = RULES.units[item.unit];
@@ -31659,14 +31674,19 @@ function itemNote(item) {
     if (spec.bombard_strength) parts.push(`${Math.round(spec.bombard_strength)} bombard`);
     if (spec.moves) parts.push(`${Math.round(spec.moves)} movement`);
     if (spec.charges) parts.push(`${spec.charges} charges`);
-    if (spec.requires_resource) parts.push(`needs ${titleCase(spec.requires_resource)}`);
+    // What it takes to train, as this city is asked for it, and to keep.
+    const resource = titleCase(spec.requires_resource || "");
+    if (resource) parts.push(`needs ${takes ? `${Math.round(takes)} ` : ""}${resource}`);
+    if (spec.maintenance) parts.push(`${Math.round(spec.maintenance)} Gold upkeep`);
+    if (spec.resource_maintenance) parts.push(`burns ${spec.resource_maintenance} ${resource} a turn`);
     return parts.join(" · ");
   }
   if (item.repair) return "Pillaged. It pays nothing until it is mended.";
   if (item.product) return "A product of this city's corporation.";
   if (item.project) {
     const words = (RULES.project_words || {})[item.project] || [];
-    return words.join(" · ");
+    const resource = titleCase((RULES.projects[item.project] || {}).requires_resource || "");
+    return words.concat(resource && takes ? [`takes ${Math.round(takes)} ${resource}`] : []).join(" · ");
   }
   const spec = item.building ? RULES.buildings[item.building]
     : item.wonder ? RULES.wonders[item.wonder]
@@ -31681,6 +31701,8 @@ function itemNote(item) {
     if (count) parts.push(`${count} ${kind === "any" ? "Great Work" : titleCase(kind)} slot` +
       `${count === 1 ? "" : "s"}`);
   }
+  // What else it does, in the Civilopedia's words.
+  parts.push(...((RULES.build_words || {})[item.building || item.wonder || item.district] || []).map(escapeAttr));
   if (spec.maintenance) parts.push(`${Math.round(spec.maintenance)} Gold upkeep`);
   return parts.join(" · ");
 }
@@ -32124,7 +32146,7 @@ function drawCityScreen() {
         const itemId = JSON.stringify(itemKey(entry.item));
         const name = escapeAttr(itemPlainName(entry.item));
         const glyph = entry.item.unit ? "⚔" : prodGlyph(entry.item);
-        const note = itemNote(entry.item);
+        const note = itemNote(entry.item, (entry.sites[0] || entry.buys[0])?.takes);
         if (purchasing) {
           const offers = entry.buys.filter(action => paidIn(action) === cityBuildTab);
           // A district is bought onto a tile, and which tile is chosen where
@@ -32268,65 +32290,65 @@ function drawUbar() {
   let h = unitPlaque(u, {linked, escortName}) + (noCity && `<div class="ubar-deed">${escapeAttr(noCity)}</div>`);
   // One button each, and the map asks where to: a drop has hundreds of tiles.
   for (const [mode, name] of [["paradrop", "✈ Paradrop"], ["jump", "⤴ Jump"], ["airlift", "✈ Airlift"]])
-    if (flightOrders(mode).length) h += `<button onclick='setInterfaceMode("${mode}")'>${name}</button>`;
+    if (flightOrders(mode).length) h += `<button title="Then click on the map where to land" onclick='setInterfaceMode("${mode}")'>${name}</button>`;
   for (const a of state.legal_actions) {
     if (a.unit !== u.id && a.with !== u.id) continue;
     if (a.type === "found_city")
-      h += `<button onclick='send({type:"found_city",unit:${u.id}})'>🏛 Found city</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send({type:"found_city",unit:${u.id}})'>🏛 Found city</button>`;
     if (a.type === "improve")
-      h += `<button onclick='send({type:"improve",unit:${u.id},improvement:"${a.improvement}"})'>⚒ ${titleCase(a.improvement)}</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send({type:"improve",unit:${u.id},improvement:"${a.improvement}"})'>⚒ ${titleCase(a.improvement)}</button>`;
     if (a.type === "improve_beside")
-      h += `<button onclick='send(${JSON.stringify(a)})'>⚒ ${titleCase(a.improvement)} on the next tile, ${targetWords(a.pos)}</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>⚒ ${titleCase(a.improvement)} on the next tile, ${targetWords(a.pos)}</button>`;
     if (a.type === "contribute_project") {
       const city = state.cities.find(candidate => candidate.id === a.city);
-      h += `<button class="primary" onclick='send(${JSON.stringify(a)})'>🚀 Contribute to ${city ? city.name : "project"}</button>`;
+      h += `<button class="primary" title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>🚀 Contribute to ${city ? city.name : "project"}</button>`;
     }
     if (a.type === "perform_concert")
-      h += `<button class="primary" onclick='send(${JSON.stringify(a)})'>♫ Perform concert</button>`;
+      h += `<button class="primary" title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>♫ Perform concert</button>`;
     if (a.type === "retire_great_person")
       h += `<button class="primary" title="${escapeAttr(greatPersonWords(u.person).join("\n"))}" onclick='send(${JSON.stringify(a)})'>★ Retire ${escapeAttr(greatPersonName(u.person))} here</button>`;
     if (a.type === "pillage")
-      h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>🔥 Pillage</button>`;
+      h += `<button class="danger" title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>🔥 Pillage</button>`;
     if (a.type === "repair_improvement")
-      h += `<button onclick='send(${JSON.stringify(a)})'>⚒ Repair improvement</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>⚒ Repair improvement</button>`;
     if (a.type === "clear_contamination")
-      h += `<button onclick='send(${JSON.stringify(a)})'>☢ Clear contamination</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>☢ Clear contamination</button>`;
     if (a.type === "coastal_raid")
-      h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>☠ Coastal raid: ${targetWords(a.target)}</button>`;
+      h += `<button class="danger" title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>☠ Coastal raid: ${targetWords(a.target)}</button>`;
     if (a.type === "air_rebase")
-      h += `<button onclick='send(${JSON.stringify(a)})'>✈ Rebase to ${targetWords(a.to)}</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>✈ Rebase to ${targetWords(a.to)}</button>`;
     if (a.type === "air_strike")
-      h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>✈ Air strike: ${targetWords(a.target)}</button>`;
+      h += `<button class="danger" title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>✈ Air strike: ${targetWords(a.target)}</button>`;
     if (a.type === "air_pillage")
-      h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>✈ Air pillage: ${targetWords(a.target)}</button>`;
+      h += `<button class="danger" title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>✈ Air pillage: ${targetWords(a.target)}</button>`;
     if (a.type === "priority_target")
-      h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>⌖ Priority target: ${targetWords(a.target)}</button>`;
+      h += `<button class="danger" title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>⌖ Priority target: ${targetWords(a.target)}</button>`;
     if (a.type === "air_patrol")
-      h += `<button onclick='send(${JSON.stringify(a)})'>✈ Air patrol</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>✈ Air patrol</button>`;
     if (a.type === "swap") {
       const peer = state.units.find(candidate => candidate.id === a.other);
-      h += `<button onclick='send(${JSON.stringify(a)})'>⇄ Swap with ${peer ? titleCase(peer.type) : `#${a.other}`}</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>⇄ Swap with ${peer ? titleCase(peer.type) : `#${a.other}`}</button>`;
     }
     if (a.type === "build_railroad")
-      h += `<button onclick='send(${JSON.stringify(a)})'>⚒ Build railroad</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>⚒ Build railroad</button>`;
     if (a.type === "contribute_district") {
       const city = state.cities.find(candidate => candidate.id === a.city);
-      h += `<button onclick='send(${JSON.stringify(a)})'>⚒ Contribute to ${city ? city.name : "city"}</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>⚒ Contribute to ${city ? city.name : "city"}</button>`;
     }
     if (a.type === "disband_unit")
-      h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>✖ Disband</button>`;
+      h += `<button class="danger" title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>✖ Disband</button>`;
     if (a.type === "fortify")
       h += `<button title="Dig in: stronger in defence until it moves (F)" onclick='send({type:"fortify",unit:${u.id}})'>⛨ Fortify</button>`;
     if (a.type === "upgrade_unit")
-      h += `<button class="primary" onclick='send({type:"upgrade_unit",unit:${u.id}})'>⬆ Upgrade to ${titleCase(u.upgrade.to)} (${Math.round(u.upgrade.gold)} gold)</button>`;
+      h += `<button class="primary" title="${orderTip(a, u)}" onclick='send({type:"upgrade_unit",unit:${u.id}})'>⬆ Upgrade to ${titleCase(u.upgrade.to)} (${Math.round(u.upgrade.gold)} gold)</button>`;
     if (a.type === "promote") {
       const note = RULES.promotions && RULES.promotions[a.promotion] ? RULES.promotions[a.promotion].note : "";
       h += `<button title="${note}" onclick='send(${JSON.stringify(a)})'>⬆ Promote: ${titleCase(a.promotion)}</button>`;
     }
     if (a.type === "upgrade")
-      h += `<button class="primary" onclick='send(${JSON.stringify(a)})'>⬆ Upgrade to ${titleCase(a.to)}</button>`;
+      h += `<button class="primary" title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>⬆ Upgrade to ${titleCase(a.to)}</button>`;
     if (a.type === "combine_units")
-      h += `<button onclick='send(${JSON.stringify(a)})'>⚔ Form ${formationName(u.type, u.formation === 1 ? 2 : 1)} with the ${titleCase(u.type)} beside it</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>⚔ Form ${formationName(u.type, u.formation === 1 ? 2 : 1)} with the ${titleCase(u.type)} beside it</button>`;
     if (a.type === "link_units") {
       const peerId = a.unit === u.id ? a.with : a.unit;
       const peer = state.units.find(candidate => candidate.id === peerId);
@@ -32336,23 +32358,23 @@ function drawUbar() {
     if (a.type === "unlink_units")
       h += `<button title="Let each unit move independently" onclick='send(${JSON.stringify(a)})'>⛓ Unform escort${escortName ? ` with ${escortName}` : ""}</button>`;
     if (a.type === "spread")
-      h += `<button onclick='send(${JSON.stringify(a)})'>☼ Spread religion</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>☼ Spread religion</button>`;
     if (a.type === "theological_attack")
-      h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>☼ Theological attack: ${targetWords(a.target)}</button>`;
+      h += `<button class="danger" title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>☼ Theological attack: ${targetWords(a.target)}</button>`;
     if (a.type === "condemn_heretic")
-      h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>⚔ Condemn Heretic: ${titleCase((state.units.find(unit => unit.id === a.target_unit) || {}).type || "unit")}</button>`;
+      h += `<button class="danger" title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>⚔ Condemn Heretic: ${titleCase((state.units.find(unit => unit.id === a.target_unit) || {}).type || "unit")}</button>`;
     if (a.type === "plunder_trade_route")
       h += `<button class="primary" title="Ends the Trade Route on this tile and takes Gold for it; uses the rest of this unit's turn" onclick='send(${JSON.stringify(a)})'>⚔ Plunder Trade Route</button>`;
     if (a.type === "heal_religious")
-      h += `<button onclick='send(${JSON.stringify(a)})'>✚ Heal religious units</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>✚ Heal religious units</button>`;
     if (a.type === "remove_heresy")
-      h += `<button onclick='send(${JSON.stringify(a)})'>☼ Remove Heresy</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>☼ Remove Heresy</button>`;
     if (a.type === "launch_inquisition")
-      h += `<button onclick='send(${JSON.stringify(a)})'>☼ Launch Inquisition</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>☼ Launch Inquisition</button>`;
     if (a.type === "evangelize_belief")
-      h += `<button onclick='send(${JSON.stringify(a)})'>☼ Evangelize ${titleCase(a.belief)}</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>☼ Evangelize ${titleCase(a.belief)}</button>`;
     if (a.type === "convert_barbarians")
-      h += `<button onclick='send(${JSON.stringify(a)})'>☼ Convert adjacent Barbarians</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>☼ Convert adjacent Barbarians</button>`;
   }
   if ((RULES.units[u.type] || {}).wmd_capable) h += nuclearLaunchButtons();
   // The verb a new player looks for. Right-click is the fast way, and nothing
@@ -32374,9 +32396,9 @@ function drawUbar() {
   if (soldier && standing !== "alert")
     h += `<button title="Stand watch until an enemy comes near (V)" onclick='orderUnit("alert")'>👁 Alert</button>`;
   if (soldier && u.hp < 100 && standing !== "heal")
-    h += `<button title="Fortify and wait out the damage (H)" onclick='healHere()'>✚ Heal</button>`;
+    h += `<button title="Stay here until it is back to full health (H)" onclick='healHere()'>✚ Heal</button>`;
   if (soldier && standing !== "explore")
-    h += `<button title="Walk toward the edge of the known world (E)" onclick='exploreHere()'>🧭 Explore</button>`;
+    h += `<button title="Keep exploring by itself, turn after turn, until you stop it (E)" onclick='exploreHere()'>🧭 Explore</button>`;
   if (standing)
     h += `<button title="Take this unit off standing orders" onclick='unitOrders.delete(${u.id});drawUbar();drawTurnLoop()'>⏻ ${standing === "goto" || standing === "explore" ? "Halt" : "Wake"}</button>`;
   h += `<button onclick='sel=null;draw();drawUbar();drawTurnLoop()'>✕</button>`;
