@@ -5041,6 +5041,38 @@ back between two rows of the log. The 14 unpaid are all Arkhangelsk and not expl
 - 🟡 **The live board does not know when a city came**, so it still expects the beliefs in
   it at once.
 
+## A card in place when a city is taken (2026-12-27)
+
+Rationalism, Free Market, Grand Opera and Simultaneum add half to what the buildings of
+one district pay where the district earns 4 from its neighbours, and half more in a city of
+15 people. When a city comes to a player who has such a card in place, and its district
+already earns enough, the game adds that half, forgets it, and takes it away all the same
+when the card goes. The city is short of it for as long as they hold it, with the card and
+without.
+
+Dundee fell while Simultaneum was in place. From then on its Shrine paid 2 Faith with the
+card and 1 without it, where `Buildings` gives it 2. Geneva, taken under Rationalism,
+had a Library at 2 and 1 Science. When it had grown to 15 people it paid 3 with the card:
+those count as anywhere.
+
+All logged games of 90 turns or more, buildings in cities taken from somebody else, read on
+turns **without** the card and held against those of cities the player founded (a building
+counts by most of its turns; Markets are left out, as none was taken under Free Market while
+its district earned 4):
+
+| When the city came | Half of its own yield short | The same |
+|---|---|---|
+| The card in place, the district earning 4 | 31 | 1 |
+| The card in place, the district earning less | 0 | 349 |
+| No card in place, the district earning 4 | 1 | 174 |
+| No card in place, the district earning less | 2 | 2,597 |
+
+In the library the effect writes the half into a table of the city, one entry a building
+(`0xd29c58`, city `+0xca8`). We paid such a city in full.
+
+🟡 The board read from a live game does not know which cards were in place when a city
+came.
+
 ## Which religion is a player's (2026-12-26)
 
 The game has two: the one a player founded, and the one more than half its cities

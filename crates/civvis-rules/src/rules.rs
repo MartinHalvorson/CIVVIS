@@ -1344,6 +1344,16 @@ pub struct CityKeepsakes {
     /// 1 where its Holy Site was finished while they waited.
     #[serde(skip_serializing_if = "is_zero")]
     pub holy_site_came_later: i16,
+    /// Percent of a building's own yield that Rationalism, Free Market, Grand Opera and
+    /// Simultaneum, in this order, gave this city for a district's adjacency on the day it
+    /// came to its owner. The game forgets it at once, and still takes it away again with
+    /// the card.
+    #[serde(skip_serializing_if = "no_cards")]
+    pub cards_forgotten: [i16; 4],
+}
+
+fn no_cards(forgotten: &[i16; 4]) -> bool {
+    *forgotten == [0; 4]
 }
 
 fn is_zero(count: &i16) -> bool {
@@ -1375,7 +1385,8 @@ fn no_luxuries(sent_home: &[Option<Name>; 2]) -> bool {
 }
 
 impl CityKeepsakes {
-    fn fields(&self) -> [i16; 28] {
+    fn fields(&self) -> [i16; 32] {
+        let [science, gold, culture, faith] = self.cards_forgotten;
         [
             self.housing,
             self.amenities,
@@ -1405,6 +1416,10 @@ impl CityKeepsakes {
             self.water_came_late,
             self.lighthouse_came_first,
             self.electronics_left,
+            science,
+            gold,
+            culture,
+            faith,
         ]
     }
 

@@ -15,20 +15,29 @@ use tables::{BuildingCard, FromAdjacency, Gift};
 
 impl Game {
     /// Gathering Storm pays a building multiplier once for population and
-    /// once for the district's own adjacency. Use the placed district (e.g.
-    /// Seowon) and exclude the doubling granted by Natural Philosophy.
+    /// once for the district's own adjacency.
     pub(crate) fn building_policy_halves(&self, city: &City, family: Name) -> u8 {
         let Some(card) = BuildingCard::that_multiplies(family) else {
             return 0;
         };
-        let least = &self.rules.abilities;
-        let population = u8::from(f64::from(city.pop) >= least.requires_city_has_high_population);
+        let many = self.rules.abilities.requires_city_has_high_population;
+        u8::from(f64::from(city.pop) >= many) + u8::from(self.earns_the_card(city, card, family))
+    }
+
+    /// Whether the district of `family` in `city` has the adjacency `card` asks for. Use the
+    /// placed district (e.g. Seowon) and exclude the doubling granted by Natural Philosophy.
+    fn earns_the_card(&self, city: &City, card: BuildingCard, family: Name) -> bool {
         let Some(position) = self.city_district_family_position(city, family) else {
-            return population;
+            return false;
         };
-        let placed = self.map.tiles[&position].district.unwrap_or(family);
+        let tile = &self.map.tiles[&position];
+        if tile.pillaged {
+            return false;
+        }
+        let placed = tile.district.unwrap_or(family);
         let adjacency = self.district_base_adjacency(placed, position);
-        let high = match card {
+        let least = &self.rules.abilities;
+        match card {
             BuildingCard::CampusScience => {
                 adjacency.science >= least.requires_campus_has_high_adjacency
             }
@@ -39,8 +48,27 @@ impl Game {
                 adjacency.culture >= least.requires_theater_square_has_high_adjacency
             }
             _ => adjacency.faith >= least.requires_holy_site_has_high_adjacency,
-        };
-        population + u8::from(high)
+        }
+    }
+
+    /// City `cid` has just come to a player. What a card in place gives its buildings for the
+    /// adjacency of their district, the game adds, forgets, and takes away again with the
+    /// card: such a city is short of it for as long as they hold it (`docs/FIDELITY.md`, "A
+    /// card in place when a city is taken").
+    pub(in crate::game) fn forget_the_cards_in_place(&mut self, cid: u32) {
+        let city = &self.cities[&cid];
+        let tables = BuildingYieldTables::get(&self.rules);
+        let cards = self.card_effects(city.owner, &tables.building_cards);
+        let forgotten = BuildingCard::MULTIPLIERS.map(|(card, family)| {
+            let half = cards.at(card as usize) / 2.0;
+            if half != 0.0 && self.earns_the_card(city, card, Name::new(family)) {
+                half as i16
+            } else {
+                0
+            }
+        });
+        let kept = &mut self.cities.get_mut(&cid).unwrap().keepsakes;
+        kept.cards_forgotten = forgotten;
     }
 
     /// A Campus by itself has no building yield for Rationalism to multiply.
@@ -123,16 +151,18 @@ impl Game {
                 // neither city's Library or University earned a point from it
                 // (run civvis-20260816T233226Z t153-169).
                 let half = cards.at(card as usize) / 2.0;
-                if half != 0.0 {
+                let forgotten = city.keepsakes.cards_forgotten[card as usize];
+                if half != 0.0 || forgotten != 0 {
                     let halves = *halves[card as usize]
                         .get_or_insert_with(|| self.building_policy_halves(city, family));
+                    let more = half * f64::from(halves) - f64::from(forgotten);
                     let paid = match card {
                         BuildingCard::CampusScience => &mut yields.science,
                         BuildingCard::CommercialHubGold => &mut yields.gold,
                         BuildingCard::TheaterSquareCulture => &mut yields.culture,
                         _ => &mut yields.faith,
                     };
-                    *paid *= 1.0 + half * f64::from(halves) / 100.0;
+                    *paid *= 1.0 + more / 100.0;
                 }
             }
             if let (Some(paid), Some(district)) = (&row.from_adjacency, district) {
