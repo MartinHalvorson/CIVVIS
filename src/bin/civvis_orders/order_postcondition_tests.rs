@@ -1280,6 +1280,46 @@ fn a_trade_requires_the_right_session_and_the_original_request() {
 }
 
 #[test]
+fn a_captive_reply_does_not_confirm_a_citrus_bid_on_the_same_turn() {
+    use serde_json::json;
+
+    let before = frame(138);
+    let after = frame(139);
+    let captive = order("buy", Some(3), Some("CAPTIVE"), Some((26, 26)));
+    let citrus = order("buy", Some(3), Some("RESOURCE_CITRUS"), Some((26, 26)));
+    let offer = json!({"kind":"deal_offer", "turn":138, "target":3, "direction":"buy",
+        "verb":"CAPTIVE", "submitted":true});
+    for kind in ["deal_declined", "deal_closed"] {
+        let reply = json!({"kind":kind, "turn":138, "from":3, "direction":"buy"});
+        let read =
+            |order: &IssuedOrder, sent| check(order, &before, &after, &[reply.clone(), sent]);
+        assert_eq!(read(&captive, offer.clone()), Verdict::Verified);
+        assert_eq!(read(&citrus, offer.clone()), Verdict::Unverifiable);
+        for (key, value) in [
+            ("target", json!(4)),
+            ("turn", json!(137)),
+            ("submitted", json!(false)),
+        ] {
+            let mut unrelated = offer.clone();
+            unrelated[key] = value;
+            assert_eq!(read(&citrus, unrelated), Verdict::Verified);
+        }
+        // Only the legacy reply is ambiguous. The later one names its ask.
+        let mut identified = reply.clone();
+        identified["asked_verb"] = json!("RESOURCE_CITRUS");
+        assert_eq!(
+            check(
+                &citrus,
+                &before,
+                &after,
+                &[offer.clone(), reply, identified]
+            ),
+            Verdict::Verified
+        );
+    }
+}
+
+#[test]
 fn diplomacy_is_verified_by_the_answer_and_the_war_flag() {
     let rival = |at_war: bool| StateRival {
         player: 2,
