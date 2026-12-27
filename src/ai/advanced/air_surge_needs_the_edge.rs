@@ -32,13 +32,20 @@
 //! the plain version-2 reading otherwise). A non-declaring opening (a
 //! denouncement) and a war already open are not touched. Off (the default)
 //! nothing changes.
+//!
+//! **Not in a duel.** With two civilizations the wing is what wins, and waiting
+//! for twice the rival's peak gives that away: the simulated King and Emperor
+//! duels against RHAI v5 had two Bombers ready by about turn 155 and then stood
+//! at peace. A duel whose first Bomber struck a city by turn 160 was won 14 times
+//! of 14, one that never struck 6 of 20. The capture forecast still decides.
 
+use super::duel_lead_keeps_the_offensive::two_major_world;
 use super::*;
 
 impl AdvancedAi {
     /// Whether the air surge's declaration on `target` falls short of the
     /// edge and holds this turn. Says so when it holds. Always false with the
-    /// gene off.
+    /// gene off, and in a duel.
     pub(super) fn air_surge_lacks_the_edge(
         &self,
         g: &Game,
@@ -46,7 +53,7 @@ impl AdvancedAi {
         target: usize,
         bombers: usize,
     ) -> bool {
-        if !self.air_surge_needs_the_edge {
+        if !self.air_surge_needs_the_edge || two_major_world(g, pid) {
             return false;
         }
         let reading = self.declaration_edge_2(g, pid, target);
