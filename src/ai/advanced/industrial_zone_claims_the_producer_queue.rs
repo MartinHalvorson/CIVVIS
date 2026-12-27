@@ -168,6 +168,28 @@ impl AdvancedAi {
             return None;
         }
         let threatened = plan.threatened_city;
+        if self.wide_empire_scales_industrial_zones {
+            let paused_first = Self::paused_first_producer_zone(g, pid, cid)
+                .filter(|_| self.campus_building_claim_item(g, pid, cid, plan).is_none());
+            let item = self.wide_producer_workshop_or_zone_item(
+                g,
+                pid,
+                cid,
+                paused_first,
+                n_cities,
+                threatened,
+            )?;
+            if !g.can_produce(pid, cid, &item) {
+                return None;
+            }
+            let production = g.city_yields(cid).production;
+            let turns = g.host_production_turns(cid, &item).unwrap_or_else(|| {
+                let remaining =
+                    g.item_cost_for_city(pid, cid, &item) - g.item_invested_production(cid, &item);
+                remaining.max(0.0) / production.max(0.5)
+            });
+            return Some((item, turns));
+        }
         let item = BasicAi::producer_workshop_item(g, pid, cid, n_cities, threatened)
             .or_else(|| {
                 // Leave the one claim for another producer if the Campus

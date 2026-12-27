@@ -5634,6 +5634,11 @@ pub const GENES: &[Gene] = &[
     // hunts and pursues condemned spreaders at peace across every lane (+25
     // Favor per kill). See `advanced/world_religion_condemns_2.rs`.
     Gene { tag: "world-religion-condemns-the-faith-2", field: "world_religion_condemns_the_faith_2", kind: Kind::OptIn, enable: AdvancedAi::enable_world_religion_condemns_the_faith_2, disable: AdvancedAi::disable_world_religion_condemns_the_faith_2 },
+    // `wide-empire-scales-industrial-zones`: scales Industrial Zone & Workshop
+    // placement with empire width (up to 6-8 zones), 6-tile Factory regional
+    // coverage of uncovered city wings, and powerhouse +4+ adjacency sites
+    // across all lanes. See `advanced/wide_empire_scales_industrial_zones.rs`.
+    Gene { tag: "wide-empire-scales-industrial-zones", field: "wide_empire_scales_industrial_zones", kind: Kind::OptIn, enable: AdvancedAi::enable_wide_empire_scales_industrial_zones, disable: AdvancedAi::disable_wide_empire_scales_industrial_zones },
     // At Amboise on turn 36 of single-20261225T194809Z, three Warriors
     // stood two tiles out. Only the Archer five out counted toward the
     // attack. Count a ready soldier without widening the march's goals.
