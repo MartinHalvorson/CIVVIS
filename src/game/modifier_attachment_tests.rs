@@ -249,7 +249,10 @@ fn a_seats_bundles_are_kept_added_and_saved_in_the_order_of_their_text() {
         game.policy_effect(0, crate::name!("builder_production_pct")),
         1.0
     );
-    assert_eq!(game.player_modifier_effect(0, "builder_production_pct"), 1.0);
+    assert_eq!(
+        game.player_modifier_effect(0, "builder_production_pct"),
+        1.0
+    );
 
     let saved = serde_json::to_value(&game.players[0]).unwrap();
     assert_eq!(saved["attached_modifiers"], json!(by_text));
