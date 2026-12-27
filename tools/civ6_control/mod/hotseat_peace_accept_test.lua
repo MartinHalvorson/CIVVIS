@@ -152,15 +152,22 @@ local function deal(dir, a, b)
 				GetAmount = function() return item.amount end,
 				GetValueType = function() return item.value end,
 				GetSubType = function() return item.sub end,
+				IsLocked = function() return item.locked == true end,
 			}
 		end
 	end
 	function d:GetItemCount() return #list end
-	function d:AddItemOfType(kind, from)
-		local item = { kind = kind, from = from, id = #list + 1 }
+	function d:AddItemOfType(kind, from, to, sub, value)
+		if kind == DealItemTypes.CITIES and (type(to) ~= "number" or type(sub) ~= "number" or type(value) ~= "number") then
+			error("DealItemTypes.CITIES requires 5-arg AddItemOfType(kind, from, to, sub, value)")
+		end
+		local item = { kind = kind, from = from, to = to, sub = sub, value = value, id = #list + 1 }
 		list[#list + 1] = item
 		return {
-			SetDuration = function(_, v) item.duration = v end,
+			SetDuration = function(_, v)
+				if item.kind == DealItemTypes.CITIES then error("SetDuration called on DealItemTypes.CITIES") end
+				item.duration = v
+			end,
 			SetAmount = function(_, v) item.amount = v end,
 			SetValueType = function(_, v) item.value = v end,
 			SetSubType = function(_, v) item.sub = v end,
@@ -668,11 +675,11 @@ check("and sends nothing", logged("send:"), 0)
 pending, working = { [2] = { [4] = true } }, {}
 check("a fresh ask's turn", order("peace", 4), "pending")
 counter()
-local held = CivvisHotseatPeaceHeld
+local savedPeaceHeld = CivvisHotseatPeaceHeld
 CivvisHotseatPeaceHeld = function() return true end
 check("held while winning: the tick does nothing", tick(player, 2, turn), 0)
 check("and sends nothing", logged("send:"), 0)
-CivvisHotseatPeaceHeld = held
+CivvisHotseatPeaceHeld = savedPeaceHeld
 
 -- Not at war with it: nothing.
 war[4] = nil
@@ -1060,6 +1067,41 @@ check("with no session", logged("session:"), 0)
 check("sent directly", logged("send:PROPOSED:2>1"), 1)
 CivvisControlConfig.HotseatPeaceInSession = nil
 CivvisControlConfig.DealSessions = nil
+
+-- Mirroring a human/seat peace deal carrying CEDE_OCCUPIED uses 5-arg AddItemOfType
+-- without SetDuration and preserves IsLocked on MAKE_PEACE.
+fresh()
+held[1] = { [983052] = { GetOwner = function() return 1 end, GetOriginalOwner = function() return 2 end } }
+pending = { [1] = { [2] = true } }
+working = { outgoing = { [1] = { [2] = {
+	{ kind = DealItemTypes.AGREEMENTS, from = 1, sub = DealAgreementTypes.MAKE_PEACE, locked = true, id = 1 },
+	{ kind = DealItemTypes.AGREEMENTS, from = 2, sub = DealAgreementTypes.MAKE_PEACE, locked = true, id = 2 },
+	{ kind = DealItemTypes.CITIES, from = 2, sub = 1, value = 983052, id = 3 },
+} } } }
+check("seatMirror accepts CEDE_OCCUPIED peace using 5-arg CITIES add", order("peace", 1), "peace_accepted")
+local mirroredOut = items("outgoing", 2, 1)
+check("seatMirror preserves locked MAKE_PEACE", mirroredOut[1] and mirroredOut[1].locked, true)
+check("seatMirror passes 5-arg receiver on CITIES", mirroredOut[3] and mirroredOut[3].to, 1)
+check("seatMirror passes 5-arg sub on CITIES", mirroredOut[3] and mirroredOut[3].sub, 1)
+check("seatMirror passes 5-arg city id on CITIES", mirroredOut[3] and mirroredOut[3].value, 983052)
+
+-- Offering back an AI peace package carrying CEDE_OCCUPIED also uses 5-arg AddItemOfType.
+fresh()
+held[4] = { [983053] = { GetOwner = function() return 4 end, GetOriginalOwner = function() return 2 end } }
+pending = { [4] = { [2] = true } }
+working = { outgoing = { [4] = { [2] = {
+	{ kind = DealItemTypes.AGREEMENTS, from = 4, sub = DealAgreementTypes.MAKE_PEACE, locked = true, id = 1 },
+	{ kind = DealItemTypes.AGREEMENTS, from = 2, sub = DealAgreementTypes.MAKE_PEACE, locked = true, id = 2 },
+	{ kind = DealItemTypes.CITIES, from = 2, sub = 1, value = 983053, id = 3 },
+} } } }
+local aiRow = {}
+local aiWhy = trade.aiPeacePropose(2, 4, { { kind = DealItemTypes.CITIES, from = 2, sub = 1, value = 983053, duration = 0 } }, aiRow)
+check("aiPeacePropose accepts CEDE_OCCUPIED using 5-arg CITIES add", aiWhy, nil)
+local aiOut = items("outgoing", 2, 4)
+check("aiPeacePropose passes 5-arg receiver on CITIES", aiOut[2] and aiOut[2].to, 4)
+check("aiPeacePropose passes 5-arg sub on CITIES", aiOut[2] and aiOut[2].sub, 1)
+check("aiPeacePropose passes 5-arg city id on CITIES", aiOut[2] and aiOut[2].value, 983053)
+held = {}
 
 print = realPrint
 if failures > 0 then error(string.format("%d hotseat peace accept check(s) failed", failures)) end
