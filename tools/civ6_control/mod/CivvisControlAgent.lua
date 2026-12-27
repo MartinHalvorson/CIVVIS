@@ -29071,7 +29071,7 @@ CivvisQueue.moveDepartureWait = function(player, pid, row, rows, index)
 		local spec = GameInfo.Units[unit:GetUnitType()];
 		if spec == nil or spec.FormationClass == nil then return nil; end
 		if rebase and spec.FormationClass ~= "FORMATION_CLASS_AIR" then return nil; end
-		local peers = {};
+		local peers, forming = {}, nil;
 		for _, holder in ipairs(holders) do
 			if holder.id ~= subject then
 				if holder.class == nil then return nil; end
@@ -29080,8 +29080,20 @@ CivvisQueue.moveDepartureWait = function(player, pid, row, rows, index)
 					for pos, planned in ipairs(rows) do
 						if tostring(planned.kind or "") == "unit"
 								and tonumber(planned.subject) == holder.id then
-							local px, py = tonumber(planned.x), tonumber(planned.y);
-							departs = planned.verb == row.verb
+							-- At Cuenca, a wounded escort joined a ram before leaving
+							-- the ring. Its replacement saw only ENTER_FORMATION and
+							-- lost its walk. Follow the actual queued walk, never the
+							-- formation command's owner and unit id as coordinates.
+							local step = planned;
+							if not rebase and pos < index and (planned.verb == "ENTER_FORMATION"
+									or planned.verb == "EXIT_FORMATION") then
+								local ahead = CivvisQueue.pending[holder.id];
+								step = ahead and ahead.rows[ahead.next];
+								if not step or step.verb ~= "MOVE_TO" then return nil; end
+								forming = ahead;
+							end
+							local px, py = tonumber(step.x), tonumber(step.y);
+							departs = step.verb == row.verb
 								and px ~= nil and py ~= nil
 								and (px ~= x or py ~= y) and (px ~= ux or py ~= uy);
 							if rebase then
@@ -29126,6 +29138,7 @@ CivvisQueue.moveDepartureWait = function(player, pid, row, rows, index)
 			if capped ~= false or why ~= "no_path" then return nil; end
 		end
 		claims[claim] = subject;
+		if forming ~= nil then forming.formation_walk = forming.rows[forming.next]; end
 		return { x = x, y = y, peers = peers, move = true, verb = rebase and row.verb or nil };
 	end, nil);
 end;
@@ -30651,6 +30664,11 @@ CivvisQueue.drain = function(player, pid, turn)
 								or CivvisQueue.isStrike(row)) then
 							-- Nothing that needs movement can run; say why, don't ask.
 							CivvisQueue.refuseRest(subject, entry, "queue_no_moves");
+						elseif row == entry.formation_walk and entry.wait <= 2 and entry.wait < grace
+								and select(2, CivvisBoard.capToTurn(unit, row.x, row.y)) == "no_path" then
+							-- On the first callback the escort can still have no route
+							-- through its replacement. Give the formation two callbacks
+							-- to settle. No move has been sent or refused yet.
 						elseif CivvisQueue.holdReserveStrike(player, pid, turn, subject, entry, row, grace) then
 							-- A native result will decide before the next board is read.
 						elseif entry.sentry_wake ~= nil
