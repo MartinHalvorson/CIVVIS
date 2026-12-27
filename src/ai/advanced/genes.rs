@@ -4756,6 +4756,13 @@ pub const GENES: &[Gene] = &[
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "near-home-walk-keeps-out-of-reach", field: "near_home_walk_keeps_out_of_reach", kind: Kind::OptIn, enable: AdvancedAi::enable_near_home_walk_keeps_out_of_reach, disable: AdvancedAi::disable_near_home_walk_keeps_out_of_reach },
     // ---- append: p-r ------------------------------------------------
+    // `research-prices-tree-effects`: price Governor Title civic awards, Steel
+    // Urban Defenses, Printing Diplomatic Visibility (+3 CS), Nationalism
+    // Corps, Mobilization Armies, Military Tradition flanking, trade route
+    // capacity, and Culture tourism multipliers directly from `TechSpec` in
+    // `tech_value` and `civic_value`. Opt-in; see
+    // `advanced/research_prices_tree_effects.rs`.
+    Gene { tag: "research-prices-tree-effects", field: "research_prices_tree_effects", kind: Kind::OptIn, enable: AdvancedAi::enable_research_prices_tree_effects, disable: AdvancedAi::disable_research_prices_tree_effects },
     // Review free production cards after the cities set their queues.
     // See `advanced/queue_production_cards.rs`.
     Gene { tag: "queue-production-cards", field: "queue_production_cards", kind: Kind::OptIn, enable: AdvancedAi::enable_queue_production_cards, disable: AdvancedAi::disable_queue_production_cards },

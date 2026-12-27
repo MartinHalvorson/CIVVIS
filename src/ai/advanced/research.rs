@@ -1084,6 +1084,7 @@ impl AdvancedAi {
         {
             value += self.yield_value(improvement.yields, strategy) * 10.0 + 18.0;
         }
+        value += self.research_tree_effects_bonus(g, pid, spec, strategy);
         if strategy == GrandStrategy::Religion && tech == "astrology" {
             value += 95.0;
         }
@@ -1326,6 +1327,7 @@ impl AdvancedAi {
             }
             _ => 0.0,
         };
+        value += self.research_tree_effects_bonus(g, pid, spec, strategy);
         // The civic half of the same discount; see `advanced/boost_research.rs`.
         (value + 32.0) / spec.cost.max(10.0).sqrt() * self.boost_in_hand_scale(g, pid, civic, false)
     }

@@ -781,6 +781,10 @@ impl AdvancedAi {
         /// turn; see `advanced/settler_founds_close_to_home.rs`.
         near_home_walk_keeps_out_of_reach => enable_near_home_walk_keeps_out_of_reach, disable_near_home_walk_keeps_out_of_reach;
         // ---- append: p-r --------------------------------------------
+        /// Opt-in gene `research-prices-tree-effects`: price Governor Title
+        /// grants and global tree effects in `tech_value` and `civic_value`;
+        /// see `advanced/research_prices_tree_effects.rs`.
+        research_prices_tree_effects => enable_research_prices_tree_effects, disable_research_prices_tree_effects;
         /// Opt-in gene `queue-production-cards`: use free policy changes to
         /// shorten Settler and land unit builds after the final queue choices.
         /// See `advanced/queue_production_cards.rs`.
