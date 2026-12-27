@@ -109,8 +109,8 @@ class Templates(unittest.TestCase):
         binary = bench.finish(module)
         page = next(iter(planner.render(binary).values()))
         body = page.split(f"F[{write}]=function(", 1)[1].split(f"F[{root}]=", 1)[0]
-        self.assertEqual(body.count("return \n"), 1)
-        self.assertFalse(body.endswith("return \nend\n"))
+        self.assertEqual(body.splitlines().count("return"), 1)
+        self.assertFalse(body.endswith("return\nend\n"))
         inputs = [(0, (root + 1).to_bytes(4, "little") + n.to_bytes(4, "little") + bytes(24))
                   for n in (0, 12, 0, 24, 0)]
         replies = bench.compare(binary, inputs)

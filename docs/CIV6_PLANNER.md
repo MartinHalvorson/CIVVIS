@@ -122,6 +122,25 @@ This was read from the game's files and is tested on small models of its rules.
 A game with each mode inside Civ VI is still to be played
 ([how to](#isolated-game-check-on-macos)).
 
+## Later start eras and turn limits
+
+A game that starts in a later era does not begin at turn 1. At Online speed one of
+the Information era opens on turn 208, and its 250 turns count from there. The
+planner counts from 1. So a rival's copy of the agent takes the start off every
+turn the game names (`CivvisSolo.counted` in `CivvisSoloSeat.lua`,
+`CivvisK.turnHere` in the agent), and so does the turn that the CIVVIS program
+shows. What the scripts keep for each other, and the lines they write to Civ VI's
+log, stay in the game's own turns.
+
+What a later start gives lasts all game long: housing, Amenities, growth, cheaper
+districts and buildings with every new city. The planner's board knows the era
+(`start_era` in the seat's first message). A game without a turn limit, or one that
+goes on past it, has a fifth of the speed's turns ahead of it at all times
+(`host_turn_limit` in `src/mirror.rs`), or its rivals would stop building what pays
+for itself later.
+
+A Hot Seat game still counts the game's own turns.
+
 ## Building a release
 
 Use a pinned checkout with Python, Node.js, Cargo, the Rust

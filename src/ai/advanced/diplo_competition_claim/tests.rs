@@ -415,3 +415,88 @@ fn a_racer_seat_shares_the_projects_one_city_cannot_finish() {
     let together: f64 = able.iter().map(|cid| finishes(*cid)).sum();
     assert_eq!(claims(50.0 * together), [0, 0, 0, 0]);
 }
+
+#[test]
+fn competition_claim_spares_held_spaceport_and_keeps_frozen_parity() {
+    let mut game = games_board(1_000);
+    let plan = wonder_plan(GrandStrategy::Diplomacy, game.turn);
+    let mut seat = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+    seat.enable_diplo_seat_claims_the_competition();
+    seat.enable_launch_pad_holds_its_queue();
+
+    let mut probe = game.clone();
+    seat.claim_diplo_competition(&mut probe, 0, &plan);
+    let first = holders(&probe)[0];
+
+    game.players[0].techs.extend(
+        game.rules.tech_ancestors["rocketry"]
+            .iter()
+            .map(|tech| Name::new(tech)),
+    );
+    game.players[0].techs.insert(crate::name!("rocketry"));
+    let center = game.cities[&first].pos;
+    let flat_pos = game
+        .wdisk(center, 1)
+        .into_iter()
+        .find(|pos| {
+            *pos != center
+                && game
+                    .map
+                    .tiles
+                    .get(pos)
+                    .is_some_and(|tile| tile.owner_city == Some(first))
+        })
+        .expect("fixture: owned tile beside first city");
+    {
+        let tile = game.map.tiles.get_mut(&flat_pos).unwrap();
+        tile.terrain = crate::name!("grassland");
+        tile.hills = false;
+        tile.feature = None;
+        tile.resource = None;
+        tile.district = None;
+        tile.district_foundation = None;
+        tile.wonder = None;
+    }
+    game.board_written();
+    let pad_pos = *game
+        .district_sites(first, crate::name!("spaceport"))
+        .first()
+        .expect("fixture: legal flat Spaceport site");
+    let pad = Item::District {
+        district: crate::name!("spaceport"),
+        pos: pad_pos,
+    };
+    game.apply(
+        0,
+        &Action::Produce {
+            city: first,
+            item: pad.clone(),
+        },
+    )
+    .expect("fixture: start Spaceport in first city");
+    assert!(
+        seat.launch_pad_holds_city(&game, 0, first),
+        "fixture: launch-pad-holds-its-queue holds the Spaceport city"
+    );
+
+    let mut live = game.clone();
+    seat.claim_diplo_competition(&mut live, 0, &plan);
+    assert_eq!(
+        live.cities[&first].queue.first(),
+        Some(&pad),
+        "live planning seat spares the held Spaceport instead of bouncing"
+    );
+    let lent = holders(&live);
+    assert_eq!(lent.len(), 1, "another city takes the competition claim");
+    assert_ne!(lent[0], first);
+
+    let mut frozen_g = game.clone();
+    let mut frozen = seat.clone();
+    frozen.set_rival_rules_frozen();
+    frozen.claim_diplo_competition(&mut frozen_g, 0, &plan);
+    assert_eq!(
+        frozen_g.cities[&first].queue.first(),
+        Some(&project("train_athletes")),
+        "frozen rival keeps pre-fix competition-claim parity"
+    );
+}

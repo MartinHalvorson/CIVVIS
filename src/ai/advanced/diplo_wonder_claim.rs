@@ -846,6 +846,15 @@ impl AdvancedAi {
             else {
                 continue;
             };
+            if self.plays_planning_rules()
+                && (self.pillaged_repair_item(g, pid, cid).is_some()
+                    || self.paused_district_finish_item(g, pid, cid).is_some()
+                    || (self.launch_pad_holds_city(g, pid, cid)
+                        && !(self.statue_outranks_the_lost_race
+                            && Self::our_space_race_trails(g, pid))))
+            {
+                continue;
+            }
             if let Some(head) = g.cities[&cid].queue.first() {
                 if self.early_settler_floor_holds(g, pid, cid, plan)
                     || self.bound_granary_holds(g, pid, cid, plan, head)
@@ -853,6 +862,11 @@ impl AdvancedAi {
                     || self.idle_route_trader_holds(g, pid, cid, plan, head)
                     || self.backlog_builder_holds(g, pid, cid, plan, head)
                     || self.capped_aqueduct_holds(g, pid, cid, plan, head)
+                    || (self.plays_planning_rules()
+                        && (self.near_done_head_holds(g, pid, cid, plan, head)
+                            || self.capital_door_defender_holds(g, pid, cid, head)
+                            || self.stuck_trade_slot_market_holds(g, pid, cid, plan, head)
+                            || self.science_road_build_holds(g, pid, cid, plan, head)))
                     || Self::queued_wall_breaker(g, head)
                     || !Self::culture_theater_may_defer(g, pid, cid, head, at_major_war)
                 {

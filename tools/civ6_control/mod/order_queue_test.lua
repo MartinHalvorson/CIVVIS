@@ -103,7 +103,7 @@ local function unitObject(u)
 		GetReligiousHealCharges = function() return u.heals end,
 		GetGreatPerson = function() return nil end,
 		GetFortifyTurns = function() return 0 end,
-		GetFormationUnitCount = function() return 1 end,
+		GetFormationUnitCount = function() return u.formed or 1 end,
 		GetAttacksRemaining = function() return u.attacks or 1 end,
 		IsEmbarked = function() return u.embarked == true end,
 		GetActivityType = function() return u.activity end,
@@ -400,6 +400,113 @@ do
 		check("city approach: refusal counted after " .. case, field(lastEvent("orders_queue"), "refused"), case == "peer_refusal" and 2 or 1)
 		check("city approach: no credit after " .. case, field(lastEvent("orders_queue"), "strikes_landed"), case == "peer_refusal" and 0 or 1)
 	end
+	-- India T52f0. The Knight stopped at (15,12), then attacked a Spearman
+	-- on (15,11). At tick 6 Firaxis reported no_path for the wounded
+	-- Man-at-Arms and dropped its second leg. The very next host_move was
+	-- the Knight's advance. Both escort and ram were still on (14,12) T53.
+	local knight, guard, ram = 1638417, 1245195, 1310732
+	local oldTurn, oldLocal = Game.GetCurrentGameTurn, Game.GetLocalPlayer
+	Game.GetCurrentGameTurn = function() return mode == "next_turn" and 53 or 52 end
+	Game.GetLocalPlayer = function() return mode == "handoff" and 2 or PID end
+	GameInfo.Units.UNIT_KNIGHT = GameInfo.Units.UNIT_COURSER
+	GameInfo.Units.UNIT_MAN_AT_ARMS = GameInfo.Units.UNIT_MUSKETMAN
+	GameInfo.Units.UNIT_BATTERING_RAM = { UnitType = "UNIT_BATTERING_RAM", FormationClass = "FORMATION_CLASS_SUPPORT" }
+	GameInfo.Units.UNIT_SIEGE_TOWER = { UnitType = "UNIT_SIEGE_TOWER", FormationClass = "FORMATION_CLASS_SUPPORT" }
+	local function escort(case)
+		reset(); LOG = {}; mode = case
+		config.SoloSeat = case ~= "ordinary"
+		host.units[knight] = { id = knight, kind = "UNIT_KNIGHT", x = 13, y = 14, moves = 4, damage = 20 }
+		host.units[guard] = { id = guard, kind = "UNIT_MAN_AT_ARMS", x = 14, y = 12, moves = 2, damage = 44, formed = 2 }
+		host.units[ram] = { id = ram, kind = "UNIT_BATTERING_RAM", x = 14, y = 12, moves = 2, formed = 2 }
+		host.units[other] = { id = other, kind = "UNIT_COURSER", x = 10, y = 10, moves = 4 }
+		local rows = {row(knight,"MOVE_TO",15,12), row(knight,"ATTACK",15,11),
+			row(guard,"MOVE_TO",15,12), row(guard,"MOVE_TO",15,13), row(other,"MOVE_TO",10,11)}
+		if case == "refused" then host.refuse[knight] = { UNITOPERATION_MOVE_TO = true }
+		elseif case == "no_attack" then host.units[knight].attacks = 0
+		elseif case == "no_strike" then table.remove(rows, 2)
+		elseif case == "distant" then rows[2].y = 10
+		elseif case == "conflict" then rows[5].x, rows[5].y = 15, 12
+		elseif case == "reserved_end" then rows[5].x, rows[5].y = 15, 13
+		elseif case == "peer_tail" then rows[6] = row(knight,"FORTIFY")
+		elseif case == "own_tail" then rows[6] = row(guard,"FORTIFY")
+		elseif case == "unlinked" then host.units[guard].formed = 1
+		elseif case == "spent_ram" then host.units[ram].moves = 0
+		elseif case == "civilian" then host.units[ram].kind = "UNIT_SETTLER"
+		elseif case == "tower" then host.units[ram].kind = "UNIT_SIEGE_TOWER"
+		elseif case == "partner_busy" then rows[6] = row(ram,"MOVE_TO",14,13)
+		elseif case == "healthy" then host.units[guard].damage = 0
+		elseif case == "not_waypoint" then table.remove(rows, 4)
+		elseif case == "switch" then rows[4].verb = "ATTACK" end
+		applyOrders(player, PID, 52, rows)
+	end
+	local function tick() queue.drain(player, PID, 52) end
+	local function arrive()
+		host.arrive(guard)
+		host.units[ram].x, host.units[ram].y = host.units[guard].x, host.units[guard].y
+	end
+	config.OrderQueueGraceTicks = 30
+	escort()
+	check("T52 escort waits on Knight before it arrives", ops(guard), "")
+	check("T52 another soldier moves immediately", ops(other), "UNITOPERATION_MOVE_TO")
+	host.arrive(other); tick()
+	check("T52 opening vacancy is insufficient", ops(guard), "")
+	host.arrive(knight); tick()
+	check("T52 Knight attacks first", host.units[knight].pendingY, 11)
+	for _ = 3, 6 do tick() end
+	check("T52 accepting an attack does not prove vacancy", ops(guard), "")
+	host.arrive(knight); tick()
+	check("T52 original first step dispatched once", ops(guard), "UNITOPERATION_MOVE_TO")
+	check("T52 first stop", host.units[guard].pendingY, 12)
+	arrive(); tick()
+	check("T52 second step follows arrival", host.units[guard].pendingY, 13)
+	arrive(); tick()
+	check("T52 two original requests only", ops(guard), "UNITOPERATION_MOVE_TO,UNITOPERATION_MOVE_TO")
+	check("T52 no pending work", queue.pendingCount(), 0)
+	check("T52 strike and two queued walks, no duplicate", field(lastEvent("orders_queue"), "applied"), 3)
+	config.OrderQueueGraceTicks = 5
+	escort("tower")
+	check("T52 tower waits on the same crossing", field(lastEvent("queue_escort_approach_wait"), "ahead"), knight)
+	for _, case in ipairs({"human", "closed", "ordinary", "handoff", "next_turn", "fog", "refused",
+			"no_strike", "no_attack", "distant", "conflict", "reserved_end", "peer_tail", "own_tail",
+			"unlinked", "civilian", "spent_ram", "partner_busy", "healthy", "not_waypoint", "switch"}) do
+		escort(case)
+		check("T52 no new delay for " .. case, queue.pending[guard] and queue.pending[guard].departure_wait, nil)
+		check("T52 original request for " .. case, ops(guard), "UNITOPERATION_MOVE_TO")
+	end
+	for _, case in ipairs({"human", "handoff", "next_turn", "closed", "occupied", "fog", "unreadable",
+			"blocked", "still", "wrong", "no_step", "death", "gone", "spent", "changed", "lost_ram", "refuse_strike", "refuse_step"}) do
+		escort(); host.arrive(other)
+		if case == "refuse_strike" then host.refuse[knight] = { UNITOPERATION_MOVE_TO = true } end
+		if case ~= "no_step" then host.arrive(knight) end
+		tick()
+		mode = case
+		if case ~= "still" and case ~= "no_step" then host.arrive(knight) end
+		if case == "death" then host.units[knight].gone = true end
+		if case == "gone" then host.units[guard].gone = true end
+		if case == "lost_ram" then host.units[ram].gone = true end
+		if case == "spent" then host.units[guard].moves = 0 end
+		if case == "wrong" then host.units[knight].x = 16 end
+		if case == "changed" then host.units[guard].y = 13 end
+		if case == "refuse_step" then host.refuse[guard] = { UNITOPERATION_MOVE_TO = true } end
+		local path = UnitManager.GetMoveToPathEx
+		if case == "blocked" then UnitManager.GetMoveToPathEx = function() return nil end end
+		for _ = 1, 7 do tick() end
+		UnitManager.GetMoveToPathEx = path
+		check("T52 no dispatch for " .. case, ops(guard), "")
+		check("T52 no indefinite hold for " .. case, queue.pendingCount(), 0)
+		local skipped = case == "refuse_strike" or case == "no_step"
+		check("T52 no credit after " .. case, field(lastEvent("orders_queue"), "refused"), skipped and 3 or 2)
+	end
+	for _, case in ipairs({"handoff", "occupied", "next_turn", "unlinked", "unlanded"}) do
+		escort(); host.arrive(other); host.arrive(knight); tick(); host.arrive(knight); tick()
+		mode = case
+		if case ~= "unlanded" then arrive() end
+		if case == "unlinked" then host.units[guard].formed = 1 end
+		for _ = 1, 7 do tick() end
+		check("T52 no second leg after " .. case, ops(guard), "UNITOPERATION_MOVE_TO")
+		check("T52 drains after " .. case, queue.pendingCount(), 0)
+	end
+	Game.GetCurrentGameTurn, Game.GetLocalPlayer = oldTurn, oldLocal
 	for _, key in ipairs({"SoloSeat", "CivvisDecides", "OrderQueueGraceTicks", "Hotseat"}) do rawset(config, key, before[key]) end
 	Units = oldLayer
 	CivvisSolo, GameInfo.Units, player.GetDiplomacy = oldSolo, oldUnits, oldWar

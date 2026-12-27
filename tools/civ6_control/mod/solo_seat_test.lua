@@ -1737,6 +1737,12 @@ assert(not table.concat(g.log):find("requested_difficulty"))
 -- stood still at t64: its seats were marked and the context that ends their turns hidden).
 g = game(0, { age = 1, lineup = "mixed" }); fire(g.hooks.loaded)
 assert(g.hidden == false and table.concat(g.log):find('"kind":"solo_game"', 1, true))
+-- A later start era does not open on turn 1. The seats count from the start, and so
+-- does this row, which gives the app the number their own rows go on from.
+g = game(0, { age = 1, lineup = "mixed" }); g.turn = 210
+g.shared.GameConfiguration.GetStartTurn = function() return 208 end
+fire(g.hooks.loaded)
+assert(table.concat(g.log):find('"kind":"solo_game","run":"[^"]*","turn":3,'), table.concat(g.log))
 -- And a look that fails leaves no seat marked: Civ VI and the mod's own AI play on.
 do
 	local h = game(0, { age = 1, lineup = "mixed" })
