@@ -654,7 +654,7 @@ fn aqueduct_places_for_industry_prefers_iz_neighbor_and_spares_mines() {
         tile.district_foundation = None;
         tile.wonder = None;
         tile.coastal_lowland = 0;
-        tile.river_edges = 0;
+        tile.river_edges = [false; 6];
     }
     let center = (10, 8);
     let city = g.found_city_for(0, center, None);
@@ -666,7 +666,7 @@ fn aqueduct_places_for_industry_prefers_iz_neighbor_and_spares_mines() {
     for &p in &ring1 {
         if let Some(tile) = g.map.tiles.get_mut(&p) {
             tile.owner_city = Some(city);
-            tile.river_edges = 1;
+            tile.river_edges = [true; 6];
         }
     }
     g.board_written();

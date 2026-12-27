@@ -190,7 +190,7 @@ impl AdvancedAi {
             }
             score += 1.5 * adj_specialty as f64;
             if let Some(tile) = g.map.tiles.get(&pos) {
-                let y = g.player_tile_yields(pid, pos, tile);
+                let y = g.rules.tile_yields(tile);
                 score -= 2.5 * y.production
                     + 1.2 * y.food
                     + 0.8 * (y.science + y.culture + y.faith)
