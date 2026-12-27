@@ -529,7 +529,8 @@ impl AdvancedAi {
                 && (self.pillaged_repair_item(g, pid, cid).is_some()
                     || self.paused_district_finish_item(g, pid, cid).is_some()
                     || self.launch_pad_holds_city(g, pid, cid)
-                    || bound_granary_will_reclaim)
+                    || bound_granary_will_reclaim
+                    || self.campus_and_library_will_reclaim(g, pid, cid, plan, &builder))
             {
                 continue;
             }

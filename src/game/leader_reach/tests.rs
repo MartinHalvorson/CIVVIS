@@ -379,3 +379,37 @@ fn a_kept_loyalty_rate_follows_the_works_in_an_eleanors_court() {
     hang_three_works(&mut g);
     assert_eq!(rate(&g), before - 3.0);
 }
+
+/// In fifteen logged games all 8 Envoys sent along a route of ours counted twice, and
+/// so did 10 to city-states that had a Trader out.
+#[test]
+fn the_rough_riders_envoy_counts_twice_along_a_trade_route() {
+    let sent = |leader: &str, route: Option<bool>| {
+        let (mut g, [home, _, _]) = board("America", Some(leader));
+        let minor = city_state_unique_tests::add_city_state(&mut g, "Kabul");
+        let theirs = g.place_city(minor, (24, 12), None);
+        g.record_contact(0, minor);
+        if let Some(ours) = route {
+            let (origin, dest, owner) = match ours {
+                true => (home, theirs, 0),
+                false => (theirs, home, minor),
+            };
+            let ends = g.turn + 20;
+            g.routes.push(TradeRoute {
+                origin,
+                dest,
+                owner,
+                ends,
+            });
+        }
+        let before = g.raw_envoys_at(0, minor);
+        g.players[0].envoys_free = 1;
+        g.apply(0, &Action::SendEnvoy { player: minor }).unwrap();
+        g.raw_envoys_at(0, minor) - before
+    };
+    let rider = "LEADER_T_ROOSEVELT_ROUGHRIDER";
+    assert_eq!(sent(rider, None), 1);
+    assert_eq!(sent(rider, Some(true)), 2);
+    assert_eq!(sent(rider, Some(false)), 2);
+    assert_eq!(sent("LEADER_T_ROOSEVELT", Some(true)), 1);
+}

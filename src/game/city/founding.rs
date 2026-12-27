@@ -132,7 +132,18 @@ impl Game {
             .values()
             .filter(|city| city.original_owner == pid)
             .count();
-        let names = city_names(civ);
+        let listed = city_names(civ);
+        let leader = self.observed_leader_types.get(&pid);
+        let first = leader.and_then(|leader| crate::leaders::capital_of(leader));
+        let led: Vec<&str>;
+        let names = match first {
+            None => listed,
+            Some(first) => {
+                let others = listed.iter().copied().filter(|name| *name != first);
+                led = std::iter::once(first).chain(others).collect();
+                led.as_slice()
+            }
+        };
         // Past the last of them a town is named for an older one, as in New York.
         let again = founded.checked_sub(names.len()).and_then(|past| {
             let mut old = names.iter().filter(|name| !name.starts_with("New"));
