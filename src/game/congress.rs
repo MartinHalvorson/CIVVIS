@@ -30,6 +30,35 @@ pub use words::congress_words;
 /// of `DiplomaticActions` is for it, so no `WarmongerPercent` either.
 const EMERGENCY_WAR: &str = "emergency_war";
 
+/// EXPERIMENT ONLY, never to be committed: `CIVVIS_EXP_LEADER_LOG=1` prints a line for every World
+/// Leader claim our seat reviews.
+fn exp_leader_log() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("CIVVIS_EXP_LEADER_LOG").is_ok_and(|on| on == "1"))
+}
+
+/// EXPERIMENT ONLY, never to be committed: `CIVVIS_EXP_THRIFT` = `early` (1) or `all` (2).
+fn exp_thrift() -> u8 {
+    static MODE: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
+    *MODE.get_or_init(|| match std::env::var("CIVVIS_EXP_THRIFT").as_deref() {
+        Ok("early") => 1,
+        Ok("all") => 2,
+        _ => 0,
+    })
+}
+
+/// EXPERIMENT ONLY, never to be committed: `CIVVIS_EXP_FAVOR=N`, Favor handed to our seats at
+/// each session's close.
+fn exp_favor() -> f64 {
+    static N: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
+    *N.get_or_init(|| {
+        std::env::var("CIVVIS_EXP_FAVOR")
+            .ok()
+            .and_then(|text| text.parse().ok())
+            .unwrap_or(0.0)
+    })
+}
+
 /// The most votes [`Game::join_the_cast`] prices a Diplomatic Victory claim
 /// at: far past any bank (40 votes cost 3,120 Favor at Online).
 const HOST_CLAIM_VOTE_LIMIT: u32 = 40;
@@ -680,6 +709,16 @@ impl Game {
             for (voter, (choice, votes)) in &resolution.ballots {
                 let (outcome, target) = Self::congress_choice_parts(choice);
                 let cost = self.congress_vote_cost(*votes);
+                if exp_leader_log() && !self.visibility_suppressed && self.congress_host_joiners.contains(voter) {
+                    // EXPERIMENT ONLY: what each of our ballots cost and earned.
+                    let civs: Vec<String> = self.players.iter().filter(|p| p.is_major()).map(|p| p.civ.to_string()).collect();
+                    eprintln!(
+                        "BALLOTDIAG {{\"civs\":\"{}\",\"turn\":{},\"pid\":{},\"id\":\"{}\",\"votes\":{},\"cost\":{:.0},\"start\":{:.0},\"right_option\":{},\"right_target\":{}}}",
+                        civs.join("+"), self.turn, voter, resolution.id, votes, cost,
+                        starting_favor.get(voter).copied().unwrap_or(0.0),
+                        outcome == winning_outcome, outcome == winning_outcome && target == winning_target,
+                    );
+                }
                 if outcome != winning_outcome {
                     self.players[*voter].diplomatic_favor += cost;
                 } else if target != winning_target {
@@ -900,6 +939,37 @@ impl Game {
         if self.congress_host_joiners.is_empty() {
             return;
         }
+        // EXPERIMENT ONLY (`CIVVIS_EXP_FAVOR`): this much Favor handed to each of
+        // our seats as a session closes, before it reviews its ballots.
+        if exp_favor() > 0.0 && !self.visibility_suppressed {
+            let joiners: Vec<usize> = self.congress_host_joiners.iter().copied().collect();
+            for pid in joiners {
+                self.players[pid].diplomatic_favor += exp_favor();
+            }
+        }
+        // EXPERIMENT ONLY (`CIVVIS_EXP_THRIFT`): our votes on every resolution but the
+        // leader's go back to the free one, in sessions before the leader vote opens
+        // (`early`) or in every session (`all`).
+        let leader_sits = session.resolutions.iter().any(|r| r.id == "world_leader");
+        if !self.visibility_suppressed && (exp_thrift() == 2 || (exp_thrift() == 1 && !leader_sits)) {
+            let ours: Vec<usize> = self.congress_host_joiners.iter().copied().collect();
+            for resolution in session.resolutions.iter_mut() {
+                if resolution.id == "world_leader"
+                    || Self::emergency_id_from_resolution(&resolution.id).is_some()
+                    || Self::competition_voted_on(&resolution.id).is_some()
+                {
+                    continue;
+                }
+                for &pid in &ours {
+                    if let Some((_, votes)) = resolution.ballots.get_mut(&pid) {
+                        if *votes > 1 {
+                            self.players[pid].diplomatic_favor += self.congress_vote_cost(*votes);
+                            *votes = 1;
+                        }
+                    }
+                }
+            }
+        }
         let mut joiners: Vec<usize> = self.congress_host_joiners.iter().copied().collect();
         let start = self.turn as usize % joiners.len();
         joiners.rotate_left(start);
@@ -984,6 +1054,21 @@ impl Game {
             let claim = Self::congress_choice_key("A", &us);
             let denial =
                 keep.0.as_deref() == Some("B") && keep.1.as_ref().is_some_and(|t| *t != us);
+            if exp_leader_log() && !self.visibility_suppressed {
+                // EXPERIMENT ONLY: what the claim needed and what the bank held.
+                let bank = self.players[pid].diplomatic_favor + self.congress_vote_cost(votes);
+                let need = (1..=60u32)
+                    .find(|&n| outcome("A", &us, n) == (Some("A".into()), Some(us.clone())));
+                let civs: Vec<String> = self.players.iter().filter(|p| p.is_major()).map(|p| p.civ.to_string()).collect();
+                let rivals: Vec<String> = others.iter().map(|(o, t, n)| format!("{o}:{t}x{n}")).collect();
+                eprintln!(
+                    "LEADERDIAG {{\"civs\":\"{}\",\"turn\":{},\"pid\":{},\"dvp\":{},\"bank\":{:.1},\"first\":\"{}x{}\",\"need\":{},\"price\":{:.0},\"denial\":{},\"offered\":{},\"rivals\":\"{}\",\"best_rival_dvp\":{}}}",
+                    civs.join("+"), self.turn, pid, self.players[pid].dvp, bank, choice, votes,
+                    need.map_or(-1, |n| n as i64), need.map_or(-1.0, |n| self.congress_vote_cost(n)),
+                    denial, resolution.choices.contains(&claim), rivals.join(" "),
+                    self.players.iter().filter(|p| p.id != pid && p.alive && p.is_major()).map(|p| p.dvp).max().unwrap_or(0),
+                );
+            }
             if resolution.choices.contains(&claim) && !denial {
                 let bank = self.players[pid].diplomatic_favor + self.congress_vote_cost(votes);
                 let fewest = (1..=HOST_CLAIM_VOTE_LIMIT)
