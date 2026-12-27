@@ -10575,6 +10575,24 @@ the city-state gone. 🟡 Few cases, and we did not ask in most of them.
 end their wars with each other at the same measured rate as before, by an offer the other
 chair signs.
 
+## A person answers a rival's trade (2026-12-27)
+
+A leader who wants to trade opens the deal screen, and the person on the other side takes
+it, changes it or turns it down (`DiplomacyDealView.lua`).
+
+`Action::Trade` settled at once whenever the engine found that both sides gain. For two
+computer players that is their agreement, and for a person who proposes, the rival's
+answer. But a rival who proposed to a person took the luxury, the Great Work or the Open
+Borders at the engine's price without asking. Now a trade with a seat a person holds
+(`Game::human_seats`) waits among the proposals until they answer, one from each rival at a
+time. It is checked again when they accept: it must still be possible, and a computer
+player must still gain by it. What it is worth to the person is for them to say.
+
+A computer player that sits in for the person, as in Auto-play, answers by the engine's
+price as before.
+
+🟡 A person cannot change the terms of an offer and send it back.
+
 ## Joining a war that is already running (2026-12-24)
 
 `DiplomaticActions` has two agreements to fight a third civilization together:

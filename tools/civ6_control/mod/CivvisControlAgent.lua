@@ -6638,6 +6638,10 @@ function CivvisK.leadSociety(player, pid, turn)
 	local order = { "OWLS_OF_MINERVA", "VOIDSINGERS", "HERMETIC_ORDER" };
 	if cfg.VictoryLane == "culture" or cfg.VictoryLane == "religious" then
 		order[1], order[2] = order[2], order[1];
+	elseif cfg.VictoryLane == "science" then
+		-- advanced_secret_society prefers the Order. The invitation and
+		-- Medieval Era checks below still apply before spending a Title.
+		order[1], order[2], order[3] = order[3], order[1], order[2];
 	end
 	local met = nil;
 	for _, name in ipairs(order) do
@@ -11063,7 +11067,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 	local gwSurvey = CivvisGreatWorks.survey(player, turn);
 
 	local garrisonCityPlots = {};
-	if cfg.CivvisDecides == true and cfg.Hotseat ~= true then
+	if cfg.CivvisDecides == true then
 		for _, city in ipairs(cities) do
 			if type(city.x) == "number" and city.x >= 0
 					and type(city.y) == "number" and city.y >= 0 then
@@ -11251,7 +11255,9 @@ local function exportState(player, pid, turn, frame, eventKind)
 		-- The production replan can see a new city before Members() drops
 		-- its founder. In civvis-t11-20261206T060847Z t1 the second frame
 		-- sent the consumed Settler walking (unit_gone) and the escort back
-		-- to its start. A request alone proves nothing. Match the owner's
+		-- to its start. In the Hot Seat records since November 29, 12 of 71
+		-- new cities had such a second frame, 11 of them on turn 1.
+		-- A request alone proves nothing. Match the owner's
 		-- city, the site and the very Settler still executing this operation.
 		if name == "UNIT_SETTLER" and activity == "operation"
 				and cityColumn and cityColumn[unitY] then
@@ -24456,7 +24462,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 				-- loop a wrong conclusion, stated twice.
 				--
 				emit("found", { turn = turn, unit = subject, x = atX, y = atY });
-				if cfg.CivvisDecides == true and cfg.Hotseat ~= true then
+				if cfg.CivvisDecides == true then
 					local founders = CivvisFrames.founders;
 					if not founders or founders.turn ~= turn or founders.owner ~= pid then
 						founders = { turn = turn, owner = pid, sites = {} };

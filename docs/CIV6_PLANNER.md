@@ -91,6 +91,14 @@ message (`walled`). The planner's board then has a wall at both ends
 (`WorldMap::walled`). Without it, a Scout at the edge would keep trying to walk on
 to the other side of the world.
 
+## Scenarios and other rulesets
+
+The planner knows Standard Rules, Rise and Fall and Gathering Storm. A scenario,
+the tutorial or another mod's ruleset has its own technologies, units, victories
+and turn limit, so no rival there is given to the planner
+(`CivvisSoloLineup` in `CivvisSoloLive.lua`), and the Workshop's priorities stay
+away as well (`civvisGame` in `rivals/Observe.lua`).
+
 ## Optional game modes
 
 The planner plans by the rules of Gathering Storm. A game with one of Civ VI's
@@ -110,11 +118,13 @@ makes of each mode:
   Corporation can make its luxury's Product when the project is available.
   The rival can move a specific copy to another city's empty Product slot.
   A transfer shares the turn's allowance for moving Great Works.
-* **Secret Societies.** It joins one with its first free Governor Title and pays
-  for the later phases that work by themselves (`CivvisK.leadSociety` in the
-  agent): the Voidsingers with a cultural or religious plan, the Owls of Minerva
-  with every other, the Hermetic Order if it has met neither. It never joins the
-  Sanguine Pact. Another player's Vampire counts as an ordinary soldier.
+* **Secret Societies.** The rival spends its first free Governor Title on a
+  society it has met. Culture and Religion prefer the Voidsingers. From the
+  Medieval Era on, Science prefers the Hermetic Order. Otherwise the Owls of
+  Minerva come first. With no suitable invitation the rival waits. It pays for
+  later phases that work by themselves (`CivvisK.leadSociety` in the agent).
+  It never joins the Sanguine Pact. Another player's Vampire counts as an
+  ordinary soldier.
 * **Heroes & Legends.** It claims one Hero at a time through a city's Devotion
   project, the one worth most to it if the price is right. A rival that never had
   one and knows of none still free may have its Monument tell of one first

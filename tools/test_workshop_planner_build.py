@@ -128,8 +128,8 @@ class Replay(unittest.TestCase):
               patch.object(worker, "verify_worker", side_effect=verify),
               patch.object(subprocess, "run", side_effect=lua) as run):
             sample = {}
-            release.replay(Path("."), Path("worker"), (Path("events"),), plans, sample)
-            sample = sample["events"]
+            release.replay(Path("."), Path("worker"), (worker.FIXTURE,), plans, sample)
+            sample = sample[worker.FIXTURE.name]
             self.assertEqual((reset.call_count, ask.call_count, run.call_count), (2, 6, 1))
             self.assertEqual(sample["seats"][plans[0]]["slowest_turn"], 16)
             self.assertEqual(sample["seats"][plans[1]]["slowest_turn"], 9)
@@ -144,12 +144,12 @@ class Replay(unittest.TestCase):
             for failure in (None, ValueError("order mismatch")):
                 verify.side_effect = failure
                 with self.assertRaisesRegex(ValueError, "order mismatch" if failure else "incomplete"):
-                    release.replay(Path("."), Path("worker"), (Path("events"),), ["jack"])
+                    release.replay(Path("."), Path("worker"), (worker.FIXTURE,), ["jack"])
             run.assert_not_called()
 
     def test_two_recordings_share_wasm_with_fresh_matches_and_lua_processes(self):
         worker = release.worker
-        boards = (Path("first"), Path("second"))
+        boards = (worker.FIXTURE, worker.FIXTURE.with_name("live_mirror_rival_events.jsonl"))
 
         def verify(instance, native, events, agents, limit, output):
             instance.reset()
@@ -160,6 +160,7 @@ class Replay(unittest.TestCase):
             return {"jack": dict(frames=frames, orders=1, replans=1)}
 
         ticks = iter([b"100\n1\n2\n3\n4\n", b"101\n5\n6\n7\n8\n9\n"])
+        seats = iter([0, 3])
         with (patch.object(worker.Instance, "__enter__", lambda x: x),
               patch.object(worker.Instance, "__exit__") as closed,
               patch.object(worker.Instance, "reset") as reset,
@@ -168,7 +169,7 @@ class Replay(unittest.TestCase):
               patch.object(subprocess, "run") as lua):
             def read(cmd, *, stdin, **kwargs):
                 closed.assert_called_once()
-                self.assertTrue(stdin.read().startswith(b"reset 0 0\njack/genome/"))
+                self.assertTrue(stdin.read().startswith(f"reset {next(seats)} 0\njack/genome/".encode()))
                 return subprocess.CompletedProcess(cmd, 0, next(ticks))
 
             lua.side_effect = read
@@ -177,7 +178,7 @@ class Replay(unittest.TestCase):
             self.assertEqual((reset.call_count, lua.call_count), (2, 2))
             self.assertEqual([row["jack"]["frames"] for row in rows.values()], [2, 3])
             self.assertEqual([sample["load"] for sample in samples.values()], [100, 101])
-            self.assertEqual(samples["second"]["seats"]["jack"]["slowest_turn"], 15)
+            self.assertEqual(samples[boards[1].name]["seats"]["jack"]["slowest_turn"], 15)
 
 
 if __name__ == "__main__":
