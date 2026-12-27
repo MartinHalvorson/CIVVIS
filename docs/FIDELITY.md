@@ -11314,6 +11314,11 @@ from:
 A stage opens for one building that is not pillaged, or for the band's own bonus
 (`af1bac`), and the pillaged ones then count in the sum. No logged concert shows that.
 
+**A band plays in the land of a civilization at war with its owner too.** The library asks
+only for land of another major (`af1bac`). In 990 logged games 84 of our 1,102 concerts
+were played in such land and paid as elsewhere. CIVVIS refused them, except on a live board
+that had been given the game's own list of plots.
+
 **Flower Power.** The card says "All Civilizations not currently at war receive +100% of
 the Tourism from your Concerts". Its row says 50, and the game (`91de90`) adds it to what
 the host of the concert receives, if that host is at war with no other living
