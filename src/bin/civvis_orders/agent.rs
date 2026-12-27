@@ -40,7 +40,9 @@ pub(super) fn live_agent(options: &Options) -> Result<AdvancedAi, String> {
     let mut ai = if let Some(row) = options.workshop {
         // The roster constructor supplies the target, ballots, fog,
         // chassis and row-specific switches, including the industry plan.
-        civvis::strategies::planner_named(row.id)?.0
+        let mut rival = civvis::strategies::planner_named(row.id)?.0;
+        rival.use_workshop_sea_opening();
+        rival
     } else {
         let mut ai = victory_lane(victory)
             .ok_or_else(|| format!("unknown --victory {victory}; use {VICTORY_LANES}"))?;
@@ -316,6 +318,10 @@ pub(super) fn refuse_retired_strategy_flag(args: &[String]) -> Result<(), String
         )),
     }
 }
+
+#[cfg(test)]
+#[path = "sea_opening_tests.rs"]
+mod sea_opening_tests;
 
 #[cfg(test)]
 mod tests {
