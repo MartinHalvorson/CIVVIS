@@ -652,6 +652,29 @@ impl AdvancedAi {
         if g.apply(pid, &crate::game::Action::DeclareWar { player: neighbour })
             .is_ok()
         {
+            let mode = std::env::var("CIVVIS_WAR").unwrap_or_default();
+            if mode == "own" || mode == "campaign" {
+                self.unchosen_war_declared.insert(neighbour, g.turn);
+                self.unchosen_war_seen.insert(neighbour, true);
+                self.fresh_war_peace_seen = std::mem::take(&mut self.fresh_war_peace_seen)
+                    .into_iter()
+                    .filter(|other| *other != neighbour)
+                    .collect();
+            }
+            if mode == "campaign" {
+                let lane = self
+                    .active_victory_target(g)
+                    .unwrap_or(super::VictoryTarget::Science);
+                self.neighbour_campaign =
+                    Some(super::lane_takes_the_weak_neighbour::NeighbourCampaign {
+                        civ: g.players[neighbour].civ.to_string(),
+                        since: g.turn,
+                        cities: g.player_city_ids(neighbour).len(),
+                        at_war: true,
+                        lane,
+                    });
+                self.retarget_against(super::VictoryTarget::Domination, neighbour);
+            }
             *g.players[pid]
                 .counters
                 .entry("price:wars_declared".to_string())

@@ -210,13 +210,15 @@ impl AdvancedAi {
         if campaign.at_war && !at_war {
             return Some("the war is over");
         }
-        if Self::majors_at_war_with(g, pid).any(|other| other != rival) {
+        let lever = self.price_war_on_the_neighbour
+            && std::env::var("CIVVIS_WAR").is_ok_and(|mode| mode == "campaign");
+        if !lever && Self::majors_at_war_with(g, pid).any(|other| other != rival) {
             return Some("another civilization is at war with us");
         }
         if Self::own_race_is_on(g, pid, campaign.lane) {
             return Some("our own space race can start");
         }
-        if g.military_power(pid) < self.steady_rival_power(g, rival) {
+        if !lever && g.military_power(pid) < self.steady_rival_power(g, rival) {
             return Some("its army has caught up with ours");
         }
         (g.turn.saturating_sub(campaign.since) >= g.standard_duration(WEAK_NEIGHBOUR_PATIENCE))
@@ -234,7 +236,9 @@ impl AdvancedAi {
 
     /// See the module. Runs once a turn, before the turn reads its target.
     pub(super) fn take_the_weak_neighbour(&mut self, g: &Game, pid: usize) {
-        if !self.lane_takes_the_weak_neighbour {
+        let lever = self.price_war_on_the_neighbour
+            && std::env::var("CIVVIS_WAR").is_ok_and(|mode| mode == "campaign");
+        if !self.lane_takes_the_weak_neighbour && !(lever && self.neighbour_campaign.is_some()) {
             return;
         }
         let arming = self.neighbour_to_arm_for.take();

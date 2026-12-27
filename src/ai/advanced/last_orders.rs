@@ -408,6 +408,26 @@ impl AdvancedAi {
         for (actor, action) in g.log.since(start) {
             if *actor == seat {
                 let (items, len) = book.read(g, seat, action, step);
+                if std::env::var_os("CIVVIS_ORDER_TRACE").is_some() {
+                    for (uid, _) in items[..len].iter().flatten() {
+                        if let Some(unit) = g.units.get(uid) {
+                            let near = self
+                                .sieges
+                                .iter()
+                                .filter_map(|(cid, siege)| {
+                                    let city = g.cities.get(cid)?;
+                                    Some((g.wdist(unit.pos, city.pos), city.name.clone(), siege.stage.as_str(), city.hp))
+                                })
+                                .min();
+                            eprintln!(
+                                "ORDER t{} p{seat} u{uid} {} hp{} at{:?} mv{:.1} {:?} siege{:?} :: {:?}",
+                                g.turn, unit.kind, unit.hp, unit.pos, unit.moves_left, step, near, action
+                            );
+                        } else {
+                            eprintln!("ORDER t{} p{seat} u{uid} GONE {:?} :: {:?}", g.turn, step, action);
+                        }
+                    }
+                }
                 for (uid, shot) in items[..len].iter().flatten().copied() {
                     if let Some(map) = overflow.as_mut() {
                         map.entry(uid)
