@@ -4434,6 +4434,8 @@ pub const GENES: &[Gene] = &[
     // `advanced/frontier_walls_before_the_surprise.rs`.
     Gene { tag: "frontier-walls-read-the-massing", field: "frontier_walls_read_the_massing", kind: Kind::OptIn, enable: AdvancedAi::enable_frontier_walls_read_the_massing, disable: AdvancedAi::disable_frontier_walls_read_the_massing },
     // ---- append: g-k ------------------------------------------------
+    // `housing-claims-sewers-and-neighborhoods`: Claim Charming/Breathtaking Neighborhoods (+4..6 Housing, 0 specialty slots) or Sewers (+2 Housing) in safe housing-bound cities and lift Neighborhood pricing across all non-Recovery lanes. Opt-in; see `advanced/housing_claims_sewers_and_neighborhoods.rs`.
+    Gene { tag: "housing-claims-sewers-and-neighborhoods", field: "housing_claims_sewers_and_neighborhoods", kind: Kind::OptIn, enable: AdvancedAi::enable_housing_claims_sewers_and_neighborhoods, disable: AdvancedAi::disable_housing_claims_sewers_and_neighborhoods },
     // In 45 Single Player games of 2026-12-24 five engine rivals declared one
     // war on the person, who held one unwalled city, for 25-29 idle soldiers
     // five to eight tiles away. The same machinery on the Science, Culture and
