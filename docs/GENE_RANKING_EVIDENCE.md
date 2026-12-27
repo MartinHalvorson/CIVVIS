@@ -155,6 +155,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `feudalism-builder-wave-explodes-production` | off (unmeasured) | Opt-in `feudalism-builder-wave-explodes-production`: bounded peacetime wave of 5-charge Builders under Serfdom / Public Works. | 1 \| 1 |
 | `racer-wastes-no-late-ballot` | off (unmeasured) | Opt-in gene `racer-wastes-no-late-ballot`: near the Diplomatic Victory a racing seat votes against itself only from 19 points; see `CivvisRacerBraces` in `CivvisControlAgent.lua` and `advanced/diplomacy/live_world_leader.rs`. | 1 \| 1 |
 | `vanguard-holds-the-opening` | off (unmeasured) | Opt-in gene `vanguard-holds-the-opening` counts ready soldiers already within two tiles of an unwalled campaign objective. | 1 \| 1 |
+| `veterancy-and-legacy-cards-lift-economy` | off (unmeasured) | Opt-in `veterancy-and-legacy-cards-lift-economy`: slot 7 untapped engine-active Military, Diplomatic, and Legacy policies. | 1 \| 1 |
 
 ## Removed from the code
 
