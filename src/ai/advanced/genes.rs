@@ -5076,6 +5076,15 @@ pub const GENES: &[Gene] = &[
     // Eureka or Inspiration is visibly imminent. Opt-in; see
     // `advanced/research_parks_at_boost_line.rs`.
     Gene { tag: "research-parks-at-boost-line", field: "research_parks_at_boost_line", kind: Kind::OptIn, enable: AdvancedAi::enable_research_parks_at_boost_line, disable: AdvancedAi::disable_research_parks_at_boost_line },
+    // `patronage-prices-named-great-people`: replaces raw
+    // `person.effects.values().sum() * 12.0` Great Person patronage scoring
+    // with board-scaled, strategy-aware valuation of permanent empire
+    // multipliers (James Watt, Hypatia, Newton, Einstein, Leonardo da Vinci,
+    // Grace Hopper, Adam Smith, trade-capacity Merchants, Space Race winners,
+    // Culture tourism multipliers) and raises patronage urgency when a met
+    // rival closes on an S-tier Great Person. Opt-in; see
+    // `advanced/patronage_prices_named_great_people.rs`.
+    Gene { tag: "patronage-prices-named-great-people", field: "patronage_prices_named_great_people", kind: Kind::OptIn, enable: AdvancedAi::enable_patronage_prices_named_great_people, disable: AdvancedAi::disable_patronage_prices_named_great_people },
     // ---- append: s-s ------------------------------------------------
     // Live six-player games of 2026-12-12..24: Science seats gave their first
     // three titles to Magnus in 20 of 22 games. Opt-in; see
