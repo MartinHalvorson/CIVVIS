@@ -202,7 +202,7 @@ mod tests {
         g.world_era = world_era;
         g.players[0].age = "golden".to_string();
         g.players[0].dedications.clear();
-        g.players[0].dedication_slots = 1;
+        g.players[0].dedication_choices = 1;
         g.board_written();
         g
     }
