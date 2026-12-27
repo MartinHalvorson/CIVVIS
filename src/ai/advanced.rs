@@ -6304,6 +6304,8 @@ pub struct AdvancedAi {
     /// open Prophet race or a one-project claim on a high-impact Scientist.
     /// Opt-in gene `early-project-restraint`.
     early_project_restraint: bool,
+    /// Opt-in `estadio-lifts-the-empire`: see `advanced/estadio_lifts_the_empire.rs`.
+    estadio_lifts_the_empire: bool,
     /// The turn's fire is planned once from the engine's arithmetic: the
     /// kills that can be finished, their shooters first in the unit order,
     /// each biased toward its planned target. Opt-in gene `fire-plan`; see
@@ -9773,6 +9775,8 @@ mod early_route_production;
 
 /// `embassy-finds-the-capital`: see `advanced/embassy_capital.rs`.
 mod embassy_capital;
+/// `estadio-lifts-the-empire`: see `advanced/estadio_lifts_the_empire.rs`.
+mod estadio_lifts_the_empire;
 
 /// All-lane Golden and Heroic Age dedication mastery: see
 /// `advanced/golden_dedications.rs`.

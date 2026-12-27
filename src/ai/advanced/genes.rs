@@ -1209,6 +1209,8 @@ pub const GENES: &[Gene] = &[
     // improves the live universe. Appended at the END to preserve any
     // running screen's positional genome.
     Gene { tag: "early-project-restraint", field: "early_project_restraint", kind: Kind::OptIn, enable: AdvancedAi::enable_early_project_restraint, disable: AdvancedAi::disable_early_project_restraint },
+    // Opt-in; see `advanced/estadio_lifts_the_empire.rs`.
+    Gene { tag: "estadio-lifts-the-empire", field: "estadio_lifts_the_empire", kind: Kind::OptIn, enable: AdvancedAi::enable_estadio_lifts_the_empire, disable: AdvancedAi::disable_estadio_lifts_the_empire },
     Gene { tag: "district-planning-3", field: "district_planning_3", kind: Kind::OptIn, enable: AdvancedAi::enable_district_planning_3, disable: AdvancedAi::disable_district_planning_3 },
     Gene { tag: "air-surge-2", field: "air_surge_2", kind: Kind::OptIn, enable: AdvancedAi::enable_air_surge_2, disable: AdvancedAi::disable_air_surge_2 },
     // `commitment-owner-acts` (operator, 2026-08-27, "decisions are slow to

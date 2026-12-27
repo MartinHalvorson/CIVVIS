@@ -245,6 +245,7 @@ impl AdvancedAi {
         // Diplomatic-point wonder. Exact no-op while the gene is off. See
         // `advanced/diplo_competition_claim.rs`.
         self.claim_diplo_competition(g, pid, plan);
+        self.claim_estadio_do_maracana(g, pid, plan);
         // `duel-peace-takes-the-bargain-wonders`: a Domination seat in a
         // two-player game at peace starts the wonder one of its strongest
         // cities finishes within twelve turns, after the Diplomatic claims.

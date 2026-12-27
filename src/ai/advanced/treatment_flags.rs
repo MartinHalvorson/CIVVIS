@@ -2224,6 +2224,8 @@ impl AdvancedAi {
         elimination_waits_on_the_clock => enable_elimination_waits_on_the_clock, disable_elimination_waits_on_the_clock;
         /// Enable `early-settler-floor`.
         early_settler_floor => enable_early_settler_floor, disable_early_settler_floor;
+        /// Opt-in `estadio-lifts-the-empire`; see `advanced/estadio_lifts_the_empire.rs`.
+        estadio_lifts_the_empire => enable_estadio_lifts_the_empire, disable_estadio_lifts_the_empire;
         /// Enable `war-kills-the-bands-2`.
         war_kills_the_bands_2 => enable_war_kills_the_bands_2, disable_war_kills_the_bands_2;
         /// Opt-in gene `match-point-interception-ignores-power`; see
