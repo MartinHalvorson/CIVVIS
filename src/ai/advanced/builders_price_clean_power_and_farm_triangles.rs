@@ -43,8 +43,8 @@
 
 use super::{AdvancedAi, GrandStrategy, VictoryTarget};
 use crate::game::{City, Game, CITY_WORK_RANGE};
-use crate::hex::Pos;
 use crate::rules::Yields;
+use crate::Pos;
 
 /// Value per useful Power point when the owning city is currently unpowered.
 const UNPOWERED_CLEAN_POWER_RATE: f64 = 11.0;
