@@ -12452,6 +12452,13 @@ gains a level, goes back to the City Center and waits there for a new order (`ae
 CIVVIS gave it a level in both cases and left it on duty. The defender's Science for a
 lost Spy is paid either way.
 
+**What a Chancery pays for it (2026-12-27).** `CHANCERY_COUNTERYSPY_SCIENCE` is 50 Science
+for each level of the lost Spy at Standard speed: the library scales the amount as it does
+costs (`6c3aac`, `ade784`), halves and all. The logged games are Online. In 189 of their
+turns our seat held a Chancery, caught a Spy and kept to one technology with none learned;
+the progress beyond the turn's Science was 25 a level in 115, 25 for one level less in 26,
+50 a level in 5. CIVVIS paid 50 at every speed.
+
 If several could answer, the first in the owner's list of units does, whoever is best
 (`ae4da8`); CIVVIS took the best. 🟡 A Spy joins the list when it arrives, in the place of
 a unit lost before or at the end. Here the first to have arrived answers.

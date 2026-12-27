@@ -131,15 +131,17 @@ impl Game {
 
     /// Science granted when this civilization captures or kills an enemy
     /// Spy, parameterized by the defeated Spy's level for the espionage
-    /// resolver and external agents.
+    /// resolver and external agents. A Chancery's 50 for each level is an
+    /// amount at Standard speed (`6c3aac` puts it through `ade784`).
     pub fn spy_capture_science(&self, pid: usize, spy_level: i64) -> f64 {
-        self.empire_building_sum(pid, |building| {
+        let each = self.empire_building_sum(pid, |building| {
             building
                 .effects
                 .get("spy_capture_or_kill_science_per_level")
                 .copied()
                 .unwrap_or(0.0)
-        }) * spy_level.max(0) as f64
+        });
+        self.game_speed.scale(each) * spy_level.max(0) as f64
     }
 
     /// The espionage promotions the live bridge has to spell for the host.

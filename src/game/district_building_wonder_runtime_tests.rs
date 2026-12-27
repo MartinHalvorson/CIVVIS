@@ -2758,3 +2758,29 @@ fn a_chancery_adds_no_spy_defense_to_its_consulate() {
     let with_consulate = build(&mut game, "consulate");
     assert_eq!(build(&mut game, "chancery"), with_consulate);
 }
+
+/// `CHANCERY_COUNTERYSPY_SCIENCE` is 50 for each level at Standard speed, and the
+/// logged games, all Online, paid 25.
+#[test]
+fn a_chancery_pays_for_a_caught_spy_at_the_speed_of_the_game() {
+    let (mut game, city, position) = one_city(774_413);
+    install_district(&mut game, city, position, "diplomatic_quarter");
+    let owned = &mut game.cities.get_mut(&city).unwrap().buildings;
+    owned.push(Name::new("chancery"));
+    let owner = game.cities[&city].owner;
+    for (speed, first, third) in [
+        (GameSpeed::Standard, 50.0, 150.0),
+        (GameSpeed::Online, 25.0, 75.0),
+        (GameSpeed::Quick, 33.5, 100.5),
+        (GameSpeed::Marathon, 150.0, 450.0),
+    ] {
+        game.game_speed = speed;
+        for (level, paid) in [(1, first), (3, third)] {
+            let science = game.spy_capture_science(owner, level);
+            assert!(
+                (science - paid).abs() < 1e-6,
+                "{speed:?} {level}: {science}"
+            );
+        }
+    }
+}
