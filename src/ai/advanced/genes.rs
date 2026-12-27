@@ -1724,6 +1724,10 @@ pub const GENES: &[Gene] = &[
     // and 1st/3rd/6th Envoy building-yield thresholds. See
     // `advanced/city_state_quests.rs`.
     Gene { tag: "city-state-quests-price-tier-and-industry", field: "city_state_quests_price_tier_and_industry", kind: Kind::OptIn, enable: AdvancedAi::enable_city_state_quests_price_tier_and_industry, disable: AdvancedAi::disable_city_state_quests_price_tier_and_industry },
+    // Invests multi-turn Envoy tiers into Industrial city-states across every
+    // lane and prices Kilwa Kisiwani's +15% Industrial Production multiplier.
+    // See `advanced/saved_envoys_work_the_takeover.rs`.
+    Gene { tag: "saved-envoys-invest-in-industrial-tiers", field: "saved_envoys_invest_in_industrial_tiers", kind: Kind::OptIn, enable: AdvancedAi::enable_saved_envoys_invest_in_industrial_tiers, disable: AdvancedAi::disable_saved_envoys_invest_in_industrial_tiers },
     // Live King 014503Z offered the Inca, its only war, Recovery peace at 321
     // power against 202 with Qusqu the objective. See
     // `one_war::recovery_keeps_the_war`.

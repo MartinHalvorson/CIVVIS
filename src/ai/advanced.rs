@@ -8130,6 +8130,12 @@ pub struct AdvancedAi {
     /// See `advanced/research_parks_at_boost_line.rs`. Off by default.
     research_parks_at_boost_line: bool,
     // ---- append: s-s ------------------------------------------------
+    /// `saved-envoys-invest-in-industrial-tiers`: extends multi-turn Envoy
+    /// tier investment into Industrial city-states across all victory lanes
+    /// (from 2+ Production/turn) and prices Kilwa Kisiwani's +15% Industrial
+    /// Production Suzerain multiplier. See
+    /// `advanced/saved_envoys_work_the_takeover.rs`. Off by default.
+    saved_envoys_invest_in_industrial_tiers: bool,
     /// `science-seat-appoints-pingala-first`: a Science target gives its first
     /// Governor titles to Pingala. See `advanced/culture_pingala_first.rs`.
     /// Off by default.
