@@ -13,7 +13,7 @@ const GAMES: &str =
 
 #[test]
 fn far_refuge_settlers_are_watched() {
-    let arms = [("raider2", "2"), ("raider1", "1")];
+    let arms = [("raider2", "2"), ("raider0", "0.5")];
     let playing: Vec<_> = arms
         .iter()
         .map(|(arm, more)| {
@@ -45,7 +45,9 @@ fn far_refuge_settlers_are_watched() {
     for (arm, out, games) in playing {
         let played = games.join().expect("the reader ends");
         for line in String::from_utf8_lossy(&played.stderr).lines() {
-            if !line.starts_with("REFUGE step") && !line.starts_with("REFUGE march") {
+            if !line.starts_with("REFUGE step")
+                && (!line.starts_with("REFUGE march") || !line.contains(" GO "))
+            {
                 println!("{arm} {line}");
             }
         }

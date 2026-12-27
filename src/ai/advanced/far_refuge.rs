@@ -208,12 +208,13 @@ impl AdvancedAi {
             if refused.iter().any(|other| g.wdist(*other, site) <= 2) {
                 continue;
             }
-            // The border of a city we have not seen: the ordinary rule keeps five tiles off.
-            let border = g.wdisk(site, 3).into_iter().any(|at| g.unseen_major_borders.contains(&at));
-            if !border && Self::far_refuge_holds(g, pid, site, route) {
+            // The ordinary rule also keeps off the borders of cities we have not seen. The game's
+            // own reading of the site has their pressure in it.
+            let pressure = g.native_settlement_pressure(pid, site);
+            if pressure.is_none_or(|turn| turn > -3.0) && Self::far_refuge_holds(g, pid, site, route) {
                 return Some((route, site));
             }
-            note!("REFUGE refused {} turn {} site {site:?} route {route} border {border}", g.players[pid].civ, g.turn);
+            note!("REFUGE refused {} turn {} site {site:?} route {route} pressure {pressure:?}", g.players[pid].civ, g.turn);
             refused.push(site);
         }
         None
