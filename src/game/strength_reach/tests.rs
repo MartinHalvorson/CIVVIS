@@ -471,7 +471,8 @@ fn only_a_robot_strikes_back_at_sea() {
         let forecast = game.combat_forecast(1, ship, OURS, false).unwrap();
         assert_eq!(forecast.damage_taken > 0.0, strikes, "{kind}");
         game.do_attack(1, ship, OURS).unwrap();
-        assert_eq!(game.units[&ship].hp < 100, strikes, "{kind}");
+        let hurt = game.units.get(&ship).is_none_or(|unit| unit.hp < 100);
+        assert_eq!(hurt, strikes, "{kind}");
         assert!(game.units.get(&soldier).is_none_or(|unit| unit.hp < 100));
     }
 }
