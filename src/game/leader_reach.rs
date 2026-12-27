@@ -9,7 +9,7 @@
 //!   Eureka and Inspiration for the first post in each civilization.
 //! - **Eleanor** of either civilization, `TRAIT_LEADER_ELEANOR_LOYALTY`: each
 //!   Great Work of hers takes 1 Loyalty a turn from every foreign city within
-//!   nine tiles, and a city that falls to her pressure is hers at once, never a
+//!   ten tiles, and a city that falls to her pressure is hers at once, never a
 //!   Free City.
 //! - **Lautaro**, `TRAIT_LEADER_LAUTARO_ABILITY`: a kill inside an enemy city's
 //!   borders takes 20 Loyalty from it, 40 if its owner is in a Golden Age.
@@ -27,9 +27,10 @@
 
 use super::*;
 
-/// `IDENTITY_NEARBY_GREATWORKS`, and the reach its text gives.
+/// `IDENTITY_NEARBY_GREATWORKS`, and `CITIZEN_IDENTITY_GREAT_WORK_RADIUS_CUTOFF`:
+/// the text says nine tiles, but the tenth counts, as it does for a Governor.
 const COURT_LOYALTY_PER_WORK: f64 = 1.0;
-const COURT_RADIUS: i32 = 9;
+const COURT_RADIUS: i32 = 10;
 /// `TRAIT_DIMINISH_LOYALTY_IN_ENEMY_CITY`: `Amount`, `AdditionalGoldenAge`.
 const KILL_LOYALTY: f64 = 20.0;
 const KILL_LOYALTY_GOLDEN_AGE: f64 = 20.0;
@@ -86,16 +87,27 @@ impl Game {
     /// Every city of an Eleanor's that weighs on `pid`'s cities, with what it
     /// takes a turn.
     pub(super) fn courts_against(&self, pid: usize) -> Vec<(Pos, f64)> {
+        (0..self.players.len())
+            .flat_map(|holder| self.courts_of(holder, pid))
+            .collect()
+    }
+
+    /// The same of one civilization's, which is none unless it is an Eleanor
+    /// that has met `pid`.
+    pub(super) fn courts_of(&self, holder: usize, pid: usize) -> Vec<(Pos, f64)> {
+        if holder == pid
+            || !self.holds_court(holder)
+            || !self.players[holder].alive
+            || self.shuts_out_pressure(pid, holder)
+            || self.known_strangers(holder, pid)
+        {
+            return Vec::new();
+        }
         let mut courts = Vec::new();
-        for player in &self.players {
-            if player.id == pid || !player.alive || !self.holds_court(player.id) {
-                continue;
-            }
-            for (cid, works) in self.housed_great_works(player.id).iter() {
-                let works: usize = works.values().sum();
-                if let Some(city) = self.cities.get(cid).filter(|_| works > 0) {
-                    courts.push((city.pos, works as f64 * COURT_LOYALTY_PER_WORK));
-                }
+        for (cid, works) in self.housed_great_works(holder).iter() {
+            let works: usize = works.values().sum();
+            if let Some(city) = self.cities.get(cid).filter(|_| works > 0) {
+                courts.push((city.pos, works as f64 * COURT_LOYALTY_PER_WORK));
             }
         }
         courts

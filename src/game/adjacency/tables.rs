@@ -125,7 +125,7 @@ impl AdjacencyTables {
         let kinds = NeighborKinds::of(rules);
         let district = |(&name, spec): (&Name, &DistrictSpec)| {
             let rows = spec.adjacency.iter().map(|(key, &each)| AdjacencyRow {
-                kind: kinds.counted_by(key),
+                kind: kinds.counted_by(key, spec.adjacency_to_originals),
                 each,
                 source: key.clone(),
             });

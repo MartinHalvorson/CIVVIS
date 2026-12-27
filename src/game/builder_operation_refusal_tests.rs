@@ -274,6 +274,33 @@ fn a_clearing_is_paid_by_the_farther_tree() {
 }
 
 /// "No yield from removing second-growth", and the tile remembers for good.
+/// The hover of a Builder's button says what the job does to the tile and what
+/// it pays at once. Doing the job does just that.
+#[test]
+fn a_builders_job_does_what_its_button_says() {
+    for job in ["chop_woods", "harvest_resource", "camp"] {
+        let (mut game, builder, site, _) = fixture();
+        let job = crate::name::Name::new(job);
+        let city = game.map.tiles[&site].owner_city.unwrap();
+        let banked = |game: &Game| (game.cities[&city].production, game.players[0].gold);
+        let (said, once) = game.builder_job_change(0, site, job);
+        let (before, bank) = (game.modeled_tile_yields(site), banked(&game));
+        game.do_improve(0, builder, &job).expect("it is on offer");
+        let mut change = game.modeled_tile_yields(site);
+        change.add_scaled(before, -1.0);
+        assert_eq!(change, said, "{job}");
+        assert_eq!(once.is_empty(), job == "camp", "{job}");
+        for (kind, amount) in once {
+            let after = banked(&game);
+            match kind.as_str() {
+                "production" => assert_eq!(after.0 - bank.0, amount, "{job}"),
+                "gold" => assert_eq!(after.1 - bank.1, amount, "{job}"),
+                _ => {}
+            }
+        }
+    }
+}
+
 #[test]
 fn planted_woods_pay_nothing_when_they_are_cleared() {
     let (mut game, builder, site, _) = fixture();

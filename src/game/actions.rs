@@ -10,6 +10,7 @@
 //! This is the same inherent `impl Game`, in a child module: nothing about
 //! the rules moved, only the text.  See `docs/VERSION_CONTROL.md`.
 
+use super::emissions::Burner;
 use super::experience::MAX_LEVEL;
 use super::*;
 use crate::per_rules::PerRules;
@@ -1428,7 +1429,7 @@ impl Game {
             };
             (self.builder_harvest_base(pid, base) * governor * bonus).floor()
         };
-        match operation {
+        let mut paid = match operation {
             // "No yield from removing second-growth": the tile remembers a planting.
             "chop_woods" | "chop_rainforest" | "clear_marsh" if tile.second_growth => Vec::new(),
             "chop_woods" | "chop_rainforest" | "clear_marsh" => tile
@@ -1455,7 +1456,14 @@ impl Game {
                 })
                 .unwrap_or_default(),
             _ => Vec::new(),
+        };
+        // Goddess of the Harvest, before Gathering Storm: as much Faith again.
+        let faith_pct = self.pantheon_effect(pid, crate::name!("harvest_faith_pct"));
+        if faith_pct != 0.0 && !paid.is_empty() {
+            let total: f64 = paid.iter().map(|(_, amount)| amount).sum();
+            paid.push(("faith".to_string(), (total * faith_pct / 100.0).floor()));
         }
+        paid
     }
 
     pub(super) fn do_builder_operation(
@@ -1507,6 +1515,7 @@ impl Game {
             match yield_type.as_str() {
                 "production" => self.cities.get_mut(&cid).unwrap().production += amount,
                 "gold" => self.players[pid].gold += amount,
+                "faith" => self.players[pid].faith += amount,
                 _ => self.bank_city_food(cid, amount),
             }
         }
@@ -1690,14 +1699,17 @@ impl Game {
             let (era, origin) = self.dig_up(pid, improvement_position);
             self.grant_great_work(pid, "artifact", era, &origin);
             self.break_promises_on_excavating(pid, improvement_position);
-            self.add_historic_moment(pid, "MOMENT_ARTIFACT_EXTRACTED");
-            if imp == "shipwreck_excavation" {
+            // The first shipwreck's Moment takes the place of the plain one (`60d650`).
+            let wrecks = "historic_moment:shipwreck_excavated";
+            if imp == "shipwreck_excavation" && !self.players[pid].counters.contains_key(wrecks) {
                 self.first_historic_moment(
                     pid,
                     "shipwreck_excavated",
                     Some("MOMENT_ARTIFACT_EXTRACTED_SHIPWRECK_FIRST"),
                     Some("MOMENT_ARTIFACT_EXTRACTED_SHIPWRECK_FIRST_IN_WORLD"),
                 );
+            } else {
+                self.add_historic_moment(pid, "MOMENT_ARTIFACT_EXTRACTED");
             }
             self.dedication_trigger(pid, "artifact", 1);
         } else if national_park.is_none() {
@@ -1960,6 +1972,7 @@ impl Game {
             {
                 *stock -= 1.0;
             }
+            self.give_off_carbon(pid, Name::new(resource), 1.0, Burner::Railroad);
         }
         let pos = self.units[&uid].pos;
         self.map.tiles.get_mut(&pos).unwrap().build_road(5);
@@ -3385,20 +3398,6 @@ impl Game {
         Self::round_purchase_cost(base * 2.0)
     }
 
-    /// Warrior Monks are a religious-unit unlock attached to the player's
-    /// founded religion, not a generic faith discount for military units.
-    /// Keeping this separate from the Theocracy/Masonry faith-purchase gate
-    /// prevents the unit from becoming available to every military-faith
-    /// buyer once the roster contains it.
-    fn player_has_warrior_monks_belief(&self, pid: usize) -> bool {
-        self.players
-            .get(pid)
-            .and_then(|player| player.religion.as_deref())
-            .is_some_and(|religion| {
-                self.religion_belief_effect(religion, crate::name!("warrior_monk_purchase")) > 0.0
-            })
-    }
-
     /// What the city asks its owner for the unit, or `None` where it does not sell it so.
     /// Kept for the life of one [`QueryMemo`] guard, the span in which nothing the price
     /// reads (units on their tiles, the head of the queue) can change.
@@ -3523,15 +3522,19 @@ impl Game {
             .ok_or_else(|| "no space to place unit".to_string())?;
 
         self.finish_new_unit(pid, cid, placed, formation);
-        if self.rules.units[unit].class == "religious" || unit == crate::name!("warrior_monk") {
+        if unit == crate::name!("warrior_monk") {
+            // In India a city sells them for a religion that is not its own.
+            let faith = self.faith_of_new_monks(pid, self.cities[&cid].pos);
+            self.units.get_mut(&placed).unwrap().religion = faith.map(str::to_string);
+        } else if self.rules.units[unit].class == "religious" {
             self.units.get_mut(&placed).unwrap().religion =
                 self.city_religion(&self.cities[&cid]).map(str::to_string);
         }
 
         *currency.purse_of(&mut self.players[pid]) -= cost;
         if let Some((resource, amount)) = strategic_payment {
-            let left = self.strategic_stockpile(pid, resource) - amount;
-            self.players[pid].strategic_resources.insert(resource, left);
+            self.spend_strategic_resource(pid, resource, amount);
+            self.give_off_carbon(pid, resource, amount, Burner::Unit);
         }
         if unit == crate::name!("rock_band") || unit == crate::name!("naturalist") {
             bump(&mut self.players[pid], &format!("purchased:{unit}"));
@@ -3541,7 +3544,12 @@ impl Game {
 
     /// The strategic resource that `cid` charges for a bought unit beside its price, and how
     /// much of it.
-    fn purchase_resource(&self, cid: u32, unit: Name, formation: u8) -> Option<(Name, f64)> {
+    pub(super) fn purchase_resource(
+        &self,
+        cid: u32,
+        unit: Name,
+        formation: u8,
+    ) -> Option<(Name, f64)> {
         let item = match formation {
             0 => Item::Unit { unit },
             _ => Item::Formation { unit, formation },
@@ -4058,7 +4066,8 @@ impl Game {
             unit.acted = true;
             unit.fortified = false;
             unit.fortify_turns = 0;
-            !rock_band && unit.level == 4
+            // The fourth promotion makes level 5: 13 of 13 logged ones paid, and 0 of 69 thirds.
+            !rock_band && unit.level == 5
         };
         if distinguished {
             let counter = self.players[pid]
@@ -4389,7 +4398,8 @@ impl Game {
             .unwrap_or(0) as f64;
         // The Encampment strikes by its own walls and not by the city's.
         let walls = self.city_max_wall_hp(&self.cities[&cid]);
-        let attack = self.strike_from_behind_walls(cid, district.wall_hp, walls) + emergency_bonus;
+        let attack = self.strike_from_behind_walls(cid, district.pos, district.wall_hp, walls)
+            + emergency_bonus;
         let dealt = damage(attack, defense, &self.rules.parameters, &mut self.rng);
         self.units.get_mut(&defender_id).unwrap().hp -= dealt;
         let defender_dead = self.units[&defender_id].hp <= 0;
@@ -5852,7 +5862,7 @@ impl Game {
     pub(super) fn great_work_receive_value(&self, pid: usize, kind: &str) -> f64 {
         let tourism = self.great_work_tourism(pid, kind);
         let (culture, faith) = match kind {
-            "writing" => (2.0, 0.0),
+            "writing" => (self.rules.parameters.great_work_of_writing, 0.0),
             "art" | "religious_art" | "artifact" => (3.0, 0.0),
             "music" => (4.0, 0.0),
             "relic" => (0.0, 4.0),

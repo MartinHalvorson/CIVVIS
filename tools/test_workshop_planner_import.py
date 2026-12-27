@@ -35,7 +35,8 @@ class QualifiedPages(unittest.TestCase):
             frames = [h for h, _ in planner.worker.frames(recording, 0)]
             replay[recording.name] = {
                 "workshop:" + name: dict(frames=len(frames), replans=sum(h["frame"] > 0 for h in frames),
-                                         orders=3, by_kind=dict(unit=1, produce=1, order_verified=1))
+                                         orders=3, by_kind=dict(unit=1, produce=1, order_verified=1),
+                                         orders_sha256="a" * 64, genome_sha256="b" * 64)
                 for name in roster}
         self.receipt = dict(source="inputs", shared_sha256=SHARED, sha256=planner.checksums(self.pages),
                             roster=roster, replay=replay,

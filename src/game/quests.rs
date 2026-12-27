@@ -13,6 +13,10 @@
 //! * It is over, and pays nothing, when it can no longer be done, and when the
 //!   two go to war.
 //!
+//! The outpost quest names no outpost. Any within five tiles of the
+//! city-state's capital will do, at once, for the civilization that destroys it
+//! while asked; and the quest is over when none is left there.
+//!
 //! Two design points are worth stating because they are easy to get wrong:
 //!
 //! * A quest is per *pair*, not per city-state. Two civilizations that have
@@ -40,11 +44,8 @@ pub struct CityStateQuest {
     /// World era the quest was issued in.
     #[serde(default)]
     pub era: usize,
-    /// The outpost a `clear_barbarian_camp` quest names.
-    #[serde(default)]
-    pub pos: Option<Pos>,
     /// The value of the counter the quest watches, as it stood when the quest
-    /// was issued. Clearing a camp *before* being asked does not pay.
+    /// was issued. What was done before being asked does not pay.
     #[serde(default)]
     pub mark: i64,
 }
@@ -238,24 +239,52 @@ impl Game {
         kinds
     }
 
-    /// The barbarian outposts within five tiles of the city-state.
-    pub(crate) fn camps_near_city_state(&self, minor: usize) -> Vec<Pos> {
-        let mut found = Vec::new();
-        for city in self.player_city_ids(minor) {
-            let centre = self.cities[&city].pos;
-            for pos in self.wdisk(centre, CAMP_SEARCH_RADIUS) {
-                if self
-                    .map
-                    .get(pos)
-                    .is_some_and(|tile| tile.improvement.as_deref() == Some("barbarian_camp"))
-                {
-                    found.push(pos);
-                }
+    /// The capital of a city-state, which may have taken other cities.
+    fn city_states_capital(&self, minor: usize) -> Option<&City> {
+        self.cities
+            .values()
+            .find(|city| city.owner == minor && self.city_has_palace(city))
+    }
+
+    /// Whether an outpost at `camp` is near enough for `minor` to ask for its
+    /// destruction, and to pay for it.
+    pub(crate) fn camp_troubles_city_state(&self, minor: usize, camp: Pos) -> bool {
+        self.city_states_capital(minor)
+            .is_some_and(|capital| self.wdist(capital.pos, camp) <= CAMP_SEARCH_RADIUS)
+    }
+
+    /// Whether any outpost stands that near to `minor`'s capital.
+    fn a_camp_troubles_city_state(&self, minor: usize) -> bool {
+        self.city_states_capital(minor).is_some_and(|capital| {
+            self.wdisk(capital.pos, CAMP_SEARCH_RADIUS)
+                .into_iter()
+                .any(|pos| {
+                    (self.map.get(pos))
+                        .is_some_and(|tile| tile.improvement.as_deref() == Some("barbarian_camp"))
+                })
+        })
+    }
+
+    /// `victor` has destroyed the outpost that stood at `camp`. Whoever is asked
+    /// for one is done if it was theirs to count, and has nothing left to do if
+    /// it was the last.
+    pub(super) fn a_camp_was_cleared(&mut self, victor: usize, camp: Pos) {
+        let asked: Vec<(usize, usize)> = self
+            .players
+            .iter()
+            .flat_map(|player| {
+                (player.quests.iter())
+                    .filter(|(_, quest)| quest.kind == "clear_barbarian_camp")
+                    .map(|(minor, _)| (player.id, *minor))
+            })
+            .collect();
+        for (pid, minor) in asked {
+            if pid == victor && self.camp_troubles_city_state(minor, camp) {
+                self.pay_quest(pid, minor);
+            } else if !self.a_camp_troubles_city_state(minor) {
+                self.end_quest(pid, minor);
             }
         }
-        found.sort_unstable();
-        found.dedup();
-        found
     }
 
     /// Which of the eight quests `minor` could ask `pid` for right now, with
@@ -263,16 +292,10 @@ impl Game {
     /// the game does not hand out an Envoy for something already done.
     fn available_quests(&self, pid: usize, minor: usize) -> Vec<CityStateQuest> {
         let era = self.world_era;
-        let camps = self.players[pid]
-            .counters
-            .get("camps")
-            .copied()
-            .unwrap_or(0);
-        let new = |kind: &str, target: String, pos: Option<Pos>, mark: i64| CityStateQuest {
+        let new = |kind: &str, target: String, mark: i64| CityStateQuest {
             kind: kind.to_string(),
             target,
             era,
-            pos,
             mark,
         };
         let pick = |candidates: Vec<String>| -> Option<String> {
@@ -295,43 +318,32 @@ impl Game {
 
         // Religious conversion needs a religion to convert to.
         if self.players[pid].religion.is_some() {
-            let quest = new("convert_capital_to_religion", String::new(), None, 0);
+            let quest = new("convert_capital_to_religion", String::new(), 0);
             if !self.quest_done(pid, minor, &quest) {
                 offer(quest);
             }
         }
         // Asked before Foreign Trade opens the first route, too.
-        let route = new("send_trade_route", String::new(), None, 0);
+        let route = new("send_trade_route", String::new(), 0);
         if !self.quest_done(pid, minor, &route) {
             offer(route);
         }
-        // The outpost is named when the quest is issued, so clearing a
-        // different camp elsewhere does not finish this one.
-        if let Some(camp) = self
-            .camps_near_city_state(minor)
-            .into_iter()
-            .min_by_key(|pos| self.quest_key(pid, minor, era, 0, &format!("{pos:?}")))
-        {
-            offer(new(
-                "clear_barbarian_camp",
-                String::new(),
-                Some(camp),
-                camps,
-            ));
+        if self.a_camp_troubles_city_state(minor) {
+            offer(new("clear_barbarian_camp", String::new(), 0));
         }
         if let Some(unit) = pick_name(self.quest_unit_candidates(pid)) {
             let mark = self.quest_unit_count(pid, &unit);
-            offer(new("train_unit_type", unit, None, mark));
+            offer(new("train_unit_type", unit, mark));
         }
         if let Some(district) = pick_name(self.quest_district_candidates(pid)) {
             let mark = self.quest_district_count(pid, &district);
-            offer(new("zone_district_type", district, None, mark));
+            offer(new("zone_district_type", district, mark));
         }
         if let Some(tech) = pick_name(self.quest_tech_candidates(pid)) {
-            offer(new("trigger_tech_boost", tech, None, 0));
+            offer(new("trigger_tech_boost", tech, 0));
         }
         if let Some(civic) = pick_name(self.quest_civic_candidates(pid)) {
-            offer(new("trigger_civic_boost", civic, None, 0));
+            offer(new("trigger_civic_boost", civic, 0));
         }
         if let Some(kind) = pick(self.quest_great_person_candidates(pid)) {
             let mark = self.players[pid]
@@ -339,7 +351,7 @@ impl Game {
                 .get(&kind)
                 .copied()
                 .unwrap_or(0);
-            offer(new("recruit_great_person_class", kind, None, mark));
+            offer(new("recruit_great_person_class", kind, mark));
         }
         out
     }
@@ -349,9 +361,8 @@ impl Game {
         let player = &self.players[pid];
         match quest.kind.as_str() {
             "convert_capital_to_religion" => player.religion.as_deref().is_some_and(|religion| {
-                self.player_city_ids(minor)
-                    .iter()
-                    .any(|city| self.city_religion(&self.cities[city]) == Some(religion))
+                self.city_states_capital(minor)
+                    .is_some_and(|capital| self.city_religion(capital) == Some(religion))
             }),
             "send_trade_route" => {
                 let theirs: BTreeSet<u32> = self.player_city_ids(minor).into_iter().collect();
@@ -359,17 +370,8 @@ impl Game {
                     route.owner == pid && route.ends > self.turn && theirs.contains(&route.dest)
                 })
             }
-            // The named outpost is gone, and this civilization is the one that
-            // cleared a camp since being asked. Somebody else destroying it
-            // does not earn this civilization an Envoy.
-            "clear_barbarian_camp" => {
-                let gone = quest.pos.is_none_or(|pos| {
-                    self.map
-                        .get(pos)
-                        .is_none_or(|tile| tile.improvement.as_deref() != Some("barbarian_camp"))
-                });
-                gone && player.counters.get("camps").copied().unwrap_or(0) > quest.mark
-            }
+            // Paid as the outpost falls: `a_camp_was_cleared`.
+            "clear_barbarian_camp" => false,
             "train_unit_type" => self.quest_unit_count(pid, &quest.target) > quest.mark,
             "zone_district_type" => self.quest_district_count(pid, &quest.target) > quest.mark,
             "trigger_tech_boost" => player.boosted_techs.contains(&Name::new(&quest.target)),
@@ -381,18 +383,15 @@ impl Game {
         }
     }
 
-    /// Can `pid` no longer do what `quest` asks? Its unit has been superseded,
-    /// its technology or civic was learned without the boost, somebody else
-    /// cleared its camp or claimed the last Great Person of its class.
-    fn quest_is_dead(&self, pid: usize, quest: &CityStateQuest) -> bool {
+    /// Can `pid` no longer do what `minor`'s `quest` asks? Its unit has been
+    /// superseded, its technology or civic was learned without the boost, no
+    /// outpost is left near by, or somebody else claimed the last Great Person
+    /// of its class.
+    fn quest_is_dead(&self, pid: usize, minor: usize, quest: &CityStateQuest) -> bool {
         let player = &self.players[pid];
         let target = Name::new(&quest.target);
         match quest.kind.as_str() {
-            "clear_barbarian_camp" => quest.pos.is_some_and(|pos| {
-                self.map
-                    .get(pos)
-                    .is_none_or(|tile| tile.improvement.as_deref() != Some("barbarian_camp"))
-            }),
+            "clear_barbarian_camp" => !self.a_camp_troubles_city_state(minor),
             "train_unit_type" => self.unit_is_obsolete(pid, target),
             "trigger_tech_boost" => player.techs.contains(&target),
             "trigger_civic_boost" => player.civics.contains(&target),
@@ -471,24 +470,33 @@ impl Game {
                 continue;
             };
             if self.quest_done(pid, minor, &quest) {
-                self.end_quest(pid, minor);
-                self.envoy_arrives(pid, minor);
-                let state = self.players[minor].civ.clone();
-                self.note_important(
-                    pid,
-                    "CityState",
-                    format!(
-                        "finished {state}'s quest ({}) and earned an Envoy there",
-                        self.quest_description(&quest).trim_end_matches('.')
-                    ),
-                    self.player_city_ids(minor)
-                        .first()
-                        .map(|city| self.cities[city].pos),
-                );
-            } else if self.quest_is_dead(pid, &quest) {
+                self.pay_quest(pid, minor);
+            } else if self.quest_is_dead(pid, minor, &quest) {
                 self.end_quest(pid, minor);
             }
         }
+    }
+
+    /// `pid` has done what `minor` asked for: the quest is over and its Envoy
+    /// is there.
+    fn pay_quest(&mut self, pid: usize, minor: usize) {
+        let Some(quest) = self.players[pid].quests.get(&minor).cloned() else {
+            return;
+        };
+        self.end_quest(pid, minor);
+        self.envoy_arrives(pid, minor);
+        let state = self.players[minor].civ.clone();
+        self.note_important(
+            pid,
+            "CityState",
+            format!(
+                "finished {state}'s quest ({}) and earned an Envoy there",
+                self.quest_description(&quest).trim_end_matches('.')
+            ),
+            self.player_city_ids(minor)
+                .first()
+                .map(|city| self.cities[city].pos),
+        );
     }
 
     /// The shipped display name of a quest.
@@ -629,7 +637,6 @@ mod tests {
             kind: "trigger_tech_boost".into(),
             target: "writing".into(),
             era: game.world_era,
-            pos: None,
             mark: 0,
         };
         game.players[0].quests.insert(minor, quest.clone());
@@ -887,51 +894,91 @@ mod tests {
         assert!(game.quest_done(0, minor, &quest));
     }
 
-    #[test]
-    fn clearing_some_other_camp_does_not_finish_the_outpost_quest() {
+    /// Two outposts near the city-state and one six tiles off, seat 0 and seat
+    /// 1 both asked to destroy one.
+    fn three_camps() -> (Game, usize, [Pos; 2], Pos) {
         let (mut game, minor, city) = game_with_city_state(31_005);
-        meet(&mut game, 0, city);
+        for tile in game.map.tiles.values_mut() {
+            tile.terrain = "plains".into();
+            tile.hills = false;
+            tile.feature = None;
+        }
         let centre = game.cities[&city].pos;
-        let camp = game
-            .wdisk(centre, 3)
-            .into_iter()
-            .find(|pos| {
-                *pos != centre
-                    && game
-                        .map
-                        .get(*pos)
-                        .is_some_and(|tile| !game.rules.is_water(tile))
-            })
-            .unwrap();
-        game.map.tiles.get_mut(&camp).unwrap().improvement = Some(crate::name!("barbarian_camp"));
-        let quest = CityStateQuest {
-            kind: "clear_barbarian_camp".into(),
-            target: String::new(),
-            era: game.world_era,
-            pos: Some(camp),
-            mark: 0,
+        let at = |game: &Game, tiles: i32| -> Vec<Pos> {
+            (game.map.tiles.keys().copied())
+                .filter(|pos| game.wdist(*pos, centre) == tiles && game.city_at(*pos).is_none())
+                .collect()
         };
-        game.players[0].quests.insert(minor, quest.clone());
+        let near = [at(&game, 3)[0], at(&game, 5)[0]];
+        let far = at(&game, 6)[0];
+        for camp in [near[0], near[1], far] {
+            game.map.tiles.get_mut(&camp).unwrap().improvement =
+                Some(crate::name!("barbarian_camp"));
+            game.barb_camps.insert(camp, game.turn + 1_000);
+        }
+        for pid in 0..2 {
+            meet(&mut game, pid, city);
+            game.players[pid].quests.insert(
+                minor,
+                CityStateQuest {
+                    kind: "clear_barbarian_camp".into(),
+                    ..CityStateQuest::default()
+                },
+            );
+        }
+        (game, minor, near, far)
+    }
 
-        // A camp cleared somewhere else moves the counter but leaves the named
-        // outpost standing.
-        *game.players[0]
-            .counters
-            .entry("camps".to_string())
-            .or_insert(0) += 1;
-        assert!(!game.quest_done(0, minor, &quest));
+    /// `pid`'s Warrior destroys the outpost at `camp`.
+    fn clear(game: &mut Game, pid: usize, camp: Pos) {
+        let warrior = game.spawn_test_unit("warrior", pid, camp);
+        assert!(game.clear_barbarian_camp(warrior, camp, false));
+        game.remove_unit(warrior);
+    }
 
-        // Razing the named outpost without having cleared one does not pay
-        // either -- somebody else destroying it is not this civilization's work.
-        game.map.tiles.get_mut(&camp).unwrap().improvement = None;
-        let untouched = CityStateQuest {
-            mark: 1,
-            ..quest.clone()
-        };
-        assert!(!game.quest_done(0, minor, &untouched));
+    /// Any outpost within five tiles of the capital is the one asked for, and
+    /// the Envoy is there at once. One farther off is not, and a rival's work
+    /// ends the quest only when it was the last.
+    #[test]
+    fn any_outpost_near_the_city_state_finishes_its_quest_for_whoever_clears_it() {
+        let (mut game, minor, near, far) = three_camps();
+        let envoys = |game: &Game, pid| game.raw_envoys_at(pid, minor);
+        let before = [envoys(&game, 0), envoys(&game, 1)];
 
-        // Both together is the completion.
-        assert!(game.quest_done(0, minor, &quest));
+        clear(&mut game, 0, far);
+        assert!(game.city_state_quest(0, minor).is_some(), "six tiles off");
+        assert_eq!(envoys(&game, 0), before[0]);
+
+        clear(&mut game, 0, near[1]);
+        assert_eq!(game.city_state_quest(0, minor), None, "done");
+        assert_eq!(envoys(&game, 0), before[0] + 1, "and paid at once");
+        assert!(
+            game.city_state_quest(1, minor).is_some(),
+            "one outpost is left for the other civilization"
+        );
+
+        clear(&mut game, 0, near[0]);
+        assert_eq!(game.city_state_quest(1, minor), None, "none is left");
+        assert_eq!(envoys(&game, 1), before[1], "and nothing is paid for it");
+        assert_eq!(envoys(&game, 0), before[0] + 1, "nor twice to the first");
+    }
+
+    /// An outpost that goes without a fight, under a new city, ends the quest
+    /// at the next turn if it was the last.
+    #[test]
+    fn the_outpost_quest_ends_when_none_is_left() {
+        let (mut game, minor, near, _) = three_camps();
+        game.remove_barbarian_camp(near[0]);
+        game.check_city_state_quests(0);
+        assert!(
+            game.city_state_quest(0, minor).is_some(),
+            "one still stands"
+        );
+        game.remove_barbarian_camp(near[1]);
+        let before = game.raw_envoys_at(0, minor);
+        game.check_city_state_quests(0);
+        assert_eq!(game.city_state_quest(0, minor), None);
+        assert_eq!(game.raw_envoys_at(0, minor), before);
     }
 
     #[test]
@@ -959,7 +1006,6 @@ mod tests {
                 kind: kind.to_string(),
                 target: "writing".into(),
                 era: 0,
-                pos: None,
                 mark: 0,
             };
             assert_ne!(Game::quest_name(kind), "Quest", "{kind} has no name");

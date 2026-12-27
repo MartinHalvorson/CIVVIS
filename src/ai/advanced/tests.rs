@@ -10594,6 +10594,7 @@ fn threat_detour_board(barbarian: bool, live: bool) -> ThreatDetourBoard {
             tile.wonder = None;
         }
     }
+    game.map.clear_rivers();
     let settler = game.spawn_test_unit("settler", 0, home);
     let open = |g: &Game, position: Pos| {
         g.map.get(position).is_some_and(|tile| {
@@ -18383,6 +18384,7 @@ fn a_live_early_settler_returns_home_after_it_is_pushed_too_far() {
 
     let mut live = AdvancedAi::new();
     live.enable_live_bridge();
+    live.disable_settler_turns_home_at_once();
     live.remember_early_settler_home(&game, 0, settler);
     game.relocate(settler, far);
     live.settler_targets.insert(settler, remote_target);

@@ -10,7 +10,8 @@ do
     local function trap() error("planner memory out of bounds") end
 
     function M.init(a,s)
-        start[#start+1] = {a,s}
+        start[#start+1] = a
+        start[#start+1] = s
     end
     function M.new()
         local m = { size=initial, limit=initial*65536, fuel=1024 }
@@ -18,8 +19,8 @@ do
         -- before it, including the destination for a partial write that
         -- needs to read its neighbors. Segments may overlap or go back.
         local filled = 0
-        for _, part in ipairs(start) do
-            local a, s = part[1], part[2]
+        for j=1,#start,2 do
+            local a, s = start[j], start[j+1]
             local stop = a+#s
             if stop>m.limit then trap() end
             local need, done

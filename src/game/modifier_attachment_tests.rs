@@ -388,7 +388,14 @@ fn the_bundle_index_says_what_each_bundles_own_table_says() {
             families += usize::from(own);
         }
     }
-    assert!(named > 100 && families >= 3, "{named} {families}");
+    assert!(named > 100 && families >= 2, "{named} {families}");
+    // An ability is found where its key is, and only one that is granted.
+    let key = crate::rules::grant_ability_effect_key("knarr");
+    assert!(index.ability("knarr").is_some());
+    assert_eq!(index.ability("knarr"), index.effect(key.as_str()));
+    for other in ["", "knar", "knarrs", "mana", key.as_str()] {
+        assert_eq!(index.ability(other), None, "{other}");
+    }
     // The last of the seventy is named by its bundle and by no other.
     let last = index.effect("index_many_86008_69").unwrap();
     let holders: Vec<&str> = rules
@@ -399,10 +406,23 @@ fn the_bundle_index_says_what_each_bundles_own_table_says() {
         .map(|(_, name)| name.as_str())
         .collect();
     assert_eq!(holders, ["index_bundle_many_86008"]);
+    // A family is named when one of the bundles names it: both by these
+    // rules, and by the shipped ones only what the shipped bundles name.
+    let shipped = Rules::from_values(Rules::shipped_values_with(json!({}))).unwrap();
+    for (rules, all) in [(&rules, true), (&shipped, false)] {
+        let index = rules.bundle_index();
+        let named = EffectFamily::ALL.map(|family| {
+            let mut bundles = 0..rules.modifiers.len();
+            let own = bundles.any(|bundle| index.names_family(bundle, family));
+            assert_eq!(index.family_is_named(family), own, "{family:?}");
+            own
+        });
+        assert_eq!(named == [true; 2], all, "{named:?}");
+    }
     // A bundle past the table names nothing.
     let past = rules.modifiers.len();
     assert!(!index.names(past, 0));
-    assert!(!index.names_family(past, EffectFamily::GrantAbility));
+    assert!(!index.names_family(past, EffectFamily::UnitPurchase));
 }
 
 #[test]
@@ -442,6 +462,7 @@ fn a_seat_is_asked_about_its_own_bundles_of_its_own_rules() {
     game.attach_modifier_to_player(1, "index_bundle_abilities_86008")
         .unwrap();
     assert!(game.modifier_grants_ability(1, "knarr"));
+    assert!(!game.modifier_grants_ability(1, "mana"));
     assert!(!game.modifier_grants_ability(0, "knarr"));
     assert_eq!(game.policy_effect(1, "index_effect_86008"), 1.0);
     assert_eq!(
@@ -471,4 +492,110 @@ fn a_seat_is_asked_about_its_own_bundles_of_its_own_rules() {
     assert!(game.modifier_grants_ability(1, "knarr"));
     assert_eq!(game.policy_effect(1, "index_effect_86008"), 1.0);
     assert_eq!(game.policy_effect(1, "builder_production_pct"), 5.0);
+}
+
+/// A seat that carries bundles which say nothing of sight sees as one that
+/// carries none, and is not held to a look unit by unit for them. One that
+/// speaks of it is heard, and is not heard any more once it is gone.
+#[test]
+fn only_a_bundle_that_speaks_of_sight_changes_how_a_seat_looks() {
+    let mut game = game_with_capitals(2, 86_010, 80);
+    let files = Rules::shipped_values_with(json!({
+        "silent_86010": {"effects": {"upgrade_gold_discount_pct": 45}},
+        "lookouts_86010": {"collection": "player_units", "effects": {"sight": 2}},
+        "seat_sight_86010": {"effects": {"sight": 2}}
+    }));
+    game.edit_rules().modifiers = Rules::from_values(files).unwrap().modifiers.clone();
+    let warrior = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|uid| game.units[uid].kind == "warrior")
+        .unwrap();
+    let look = |game: &mut Game| -> (bool, i32, BTreeSet<Pos>) {
+        game.refresh_player_visibility(0);
+        let seen = game.player_visibility(0);
+        let tiles = game.map.tiles.keys().copied();
+        let seen = tiles.filter(|pos| seen.contains(pos)).collect();
+        let told = game.player_has_unit_sight_modifiers(0);
+        (told, game.unit_sight(warrior), seen)
+    };
+
+    let plain = look(&mut game);
+    assert!(!plain.0 && !plain.2.is_empty());
+    for _ in 0..2 {
+        game.attach_modifier_to_player(0, "silent_86010").unwrap();
+        assert_eq!(look(&mut game), plain, "a bundle of discounts");
+        // The look before was kept: the next must not be answered by it.
+        game.attach_modifier_to_player(0, "lookouts_86010").unwrap();
+        let further = look(&mut game);
+        assert!(further.0);
+        assert_eq!(further.1, plain.1 + 2);
+        assert!(further.2.is_superset(&plain.2) && further.2.len() > plain.2.len());
+        // Nor this one, by the further look, with the other bundle still held.
+        assert!(game.detach_modifier_from_player(0, "lookouts_86010"));
+        assert_eq!(look(&mut game), plain, "the lookouts are gone");
+    }
+    // The other seat is told nothing by any of them.
+    game.attach_modifier_to_player(0, "lookouts_86010").unwrap();
+    assert!(!game.player_has_unit_sight_modifiers(1));
+    assert!(game.detach_modifier_from_player(0, "lookouts_86010"));
+    // Sight given to the seat is no unit's.
+    game.attach_modifier_to_player(0, "seat_sight_86010")
+        .unwrap();
+    let seat = look(&mut game);
+    assert_eq!((seat.1, seat.2), (plain.1, plain.2));
+}
+
+/// The sum taken at once over a seat's cards is each effect asked for alone,
+/// for a seat with no bundle, with bundles that name none of the effects, and
+/// with one that names one of them, in and out of anarchy.
+#[test]
+fn what_a_seats_cards_add_at_once_is_what_each_effect_adds_alone() {
+    let mut game = game_with_capitals(2, 86_011, 80);
+    // Three cards of the shipped rules, each with an effect of its own.
+    let mut cards: Vec<(Name, Name)> = Vec::new();
+    for (card, spec) in game.rules.policies.iter() {
+        let own = spec.effects.iter().map(|(effect, _)| Name::new(effect));
+        let new = own
+            .into_iter()
+            .find(|effect| cards.iter().all(|(_, held)| held != effect));
+        if let Some(effect) = new.filter(|_| cards.len() < 3) {
+            cards.push((*card, effect));
+        }
+    }
+    let effects = [cards[0].1, cards[1].1, cards[2].1];
+    let files = Rules::shipped_values_with(json!({
+        "silent_86011": {"effects": {"upgrade_gold_discount_pct": 45}},
+        "carded_86011": {"effects": {effects[1].as_str(): 7}}
+    }));
+    game.edit_rules().modifiers = Rules::from_values(files).unwrap().modifiers.clone();
+    game.players.mutate_policies_only(0, |held| {
+        held.extend(cards.iter().map(|(card, _)| *card));
+    });
+    let rows = crate::effect_map::EffectRows::of(
+        effects,
+        game.rules
+            .policies
+            .iter()
+            .map(|(name, spec)| (name, &spec.effects)),
+    );
+    let read = |game: &Game| -> [f64; 3] {
+        let at_once = game.card_effects(0, &rows);
+        let alone = effects.map(|effect| game.policy_effect(0, effect));
+        assert_eq!([0, 1, 2].map(|at| at_once.at(at)), alone);
+        assert_eq!(effects.map(|effect| at_once.of(effect)), alone);
+        alone
+    };
+
+    let cards_alone = read(&game);
+    assert!(cards_alone.iter().any(|&worth| worth != 0.0));
+    game.attach_modifier_to_player(0, "silent_86011").unwrap();
+    assert_eq!(read(&game), cards_alone);
+    game.attach_modifier_to_player(0, "carded_86011").unwrap();
+    let mut with_the_bundle = cards_alone;
+    with_the_bundle[1] += 7.0;
+    assert_eq!(read(&game), with_the_bundle);
+    // Anarchy takes the cards out and leaves the bundle.
+    game.players[0].anarchy_turns = 2;
+    assert_eq!(read(&game), [0.0, 7.0, 0.0]);
 }

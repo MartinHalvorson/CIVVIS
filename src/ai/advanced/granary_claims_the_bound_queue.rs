@@ -245,9 +245,30 @@ impl AdvancedAi {
             if head.as_ref() == Some(&granary) {
                 continue;
             }
+            // Live Game 4: `claim_bound_granaries` runs before
+            // `claim_pillaged_repairs` and `claim_near_done_work_finishes`.
+            // Leave planning seats to complete a ready pillaged repair or a
+            // near-done invested head (<= 2 turns, e.g. Nicomedia t60 3x
+            // `granary <-> archer`) instead of ping-ponging the queue.
+            if self.plays_planning_rules() && self.pillaged_repair_item(g, pid, cid).is_some() {
+                continue;
+            }
             match &head {
                 Some(item) => {
-                    if self.charting_hull_holds(g, pid, cid, plan, item)
+                    let near_done_head = self.plays_planning_rules()
+                        && self.near_done_work_finishes
+                        && plan.strategy != GrandStrategy::Recovery
+                        && plan.threatened_city != Some(cid)
+                        && !(g.cities[&cid].last_attacked > 0
+                            && g.turn.saturating_sub(g.cities[&cid].last_attacked) <= 4)
+                        && g.item_invested_production(cid, item) > 0.0
+                        && {
+                            let rem_turns = self.production_build_turns(g, pid, cid, item);
+                            rem_turns.is_finite()
+                                && rem_turns <= super::near_done_work_finishes::NEAR_DONE_MAX_TURNS
+                        };
+                    if near_done_head
+                        || self.charting_hull_holds(g, pid, cid, plan, item)
                         || self.first_capital_training_holds(g, pid, cid, item)
                         // `campus-and-library-before-the-claims`: its first
                         // Campus, Library or University goes first.

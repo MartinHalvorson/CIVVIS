@@ -251,3 +251,31 @@ fn experience_compares_the_strengths_the_units_have_together_or_afloat() {
     assert!(expected < 7);
     assert_eq!(learned(&mut game), expected);
 }
+
+/// `EXPERIENCE_BARB_SOFT_CAP`: the Free Cities teach a unit that has a promotion 1, by
+/// their units and by their city, and the bonuses come on top for the city alone.
+#[test]
+fn free_cities_teach_a_promoted_unit_little() {
+    let (mut game, center, ring) = plain();
+    let free = game.ensure_free_city_player();
+    let ours = game.spawn_unit("warrior", 0, center);
+    let theirs = game.spawn_unit("warrior", free, ring[0]);
+    let foe = game.units[&theirs].clone();
+    let learned = |game: &Game, level: i32, bonus: f64| {
+        let read = |storm: bool| {
+            let mut game = game.clone();
+            let unit = game.units.get_mut(&ours).unwrap();
+            (unit.level, unit.xp_bonus_pct) = (level, bonus);
+            if storm {
+                game.award_initiated_combat_xp(ours, free, 10.0);
+            } else {
+                game.award_unit_combat_xp(ours, &foe, false, true, false);
+            }
+            game.units[&ours].xp
+        };
+        [read(false), read(true)]
+    };
+    assert_eq!(learned(&game, 1, 0.0), [4, 10]);
+    assert_eq!(learned(&game, 2, 0.0), [1, 1]);
+    assert_eq!(learned(&game, 2, 50.0), [1, 2]);
+}

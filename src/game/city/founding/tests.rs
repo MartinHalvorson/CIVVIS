@@ -40,9 +40,9 @@ fn assert_land_agrees(g: &Game) {
     }
 }
 
-/// A Settler may found on its own empire's land, four tiles out. The city
-/// once stood there without a plot of its own, and its borders, which grow
-/// from what it has, never moved.
+/// A Settler may found on its own empire's land, four tiles out, and the new
+/// city has the center and the ring of it. Of 430 logged ring tiles its owner's
+/// other cities had without a district, 430 changed hands.
 #[test]
 fn a_city_founded_on_its_own_empires_land_has_its_center() {
     let mut g = board();
@@ -56,15 +56,99 @@ fn a_city_founded_on_its_own_empires_land_has_its_center() {
 
     let city = g.place_city(0, site, None);
     assert_eq!(g.map.tiles[&site].owner_city, Some(city));
-    assert_eq!(g.cities[&city].owned_tiles, [site, open]);
-    // The rest of its ring stays with the city that had it.
-    assert!(!g.cities[&older].owned_tiles.contains(&site));
-    assert_eq!(g.cities[&older].owned_tiles.len(), 7 + 5);
+    let mut opening = vec![site];
+    opening.extend(g.nbrs(site));
+    assert_eq!(g.cities[&city].owned_tiles, opening);
+    assert_eq!(g.cities[&older].owned_tiles.len(), 7);
     assert_land_agrees(&g);
 
     g.expand_borders(city);
-    assert_eq!(g.cities[&city].owned_tiles.len(), 3);
+    assert_eq!(g.cities[&city].owned_tiles.len(), 8);
     assert_land_agrees(&g);
+}
+
+/// How many tiles of `city` lie one, two and three from its center.
+fn rings(g: &Game, city: u32) -> [usize; 3] {
+    let city = &g.cities[&city];
+    let at = |n: i32| {
+        let far = city.owned_tiles.iter().map(|pos| g.wdist(*pos, city.pos));
+        far.filter(|far| *far == n).count()
+    };
+    [at(1), at(2), at(3)]
+}
+
+/// A district or a Wonder, begun or built, keeps its tile with the city it
+/// belongs to, and so does everything a rival has. The new city takes as many
+/// tiles beyond its ring as it goes without.
+#[test]
+fn a_new_city_makes_up_the_ring_tiles_it_cannot_have() {
+    let mut g = board();
+    let site = (16, 12);
+    let older = g.place_city(0, (12, 12), None);
+    let rival = g.place_city(1, (21, 12), None);
+    let ring = g.nbrs(site);
+    give(&mut g, older, &ring[..3]);
+    give(&mut g, rival, &ring[3..4]);
+    g.map.tiles.get_mut(&ring[0]).unwrap().district = Some(crate::name!("campus"));
+    g.map.tiles.get_mut(&ring[1]).unwrap().wonder = Some(crate::name!("pyramids"));
+
+    let city = g.place_city(0, site, None);
+    assert_eq!(rings(&g, city), [3, 3, 0]);
+    for (pos, holder) in [
+        (ring[0], older),
+        (ring[1], older),
+        (ring[2], city),
+        (ring[3], rival),
+    ] {
+        assert_eq!(g.map.tiles[&pos].owner_city, Some(holder), "{pos:?}");
+    }
+    assert_land_agrees(&g);
+}
+
+/// A city-state's number is one short of the ring, so it takes the whole ring
+/// where it can and makes up nothing for the first tile it cannot have.
+#[test]
+fn a_city_state_makes_up_all_but_one() {
+    let g = Game::new_full(1, 40, 24, 86_942, 200, 1, false);
+    let state = g.players.iter().find(|p| p.is_city_state()).unwrap().id;
+    let home = g.player_city_ids(state)[0];
+    assert_eq!(g.cities[&home].owned_tiles.len(), 7);
+
+    let mut g = board();
+    g.players[1].is_minor = true;
+    let site = (16, 12);
+    let ring = g.nbrs(site);
+    let older = g.place_city(0, (12, 12), None);
+    let founded = |blocked: usize| {
+        let mut g = g.clone();
+        give(&mut g, older, &ring[..blocked]);
+        let city = g.place_city(1, site, None);
+        assert_land_agrees(&g);
+        rings(&g, city)
+    };
+    assert_eq!(founded(0), [6, 0, 0]);
+    assert_eq!(founded(1), [5, 0, 0]);
+    assert_eq!(founded(2), [4, 1, 0]);
+}
+
+/// Hic Sunt Dracones: three Citizens on top of the first, on another continent
+/// than the first city's.
+#[test]
+fn a_city_overseas_opens_with_four_citizens_under_hic_sunt_dracones() {
+    let mut g = board();
+    let overseas = (28, 12);
+    g.map.tiles.get_mut(&overseas).unwrap().continent = Some(2);
+    g.place_city(0, (12, 12), None);
+    let founded = |g: &Game, pos: Pos| {
+        let mut g = g.clone();
+        let city = g.place_city(0, pos, None);
+        g.cities[&city].pop
+    };
+    assert_eq!(founded(&g, overseas), 1);
+    g.players[0].dedications = BTreeSet::from(["hic_sunt_dracones".to_string()]);
+    g.players[0].age = "golden".to_string();
+    assert_eq!(founded(&g, overseas), 4);
+    assert_eq!(founded(&g, (20, 12)), 1);
 }
 
 /// A plot can still name a city that is gone.

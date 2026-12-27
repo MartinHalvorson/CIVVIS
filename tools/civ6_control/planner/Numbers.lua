@@ -10,15 +10,18 @@ do
     -- O[a * 256 + b] is a AND b for two bytes. The other bit operations follow:
     -- a OR b is a + b less that, a XOR b is a + b less twice that. Only the
     -- zero pair lies outside of the table's array part.
-    O[0] = 0
-    for n = 1, 8 do
-        local half, size, wider = 2 ^ (n - 1), 2 ^ n, {}
-        for x = 0, size - 1 do
-            for y = 0, size - 1 do
-                wider[x * size + y] = O[floor(x / 2) * half + floor(y / 2)] * 2 + (x % 2) * (y % 2)
+    -- Start with x=0. Setting the next bit of x copies the lower rows
+    -- and adds that bit only in columns where y has it too.
+    for y = 0, 255 do O[y] = 0 end
+    for n = 0, 7 do
+        local bit = 2 ^ n
+        local row = bit * 256
+        for start = 0, row - 1, 2 * bit do
+            for i = start, start + bit - 1 do
+                O[row + i] = O[i]
+                O[row + i + bit] = O[i + bit] + bit
             end
         end
-        for i = 0, size * size - 1 do O[i] = wider[i] end
     end
     -- The two halves of an i64 arrive separately. Many upper words are
     -- zero, equal, or all ones after sign extension. Handle those before
@@ -33,6 +36,16 @@ do
         return O[a * 256 + b] + O[c - a + (d - b) / 256] * 256
             + O[(e - c) / 256 + (f - d) / 65536] * 65536
             + O[(x - e) / 65536 + (y - f) / 16777216] * 16777216
+    end
+    -- (x OR y) AND 0x80808080. Only the top bit of each byte is
+    -- needed. Keep the full numeric result even outside a branch.
+    function N.byte_high_bits(x, y)
+        local r = 0
+        if x >= 2147483648 or y >= 2147483648 then r = 2147483648 end
+        if x % 16777216 >= 8388608 or y % 16777216 >= 8388608 then r = r + 8388608 end
+        if x % 65536 >= 32768 or y % 65536 >= 32768 then r = r + 32768 end
+        if x % 256 >= 128 or y % 256 >= 128 then r = r + 128 end
+        return r
     end
     function N.bor(x, y)
         if y == 0 then return x end

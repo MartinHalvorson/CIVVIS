@@ -735,11 +735,17 @@ fn geneva_kabul_and_yerevan_apply_yields_experience_and_promotion_choice() {
     game.award_unit_combat_xp(attacker, &opponent, false, true, false);
     assert_eq!(game.units[&attacker].xp, 8);
     game.units.get_mut(&attacker).unwrap().xp = 0;
-    game.award_initiated_combat_xp(attacker, 3.0);
+    game.award_initiated_combat_xp(attacker, 1, 3.0);
     assert_eq!(
         game.units[&attacker].xp, 6,
         "Kabul also doubles fixed XP from initiated district combat"
     );
+    // It adds to what else the unit has: 3 with +50% and +100% is 7.5.
+    let unit = game.units.get_mut(&attacker).unwrap();
+    (unit.xp, unit.xp_bonus_pct) = (0, 50.0);
+    game.award_initiated_combat_xp(attacker, 1, 3.0);
+    assert_eq!(game.units[&attacker].xp, 8);
+    game.units.get_mut(&attacker).unwrap().xp_bonus_pct = 0.0;
 
     game.players[minor].civ = "Kandy".to_string();
     let apostle = game.spawn_test_unit("apostle", 0, game.cities[&cities[0]].pos);
@@ -1650,6 +1656,12 @@ fn leading_sent_envoys_expand_borders_and_strengthen_the_city_state() {
     let warrior = game.spawn_unit("warrior", minor, minor_position);
     let mut without_envoys = game.clone();
     without_envoys.players[1].envoys.clear();
+    // The largest delegation counts, whoever sent it: the other one is left, with 2.
+    assert_close(
+        game.city_strength(minor_city) - without_envoys.city_strength(minor_city),
+        1.0,
+    );
+    without_envoys.players[0].envoys.clear();
     // The city's own strength, not its units': the host's combat previews
     // name no Envoy in any blow with a city-state's unit.
     assert_close(

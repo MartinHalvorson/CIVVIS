@@ -12,6 +12,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import workshop_dispatch as dispatch
 import workshop_live_replay as live
 import workshop_trial as trial
 
@@ -23,7 +24,8 @@ REQUEST = json.dumps(HEADER, separators=(",", ":")).encode() + b"\n" + STATE
 
 def record(seat=1, req=REQUEST, reply=ANSWER):
     prefix = live.PREFIX.encode()
-    return (prefix + f"start {seat} {len(req)} {len(reply)}\n".encode()
+    return (f"{dispatch.PREFIX}{seat} 1 {len(reply)} {reply.hex()}\n".encode()
+            + prefix + f"start {seat} {len(req)} {len(reply)}\n".encode()
             + prefix + b"in " + req.hex().encode() + b"\n"
             + prefix + b"out " + reply.hex().encode() + b"\n")
 
@@ -37,6 +39,9 @@ class LiveReplayTests(unittest.TestCase):
             root.mkdir()
         self.source = self.content / "CivvisSoloMark.lua"
         self.copy = self.lab / self.source.name
+        self.body = self.lab / "CivvisSoloBody.lua"
+        self.body.write_text(dispatch.ANCHOR)
+        shutil.copy2(self.body, self.content / self.body.name)
         self.source.write_text(live.ANCHOR)
         shutil.copy2(self.source, self.copy)
         self.log = self.home / "Automation.log"
@@ -45,6 +50,8 @@ class LiveReplayTests(unittest.TestCase):
     def test_tap_only_touches_verified_private_copy(self):
         live.instrument(self.home, self.lab, self.content)
         self.assertIn(live.TRACE, self.copy.read_text())
+        self.assertIn(dispatch.TRACE, self.body.read_text())
+        self.assertEqual((self.content / self.body.name).read_text(), dispatch.ANCHOR)
         self.assertEqual(self.source.read_text(), live.ANCHOR)
         for dest in (self.content, self.lab):
             with self.assertRaises(ValueError):
@@ -58,6 +65,16 @@ class LiveReplayTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             live.instrument(self.home, self.lab, self.content)
         self.assertEqual(self.source.read_text(), live.ANCHOR)
+
+    def test_changed_or_linked_dispatcher_leaves_both_scripts_untouched(self):
+        self.body.write_text("wrong script")
+        for _ in range(2):
+            with self.assertRaises(ValueError):
+                live.instrument(self.home, self.lab, self.content)
+            self.assertEqual(self.copy.read_text(), live.ANCHOR)
+            self.body.unlink()
+            self.body.symlink_to(self.content / self.body.name)
+        self.assertEqual((self.content / self.body.name).read_text(), dispatch.ANCHOR)
 
     def test_refuse_non_lab_location_or_ambiguous_anchor(self):
         with self.assertRaises(ValueError):
@@ -127,6 +144,7 @@ Automation = {Log=io.write}
             proof = replay(1)
             self.assertTrue(proof["instrumented_lab_copy"])
             self.assertEqual(proof["rows"], 1)
+            self.assertEqual(proof["dispatch"]["rows"], 1)
             self.assertEqual(proof["replies_sha256"], hashlib.sha256(ANSWER).hexdigest())
             with self.assertRaisesRegex(ValueError, "receipts"):
                 replay(2)

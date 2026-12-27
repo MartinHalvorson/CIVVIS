@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import sys
 import tempfile
 import unittest
+from xml.etree import ElementTree as ET
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -68,6 +69,8 @@ class TrialTests(unittest.TestCase):
             self.assertEqual(starts, [(1, 3, None), (2, 6, raw), (2, 6, raw)])
             with self.assertRaisesRegex(ValueError, "settings"):
                 w.matched(folder, self.root / "stage", "MAPSIZE_DUEL", "site", w.RULESETS[0], 5, live_rules=True)
+            with self.assertRaisesRegex(ValueError, "settings"):
+                w.matched(folder, self.root / "stage", "MAPSIZE_DUEL", "site", w.RULESETS[0], 5, modes=w.MODES[:1])
             roster[0] = "1=siege"
             with self.assertRaisesRegex(ValueError, "assignment"):
                 compare()
@@ -78,12 +81,64 @@ class TrialTests(unittest.TestCase):
                 compare()
             self.assertEqual(len(starts), 4)
 
+    def test_the_hosted_game_gets_every_requested_mode(self):
+        modes = ["GAMEMODE_HEROES", "GAMEMODE_BARBARIAN_CLANS", "GAMEMODE_HEROES"]
+        for wanted in ((), modes):
+            game = w.Trial(self.root / "stage", "MAPSIZE_DUEL", "site", w.RULESETS[0], 1, modes=wanted)
+
+            def home(*_, **__):
+                (game.root / w.lab.DOCUMENTS / "Mods").mkdir(parents=True)
+
+            def stop(root, arm, config, front):
+                given = {key for key, on in config["GameModes"].items() if on}
+                self.assertEqual(given, set(wanted))
+                self.assertEqual({key for key in front["GameValues"] if key.startswith("GAMEMODE_")}, set(wanted))
+                self.assertEqual(front["GameValues"]["CIVVIS_LINEUP"], "site")
+                raise RuntimeError("far enough")
+
+            with patch.object(w, "available"), patch.object(w.lab, "make_home", home), \
+                    patch.object(w.lab, "install_mods", stop), self.assertRaisesRegex(RuntimeError, "far enough"):
+                game.prepare()
+            w.shutil.rmtree(game.root)
+        self.assertNotIn("GAMEMODE_RANDOM", w.MODES)
+        self.assertEqual(len(w.MODES), 8)
+
     def test_opening_never_replaces_an_existing_directory(self):
         with patch.object(w.Trial, "exercise") as play, self.assertRaisesRegex(ValueError, "local trial"):
             w.matched(self.root, self.root / "stage", "MAPSIZE_DUEL", "site", w.RULESETS[0], 5)
         play.assert_not_called()
 
+    def write_controller_manifest(self):
+        info = self.root / "CivvisControl.modinfo"
+        info.write_bytes((w.install.MOD_SOURCE / info.name).read_bytes())
+        return info
+
+    def test_unattended_leader_screen_loads_after_quick_deals(self):
+        info = self.write_controller_manifest()
+        (self.root / "Agent.lua").write_bytes((w.install.MOD_SOURCE / "CivvisControlAgent.lua").read_bytes())
+        rival = self.root / "CivvisRivals.modinfo"
+        rival.write_bytes(b"Workshop content")
+        w.gate_human(self.root, 3)
+        action = ET.parse(info).find(".//ReplaceUIScript[@id='CivvisControlAutoCloseDiplomacyActionView']/Properties")
+        self.assertEqual(action.findtext("LuaContext"), "DiplomacyActionView")
+        self.assertEqual(action.findtext("LuaReplace"), "CivvisControlAutoClose.lua")
+        self.assertEqual([int(n.text) for n in action.findall("LoadOrder")], [w.install.HOTSEAT_LOAD_ORDER])
+        self.assertGreater(w.install.HOTSEAT_LOAD_ORDER, 99999)
+        self.assertEqual(rival.read_bytes(), b"Workshop content")
+
+    def test_missing_leader_screen_leaves_the_controller_unchanged(self):
+        info = self.root / "CivvisControl.modinfo"
+        info.write_text("<Mod/>", encoding="utf-8")
+        original = (w.install.MOD_SOURCE / "CivvisControlAgent.lua").read_bytes()
+        agent = self.root / "Agent.lua"
+        agent.write_bytes(original)
+        with self.assertRaisesRegex(SystemExit, "leader-screen"):
+            w.gate_human(self.root, 3)
+        self.assertEqual(agent.read_bytes(), original)
+        self.assertEqual(info.read_bytes(), b"<Mod/>")
+
     def test_simulated_player_never_follows_a_borrowed_seat(self):
+        self.write_controller_manifest()
         source = Path(__file__).resolve().parent / "civ6_control/mod/CivvisControlAgent.lua"
         target = self.root / "Agent.lua"
         target.write_bytes(source.read_bytes())
@@ -100,6 +155,7 @@ class TrialTests(unittest.TestCase):
         self.assertEqual(target.read_bytes(), source.read_bytes())
 
     def test_compact_controller_is_gated_and_mixed_copies_are_ambiguous(self):
+        self.write_controller_manifest()
         agent = self.root / "Agent.lua"
         original = self.root / "Original.lua"
         rendered = w.install.prelude({"RunTag": "trial"}) + w.install.agent_body()
@@ -208,6 +264,18 @@ class TrialTests(unittest.TestCase):
             with patch.dict(result, live_rules=True):
                 self.assertIs(t.report()["live_rules"], True)
             t.live_rules = False
+            # A mode the game did not switch on makes the trial worthless, and
+            # so does one it kept from an earlier game.
+            t.modes = ["GAMEMODE_BARBARIAN_CLANS", "GAMEMODE_HEROES"]
+            with self.assertRaisesRegex(ValueError, "game modes"):
+                t.report()
+            row = events.read_text()
+            events.write_text(row.replace("}", ',"modes":["GAMEMODE_HEROES","GAMEMODE_BARBARIAN_CLANS"]}'))
+            self.assertEqual(t.report()["modes"], t.modes)
+            t.modes = []
+            with self.assertRaisesRegex(ValueError, "game modes"):
+                t.report()
+            events.write_text(row.replace("}", ',"modes":[]}'))
             for key in result:
                 result[key] = 0
                 with self.assertRaisesRegex(ValueError, "incomplete"):

@@ -511,11 +511,11 @@ an interval, the question every treatment PR ends on: *does the agent win more
 with this on than off?*
 
 ```sh
-cargo build --profile ci --features developer-tools --bin gene_screen
-target/ci/gene_screen --list                                # the genes, in bit order (64 on 2026-08-19)
-target/ci/gene_screen --games 600 --jobs 8 --out screen.jsonl
+cargo build --profile games --features developer-tools --bin gene_screen
+target/games/gene_screen --list                             # the genes, in bit order (64 on 2026-08-19)
+target/games/gene_screen --games 600 --jobs 8 --out screen.jsonl
                                                             # ↑ THE screen: no profile flags
-target/ci/gene_screen --analyze screen.jsonl [more.jsonl ...]  # re-read, merge, re-table
+target/games/gene_screen --analyze screen.jsonl [more.jsonl ...]  # re-read, merge, re-table
 ```
 
 ## ⭐ A screen carries the binary it played, and a source proves it (2026-08-23)

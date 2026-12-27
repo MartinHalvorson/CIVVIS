@@ -102,7 +102,8 @@ fn a_card_the_rules_retire_leaves_the_deck_open() {
 /// civic was completed, a slot stood empty or the government changed, and no
 /// window outlives the turn it was named for. A card tied to a Great Person
 /// class is retired by the rules when the class closes, on any turn, and the
-/// slot it leaves is an empty one the same turn may fill.
+/// slot it leaves is an empty one the same turn may fill. An Inspiration earned
+/// in the seat's own turn can complete the civic under study there and then.
 #[test]
 fn a_played_game_moves_its_cards_only_when_the_deck_is_open() {
     let mut game = Game::new_with(GameOptions {
@@ -132,29 +133,15 @@ fn a_played_game_moves_its_cards_only_when_the_deck_is_open() {
         let dealt = !after.policies.is_subset(&deck);
         let dropped = deck.difference(&after.policies).any(|card| !retired(&card));
         let vacated = deck.difference(&after.policies).any(|card| retired(&card));
-        let civic_completed_mid_turn = after.civics.len() > held;
-        let slots_after = game.gov_slots(pid);
-        let room_after = slots_after.military
-            + slots_after.economic
-            + slots_after.diplomatic
-            + slots_after.wildcard;
-        let slot_added_mid_turn = room_after > room;
+        let learned = after.civics.len() > held;
         if (dealt || dropped) && after.government == government {
             assert!(
-                open || vacated || civic_completed_mid_turn || slot_added_mid_turn,
-                "seat {pid} moved its cards on turn {turn} with the deck closed \
-                 (civics {held}->{}, slots {room}->{room_after}, deck {:?}->{:?})",
-                after.civics.len(),
-                deck,
-                after.policies
+                open || vacated || learned,
+                "seat {pid} moved its cards on turn {turn} with the deck closed"
             );
             moved += 1;
         }
-        civics[pid] = Some(if civic_completed_mid_turn && (dealt || dropped) {
-            after.civics.len()
-        } else {
-            after.civics.len().min(held)
-        });
+        civics[pid] = Some(after.civics.len().min(held));
     }
     assert!(moved > 0, "fixture: some seat dealt a card");
 }

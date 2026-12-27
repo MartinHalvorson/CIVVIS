@@ -25,7 +25,7 @@ local X = ExposedMembers;
 X.CivvisSoloAsks, X.CivvisSoloOpen = nil, nil;
 X.CivvisSoloSeats, X.CivvisAiFixRest = nil, nil;
 X.CivvisSoloLoading = {};
-X.CivvisSoloPlans = nil;
+X.CivvisSoloPlans, X.CivvisSoloApp = nil, nil;
 -- Whether CIVVIS plays seat `pid`: the seats this install was given, or the ones
 -- CivvisSoloMark.lua found in a game a person set up.
 local function ours(pid)
@@ -126,6 +126,13 @@ GameEvents.PlayerTurnStarted.Add(function(pid)
 	local planner = X.CivvisSoloPlanner;
 	if type(X.CivvisSoloSeats) == "table" and type(planner) == "table" and planner.turn then
 		planner.turn(mine and not marked and pid or nil, Game.GetCurrentGameTurn());
+	elseif X.CivvisSoloApp then
+		-- A pending deal can leave the app's seat a computer this turn.
+		-- Give it its plans, even while we prepare the next rival. Never
+		-- re-enable a reservation the heartbeat check has released.
+		local app = X.CivvisSoloApp;
+		app.rest = mine and not marked and (app.others .. pid .. ",") or app.others;
+		if X.CivvisAiFixRest then X.CivvisAiFixRest = app.rest; end
 	end
 	if marked then
 		-- Leave AI fix the same race if the player closes the app. Keep

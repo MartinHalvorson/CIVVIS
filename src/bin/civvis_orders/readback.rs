@@ -106,11 +106,7 @@ impl<'a> Readback<'a> {
             }
 
             "envoy" => self.envoy(),
-            "sell" | "buy" => {
-                let answered =
-                    deal_answered(self.evidence, order.subject) || trade_counter::answered(self);
-                Verdict::of(answered, "no_deal_response")
-            }
+            "sell" | "buy" => trade_reply(self),
             // The next turn's `deals` board says whether it landed.
             "deal" => hotseat_deals::verify(order, self.turn, after, self.evidence),
             "peace" => verify_peace(order.subject, self.turn, before, after, self.evidence),

@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 use crate::great_person_words::great_person_words;
 use crate::leader_roster;
 use crate::name::Name;
-use crate::rules::{DifficultySpec, Rules, WonderSpec, Yields, ERA_NAMES};
+use crate::rules::{BuildingSpec, DifficultySpec, Rules, WonderSpec, Yields, ERA_NAMES};
 use crate::shown_names::shown_name;
 
 mod effects;
@@ -411,6 +411,56 @@ fn gates(tech: &Option<Name>, civic: &Option<Name>) -> (Vec<(String, String)>, V
     (facts, links)
 }
 
+/// What a building does beyond its yields and slots, a line for each thing.
+fn building_effects(id: &str, spec: &BuildingSpec) -> Vec<String> {
+    let mut lines = Vec::new();
+    // `GOVERNMENT_PLAZA` buildings: a title each (`Game::complete_building`).
+    if spec.government_tier > 0 {
+        lines.push("+1 Governor Title".to_string());
+    }
+    if spec.trade_route_capacity != 0 {
+        // A Market and a Lighthouse in one city are worth one route.
+        let family = spec.replaces.as_deref().unwrap_or(id);
+        let other = match family {
+            "market" => " unless this city has one from its Lighthouse",
+            "lighthouse" => " unless this city has one from its Market",
+            _ => "",
+        };
+        lines.push(format!(
+            "You can run {} more Trade Route{other}",
+            spec.trade_route_capacity
+        ));
+    }
+    lines.extend(effects::effect_words(&spec.effects, spec.regional_range));
+    lines
+}
+
+/// The same of a world wonder.
+fn wonder_effects(spec: &WonderSpec) -> Vec<String> {
+    let mut lines = effects::effect_words(&spec.effects, spec.regional_range);
+    if spec
+        .contextual_modifiers
+        .iter()
+        .any(|id| id == "mont_st_michel_grant_martyr")
+    {
+        lines.push(
+            "Each of your Apostles is a Martyr as well as the promotion you choose".to_string(),
+        );
+    }
+    if spec.regional_loyalty != 0.0 {
+        lines.push(format!(
+            "+{} Loyalty a turn in each of your cities within {} tiles",
+            number(spec.regional_loyalty),
+            spec.regional_range
+        ));
+    }
+    lines
+}
+
+fn effect_facts(lines: Vec<String>) -> impl Iterator<Item = (String, String)> {
+    lines.into_iter().map(|line| ("Effect".to_string(), line))
+}
+
 /// Everything the loaded ruleset can tell a reader, sorted by category then
 /// name so the order is stable across runs and across mods.
 pub fn entries(rules: &Rules) -> Vec<Entry> {
@@ -551,29 +601,7 @@ pub fn entries(rules: &Rules) -> Vec<Entry> {
                 links.push(format!("civs/{civ}"));
             }
         }
-        // `GOVERNMENT_PLAZA` buildings: a title each (`Game::complete_building`).
-        if spec.government_tier > 0 {
-            facts.push(("Effect".to_string(), "+1 Governor Title".to_string()));
-        }
-        if spec.trade_route_capacity != 0 {
-            // A Market and a Lighthouse in one city are worth one route.
-            let family = spec.replaces.as_deref().unwrap_or(id);
-            let other = match family {
-                "market" => " unless this city has one from its Lighthouse",
-                "lighthouse" => " unless this city has one from its Market",
-                _ => "",
-            };
-            facts.push((
-                "Effect".to_string(),
-                format!(
-                    "You can run {} more Trade Route{other}",
-                    spec.trade_route_capacity
-                ),
-            ));
-        }
-        for line in effects::effect_words(&spec.effects, spec.regional_range) {
-            facts.push(("Effect".to_string(), line));
-        }
+        facts.extend(effect_facts(building_effects(id, spec)));
         if let Some(reach) = reach_words(spec.yields, spec.amenity, spec.regional_range) {
             facts.push((
                 "Reach".to_string(),
@@ -650,29 +678,7 @@ pub fn entries(rules: &Rules) -> Vec<Entry> {
         if spec.founded_religion {
             facts.push(("Requires".to_string(), "A religion you founded".to_string()));
         }
-        for line in effects::effect_words(&spec.effects, spec.regional_range) {
-            facts.push(("Effect".to_string(), line));
-        }
-        if spec
-            .contextual_modifiers
-            .iter()
-            .any(|id| id == "mont_st_michel_grant_martyr")
-        {
-            facts.push((
-                "Effect".to_string(),
-                "Each of your Apostles is a Martyr as well as the promotion you choose".to_string(),
-            ));
-        }
-        if spec.regional_loyalty != 0.0 {
-            facts.push((
-                "Effect".to_string(),
-                format!(
-                    "+{} Loyalty a turn in each of your cities within {} tiles",
-                    number(spec.regional_loyalty),
-                    spec.regional_range
-                ),
-            ));
-        }
+        facts.extend(effect_facts(wonder_effects(spec)));
         if let Some(reach) = reach_words(spec.yields, spec.amenity, spec.regional_range) {
             facts.push(("Reach".to_string(), reach));
         }
@@ -1046,6 +1052,40 @@ pub fn search(rules: &Rules, query: &str) -> Vec<Entry> {
         .collect()
 }
 
+/// What each building, district and wonder does beyond the yields and slots the
+/// page reads from the ruleset itself, a line for each thing. The city screen's
+/// list of what to build prints these: without them Kotoku-in was a name and a
+/// price.
+pub fn build_words(rules: &Rules) -> BTreeMap<String, Vec<String>> {
+    let buildings = rules.buildings.iter().map(|(id, spec)| {
+        let walls =
+            (spec.outer_defense != 0).then(|| format!("+{} wall strength", spec.outer_defense));
+        let lines = walls.into_iter().chain(building_effects(id, spec));
+        (id.to_string(), lines.collect::<Vec<_>>())
+    });
+    let wonders = rules
+        .wonders
+        .iter()
+        .map(|(id, spec)| (id.to_string(), wonder_effects(spec)));
+    let districts = rules.districts.iter().map(|(id, spec)| {
+        let lines = land::district_facts(rules, id, spec).into_iter();
+        let lines = lines.filter_map(|(label, value)| match label.as_str() {
+            "Effect" => Some(value),
+            // A plain number is a yield the page has already.
+            "Housing" if value.parse::<f64>().is_err() => Some(format!("Housing: {value}")),
+            _ => None,
+        });
+        (id.to_string(), lines.collect())
+    });
+    let mut words: BTreeMap<_, _> = buildings.chain(wonders).chain(districts).collect();
+    for lines in words.values_mut() {
+        // What a concert pays there is for the day a Rock Band is at the gate.
+        lines.retain(|line| !line.starts_with("A Rock Band's concert"));
+    }
+    words.retain(|_, lines| !lines.is_empty());
+    words
+}
+
 /// Render entries for a terminal.
 pub fn render(entries: &[Entry]) -> String {
     let mut out = String::new();
@@ -1067,6 +1107,29 @@ pub fn render(entries: &[Entry]) -> String {
 mod tests {
     use super::{entries, search, title};
     use crate::rules::Rules;
+
+    /// A wonder is never offered as a bare name and price: it has words of its
+    /// own, or yields or slots the page prints from the ruleset.
+    #[test]
+    fn everything_a_city_builds_says_what_it_does() {
+        let rules = Rules::shipped();
+        let words = super::build_words(&rules);
+        assert_eq!(
+            words["kotoku_in"],
+            ["4 free Warrior Monks", "+20% Faith in this city"]
+        );
+        assert_eq!(words["walls"][0], "+100 wall strength");
+        assert!(words["neighborhood"][0].starts_with("Housing: By the tile's Appeal"));
+        assert!(!words.contains_key("library"), "+2 Science says it all");
+        for (id, spec) in &rules.wonders {
+            assert!(
+                words.contains_key(id.as_str())
+                    || !spec.great_work_slots.is_empty()
+                    || spec.yields != Default::default(),
+                "{id} does not say what it does"
+            );
+        }
+    }
 
     #[test]
     fn the_pedia_covers_the_ruleset_and_reads_its_numbers_from_it() {

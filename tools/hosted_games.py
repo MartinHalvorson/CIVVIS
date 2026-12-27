@@ -57,6 +57,19 @@ except ImportError:  # Windows, where nothing keeps two callers apart
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOW = "games-manual-only.yml"
+#: GitHub's words for a request it refused because the hour's 5,000 are used up.
+#: They belong to the account, and every session on every machine draws on them.
+#: A batch waits hours for its turn and an hour for its games, and one refused
+#: look used to end it: on 2026-12-27 07:22Z four batches of one computer, one
+#: of them already playing, ended within two minutes.
+LIMIT_REACHED = re.compile(r"rate limit (?:already )?exceeded|exceeded a secondary rate limit", re.IGNORECASE)
+LIMIT_WAIT = 300
+#: Longer than the hour after which GitHub counts from nothing again.
+LIMIT_PATIENCE = 5400
+#: A job of the workflow holds a runner, so there a refusal ends the look.
+IN_THE_WORKFLOW = os.environ.get("GITHUB_ACTIONS") == "true"
+#: Between two looks at a batch, or at the batches before it.
+LOOK_SECONDS = 60
 #: Held from the look for a free place until the batch is there to be counted.
 START_LOCK = Path.home() / ".civvis-hosted-games.lock"
 #: `gene_screen` flags that ask for something other than a batch of games.
@@ -345,14 +358,22 @@ def joined(parts: Sequence[Path], games: int, name: str, first_seed: int | None 
 
 
 def gh(*args: str, stdin: str | None = None) -> str:
-    """`gh`, asked again when GitHub had a hiccup."""
-    for pause in (5, 20, 0):
+    """`gh`, asked again when GitHub had a hiccup, and until the next hour's
+    requests are there when this hour's are used up."""
+    pauses, waited = [5, 20], 0
+    while True:
         done = subprocess.run(["gh", *args], input=stdin, capture_output=True, text=True, cwd=ROOT)
         if done.returncode == 0:
             return done.stdout
-        if not pause or "HTTP 4" in done.stderr:
+        if LIMIT_REACHED.search(done.stderr) and waited < LIMIT_PATIENCE and not IN_THE_WORKFLOW:
+            if not waited:
+                say(f"this hour's requests to GitHub are used up: it asks again every {LIMIT_WAIT // 60} minutes")
+            waited += LIMIT_WAIT
+            time.sleep(LIMIT_WAIT)
+        elif pauses and "HTTP 4" not in done.stderr:
+            time.sleep(pauses.pop(0))
+        else:
             break
-        time.sleep(pause)
     raise Refused(f"gh {' '.join(args[:2])}: {done.stderr.strip()[-400:]}")
 
 
@@ -443,7 +464,7 @@ def my_turn(least: int) -> None:
             say(f"{len(runs)} batches are playing on at least {needed} runners, and this one needs "
                 f"{least}: it waits for its turn")
             told = True
-        time.sleep(30)
+        time.sleep(LOOK_SECONDS)
 
 
 def wait_behind(run: int, least: int) -> None:
@@ -486,7 +507,7 @@ def finish(state: dict[str, Any]) -> None:
         now = api(f"actions/runs/{run}", "--jq", "{status, conclusion}")
         if now["status"] == "completed":
             break
-        time.sleep(20)
+        time.sleep(LOOK_SECONDS)
     if now["conclusion"] != "success":
         raise Refused(f"run {run} ended in {now['conclusion']}: `gh run view {run} --log-failed` "
                       f"has why; after `gh run rerun {run} --failed`, `fetch` brings its rows")

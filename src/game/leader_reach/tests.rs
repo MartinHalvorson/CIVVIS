@@ -113,10 +113,13 @@ fn hang_three_works(g: &mut Game) {
 }
 
 #[test]
-fn each_great_work_of_eleanors_takes_a_loyalty_within_nine_tiles() {
+fn each_great_work_of_eleanors_takes_a_loyalty_from_cities_near_by() {
     for leader in ["LEADER_ELEANOR_FRANCE", "LEADER_ELEANOR_ENGLAND"] {
         let (mut g, [paris, egypt, sumeria]) = board("France", Some(leader));
         open_a_library(&mut g, paris);
+        for (one, other) in [(0, 1), (1, 0), (0, 2), (2, 0)] {
+            g.players[one].met.insert(other);
+        }
         let near = g.city_loyalty_per_turn(&g.cities[&egypt]);
         let far = g.city_loyalty_per_turn(&g.cities[&sumeria]);
         let own = g.city_loyalty_per_turn(&g.cities[&paris]);
@@ -350,6 +353,8 @@ fn a_persons_garrison_is_worth_what_the_difficulty_says() {
 #[test]
 fn a_kept_loyalty_rate_follows_the_works_in_an_eleanors_court() {
     let (mut g, [paris, egypt, _]) = board("France", Some("LEADER_ELEANOR_FRANCE"));
+    g.players[0].met.insert(1);
+    g.players[1].met.insert(0);
     open_a_library(&mut g, paris);
     let rate = |g: &Game| {
         let view = g.player_decision_view(1);

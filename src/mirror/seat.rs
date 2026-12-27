@@ -302,9 +302,10 @@ pub(super) fn apply_identity(game: &mut crate::game::Game, state: &StateSnapshot
     // a real second civilization rather than a seat nobody has met yet.
     let taken: std::collections::BTreeSet<String> =
         known.values().map(|name| name.to_string()).collect();
+    let rules = std::sync::Arc::clone(&game.rules);
     let mut spare = crate::game::CIV_NAMES
         .iter()
-        .filter(|name| !taken.contains(**name));
+        .filter(|name| rules.civs.contains_key(**name) && !taken.contains(**name));
     for seat in 0..game.players.len() {
         if known.contains_key(&seat) || game.players[seat].is_minor {
             continue;
@@ -562,7 +563,14 @@ pub(super) fn apply_unit_observation(
     // the "its tile is water" derivation while the unit stands there and lapses
     // the moment the board moves it. Exported since 2026-08 and read by nothing
     // until now; an older export carries `None` and derives as before.
-    live.host_embarked = state.embarked.map(|embarked| (live.pos, embarked));
+    // Gathering Storm reports a Giant Death Robot at sea as embarked,
+    // but GDR_FIGHT_WHILE_EMBARKED keeps its weapons. Let the board's
+    // Robot rule apply there. On turn 181 an ordinary transport defense
+    // of 9 hid the Robot's 90 anti-air strength from an attacking Bomber.
+    live.host_embarked = state
+        .embarked
+        .filter(|&embarked| !embarked || live.kind != "giant_death_robot")
+        .map(|embarked| (live.pos, embarked));
     // ★★★★★ THE LINE THAT MAKES `FORM_ARMY` REACHABLE ON THE LIVE SEAT.
     //
     // `civvis_orders::translate` chooses between `UNITCOMMAND_FORM_CORPS` and
@@ -761,3 +769,6 @@ pub(super) fn apply_observed_host_metrics(
 
 #[cfg(test)]
 mod band_facts_tests;
+
+#[cfg(test)]
+mod embarked_robot_tests;

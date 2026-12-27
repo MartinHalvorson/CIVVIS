@@ -13,6 +13,7 @@ use crate::name::Name;
 use crate::name_set::NameSet;
 use crate::parallel::WorkPool;
 use crate::reasoning::{plain, Journal};
+use crate::rules::space_race::{mars_parts, reached_mars, LAUNCHES};
 use crate::rules::Yields;
 use crate::shared_sort::SharedSort;
 use crate::think;
@@ -7494,8 +7495,6 @@ pub struct AdvancedAi {
     neighbour_campaign: Option<lane_takes_the_weak_neighbour::NeighbourCampaign>,
     /// The turn from which it may leave again.
     neighbour_campaign_rests_until: u32,
-    /// The neighbour it builds soldiers for, until it can attack it.
-    neighbour_to_arm_for: Option<String>,
     /// `near-home-walk-keeps-out-of-reach`: the walk of
     /// `settler-founds-close-to-home` takes no step onto a tile a raider in
     /// sight could take next turn, unless it founds there at once. See
@@ -7518,6 +7517,11 @@ pub struct AdvancedAi {
     /// `advanced/diplomacy/live_world_leader.rs`.
     #[allow(dead_code)]
     racer_spends_its_idle_favor: bool,
+    /// `racer-wastes-no-late-ballot`: a racing seat near the Diplomatic
+    /// Victory votes against itself only from 19 points. Live only, like the
+    /// two above. See `advanced/diplomacy/live_world_leader.rs`.
+    #[allow(dead_code)]
+    racer_wastes_no_late_ballot: bool,
     /// Opt-in gene `royal-society-feeds-the-launch`: claims the Government
     /// Plaza chain through Royal Society for Science-committed seats, reserves
     /// Builder `ContributeProject` for Space Race launches and Laser Stations,
@@ -11862,6 +11866,7 @@ impl AdvancedAi {
             // ---- append: p-r ----------------------------------------
             racer_names_the_likely_winner: false,
             racer_spends_its_idle_favor: false,
+            racer_wastes_no_late_ballot: false,
             plaza_waits_for_the_backlog_builder: false,
             praetorium_holds_until_loyal: false,
             racer_seat_statue_civic_first: false,
@@ -12948,10 +12953,10 @@ impl AdvancedAi {
     ///
     /// - **Ours.** `foreign_tourists` is the sum over rivals of that rival's
     ///   accumulated tourism pressure divided by
-    ///   `starting_majors * TOURISM_PER_VISITOR`, so one more visitor from
+    ///   [`Game::tourism_per_visitor`], so one more visitor from
     ///   every rival costs that much pressure each. `tourism_per_turn` is the
     ///   pressure we add to every rival each turn, which makes our gain
-    ///   `rivals * tourism_per_turn / (majors * TOURISM_PER_VISITOR)` visitors
+    ///   `rivals * tourism_per_turn / tourism_per_visitor` visitors
     ///   a turn.
     /// - **Theirs.** A rival's domestic tourists are its lifetime culture over
     ///   a hundred, less its own citizens already travelling. Its city culture
@@ -13055,12 +13060,9 @@ impl AdvancedAi {
 
     /// Our foreign tourists at the clock.
     fn culture_forecast_ours(&self, g: &Game, pid: usize, race: &CultureRace) -> f64 {
-        // `starting_major_count` is private to the engine, so count the same
-        // set here: `foreign_tourists` divides by the STARTING majors, not the
-        // living ones, and an eliminated civilization must not shrink the
-        // price of a visitor.
-        let starting = g.players.iter().filter(|player| player.is_major()).count();
-        let per_visitor = starting as f64 * crate::game::TOURISM_PER_VISITOR;
+        // Counts the STARTING majors, not the living ones: an eliminated
+        // civilization must not shrink the price of a visitor.
+        let per_visitor = g.tourism_per_visitor();
         if per_visitor > 0.0 {
             let tourism = g.tourism_per_turn(pid);
             let pressure = race.rivals as f64 * tourism;
@@ -13375,7 +13377,10 @@ impl AdvancedAi {
             // 25 points rather than the simulator's 50.
             78 + (22.0 * g.science_victory_points(pid) / g.science_victory_points_needed(pid))
                 .clamp(0.0, 22.0) as i32
-        } else if player.science_projects.contains("launch_mars_colony") {
+        } else if mars_parts(&player.science_projects) > 1 {
+            // The next part of the colony wins.
+            78
+        } else if reached_mars(&player.science_projects) {
             65
         } else if player.science_projects.contains("launch_moon_landing") {
             45
@@ -16956,8 +16961,10 @@ impl AdvancedAi {
                         continue;
                     };
                     price
+                } else if let Some(band) = g.rules.units.get("rock_band") {
+                    band.cost * 2.0
                 } else {
-                    g.rules.units["rock_band"].cost * 2.0
+                    continue;
                 };
                 if faith_budget + f64::EPSILON < price {
                     continue;
@@ -19488,7 +19495,7 @@ impl AdvancedAi {
     /// return the item it would start.  The caller carries that item as a
     /// deferred hint; no authoritative game or controller state is mutated.
     pub fn preview_live_production(&self, g: &Game, pid: usize, city: u32) -> Option<Item> {
-        self.preview_production_on_seat(g, pid, city, g.current, None)
+        self.preview_production_on_seat(g, pid, city, false, None)
     }
 
     /// The native host can still need a queue after its planning board has
@@ -19500,7 +19507,7 @@ impl AdvancedAi {
         pid: usize,
         city: u32,
     ) -> Option<Item> {
-        self.preview_production_on_seat(g, pid, city, pid, None)
+        self.preview_production_on_seat(g, pid, city, true, None)
     }
 
     /// Exclude an authoritative, non-repeatable finishing head from this
@@ -19512,7 +19519,7 @@ impl AdvancedAi {
         city: u32,
         finishing_key: &str,
     ) -> Option<Item> {
-        self.preview_production_on_seat(g, pid, city, pid, Some(finishing_key))
+        self.preview_production_on_seat(g, pid, city, true, Some(finishing_key))
     }
 
     fn preview_production_on_seat(
@@ -19520,14 +19527,19 @@ impl AdvancedAi {
         g: &Game,
         pid: usize,
         city: u32,
-        current: usize,
+        after_end_turn: bool,
         finishing_key: Option<&str>,
     ) -> Option<Item> {
         let plan = self.plan.clone()?;
         g.cities.get(&city)?;
         let mut preview = self.clone();
-        let mut board = g.clone();
-        board.current = current;
+        let mut board = if after_end_turn {
+            let mut board = g.clone_for_live_orders();
+            board.current = pid;
+            board
+        } else {
+            g.clone()
+        };
         if let Some(key) = finishing_key {
             std::sync::Arc::make_mut(&mut board.blocked_production)
                 .entry(city)
@@ -20764,12 +20776,6 @@ impl AdvancedAi {
         } else {
             desired_military
         };
-        // `lane-takes-the-weak-neighbour`: `None` unless the seat is arming.
-        let desired_military = self
-            .soldiers_for_the_neighbour()
-            .map_or(desired_military, |a_city| {
-                desired_military.max((a_city * city_count as f64).ceil() as usize)
-            });
         let desired_military = self.enemy_weighted_army_target(g, pid, desired_military);
         // See `last_civ_standing`: a final war raises the land target.
         let desired_military = self.final_war_army_target(g, pid, city_count, desired_military);
@@ -23065,7 +23071,6 @@ impl AdvancedAi {
             .filter(|uid| {
                 g.rules.units[g.units[uid].kind].class == "support"
                     && g.units[uid].kind != "military_engineer"
-                    && g.units[uid].linked_to.is_none()
             })
             .collect();
         let ground_air_cover = self.native_capital_ground_post(g, pid);
@@ -23077,6 +23082,20 @@ impl AdvancedAi {
             if Some(with) == ground_air_cover || anti_air_posts.contains(&with) {
                 continue;
             }
+            // The prewar march skips linked equipment. In India t41 the
+            // generic escort paired the Ram with a passing Scout, which
+            // carried it away from the siege for the next seventeen turns.
+            let equipment = &g.units[&with];
+            let needs_infantry = matches!(equipment.kind.as_str(), "battering_ram" | "siege_tower")
+                && !g.is_embarked(equipment)
+                && ((self.siege_needs_a_breaker && self.siege_train_on())
+                    || self.domination_breaker_active(g));
+            if let Some(peer) = equipment.linked_to {
+                if needs_infantry {
+                    super::siege_support::release_ineligible_escort(g, pid, with, peer);
+                }
+                continue;
+            }
             let pos = g.units[&with].pos;
             let escort = g
                 .unit_ids_at(pos)
@@ -23086,6 +23105,8 @@ impl AdvancedAi {
                     unit.owner == pid
                         && unit.linked_to.is_none()
                         && g.rules.units[unit.kind].class == "military"
+                        && (!needs_infantry
+                            || super::siege_support::eligible_attacker(&g.rules.units[unit.kind]))
                 })
                 .max_by_key(|unit| {
                     let unit = &g.units[unit];
@@ -23542,6 +23563,9 @@ impl AdvancedAi {
                 break;
             }
             took_a_turn = true;
+            if self.base.is_waiting(g, uid) {
+                break;
+            }
         }
         UnitIntent {
             actions: g
@@ -23670,6 +23694,9 @@ impl AdvancedAi {
         city_id: u32,
         project_capture: bool,
     ) -> f64 {
+        if !g.rules.parameters.loyalty {
+            return 0.0;
+        }
         let city = &g.cities[&city_id];
         let age_factor = |owner: usize| match g.players[owner].age.as_str() {
             "golden" | "heroic" => 1.5,
@@ -23745,48 +23772,16 @@ impl AdvancedAi {
                 return false;
             }
         }
-        let majors: Vec<_> = g
-            .players
-            .iter()
-            .filter(|player| player.is_major())
-            .collect();
-        if majors.len() < 2 {
+        if g.players.iter().filter(|player| player.is_major()).count() < 2 {
             return false;
         }
-        let owner_after = |capital: &crate::game::City| {
+        // An undiscovered Capital of a living opponent is not held by us, so
+        // safety is never waived on a guess.
+        g.holds_every_original_capital(pid, |capital| {
             if capital.id == city_id {
                 pid
             } else {
                 capital.owner
-            }
-        };
-        if g.players[pid].team.is_some() {
-            return g.team_members(pid).iter().all(|member| {
-                g.cities.values().any(|capital| {
-                    capital.is_capital
-                        && capital.original_owner == *member
-                        && owner_after(capital) == *member
-                })
-            }) && majors
-                .iter()
-                .filter(|player| player.id != pid && !g.same_team(pid, player.id))
-                .all(|player| {
-                    g.cities
-                        .values()
-                        .find(|capital| capital.is_capital && capital.original_owner == player.id)
-                        // An undiscovered capital is not evidence a living
-                        // opponent lost it. Never waive safety on that guess.
-                        .map_or(!player.alive, |capital| owner_after(capital) != player.id)
-                });
-        }
-        majors.iter().all(|player| {
-            match g
-                .cities
-                .values()
-                .find(|capital| capital.is_capital && capital.original_owner == player.id)
-            {
-                Some(capital) => owner_after(capital) == pid || (g.is_arena() && !player.alive),
-                None => player.id == pid || !player.alive,
             }
         })
     }

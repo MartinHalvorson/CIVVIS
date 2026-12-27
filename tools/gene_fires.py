@@ -421,6 +421,22 @@ def prune_proven_waivers() -> list[str]:
     return proven
 
 
+def named(tags: list[str], most: int = 5) -> str:
+    """The tags in a sentence, the first few of a long list."""
+    return ", ".join(tags[:most]) + (f" and {len(tags) - most} more" if len(tags) > most else "")
+
+
+def how_to_record(tags: list[str]) -> str:
+    """The commands that make the record of each tag, ready to run."""
+    makes = "\n".join(
+        f"  target/ci/gene_screen --games 6 --jobs 6 --genes {tag} --start-seed 1 --out target/{tag}.jsonl\n"
+        f"  target/ci/gene_screen --analyze target/{tag}.jsonl --json docs/gene_screens/fires/{tag}.json"
+        for tag in tags)
+    return ("make the record (ten seconds of games once this is built) and commit it:\n"
+            f"  cargo build --profile ci --locked --features developer-tools --bin gene_screen\n{makes}\n"
+            "A rule that these games cannot reach gets a reason in tools/gene_fire_waivers.json instead.")
+
+
 def record_advice(repo: Path, trunk: str = "origin/main") -> str:
     """What this gate will say of the rules a branch adds, for the machine they
     are written on, and how to make what is missing; empty when it has nothing
@@ -461,16 +477,10 @@ def record_advice(repo: Path, trunk: str = "origin/main") -> str:
         return ""
     if not lacking:
         return ""
-    makes = "\n".join(
-        f"  target/ci/gene_screen --games 6 --jobs 6 --genes {tag} --start-seed 1 --out target/{tag}.jsonl\n"
-        f"  target/ci/gene_screen --analyze target/{tag}.jsonl --json docs/gene_screens/fires/{tag}.json"
-        for tag in sorted(lacking))
     return (f"the gate will be red whatever else this push holds: no committed record shows that "
             f"{', '.join(sorted(lacking))} ever changes a game (`python3 tools/gene_fires.py --max 0`). "
             "Its other jobs run all the same, on runners everybody waits for. Before the next push, "
-            "make the record (ten seconds of games once this is built) and commit it:\n"
-            f"  cargo build --profile ci --locked --features developer-tools --bin gene_screen\n{makes}\n"
-            "A rule that these games cannot reach gets a reason in tools/gene_fire_waivers.json instead.")
+            + how_to_record(sorted(lacking)))
 
 
 def main() -> int:
@@ -515,11 +525,12 @@ def main() -> int:
         return 0
     failed = 0
     if len(found["unproven"]) > args.max:
+        # The rule by name and its commands filled in: until 2026-12-26 the
+        # name stood in another part of the log.
         print(f"FAIL: {len(found['unproven'])} genes have no evidence they fire "
-              f"and no waiver, which exceeds the ratchet of {args.max}. Run "
-              "`gene_screen --genes <tag> --games 6`, then `--analyze … --json "
-              "docs/gene_screens/fires/<tag>.json` and commit the result, or "
-              "add a waiver naming the reason it cannot fire.", file=sys.stderr)
+              f"and no waiver, which exceeds the ratchet of {args.max}: "
+              f"{named(found['unproven'])}. To put it right, "
+              + how_to_record(found["unproven"][:5]), file=sys.stderr)
         failed = 1
     if found["stale_waivers"]:
         print(f"FAIL: {len(found['stale_waivers'])} waivers have outlived their "

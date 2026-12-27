@@ -34,7 +34,7 @@ def recordings(opening: Path) -> tuple[Path, ...]:
     """Include new recordings automatically. A partial checkout must fail closed."""
     found = set(opening.parent.glob("live_mirror*events.jsonl"))
     required = {opening.with_name(f"live_mirror_{case}_events.jsonl")
-                for case in ("midgame", "war", "assault")}
+                for case in ("midgame", "war", "assault", "rise_and_fall", "standard_rules")}
     if missing := (required | {opening}) - found:
         raise FileNotFoundError("missing Workshop recording: " + ", ".join(sorted(p.name for p in missing)))
     return (opening, *sorted(found - {opening}))
@@ -68,6 +68,8 @@ def source_id() -> str:
     files.extend([Path(__file__).resolve(), Path(workshop_sources.__file__).resolve(), *EVENTS, rivals.SOURCE / "CivvisSetup.sql",
                   ROOT / "tools/civ6_brain.py", ROOT / "tools/civ6_hotseat.py",
                   ROOT / "tools/civ6_solo.py", ROOT / "tools/hotseat_options.py",
+                  # The native reference resolves lane overrides and their switch in Python.
+                  ROOT / "tools/lane_force.py", ROOT / "tools/verification_policy.py",
                   ROOT / "tools/civ6_control/solo.py", ROOT / "tools/civ6_control/mod/CivvisSoloEmbedded.lua"])
     for pattern in ("*.py", "*.lua"):
         files.extend(planner.HERE.glob(pattern))
@@ -129,33 +131,53 @@ def cpu_sample(data: bytes, agents: list[str], turns: list[int]) -> dict:
     return dict(load=load, seats=seats)
 
 
-def replay(directory: Path, wasm: Path, events: Path, agents: list[str], sample: dict | None = None) -> dict:
-    """First compare to the real native worker, then the exact Lua to the same Wasm."""
-    stats = worker.verify(wasm, worker.NATIVE, events, agents, 0, "tsv")
-    if set(stats) != set(agents) or not all(s["orders"] > 0 and s["replans"] > 0 for s in stats.values()):
-        raise ValueError(f"incomplete native replay for {events.name}")
-    with tempfile.TemporaryFile() as stream, worker.Instance(wasm) as instance:
-        def case(header, extra=b""):
-            expected = instance.ask(header, extra)
-            request = json.dumps(header, separators=(",", ":")).encode() + b"\n" + extra
-            tag = f"{header['plan']}/{header['format']}/{header['turn']}/{header['frame']}"
-            stream.write(f"{tag} {len(request)} {len(expected)}\n".encode() + request + expected)
+class _LuaCases(worker.Instance):
+    """Save the Wasm replies used in the native comparison for the Lua driver."""
 
-        turns = []
-        for agent in agents:
-            instance.reset()
-            stream.write(b"reset 0 0\n")
-            case(dict(seat=0, turn=0, frame=0, plan=agent, format="genome"))
-            for stamp, data in worker.frames(events, 0):
-                if agent == agents[0]:
-                    turns.append(stamp["turn"])
-                case(dict(stamp, plan=agent, format="tsv"), data)
+    def __init__(self, wasm, stream):
+        super().__init__(wasm)
+        self.stream = stream
+        self.genomes = []
+        self.turns = []
+        self.frames = Counter()
+
+    def reset(self):
+        super().reset()
+        self.stream.write(b"reset 0 0\n")
+
+    def ask(self, header: dict, events: bytes = b"") -> bytes:
+        expected = super().ask(header, events)
+        plan = header["plan"]
+        if header["format"] == "genome":
+            self.genomes.append(plan)
+        else:
+            self.frames[plan] += 1
+            if len(self.genomes) == 1:
+                self.turns.append(header["turn"])
+        tag = f"{plan}/{header['format']}/{header['turn']}/{header['frame']}"
+        line = json.dumps(header, separators=(",", ":")).encode() + b"\n"
+        self.stream.write(f"{tag} {len(line) + len(events)} {len(expected)}\n".encode())
+        self.stream.write(line)
+        self.stream.write(events)
+        self.stream.write(expected)
+        return expected
+
+
+def replay(directory: Path, wasm: Path, events: Path, agents: list[str], sample: dict | None = None) -> dict:
+    """Compare native and Lua to one Wasm run. Only play a complete native match."""
+    with tempfile.TemporaryFile() as stream:
+        with _LuaCases(wasm, stream) as cases:
+            stats = worker.verify_worker(cases, worker.NATIVE, events, agents, 0, "tsv")
+        if (set(stats) != set(agents) or cases.genomes != agents or not all(
+                s["orders"] > 0 and s["replans"] > 0 and cases.frames[plan] == s["frames"]
+                for plan, s in stats.items())):
+            raise ValueError(f"incomplete native replay for {events.name}")
         stream.seek(0)
         driver = "local measure=true\n" + DRIVER if sample is not None else DRIVER
         result = subprocess.run(["lua5.1", "-e", driver], cwd=directory, stdin=stream,
                                 stdout=subprocess.PIPE, check=True, timeout=3600)
         if sample is not None:
-            sample.update(cpu_sample(result.stdout, agents, turns))
+            sample.update(cpu_sample(result.stdout, agents, cases.turns))
     return stats
 
 
@@ -259,6 +281,7 @@ def has_actions(row: dict) -> bool:
 
 def validate_replay(report: dict, agents: list[str], *, require_live: bool = True) -> None:
     groups = [("replay", agents)]
+    genomes = {}
     if require_live:
         groups.append(("live_replay", sorted(set(solo.planner_lanes().values()))))
     for event in EVENTS:
@@ -270,6 +293,12 @@ def validate_replay(report: dict, agents: list[str], *, require_live: bool = Tru
                     or any(row["frames"] != frames or row["replans"] != replans or not has_actions(row)
                            for row in stats.values())):
                 raise ValueError(f"incomplete planner coverage for {event.name} ({key})")
+            for name, row in stats.items():
+                for field in ("orders_sha256", "genome_sha256"):
+                    if not re.fullmatch(r"[0-9a-f]{64}", str(row.get(field, ""))):
+                        raise ValueError(f"missing {field} for {name} on {event.name}")
+                if genomes.setdefault(name, row["genome_sha256"]) != row["genome_sha256"]:
+                    raise ValueError(f"{name} changed settings on {event.name}")
 
 
 def read_cache(archive: Path, source: str) -> tuple[dict[str, str], dict] | None:

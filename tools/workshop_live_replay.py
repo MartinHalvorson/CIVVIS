@@ -14,6 +14,7 @@ import re
 import tempfile
 
 import civ6_embedded_orders as worker
+import workshop_dispatch as dispatch
 from civ6_control import rivals, solo
 
 # Run in the Mark context itself. The game does not support observing
@@ -40,16 +41,22 @@ end
 
 def instrument(home: Path, staged: Path, content: Path) -> None:
     """Refuse links, non-lab profiles and changes to either copy before inserting the trace."""
-    target = staged / "CivvisSoloMark.lua"
-    source = content / target.name
-    if (not home.name.startswith("civvis-trial-") or not target.resolve().is_relative_to(home.resolve())
-            or target.is_symlink() or target.stat().st_nlink != 1 or target.samefile(source)
-            or target.read_bytes() != source.read_bytes()):
-        raise ValueError("expected the private lab copy of the Mark script")
-    text = target.read_text(encoding="utf-8")
-    if text.count(ANCHOR) != 1:
-        raise ValueError("cannot identify the planner reply in this build")
-    target.write_text(text.replace(ANCHOR, TRACE + ANCHOR), encoding="utf-8")
+    edits = []
+    for name, anchor, insertion in (
+        ("CivvisSoloMark.lua", ANCHOR, TRACE + ANCHOR),
+        ("CivvisSoloBody.lua", dispatch.ANCHOR, dispatch.ANCHOR + dispatch.TRACE),
+    ):
+        target, source = staged / name, content / name
+        if (not home.name.startswith("civvis-trial-") or not target.resolve().is_relative_to(home.resolve())
+                or target.is_symlink() or target.stat().st_nlink != 1 or target.samefile(source)
+                or target.read_bytes() != source.read_bytes()):
+            raise ValueError(f"expected the private lab copy of {name}")
+        text = target.read_text(encoding="utf-8")
+        if text.count(anchor) != 1:
+            raise ValueError(f"cannot identify the trial trace point in {name}")
+        edits.append((target, text.replace(anchor, insertion)))
+    for target, text in edits:
+        target.write_text(text, encoding="utf-8")
 
 
 def capture(log: Path, seats: list[int]) -> dict:
@@ -135,6 +142,7 @@ def verify(log: Path, content: Path, native: Path, draw: str | None, report: dic
     """Every actual request must use its independently selected strategy."""
     plans = expected_plans(draw, report)
     streams = capture(log, report["seats"])
+    handoff = dispatch.verify(log, streams)
     frames = replans = 0
     counts = Counter()
     with tempfile.TemporaryDirectory(prefix="trial-orders-") as tmp, ComparedPlanner(content) as lua:
@@ -153,6 +161,8 @@ def verify(log: Path, content: Path, native: Path, draw: str | None, report: dic
             counts.update(result["by_kind"])
     if (frames, replans) != (report["decisions"], report["replans"]):
         raise ValueError("decision trace disagrees with game receipts")
-    return dict(instrumented_lab_copy=True, strategies=len(set(plans.values())),
+    if handoff["frames"] != frames or handoff["rows"] + handoff["government_held"] != sum(counts.values()):
+        raise ValueError("dispatcher totals disagree with replay")
+    return dict(instrumented_lab_copy=True, strategies=len(set(plans.values())), dispatch=handoff,
                 frames=frames, replans=replans, rows=sum(counts.values()),
                 by_kind=dict(counts), replies_sha256=lua.digest.hexdigest())

@@ -440,14 +440,16 @@ fn a_unit_of_fuel_emits_twice_as_much_on_online_speed() {
             .techs
             .remove(&Name::new("advanced_power_cells"));
         game.spawn_unit("infantry", 0, game.cities[&city].pos);
-        game.players[0]
-            .strategic_resources
-            .insert(crate::name!("oil"), 1.0);
-        game.process_strategic_resources(0);
+        for _ in 0..2 {
+            game.players[0]
+                .strategic_resources
+                .insert(crate::name!("oil"), 1.0);
+            game.process_strategic_resources(0);
+        }
         (plant, game.players[0].co2_emissions)
     };
-    assert_eq!(emitted(GameSpeed::Standard), (3_280.0, 980.0));
-    assert_eq!(emitted(GameSpeed::Online), (6_560.0, 1_960.0));
+    assert_eq!(emitted(GameSpeed::Standard), (3_280.0, 1_960.0));
+    assert_eq!(emitted(GameSpeed::Online), (6_560.0, 3_920.0));
 }
 
 #[test]
@@ -510,38 +512,51 @@ fn unit_fuel_upkeep_emits_half_the_plant_rate_and_advanced_cells_halves_it() {
         .techs
         .remove(&Name::new("advanced_power_cells"));
     game.spawn_unit("infantry", 0, game.cities[&city].pos);
-    game.players[0]
-        .strategic_resources
-        .insert(crate::name!("oil"), 1.0);
+    let total_after = |game: &mut Game, turns: u32| {
+        for _ in 0..turns {
+            game.players[0]
+                .strategic_resources
+                .insert(crate::name!("oil"), 1.0);
+            game.process_strategic_resources(0);
+            assert_eq!(game.strategic_stockpile(0, crate::name!("oil")), 0.0);
+        }
+        game.players[0].co2_emissions
+    };
 
-    game.process_strategic_resources(0);
-    assert_eq!(game.strategic_stockpile(0, crate::name!("oil")), 0.0);
-    assert_eq!(game.players[0].co2_emissions, 980.0);
+    // Two turns make a whole Oil, and nothing is counted for the half.
+    assert_eq!(total_after(&mut game, 1), 0.0);
+    assert_eq!(total_after(&mut game, 1), 1_960.0);
 
     game.players[0]
         .techs
         .insert(crate::name!("advanced_power_cells"));
-    game.players[0]
-        .strategic_resources
-        .insert(crate::name!("oil"), 1.0);
-    game.process_strategic_resources(0);
-    assert_eq!(game.players[0].co2_emissions, 1_470.0);
+    assert_eq!(total_after(&mut game, 3), 1_960.0);
+    assert_eq!(total_after(&mut game, 1), 3_920.0);
 }
 
 #[test]
 fn a_turns_pollution_above_the_average_reduces_favor_and_is_capped_at_twenty() {
     let (mut game, _) = power_game();
-    for id in 1..6 {
+    for _ in 0..5 {
+        let id = game.players.len();
         game.players
             .push(Player::new(id, &format!("Rival {id}"), false));
     }
+    let rival = game.players.len() - 1;
     let penalty = |game: &mut Game, ours: f64, theirs: f64| {
         game.players[0].co2_this_turn = ours * Game::CO2_PER_POINT;
-        game.players[1].co2_this_turn = theirs * Game::CO2_PER_POINT;
+        game.players[rival].co2_this_turn = theirs * Game::CO2_PER_POINT;
         game.carbon_favor_penalty(0)
     };
     // Rows of six-player logs where nobody else emitted yet.
-    for (ours, favor) in [(6.0, 1.0), (13.0, 3.0), (19.0, 5.0), (27.0, 7.0)] {
+    for (ours, favor) in [
+        (6.0, 1.0),
+        (7.0, 2.0),
+        (13.0, 3.0),
+        (14.0, 4.0),
+        (19.0, 5.0),
+        (27.0, 7.0),
+    ] {
         assert_eq!(penalty(&mut game, ours, 0.0), favor, "{ours} points");
     }
     assert_eq!(
@@ -549,14 +564,14 @@ fn a_turns_pollution_above_the_average_reduces_favor_and_is_capped_at_twenty() {
         10.0,
         "a rival's share counts"
     );
-    assert_eq!(game.carbon_favor_penalty(1), 0.0, "below the average");
+    assert_eq!(game.carbon_favor_penalty(rival), 0.0, "below the average");
     assert_eq!(penalty(&mut game, 200.0, 0.0), 20.0, "at most 20");
 
     // The lifetime total is not what is charged.
     game.players[0].co2_emissions = 900_000.0;
     assert_eq!(penalty(&mut game, 0.0, 0.0), 0.0);
     // A fallen civilization still divides, and no longer emits.
-    game.players[1].alive = false;
+    game.players[rival].alive = false;
     assert_eq!(penalty(&mut game, 26.0, 60.0), 7.0);
 }
 

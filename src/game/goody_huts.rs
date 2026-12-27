@@ -33,6 +33,13 @@ const NEVER_BOOSTED: [&str; 12] = [
 /// game's first villages are rolled out of 5,600 for the seven kinds.
 const VILLAGE_KIND_WEIGHT: i64 = 800;
 
+/// What a kind weighs that the player has `had` so many times: half as much
+/// each time, kept in 256ths and never below 1, and rounded at the end.
+fn weight_of_a_kind(had: i64) -> i64 {
+    let halved = (VILLAGE_KIND_WEIGHT * 256) >> had.clamp(0, 62);
+    (halved.max(256) + 128) / 256
+}
+
 impl Game {
     /// Tribal village rewards on entering a goody-hut tile: the shipped
     /// seven-category table (data/goody_huts.json), rolled the way the game
@@ -117,7 +124,7 @@ impl Game {
                     .get(&format!("village:{kind}"))
                     .copied()
                     .unwrap_or(0);
-                (*kind, (VILLAGE_KIND_WEIGHT >> had.clamp(0, 62)).max(1))
+                (*kind, weight_of_a_kind(had))
             })
             .collect()
     }
@@ -155,29 +162,38 @@ impl Game {
             .collect()
     }
 
-    /// The game offers no healing to a healthy unit, no Trader without a free
-    /// Trade Route slot, and no Envoy before the first city-state is met.
+    /// What the game asks before a gift is in the draw at all.
     fn village_gift_is_of_use(&self, owner: usize, finder: Option<u32>, gift: &str) -> bool {
         match gift {
+            // `Heal` is 4: a quarter of its health must be gone.
             "heal" => finder
                 .and_then(|finder| self.units.get(&finder))
-                .is_some_and(|unit| unit.hp < 100),
-            "unit:trader" => {
-                // A Trader leaves the board while its route runs.
-                let waiting = self
-                    .player_unit_ids(owner)
-                    .into_iter()
-                    .filter(|id| self.units[id].kind == "trader")
-                    .count() as i64;
-                self.active_routes(owner) + waiting < self.trade_capacity(owner)
-            }
+                .is_some_and(|unit| unit.hp <= 75),
+            "experience" => finder.is_some_and(|finder| self.has_a_promotion_to_earn(finder)),
+            // A Trader who waits for a route takes no place.
+            "unit:trader" => self.active_routes(owner) < self.trade_capacity(owner),
+            "relic" => self.can_house_additional_great_work(owner, "relic"),
             // `GoodyHutSubTypes_XP2.CityState` and `.StrategicResources`.
             "envoy" => (0..self.players.len()).any(|minor| self.has_met_city_state(owner, minor)),
-            "strategic_resources" => self.rules.resources.iter().any(|(name, spec)| {
-                spec.class == "strategic" && self.resource_visible_to(owner, *name)
-            }),
+            "strategic_resources" => self.strategics_with_room(owner).next().is_some(),
             _ => true,
         }
+    }
+
+    /// The strategic resources that `owner` sees and has room for.
+    fn strategics_with_room(
+        &self,
+        owner: usize,
+    ) -> impl Iterator<Item = (Name, &crate::rules::ResourceSpec)> + '_ {
+        let capacity = self.strategic_stockpile_capacity(owner);
+        let resources = self.rules.resources.iter();
+        resources
+            .filter(|(_, spec)| spec.class == "strategic")
+            .filter(move |(&name, _)| {
+                self.resource_visible_to(owner, name)
+                    && self.strategic_stockpile(owner, name) < capacity
+            })
+            .map(|(&name, spec)| (name, spec))
     }
 
     /// One weighted roll inside a single goody category; false when
@@ -309,13 +325,9 @@ impl Game {
                 "envoy" => self.players[owner].envoys_free += *amount as i64,
                 "favor" => self.players[owner].diplomatic_favor += amount,
                 "strategic_resources" => {
-                    // The most advanced strategic the player has revealed.
+                    // The one of the latest era, of those there is room for.
                     let best = self
-                        .rules
-                        .resources
-                        .iter()
-                        .filter(|(_, spec)| spec.class == "strategic")
-                        .filter(|(name, _)| self.resource_visible_to(owner, name))
+                        .strategics_with_room(owner)
                         .max_by_key(|(name, spec)| {
                             (
                                 spec.tech
@@ -326,7 +338,7 @@ impl Game {
                                 *name,
                             )
                         })
-                        .map(|(name, _)| *name);
+                        .map(|(name, _)| name);
                     if let Some(resource) = best {
                         let amount = self.one_time_yield(*amount);
                         let capacity = self.strategic_stockpile_capacity(owner);

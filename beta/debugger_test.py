@@ -3765,7 +3765,7 @@ def check_autosearch(bar: Bar, address: str) -> None:
     bar.click('#dbg-search [data-dbg-search="go"]')
     bar.until("debugSearch.state === 'failed'", "an engine with no forks is not searched")
     refusal = bar.ev("document.getElementById('dbg-search-status').textContent")
-    assert "this build could not make them (/forks returned HTTP 404)" in refusal, refusal
+    assert refusal.endswith("the downloaded program cannot make them. It runs on civvis.ai, in the browser") and "404" not in refusal, refusal
     assert bar.ev("document.getElementById('dbg-search-found').hidden") is True
     bar.ev("forks.refuse = null, true")
 
