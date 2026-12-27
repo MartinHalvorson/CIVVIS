@@ -2188,7 +2188,7 @@ end
 -- Zombie Defense: every zombie that falls makes the others stronger, by half a
 -- point shared out among the civilizations the game began with
 -- (`TOWERDEFENSE_ZOMBIE_COMBAT_STRENGTH_FROM_PROPERTY`, Portugal_GameEffects_
--- MODE.xml:308-325: `Scalar` .5, `InversePlayerScaling`). The unit's row keeps
+-- MODE.xml:311-325: `Scalar` .5, `InversePlayerScaling`). The unit's row keeps
 -- saying 20. The count is a property of the game, where that effect reads it.
 function CivvisK.zombieGrowth(name)
 	if name ~= "UNIT_MODE_ZOMBIE" then return 0; end
