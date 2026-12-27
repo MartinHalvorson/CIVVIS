@@ -293,6 +293,11 @@ integers, no bit operators and no `goto`. Five rules keep the result fast:
   and `link_words` routines in `Natives.lua`. A missing name or a changed
   signature leaves that search in ordinary translated Lua. Check `search_helpers` in the build receipt to
   see which routines were selected. Only the generated scripts go into the mod.
+* The board of a turn is JSON text. `Tape.lua` turns it into numbers, one for
+  most names and values, with Lua's own string search, and `src/mirror/json_tape.rs`
+  reads the board from those. A name keeps its number from one board to the
+  next. Both forms must write down the same numbers:
+  `tools/test_workshop_planner_tape.py` and the Rust tests share their examples.
 
 Time follows the number of instructions Lua executes: a table read costs only
 a little more than an addition, a call about as much as ten of them. Compare
