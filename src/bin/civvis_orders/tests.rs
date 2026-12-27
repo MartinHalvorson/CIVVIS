@@ -7338,23 +7338,23 @@ fn a_planned_luxury_bid_keeps_the_resource_the_seller_and_the_payment() {
             "give": [], "get": [{"type": "GOLD", "amount": 120, "duration": 0}]}]
     }));
     assert!(reply(&aid).is_empty(), "no active Aid Request emergency");
-    aid.emergencies = vec![civvis::mirror::StateEmergency {
+    aid.emergencies = Some(vec![civvis::mirror::StateEmergency {
         kind: "EMERGENCY_SEND_AID".into(),
         target: 1,
         turns_left: 5,
         begun: true,
         members: vec![2, 3],
         ..Default::default()
-    }];
+    }]);
     assert_eq!(reply(&aid), ["ACCEPT"]);
     let mut non_member = aid.clone();
-    non_member.emergencies[0].members = vec![3];
+    non_member.emergencies.as_mut().unwrap()[0].members = vec![3];
     assert!(reply(&non_member).is_empty(), "sender must be a member");
     let mut gpt = aid.clone();
     gpt.deals.as_mut().unwrap()["incoming"][0]["get"][0]["duration"] = serde_json::json!(30);
     assert!(reply(&gpt).is_empty(), "aid gift must be lump Gold");
     let mut ended = aid.clone();
-    ended.emergencies[0].turns_left = -1;
+    ended.emergencies.as_mut().unwrap()[0].turns_left = -1;
     assert!(reply(&ended).is_empty(), "completed emergency ignored");
 }
 

@@ -105,15 +105,20 @@ fn aid_gift_accept(state: &StateSnapshot, rival: &StateRival, deal: &Value) -> b
     }
     let me = i64::from(state.seat.local_player);
     let sender = rival.player as i64;
-    state.emergencies.iter().any(|crisis| {
-        matches!(
-            crisis.kind.as_str(),
-            "EMERGENCY_SEND_AID" | "EMERGENCY_SEND_MILITARY_AID"
-        ) && crisis.target == me
-            && crisis.begun
-            && crisis.turns_left >= 0
-            && crisis.members.contains(&sender)
-    })
+    state
+        .emergencies
+        .as_deref()
+        .into_iter()
+        .flatten()
+        .any(|crisis| {
+            matches!(
+                crisis.kind.as_str(),
+                "EMERGENCY_SEND_AID" | "EMERGENCY_SEND_MILITARY_AID"
+            ) && crisis.target == me
+                && crisis.begun
+                && crisis.turns_left >= 0
+                && crisis.members.contains(&sender)
+        })
 }
 
 fn reply(mirror: &LiveMirror, state: &StateSnapshot, board: &Value, deal: &Value) -> Option<Order> {
