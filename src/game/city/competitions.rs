@@ -23,11 +23,6 @@ mod worlds_fair;
 /// What the id of a vote on one of the Congress's competitions starts with.
 const COMPETITION_VOTE: &str = "competition:";
 
-/// Aid Requests are locked out for each target on its own.
-fn aid_lockout_key(kind: &str, target: usize) -> String {
-    format!("{kind}:{target}")
-}
-
 fn competition_title(kind: &str) -> &'static str {
     match kind {
         "EMERGENCY_WORLDS_FAIR" => "World's Fair",
@@ -385,8 +380,9 @@ impl Game {
     /// live games 303 refused it.
     ///
     /// One request at a time for each target, which asks again `LockoutTime`
-    /// turns after the last one opened: 60 live repeats came 31 turns or more
-    /// after it and two sooner. A refused one may be asked again at once. The first
+    /// turns after the last one ended: of 44 live repeats the soonest began 32
+    /// turns after that. One voted down, or joined by nobody, counts from the
+    /// turn it was asked for. Two who have met the target must be there. The first
     /// Congress sits in the Medieval Era; the earliest of 126 live requests
     /// opened on turn 55 (189 games on Online, 2026-12-12 to 12-23).
     pub(in crate::game) fn ask_for_aid(
@@ -410,43 +406,15 @@ impl Game {
             NativeCompetitionTrigger::WarWithGrievances => "send_military_aid",
             _ => "send_aid",
         };
-        let asked = self
-            .pending_emergencies
-            .iter()
-            .any(|request| request.kind == kind && request.target == target)
-            || self
-                .running_competitions()
-                .any(|running| running.kind == spec.kind && running.target == Some(target));
-        let locked = self
-            .competition_lockout_until
-            .get(&aid_lockout_key(spec.kind, target))
-            .is_some_and(|until| self.turn < *until);
+        let running = self
+            .running_competitions()
+            .any(|running| running.kind == spec.kind && running.target == Some(target));
         let capital = self.cities.palace_city_id(target);
-        let Some(capital) = capital.filter(|_| !asked && !locked) else {
+        let Some(capital) = capital.filter(|_| !running) else {
             return;
         };
-        let eligible: BTreeSet<usize> = self
-            .players
-            .iter()
-            .filter(|player| player.id != target && self.victory_eligible(player.id))
-            .map(|player| player.id)
-            .collect();
-        if eligible.is_empty() {
-            return;
-        }
-        let id = self.next_id;
-        self.next_id += 1;
-        self.pending_emergencies.push(EmergencyProposal {
-            id,
-            kind: kind.to_string(),
-            target,
-            city: capital,
-            original_owner: target,
-            eligible,
-            requested: self.turn,
-            religion: None,
-            called_by: None,
-        });
+        let guests = self.emergency_guests(target, kind);
+        self.call_emergency(kind, target, capital, None, guests);
     }
 
     /// A request that passed: those who voted for it send aid.
@@ -460,10 +428,7 @@ impl Game {
             "send_military_aid" => "EMERGENCY_SEND_MILITARY_AID",
             _ => "EMERGENCY_SEND_AID",
         };
-        let (duration, lockout) =
-            Self::native_competition(kind).map_or((30, 30), |spec| (spec.duration, spec.lockout));
-        self.competition_lockout_until
-            .insert(aid_lockout_key(kind, target), self.turn + lockout);
+        let duration = Self::native_competition(kind).map_or(30, |spec| spec.duration);
         self.aid_requests.push(Competition {
             kind: kind.to_string(),
             ends: self.turn + self.standard_duration(duration),
@@ -864,7 +829,13 @@ impl Game {
                 }
             }
         }
-        if let Some(spec) = spec.filter(|_| running.target.is_none()) {
+        if let Some(target) = running.target {
+            let kind = match kind.as_str() {
+                "EMERGENCY_SEND_MILITARY_AID" => "send_military_aid",
+                _ => "send_aid",
+            };
+            self.lock_out_emergency(kind, target, self.turn, &running.members);
+        } else if let Some(spec) = spec {
             self.competition_lockout_until
                 .insert(kind, self.turn + spec.lockout);
         }
