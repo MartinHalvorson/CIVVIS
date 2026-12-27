@@ -1448,7 +1448,8 @@ it ends around turn 200 and Culture around 181.
 At Prince and below, against two rivals or more and without teams, two things
 changed:
 
-- a stalled conquest goes to Culture;
+- a stalled conquest goes to Culture (with three players since 2026-12-26 to
+  Diplomacy, see below);
 - a seat at peace with every major, holding no city one of them founded, goes
   there from 30% of the clock (turn 75) instead of waiting for turn 125.
 
@@ -1570,7 +1571,8 @@ closed), wins of the seats assigned Science:
 | 523 games | 19 of 202 | **56 of 202** | 62 of 205 |
 
 In the second set 22 of the 56 wins under the rule were still by Science. Leaving for
-Diplomacy unless it led won 29 of 150 in the first.
+Diplomacy unless it led won 29 of 150 in the first. Since #10525 that wins more, and it
+is the rule now where every victory is open (see below).
 
 **In a duel at Prince or below it leaves on the same reading** (later the same day),
 for the victory a stalled conquest takes there: Diplomacy with every victory open,
@@ -1656,6 +1658,60 @@ With Religion or Diplomacy closed, above Prince, at larger tables, in teams and 
 live Civilization VI board an assigned Culture seat keeps playing for Culture. Only
 these duels were measured.
 
+### With three players a race given up goes to Diplomacy (2026-12-26)
+
+At Prince and below, with exactly three players and every victory open, a Domination
+seat whose conquest stalls and a Science seat that trails now leave for Diplomacy
+instead of Culture (`congress_among_three` in `stalled_conquest_takes_science.rs`).
+When they leave has not changed. With Religion or Diplomacy closed they still leave for
+Culture.
+
+An earlier test of this found nothing (see "Tried with three and four players" below).
+It was played before the leader of the World Congress bid all the Favor it can spare
+(#10525). Since then an assigned Diplomacy seat wins 117 of 206 such games.
+
+Wins of one tested seat a game on the same maps (52x32, four city-states, random
+civilizations, main `08c984880`):
+
+| Tested seat | Maps | To Culture, or as main plays | To Diplomacy | Only Diplomacy : only the other | z |
+|---|---:|---:|---:|---:|---:|
+| Domination | 300 | 73 | **121** | 81 : 33 | +4.5 |
+| Science | 300 | 52 | **100** | 64 : 16 | +5.4 |
+@@TOURROW@@| ProdMaxxer from turn 75 (not in this rule yet) | 300 | 78 | **145** | 99 : 32 | +5.9 |
+
+**A second seat in the same race takes much of it away.** The same games by how many
+of the other two seats were assigned Diplomacy:
+
+| Tested seat | None | One | Two |
+|---|---:|---:|---:|
+| Domination | 52 to **99** of 189 | 15 to 18 of 90 | 6 to 4 of 21 |
+| Science | 40 to **81** of 195 | 9 to 17 of 94 | 3 to 2 of 11 |
+@@TOURSPLIT@@| ProdMaxxer | 57 to **114** of 199 | 14 to **28** of 88 | 7 to 3 of 13 |
+
+**It still pays when everybody follows it.** Here the other two seats had the rule
+throughout, and only the tested seat differed. Its other way to play is main's:
+
+| Tested seat | Maps | As main plays | To Diplomacy | Only Diplomacy : only main | z |
+|---|---:|---:|---:|---:|---:|
+| Science | 300 | 52 | **74** | 39 : 17 | +2.9 |
+| ProdMaxxer | 300 | 17 | **122** | 113 : 8 | +9.5 |
+
+**No condition on the rivals was added**, because their race cannot be read in time. In
+180 games, of the rivals the tested seat had met:
+
+| Turn | Diplomacy seats that show more points than us | Other seats that do |
+|---|---:|---:|
+| 75 | 28% | 7% |
+| 90 | 42% | 8% |
+| 125 | 89% | 16% |
+
+At turn 75 they lead no more city-states than the others (24% of them lead more than
+the tested seat, 22% of the others), and hold less Favor (55 against 66 to 88), with
+much overlap.
+
+The cost is variety: most of these games are won by Diplomacy. King and above were not
+measured with this rule and keep theirs, and so do larger tables, teams and live boards.
+
 ### The same rules, counted against other strategies only (2026-12-25)
 
 **The tables of duels and of three civilizations above make most of these rules look
@@ -1696,6 +1752,53 @@ With four players or more Religion shows no gain, so that rule was narrowed: see
 assigned Religion seat may leave too". Science with six players shows none in these few games. In the tournament,
 where the gene behind the rule is switched at random, it is worth 1.6 points in 100
 there (z +3.1), so that rule stays.
+
+### Tried with three and four players, and left out (2026-12-26)
+
+Wins of assigned seats in games with one such seat, each game dealt one way of playing
+at random. "Final rule" is main with the rule of the section on a rival that runs away
+with the Culture race.
+
+**Leaving for Culture at King, three players, final rule** (700 games):
+
+| Seat | As it plays | To Culture | z |
+|---|---:|---:|---:|
+| Domination, conquest stalled | 33 of 135 | 32 of 117 | +0.5 |
+| ProdMaxxer, from turn 75 | 27 of 125 | 39 of 124 | +1.8 |
+| Science, unless it leads | 18 of 79 | 20 of 91 | -0.1 |
+| Diplomacy, unless it is ahead | 25 of 81 | 14 of 55 | -0.7 |
+
+On an earlier main (`0122b4f12`) the Domination seat won 46 of 132 that way against 23
+of 129, over two sets of maps, and a rule for it was written (#10380). It was closed
+when the gain did not survive. With four players at King there was none to begin with
+(26 of 139 against 23 of 120).
+
+**The same at Prince, final rule** (600 games a table). The first two are the rules in
+force, checked again:
+
+| Seat | 3 players, without | 3 players, with | 4 players, without | 4 players, with |
+|---|---:|---:|---:|---:|
+| Domination (in force) | 11 of 111 | **40 of 124** | 16 of 110 | **28 of 111** |
+| Science (in force) | 16 of 74 | 14 of 63 | 13 of 78 | 20 of 76 |
+| Diplomacy, unless it is ahead | 35 of 62 | 28 of 60 | 22 of 54 | 24 of 70 |
+
+**Leaving for Diplomacy instead of Culture or Science**, Prince, three players, every
+victory open (500 games on `4f76a9fa0`, before that rule and before #10525; measured
+again since, see "With three players a race given up goes to Diplomacy"):
+
+| Seat | As it plays | To Diplomacy | z |
+|---|---:|---:|---:|
+| Domination, conquest stalled | 34 of 87 | 19 of 73 | -1.7 |
+| Science, unless it leads | 22 of 90 | 23 of 91 | +0.1 |
+| Culture, unless it makes most | 48 of 89 | 42 of 103 | -1.8 |
+| ProdMaxxer, from turn 75 | 12 of 88 | 19 of 96 | +1.1 |
+
+With four players all four leaned worse after 76 games and the run was stopped there.
+Two seats on Diplomacy at one table split the votes.
+
+**With every victory open, duels above Prince stay as they are** (657 duels). Science
+stays: 47 of 80 won, against 30 of 59 leaving unless it leads and 20 of 58 always
+leaving. Diplomacy stays: 21 of 37, against 18 of 32 and 13 of 33.
 
 ### A duel is not lost to a Missionary (2026-12-24)
 
