@@ -18,9 +18,6 @@ impl AdvancedAi {
     /// (and replacements), Shipyard (and replacements), and Encampment
     /// production buildings.
     fn is_foundation_building(&self, g: &Game, building: Name, spec: &BuildingSpec) -> bool {
-        if spec.wonder {
-            return false;
-        }
         if spec
             .district
             .is_some_and(|d| g.district_family(d) == "industrial_zone")
