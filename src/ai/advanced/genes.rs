@@ -4764,6 +4764,11 @@ pub const GENES: &[Gene] = &[
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "near-home-walk-keeps-out-of-reach", field: "near_home_walk_keeps_out_of_reach", kind: Kind::OptIn, enable: AdvancedAi::enable_near_home_walk_keeps_out_of_reach, disable: AdvancedAi::disable_near_home_walk_keeps_out_of_reach },
     // ---- append: p-r ------------------------------------------------
+    // `protective-friendship-seeks-every-partner`: cover adaptive
+    // non-Domination seats under friendship-keeps-the-peace and propose
+    // protective friendships on every turn instead of every third turn.
+    // See `advanced/protective_friendship.rs`.
+    Gene { tag: "protective-friendship-seeks-every-partner", field: "protective_friendship_seeks_every_partner", kind: Kind::OptIn, enable: AdvancedAi::enable_protective_friendship_seeks_every_partner, disable: AdvancedAi::disable_protective_friendship_seeks_every_partner },
     // Review free production cards after the cities set their queues.
     // See `advanced/queue_production_cards.rs`.
     Gene { tag: "queue-production-cards", field: "queue_production_cards", kind: Kind::OptIn, enable: AdvancedAi::enable_queue_production_cards, disable: AdvancedAi::disable_queue_production_cards },

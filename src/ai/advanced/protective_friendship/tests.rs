@@ -641,3 +641,63 @@ fn the_other_team_cannot_buy_a_pact_but_can_still_trade() {
     g.record_contact(0, 4);
     assert!(value(&g, &offer) > 0.0, "a second front is possible");
 }
+
+#[test]
+fn protective_friendship_seeks_every_partner_asks_off_cadence_and_covers_adaptive() {
+    let mut game = three_majors();
+    // Turn 31 is off seat 0's 3-turn cadence (31 % 3 != 0).
+    game.turn = 31;
+
+    let mut off = AdvancedAi::new();
+    off.enable_befriend_the_strongest();
+    let mut off_g = game.clone();
+    off.propose_protective_friendship(&mut off_g, 0);
+    assert!(
+        off_g.pending_deals.is_empty(),
+        "gene off sleeps on off-cadence turns"
+    );
+
+    let mut on = AdvancedAi::new();
+    on.enable_protective_friendship_seeks_every_partner();
+    let mut on_g = game.clone();
+    on.propose_protective_friendship(&mut on_g, 0);
+    assert!(
+        on_g.pending_deals
+            .iter()
+            .any(|deal| deal.from == 0 && deal.to == 2 && deal.friendship),
+        "standalone gene on proposes friendship immediately on off-cadence turns"
+    );
+
+    // Adaptive seat (no fixed victory target) with friendship-only-with-the-stronger
+    // and rival 1 weaker than us (rival 2 already at war): gene off skips rival 1,
+    // gene on treats adaptive non-Domination seats as keeps_the_peace and asks rival 1.
+    let mut weak_g = three_majors();
+    weak_g.at_war.insert((0, 2));
+    let cap0 = weak_g.cities[&weak_g.player_city_ids(0)[0]].pos;
+    for _ in 0..4 {
+        weak_g.spawn_test_unit("warrior", 0, cap0);
+    }
+    assert!(weak_g.military_power(0) > weak_g.military_power(1));
+
+    let mut off_weak = AdvancedAi::new();
+    off_weak.enable_befriend_the_strongest();
+    off_weak.enable_friendship_keeps_the_peace();
+    off_weak.enable_friendship_only_with_the_stronger();
+    let mut off_wg = weak_g.clone();
+    off_weak.propose_protective_friendship(&mut off_wg, 0);
+    assert!(
+        off_wg.pending_deals.is_empty(),
+        "gene off skips weaker peaceful neighbor on an adaptive seat"
+    );
+
+    let mut on_weak = off_weak;
+    on_weak.enable_protective_friendship_seeks_every_partner();
+    on_weak.propose_protective_friendship(&mut weak_g, 0);
+    assert!(
+        weak_g
+            .pending_deals
+            .iter()
+            .any(|deal| deal.from == 0 && deal.to == 1 && deal.friendship),
+        "gene on extends friendship-keeps-the-peace to adaptive seats"
+    );
+}
