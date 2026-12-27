@@ -1737,6 +1737,12 @@ assert(not table.concat(g.log):find("requested_difficulty"))
 -- stood still at t64: its seats were marked and the context that ends their turns hidden).
 g = game(0, { age = 1, lineup = "mixed" }); fire(g.hooks.loaded)
 assert(g.hidden == false and table.concat(g.log):find('"kind":"solo_game"', 1, true))
+-- A later start era does not open on turn 1. The seats count from the start, and so
+-- does this row, which gives the app the number their own rows go on from.
+g = game(0, { age = 1, lineup = "mixed" }); g.turn = 210
+g.shared.GameConfiguration.GetStartTurn = function() return 208 end
+fire(g.hooks.loaded)
+assert(table.concat(g.log):find('"kind":"solo_game","run":"[^"]*","turn":3,'), table.concat(g.log))
 -- And a look that fails leaves no seat marked: Civ VI and the mod's own AI play on.
 do
 	local h = game(0, { age = 1, lineup = "mixed" })
@@ -1927,6 +1933,47 @@ do
 	fire(old.hooks.loaded)
 	assert(not old.X.CivvisSoloLoad and not table.concat(old.log):find("load_id"))
 	old.toFirst(); assert(old.X.CivvisSoloOpen.seat == 1)
+end
+
+-- A delayed update can see the new game's open turn through ExposedMembers.
+-- The seat and turn numbers can even be the same in both games.
+for _, settings in ipairs({ { app = true, age = 1, lineup = "mixed" }, { embedded = true, lineup = "mixed" } }) do
+	local function first(shared)
+		local h = game(0, settings, shared)
+		fire(h.hooks.loaded)
+		h.toFirst()
+		h.frame(0.01)
+		return h
+	end
+	local function tick(h, seconds)
+		for t = 1, seconds do h.now = t; h.frame(1) end
+	end
+	local old = first()
+	if settings.app then tick(old, 43) end
+	local previous = old.X.CivvisSoloOpen
+	local current = first(old.X)
+	local open = current.X.CivvisSoloOpen
+	assert(previous ~= open and previous.seat == open.seat and previous.turn == open.turn)
+	local peeks = 0
+	old.hooks.peek[#old.hooks.peek+1] = function() peeks = peeks + 1 end
+	if settings.app then
+		old.now = 46
+		old.frame(3)
+		assert(not open.close, "the old watchdog timed out a new turn")
+		tick(current, 46)
+		assert(open.close == "timeout", "the current watchdog must still close a stalled turn")
+	else
+		current.sessions["1>0"] = 17
+		current.agent.UI.RequestAction("end")
+		old.frame(0.03)
+		assert(not open.marked and current.slot[2] == 1, "the old clock reserved the new game's next seat")
+		current.frame(0.03)
+		assert(not open.marked and current.slot[2] == 1, "the person is still talking")
+		current.sessions["1>0"] = nil
+		frames(current, 60)
+		assert(open.marked == 2 and current.slot[2] == 3, "the current clock owns the handoff")
+	end
+	assert(peeks == 0, "the old clock woke a seat after reload")
 end
 
 -- A reload can keep ExposedMembers alive even when the next game uses

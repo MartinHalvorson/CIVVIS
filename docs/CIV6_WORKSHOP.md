@@ -49,7 +49,9 @@ its immediate goal. **CIVVIS open playbooks** controls recent decisions
 separately. Leave the box unchecked for the usual tooltips.
 
 Use **Reports → Global → CIVVIS AI fix** after a rival plays. In version 13
-Single Player, **CIVVIS active** confirms the built-in planner answered.
+Single Player, **CIVVIS active** confirms that the game received the
+built-in planner's orders for a rival. Civ VI can decline individual orders.
+**Connected** confirms only that the mod answered a request for priorities.
 The mod plans units, cities and deals on your computer. Large empires
 can take longer to play. For faster planning in Gathering Storm, the
 [optional desktop app](#the-full-engine-in-single-player) runs the same
@@ -123,7 +125,10 @@ continuing a save that uses it.
 
 For **Multiplayer → Hot Seat**, leave at least one slot set to **Computer**.
 The same **Choose AI** and **CIVVIS bonuses** settings apply to computer
-opponents. Pass the game between human players as usual.
+opponents. The [local scripts](#strategy-priorities-and-fallback-behavior)
+set priorities and give selected orders, such as choosing research and
+moving Settlers. Civ VI handles combat. The mod runs its full battle
+planner only in Single Player. Pass the game between human players as usual.
 
 **Network play is experimental.** In a new LAN, Internet, cross-play or
 Play by Cloud game, the host opens game options and changes **Choose AI**
@@ -566,7 +571,7 @@ the companion download. Neither command launches Civ VI or logs into Steam.
 
 ```sh
 node tools/workshop_parity.mjs --release civvis.wasm ~/AI-fix-stage/content
-node tools/workshop_parity.mjs --release civvis.wasm CIVVIS.app/Contents/Resources/civvis_orders ~/AI-fix-stage/content
+node tools/workshop_parity.mjs --release civvis.wasm CIVVIS.app/Contents/Frameworks/civvis_orders ~/AI-fix-stage/content
 ```
 
 The check compares the picker with the website's named players, reads
@@ -586,6 +591,17 @@ city IDs and destinations. The report’s `app_replay` section gives counts
 by strategy and recording. This can take several minutes. It covers
 these recorded decisions only. The browser-only command omits this step.
 
+Matching orders alone could let a broken planner pass if every build
+stopped attacking. The [planner build](CIV6_PLANNER.md#what-the-build-checks)
+also checks the `battle_actions` in both `replay` and `live_replay`.
+Every strategy must fire from a city and a ranged unit at visible enemies
+on the turn 101 recording and its Rise and Fall and Standard Rules variants.
+SiegeTheDay and the experimental Domination profile must also declare war
+on the rival who becomes an enemy between observations, using an available
+form of declaration. In the second battle every strategy must order both
+bombardment and a melee attack on the last enemy city. These checks apply
+to those recordings only. They cannot confirm that an attack landed.
+
 Use `--release` before publishing. It requires both source identities
 and stops on a missing revision, a different fingerprint, a missing
 strategy or a different deal. Keep the JSON with the release checksums.
@@ -594,6 +610,7 @@ A null `shared_source_match` means that the sources are unverified.
 A match identifies the common source before browser optimizations.
 It cannot establish identical outcomes in two different games. Also
 check the actual [Single Player handoffs](CIV6_PLANNER.md#isolated-game-check-on-macos).
+After a release, [compare the installed item with the live site](#check-the-installed-item-after-a-website-update).
 
 ### Compare a longer game
 
@@ -628,7 +645,7 @@ module. This reads the download in place. It never opens Steam or Civ VI,
 changes the subscription or executes scripts from the installed folder.
 
 ```sh
-python3 tools/workshop_status.py STAGE/content
+python3 tools/workshop_status.py STAGE/content --public-steam
 python3 tools/workshop_status.py STAGE --installed ITEM_FOLDER --site-wasm civvis.wasm
 python3 tools/workshop_status.py STAGE/upload-BUILD.json
 ```
@@ -639,6 +656,13 @@ public `civvis.wasm`. With `--site-wasm` the result covers only the supplied
 artifact. Use trusted inputs. The command runs the approved planner on a
 temporary copy with Lua 5.1 and reads the browser module with Node.js.
 The site's stamped commit must be available in the local Git clone.
+
+Use `--public-steam` after publishing. It compares Steam's public manifest
+ID and item size with the installed entry in `appworkshop_289070.acf`
+and checks the size on disk. It reads the entry for this library's
+installed files even if Steam already lists a newer download. A stale
+or unconfirmed installation fails this check. Omit the option to compare
+the local files without contacting Steam.
 
 `installed.exact` compares every filename and SHA-256. A completed upload
 receipt suffices for this check, including version 12. To compare the

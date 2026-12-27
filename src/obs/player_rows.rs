@@ -234,6 +234,7 @@ impl<'a> Standings<'a> {
             },
             "suzerain": self.suzerains[o.id],
             "my_envoys": g.envoys_at(pid, o.id),
+            "rival_envoys": rival_envoys(g, pid, o),
             "dvp": o.dvp,
             "domestic_tourists": g.domestic_tourists(o.id),
             "foreign_tourists": g.foreign_tourists(o.id),
@@ -416,6 +417,19 @@ fn unmet_row(o: &Player) -> Value {
         "is_free_city": o.is_free_city,
         "team": o.team,
         "teammate": false,
+    })
+}
+
+/// The most Envoys any other civilization has at the city-state `minor`: what
+/// its Suzerain has, or how close the next one is when that is `pid`.
+fn rival_envoys(g: &Game, pid: usize, minor: &Player) -> Option<i64> {
+    minor.is_city_state().then(|| {
+        g.players
+            .iter()
+            .filter(|other| other.is_major() && other.alive && other.id != pid)
+            .map(|other| g.envoys_at(other.id, minor.id))
+            .max()
+            .unwrap_or(0)
     })
 }
 

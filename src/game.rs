@@ -530,6 +530,7 @@ pub(crate) use query_tables::QueryTables;
 use query_tables::NEXT_CITY;
 
 mod actions;
+mod air_bases;
 mod air_combat;
 mod airborne;
 use actions::Currency;
@@ -561,6 +562,7 @@ mod great_people;
 mod growth;
 mod hidden_future_tree;
 mod policy_ledger;
+mod unseen_units;
 pub(crate) use hidden_future_tree::SeatResearchBelief;
 mod research_quotes;
 mod route_avoidance;
@@ -15371,7 +15373,7 @@ impl Game {
         self.units
             .get(&uid)
             .filter(|unit| self.rules.units[unit.kind].domain.as_deref() == Some("air"))
-            .map(|unit| (self.rules.units[unit.kind].moves * 2.0).floor() as i32)
+            .map(|unit| (self.unit_max_moves(unit.id) * 2.0).floor() as i32)
             .unwrap_or(0)
     }
 
@@ -15621,7 +15623,7 @@ impl Game {
             return self.do_move(pid, uid, to);
         }
         let path = self
-            .path_to(uid, to)
+            .path_as_seen(uid, to)
             .ok_or_else(|| "unreachable".to_string())?;
         if path.is_empty() {
             return Err("already there".into());
@@ -15636,6 +15638,7 @@ impl Game {
         // into a legal position instead of an illegal stack.
         let last = path.len() - 1;
         let mut anchor = self.units[&uid].pos;
+        let mut set_out = false;
         for (index, step) in path.into_iter().enumerate() {
             if self
                 .units
@@ -15648,9 +15651,13 @@ impl Game {
             if self.do_move_step(pid, uid, step, index == last).is_err() {
                 break; // out of MP or stopped by ZOC mid-path
             }
+            set_out = true;
             if self.pair_can_stop(uid, step) {
                 anchor = step;
             }
+        }
+        if !set_out {
+            return Err("unreachable".into());
         }
         if let Some(at) = self.units.get(&uid).map(|unit| unit.pos) {
             if at != anchor && !self.pair_can_stop(uid, at) {

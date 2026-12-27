@@ -363,7 +363,8 @@ impl AdvancedAi {
                         && (self.near_done_head_holds(g, pid, cid, plan, head)
                             || self.stuck_trade_slot_market_holds(g, pid, cid, plan, head)
                             || self.science_road_build_holds(g, pid, cid, plan, head)
-                            || self.capital_door_defender_holds(g, pid, cid, head)))
+                            || self.capital_door_defender_holds(g, pid, cid, head)
+                            || self.post_peace_defender_holds(g, pid, head)))
                     || Self::queued_wall_breaker(g, head)
                     || !Self::capped_aqueduct_may_defer(g, pid, cid, head, at_major_war)
                 {
