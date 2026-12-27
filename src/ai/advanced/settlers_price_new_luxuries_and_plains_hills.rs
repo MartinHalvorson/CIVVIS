@@ -62,7 +62,14 @@ impl AdvancedAi {
         if g.strategic_resource_rate(pid, resource) > 0.0 {
             return false;
         }
-        let modern_or_later = g.players[pid].era >= 5;
+        let modern_or_later = g.players[pid]
+            .techs
+            .iter()
+            .filter_map(|t| g.rules.techs.get(*t))
+            .map(|spec| spec.era)
+            .max()
+            .unwrap_or(0)
+            >= 5;
         match resource {
             "horses" | "iron" => !modern_or_later,
             "niter" | "coal" | "oil" | "aluminum" | "uranium" => true,
