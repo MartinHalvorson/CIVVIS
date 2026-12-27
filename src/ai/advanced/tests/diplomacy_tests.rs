@@ -691,6 +691,7 @@ fn strategic_diplomacy_prices_incoming_deals_and_rejects_victory_leaders() {
         joint_war_target: None,
         promise: None,
         demand: false,
+        trade: None,
         expires,
     };
 
@@ -2603,6 +2604,7 @@ fn peace_reparations_extracts_gold_from_strength_and_falls_back_on_odd_turns() {
         joint_war_target: None,
         promise: None,
         demand: false,
+        trade: None,
         expires: g.turn + 5,
     };
     assert!(
@@ -2745,6 +2747,7 @@ fn calibrated_denied_partner_peace_tribute_accepts_realistic_offers_while_holdin
         joint_war_target: None,
         promise: None,
         demand: false,
+        trade: None,
         expires,
     };
 

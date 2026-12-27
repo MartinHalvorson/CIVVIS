@@ -31185,12 +31185,41 @@ function opinionWord(opinion) {
   if (opinion > -30) return "Unfriendly";
   return "Hostile";
 }
+// One side of a trade, in words.
+function tradeWords(items) {
+  const parts = [];
+  const add = (amount, words) => { if (+amount > 0) parts.push(`${compactStat(amount)} ${words}`); };
+  add(items.gold, "Gold");
+  add(items.gold_per_turn, "Gold a turn for 30 turns");
+  add(items.diplomatic_favor, "Diplomatic Favor");
+  const mine = (state.me || {}).resources || [];
+  for (const [resource, amount] of Object.entries(items.resources || {})) {
+    const strategic = mine.some(entry => entry.id === resource && entry.class === "strategic");
+    add(amount, titleCase(resource) + (strategic ? "" : " for 30 turns"));
+  }
+  for (const [work, amount] of Object.entries(items.great_works || {})) {
+    add(amount, `Great Work${amount > 1 ? "s" : ""} (${titleCase(work)})`);
+  }
+  if ((items.captured_spies || []).length) parts.push("a captured Spy");
+  for (const id of items.cities || []) {
+    const city = (state.cities || []).find(city => city.id === id);
+    parts.push(city ? `the city of ${city.name}` : "a city");
+  }
+  if (items.open_borders) parts.push("Open Borders for 30 turns");
+  return parts.join(", ");
+}
 // A proposed pact is a bundle of flags, not a name. Say what is actually in
 // it rather than calling every one of them "a deal".
 // What a deal is, from this seat's side of the table. An offer's fields are
 // written by whoever makes it, so in a rival's offer (`theirs`) what it gives
 // is what we are paid.
 function dealWords(action, theirs = false) {
+  if (action.trade) {
+    const {offer, request} = action.trade;
+    const [given, asked] = [tradeWords(offer), tradeWords(request)];
+    return [given && `${theirs ? "they give you" : "you give them"} ${given}`,
+      asked && `${theirs ? "you give them" : "they give you"} ${asked}`].filter(Boolean).join(" · ");
+  }
   const parts = [];
   const pays = (ours, amount, per = "") => {
     if (amount > 0) parts.push(`${ours ? "you pay them" : "they pay you"} ${Math.round(amount)} Gold${per}`);
