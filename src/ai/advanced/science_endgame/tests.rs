@@ -925,7 +925,9 @@ fn besieged_pad_keeps_active_siege_defense_ahead_of_laser_station() {
     let (mut g, a, b) = board();
     // Place an enemy at war beside city `a` and damage its walls so
     // `besieged_city_item` is active (Game 4 p3 Xi'an t257-259).
-    g.set_war(0, 1);
+    g.players[0].met.insert(1);
+    g.players[1].met.insert(0);
+    g.apply(0, &Action::DeclareWar { player: 1 }).unwrap();
     let a_pos = g.cities[&a].pos;
     g.cities
         .get_mut(&a)
@@ -937,7 +939,11 @@ fn besieged_pad_keeps_active_siege_defense_ahead_of_laser_station() {
     let enemy_pos = g
         .nbrs(a_pos)
         .into_iter()
-        .find(|p| g.map.get(*p).is_some_and(|t| !t.is_water() && !t.mountain))
+        .find(|p| {
+            g.map
+                .get(*p)
+                .is_some_and(|t| !g.rules.is_water(t) && g.rules.is_passable(t))
+        })
         .unwrap();
     g.spawn_unit("modern_armor", 1, enemy_pos);
     let repair_walls = project("repair_outer_defenses");
