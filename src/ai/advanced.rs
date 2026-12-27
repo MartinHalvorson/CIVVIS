@@ -34,8 +34,11 @@ mod asks_go_once_a_turn;
 mod assessment;
 /// `attack-goes-once-a-turn`: see `advanced/attack_goes_once_a_turn.rs`.
 mod attack_goes_once_a_turn;
-/// `banked-settler-resumes`: see `advanced/banked_settler_resumes.rs`.
 mod banked_settler_resumes;
+/// `banked-settler-resumes`: see `advanced/banked_settler_resumes.rs`.
+/// `beliefs-read-the-holy-board`: see
+/// `advanced/beliefs_read_the_holy_board.rs`.
+mod beliefs_read_the_holy_board;
 /// `besieged-capital-holds-the-chest`: see
 /// `advanced/besieged_capital_holds_the_chest.rs`.
 mod besieged_capital_holds_the_chest;
@@ -9979,14 +9982,14 @@ mod duel_capital_calls_the_garrisons_tests;
 mod duel_capital_ring_holds_the_one_blow;
 #[cfg(test)]
 mod duel_capital_ring_holds_the_one_blow_tests;
-/// `duel-lead-hands-over-the-lane`: a two-civilization Domination seat
-/// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
-/// `advanced/duel_lead_hands_over_the_lane.rs`.
-mod duel_lead_hands_over_the_lane;
 /// `duel-grows-first-then-guards`: no early Walls, the Colosseum in the
 /// middle game, then an army close to the rival's. One opt-in gene; see
 /// `advanced/duel_grows_first_then_guards.rs`.
 mod duel_grows_first_then_guards;
+/// `duel-lead-hands-over-the-lane`: a two-civilization Domination seat
+/// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
+/// `advanced/duel_lead_hands_over_the_lane.rs`.
+mod duel_lead_hands_over_the_lane;
 /// `duel-lead-holds-the-handed-lane`: the duel hand-over to the lane
 /// holds while the lead stays above a tenth. One opt-in gene; see
 /// `advanced/duel_lead_holds_the_handed_lane.rs`.

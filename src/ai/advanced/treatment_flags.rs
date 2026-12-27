@@ -80,6 +80,9 @@ impl AdvancedAi {
     // `tools/test_treatment_append_points.py` holds the block below to its size.
     toggles! {
         // ---- append: a-b --------------------------------------------
+        /// Opt-in gene `beliefs-read-the-holy-board`; see
+        /// `advanced/beliefs_read_the_holy_board.rs`.
+        base.beliefs_read_the_holy_board => enable_beliefs_read_the_holy_board, disable_beliefs_read_the_holy_board;
         /// Opt-in gene `adaptive-and-diplomat-monuments`; see
         /// `advanced/adaptive_and_diplomat_monuments.rs`.
         adaptive_and_diplomat_monuments => enable_adaptive_and_diplomat_monuments, disable_adaptive_and_diplomat_monuments;

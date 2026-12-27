@@ -196,6 +196,11 @@ impl BasicAi {
             // the invented weight the doc comment above refuses. Reading them
             // honestly means ranking candidate Holy Site plots, which is the
             // district calculator's job and not this one's.
+            "holy_site_tundra_faith" | "holy_site_desert_faith" | "holy_site_jungle_faith"
+                if self.beliefs_read_the_holy_board =>
+            {
+                self.holy_site_pantheon_reach(g, pid, effect)
+            }
             _ => 0.0,
         }
     }
@@ -478,23 +483,7 @@ impl BasicAi {
         // domination seat can hold its Prophet unused through a rival's win.
         // Game::apply still enforces the founding prerequisites and free beliefs.
         if g.players[pid].prophet_pending {
-            let mut followers: Vec<String> = [
-                "work_ethic",
-                "choral_music",
-                "feed_the_world",
-                "jesuit_education",
-                "religious_community",
-                "zen_meditation",
-            ]
-            .into_iter()
-            .filter(|belief| g.rules.beliefs.follower.contains_key(belief))
-            .map(str::to_string)
-            .collect();
-            for belief in g.rules.beliefs.follower.keys() {
-                if !followers.iter().any(|known| *known == *belief) {
-                    followers.push(belief.to_string());
-                }
-            }
+            let followers = self.follower_belief_order(g, pid);
             let founders = self.founder_belief_order(g);
             'found: for follower in followers {
                 for founder in &founders {
