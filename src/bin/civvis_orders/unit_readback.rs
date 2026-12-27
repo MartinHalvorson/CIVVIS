@@ -353,7 +353,18 @@ impl<'a> UnitReadback<'a> {
         let by_air = verb == "AIR_ATTACK";
         let by_land = matches!(verb, "ATTACK" | "RANGE_ATTACK");
         let harmed = pos.is_some_and(|pos| target_harmed(before, after, pos));
-        let refusal = strike_refusal_reason(evidence, turn, id, pos);
+        let mut refusal = strike_refusal_reason(evidence, turn, id, pos);
+        if let Some(reason) = refusal
+            .as_ref()
+            .filter(|reason| verb == "RANGE_ATTACK" && reason.starts_with("host_refused_"))
+        {
+            if let Some(frame) = self.refused_city_shot_frame() {
+                if before.frame == frame {
+                    return Verdict::Failed(reason.clone());
+                }
+                refusal = None;
+            }
+        }
         if combat_evidence(evidence, turn, id, pos) || (by_air && harmed && refusal.is_none()) {
             return Verdict::Verified;
         }
@@ -380,6 +391,46 @@ impl<'a> UnitReadback<'a> {
             };
             why.to_string()
         }))
+    }
+
+    /// A single refusal for two shots on the same city. The queue's
+    /// `order_refused` names the frame, while `range_attack_refused` gives
+    /// the reason. Only split them when each attempt and the one refusal
+    /// have an exact match. The other frame still needs its own proof.
+    fn refused_city_shot_frame(&self) -> Option<u32> {
+        let at = self.all.order.pos?;
+        let mut attempts = self.all.later.frames.iter().flat_map(|frame| {
+            frame
+                .orders
+                .iter()
+                .filter(|o| *o == self.all.order)
+                .map(move |_| frame)
+        });
+        let (first, second) = (attempts.next()?, attempts.next()?);
+        let owner = foreign_city_owner_at(&first.before, at)?;
+        if attempts.next().is_some()
+            || first.frame == second.frame
+            || first.frame != first.before.frame
+            || second.frame != second.before.frame
+            || foreign_city_owner_at(&second.before, at) != Some(owner)
+        {
+            return None;
+        }
+        let here = |event: &&Value| event_hex(event) == Some(at);
+        let shot = |event: &&Value| here(event) && event["verb"] == "RANGE_ATTACK";
+        if self.events("strike").filter(shot).count() != 2
+            || self.events("range_attack_refused").filter(here).count() != 1
+        {
+            return None;
+        }
+        let mut receipts = self.events("order_refused").filter(shot);
+        let receipt = receipts.next()?;
+        let refused = u32::try_from(receipt["frame"].as_u64()?).ok()?;
+        (receipt["ctx"] == "agent"
+            && receipt["why"] == "RANGE_ATTACK"
+            && receipts.next().is_none()
+            && (refused == first.frame || refused == second.frame))
+            .then_some(refused)
     }
 
     /// AirPillage and AirStrike both cross as AIR_ATTACK. A raid may take

@@ -7505,6 +7505,12 @@ pub struct AdvancedAi {
     /// Read free policy offers again after the cities pick their builds.
     /// See `advanced/queue_production_cards.rs`. Opt-in.
     queue_production_cards: bool,
+    /// `racer-names-the-likely-winner`: a racing seat that cannot win World
+    /// Leader casts its free vote for the rival with the most points. Live
+    /// only, like `racer_spends_its_idle_favor`. See
+    /// `advanced/diplomacy/live_world_leader.rs`.
+    #[allow(dead_code)]
+    racer_names_the_likely_winner: bool,
     /// `racer-spends-its-idle-favor`: a seat that races for the Congress points
     /// splits the Favor its World Leader ballot left over the session's other
     /// resolutions and repeats the vote that won one before. Live only, like
@@ -8099,6 +8105,10 @@ pub struct AdvancedAi {
     /// city for its Spaceport steals from it at good odds instead of planting
     /// a Listening Post. See `advanced/racer_spies_steal.rs`. Off by default.
     racer_spies_steal_while_they_wait: bool,
+    /// `research-parks-at-boost-line`: parks an in-progress Tech or Civic at
+    /// its boost threshold when its Eureka or Inspiration is visibly imminent.
+    /// See `advanced/research_parks_at_boost_line.rs`. Off by default.
+    research_parks_at_boost_line: bool,
     // ---- append: s-s ------------------------------------------------
     /// `science-seat-appoints-pingala-first`: a Science target gives its first
     /// Governor titles to Pingala. See `advanced/culture_pingala_first.rs`.
@@ -10656,6 +10666,9 @@ mod passed_person_needs_a_taker;
 mod queue_production_cards;
 pub use passed_person_needs_a_taker::UnwantedPerson;
 mod peacetime_republic;
+/// `research-parks-at-boost-line`: see
+/// `advanced/research_parks_at_boost_line.rs`.
+mod research_parks_at_boost_line;
 mod revealed_launch_research;
 /// `satellite-holds-the-pad`: see `advanced/satellite_holds_the_pad.rs`.
 mod satellite_holds_the_pad;
@@ -11844,6 +11857,7 @@ impl AdvancedAi {
             own_price_answers_the_deal: false,
             own_price_proposes_the_deal: false,
             // ---- append: p-r ----------------------------------------
+            racer_names_the_likely_winner: false,
             racer_spends_its_idle_favor: false,
             plaza_waits_for_the_backlog_builder: false,
             praetorium_holds_until_loyal: false,
@@ -11855,6 +11869,7 @@ impl AdvancedAi {
             religion_founder_heads_for_the_ocean: false,
             republican_legacy_claims_its_seat: false,
             racer_spies_steal_while_they_wait: false,
+            research_parks_at_boost_line: false,
             // ---- append: s-s ----------------------------------------
             science_seat_builds_the_statue: false,
             science_seat_races_the_congress: false,
