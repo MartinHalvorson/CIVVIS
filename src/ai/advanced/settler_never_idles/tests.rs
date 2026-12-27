@@ -1133,8 +1133,8 @@ fn settler_refuses_marathon_detours_prefers_shorter_walk_over_crow_flies_bay_det
         keep.insert(ax(13, row));
         keep.insert(ax(15, row));
     }
-    for (pos, tile) in g.map.tiles.iter_mut() {
-        if !keep.contains(pos) && tile.terrain != crate::name!("mountain") {
+    for tile in g.map.tiles.values_mut() {
+        if !keep.contains(&tile.pos) && tile.terrain != crate::name!("mountain") {
             tile.terrain = crate::name!("ocean");
         }
     }
