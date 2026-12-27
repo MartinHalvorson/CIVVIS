@@ -4415,6 +4415,8 @@ pub struct AdvancedAi {
     // verified by merging rather than asserted.
 
     // ---- append: a-b ------------------------------------------------
+    /// Opt-in `all-lanes-beeline-feudalism-after-t1-gov`: see `advanced/all_lanes_beeline_feudalism_after_t1_gov.rs`.
+    all_lanes_beeline_feudalism_after_t1_gov: bool,
     /// Opt-in gene `adaptive-and-diplomat-monuments`: locally-held three-city
     /// Monument claim for adaptive (`civvis`) and Diplomatic seats, plus
     /// post-Prophet Holy Site discipline on adaptive seats. See
@@ -9764,6 +9766,8 @@ mod watched_capital_keeps_its_defender_gold;
 mod watched_capital_trains_its_defender;
 
 /// `defence-holds-under-fire`: see `advanced/defence_holds.rs`.
+/// `all-lanes-beeline-feudalism-after-t1-gov`: see `advanced/all_lanes_beeline_feudalism_after_t1_gov.rs`.
+mod all_lanes_beeline_feudalism_after_t1_gov;
 mod defence_holds;
 /// `defend-force-holds-the-city`: see `advanced/defend_force_holds_the_city.rs`.
 mod defend_force_holds_the_city;

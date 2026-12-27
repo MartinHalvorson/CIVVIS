@@ -233,6 +233,7 @@ impl AdvancedAi {
             // that took it last. See `advanced/diplo_statue_harbor.rs`.
             // No-op with the gene off.
             .or_else(|| self.diplo_statue_civic_goal(g, pid))
+            .or_else(|| self.feudalism_after_t1_gov_goal(g, pid, objective, plan))
             .or_else(|| self.native_heritage_civic(g, pid, plan, available))
             // Route optional `the_enlightenment` on Science seats once
             // >= 3 Campus cities qualify (`adj >= 4` or `pop >= 13`) and

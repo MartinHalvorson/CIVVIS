@@ -80,6 +80,8 @@ impl AdvancedAi {
     // `tools/test_treatment_append_points.py` holds the block below to its size.
     toggles! {
         // ---- append: a-b --------------------------------------------
+        /// Opt-in `all-lanes-beeline-feudalism-after-t1-gov`; see `advanced/all_lanes_beeline_feudalism_after_t1_gov.rs`.
+        all_lanes_beeline_feudalism_after_t1_gov => enable_all_lanes_beeline_feudalism_after_t1_gov, disable_all_lanes_beeline_feudalism_after_t1_gov;
         /// Opt-in gene `adaptive-and-diplomat-monuments`; see
         /// `advanced/adaptive_and_diplomat_monuments.rs`.
         adaptive_and_diplomat_monuments => enable_adaptive_and_diplomat_monuments, disable_adaptive_and_diplomat_monuments;

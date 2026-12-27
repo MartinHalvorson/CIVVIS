@@ -3554,6 +3554,8 @@ pub const GENES: &[Gene] = &[
     // `advanced/diplo_statue_harbor.rs`.
     Gene { tag: "science-seat-builds-the-statue", field: "science_seat_builds_the_statue", kind: Kind::OptIn, enable: AdvancedAi::enable_science_seat_builds_the_statue, disable: AdvancedAi::disable_science_seat_builds_the_statue },
     // ---- append: a-b ------------------------------------------------
+    // Opt-in; see `advanced/all_lanes_beeline_feudalism_after_t1_gov.rs`.
+    Gene { tag: "all-lanes-beeline-feudalism-after-t1-gov", field: "all_lanes_beeline_feudalism_after_t1_gov", kind: Kind::OptIn, enable: AdvancedAi::enable_all_lanes_beeline_feudalism_after_t1_gov, disable: AdvancedAi::disable_all_lanes_beeline_feudalism_after_t1_gov },
     // `adaptive-and-diplomat-monuments`: locally-held three-city Monument
     // claim for adaptive (`civvis`) and Diplomatic seats, plus post-Prophet
     // Holy Site discipline for adaptive seats. See
