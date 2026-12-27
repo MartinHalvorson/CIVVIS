@@ -1,72 +1,129 @@
-"""TEMPORARY, for one run of a draft: why a later look of a Workshop rival weighs production again, in the
-recorded games, each decided by the strategy that played it, with the rival's own orders carried out."""
+"""TEMPORARY, for one run of a draft: every recorded game decided by the strategy that played it, by this branch
+and by main side by side, on the same boards, with this branch's orders carried out between two looks of a turn."""
 import gzip
 import json
-import re
+import shutil
 import subprocess
 import tempfile
-from collections import Counter, defaultdict
+import time
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import live_decisions as live
 from carry_out_tmp import Carried
 
+REPO = Path(__file__).resolve().parents[1]
+CODE = ["src", "crates", "data", "Cargo.toml", "Cargo.lock", "build.rs"]
 PLAN = {"science": "moonshot", "culture": "tourist", "diplomatic": "swing", "domination": "siege",
         "religious": "holy", "civvis": "jack", "score": "foundry"}
 
 
-def play(binary: Path, log: Path, plan: str):
+def git(*words: str) -> str:
+    done = subprocess.run(["git", *words], cwd=REPO, capture_output=True, text=True)
+    if done.returncode:
+        raise SystemExit(f"git {' '.join(words)[:200]}: {done.stderr[-600:]}")
+    return done.stdout
+
+
+class Side:
+    def __init__(self, binary: Path, plan: str) -> None:
+        self.folder = tempfile.TemporaryDirectory()
+        self.events = open(Path(self.folder.name) / "events.jsonl", "w", encoding="utf-8")
+        self.decider = subprocess.Popen(
+            [str(binary), "--mirror", self.folder.name, "--serve", "--fresh-board", "--workshop-agent", plan],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+
+    def ask(self, turn: int) -> dict:
+        self.events.flush()
+        self.decider.stdin.write(f"{turn}\n")
+        self.decider.stdin.flush()
+        return json.loads(self.decider.stdout.readline())
+
+    def close(self) -> None:
+        self.decider.stdin.close()
+        self.decider.wait()
+        self.events.close()
+        self.folder.cleanup()
+
+
+def rows(answer: dict) -> Counter:
+    return Counter((o["kind"], o.get("subject"), o.get("verb"), o.get("x"), o.get("y")) for o in answer["orders"])
+
+
+def play(mine: Path, theirs: Path, log: Path) -> list:
+    plan = PLAN[log.name.split("--")[0]]
     out, own = [], Carried()
-    with tempfile.TemporaryDirectory() as folder:
-        command = [str(binary), "--mirror", folder, "--serve", "--fresh-board", "--workshop-agent", plan]
-        with open(Path(folder) / "events.jsonl", "w", encoding="utf-8") as events, \
-                gzip.open(log, "rt", encoding="utf-8") as recorded, \
-                subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                 stderr=subprocess.DEVNULL, text=True) as decider:
-            for line in recorded:
-                event = json.loads(line)
-                if event.get("kind") != "state":
-                    events.write(line)
-                    continue
-                state = own.state(event)
-                events.write(json.dumps(state, separators=(",", ":")) + "\n")
-                events.flush()
-                decider.stdin.write(f"{event['turn']}\n")
-                decider.stdin.flush()
-                answer = json.loads(decider.stdout.readline())
-                if own.look > 1:
-                    why = re.search(r"production_why=([^\s;,\"]*)", answer["note"])
-                    earlier = Counter(order["kind"] for order in own.orders)
-                    out.append((event["turn"], own.look, why[1] if why else "?", own.plain(), earlier,
-                                [o for o in answer["orders"] if o["kind"] in ("produce", "purchase")],
-                                "withheld_refused" in answer["note"]))
-                own.answered(answer["orders"])
-            decider.stdin.close()
+    sides = Side(mine, plan), Side(theirs, plan)
+    equal = True
+    with gzip.open(log, "rt", encoding="utf-8") as recorded:
+        for line in recorded:
+            event = json.loads(line)
+            state = event.get("kind") == "state"
+            if state:
+                line = json.dumps(own.state(event), separators=(",", ":")) + "\n"
+                equal = equal or own.look == 1
+            for side in sides:
+                side.events.write(line)
+            if not state:
+                continue
+            a, b = (side.ask(event["turn"]) for side in sides)
+            out.append((event["turn"], own.look, equal, "production_kept" in a["note"], rows(b) - rows(a), rows(a) - rows(b)))
+            equal = equal and rows(a) == rows(b)
+            own.answered(a["orders"])
+    for side in sides:
+        side.close()
     return out
 
 
 def check(binary: Path, games: Path, made: dict, jobs: int) -> None:
+    mine = Path(tempfile.mkdtemp()) / "mine"
+    shutil.copy(binary, mine)
+    base = [line.split()[1] for line in git("cat-file", "-p", "HEAD").splitlines() if line.startswith("parent ")][0]
+    git("fetch", "--quiet", "--depth", "1", "--filter=blob:none", "origin", base)
+    changed = [line.split("\t") for line in git("diff", "--name-status", base, "HEAD", "--", *CODE).splitlines()]
+    print(f"SAME main is {base}; this branch changes {changed}", flush=True)
+    assert all(state == "M" for state, _ in changed)
+    git("checkout", base, "--", *[name for _, name in changed])
+    subprocess.run(["cargo", "build", "--profile", "ci", "--bin", "civvis_orders", "--locked"], cwd=REPO, check=True)
+    if mine.read_bytes() == Path(binary).read_bytes():
+        raise SystemExit("SAME both programs are the same bytes: nothing was compared")
+    result = live.compare(live.record(binary, games, base, jobs), made)
+    print("SAME ladder:", live.line_of(result), flush=True)
     logs = [p for p in sorted(games.glob("*--*.gz")) if p.name.split("--")[0] in PLAN]
-    with ThreadPoolExecutor(jobs) as pool:
-        got = list(pool.map(lambda log: play(binary, log, PLAN[log.name.split("--")[0]]), logs))
-    looks, orders, bought, parts = Counter(), Counter(), Counter(), defaultdict(lambda: [0, 0])
-    plain = Counter()
+    begun = time.time()
+    with ThreadPoolExecutor(max(1, jobs // 2)) as pool:
+        got = list(pool.map(lambda log: play(mine, Path(binary), log), logs))
+    first = later = first_moved = used = kept = kept_moved = other_moved = 0
+    gone, come, turns, shown = Counter(), Counter(), Counter(), 0
     for log, game in zip(logs, got):
-        for turn, look, why, simple, earlier, mine, refused in game:
-            made_ = any(o["kind"] == "produce" for o in mine)
-            looks[why] += 1
-            orders[why] += made_
-            bought[why] += any(o["kind"] == "purchase" for o in mine)
-            if simple:
-                plain[why] += 1
-            for name in set(why.split("+")):
-                parts[name][0] += 1
-                parts[name][1] += made_
-        kept = sum(row[2] == "kept" for row in game)
-        print(f"SAME game {log.name[:44]} {PLAN[log.name.split('--')[0]]}: later looks {len(game)}, kept {kept}", flush=True)
-    print(f"SAME later looks {sum(looks.values()):,}, kept {looks['kept']:,}; where everything ordered before is carried out: "
-          f"{sum(plain.values()):,}, kept {plain['kept']:,}", flush=True)
-    for why, n in looks.most_common(60):
-        print(f"SAME why {n:5} (production order {orders[why]:4}, purchase {bought[why]:4}; carried out {plain[why]:4}) {why}", flush=True)
-    for name, (n, m) in sorted(parts.items(), key=lambda row: -row[1][0]):
-        print(f"SAME part {n:5} (production order {m:4}) {name}", flush=True)
+        for turn, look, equal, stood, out, into in game:
+            if look == 1:
+                first += 1
+                first_moved += bool(out or into)
+                if out or into:
+                    print(f"SAME first {log.name[:30]} T{turn} without {sorted(map(str, out))[:4]} with {sorted(map(str, into))[:4]}", flush=True)
+                continue
+            later += 1
+            if not equal:
+                continue
+            used += 1
+            kept += stood
+            if not (out or into):
+                continue
+            if not stood:
+                other_moved += 1
+                continue
+            kept_moved += 1
+            for row, n in out.items():
+                gone[row[0] if row[0] != "unit" else f"unit {row[2]}"] += n
+            for row, n in into.items():
+                come[row[0] if row[0] != "unit" else f"unit {row[2]}"] += n
+            if {k[0] for k in out} - {"produce_next"} and shown < 60:
+                shown += 1
+                print(f"SAME example {log.name[:30]} T{turn} look {look} without {sorted(map(str, out))[:5]} with {sorted(map(str, into))[:5]}", flush=True)
+    print(f"SAME first looks {first:,}, differ {first_moved}; later looks {later:,}, of them after equal looks {used:,}: "
+          f"production kept in {kept:,}, there {kept_moved:,} differ; not kept and differ {other_moved}; {time.time() - begun:.0f} s", flush=True)
+    print(f"SAME   orders gone: {gone.most_common(30)}", flush=True)
+    print(f"SAME   orders new:  {come.most_common(30)}", flush=True)
+    git("checkout", "HEAD", "--", *[name for _, name in changed])
