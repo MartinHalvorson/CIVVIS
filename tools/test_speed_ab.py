@@ -949,6 +949,59 @@ class TheCheckAlwaysReportsAVerdict(unittest.TestCase):
         self.assertIn("if-no-files-found: error", baseline)
         self.assertEqual(collab.FOLDED_CHECKS.get("paired-cost-baseline"), "paired-cost")
 
+    def test_only_a_main_that_does_not_compile_leaves_nothing_to_compare(self):
+        """The baseline's own script, with programs that answer as told: the
+        pull request that repairs `main` is let through, and no other fault of
+        a build is taken for `main`'s."""
+        script = self.body.split("- name: Build the baseline")[1].split("run: |\n")[1].split("\n      - ")[0]
+        refused = "error: could not compile `civvis-world` (lib) due to 1 previous error"
+        killed = "error: could not compile `civvis` (bin)\n\nCaused by:\n  (signal: 9, SIGKILL: kill)"
+        cases = (("it builds", 0, 0, "", 0, "civvis.rustc"),
+                 ("main is refused", 101, 101, refused, 0, "main-does-not-compile"),
+                 ("only the rewritten program is refused", 101, 0, "", 1, None),
+                 ("the runner killed the compiler", 101, 101, killed, 1, None))
+        for name, build, check, said, status, left in cases:
+            with self.subTest(name), tempfile.TemporaryDirectory() as folder:
+                tools = Path(folder) / "bin"
+                tools.mkdir()
+                (Path(folder) / "tools").mkdir()
+                (Path(folder) / "tools/speed_program.py").write_text("", encoding="utf-8")
+                (Path(folder) / "target/ci").mkdir(parents=True)
+                for program, text in (
+                        ("git", "exit 0"), ("python3", "exit 0"), ("rustc", "echo rustc"),
+                        ("cargo", f'if [ "$1" = build ]; then exit {build}; fi\n'
+                                  f"text='{said}'\n"
+                                  # Coloured unless told not to, as on a runner.
+                                  '[[ "$*" == *"--color never"* ]] || text="${text/error:/$(printf "\\033[1merror\\033[0m:")}"\n'
+                                  f'echo "$text" >&2\nexit {check}')):
+                    (tools / program).write_text(f"#!/bin/bash\n{text}\n", encoding="utf-8")
+                    (tools / program).chmod(0o755)
+                done = subprocess.run(["bash", "-e", "-c", script], cwd=folder, capture_output=True, text=True,
+                                      env={"PATH": f"{tools}:/usr/bin:/bin", "BASELINE": "main",
+                                           "RUNNER_TEMP": folder})
+                self.assertEqual(done.returncode, status, done.stdout + done.stderr)
+                self.assertEqual([file.name for file in (Path(folder) / "target/ci").iterdir()],
+                                 [left] if left else [])
+
+    def test_a_main_without_a_speed_is_said_and_skips_only_the_comparison(self):
+        step = self.body.split("- name: Does main compile?\n")[1]
+        script = step.split("run: |\n")[1].split("\n      - ")[0]
+        for broken in (False, True):
+            with self.subTest(broken=broken), tempfile.TemporaryDirectory() as folder:
+                if broken:
+                    (Path(folder) / "main-does-not-compile").write_text("error\n", encoding="utf-8")
+                out = Path(folder) / "out"
+                done = subprocess.run(["bash", "-e", "-c", script], capture_output=True, text=True,
+                                      env={"PATH": "/usr/bin:/bin", "BASELINE": "abc", "BUILT": folder,
+                                           "GITHUB_OUTPUT": str(out)})
+                self.assertEqual((done.returncode, out.read_text(encoding="utf-8")),
+                                 (0, f"compiles={'false' if broken else 'true'}\n"))
+                self.assertEqual("was not measured" in done.stdout, broken)
+        asked = "steps.main.outputs.compiles == 'true'"
+        self.assertEqual([part.splitlines()[0] for part in self.body.split("\n      - name: ")[1:] if asked in part],
+                         ["Put the baseline beside the candidate",
+                          "Paired cost against the main this pull request is merged with"])
+
     def test_it_is_required_and_this_file_knows_it(self):
         """⚠ Advisory, it could not do the job it exists for.
 
@@ -1306,6 +1359,119 @@ class TournamentWorkload(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "shape flat"):
             speed_ab.game_command(Path("gene_screen"), self.seed, dict(self.opts, shape="globe"),
                                   rows=Path("out"))
+
+
+class TheDeityWorkloadPlaysTheDeityScreensGame(unittest.TestCase):
+    def setUp(self):
+        self.opts = dict(speed_ab.DEFAULTS, turns=250, workload="deity")
+        self.seed = 951000100
+        self.header = dict(kind="header", start_seed=self.seed, players=6, turns=250,
+                           rival_mod="rhai-5-live", genes=["g", "h"],
+                           build=dict(genes_sha256="registry", binary_sha256="old"))
+        self.rows = [dict(kind="rival" if seat else "game", game=0, seed=self.seed, seat=seat,
+                          turn=169, winner=3, victory="science", win=seat == 3, score=400 + seat,
+                          cpu_secs=9.0, secs=9.2) for seat in range(6)]
+
+    def read(self, rows, header=None):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "rows.jsonl"
+            path.write_text("".join(json.dumps(line) + "\n"
+                                    for line in [header or self.header, *rows]), encoding="utf-8")
+            return speed_ab.deity_report(path, self.seed, self.opts)
+
+    def test_the_command_is_the_screens_own_words_and_the_live_rules(self):
+        import deity_gene_screen
+        field = list(deity_gene_screen.PROFILES[speed_ab.DEITY_PROFILE].gene_screen_args)
+        self.assertIn("--rival-mod", field)
+        command = speed_ab.game_command(Path("gene_screen"), self.seed, self.opts,
+                                        rows=Path("rows"), rules=Path("rules"))
+        said = " ".join(command)
+        self.assertIn(" ".join(field), said)
+        for words in ("--games 1", "--jobs 1", f"--start-seed {self.seed}", "--out rows",
+                      "--deployment-genome --live-genome rules"):
+            self.assertIn(words, said)
+        short = speed_ab.game_command(Path("gene_screen"), self.seed, dict(self.opts, turns=72),
+                                      rows=Path("rows"), rules=Path("rules"))
+        self.assertEqual([short[i + 1] for i, word in enumerate(short) if word == "--turns"], ["72"])
+        self.assertEqual(len(short), len(command))
+        for missing in (dict(rows=Path("rows")), dict(rules=Path("rules"))):
+            with self.assertRaisesRegex(SystemExit, "fresh output path and the live rules"):
+                speed_ab.game_command(Path("gene_screen"), self.seed, self.opts, **missing)
+
+    def test_the_rules_are_the_ones_a_live_seat_plays(self):
+        import deity_gene_screen
+        with tempfile.TemporaryDirectory() as root:
+            written = speed_ab.write_live_rules(Path(root) / "rules.txt").read_text(encoding="utf-8")
+        live = deity_gene_screen.baseline_genome("live")[0]
+        self.assertEqual(written.splitlines(), live)
+        self.assertGreater(len(live), len(deity_gene_screen.load_baseline_genome()))
+
+    def test_only_clocks_the_builds_name_and_row_order_can_vary(self):
+        first, turns = self.read(self.rows)
+        self.assertEqual(turns, 169)
+        self.header["build"].update(binary_sha256="new", commit="other", commit_source="git",
+                                    dirty=True)
+        self.rows[2].update(cpu_secs=4.0, secs=8.0)
+        self.assertEqual(self.read(self.rows[::-1])[0], first)
+        for seat, change in [(0, dict(score=1)), (4, dict(score=1)), (5, dict(extra_stat=1))]:
+            rows = [dict(row, **change) if row["seat"] == seat else row for row in self.rows]
+            self.assertNotEqual(self.read(rows)[0], first)
+        self.header["build"]["genes_sha256"] = "other"
+        self.assertNotEqual(self.read(self.rows)[0], first)
+
+    def test_a_game_that_is_not_one_whole_deity_game_is_refused(self):
+        ours, rival = self.rows[0], self.rows[1]
+        bad = [[], self.rows[:5], [*self.rows, rival], [dict(ours, kind="rival"), *self.rows[1:]],
+               [ours, dict(rival, kind="game"), *self.rows[2:]]]
+        bad.extend([ours, dict(rival, **change), *self.rows[2:]] for change in [
+            dict(game=1), dict(seed=7), dict(turn=168), dict(kind="header")])
+        bad.extend([dict(row, turn=turn) for row in self.rows] for turn in (0, 251, 169.0))
+        for rows in bad:
+            with self.subTest(rows=rows), self.assertRaisesRegex(SystemExit, "invalid gene_screen"):
+                self.read(rows)
+        for change in (dict(start_seed=7), dict(rival_mod=""), dict(kind="game")):
+            with self.subTest(change=change), self.assertRaisesRegex(SystemExit, "invalid gene_screen"):
+                self.read(self.rows, dict(self.header, **change))
+
+    def test_each_run_writes_fresh_rows_beside_the_live_rules_and_leaves_nothing(self):
+        import deity_gene_screen
+        seen = []
+
+        def worker(cmd, **kwargs):
+            path = Path(cmd[cmd.index("--out") + 1])
+            rules = Path(cmd[cmd.index("--live-genome") + 1])
+            self.assertFalse(path.exists())
+            self.assertEqual(rules.read_text(encoding="utf-8").splitlines(),
+                             deity_gene_screen.baseline_genome("live")[0])
+            seen.append(path)
+            path.write_text("".join(json.dumps(line) + "\n" for line in [self.header, *self.rows]),
+                            encoding="utf-8")
+            return mock.Mock(returncode=0, stdout="",
+                             stderr="  123456 instructions retired\n  99 cycles elapsed\n")
+
+        with mock.patch.object(speed_ab.subprocess, "run", worker):
+            first = speed_ab.run_once(Path("gene_screen"), self.seed, self.opts)
+            second = speed_ab.run_once(Path("gene_screen"), self.seed, self.opts)
+        self.assertEqual(first[1:3], second[1:3])
+        self.assertEqual(first[2], 169)
+        self.assertEqual(len(set(seen)), 2)
+        self.assertFalse(any(path.parent.exists() for path in seen))
+
+    def test_the_game_is_250_turns_and_stays_off_the_ledger(self):
+        args = ["--baseline", __file__, "--candidate", __file__, "--games", "1",
+                "--workload", "deity"]
+        with mock.patch.object(speed_ab, "civvis_processes", return_value=0), \
+                mock.patch.object(speed_ab, "run_once", return_value=a_run(1.0, 10)) as play, \
+                mock.patch("sys.stdout", new_callable=io.StringIO) as said:
+            for argv, turns in [(args, 250), (args + ["--turns", "72"], 72)]:
+                self.assertEqual(speed_ab.main(argv), 0)
+                self.assertEqual(play.call_args[0][2]["turns"], turns)
+                self.assertEqual(play.call_args[0][2]["workload"], "deity")
+        self.assertIn(f"--profile {speed_ab.DEITY_PROFILE}", said.getvalue())
+        for flags in [["--ledger-machine", "here"], ["--record-ledger"],
+                      ["--ledger-turns", "20"], ["--ledger-cpu", "1"]]:
+            with self.assertRaisesRegex(SystemExit, "ledger"):
+                speed_ab.main(args + flags)
 
 
 if __name__ == "__main__":

@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import sys
 import tempfile
 import unittest
+from xml.etree import ElementTree as ET
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -66,6 +67,8 @@ class TrialTests(unittest.TestCase):
             self.assertEqual(compare()["opening_sha256"], hashlib.sha256(raw).hexdigest())
             compare()
             self.assertEqual(starts, [(1, 3, None), (2, 6, raw), (2, 6, raw)])
+            with self.assertRaisesRegex(ValueError, "settings"):
+                w.matched(folder, self.root / "stage", "MAPSIZE_DUEL", "site", w.RULESETS[0], 5, live_rules=True)
             roster[0] = "1=siege"
             with self.assertRaisesRegex(ValueError, "assignment"):
                 compare()
@@ -81,7 +84,37 @@ class TrialTests(unittest.TestCase):
             w.matched(self.root, self.root / "stage", "MAPSIZE_DUEL", "site", w.RULESETS[0], 5)
         play.assert_not_called()
 
+    def write_controller_manifest(self):
+        info = self.root / "CivvisControl.modinfo"
+        info.write_bytes((w.install.MOD_SOURCE / info.name).read_bytes())
+        return info
+
+    def test_unattended_leader_screen_loads_after_quick_deals(self):
+        info = self.write_controller_manifest()
+        (self.root / "Agent.lua").write_bytes((w.install.MOD_SOURCE / "CivvisControlAgent.lua").read_bytes())
+        rival = self.root / "CivvisRivals.modinfo"
+        rival.write_bytes(b"Workshop content")
+        w.gate_human(self.root, 3)
+        action = ET.parse(info).find(".//ReplaceUIScript[@id='CivvisControlAutoCloseDiplomacyActionView']/Properties")
+        self.assertEqual(action.findtext("LuaContext"), "DiplomacyActionView")
+        self.assertEqual(action.findtext("LuaReplace"), "CivvisControlAutoClose.lua")
+        self.assertEqual([int(n.text) for n in action.findall("LoadOrder")], [w.install.HOTSEAT_LOAD_ORDER])
+        self.assertGreater(w.install.HOTSEAT_LOAD_ORDER, 99999)
+        self.assertEqual(rival.read_bytes(), b"Workshop content")
+
+    def test_missing_leader_screen_leaves_the_controller_unchanged(self):
+        info = self.root / "CivvisControl.modinfo"
+        info.write_text("<Mod/>", encoding="utf-8")
+        original = (w.install.MOD_SOURCE / "CivvisControlAgent.lua").read_bytes()
+        agent = self.root / "Agent.lua"
+        agent.write_bytes(original)
+        with self.assertRaisesRegex(SystemExit, "leader-screen"):
+            w.gate_human(self.root, 3)
+        self.assertEqual(agent.read_bytes(), original)
+        self.assertEqual(info.read_bytes(), b"<Mod/>")
+
     def test_simulated_player_never_follows_a_borrowed_seat(self):
+        self.write_controller_manifest()
         source = Path(__file__).resolve().parent / "civ6_control/mod/CivvisControlAgent.lua"
         target = self.root / "Agent.lua"
         target.write_bytes(source.read_bytes())
@@ -96,6 +129,24 @@ class TrialTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "isolate"):
             w.gate_human(self.root, 3)
         self.assertEqual(target.read_bytes(), source.read_bytes())
+
+    def test_compact_controller_is_gated_and_mixed_copies_are_ambiguous(self):
+        self.write_controller_manifest()
+        agent = self.root / "Agent.lua"
+        original = self.root / "Original.lua"
+        rendered = w.install.prelude({"RunTag": "trial"}) + w.install.agent_body()
+        agent.write_text(rendered, encoding="utf-8")
+        original.write_bytes((w.install.MOD_SOURCE / "CivvisControlAgent.lua").read_bytes())
+        with self.assertRaisesRegex(RuntimeError, "isolate"):
+            w.gate_human(self.root, 7)
+        self.assertEqual(agent.read_text(encoding="utf-8"), rendered)
+        original.unlink()
+        w.gate_human(self.root, 7)
+        gated = agent.read_text(encoding="utf-8")
+        self.assertIn("rivals = true", gated)
+        self.assertIn("Game.GetLocalPlayer()==0 and (Game.GetCurrentGameTurn() or 0)<=7", gated)
+        with self.assertRaisesRegex(RuntimeError, "isolate"):
+            w.gate_human(self.root, 7)
 
     def test_expected_seats_include_the_last_player_and_respect_split(self):
         self.assertEqual(w.seats("MAPSIZE_DUEL", "siege"), [1])
@@ -183,6 +234,12 @@ class TrialTests(unittest.TestCase):
         with patch.object(w.workshop_game, "verify", return_value=result), \
                 patch.object(w, "_resolved_setup", return_value=("site", None)) as setup:
             self.assertEqual(t.report()["lineup"], "site")
+            t.live_rules = True
+            with self.assertRaisesRegex(ValueError, "tactical profile"):
+                t.report()
+            with patch.dict(result, live_rules=True):
+                self.assertIs(t.report()["live_rules"], True)
+            t.live_rules = False
             for key in result:
                 result[key] = 0
                 with self.assertRaisesRegex(ValueError, "incomplete"):

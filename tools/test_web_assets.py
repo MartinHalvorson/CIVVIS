@@ -2755,7 +2755,7 @@ const korea = {id:1, victory_eta:[["science", 12], ["culture", 40]]};
 // While the game runs, both read as estimates.
 state = {turn:187, winner:null, winners:[], finished:false};
 eq(closestVictoryTitle(korea),
-  "Closest victory: Science in about 12 turns (turn 199) · then Culture 40 · estimated from this board and the pace of past games",
+  "Closest victory: Science in about 12 turns (turn 199) · then Culture in about 40 · estimated from this board and the pace of past games",
   "a live estimate");
 // Won: the winner's reads as won, the loser's stays an estimate.
 state = {turn:187, victory_turn:187, winner:0, winners:[0], finished:true, victory_type:"science"};
@@ -5652,6 +5652,69 @@ class AMapLensSaysItsKey(unittest.TestCase):
         for key, lens in keys.items():
             title = re.search(rf'data-map-lens="{lens}"[^>]*title="([^"]*)"', page)[1]
             self.assertTrue(title.endswith(f" ({key})"), title)
+
+    def test_the_map_tack_banner_names_its_own_key(self):
+        """It said "3 to exit", and 3 opens the Appeal lens."""
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        self.assertIn('{id: "AddMapTack", key: "a", shift: true,', app)
+        self.assertIn("MAP TACK — click a tile to put a 📍 there or take it away (Shift+A or Esc to stop)", app)
+
+    @unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+    def test_a_district_lens_says_whether_the_district_earns_adjacency(self):
+        """Vietnam's Thành does and Sweden's Encampment does not."""
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        code = """
+const assert = require("node:assert/strict");
+let state = {view_player:0, players:[{civ:"Sweden"}, {civ:"Vietnam"}]};
+const RULES = {districts:{campus:{adjacency:{mountain:{science:1}}}, encampment:{},
+  thanh:{replaces:"encampment", unique_to:"Vietnam", adjacency:{district:{culture:2}}}}};
+const titleCase = s => s[0].toUpperCase() + s.slice(1);
+"""
+        code += app[app.index("function districtLensOmniscient("):app.index("function districtLensChoices(")]
+        code += app[app.index("function districtLensFamily("):app.index("function districtLensIsFamily(")]
+        code += app[app.index("function districtLensFamilyHasAdjacency("):app.index("const SETTLE_DISK = []")]
+        code += """
+assert.equal(districtLensInfo("campus"), "CAMPUS LENS — the number is what one would earn from the tiles beside it · counts only the tiles Sweden knows");
+assert.match(districtLensInfo("encampment"), /^ENCAMPMENT LENS — the lit tiles can take one · it earns nothing /);
+state.view_player = 1;
+assert.match(districtLensInfo("thanh"), /^THANH LENS — the number is .* Vietnam knows$/);
+state = {spectate:true, players:[]};
+assert.match(districtLensInfo("encampment"), /^ENCAMPMENT LENS — the number is .* for every civilization$/);
+"""
+        done = subprocess.run([NODE, "-e", code], capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr.strip()[-3000:])
+
+
+@unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+class AGreatGeneralSaysWhereToRetire(unittest.TestCase):
+    def test_the_unit_panel_names_the_tile_and_shows_no_health(self):
+        """The Retire button is there only on the right tile, and nothing said
+        which. He read as a unit on 100 health too, and nobody can hurt him."""
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        code = """
+const assert = require("node:assert/strict");
+const RULES = {units:{great_general:{moves:4}, builder:{moves:2}, warrior:{moves:2, strength:20}},
+  great_people:{gustavus_adolphus:{name:"Gustavus Adolphus"}},
+  great_people_words:{gustavus_adolphus:["A free Bombard", "Retires on a tile with no military unit"]}};
+const titleCase = s => s.replace(/_/g, " ").replace(/\\b\\w/g, c => c.toUpperCase());
+const escapeAttr = s => String(s);
+"""
+        code += app[app.index("const CAPTURE_ONLY_CIVILIAN_UNITS"):app.index("// The command map uses")]
+        code += app[app.index("const greatPersonWords ="):app.index("function empireGreatPeople(")]
+        code += app[app.index("function unitPlaque("):app.index("function drawUbar(")]
+        code += """
+const plaque = unit => unitPlaque({hp:100, moves_left:4, ...unit}, {});
+const his = plaque({type:"great_general", person:"gustavus_adolphus"});
+assert.match(his, /Gustavus Adolphus/);
+assert.match(his, />Great General<.*>A free Bombard<br>Retires on a tile with no military unit</);
+assert.doesNotMatch(his, /health|capturable/);
+assert.match(plaque({type:"warrior"}), /100 of 100 health/);
+assert.match(plaque({type:"warrior", moves_left:3, max_moves:3}), /<b>3\\/3<\\/b>/);
+assert.match(plaque({type:"warrior", moves_left:1, max_moves:3}), /<b>1\\/3<\\/b>/);
+assert.match(plaque({type:"builder"}), /capturable/);
+"""
+        done = subprocess.run([NODE, "-e", code], capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr.strip()[-3000:])
 
 
 @unittest.skipUnless(NODE, "no node on this host; CI runners have one")

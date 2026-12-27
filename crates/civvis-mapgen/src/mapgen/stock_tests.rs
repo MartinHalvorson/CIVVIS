@@ -123,6 +123,8 @@ fn a_flat_stock_world_has_the_seas_its_script_drew() {
             };
             let drawn =
                 shipped::generate(stock, grid, WorldAge::Standard, false, &mut Rng::new(seed));
+            let water = world.tiles.values().filter(|tile| is_water(tile));
+            let seas = connected_components(&world, &water.map(|tile| tile.pos).collect());
             for row in 0..size.height {
                 for col in 0..size.width {
                     let tile = &world.tiles[&hex::offset_to_axial(col, row)];
@@ -134,8 +136,13 @@ fn a_flat_stock_world_has_the_seas_its_script_drew() {
                             tile.terrain
                         );
                     } else {
+                        // The shore of a pond the script drew may flood, and
+                        // past nine plots the pond is no longer a lake.
                         assert!(
-                            !is_sea(tile),
+                            !is_sea(tile)
+                                || seas
+                                    .iter()
+                                    .any(|sea| { sea.len() < 40 && sea.contains(&tile.pos) }),
                             "{script:?} {}: the script's land at ({col}, {row}) is {}",
                             size.name,
                             tile.terrain
@@ -341,6 +348,10 @@ fn cliffs_stand_on_coastal_hills_and_never_on_flat_coast() {
             let beside_ice = neighbors
                 .into_iter()
                 .any(|neighbor| world.tiles[&neighbor].feature.as_deref() == Some("ice"));
+            let beside_river = neighbors
+                .into_iter()
+                .any(|neighbor| world.tiles[&neighbor].has_river());
+            let cliffs_here = table_hills && beside_sea && !beside_ice && !beside_river;
             for neighbor in neighbors {
                 if !is_water(&world.tiles[&neighbor]) {
                     continue;
@@ -353,11 +364,10 @@ fn cliffs_stand_on_coastal_hills_and_never_on_flat_coast() {
                         .feature
                         .is_some_and(|name| rules.features[name].placement.shape.is_custom());
                     assert!(
-                        table_hills && beside_sea && !beside_ice || scripted_wonder,
+                        cliffs_here || scripted_wonder,
                         "{script:?}: a cliff at {pos:?} on ground the rule does not cliff"
                     );
-                } else if table_hills && beside_sea && !beside_ice && cliffed_landmass.contains(pos)
-                {
+                } else if cliffs_here && cliffed_landmass.contains(pos) {
                     open_hill_shores += 1;
                 }
             }

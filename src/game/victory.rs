@@ -723,20 +723,21 @@ impl Game {
         }
     }
 
-    /// Whether `pid` is a civilization already out of a world played to its
-    /// last one, where a liberated city would bring it back. The Favor for
+    /// Whether `pid` is already out of a world played to its last
+    /// civilization, where a liberated city would bring it back. The Favor for
     /// that buys nothing there, and the AIs took it all the same: two empires
     /// revived three dead rivals ten times in 300 turns, and the war between
-    /// them had not ended after 400 (seed 112, 2026-12-24).
+    /// them had not ended after 400 (seed 112, 2026-12-24). A city-state is out
+    /// for good as well: its city is one of those the last civilization needs.
     pub(super) fn stays_out(&self, pid: usize) -> bool {
-        let player = &self.players[pid];
-        self.plays_to_the_last_civ() && !player.alive && player.is_major()
+        self.plays_to_the_last_civ() && !self.players[pid].alive
     }
 
-    /// Retire every civilization a world played to its last one has left
-    /// without a city, however it lost the last. Asked at every turn boundary,
-    /// so no way of losing one can leave the war waiting on nobody. Does
-    /// nothing in any other world.
+    /// Retire everybody a world played to its last civilization has left
+    /// without a city, however they lost the last, and crown the survivor if
+    /// every city is its own. Asked at every turn boundary, so no way of
+    /// losing one can leave the war waiting on nobody. Does nothing in any
+    /// other world.
     pub(super) fn retire_the_cityless(&mut self) {
         if !self.plays_to_the_last_civ() {
             return;
@@ -746,10 +747,9 @@ impl Game {
             if self.is_finished() {
                 return;
             }
-            if self.players[pid].is_major() {
-                self.check_elimination(pid);
-            }
+            self.check_elimination(pid);
         }
+        self.check_last_civ_standing();
     }
 
     /// Whether `pid` is out, asked after a unit of it is gone. A seat that has
@@ -868,46 +868,35 @@ impl Game {
             return;
         }
         for candidate in majors.iter().copied().filter(|p| self.victory_eligible(*p)) {
-            if self.players[candidate].team.is_some() {
-                let team = self.team_members(candidate);
-                let team_holds_its_capitals = team.iter().all(|member| {
-                    self.cities.values().any(|capital| {
-                        capital.is_capital
-                            && capital.original_owner == *member
-                            && capital.owner == *member
-                    })
-                });
-                let every_opponent_lost_their_capital = majors
-                    .iter()
-                    .copied()
-                    .filter(|original_owner| {
-                        *original_owner != candidate && !self.same_team(candidate, *original_owner)
-                    })
-                    .all(|original_owner| {
-                        self.cities
-                            .values()
-                            .find(|capital| {
-                                capital.is_capital && capital.original_owner == original_owner
-                            })
-                            .is_none_or(|capital| capital.owner != original_owner)
-                    });
-                if team_holds_its_capitals && every_opponent_lost_their_capital {
-                    self.set_winner(candidate, "domination");
-                    return;
-                }
-                continue;
+            if self.holds_every_original_capital(candidate, |capital| capital.owner) {
+                self.set_winner(candidate, "domination");
+                return;
             }
-            // "To win a Domination victory, you must capture all original
-            // civilization Capitals" — all of them, the candidate's own
-            // included. A civilization that has lost its own Capital cannot
-            // win this way until it takes it back, which is exactly the rule
-            // the team branch above spells out for a whole side.
-            let controls_every_original_capital = majors.iter().copied().all(|original_owner| {
-                match self
+        }
+    }
+
+    /// "To win a Domination victory, you must capture all original
+    /// civilization Capitals": whether `candidate` or someone on its team
+    /// holds every one of them, its own included. A civilization that has
+    /// lost its own Capital cannot win this way until its side has it back,
+    /// and an opponent's that changed hands to another opponent does not
+    /// count (`REQUIREMENT_TEAM_DOMINATION_VICTORY`, `d68d70`). `holder` says
+    /// whose a Capital is, for a caller who asks about a capture to come.
+    pub(crate) fn holds_every_original_capital(
+        &self,
+        candidate: usize,
+        holder: impl Fn(&City) -> usize,
+    ) -> bool {
+        let ours = |player: usize| player == candidate || self.same_team(candidate, player);
+        self.players
+            .iter()
+            .filter(|player| player.is_major())
+            .all(|founder| {
+                let capital = self
                     .cities
                     .values()
-                    .find(|c| c.is_capital && c.original_owner == original_owner)
-                {
+                    .find(|city| city.is_capital && city.original_owner == founder.id);
+                match capital {
                     // On an arena a side can fall with its city still
                     // standing in its own name — its last unit gone and no
                     // grant to field another — and a battle is decided by
@@ -915,22 +904,14 @@ impl Game {
                     // the lane the way a defeated seat with no city does
                     // below. A world never reaches this: a civilization that
                     // owns a city is by definition still in the game.
-                    Some(capital) => {
-                        capital.owner == candidate
-                            || (self.is_arena() && !self.players[original_owner].alive)
-                    }
+                    Some(capital) => ours(holder(capital)) || (self.is_arena() && !founder.alive),
                     // The engine begins with settlers, so a Capital can be
                     // missing rather than lost. Defeating a civ before it
                     // founds one satisfies that seat, and a candidate that
                     // has never founded its own has none to have lost.
-                    None => original_owner == candidate || !self.players[original_owner].alive,
+                    None => founder.id == candidate || !founder.alive,
                 }
-            });
-            if controls_every_original_capital {
-                self.set_winner(candidate, "domination");
-                return;
-            }
-        }
+            })
     }
 
     /// Whether the game has been asked to carry on past a decided result.
@@ -1013,10 +994,11 @@ impl Game {
     /// instantly re-declare the same result; every genuinely later result can
     /// still land. `Indefinite` suppresses every later result.
     /// `LastCivStanding` suppresses them too and sets every civilization left
-    /// against every other, so the one result still open is the survivor.
+    /// against every other, so the one result still open is the one that owns
+    /// every city.
     ///
-    /// Returns `false` when there is no result to play on past, and when a
-    /// world asked to play to its last civilization is already there.
+    /// Returns `false` when there is no result to play on past, and when one
+    /// side already owns every city of a world asked to play to that.
     pub fn play_on(&mut self, mode: PlayOnMode) -> bool {
         let (Some(winner), Some(victory_type)) = (self.winner, self.victory_type.clone()) else {
             return false;
@@ -1052,7 +1034,9 @@ impl Game {
                 match mode {
                     PlayOnMode::UntilNextVictory => "plays on until the next victory".to_string(),
                     PlayOnMode::Indefinite => "plays on indefinitely".to_string(),
-                    PlayOnMode::LastCivStanding => "plays on until one civ remains".to_string(),
+                    PlayOnMode::LastCivStanding => {
+                        "plays on until one civ owns every city".to_string()
+                    }
                 },
                 None,
             );
@@ -1086,7 +1070,8 @@ impl Game {
             })
     }
 
-    /// Whether this world can now only end with one civilization left.
+    /// Whether this world can now only end with one civilization owning every
+    /// city.
     pub fn plays_to_the_last_civ(&self) -> bool {
         self.decided
             .as_ref()
@@ -1094,10 +1079,10 @@ impl Game {
     }
 
     /// The civilization left once every other is gone, or `None` while there
-    /// is still someone to fight. City-states, barbarians and Free Cities are
-    /// not civilizations here. A team counts as one side, because teammates
-    /// can never be at war and two of them could otherwise play on forever.
-    pub fn last_side_standing(&self) -> Option<usize> {
+    /// is still one to fight. City-states, barbarians and Free Cities are not
+    /// civilizations here. A team counts as one side, because teammates can
+    /// never be at war and two of them could otherwise play on forever.
+    fn last_side_of_civs(&self) -> Option<usize> {
         let mut living = self
             .players
             .iter()
@@ -1109,16 +1094,44 @@ impl Game {
             .then_some(first)
     }
 
-    /// Whether these two are at war for good: both are civilizations left in
-    /// a world played to its last one, on different sides. No treaty, deal or
-    /// Congress ends that war.
+    /// The civilization every city on the map belongs to, or `None` while
+    /// anybody else holds one: a rival, a city-state or the Free Cities
+    /// (operator, 2026-12-26: "go until all cities belong to 1 civ. not just
+    /// all capitals"). A team counts as one side. A battlefield is won by
+    /// armies, so there the last side of civilizations is enough.
+    pub fn last_side_standing(&self) -> Option<usize> {
+        let last = self.last_side_of_civs()?;
+        let ours = |seat: usize| seat == last || self.same_team(last, seat);
+        // The seats are asked as well as the cities: a planning board leaves
+        // out the cities its own seat has not seen.
+        let owns_every_city = self.is_arena()
+            || self.cities.values().all(|city| ours(city.owner))
+                && self.players.iter().all(|player| {
+                    !player.alive || ours(player.id) || self.barb_pid == Some(player.id)
+                });
+        owns_every_city.then_some(last)
+    }
+
+    /// Whether these two are at war for good in a world played to its last
+    /// civilization: both are still in it, on different sides. No treaty, deal
+    /// or Congress ends that war. City-states join it when the last side of
+    /// civilizations has only their cities left to take.
     pub fn fight_to_the_last(&self, a: usize, b: usize) -> bool {
-        let in_it = |seat: usize| {
-            self.players
-                .get(seat)
-                .is_some_and(|player| player.alive && player.is_major())
+        if a == b || !self.plays_to_the_last_civ() || self.same_team(a, b) {
+            return false;
+        }
+        let (Some(first), Some(second)) = (self.players.get(a), self.players.get(b)) else {
+            return false;
         };
-        self.plays_to_the_last_civ() && a != b && in_it(a) && in_it(b) && !self.same_team(a, b)
+        if !first.alive || !second.alive {
+            return false;
+        }
+        match (first.is_major(), second.is_major()) {
+            (true, true) => true,
+            (true, false) => second.is_city_state() && self.last_side_of_civs().is_some(),
+            (false, true) => first.is_city_state() && self.last_side_of_civs().is_some(),
+            (false, false) => false,
+        }
     }
 
     /// Put every civilization left at war with every other, and void the
@@ -1131,22 +1144,35 @@ impl Game {
         self.aid_requests.clear();
         self.pending_deals.clear();
         self.drop_emergency_ballots();
-        let civs: Vec<usize> = self
-            .players
-            .iter()
-            .filter(|player| player.alive && player.is_major())
-            .map(|player| player.id)
-            .collect();
-        for (index, first) in civs.iter().copied().enumerate() {
-            for second in civs[index + 1..].iter().copied() {
-                if self.same_team(first, second) {
-                    continue;
+        for (first, second) in self.final_war_pairs() {
+            self.at_war.insert(pair(first, second));
+            self.peace_treaties.remove(&pair(first, second));
+            self.end_bilateral_relations_for_war(first, second);
+            // The Envoys go home, as after any declaration on a city-state.
+            // Left there they arm the city against us: it fights with one
+            // Strength for each its Suzerain has sent, and one last city-state
+            // held out against 73 cities for 300 turns (seed 7128).
+            for (civ, minor) in [(first, second), (second, first)] {
+                if self.players[minor].is_city_state() {
+                    self.set_envoys(civ, minor, 0);
                 }
-                self.at_war.insert(pair(first, second));
-                self.peace_treaties.remove(&pair(first, second));
-                self.end_bilateral_relations_for_war(first, second);
             }
         }
+    }
+
+    /// Everybody [`Self::fight_to_the_last`] sets against each other now.
+    fn final_war_pairs(&self) -> Vec<(usize, usize)> {
+        let seats = 0..self.players.len();
+        seats
+            .clone()
+            .flat_map(|first| {
+                seats
+                    .clone()
+                    .skip(first + 1)
+                    .map(move |second| (first, second))
+            })
+            .filter(|(first, second)| self.fight_to_the_last(*first, *second))
+            .collect()
     }
 
     /// End the Friendship, the Open Borders and the Alliance of two players.
@@ -1159,13 +1185,33 @@ impl Game {
         }
     }
 
-    /// Crown the survivor of a world played on to its last civilization.
+    /// Crown whoever owns every city of a world played on to its last
+    /// civilization. With no rival civilization left and cities still to
+    /// take, the war goes on against everybody who holds one.
     fn check_last_civ_standing(&mut self) {
-        if !self.plays_to_the_last_civ() {
+        if !self.plays_to_the_last_civ() || self.is_finished() {
             return;
         }
         if let Some(survivor) = self.last_side_standing() {
             self.crown(survivor, LAST_CIV_VICTORY);
+        } else if self
+            .final_war_pairs()
+            .into_iter()
+            .any(|(first, second)| !self.at_war.contains(&pair(first, second)))
+        {
+            self.open_the_final_war();
+            self.sync_war_log();
+            for seat in self
+                .last_side_of_civs()
+                .map_or(Vec::new(), |last| self.team_members(last))
+            {
+                self.note(
+                    seat,
+                    "General",
+                    "has no rival left and fights on for the cities it does not own",
+                    None,
+                );
+            }
         }
     }
 
@@ -1240,9 +1286,9 @@ impl Game {
             "captured the flag".to_string()
         } else if vtype == LAST_CIV_VICTORY {
             if winners.len() > 1 {
-                "are the last civilizations standing".to_string()
+                "own every city: the last civilizations standing".to_string()
             } else {
-                "is the last civilization standing".to_string()
+                "owns every city: the last civilization standing".to_string()
             }
         } else {
             format!("won a {vtype} victory")

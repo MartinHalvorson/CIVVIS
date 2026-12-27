@@ -1,0 +1,167 @@
+"""Check a Steam download and a later website deployment without starting Steam or Civ VI.
+
+Pass a trusted release folder (or its content directory) or a completed upload
+receipt. Only the trusted stage can supply executable Lua. A receipt alone is
+enough to verify bytes, including those of a pre-planner release.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import xml.etree.ElementTree as ET
+
+from civ6_control import rivals, workshop_upload as upload
+import workshop_sources
+
+PLANNER = "CivvisPlanner.lua"
+CHECKS = ("picker_match", "settings_match", "deals_match", "shared_source_match")
+
+
+def digests(folder: Path) -> dict[str, str]:
+    """Hash bytes, including line endings and the script's own build stamp."""
+    if folder.is_symlink() or not folder.is_dir():
+        raise ValueError("expected a plain directory")
+    result = {}
+    for path in sorted(folder.iterdir()):
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f"expected ordinary files only, found {path.name}")
+        with path.open("rb") as source:
+            result[path.name] = hashlib.file_digest(source, "sha256").hexdigest()
+    return result
+
+
+def installed_version(folder: Path, files: dict[str, str]) -> int | None:
+    """Report the manifest version even when a different release was expected."""
+    path = folder / rivals.MANIFEST
+    if rivals.MANIFEST not in files or path.is_symlink():
+        return None
+    try:
+        data = path.read_bytes()
+        if hashlib.sha256(data).hexdigest() == files[rivals.MANIFEST]:
+            return upload.version({rivals.MANIFEST: data.decode()})
+    except (OSError, ValueError, TypeError, ET.ParseError, upload.Refused):
+        pass
+    return None
+
+
+def reference(approved: Path, installed: Path, snapshot: Path) -> tuple[dict, dict]:
+    """Freeze the trusted copy before handing it to the existing release verifier."""
+    if approved.is_symlink():
+        raise ValueError("the approved reference is a symlink")
+    if approved.is_file():
+        record = json.loads(approved.read_bytes())
+        if not (isinstance(record, dict) and record.get("item") == upload.ITEM
+                and isinstance(record.get("finished"), int) and record["finished"] > 0
+                and isinstance(record.get("version"), int) and record["version"] > 0
+                and re.fullmatch("[0-9a-f]{12}", str(record.get("build")))
+                and isinstance(record.get("sha256"), dict)
+                and {rivals.MANIFEST, "CivvisRivals.lua"} <= record["sha256"].keys()
+                and all(re.fullmatch("[0-9a-f]{64}", str(value)) for value in record["sha256"].values())):
+            raise ValueError(f"expected a completed upload receipt for item {upload.ITEM}")
+        # A stage beside an old receipt may already be a different release.
+        # Never substitute it or execute files from the subscription.
+        return {"build": record["build"], "version": record["version"], "reference": "receipt"}, record["sha256"]
+    folder = approved if (approved / rivals.MANIFEST).is_file() else approved / "content"
+    if (folder.is_symlink() or folder.resolve() == installed.resolve()
+            or folder.resolve().is_relative_to(upload.installed().parent.resolve())):
+        raise ValueError("supply a separate trusted release, never the Steam download as its own reference")
+    files = upload.contents(folder)
+    if not {rivals.MANIFEST, "CivvisRivals.lua"} <= files.keys():
+        raise ValueError("missing Workshop manifest or rivals script")
+    version = upload.version(files)
+    manifest = ET.fromstring(files[rivals.MANIFEST])
+    if version < 1 or {node.text for node in manifest.iter("File")} != files.keys() - {rivals.MANIFEST}:
+        raise ValueError("approved files and manifest disagree")
+    build = rivals.build_id(files)
+    if version >= 13 and not files["CivvisRivals.lua"].startswith(f'local build = "{build}"\n'):
+        raise ValueError("approved package does not match its build stamp")
+    snapshot.mkdir()
+    for name, text in files.items():
+        (snapshot / name).write_bytes(text.encode())
+    return {"build": build, "version": version, "reference": "package"}, digests(snapshot)
+
+
+def download(folder: Path) -> Path:
+    wasm = folder / "civvis.wasm"
+    subprocess.run(["curl", "--disable", "--fail", "--silent", "--show-error", "--max-time", "90",
+                    "--max-filesize", "134217728", "--output", wasm, upload.SITE], check=True, timeout=100)
+    return wasm
+
+
+def website(wasm: Path, package: Path | None) -> dict:
+    command = ["node", upload.PARITY, "--status", wasm]
+    if package:
+        command.append(package)
+    result = subprocess.run(command, stdout=subprocess.PIPE, check=True, timeout=180)
+    proof = json.loads(result.stdout)
+    if proof.get("wasm_sha256") != hashlib.sha256(wasm.read_bytes()).hexdigest():
+        raise ValueError("browser file changed during verification")
+    proof["shared_source_match"] = None
+    try:
+        site = workshop_sources.revision(proof.get("site_commit"))
+    except (ValueError, TypeError, subprocess.CalledProcessError):
+        proof["source_error"] = "Browser revision or its source files unavailable in this clone"
+    else:
+        proof["site_shared_sha256"] = site
+        if proof.get("shared_sha256"):
+            proof["shared_source_match"] = proof["shared_sha256"] == site
+    return proof
+
+
+def status(approved: Path, installed: Path, site_wasm: Path | None = None) -> dict:
+    with tempfile.TemporaryDirectory(prefix="workshop-status-") as tmp:
+        root = Path(tmp)
+        snapshot = root / "content"
+        release, wanted = reference(approved, installed, snapshot)
+        release.update(files=len(wanted), planner_present=PLANNER in wanted)
+        report = {"item": upload.ITEM, "approved": release, "gameplay": "not_checked",
+                  "site": upload.SITE if site_wasm is None else "supplied artifact"}
+        try:
+            actual = digests(installed)
+        except (OSError, ValueError) as exc:
+            report["installed"] = {"exact": None, "error": str(exc)}
+        else:
+            report["installed"] = {
+                "version": installed_version(installed, actual), "files": len(actual),
+                "exact": actual == wanted, "planner_present": PLANNER in actual,
+                "missing": sorted(wanted.keys() - actual), "extra": sorted(actual.keys() - wanted),
+                "changed": sorted(k for k in actual.keys() & wanted if actual[k] != wanted[k]),
+            }
+        probe = snapshot if release["version"] >= 13 and PLANNER in wanted and snapshot.is_dir() else None
+        comparison = dict.fromkeys(CHECKS)
+        report["approved_vs_site"] = comparison
+        if not probe:
+            comparison["unavailable"] = ("No built-in planner in this release" if PLANNER not in wanted
+                                         else "A receipt proves bytes only. Supply the approved content folder.")
+        try:
+            comparison.update(website(site_wasm or download(root), probe))
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            comparison["error"] = str(exc)
+        report["matched"] = report["installed"]["exact"] is True and probe is not None and (
+            all(comparison.get(key) is True for key in CHECKS) and not comparison.get("error"))
+        return report
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("approved", type=Path, help="trusted stage, content directory or upload-BUILD.json")
+    parser.add_argument("--installed", type=Path, default=upload.installed(), help="Steam item folder (default macOS)")
+    parser.add_argument("--site-wasm", type=Path, help="trusted local copy instead of the public civvis.wasm")
+    args = parser.parse_args(argv)
+    try:
+        result = status(args.approved, args.installed, args.site_wasm)
+    except (OSError, ValueError, ET.ParseError, TypeError, upload.Refused) as exc:
+        print(f"Cannot verify approved release. {exc}", file=sys.stderr)
+        return 2
+    print(json.dumps(result, indent=2))
+    return 0 if result["matched"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -56,6 +56,7 @@ fn petition(g: &mut Game, kind: &str) {
         requested: g.turn,
         religion: None,
         called_by: None,
+        taken_from: None,
     });
 }
 

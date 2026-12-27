@@ -98,9 +98,21 @@ test("a positive XP2 range overrides an obsolete base zero", function()
  local s, info, sweep = fixture(); info.Districts[1].AttackRange = 0
  local row = sweep(); assert(row.dh and row.dh.damage == 60 and s.reads == 4)
 end)
-test("an environment without the XP2 table retains its flat range", function()
- local s, info, sweep = fixture(); info.Districts_XP2 = nil; info.Districts[1].AttackRange = 2
- local row = sweep(); assert(row.dh and row.dh.damage == 60 and s.reads == 4)
+-- The standard rules and Rise and Fall have no Districts_XP2, and no range in
+-- Districts either. Districts.xml gives hit points to the forts alone.
+for _, item in ipairs({ { 1, "Encampment" }, { 3, "Ikanda" }, { 4, "Thanh" }, { 5, "Oppidum" } }) do
+ test("without the XP2 table the " .. item[2] .. " is known by its hit points", function()
+  local s, info, sweep = fixture(); s.kind = item[1]
+  info.Districts_XP2 = nil; info.Districts[s.kind].HitPoints = 100
+  local row = sweep(); assert(row.dh and row.dh.damage == 60 and s.reads == 4)
+ end)
+end
+test("without the XP2 table a Campus has no defense and the city center its own record", function()
+ local s, info, sweep = fixture(); info.Districts_XP2 = nil
+ for kind, points in pairs({ [0] = 200, [2] = 0 }) do
+  s.kind = kind; info.Districts[kind].HitPoints = points
+  local row = sweep(); assert(row.dh == nil and s.reads == 0)
+ end
 end)
 test("a Campus without a defense range never reads health", function()
  local s, _, sweep = fixture(); s.kind = 2

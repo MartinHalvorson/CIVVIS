@@ -648,6 +648,10 @@ pub struct ImprovementSpec {
     pub hills_or_feature: bool,
     #[serde(default)]
     pub requires_flat: bool,
+    /// Those of `terrain` whose Hills are not in `Improvement_ValidTerrains`, for an
+    /// improvement that may stand on the Hills of another.
+    #[serde(default)]
+    pub flat_terrain: Vec<Name>,
     /// Resource classes at least one adjacent plot must carry. Firaxis's
     /// `RequiresAdjacentBonusOrLuxury` uses both classes for the Mekewap.
     #[serde(default)]
@@ -949,6 +953,10 @@ pub struct DistrictSpec {
     pub citizen_yields: Yields,
     #[serde(default)]
     pub adjacency: BTreeMap<String, Yields>,
+    /// The districts that `adjacency` names do not include their replacements:
+    /// a Hansa gains nothing special from a Suguba or a Bath.
+    #[serde(default)]
+    pub adjacency_to_originals: bool,
     /// Great Person points produced by the completed district itself.
     /// Buildings contribute their own points separately.
     #[serde(default)]
@@ -1322,6 +1330,11 @@ pub struct CityKeepsakes {
     pub water_came_late: i16,
     #[serde(skip_serializing_if = "is_zero")]
     pub lighthouse_came_first: i16,
+    /// How often its Electronics Factory was pillaged while Electricity had it
+    /// pay Culture. Each time the game leaves that Culture with the city and
+    /// adds it once more when the factory is repaired.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub electronics_left: i16,
 }
 
 fn is_zero(count: &i16) -> bool {
@@ -1353,7 +1366,7 @@ fn no_luxuries(sent_home: &[Option<Name>; 2]) -> bool {
 }
 
 impl CityKeepsakes {
-    fn fields(&self) -> [i16; 27] {
+    fn fields(&self) -> [i16; 28] {
         [
             self.housing,
             self.amenities,
@@ -1382,6 +1395,7 @@ impl CityKeepsakes {
             self.sea_came_late,
             self.water_came_late,
             self.lighthouse_came_first,
+            self.electronics_left,
         ]
     }
 
@@ -2428,6 +2442,135 @@ pub fn grant_ability_effect_key(ability: &str) -> String {
     format!("{GRANT_ABILITY_EFFECT_PREFIX}{ability}")
 }
 
+/// A namespaced family of effect keys that a seat's bundles are asked about
+/// as a whole, before a key of the family is assembled.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EffectFamily {
+    BuildingYield = 1,
+    UnitPurchase = 2,
+}
+
+impl EffectFamily {
+    pub const ALL: [Self; 2] = [Self::BuildingYield, Self::UnitPurchase];
+
+    /// What every key of the family begins with.
+    pub const fn prefix(self) -> &'static str {
+        match self {
+            Self::BuildingYield => BUILDING_YIELD_EFFECT_PREFIX,
+            Self::UnitPurchase => UNIT_PURCHASE_EFFECT_PREFIX,
+        }
+    }
+}
+
+/// What each modifier bundle of a set of rules names in its `effects`.
+///
+/// A seat that carries bundles is asked on every effect lookup whether one of
+/// them names the effect. Each bundle's own table answered that by text: a
+/// search of sorted strings, for every bundle the seat carries. Here it is a
+/// bit, and an effect no bundle of the rules names is ruled out before the
+/// seat's bundles are looked at ([`Rules::bundle_index`]).
+#[derive(Debug)]
+pub struct BundleIndex {
+    /// Every effect some bundle names. A bundle's bits go by position here.
+    effects: SpecMap<()>,
+    /// A row of `words` words for each bundle, in the order of `modifiers`.
+    bits: Box<[u64]>,
+    words: usize,
+    /// The [`EffectFamily`] bits of each bundle, in the order of `modifiers`.
+    families: Box<[u8]>,
+    /// The bits of every family some bundle names.
+    any_family: u8,
+    /// Each ability some bundle grants, and where its key stands in `effects`.
+    abilities: Box<[(Name, usize)]>,
+}
+
+impl BundleIndex {
+    fn of(bundles: &SpecMap<ModifierSpec>) -> Self {
+        let named: BTreeSet<&str> = bundles
+            .values()
+            .flat_map(|bundle| bundle.effects.keys())
+            .map(String::as_str)
+            .collect();
+        let effects: SpecMap<()> = named
+            .into_iter()
+            .map(|effect| (Name::new(effect), ()))
+            .collect();
+        let words = effects.len().div_ceil(64);
+        let mut bits = vec![0u64; bundles.len() * words].into_boxed_slice();
+        let mut families = vec![0u8; bundles.len()].into_boxed_slice();
+        for (bundle, spec) in bundles.values().enumerate() {
+            for key in spec.effects.keys() {
+                let (effect, _) = effects
+                    .get_index_key(key.as_str())
+                    .expect("every bundle's effects were just listed");
+                bits[bundle * words + (effect >> 6)] |= 1 << (effect & 63);
+                for family in EffectFamily::ALL {
+                    if key.starts_with(family.prefix()) {
+                        families[bundle] |= family as u8;
+                    }
+                }
+            }
+        }
+        let any_family = families.iter().fold(0, |any, bundle| any | bundle);
+        let abilities = effects
+            .keys()
+            .enumerate()
+            .filter_map(|(at, key)| {
+                let ability = key.as_str().strip_prefix(GRANT_ABILITY_EFFECT_PREFIX)?;
+                Some((Name::new(ability), at))
+            })
+            .collect();
+        Self {
+            effects,
+            bits,
+            words,
+            families,
+            any_family,
+            abilities,
+        }
+    }
+
+    /// Where `effect` stands among the effects bundles name, for
+    /// [`Self::names`]. `None`: no bundle of these rules names it.
+    #[inline]
+    pub fn effect(&self, effect: impl crate::specmap::SpecKey) -> Option<usize> {
+        self.effects.get_index_key(effect).map(|(at, _)| at)
+    }
+
+    /// [`Self::effect`] of the key that grants `ability`, found without putting
+    /// the key together. The shipped bundles grant three.
+    #[inline]
+    pub fn ability(&self, ability: &str) -> Option<usize> {
+        self.abilities
+            .iter()
+            .find(|(granted, _)| granted.as_str() == ability)
+            .map(|&(_, at)| at)
+    }
+
+    /// Whether the bundle at `bundle` in `modifiers` names the effect at
+    /// `effect` ([`Self::effect`]).
+    #[inline]
+    pub fn names(&self, bundle: usize, effect: usize) -> bool {
+        self.bits
+            .get(bundle * self.words + (effect >> 6))
+            .is_some_and(|word| word & (1 << (effect & 63)) != 0)
+    }
+
+    /// Whether some bundle of these rules names a key of `family`.
+    #[inline]
+    pub fn family_is_named(&self, family: EffectFamily) -> bool {
+        self.any_family & family as u8 != 0
+    }
+
+    /// Whether the bundle at `bundle` in `modifiers` names a key of `family`.
+    #[inline]
+    pub fn names_family(&self, bundle: usize, family: EffectFamily) -> bool {
+        self.families
+            .get(bundle)
+            .is_some_and(|families| families & family as u8 != 0)
+    }
+}
+
 pub fn grant_promotion_effect_key(promotion: &str) -> String {
     format!("{GRANT_PROMOTION_EFFECT_PREFIX}{promotion}")
 }
@@ -2786,6 +2929,7 @@ pub struct Rules {
     sheet: RuleSheet,
     id: u64,
     replacements: std::sync::OnceLock<SpecMap<Vec<Name>>>,
+    bundle_index: std::sync::OnceLock<BundleIndex>,
     pub movement_tables: DerivedAnyCache,
     pub zoc_tables: DerivedAnyCache,
     pub embark_tables: DerivedAnyCache,
@@ -3551,6 +3695,24 @@ impl DisasterDamage {
         chance * (least + most) / 2.0
     }
 
+    /// The same rows with every chance half, but the one on a coastal lowland.
+    fn halved(self) -> DisasterDamage {
+        let wound = |[own, least, most]: [f64; 3]| [half_a_chance(own), least, most];
+        DisasterDamage {
+            improvement_destroyed: half_a_chance(self.improvement_destroyed),
+            improvement_pillaged: half_a_chance(self.improvement_pillaged),
+            district_pillaged: half_a_chance(self.district_pillaged),
+            building_pillaged: half_a_chance(self.building_pillaged),
+            coastal_lowland_pillaged: self.coastal_lowland_pillaged,
+            civilian_killed: half_a_chance(self.civilian_killed),
+            citizen_killed: half_a_chance(self.citizen_killed),
+            city_garrison: wound(self.city_garrison),
+            city_walls: wound(self.city_walls),
+            land_units: wound(self.land_units),
+            naval_units: wound(self.naval_units),
+        }
+    }
+
     /// The same rows on the outer ring of the worst eruptions, each with
     /// `ExtraRangePercentage` in place of its own chance.
     pub fn on_the_outer_ring(self, chance: f64) -> DisasterDamage {
@@ -3570,6 +3732,11 @@ impl DisasterDamage {
             naval_units: wound(self.naval_units),
         }
     }
+}
+
+/// Half a chance the way the game halves it: in whole percents, rounded down.
+fn half_a_chance(chance: f64) -> f64 {
+    f64::from((chance * 100.0).round() as i32 / 2) / 100.0
 }
 
 /// What an eruption does at a volcano that is a Natural Wonder, by severity from
@@ -3739,6 +3906,25 @@ impl DisasterSpec {
     /// See the field of this name.
     pub fn outer_ring(&self, severity: u8) -> f64 {
         Self::tier(&self.outer_ring, severity)
+    }
+
+    /// A storm's rows on its last turn, when every chance is half.
+    pub fn on_a_storms_last_turn(&self) -> DisasterSpec {
+        let mut spec = self.clone();
+        for rows in &mut spec.damage {
+            *rows = rows.halved();
+        }
+        for chances in [
+            &mut spec.fertility_chance,
+            &mut spec.fertility_production_chance,
+            &mut spec.fertility_science_chance,
+            &mut spec.fertility_culture_chance,
+        ] {
+            for chance in chances {
+                *chance = half_a_chance(*chance);
+            }
+        }
+        spec
     }
 
     /// An eruption's rows at the volcano `feature`: its own where it has them.
@@ -4233,10 +4419,8 @@ fn expand_modifier_attachments(
 /// until a mod overlay is installed, which can only happen once, before a
 /// game exists. Keeping it here rather than threading a ruleset through every
 /// call site is what lets a save deserialize without knowing about mods.
-static ACTIVE: OnceLock<Rules> = OnceLock::new();
-
-/// The same ruleset behind a handle, so games can share one copy.
-static SHARED: OnceLock<Arc<Rules>> = OnceLock::new();
+/// Behind a handle, so that games share this one copy.
+static ACTIVE: OnceLock<Arc<Rules>> = OnceLock::new();
 
 /// The JSON the active ruleset was built from, kept so a per-game overlay can
 /// merge onto the same data a mod already changed instead of onto the shipped
@@ -4392,6 +4576,7 @@ impl From<RuleSheet> for Rules {
             sheet,
             id: MADE.fetch_add(1, Ordering::Relaxed),
             replacements: std::sync::OnceLock::new(),
+            bundle_index: std::sync::OnceLock::new(),
             movement_tables: DerivedAnyCache::default(),
             zoc_tables: DerivedAnyCache::default(),
             embark_tables: DerivedAnyCache::default(),
@@ -4460,6 +4645,15 @@ impl Rules {
         });
         replacements.get_interned(unit).map_or(&[], Vec::as_slice)
     }
+
+    /// What each bundle of `modifiers` names. `modifiers` is the table a
+    /// World Congress resolution replaces mid-game, and that is an edit
+    /// ([`Rules::edit`]): the rules it leaves have this to work out again.
+    #[inline]
+    pub fn bundle_index(&self) -> &BundleIndex {
+        self.bundle_index
+            .get_or_init(|| BundleIndex::of(&self.sheet.modifiers))
+    }
 }
 
 impl RuleSheet {
@@ -4503,7 +4697,7 @@ impl RuleSheet {
 impl Rules {
     /// The active ruleset — shipped data unless mods were installed.
     pub fn embedded() -> Rules {
-        Rules::from(ACTIVE.get_or_init(Rules::shipped).sheet.clone())
+        Rules::from(Rules::shared().sheet.clone())
     }
 
     /// The active ruleset, shared rather than copied.
@@ -4513,7 +4707,7 @@ impl Rules {
     /// each with its own strings and lists — for a search that never writes
     /// to any of them was the largest single cost in a simulated turn.
     pub fn shared() -> Arc<Rules> {
-        SHARED.get_or_init(|| Arc::new(Rules::embedded())).clone()
+        ACTIVE.get_or_init(|| Arc::new(Rules::shipped())).clone()
     }
 
     /// Record the JSON an installed ruleset was built from. Called once by
@@ -4726,7 +4920,7 @@ impl Rules {
     /// another is not a state worth supporting.
     pub fn install(rules: Rules) -> Result<(), String> {
         ACTIVE
-            .set(rules)
+            .set(Arc::new(rules))
             .map_err(|_| "the ruleset is already in use and cannot be replaced".to_string())
     }
 

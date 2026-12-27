@@ -369,7 +369,7 @@ fn basic_ai_spends_toa_and_legion_charges_on_their_unique_improvements() {
 
 #[test]
 fn basic_ai_routes_a_charged_toa_to_its_only_legal_pa_site() {
-    let (mut game, cities) = game_with_capitals(1, 89_106);
+    let (mut game, cities) = game_with_capitals(1, 89_108);
     let city = cities[0];
     let center = game.cities[&city].pos;
     let sites: Vec<Pos> = game.cities[&city]
@@ -449,7 +449,7 @@ fn advanced_ai_spends_nau_charge_only_on_an_open_foreign_feitoria_site() {
 
 #[test]
 fn advanced_ai_routes_a_nau_to_the_best_reachable_feitoria_site() {
-    let seed = crate::rng::fixture_seed("NAUFEITORIAROUTE", 89_108);
+    let seed = crate::rng::fixture_seed("NAUFEITORIAROUTE", 89_109);
     let (mut game, cities) = game_with_capitals(2, seed);
     let foreign_city = cities[1];
     let center = game.cities[&foreign_city].pos;
@@ -603,8 +603,7 @@ fn city_state_trade_route_and_sovereignty_match_gathering_storm_host() {
 
     let ordinary = game.trade_route_yields(0, city);
     assert_close(ordinary.gold, 3.0);
-    // The installed Gathering Storm host does not apply its shipped
-    // city-state SEND_TRADE_ROUTE_BONUS trait rows to route origins. This
+    // The shipped city-state SEND_TRADE_ROUTE_BONUS rows wait for Sovereignty. This
     // destination has no district, so there is no other source of Science.
     assert_close(ordinary.science, 0.0);
 
@@ -616,9 +615,11 @@ fn city_state_trade_route_and_sovereignty_match_gathering_storm_host() {
     });
     let sovereign = game.trade_route_yields(0, city);
     assert_close(sovereign.gold, ordinary.gold);
-    // Sovereignty A modifies that host-side city-state bonus, which is already
-    // absent in Gathering Storm; it must not invent a Science yield.
-    assert_close(sovereign.science, ordinary.science);
+    assert_close(sovereign.science, 2.0);
+    for (kind, paid) in [("cultural", 0.0), ("scientific", 2.0)] {
+        game.active_congress_effects[0].target = kind.into();
+        assert_close(game.trade_route_yields(0, city).science, paid);
+    }
 
     let suzerain = add_city_state(&mut game, "Hattusa");
     make_suzerain(&mut game, 0, suzerain);
@@ -734,11 +735,17 @@ fn geneva_kabul_and_yerevan_apply_yields_experience_and_promotion_choice() {
     game.award_unit_combat_xp(attacker, &opponent, false, true, false);
     assert_eq!(game.units[&attacker].xp, 8);
     game.units.get_mut(&attacker).unwrap().xp = 0;
-    game.award_initiated_combat_xp(attacker, 3.0);
+    game.award_initiated_combat_xp(attacker, 1, 3.0);
     assert_eq!(
         game.units[&attacker].xp, 6,
         "Kabul also doubles fixed XP from initiated district combat"
     );
+    // It adds to what else the unit has: 3 with +50% and +100% is 7.5.
+    let unit = game.units.get_mut(&attacker).unwrap();
+    (unit.xp, unit.xp_bonus_pct) = (0, 50.0);
+    game.award_initiated_combat_xp(attacker, 1, 3.0);
+    assert_eq!(game.units[&attacker].xp, 8);
+    game.units.get_mut(&attacker).unwrap().xp_bonus_pct = 0.0;
 
     game.players[minor].civ = "Kandy".to_string();
     let apostle = game.spawn_test_unit("apostle", 0, game.cities[&cities[0]].pos);
@@ -811,6 +818,39 @@ fn hattusa_stockholm_and_vilnius_use_resources_gpp_and_real_adjacency() {
             .culture,
         ordinary * 2.0,
     );
+
+    // The host pays a district whole numbers: 1 stays 1 under an Alliance of
+    // level 1 (57 of 57 logged readings), and is 2 with a card that doubles it
+    // (89 of 90), not 1.5 and 2.5. From 2 it pays 3.
+    let culture = |game: &Game| {
+        game.district_yields(crate::name!("theater_square"), theater)
+            .culture
+    };
+    let near: Vec<Pos> = game
+        .nbrs(theater)
+        .into_iter()
+        .filter(|position| *position != game.cities[&city].pos && *position != campus)
+        .collect();
+    game.players[0].alliances.clear();
+    for &position in &near {
+        let tile = game.map.tiles.get_mut(&position).unwrap();
+        (tile.wonder, tile.district) = (None, None);
+    }
+    for &position in &near {
+        game.board_written();
+        if culture(&game) == 1.0 {
+            break;
+        }
+        let tile = game.map.tiles.get_mut(&position).unwrap();
+        tile.district = Some(crate::name!("campus"));
+    }
+    assert_close(culture(&game), 1.0);
+    install_alliance(&mut game, 0, 1, "research", 1);
+    game.board_written();
+    assert_close(culture(&game), 1.0);
+    game.players[0].policies.insert(crate::name!("aesthetics"));
+    game.board_written();
+    assert_close(culture(&game), 2.0);
 }
 
 #[test]

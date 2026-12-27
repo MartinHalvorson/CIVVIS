@@ -79,11 +79,15 @@ fn reason(
         | Action::Move { unit, .. }
         | Action::Attack { unit, .. }
         | Action::Ranged { unit, .. }
+        | Action::PriorityTarget { unit, .. }
+        | Action::PlunderTradeRoute { unit }
+        | Action::BuildRailroad { unit }
         | Action::Swap { unit, .. }
         | Action::AirStrike { unit, .. }
         | Action::AirPillage { unit, .. }
         | Action::AirRebase { unit, .. }
         | Action::Paradrop { unit, .. }
+        | Action::Jump { unit, .. }
         | Action::AirPatrol { unit, .. }
         | Action::FoundCity { unit }
         | Action::Improve { unit, .. }

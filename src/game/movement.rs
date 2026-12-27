@@ -185,7 +185,7 @@ impl MovementTables {
                 feature_impassable.resize(id + 1, false);
                 feature_move_cost.resize(id + 1, 0.0);
             }
-            feature_impassable[id] = spec.impassable;
+            feature_impassable[id] = spec.impassable || wonder_visits::closed_to_routes(name);
             feature_move_cost[id] = spec.move_cost;
             if spec.move_cost < 0.0 {
                 strictly_positive_moves_and_costs = false;
@@ -1981,16 +1981,27 @@ impl Game {
     ) -> f64 {
         let (origin, tile) = (source.tile, destination.tile);
         let (from, to) = (origin.pos, tile.pos);
-        // Medieval and later routes bridge rivers (SupportsBridges); Ancient
-        // roads leave the crossing penalty in place. Skip the river lookup
-        // completely when the crossing penalty is already waived.
-        let river_waived = (origin.road >= 2 && tile.road >= 2)
-            || terms.amphibious > 0.0
-            || terms.ignores_river_movement_cost;
         let mut cost = self.ground_cost(tables, tile, GroundWaivers::of(terms), || {
             self.city_at(to).is_some()
         });
-        if origin.road > 0 && tile.road > 0 {
+        // Medieval and later routes bridge rivers (`SupportsBridges`). An Ancient
+        // Road does not, and is no road at all on a step over one: the ground
+        // costs its whole price and the river comes on top (`aec2ec` in the
+        // shipped library). The lookup is skipped where nothing turns on it.
+        let river_waived = terms.amphibious > 0.0 || terms.ignores_river_movement_cost;
+        let by_road = origin.road > 0 && tile.road > 0;
+        let unbridged = origin.river_edges != [false; 6]
+            && (by_road || !river_waived)
+            && !(origin.road >= 2 && tile.road >= 2)
+            && !source_is_water
+            && !tables.is_water(tile)
+            && self
+                .map
+                .direction_to(from, to)
+                .is_some_and(|d| origin.river_edges[d])
+            && self.city_at(from).is_none()
+            && self.city_at(to).is_none();
+        if by_road && !unbridged {
             // Stepping across mixed route tiers pays the slower of the two
             // connected routes.
             let mut route = road_price(origin.road.min(tile.road));
@@ -2002,18 +2013,7 @@ impl Game {
             }
             cost = cost.min(route);
         }
-        // After the route: a road replaces the ground's cost, not the river's.
-        if !river_waived
-            && origin.river_edges != [false; 6]
-            && !source_is_water
-            && !tables.is_water(tile)
-            && self
-                .map
-                .direction_to(from, to)
-                .is_some_and(|d| origin.river_edges[d])
-            && self.city_at(from).is_none()
-            && self.city_at(to).is_none()
-        {
+        if unbridged && !river_waived {
             cost += RIVER_CROSSING_COST;
         }
         let changes_embarkation = source.embarked != destination.embarked;
@@ -2053,7 +2053,8 @@ impl Game {
     /// per-source invariants (`cur_road`, `cur_river_check`, `cur_is_ggb`, and
     /// lazily evaluated `cur_embark_fac`) across all 6 outgoing edges of a
     /// popped tile and fast-skips `embarkation_facility_at` on tiles with no
-    /// city and no district.
+    /// city and no district. `cur_river_check`: the source is land with a river
+    /// at one of its edges, whatever the unit thinks of rivers.
     #[inline]
     #[allow(clippy::too_many_arguments)]
     pub(super) fn price_step_for_flood(
@@ -2074,14 +2075,10 @@ impl Game {
         let mut cost = self.ground_cost(tables, tile, GroundWaivers::of(terms), || {
             pos_map::CityIndex::names_a_city(city_slots.get(dest_index))
         });
-        if cur_road > 0 && tile.road > 0 {
-            let mut route = road_price(cur_road.min(tile.road));
-            if cur_is_ggb || tile.wonder == Some(tables.golden_gate_bridge) {
-                route = route.min(0.5);
-            }
-            cost = cost.min(route);
-        }
-        if cur_river_check
+        let river_waived = terms.amphibious > 0.0 || terms.ignores_river_movement_cost;
+        let by_road = cur_road > 0 && tile.road > 0;
+        let unbridged = cur_river_check
+            && (by_road || !river_waived)
             && !(cur_road >= 2 && tile.road >= 2)
             && !tables.is_water(tile)
             && self
@@ -2089,8 +2086,15 @@ impl Game {
                 .direction_to(origin.pos, tile.pos)
                 .is_some_and(|d| origin.river_edges[d])
             && !pos_map::CityIndex::names_a_city(city_slots.get(source_index))
-            && !pos_map::CityIndex::names_a_city(city_slots.get(dest_index))
-        {
+            && !pos_map::CityIndex::names_a_city(city_slots.get(dest_index));
+        if by_road && !unbridged {
+            let mut route = road_price(cur_road.min(tile.road));
+            if cur_is_ggb || tile.wonder == Some(tables.golden_gate_bridge) {
+                route = route.min(0.5);
+            }
+            cost = cost.min(route);
+        }
+        if unbridged && !river_waived {
             cost += RIVER_CROSSING_COST;
         }
         if source.embarked != destination.embarked
@@ -2199,10 +2203,22 @@ impl Game {
     #[cold]
     #[inline(never)]
     pub(super) fn unit_can_cross_cliff_between(&self, uid: u32, from: &Tile, to: &Tile) -> bool {
+        !self.cliff_stands_between(from, to) || self.climbs_cliffs(&self.units[&uid])
+    }
+
+    /// Whether this unit's promotions take it up a cliff.
+    #[inline]
+    pub(super) fn climbs_cliffs(&self, unit: &Unit) -> bool {
+        let tables = movement_tables(&self.rules);
+        MovementTables::promo_sum(&tables.promo_scale_cliffs, &unit.promotions) > 0.0
+    }
+
+    /// Whether a cliff closes the way between two neighbours to every unit
+    /// that cannot climb one.
+    pub(crate) fn cliff_stands_between(&self, from: &Tile, to: &Tile) -> bool {
         if !self.crosses_cliff(from, to) {
-            return true;
+            return false;
         }
-        let unit = &self.units[&uid];
         let tables = movement_tables(&self.rules);
         // A City Center on the land side opens its own cliffs; a Harbor on the
         // water side opens none. Host moves, 2026-12-22: 169 of 188 ordered
@@ -2214,10 +2230,7 @@ impl Game {
             from.pos
         };
         let ggb = Some(tables.golden_gate_bridge);
-        from.wonder == ggb
-            || to.wonder == ggb
-            || MovementTables::promo_sum(&tables.promo_scale_cliffs, &unit.promotions) > 0.0
-            || self.city_at(land_side).is_some()
+        from.wonder != ggb && to.wonder != ggb && self.city_at(land_side).is_none()
     }
 
     #[cold]
@@ -2855,7 +2868,17 @@ impl Game {
         }
         let to_index = self.map.tiles.index_of(pos)?;
         let tiles_slice = self.map.tiles.values().as_slice();
-        let to_tile = &tiles_slice[to_index];
+        let mut to_tile = &tiles_slice[to_index];
+        // The Bermuda Triangle is closed to every route and takes a unit that
+        // ends its move there: then it is the water under it.
+        let under;
+        if stopping && to_tile.feature.is_some_and(wonder_visits::closed_to_routes) {
+            under = Tile {
+                feature: None,
+                ..*to_tile
+            };
+            to_tile = &under;
+        }
         let entry = self.entry_at_neighbor_resolved(
             u,
             self.unit_traversal_for(u, tables),
@@ -2985,7 +3008,19 @@ impl Game {
             cost = self.ground_cost(tables, tile, waivers, || self.city_at(tile.pos).is_some());
         }
         let mut amphibious: Option<f64> = None;
-        if origin.road > 0 && tile.road > 0 {
+        let by_road = origin.road > 0 && tile.road > 0;
+        let unbridged = origin.river_edges != [false; 6]
+            && (by_road || (uflags & MOV_U_IGNORES_RIVER) == 0)
+            && !(origin.road >= 2 && tile.road >= 2)
+            && !source_is_water
+            && !dest_is_water
+            && self
+                .map
+                .direction_to(origin.pos, tile.pos)
+                .is_some_and(|d| origin.river_edges[d])
+            && self.city_at(origin.pos).is_none()
+            && self.city_at(tile.pos).is_none();
+        if by_road && !unbridged {
             let mut route = road_price(origin.road.min(tile.road));
             if (origin.wonder.is_some() || tile.wonder.is_some())
                 && (origin.wonder == Some(tables.golden_gate_bridge)
@@ -2995,18 +3030,7 @@ impl Game {
             }
             cost = cost.min(route);
         }
-        if !(origin.road >= 2 && tile.road >= 2)
-            && (uflags & MOV_U_IGNORES_RIVER) == 0
-            && origin.river_edges != [false; 6]
-            && !source_is_water
-            && !dest_is_water
-            && self
-                .map
-                .direction_to(origin.pos, tile.pos)
-                .is_some_and(|d| origin.river_edges[d])
-            && self.city_at(origin.pos).is_none()
-            && self.city_at(tile.pos).is_none()
-        {
+        if unbridged && (uflags & MOV_U_IGNORES_RIVER) == 0 {
             let amph = *amphibious.get_or_insert_with(|| {
                 MovementTables::promo_sum(&tables.promo_amphibious, &unit.promotions)
             });
@@ -4345,7 +4369,7 @@ mod helicopter_native_movement_tests {
     use super::*;
 
     fn open_ground() -> Game {
-        let mut game = Game::new_full(2, 40, 24, 154247, 250, 0, false);
+        let mut game = Game::new_full(2, 40, 24, 154249, 250, 0, false);
         let initial: Vec<_> = game.units.keys().copied().collect();
         for uid in initial {
             game.remove_unit(uid);

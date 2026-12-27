@@ -74,9 +74,38 @@ class EmbeddedController(unittest.TestCase):
         with patch.dict("os.environ", {"CIVVIS_WITH": "test-only", "CIVVIS_WITHOUT": "test-only"}):
             self.assertEqual(solo.payload(embedded=True), self.files)
 
+    def test_partial_source_copy_cannot_drop_tactics_from_the_mod(self):
+        import civ6_solo as app
+        import genes
+
+        with tempfile.TemporaryDirectory() as folder:
+            for owner, key in [(genes, "LEDGER_JSON"), (app.hotseat, "HOTSEAT_FORCE_FILE"),
+                               (app.play, "TREE_MOD_ARMS_FILE"), (app.hotseat, "LIVE_FORCE_FILE")]:
+                missing = Path(folder) / getattr(owner, key).name
+                with self.subTest(file=missing.name), patch.object(owner, key, missing):
+                    with self.assertRaisesRegex(ValueError, missing.name):
+                        solo._embedded_settings()
+            with patch.object(genes, "LEDGER_JSON", Path(folder) / "gene_ledger.json"):
+                self.assertTrue(solo.payload())
+
+    def test_package_compares_the_ledger_to_the_engine_in_both_directions(self):
+        import genes
+
+        deployed = genes.deployment_genome()
+        for changed in [deployed - {min(deployed)}, deployed | {"extra-test-switch"}]:
+            with patch.object(genes, "deployment_genome", return_value=changed):
+                with self.assertRaisesRegex(ValueError, next(iter(deployed ^ changed))):
+                    solo._embedded_settings()
+
     @unittest.skipIf(LuaRuntime is None, "requires Lua 5.1 via lupa")
     def test_generated_mark_and_seats(self):
+        for enabled in (False, True):
+            with self.subTest(live_rules=enabled):
+                self.check_generated_seats(enabled)
+
+    def check_generated_seats(self, enabled):
         lua = LuaRuntime()
+        lua.globals().extra = enabled
         lua.globals().files = lua.table_from(self.files)
         lua.execute(r"""
             local X, loaded, opened = {}, 0, 0
@@ -90,7 +119,10 @@ class EmbeddedController(unittest.TestCase):
             local events = setmetatable({CivvisSoloPlannerReady=invitation}, {__index=function() return event end})
             local game = {
                 IsAnyMultiplayer=function() return false end,
-                GetValue=function() return "site" end,
+                GetValue=function(key)
+                    if key == "CIVVIS_LIVE_RULES" then return extra end
+                    return "site"
+                end,
             }
             local function seat(id)
                 return {IsParticipant=function() return id <= 2 end,
@@ -112,7 +144,8 @@ class EmbeddedController(unittest.TestCase):
                         loaded = loaded + 1
                         env.CivvisPlanner = {version=1, new=function(id)
                             return {decide=function(_, input)
-                                assert(id == 1 and input:match("workshop:foundry"))
+                                local plan = extra and "production" or "workshop:foundry"
+                                assert(id == 1 and input:find('"plan":"' .. plan .. '"', 1, true))
                                 return "4\t0\t1\nunit\t8\tMOVE_TO\t4\t7\n"
                             end}
                         end}
@@ -154,6 +187,177 @@ class EmbeddedController(unittest.TestCase):
 
 
     @unittest.skipIf(LuaRuntime is None, "requires Lua 5.1 via lupa")
+    def test_only_the_unattended_agent_confirms_quit(self):
+        lua = LuaRuntime()
+        with patch.object(solo.workshop, "loader", return_value=""):
+            lua.globals().files = lua.table_from(solo.payload(embedded=True))
+        lua.execute(r"""
+            local function check(mode)
+                local function quiet() end
+                local hooks, confirmations = {}, 0
+                local events = setmetatable({
+                    UserConfirmedClose=function() confirmations=confirmations+1 end,
+                }, {__index=function(_,name) return {Add=function(f) hooks[name]=f end} end})
+                local X = {CivvisSoloPlanner={
+                    wants=function(id) return id==1 end,
+                    connect=function() return {live=function() return true end,emit=quiet,loaded=quiet} end,
+                }}
+                local config = {Play=true}
+                if mode=="companion" then
+                    config = {RequireHarness=true, HarnessRun="live", OrdersDb="test", RunTag="live-p1",
+                        SoloSeat=true, Hotseat=true, HotseatSeat=1, SoloNamed=true, Play=true}
+                end
+                local env = {
+                    CivvisControlConfig=config, Events=events, LuaEvents=events, ExposedMembers=X,
+                    CivvisStatic={attach=function() return true end}, DB={Query=function() return {{age=1}} end},
+                    Game={GetLocalPlayer=function() return 0 end}, ContextPtr={}, UI={}, print=quiet,
+                    GameConfiguration={IsAnyMultiplayer=function() return false end,GetValue=function() return "siege" end},
+                    PlayerConfigurations={[1]={IsParticipant=function() return true end,
+                        GetCivilizationLevelTypeID=function() return 3 end}},
+                    CivilizationLevelTypes={CIVILIZATION_LEVEL_FULL_CIV=3},
+                }
+                setmetatable(env,{__index=_G})
+                function env.include(name) setfenv(assert(loadstring(files[name..".lua"],name)),env)() end
+                if mode=="unattended" then
+                    env.include("CivvisSoloBody")
+                    hooks.UserRequestClose()
+                    assert(confirmations==1)
+                    return
+                end
+                env.include("CivvisSoloAgent1")
+                if mode=="embedded" then hooks.CivvisSoloPlannerReady() end
+                hooks.UserRequestClose()
+                assert(confirmations==0 and not env.CivvisSeat.mine())
+                X.CivvisSoloOpen={seat=1,turn=5,person=0}
+                hooks.PlayerTurnActivated(1)
+                assert(env.CivvisSeat.mine(), "the rival must actually be playing")
+                hooks.UserRequestClose()
+                assert(confirmations==0, mode.." confirmed quit during a rival turn")
+                X.CivvisSoloOpen.close="agent"
+                hooks.UserRequestClose()
+                assert(confirmations==0, mode.." confirmed quit during handoff")
+            end
+            check("unattended")
+            check("companion")
+            check("embedded")
+        """)
+
+    @unittest.skipIf(LuaRuntime is None, "requires Lua 5.1 via lupa")
+    def test_selected_agents_on_load_and_reload(self):
+        # Use generated Mark and agent wrappers with a fresh or expired
+        # heartbeat. Count includes without compiling a planner or running a map.
+        lua = LuaRuntime()
+        with patch.object(solo.workshop, "loader", return_value=""):
+            lua.globals().files = lua.table_from(solo.payload(embedded=True))
+        lua.execute(r"""
+            local function quiet() end
+            local X, listeners = {}, {}
+            local invited = setmetatable({
+                Add=function(f) listeners[#listeners+1]=f end,
+                Remove=quiet -- exercise stale listeners after a reload
+            }, {__call=function() for _,f in ipairs(listeners) do f() end end})
+            local function game(mode, age, expected, planners, missing, expired, shared)
+                local events, slots, majors, contexts, bodies, includes = {}, {}, {}, {}, {}, 0
+                local active, callbacks, announced, received = -1, {}, nil, {}
+                local function loaded()
+                    for i=1,#callbacks do callbacks[i]() end
+                end
+                for _,id in ipairs({0,1,2,4,5}) do
+                    slots[id]={IsParticipant=function() return true end,
+                        GetCivilizationLevelTypeID=function() return 3 end,
+                        GetSlotStatus=function() return id==0 and 3 or 1 end}
+                    majors[#majors+1]={GetID=function() return id end}
+                end
+                events = setmetatable({CivvisSoloPlannerReady=invited,
+                    LoadGameViewStateDone={Add=function(f) callbacks[#callbacks+1]=f end}},
+                    {__index=function()return {Add=quiet,Remove=quiet}end})
+                X.CivvisRivalsAgent=function(id) return id==1 and "jack" or "holy", true end
+                local function context(id)
+                    local cfg={RequireHarness=true, HarnessRun="live", OrdersDb="test", RunTag="live-p"..id,
+                        SoloSeat=id~=0, Hotseat=id~=0, HotseatSeat=id, HotseatSeats={1,2,4,5},
+                        SoloNamed=true, SoloRoster=true, SoloSharedDeal=(id==0 and shared)}
+                    local env={
+                        CivvisControlConfig=cfg, CivvisStatic={attach=function() return true end},
+                        DB={Query=function() return {{age=expired==id and active==0 and 60 or age}} end}, ExposedMembers=X,
+                        ContextPtr={SetUpdate=quiet,SetHide=quiet,SetShutdown=function(self,f) self.stop=f end},
+                        Game={GetLocalPlayer=function() return active end,GetCurrentGameTurn=function() return 68 end,
+                            GetMaxGameTurns=function() return 250 end},
+                        GameConfiguration={IsAnyMultiplayer=function()return mode=="mp"end,
+                            GetValue=function(key) if key=="CIVVIS_LINEUP" then return mode end end},
+                        Events=events,LuaEvents=events,UI={},PlayerConfigurations=slots,
+                        PlayerManager={GetWasEverAliveMajors=function()return majors end},
+                        SlotStatus={SS_TAKEN=3},CivilizationLevelTypes={CIVILIZATION_LEVEL_FULL_CIV=3},
+                        Automation={Log=function(s)
+                            if s:find('"kind":"loaded"',1,true) then received[#received+1]=id end
+                            if s:find('"kind":"solo_game"',1,true) then announced=s end
+                        end},
+                        print=quiet,
+                    }
+                    env._G=env
+                    setmetatable(env,{__index=_G})
+                    env.include=function(name)
+                        if name=="CivvisPlanner" then
+                            includes=includes+1
+                            env.CivvisPlanner={version=1,module="test",new=quiet}
+                        else
+                            assert(name=="CivvisSoloBody" and not announced)
+                            bodies[#bodies+1]=id
+                            if id~=missing then setfenv(assert(loadstring(files[name..".lua"],name)),env)() end
+                        end
+                    end
+                    local name=id==0 and "CivvisSoloMark" or "CivvisSoloAgent"..id
+                    setfenv(assert(loadstring(files[name..".lua"],name)),env)()
+                    contexts[id]=env
+                end
+                context(1)
+                local stale=contexts[1].ContextPtr.stop
+                if stale then stale(); context(1) end
+                context(0)
+                for id=2,11 do context(id) end
+                loaded()
+                if mode=="split" then assert(#bodies==0,"wait for the local player") end
+                active=0
+                loaded(); loaded(); invited()
+                assert(not X.CivvisSoloSplitWanted)
+                if shared and age==1 and not missing and not expired and (mode=="split" or mode=="mixed") then
+                    assert(X.CivvisSoloApp and X.CivvisSoloApp.others==(mode=="split" and ",2,5," or ","))
+                else assert(not X.CivvisSoloApp,mode) end
+                assert(includes==planners, mode)
+                assert(table.concat(bodies,",")==expected,mode.." opened "..table.concat(bodies,","))
+                if mode=="split" then
+                    if missing or expired then
+                        assert(not announced and not next(X.CivvisSoloSeats))
+                    else
+                        assert(X.CivvisSoloSeats[1] and X.CivvisSoloSeats[4] and not X.CivvisSoloSeats[2])
+                        assert(not X.CivvisSoloSeats[0] and not X.CivvisSoloSeats[5])
+                        -- Diplomacy uses the live roster, even when every rival
+                        -- appears in the app's installed seat list.
+                        local seat = contexts[1].CivvisSolo
+                        assert(seat.person()==0 and seat.fellow(4) and contexts[4].CivvisSolo.fellow(1))
+                        assert(not seat.fellow(0) and not seat.fellow(2) and not seat.fellow(5))
+                        if age==1 then
+                            assert(table.concat(received,",")==expected, "app heard the wrong bodies")
+                            local name = shared and "split" or "site"
+                            assert(announced:find('"seats":[1,4],"lineup":"'..name..'"',1,true))
+                        else assert(not announced) end
+                    end
+                end
+                for _,c in pairs(contexts) do if c.ContextPtr.stop then c.ContextPtr.stop() end end
+                assert(not X.CivvisSoloApp)
+            end
+            game("split",1,"1,4",0)
+            game("split",1,"1,4",0,4,nil,true)
+            game("split",1,"1",0,nil,4,true)
+            game("split",60,"1,4",1,nil,nil,true)
+            game("split",1,"1,4",0,nil,nil,true)
+            game("mixed",1,"1,2,4,5",0,nil,nil,true)
+            game("firaxis",1,"",0,nil,nil,true)
+            game("mp",1,"",0,nil,nil,true)
+            game("firaxis",60,"",0)
+            game("mp",60,"",0)
+        """)
+
+    @unittest.skipIf(LuaRuntime is None, "requires Lua 5.1 via lupa")
     def test_confirmed_app_assignments_on_verified_packages(self):
         # Supply the settings and a fresh heartbeat directly. Load the
         # generated UI contexts just as in a supported Single Player game.
@@ -164,9 +368,10 @@ class EmbeddedController(unittest.TestCase):
         lua.execute(r"""
             local function check(files, mode, name, expected, options)
                 options = options or {}
-                local X, activated, bodies = {}, nil, 0
+                local X, activated, bodies, ready = {}, nil, 0, nil
                 local function quiet() end
                 local events = setmetatable({
+                    CivvisSoloPlannerReady={Add=function(f) ready=f end},
                     PlayerTurnActivated={Add=function(f) activated=f end}
                 }, {__index=function() return {Add=quiet} end})
                 local function context(script)
@@ -198,6 +403,12 @@ class EmbeddedController(unittest.TestCase):
                 end
                 local a = context("CivvisSoloAgent1")
                 local m = context("CivvisSoloMark")
+                if mode=="split" and files==verified then
+                    assert(bodies==0)
+                    X.CivvisSoloSplitWanted={[1]=true}
+                    ready()
+                    X.CivvisSoloSplitWanted=nil
+                end
                 assert(not m.CivvisEmbedded and not X.CivvisSoloPlanner and bodies==1)
                 X.CivvisSoloOpen = {seat=1,turn=5,person=0}
                 X.CivvisRivalsAgent = function(id) assert(id==1) return name end
@@ -219,6 +430,7 @@ class EmbeddedController(unittest.TestCase):
                 check(verified,mode,"holy","civvis",{saved={[2]="moonshot"}})
                 check(verified,mode,"holy","civvis",{saved={[1]="moonshot"},old=true})
             end
+            check(ordinary,"split","holy","civvis") -- app-only helper keeps its direct load
             check(verified,"holy","jack","civvis") -- excluded founder
             check(verified,"holy","holy","science",{lane="science"}) -- manual override
         """)

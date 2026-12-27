@@ -295,9 +295,8 @@ impl AdvancedAi {
             .into_iter()
             .find(|project| !g.players[pid].science_projects.contains(*project))
         {
-            let item = Item::Project {
-                project: Name::new(project),
-            };
+            let project = Name::new(project);
+            let item = Item::Project { project };
             let incumbent = cities
                 .iter()
                 .copied()
@@ -312,7 +311,10 @@ impl AdvancedAi {
                 cities
                     .iter()
                     .copied()
-                    .filter(|cid| g.can_produce(pid, *cid, &item))
+                    .filter(|cid| {
+                        g.can_produce(pid, *cid, &item)
+                            || incumbent.is_some() && g.could_run_in_its_place(pid, *cid, project)
+                    })
                     .min_by(|a, b| {
                         Self::science_endgame_turns(g, pid, *a, &item)
                             .total_cmp(&Self::science_endgame_turns(g, pid, *b, &item))
@@ -341,11 +343,11 @@ impl AdvancedAi {
                         })
                         .collect();
                     if let Some(replacements) = replacements {
-                        if g.apply(pid, &Action::Produce { city: best, item }).is_ok() {
-                            for (city, item) in replacements {
-                                let _ = g.apply(pid, &Action::Produce { city, item });
-                            }
+                        // A launch is run in one city at a time: the slow one stops first.
+                        for (city, item) in replacements {
+                            let _ = g.apply(pid, &Action::Produce { city, item });
                         }
+                        let _ = g.apply(pid, &Action::Produce { city: best, item });
                     }
                 }
             }

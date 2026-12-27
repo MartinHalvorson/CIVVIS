@@ -8,6 +8,7 @@ local first = source:find('\tif kind == "district_strike" then', 1, true)
     or assert(source:find('\tif kind == "encampment_strike" then', 1, true))
 local last = assert(source:find('\tif kind == "war" then', first, true))
 local section = source:sub(first, last - 1)
+local range = assert(source:match("\n(function CivvisTiles%.defenseRange.-\nend)\n"))
 
 local function fixture()
     local state = { requests = {}, checked = {}, war = nil, allowed = true }
@@ -56,11 +57,13 @@ local function fixture()
                 state.requests[#state.requests + 1] = { actor = actor, command = command, params = params }
             end,
         },
+        CivvisTiles = {},
         CivvisLedger = { refuseWarStarter = function(actor, subject, verb, x, y, turn)
             state.warActor = actor; return state.war
         end },
     }
     setmetatable(env, { __index = _G })
+    setfenv(assert(loadstring(range)), env)()
     local chunk = assert(loadstring("return function(kind, subject, verb, x, y)\nlocal pid, turn = 0, 180\n"
         .. section .. "\nreturn false, 'unknown_order'\nend"))
     setfenv(chunk, env)
@@ -128,6 +131,15 @@ test("zero XP2 range overrides a base-table range", function()
     local s, info, apply = fixture()
     info.Districts[2].AttackRange = 2; info.Districts_XP2.DISTRICT_OPPIDUM.AttackRange = 0
     assert(not apply("district_strike", 31, "13:10", 14, 10)); assert(#s.requests == 0)
+end)
+-- The standard rules and Rise and Fall have no Districts_XP2: hit points mark a fort there.
+test("without the XP2 table a fort shoots and nothing else does", function()
+    for kind, points in pairs({[1] = 100, [2] = 100, [3] = 0, [4] = 100, [5] = 100, [6] = 200}) do
+        local s, info, apply = fixture(); s.opp.kind = kind
+        info.Districts_XP2 = nil; info.Districts[kind].HitPoints = points
+        local ok = apply("district_strike", 31, "13:10", 14, 10)
+        assert(ok == (points == 100), kind); assert(#s.requests == (ok and 1 or 0))
+    end
 end)
 test("missing source and malformed coordinates produce no request", function()
     for _, source in ipairs({"14:10", "13", "13:10:1", "13.0:10", "-13:10", ""}) do

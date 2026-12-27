@@ -7,6 +7,7 @@ A subscriber needs none of them.
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stdout
 import hashlib
@@ -20,13 +21,26 @@ import sys
 import tempfile
 import zipfile
 
+import _common
 import civ6_embedded_orders as worker
 import workshop_sources
-from civ6_control import planner, rivals, solo
+from civ6_control import install, planner, rivals, solo
 
 ROOT = worker.ROOT
 CACHE = ROOT / "target/workshop-planner.zip"
-EVENTS = (worker.FIXTURE, worker.FIXTURE.with_name("live_mirror_midgame_events.jsonl"))
+
+
+def recordings(opening: Path) -> tuple[Path, ...]:
+    """Include new recordings automatically. A partial checkout must fail closed."""
+    found = set(opening.parent.glob("live_mirror*events.jsonl"))
+    required = {opening.with_name(f"live_mirror_{case}_events.jsonl")
+                for case in ("midgame", "war", "assault")}
+    if missing := (required | {opening}) - found:
+        raise FileNotFoundError("missing Workshop recording: " + ", ".join(sorted(p.name for p in missing)))
+    return (opening, *sorted(found - {opening}))
+
+
+EVENTS = recordings(worker.FIXTURE)
 MODES = {"site", "split", "strong", "mixed", "firaxis"}
 
 
@@ -52,7 +66,8 @@ def source_id() -> str:
     # The controller and SQL are assembled from source on every release.
     files = [ROOT / name for name in worker.inputs()]
     files.extend([Path(__file__).resolve(), Path(workshop_sources.__file__).resolve(), *EVENTS, rivals.SOURCE / "CivvisSetup.sql",
-                  ROOT / "tools/civ6_brain.py", ROOT / "tools/civ6_solo.py", ROOT / "tools/hotseat_options.py",
+                  ROOT / "tools/civ6_brain.py", ROOT / "tools/civ6_hotseat.py",
+                  ROOT / "tools/civ6_solo.py", ROOT / "tools/hotseat_options.py",
                   ROOT / "tools/civ6_control/solo.py", ROOT / "tools/civ6_control/mod/CivvisSoloEmbedded.lua"])
     for pattern in ("*.py", "*.lua"):
         files.extend(planner.HERE.glob(pattern))
@@ -64,19 +79,28 @@ def source_id() -> str:
 # image is shared between seats but each match gets fresh mutable state.
 DRIVER = r"""
 function include(name) dofile(name..".lua") end
+local function elapsed(start)
+    if measure then io.write(math.floor((os.clock()-start)*1000000+0.5),"\n") end
+end
+local start = os.clock()
 include("CivvisPlanner")
+elapsed(start)
 local AI
 while true do
     local head = io.read("*l")
     if not head then break end
     local tag, n, k = head:match("^(%S+) (%d+) (%d+)$")
     if tag == "reset" then
+        start = os.clock()
         AI = CivvisPlanner.new(tonumber(n))
+        elapsed(start)
         collectgarbage("collect")
     else
         local request = assert(io.read(tonumber(n)))
         local expected = assert(io.read(tonumber(k)))
+        start = os.clock()
         local answer = AI:decide(request)
+        elapsed(start)
         if answer ~= expected then
             local i=1
             while answer:byte(i) == expected:byte(i) do i=i+1 end
@@ -87,7 +111,25 @@ end
 """
 
 
-def replay(directory: Path, wasm: Path, events: Path, agents: list[str]) -> dict:
+def cpu_sample(data: bytes, agents: list[str], turns: list[int]) -> dict:
+    """One Lua process loads once. Each strategy has its own seat, genome and frames."""
+    values = [int(n) for n in data.splitlines()]
+    if len(values) != 1 + len(agents) * (2 + len(turns)) or min(values) < 0 or not turns:
+        raise ValueError("incomplete Workshop CPU sample")
+    times = iter(values)
+    load = next(times)
+    seats = {}
+    for plan in agents:
+        new, genome = next(times), next(times)
+        costs = Counter()
+        for turn in turns:
+            costs[turn] += next(times)
+        seats[plan] = dict(new=new, genome=genome, frames=len(turns), turns=len(costs),
+                           decisions=sum(costs.values()), slowest_turn=max(costs.values()))
+    return dict(load=load, seats=seats)
+
+
+def replay(directory: Path, wasm: Path, events: Path, agents: list[str], sample: dict | None = None) -> dict:
     """First compare to the real native worker, then the exact Lua to the same Wasm."""
     stats = worker.verify(wasm, worker.NATIVE, events, agents, 0, "tsv")
     if set(stats) != set(agents) or not all(s["orders"] > 0 and s["replans"] > 0 for s in stats.values()):
@@ -99,15 +141,33 @@ def replay(directory: Path, wasm: Path, events: Path, agents: list[str]) -> dict
             tag = f"{header['plan']}/{header['format']}/{header['turn']}/{header['frame']}"
             stream.write(f"{tag} {len(request)} {len(expected)}\n".encode() + request + expected)
 
+        turns = []
         for agent in agents:
             instance.reset()
             stream.write(b"reset 0 0\n")
             case(dict(seat=0, turn=0, frame=0, plan=agent, format="genome"))
             for stamp, data in worker.frames(events, 0):
+                if agent == agents[0]:
+                    turns.append(stamp["turn"])
                 case(dict(stamp, plan=agent, format="tsv"), data)
         stream.seek(0)
-        subprocess.run(["lua5.1", "-e", DRIVER], cwd=directory, stdin=stream, check=True, timeout=3600)
+        driver = "local measure=true\n" + DRIVER if sample is not None else DRIVER
+        result = subprocess.run(["lua5.1", "-e", driver], cwd=directory, stdin=stream,
+                                stdout=subprocess.PIPE, check=True, timeout=3600)
+        if sample is not None:
+            sample.update(cpu_sample(result.stdout, agents, turns))
     return stats
+
+
+def crlf_size(data: bytes) -> int:
+    return len(data) + data.count(b"\n") - data.count(b"\r\n")
+
+
+def footprint(pages: dict[str, str]) -> dict:
+    lengths = [(len(data), crlf_size(data)) for data in (source.encode() for source in pages.values())]
+    sizes, windows = zip(*lengths)
+    return dict(files=len(pages), bytes=sum(sizes), largest=max(sizes), largest_crlf=max(windows),
+                known_good=install.LUA_SIZE_KNOWN_GOOD)
 
 
 def checksums(pages: dict[str, str]) -> dict[str, str]:
@@ -123,6 +183,8 @@ def checksums(pages: dict[str, str]) -> dict[str, str]:
         data = source.encode()
         if not 0 < len(data) <= planner.MAX_SOURCE or str(Path.home()).encode() in data:
             raise ValueError(f"invalid planner page {name}")
+        if crlf_size(data) > install.LUA_SIZE_KNOWN_GOOD:
+            raise ValueError(f"planner page exceeds Civ VI's known working size with CRLF: {name}")
         hashes[name] = hashlib.sha256(data).hexdigest()
     return hashes
 
@@ -130,10 +192,10 @@ def checksums(pages: dict[str, str]) -> dict[str, str]:
 def search_helpers(pages: dict[str, str]) -> list[str]:
     """Report the bindings actually emitted, including a build with no matches."""
     return sorted({name for page in pages.values() if "]=D.X." in page
-                   for name in re.findall(r"^F\[\d+\]=D\.X\.(\w+)$", page, re.MULTILINE)})
+                   for name in re.findall(r"^F\[\d+\]=D\.X\.(\w+)(?:\(F\[\d+\]\))?$", page, re.MULTILINE)})
 
 
-def compile_and_test(jobs: int, directory: Path) -> tuple[dict, dict]:
+def compile_and_test(jobs: int, directory: Path, samples: dict | None = None) -> tuple[dict, dict]:
     for name in ("cargo", "node", "lua5.1"):
         if not shutil.which(name):
             raise ValueError(f"Workshop build requires {name}. See docs/CIV6_PLANNER.md.")
@@ -142,12 +204,40 @@ def compile_and_test(jobs: int, directory: Path) -> tuple[dict, dict]:
         # The translator needs the Rust names and signatures to recognize
         # library searches. The named module stays in this temporary directory.
         worker.build(wasm, jobs, symbols=True)
-    subprocess.run(["cargo", "build", "--locked", "--release", "--bin", worker.BINARY, "--jobs", str(jobs),
-                    "--target-dir", str(ROOT / "target")], cwd=ROOT, check=True)
     with worker.Instance(wasm) as instance:
         roster = instance.roster()
-    names = plans(roster, (rivals.SOURCE / "CivvisSetup.sql").read_text(encoding="utf-8"), solo.planner_lanes())
-    print(f"Generating {len(names)} strategies in Lua", file=sys.stderr, flush=True)
+    lanes = solo.planner_lanes()
+    names = plans(roster, (rivals.SOURCE / "CivvisSetup.sql").read_text(encoding="utf-8"), lanes)
+    # Both the original all-rounder and the ranked adaptive player select
+    # civvis in experimental mode. Replay each distinct worker configuration.
+    additional = sorted(set(lanes.values()))
+    profiles = names + additional
+    # Separate Lua processes have separate heaps. Limit parallelism even
+    # on large build hosts, and still test more than one match per image.
+    slots = max(1, min(jobs, 4, len(names) // 2))
+    with ThreadPoolExecutor(max_workers=slots) as pool:
+        # Translating needs only the finished Wasm. Reserve one worker for
+        # Lua during the native build and join both before any replay.
+        translating = pool.submit(_translate, wasm, directory, roster) if jobs > 1 else None
+        subprocess.run(["cargo", "build", "--locked", "--release", "--bin", worker.BINARY,
+                        "--jobs", str(max(1, jobs - 1)), "--target-dir", str(worker.CARGO_DIR)],
+                       cwd=ROOT, check=True)
+        pages, receipt = translating.result() if translating else _translate(wasm, directory, roster)
+        receipt["live_replay"] = {}
+        for events in EVENTS:
+            print(f"Comparing native, Wasm and packaged Lua on {events.name}", file=sys.stderr, flush=True)
+            rows = [{} if samples is not None else None for _ in range(slots)]
+            checks = [pool.submit(replay, directory, wasm, events, profiles[i::slots], rows[i]) for i in range(slots)]
+            stats = {k: v for check in checks for k, v in check.result().items()}
+            receipt["replay"][events.name] = {name: stats[name] for name in names}
+            receipt["live_replay"][events.name] = {name: stats[name] for name in additional}
+            if samples is not None:
+                samples[events.name] = rows
+    return pages, receipt
+
+
+def _translate(wasm: Path, directory: Path, roster: dict[str, str]) -> tuple[dict, dict]:
+    print(f"Generating {len(roster)} strategies in Lua", file=sys.stderr, flush=True)
     pages = planner.render(wasm.read_bytes())
     shared = workshop_sources.local()
     pages["CivvisPlanner.lua"] += f'CivvisPlanner.shared="{shared}"\n'
@@ -155,19 +245,11 @@ def compile_and_test(jobs: int, directory: Path) -> tuple[dict, dict]:
                "search_helpers": search_helpers(pages)}
     for name, source in pages.items():
         (directory / name).write_bytes(source.encode())
-    # Separate Lua processes have separate heaps. Limit parallelism even
-    # on large build hosts, and still test more than one match per image.
-    slots = max(1, min(jobs, 4, len(names) // 2))
-    with ThreadPoolExecutor(max_workers=slots) as pool:
-        for events in EVENTS:
-            print(f"Comparing native, Wasm and packaged Lua on {events.name}", file=sys.stderr, flush=True)
-            checks = [pool.submit(replay, directory, wasm, events, names[i::slots]) for i in range(slots)]
-            receipt["replay"][events.name] = {k: v for check in checks for k, v in check.result().items()}
     return pages, receipt
 
 
 def has_actions(row: dict) -> bool:
-    # Both recordings exercise movement and production. Verification receipts
+    # Every recording exercises movement and production. Verification receipts
     # and combat policies also occupy TSV rows, even when the AI does nothing.
     counts = row.get("by_kind")
     return (isinstance(counts, dict) and "unit" in counts and "produce" in counts
@@ -175,36 +257,98 @@ def has_actions(row: dict) -> bool:
             and sum(counts.values()) == row["orders"])
 
 
-def validate_replay(report: dict, agents: list[str]) -> None:
+def validate_replay(report: dict, agents: list[str], *, require_live: bool = True) -> None:
+    groups = [("replay", agents)]
+    genomes = {}
+    if require_live:
+        groups.append(("live_replay", sorted(set(solo.planner_lanes().values()))))
     for event in EVENTS:
-        stats = report["replay"][event.name]
         stamps = [h for h, _ in worker.frames(event, 0)]
         frames, replans = len(stamps), sum(h["frame"] > 0 for h in stamps)
-        if (not agents or set(stats) != set(agents) or not replans
-                or any(row["frames"] != frames or row["replans"] != replans or not has_actions(row)
-                       for row in stats.values())):
-            raise ValueError(f"incomplete planner coverage for {event.name}")
+        for key, names in groups:
+            stats = report.get(key, {}).get(event.name, {})
+            if (not names or set(stats) != set(names) or not replans
+                    or any(row["frames"] != frames or row["replans"] != replans or not has_actions(row)
+                           for row in stats.values())):
+                raise ValueError(f"incomplete planner coverage for {event.name} ({key})")
+            for name, row in stats.items():
+                for field in ("orders_sha256", "genome_sha256"):
+                    if not re.fullmatch(r"[0-9a-f]{64}", str(row.get(field, ""))):
+                        raise ValueError(f"missing {field} for {name} on {event.name}")
+                if genomes.setdefault(name, row["genome_sha256"]) != row["genome_sha256"]:
+                    raise ValueError(f"{name} changed settings on {event.name}")
 
 
-def certified(*, jobs: int = 2, refresh: bool = False) -> tuple[dict[str, str], dict]:
+def read_cache(archive: Path, source: str) -> tuple[dict[str, str], dict] | None:
+    with zipfile.ZipFile(archive) as z:
+        report = json.loads(z.read("receipt.json"))
+        if report["source"] != source:
+            return None
+        if Counter(z.namelist()) != Counter(["receipt.json", *report["sha256"]]):
+            raise ValueError("unexpected or duplicate files in planner cache")
+        pages = {name: z.read(name).decode() for name in report["sha256"]}
+    if checksums(pages) != report["sha256"]:
+        raise ValueError("cached planner differs from tested code. Run tools/workshop_planner.py --refresh")
+    names = plans(report["roster"], (rivals.SOURCE / "CivvisSetup.sql").read_text(encoding="utf-8"),
+                  solo.planner_lanes())
+    validate_replay(report, names)
+    return pages, report
+
+
+def from_run(run: int) -> tuple[dict[str, str], dict]:
+    """Install a successful main qualification atomically. Never fall back to a different build."""
+    repo = _common.repository_slug(ROOT)
+    if run <= 0 or not repo:
+        raise ValueError("expected a positive qualification run ID and a GitHub repository")
+    head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    info = json.loads(subprocess.check_output(["gh", "api", f"repos/{repo}/actions/runs/{run}"], cwd=ROOT))
+    if (info["event"] != "workflow_dispatch" or info["path"] != ".github/workflows/wasm-qualify.yml"
+            or info["head_branch"] != "main" or info["head_sha"] != head
+            or info["head_repository"]["id"] != info["repository"]["id"]
+            or info["status"] != "completed" or info["conclusion"] != "success"):
+        raise ValueError("expected a successful manual main qualification of this checkout's HEAD")
+    CACHE.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=CACHE.parent) as scratch:
+        folder = Path(scratch)
+        subprocess.run(["gh", "run", "download", str(run), "--repo", repo, "--dir", scratch,
+                        "--name", f"civvis-workshop-pages-{info['run_attempt']}"], cwd=ROOT, check=True)
+        archive = folder / "target/workshop-planner.zip"
+        reports = folder / "workshop-reports"
+        tested = json.loads((reports / "planner.json").read_bytes())
+        parity = json.loads((reports / "parity.json").read_bytes())
+        result = read_cache(archive, source_id())
+        if result is None:
+            raise ValueError("qualification belongs to different planner inputs")
+        pages, report = result
+        tested.pop("lua_cpu_us", None)
+        if tested != dict(report, planner_size=footprint(pages)):
+            raise ValueError("planner cache differs from the qualification report")
+        shared = workshop_sources.local()
+        loader = pages["CivvisPlanner.lua"].splitlines()
+        if (parity["site_commit"] != head or parity["shared_source_match"] is not True
+                or parity["shared_sha256"] != shared or report["shared_sha256"] != shared
+                or sorted(a["name"] for a in parity["agents"]) != sorted(report["roster"])
+                or f'local image={{module="{parity["planner_sha256"]}"}}' not in loader
+                or f'CivvisPlanner.shared="{shared}"' not in loader):
+            raise ValueError("planner cache differs from the qualified site")
+        os.replace(archive, CACHE)
+        return result
+
+
+def certified(*, jobs: int = 2, refresh: bool = False, samples: dict | None = None) -> tuple[dict[str, str], dict]:
     if jobs < 1:
         raise ValueError("positive job count required")
+    if samples is not None:
+        samples.clear()
     source = source_id()
     if not refresh and CACHE.exists():
-        with zipfile.ZipFile(CACHE) as z:
-            report = json.loads(z.read("receipt.json"))
-            if report["source"] == source:
-                pages = {name: z.read(name).decode() for name in report["sha256"]}
-                if checksums(pages) != report["sha256"]:
-                    raise ValueError("cached planner differs from tested code. Run tools/workshop_planner.py --refresh")
-                names = plans(report["roster"], (rivals.SOURCE / "CivvisSetup.sql").read_text(encoding="utf-8"),
-                              solo.planner_lanes())
-                validate_replay(report, names)
-                return pages, report
+        cached = read_cache(CACHE, source)
+        if cached is not None:
+            return cached
     CACHE.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=CACHE.parent) as scratch:
         directory = Path(scratch)
-        pages, report = compile_and_test(jobs, directory)
+        pages, report = compile_and_test(jobs, directory, samples)
         if source_id() != source:
             raise ValueError("planner sources changed during build. Rebuild before packaging.")
         validate_replay(report, ["workshop:" + key for key in report["roster"]])
@@ -221,7 +365,20 @@ def certified(*, jobs: int = 2, refresh: bool = False) -> tuple[dict[str, str], 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--jobs", type=int, default=2)
-    ap.add_argument("--refresh", action="store_true", help="rebuild and rerun even when inputs match")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--refresh", action="store_true", help="rebuild and rerun even when inputs match")
+    mode.add_argument("--from-run", type=int, help="reuse the tested pages of a manual main qualification")
     args = ap.parse_args()
-    _, result = certified(jobs=args.jobs, refresh=args.refresh)
+    # Measurements describe this run only. Never put timings in a cache
+    # receipt or use them to construct the build a player gets.
+    measurements = {}
+    if args.from_run is not None:
+        pages, result = from_run(args.from_run)
+    else:
+        pages, result = certified(jobs=args.jobs, refresh=args.refresh, samples=measurements)
+    result["planner_size"] = size = footprint(pages)
+    print(f"Planner Lua {size['bytes']:,} bytes in {size['files']} files, largest with CRLF "
+          f"{size['largest_crlf']:,} of {size['known_good']:,} known to load", file=sys.stderr)
+    if measurements:
+        result["lua_cpu_us"] = measurements
     print(json.dumps(result, indent=2))

@@ -11,6 +11,17 @@ pub(super) fn own_empire(viewer: &Viewer) -> Value {
     let p = viewer.player();
     let (monopoly_gold, monopoly_tourism) = g.monopoly_bonuses(pid);
     let exoplanet_target = g.exoplanet_target(pid);
+    let [tech_change, civic_change] = g.study_price_changes();
+    let favor_per_turn = if p.is_major() {
+        g.favor_per_turn(pid)
+    } else {
+        0.0
+    };
+    let gpp_per_turn: BTreeMap<String, f64> = g
+        .great_person_points_per_turn(pid)
+        .into_iter()
+        .map(|(kind, points)| (kind, round1(points)))
+        .collect();
     json!({
         "team": p.team,
         "gold": round1(p.gold), "faith": round1(p.faith),
@@ -46,6 +57,7 @@ pub(super) fn own_empire(viewer: &Viewer) -> Value {
         // What waits on each technology and civic not under study: its boost,
         // and what was put into it before the player turned to another.
         "banked_study": banked_study(g, pid),
+        "study_price_change": { "techs": tech_change, "civics": civic_change },
         "civics": p.civics, "civic": p.civic,
         "civic_progress": round1(p.civic_progress),
         "government": p.government,
@@ -68,11 +80,15 @@ pub(super) fn own_empire(viewer: &Viewer) -> Value {
             })
         }).collect::<Vec<_>>(),
         "diplomatic_favor": round1(p.diplomatic_favor),
+        "favor_per_turn": round1(favor_per_turn),
         "power_fuel_consumed": p.power_fuel_consumed,
         "co2_emissions": round1(p.co2_emissions),
         "global_co2": round1(g.global_co2_emissions()),
         "trade_capacity": g.trade_capacity(pid),
         "gpp": p.gpp,
+        "gpp_per_turn": gpp_per_turn,
+        // The kinds it can have no more of, whose points come in as Faith.
+        "gpp_as_faith": p.gpp.keys().filter(|kind| !g.great_person_class_earnable(pid, kind)).collect::<Vec<_>>(),
         "gp_claimed": p.gp_claimed,
         // Which named person each kind is currently offering, and what it
         // costs. This is a world fact — it depends on who every other

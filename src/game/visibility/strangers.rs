@@ -5,6 +5,12 @@
 //! theirs in sight, and every one of them was met by the next frame the log holds. (Land
 //! that grows into sight already held waits for the next look there: 7 of 8. Here it
 //! counts at once.)
+//!
+//! A computer player that is seen has met whoever sees it. A person who is seen has met
+//! them only if the person sees something of theirs too: `GameCore_XP2.dll` (`9ea2d8`)
+//! asks whether they can see the place they are looked at from. So a Scout that finds a
+//! person's border from beyond the person's own sight is not known to them yet, and two
+//! people meet only when each sees the other.
 use super::*;
 
 #[cfg(test)]
@@ -53,8 +59,46 @@ impl Game {
             .filter(|&other| self.is_somewhere_in(other, visible, span))
             .collect();
         for other in in_sight {
-            self.record_contact_in_sight(pid, other);
+            let looked_from = if self.is_human_seat(other) {
+                let theirs = self.player_visibility_bits(other);
+                let from =
+                    (self.first_unit_in(pid, &theirs)).or_else(|| self.first_land_in(pid, &theirs));
+                if from.is_none() {
+                    continue;
+                }
+                from
+            } else {
+                None
+            };
+            self.record_contact_in_sight(pid, other, |game| {
+                (game.first_land_in(other, visible))
+                    .or(looked_from)
+                    .or_else(|| game.first_unit_in(other, visible))
+            });
         }
+    }
+
+    /// The first tile on the map of `pid`'s land that lies in `visible`.
+    fn first_land_in(&self, pid: usize, visible: &TileBits) -> Option<Pos> {
+        let tiles = &self.map.tiles;
+        self.player_city_ids(pid)
+            .iter()
+            .flat_map(|cid| &self.cities[cid].owned_tiles)
+            .filter_map(|pos| Some((tiles.index_of(*pos)?, *pos)))
+            .filter(|(tile, _)| visible.contains(*tile))
+            .min()
+            .map(|(_, pos)| pos)
+    }
+
+    /// The first tile on the map with a unit of `pid`'s that lies in `visible`.
+    fn first_unit_in(&self, pid: usize, visible: &TileBits) -> Option<Pos> {
+        self.player_unit_ids(pid)
+            .iter()
+            .map(|uid| self.units[uid].pos)
+            .filter_map(|pos| Some((self.map.tiles.index_of(pos)?, pos)))
+            .filter(|(tile, _)| visible.contains(*tile))
+            .min()
+            .map(|(_, pos)| pos)
     }
 
     /// Whether a unit of `pid` stands in `visible`, or any of its land lies there.

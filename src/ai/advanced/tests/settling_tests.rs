@@ -741,6 +741,7 @@ fn frontier_loyalty_retires_a_live_target_off_the_science_seat() {
     let cities_before = game.player_city_ids(0).len();
     let mut live = AdvancedAi::new();
     live.enable_live_bridge();
+    live.disable_settler_turns_home_at_once();
     assert!(
         live.frontier_loyalty,
         "the live deployment ships the frontier guard"
@@ -773,6 +774,7 @@ fn frontier_loyalty_retires_a_live_target_off_the_science_seat() {
     game.units.get_mut(&settler).unwrap().pos = target;
     let mut arriving = AdvancedAi::new();
     arriving.enable_live_bridge();
+    arriving.disable_settler_turns_home_at_once();
     assert!(arriving.frontier_loyalty);
     arriving.settler_targets.insert(settler, target);
     assert!(
@@ -1656,7 +1658,7 @@ fn a_lagging_guard_does_not_expire_on_a_visibly_capturable_step() {
 fn a_threatened_settler_falls_back_toward_its_guard_instead_of_waiting() {
     // Two majors at war, flat explored ground, our capital and theirs.
     let build = |with_enemy: bool| -> (Game, u32, u32, Pos) {
-        let mut game = Game::new_full(2, 30, 20, 8_122, 120, 0, false);
+        let mut game = Game::new_full(2, 30, 20, 8_123, 120, 0, false);
         for pid in 0..2 {
             let settler = game
                 .player_unit_ids(pid)
@@ -1955,6 +1957,7 @@ fn a_settler_does_not_repick_a_route_it_cannot_enter_this_turn() {
 
     let mut ai = AdvancedAi::new();
     ai.enable_live_bridge();
+    ai.disable_settler_turns_home_at_once();
     ai.enable_settler_never_idles();
     assert!(
         ai.settler_target_hysteresis_on(),
@@ -2019,6 +2022,7 @@ fn settler_target_hysteresis_v2_keeps_guarded_routes_available_to_other_settlers
     let mut ai = AdvancedAi::new();
     ai.enable_live_bridge();
     ai.enable_settler_guard_holds();
+    ai.disable_settler_turns_home_at_once();
     ai.settler_targets.insert(unguarded, target);
     ai.settler_targets.insert(guarded, target);
     ai.settler_guards.insert(guarded, guard);
@@ -2147,6 +2151,7 @@ fn a_settler_threat_detour_uses_a_safe_runner_up_then_reopens_the_site() {
         ai.enable_live_bridge();
         ai.disable_frontier_loyalty();
         ai.disable_settler_never_idles();
+        ai.disable_settler_turns_home_at_once();
         {
             // Mirror the live bridge's conservative host hold: the native
             // scorer may see a guard on the Settler's tile, but the host still
@@ -3212,7 +3217,7 @@ fn a_settler_stops_waiting_for_a_guard_that_is_not_coming() {
     // ceiling — a visible hostile within reach of the settler's next route
     // step — because that is the state the opening actually sits in.
     let held = |waited: u8, gene: bool| {
-        let (mut game, _capital, home) = empire_with_a_capital(71_610);
+        let (mut game, _capital, home) = empire_with_a_capital(71_611);
         game.turn = 20;
         let ring: Vec<Pos> = {
             let mut r: Vec<Pos> = game

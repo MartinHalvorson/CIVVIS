@@ -115,11 +115,12 @@ pub(super) fn large_lake_budget(script: MapScript, num_continents: usize) -> usi
 /// Whether a plot may flood, using the stock script's filters.
 ///
 /// A lake plot has to be inland land: not water, not *coastal* land, not a
-/// volcano, and clear of rivers and of tiles carrying one. The enclosure is a precondition of
-/// placement rather than something checked afterwards, and it is also what
-/// keeps two lakes apart — a plot beside one that has already flooded is
-/// coastal land by the time the scan reaches it.
-fn lake_eligible(wm: &WorldMap, land: &BTreeSet<Pos>, pos: Pos) -> bool {
+/// volcano, and clear of rivers and of tiles carrying one. `IsCoastalLand`
+/// asks for a body of water of ten plots or more, so the shore of a `ponds`
+/// plot may flood and the pond grows. A plot beside a lake this pass made may
+/// not: until the areas are counted again a flooded plot still belongs to the
+/// land it was cut from, and that is what keeps two new lakes apart.
+fn lake_eligible(wm: &WorldMap, land: &BTreeSet<Pos>, ponds: &BTreeSet<Pos>, pos: Pos) -> bool {
     let volcano = crate::name!("volcano");
     if !land.contains(&pos)
         || wm
@@ -132,13 +133,11 @@ fn lake_eligible(wm: &WorldMap, land: &BTreeSet<Pos>, pos: Pos) -> bool {
     wm.around(pos)
         .into_iter()
         .all(|neighbor| match wm.tiles.get(&neighbor) {
-            // Civ VI's polar rows are always ocean, so a plot on the world's
-            // edge is coastal land there and never floods. A CIVVIS script may
-            // put land on the rim — Inland Sea rings its basin that way — and
-            // treating the edge as a shore keeps that rim whole rather than
-            // punching a lake through it.
-            None => false,
-            Some(tile) => land.contains(&neighbor) && !tile.has_river(),
+            // The edge of the map is no shore.
+            None => true,
+            Some(tile) => {
+                (land.contains(&neighbor) || ponds.contains(&neighbor)) && !tile.has_river()
+            }
         })
 }
 
@@ -171,6 +170,7 @@ fn flood_lake_plot(wm: &mut WorldMap, land: &mut BTreeSet<Pos>, pos: Pos) {
 fn spread_lake(
     wm: &mut WorldMap,
     land: &mut BTreeSet<Pos>,
+    ponds: &BTreeSet<Pos>,
     pos: Pos,
     dry: &BTreeSet<Pos>,
     rng: &mut Rng,
@@ -180,7 +180,7 @@ fn spread_lake(
         // Eligibility is read before anything floods, so the six are judged
         // against the shore as it stood when the lake was drawn.
         if !dry.contains(&neighbor)
-            && lake_eligible(wm, land, neighbor)
+            && lake_eligible(wm, land, ponds, neighbor)
             && rng.below(4 + picked.len()) < 3
         {
             picked.push(neighbor);
@@ -207,17 +207,29 @@ pub(super) fn add_lakes(
     dry: &BTreeSet<Pos>,
     rng: &mut Rng,
 ) {
+    let sea = |tile: &Tile| matches!(tile.terrain.as_str(), "coast" | "ocean" | "lake");
+    let water: BTreeSet<Pos> = wm
+        .tiles
+        .iter()
+        .filter(|(_, tile)| sea(tile))
+        .map(|(pos, _)| *pos)
+        .collect();
+    let ponds: BTreeSet<Pos> = connected_components(wm, &water)
+        .into_iter()
+        .filter(|body| body.len() <= LAKE_MAX_AREA_SIZE)
+        .flatten()
+        .collect();
     let (width, height) = (wm.width, wm.height);
     for row in 0..height {
         for col in 0..width {
             let pos = hex::offset_to_axial(col, row);
             if dry.contains(&pos)
-                || !lake_eligible(wm, land, pos)
+                || !lake_eligible(wm, land, &ponds, pos)
                 || rng.below(LAKE_PLOT_RANDOM) != 0
             {
                 continue;
             }
-            if large_lakes > 0 && spread_lake(wm, land, pos, dry, rng) {
+            if large_lakes > 0 && spread_lake(wm, land, &ponds, pos, dry, rng) {
                 large_lakes -= 1;
             }
             flood_lake_plot(wm, land, pos);

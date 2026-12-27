@@ -309,7 +309,8 @@ newest three did not.
 **In the native simulator (2026-12-17).** `gene_screen --rivals … --rival-mod
 rhai-5` seats every rival chair under part of this audit, as runtime player
 attachments (`data/modifiers.json`: `rhai5`, `rhai5_maintenance_2`,
-`rhai5_maintenance_4`; `rival_mod_bundles` in `src/bin/gene_screen.rs`), and
+`rhai5_maintenance_4`, `rhai5_strategics*`; `rival_mod_bundles` and
+`rival_mod_handicap_bundles` in `src/bin/gene_screen.rs`), and
 lets those chairs test their Gold reserve against the discounted quote rather
 than the list price, so a discount buys more rather than only costing less:
 
@@ -322,8 +323,17 @@ than the list price, so a discount buys more rather than only costing less:
 | Strategic unit cost | -20% |
 | Corps/Army | 30% off (the audit's ~25–40%) |
 | Siege Move-and-Shoot | every siege unit the chair owns |
+| Extra strategics from each source worked (2026-12-26) | Per resource, as the mod's files give them (`core/Main/RH_LAI_Main2.sql`, `AI_BONUS_STRATEGICS_*`; `core/Other/RH_Strategics.sql`). Always: 1 more a turn of Horses, Iron, Coal, Oil, Aluminum and Uranium, 2 of Niter. With a technology: Horses and Iron 1 more at Military Engineering and again at Industrialization; Niter 2 at Industrialization and at Chemistry; Coal 1 at Chemistry and 2 at Combined Arms; Oil the same; Aluminum 1 and 1; Uranium 2 at Nuclear Fusion. From the Classical era by handicap: King 2 Oil; Emperor 1 Horses, Iron, Coal and Aluminum, 2 Niter, Oil and Uranium; Immortal and Deity 2 Horses, Iron and Coal, 3 Oil, 5 Niter and Uranium, 6 Aluminum; each tier with those below it. A Deity chair's Iron mine pays 3 a turn before the Classical era and 6 in it, where the game's pays 2 |
+| Stockpile cap | 10, 10 and 50 more of each Strategic resource held from the Classical era, at King, Emperor and Immortal or Deity, each with those below it |
 
-Not modelled yet: the extra strategics and the extra Luxury Amenity,
+The Classical era is read off the chair itself: it holds a Classical technology
+or civic. The mod asks `REQUIREMENT_PLAYER_ERA_AT_LEAST`, and a runtime
+attachment can require a technology or a civic, not an era. The mod's
+`RH_CLASSICAL_STOCKPILE`, for every player, names no amount and is left out.
+The 12 Aluminum and 4 Uranium a turn the mod hands a seat that holds Future
+Tech (`core/Main/RH_LAI_Main4.sql`) are not modelled.
+
+Not modelled yet: the extra Luxury Amenity,
 Tourism, Faith-bought Settlers and Builders, free Settlers and Builders from
 buildings, the gold vault, credit-buying, instant remote improvements, spies,
 Diplomatic Visibility, captured Loyalty, Builder movement, free Rationalism
@@ -363,14 +373,22 @@ hurt: by turn 100 our seat had lost a quarter of the cities it loses live. A
 change that saves cities reads as nothing there, because few are ever in danger.
 
 `rhai-5-live` is `rhai-5` plus how RHAI v5 fights. It needs `--handicap rivals`,
-`--rival-host-tactics` and `--rival-war-pace 560`:
+`--rival-host-tactics` and `--rival-war-pace 560` (560 plays the fitted odds as
+they stand; another number scales them from there):
 
 | Part | Set from |
 | --- | --- |
-| Army: a chair short of the live army upgrades, buys and trains soldiers; one with the live number of soldiers trains no more and drops its weakest (`rival_army`) | the live rivals' mean army and soldiers by turn: 47 games at Deity, 39 at Prince, a straight line between |
+| Army: a chair short of the live army upgrades, buys and trains soldiers; one with the live number of soldiers trains no more and drops its weakest (`rival_army`). Since 2026-12-26, Deity at Online speed among four players or more: it trains the kind it is most short of by the live mix, 12% siege, 22% shooters and the rest the front line (one its city cannot train yet gives way to the next), and drops the weakest of the kind it has most too many of | the live rivals' mean army and soldiers by turn: 47 games at Deity, 39 at Prince, a straight line between; the mix from the rivals' land soldiers in our seat's sight from turn 40 to turn 60, 44 games |
+| The army's technologies (since 2026-12-26, the same games): a chair is handed each of fourteen technologies, with what it lacks on the way, on the turn a draw off the live shares names: Bronze Working, Iron Working, Horseback Riding, Engineering, Machinery, Apprenticeship, Military Engineering, Military Tactics, Stirrups, Gunpowder, Metal Casting, Military Science, Ballistics, Replaceable Parts (`rival_arms`) | the share of the rivals our seat had met that hold each one on eleven turns from 30 to 150: 46 games, 82 rivals on turn 50, 138 on turn 100 |
+| The soldiers our seat kills (since 2026-12-26, the same games): a chair is short the soldiers the measured seats killed, and 8% of what it is short comes back a turn. It wants the live army and is held to the live number of soldiers, both less the share it is short, and never under two fifths of either. The number matters as much as the army: a chair's own play trains soldiers all game and the pace drops the weakest over the number. The kills are the engine's own count of a seat's soldiers lost to each major (`CombatLedger::units_lost_to_seat`; `rival_army::Losses`, `tools/rhai_refill.py`) | a live rival's army over the live curve before, at the end of and ten turns after ten turns in which our seat killed its soldiers, against the rivals it killed none of: 46 games; 18% and 8% under after six or more (12 such decades), 7% and 9% under after three to five (31) |
+| Ships (since 2026-12-26, the same games): a share of a chair's fighters is ships: none before turn 15, 9% by turn 25, 15% by 45, 18% by 55, 20% by 65, 28% by 75 and 31% from turn 85. The siege, shooters and front line share what is left as before. A chair trains the strongest ship its city can when ships are what it is most short of, and a chair whose cities can train none trains soldiers; over the number, it drops ships like any other kind it has too many of. The army and the number of fighters a chair is held to do not change, so its land army is smaller by the ships' share (`rival_army::LIVE_SHIPS`, `tools/rhai_fleet.py`) | the ships among a live rival's military units in our seat's sight, each unit once a game in each ten turns: 46 games, 31 to 44 of them with a rival's unit in sight in each ten turns from turn 20 |
+| Cities (since 2026-12-26, Deity at Online speed among four players or more): a chair behind the live city count of twelve turns ahead trains a Settler, one at a time and only while a landmass of its own has a site, and the pace walks the Settlers of a chair that is behind to the nearest such site out of a raider's reach (`rival_cities`) | the mean cities of a live rival by turn: 46 games, 138 rivals at turn 100 |
+| Eras (since 2026-12-26, the same games): from 15 turns before the countdown to the next era may begin, as many chairs as the countdown still lacks, the nearest ones, study the quickest way to a technology or civic of that era; each game draws once for every era whether it comes on time (`rival_eras`) | the same 46 games: the Medieval era on time in 42 of 45, the Renaissance in 40 of 40, the Industrial in 22 of 34, the Modern in 31 of 31, the Atomic in 21 of 22 |
 | Land assaults on our cities (`RHAI_RATES`) | 35 live games; an assault starts at ×0.2 of the rate read there and goes on at 0.9 |
+| Assaults from the sea (since 2026-12-26): a chair's ships are governed as its land units are, at the same rates (`HostRates::ships`) | 49 live games: a ship with a city of ours in reach struck it at least as often as a land unit of its kind. Melee: 9% when it must move and 31% when it need not, against 8% and 24%. Ranged: 7% and 46%, against 4% and 25%. So the land rates are on the low side for a ranged ship that need not move |
 | Advance on our cities | x1.6: 2.1 soldiers a rival within 3 tiles on a war turn, live 2.06 |
-| Joint wars: 8% to join a war just opened on us (`JOINS`), and odds x1.8 while another major is at war with us (`RHAI_ALSO`) | 160 live chances to join, 13 taken; 129 wars in 8,235 rival-turns |
+| War odds a turn (`rhai_logit`, since 2026-12-26): a city of the rival's that our seat has seen within 15 tiles of one of ours x3.1, none seen x1.4; four of its soldiers in our sight within 4 tiles of our cities x7.8, the chair's own count divided by three (`RHAI_SOLDIERS_SEEN`); raw turns 76 to 150 x0.45. No line at 7 tiles, and no roll inside a peace treaty | 47 live games, 145 wars in 8,603 rival-turns in which the rival could declare; `python3 tools/rhai_war_fit.py` fits it again from the ledger |
+| Joint wars: 8% to join a war just opened on us (`JOINS`), and odds x1.6 while another major is at war with us (`RHAI_ALSO`) | 160 live chances to join, 13 taken; the same 145 wars |
 | Wars between the chairs (`RHAI_PAIR_WAR`, `RHAI_PAIR_PEACE`) | 307 such wars in 43 live games |
 | Wars to take a city-state within 6 tiles: 3% a turn from turn 45 (`RHAI_TAKES_A_CITY_STATE`) | 65 live games: 16% of those we met by turn 40 are a rival's at turn 100, 33% at 150 |
 | +3 Combat Strength | RHAI's extra level of Diplomatic Visibility; read again 2026-12-24, RHAI has it only through a Spy with Linguist or Disguise, so this is more than the rule gives |
@@ -448,6 +466,29 @@ rival-turns to turn 30 and in 23 of 5,256 after, under a third of that rate
 100 maps a column, the first four on 948000000+ and the last on 952000000+, all on
 one build of `main` (414e082c3c). That build is a little harder on our seat than
 the one of the table above: 59% were alive there on the first 100 maps, 54% here.
+
+**Refitted 2026-12-26: the chairs open wars by the distance live RHAI keeps.**
+They had rolled the shape of Firaxis' own AI, where a city within 7 tiles is
+worth odds x3.6 over one at 8. Live RHAI v5 opens 2.43 wars per 100 rival-turns
+within 7 tiles, 2.54 at 8 to 10, 1.50 at 11 to 15 and 0.41 beyond (47 games, 145
+wars), and from raw turn 76 to 150 half as many as before it. A rule that kept
+our cities eight tiles from a rival's won simulated games by the old line alone.
+The chairs now roll a fit of those games (`docs/gene_screens/rival_war_pace.md`
+has the terms and the table), on the turns a rival can declare. The pace stays
+560.
+
+| 96 maps to turn 150 (942000000+) | Live, 47 games | Before (600 maps) | **Now** |
+| --- | ---: | ---: | ---: |
+| Wars per 100 chair-turns at peace, turns 1-30 / 31-60 / 61-90 | 1.68 / 2.47 / 1.39 | 1.39 / 2.11 / 1.57 | **1.71 / 2.27 / 1.26** |
+| turns 91-120 / 121-150 | 0.95 / 0.87 | 1.15 / 1.17 | **0.76 / 0.80** |
+| Wars opened on our seat by turn 100 | 1.76 | 2.21 | **1.95** |
+| At war by turn 45 | 37% | 45% | 46% |
+
+What it does not get right: the simulated seat meets its rivals sooner (1.28 by
+turn 30 against 1.00 live), so more seats are at war early at the same odds a
+turn. And a chair keeps three soldiers in our sight near our cities for each one
+a live rival keeps; the odds count them three to one, the armies still stand
+there.
 
 **At Prince (2026-12-24) add `--rival-live-yields`, and `--no-host-join` for a Hot
 Seat table.** Until then the chairs kept the Deity army at every level. The army, the
@@ -592,8 +633,9 @@ cities without walls, against 41% here.
 
 The chairs hold about half as many cities as live rivals from turn 50,
 make over half again as much Science and win too late. **Ships account for
-too few of their attacks on cities.** Use this field with care
-when judging coastal settlements, fleets or garrisons.
+too few of their attacks on cities**, still so after the change of 2026-12-26
+below. Use this field with care when judging coastal settlements, fleets or
+garrisons.
 
 Count each attack by another major on one of our city centers, including
 repeat shots. Through turn 100 the 35 live games had 12.9 attacks per game
@@ -617,6 +659,164 @@ domain. The keys ending in `through turn 60` and `through turn 100` include
 the named turn. Check `city strikes with known domain` for coverage. A unit
 created and lost within one turn can leave only its ID in the log. The
 older land-unit measures still use their own visibility and war filters.
+
+**Since 2026-12-26 the chairs keep ships and attack with them.** The rows `Ships` and
+`Assaults from the sea` of the table above are the fix, on with `rhai-5-live`. 96 maps
+(seeds 961000000 to 961000095), the Diplomatic seat as deployed, on `dc2a33eae8`:
+
+| | Live | Before | **Now** |
+| --- | ---: | ---: | ---: |
+| A ship's share of the attacks on our city centers, through turn 60 / 100 | 19% / 24% | 2% / 2% | 5% / 9% |
+| Ships among a rival's fighters, turn 50 / 70 / 100 (live: those our seat saw) | 18% / 28% / 31% | 4% / 5% / 9% | 9% / 15% / 22% |
+| Rivals that own no ship, turn 60 / 100 | | 28% / 20% | 5% / 2% |
+| Cities our seat lost a game, turns 1-60 / 61-100 | 0.52 / 1.00 | 0.26 / 1.08 | 0.35 / 1.02 |
+
+Our seat won 55 of the 96 with it and 50 without (z +1.0). **Ships still make under half
+of the live share of the attacks.** A city that can train no ship trains a soldier, and
+nothing makes a chair build on the coast.
+
+**Since 2026-12-26 the chairs settle at the live pace, and the world's eras turn on the live clock.**
+A live RHAI v5 rival at Deity holds 8.3 cities at turn 50, 12.2 at turn 100 and
+13.5 at turn 150 (46 six-player games, 138 rivals at turn 100). The chairs held
+7.8, 9.6 and 10.7. What a citizen makes already matches
+(`--rival-live-yields`), so every total ran that much short. And the world's eras
+began three or four turns late. The chairs research by what a technology is worth
+to them and live RHAI goes deep: on turn 41, when the countdown to the Medieval
+era may begin, 78% of live rivals held a Medieval technology or civic and 39% of
+the chairs. The World Congress first sits the turn the Medieval era begins, and
+the vote for a Diplomatic Victory opens with the Modern era, so both came late
+too: live, our seat wins its Diplomatic victories at the Congress of turn 152
+(5 of 7 wins), and against the chairs 12 of its 91 wins came then.
+
+The two rows `Cities` and `Eras` of the table above are the fix. Both are on with
+`rhai-5-live` at Deity and Online speed among four players or more, with no flag,
+and both make the chair pay: the Settler costs its city the Production and a
+citizen, and a chair studies every step on its way to the next era.
+`rhai-5-live-whole`, 200 maps (seeds 942000000+), one build of `8b76fdd595` with the
+two off and on:
+
+| 200 maps, whole games | Live, 46 games | Before | **Now** |
+| --- | ---: | ---: | ---: |
+| Cities a rival, turn 50 / 100 / 150 | 8.3 / 12.2 / 13.5 | 7.8 / 9.6 / 10.7 | **7.8 / 10.2 / 11.9** |
+| Citizens, turn 50 / 100 / 150 | 34 / 90 / 125 | 33 / 78 / 116 | **34 / 77 / 120** |
+| Science, turn 50 / 100 / 150 | 51 / 159 / 273 | 47 / 140 / 265 | **48 / 139 / 275** |
+| Culture, turn 50 / 100 / 150 | 38 / 151 / 306 | 37 / 129 / 264 | **37 / 128 / 273** |
+| Technologies, turn 50 / 100 / 150 | 17.5 / 40.3 / 59.7 | 17.1 / 37.5 / 56.6 | **16.4 / 37.4 / 56.9** |
+| Civics, turn 50 / 100 / 150 | 12.5 / 28.6 / 43.2 | 13.0 / 26.2 / 42.6 | **13.1 / 26.4 / 43.2** |
+| Wonders, turn 50 / 100 / 150 | 1.1 / 4.5 / 6.4 | 0.1 / 2.2 / 7.2 | **0.1 / 2.0 / 6.6** |
+| The Medieval / Renaissance / Industrial / Modern / Atomic era begins (median turn) | 51 / 71 / 91 / 111 / 131 | 54 / 75 / 95 / 116 / 136 | **51 / 71 / 91 / 111 / 131** |
+| and as early as the rules allow, in games | 42 of 45 / 40 of 40 / 22 of 34 / 31 of 31 / 21 of 22 | 20 of 200 / 126 of 200 / 168 of 200 / 131 of 198 / 141 of 196 | **190 of 200 / 199 of 200 / 161 of 200 / 190 of 200 / 185 of 197** |
+| Medieval era by turn 51 (the first Congress on 52) | 42 of 45 | 20 of 200 | **190 of 200** |
+| Modern era by turn 111 (leader vote in the fourth Congress) | 21 of 31 | 9 of 198 | **144 of 200** |
+| Our seat wins, of 200 | | 91 | **105** |
+| Our wins by turn 133 / on 134 to 153 (the Congress of turn 152) / 154 to 160 / later | 0 / 5 / 1 / 1 of 7 | 0 / 16 / 41 / 34 | **5 / 62 / 5 / 33** |
+| Rivals' Science wins | | 95, mean turn 172 | **77, mean turn 169** |
+| Our seat alive at turn 100 / 150 | | 176 / 143 | **175 / 128** |
+
+Our seat wins 91 of the 200 before and 105 now: only before on 25 maps and only
+now on 39, which chance alone gives one time in twelve. When it wins moves beyond
+doubt: 56 of its 105 wins come at the Congress of turn 152, where 12 of 91 did.
+200 more games of the commit before the last fixes, played on GitHub's runners,
+agree: 7.8, 10.1 and 11.9 cities, the Medieval era on time in 190 of 200, the
+Modern era by turn 111 in 135 of 200, and 52 of our seat's 100 wins on turn 152
+or 153.
+
+`python3 tools/rhai_rival_size.py --rows FILE` prints the live columns and any
+batch played with `--trace`, turn by turn. Rows carry `world_era_turns`, the raw
+turn each era after the first began. Whole-game results from before this change
+are on another calendar: do not pool them with later ones.
+
+The Industrial era is the one live games are often late for (22 of 34 on time),
+so each game draws whether its chairs head for it. Where they do it comes on time
+in 96% of games, and where they are left alone in 58%: 80% in all.
+The Modern era then comes on time in 95% (live 31 of 31), and by turn 111,
+which puts the vote for a leader in the fourth Congress, in 72% (live 21 of
+31).
+
+What it does not get right:
+
+- **The chairs are still a city and a half short at turn 100** (10.7 against
+  12.2). The map is not the reason: a simulated map holds a mean 1,054 land tiles
+  without mountains, and the two live maps our seat saw whole 876 and 1,076. Live
+  rivals have the land full by turn 100 and the chairs by turn 150. Two things
+  hold a chair. The pace starts one Settler at a time. And a Settler left to the
+  chair can stand about: it shelters, changes its site or waits, as our own
+  seat's do, and half the chairs had one out for forty turns or more beyond its
+  twelfth. Since #10752 the pace walks the Settlers of a chair that is short to
+  the nearest open site of its landmasses and founds there, as live RHAI packs
+  its cities (of 758 rival cities our seat saw by turn 150, 78% stand four tiles
+  from the nearest). A Settler a raider can reach stays the chair's own, which
+  knows how to save it: walked without that rule a chair lost 1.1 Settlers a game
+  to the barbarians where it loses 0.1. `rhai-5-live-whole`, the same 200 maps
+  on #10695's build (`8b76fdd595`) and on this one's (`7d42865e03`), which differ
+  by the walk alone:
+
+  | 200 maps, whole games | Live, 46 games | The Settler left to the chair | **Walked by the pace** |
+  | --- | ---: | ---: | ---: |
+  | Cities a rival, turn 50 / 100 / 150 | 8.3 / 12.2 / 13.5 | 7.8 / 10.2 / 11.9 | **8.3 / 10.7 / 12.6** |
+  | Citizens, turn 50 / 100 / 150 | 34 / 90 / 125 | 34 / 77 / 120 | **34 / 79 / 122** |
+  | Production, turn 50 / 100 / 150 | 132 / 499 / 821 | 126 / 398 / 797 | **129 / 404 / 811** |
+  | Settlers a rival: trained / never founded / lost | | 10.7 / 0.71 / 0.38 | **11.1 / 0.48 / 0.43** |
+  | Our seat wins, of 200 | | 105 | **89** |
+  | Rivals' Science wins | | 77, mean turn 169 | **96, mean turn 169** |
+
+  Our seat won only without the walk on 42 maps and only with it on 26, which
+  chance alone gives one time in twenty: larger rivals are harder to beat. What
+  is left: a chair still has a Settler out for over twenty turns once a game, the
+  one-at-a-time pace falls behind live from turn 60 to 100, and a tenth of the
+  live rivals' cities our seat saw stand off their capital's landmass, where the
+  pace sends no Settler.
+- **Wonders came late to the chairs and piled up in one; since #10772 they
+  come on time.** A live rival holds 1.1 wonders at turn 50 and 4.5 at turn 100,
+  a chair held 0.1 and 2.0, and the chair with the most held three fifths of the
+  rivals' wonders where the live leader holds 36%. Our seat met no race for a
+  wonder before turn 80. Where the chairs follow the live city count they now
+  follow the live wonder count too (`rival_wonders::live_wonders_of_six`), and a
+  chair leaves a wonder another chair has under way to it. It pays the full
+  price. `rhai-5-live-whole`, the same 200 maps on one build with the pace off
+  and on:
+
+  | 200 maps, whole games | Live, 46 games | Before | **With the wonder pace** |
+  | --- | ---: | ---: | ---: |
+  | Wonders a rival, turn 50 / 100 / 150 | 1.1 / 4.5 / 6.4 | 0.1 / 2.0 / 6.7 | **1.0 / 3.9 / 7.8** |
+  | The rival with the most holds, of the rivals' wonders at turn 150 | 36% | 64% | **45%** |
+  | Production a rival, turn 50 / 100 / 150 | 132 / 499 / 821 | 129 / 404 / 811 | **129 / 401 / 780** |
+  | Cities a rival, turn 50 / 100 / 150 | 8.3 / 12.2 / 13.5 | 8.3 / 10.7 / 12.6 | **8.2 / 10.7 / 12.5** |
+  | Our seat's wonders, turn 100 / 150 | | 0.3 / 0.7 | **0.2 / 0.5** |
+  | Our seat wins, of 200 | | 89 | **77** |
+  | Rivals' Science wins | | 96, mean turn 169 | **107, mean turn 167** |
+  | Processor seconds a game | | 10.4 | **10.8** |
+
+  Our seat won only without the pace on 38 maps and only with it on 26. By turn
+  150 the chairs hold a wonder more than live rivals: the pace stops at the live
+  count and a chair's own play builds on. The army's pace may still put a wonder
+  aside for a soldier. A review's fix after these games keeps such a wonder its
+  chair's: no other chair starts it and the chair goes back to it. That fix is
+  not in the table. With it, on the same 200 maps (#10786's games), a rival holds
+  1.0 / 4.0 / 8.0 wonders at turn 50 / 100 / 150 and the rival with the most 45%.
+- **Faith.** A chair makes 44 Faith a turn at turn 100 where a live rival makes
+  84. Its Tourism was a third of live (29 a turn at turn 100 against 79) until
+  #10744, and with `--rival-live-yields` is now 63 (`docs/GENE_SCREEN.md`,
+  "RHAI's Culture race").
+- **Larger chairs launch sooner, and the profile's price for a space project
+  rose with them.** With the Settler pace alone the rivals' Science wins came at
+  a mean turn 168.6, and with the walk and the wonder pace at 167, where the
+  profile's pass mark is 169 to 179 and live rivals win at 174.
+  `rhai-5-live-whole` therefore passes `--rival-victory-pace 700` since #10793
+  (480 before, and 620 for an hour in #10786). The same 200 maps at each price:
+
+  | 200 maps, whole games | Live | 480 | 620 | **700** |
+  | --- | ---: | ---: | ---: | ---: |
+  | Rivals' Science wins, mean turn | 174 (29 games) | 167.2 (107) | 170.5 (84) | **173.1 (75)** |
+  | Rivals' Diplomatic wins, of 200 games | | 14 | 15 | **16** |
+  | Our seat wins, of 200 | | 77 | 97 | **104** |
+
+  Our seat won only at 620 on 3 maps and only at 700 on 10. A hundred points
+  of price move the mean by about three turns here, where they moved it five
+  when the pace was first fitted: a launch that comes later is more often a game
+  our seat has won first, and then it leaves the mean. These games were
+  played before the rivals drew the live Tourism and before the profile's seat
+  played as a live seat (#10744).
 
 ### `--rival-mod rhai-5-moods`: rivals whose wars follow what they think of us
 
@@ -868,6 +1068,53 @@ ends were fitted to those ten games, so check them against new ones.
   `rival` rows and check the dates again.
 - **A Statue that lands on the turn that ends the game** leaves
   `statue_built_turn` empty. Read `statue_of_liberty` (`ours` or `rival`) as well.
+
+#### The Mahabodhi Temple: the chairs race for it at the live pace, with no flag
+
+**Add nothing to test a rule about the Mahabodhi Temple** (2026-12-26). The wonder
+is two of the twenty Diplomatic points and our seat has to race for it. The
+chairs of `rhai-5-live-whole` build it when live RHAI does, on their own.
+
+Share of games in which a rival has finished it. Our own build and the end of
+the game leave the count without being a finish:
+
+| By turn | Live RHAI, Deity (14 offers) | Simulated (200 games) | Simulated, our seat founded a religion (41) |
+| --- | ---: | ---: | ---: |
+| 80 | 0% | 15% | 19% |
+| 90 | 14% | 26% | 26% |
+| 100 | 14% | 39% | 41% |
+| 110 | 51% | 47% | 49% |
+| 120 | 63% | 61% | 71% |
+| 130 | 63% | 70% | 71% |
+
+- **Live:** six-player Deity games against RHAI v5 and the RHAI of early
+  December. The wonder was offered to our seat in 14. We built it in 6 (turns 85
+  to 122), a rival finished it first in 7 (turns 82, 82, 101, 106, 106, 116 and
+  173), and one offer was open when the log ended.
+- **Simulated:** 200 whole games on the profile, main of 2026-12-26 11:00 PST,
+  seeds 942000000 to 199, the live rule list. A rival built it in 167 (median
+  turn 107, quartiles 88 and 125), our seat in 17 (median turn 78), nobody in
+  16. Where our seat founded a religion it won 17 of 40 races. Live it won 6 of 13.
+- **The two curves do not differ by more than chance** (log-rank: the simulated
+  rivals are 1.2 standard errors sooner, 1.3 where our seat founded). Fourteen
+  offers hold the live curve to about fifteen points.
+- **The live curve starts late.** A log sees the race only from the turn our seat
+  may build the wonder (median turn 87). A rival that finished before then never
+  shows as an offer. So some of what the simulated rivals have by turn 100 is
+  hidden live, and the gap there says little.
+
+`python3 tools/mahabodhi_race.py --rows FILE` prints this table for any batch
+and says whether its rivals are sooner or later than live. The rows carry
+`mahabodhi_temple` (`ours`, `rival` or `minor`: who built it) and
+`mahabodhi_built_turn` (the same on every row of a game).
+
+⚠ **Ask the real board, never a seat's view.** A view hides a wonder in a city
+the seat has not seen, so `Game::wonder_built` called from inside a rule says
+"unbuilt" of a wonder a far rival holds. On 2026-12-26 "the simulated rivals
+leave the Mahabodhi alone until turn 130" was read that way, a race flag
+(`--rival-mahabodhi`) was built to give them the live pace, and its first games
+showed rivals with the wonder by turn 100 in 62% of games. The flag was dropped.
+A paired test of a Mahabodhi rule on this profile already has the race in it.
 
 #### `--rival-contests-diplomacy`: rivals that fight a Diplomatic win
 

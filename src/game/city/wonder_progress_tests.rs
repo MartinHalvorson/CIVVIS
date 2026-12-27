@@ -97,7 +97,7 @@ fn a_wonder_placed_on_another_plot_keeps_its_work() {
 /// not follow another building, and a wonder's does not follow another wonder.
 #[test]
 fn other_work_stays_with_its_own_item() {
-    let (mut game, city, wonder, first, _) = (31_000..31_040)
+    let (mut game, city, wonder, first, _) = (31_002..31_040)
         .find_map(two_plot_wonder)
         .expect("fixture: some seed offers a wonder on two plots");
     let other = game

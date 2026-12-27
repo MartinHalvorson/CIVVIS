@@ -1,0 +1,226 @@
+"""Exercise the isolated trial tap without launching the game or the app."""
+from __future__ import annotations
+
+from collections import deque
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import workshop_dispatch as dispatch
+import workshop_live_replay as live
+import workshop_trial as trial
+
+STATE = b'{"kind":"state","turn":2}\n'
+ANSWER = b"2\t0\t1\nunit\t15\tFORTIFY\t\t\n"
+HEADER = dict(seat=1, turn=2, frame=0, plan="workshop:jack", format="tsv")
+REQUEST = json.dumps(HEADER, separators=(",", ":")).encode() + b"\n" + STATE
+
+
+def record(seat=1, req=REQUEST, reply=ANSWER):
+    prefix = live.PREFIX.encode()
+    return (f"{dispatch.PREFIX}{seat} 1 {len(reply)} {reply.hex()}\n".encode()
+            + prefix + f"start {seat} {len(req)} {len(reply)}\n".encode()
+            + prefix + b"in " + req.hex().encode() + b"\n"
+            + prefix + b"out " + reply.hex().encode() + b"\n")
+
+
+class LiveReplayTests(unittest.TestCase):
+    def setUp(self):
+        self.home = Path(self.enterContext(tempfile.TemporaryDirectory(prefix="civvis-trial-")))
+        self.content = self.home / "stage"
+        self.lab = self.home / "game"
+        for root in (self.content, self.lab):
+            root.mkdir()
+        self.source = self.content / "CivvisSoloMark.lua"
+        self.copy = self.lab / self.source.name
+        self.body = self.lab / "CivvisSoloBody.lua"
+        self.body.write_text(dispatch.ANCHOR)
+        shutil.copy2(self.body, self.content / self.body.name)
+        self.source.write_text(live.ANCHOR)
+        shutil.copy2(self.source, self.copy)
+        self.log = self.home / "Automation.log"
+        self.log.write_bytes(record())
+
+    def test_tap_only_touches_verified_private_copy(self):
+        live.instrument(self.home, self.lab, self.content)
+        self.assertIn(live.TRACE, self.copy.read_text())
+        self.assertIn(dispatch.TRACE, self.body.read_text())
+        self.assertEqual((self.content / self.body.name).read_text(), dispatch.ANCHOR)
+        self.assertEqual(self.source.read_text(), live.ANCHOR)
+        for dest in (self.content, self.lab):
+            with self.assertRaises(ValueError):
+                live.instrument(self.home, dest, self.content)
+        self.copy.unlink()
+        self.copy.symlink_to(self.source)
+        with self.assertRaises(ValueError):
+            live.instrument(self.home, self.lab, self.content)
+        self.copy.unlink()
+        self.copy.hardlink_to(self.source)
+        with self.assertRaises(ValueError):
+            live.instrument(self.home, self.lab, self.content)
+        self.assertEqual(self.source.read_text(), live.ANCHOR)
+
+    def test_changed_or_linked_dispatcher_leaves_both_scripts_untouched(self):
+        self.body.write_text("wrong script")
+        for _ in range(2):
+            with self.assertRaises(ValueError):
+                live.instrument(self.home, self.lab, self.content)
+            self.assertEqual(self.copy.read_text(), live.ANCHOR)
+            self.body.unlink()
+            self.body.symlink_to(self.content / self.body.name)
+        self.assertEqual((self.content / self.body.name).read_text(), dispatch.ANCHOR)
+
+    def test_refuse_non_lab_location_or_ambiguous_anchor(self):
+        with self.assertRaises(ValueError):
+            live.instrument(self.lab, self.lab, self.content)
+        for body in ("", live.ANCHOR * 2):
+            self.copy.write_text(body)
+            self.source.write_text(body)
+            with self.assertRaisesRegex(ValueError, "identify"):
+                live.instrument(self.home, self.lab, self.content)
+
+    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    def test_actual_lua_round_trip_preserves_unicode_and_empty_columns(self):
+        request = REQUEST.replace(b"state", "ville de Québec [ICON_Food]".encode()) + bytes(range(256)) * 18
+        code = r"""
+local result, input = io.read("*l"), io.read("*l")
+result, input = io.read(tonumber(result)), io.read(tonumber(input))
+local request = {open={seat=1}, input=input}
+Automation = {Log=io.write}
+""" + live.TRACE
+        script = self.lab / "tap.lua"
+        script.write_text(code)
+        data = f"{len(ANSWER)}\n{len(request)}\n".encode() + ANSWER + request
+        self.log.write_bytes(subprocess.check_output(["lua5.1", str(script)], input=data))
+        self.assertEqual(live.capture(self.log, [1])[1].pop(), (request, ANSWER))
+
+    def test_missing_trailing_fields_foreign_seat_or_partial_frame_is_fatal(self):
+        for bad in (record().replace(b"09090a\n", b"0a\n"), record(2), record()[:-2],
+                    record() + record()[:-3], b"", b"CIVVISLAB replay out unexpected\n"):
+            self.log.write_bytes(b"CIVVISLAB unrelated\n" + bad)
+            with self.assertRaises(ValueError):
+                live.capture(self.log, [1])
+        self.log.write_bytes(record())
+        with self.assertRaises(ValueError):
+            live.capture(self.log, [1, 2])
+
+    def test_matched_and_mismatched_bytes(self):
+        lua = live.ComparedPlanner(self.content)
+        lua.digest = hashlib.sha256()
+        lua.pending = deque([(REQUEST, ANSWER)])
+        lua.compare(HEADER, STATE, ANSWER)
+        self.assertEqual(lua.digest.hexdigest(), hashlib.sha256(ANSWER).hexdigest())
+        with self.assertRaises(ValueError):
+            lua.compare(HEADER, STATE, ANSWER)
+        for header, state, answer in ((dict(HEADER, seat=2), STATE, ANSWER),
+                                      (dict(HEADER, plan="workshop:holy"), STATE, ANSWER),
+                                      (HEADER, STATE[:-1], ANSWER),
+                                      (HEADER, STATE, ANSWER.replace(b"15", b"14"))):
+            lua.pending = deque([(REQUEST, ANSWER)])
+            with self.assertRaisesRegex(ValueError, "disagree"):
+                lua.compare(header, state, answer)
+
+    def test_ordered_replay_counts_and_checks_receipts(self):
+        def worker(lua, native, events, plans, limit, output):
+            self.assertEqual(events.read_bytes(), STATE * len(lua.pending))
+            self.assertEqual((plans, limit, output), (["workshop:jack"], 0, "tsv"))
+            with patch.object(live.worker.PackagedPlanner, "ask", return_value=ANSWER):
+                lua.ask(HEADER, STATE)
+            return {plans[0]: dict(frames=1, replans=0, by_kind={"unit": 1})}
+
+        def replay(n):
+            return live.verify(self.log, self.content, self.home / "worker", "1=jack",
+                               dict(seats=[1], decisions=n, replans=0, lineup="site", ruleset=trial.RULESETS[0]))
+
+        with patch.object(live.ComparedPlanner, "__enter__", lambda lua: lua), \
+                patch.object(live.ComparedPlanner, "__exit__", lambda *_: None), \
+                patch.object(live.worker, "verify_worker", side_effect=worker):
+            proof = replay(1)
+            self.assertTrue(proof["instrumented_lab_copy"])
+            self.assertEqual(proof["rows"], 1)
+            self.assertEqual(proof["dispatch"]["rows"], 1)
+            self.assertEqual(proof["replies_sha256"], hashlib.sha256(ANSWER).hexdigest())
+            with self.assertRaisesRegex(ValueError, "receipts"):
+                replay(2)
+            self.log.write_bytes(record() + record())
+            with self.assertRaisesRegex(ValueError, "unreplayed"):
+                replay(2)
+
+    def test_ranked_trial_checks_the_whole_draw_even_when_seat_counts_match(self):
+        ranked = live.rivals.site_ranks()
+        seats = list(range(1, len(ranked) + 1))
+        report = dict(lineup="site", ruleset=trial.RULESETS[0], seats=seats)
+
+        def saved(names):
+            return ",".join(f"{i}={name}" for i, name in enumerate(names, 1))
+
+        draw = saved(ranked)
+        self.assertEqual(live.expected_plans(draw, report),
+                         {i: "workshop:" + key for i, key in zip(seats, ranked, strict=True)})
+        lanes = live.solo.planner_lanes()
+        self.assertEqual(live.expected_plans(draw, dict(report, live_rules=True)),
+                         {i: lanes[key] for i, key in zip(seats, ranked, strict=True)})
+        for key, lane in lanes.items():
+            fixed = dict(report, lineup=key, seats=[1, 2])
+            self.assertEqual(live.expected_plans(None, dict(fixed, live_rules=True)), {1: lane, 2: lane})
+            self.assertEqual(live.expected_plans(None, dict(fixed, live_rules=False)),
+                             {1: "workshop:" + key, 2: "workshop:" + key})
+        for bad in (None, saved(ranked[:-1]), draw + ",1=jack", saved([*ranked[:-1], "unknown"]),
+                    saved([*ranked[:-1], ranked[0]])):
+            with self.subTest(draw=bad), self.assertRaises(ValueError):
+                live.expected_plans(bad, report)
+        # A smaller table can omit a strategy. A larger one can repeat the leader.
+        self.assertEqual(len(live.expected_plans(saved(ranked[:2]), dict(report, seats=[1, 2]))), 2)
+        extra = dict(report, seats=[*seats, len(ranked) + 1])
+        self.assertEqual(len(live.expected_plans(saved([*ranked, ranked[0]]), extra)), len(ranked) + 1)
+
+    def test_fixed_plan_uses_setup_even_when_the_wrong_strategy_sends_the_same_orders(self):
+        report = dict(lineup="forward", seats=[1], decisions=1, replans=0)
+        for key in live.solo.planner_lanes():
+            self.assertEqual(live.expected_plans(None, dict(report, lineup=key)), {1: "workshop:" + key})
+        with self.assertRaises(ValueError):
+            live.expected_plans("1=jack", report)
+
+        def worker(lua, native, events, plans, limit, output):
+            self.assertEqual(plans, ["workshop:forward"])
+            lua.compare(dict(HEADER, plan=plans[0]), STATE, ANSWER)
+            return {plans[0]: dict(frames=1, replans=0, by_kind={"unit": 1})}
+
+        def replay():
+            return live.verify(self.log, self.content, self.home / "worker", None, report)
+
+        with patch.object(live.ComparedPlanner, "__enter__", lambda lua: lua), \
+                patch.object(live.ComparedPlanner, "__exit__", lambda *_: None), \
+                patch.object(live.worker, "verify_worker", side_effect=worker):
+            with self.assertRaisesRegex(ValueError, "disagree"):
+                replay()
+            self.log.write_bytes(record(req=REQUEST.replace(b"workshop:jack", b"workshop:forward")))
+            self.assertEqual(replay()["strategies"], 1)
+
+    def test_replay_runs_only_after_game_exit(self):
+        t = trial.Trial(self.content, "MAPSIZE_DUEL", "site", trial.RULESETS[0], 2, native=self.home / "worker")
+        t.draw = "1=jack"
+        with patch.object(t, "play", return_value="turn 3"), patch.object(t, "report", return_value={}), \
+                patch.object(t, "stop") as stop, patch.object(live, "verify") as check:
+            check.side_effect = lambda *args: stop.assert_called_once()
+            self.assertIn("replay", t.exercise())
+            check.assert_called_once()
+
+    def test_reject_mixed_timing_or_missing_saved_draw_before_launch(self):
+        for extra in (["--opening", "save"], ["--lineup", "split"], ["--lineup", "mixed"], ["--turns", "1"]):
+            args = ["trial", str(self.content), "--compare-native", str(self.source)] + extra
+            with patch.object(sys, "argv", args), patch.object(sys, "platform", "darwin"), \
+                    patch.object(trial.argparse.ArgumentParser, "error", side_effect=ValueError) as error:
+                with self.assertRaises(ValueError):
+                    trial.main()
+                self.assertIn("fresh site", error.call_args.args[0])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -502,6 +502,8 @@ mod weights;
 mod slinger_first;
 pub use advanced::commitments::{CommitmentCensus, CommitmentLedger};
 pub use advanced::fight_model::host_enemy;
+#[cfg(feature = "embedded-orders")]
+pub use advanced::forget_settling_boards;
 pub use advanced::victory_portfolio::{
     DevelopmentPhase, PortfolioReport, PortfolioTrace, VictoryEstimate,
 };
@@ -6770,7 +6772,9 @@ impl BasicAi {
                     "builder" => self.builder_step(g, pid, uid),
                     "military_engineer" => self.military_engineer_step(g, pid, uid),
                     "naturalist" => self.naturalist_step(g, pid, uid),
-                    "great_general" | "great_admiral" => self.commander_step(g, pid, uid),
+                    "great_general" | "great_admiral" | "comandante_general" => {
+                        self.commander_step(g, pid, uid)
+                    }
                     "archaeologist" => self.archaeologist_step(g, pid, uid),
                     "trader" => self.trader_step(g, pid, uid),
                     "missionary" => self.missionary_step(g, pid, uid),

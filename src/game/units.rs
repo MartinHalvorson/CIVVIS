@@ -450,7 +450,8 @@ impl Game {
     /// for a Cuirassier was a Cuirassier: same strength, same movement, no
     /// unique. This is the missing half.
     ///
-    /// Civilization VI pushes the loser directly away from its attacker and
+    /// Civilization VI pushes a unit that took more damage than it gave
+    /// (`LOC_ABILITY_PUSHBACK_DESCRIPTION`) directly away from its attacker and
     /// damages it further when it cannot go. "Away" is every neighbour strictly
     /// farther from the attacker than the defender's own tile, which on a hex
     /// board is at most three tiles and on a globe is whatever the sphere says.

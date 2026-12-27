@@ -743,9 +743,19 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-26, words only: Kongo's note says what its cities' religion gives it.
     // 2026-12-26: Great Generals and Great Admirals are units, and `retires` says where
     // each may be used; Military Organization gives Generals their 2 Movement.
+    // 2026-12-26: Bolívar's Comandante Generals are units.
+    // 2026-12-26: a City Park has 3 Culture from Liang beside its own 1.
+    // 2026-12-26, words only: the Maya's note says what a Farm gives.
+    // 2026-12-26, words only: Elite Forces' note says which units pay.
+    // 2026-12-26: an Outback Station stands on no Hills but a Desert's, and a Warak'aq
+    // attacks twice a turn.
+    // 2026-12-26: RHAI v5's extra Strategic resources for its AI seats, as
+    // runtime attachments (`rhai5_strategics*`).
+    // 2026-12-26: Warrior Monks go by the city's religion, and the Hansa and the
+    // Acropolis count the districts their rows name and no replacement.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:2d825463475073b5"
+        "fnv1a64:440945b6539d3b6a"
     );
 }
 
@@ -1784,7 +1794,7 @@ fn every_tree_unlock_is_present_gated_and_runtime_indexed() {
     let rules = Rules::embedded();
     assert_eq!(rules.techs.len(), 77);
     assert_eq!(rules.civics.len(), 61);
-    assert_eq!(rules.units.len(), 136);
+    assert_eq!(rules.units.len(), 137);
     assert_eq!(rules.buildings.len(), 85);
     assert_eq!(rules.districts.len(), 35);
     assert_eq!(rules.wonders.len(), 53);

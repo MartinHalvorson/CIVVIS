@@ -493,7 +493,10 @@ impl Game {
             .collect();
         for declarer in &answerable {
             let charged = self.war_profile_of(*declarer, profile);
-            self.add_grievances(other, *declarer, charged.declaration_grievances());
+            // `SHARE_WAR_GRIEVANCES_DEFENSIVE_PERCENT`, for a victim that holds
+            // Grievances against the declarer.
+            let amount = charged.declaration_grievances();
+            self.add_war_grievances(other, *declarer, amount, |balance| balance >= 1.0);
         }
         if self.players[other].is_minor {
             self.city_state_declaration_grievances(other, &answerable);
@@ -576,7 +579,9 @@ impl Game {
         if !self.players[other].is_minor {
             for declarer in &declared_principals {
                 self.leader_declared_war(*declarer, profile.id);
-                self.call_betrayal_emergency(*declarer, other);
+                if profile.id != "protectorate_war" {
+                    self.call_betrayal_emergency(*declarer, other);
+                }
             }
         }
         for player in received {
@@ -781,6 +786,11 @@ impl Game {
         peace: bool,
         alliance: Option<&str>,
     ) -> Result<(), String> {
+        // The host sends a typed Alliance alone (DiplomacyActionView_Expansion1.lua:
+        // 140-217). Remove the model's bundled passage request on that path.
+        // A separate Open Borders proposal still needs its own permission.
+        let open_borders =
+            open_borders && !(alliance.is_some() && self.host_alliances(pid, other).is_some());
         if other == pid
             || other >= self.players.len()
             || !self.players[other].alive
@@ -871,20 +881,9 @@ impl Game {
         })
     }
 
-    pub(in crate::game) fn do_accept_deal(
-        &mut self,
-        pid: usize,
-        deal_id: u32,
-    ) -> Result<(), String> {
-        let index = self
-            .pending_deals
-            .iter()
-            .position(|deal| deal.id == deal_id && deal.to == pid)
-            .ok_or_else(|| "no such incoming deal".to_string())?;
-        // Clone first and validate the live state before removing an offer.
-        // An expired or stale agreement remains rejectable; accepting it must
-        // not make it vanish simply because a precondition changed.
-        let deal = self.pending_deals[index].clone();
+    /// Why `deal` cannot be accepted as things stand, if it cannot. The menu asks
+    /// this too, so that an offer whose terms have died is not still on it.
+    pub(in crate::game) fn deal_still_stands(&self, deal: &DiplomaticDeal) -> Result<(), String> {
         if deal.expires < self.turn
             || !deal.give_gold.is_finite()
             || !deal.give_gpt.is_finite()
@@ -946,9 +945,27 @@ impl Game {
         // Two offers of one kind can be waiting at once. The first one signed
         // closes the other: "You already have an Alliance of this type with
         // another civilization."
-        if !self.alliance_still_open(&deal) {
+        if !self.alliance_still_open(deal) {
             return Err("an alliance already in force leaves no room for this one".into());
         }
+        Ok(())
+    }
+
+    pub(in crate::game) fn do_accept_deal(
+        &mut self,
+        pid: usize,
+        deal_id: u32,
+    ) -> Result<(), String> {
+        let index = self
+            .pending_deals
+            .iter()
+            .position(|deal| deal.id == deal_id && deal.to == pid)
+            .ok_or_else(|| "no such incoming deal".to_string())?;
+        // Clone first and validate the live state before removing an offer.
+        // An expired or stale agreement remains rejectable; accepting it must
+        // not make it vanish simply because a precondition changed.
+        let deal = self.pending_deals[index].clone();
+        self.deal_still_stands(&deal)?;
         self.pending_deals.remove(index);
         let mut peace_terms = Vec::new();
         if deal.give_gold > 0.0 {
@@ -1436,6 +1453,18 @@ impl Game {
         if !self.players[pid].is_major() {
             return;
         }
+        let favor = self.favor_per_turn(pid);
+        self.players[pid].diplomatic_favor = (self.players[pid].diplomatic_favor + favor).max(0.0);
+        *self.players[pid]
+            .counters
+            .entry("diplomatic_favor".to_string())
+            .or_insert(0) += favor.max(0.0).floor() as i64;
+        self.score_favor_competition(pid, favor.max(0.0));
+    }
+
+    /// The Diplomatic Favor a civilization makes a turn, below 0 where
+    /// Grievances, capitals it holds and Carbon cost more than it earns.
+    pub(crate) fn favor_per_turn(&self, pid: usize) -> f64 {
         let government_favor = self.players[pid]
             .government
             .as_deref()
@@ -1459,7 +1488,7 @@ impl Game {
         let alliance_favor = self.players[pid]
             .alliances
             .values()
-            .filter(|alliance| alliance.ends > turn)
+            .filter(|alliance| alliance.ends > self.turn)
             .map(|alliance| alliance.level as f64)
             .sum::<f64>();
         let suzerain_multiplier = self.suzerain_diplomatic_favor_per_turn(pid);
@@ -1497,7 +1526,7 @@ impl Game {
                 })
                 .count() as f64
         };
-        let favor = government_favor
+        government_favor
             + wildcard_favor
             + walled_favor * walled_cities
             + suzerains * suzerain_multiplier
@@ -1515,13 +1544,7 @@ impl Game {
                         self.city_has_active_building_family(city, crate::name!("broadcast_center"))
                     })
                     .count() as f64
-            - diplomatic_penalty;
-        self.players[pid].diplomatic_favor = (self.players[pid].diplomatic_favor + favor).max(0.0);
-        *self.players[pid]
-            .counters
-            .entry("diplomatic_favor".to_string())
-            .or_insert(0) += favor.max(0.0).floor() as i64;
-        self.score_favor_competition(pid, favor.max(0.0));
+            - diplomatic_penalty
     }
 
     pub(in crate::game) fn cancel_trade_deals_with(&mut self, first: usize, second: usize) {

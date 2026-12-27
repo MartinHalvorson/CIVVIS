@@ -206,8 +206,9 @@ impl AdvancedAi {
         /// `ai/pressed_site_sends_the_governor.rs`.
         base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
         // ---- append: c-d --------------------------------------------
-        /// At Deity a seat assigned Diplomacy plays the Religion opening until
-        /// the Mahabodhi Temple is settled. See
+        /// At Deity, where Diplomacy settles the lobby, a seat plays the
+        /// Religion opening until the Mahabodhi Temple is settled, then
+        /// Diplomacy. See
         /// `advanced/diplomat_founds_for_the_mahabodhi.rs`.
         diplomat_founds_for_the_mahabodhi => enable_diplomat_founds_for_the_mahabodhi, disable_diplomat_founds_for_the_mahabodhi;
         /// Opt-in gene `diplomat-budgets-the-congress`; see
@@ -242,6 +243,12 @@ impl AdvancedAi {
         /// `CivvisCongressRacer` in `CivvisControlAgent.lua`.
         culture_and_religion_race_the_congress => enable_culture_and_religion_race_the_congress,
             disable_culture_and_religion_race_the_congress;
+        /// Opt-in gene `domination-and-adaptive-race-the-congress`: the same
+        /// live-only ballot change for a Domination seat and for one that
+        /// chooses its own victory; see `CivvisCongressRacer` in
+        /// `CivvisControlAgent.lua`.
+        domination_and_adaptive_race_the_congress => enable_domination_and_adaptive_race_the_congress,
+            disable_domination_and_adaptive_race_the_congress;
         /// `domination-seat-appoints-pingala-first`: Pingala and Researcher
         /// take a Domination seat's first Governor titles. See
         /// `advanced/domination_governors.rs`.
@@ -413,6 +420,10 @@ impl AdvancedAi {
         /// Opt-in gene `defender-gold-outlasts-the-full-garrison`; see
         /// `advanced/defender_gold_outlasts_the_full_garrison.rs`.
         defender_gold_outlasts_the_full_garrison => enable_defender_gold_outlasts_the_full_garrison, disable_defender_gold_outlasts_the_full_garrison;
+        /// With one rival: no Walls to turn 60, the Colosseum from turn 85, and
+        /// from turn 110 an army close to the rival's. See
+        /// `advanced/duel_grows_first_then_guards.rs`.
+        duel_grows_first_then_guards => enable_duel_grows_first_then_guards, disable_duel_grows_first_then_guards;
         /// Opt-in gene `duel-lead-holds-the-handed-lane`; see
         /// `advanced/duel_lead_holds_the_handed_lane.rs`.
         duel_lead_holds_the_handed_lane => enable_duel_lead_holds_the_handed_lane, disable_duel_lead_holds_the_handed_lane;
@@ -579,6 +590,11 @@ impl AdvancedAi {
         /// `advanced/holdable_land_outwaits_the_queue.rs`.
         holdable_land_outwaits_the_queue => enable_holdable_land_outwaits_the_queue, disable_holdable_land_outwaits_the_queue;
         // ---- append: l-o --------------------------------------------
+        /// Opt-in gene `obsolete-army-holds-its-upgrade-gold`: hold back
+        /// discretionary Gold purchases while a standing land combat unit has
+        /// a legal, resource-ready upgrade within four turns of income; see
+        /// `advanced/obsolete_army_holds_its_upgrade_gold.rs`.
+        obsolete_army_holds_its_upgrade_gold => enable_obsolete_army_holds_its_upgrade_gold, disable_obsolete_army_holds_its_upgrade_gold;
         /// Opt-in gene `luxury-asks-twice-a-week`: a second Gold round for a
         /// luxury three turns after the first; see
         /// `bin/civvis_orders/luxury_second_round.rs`.
@@ -760,7 +776,25 @@ impl AdvancedAi {
         /// Classical Republic and four early Archers; see
         /// `advanced/outgunned_seat_opens_armed.rs`.
         outgunned_seat_opens_armed => enable_outgunned_seat_opens_armed, disable_outgunned_seat_opens_armed;
+        /// Opt-in gene `near-home-walk-keeps-out-of-reach`: the walk to a site
+        /// near home keeps off the tiles a raider in sight could take next
+        /// turn; see `advanced/settler_founds_close_to_home.rs`.
+        near_home_walk_keeps_out_of_reach => enable_near_home_walk_keeps_out_of_reach, disable_near_home_walk_keeps_out_of_reach;
         // ---- append: p-r --------------------------------------------
+        /// Opt-in gene `queue-production-cards`: use free policy changes to
+        /// shorten Settler and land unit builds after the final queue choices.
+        /// See `advanced/queue_production_cards.rs`.
+        queue_production_cards => enable_queue_production_cards, disable_queue_production_cards;
+        /// Opt-in gene `racer-names-the-likely-winner`: a racing seat that
+        /// cannot win World Leader casts its free vote for the likely winner;
+        /// see `CivvisRacerLikelyWinner` in `CivvisControlAgent.lua` and
+        /// `advanced/diplomacy/live_world_leader.rs`.
+        racer_names_the_likely_winner => enable_racer_names_the_likely_winner, disable_racer_names_the_likely_winner;
+        /// Opt-in gene `racer-spends-its-idle-favor`: a seat racing for the
+        /// Congress points spends its Favor on every resolution and repeats
+        /// the vote that won one before; see `CivvisRacerIdleVotes` in
+        /// `CivvisControlAgent.lua` and `advanced/diplomacy/live_world_leader.rs`.
+        racer_spends_its_idle_favor => enable_racer_spends_its_idle_favor, disable_racer_spends_its_idle_favor;
         /// Opt-in gene `royal-society-feeds-the-launch`; see
         /// `advanced/royal_society_feeds_the_launch.rs`.
         royal_society_feeds_the_launch => enable_royal_society_feeds_the_launch, disable_royal_society_feeds_the_launch;
@@ -902,6 +936,10 @@ impl AdvancedAi {
         /// A Spy waiting in a space racer's city steals from it at good odds.
         /// See `advanced/racer_spies_steal.rs`.
         racer_spies_steal_while_they_wait => enable_racer_spies_steal_while_they_wait, disable_racer_spies_steal_while_they_wait;
+        /// Opt-in gene `research-parks-at-boost-line`: park an in-progress
+        /// Technology or Civic at its boost line when its boost is visibly
+        /// imminent; see `advanced/research_parks_at_boost_line.rs`.
+        research_parks_at_boost_line => enable_research_parks_at_boost_line, disable_research_parks_at_boost_line;
         // ---- append: s-s --------------------------------------------
         /// `science-seat-appoints-pingala-first`: see
         /// `advanced/culture_pingala_first.rs`.
@@ -1111,6 +1149,10 @@ impl AdvancedAi {
         /// site near our cities. See
         /// `advanced/settler_founds_close_to_home.rs`.
         settler_founds_close_to_home => enable_settler_founds_close_to_home, disable_settler_founds_close_to_home;
+        /// Opt-in gene `settler-turns-home-at-once`: the walk to a site near
+        /// home starts on the Settler's first turn; see
+        /// `advanced/settler_founds_close_to_home.rs`.
+        settler_turns_home_at_once => enable_settler_turns_home_at_once, disable_settler_turns_home_at_once;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.
@@ -1184,6 +1226,9 @@ impl AdvancedAi {
         /// option B World Congress targeting and peacetime heretic hunt; see
         /// `advanced/world_religion_condemns_2.rs`.
         world_religion_condemns_the_faith_2 => enable_world_religion_condemns_the_faith_2, disable_world_religion_condemns_the_faith_2;
+        /// Opt-in gene `vanguard-holds-the-opening` counts ready soldiers
+        /// already within two tiles of an unwalled campaign objective.
+        vanguard_holds_the_opening => enable_vanguard_holds_the_opening, disable_vanguard_holds_the_opening;
     }
 
     toggles! {

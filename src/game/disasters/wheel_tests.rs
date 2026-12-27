@@ -334,7 +334,7 @@ fn nothing_strikes_on_the_turn_the_climate_changes() {
 }
 
 /// Cones wake one at a time, only once a civilization has seen them, and one
-/// goes back to sleep when more than Moderate's 70% are awake.
+/// goes back to sleep once Moderate's 70% are awake.
 #[test]
 fn volcanoes_wake_once_seen_and_fall_asleep_again() {
     let mut game = dry_world();
@@ -369,6 +369,131 @@ fn volcanoes_wake_once_seen_and_fall_asleep_again() {
     game.disaster_sites.strike(cone, 2);
     let restored: Game = serde_json::from_str(&serde_json::to_string(&game).unwrap()).unwrap();
     assert_eq!(restored.disaster_sites, game.disaster_sites);
+}
+
+/// A world of ten cones, of which `seen` are seen, that `awake` woke and
+/// that has `wonders` volcanoes among its Natural Wonders. How many of 20,000
+/// rolls stir one.
+fn stirred(seen: usize, awake: usize, wonders: &[&str]) -> f64 {
+    let mut game = dry_world();
+    let ground = open_ground(&game, 10 + wonders.len());
+    for (place, cone) in ground.iter().enumerate() {
+        let wonder = place.checked_sub(10).map(|wonder| wonders[wonder]);
+        become_feature(&mut game, *cone, wonder.unwrap_or("volcano"));
+        for pid in 0..game.players.len() {
+            game.players[pid].explored.remove(cone);
+        }
+        if place < seen {
+            game.players[0].explored.insert(*cone);
+        }
+        if place < awake {
+            game.disaster_sites.awake.insert(*cone);
+        }
+    }
+    let was = game.disaster_sites.clone();
+    let mut stirred = 0;
+    for turn in 0..20_000 {
+        game.turn = turn;
+        game.stir_volcanoes();
+        stirred += u32::from(game.disaster_sites != was);
+        game.disaster_sites = was.clone();
+    }
+    f64::from(stirred) / 20_000.0
+}
+
+/// 500 turns and ten cones: one roll in 25, sooner while the world is short of
+/// them by much, and at exactly 70% one falls asleep.
+#[test]
+fn a_world_short_of_volcanoes_wakes_them_sooner() {
+    for (seen, awake, wonders, one_in) in [
+        // 10 cones seen and 10% awake: 60 missing, 600 in all, six times as
+        // likely: 25 / 6 = 4.
+        (10, 1, &[][..], 4.0),
+        // 3 seen: 60 x 3 = 180 is under 200.
+        (3, 1, &[][..], 25.0),
+        // 4 seen: 240, twice as likely: 25 / 2 = 12.
+        (4, 1, &[][..], 12.0),
+        // 60% awake: 10 missing, 100 in all.
+        (10, 6, &[][..], 25.0),
+        // 70%: one falls asleep, at the plain odds.
+        (10, 7, &[][..], 25.0),
+        // Three wonders awake too: 100 x 4 / 13 is 30%, 40 missing, 400: 25 / 4.
+        (
+            10,
+            1,
+            &["vesuvius", "kilimanjaro", "eyjafjallajokull"][..],
+            6.0,
+        ),
+    ] {
+        let share = stirred(seen, awake, wonders);
+        let off = (share - 1.0 / one_in).abs();
+        assert!(off < 0.02, "{seen} seen, {awake} awake: {share}");
+    }
+    // Every cone seen is awake: nothing wakes, however few they are.
+    assert_eq!(stirred(2, 2, &[]), 0.0);
+}
+
+/// On a storm's last turn every chance is half, in whole percents, of harm and
+/// of silt; on a coastal lowland the game keeps the row's own number.
+#[test]
+fn a_storm_on_its_last_turn_strikes_half_as_often() {
+    let game = dry_world();
+    let storm = |ends| Storm {
+        kind: "hurricane".to_string(),
+        pos: *game.map.tiles.keys().next().unwrap(),
+        heading: 0,
+        severity: 1,
+        ends,
+        struck: Vec::new(),
+        forecast: Default::default(),
+    };
+    let whole = game.storm_rows(&storm(game.turn + 2), game.turn).unwrap();
+    assert_eq!(whole, game.rules.disasters["hurricane"]);
+    let half = game.storm_rows(&storm(game.turn + 1), game.turn).unwrap();
+    let [mild, worst] = [1, 2].map(|severity| half.damage(severity));
+    assert_eq!(mild.improvement_destroyed, 0.12);
+    assert_eq!(mild.improvement_pillaged, 0.25);
+    assert_eq!(mild.district_pillaged, 0.07);
+    assert_eq!(mild.building_pillaged, 0.2);
+    assert_eq!(mild.coastal_lowland_pillaged, 1.0);
+    assert_eq!(mild.naval_units, [0.3, 40.0, 60.0]);
+    assert_eq!(worst.land_units, [0.5, 40.0, 60.0]);
+    assert_eq!(half.fertility_chance, [0.15, 0.22]);
+    assert_eq!(half.fertility_production_chance, [0.0, 0.07]);
+    assert_eq!((half.movement, &half.hexes), (whole.movement, &whole.hexes));
+}
+
+/// The third turn is the last one, and its strikes are the ones that are half.
+#[test]
+fn a_storm_leaves_less_silt_on_its_third_turn() {
+    let mut left = [0.0; 2];
+    for seed in 0..40 {
+        let mut game = dry_world();
+        game.seed = seed;
+        for tile in game.map.tiles.values_mut() {
+            tile.terrain = crate::name!("desert");
+            tile.feature = None;
+            tile.disaster_food = 0.0;
+        }
+        let row = game.edit_rules().disasters.get_mut("dust_storm").unwrap();
+        row.fertility_chance = vec![1.0; 2];
+        game.trigger_storm("dust_storm", 2, &mut Rng::new(seed));
+        for share in &mut left {
+            let food = |game: &Game| -> f64 {
+                game.map.tiles.values().map(|tile| tile.disaster_food).sum()
+            };
+            let (before, was) = (food(&game), game.storms[0].struck.len());
+            game.turn += 1;
+            game.advance_storms();
+            let fresh = (game.storms[0].struck.len() - was) as f64;
+            *share += (food(&game) - before) / fresh / 40.0;
+        }
+        game.turn += 1;
+        game.advance_storms();
+        assert!(game.storms.is_empty());
+    }
+    assert!(left[0] > 0.9, "{left:?}");
+    assert!((0.4..0.6).contains(&left[1]), "{left:?}");
 }
 
 /// ★ A storm crosses up to eight tiles a turn, one Movement at sea and two on

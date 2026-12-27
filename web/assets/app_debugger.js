@@ -936,6 +936,19 @@ function debugSay(text, pos = null) {
   debugNotePos = pos;
   drawDebugBar();
 }
+// The engine turns an order down in its own short words. These are the ones a
+// press on the bar can bring, as a sentence; any other keeps its words.
+function debugRefusalWords(error) {
+  const unread = /^(\S+) \S+ needs a number to hold it to$/.exec(error);
+  if (unread) return `Type the number to compare "${debugReadName(unread[1])}" with, then add it again`;
+  if (error === "this game has no turn left to play") return "This game is over: no turns are left to play";
+  if (error.startsWith("the rivals are playing;")) return "The other civilizations are still playing this turn. Let them finish, or go back to its start";
+  return error.replace(/^./, first => first.toUpperCase());
+}
+function debugFailureWords(error) {
+  return error.name === "AbortError" ? "The game took too long to answer. Try that again"
+    : `That did not work: ${error.message || error}`;
+}
 // Standing orders the page keeps for the person — a unit walking somewhere, a
 // city's queue — act by themselves when a turn opens. A turn that was walked
 // to is shown as it stood, so they are dropped rather than re-issued into it.
@@ -984,7 +997,7 @@ async function debugOp(body, timeoutMs = 20000, run = null) {
     }, timeoutMs);
     if (run) run.ahead = null;
     const next = await (ahead || ask());
-    if (next.error) { debugSay(next.error); return next; }
+    if (next.error) { debugSay(debugRefusalWords(next.error)); return next; }
     if (run && run.more(next)) run.ahead = ask();
     debugTwinned = led && !!(next.debug && next.debug.twinned);
     if (debugHolding && next.turn !== before) {
@@ -1007,7 +1020,7 @@ async function debugOp(body, timeoutMs = 20000, run = null) {
       window.parent.postMessage({civvis: "pane-did", pane: DEBUG_PANE, body, twinned: debugTwinned}, location.origin);
     return next;
   } catch (error) {
-    debugSay(`The debugger could not ${body.op}: ${error.message || error}`);
+    debugSay(debugFailureWords(error));
     return null;
   } finally {
     // A run with a turn asked for is still busy: nothing else is to be
@@ -1031,7 +1044,7 @@ async function debugRefresh() {
     if (next.turn !== before) debugForgetStandingOrders(next.turn);
     render(next);
   } catch (error) {
-    debugSay(`The debugger could not read this half: ${error.message || error}`);
+    debugSay(debugFailureWords(error));
   } finally {
     debugBusy = false;
     drawDebugBar();
@@ -1248,7 +1261,7 @@ function debugSayStop(stopped) {
   }
   else if (stopped.kind === "nuclear") debugSay(`Stopped on turn ${stopped.turn}: a nuclear device went off`);
   else if (stopped.kind === "event")
-    debugSay(`Stopped on ${stopped.category}: ${stopped.text}`, stopped.pos || null);
+    debugSay(`Stopped on ${DEBUG_EVENT_KINDS[stopped.category] || stopped.category}: ${stopped.text}`, stopped.pos || null);
   else if (stopped.kind === "condition") {
     const who = state.players.find(player => player.id === stopped.seat) || {};
     const name = titleCase(String(who.civ || who.name || `seat ${stopped.seat}`));
@@ -1758,7 +1771,7 @@ function debugBuildBar() {
       <h4>Breakpoints</h4>
       <p>Auto-play, and a turn played to on the timeline, stop when one of these happens.</p>
       <label title="Stop on the first turn of each new era. The eras already played are named on the timeline at the turn they began"><input type="checkbox" data-dbg-field="eras"> A new era begins</label>
-      <label title="Stop on the turn a nuclear device goes off, anyone's. The turn the game's future says it comes is drawn on the timeline as a dashed line"><input type="checkbox" data-dbg-field="nuclear"> A nuclear weapon is used</label>
+      <label title="Stop on the turn a nuclear device goes off, anyone's. If this game is heading for one, a dashed line on the timeline marks the turn"><input type="checkbox" data-dbg-field="nuclear"> A nuclear weapon is used</label>
       <div class="dbg-line"><span>Turns</span>
         <input type="text" data-dbg-field="turns" inputmode="numeric" placeholder="50, 75" aria-label="Stop when these turns open">
         <button data-dbg="break-plus" title="Add the turn ten from now">+10</button></div>
@@ -4449,7 +4462,9 @@ async function debugFollow(turn, how, hold = false) {
         if (debugFollowWanted === wanted) debugFollowWanted = null;
         continue;
       }
-      if (!debugTimeline() || state.turn === wanted.turn || gameFinished(state)) {
+      // A game that is over has no turn to play on to, and every turn before
+      // its last to go back to.
+      if (!debugTimeline() || state.turn === wanted.turn || (gameFinished(state) && wanted.turn > state.turn)) {
         if (debugFollowWanted === wanted) debugFollowWanted = null;
         continue;
       }
@@ -5520,9 +5535,11 @@ function debugDrawSearch(bar) {
   const goWords = live ? "⏹\uFE0E Stop" : search && search.report && search.report.best ? "Search again" : "Search";
   if (go.textContent !== goWords) go.textContent = goWords;
   go.classList.toggle("on", live);
-  go.disabled = !live && (!root || !root.idle || !!(search && search.playing));
+  const empty = !live && Object.values(debugSearchObjective()).every(list => !list.length);
+  go.disabled = !live && (!root || !root.idle || empty || !!(search && search.playing));
   go.title = live ? "Stop the search. The best plan found so far can still be played"
     : !root || !root.idle ? "The game is being played: a search begins from a turn that stands still"
+    : empty ? "Add something to one of the four lists first, for the search to aim at"
     : `Search from turn ${root.turn}`;
   // What the search is doing.
   let status = "";
@@ -6066,6 +6083,8 @@ const STRANGE_STYLE = `
     display: block; color: #ffe2a0; font: 700 clamp(17px, 2.5vw, 25px)/1.2 Georgia, serif; letter-spacing: .01em;
     text-shadow: 0 1px 2px #000c; white-space: nowrap;
   }
+  /* Doctor Strange's Debugger is the longer name: closer letters keep it whole at the same size. */
+  #strange-hud .strange-title b.longer { letter-spacing: -.025em; }
   /* Home, Other and CIVVIS over the title (operator 2026-11-27: "make the
      top buttons Home, Charts/, and CIVVIS and color code them appropriately
      ... maybe make the buttons above it a bit different section"): the
@@ -7807,6 +7826,27 @@ function strangeKept(letter) {
   const pane = debugSplit.panes[letter];
   return Math.max(pane.last ?? 0, pane.turn ?? 0);
 }
+// Whether a world asked for `turn` comes to stand on it: it holds the turn,
+// or plays on to it from the last it holds. A browser tab has only so much
+// memory, so a world lets go of its older turns as it plays, one in two and
+// then more (`Timeline::thin`), and asked for one of those it comes to the
+// turn before it that it still has.
+function strangeHolds(letter, turn) {
+  const kept = (debugSplit.panes[letter].marks || {}).turns;
+  return !Array.isArray(kept) || kept.length === 0 || turn > kept[kept.length - 1] || kept.includes(turn);
+}
+// The turn nearest `turn` that every world on its way there holds, so that
+// all of them stand on one turn: the one before, or, while time runs and
+// where there is none before to go to, the one after. Asked for a turn it
+// had let go of, a world was taken for one whose game was over and left
+// behind: two presses of -10 left ten worlds of eleven (measured 2026-12-26).
+function strangeHeldTurn(run, turn) {
+  const held = at => run.letters.every(letter => strangeEnded(letter, at) || strangeHolds(letter, at));
+  const back = turn < run.at;
+  if (back || !run.play) for (let at = turn; at > (back ? 0 : run.at); at--) if (held(at)) return at;
+  if (!back) for (let at = turn, last = Math.max(...run.letters.map(strangeKept)); at <= last; at++) if (held(at)) return at;
+  return turn;
+}
 // The next turn the worlds are asked for: one turn on, or as far on as all
 // have already played, or the turn gone back to.
 function strangeAsk(run) {
@@ -7834,8 +7874,13 @@ function strangeAsk(run) {
   // turn count"). Send it (`fast`) is no exception: its worlds' engines play
   // on ahead of the turn shown the whole time, so each turn it shows is one
   // its worlds already hold, and showing it is a walk along their lines.
-  const next = run.end < run.at ? run.end
+  const meant = run.end < run.at ? run.end
     : run.play ? run.at + 1 : Math.min(run.end, Math.max(run.at + 1, Math.min(...run.letters.map(strangeKept))));
+  const next = strangeHeldTurn(run, meant);
+  if (next !== meant && (meant === run.end || next > run.end)) {
+    run.said = run.said || `Older turns are cleared to save memory, and some worlds no longer have turn ${run.end}. This is turn ${next}, the nearest they all have`;
+    run.end = next;
+  }
   // A world whose game is over by then stays on the turn it ended on, and
   // time goes on for the rest; it stops only when every world's game is over
   // (`strangeEnded`). Gone back to before its end, a world is in again.
@@ -8170,6 +8215,24 @@ function strangeStep() {
   const shorts = letters.filter(letter => !there(letter) && split.panes[letter].settled &&
     split.panes[letter].settled.wanted === run.asked);
   if (shorts.length === 0) return;
+  // Going back, a world that is done and has not come as far is waited on no
+  // more: it stays where it is, and the rest go back without it. (It is not
+  // short of the turn, so `stood` would never count it out, and this asked
+  // after it without end: the page stood still, 143,184 times round in one
+  // press, measured 2026-12-26.)
+  const stuck = shorts.filter(letter => split.panes[letter].turn > run.asked);
+  if (stuck.length > 0) {
+    run.letters = run.letters.filter(letter => !stuck.includes(letter));
+    for (const letter of stuck) {
+      split.panes[letter].ready = null;
+      debugSplitTell(letter, {civvis: "pane-show"});
+    }
+    const said = `${stuck.map(strangeName).join(", ")} could not go back to turn ${run.asked}`;
+    if (stuck.length === letters.length) { strangeRunOver(run, said); return; }
+    strangeSay(`${said}. The rest did`);
+    strangeStep();
+    return;
+  }
   for (const letter of shorts) {
     const pane = split.panes[letter];
     pane.stood = pane.turn;
@@ -8567,6 +8630,12 @@ function strangeFate(letter) {
     .filter(Boolean).join("\n");
   return {state, path, head, line, word, wars, seen: share, title};
 }
+// Whether a world's future tells anything of the turns past the open one: it
+// is played from the turn the world was made on, and while time runs fast it
+// is behind the open turn ("Not decided by turn 5", on turn 129).
+function strangeSeesPast(sight, turn) {
+  return !!sight && typeof turn === "number" && typeof sight.turn === "number" && (sight.done === true || sight.turn > turn);
+}
 // A world's predicted path, from the same future as its sign: what it
 // comes to, and where it stands among the others. Best first: the seat
 // wins (sooner is better); no nuclear war and nothing lost (the higher
@@ -8576,7 +8645,7 @@ function strangeOutcome(letter) {
   const pane = debugSplit.panes[letter], sight = strangeSightOf(pane), turn = pane.turn;
   const score = Number((pane.numbers || {}).score) || 0;
   const fate = strangeFate(letter);
-  if (!sight || typeof turn !== "number" || typeof sight.turn !== "number")
+  if (!strangeSeesPast(sight, turn))
     return {rank: [4, 0], outcome: "unknown", head: fate.head, wars: "", title: fate.title};
   const turns = count => `${count} turn${count === 1 ? "" : "s"}`;
   const first = sight.seen.find(seen => seen.kind === "nuclear") || null;
@@ -8604,7 +8673,7 @@ function strangeOutcome(letter) {
 function strangeEndOutcome(letter) {
   const pane = debugSplit.panes[letter], sight = strangeSightOf(pane), turn = pane.turn;
   const told = strangeOutcome(letter);
-  if (!sight || typeof turn !== "number" || typeof sight.turn !== "number") return {...told, text: "Looking ahead…"};
+  if (!strangeSeesPast(sight, turn)) return {...told, text: "Looking ahead…"};
   const end = sight.done ? [...sight.seen].reverse().find(seen => seen.kind === "won" || seen.kind === "over") || null : null;
   const first = sight.seen.find(seen => seen.kind === "nuclear") || null;
   const wars = sight.seen.filter(seen => seen.kind === "war" && seen.turn >= turn).length;
@@ -9122,7 +9191,7 @@ function strangeMount() {
       <nav class="strange-top" aria-label="Pages">
         <a href="home" target="_top">Home</a><a href="charts/general/" target="_top">Other</a><a class="strange-civvis" href="./" target="_top">CIVVIS</a>
       </nav>
-      <b title="One world, many timelines. Forward in time is up: the line across the window is the open turn, what was played runs down from it and each world's future is played out ahead">Doctor Strange's CIVVIS</b>
+      <b${STRANGE_SENDS ? "" : ` class="longer"`} title="One world, many timelines: each is the same game, with another player strategy playing your civilization from some turn on. In the chart time runs to the right, the upright line is the open turn, and right of it is each world's future">${STRANGE_SENDS ? "Doctor Strange's CIVVIS" : "Doctor Strange's Debugger"}</b>
       <div class="strange-news" role="group" aria-label="New game">
         <button data-strange="new2" data-players="2" data-map="pangaea" title="A new game: a new world of 2 civilizations on a Pangaea, one timeline again. The worlds open now are let go of"><span class="strange-news-map">2P Pangaea</span> <span class="strange-news-new">New Game</span></button>
         <button data-strange="new6" data-players="6" data-map="continents" title="A new game: a new world of 6 civilizations on Continents, one timeline again. The worlds open now are let go of"><span class="strange-news-map">6P Continents</span> <span class="strange-news-new">New Game</span></button>
@@ -9514,7 +9583,7 @@ function strangeDraw() {
   const swan = set("swan", strange.swan ? `${STRANGE_SWAN} Striking…` : `${STRANGE_SWAN} Generate Black Swan`);
   swan.disabled = !idle;
   swan.title = struck.length > 1
-    ? `An event nothing saw coming strikes every world on turn ${turn}, the same one on each, and changes the game from there. Unlock to strike ${strangeName(follow)} alone`
+    ? `An event nothing saw coming strikes every world on turn ${turn}, the same one on each, and changes the game from there`
     : `An event nothing saw coming strikes world ${strangeName(follow)} on turn ${turn} and changes the game from there`;
   const kinds = hud.querySelector('[data-strange="swan-kind"]');
   const sorts = `<option value="" title="One drawn at random, among those the world has something for">Any</option>` +
@@ -9567,7 +9636,8 @@ function strangeDraw() {
   if (base.dataset.drawn !== bases && document.activeElement !== base) { base.dataset.drawn = bases; base.innerHTML = bases; }
   if (base.value !== follow && [...base.options].some(option => option.value === follow)) base.value = follow;
   if (base.style.getPropertyValue("--strange-base") !== strange.tint[follow]) base.style.setProperty("--strange-base", strange.tint[follow]);
-  base.title = many ? `Following ${strangeName(follow)}: Create Branch makes its branch from it, as it stands on turn ${turn}. Pick another world to follow and branch from it`
+  base.title = strangeEndedOn(panes[follow]) ? `Following ${strangeName(follow)}, whose game ended on turn ${panes[follow].turn}. Pick another world to follow and branch from it`
+    : many ? `Following ${strangeName(follow)}: Create Branch makes its branch from it, as it stands on turn ${turn}. Pick another world to follow and branch from it`
     : `Following ${strangeName(follow)}, the one world open: Create Branch makes its branch from it`;
   // Branch is a picker of who plays the branch, and picking makes it. Each
   // choice is what the branch's name gains: the open turn and the strategy.
@@ -9580,7 +9650,10 @@ function strangeDraw() {
   // again, in case one of them is to be filled in: a sixth of a slow
   // computer's time (2026-12-24, docs/VIEWER_SMOOTHNESS.md).
   const shut = `⑂ ${turn}-(player strategy)`;
-  branch.disabled = !idle || full;
+  // A game that is over has nothing left to play a branch on with.
+  const gameOver = strangeEndedOn(panes[follow])
+    ? `${strangeName(follow)}'s game is over, on turn ${panes[follow].turn}. To branch from it, go back to a turn before that, or follow another world` : "";
+  branch.disabled = !idle || full || !!gameOver;
   if (branch.disabled && branch.options.length > 0) {
     if (branch.options[0].textContent !== shut) { branch.options[0].textContent = shut; branch.dataset.drawn = ""; }
   } else {
@@ -9592,7 +9665,7 @@ function strangeDraw() {
       branch.value = "";
     }
   }
-  branch.title = full ? `${strangeFullWords(budget)}. Delete one to branch again`
+  branch.title = full ? `${strangeFullWords(budget)}. Delete one to branch again` : gameOver ? gameOver
     : `Create a branch of the timeline followed, ${strangeName(follow)}, on turn ${turn}: pick the player strategy that plays the branch from here, and it is made, a world of its own in a box of its own`;
   // Send it: the best player strategies without a world there, each
   // branched from the base timeline on this turn, up to twelve worlds, and
@@ -9619,8 +9692,8 @@ function strangeDraw() {
   const nextBest = strangeNextNames(follow);
   for (const [action, count] of [["next1", 1], ["next5", STRANGE_NEXT_MANY]]) {
     const button = hud.querySelector(`[data-strange="${action}"]`), take = nextBest.slice(0, Math.min(count, room));
-    button.disabled = !idle || full || waiting || nextBest.length === 0;
-    button.title = full ? `${strangeFullWords(budget)}. Delete one to branch again`
+    button.disabled = !idle || full || !!gameOver || waiting || nextBest.length === 0;
+    button.title = full ? `${strangeFullWords(budget)}. Delete one to branch again` : gameOver ? gameOver
       : nextBest.length === 0 ? `Every player strategy has a world of its own on turn ${turn} already`
       : `Branch the timeline followed, ${strangeName(follow)}, on turn ${turn} for the ` +
         (count === 1 ? "best player strategy without a world of its own there, a world" : `${count} best player strategies without a world of their own there, each a world`) +
@@ -9628,11 +9701,11 @@ function strangeDraw() {
         (take.length < Math.min(count, nextBest.length) ? ` (room for ${take.length})` : "");
   }
   const seats = new Set(open.map(letter => panes[letter].strategy));
-  set("say", strange.said || (!many ? `World ${strangeName(open[0])} is the one open. Branch opens another beside it`
+  set("say", strange.said || (!many ? `One world is open. A branch is the same game again, played from here by another AI`
     : one ? (seats.size === 1 ? "The worlds seat the same player strategy: they are one world until one is given another"
-      : "One world so far. Play, and each player strategy takes it its own way")
+      : "The same game in each box, with a different AI playing it. Press Play Time to watch them part")
     : open.length === 2 ? `${strangeName(open[0])} and ${strangeName(open[1])} parted on turn ${tree.splits}`
-    : `The worlds first parted on turn ${tree.splits}`));
+    : `Every world is the same game, played by a different AI. They first parted on turn ${tree.splits}`));
   for (const letter of open) {
     const pane = panes[letter], numbers = strangeNumbers(letter), name = strangeName(letter);
     const picker = hud.querySelector(`[data-strange-agent="${letter}"]`);
@@ -9662,8 +9735,8 @@ function strangeDraw() {
     if (button.textContent !== words) button.textContent = words;
     button.classList.toggle("on", on);
     button.disabled = on;
-    button.title = on ? `${name} is the timeline in the middle`
-      : `Put ${name}'s timeline in the middle: it is then followed, and Create Branch branches from ${name}`;
+    button.title = on ? `${name} is the timeline followed: Create Branch branches from it`
+      : `Follow ${name}'s timeline: Create Branch then branches from ${name}`;
   }
   // The sign over each branch: as much of what is coming as there is room
   // for (`strangeFates`), and all of it when the pointer is on it.
@@ -11480,13 +11553,13 @@ const MONEYBALL_ROWS = [
   ["military", "Military strength", seat => seat.military, true, "The army's strength, as the standings show it"],
   ["food", "Food", seat => seat.yields && seat.yields.food, true, "Food a turn"],
   ["amenities", "Happiness", seat => seat.amenities, true, "Amenities over what a city needs, the average of the cities"],
-  ["housing", "Housing", seat => seat.housing, true, "Housing to spare, the average of the cities"],
+  ["housing", "Spare Housing", seat => seat.housing, true, "Housing to spare, the average of the cities"],
   ["production", "Production", seat => seat.yields && seat.yields.production, true, "Production a turn"],
   ["science", "Science", seat => seat.yields && seat.yields.science, true, "Science a turn"],
   ["culture", "Culture", seat => seat.yields && seat.yields.culture, true, "Culture a turn"],
-  ["gold", "Gold", seat => seat.gold_per_turn, true, "Gold a turn, after upkeep"],
+  ["gold", "Gold per turn", seat => seat.gold_per_turn, true, "Gold a turn, after upkeep"],
   ["faith", "Faith", seat => seat.yields && seat.yields.faith, false, "Faith a turn"],
-  ["food_surplus", "Food surplus", seat => seat.food_surplus, false, "Food a city grows on, after its citizens eat, the average of the cities"],
+  ["food_surplus", "Spare Food", seat => seat.food_surplus, false, "Food a city grows on, after its citizens eat, the average of the cities"],
   ["loyalty", "Loyalty", seat => seat.loyalty, false, "Loyalty a turn, the average of the cities"],
   ["techs", "Techs", seat => seat.techs, false, "Technologies researched"],
   ["civics", "Civics", seat => seat.civics, false, "Civics adopted"],
@@ -11706,7 +11779,7 @@ async function moneyballPlay(deal, path, column, turn, turns) {
     column.winner = played.winner ?? null;
     moneyballDraw();
     if (column.finished) {
-      column.end = {turn: played.turn, done: true, victory: null};
+      column.end = {turn: played.turn, done: true, victory: null, who: moneyballWinner(column.winner)};
       moneyballDraw();
       return;
     }
@@ -11718,7 +11791,8 @@ async function moneyballPlay(deal, path, column, turn, turns) {
       const sight = asked && asked.foresight;
       if (!sight || typeof sight.turn !== "number") break;
       seen = sight;
-      column.end = {turn: sight.turn, done: sight.done === true, victory: sight.victory || null, limit: sight.limit ?? null};
+      column.end = {turn: sight.turn, done: sight.done === true, victory: sight.victory || null, limit: sight.limit ?? null,
+        who: moneyballEnding(sight.seen)};
       moneyballDraw();
       if (sight.done || !(sight.played > 0)) break;
     }
@@ -11799,7 +11873,7 @@ function moneyballHow(dealt) {
   if (moneyball.picks.length > 1) return "";
   return `Each column is an AI player strategy, ${moneyball.set.names ? "named at its head" : "its name hidden"}, and shows your empire ` +
     `after it has played your next ${dealt.turns} turns. Pick one to play those turns for real, then pick again, until somebody wins.` +
-    (moneyballGroups(dealt.columns).some(group => group.letters.length > 1) ? " Letters joined by = came out the same." : "");
+    (moneyballGroups(dealt.columns).some(group => group.letters.length > 1) ? " Letters joined by = come out the same after those turns." : "");
 }
 // How long the game will likely go: where the columns' futures end, the
 // middle of them, and how many picks that leaves.
@@ -12001,7 +12075,7 @@ function moneyballDraw() {
     // its own game ends, unless they all end alike.
     const endWords = column => {
       const end = column.end;
-      return column.error ? "×" : !end ? "…" : end.done ? `turn ${end.turn}${end.victory ? ` · ${titleCase(String(end.victory))}` : ""}` : `past turn ${end.turn}…`;
+      return column.error ? "×" : !end ? "…" : end.done ? `${end.who ? `${end.who}, ` : ""}turn ${end.turn}${end.victory ? ` · ${titleCase(String(end.victory))}` : ""}` : `past turn ${end.turn}…`;
     };
     for (const group of groups) {
       const said = group.columns.map(endWords);
@@ -12018,9 +12092,23 @@ function moneyballDraw() {
     const item = document.createElement("li");
     // The turns it played: from the turn picked on to the one before the
     // turn the world then stands on.
-    item.textContent = `Turns ${pick.from}–${pick.to - 1}: ${pick.letter}, ${debugSearchAgent(pick.name)}`;
+    item.textContent = `Turns ${pick.from}–${pick.to - 1}: ${pick.letter}, played by ${debugSearchAgent(pick.name)}`;
     picks.appendChild(item);
   }
+}
+// Who won a game that is over, as a column says it: a turn and a victory
+// alone read as the reader's own win.
+function moneyballWinner(seat) {
+  if (typeof seat !== "number") return "Nobody wins";
+  return seat === 0 ? "You win" : `${((state.players || [])[seat] || {}).civ || "A rival"} wins`;
+}
+// The same of a game foreseen, from what the engine saw last.
+function moneyballEnding(seen) {
+  const last = (Array.isArray(seen) ? seen : []).filter(event => event.kind === "won" || event.kind === "over").pop();
+  if (!last) return null;
+  const said = String(last.text);
+  return last.kind === "won" ? "You win" : said.endsWith(" wins the game") ? said.replace(" the game", "")
+    : said.endsWith(" is out of the game") ? "You are out" : "Nobody wins";
 }
 // The state that was just drawn: a world that stands still on a turn the
 // board was not dealt from is dealt again.

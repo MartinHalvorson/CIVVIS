@@ -187,6 +187,25 @@ class RivalsBuild(unittest.TestCase):
             """)
             self.assertEqual(choice[:4], ("CivvisLineup", "Choose AI", "CivvisLineups", "site"))
             self.assertLess(choice[4], 50)
+            checkbox, = db.execute("""
+                SELECT Name, Domain, DefaultValue, SortIndex FROM Parameters
+                WHERE ConfigurationId='CIVVIS_SHOW_STRATEGIES' AND ConfigurationGroup='Game'
+                  AND GroupId='BasicGameOptions' AND SupportsSinglePlayer AND SupportsHotSeat
+                  AND Visible AND NOT ReadOnly
+            """)
+            self.assertEqual(checkbox, ("Show CIVVIS strategies", "bool", 0, choice[4] + 1))
+            self.assertEqual(list(db.execute("""
+                SELECT ParameterId, Name, Domain, DefaultValue FROM Parameters
+                WHERE ConfigurationId='CIVVIS_QUICK_TURNS' AND ConfigurationGroup='Game'
+                  AND GroupId='GameOptions' AND Visible AND NOT ReadOnly
+                  AND SupportsSinglePlayer AND NOT SupportsHotSeat
+            """)), [("CivvisQuickTurns", "Faster CIVVIS turns", "bool", 0)])
+            self.assertEqual(list(db.execute("""
+                SELECT ParameterId, Name, Domain, DefaultValue FROM Parameters
+                WHERE ConfigurationId='CIVVIS_LIVE_RULES' AND ConfigurationGroup='Game'
+                  AND GroupId='GameOptions' AND Visible AND NOT ReadOnly
+                  AND SupportsSinglePlayer AND NOT SupportsHotSeat
+            """)), [("CivvisLiveRules", "CIVVIS experimental tactics", "bool", 0)])
             for flag in ("SupportsLANMultiplayer", "SupportsInternetMultiplayer", "SupportsPlayByCloud"):
                 self.assertEqual(list(db.execute(f"""
                     SELECT ConfigurationId, GroupId, DefaultValue FROM Parameters
@@ -606,6 +625,21 @@ class RivalsBuild(unittest.TestCase):
                     verify.verify(self.content, cache=self.stage, logs=self.stage)
             config.write_text(resolved)
             with closing(sqlite3.connect(cache)) as db:
+                db.executescript("UPDATE Parameters SET DefaultValue=1 WHERE ParameterId='CivvisShowStrategies'")
+            with self.assertRaisesRegex(ValueError, "unchecked box"):
+                verify.verify(self.content, cache=self.stage, logs=self.stage)
+            with closing(sqlite3.connect(cache)) as db:
+                db.executescript("UPDATE Parameters SET DefaultValue=0 WHERE ParameterId='CivvisShowStrategies'")
+                db.executescript("UPDATE Parameters SET DefaultValue=1 WHERE ParameterId='CivvisQuickTurns'")
+            with self.assertRaisesRegex(ValueError, "Faster CIVVIS turns"):
+                verify.verify(self.content, cache=self.stage, logs=self.stage)
+            with closing(sqlite3.connect(cache)) as db:
+                db.executescript("UPDATE Parameters SET DefaultValue=0 WHERE ParameterId='CivvisQuickTurns'")
+                db.executescript("UPDATE Parameters SET DefaultValue=1 WHERE ParameterId='CivvisLiveRules'")
+            with self.assertRaisesRegex(ValueError, "CIVVIS experimental tactics"):
+                verify.verify(self.content, cache=self.stage, logs=self.stage)
+            with closing(sqlite3.connect(cache)) as db:
+                db.executescript("UPDATE Parameters SET DefaultValue=0 WHERE ParameterId='CivvisLiveRules'")
                 db.executescript("UPDATE Parameters SET DefaultValue='ai1' WHERE ConfigurationId='CIVVIS_BONUSES'")
             with self.assertRaisesRegex(ValueError, "bonuses default"):
                 verify.verify(self.content, cache=self.stage, logs=self.stage)
@@ -844,10 +878,17 @@ class RivalsBuild(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "single test match"):
             verify.subscription(self.stage)
 
+    def test_strategy_version_uses_the_build_commit_day_when_known(self):
+        with patch("_common.git", return_value="2026-12-24\n"):
+            payload = rivals.release()
+        self.assertIn('local strategyVersion = "20261224"', payload["CivvisReport.lua"])
+        with patch("_common.git", side_effect=FileNotFoundError):
+            self.assertIn('local strategyVersion = ""', rivals.release()["CivvisReport.lua"])
+
     @unittest.skipIf(LuaRuntime is None, "separately covered by the lua5.1 control-mod job")
     def test_built_scripts_in_lua51(self):
         rt = LuaRuntime()
-        rt.globals().built = rt.table_from(rivals.files())
+        rt.globals().built = rt.table_from(rivals.release())
         path = install.MOD_SOURCE / "workshop_rivals_test.lua"
         rt.execute(path.read_text(encoding="utf-8"))
 
@@ -869,7 +910,7 @@ class RivalsBuild(unittest.TestCase):
                   name for text in trial.values() for found in quoted.findall(text) for name in found if name}
         # Both reports read the same saved difficulties (including the
         # Firaxis half of a split table) and outstanding units.
-        self.assertEqual(shared, {"CIVVIS_LINEUP", "CIVVIS_OPEN_BOOK", "CivvisHandicapLevel",
+        self.assertEqual(shared, {"CIVVIS_LINEUP", "CIVVIS_OPEN_BOOK", "CIVVIS_SHOW_STRATEGIES", "CivvisHandicapLevel",
                                   "CivvisHandicapDifficulty", "CivvisHandicapStockLevel", "CivvisHandicapOpeningWarriors",
                                   "CivvisHandicapWaitingCities"})
         self.assertEqual(published["CivvisRivals.lua"].split("\n", 1)[0], trial["CivvisTrialRivals.lua"].split("\n", 1)[0],

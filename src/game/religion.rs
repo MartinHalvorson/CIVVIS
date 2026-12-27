@@ -1254,6 +1254,7 @@ impl Game {
                     self.break_promises_on_conversion(converter, city_owner);
                 }
             }
+            self.answer_for_turned_holy_cities(&[(cid, previous_religion)]);
         }
     }
 
@@ -1356,6 +1357,38 @@ impl Game {
         }
     }
 
+    /// What a Lavra adds to a defender on or beside it, on top of `holy_ground`:
+    /// the Faith of the district and its working buildings, where its city follows
+    /// the defender's religion, and the best one where there are several. The host
+    /// (`ad90cc`) asks for the district that can be a Holy City and is left with
+    /// the last such row, the Lavra's, so an ordinary Holy Site adds nothing.
+    fn lavra_ground(&self, religion: &str, ground: Pos) -> f64 {
+        let near = std::iter::once(ground).chain(self.nbrs(ground));
+        near.filter_map(|pos| {
+            let lavra = self.map.get(pos)?.district?;
+            let city = self.city_with_land(pos)?;
+            (lavra == "lavra" && self.city_religion(city) == Some(religion))
+                .then(|| self.lavra_faith(city, lavra, pos))
+        })
+        .fold(0.0, f64::max)
+    }
+
+    fn lavra_faith(&self, city: &City, lavra: Name, pos: Pos) -> f64 {
+        let district = if self.district_is_active(city, lavra, pos) {
+            self.district_yields_for_city(city, lavra, pos, None).faith
+        } else {
+            0.0
+        };
+        let holy_site = Some(crate::name!("holy_site"));
+        let buildings = city
+            .buildings
+            .iter()
+            .filter(|building| !city.pillaged_buildings.contains(*building))
+            .map(|building| &self.rules.buildings[building])
+            .filter(|spec| spec.district == holy_site);
+        district + buildings.map(|spec| spec.yields.faith).sum::<f64>()
+    }
+
     /// Flanking for whoever attacks `ground`, and Support for whoever defends
     /// it: 2 for each other religious unit of the same player beside it. Neither
     /// waits for Military Tradition here (137 logged fights had Flanking before
@@ -1397,7 +1430,7 @@ impl Game {
         ground: Pos,
     ) -> (f64, f64) {
         (
-            effective_strength(
+            strength_in_a_blow(
                 self.theological_strength_against(attacker, defender, ground)
                     + self.religious_company(attacker, ground),
                 attacker.hp,
@@ -1407,11 +1440,10 @@ impl Game {
     }
 
     fn theological_defense(&self, attacker: &Unit, defender: &Unit, ground: Pos) -> f64 {
-        let holy_ground = defender
-            .religion
-            .as_deref()
-            .map_or(0.0, |religion| self.holy_ground(religion, ground));
-        effective_strength(
+        let holy_ground = defender.religion.as_deref().map_or(0.0, |religion| {
+            self.holy_ground(religion, ground) + self.lavra_ground(religion, ground)
+        });
+        strength_in_a_blow(
             self.theological_strength_against(defender, attacker, ground)
                 + holy_ground
                 + self.rules.parameters.fortification(defender.fortify_turns)
@@ -1483,7 +1515,7 @@ impl Game {
         if attacker.religion.as_deref()? == defender.religion.as_deref()? {
             return None;
         }
-        Some(effective_strength(
+        Some(strength_in_a_blow(
             self.theological_strength_against(attacker, defender, at)
                 + self.religious_company(attacker, at),
             attacker.hp,

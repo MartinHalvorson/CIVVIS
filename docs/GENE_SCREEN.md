@@ -511,11 +511,11 @@ an interval, the question every treatment PR ends on: *does the agent win more
 with this on than off?*
 
 ```sh
-cargo build --profile ci --features developer-tools --bin gene_screen
-target/ci/gene_screen --list                                # the genes, in bit order (64 on 2026-08-19)
-target/ci/gene_screen --games 600 --jobs 8 --out screen.jsonl
+cargo build --profile games --features developer-tools --bin gene_screen
+target/games/gene_screen --list                             # the genes, in bit order (64 on 2026-08-19)
+target/games/gene_screen --games 600 --jobs 8 --out screen.jsonl
                                                             # ↑ THE screen: no profile flags
-target/ci/gene_screen --analyze screen.jsonl [more.jsonl ...]  # re-read, merge, re-table
+target/games/gene_screen --analyze screen.jsonl [more.jsonl ...]  # re-read, merge, re-table
 ```
 
 ## ⭐ A screen carries the binary it played, and a source proves it (2026-08-23)
@@ -2149,6 +2149,13 @@ target/ci/gene_screen --analyze target/<tag>.jsonl \
   --json docs/gene_screens/fires/<tag>.json
 ```
 
+Make the record before the first push that has the rule in the registry: ten
+seconds of games once `gene_screen` is built. The pre-push hook names a rule
+that lacks it, with these commands filled in (`gene_fires.record_advice`). A
+push without it is red at this gate whatever else it holds, and the gate's
+other jobs run all the same: on 2026-12-26 that was 47 of 80 red gate runs in
+six hours, 36 of them with nothing else red (`AGENTS.md`).
+
 The current independent treatment draw requires care: a nonzero contrast can
 come from different seeds or seats even when the candidate changes no action.
 The gate retains acceptance of historical statistical artifacts, but that
@@ -3592,7 +3599,9 @@ its Deity opening at King, Emperor and Immortal too: Oligarchy first and four
 Archers (`outgunned-seat-opens-armed`), where the live seat takes the Classical
 Republic. The rule asks for a rival 4 Combat Strength above us, and it read the
 rung's own 1 to 3 together with the 3 this mod adds. Every King and Emperor
-figure in this section is from such games. Deity games were right.
+figure above this line and in the next two tables is from such games. Deity
+games were right. With the live seat's own opening it wins 278 of 600 at King
+(46%) and 13 of 300 at Emperor (4%).
 
 **Screen at King.** The seat wins 19 of 300 at Emperor (6%) and 0 of 60 at
 Deity; live it won 0 of 28 and 0 of 45. A King game costs about 6 core-seconds.
@@ -3620,6 +3629,36 @@ Saving the capital is not yet a win. On 300 King maps our cities trained
 soldiers from turn 110 until the rival's army was at most 0.9 of ours. That cut
 those losses from 121 to 82 (z -4.8) and left the wins at 125 against 128.
 The 52 saved games stood at 65% of the rival's Score, and 6 of them were won.
+
+**Saving the capital and growing first is one (`duel-grows-first-then-guards`,
+2026-12-26).** That army (from turn 110), no Walls to turn 60 and one city
+building the Colosseum from turn 85 each did what they should and won no
+clear number of games alone. Together, on maps none of them had been tried on:
+
+| | Without | With | z |
+|---|---:|---:|---:|
+| King, wins of 600 | 278 | 321 | +3.9 |
+| King, our capital taken | 204 | 111 | -7.2 |
+| Emperor, wins of 300 | 13 | 17 | +1.3 |
+| Emperor, our capital taken | 267 | 234 | -4.6 |
+
+Those games were played with a test version. The rule as merged, on 1,000
+further duels:
+
+| | Without | With | z |
+|---|---:|---:|---:|
+| King, wins of 600 | 346 | 358 | +1.1 |
+| King, our capital taken | 185 | 122 | -5.5 |
+| Deity, wins of 200 | 6 | 3 | -1.3 |
+| Deity, our capital taken | 183 | 179 | -1.2 |
+
+So it saves the capital, and wins between 2 and 7 more King games in 100; half
+of the King maps were played on the live rule list of 2026-12-26, where it won
+178 of 300 with and without. Without early Walls a few more capitals fall before
+turn 110 (King 4 to 8 of 1,200, Emperor 19 to 27 of 300, Deity 27 to 37 of 200).
+
+In the first set, of the 81 King games it turned into wins, 42 had been lost on Score and 39 by
+conquest; 38 went the other way.
 
 ⚠ Still off:
 
@@ -3855,6 +3894,53 @@ are not.
 ⚠ Still off with it: about 0.5 wars and 0.35 lost cities too many by turn 100, the
 median rival win 9 turns late, and one Science win 18 turns before the first live
 one. The simulated rivals also sell our seat more luxuries than live ones do.
+
+**RHAI's Culture race (2026-12-26).** The field of RHAI kept the Tourism its chairs
+made, because RHAI's had not been read. It now has (`RHAI_TOURISM` in
+`src/game/rival_yield_curve.rs`: 46 live six-player Deity games of 12-16 to 12-24,
+the rivals' Tourism over the rivals' citizens, the median game), and at Deity the
+field follows it as the unmodded field follows `TOURISM`. A RHAI citizen draws 0.82
+Tourism a turn at turn 100 and 2.39 at turn 150, about four fifths of the unmodded
+AI's; the chairs made 0.32 and 1.03. Tourism decides one thing, a Culture victory.
+Live RHAI won on Culture in 5 of 46 whole games (turns 109, 126, 143, 154 and 160,
+all with the Diplomatic victory off, our seat alive and weak each time) and the
+chairs in none of 200 while our seat lived. Below Deity RHAI's Tourism is unread
+and the field keeps its own. `rhai-5-live-whole` with our seat playing as a live
+seat (see below), 200 maps a row, seeds 942000000+, one build of `8b76fdd595`
+with and without it:
+
+| 200 maps, whole games | Live, 46 games | Before | **Now** |
+| --- | ---: | ---: | ---: |
+| Tourism a turn a rival makes, turn 100 / 125 / 150 | 79 / 158 / 283 | 29 / 62 / 128 | **63 / 132 / 289** |
+| The visitors the nearest rival has, of those it needs (median game), turn 100 / 125 / 150 | 11% / 20% / 29% | 3% / 8% / 14% | **10% / 21% / 33%** |
+| Games where it has half or more, turn 125 / 150 | 8% / 28% | 0% / 1% | **1% / 20%** |
+| A rival has won on Culture by turn 125 / 150 / the end, our seat alive | 2% / 7% / 11% | 0% / 0% / 0% | **0% / 0% / 2%** |
+| Our seat wins | | 107 | **98** |
+| Rivals win by (our seat dead or alive) | | Science 77, Diplomacy 14, Culture 1, Religion 1 | **Science 88, Diplomacy 6, Culture 7, Religion 1** |
+
+`python3 tools/rhai_culture_race.py --rows FILE` prints the live rows and any batch
+played with `--trace`. A live game ends when our seat dies and a simulated one plays
+on, so the tool counts a simulated Culture win only while our seat is alive.
+
+The rivals now draw the visitors live ones do. Their Culture wins stay rarer
+than live, because the live winners ran away with 14 to 24 cities and the largest
+chair holds 16.5 at turn 150: 7 of 200 games end in a rival's Culture
+victory, on turns 146 to 190.
+
+**A bench seat lost games to its own war on the Culture leader.** A bench seat
+refuses friendship with a rival that runs away with the Culture race and goes to
+war with it at a quarter of the race (`culture_leader_war.rs`); a live seat does
+neither. With the rivals' Tourism at the live rate that war cost a bench seat 24
+of 200 whole games (105 to 81: it won only before on 35 maps and only after
+on 11). Its own declarations rose from 0.15 to 0.42 a game, and on those 35 maps
+it lost 4.1 cities where it had lost 1.0. So `rhai-5-live-whole` passes
+`--assigned-lanes-stay` since this change, the measured seat plays the rules a
+live seat plays, and the rows above are played that way. With the flag the
+Tourism costs our seat 9 of 200 games, which is within chance (107 to 98: 28
+maps won only without it, 19 only with it), and 7 games end in the loss the
+change is there to bring, a rival's Culture victory. With the Tourism on, the
+flag is worth 17 games (81 to 98: 12 maps won only without it, 29 only with
+it). Without the Tourism the flag changes nothing (105 and 107).
 
 #### ⭐ Luxuries as a live seat gets them: `--rival-luxury-sales PCT` (2026-12-24)
 

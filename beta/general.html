@@ -552,21 +552,21 @@
       <a class="site-link" href="../../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
       <a class="site-link" href="../../home/">Home</a>
       <div class="site-folder">
-        <a class="site-link" href="./" title="Charts read off the CIVVIS AI agents&#8217; games, and the thought exercises played on the simulator.">Other</a>
+        <a class="site-link" href="./" title="Charts of the games CIVVIS AI agents play, and thought exercises to play yourself.">Other</a>
         <div class="site-menu">
           <a class="site-link sub-link" href="./" aria-current="page">General</a>
           <a class="site-link sub-link" href="../elo-rankings/" title="Compare AI ratings by game setup and track changes over time.">ELO Rankings</a>
-          <a class="site-link sub-link" href="../tournaments/" title="Series of verification games against Civilization VI&#8217;s own AI: running, scheduled and finished.">Tournaments</a>
+          <a class="site-link sub-link" href="../tournaments/" title="Series of games that each test a question, in Civilization VI or in the simulator: running, scheduled and finished.">Tournaments</a>
           <a class="site-link sub-link" href="../win-analytics/" title="Who wins, how and when: the games against Civilization VI&#8217;s own AI beside the CIVVIS self-play games.">Win Analytics</a>
           <a class="site-link sub-link" href="../civ-analytics/" title="How CIVVIS does as each civ, and the early build orders that win against Deity.">Civ Analytics</a>
           <a class="site-link sub-link" href="../civ-ai-interpretability/" title="How a CIVVIS AI agent decides: one turn step by step, its plan through a game, and what each rule is worth in wins.">Civ AI Interpretability</a>
           <a class="site-link sub-link" href="../civvis-performance/" title="How fast the simulator plays: the fastest game on video and how long a self-play game takes.">CIVVIS Performance</a>
           <a class="site-link sub-link" href="../project-chronology/" title="The project&#8217;s milestones along a timeline: AI capability, simulator performance, new features.">Project Chronology</a>
-          <a class="site-link sub-link" href="../unreviewed-gen-ai-charts/" title="Charts the AI agents added on their own, kept here until they are asked for or talked over.">Unreviewed Gen AI Charts</a>
+          <a class="site-link sub-link" href="../unreviewed-gen-ai-charts/" title="Charts that AI agents made on their own and the developer has not reviewed yet.">Unreviewed Gen AI Charts</a>
           <span class="site-group">Thought exercises</span>
-          <a class="site-link sub-link" href="../../edge-of-tomorrow" title="You play one civilization, with a jump back: the world returns to the turn you woke on, as it stood.">CIVVIS: Edge of Tomorrow</a>
-          <a class="site-link sub-link" href="../../doctor-strange" title="One world, two timelines: the same game played two ways, side by side, on a timeline that branches.">Doctor Strange's CIVVIS</a>
-          <a class="site-link sub-link" href="../../moneyball" title="Only the numbers: pick a player strategy by its stats, ten turns at a time, and try to play the best game.">CIVVIS: Moneyball</a>
+          <a class="site-link sub-link" href="../../edge-of-tomorrow" title="Play one civilization, and jump back to a checkpoint when a timeline goes wrong.">CIVVIS: Edge of Tomorrow</a>
+          <a class="site-link sub-link" href="../../doctor-strange" title="Branch one world into parallel timelines and simulate rival AI strategies side by side.">Doctor Strange's CIVVIS</a>
+          <a class="site-link sub-link" href="../../moneyball" title="Draft player strategies from their stats alone, ten turns at a time, to guide a civ to victory.">CIVVIS: Moneyball</a>
         </div>
       </div>
     </nav>
@@ -744,7 +744,7 @@
             <tbody></tbody>
           </table>
         </div>
-        <p class="gen-note">Finished games, from our <a href="https://civvis.ai/github/tree/ledger" target="_blank" rel="noreferrer">public game records</a>, on the day each ended. Elo also counts Hot Seat games; series are on <a href="../tournaments/">Tournaments</a>.</p>
+        <p class="gen-note">Finished games, from our <a href="https://civvis.ai/github/tree/ledger" target="_blank" rel="noreferrer">public game records</a>, on the day each ended. Elo also counts Hot Seat games; for tournaments, see <a href="../tournaments/">Tournaments</a>.</p>
       </section>
 
       <!-- 3. Firaxis Hotseat Testing: automated Hot Seat games. -->
@@ -753,7 +753,7 @@
           <h2 class="gen-card-title" id="gen-title-hotseat-testing"><span class="gen-swatch" aria-hidden="true"></span>Firaxis Hotseat Testing</h2>
           <button type="button" class="gen-table-toggle" aria-pressed="false" aria-controls="gen-table-hotseat-testing">Table</button>
         </header>
-        <p class="gen-sub">Unattended Civilization VI Hot Seat games: Firaxis AI, CIVVIS AI and AI mods at one table.</p>
+        <p class="gen-sub">Unattended Civilization VI Hot Seat games outside tournaments: Firaxis AI, CIVVIS AI and AI mods at one table.</p>
         <ul class="gen-tiles">
           <li class="gen-tile is-week"><p class="gen-tile-label">Last 7 days</p><p class="gen-tile-value"></p><p class="gen-tile-more"></p></li>
           <li class="gen-tile is-prior"><p class="gen-tile-label">The 7 days before</p><p class="gen-tile-value"></p><p class="gen-tile-more"></p></li>
@@ -1206,7 +1206,7 @@
       const clock = `${String(read.getUTCHours()).padStart(2, "0")}:${String(read.getUTCMinutes()).padStart(2, "0")}`;
       const readEl = document.getElementById("gen-read");
       readEl.textContent = `Days are UTC. Counted to ${short(read.getTime())}, ${clock} UTC, when this copy of the site was published; the last day is the day so far.`;
-      readEl.title = `The final UTC day (dashed outline on daily bars) is in progress; the final ${span}-day rolling point uses the exact sliding ${span * 24}-hour window to match Home.`;
+      readEl.title = `The last day (dashed outline on daily bars) is not over yet, so the last ${span}-day total counts the ${span * 24} hours up to now, as Home does.`;
     }
 
     document.getElementById("gen-empty").hidden = true;

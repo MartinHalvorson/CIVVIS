@@ -374,13 +374,44 @@ It is one game. A game's length moves with the turn it is won on (our own
 Lv 8 games end between turn 135 and turn 219), so a few more games would
 give a middle one.
 
+Ten more were played one after another on 2026-12-26, for the time a game on
+Home (`firaxis-selfplay-20261226T212106Z` to `firaxis-selfplay-20261226T224118Z`,
+the same setup, an M5 Max at a mean load of 9 to 21). Half took under 6 min
+51 s from launching Civilization VI to the ending, the fastest 5 min 17 s and
+the slowest 10 min 18 s; the play alone was 5 min 29 s in the middle, and the
+middle game was won on turn 182. The turn it is won on explains less than how
+long a turn takes, 1.47 s to 2.86 s: two games won on turn 193 took 6 min 22 s
+and 10 min 18 s. Home reads its row from every recorded game
+(`general_page.firaxis_self_play_time`): the middle game, "~7 min", over the
+middle nine in ten, "5–10 min".
+
+This stop shows the middle game of the twelve on record since the same day
+(the project owner: "let's change our time estimate to 7 minutes then on the
+website (range can be 5-10)"), run `firaxis-selfplay-20261226T213818Z`:
+
+| Part | Seconds |
+| --- | ---: |
+| Setup, from launching Civilization VI to the first turn | 64.6 |
+| Play, 168 turns to a science victory | 335.7 |
+| The ending | 9.1 |
+| The whole run | 409.4 |
+
+That takes the stop from 54x to 44x. Civilization VI did not get slower: the
+first reading was one game, and a quick one. So the new reading stands in the
+first one's place, and the ledger keeps the first inside it (`replaces`, which
+nothing draws): as two readings, the chart over time would say a game had
+become 1.2 times slower.
+
 ## Why CIVVIS self-play is faster than Firaxis self-play
 
 The project owner, 2026-11-24: "what is the main reason civvis is so much
 faster than firaxis civ 6? please try to explain that gap in the
 chart/timeline".
 
-The two stops stand 9.6 times apart: 331.9 s for a real game with Firaxis's
+The figures of this section are those of 2026-11-24, when it was written: the
+page works its own out from the newest readings of both stops.
+
+The two stops stood 9.6 times apart: 331.9 s for a real game with Firaxis's
 AI in every seat, 34.5 s for a simulator game. On the line the gold arrow
 from the one down to the other carries that figure, and the figure is a
 link to the part under the line ([The arrows](#the-arrows)), where the two games are bars to one scale.
@@ -456,7 +487,7 @@ on jobs too.
 
 What the page draws from it (`speedup_timeline.gap`, the record's
 `timeline.gap`): the slower stop's newest reading gives the times (its
-`parts`: 48.0 s to the first turn, 275.2 s of play, 8.7 s of ending, and its
+`parts`: 64.6 s to the first turn, 335.7 s of play, 9.1 s of ending, and its
 `turns`), and `gap.threads` gives the game thread's share of the play,
 259.1 / 491.1. The simulator's reading gives its `turns` and its
 `cpu_seconds`. No share and no factor is written in the ledger.
@@ -797,6 +828,8 @@ the day it was `taken`, the `seconds` one game takes, and `from`, which says
 how it was measured closely enough to measure it again. The newest reading is
 the one shown. The older ones stay: they are the track of how far a stop has
 been pushed, and the page says where a stop started once it has moved.
+One that times the same game better, where nothing was made faster or slower,
+takes the older one's place and keeps it inside itself as `replaces`.
 
 `all_cores` has no readings to add. Record a run with
 `tools/games_per_minute.py --record` and the page follows it when it is

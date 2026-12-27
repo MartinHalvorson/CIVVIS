@@ -33,6 +33,19 @@
 //! **A duel has its own army (2026-12-26).** With two civilizations the chair
 //! keeps [`DUEL_ARMY`]: read off the six-player tables it had 40% more than the
 //! live rival at King to turn 100.
+//!
+//! **A soldier our seat kills is missed for ten turns (2026-12-26).** A chair
+//! under the live army turned every city's build into a soldier and bought more,
+//! and a chair under the live number of soldiers kept every soldier its own play
+//! trained, so it was back within the decade. `tools/rhai_refill.py` reads a
+//! rival's army over the live curve before a decade, at its end and ten turns
+//! on, by the soldiers our seat killed in it, and sets it against the rivals our
+//! seat killed none of. A live RHAI v5 rival (46 six-player Deity games) stood
+//! 18% and 8% under those after six or more kills (7.0 on average, 12 decades),
+//! and 7% and 9% under after three to five (3.7, 31 decades). So a chair now
+//! stays short of the live army and of the live number of soldiers by the
+//! soldiers the measured seats killed, and [`LIVE_REFILL`] of what it is short
+//! comes back a turn. See [`Losses`] and [`wanted`].
 use crate::game::{Action, Game, Item};
 use crate::name::Name;
 use crate::shared_sort::SharedSort;
@@ -204,9 +217,65 @@ pub fn army(g: &Game, pid: usize) -> f64 {
     g.military_power(pid) - g.players[pid].gold.max(0.0) * GOLD_IN_POWER
 }
 
+/// The share of the soldiers a chair is short, for the ones the measured seats
+/// killed, that comes back in a turn. Kills spread over a decade leave 71% of
+/// themselves at its end and 31% ten turns on. Live, seven kills of a rival's 25
+/// soldiers left 18% and 8% of its army missing; at this rate that is 20% and
+/// 9%.
+pub const LIVE_REFILL: f64 = 0.08;
+
+/// The least of the live army and of the live number of soldiers a chair's
+/// losses leave it wanting. The live rivals our seat killed six or more
+/// soldiers of in a decade ended it at 69% of the live curve.
+const LEAST_OF_LIVE: f64 = 0.4;
+
+/// The soldiers a chair is short of the live number for the ones the measured
+/// seats killed. See the module.
+#[derive(Clone, Debug, Default)]
+pub struct Losses {
+    /// The chair's soldiers the measured seats had killed by its last turn.
+    killed: u32,
+    /// The soldiers it is short.
+    short: f64,
+}
+
+impl Losses {
+    /// The soldiers the chair is short of the live number.
+    pub fn short(&self) -> f64 {
+        self.short
+    }
+
+    /// Take this turn's share back and add the soldiers the measured seats
+    /// killed since the chair's last turn (`CombatLedger::units_lost_to_seat`).
+    fn settle(&mut self, g: &Game, pid: usize, targets: &[usize]) {
+        let killed_now: u32 = targets
+            .iter()
+            .filter(|&&target| target != pid)
+            .map(|&target| g.units_lost_to_seat(pid, target))
+            .sum();
+        let killed = killed_now.saturating_sub(self.killed);
+        self.killed = killed_now;
+        self.short = self.short * (1.0 - LIVE_REFILL) + f64::from(killed);
+    }
+}
+
+/// The army and the number of soldiers a chair that is `short` soldiers wants
+/// of the live `army` and the live number `most`: both less the same share.
+///
+/// The number matters as much as the army. A chair's own play trains soldiers
+/// all game (a quarter of its cities have one in hand on any turn) and the
+/// pace drops the weakest over the live number. So a chair that lost eight of
+/// its 23 soldiers in ten turns and was only asked for a smaller army ended
+/// them with 83% of the live number and 9% under the chairs that lost none,
+/// where a live rival is 18% under.
+fn wanted(army: f64, most: usize, short: f64) -> (f64, usize) {
+    let kept = (1.0 - short / most.max(1) as f64).max(LEAST_OF_LIVE);
+    (army * kept, ((most as f64 * kept).round() as usize).max(1))
+}
+
 /// Bring chair `pid` toward [`live_army`] and hold it to [`live_soldiers`]. See
-/// the module.
-pub fn keep(g: &mut Game, pid: usize, seed: u64) {
+/// the module. `targets` are the measured seats.
+pub fn keep(g: &mut Game, pid: usize, seed: u64, losses: &mut Losses, targets: &[usize]) {
     let order = g.difficulty_spec().order;
     let (want, most) = if is_a_duel(g) {
         let most = in_a_duel(&DUEL_SOLDIERS, order, g.turn);
@@ -217,16 +286,115 @@ pub fn keep(g: &mut Game, pid: usize, seed: u64) {
     } else {
         (live_army(order, g.turn), live_soldiers(order, g.turn))
     };
-    if hold_to(g, pid, most) && army(g, pid) >= want {
+    let mix = super::rival_cities::follows(g);
+    // The live refill was read where the live curves were: elsewhere a chair
+    // is back at once, as before.
+    let (want, most) = if mix {
+        losses.settle(g, pid, targets);
+        wanted(want, most, losses.short)
+    } else {
+        (want, most)
+    };
+    if hold_to(g, pid, most, mix) && army(g, pid) >= want {
         upgrade_the_oldest(g, pid);
     } else {
-        raise_to(g, pid, seed, want);
+        raise_to(g, pid, seed, want, mix);
     }
 }
 
-/// Disband the weakest of the chair's soldiers over `most`, its Scouts last.
-/// Whether it now has that many.
-fn hold_to(g: &mut Game, pid: usize, most: usize) -> bool {
+/// The share of a live rival's land soldiers that is siege, shooters and the
+/// front line: what our seat saw of them from turn 40 to turn 60 in 44 live
+/// Deity games (Catapults 8% then 15% of them, Crossbowmen, Archers and
+/// Skirmishers 23% then 17%).
+const LIVE_MIX: [f64; 3] = [0.12, 0.22, 0.66];
+
+/// The share of a live rival's fighters that is a ship, by raw turn: its
+/// military units in our seat's sight, each counted once a game in each ten
+/// turns (`tools/rhai_fleet.py`, 31 to 44 live Deity games from turn 20; the
+/// last point is turns 80 to 99 together). None in the 16 games that saw a
+/// rival's unit before turn 20. Galleys first, Quadriremes from turn 40,
+/// Caravels from turn 60, Frigates from turn 90.
+const LIVE_SHIPS: [(u32, f64); 8] = [
+    (15, 0.0),
+    (25, 0.09),
+    (35, 0.08),
+    (45, 0.15),
+    (55, 0.18),
+    (65, 0.20),
+    (75, 0.28),
+    (85, 0.31),
+];
+
+/// Siege, shooters, the front line and ships as shares of a chair's fighters
+/// on raw `turn`: [`LIVE_MIX`] of what [`LIVE_SHIPS`] leaves.
+fn shares(turn: u32) -> [f64; 4] {
+    let ships = on_the_line(&LIVE_SHIPS, turn);
+    let land = 1.0 - ships;
+    [
+        LIVE_MIX[0] * land,
+        LIVE_MIX[1] * land,
+        LIVE_MIX[2] * land,
+        ships,
+    ]
+}
+
+/// Which of [`LIVE_MIX`] a land unit is.
+fn part(spec: &crate::rules::UnitSpec) -> usize {
+    if spec.siege {
+        0
+    } else if spec.ranged_strength > 0.0 {
+        1
+    } else {
+        2
+    }
+}
+
+/// Which of [`shares`] a unit is: a ship is the fourth.
+fn kind_of(spec: &crate::rules::UnitSpec) -> usize {
+    if spec.domain.as_deref() == Some("sea") {
+        3
+    } else {
+        part(spec)
+    }
+}
+
+/// Which kind goes first when two are as far from their share: the front line
+/// (what any city can train again), then ships, shooters and siege.
+fn on_a_tie(kind: usize) -> usize {
+    [0, 1, 3, 2][kind]
+}
+
+/// The ships `city` can train, strongest first. None for a city off the coast.
+fn ships_of(g: &Game, pid: usize, city: u32) -> Vec<Name> {
+    let mut picks: Vec<(Name, f64)> = g
+        .rules
+        .units
+        .iter()
+        .filter(|(_, spec)| {
+            spec.class == "military" && spec.domain.as_deref() == Some("sea") && spec.strength > 0.0
+        })
+        .map(|(name, spec)| (*name, spec.strength.max(spec.ranged_strength)))
+        .filter(|(name, _)| g.can_produce(pid, city, &Item::Unit { unit: *name }))
+        .collect();
+    picks.sort_by_shared(|a, b| {
+        b.1.total_cmp(&a.1)
+            .then_with(|| a.0.as_str().cmp(b.0.as_str()))
+    });
+    picks.into_iter().map(|(name, _)| name).collect()
+}
+
+/// Disband the chair's soldiers over `most`, its Scouts last. Whether it now
+/// has that many.
+///
+/// The weakest go first, by the stronger of a unit's two ratings. With `mix`
+/// (a game of the live curves) the weakest of the part it has most too many
+/// of by [`LIVE_MIX`] goes first: by rating alone a chair dropped its Warriors
+/// before its Archers and its Catapults before its Swordsmen, and stood on
+/// turn 50 with 45% shooters and 2% siege.
+fn hold_to(g: &mut Game, pid: usize, most: usize, mix: bool) -> bool {
+    if mix {
+        return hold_the_mix_to(g, pid, most);
+    }
     let mut soldiers: Vec<(bool, f64, u32)> = g
         .player_unit_ids(pid)
         .into_iter()
@@ -245,7 +413,53 @@ fn hold_to(g: &mut Game, pid: usize, most: usize) -> bool {
     soldiers.len() >= most
 }
 
-fn raise_to(g: &mut Game, pid: usize, seed: u64, want: f64) {
+/// [`hold_to`] for a game of the live curves.
+fn hold_the_mix_to(g: &mut Game, pid: usize, most: usize) -> bool {
+    // Scout, part, rating, unit.
+    let mut kept: Vec<(bool, usize, f64, u32)> = g
+        .player_unit_ids(pid)
+        .into_iter()
+        .filter_map(|uid| {
+            let spec = &g.rules.units[g.units.get(&uid)?.kind];
+            let scout = spec.promotion_class == "recon";
+            let best = spec.strength.max(spec.ranged_strength);
+            (spec.strength > 0.0).then_some((scout, kind_of(spec), best, uid))
+        })
+        .collect();
+    let total = kept.len();
+    let shares = shares(g.turn);
+    for _ in 0..total.saturating_sub(most) {
+        let mut counts = [0usize; 4];
+        for soldier in kept.iter().filter(|soldier| !soldier.0) {
+            counts[soldier.1] += 1;
+        }
+        let fighters: usize = counts.iter().sum();
+        let over = |kind: usize| counts[kind] as f64 - shares[kind] * fighters as f64;
+        // The front line on a tie: it is what the chair can train again.
+        let too_many = (0..4).filter(|&kind| counts[kind] > 0).max_by(|&a, &b| {
+            over(a)
+                .total_cmp(&over(b))
+                .then(on_a_tie(a).cmp(&on_a_tie(b)))
+        });
+        let goes = kept
+            .iter()
+            .enumerate()
+            .filter(|(_, soldier)| match too_many {
+                Some(part) => !soldier.0 && soldier.1 == part,
+                None => true,
+            })
+            .min_by(|a, b| a.1 .2.total_cmp(&b.1 .2).then(a.1 .3.cmp(&b.1 .3)))
+            .map(|(at, _)| at);
+        let Some(at) = goes else {
+            break;
+        };
+        let (_, _, _, unit) = kept.remove(at);
+        let _ = g.apply(pid, &Action::DisbandUnit { unit });
+    }
+    total >= most
+}
+
+fn raise_to(g: &mut Game, pid: usize, seed: u64, want: f64, mix: bool) {
     if army(g, pid) >= want {
         return;
     }
@@ -254,7 +468,7 @@ fn raise_to(g: &mut Game, pid: usize, seed: u64, want: f64) {
         if army(g, pid) >= want {
             return;
         }
-        let picks = soldiers(g, pid, city, roll(seed, g.turn, pid, index));
+        let picks = soldiers(g, pid, city, roll(seed, g.turn, pid, index), mix);
         for &unit in picks.iter().take(3) {
             if g.players[pid].gold < RESERVE {
                 break;
@@ -303,8 +517,59 @@ fn upgrade_the_oldest(g: &mut Game, pid: usize) {
 /// The land soldiers `city` can train, strongest first, of the kind `draw`
 /// (in `[0, 1)`) names: siege one time in five, a shooter two, a front-liner
 /// two.
-fn soldiers(g: &Game, pid: usize, city: u32, draw: f64) -> Vec<Name> {
-    let slot = (draw * 5.0) as u32;
+///
+/// With `mix` (a game of the live curves) no draw names the kind: it is the
+/// one the chair is most short of by [`LIVE_MIX`], and one its city cannot
+/// train yet gives way to the next. A draw by the live shares was tried and
+/// left the chairs' siege at 3% on turn 50 and 5% on turn 60: a chair at the
+/// live number of soldiers trains little, so what it stood with before
+/// Engineering stayed. This way it stands at 10% and 11%, as live rivals do
+/// from turn 50.
+fn soldiers(g: &Game, pid: usize, city: u32, draw: f64, mix: bool) -> Vec<Name> {
+    if !mix {
+        let wanted = [0, 1, 1, 2, 2][((draw * 5.0) as usize).min(4)];
+        return soldiers_of(g, pid, city, wanted, false);
+    }
+    let mut counts = [0usize; 4];
+    for uid in g.player_unit_ids(pid) {
+        let Some(unit) = g.units.get(&uid) else {
+            continue;
+        };
+        let spec = &g.rules.units[unit.kind];
+        if spec.strength > 0.0 && spec.promotion_class != "recon" {
+            counts[kind_of(spec)] += 1;
+        }
+    }
+    // With the one it is about to train.
+    let fighters = (counts.iter().sum::<usize>() + 1) as f64;
+    let shares = shares(g.turn);
+    let short = |kind: usize| shares[kind] * fighters - counts[kind] as f64;
+    // The front line on a tie.
+    let mut kinds = [0usize, 1, 2, 3];
+    kinds.sort_by_shared(|&a, &b| {
+        short(b)
+            .total_cmp(&short(a))
+            .then(on_a_tie(b).cmp(&on_a_tie(a)))
+    });
+    kinds
+        .into_iter()
+        // No ship before the live rivals have one.
+        .filter(|&kind| shares[kind] > 0.0)
+        .map(|kind| {
+            if kind == 3 {
+                ships_of(g, pid, city)
+            } else {
+                soldiers_of(g, pid, city, kind, true)
+            }
+        })
+        .find(|picks| !picks.is_empty())
+        .unwrap_or_default()
+}
+
+/// The land soldiers of one kind (0 siege, 1 shooters, 2 the front line) that
+/// `city` can train, strongest first. A siege unit has no ranged rating, and
+/// without `mix` it stands among the front-liners too, as it always did.
+fn soldiers_of(g: &Game, pid: usize, city: u32, wanted: usize, mix: bool) -> Vec<Name> {
     let mut picks: Vec<(Name, f64)> = g
         .rules
         .units
@@ -313,10 +578,10 @@ fn soldiers(g: &Game, pid: usize, city: u32, draw: f64) -> Vec<Name> {
             let land = spec.domain.as_deref().is_none_or(|domain| domain == "land");
             spec.class == "military" && land && spec.strength > 0.0
         })
-        .filter(|(_, spec)| match slot {
+        .filter(|(_, spec)| match wanted {
             0 => spec.siege,
-            1 | 2 => spec.ranged_strength > 0.0 && !spec.siege,
-            _ => spec.ranged_strength <= 0.0,
+            1 => spec.ranged_strength > 0.0 && !spec.siege,
+            _ => spec.ranged_strength <= 0.0 && !(mix && spec.siege),
         })
         .map(|(name, spec)| (*name, spec.strength.max(spec.ranged_strength)))
         .filter(|(name, _)| g.can_produce(pid, city, &Item::Unit { unit: *name }))
@@ -333,7 +598,27 @@ mod tests {
     use super::*;
 
     fn chair_with_a_city(turn: u32) -> Game {
-        let mut g = Game::new_full(2, 40, 30, 44_800_000, 250, 0, false);
+        chair_with_a_city_on(44_800_000, turn)
+    }
+
+    /// The first of twenty maps whose chair, given Sailing, can train a
+    /// Galley in its city.
+    fn chair_with_a_port(turn: u32) -> Game {
+        (44_800_000..44_800_020)
+            .map(|map| {
+                let mut g = chair_with_a_city_on(map, turn);
+                g.players[1].techs.insert(Name::new("sailing"));
+                g
+            })
+            .find(|g| {
+                let unit = Name::new("galley");
+                g.can_produce(1, g.player_city_ids(1)[0], &Item::Unit { unit })
+            })
+            .expect("fixture: a city on the coast")
+    }
+
+    fn chair_with_a_city_on(map: u64, turn: u32) -> Game {
+        let mut g = Game::new_full(2, 40, 30, map, 250, 0, false);
         // The numbers these tests count on are Deity's.
         g.difficulty = "deity".into();
         g.current = 1;
@@ -405,7 +690,7 @@ mod tests {
         let mut g = chair_with_a_city(50);
         g.players[1].gold = 1_000.0;
         let before = (army(&g, 1), g.player_unit_ids(1).len());
-        keep(&mut g, 1, front_line_seed());
+        keep(&mut g, 1, front_line_seed(), &mut Losses::default(), &[0]);
         assert!(army(&g, 1) > before.0, "{} -> {}", before.0, army(&g, 1));
         assert!(g.player_unit_ids(1).len() > before.1);
         assert!(g.players[1].gold < 1_000.0);
@@ -433,12 +718,206 @@ mod tests {
                 .filter(|unit| unit.owner == 1 && unit.kind == kind)
                 .count()
         };
-        keep(&mut g, 1, front_line_seed());
+        keep(&mut g, 1, front_line_seed(), &mut Losses::default(), &[0]);
         assert_eq!(count(&g, "scout"), 3, "Scouts go last");
         assert_eq!(count(&g, "swordsman"), 3);
         assert_eq!(count(&g, "warrior") + count(&g, "slinger"), 0);
-        assert!(hold_to(&mut g, 1, 6), "it has the live number");
-        assert!(!hold_to(&mut g, 1, 7), "it is one short");
+        assert!(hold_to(&mut g, 1, 6, false), "it has the live number");
+        assert!(!hold_to(&mut g, 1, 7, false), "it is one short");
+    }
+
+    #[test]
+    fn at_the_live_curves_a_chair_drops_what_it_has_too_many_of() {
+        let mut g = chair_with_a_city(1);
+        let home = g.cities[&g.player_city_ids(1)[0]].pos;
+        for (kind, many) in [("scout", 3), ("warrior", 4), ("archer", 6), ("catapult", 1)] {
+            for _ in 0..many {
+                g.spawn_unit(kind, 1, home);
+            }
+        }
+        let count = |g: &Game, kind: &str| {
+            g.units
+                .values()
+                .filter(|unit| unit.owner == 1 && unit.kind == kind)
+                .count()
+        };
+        let soldiers = |g: &Game| {
+            g.units
+                .values()
+                .filter(|unit| unit.owner == 1 && g.rules.units[unit.kind].strength > 0.0)
+                .count()
+        };
+        let (warriors, most) = (count(&g, "warrior"), soldiers(&g) - 4);
+        // By rating alone the four that go are Warriors: an Archer's stronger
+        // rating is 25 and a Catapult's 25, a Warrior's 20.
+        let mut by_rating = g.clone();
+        assert!(hold_to(&mut by_rating, 1, most, false));
+        assert_eq!(count(&by_rating, "warrior"), warriors - 4);
+        assert_eq!(count(&by_rating, "archer"), 6);
+        // By the live mix they are Archers: six shooters among eleven or
+        // twelve is more than twice the live share.
+        assert!(hold_to(&mut g, 1, most, true));
+        assert_eq!(count(&g, "archer"), 2);
+        assert_eq!(count(&g, "warrior"), warriors);
+        assert_eq!(count(&g, "catapult"), 1);
+        assert_eq!(count(&g, "scout"), 3, "Scouts go last");
+        assert_eq!(soldiers(&g), most);
+        assert!(!hold_to(&mut g, 1, most + 1, true), "it is one short");
+    }
+
+    #[test]
+    fn at_the_live_curves_a_chair_trains_the_kind_it_is_most_short_of() {
+        let mut g = chair_with_a_city(50);
+        let city = g.player_city_ids(1)[0];
+        let home = g.cities[&city].pos;
+        for unit in g.player_unit_ids(1) {
+            if g.rules.units[g.units[&unit].kind].strength > 0.0 {
+                g.apply(1, &Action::DisbandUnit { unit })
+                    .expect("fixture: no soldier of its own");
+            }
+        }
+        fn is(g: &Game, picks: &[Name], wanted: usize) -> bool {
+            !picks.is_empty()
+                && picks
+                    .iter()
+                    .all(|unit| part(&g.rules.units[*unit]) == wanted)
+        }
+        // No soldier: the front line is two thirds of the live mix.
+        let front = soldiers(&g, 1, city, 0.0, true);
+        assert!(is(&g, &front, 2), "{front:?}");
+        // Four Warriors and nothing else: a shooter.
+        for _ in 0..4 {
+            g.spawn_unit("warrior", 1, home);
+        }
+        let shooters = soldiers(&g, 1, city, 0.0, true);
+        assert!(is(&g, &shooters, 1), "{shooters:?}");
+        // Two Slingers beside them: siege is what it lacks most, and before
+        // Engineering its city trains none, so the next kind it is short of.
+        for _ in 0..2 {
+            g.spawn_unit("slinger", 1, home);
+        }
+        assert_eq!(soldiers(&g, 1, city, 0.0, true), front);
+        assert!(soldiers(&g, 1, city, 0.05, false).is_empty());
+        g.players[1].techs.insert(Name::new("engineering"));
+        let catapult = vec![Name::new("catapult")];
+        assert_eq!(soldiers(&g, 1, city, 0.0, true), catapult);
+        // No draw changes it.
+        assert_eq!(soldiers(&g, 1, city, 0.99, true), catapult);
+        // With a Catapult among seven it has its share of siege.
+        g.spawn_unit("catapult", 1, home);
+        assert_eq!(soldiers(&g, 1, city, 0.0, true), front);
+        assert!(!front.contains(&Name::new("catapult")));
+        // Off the live curves the draw names the kind, and a Catapult still
+        // stands among the front-liners.
+        assert_eq!(soldiers(&g, 1, city, 0.05, false), catapult);
+        assert!(soldiers(&g, 1, city, 0.9, false).contains(&Name::new("catapult")));
+    }
+
+    #[test]
+    fn the_live_share_of_ships_starts_after_turn_fifteen_and_leaves_the_land_mix_its_proportions() {
+        assert_eq!(shares(1), [LIVE_MIX[0], LIVE_MIX[1], LIVE_MIX[2], 0.0]);
+        assert_eq!(shares(15)[3], 0.0);
+        assert!((shares(20)[3] - 0.045).abs() < 1e-9);
+        assert!((shares(50)[3] - 0.165).abs() < 1e-9);
+        assert_eq!(shares(85)[3], 0.31);
+        assert_eq!(shares(200)[3], 0.31, "flat past the last point");
+        for turn in [1, 20, 50, 85, 200] {
+            let shares = shares(turn);
+            assert!((shares.iter().sum::<f64>() - 1.0).abs() < 1e-9);
+            assert!((shares[0] / shares[2] - LIVE_MIX[0] / LIVE_MIX[2]).abs() < 1e-9);
+            assert!((shares[1] / shares[2] - LIVE_MIX[1] / LIVE_MIX[2]).abs() < 1e-9);
+        }
+    }
+
+    #[test]
+    fn at_the_live_curves_a_chair_on_the_coast_trains_the_ships_it_is_short_of() {
+        let mut g = chair_with_a_port(50);
+        let city = g.player_city_ids(1)[0];
+        let home = g.cities[&city].pos;
+        for unit in g.player_unit_ids(1) {
+            if g.rules.units[g.units[&unit].kind].strength > 0.0 {
+                g.apply(1, &Action::DisbandUnit { unit })
+                    .expect("fixture: no soldier of its own");
+            }
+        }
+        let ships = |g: &Game, picks: &[Name]| {
+            !picks.is_empty()
+                && picks
+                    .iter()
+                    .all(|unit| g.rules.units[*unit].domain.as_deref() == Some("sea"))
+        };
+        // Four Warriors and two Slingers on turn 50: a sixth of seven fighters
+        // is 1.2 ships, and it is short of no soldier it can train by as much.
+        for kind in [
+            "warrior", "warrior", "warrior", "warrior", "slinger", "slinger",
+        ] {
+            g.spawn_unit(kind, 1, home);
+        }
+        let picks = soldiers(&g, 1, city, 0.0, true);
+        assert!(ships(&g, &picks), "{picks:?}");
+        assert_eq!(
+            picks,
+            ships_of(&g, 1, city),
+            "the strongest it can train first"
+        );
+        // The same army before any live rival has a ship: a soldier.
+        let mut early = g.clone();
+        early.turn = 15;
+        let picks = soldiers(&early, 1, city, 0.0, true);
+        assert!(!picks.is_empty() && !ships(&early, &picks), "{picks:?}");
+        // A chair that cannot train one (no Sailing) trains a soldier.
+        let mut inland = g.clone();
+        inland.players[1].techs.remove(&Name::new("sailing"));
+        assert!(ships_of(&inland, 1, city).is_empty());
+        let picks = soldiers(&inland, 1, city, 0.0, true);
+        assert!(!picks.is_empty() && !ships(&inland, &picks), "{picks:?}");
+        // With two Galleys among nine it has its share.
+        for _ in 0..2 {
+            g.spawn_unit("galley", 1, home);
+        }
+        let picks = soldiers(&g, 1, city, 0.0, true);
+        assert!(!picks.is_empty() && !ships(&g, &picks), "{picks:?}");
+        // Off the live curves a chair trains no ship.
+        assert!(!ships(&g, &soldiers(&g, 1, city, 0.05, false)));
+    }
+
+    #[test]
+    fn at_the_live_curves_a_chair_over_the_number_drops_the_ships_over_their_share() {
+        let count = |g: &Game, kind: &str| {
+            g.units
+                .values()
+                .filter(|unit| unit.owner == 1 && unit.kind == kind)
+                .count()
+        };
+        let fleet = |turn: u32| {
+            let mut g = chair_with_a_city(turn);
+            let home = g.cities[&g.player_city_ids(1)[0]].pos;
+            for unit in g.player_unit_ids(1) {
+                if g.rules.units[g.units[&unit].kind].strength > 0.0 {
+                    g.apply(1, &Action::DisbandUnit { unit })
+                        .expect("fixture: no soldier of its own");
+                }
+            }
+            for (kind, many) in [("warrior", 6), ("archer", 2), ("galley", 4)] {
+                for _ in 0..many {
+                    g.spawn_unit(kind, 1, home);
+                }
+            }
+            g
+        };
+        // Turn 10: no live rival has a ship, so the two that go are Galleys.
+        let mut early = fleet(10);
+        assert!(hold_to(&mut early, 1, 10, true));
+        assert_eq!(count(&early, "galley"), 2);
+        assert_eq!(count(&early, "warrior"), 6);
+        // Turn 100: four ships among twelve is the live share (31%), and six
+        // Warriors is not too many either; the two that go are the ones
+        // furthest over, one of each.
+        let mut late = fleet(100);
+        assert!(hold_to(&mut late, 1, 10, true));
+        assert_eq!(count(&late, "galley") + count(&late, "warrior"), 8);
+        assert!(count(&late, "galley") >= 3, "{}", count(&late, "galley"));
+        assert_eq!(count(&late, "archer"), 2);
     }
 
     #[test]
@@ -456,13 +935,19 @@ mod tests {
         assert!(army(&g, 1) < live_army(7, 50));
         g.players[1].gold = 0.0;
         let mut strong = g.clone();
-        keep(&mut g, 1, front_line_seed());
+        keep(&mut g, 1, front_line_seed(), &mut Losses::default(), &[0]);
         assert!(trains(&g), "the number is there, the strength is not");
 
         for _ in 0..live_soldiers(7, 50) {
             strong.spawn_unit("knight", 1, home);
         }
-        keep(&mut strong, 1, front_line_seed());
+        keep(
+            &mut strong,
+            1,
+            front_line_seed(),
+            &mut Losses::default(),
+            &[0],
+        );
         assert!(!trains(&strong), "it has both");
     }
 
@@ -472,10 +957,164 @@ mod tests {
         g.players[1].gold = 1_000.0;
         let before = g.player_unit_ids(1).len();
         let has = army(&g, 1);
-        raise_to(&mut g, 1, 7, has);
+        raise_to(&mut g, 1, 7, has, false);
         assert_eq!(g.player_unit_ids(1).len(), before);
         assert_eq!(g.players[1].gold, 1_000.0);
-        keep(&mut g, 1, front_line_seed());
+        keep(&mut g, 1, front_line_seed(), &mut Losses::default(), &[0]);
         assert!(g.players[1].gold < 1_000.0, "short of the live army");
+    }
+
+    /// Chair 1 with a city on turn `turn` of a game of the live curves.
+    fn a_game_of_the_live_curves(turn: u32) -> Game {
+        let mut g = Game::new_full(4, 40, 30, 44_800_101, 250, 0, false);
+        g.difficulty = "deity".into();
+        g.speed = "online".into();
+        assert!(super::super::rival_cities::follows(&g));
+        g.current = 1;
+        let settler = g
+            .player_unit_ids(1)
+            .into_iter()
+            .find(|uid| g.units[uid].kind == "settler")
+            .expect("fixture: a settler");
+        g.apply(1, &Action::FoundCity { unit: settler })
+            .expect("fixture: a city");
+        let home = g.cities[&g.player_city_ids(1)[0]].pos;
+        for unit in g.player_unit_ids(1) {
+            let _ = crate::hex::neighbors(home)
+                .into_iter()
+                .find(|&to| g.apply(1, &Action::Move { unit, to }).is_ok());
+        }
+        g.turn = turn;
+        g
+    }
+
+    #[test]
+    fn a_chair_is_short_the_soldiers_the_seat_killed_and_a_share_comes_back_a_turn() {
+        let mut g = a_game_of_the_live_curves(50);
+        let mut losses = Losses::default();
+        losses.settle(&g, 1, &[0]);
+        assert_eq!(losses.short(), 0.0, "nothing lost yet");
+        g.players[1].combat_ledger.units_lost_to_seat[0] = 3;
+        losses.settle(&g, 1, &[0]);
+        assert_eq!(losses.short(), 3.0);
+        losses.settle(&g, 1, &[0]);
+        assert!((losses.short() - 3.0 * (1.0 - LIVE_REFILL)).abs() < 1e-9);
+        // Ten turns on over two fifths is still missing.
+        for _ in 0..9 {
+            losses.settle(&g, 1, &[0]);
+        }
+        let left = losses.short() / 3.0;
+        assert!((0.40..0.47).contains(&left), "{left}");
+    }
+
+    #[test]
+    fn only_the_soldiers_a_measured_seat_killed_are_missed() {
+        let mut g = a_game_of_the_live_curves(50);
+        let mut losses = Losses::default();
+        // Lost to another chair and to the barbarians: no measured seat's kill.
+        g.players[1].combat_ledger.units_lost_to_seat[2] = 4;
+        g.players[1].combat_ledger.units_lost_to_majors = 4;
+        g.players[1].combat_ledger.units_lost_to_barbarians = 2;
+        losses.settle(&g, 1, &[0]);
+        assert_eq!(losses.short(), 0.0);
+        // Every measured seat's kills count, and the chair's own seat is none.
+        g.players[1].combat_ledger.units_lost_to_seat[0] = 1;
+        g.players[1].combat_ledger.units_lost_to_seat[3] = 2;
+        g.players[1].combat_ledger.units_lost_to_seat[1] = 9;
+        losses.settle(&g, 1, &[0, 1, 3]);
+        assert_eq!(losses.short(), 3.0);
+    }
+
+    #[test]
+    fn a_chair_wants_the_live_army_and_number_less_its_share_and_never_under_the_floor() {
+        assert_eq!(wanted(600.0, 24, 0.0), (600.0, 24));
+        assert_eq!(wanted(600.0, 24, 6.0), (450.0, 18));
+        assert_eq!(wanted(600.0, 24, 500.0), (600.0 * LEAST_OF_LIVE, 10));
+        assert_eq!(wanted(600.0, 0, 2.0).1, 1);
+    }
+
+    #[test]
+    fn a_chair_that_is_short_trains_no_soldier_for_it_and_keeps_no_more_than_it_wants() {
+        // Fifteen Swordsmen on turn 50: over four fifths of the live army.
+        let fixture = || {
+            let mut g = a_game_of_the_live_curves(50);
+            g.players[1].gold = 1_000.0;
+            let home = g.cities[&g.player_city_ids(1)[0]].pos;
+            for _ in 0..15 {
+                g.spawn_unit("swordsman", 1, home);
+            }
+            g
+        };
+        let live = live_army(7, 50);
+        let most = live_soldiers(7, 50);
+        let held = army(&fixture(), 1);
+        assert!(held > 0.7 * live && held < 0.95 * live, "{held} of {live}");
+        let soldiers = |g: &Game| {
+            g.player_unit_ids(1)
+                .into_iter()
+                .filter(|uid| g.rules.units[g.units[uid].kind].strength > 0.0)
+                .count()
+        };
+        let arming = |g: &Game| {
+            let city = g.player_city_ids(1)[0];
+            matches!(g.cities[&city].queue.first(), Some(Item::Unit { unit })
+                if g.rules.units[*unit].class == "military")
+        };
+
+        let mut whole = fixture();
+        let before = soldiers(&whole);
+        assert!(before < most, "{before} of {most}");
+        keep(
+            &mut whole,
+            1,
+            front_line_seed(),
+            &mut Losses::default(),
+            &[0],
+        );
+        assert!(
+            soldiers(&whole) > before || arming(&whole),
+            "a chair under the live army arms"
+        );
+
+        // Short three tenths of its soldiers it wants seven tenths of the army.
+        let mut short = fixture();
+        let mut losses = Losses {
+            short: 0.3 * most as f64,
+            ..Losses::default()
+        };
+        keep(&mut short, 1, front_line_seed(), &mut losses, &[0]);
+        assert_eq!(soldiers(&short), before, "it buys no soldier");
+        assert!(!arming(&short), "and trains none");
+        assert!((losses.short() - 0.3 * most as f64 * (1.0 - LIVE_REFILL)).abs() < 1e-9);
+
+        // Short half of them it keeps the rest of the live number, a turn's share
+        // back: the weakest go.
+        let mut over = fixture();
+        let mut losses = Losses {
+            short: 0.5 * most as f64,
+            ..Losses::default()
+        };
+        keep(&mut over, 1, front_line_seed(), &mut losses, &[0]);
+        let (_, kept) = wanted(live, most, losses.short());
+        assert!(kept < before && kept > most / 2, "{kept}");
+        assert_eq!(soldiers(&over), kept);
+        assert!(
+            over.units
+                .values()
+                .all(|unit| unit.owner != 1 || unit.kind != "warrior"),
+            "the weakest went"
+        );
+
+        // Outside the live curves the chair is back at once, as before.
+        let mut duel = chair_with_a_city(50);
+        duel.players[1].gold = 1_000.0;
+        let before = duel.player_unit_ids(1).len();
+        let mut losses = Losses {
+            short: 500.0,
+            ..Losses::default()
+        };
+        keep(&mut duel, 1, front_line_seed(), &mut losses, &[0]);
+        assert!(duel.player_unit_ids(1).len() > before);
+        assert_eq!(losses.short(), 500.0, "the losses are not read there");
     }
 }
