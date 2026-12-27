@@ -26,16 +26,22 @@ do
     -- The two halves of an i64 arrive separately. Many upper words are
     -- zero, equal, or all ones after sign extension. Handle those before
     -- splitting a full word into four pairs of bytes.
+    -- O[256*xByte + yByte] gives one byte of AND. For the full word,
+    -- form 256*x + y from successively longer low portions of x and y.
+    -- Subtracting consecutive sums cancels both lower portions, including
+    -- any carry. Even the last sum is below 2^41, exact in a Lua number.
     function N.band(x, y)
         if x == 0 or y == 0 then return 0 end
         if x == y then return x end
-        if y < 256 then return O[x % 256 * 256 + y] end
         if x < 256 then return O[x * 256 + y % 256] end
-        local a, b, c, d = x % 256, y % 256, x % 65536, y % 65536
-        local e, f = x % 16777216, y % 16777216
-        return O[a * 256 + b] + O[c - a + (d - b) / 256] * 256
-            + O[(e - c) / 256 + (f - d) / 65536] * 65536
-            + O[(x - e) / 65536 + (y - f) / 16777216] * 16777216
+        if y < 256 then return O[x % 256 * 256 + y] end
+        local z = x * 256
+        local a = z % 65536 + y % 256
+        local b = z % 16777216 + y % 65536
+        local c = z % 4294967296 + y % 16777216
+        return O[a] + O[(b - a) / 256] * 256
+            + O[(c - b) / 65536] * 65536
+            + O[(z + y - c) / 16777216] * 16777216
     end
     -- (x OR y) AND 0x80808080. Only the top bit of each byte is
     -- needed. Keep the full numeric result even outside a branch.
@@ -52,11 +58,13 @@ do
         if x == 0 then return y end
         if y < 256 then return x + y - O[x % 256 * 256 + y] end
         if x < 256 then return x + y - O[x * 256 + y % 256] end
-        local a, b, c, d = x % 256, y % 256, x % 65536, y % 65536
-        local e, f = x % 16777216, y % 16777216
-        return x + y - (O[a * 256 + b] + O[c - a + (d - b) / 256] * 256
-            + O[(e - c) / 256 + (f - d) / 65536] * 65536
-            + O[(x - e) / 65536 + (y - f) / 16777216] * 16777216)
+        local z = x * 256
+        local a = z % 65536 + y % 256
+        local b = z % 16777216 + y % 65536
+        local c = z % 4294967296 + y % 16777216
+        return x + y - (O[a] + O[(b - a) / 256] * 256
+            + O[(c - b) / 65536] * 65536
+            + O[(z + y - c) / 16777216] * 16777216)
     end
     function N.bxor(x, y)
         if x == y then return 0 end
@@ -65,11 +73,13 @@ do
         if y == 4294967295 then return 4294967295 - x end
         if x < 256 then return x + y - 2 * O[x * 256 + y % 256] end
         if y < 256 then return x + y - 2 * O[x % 256 * 256 + y] end
-        local a, b, c, d = x % 256, y % 256, x % 65536, y % 65536
-        local e, f = x % 16777216, y % 16777216
-        return x + y - (O[a * 256 + b] + O[c - a + (d - b) / 256] * 256
-            + O[(e - c) / 256 + (f - d) / 65536] * 65536
-            + O[(x - e) / 65536 + (y - f) / 16777216] * 16777216) * 2
+        local z = x * 256
+        local a = z % 65536 + y % 256
+        local b = z % 16777216 + y % 65536
+        local c = z % 4294967296 + y % 16777216
+        return x + y - (O[a] + O[(b - a) / 256] * 256
+            + O[(c - b) / 65536] * 65536
+            + O[(z + y - c) / 16777216] * 16777216) * 2
     end
 
     -- 32-bit integers
