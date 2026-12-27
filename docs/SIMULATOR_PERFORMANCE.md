@@ -6381,3 +6381,41 @@ the same twelve games read -6.4% and -6.7%.
 
 `tools/compare_games.py` played 100 random games on both, one in ten of them
 against this field: 1,040,854 lines, 0 differ.
+
+## 2026-12-26 — one reading for a pass over the cities, one budget a siege
+
+Two answers of a whole Deity game were worked out again where nothing had
+changed since the last time.
+
+- `follow_live_yields` pulls the field's rivals toward the yields live ones
+  make, once a world turn, and asks every rival city what it makes. Each city
+  opened a `QueryMemo` of its own, so what it reads of its empire (the
+  luxuries, the Amenities, the shares in per cent) was worked out once a city.
+  The pass now opens one for all of them, as `public_science_and_culture` does,
+  and shuts it before the factors are written.
+- `assess_siege` asked whether the damage budget was ready, which works the
+  budget out, and on the next line worked out the same budget for its own use.
+  Each one draws a firing post for every gun of the train. It is now worked out
+  once and asked whether it is ready (`conversion_siege_budget_is_ready`).
+
+### Evidence
+
+`tools/speed_ab.py --workload deity`, against the commit this branch left
+`main` at (`fffa19fd3c`):
+
+| games | instructions | game by game | time a turn | same games |
+| --- | ---: | ---: | ---: | --- |
+| 6 whole Deity games, seeds from 951000400 | -2.3% | -2.7% to -1.9% | -1.9% (±3.4) | yes |
+| 6 whole Deity games, seeds from 951000406 | -2.4% | -3.8% to -2.0% | -1.5% (±3.8) | yes |
+
+The time is inside what the runs can tell apart; the count is the measure.
+`tools/compare_games.py` played 100 random games on both: 1,040,952 lines, 0
+differ.
+
+### What is not left there
+
+A private build counted, by the asker, every question for a city's yields that
+no memo was open for. With the first change in, six whole games spend 0.37
+seconds in all of them together, about half a per cent. The rest of what city
+yields cost (an eighth of a game) is asked under a memo already, so another
+memo buys nothing.
