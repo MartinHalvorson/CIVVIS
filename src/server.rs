@@ -466,6 +466,11 @@ fn host_memory_percent() -> Option<f64> {
 /// looked each up, found nothing, and the city could not be opened for as long
 /// as one was on offer, which is to say whenever a district had been pillaged.
 /// The quote is for printing; applying the action recomputes everything.
+///
+/// Everything else a city can make is quoted where its price is not the
+/// ruleset's at this speed: each Settler, Builder and Spy costs more than the
+/// last, and a district or a Trader more as the game goes on. The page had
+/// only the ruleset's price, so a sixth Settler read 40 Production, 3 turns.
 pub(crate) fn offered_cost(game: &Game, action: &Action) -> Option<f64> {
     match action {
         Action::Buy { .. } | Action::BuyBuilding { .. } | Action::BuyDistrict { .. } => {
@@ -475,6 +480,11 @@ pub(crate) fn offered_cost(game: &Game, action: &Action) -> Option<f64> {
             city,
             item: item @ (crate::game::Item::Repair { .. } | crate::game::Item::Product { .. }),
         } => Some(game.item_cost_for_city(0, *city, item)),
+        Action::Produce { city, item } => {
+            let cost = game.item_cost_for_city(0, *city, item);
+            let listed = game.game_speed.scale(game.base_item_cost(item));
+            (cost.is_finite() && cost != listed).then_some(cost)
+        }
         // Favor: the first vote is free and each one after it costs more.
         Action::CongressVote { votes, .. } => Some(game.congress_vote_cost(*votes)),
         Action::LevyMilitary { player } => game.levy_cost(0, *player),
@@ -3173,6 +3183,13 @@ impl Session {
             for (row, action) in rows.iter_mut().zip(&legal) {
                 if let Some(cost) = offered_cost(&self.game, action) {
                     row["cost"] = json!(cost);
+                }
+                // A route is chosen for what it pays.
+                if let Action::TradeRoute { unit, city } = action {
+                    if let Some(origin) = self.game.city_at(self.game.units[unit].pos) {
+                        let pays = self.game.quoted_route_yields(0, origin, *city);
+                        row["yields"] = json!(pays);
+                    }
                 }
                 if let Action::SpyMission {
                     spy,

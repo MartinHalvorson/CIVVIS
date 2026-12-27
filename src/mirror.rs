@@ -79,6 +79,7 @@ mod host_deaths;
 mod laser_power;
 mod native_builder_denials;
 mod native_city_rules;
+mod odd_rows;
 mod plot_index;
 mod previewed_cards;
 pub use great_people_used::UsedGreatPeople;
@@ -702,7 +703,7 @@ pub fn snapshot_from_events_at(
     }
     let mut keep = generation.is_some();
     for &(start, end) in &head[done..] {
-        if let Ok(chunk) = serde_json::from_str::<TilesChunk>(&raw[start..end]) {
+        if let Some(chunk) = tiles_chunk(&raw[start..end]) {
             if !chunk.plots.is_empty() {
                 if turn.is_none_or(|limit| chunk.turn <= limit) {
                     merge_chunk(&mut snapshot, &raw[start..end], &chunk);
@@ -737,7 +738,7 @@ pub fn snapshot_from_events_at(
         if !same_board {
             continue;
         }
-        if let Ok(chunk) = serde_json::from_str::<TilesChunk>(line) {
+        if let Some(chunk) = tiles_chunk(line) {
             if !chunk.plots.is_empty() && turn.is_none_or(|limit| chunk.turn <= limit) {
                 merge_chunk(&mut snapshot, line, &chunk);
             }
@@ -753,6 +754,12 @@ pub fn snapshot_from_events_at(
         }
     }
     Ok(snapshot)
+}
+
+fn tiles_chunk(line: &str) -> Option<TilesChunk> {
+    serde_json::from_str(line)
+        .ok()
+        .or_else(|| Some(odd_rows::read(line, "tiles")?.0))
 }
 
 /// The merged tiles up to some `tiles` line of the log `read_events` holds:
@@ -3519,7 +3526,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "unit_maintenance_total", "building_maintenance_total", "district_maintenance_total",
         "faith", "faith_per_turn",
         "faith_sources", "science",
-        "culture", "public_stats", "score", "dvp", "favor", "congress_dvp",
+        "culture", "public_stats", "score", "dvp", "favor", "request_aid_cost", "congress_dvp",
         "spy_capacity", "spies_travelling", "spies_captured",
         // Consumed since the stockpile import (`seat.strategic_resources`) and
         // absent here until 2026-08-26, so every live state record filed a
@@ -3882,8 +3889,15 @@ pub fn state_from_json(line: &str) -> serde_json::Result<StateSnapshot> {
     }
 
     let value: serde_json::Value = serde_json::from_str(line)?;
-    let schema_gaps = state_schema_gaps(&value);
-    let mut state: StateSnapshot = serde_json::from_value(value)?;
+    let mut schema_gaps = state_schema_gaps(&value);
+    let mut state = match serde_json::from_value::<StateSnapshot>(value) {
+        Ok(state) => state,
+        Err(error) => {
+            let (state, odd) = odd_rows::read::<StateSnapshot>(line, "state").ok_or(error)?;
+            schema_gaps.extend(odd.iter().map(|name| format!("schema:odd state.{name}")));
+            state
+        }
+    };
     state.schema_gaps = schema_gaps;
     Ok(state)
 }
@@ -3927,7 +3941,12 @@ pub fn state_from_events(path: &std::path::Path, turn: Option<u32>) -> Option<St
     if let Some(seat) = line_ranges_containing_rc(&raw, "\"seat\"")
         .iter()
         .rev()
-        .filter_map(|&(start, end)| serde_json::from_str::<Seat>(&raw[start..end]).ok())
+        .filter_map(|&(start, end)| {
+            let line = &raw[start..end];
+            serde_json::from_str::<Seat>(line)
+                .ok()
+                .or_else(|| Some(odd_rows::read(line, "seat")?.0))
+        })
         .find(|seat| !seat.civ.is_empty())
     {
         state.seat = seat;
@@ -8032,9 +8051,34 @@ fn step_host_competitions(ctx: &mut HostStepCtx<'_>) {
     apply_host_competitions(ctx.game, ctx.state);
 }
 
+/// The only Special Session a live seat can ask for is its own disaster aid.
+/// The host accepts a player and a discussion type. It supplies no request
+/// number or city. Keep this local id separate from simulated emergencies.
+pub const HOST_AID_REQUEST: u32 = u32::MAX;
+
 fn step_diplomatic_favor(ctx: &mut HostStepCtx<'_>) {
+    let pending = &mut ctx.game.pending_emergencies;
+    pending.retain(|p| p.id != HOST_AID_REQUEST);
     if let Some(favor) = ctx.state.favor.filter(|favor| favor.is_finite()) {
         ctx.game.players[0].diplomatic_favor = favor;
+        if ctx.state.frame == 0
+            && ctx.state.request_aid_cost == Some(crate::game::SPECIAL_SESSION_FAVOR)
+        {
+            // Let requests_open_to and the strategy decide if we can pay.
+            // Never carry an old menu onto a new board or a combat replan.
+            pending.push(crate::game::EmergencyProposal {
+                id: HOST_AID_REQUEST,
+                kind: "send_aid".into(),
+                target: 0,
+                city: 0,
+                original_owner: 0,
+                eligible: BTreeSet::new(),
+                requested: ctx.state.turn,
+                religion: None,
+                called_by: None,
+                taken_from: None,
+            });
+        }
     }
 }
 

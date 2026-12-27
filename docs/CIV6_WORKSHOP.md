@@ -163,6 +163,7 @@ No logs or additional downloads are needed.
 | --- | --- |
 | CIVVIS ready | The planner is waiting for its first turn. |
 | CIVVIS active | The built-in planner has sent orders this session. |
+| CIVVIS partial | One opponent's turn went by without the planner. Civ VI plays that opponent with the Workshop priorities until the planner comes back for it, and the others keep theirs. Nothing to do. |
 | CIVVIS app | A desktop controller was already running when the game loaded. |
 | CIVVIS stopped | Hover for details. Civ VI is giving orders with the Workshop priorities. Reload your save to retry. |
 | AI level unconfirmed | The game has no record of the chosen level. Check for a mod that changes starting units or difficulty and start a new game. |

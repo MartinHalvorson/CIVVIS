@@ -51,7 +51,7 @@ impl Game {
         price - (price * 0.75).floor()
     }
 
-    pub(in crate::game) fn base_item_cost(&self, item: &Item) -> f64 {
+    pub(crate) fn base_item_cost(&self, item: &Item) -> f64 {
         match item {
             Item::Formation { unit, formation } => {
                 // UNIT_CORPS_COST_MODIFIER 1.5 and UNIT_ARMY_COST_MODIFIER 2.0.
