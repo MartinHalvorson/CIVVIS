@@ -159,10 +159,14 @@ impl Standings {
                 player["yields"][key] = json!(round1(value));
             }
         }
-        // These three would otherwise be calculated from only the cities on
-        // the reconstructed map. A missing reading is distinct from zero.
-        for key in ["production", "food"] {
-            player["yields"][key] = json!(row[key].as_f64().filter(|v| *v >= 0.0).map(round1));
+        // The map may have only some of the cities. A missing reading is
+        // distinct from zero. Gross Gold is separate from the net GPT above.
+        for (source, key) in [
+            ("production", "production"),
+            ("food", "food"),
+            ("gold_yield", "gold"),
+        ] {
+            player["yields"][key] = json!(row[source].as_f64().filter(|v| *v >= 0.0).map(round1));
         }
         player["avg_food_surplus"] = json!(row["avg_food_surplus"].as_f64().map(round1));
     }

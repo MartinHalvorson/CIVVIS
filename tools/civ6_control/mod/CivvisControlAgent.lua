@@ -2899,6 +2899,8 @@ function CivvisK.mirrorStandings(pid, turn, frame, alive, stats, rivals, publicE
 	for _, id in ipairs(alive) do living[id] = true; end
 	local function record(id, player)
 		local totals = public[id] or publicEmpireStats(player, suzerains);
+		local treasury = try(function() return player:GetTreasury(); end, nil);
+		local gross = try(function() return treasury:GetGoldYield(); end, nil);
 		local row = {
 			player = id, alive = living[id] == true,
 			civ = try(function() return PlayerConfigurations[id]:GetCivilizationTypeName(); end, nil),
@@ -2920,11 +2922,9 @@ function CivvisK.mirrorStandings(pid, turn, frame, alive, stats, rivals, publicE
 			tourism_per_turn = try(function() return player:GetStats():GetTourism(); end, nil),
 			foreign_tourists = try(function() return player:GetCulture():GetTouristsTo(); end, nil),
 			domestic_tourists = try(function() return player:GetCulture():GetStaycationers(); end, nil),
-			gold = try(function() return player:GetTreasury():GetGoldBalance(); end, nil),
-			gold_per_turn = try(function()
-				local treasury = player:GetTreasury();
-				return treasury:GetGoldYield() - treasury:GetTotalMaintenance();
-			end, nil),
+			gold = try(function() return treasury:GetGoldBalance(); end, nil),
+			gold_yield = gross,
+			gold_per_turn = try(function() return gross - treasury:GetTotalMaintenance(); end, nil),
 			faith = try(function() return player:GetReligion():GetFaithBalance(); end, nil),
 			faith_per_turn = try(function() return player:GetReligion():GetFaithYield(); end, nil),
 		};

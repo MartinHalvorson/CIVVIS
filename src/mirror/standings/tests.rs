@@ -24,7 +24,7 @@ fn full_standings_follow_host_ids_and_leave_the_decision_board_alone() {
                 {"player":2,"alive":true,"production":0,"food":0,"cities":0},
                 {"player":1,"alive":true,"production":161.688,"food":262,"cities":10,
                  "population":85,"military":190,"unit_count":35,"military_unit_count":16,
-                 "avg_food_surplus":9.2,"gold_per_turn":-13,"p10_amenity_surplus":-1.1},
+                 "avg_food_surplus":9.2,"gold_yield":97,"gold_per_turn":-13,"p10_amenity_surplus":-1.1},
                 {"player":0,"alive":true,"civ":"CIVILIZATION_EGYPT","science":75,"production":84}
             ]}),
             json!({"kind":"agent_error","turn":30}),
@@ -47,6 +47,7 @@ fn full_standings_follow_host_ids_and_leave_the_decision_board_alone() {
     assert_eq!(rival["yields"]["production"], 161.7);
     assert_eq!(rival["cities"], 10);
     assert_eq!(rival["unit_count"], 35);
+    assert_eq!(rival["yields"]["gold"], 97.0);
     assert_eq!(rival["gold_per_turn"], -13.0);
     assert_eq!(rival["avg_food_surplus"], 9.2);
     assert_eq!(rival["p10_amenity_surplus"], -1.1);
