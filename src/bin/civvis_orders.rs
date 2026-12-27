@@ -1581,19 +1581,19 @@ fn border_buy_exploration_targets(
             continue;
         }
         let border = civvis::hex::offset_to_axial(x, y);
-        if !border_leads_to_fog(snapshot, game, border) {
+        let can_reach = |uid: &&u32| {
+            game.wdist(game.units[*uid].pos, border) <= BORDER_BUY_EXPLORER_APPROACH
+                && game.unit_can_traverse(**uid, border)
+        };
+        let mut near = explorers.iter().filter(can_reach).peekable();
+        // Most borders have no explorer near them, and looking for fog around
+        // one reads every tile of a disk.
+        if near.peek().is_none() || !border_leads_to_fog(snapshot, game, border) {
             continue;
         }
-        for uid in &explorers {
-            let unit = &game.units[uid];
-            if game.wdist(unit.pos, border) <= BORDER_BUY_EXPLORER_APPROACH
-                && game.unit_can_traverse(*uid, border)
-            {
-                let (eyes, frontier) = targets.entry(seat).or_default();
-                eyes.insert(*uid);
-                frontier.insert(border);
-            }
-        }
+        let (eyes, frontier) = targets.entry(seat).or_default();
+        eyes.extend(near);
+        frontier.insert(border);
     }
     targets
         .into_iter()
