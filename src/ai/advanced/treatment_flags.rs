@@ -205,6 +205,11 @@ impl AdvancedAi {
         /// Governor we can send, and it goes at once; see
         /// `ai/pressed_site_sends_the_governor.rs`.
         base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
+        /// Opt-in gene `builders-price-pantheon-and-cs-improvements`: price
+        /// Pantheon improvement yields and City-State / Liang / Seastead
+        /// bonuses in Builder valuation; see
+        /// `advanced/builders_price_pantheon_and_cs_improvements.rs`.
+        builders_price_pantheon_and_cs_improvements => enable_builders_price_pantheon_and_cs_improvements, disable_builders_price_pantheon_and_cs_improvements;
         // ---- append: c-d --------------------------------------------
         /// At Deity, where Diplomacy settles the lobby, a seat plays the
         /// Religion opening until the Mahabodhi Temple is settled, then

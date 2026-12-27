@@ -49,6 +49,9 @@ mod builder_operation_refusals;
 /// Builders: job ranking, improvement values, the Builder and special-improver
 /// steps. See `advanced/builders.rs`.
 mod builders;
+/// `builders-price-pantheon-and-cs-improvements`: see
+/// `advanced/builders_price_pantheon_and_cs_improvements.rs`.
+mod builders_price_pantheon_and_cs_improvements;
 /// `byzantium-plays-its-lane`: see `advanced/byzantium_plays_its_lane.rs`.
 mod byzantium_plays_its_lane;
 mod capital_crossbow_watch;
@@ -4824,6 +4827,11 @@ pub struct AdvancedAi {
     /// building branches stand down, so the Gold is kept for the war. See
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
+    /// `builders-price-pantheon-and-cs-improvements`: price Pantheon
+    /// improvement yields and non-civ City-State / Liang / Seastead bonuses
+    /// in Builder valuation. See
+    /// `advanced/builders_price_pantheon_and_cs_improvements.rs`. Off by default.
+    builders_price_pantheon_and_cs_improvements: bool,
     // ---- append: c-d ------------------------------------------------
     /// The option and target that won each kind of World Congress resolution
     /// last (`racer-spends-its-idle-favor`).
@@ -11827,6 +11835,7 @@ impl AdvancedAi {
             adaptive_and_diplomat_monuments: false,
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
+            builders_price_pantheon_and_cs_improvements: false,
             // ---- append: c-d ----------------------------------------
             congress_results: BTreeMap::new(),
             culture_leader_war: None,
