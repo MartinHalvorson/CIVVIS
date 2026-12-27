@@ -18,7 +18,7 @@ impl AdvancedAi {
     ) -> bool {
         let before = g.units[&uid].pos;
         let acted = self.advanced_settler_step_traced(g, pid, uid);
-        if super::super::far_refuge::FAR_REFUGE.get().is_some() && g.is_handicap_exempt(pid) && g.turn >= 55 {
+        if super::super::far_refuge::notes() && super::super::far_refuge::FAR_REFUGE.get().is_some() && g.is_handicap_exempt(pid) && g.turn >= 55 {
             let unit = g.units.get(&uid);
             eprintln!("REFUGE step {} turn {} unit {uid} from {before:?} at {:?} moves {:?} target {:?} linked {:?} acted {acted} water {} city {}", g.players[pid].civ, g.turn,
                 unit.map(|u| u.pos), unit.map(|u| u.moves_left), self.settler_targets.get(&uid), unit.and_then(|u| u.linked_to).map(|o| g.units.get(&o).map(|u| u.kind)),
@@ -50,7 +50,7 @@ impl AdvancedAi {
             return self.settler_without_a_site(g, pid, uid, current);
         };
         let detour = self.detour_settler_around_visible_threat(g, pid, uid, target);
-        if detour.is_some() && self.is_far_refuge_settler(uid) {
+        if super::super::far_refuge::notes() && detour.is_some() && self.is_far_refuge_settler(uid) {
             eprintln!("REFUGE detour {} turn {} unit {uid}", g.players[pid].civ, g.turn);
         }
         let target = detour.unwrap_or(target);

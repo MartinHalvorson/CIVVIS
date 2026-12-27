@@ -20,6 +20,20 @@ pub static FAR_REFUGE: std::sync::OnceLock<[i32; 5]> = std::sync::OnceLock::new(
 /// also lays down the ship when there is none. Experiment only: `gene_screen --far-scout 2`.
 pub static FAR_SCOUT: std::sync::OnceLock<i32> = std::sync::OnceLock::new();
 
+/// Experiment only: what the rule does, on the error stream, with `REFUGE=1`.
+pub(super) fn notes() -> bool {
+    static NOTES: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *NOTES.get_or_init(|| std::env::var_os("REFUGE").is_some())
+}
+
+macro_rules! note {
+    ($($words:tt)*) => {
+        if notes() {
+            eprintln!($($words)*);
+        }
+    };
+}
+
 const FIRST_SCOUT: i32 = 30;
 const LAST_CLAIM: u32 = 140;
 const LEAST_GAIN: i32 = 3;
@@ -188,6 +202,64 @@ impl AdvancedAi {
             .map(|(_, route, site)| (route, site))
     }
 
+    /// Experiment only: what stands between this Settler and the free far ground of the real map.
+    fn far_refuge_census(&self, g: &Game, pid: usize, uid: u32, origin: Pos) {
+        let Some((numbers, best)) = self.far_refuge_wanted(g, pid) else { return };
+        let floor = LEAST_DISTANCE.max(best + LEAST_GAIN);
+        let routes = Self::far_refuge_routes(g, pid, origin);
+        let majors: Vec<Pos> = g
+            .cities
+            .values()
+            .filter(|city| city.owner != pid && !g.players[city.owner].is_minor)
+            .map(|city| city.pos)
+            .collect();
+        let mut count: BTreeMap<&str, u32> = BTreeMap::new();
+        let mut nearest: BTreeMap<&str, (i32, Pos)> = BTreeMap::new();
+        let mut loyalty: Vec<String> = Vec::new();
+        for (&at, tile) in g.map.tiles.iter() {
+            let rival = majors.iter().map(|city| g.wdist(*city, at)).min().unwrap_or(99);
+            if tile.owner_city.is_some()
+                || !g.terrain_allows_founding(tile)
+                || g.within_city_range(at)
+                || Self::far_refuge_home_distance(g, pid, at) < numbers[4]
+                || rival < LEAST_DISTANCE
+            {
+                continue;
+            }
+            let why = if !g.players[pid].explored.contains(&at) {
+                "fog"
+            } else if !routes.contains_key(&at) {
+                "no-road"
+            } else if routes[&at] as i32 > numbers[2] {
+                "long-road"
+            } else if self.settler_capture_scars.contains_key(&at) {
+                "scar"
+            } else if self.settler_threat_deferrals.contains_key(&at) {
+                "deferred"
+            } else if self.settler_site_is_dead(uid, at) {
+                "dead"
+            } else if self.lens_refuses_the_march(g, pid, uid, at) {
+                "lens"
+            } else if Self::far_refuge_rival_distance(g, pid, at) < floor {
+                "floor"
+            } else {
+                if loyalty.len() < 6 {
+                    let mut forecast = g.speculative_clone();
+                    let city = forecast.found_city_for(pid, at, None);
+                    let turn = forecast.city_loyalty_per_turn(&forecast.cities[&city]);
+                    loyalty.push(format!("{at:?} rival {rival} {turn:+.1}"));
+                }
+                "site"
+            };
+            *count.entry(why).or_insert(0) += 1;
+            let away = g.wdist(origin, at);
+            if nearest.get(why).is_none_or(|(least, _)| away < *least) {
+                nearest.insert(why, (away, at));
+            }
+        }
+        note!("REFUGE census {} turn {} unit {uid} at {origin:?} floor {floor} ground {count:?} nearest {nearest:?} loyalty {loyalty:?}", g.players[pid].civ, g.turn);
+    }
+
     fn far_refuge_settler_in_hand(g: &Game, pid: usize) -> bool {
         let item = Self::far_refuge_item();
         g.units.values().any(|unit| unit.owner == pid && unit.kind == "settler")
@@ -202,10 +274,10 @@ impl AdvancedAi {
 
     /// Train the Settler in the idle city that has it on the ground first.
     pub(super) fn claim_far_refuge(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) -> bool {
-        if g.is_handicap_exempt(pid) && FAR_REFUGE.get().is_some() && g.turn >= 55 {
+        if notes() && g.is_handicap_exempt(pid) && FAR_REFUGE.get().is_some() && g.turn >= 55 {
             let queued: Vec<String> = g.player_city_ids(pid).iter().filter(|c| g.cities[c].queue.contains(&Self::far_refuge_item())).map(|c| g.cities[c].name.clone()).collect();
             let field: Vec<(u32, Pos, bool)> = g.units.values().filter(|u| u.owner == pid && u.kind == "settler").map(|u| (u.id, u.pos, g.city_at(u.pos).is_some())).collect();
-            eprintln!("REFUGE hold {} turn {} cities {} queued {queued:?} field {field:?} threatened {:?}", g.players[pid].civ, g.turn, g.player_city_ids(pid).len(), plan.threatened_city.map(|c| g.cities[&c].name.clone()));
+            note!("REFUGE hold {} turn {} cities {} queued {queued:?} field {field:?} threatened {:?}", g.players[pid].civ, g.turn, g.player_city_ids(pid).len(), plan.threatened_city.and_then(|c| g.cities.get(&c)).map(|c| c.name.clone()));
         }
         if self.far_refuge_wanted(g, pid).is_none() {
             return false;
@@ -236,14 +308,14 @@ impl AdvancedAi {
             .far_refuge_site(g, pid, None, from)
             .or_else(|| self.far_refuge_lookout(g, pid, from, None))
         else {
-            eprintln!("REFUGE no-site {} turn {} pid {pid} charted {}", g.players[pid].civ, g.turn, g.players[pid].explored.len());
+            note!("REFUGE no-site {} turn {} pid {pid} charted {}", g.players[pid].civ, g.turn, g.players[pid].explored.len());
             return false;
         };
         let order = Action::Produce { city, item };
         if g.apply(pid, &order).is_err() {
             return false;
         }
-        eprintln!("REFUGE train {} turn {} pid {pid} turns {turns:.1} route {route} rival {} cities {} cost {:.0} gold-price {:?} treasury {:.0}",
+        note!("REFUGE train {} turn {} pid {pid} turns {turns:.1} route {route} rival {} cities {} cost {:.0} gold-price {:?} treasury {:.0}",
             g.players[pid].civ, g.turn, Self::far_refuge_rival_distance(g, pid, site), g.player_city_ids(pid).len(),
             g.item_cost_for_city(pid, city, &Self::far_refuge_item()),
             g.unit_purchase_cost(pid, city, "settler", "gold"), g.players[pid].gold);
@@ -281,7 +353,7 @@ impl AdvancedAi {
         });
         if kept.is_none() {
             if let Some((settler, site)) = self.far_refuge_target.take() {
-                eprintln!("REFUGE settler-gone {} turn {} pid {pid} unit {settler} city-there {}", g.players[pid].civ, g.turn, g.city_at(site).is_some());
+                note!("REFUGE settler-gone {} turn {} pid {pid} unit {settler} city-there {}", g.players[pid].civ, g.turn, g.city_at(site).is_some());
             }
         }
         if let Some((settler, site)) = kept {
@@ -289,7 +361,7 @@ impl AdvancedAi {
             if settler != uid || stands {
                 return;
             }
-            eprintln!("REFUGE site-taken {} turn {} unit {uid}", g.players[pid].civ, g.turn);
+            note!("REFUGE site-taken {} turn {} unit {uid}", g.players[pid].civ, g.turn);
             self.far_refuge_target = None;
         }
         if self.far_refuge_wanted(g, pid).is_none() {
@@ -300,7 +372,7 @@ impl AdvancedAi {
             return;
         }
         if let Some((route, site)) = self.far_refuge_site(g, pid, Some(uid), from) {
-            eprintln!("REFUGE sent {} turn {} pid {pid} unit {uid} route {route} rival {} home {}", g.players[pid].civ, g.turn, Self::far_refuge_rival_distance(g, pid, site), Self::far_refuge_home_distance(g, pid, site));
+            note!("REFUGE sent {} turn {} pid {pid} unit {uid} route {route} rival {} home {}", g.players[pid].civ, g.turn, Self::far_refuge_rival_distance(g, pid, site), Self::far_refuge_home_distance(g, pid, site));
             self.far_refuge_target = Some((uid, site));
             self.settler_targets.insert(uid, site);
         }
@@ -369,7 +441,7 @@ impl AdvancedAi {
             Some((settler, _, _)) if g.units.get(&settler).is_some_and(|unit| unit.owner == pid && unit.kind == "settler") => return None,
             gone => {
                 if let Some((settler, _, since)) = gone {
-                    eprintln!("REFUGE searcher-gone {} turn {} unit {settler} since {since}", g.players[pid].civ, g.turn);
+                    note!("REFUGE searcher-gone {} turn {} unit {settler} since {since}", g.players[pid].civ, g.turn);
                     self.far_refuge_search = None;
                 }
                 if !self.far_refuge_may_search(g, pid, uid) {
@@ -381,15 +453,18 @@ impl AdvancedAi {
         };
         if self.far_refuge_wanted(g, pid).is_none() || g.turn > since + LONGEST_SEARCH {
             if lookout.is_some() {
-                eprintln!("REFUGE search-over {} turn {} unit {uid} since {since}", g.players[pid].civ, g.turn);
+                note!("REFUGE search-over {} turn {} unit {uid} since {since}", g.players[pid].civ, g.turn);
                 self.far_refuge_search = None;
             }
             return None;
         }
         let from = g.units[&uid].pos;
+        if notes() && (g.turn - since) % 5 == 0 {
+            self.far_refuge_census(g, pid, uid, from);
+        }
         let (route, at) = self.far_refuge_lookout(g, pid, from, lookout)?;
         if lookout != Some(at) {
-            eprintln!("REFUGE search {} turn {} unit {uid} since {since} route {route} rival {} charted {}", g.players[pid].civ, g.turn, Self::far_refuge_rival_distance(g, pid, at), g.players[pid].explored.len());
+            note!("REFUGE search {} turn {} unit {uid} since {since} route {route} rival {} charted {}", g.players[pid].civ, g.turn, Self::far_refuge_rival_distance(g, pid, at), g.players[pid].explored.len());
         }
         self.far_refuge_search = Some((uid, at, since));
         Some(self.far_refuge_march(g, pid, uid, at))
@@ -441,10 +516,10 @@ impl AdvancedAi {
         let water = |at: Pos| g.map.get(at).is_some_and(|t| g.rules.is_water(t));
         let in_city = g.city_at(current).is_some();
         let Some((cost, at)) = best else {
-            eprintln!("REFUGE march {} turn {} unit {uid} NO-OPTION moves {} in-city {in_city} stay {stay:.0} road {:?}", g.players[pid].civ, g.turn, g.units[&uid].moves_left, left.get(&current));
+            note!("REFUGE march {} turn {} unit {uid} NO-OPTION moves {} in-city {in_city} stay {stay:.0} road {:?}", g.players[pid].civ, g.turn, g.units[&uid].moves_left, left.get(&current));
             return false;
         };
-        eprintln!("REFUGE march {} turn {} unit {uid} {} moves {} in-city {in_city} water {} stay {stay:.0} road {:?} raiders {} best {cost:.0} road {:?} raiders {} to-water {}", g.players[pid].civ, g.turn,
+        note!("REFUGE march {} turn {} unit {uid} {} moves {} in-city {in_city} water {} stay {stay:.0} road {:?} raiders {} best {cost:.0} road {:?} raiders {} to-water {}", g.players[pid].civ, g.turn,
             if cost < stay { "GO" } else { "WAIT" }, g.units[&uid].moves_left, water(current), left.get(&current), reach.raiders_covering(g, current), left.get(&at), reach.raiders_covering(g, at), water(at));
         cost < stay && self.base.path_move(g, pid, uid, at)
     }

@@ -50,6 +50,24 @@ end
         self.assertEqual(planner._shorten("x=(y+2147483648)%4294967296"), "x=(y+2^31)%2^32")
         self.assertEqual(planner._shorten("x=(y%16777216)/65536"), "x=(y%2^24)/2^16")
 
+    @unittest.skipUnless(shutil.which("lua5.1"), "needs lua5.1")
+    def test_spaces_between_tokens_survive_compaction(self):
+        body = ("if (x==0 or y[1]) and x~=y[2] then\nreturn (x-1)*2\nend\n"
+                "if x~=0 then return end\nreturn \n")
+        short = planner._compact(body)
+        self.assertEqual(short, "if(x==0 or y[1])and x~=y[2]then\nreturn(x-1)*2\nend\n"
+                                "if x~=0 then return end\nreturn\n")
+        for text in ('x="if (x) then"', "x='v1[2] then'", "x=[[a (b) c]]", "-- (x) then"):
+            self.assertEqual(planner._compact(text), text)
+        # Same source name and line breaks, so compare the entire function.
+        source = f"""
+local function compiled(body)
+  return string.dump(assert(loadstring('return function(x,y) '..body..' end', 'test'))())
+end
+assert(compiled([=[{body}]=])==compiled([=[{short}]=]))
+"""
+        subprocess.run(["lua5.1", "-"], input=source, text=True, check=True, timeout=10)
+
     def test_negate_a_word_comparison_without_inverting_a_float_or_nested_test(self):
         self.assertEqual(negate("m[q0+14]~=1"), "m[q0+14]==1")
         self.assertEqual(negate("m[(v1+4)/4]==m[q2]"), "m[(v1+4)/4]~=m[q2]")

@@ -446,6 +446,7 @@ impl Game {
         self.burn_the_turns_fuel(pid);
         self.process_diplomacy(pid);
         self.reconcile_closed_border_units(Some(pid));
+        self.lose_what_an_enemy_stands_on(pid);
         self.process_routes(pid);
         self.process_great_people(pid);
         // Districts and buildings score a competition for being *maintained*,

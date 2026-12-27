@@ -1652,6 +1652,9 @@ pub struct BasicAi {
     /// Set per turn from `AdvancedAi::take_turn_inner` by the gene
     /// `enter-the-prophet-race-2`, and only while `prophet_race_open_for` holds.
     pub(crate) enter_prophet_race: bool,
+    /// Another computer seat plays for Religion beside a person, so this one
+    /// founds none. See `advanced/one_faith_at_the_table.rs`.
+    pub(crate) founds_no_religion: bool,
     /// While `enter_prophet_race` holds and the empire has no Holy Site,
     /// built or queued, the Campus or Theater Square a campus-first or
     /// culture-defense step returns becomes this city's Holy Site
@@ -4141,6 +4144,7 @@ impl BasicAi {
             lane_charting_gap: false,
             skip_prophet_race: false,
             enter_prophet_race: false,
+            founds_no_religion: false,
             prophet_race_takes_a_district_slot: false,
             victor_first_for_a_short_runway: false,
             science_building_first: false,
