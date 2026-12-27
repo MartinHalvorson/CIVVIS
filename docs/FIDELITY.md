@@ -10848,6 +10848,17 @@ number, and 53% did.
 - Not known: whether anyone can be culturally dominant over a city-state or a Free City.
   CIVVIS says no.
 
+## No rebels rise for want of Amenities (2026-12-26)
+
+The base game had them: `Happinesses.RebellionPoints` (4 in Revolt, 1 in Unrest),
+`REBELLION_CHANCE_PER_POINT` 2 and "The lack of Amenities ... has caused people to take up
+arms against us". Those rows and that text still ship, but the Gathering Storm library reads
+neither the chance nor the text. It uses the notification for a city that turns free, and
+`Unit_RebellionTags` for a Spy's partisans alone (`f78ca4`). In 200 logged games a new
+Barbarian stood within two tiles of a city of ours in 4 of 667 turns of Revolt, and in 562
+of 103,655 turns of a content city: 0.6% against 0.5%. CIVVIS has no such rebels, and that
+is right.
+
 ## A fraction above a Loyalty step does not count (2026-12-26)
 
 `LoyaltyLevels` runs from whole number to whole number: 0 to 25, 26 to 50, 51 to 75, 76 to
