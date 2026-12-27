@@ -9,6 +9,7 @@ import {existsSync, mkdtempSync, readFileSync, realpathSync, rmSync} from 'node:
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
+import {isDeepStrictEqual} from 'node:util';
 
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
@@ -134,6 +135,12 @@ end
 `;
 
 export function check(content, ask, probe) {
+  return compare(content, ask, probe);
+}
+
+// Report a change of settings even if the site and the Workshop still
+// deal identical seats. A release must stop at the first drift.
+function compare(content, ask, probe, status) {
   const sql = readFileSync(join(content, 'CivvisSetup.sql'), 'utf8');
   assert.match(sql, /'CivvisLineups',\s*'site',\s*'Game',\s*'CIVVIS_LINEUP',\s*'BasicGameOptions'/);
   const modes = new Set(['site', 'split', 'strong', 'mixed', 'firaxis']);
@@ -143,13 +150,20 @@ export function check(content, ask, probe) {
   const roster = ask('/rules').strategies.filter(row => !references.has(row.name));
   const ids = new Set(roster.map(row => row.name));
   assert.ok(ids.size > 1 && ids.size === roster.length, 'missing or duplicate strategy IDs');
-  assert.deepEqual(picker.sort(), roster.map(row => [row.name, row.username]).sort(), 'Choose AI differs from the site');
+  const labels = roster.map(row => [row.name, row.username]).sort();
+  picker.sort();
+  if (status) status.picker_match = isDeepStrictEqual(picker, labels);
+  assert.deepEqual(picker, labels, 'Choose AI differs from the site');
 
   // The debugger needs a playable seat, even when asking about a named strategy.
   ask('/new', {spectate: false, force: true, state: false, seed: 781, num_players: 4,
     num_city_states: 3, width: 44, height: 28, map_script: 'continents', paused: true});
   const agents = [], differences = [];
   const planner = builtIn(content, roster, Boolean(probe));
+  if (status) {
+    status.planner_sha256 = planner.module;
+    status.shared_sha256 = planner.shared;
+  }
   for (const {name} of roster) {
     const reply = planner ? planner.plans.get(name) : probe(name);
     if (planner && probe) {
@@ -175,7 +189,13 @@ export function check(content, ask, probe) {
     agents.push({name, settings: on.length, sha256: digest(on.join('\n') + '\n')});
   }
 
-  assert.deepEqual(differences, [], 'Workshop and site settings differ');
+  if (status) {
+    status.settings_match = differences.length === 0;
+    status.differences = differences;
+    status.agents = agents.length;
+  } else {
+    assert.deepEqual(differences, [], 'Workshop and site settings differ');
+  }
 
   // ForwardSettle currently plays JackOfAllTrades. The next seats on
   // the website include calibration opponents, intentionally absent here.
@@ -194,10 +214,30 @@ export function check(content, ask, probe) {
     assert.equal(state.seed, seed);
     const seats = state.players.filter(p => !p.is_minor && !p.is_barbarian).map(p => p.ai_agent);
     assert.equal(seats.length, n);
-    assert.deepEqual(hands[i].split(','), seats, 'Workshop deal differs for ' + n + ' seats on seed ' + seed);
+    const hand = hands[i].split(',');
+    if (status && !isDeepStrictEqual(hand, seats)) status.deals_match = false;
+    assert.deepEqual(hand, seats, 'Workshop deal differs for ' + n + ' seats on seed ' + seed);
+  }
+  if (status) {
+    status.deals_match = true;
+    status.deals = trials.length;
   }
   return {agents, planner_sha256: planner?.module, shared_sha256: planner?.shared, deals: trials.length,
     setup_sha256: digest(sql), rivals_sha256: digest(readFileSync(rivals))};
+}
+
+// Only the trusted package snapshot from workshop_status.py runs here.
+// A legacy item lacks a planner and still needs the site's own revision.
+export function rollout(ask, content) {
+  const report = {site_commit: ask('/status').commit ?? null, picker_match: null, settings_match: null, deals_match: null};
+  if (content) {
+    try {
+      compare(content, ask, undefined, report);
+    } catch (error) {
+      report.error = error.message.slice(0, 240);
+    }
+  }
+  return report;
 }
 
 // The desktop revision is a launch-time label. Matching settings can
@@ -209,8 +249,15 @@ export function releaseReplay(strict, binary, content, agents) {
   return JSON.parse(run('python3', args, '', 3600000).stdout);
 }
 
-if (process.argv[1] && pathToFileURL(realpathSync(process.argv[1])).href === import.meta.url) {
-  const paths = process.argv.slice(2);
+function main(paths) {
+  if (paths[0] === '--status') {
+    assert.ok(paths.length === 2 || paths.length === 3, 'expected site wasm and optional trusted package');
+    const bytes = readFileSync(paths[1]);
+    const result = rollout(website(bytes), paths[2]);
+    console.log(JSON.stringify({...result, wasm_sha256: digest(bytes)}));
+    // The caller assesses each field, including any incomplete checks.
+    return;
+  }
   const strict = paths[0] === '--release';
   if (strict) paths.shift();
   if (![2, 3].includes(paths.length)) {
@@ -232,4 +279,8 @@ if (process.argv[1] && pathToFileURL(realpathSync(process.argv[1])).href === imp
   } finally {
     rmSync(mirror, {recursive: true, force: true});
   }
+}
+
+if (process.argv[1] && pathToFileURL(realpathSync(process.argv[1])).href === import.meta.url) {
+  main(process.argv.slice(2));
 }
