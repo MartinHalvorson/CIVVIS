@@ -32,8 +32,8 @@ for request in sys.stdin:
     board = json.loads(events.read_bytes().splitlines()[-1])
     turn, frame = int(request), board.get('frame', 0)
     stale = frame and Path(__file__).with_suffix('.stale').exists()
-    rows = [dict(kind='unit', subject=0, verb='MOVE_TO', x=3, y=4),
-            dict(kind='produce', subject=1, verb='UNIT_SCOUT' if stale else 'UNIT_BUILDER')]
+    rows = [dict(kind='unit', subject=0, verb='MOVE_TO', x=7 if stale else 3, y=4),
+            dict(kind='produce', subject=1, verb='UNIT_BUILDER')]
     decision = dict(schema=1, turn=turn, frame=frame, native_actions=[])
     print(json.dumps(dict(turn=turn, decision=decision, orders=rows)), flush=True)
 """
@@ -47,7 +47,8 @@ class ArchiveParity(unittest.TestCase):
         self.folder = self.root / "archives"
         self.folder.mkdir()
         self.enterContext(redirect_stdout(io.StringIO()))
-        self.reference = dict(revision=REVISION, worker="linux", agents={"jack": {"settings": 2}})
+        self.reference = dict(revision=REVISION, worker="linux", agents={"jack": {"settings": 2}},
+                              experimental={"civvis": {"genome": "x"}})
         for asset in gate.REQUIRED_ARCHIVE_ASSETS:
             self.bundle(asset, self.reference)
 
@@ -72,17 +73,31 @@ class ArchiveParity(unittest.TestCase):
         with (patch.object(archive.civ6_brain.Decider, "command", lambda d: [sys.executable, *command(d)]),
               patch.object(archive.app, "_workshop_targets", return_value=targets),
               patch.object(archive.solo, "planner_lanes", return_value=targets),
+              patch.object(archive.worker, "live_profiles", return_value={"civvis": ["no-city-limit"]}),
               patch.dict(os.environ, GITHUB_SHA=REVISION)):
             reference = archive.capture(binary)
             row = reference["agents"]["jack"]
             parity = dict(shared_sha256="shared", orders_sha256=reference["worker"],
                           agents=[dict(name="jack", settings=2, sha256=row["sha256"])])
-            certificate = dict(shared_sha256="shared", roster=targets, replay={
-                key: {"workshop:jack": stats} for key, stats in row["replay"].items()})
+            def scores(record, name):
+                return {key: {name: dict(stats, genome_sha256=record["genome"], orders_sha256=stats["sha256"])}
+                        for key, stats in record["replay"].items()}
+
+            certificate = dict(shared_sha256="shared", roster=targets, replay=scores(row, "workshop:jack"))
             with self.assertRaisesRegex(ValueError, "live_replay"):
                 archive.certify(reference, parity, certificate)
-            certificate["live_replay"] = {key: {"civvis": stats} for key, stats in row["replay"].items()}
+            live = reference["experimental"]["civvis"]
+            certificate["live_replay"] = scores(live, "civvis")
             archive.certify(reference, parity, certificate)
+            with self.assertRaisesRegex(ValueError, "experimental"):
+                archive.certify(dict(reference, experimental={}), parity, certificate)
+            for record in (row, live):
+                # Counts, settings total, and the SQLite smoke check all still agree.
+                event = next(iter(record["replay"].values()))
+                with patch.dict(event, sha256="0" * 64), self.assertRaisesRegex(ValueError, "decisions differ"):
+                    archive.certify(reference, parity, certificate)
+                with patch.dict(record, genome="1" * 64), self.assertRaisesRegex(ValueError, "settings"):
+                    archive.certify(reference, parity, certificate)
             for changed in (dict(parity, orders_sha256="other"), dict(parity, agents=[]),
                             dict(parity, agents=[dict(parity["agents"][0], sha256="other")])):
                 with self.assertRaises(ValueError):
@@ -94,6 +109,11 @@ class ArchiveParity(unittest.TestCase):
             smoke.write_text(row["selfcheck"] + "\r\n")
             binary.with_suffix(".stale").touch()
             changed = archive.capture(binary, smoke)
+            with self.assertRaisesRegex(ValueError, "decisions differ for workshop:jack"):
+                archive.certify(changed, parity, certificate)
+            only_live = dict(reference, experimental=changed["experimental"])
+            with self.assertRaisesRegex(ValueError, "decisions differ for civvis"):
+                archive.certify(only_live, parity, certificate)
             binary.write_text(WORKER.replace("kind='unit'", "kind='turn_verified'"))
             with self.assertRaisesRegex(ValueError, "omitted actions"):
                 archive.capture(binary)
@@ -120,7 +140,8 @@ class ArchiveParity(unittest.TestCase):
         receipt = path.with_suffix(".json")
         report = archive.read(receipt)
         for field, value in (("revision", "old"), ("worker", "replacement"), ("archive", "other"),
-                             ("agents", {}), ("agents", {"jack": {"settings": 1}})):
+                             ("agents", {}), ("agents", {"jack": {"settings": 1}}),
+                             ("experimental", {}), ("experimental", {"civvis": {"genome": "other"}})):
             with self.subTest(field=field), self.assertRaises(ValueError):
                 receipt.write_text(json.dumps(dict(report, **{field: value})))
                 archive.compare(self.folder, REVISION, self.reference)
