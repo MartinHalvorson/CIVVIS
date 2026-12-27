@@ -432,6 +432,12 @@ impl AdvancedAi {
         self.house_the_districts(g, now, &mut deck);
         self.earn_the_gold(g, now, &mut deck);
         self.hasten_the_walls(g, now, &mut deck);
+        if let Some((card, _)) = self.priced_upkeep_policy(g, now.pid) {
+            deck.lead_with(card);
+            if g.players[now.pid].gold_per_turn < 0.0 {
+                deck.upkeep.emergency = true;
+            }
+        }
         self.keep_the_army_paid(g, now, &mut deck);
         self.protect_empire_yield_cards(g, now, &mut deck);
         deck.protected = deck.cards.iter().copied().collect();

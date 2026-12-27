@@ -1163,6 +1163,9 @@ impl AdvancedAi {
         /// `advanced/settler_founds_close_to_home.rs`.
         settler_turns_home_at_once => enable_settler_turns_home_at_once, disable_settler_turns_home_at_once;
         // ---- append: t-z --------------------------------------------
+        /// Opt-in gene `upkeep-cards-price-gold-saved`; see
+        /// `advanced/upkeep_cards_price_gold_saved.rs`.
+        upkeep_cards_price_gold_saved => enable_upkeep_cards_price_gold_saved, disable_upkeep_cards_price_gold_saved;
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.
         trader_braves_the_far_raid => enable_trader_braves_the_far_raid, disable_trader_braves_the_far_raid;
