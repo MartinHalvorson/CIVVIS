@@ -2488,6 +2488,9 @@ impl AdvancedAi {
         /// Opt-in gene `early-route-feeds-production`; see
         /// [`Self::early_route_feeds_production`].
         early_route_feeds_production => enable_early_route_feeds_production, disable_early_route_feeds_production;
+        /// Opt-in gene `forge-routes-feed-production`; see
+        /// `advanced/early_route_production.rs`.
+        forge_routes_feed_production => enable_forge_routes_feed_production, disable_forge_routes_feed_production;
         /// Opt-in gene `stalled-spreader-braves-the-march`; see
         /// [`Self::stalled_spreader_braves_the_march`].
         stalled_spreader_braves_the_march => enable_stalled_spreader_braves_the_march, disable_stalled_spreader_braves_the_march;

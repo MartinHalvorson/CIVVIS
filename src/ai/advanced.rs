@@ -5920,6 +5920,12 @@ pub struct AdvancedAi {
     /// route's Production outbids the foreign-Gold premium. See
     /// `advanced/early_route_production.rs`. Off by default.
     early_route_feeds_production: bool,
+    /// `forge-routes-feed-production`: extends `early-route-feeds-production`'s
+    /// domestic Production route priority past the opening window for origins
+    /// building Spaceports, Space Projects, Wonders, Industrial/Harbor
+    /// production infrastructure, or young frontier cities. See
+    /// `advanced/early_route_production.rs`. Off by default.
+    forge_routes_feed_production: bool,
     /// `food-focus-grows-the-small-city`: `civvis_orders` also asks the host
     /// to favour Food in a small city growing at two a turn or less. See
     /// `advanced/food_focus_grows_the_small_city.rs`. Off by default.
@@ -22439,10 +22445,10 @@ impl AdvancedAi {
         // `early-route-feeds-production`: inside the early window the
         // foreign-Gold premium gives way to the route's Production. See
         // `advanced/early_route_production.rs`.
-        if self.commercial_hub_and_traders && !self.early_route_window(g) {
+        if self.commercial_hub_and_traders && !self.early_route_window_for(g, pid, origin) {
             value += self.international_gold_route_premium(g, pid, city.owner, yields);
         }
-        value += self.early_route_production_premium(g, yields);
+        value += self.early_route_production_premium_for(g, pid, origin, yields);
 
         value
     }

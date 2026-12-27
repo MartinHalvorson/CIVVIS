@@ -2942,6 +2942,11 @@ pub const GENES: &[Gene] = &[
     // ~100 Online turns, route Production outbids that premium. See
     // `advanced/early_route_production.rs`.
     Gene { tag: "early-route-feeds-production", field: "early_route_feeds_production", kind: Kind::OptIn, enable: AdvancedAi::enable_early_route_feeds_production, disable: AdvancedAi::disable_early_route_feeds_production },
+    // `forge-routes-feed-production`: keep domestic Production route priority
+    // past the early window for origins building Spaceports, Space Projects,
+    // Wonders, Industrial/Harbor production foundations, or young frontier
+    // cities. See `advanced/early_route_production.rs`.
+    Gene { tag: "forge-routes-feed-production", field: "forge_routes_feed_production", kind: Kind::OptIn, enable: AdvancedAi::enable_forge_routes_feed_production, disable: AdvancedAi::disable_forge_routes_feed_production },
     // On a Religion seat, `spreader-steps-out-of-the-apostle` pins the corps
     // in a pocket while an out-trading Apostle camps on every approach: live
     // Immortal 063431Z logged 821 holds on 43 turns (one Missionary t118-177)

@@ -75,3 +75,72 @@ fn the_first_route_goes_home_for_production() {
         "past the window: priced as before"
     );
 }
+
+#[test]
+fn forge_routes_feed_production_is_opt_in_and_prioritizes_forge_and_frontier_origins() {
+    opt_in_off_in_both_controllers("forge-routes-feed-production", |ai| {
+        ai.forge_routes_feed_production
+    });
+
+    let (mut g, mut ai, origin, home, foreign) = routes();
+    // Move past the opening window so `early-route-feeds-production` is inactive.
+    g.turn = g.standard_duration(EARLY_ROUTE_STANDARD_TURNS) + 10;
+    // Grow and empower the origin city so only its active build distinguishes it.
+    g.cities.get_mut(&origin).unwrap().pop = 8;
+    g.cities
+        .get_mut(&origin)
+        .unwrap()
+        .buildings
+        .push(crate::name!("workshop"));
+    g.cities
+        .get_mut(&origin)
+        .unwrap()
+        .buildings
+        .push(crate::name!("factory"));
+    g.board_written();
+    assert!(
+        g.city_yields(origin).production >= 10.0,
+        "mature origin exceeds the low-production frontier floor"
+    );
+
+    ai.enable_early_route_feeds_production();
+    let mut on = ai.clone();
+    on.enable_forge_routes_feed_production();
+
+    // Idle mature city: ON matches OFF and takes the foreign Gold route.
+    assert_eq!(
+        value(&on, &g, origin, home),
+        value(&ai, &g, origin, home),
+        "idle mature origin is unchanged past the early window"
+    );
+    assert!(value(&on, &g, origin, foreign) > value(&on, &g, origin, home));
+
+    // Building a Factory or Wonder: ON shifts the route home for Production.
+    g.cities.get_mut(&origin).unwrap().queue = vec![Item::Building {
+        building: crate::name!("coal_power_plant"),
+    }];
+    assert!(
+        value(&ai, &g, origin, foreign) > value(&ai, &g, origin, home),
+        "off: foreign Gold still wins past the opening"
+    );
+    assert!(
+        value(&on, &g, origin, home) > value(&on, &g, origin, foreign),
+        "on: domestic Production wins for a Power Plant build"
+    );
+
+    g.cities.get_mut(&origin).unwrap().queue = vec![Item::Project {
+        project: crate::name!("launch_earth_satellite"),
+    }];
+    assert!(
+        value(&on, &g, origin, home) > value(&on, &g, origin, foreign),
+        "on: domestic Production wins for a Space Race launch project"
+    );
+
+    // Young frontier city (pop 2, idle queue): ON feeds it home Production too.
+    g.cities.get_mut(&origin).unwrap().queue.clear();
+    g.cities.get_mut(&origin).unwrap().pop = 2;
+    assert!(
+        value(&on, &g, origin, home) > value(&on, &g, origin, foreign),
+        "on: young frontier city keeps domestic Production priority"
+    );
+}
