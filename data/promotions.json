@@ -147,7 +147,7 @@
   "con_artist": {"class":"espionage","tier":1,"effects":{"mission_level_siphon_funds":2},"note":"+2 levels when siphoning funds."},
   "covert_action": {"class":"espionage","tier":1,"effects":{"mission_level_foment_unrest":2},"note":"+2 levels when fomenting unrest."},
   "demolitions": {"class":"espionage","tier":1,"effects":{"mission_level_sabotage_production":2},"note":"+2 levels when sabotaging production."},
-  "disguise": {"class":"espionage","tier":1,"effects":{"travel_turns_max":1},"note":"Reaches any foreign city in 1 turn."},
+  "disguise": {"class":"espionage","tier":1,"effects":{"spy_establish_time_pct":-100},"note":"Takes no time to settle in to a foreign city."},
   "guerrilla_leader": {"class":"espionage","tier":1,"effects":{"mission_level_recruit_partisans":2},"note":"+2 levels when recruiting partisans."},
   "license_to_kill": {"class":"espionage","tier":1,"effects":{"mission_level_neutralize_governor":2},"note":"+2 levels when neutralizing a Governor."},
   "linguist": {"class":"espionage","tier":1,"effects":{"mission_time_pct":-25},"note":"Its missions take 25% less time."},

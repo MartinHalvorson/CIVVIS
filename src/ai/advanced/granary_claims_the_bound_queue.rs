@@ -255,6 +255,7 @@ impl AdvancedAi {
             if self.plays_planning_rules()
                 && (self.pillaged_repair_item(g, pid, cid).is_some()
                     || self.paused_district_finish_item(g, pid, cid).is_some()
+                    || self.launch_pad_holds_city(g, pid, cid)
                     || (self.endgame_army_clock(g, pid).is_none()
                         && !self.early_settler_floor_holds(g, pid, cid, plan)
                         && self
@@ -284,6 +285,7 @@ impl AdvancedAi {
                         || (self.plays_planning_rules()
                             && (self.capital_door_defender_holds(g, pid, cid, item)
                                 || self.post_peace_defender_holds(g, pid, item)
+                                || self.keep_royal_society_launch_item(g, pid, cid, item)
                                 || self.stuck_trade_slot_market_holds(g, pid, cid, plan, item)))
                         || self.charting_hull_holds(g, pid, cid, plan, item)
                         || self.first_capital_training_holds(g, pid, cid, item)

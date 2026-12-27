@@ -19,6 +19,7 @@ struct CachedUnitCatalog {
     civ: String,
     uses_civ6_content: bool,
     allow_uniques: bool,
+    withheld: Option<Name>,
     units: Arc<Vec<Name>>,
 }
 
@@ -31,6 +32,8 @@ impl AdvancedAi {
         let civ_str = g.players[pid].civ.as_str();
         let uses_civ6_content = g.uses_civ6_content(pid);
         let allow_uniques = !(g.is_arena() && !g.tactics.unique_units);
+        // Lincoln's America has no Rough Rider, nor Theodora's Byzantium a Tagma.
+        let withheld = g.withheld_leader_unit(pid).map(|(_, unique)| unique);
         let rules_ptr = Arc::as_ptr(&g.rules);
         let hit = UNIT_CATALOG_CACHE.with(|cache| {
             let cache = cache.borrow();
@@ -38,6 +41,7 @@ impl AdvancedAi {
                 (entry.civ == civ_str
                     && entry.uses_civ6_content == uses_civ6_content
                     && entry.allow_uniques == allow_uniques
+                    && entry.withheld == withheld
                     && entry.rules.strong_count() > 0
                     && std::ptr::eq(entry.rules.as_ptr(), rules_ptr))
                 .then(|| Arc::clone(&entry.units))
@@ -56,7 +60,7 @@ impl AdvancedAi {
         if allow_uniques && uses_civ6_content {
             for (name, spec) in &g.rules.units {
                 if let (Some(base), Some(owner)) = (spec.replaces, spec.unique_to.as_deref()) {
-                    if owner == civ_str {
+                    if owner == civ_str && withheld != Some(*name) {
                         replacements.entry(base).or_insert(*name);
                     }
                 }
@@ -65,6 +69,7 @@ impl AdvancedAi {
         let mut units = BTreeSet::new();
         for (name, spec) in &g.rules.units {
             if !spec.buildable
+                || withheld == Some(*name)
                 || spec
                     .unique_to
                     .as_deref()
@@ -95,6 +100,7 @@ impl AdvancedAi {
                 civ: civ_str.to_owned(),
                 uses_civ6_content,
                 allow_uniques,
+                withheld,
                 units: Arc::clone(&units),
             });
         });

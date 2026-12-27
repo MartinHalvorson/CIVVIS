@@ -49,7 +49,9 @@ impl AdvancedAi {
                 .blocked_production
                 .get(&cid)
                 .is_some_and(|blocked| blocked.contains(&key));
-        host_confirms || g.can_produce(pid, cid, current)
+        host_confirms
+            || g.can_produce(pid, cid, current)
+            || g.can_continue_live_paid_unit(pid, cid, current)
     }
 
     fn replace_unbuildable_city_production(
