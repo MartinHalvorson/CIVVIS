@@ -175,6 +175,37 @@ fn of_two_roads_as_quick_it_takes_the_one_of_fewer_tiles() {
 }
 
 #[test]
+fn a_march_leaves_again_tomorrow_even_on_the_fastest_road() {
+    // A Railroad can still use the final quarter. With no movement
+    // left, every exit has to wait.
+    assert_eq!(departure_window(19, 20, 8), (20, 1));
+    assert_eq!(departure_window(20, 20, 8), (40, 8));
+    for day in [16u32, 20, 28, 44] {
+        for spent in 1..=day * 2 {
+            let available = (day - spent % day) % day;
+            for whole in 1..day {
+                let (night, left) = departure_window(spent, day, whole);
+                for cost in 0..=32 {
+                    // Charge each step independently as before.
+                    let old = if available == 0 || (available < cost && available < whole) {
+                        spent + available + day - whole.saturating_sub(cost)
+                    } else {
+                        spent + available.min(cost)
+                    };
+                    let new = if left < whole && left < cost {
+                        night + day - whole.saturating_sub(cost)
+                    } else {
+                        night - left.saturating_sub(cost)
+                    };
+                    assert_eq!(new, old);
+                    assert!(night - left <= old);
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn a_march_waits_where_the_next_step_costs_more_than_is_left() {
     let (mut g, start) = plains();
     let to = (start.0 + 3, start.1);

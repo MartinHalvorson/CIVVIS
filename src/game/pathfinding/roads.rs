@@ -7,6 +7,19 @@
 //! prices a road as the walk will be charged for it, turn by turn.
 use super::*;
 
+/// The end of the day on which a step can start, and the movement left.
+/// At a day's end every way out waits for the same fresh allowance.
+#[inline]
+fn departure_window(spent: u32, day: u32, whole: u32) -> (u32, u32) {
+    let used = spent % day;
+    if used == 0 {
+        (spent + day, whole)
+    } else {
+        let left = day - used;
+        (spent + left, left)
+    }
+}
+
 /// Movement in quarters: a Railroad's step, the least there is.
 fn quarters(moves: f64) -> u32 {
     nearest_whole(moves * 4.0) as u32
@@ -227,9 +240,6 @@ impl Game {
                 return Some(roads.road_to(at, tiles));
             }
             let steps = roads.reached[at].steps + 1;
-            let used = spent % day;
-            let left = if used == 0 { 0 } else { day - used };
-            let night = spent + left;
             let departure = position(from);
             let whole = whole_on(departure).min(day - 1);
             let river = from.river_edges != [false; 6] && !tables.is_water(from);
@@ -241,6 +251,9 @@ impl Game {
             } else {
                 1
             };
+            let (night, left) = departure_window(spent, day, whole);
+            // Even a free step cannot arrive before tomorrow starts.
+            let earliest = (spent + least_step).max(night - left);
             let mut facility = None;
             let beside = match adjacent {
                 Some(table) => table[at],
@@ -260,7 +273,7 @@ impl Game {
                 let no_better = |after| known && (after, steps) >= (there.spent, there.steps);
                 // The way back to a tile already reached sooner needs
                 // neither a border check nor another price for its terrain.
-                if no_better(spent + least_step) || (at != start && !ground.open(self, index)) {
+                if no_better(earliest) || (at != start && !ground.open(self, index)) {
                     continue;
                 }
                 let tile = &tiles[index];
@@ -282,7 +295,7 @@ impl Game {
                         city_slots,
                     )
                 });
-                let (night, left) = if left == 0 || (left < cost && left < whole) {
+                let (night, left) = if left < whole && left < cost {
                     // Tomorrow, with all of its movement.
                     (night + day, whole)
                 } else {
@@ -306,7 +319,7 @@ impl Game {
                     (left - cost).min(room)
                 };
                 let after = night - left;
-                debug_assert!(after >= spent + least_step && (left > 0 || after > least));
+                debug_assert!(after >= earliest && (left > 0 || after > least));
                 if no_better(after) {
                     continue;
                 }
