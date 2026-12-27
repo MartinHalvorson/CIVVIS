@@ -24,11 +24,14 @@ fn has_governor_established(
     governor: &str,
     promotion: Option<&str>,
 ) -> bool {
-    g.players[pid].governors.get(governor).is_some_and(|state| {
-        state.city == Some(cid)
-            && state.disabled_until <= g.turn
-            && promotion.is_none_or(|p| state.promotions.contains(p))
-    })
+    g.players[pid]
+        .governor_roster
+        .get(governor)
+        .is_some_and(|state| {
+            state.city == Some(cid)
+                && state.disabled_until <= g.turn
+                && promotion.is_none_or(|p| state.promotions.contains(p))
+        })
 }
 
 fn city_is_safe_for_civilian_buy(g: &Game, pid: usize, cid: u32, plan: &StrategicPlan) -> bool {
@@ -67,12 +70,17 @@ fn unimproved_workable_tiles_in_city(g: &Game, cid: u32) -> usize {
 }
 
 impl AdvancedAi {
-    fn monumentality_active(g: &Game, pid: usize) -> bool {
+    fn monumentality_civilians_active(g: &Game, pid: usize) -> bool {
         matches!(g.players[pid].age.as_str(), "golden" | "heroic")
             && g.players[pid].dedications.contains("monumentality")
     }
 
-    fn monumentality_faith_reserve(&self, g: &Game, pid: usize, plan: &StrategicPlan) -> f64 {
+    fn monumentality_civilians_faith_reserve(
+        &self,
+        g: &Game,
+        pid: usize,
+        plan: &StrategicPlan,
+    ) -> f64 {
         let mut reserve = self.culture_band_bank(g, pid);
         let religious_seat = plan.strategy == GrandStrategy::Religion
             || self.active_victory_target(g) == Some(VictoryTarget::Religion);
@@ -325,12 +333,12 @@ impl AdvancedAi {
     ) -> usize {
         if !self.monumentality_faith_buys_civilians
             || !self.plays_planning_rules()
-            || !Self::monumentality_active(g, pid)
+            || !Self::monumentality_civilians_active(g, pid)
         {
             return 0;
         }
         let mut bought = 0usize;
-        let faith_reserve = self.monumentality_faith_reserve(g, pid, plan);
+        let faith_reserve = self.monumentality_civilians_faith_reserve(g, pid, plan);
         for _ in 0..MAX_FAITH_BUYS_PER_TURN {
             let faith_budget = g.players[pid].faith - faith_reserve;
             if faith_budget <= 0.0 {
@@ -372,26 +380,16 @@ mod tests {
 
     fn monumentality_fixture() -> (Game, u32) {
         let mut g = Game::new_full(2, 24, 16, 42_941, 200, 0, false);
+        g.units.clear();
         g.turn = 55;
-        let cap = g.player_city_ids(0)[0];
-        let cap_pos = g.cities[&cap].pos;
+        let cap_pos = crate::hex::offset_to_axial(8, 8);
+        let cap = g.found_city_for(0, cap_pos, None);
+        g.found_city_for(1, crate::hex::offset_to_axial(18, 8), None);
         g.cities.get_mut(&cap).unwrap().pop = 5;
         g.players[0].age = "golden".to_string();
         g.players[0].dedications.insert("monumentality".to_string());
         g.players[0].faith = 450.0;
         g.players[0].gold = 50.0;
-        // Clear any pre-existing friendly civilian standing on cap_pos.
-        let stale: Vec<u32> = g
-            .units
-            .values()
-            .filter(|u| {
-                u.owner == 0 && u.pos == cap_pos && g.rules.units[u.kind].class != "military"
-            })
-            .map(|u| u.id)
-            .collect();
-        for id in stale {
-            g.remove_unit(id);
-        }
         g.board_written();
         (g, cap)
     }
@@ -425,11 +423,9 @@ mod tests {
                     .then_some(pos)
             })
             .expect("second city site");
-        let second = g_off
-            .found_city_for(0, second_pos, None)
-            .expect("founded second city");
+        let second = g_off.found_city_for(0, second_pos, None);
         g_off.cities.get_mut(&second).unwrap().pop = 4;
-        g_off.players[0].governors.insert(
+        g_off.players[0].governor_roster.insert(
             "magnus".to_string(),
             crate::game::GovernorState {
                 city: Some(second),
