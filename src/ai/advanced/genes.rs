@@ -4769,6 +4769,12 @@ pub const GENES: &[Gene] = &[
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "near-home-walk-keeps-out-of-reach", field: "near_home_walk_keeps_out_of_reach", kind: Kind::OptIn, enable: AdvancedAi::enable_near_home_walk_keeps_out_of_reach, disable: AdvancedAi::disable_near_home_walk_keeps_out_of_reach },
     // ---- append: p-r ------------------------------------------------
+    // `promotions-pick-tactical-branch-and-heal`: score military promotions by
+    // real Civ VI tactical payoff (recognizing Tier-4 extra-attack/+1-range
+    // and move-and-shoot/1-MP-pillage unlocks scored at 0-1 by generic sum)
+    // and promote wounded units first. See
+    // `advanced/promotions_pick_tactical_branch_and_heal.rs`.
+    Gene { tag: "promotions-pick-tactical-branch-and-heal", field: "promotions_pick_tactical_branch_and_heal", kind: Kind::OptIn, enable: AdvancedAi::enable_promotions_pick_tactical_branch_and_heal, disable: AdvancedAi::disable_promotions_pick_tactical_branch_and_heal },
     // Review free production cards after the cities set their queues.
     // See `advanced/queue_production_cards.rs`.
     Gene { tag: "queue-production-cards", field: "queue_production_cards", kind: Kind::OptIn, enable: AdvancedAi::enable_queue_production_cards, disable: AdvancedAi::disable_queue_production_cards },

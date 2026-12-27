@@ -788,6 +788,9 @@ impl AdvancedAi {
         /// turn; see `advanced/settler_founds_close_to_home.rs`.
         near_home_walk_keeps_out_of_reach => enable_near_home_walk_keeps_out_of_reach, disable_near_home_walk_keeps_out_of_reach;
         // ---- append: p-r --------------------------------------------
+        /// Opt-in gene `promotions-pick-tactical-branch-and-heal`; see
+        /// `advanced/promotions_pick_tactical_branch_and_heal.rs`.
+        promotions_pick_tactical_branch_and_heal => enable_promotions_pick_tactical_branch_and_heal, disable_promotions_pick_tactical_branch_and_heal;
         /// Opt-in gene `queue-production-cards`: use free policy changes to
         /// shorten Settler and land unit builds after the final queue choices.
         /// See `advanced/queue_production_cards.rs`.

@@ -105,6 +105,7 @@ mod production_first;
 /// Production values: the values `production_value` reads, defensive items,
 /// and the queue redirects. See `advanced/production_values.rs`.
 mod production_values;
+mod promotions_pick_tactical_branch_and_heal;
 mod regional_production_commitments;
 
 /// Local strength ratio a force group needs before it will advance or press an
@@ -7511,6 +7512,11 @@ pub struct AdvancedAi {
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     near_home_walk_keeps_out_of_reach: bool,
     // ---- append: p-r ------------------------------------------------
+    /// Opt-in gene `promotions-pick-tactical-branch-and-heal`: choose Civ VI
+    /// tactical military promotions (recognizing zero-numeric-effect Tier-4
+    /// and mobility unlocks) and heal wounded units first. See
+    /// `advanced/promotions_pick_tactical_branch_and_heal.rs`.
+    promotions_pick_tactical_branch_and_heal: bool,
     /// Read free policy offers again after the cities pick their builds.
     /// See `advanced/queue_production_cards.rs`. Opt-in.
     queue_production_cards: bool,
@@ -11881,6 +11887,7 @@ impl AdvancedAi {
             own_price_answers_the_deal: false,
             own_price_proposes_the_deal: false,
             // ---- append: p-r ----------------------------------------
+            promotions_pick_tactical_branch_and_heal: false,
             racer_names_the_likely_winner: false,
             racer_spends_its_idle_favor: false,
             racer_wastes_no_late_ballot: false,
