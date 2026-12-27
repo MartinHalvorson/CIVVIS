@@ -22,11 +22,9 @@
 //!    spurious non-target denouncements are held back.
 //! 2. Keeps every conquest corridor open by sparing:
 //!    - the current strategic campaign target (`plan.target_player`),
-//!    - the active war-plan target (`war_plan.target_player`),
 //!    - the active Domination finish front (`domination_finish_front`),
-//!    - opening rush targets (`first-capital-before-the-walls`,
-//!      `edge-unit-rushes-from-the-capital`),
-//!    - weak conquest prey (`< FRIENDSHIP_PREY_RATIO` of our military power),
+//!    - opening rush targets (`edge-unit-rushes-from-the-capital`),
+//!    - weak conquest prey (`< DOMINATION_PREY_RATIO` of our military power),
 //!    - and, when no campaign target is named yet, the single weakest living
 //!      rival so a Domination seat never locks itself out of every war at once.
 //!
@@ -38,6 +36,10 @@ use super::*;
 /// Minimum living major civilizations before a Domination seat has flanks to
 /// befriend (never fires in a two-player duel).
 const DOMINATION_FLANK_MIN_MAJORS: usize = 3;
+
+/// Rivals below this fraction of our military power stay un-befriended as
+/// conquest prey.
+const DOMINATION_PREY_RATIO: f64 = 0.5;
 
 impl AdvancedAi {
     /// Whether `domination-befriends-its-flanks` is active on this board:
@@ -62,14 +64,8 @@ impl AdvancedAi {
     /// denounced when `domination-befriends-its-flanks` holds non-target
     /// denouncements.
     pub(super) fn domination_flank_spares_denouncement(&self, g: &Game, other: usize) -> bool {
-        if !self.domination_flank_friends_active(g) {
-            return false;
-        }
-        self.plan.as_ref().and_then(|plan| plan.target_player) == Some(other)
-            || self
-                .war_plan
-                .as_ref()
-                .is_some_and(|war| war.target_player == other)
+        self.domination_flank_friends_active(g)
+            && self.plan.as_ref().and_then(|plan| plan.target_player) == Some(other)
     }
 
     /// Whether `domination-befriends-its-flanks` leaves `other` out of
@@ -82,28 +78,22 @@ impl AdvancedAi {
             || self
                 .domination_finish_front(g, pid)
                 .is_some_and(|(target, _)| target == other)
-            || self.first_capital_spares_friendship(g, pid, other)
             || self.edge_rush_spares_friendship(g, other)
         {
             return true;
         }
         let my_power = g.military_power(pid);
-        if self.friendship_spares_the_prey
-            && my_power > 0.0
-            && g.military_power(other)
-                < super::protective_friendship::FRIENDSHIP_PREY_RATIO * my_power
-        {
+        if my_power > 0.0 && g.military_power(other) < DOMINATION_PREY_RATIO * my_power {
             return true;
         }
-        // When no campaign or war target is named yet, always keep the weakest
-        // living non-allied rival un-befriended so the Domination seat never
-        // locks itself out of every conquest corridor for thirty turns.
+        // When no campaign target is named yet, always keep the weakest living
+        // non-allied rival un-befriended so the Domination seat never locks
+        // itself out of every conquest corridor for thirty turns.
         let has_named_target = self
             .plan
             .as_ref()
             .and_then(|plan| plan.target_player)
-            .is_some()
-            || self.war_plan.is_some();
+            .is_some();
         if !has_named_target {
             let reserve = g
                 .players
