@@ -1585,6 +1585,11 @@ impl Game {
             if !self.great_person_class_offered_now(pid, kind_str) {
                 continue;
             }
+            if self.great_person_pass_price(pid, kind_str).is_some() {
+                acts.push(Action::PassGreatPerson {
+                    kind: kind_str.to_string(),
+                });
+            }
             if !self.can_activate_current_great_person(pid, kind_str) {
                 continue;
             }
