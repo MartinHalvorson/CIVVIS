@@ -168,7 +168,111 @@ impl AdvancedAi {
             })
             .map(|(_, value, city)| (value, city))
     }
+
+    /// Planning-rules Culture tourism trade route claim: ensures every
+    /// Culture-objective empire with active tourism (`>= 15/turn`) opens a
+    /// trade route to every uncovered peaceful rival major (+25% / +50%
+    /// tourism multiplier), prioritizing the domestic-tourist bar holder.
+    pub(super) fn planning_culture_route_claim(
+        &self,
+        g: &Game,
+        pid: usize,
+        origin: u32,
+        strategy: GrandStrategy,
+    ) -> Option<(f64, u32)> {
+        if !self.plays_planning_rules()
+            || self.base.minor
+            || self.base.barb
+            || self.lane_lost
+            || self.decision_objective(strategy) != GrandStrategy::Culture
+            || g.tourism_per_turn(pid) < CULTURE_ROUTE_TOURISM_FLOOR
+        {
+            return None;
+        }
+        let _memo = g.query_memo();
+        super::native_route_offers::destinations(g, pid, origin)
+            .filter(|city| {
+                let owner = city.owner;
+                let rival = &g.players[owner];
+                owner != pid
+                    && rival.alive
+                    && rival.is_major()
+                    && !g.same_team(pid, owner)
+                    && !g.is_at_war(pid, owner)
+                    && !g.has_tourism_trade_route(pid, owner)
+            })
+            .map(|city| {
+                (
+                    g.domestic_tourists(city.owner),
+                    self.trade_route_destination_value_from(g, pid, Some(origin), city, strategy),
+                    city.id,
+                )
+            })
+            .max_by(|left, right| {
+                left.0
+                    .cmp(&right.0)
+                    .then_with(|| left.1.total_cmp(&right.1))
+                    .then_with(|| right.2.cmp(&left.2))
+            })
+            .map(|(_, value, city)| (value, city))
+    }
+
+    /// Native-board Trader transfer (`Action::TransferTrader`) to a safe
+    /// coastal or border city that can reach an uncovered peaceful rival major
+    /// for the Culture tourism Trade Route multiplier.
+    pub(super) fn trader_transfers_to_culture_market(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        from: u32,
+        strategy: GrandStrategy,
+    ) -> Option<u32> {
+        if !self.plays_planning_rules()
+            || self.base.minor
+            || self.base.barb
+            || self.lane_lost
+            || g.host_unit_facts.contains_key(&uid)
+            || self.decision_objective(strategy) != GrandStrategy::Culture
+            || g.tourism_per_turn(pid) < CULTURE_ROUTE_TOURISM_FLOOR
+        {
+            return None;
+        }
+        // Current city can already open an uncovered rival tourism route.
+        if self
+            .planning_culture_route_claim(g, pid, from, strategy)
+            .is_some()
+        {
+            return None;
+        }
+        let _memo = g.query_memo();
+        g.player_city_ids(pid)
+            .into_iter()
+            .filter(|cid| *cid != from)
+            .filter(|cid| {
+                let city = &g.cities[cid];
+                city.hp >= 200
+                    && city.loyalty >= 76.0
+                    && !(city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
+                    && g.can_transfer_trader(pid, uid, *cid)
+            })
+            .filter_map(|cid| {
+                let (value, dest) = self.planning_culture_route_claim(g, pid, cid, strategy)?;
+                let owner = g.cities.get(&dest)?.owner;
+                Some((g.domestic_tourists(owner), value, cid))
+            })
+            .max_by(|left, right| {
+                left.0
+                    .cmp(&right.0)
+                    .then_with(|| left.1.total_cmp(&right.1))
+                    .then_with(|| right.2.cmp(&left.2))
+            })
+            .map(|(_, _, cid)| cid)
+    }
 }
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod tourism_transfer_tests;

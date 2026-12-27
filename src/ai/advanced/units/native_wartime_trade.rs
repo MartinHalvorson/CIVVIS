@@ -42,6 +42,7 @@ impl AdvancedAi {
     ) -> TraderDeparture {
         let Some((_, chosen)) = self
             .culture_route_claim(g, pid, origin, strategy)
+            .or_else(|| self.planning_culture_route_claim(g, pid, origin, strategy))
             .or_else(|| self.best_trade_route_destination(g, pid, origin, strategy))
         else {
             return TraderDeparture::NoRoute;

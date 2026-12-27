@@ -134,10 +134,12 @@ impl AdvancedAi {
                 *site,
             )
         });
+        let max_park_cities = if self.plays_planning_rules() { 6 } else { 3 };
+        let max_resorts_per_city = if self.plays_planning_rules() { 3 } else { 1 };
         let mut cities = BTreeSet::new();
         for site in sites {
             let cid = g.map.tiles[&site[0]].owner_city.unwrap();
-            if cities.len() < 3 && cities.insert(cid) {
+            if cities.len() < max_park_cities && cities.insert(cid) {
                 for pos in site.iter().flat_map(|pos| g.nbrs(*pos)).chain(site) {
                     if plantable.contains(&pos) {
                         self.conversion.woods.insert(pos);
@@ -147,7 +149,7 @@ impl AdvancedAi {
             }
         }
         for cid in own_cities {
-            let best = g.cities[&cid]
+            let mut resort_plots: Vec<Pos> = g.cities[&cid]
                 .owned_tiles
                 .iter()
                 .copied()
@@ -167,8 +169,9 @@ impl AdvancedAi {
                             .iter()
                             .any(|p| g.map.get(*p).is_some_and(|t| g.rules.is_water(t)))
                 })
-                .max_by_key(|pos| (g.tile_appeal(*pos), std::cmp::Reverse(*pos)));
-            if let Some(pos) = best {
+                .collect();
+            resort_plots.sort_by_key_shared(|pos| (std::cmp::Reverse(g.tile_appeal(*pos)), *pos));
+            for pos in resort_plots.into_iter().take(max_resorts_per_city) {
                 self.conversion.resorts.insert(pos);
             }
         }
