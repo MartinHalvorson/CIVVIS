@@ -188,10 +188,11 @@ mod tests {
         let mut culture = AdvancedAi::targeting(VictoryTarget::Culture);
         culture.enable_national_parks_lift_empire_amenities();
         let mut g_cul = g.clone();
+        let t_cul = g_cul.turn;
         assert!(!culture.buy_empire_amenity_naturalist(
             &mut g_cul,
             0,
-            &plan(GrandStrategy::Culture, g_cul.turn)
+            &plan(GrandStrategy::Culture, t_cul)
         ));
 
         let mut sci = AdvancedAi::targeting(VictoryTarget::Science);
