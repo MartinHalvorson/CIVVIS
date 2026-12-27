@@ -28,7 +28,7 @@
 
 use super::*;
 
-fn gov_slot_count(g: &Game, name: &str) -> usize {
+fn gov_slot_count(g: &Game, name: &str) -> i64 {
     g.rules.governments.get(name).map_or(0, |spec| {
         spec.slots.military + spec.slots.economic + spec.slots.diplomatic + spec.slots.wildcard
     })
@@ -242,16 +242,16 @@ impl AdvancedAi {
         objective: GrandStrategy,
     ) -> f64 {
         let ctx = BoardGovContext::gather(g, pid);
-        self.score_board_government_with_ctx(g, pid, gov, strategy, objective, &ctx)
+        self.score_board_government_with_ctx(g, gov, strategy, objective, false, &ctx)
     }
 
     fn score_board_government_with_ctx(
         &self,
         g: &Game,
-        pid: usize,
         gov: &str,
         strategy: GrandStrategy,
         objective: GrandStrategy,
+        armed_oligarchy: bool,
         ctx: &BoardGovContext,
     ) -> f64 {
         let diplo_lane = matches!(objective, GrandStrategy::Diplomacy)
@@ -285,7 +285,7 @@ impl AdvancedAi {
                     110.0
                 } else if war_lane {
                     62.0
-                } else if self.outgunned_by_the_difficulty(g, pid) {
+                } else if armed_oligarchy {
                     52.0
                 } else {
                     14.0
@@ -458,6 +458,7 @@ impl AdvancedAi {
         strategy: GrandStrategy,
         objective: GrandStrategy,
         culture_match_active: bool,
+        armed_oligarchy: bool,
     ) -> Option<String> {
         if !self.governments_price_board_and_ally_payoffs
             || !self.plays_planning_rules()
@@ -494,7 +495,14 @@ impl AdvancedAi {
 
         let ctx = BoardGovContext::gather(g, pid);
         let current_score = current_gov.map(|name| {
-            self.score_board_government_with_ctx(g, pid, name, strategy, objective, &ctx)
+            self.score_board_government_with_ctx(
+                g,
+                name,
+                strategy,
+                objective,
+                armed_oligarchy,
+                &ctx,
+            )
         });
 
         let mut best: Option<(f64, String)> = None;
@@ -507,8 +515,14 @@ impl AdvancedAi {
             if current_gov != Some(name.as_str()) && returning && cap == current_cap {
                 continue;
             }
-            let score =
-                self.score_board_government_with_ctx(g, pid, &name, strategy, objective, &ctx);
+            let score = self.score_board_government_with_ctx(
+                g,
+                &name,
+                strategy,
+                objective,
+                armed_oligarchy,
+                &ctx,
+            );
             if best.as_ref().is_none_or(|(best_score, best_name)| {
                 score > *best_score || (score == *best_score && name < *best_name)
             }) {

@@ -15380,6 +15380,7 @@ impl AdvancedAi {
         // giving up the stronger late-game government effects.
         let culture_match = Self::culture_government_match(g, pid, objective)
             .filter(|government| unlocked(government));
+        let culture_match_active = culture_match.is_some();
 
         let faith_mobilization =
             matches!(strategy, GrandStrategy::Conquest | GrandStrategy::Recovery)
@@ -15402,8 +15403,16 @@ impl AdvancedAi {
         let choice = self.armed_government_choice(g, pid, choice);
         // `governments-price-board-and-ally-payoffs`: board-payoff government
         // selection within the highest unlocked tier. No-op with gene off.
+        let armed_oligarchy = choice.as_deref() == Some("oligarchy");
         let choice = self
-            .board_government_choice(g, pid, strategy, objective, culture_match.is_some())
+            .board_government_choice(
+                g,
+                pid,
+                strategy,
+                objective,
+                culture_match_active,
+                armed_oligarchy,
+            )
             .or(choice);
         if let Some(government) = choice
             .filter(|government| g.players[pid].government.as_deref() != Some(government.as_str()))

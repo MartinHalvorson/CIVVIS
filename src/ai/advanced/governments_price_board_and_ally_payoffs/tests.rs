@@ -49,6 +49,7 @@ fn communism_beats_democracy_with_governors_and_zero_allies_and_flips_with_ally_
             0,
             GrandStrategy::Diplomacy,
             GrandStrategy::Diplomacy,
+            false,
             false
         ),
         None
