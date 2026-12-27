@@ -778,6 +778,9 @@ mod pillaged_buildings;
 /// What a saved game holds, and loading one. See `game/save.rs`.
 mod save;
 use save::GameSer;
+/// How long a rival waits between its offers to a person. See
+/// `game/gaps_between_offers.rs`.
+mod gaps_between_offers;
 /// The extra units a computer player opens with. See `game/start_units.rs`.
 mod start_era;
 mod start_units;

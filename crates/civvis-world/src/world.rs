@@ -1870,6 +1870,21 @@ impl TileGrid {
         self.write_chain
     }
 
+    /// [`Self::start_history`] for one of several grids copied from the same ground.
+    ///
+    /// The chain names the tiles written and not what was written to them (see
+    /// [`Self::record_write`]), so two such grids could come to one chain over
+    /// different tiles. From here on this grid has a chain of its own. By `state_id` a
+    /// reader still finds the ground they share.
+    pub fn start_own_history(&mut self) -> u64 {
+        self.start_history();
+        self.write_chain ^= next_tile_state_nonce();
+        if let Some(last) = std::sync::Arc::make_mut(&mut self.writes).last_mut() {
+            last.0 = self.write_chain;
+        }
+        self.write_chain
+    }
+
     /// The tiles opened for writing since this grid stood at `chain`, in
     /// order and possibly repeated, or `None` when that cannot be told: the
     /// chain is not in this grid's recent history (another branch of a cloned
