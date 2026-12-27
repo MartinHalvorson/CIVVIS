@@ -5731,6 +5731,72 @@ class APullRequestFromOutside(unittest.TestCase):
                       "the owner takes code from outside now: AGENTS.md and FROM_OUTSIDE say otherwise")
 
 
+class AnExperimentIsNotForMerge(unittest.TestCase):
+    """A draft whose title begins with `Experiment` measures something and is
+    closed, never merged (`docs/VERSION_CONTROL.md`, "An experiment on a
+    runner"). Until 2026-12-26 every ship that rewrote one of its lines was
+    refused until it named it: 42 times in ten hours for two of them."""
+
+    @staticmethod
+    def pull(number, title, draft=True):
+        return {"number": number, "title": title, "draft": draft, "body": "",
+                "head": {"ref": "b", "sha": "a", "repo": {"full_name": "o/r"}},
+                "base": {"sha": "b", "repo": {"full_name": "o/r"}}}
+
+    def compared_with(self, number, *pulls):
+        rows = [{"filename": "docs/X.md", "patch": "@@ -1 +1 @@\n-a\n+b"}]
+        with mock.patch.object(collab, "github_pages", return_value=list(pulls)), \
+                mock.patch.object(collab, "prs_that_may_share_a_path", side_effect=lambda _r, numbers, *_: numbers), \
+                mock.patch.object(collab, "other_pr_file_rows", side_effect=lambda _r, numbers, _t: {n: rows for n in numbers}):
+            ranges, _ = collab.edits_of_other_prs("o/r", number, ["docs/X.md"], "token")
+        return sorted(ranges)
+
+    def test_its_lines_hold_up_none_of_ours(self):
+        self.assertEqual(self.compared_with(
+            1,
+            self.pull(8, "Experiment (not for merge): what a late city is worth"),
+            self.pull(9, "Experiment only: four rules against the real pace"),
+            self.pull(10, "A Settler keeps out of a raider's reach"),
+        ), [10])
+
+    def test_marked_ready_or_under_another_title_it_is_compared(self):
+        self.assertEqual(self.compared_with(
+            1,
+            self.pull(8, "Experiment only: four rules against the real pace", draft=False),
+            self.pull(9, "An experiment with the opening builds"),
+            self.pull(10, "Experiments page: each series is an Experiment"),
+            self.pull(11, "Experimental cache for the planner's reads"),
+        ), [8, 9, 10, 11])
+        for title in ("Experiment: x", "Experiment, not for merging: x", "Experiment (not for merge): x", "Experiment"):
+            with self.subTest(title=title):
+                self.assertTrue(collab.experiment_draft({"title": title, "draft": True}))
+        self.assertFalse(collab.experiment_draft({"title": "Experiment: x", "isDraft": False}))
+        self.assertTrue(collab.experiment_draft({"title": "Experiment: x", "isDraft": True}))
+        self.assertFalse(collab.experiment_draft({"title": None, "draft": True}))
+
+    def test_when_it_is_the_one_checked_it_is_compared_with_every_other(self):
+        self.assertEqual(self.compared_with(
+            8,
+            self.pull(8, "Experiment (not for merge): what a late city is worth"),
+            self.pull(9, "Experiment only: four rules against the real pace"),
+            self.pull(10, "A Settler keeps out of a raider's reach"),
+            self.pull(11, "The Grand Bazaar's Amenities come after the luxuries", draft=False),
+        ), [10, 11])
+
+    def test_the_title_is_the_one_the_gate_measures_a_draft_by(self):
+        root = Path(collab.__file__).resolve().parent.parent
+        speed = (root / ".github" / "workflows" / "speed.yml").read_text(encoding="utf-8")
+        self.assertIn(f"startsWith(github.event.pull_request.title, '{collab.EXPERIMENT_TITLE}')", speed)
+        told = (root / "docs" / "VERSION_CONTROL.md").read_text(encoding="utf-8")
+        self.assertIn(f"`{collab.EXPERIMENT_TITLE} (not for merge): <the question>` and leave it a draft", told)
+
+    def test_the_agents_are_told(self):
+        root = Path(collab.__file__).resolve().parent.parent
+        for name in ("AGENTS.md", "docs/collaboration-policy.md"):
+            with self.subTest(name=name):
+                self.assertIn("draft titled `Experiment`", (root / name).read_text(encoding="utf-8"))
+
+
 class EveryCheckIsRequiredOrSaysWhyNot(unittest.TestCase):
     """There is no branch protection on this repository, so `REQUIRED_CHECKS`
     is the only thing that makes a check binding.
