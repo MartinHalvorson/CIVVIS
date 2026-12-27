@@ -7501,6 +7501,11 @@ pub struct AdvancedAi {
     /// sight could take next turn, unless it founds there at once. See
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     near_home_walk_keeps_out_of_reach: bool,
+    /// `military-engineers-rush-dams-barriers-and-rails`: allow Armory cities
+    /// to train Military Engineers for Flood Barrier / Dam / Aqueduct / Canal
+    /// rushing and Steam Power Railroad networks. See
+    /// `advanced/military_engineers_rush_dams_barriers_and_rails.rs`. Off by default.
+    military_engineers_rush_dams_barriers_and_rails: bool,
     // ---- append: p-r ------------------------------------------------
     /// Read free policy offers again after the cities pick their builds.
     /// See `advanced/queue_production_cards.rs`. Opt-in.
@@ -10195,6 +10200,8 @@ mod losing_war_skips_expansion;
 /// at our border. Opt-in gene `military-alliance-shield-2`; see
 /// `advanced/military_alliance_shield.rs`.
 mod military_alliance_shield;
+/// `military-engineers-rush-dams-barriers-and-rails`: see the module.
+mod military_engineers_rush_dams_barriers_and_rails;
 mod missionary_field;
 /// Napoleon's campaign maxims: weights lent for a turn, war and peace gates,
 /// site credits and plan discipline.
@@ -11872,6 +11879,7 @@ impl AdvancedAi {
             opening_ranged_support: false,
             own_price_answers_the_deal: false,
             own_price_proposes_the_deal: false,
+            military_engineers_rush_dams_barriers_and_rails: false,
             // ---- append: p-r ----------------------------------------
             racer_names_the_likely_winner: false,
             racer_spends_its_idle_favor: false,

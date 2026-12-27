@@ -4755,6 +4755,10 @@ pub const GENES: &[Gene] = &[
     // take next turn, unless it founds there at once. Opt-in; see
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "near-home-walk-keeps-out-of-reach", field: "near_home_walk_keeps_out_of_reach", kind: Kind::OptIn, enable: AdvancedAi::enable_near_home_walk_keeps_out_of_reach, disable: AdvancedAi::disable_near_home_walk_keeps_out_of_reach },
+    // Stock `support_unit_value` hard-vetoes `military_engineer` at -10,000,
+    // preventing Flood Barrier / Dam / Aqueduct / Canal rushing and Steam Power
+    // Railroad networks. Opt-in; see `advanced/military_engineers_rush_dams_barriers_and_rails.rs`.
+    Gene { tag: "military-engineers-rush-dams-barriers-and-rails", field: "military_engineers_rush_dams_barriers_and_rails", kind: Kind::OptIn, enable: AdvancedAi::enable_military_engineers_rush_dams_barriers_and_rails, disable: AdvancedAi::disable_military_engineers_rush_dams_barriers_and_rails },
     // ---- append: p-r ------------------------------------------------
     // Review free production cards after the cities set their queues.
     // See `advanced/queue_production_cards.rs`.

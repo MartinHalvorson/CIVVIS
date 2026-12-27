@@ -150,6 +150,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
+| `military-engineers-rush-dams-barriers-and-rails` | off (unmeasured) | Opt-in gene `military-engineers-rush-dams-barriers-and-rails`: allow Armory cities to train Military Engineers for Flood Barrier / Dam / Aqueduct / Canal rushing and Steam Power Railroads; see `advanced/military_engineers_rush_dams_barriers_and_rails.rs`. | 1 \| 1 |
 | `near-home-walk-keeps-out-of-reach` | off (unmeasured) | Opt-in gene `near-home-walk-keeps-out-of-reach`: the walk to a site near home keeps off the tiles a raider in sight could take next turn; see `advanced/settler_founds_close_to_home.rs`. | 1 \| 1 |
 | `pop-fifteen-housing-lifts-the-multipliers` | off (unmeasured) | Opt-in gene `pop-fifteen-housing-lifts-the-multipliers`: price Sewer, Food Market, Shopping Mall, and high-Appeal Neighborhoods in core cities approaching Pop 10/13/15; see `advanced/pop_fifteen_housing_lifts_the_multipliers.rs`. | 1 \| 1 |
 | `queue-production-cards` | off (unmeasured) | Opt-in gene `queue-production-cards`: use free policy changes to shorten Settler and land unit builds after the final queue choices. | 1 \| 1 |
