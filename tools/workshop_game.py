@@ -58,6 +58,7 @@ def inspect(lines: Iterable[str], module: str, seats: list[int], turns: int, *,
     prefix = "CIVTRY_SOLO " if trial else "CIVVIS_SOLO "
     expected = set(seats)
     ready = active = loaded = False
+    live_rules = None
     current = last = None
     complete: dict[int, set[int]] = {}
     batches = replans = seen = applied = refused = 0
@@ -80,6 +81,11 @@ def inspect(lines: Iterable[str], module: str, seats: list[int], turns: int, *,
         elif message.startswith("module "):
             require(ready and not loaded and message == "module " + module, "wrong or repeated planner image")
             loaded = True
+        elif message.startswith("tactics "):
+            require(loaded and live_rules is None and not active and not current
+                    and message in ("tactics experimental", "tactics standard"),
+                    "unknown, late or repeated tactical profile")
+            live_rules = message == "tactics experimental"
         elif message == "embedded active":
             require(loaded and current and not active, "unexpected activation")
             active = True
@@ -166,7 +172,7 @@ def inspect(lines: Iterable[str], module: str, seats: list[int], turns: int, *,
                 queue_applied=sum(row[0] for row in outcomes.values()) if has_queue else None,
                 queue_refused=sum(row[1] for row in outcomes.values()) if has_queue else None,
                 queue_released=sum(row[2] for row in outcomes.values()) if has_queue else None,
-                pace=pace(times))
+                pace=pace(times), **({"live_rules": live_rules} if live_rules is not None else {}))
 
 
 def verify(content: Path, log: Path, seats: list[int], turns: int, *, trial: bool = False) -> dict:

@@ -1,5 +1,6 @@
 """The real planner replay runs on release, including failures in staged output."""
 from pathlib import Path
+import io
 import os
 import re
 import shutil
@@ -7,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -14,6 +16,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import _common  # noqa: E402
 import civvis_collab as collab  # noqa: E402
 CHECK = Path(".github/scripts/workshop-worker-ci.sh")
+CONTROLLER = "tools/check_workshop_controller.py"
 FLOWS = ROOT / ".github/workflows"
 
 
@@ -38,6 +41,68 @@ def planner_splits(root, only):
 
 
 class WorkshopCertification(unittest.TestCase):
+    def test_assembled_controller_is_required_on_release_and_relevant_pull_requests(self):
+        script = (ROOT / CHECK).read_text()
+        command = f"python3 {CONTROLLER} --ci"
+        self.assertIn(f"\n{command}\n", script)
+        job = (FLOWS / "tests.yml").read_text().partition("\n  repository-ratchets:")[2]
+        job = re.split(r"\n  [\w-]+:", job, maxsplit=1)[0]
+        self.assertIn(f'run: {command} --changes "$RUNNER_TEMP/controller-files"', job)
+        self.assertIn('git diff --name-only -z --no-renames "$base" HEAD > "$RUNNER_TEMP/controller-files"', job)
+
+    def test_controller_scope_covers_the_rendered_seats_and_skips_unrelated_work(self):
+        import check_workshop_controller as controller
+
+        for path in ("tools/civ6_control/mod/CivvisControlAgent.lua", "tools/civ6_control/solo.py",
+                     "tools/civ6_control/rivals/Plan.lua", "tools/civ6_solo.py",
+                     "tools/test_civ6_solo_draw.py", "tools/test_civ6_solo_embedded.py",
+                     "src/strategies.rs", "deploy/live-mod-arms.txt", CONTROLLER):
+            with self.subTest(path=path):
+                self.assertTrue(controller.relevant({path}))
+        self.assertTrue(controller.relevant(None))  # missing comparison
+        self.assertFalse(controller.relevant({"src/game/map.rs", "README.md"}))
+
+    def test_missing_lua_wheel_fails_the_gate_only_where_required(self):
+        import check_workshop_controller as controller
+
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = Path(tmp) / "controller-files"
+            with patch.object(sys, "argv", [CONTROLLER, "--ci", "--changes", str(paths)]), \
+                    patch.object(subprocess, "run", side_effect=subprocess.CalledProcessError(1, "pip")) as install:
+                paths.write_bytes(b"README.md\0")
+                self.assertEqual(controller.main(), 0)
+                install.assert_not_called()
+                paths.write_bytes(b"tools/civ6_control/mod/CivvisSoloEmbedded.lua\0")
+                with self.assertRaises(subprocess.CalledProcessError):
+                    controller.main()
+                self.assertTrue(install.call_args.kwargs["check"])
+
+    def test_skipped_or_missing_controller_case_cannot_pass_on_the_rest(self):
+        import check_workshop_controller as controller
+
+        key = "test_civ6_solo_embedded.EmbeddedController.test_generated_mark_and_seats"
+        self.assertIn(key, controller.REQUIRED)
+
+        class Case(unittest.TestCase):
+            def __init__(self, name, skip):
+                super().__init__()
+                self.name, self.skip = name, skip
+
+            def id(self):
+                return self.name
+
+            def runTest(self):
+                if self.skip:
+                    self.skipTest("Lua unavailable")
+
+        for omitted, skipped, good in [(None, None, True), (key, None, False), (None, key, False)]:
+            suite = unittest.TestSuite(Case(name, name == skipped) for name in controller.REQUIRED
+                                       if name != omitted)
+            output = io.StringIO()
+            self.assertEqual(controller.check(suite, output), good)
+            if not good:
+                self.assertIn(key, output.getvalue())
+
     def test_target_specific_paths_trigger_a_full_replay(self):
         site = (FLOWS / "wasm-qualify.yml").read_text()
         section = site.partition("  pull_request:")[2].partition("  workflow_dispatch:")[0]
@@ -221,7 +286,7 @@ echo '{}'
 
     @unittest.skipUnless(shutil.which("bash"), "requires the Linux runner shell")
     def test_failed_replay_staging_or_browser_check_cannot_produce_a_receipt(self):
-        for failing in ("workshop_planner.py", "workshop.py build", "workshop.py verify",
+        for failing in (CONTROLLER, "workshop_planner.py", "workshop.py build", "workshop.py verify",
                         "rustc --lib", "workshop_parity.mjs"):
             with self.subTest(failing=failing):
                 calls = self.exercise("--build-browser", failing)

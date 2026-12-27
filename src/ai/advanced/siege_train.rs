@@ -1683,20 +1683,29 @@ impl SiegeRoutes {
     }
 }
 
-fn firing_post_reachable(
-    game: &Game,
-    routes: &mut SiegeRoutes,
+/// Check the previous post and then the ranked candidates for one gun.
+/// On a saved siege the standalone planner flooded the same gun's movement
+/// 29 times in a single search. Keep the walk through a friendly column as a
+/// fallback, so an ordinary route never pays for a movement flood.
+fn firing_post_search<'a>(
+    game: &'a Game,
+    routes: &'a mut SiegeRoutes,
     unit_id: u32,
-    post: Pos,
     city: Pos,
-) -> bool {
-    routes.reaches(game, unit_id, post)
-        || game.path_to(unit_id, post).is_some_and(|steps| {
-            steps.iter().all(|position| {
-                dry_stand(game, unit_id, *position)
-                    && (*position == post || game.wdist(*position, city) > 1)
+) -> impl FnMut(Pos) -> bool + 'a {
+    #[cfg(any(test, feature = "embedded-orders"))]
+    let mut path_to = game.candidate_paths(unit_id);
+    #[cfg(not(any(test, feature = "embedded-orders")))]
+    let path_to = move |post| game.path_to(unit_id, post);
+    move |post| {
+        routes.reaches(game, unit_id, post)
+            || path_to(post).is_some_and(|steps| {
+                steps.iter().all(|position| {
+                    dry_stand(game, unit_id, *position)
+                        && (*position == post || game.wdist(*position, city) > 1)
+                })
             })
-        })
+    }
 }
 
 /// [`siege_posts`], keeping each unit still walking in on last turn's post
@@ -1896,6 +1905,7 @@ fn siege_posts_reaching(
         let in_reach = |pos: Pos| {
             g.wdist(pos, city.pos) <= range || joined.is_some_and(|joined| joined.covers(g, pos))
         };
+        let mut reachable = firing_post_search(g, &mut routes, uid, city.pos);
         let kept = previous.get(&uid).copied().filter(|pos| {
             let distance = g.wdist(*pos, city.pos);
             *pos != here
@@ -1909,7 +1919,7 @@ fn siege_posts_reaching(
                 && g.unit_can_traverse(uid, *pos)
                 && g.unit_has_line_of_sight_from(uid, *pos, city.pos)
                 && g.unit_ids_at(*pos).is_empty()
-                && firing_post_reachable(g, &mut routes, uid, *pos, city.pos)
+                && reachable(*pos)
         });
         if let Some(pos) = kept {
             posts.insert(uid, pos);
@@ -1950,9 +1960,7 @@ fn siege_posts_reaching(
                     *pos,
                 )
             });
-            candidates
-                .into_iter()
-                .find(|pos| firing_post_reachable(g, &mut routes, uid, *pos, city.pos))
+            candidates.into_iter().find(|pos| reachable(*pos))
         });
         if let Some(pos) = best {
             posts.insert(uid, pos);
@@ -3034,8 +3042,8 @@ impl AdvancedAi {
                 && g.wdist(g.units[uid].pos, city.pos) <= g.unit_attack_range(*uid).max(1)
         });
 
-        let damage_ready = self.conversion_siege_ready(g, pid, cid, &force);
         let damage_budget = self.conversion_siege_budget_within(g, pid, cid, &force, 5);
+        let damage_ready = self.conversion_siege_budget_is_ready(damage_budget);
         // Entry needs a margin for the first reply. Once the train has
         // invested, a modest dip below that entry margin must not pull its
         // guns back out of firing range every other turn. A force that cannot

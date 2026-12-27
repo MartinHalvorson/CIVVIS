@@ -1862,6 +1862,17 @@ impl Game {
         Ok(())
     }
 
+    /// A host repair repeats the original district's type and plot in the
+    /// production queue. Only a new foundation can receive a build charge.
+    fn contribution_foundation(&self, cid: u32, district: Name, pos: Pos) -> Option<Pos> {
+        let tile = self.map.get(pos)?;
+        (tile.owner_city == Some(cid)
+            && !self.cities[&cid].districts.contains_key(district)
+            && !tile.pillaged
+            && !tile.submerged)
+            .then_some(pos)
+    }
+
     /// Tile on which a Military Engineer may accelerate the city's current
     /// work: an engineering district (`District_BuildChargeProductions`), or
     /// its Flood Barrier (`Building_BuildChargeProductions`) from the City
@@ -1873,13 +1884,12 @@ impl Game {
             return None;
         }
         match city.queue.first()? {
-            Item::District { district, pos } => matches!(
-                self.district_family(*district).as_str(),
-                "aqueduct" | "canal" | "dam"
-            )
-            .then_some(*pos),
-            Item::Building { building } => {
-                (*building == crate::name!("flood_barrier")).then_some(city.pos)
+            Item::District { district, pos } => match self.district_family(*district).as_str() {
+                "aqueduct" | "canal" | "dam" => self.contribution_foundation(cid, *district, *pos),
+                _ => None,
+            },
+            Item::Building { building } if *building == crate::name!("flood_barrier") => {
+                (!city.buildings.contains(building)).then_some(city.pos)
             }
             _ => None,
         }
@@ -1895,12 +1905,7 @@ impl Game {
         let Some(Item::District { district, pos }) = city.queue.first() else {
             return None;
         };
-        let tile = self.map.get(*pos)?;
-        (tile.owner_city == Some(cid)
-            && !city.districts.contains_key(district)
-            && !tile.pillaged
-            && !tile.submerged)
-            .then_some(*pos)
+        self.contribution_foundation(cid, *district, *pos)
     }
 
     pub(crate) fn can_build_railroad(&self, pid: usize, uid: u32) -> bool {
@@ -3532,7 +3537,12 @@ impl Game {
 
     /// The strategic resource that `cid` charges for a bought unit beside its price, and how
     /// much of it.
-    fn purchase_resource(&self, cid: u32, unit: Name, formation: u8) -> Option<(Name, f64)> {
+    pub(super) fn purchase_resource(
+        &self,
+        cid: u32,
+        unit: Name,
+        formation: u8,
+    ) -> Option<(Name, f64)> {
         let item = match formation {
             0 => Item::Unit { unit },
             _ => Item::Formation { unit, formation },

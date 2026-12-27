@@ -15,7 +15,7 @@ local function upvalue(fn, key)
     error("missing "..key)
 end
 
-local function game(mode, quick)
+local function game(mode, quick, rules)
     local h = {loaded=0, starts={}, inputs={}, log={}, now=0}
     local X = {CivvisSoloPlanner="old"}
     function X.CivvisSoloClose(seat, why) -- as CivvisSolo.lua has it
@@ -34,6 +34,7 @@ local function game(mode, quick)
             IsAnyMultiplayer=function() return mode == "multiplayer" end,
             GetValue=function(key)
                 if key == "CIVVIS_QUICK_TURNS" then return quick end
+                if key == "CIVVIS_LIVE_RULES" then return rules end
                 return mode
             end,
         },
@@ -124,6 +125,27 @@ for _, mode in ipairs({"partial", "unknown"}) do
     local g = game(mode)
     g.agent(1)
     assert(not g.scheduler.start({1,2}) and not g.live() and not next(g.starts))
+end
+
+-- Draw, saved name and goal survive a worker change. Only an explicit
+-- checked game option selects the lane-based experimental profiles.
+for _, value in ipairs({true, 1, false, 0, "1"}) do
+    local h = game(nil, false, value)
+    local players = {h.agent(1), h.agent(2)}
+    assert(h.scheduler.start({1,2}))
+    assert(h.X.CivvisSoloPlans[1] == "moonshot" and not h.X.CivvisSoloPlans[2])
+    for seat, lane in ipairs({"science", "civvis"}) do
+        local a = players[seat]
+        assert(a.CivvisControlConfig.VictoryLane == lane)
+        h.open(seat,10)
+        h.response, h.work = "10\t0\t0\n", 0
+        a.send("seat", {local_player=seat})
+        a.send("state", {turn=10})
+        h.frame()
+        local named = seat == 1 and "workshop:moonshot" or "workshop:forward"
+        local plan = (value == true or value == 1) and lane or named
+        assert(a.CivvisOrdersReady(10) == 0 and h.inputs[seat].input:find('"plan":"'..plan..'"',1,true))
+    end
 end
 
 local g = game()

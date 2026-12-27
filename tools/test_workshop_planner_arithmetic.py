@@ -7,15 +7,23 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from civ6_control import planner  # noqa: E402
+from civ6_control.planner.lower import negate  # noqa: E402
 import test_workshop_planner as bench  # noqa: E402
 
 
 class Arithmetic(unittest.TestCase):
     def test_only_entire_integer_tokens(self):
         same = ("a2147483648,42949672960,12147483648,2147483648.0,0.4294967296,"
-                "4294967296^y,2147483648 ^ y")
+                "4294967296^y,2147483648 ^ y,65536^2,65536.5,0.16777216,a65536,167772160")
         self.assertEqual(planner._shorten(same), same)
         self.assertEqual(planner._shorten("x=(y+2147483648)%4294967296"), "x=(y+2^31)%2^32")
+        self.assertEqual(planner._shorten("x=(y%16777216)/65536"), "x=(y%2^24)/2^16")
+
+    def test_negate_a_word_comparison_without_inverting_a_float_or_nested_test(self):
+        self.assertEqual(negate("m[q0+14]~=1"), "m[q0+14]==1")
+        self.assertEqual(negate("m[(v1+4)/4]==m[q2]"), "m[(v1+4)/4]~=m[q2]")
+        for expression in ("(m[q1]<v0)", "m[q1]==v0 or v1==0", "m[q1]<(v1>0 and 1 or 0)"):
+            self.assertEqual(negate(expression), f"not({expression})")
 
     def test_grouping_and_multiple_results(self):
         same = 'x=(a+b)*(c+d)\nx=(a+b)%f(m)\nx,y=(f(m))\nreturn (f(m))\nx=(")")\n'
@@ -30,6 +38,7 @@ class Arithmetic(unittest.TestCase):
 
         source = """local x,y,m,f=...
 x=((x+y)%4294967296)
+x=(x%16777216)/65536
 y=(x<2147483648 and x or x-4294967296)
 m[x+4]=(y/4294967296)
 x=(f(m))

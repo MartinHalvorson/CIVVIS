@@ -422,6 +422,44 @@ fn plaza_tier_buildings_do_not_thrash_with_claimed_campus_buildings_or_aqueducts
     );
 }
 
+#[test]
+fn plaza_district_does_not_thrash_with_claimed_campus_buildings() {
+    let library = Item::Building {
+        building: crate::name!("library"),
+    };
+    let (mut g, city) = capital_without_a_plaza(library.clone(), true);
+    g.players[0].techs.insert(crate::name!("writing"));
+    g.cities
+        .get_mut(&city)
+        .unwrap()
+        .buildings
+        .push(crate::name!("granary"));
+    let base_prod = g.city_yields(city).production;
+    std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+        city,
+        crate::rules::Yields {
+            production: 25.0 - base_prod,
+            ..Default::default()
+        },
+    );
+
+    let mut v3 = AdvancedAi::targeting(VictoryTarget::Science);
+    v3.enable_plaza_serves_the_scientist_3();
+    v3.enable_campus_building_claims_the_queue();
+    assert!(
+        v3.campus_building_claim_holds(&g, 0, city, &plan(), &library),
+        "fixture: Library is held by campus_building_claim_holds"
+    );
+
+    v3.claim_queue_for_the_plaza_district(&mut g, 0, &plan());
+    assert_eq!(
+        head(&g, city).as_deref(),
+        Some("library"),
+        "claimed Library should not be displaced by the Government Plaza district claim"
+    );
+    assert_eq!(g.players[0].counters.get("plaza_district_claims"), None);
+}
+
 /// Live Deity `civvis-t11-20261222T211604Z`: the Plaza stood on the menu from
 /// t24 to the win at t132 and a Diplomatic seat never built it.
 #[test]
@@ -662,4 +700,196 @@ fn culture_religion_and_score_lanes_build_plaza_with_guards_and_lane_tiers() {
             "Score/Adaptive lanes take Intelligence Agency as tier 2"
         );
     }
+}
+
+#[test]
+fn plaza_tier_spares_held_idle_route_trader_and_keeps_frozen_parity() {
+    let trader = Item::Unit {
+        unit: crate::name!("trader"),
+    };
+    let (mut g, city) = plaza_city(trader.clone());
+    // Found a second city so an internal trade route is available and the
+    // idle-route Trader claim holds the head.
+    let home = g.cities[&city].pos;
+    let sites: Vec<Pos> = g.map.tiles.keys().copied().collect();
+    let mut founded = false;
+    for site in sites {
+        if g.wdist(site, home) < 4 {
+            continue;
+        }
+        let settler = g.spawn_unit("settler", 0, site);
+        if g.apply(0, &Action::FoundCity { unit: settler }).is_ok() {
+            founded = true;
+            break;
+        }
+        g.remove_unit(settler);
+    }
+    assert!(founded, "fixture: second city founds");
+    g.players[0].civics.insert(crate::name!("foreign_trade"));
+    std::sync::Arc::make_mut(&mut g.observed_trade_capacity).insert(0, 1);
+    std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+        city,
+        crate::rules::Yields {
+            production: 20.0,
+            ..Default::default()
+        },
+    );
+
+    let mut ai = scientist(VictoryTarget::Science);
+    ai.enable_trader_fills_the_idle_route();
+    assert!(
+        ai.idle_route_trader_holds(&g, 0, city, &plan(), &trader),
+        "fixture: Trader is held by trader-fills-the-idle-route"
+    );
+
+    let mut live_g = g.clone();
+    ai.claim_queue_for_the_plaza_tier(&mut live_g, 0, &plan());
+    assert_eq!(
+        head(&live_g, city).as_deref(),
+        Some("trader"),
+        "held idle-route Trader should not be displaced by Plaza tier building"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    frozen.claim_queue_for_the_plaza_tier(&mut g, 0, &plan());
+    assert_eq!(
+        head(&g, city).as_deref(),
+        Some("ancestral_hall"),
+        "frozen rival chair preserves pre-fix behavior"
+    );
+}
+
+#[test]
+fn plaza_tier_spares_held_stuck_trade_slot_market_and_keeps_frozen_parity() {
+    let market = Item::Building {
+        building: crate::name!("market"),
+    };
+    let (mut g, city) = plaza_city(market.clone());
+    // Found two more cities so 3 cities require >= 2 trade slots.
+    let mut founded_positions = vec![g.cities[&city].pos];
+    let sites: Vec<Pos> = g.map.tiles.keys().copied().collect();
+    for site in sites {
+        if founded_positions.len() >= 3 {
+            break;
+        }
+        if founded_positions.iter().any(|p| g.wdist(site, *p) < 4) {
+            continue;
+        }
+        let settler = g.spawn_unit("settler", 0, site);
+        if g.apply(0, &Action::FoundCity { unit: settler }).is_ok() {
+            founded_positions.push(site);
+        } else {
+            g.remove_unit(settler);
+        }
+    }
+    assert_eq!(founded_positions.len(), 3, "fixture: 3 cities");
+    g.players[0].techs.insert(crate::name!("currency"));
+    std::sync::Arc::make_mut(&mut g.observed_trade_capacity).insert(0, 1);
+    crate::game::install_test_district(&mut g, city, "commercial_hub");
+    std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+        city,
+        crate::rules::Yields {
+            production: 20.0,
+            ..Default::default()
+        },
+    );
+    assert!(g.can_produce(0, city, &market));
+
+    let mut ai = scientist(VictoryTarget::Science);
+    ai.enable_stuck_trade_slot_reclaims_the_market();
+    assert!(
+        ai.stuck_trade_slot_market_holds(&g, 0, city, &plan(), &market),
+        "fixture: Market is held by stuck-trade-slot-reclaims-the-market"
+    );
+
+    let mut live_g = g.clone();
+    ai.claim_queue_for_the_plaza_tier(&mut live_g, 0, &plan());
+    assert_eq!(
+        head(&live_g, city).as_deref(),
+        Some("market"),
+        "held trade-slot Market should not be displaced by Plaza tier building"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    frozen.claim_queue_for_the_plaza_tier(&mut g, 0, &plan());
+    assert_eq!(
+        head(&g, city).as_deref(),
+        Some("ancestral_hall"),
+        "frozen rival chair preserves pre-fix behavior"
+    );
+}
+
+#[test]
+fn plaza_tier_spares_paused_district_finish_and_keeps_frozen_parity() {
+    let builder = Item::Unit {
+        unit: crate::name!("builder"),
+    };
+    let (mut g, city) = plaza_city(builder);
+    g.cities.get_mut(&city).unwrap().pop = 4;
+    g.players[0].techs.insert(crate::name!("currency"));
+    let site = g
+        .district_sites(city, crate::name!("commercial_hub"))
+        .into_iter()
+        .next()
+        .expect("fixture: a Commercial Hub site");
+    let hub = Item::District {
+        district: crate::name!("commercial_hub"),
+        pos: site,
+    };
+    g.apply(
+        0,
+        &Action::Produce {
+            city,
+            item: hub.clone(),
+        },
+    )
+    .expect("fixture: Commercial Hub foundation starts");
+    let hall = Item::Building {
+        building: crate::name!("ancestral_hall"),
+    };
+    let host_menu = std::sync::Arc::make_mut(&mut g.host_buildable)
+        .entry(city)
+        .or_default();
+    host_menu.insert(
+        Game::production_block_key(&hub),
+        crate::game::HostMenuEntry {
+            cost: Some(87.0),
+            turns: Some(2.0),
+        },
+    );
+    host_menu.insert(
+        Game::production_block_key(&hall),
+        crate::game::HostMenuEntry {
+            cost: Some(150.0),
+            turns: Some(6.0),
+        },
+    );
+    assert!(g.can_produce(0, city, &hall));
+
+    let mut ai = scientist(VictoryTarget::Science);
+    ai.enable_paused_district_finishes();
+    assert!(
+        ai.paused_district_finish_item(&g, 0, city)
+            .is_some_and(|(finish, _, _)| finish == hub),
+        "fixture: Commercial Hub is held by paused-district-finishes"
+    );
+
+    let mut live_g = g.clone();
+    ai.claim_queue_for_the_plaza_tier(&mut live_g, 0, &plan());
+    assert_eq!(
+        live_g.cities[&city].queue.first(),
+        Some(&hub),
+        "near-finished district foundation should not ping-pong with Plaza tier building"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    frozen.claim_queue_for_the_plaza_tier(&mut g, 0, &plan());
+    assert_eq!(
+        head(&g, city).as_deref(),
+        Some("ancestral_hall"),
+        "frozen rival chair preserves pre-fix behavior"
+    );
 }

@@ -237,7 +237,7 @@ fn a_players_own_city_plates_count_the_turns() {
         .0;
     assert!(plate.contains("const counted = !SPEC && c.owner === 0 && Boolean(c.yields);"));
     assert!(plate.contains("const growth = cityGrowth(c);"));
-    assert!(plate.contains("turnsFor(c.queue_cost, c.yields.production || 0, c.production || 0)"));
+    assert!(plate.contains("const turns = buildTurns(c);"));
     assert_eq!(plate.matches("bannerTurns(").count(), 2);
 }
 
@@ -324,6 +324,63 @@ fn a_repair_or_a_product_is_an_order_the_page_can_show() {
     });
     let listed = session.game.game_speed.scale(listed);
     assert!(super::offered_cost(&session.game, &settler).is_some_and(|cost| cost > listed));
+
+    // A build half done says so, and one that a policy hurries says how much:
+    // both shorten the turns the page gives it.
+    let crate::game::Action::Produce {
+        item: ref train, ..
+    } = settler
+    else {
+        unreachable!("the Settler is an order to produce");
+    };
+    session.game.players[0].policies.clear();
+    let (done, plain) = super::offered_work(&session.game, city, train);
+    assert_eq!((done, plain), (0.0, 1.0));
+    session.game.players[0]
+        .policies
+        .insert(crate::name::Name::new("colonization"));
+    let head = session.game.cities.get_mut(&city).expect("the city");
+    head.queue = vec![train.clone()];
+    head.production = 12.0;
+    let (done, hurried) = super::offered_work(&session.game, city, train);
+    assert_eq!((done, hurried), (12.0, 1.5));
+
+    // A unit that takes a resource says how much, until it has been paid.
+    let swordsman = crate::game::Action::Produce {
+        city,
+        item: crate::game::Item::Unit {
+            unit: crate::name::Name::new("swordsman"),
+        },
+    };
+    let crate::game::Action::Produce { ref item, .. } = swordsman else {
+        unreachable!("the Swordsman is an order to produce");
+    };
+    let asked = session.game.unit_resource_cost(city, item);
+    assert!(asked > 0.0);
+    assert_eq!(session.game.resource_still_to_pay(&swordsman), asked);
+    assert_eq!(session.game.resource_still_to_pay(&settler), 0.0);
+
+    // The trees are priced on the page by era, and come out as the engine's.
+    for world_era in [0, 3] {
+        session.game.world_era = world_era;
+        let [techs, civics] = session.game.study_price_changes();
+        let priced = |cost: f64, change: f64| {
+            let speed = f64::from(session.game.game_speed.cost_percent());
+            (cost * speed * (100.0 + change) / 10_000.0).floor()
+        };
+        for (name, spec) in &session.game.rules.techs {
+            assert_eq!(
+                priced(spec.cost, techs[spec.era]),
+                session.game.tech_cost(name)
+            );
+        }
+        for (name, spec) in &session.game.rules.civics {
+            assert_eq!(
+                priced(spec.cost, civics[spec.era]),
+                session.game.civic_cost(name)
+            );
+        }
+    }
 
     // What a city grows on is sent, which is less than the Food it makes.
     let seen = crate::obs::observation(&session.game, 0);
@@ -12332,7 +12389,7 @@ fn browser_has_a_city_screen_that_can_spend() {
         "function drawCityScreen()",
         "function openCityScreen(id)",
         "function sendFromCity(action)",
-        "function itemNote(item)",
+        "function itemNote(item, takes = 0)",
     ] {
         assert!(
             EMBEDDED_INDEX.contains(piece),

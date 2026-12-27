@@ -1746,12 +1746,30 @@ impl Game {
     /// through progress: of 1,461 unboosted completions from an era behind the
     /// world, 86% fall inside the live bound at 80% against 10% at the base cost.
     fn tree_cost(&self, cost: f64, era: usize, percent_ahead: f64) -> f64 {
-        let percent = match era.cmp(&self.world_era) {
+        let percent = self.era_cost_percent(era, percent_ahead);
+        (cost * f64::from(self.game_speed.cost_percent()) * (100.0 + percent) / 10_000.0).floor()
+    }
+
+    fn era_cost_percent(&self, era: usize, percent_ahead: f64) -> f64 {
+        match era.cmp(&self.world_era) {
             std::cmp::Ordering::Less => ERA_COST_PERCENT_BEFORE_WORLD_ERA,
             std::cmp::Ordering::Equal => 0.0,
             std::cmp::Ordering::Greater => percent_ahead,
-        };
-        (cost * f64::from(self.game_speed.cost_percent()) * (100.0 + percent) / 10_000.0).floor()
+        }
+    }
+
+    /// The change to the price of a technology and of a civic, in percent, for
+    /// each era from the Ancient on. The page prices its two trees with it.
+    pub(crate) fn study_price_changes(&self) -> [Vec<f64>; 2] {
+        let techs = self
+            .rules
+            .parameters
+            .tech_cost_percent_change_after_game_era;
+        [techs, CIVIC_COST_PERCENT_AFTER_WORLD_ERA].map(|ahead| {
+            (0..ERA_NAMES.len())
+                .map(|era| self.era_cost_percent(era, ahead))
+                .collect()
+        })
     }
 
     pub fn growth_cost(&self, population: i32) -> f64 {

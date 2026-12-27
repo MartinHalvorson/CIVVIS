@@ -94,7 +94,7 @@ type Trips = BTreeMap<usize, Vec<usize>>;
 /// The cities each origin reaches and the ways there, kept until the ground a
 /// route crosses is another. Tiles are written on nearly every order, and
 /// hardly ever so.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(in crate::game) struct TradeReaches {
     /// `TileGrid::state_id` when `ground` was last brought up to date.
     state: u64,
@@ -754,6 +754,8 @@ impl Trader {
         u64::from(self.bare) << 32 | u64::from(!self.cities) << 16 | u64::from(self.steps)
     }
 }
+
+mod live_frames;
 
 #[cfg(test)]
 mod search_tests;
