@@ -1,5 +1,6 @@
 """Exercise the local proof harness without starting the game or writing to Steam."""
 import hashlib
+import json
 from pathlib import Path
 from types import SimpleNamespace
 import sys
@@ -162,6 +163,34 @@ class TrialTests(unittest.TestCase):
             log.write_text(wrong, encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "board"):
                 game.board(log, human)
+
+    def test_controller_and_planner_must_observe_the_same_board_and_relative_rounds(self):
+        board = dict(origin=208, map="InlandSea.lua", walled=True, start_era="ERA_INFORMATION")
+        report = dict(board=board, size="MAPSIZE_DUEL", first=210, last=211,
+                      ruleset=w.RULESETS[0], modes=["GAMEMODE_HEROES"])
+        who = dict(kind="seat", local_player=1, map=board["map"], walled=True, size=report["size"],
+                   ruleset=report["ruleset"], modes=report["modes"])
+
+        def observed(seat, turns):
+            stream = []
+            for index, t in enumerate(turns):
+                prefix = [dict(seat=1, turn=t)]
+                if not index and seat:
+                    prefix.append(seat)
+                prefix.append(dict(kind="state", turn=t))
+                stream.append((b"".join(json.dumps(e).encode() + b"\n" for e in prefix), b"reply"))
+            w.check_board(1, stream, report)
+
+        observed(who, [3, 4])
+        for changed in ({"modes": []}, {"local_player": 2}, {"walled": False}, {"map": "Continents.lua"},
+                        {"ruleset": "RULESET_STANDARD"}, {"size": "MAPSIZE_SMALL"}):
+            with self.assertRaisesRegex(ValueError, "board"):
+                observed(who | changed, [3, 4])
+        for turns in ([210, 211], [1, 2], [4, 3], [3]):
+            with self.assertRaisesRegex(ValueError, "round"):
+                observed(who, turns)
+        with self.assertRaisesRegex(ValueError, "board"):
+            observed(None, [3, 4])
 
     def test_simulated_human_stops_after_the_requested_round_in_a_later_era(self):
         self.write_controller_manifest()
@@ -340,6 +369,10 @@ class TrialTests(unittest.TestCase):
         with patch.object(w.workshop_game, "verify", return_value=result), \
                 patch.object(w, "_resolved_setup", return_value=("site", None)) as setup:
             self.assertEqual(t.report()["lineup"], "site")
+            with patch.object(t, "native", self.root / "worker"), \
+                    patch("workshop_live_replay.capture", return_value={1: [(b'{"turn":1}\n', b"reply")]}):
+                with self.assertRaisesRegex(ValueError, "missing board"):
+                    t.report()
             t.live_rules = True
             with self.assertRaisesRegex(ValueError, "tactical profile"):
                 t.report()

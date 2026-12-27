@@ -95,37 +95,6 @@ def capture(log: Path, seats: list[int]) -> dict:
     return streams
 
 
-def check_board(seat: int, stream, report: dict) -> None:
-    """All workers can agree on bad inputs. Compare each seat with the host."""
-    board = report["board"]
-    first = report["first"] - board["origin"] + 1
-    last = report["last"] - board["origin"] + 1
-    seen = False
-    previous = first - 1
-    for request, _ in stream:
-        header, _, events = request.partition(b"\n")
-        turn = json.loads(header)["turn"]
-        if not first <= turn <= last or turn not in (previous, previous + 1):
-            raise ValueError(f"wrong planner round for seat {seat}")
-        previous = turn
-        for line in events.splitlines():
-            if b'"seat"' not in line:
-                continue
-            event = json.loads(line)
-            if event.get("kind") != "seat":
-                continue
-            if (event.get("local_player") != seat or event.get("map") != board["map"]
-                    or event.get("walled", False) is not board["walled"]
-                    or event.get("size") != report["size"] or event.get("ruleset") != report["ruleset"]
-                    or sorted(event.get("modes") or []) != report["modes"]):
-                raise ValueError(f"wrong board for seat {seat}")
-            seen = True
-        if not seen:
-            raise ValueError(f"missing board for seat {seat}")
-    if previous != last:
-        raise ValueError(f"missing final round for seat {seat}")
-
-
 class ComparedPlanner(worker.PackagedPlanner):
     """Native replay already compares ordered actions. Also match in-game bytes."""
 
@@ -176,8 +145,6 @@ def verify(log: Path, content: Path, native: Path, draw: str | None, report: dic
     handoff = dispatch.verify(log, streams)
     frames = replans = 0
     counts = Counter()
-    for seat, stream in streams.items():
-        check_board(seat, stream, report)
     with tempfile.TemporaryDirectory(prefix="trial-orders-") as tmp, ComparedPlanner(content) as lua:
         lua.digest = hashlib.sha256()
         events = Path(tmp) / "events.jsonl"

@@ -72,6 +72,37 @@ def seats(size: str, lineup: str) -> list[int]:
     return list(range(1, SIZES[size], 2 if lineup == "split" else 1))
 
 
+def check_board(seat: int, stream, report: dict) -> None:
+    """All workers can agree on bad inputs. Compare each seat with the host."""
+    board = report["board"]
+    first = report["first"] - board["origin"] + 1
+    last = report["last"] - board["origin"] + 1
+    seen = False
+    previous = first - 1
+    for request, _ in stream:
+        header, _, events = request.partition(b"\n")
+        turn = json.loads(header)["turn"]
+        if not first <= turn <= last or turn not in (previous, previous + 1):
+            raise ValueError(f"wrong planner round for seat {seat}")
+        previous = turn
+        for line in events.splitlines():
+            if b'"seat"' not in line:
+                continue
+            event = json.loads(line)
+            if event.get("kind") != "seat":
+                continue
+            if (event.get("local_player") != seat or event.get("map") != board["map"]
+                    or event.get("walled", False) is not board["walled"]
+                    or event.get("size") != report["size"] or event.get("ruleset") != report["ruleset"]
+                    or sorted(event.get("modes") or []) != report["modes"]):
+                raise ValueError(f"wrong board for seat {seat}")
+            seen = True
+        if not seen:
+            raise ValueError(f"missing board for seat {seat}")
+    if previous != last:
+        raise ValueError(f"missing final round for seat {seat}")
+
+
 def gate_human(control: Path, turns: int, *, relative: bool = False) -> None:
     """Dismiss the load screen as usual. Never drive a borrowed rival turn.
 
@@ -307,8 +338,14 @@ class Trial(lab.Game):
             raise ValueError("game did not use the requested tactical profile")
         if self.lineup == "site" and self.until > board["origin"]:
             self.draw = draw(records, self.first, self.until, expected, origin=board["origin"])
-        return {**result, "board": board, "ruleset": self.ruleset, "size": self.size, "lineup": self.lineup,
-                "modes": self.modes, "live_rules": self.live_rules, "clock": self.clock, "timing": self.timing()}
+        report = {**result, "board": board, "ruleset": self.ruleset, "size": self.size, "lineup": self.lineup,
+                  "modes": self.modes, "live_rules": self.live_rules, "clock": self.clock, "timing": self.timing()}
+        if self.native:
+            # Check the recorded inputs here, independently of the later output comparison.
+            from workshop_live_replay import capture
+            for seat, stream in capture(records, expected).items():
+                check_board(seat, stream, report)
+        return report
 
     def exercise(self) -> dict:
         try:

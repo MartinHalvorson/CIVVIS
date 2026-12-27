@@ -110,40 +110,6 @@ Automation = {Log=io.write}
         with self.assertRaises(ValueError):
             live.capture(self.log, [1, 2])
 
-    def test_controller_and_planner_must_observe_the_same_board_and_relative_rounds(self):
-        board = dict(origin=208, map="InlandSea.lua", walled=True, start_era="ERA_INFORMATION")
-        report = dict(board=board, size="MAPSIZE_DUEL", first=210, last=211,
-                      ruleset=trial.RULESETS[0], modes=["GAMEMODE_HEROES"])
-        who = dict(kind="seat", local_player=1, map=board["map"], walled=True, size=report["size"],
-                   ruleset=report["ruleset"], modes=report["modes"])
-
-        def observed(seat, turns):
-            stream = []
-            for index, t in enumerate(turns):
-                prefix = [dict(HEADER, turn=t)]
-                if not index and seat:
-                    prefix.append(seat)
-                prefix.append(dict(kind="state", turn=t))
-                stream.append((b"".join(json.dumps(e).encode() + b"\n" for e in prefix), ANSWER))
-            live.check_board(1, stream, report)
-
-        observed(who, [3, 4])
-        for changed in ({"modes": []}, {"local_player": 2}, {"walled": False}, {"map": "Continents.lua"},
-                        {"ruleset": "RULESET_STANDARD"}, {"size": "MAPSIZE_SMALL"}):
-            with self.assertRaisesRegex(ValueError, "board"):
-                observed(who | changed, [3, 4])
-        for turns in ([210, 211], [1, 2], [4, 3], [3]):
-            with self.assertRaisesRegex(ValueError, "round"):
-                observed(who, turns)
-        with self.assertRaisesRegex(ValueError, "board"):
-            observed(None, [3, 4])
-
-    def test_real_replay_requires_a_board_before_worker_start(self):
-        report = dict(seats=[1], decisions=1, replans=0, lineup="site", first=2, last=2, ruleset=trial.RULESETS[0],
-                      size="MAPSIZE_DUEL", modes=[], board=dict(origin=1, map="Continents.lua", walled=False))
-        with self.assertRaisesRegex(ValueError, "missing board"):
-            live.verify(self.log, self.content, self.home / "worker", "1=jack", report)
-
     def test_matched_and_mismatched_bytes(self):
         lua = live.ComparedPlanner(self.content)
         lua.digest = hashlib.sha256()
@@ -172,8 +138,6 @@ Automation = {Log=io.write}
             return live.verify(self.log, self.content, self.home / "worker", "1=jack",
                                dict(seats=[1], decisions=n, replans=0, lineup="site", ruleset=trial.RULESETS[0]))
 
-        # These two synthetic frames exercise byte comparisons without a seat observation.
-        self.enterContext(patch.object(live, "check_board"))
         with patch.object(live.ComparedPlanner, "__enter__", lambda lua: lua), \
                 patch.object(live.ComparedPlanner, "__exit__", lambda *_: None), \
                 patch.object(live.worker, "verify_worker", side_effect=worker):
@@ -217,8 +181,6 @@ Automation = {Log=io.write}
         self.assertEqual(len(live.expected_plans(saved([*ranked, ranked[0]]), extra)), len(ranked) + 1)
 
     def test_fixed_plan_uses_setup_even_when_the_wrong_strategy_sends_the_same_orders(self):
-        # Hold the board fixed and vary only the identity in the worker request.
-        self.enterContext(patch.object(live, "check_board"))
         report = dict(lineup="forward", seats=[1], decisions=1, replans=0)
         for key in live.solo.planner_lanes():
             self.assertEqual(live.expected_plans(None, dict(report, lineup=key)), {1: "workshop:" + key})
