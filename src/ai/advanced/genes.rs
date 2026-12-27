@@ -4199,6 +4199,13 @@ pub const GENES: &[Gene] = &[
     // owed city at peace spent one on 25% to 41% of its turns. Opt-in; see
     // `advanced/charge_spent_at_the_gate.rs`.
     Gene { tag: "charge-spent-at-the-gate", field: "charge_spent_at_the_gate", kind: Kind::OptIn, enable: AdvancedAi::enable_charge_spent_at_the_gate, disable: AdvancedAi::disable_charge_spent_at_the_gate },
+    // `coal-plants-price-zone-adjacency`: credits Coal Power Plant's local
+    // Industrial Zone adjacency Production when choosing power plants in
+    // `plant_reads_the_grid` and claims Coal Power Plants in high-adjacency
+    // Industrial Zones (`>= +3` adjacency) even when another plant already
+    // powers nearby cities. Opt-in; see
+    // `advanced/coal_plants_price_zone_adjacency.rs`.
+    Gene { tag: "coal-plants-price-zone-adjacency", field: "coal_plants_price_zone_adjacency", kind: Kind::OptIn, enable: AdvancedAi::enable_coal_plants_price_zone_adjacency, disable: AdvancedAi::disable_coal_plants_price_zone_adjacency },
     // ---- append: e-f ------------------------------------------------
     // Live 6P RHAI v5, 2026-12-20..22 (98 games): a Neutral rival at +1 or
     // better turned Friendly on 303 of 328 turns, one met by turn 40 at -5 to

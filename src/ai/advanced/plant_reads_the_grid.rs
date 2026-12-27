@@ -179,7 +179,8 @@ impl AdvancedAi {
                     _ => return None,
                 };
                 let (yields, reach) = self.plant_grid_reach(g, city, spec);
-                (reach > 0).then_some((item, reach, yields.total()))
+                let score = self.grid_plant_choice_score(g, city, spec, yields);
+                (reach > 0).then_some((item, reach, score))
             })
             .max_by(|a, b| a.2.total_cmp(&b.2))
             .map(|(item, reach, _)| (item, reach))

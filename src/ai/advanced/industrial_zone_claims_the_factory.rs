@@ -194,6 +194,10 @@ impl AdvancedAi {
             // `plant-reads-the-grid`: the plant our fuel can run, Oil included.
             // See `advanced/plant_reads_the_grid.rs`.
             plant
+        } else if let Some(plant) = self.high_adjacency_coal_plant_claim(g, pid, cid) {
+            // `coal-plants-price-zone-adjacency`: local IZ adjacency Production
+            // doubling in high-adjacency Industrial Zones.
+            plant
         } else {
             // Try Coal first; on a driving Science seat also fall back to Oil
             // and Nuclear Power Plants when Coal is unavailable, keeping the
