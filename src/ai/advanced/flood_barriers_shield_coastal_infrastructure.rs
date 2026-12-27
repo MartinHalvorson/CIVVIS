@@ -59,7 +59,7 @@ impl AdvancedAi {
             {
                 continue;
             }
-            if g.city_has_building_family(city, barrier) {
+            if city.buildings.contains(&barrier) {
                 continue;
             }
             if let Some(head) = city.queue.first() {
