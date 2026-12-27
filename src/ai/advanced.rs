@@ -5870,6 +5870,9 @@ pub struct AdvancedAi {
     /// `spare-charges-hold-the-majority`: this turn's errands of the corps.
     corps_errands: RefCell<spare_charges_hold_the_majority::CorpsErrands>,
     // ---- append: e-f ------------------------------------------------
+    /// Opt-in gene `envoys-price-suzerain-board-bonuses`: price board-grounded empire payoffs of Gathering Storm / Rise & Fall City-State Suzerain bonuses inside advanced_envoys.
+    /// See `advanced/envoys_price_suzerain_board_bonuses.rs`.
+    envoys_price_suzerain_board_bonuses: bool,
     /// Opt-in gene `every-plaza-seats-the-ministry`: every lane's Plaza takes
     /// the Foreign Ministry (3 Diplomatic Favor a turn) as its second tier.
     /// See `advanced/plaza_serves_the_scientist_2.rs`.
@@ -9591,6 +9594,8 @@ const URBAN_PLANNING_ORPHANED_TIMED_CARDS: [&str; 5] = [
     "expropriation",
 ];
 
+/// Opt-in gene `envoys-price-suzerain-board-bonuses`; see `advanced/envoys_price_suzerain_board_bonuses.rs`.
+mod envoys_price_suzerain_board_bonuses;
 /// Every treatment the live Civilization VI seat turns on: the identity its
 /// withholding arm is published under, the provenance tag, and the call that
 /// takes it back out. In `elo::LIVE_BRIDGE_TREATMENTS` order.
@@ -11852,6 +11857,7 @@ impl AdvancedAi {
             disrupt_from_the_first_landing: false,
             defender_gold_outlasts_the_full_garrison: false,
             // ---- append: e-f ----------------------------------------
+            envoys_price_suzerain_board_bonuses: false,
             exalted_goddess_buys_the_coastal_guard: false,
             exalted_goddess_guard_bought: BTreeMap::new(),
             faith_bank_raises_the_chapel: false,

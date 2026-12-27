@@ -2091,12 +2091,20 @@ impl AdvancedAi {
                     // `coalition_before_war_2`: the city-state's place next to
                     // the war desk's target. See `advanced/coalition.rs`.
                     let coalition = self.coalition_city_state_bonus(g, pid, minor.id, needed);
+                    let suzerain_board_total =
+                        self.suzerain_board_total_prize(g, pid, minor.id, strategy);
+                    let suzerain_board = if g.suzerain_of(minor.id) != Some(pid) {
+                        suzerain_board_total / needed
+                    } else {
+                        0
+                    };
                     let score = (alignment + unique_alignment) * 10
                         + type_bonus_value
                         + denial
                         + suzerain_prize
                         + nobel_peace_suzerain_prize
                         + coalition
+                        + suzerain_board
                         - needed * 7
                         - if overfunded_uncontested {
                             UNCONTESTED_POST_TIER_ENVOY_PENALTY
@@ -2131,6 +2139,7 @@ impl AdvancedAi {
                                         0
                                     }) as f64
                                     + suzerain_mult_bonus
+                                    + suzerain_board_total as f64
                             } else {
                                 0.0
                             };
