@@ -3696,6 +3696,12 @@ pub const GENES: &[Gene] = &[
     // Builders and Traders bought into the besieged capital. See
     // `advanced/besieged_capital_holds_the_chest.rs`.
     Gene { tag: "besieged-capital-holds-the-chest", field: "besieged_capital_holds_the_chest", kind: Kind::OptIn, enable: AdvancedAi::enable_besieged_capital_holds_the_chest, disable: AdvancedAi::disable_besieged_capital_holds_the_chest },
+    // `amenities-price-happy-and-ecstatic-yields`: counterfactual Gathering
+    // Storm Happy (+10% yields at +3) and Ecstatic (+20% yields at +5) lift,
+    // powered_amenity reach (Stadium/Aquatics Center), Zoo/Aquarium tile
+    // Science, and Culture Tourism across all lanes. Opt-in; see
+    // `advanced/amenities_price_happy_and_ecstatic_yields.rs`.
+    Gene { tag: "amenities-price-happy-and-ecstatic-yields", field: "amenities_price_happy_and_ecstatic_yields", kind: Kind::OptIn, enable: AdvancedAi::enable_amenities_price_happy_and_ecstatic_yields, disable: AdvancedAi::disable_amenities_price_happy_and_ecstatic_yields },
     // ---- append: c-d ------------------------------------------------
     // Live Deity games of 2026-12-08..26 with the Diplomatic victory on: a
     // Diplomatic-point wonder built, 17 of 18 won; none, 17 of 68. The

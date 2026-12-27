@@ -27,6 +27,9 @@ mod acropolis_before_the_deterrent;
 mod adaptive_and_diplomat_monuments;
 mod adaptive_early_victory;
 mod adopted_faith_sanctuary;
+/// `amenities-price-happy-and-ecstatic-yields`: see
+/// `advanced/amenities_price_happy_and_ecstatic_yields.rs`.
+mod amenities_price_happy_and_ecstatic_yields;
 /// The turn's assessment: `assess` and how it reads war and land. See
 /// `advanced/assessment.rs`.
 /// `asks-go-once-a-turn`: see `advanced/asks_go_once_a_turn.rs`.
@@ -4824,6 +4827,11 @@ pub struct AdvancedAi {
     /// building branches stand down, so the Gold is kept for the war. See
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
+    /// `amenities-price-happy-and-ecstatic-yields`: counterfactual Gathering
+    /// Storm Happy/Ecstatic yield lift, `powered_amenity` reach, Zoo/Aquarium
+    /// tile Science, and Stadium/Aquatics Tourism. See
+    /// `advanced/amenities_price_happy_and_ecstatic_yields.rs`. Opt-in.
+    amenities_price_happy_and_ecstatic_yields: bool,
     // ---- append: c-d ------------------------------------------------
     /// The option and target that won each kind of World Congress resolution
     /// last (`racer-spends-its-idle-favor`).
@@ -11826,6 +11834,7 @@ impl AdvancedAi {
             adaptive_and_diplomat_monuments: false,
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
+            amenities_price_happy_and_ecstatic_yields: false,
             // ---- append: c-d ----------------------------------------
             congress_results: BTreeMap::new(),
             culture_leader_war: None,
@@ -21572,6 +21581,14 @@ impl AdvancedAi {
                     + expansion_hall
                     + spec.housing * (22.0 + housing_need * 18.0)
                     + spec.amenity * (30.0 + amenity_need * 22.0 + regional_amenity_reach)
+                    + self.amenity_happy_ecstatic_building_bonus(
+                        g,
+                        pid,
+                        cid,
+                        building,
+                        spec,
+                        plan.strategy,
+                    )
                     + great_work_slots
                         * if plan.strategy == GrandStrategy::Culture {
                             180.0

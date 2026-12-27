@@ -205,6 +205,11 @@ impl AdvancedAi {
         /// Governor we can send, and it goes at once; see
         /// `ai/pressed_site_sends_the_governor.rs`.
         base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
+        /// Opt-in gene `amenities-price-happy-and-ecstatic-yields`: price
+        /// Happy (+10%) / Ecstatic (+20%) yield lifts, `powered_amenity`,
+        /// Zoo/Aquarium tile Science, and Stadium/Aquatics Tourism; see
+        /// `advanced/amenities_price_happy_and_ecstatic_yields.rs`.
+        amenities_price_happy_and_ecstatic_yields => enable_amenities_price_happy_and_ecstatic_yields, disable_amenities_price_happy_and_ecstatic_yields;
         // ---- append: c-d --------------------------------------------
         /// At Deity, where Diplomacy settles the lobby, a seat plays the
         /// Religion opening until the Mahabodhi Temple is settled, then
