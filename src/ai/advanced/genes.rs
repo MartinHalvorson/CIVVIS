@@ -3702,6 +3702,13 @@ pub const GENES: &[Gene] = &[
     // `advanced/besieged_capital_holds_the_chest.rs`.
     Gene { tag: "besieged-capital-holds-the-chest", field: "besieged_capital_holds_the_chest", kind: Kind::OptIn, enable: AdvancedAi::enable_besieged_capital_holds_the_chest, disable: AdvancedAi::disable_besieged_capital_holds_the_chest },
     // ---- append: c-d ------------------------------------------------
+    // `claim-empire-multiplier-wonders`: peacetime queue claim + scorer
+    // alignment for genuinely S-tier permanent empire-multiplier wonders
+    // (Kilwa Kisiwani, Forbidden City, Pyramids, Mausoleum at Halicarnassus,
+    // Big Ben, Ruhr Valley, Oxford University, Oracle, Casa de Contratación)
+    // verified by `spec.effects` and board synergy. Opt-in; see
+    // `advanced/claim_empire_multiplier_wonders.rs`.
+    Gene { tag: "claim-empire-multiplier-wonders", field: "claim_empire_multiplier_wonders", kind: Kind::OptIn, enable: AdvancedAi::enable_claim_empire_multiplier_wonders, disable: AdvancedAi::disable_claim_empire_multiplier_wonders },
     // Live Deity games of 2026-12-08..26 with the Diplomatic victory on: a
     // Diplomatic-point wonder built, 17 of 18 won; none, 17 of 68. The
     // Diplomatic lane founded no religion in 16. 192 paired simulated games:

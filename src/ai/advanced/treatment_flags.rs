@@ -209,6 +209,9 @@ impl AdvancedAi {
         /// `ai/pressed_site_sends_the_governor.rs`.
         base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
         // ---- append: c-d --------------------------------------------
+        /// Opt-in gene `claim-empire-multiplier-wonders`; see
+        /// `advanced/claim_empire_multiplier_wonders.rs`.
+        claim_empire_multiplier_wonders => enable_claim_empire_multiplier_wonders, disable_claim_empire_multiplier_wonders;
         /// At Deity, where Diplomacy settles the lobby, a seat plays the
         /// Religion opening until the Mahabodhi Temple is settled, then
         /// Diplomacy. See
