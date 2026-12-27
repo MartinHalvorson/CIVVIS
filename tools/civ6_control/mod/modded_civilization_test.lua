@@ -102,6 +102,19 @@ local function told(kind, payload)
 	return (sent[#sent].text:gsub(',"ctx":.*', "}"))
 end
 
+-- Which kinds the rules know is Rust's to say: its own test holds this same list to them
+-- (`the_agent_keeps_the_names_of_the_uniques_the_rules_know`).
+local rust = assert(io.open(here .. "/../../../src/mirror/host_fact_tests.rs"))
+local list = assert(rust:read("*a"):match('\nconst FIRAXIS_KINDS: &str = "(.-)";'))
+rust:close()
+local function sorted(text)
+	local names = {}
+	for name in text:gmatch("[%w_]+") do names[#names + 1] = name end
+	table.sort(names)
+	return table.concat(names, " ")
+end
+check("the names it keeps are those the rules know", sorted(K.FIRAXIS_KINDS), sorted(list))
+
 -- A civilization of the game: the planner's rules know what is its own.
 seat.civ, seat.leader = "CIVILIZATION_RUSSIA", "LEADER_PETER_GREAT"
 CivvisSurvey()

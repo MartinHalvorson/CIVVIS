@@ -2965,21 +2965,38 @@ fn a_civilization_from_another_mod_plays_as_nobody_else() {
 }
 
 /// The agent hands the planner a seat's own units, districts and buildings by the name
-/// of what they replace, but for those the rules know (`CivvisK.FIRAXIS_KINDS`). A name
-/// missing there costs a civilization of the game its own kinds; one too many leaves a
-/// kind nobody can build.
+/// of what they replace, but for those the rules know. A name missing here costs a
+/// civilization of the game its own kinds; one too many leaves a kind nobody can build.
+/// The agent's `CivvisK.FIRAXIS_KINDS` is the same list: `modded_civilization_test.lua`
+/// compares the two, so that no Rust test has to read the agent (`tools/ci_scope.py`).
+const FIRAXIS_KINDS: &str = "\
+    UNIT_AMERICAN_P51 UNIT_AMERICAN_ROUGH_RIDER UNIT_ARABIAN_MAMLUK UNIT_AZTEC_EAGLE_WARRIOR \
+    UNIT_BRAZILIAN_MINAS_GERAES UNIT_BYZANTINE_DROMON UNIT_BYZANTINE_TAGMA \
+    UNIT_COLOMBIAN_LLANERO UNIT_CREE_OKIHTCITAW UNIT_DE_ZEVEN_PROVINCIEN UNIT_DIGGER \
+    UNIT_ENGLISH_REDCOAT UNIT_ENGLISH_SEADOG UNIT_ETHIOPIAN_OROMO_CAVALRY \
+    UNIT_FRENCH_GARDE_IMPERIALE UNIT_GAUL_GAESATAE UNIT_GEORGIAN_KHEVSURETI UNIT_GERMAN_UBOAT \
+    UNIT_GREEK_HOPLITE UNIT_HUNGARY_BLACK_ARMY UNIT_HUNGARY_HUSZAR UNIT_INCA_WARAKAQ \
+    UNIT_INDONESIAN_JONG UNIT_JAPANESE_SAMURAI UNIT_KHMER_DOMREY UNIT_KONGO_SHIELD_BEARER \
+    UNIT_KOREAN_HWACHA UNIT_MACEDONIAN_HETAIROI UNIT_MACEDONIAN_HYPASPIST \
+    UNIT_MALI_MANDEKALU_CAVALRY UNIT_MAORI_TOA UNIT_MAYAN_HULCHE UNIT_NORWEGIAN_BERSERKER \
+    UNIT_NORWEGIAN_LONGSHIP UNIT_NUBIAN_PITATI UNIT_OTTOMAN_BARBARY_CORSAIR \
+    UNIT_PERSIAN_IMMORTAL UNIT_PHOENICIA_BIREME UNIT_POLISH_HUSSAR UNIT_PORTUGUESE_NAU \
+    UNIT_ROMAN_LEGION UNIT_RUSSIAN_COSSACK UNIT_SCOTTISH_HIGHLANDER UNIT_SPANISH_CONQUISTADOR \
+    UNIT_SULEIMAN_JANISSARY UNIT_SWEDEN_CAROLEAN UNIT_VIETNAMESE_VOI_CHIEN UNIT_ZULU_IMPI \
+    DISTRICT_ACROPOLIS DISTRICT_BATH DISTRICT_COTHON DISTRICT_HANSA DISTRICT_HIPPODROME \
+    DISTRICT_IKANDA DISTRICT_LAVRA DISTRICT_MBANZA DISTRICT_OBSERVATORY DISTRICT_OPPIDUM \
+    DISTRICT_ROYAL_NAVY_DOCKYARD DISTRICT_SEOWON DISTRICT_STREET_CARNIVAL DISTRICT_SUGUBA \
+    DISTRICT_THANH DISTRICT_WATER_STREET_CARNIVAL BUILDING_BASILIKOI_PAIDES \
+    BUILDING_ELECTRONICS_FACTORY BUILDING_FILM_STUDIO BUILDING_GRAND_BAZAAR BUILDING_MADRASA \
+    BUILDING_MARAE BUILDING_NAVIGATION_SCHOOL BUILDING_ORDU BUILDING_PALGUM BUILDING_PRASAT \
+    BUILDING_STAVE_CHURCH BUILDING_SUKIENNICE BUILDING_THERMAL_BATH BUILDING_TLACHTLI \
+    BUILDING_TSIKHE";
+
 #[test]
 fn the_agent_keeps_the_names_of_the_uniques_the_rules_know() {
-    let agent = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tools/civ6_control/mod/CivvisControlAgent.lua"
-    );
-    let agent = std::fs::read_to_string(agent).unwrap();
-    let list = agent.split("CivvisK.FIRAXIS_KINDS = [[").nth(1).unwrap();
-    let list = list.split("]]").next().unwrap();
     let rules = crate::rules::Rules::embedded();
     let mut found = BTreeSet::new();
-    for host in list.split_whitespace() {
+    for host in FIRAXIS_KINDS.split_whitespace() {
         let replaces = if host.starts_with("UNIT_") {
             resolved_civvis_unit_name(&rules, host)
                 .and_then(|name| Some((rules.units.get(name.as_str())?.replaces?, name)))
@@ -3009,5 +3026,8 @@ fn the_agent_keeps_the_names_of_the_uniques_the_rules_know() {
         .chain(buildings.map(|(name, _)| name.to_string()))
         .collect();
     let missing: Vec<_> = modeled.difference(&found).collect();
-    assert!(missing.is_empty(), "missing in the agent: {missing:?}");
+    assert!(
+        missing.is_empty(),
+        "missing here and in the agent: {missing:?}"
+    );
 }
