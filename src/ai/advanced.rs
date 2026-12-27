@@ -8970,6 +8970,10 @@ pub struct AdvancedAi {
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     settler_turns_home_at_once: bool,
     // ---- append: t-z ------------------------------------------------
+    /// Opt-in gene `upgrades-modernize-siege-naval-air-and-vets`: all-lane Gold
+    /// modernization pass covering Siege, Naval, Air, and veteran/frontline
+    /// units. See `advanced/upgrades_modernize_siege_naval_air_and_vets.rs`.
+    upgrades_modernize_siege_naval_air_and_vets: bool,
     /// A Builder prices a unique improvement at what its plot will pay
     /// (`Game::unique_improvement_clauses`). On in every current controller and
     /// off in the frozen anchor, like `BasicAi::adjacent_camp_clear`.
@@ -10788,6 +10792,7 @@ mod tribute_buys_the_friendship;
 /// `advanced/tribute_warms_the_neighbour.rs`.
 mod tribute_warms_the_neighbour;
 mod unbreachable_capital_yields_the_front;
+mod upgrades_modernize_siege_naval_air_and_vets;
 pub use science_victory_drive::ScienceDrive;
 
 mod campus_unlock;
@@ -11892,6 +11897,7 @@ impl AdvancedAi {
             science_gold_buys_the_library: false,
             stalled_expansion_hands_over_the_lane: false,
             // ---- append: t-z ----------------------------------------
+            upgrades_modernize_siege_naval_air_and_vets: false,
             trader_braves_the_far_raid: false,
             wounded_ship_sails_on: false,
             unfriendly_soldiers_make_a_neighbour: false,

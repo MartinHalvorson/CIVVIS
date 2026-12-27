@@ -587,6 +587,7 @@ impl AdvancedAi {
             self.fund_domination_upgrades(g, pid, plan);
         }
         self.modernize_science_core(g, pid);
+        self.modernize_siege_naval_air_and_vets(g, pid, plan);
         // Modernization normally waits until after every purchase. A defender
         // that did not choose the declaration timing gets the wartime upgrade
         // pass now.
