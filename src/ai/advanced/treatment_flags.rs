@@ -940,6 +940,11 @@ impl AdvancedAi {
         /// Technology or Civic at its boost line when its boost is visibly
         /// imminent; see `advanced/research_parks_at_boost_line.rs`.
         research_parks_at_boost_line => enable_research_parks_at_boost_line, disable_research_parks_at_boost_line;
+        /// Opt-in gene `research-prices-board-yields`: ruleset-driven pricing
+        /// of empire-wide tile-improvement yield spikes, Governor Titles,
+        /// Urban Defenses, Diplomatic Visibility, and Corps/Armies; see
+        /// `advanced/research_prices_board_yields.rs`.
+        research_prices_board_yields => enable_research_prices_board_yields, disable_research_prices_board_yields;
         // ---- append: s-s --------------------------------------------
         /// `science-seat-appoints-pingala-first`: see
         /// `advanced/culture_pingala_first.rs`.

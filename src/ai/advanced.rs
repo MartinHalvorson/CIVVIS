@@ -8109,6 +8109,11 @@ pub struct AdvancedAi {
     /// its boost threshold when its Eureka or Inspiration is visibly imminent.
     /// See `advanced/research_parks_at_boost_line.rs`. Off by default.
     research_parks_at_boost_line: bool,
+    /// `research-prices-board-yields`: ruleset-driven pricing of empire-wide
+    /// tile-improvement yield spikes, Governor Titles, Urban Defenses,
+    /// Diplomatic Visibility, and Corps/Armies in tech/civic selection.
+    /// See `advanced/research_prices_board_yields.rs`. Opt-in.
+    research_prices_board_yields: bool,
     // ---- append: s-s ------------------------------------------------
     /// `science-seat-appoints-pingala-first`: a Science target gives its first
     /// Governor titles to Pingala. See `advanced/culture_pingala_first.rs`.
@@ -10669,6 +10674,9 @@ mod peacetime_republic;
 /// `research-parks-at-boost-line`: see
 /// `advanced/research_parks_at_boost_line.rs`.
 mod research_parks_at_boost_line;
+/// `research-prices-board-yields`: see
+/// `advanced/research_prices_board_yields.rs`.
+mod research_prices_board_yields;
 mod revealed_launch_research;
 /// `satellite-holds-the-pad`: see `advanced/satellite_holds_the_pad.rs`.
 mod satellite_holds_the_pad;
@@ -11870,6 +11878,7 @@ impl AdvancedAi {
             republican_legacy_claims_its_seat: false,
             racer_spies_steal_while_they_wait: false,
             research_parks_at_boost_line: false,
+            research_prices_board_yields: false,
             // ---- append: s-s ----------------------------------------
             science_seat_builds_the_statue: false,
             science_seat_races_the_congress: false,

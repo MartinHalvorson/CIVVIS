@@ -5062,6 +5062,11 @@ pub const GENES: &[Gene] = &[
     // Eureka or Inspiration is visibly imminent. Opt-in; see
     // `advanced/research_parks_at_boost_line.rs`.
     Gene { tag: "research-parks-at-boost-line", field: "research_parks_at_boost_line", kind: Kind::OptIn, enable: AdvancedAi::enable_research_parks_at_boost_line, disable: AdvancedAi::disable_research_parks_at_boost_line },
+    // `research-prices-board-yields`: ruleset-driven pricing of empire-wide
+    // improvement yield spikes (Apprenticeship/Industrialization/Feudalism/Steel),
+    // Governor Titles, Urban Defenses, Diplomatic Visibility, and Corps/Armies.
+    // Opt-in; see `advanced/research_prices_board_yields.rs`.
+    Gene { tag: "research-prices-board-yields", field: "research_prices_board_yields", kind: Kind::OptIn, enable: AdvancedAi::enable_research_prices_board_yields, disable: AdvancedAi::disable_research_prices_board_yields },
     // ---- append: s-s ------------------------------------------------
     // Live six-player games of 2026-12-12..24: Science seats gave their first
     // three titles to Magnus in 20 of 22 games. Opt-in; see

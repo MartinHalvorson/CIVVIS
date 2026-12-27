@@ -149,13 +149,14 @@ impl AdvancedAi {
         node: &str,
         techs: bool,
     ) -> f64 {
-        if Self::boost_in_hand(g, pid, node, techs) {
+        let value = if Self::boost_in_hand(g, pid, node, techs) {
             // Held: nothing left to wait for, and the discount itself is
             // `boost_in_hand_scale`'s business, below the divisor.
             BOOST_IN_HAND_FLAT_VALUE
         } else {
             -self.boost_wait_penalty(g, pid, node, techs)
-        }
+        };
+        value + self.research_board_yields_bonus(g, pid, node, techs)
     }
 
     /// `boost_first_research`: what to multiply a finished `tech_value` /
