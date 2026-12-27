@@ -89,6 +89,26 @@ fn a_mines_culture_bomb_takes_unowned_land_only() {
     assert_eq!(g.map.tiles[&open[1]].owner_city, Some(ours));
 }
 
+/// Of 85 tiles of other owners beside a Preserve just finished, it took none.
+#[test]
+fn a_preserve_claims_the_free_land_beside_it_and_none_of_a_rivals() {
+    for (district, takes) in [("preserve", false), ("encampment", true)] {
+        let (mut g, ours, theirs) = neighbours();
+        // Poland's Encampments claim land as well, and a rival's too.
+        g.players[0].civ = "Poland".to_string();
+        let (center, open) = bomb_site(&mut g, ours);
+        give(&mut g, theirs, open[0]);
+        let item = Item::District {
+            district: Name::new(district),
+            pos: center,
+        };
+        assert!(g.complete_item(0, ours, &item));
+        let taken = g.map.tiles[&open[0]].owner_city == Some(ours);
+        assert_eq!(taken, takes, "{district}");
+        assert_eq!(g.map.tiles[&open[1]].owner_city, Some(ours), "{district}");
+    }
+}
+
 #[test]
 fn a_culture_bomb_ends_three_tiles_from_the_city() {
     let (mut g, ours, _) = neighbours();

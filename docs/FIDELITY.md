@@ -11749,6 +11749,12 @@ Center to its least after everything but Russia's Tundra and the pantheons:
 The same goes for St. Basil's Cathedral on Tundra, Etemenanki on Floodplains and the
 Palgum beside a river.
 
+**A Preserve claims free land only (2026-12-27).** When one is finished, the unowned tiles
+beside it, up to three from its city, join the city. A rival's do not
+(`MAJOR_PLAYERS_ACTIVATE_PRESERVE_CULTURE_BOMB`, `CaptureOwnedTerritory` False). In 990
+logged games Preserves of the rivals we could see claimed 168 free tiles and none of the
+85 that belonged to somebody else. CIVVIS took those too.
+
 **A Preserve pays every tile of its empire beside it**, whichever city the tile belongs to,
 and each Preserve pays for itself: the library asks who owns the plot, and whether the
 city of the district has the Grove or the Sanctuary. CIVVIS paid the tiles of the
