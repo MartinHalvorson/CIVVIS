@@ -523,7 +523,12 @@ impl AdvancedAi {
         g.players
             .iter()
             .filter(|p| {
-                p.id != pid && p.id != rival && p.alive && p.is_major() && g.is_at_war(pid, p.id)
+                p.id != pid
+                    && p.id != rival
+                    && p.alive
+                    && p.is_major()
+                    && g.is_at_war(pid, p.id)
+                    && self.home_front_truce_city(g, pid, p.id, plan).is_none()
             })
             .filter_map(|other| {
                 let other_power = g.military_power(other.id);
