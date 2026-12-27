@@ -923,12 +923,8 @@ impl Game {
             return player
                 .pre_contact_tourism_pressure
                 .get(&target)
+                .or_else(|| player.targeted_tourism.get(&target))
                 .copied()
-                .or_else(|| {
-                    player.targeted_tourism.get(&target).map(|raw| {
-                        raw * self.international_tourism_multiplier(source, target, false)
-                    })
-                })
                 .unwrap_or(0.0);
         }
         player

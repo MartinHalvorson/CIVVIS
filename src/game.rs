@@ -16821,7 +16821,8 @@ impl Game {
         let targeted_total = player.targeted_tourism.values().copied().sum::<f64>();
         let secular = (player.tourism_lifetime - religious - targeted_total).max(0.0);
         let targeted = player.targeted_tourism.get(&target).copied().unwrap_or(0.0);
-        (secular + targeted) * self.international_tourism_multiplier(source, target, false)
+        targeted
+            + secular * self.international_tourism_multiplier(source, target, false)
             + religious * self.international_tourism_multiplier(source, target, true)
     }
 
