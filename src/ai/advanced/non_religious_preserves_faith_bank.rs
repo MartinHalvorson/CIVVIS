@@ -155,11 +155,6 @@ mod tests {
             .unwrap()
             .buildings
             .push(crate::name!("shrine"));
-        g.cities
-            .get_mut(&cap)
-            .unwrap()
-            .buildings
-            .push(crate::name!("temple"));
         g.players[0].religion = Some("TestFaith".to_string());
         g.players[0].holy_city = Some(cap);
         g.cities
@@ -194,11 +189,12 @@ mod tests {
     fn science_founder_keeps_faith_bank_instead_of_buying_routine_missionaries() {
         let (mut g_off, _cap) = non_religious_founder_board();
         let mut off = AdvancedAi::targeting(VictoryTarget::Science);
+        let off_offensive = off.religious_offensive_posture(&g_off, 0, GrandStrategy::Science);
         assert!(
-            off.religious_offensive_posture(&g_off, 0, GrandStrategy::Science),
+            off_offensive,
             "off: 2500 Faith flips Science founder into offensive religious posture"
         );
-        off.religious_spending(&mut g_off, 0, false);
+        off.religious_spending(&mut g_off, 0, off_offensive);
         let off_bought = g_off
             .units
             .values()
@@ -212,11 +208,12 @@ mod tests {
         let (mut g_on, _) = non_religious_founder_board();
         let mut on = AdvancedAi::targeting(VictoryTarget::Science);
         on.enable_non_religious_preserves_faith_bank();
+        let on_offensive = on.religious_offensive_posture(&g_on, 0, GrandStrategy::Science);
         assert!(
-            !on.religious_offensive_posture(&g_on, 0, GrandStrategy::Science),
+            !on_offensive,
             "on: Science founder never flips into offensive religious spread on saved Faith"
         );
-        on.religious_spending(&mut g_on, 0, false);
+        on.religious_spending(&mut g_on, 0, on_offensive);
         let on_bought = g_on
             .units
             .values()
