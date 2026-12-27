@@ -256,6 +256,7 @@ impl AdvancedAi {
                 && (self.pillaged_repair_item(g, pid, cid).is_some()
                     || self.paused_district_finish_item(g, pid, cid).is_some()
                     || self.launch_pad_holds_city(g, pid, cid)
+                    || self.campus_and_library_will_reclaim(g, pid, cid, plan, &granary)
                     || (self.endgame_army_clock(g, pid).is_none()
                         && !self.early_settler_floor_holds(g, pid, cid, plan)
                         && self
