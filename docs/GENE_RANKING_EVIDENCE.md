@@ -160,6 +160,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `racer-names-the-likely-winner` | off (unmeasured) | Opt-in gene `racer-names-the-likely-winner`: a racing seat that cannot win World Leader casts its free vote for the likely winner; see `CivvisRacerLikelyWinner` in `CivvisControlAgent.lua` and `advanced/diplomacy/live_world_leader.rs`. | 1 \| 1 |
 | `racer-spends-its-idle-favor` | off (unmeasured) | Opt-in gene `racer-spends-its-idle-favor`: a seat racing for the Congress points spends its Favor on every resolution and repeats the vote that won one before; see `CivvisRacerIdleVotes` in `CivvisControlAgent.lua` and `advanced/diplomacy/live_world_leader.rs`. | 1 \| 1 |
 | `settler-turns-home-at-once` | off (unmeasured) | Opt-in gene `settler-turns-home-at-once`: the walk to a site near home starts on the Settler's first turn; see `advanced/settler_founds_close_to_home.rs`. | 1 \| 1 |
+| `space-pivot-uses-pingala-launch` | off (unmeasured) | Opt-in gene `space-pivot-uses-pingala-launch`: unlock Pingala Space Initiative and Spaceport relocation on all Space-pivoting lanes; see `advanced/space_pivot_uses_pingala_launch.rs`. | 1 \| 1 |
 
 ## Removed from the code
 

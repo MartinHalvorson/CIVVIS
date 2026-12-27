@@ -944,6 +944,10 @@ impl AdvancedAi {
         /// See `advanced/racer_spies_steal.rs`.
         racer_spies_steal_while_they_wait => enable_racer_spies_steal_while_they_wait, disable_racer_spies_steal_while_they_wait;
         // ---- append: s-s --------------------------------------------
+        /// Opt-in gene `space-pivot-uses-pingala-launch`: unlock Pingala Space
+        /// Initiative and Spaceport relocation on all Space-pivoting lanes; see
+        /// `advanced/space_pivot_uses_pingala_launch.rs`.
+        space_pivot_uses_pingala_launch => enable_space_pivot_uses_pingala_launch, disable_space_pivot_uses_pingala_launch;
         /// `science-seat-appoints-pingala-first`: see
         /// `advanced/culture_pingala_first.rs`.
         science_seat_appoints_pingala_first => enable_science_seat_appoints_pingala_first, disable_science_seat_appoints_pingala_first;
