@@ -1039,7 +1039,7 @@ pub fn action(
         .and_then(|action| match action {
             crate::game::Action::MoveTo { unit, to } => {
                 let start = session.game.units.get(&unit)?.pos;
-                let mut path = session.game.path_to(unit, to)?;
+                let mut path = session.game.path_as_seen(unit, to)?;
                 path.insert(0, start);
                 Some((unit, path))
             }
