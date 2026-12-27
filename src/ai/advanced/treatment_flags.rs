@@ -83,6 +83,9 @@ impl AdvancedAi {
         /// Opt-in gene `builders-price-improvement-housing`; see
         /// `advanced/builders_price_improvement_housing.rs`.
         builders_price_improvement_housing => enable_builders_price_improvement_housing, disable_builders_price_improvement_housing;
+        /// Opt-in gene `pantheons-read-full-start-board`; see
+        /// `ai/pantheons_read_full_start_board.rs`.
+        base.pantheons_read_full_start_board => enable_pantheons_read_full_start_board, disable_pantheons_read_full_start_board;
         /// Opt-in gene `adaptive-and-diplomat-monuments`; see
         /// `advanced/adaptive_and_diplomat_monuments.rs`.
         adaptive_and_diplomat_monuments => enable_adaptive_and_diplomat_monuments, disable_adaptive_and_diplomat_monuments;
