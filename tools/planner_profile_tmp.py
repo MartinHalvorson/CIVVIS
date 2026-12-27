@@ -99,8 +99,9 @@ def prepare(wasm, path, plan, dropped):
     def orders(text):
         for line in text.decode().split('\n')[1:]:
             if line:
-                kind, subject, verb, *_ = line.split('\t')
-                yield dict(kind=kind, subject=subject or None, verb=verb or None)
+                kind, subject, verb, x, y = line.split('\t')
+                yield dict(kind=kind, subject=subject or None, verb=verb or None,
+                           x=int(x) if x else None, y=int(y) if y else None)
     for head, request in frames(path, plan, dropped, own):
         turn = head['turn']
         if turn > max(TURNS): break

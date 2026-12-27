@@ -22,11 +22,12 @@ class Carried:
             self.queues = {city["id"]: city.get("producing") for city in event.get("cities") or []}
             return event
         self.look += 1
-        builds = dict(self.queues)
+        builds, sites = dict(self.queues), {}
         for order in self.orders:
             kind, verb = order["kind"], order.get("verb")
             if kind == "produce":
                 builds[int(order["subject"])] = verb
+                sites[int(order["subject"])] = (order.get("x"), order.get("y"))
             elif kind in ("research", "civic"):
                 event[kind] = verb
         for city in event.get("cities") or []:
@@ -37,6 +38,12 @@ class Carried:
             city["producing"] = name
             city["production_turns"] = max(row.get("p") or 0, 2)
             city["production_cost"], city["production_progress"] = row.get("c", 60), row.get("pr", 0)
+            # A begun district stands on its plot from the moment it is ordered.
+            x, y = sites.get(city["id"], (None, None))
+            placed = city.setdefault("districts", [])
+            if name.startswith("DISTRICT_") and x is not None and not any((d["x"], d["y"]) == (x, y) for d in placed):
+                placed.append({"type": name, "x": x, "y": y, "complete": False, "pillaged": False, "damage": 0,
+                               "max_damage": 0, "wall_damage": 0, "max_wall_damage": 0})
         return event
 
     def answered(self, orders: list[dict]) -> None:
