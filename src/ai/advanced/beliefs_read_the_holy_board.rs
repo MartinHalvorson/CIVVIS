@@ -78,8 +78,10 @@ impl BasicAi {
                 };
                 if tile.district.is_some()
                     || tile.wonder.is_some()
-                    || tile.lake
-                    || matches!(tile.terrain.as_str(), "coast" | "ocean" | "mountain")
+                    || matches!(
+                        tile.terrain.as_str(),
+                        "coast" | "ocean" | "lake" | "mountain"
+                    )
                 {
                     continue;
                 }
