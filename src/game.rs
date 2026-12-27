@@ -1521,6 +1521,14 @@ pub fn damage_to_city(att: f64, def: f64, parameters: &Parameters, rng: &mut Rng
     (d.round() as i32).clamp(1, CITY_BLOW_CAP)
 }
 
+/// One blow on a city, as the two rolls it takes: one for the city behind the
+/// walls, one for the walls. The shipped library rolls each for itself
+/// (`370efc`), and 330 of 420 logged siege blows could not be one roll.
+pub fn blow_on_a_city(att: f64, def: f64, parameters: &Parameters, rng: &mut Rng) -> (i32, i32) {
+    let city = damage_to_city(att, def, parameters, rng);
+    (city, damage_to_city(att, def, parameters, rng))
+}
+
 /// [`damage`] with its roll taken at its mean: the blow a
 /// controller should expect without consuming the game RNG or rounding to a
 /// particular roll. Stated here, beside the roll it is the centre of, so the
