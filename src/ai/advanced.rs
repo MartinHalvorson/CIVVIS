@@ -9947,6 +9947,7 @@ mod diplo_wonder_takes_skyscrapers;
 /// `diplomat-founds-for-the-mahabodhi`: see
 /// `advanced/diplomat_founds_for_the_mahabodhi.rs`.
 mod diplomat_founds_for_the_mahabodhi;
+mod landmark_patronage;
 /// `spies-mass-on-the-leading-racer`; see
 /// `advanced/spies_mass_on_the_leading_racer.rs`.
 mod spies_mass_on_the_leading_racer;
@@ -15797,18 +15798,26 @@ impl AdvancedAi {
                 (_, "prophet") if g.players[pid].religion.is_some() => -1_000.0,
                 _ => 100.0,
             };
+            let landmark = if class_affinity >= 0.0 {
+                self.landmark_great_person_override(g, pid, strategy, kind, person)
+            } else {
+                None
+            };
             let affinity = if science_seat {
                 live_science_affinity
                     .map(|value| value * 200.0)
                     .unwrap_or(class_affinity)
             } else {
                 class_affinity
-            };
+            }
+            .max(landmark.map_or(f64::NEG_INFINITY, |(la, _)| la));
             let close_fraction = missing / cost.max(1.0);
             // See `tally_great_people`: on the tally seat any Great Person the
             // bank can carry is worth its five points; the price still rises
             // with the missing points, so a near recruit stays the better buy.
-            let limit = self.patronage_close_limit(affinity);
+            let limit = self
+                .patronage_close_limit(affinity)
+                .max(landmark.map_or(0.0, |(_, ll)| ll));
             if affinity < 0.0 {
                 continue;
             }
@@ -15866,7 +15875,9 @@ impl AdvancedAi {
                 // Faith bank exists for; capping the opportunity discount at
                 // 0.35 prevents a cheap off-lane Admiral/General from beating
                 // a decisive lane Great Person that uses most of the bank.
-                let penalty = if currency == "faith" && affinity >= 500.0 {
+                let penalty = if (currency == "faith" && affinity >= 500.0)
+                    || landmark.is_some_and(|(_, ll)| ll >= 0.75)
+                {
                     (opportunity * 0.35).min(0.35)
                 } else {
                     opportunity.min(0.95)
