@@ -97,8 +97,7 @@ impl AdvancedAi {
                 .filter(|other| {
                     other.id != pid
                         && other.alive
-                        && !other.is_minor
-                        && !other.is_barbarian
+                        && other.is_major()
                         && g.has_met(pid, other.id)
                         && Some(other.id) != denied_partner
                         && !g.is_at_war(pid, other.id)
