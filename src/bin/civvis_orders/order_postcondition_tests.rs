@@ -1232,6 +1232,7 @@ fn renewal_needs_a_declared_friendship_even_when_the_turn_matches() {
 #[test]
 fn a_trade_requires_the_right_session_and_the_original_request() {
     use serde_json::json;
+    use std::slice::from_ref;
 
     let sale = order("sell", Some(2), Some("OPEN_BORDERS"), Some((26, 0)));
     let buy = order("buy", Some(2), Some("OPEN_BORDERS"), Some((26, 0)));
@@ -1239,14 +1240,14 @@ fn a_trade_requires_the_right_session_and_the_original_request() {
     let after = frame(81);
     let verify = |events: &[serde_json::Value]| check(&sale, &before, &after, events);
     let legacy = json!({"kind":"deal_session", "target":2, "phase":"answered", "turn":80});
-    assert_eq!(verify(&[legacy.clone()]), Verdict::Unverifiable);
+    assert_eq!(verify(from_ref(&legacy)), Verdict::Unverifiable);
     let reply = json!({
         "kind":"deal_session", "target":2, "phase":"answered", "turn":81,
         "asked_turn":80, "session_kind":"sell", "asked_verb":"OPEN_BORDERS"
     });
-    assert_eq!(verify(&[reply.clone()]), Verdict::Verified);
+    assert_eq!(verify(from_ref(&reply)), Verdict::Verified);
     assert_eq!(
-        check(&buy, &before, &after, &[reply.clone()]),
+        check(&buy, &before, &after, from_ref(&reply)),
         failed("no_deal_response")
     );
     for (key, different) in [
@@ -1267,9 +1268,9 @@ fn a_trade_requires_the_right_session_and_the_original_request() {
             "direction":"sell", "asked_verb":"OPEN_BORDERS"});
         assert_eq!(verify(&[legacy.clone(), event.clone()]), Verdict::Verified);
         event["direction"] = json!("buy");
-        assert_eq!(verify(&[event.clone()]), failed("no_deal_response"));
+        assert_eq!(verify(from_ref(&event)), failed("no_deal_response"));
         assert_eq!(
-            check(&buy, &before, &after, &[event.clone()]),
+            check(&buy, &before, &after, from_ref(&event)),
             Verdict::Verified
         );
         event["direction"] = json!("sell");
