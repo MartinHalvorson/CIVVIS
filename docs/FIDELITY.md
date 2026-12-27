@@ -9322,11 +9322,8 @@ every 10 turns.
 **A Military Emergency is won by taking the city** (`GoalTrigger`
 `EMERGENCY_TRIGGER_TAKE_CITY`). The engine asked its members to liberate it, which
 is the City-State Emergency's goal, and paid the target when a member kept or razed
-the city.
-
-Still missing: more than one request in a Special Session, and the 30 Favor it
-costs to call one. The Religious, Nuclear and Betrayal Emergencies are in "The
-three other Emergencies".
+the city. Who has to take it, and when that counts, is in "How an Emergency is called
+and won", and the other kinds are in "The three other Emergencies".
 
 
 
@@ -9380,7 +9377,8 @@ major compete in it, and ran nothing else beside it.
 | The one that asks may only vote for it, the target of a hostile request only against | `VotingBlockers` | |
 | Nobody votes on a civilization it has not met | `WC_VOTING_BLOCKER_HAVENT_MET_TARGET` | |
 | It runs beside the Congress's competition and beside other requests | | in 149 games, 617 recorded boards show one beside a World's Fair and 57 beside another Send Aid |
-| A target asks again 30 turns after its last request opened, others when they like | `LockoutTime` 30 | after one that passed 2 of about 60 came sooner; 206 for another target after 17 turns |
+| A target asks again 30 turns after its last request ended, others when they like | `LockoutTime` 30 | of 44 repeats in 2,400 games the soonest began 32 turns after the last one ended and 52 after it began; 206 for another target after 17 turns |
+| One that never began counts from the turn it was asked for | library `c1db98` | after a vote that passed with nobody joining the next comes 31 to 34 turns later |
 
 A Gold gift counts for the request of the civilization it went to, and a finished Send Aid
 project for every request its owner takes part in.
@@ -9459,28 +9457,19 @@ was also asked for a Religious one 549 times, a Nuclear one 119 and a Betrayal o
 
 | | Religious | Nuclear | Betrayal |
 |---|---|---|---|
-| Called by | a religious unit's spread that turns another faith's Holy City | a nuclear weapon used on a city | a war on a partner of an Alliance that reached level 2 |
+| Called by | another faith taking a Holy City | a nuclear weapon used on a city | a war on a partner of an Alliance that reached level 2 |
 | Asked to join | founders of a religion | everyone | everyone, the target's friends and allies too |
 | Friends and allies of the target | not asked | not asked | asked |
 | Turns (Online) | 30 (20) | 60 (40) | 60 (40) |
-| Members must | keep the city off the new faith for half the turns | take the target's Capital | take the target's Capital |
+| Members must | keep the city off the new faith for more than half the turns | see the target lose its Capital | see the target lose its Capital |
 | War, open borders, shared sight | no | yes | yes |
 | Meanwhile | nothing | target's units -2 against a member's, +1 Movement in its land | -3, +1 Movement, +2 Production on a route between members |
 | Members who scored win | 100 Favor and a Relic | 100 Favor, and -3 for the target's units from then on | the same as Nuclear, in attacks on cities as well |
 | The target wins | 200 Favor and 250 pressure in every city within 9 | 200 Favor, and members' Citizens press 1 less on Loyalty | 200 Favor and the row below |
 
-**Whom a Military Emergency is called on.** `REQUIREMENT_PLAYER_IS_WINNING_ANY_VICTORY`,
-in the text "leading in some victory type". The engine asked for the lead in score. Of
-220 in the live log 92 were called on the leader in score, and 175 on a leader in some
-lane: score, Diplomatic Victory points, visiting tourists, civilizations converted,
-Capitals taken or the space race (the others at the table led in one 56% of the time).
-🟡 The other 45 led in none that the log can show. Its members need a city on the
-continent of the one that fell (`REQUIRES_EMERGENCY_TARGET_IS_ON_CONTINENT`); the engine
-asked everybody.
-
-**When a Religious one ends.** It is over as soon as it is decided. Of the 17 that
-live games saw to the end, 20 turns each, nine were lost on turn 11, the first that
-leaves fewer than ten, and three on turn 13. The five won ones took 12 to 14 turns.
+**Whom a Military Emergency is called on.** Anybody. See the next section. Its members
+need a city on the continent of the one that fell
+(`REQUIRES_EMERGENCY_TARGET_IS_ON_CONTINENT`); the engine asked everybody.
 
 **Score.** An attack on a city of the target is 5 points and a unit killed 5. The
 engine gave 1 for any blow and 1 more for a kill, so a member that only scratched a
@@ -9496,14 +9485,57 @@ civilization whose land was hit. The live log has 59 strikes by one rival
 that halved one of our cities. In 48 of those turns the Grievances between us did not
 move, and in the other 11 they moved by anything from -147 to 258.
 
-🟡 No row names the city of a Nuclear or Betrayal Emergency. In the four Betrayal
-ones against us it was our Capital. No log shows the inside of a Nuclear one, which is
-read the same way.
-
 🟡 `BACKSTAB_EMERGENCY_TARGET_WAR_WEARINESS_REWARD` is +50. Every row that lessens
 weariness is negative (Propaganda -25), and Fascism's +20 adds to it, so the target
 that holds out tires *faster* at war with a member. The text promises the opposite.
 CIVVIS follows the row.
+
+
+
+## How an Emergency is called and won (2026-12-26)
+
+The rows say what calls an Emergency and who may join. How many must be there, which city
+it is about, when it is called off and when it is won are in the installed game's library
+only (`507d9c` asks, `504560` runs once a turn, `50522c` calls it off, `507630` picks the
+city, `505ce0` pays). An outside reader of CIVVIS found that these differed.
+
+| Rule | The game | The engine had |
+|---|---|---|
+| Who must be there to be asked | two who have met the target, for aid as well; one may then join alone | one, met or not |
+| How many at once | one of a kind for each target, about whichever city, until its lockout is over | one for each city |
+| A Military one while the taker answers for an Emergency of any kind, or takes part in one about the city's owner | none | called |
+| A Military one on whom | anybody | the leader in some victory type |
+| A City-State one | the city-state's own first city | any city it held |
+| A Religious one | whenever another faith takes the Holy City, by pressure too, if its founder still holds it | after a religious unit's spread only |
+| On whom | the civilization that founded the new faith | the one that sent the unit |
+| A Betrayal one | not for a Protectorate War | any war |
+| The city of a Nuclear or Betrayal one | the target's Capital when it begins | when it was asked for |
+| Called off before it begins | the city is back with who founded it or who lost it, or destroyed | whenever the target no longer had it |
+| Won | the target loses the city, to anybody and for however short a time, or is gone | a member takes it |
+| Lost | nobody is left in it, or the time is up | also when the city was destroyed |
+| When it ends | at the start of the next turn | at once |
+| A Religious one on Online | won after 11 turns off the new faith, counted from the second turn, and lost once too few are left | after 10, from the first |
+
+**"Leading in some victory type".** `REQUIREMENT_PLAYER_IS_WINNING_ANY_VICTORY` (`d59cd8`)
+goes through all seven rows of `Victories` and compares each player's progress with the
+others'. One row is `VICTORY_DEFAULT`, being the last civilization standing. Its first
+requirement counts the teams left and has no progress to give (`c7904c` returns nothing),
+so everybody's is 0 of 0. No rival's quotient is then found to be as high as the target's
+own, and the target leads. That settles the 45 of 220 live Military Emergencies whose
+target led in no lane the log can show.
+
+**In the live log.** Never two of a kind on one target in 759 rows. In 900 games the next
+vote of a kind on the same target came 17 turns or more after a refused one, which is the
+spacing of Special Sessions, and the aid requests' 30 turns are in "Aid Requests are voted
+on". (A resumed run logs its last session again, which looks sooner.) All 22 Religious
+ones against our own seat fit: 14 were lost on turn 11, six won on turn 12 and one each on
+13 and 14. Eight Military ones against it ran out after 20 turns.
+
+🟡 Whether pressure alone calls a Religious one is read in the library (`32db3c` raises
+the event at every change of a city's majority). In 260 games our own Holy City was turned
+11 times, all before the log kept the requests.
+
+🟡 What counts toward a request for aid after a disaster is still open.
 
 
 

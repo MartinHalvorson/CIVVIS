@@ -17,7 +17,8 @@ fn game_with_capitals() -> Game {
 }
 
 fn with_capitals(mut game: Game) -> Game {
-    for pid in 0..2 {
+    let majors = game.players.iter().filter(|player| player.is_major());
+    for pid in majors.map(|player| player.id).collect::<Vec<_>>() {
         let settler = game
             .player_unit_ids(pid)
             .into_iter()
@@ -25,6 +26,16 @@ fn with_capitals(mut game: Game) -> Game {
             .expect("each major starts with a settler");
         game.found_city_for(pid, game.units[&settler].pos, None);
         game.remove_unit(settler);
+    }
+    game
+}
+
+/// Player 0 and the two who have to be there before it can ask for aid.
+fn three_who_have_met() -> Game {
+    let seed = crate::rng::fixture_seed("DISASTERTHREE", 4245);
+    let mut game = with_capitals(Game::new_full(3, 30, 18, seed, 500, 0, false));
+    for (one, other) in [(0, 1), (0, 2), (1, 2)] {
+        game.record_contact(one, other);
     }
     game
 }
@@ -291,8 +302,7 @@ fn the_dial_at_nought_is_the_world_without_disasters() {
 /// aid; other majors, never the target, may score the 200-point project.
 #[test]
 fn disaster_population_loss_seats_a_targeted_native_aid_request() {
-    let mut game = game_with_capitals();
-    game.record_contact(0, 1);
+    let mut game = three_who_have_met();
     let target = 0;
     let member = 1;
     let target_city = game.player_city_ids(target)[0];
@@ -365,8 +375,7 @@ fn disaster_population_loss_seats_a_targeted_native_aid_request() {
 /// disaster took count together, and a citizen must be among them.
 #[test]
 fn aid_is_asked_for_only_after_four_losses_in_one_disaster() {
-    let mut asked = game_with_capitals();
-    asked.record_contact(0, 1);
+    let mut asked = three_who_have_met();
     asked.native_competitions = true;
     asked.world_era = 2;
     let city = asked.player_city_ids(0)[0];
@@ -404,8 +413,7 @@ fn a_calibrated_rival_seat_answers_aid_requests_as_live_rivals_do() {
     let aid = Item::Project {
         project: crate::name!("send_aid"),
     };
-    let mut game = game_with_capitals();
-    game.record_contact(0, 1);
+    let mut game = three_who_have_met();
     game.native_competitions = true;
     game.world_era = 2;
     let member_city = game.player_city_ids(1)[0];
@@ -456,8 +464,7 @@ fn a_calibrated_rivals_menu_follows_the_aid_request_that_is_open() {
     let aid = Item::Project {
         project: crate::name!("send_aid"),
     };
-    let mut game = game_with_capitals();
-    game.record_contact(0, 1);
+    let mut game = three_who_have_met();
     game.native_competitions = true;
     game.world_era = 2;
     let member_city = game.player_city_ids(1)[0];
