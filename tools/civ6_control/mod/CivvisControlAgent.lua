@@ -17416,11 +17416,20 @@ CivvisTrade.seatAdd = function(deal, from, to, spec)
 			if e.SubType == DealAgreementTypes.OPEN_BORDERS and e.IsValid ~= false then entry = e; end
 		end
 		if entry == nil then return "deal_item_refused:" .. name; end
+		-- DiplomacyDealView.lua:1786-1793,1375-1378. A sale needs the
+		-- duration from the grantor's own menu to verify the answer.
+		if spec.quote and not (type(entry.Duration) == "number" and entry.Duration > 0
+				and entry.Duration < math.huge and entry.Duration % 1 == 0) then
+			return "deal_item_refused:" .. name;
+		end
 		local item = deal:AddItemOfType(DealItemTypes.AGREEMENTS, from);
 		if item == nil then return "deal_item_refused:" .. name; end
 		item:SetSubType(DealAgreementTypes.OPEN_BORDERS);
 		item:SetDuration(entry.Duration or spec.duration or 30);
-		return nil;
+		if spec.quote and not try(function() return item:IsValid(); end, false) then
+			return "deal_item_refused:" .. name;
+		end
+		return nil, entry.Duration;
 	end
 	if name == "GREATWORK" then
 		local entry;
@@ -18874,6 +18883,8 @@ CivvisOnIncomingDeal = function(fromPlayer, toPlayer, action)
 	-- (anything else is foreign, their gold included), and our side must
 	-- hold gold and nothing else, totalled into `pay`.
 	local buying = pending ~= nil and pending.direction == "buy";
+	local passage = pending and pending.passage_turns;
+	local readAll = false;
 	local gold, gpt, foreign, mine, offered = 0, 0, 0, {}, 0;
 	local theirs, payGold, payGpt = {}, 0, 0;
 	local gptTotal, payGptTotal = 0, 0;
@@ -18901,6 +18912,7 @@ CivvisOnIncomingDeal = function(fromPlayer, toPlayer, action)
 					return "CAPTIVE:" .. tostring(item:GetValueType()), 1;
 				end
 				if kind == DealItemTypes.AGREEMENTS and DealAgreementTypes ~= nil
+						and DealAgreementTypes.OPEN_BORDERS ~= nil
 						and try(function() return item:GetSubType(); end, nil)
 							== DealAgreementTypes.OPEN_BORDERS then
 					-- An agreement has no amount either.
@@ -18911,8 +18923,19 @@ CivvisOnIncomingDeal = function(fromPlayer, toPlayer, action)
 			for item in incoming:Items() do
 				local kind = item:GetType();
 				local from = item:GetFromPlayerID();
-				local duration = item:GetDuration() or 0;
+				local duration = item:GetDuration();
+				if passage and duration == nil then return; end
+				duration = duration or 0;
 				local amount = item:GetAmount() or 0;
+				if passage then
+					-- A longer grant, another grantor or unverified money
+					-- is a different offer. A partial read never closes it.
+					if from == pid then
+						if duration ~= passage then return; end
+					elseif from ~= fromPlayer or kind ~= DealItemTypes.GOLD
+							or not (amount > 0 and amount < math.huge and amount % 1 == 0)
+							or (duration ~= 0 and duration ~= passage) then return; end
+				end
 				if from == fromPlayer then
 					if kind == DealItemTypes.GOLD then
 						-- Their gold is the price of a sale and foreign to a
@@ -18948,9 +18971,10 @@ CivvisOnIncomingDeal = function(fromPlayer, toPlayer, action)
 					end
 				end
 			end
+			readAll = true;
 		end);
 	end
-	local matches = pending ~= nil;
+	local matches = pending ~= nil and (not passage or readAll);
 	if buying then
 		-- The answer must be the one item asked for — the passage, or the
 		-- luxury copy the ask registered as `want` — and a price, nothing
@@ -18982,6 +19006,7 @@ CivvisOnIncomingDeal = function(fromPlayer, toPlayer, action)
 	local pureFavor = pending ~= nil and type(pending.verb) == "string"
 		and string.match(pending.verb, "^FAVOR=%d+$") ~= nil;
 	local worth = gold + (pureFavor and gptTotal or gpt * 25);
+	if passage then worth = gold + math.min(gptTotal, gpt * 25); end
 	local pay = payGold + (pureFavor and payGptTotal or payGpt * 25);
 	local session = try(function()
 		return DiplomacyManager.FindOpenSessionID(pid, fromPlayer);
@@ -21835,20 +21860,39 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 				and not trade.heldByLuxury(subject, turn) then
 			return false, "sell_cooldown";
 		end
+		local passage = verb == "OPEN_BORDERS";
+		if passage then
+			-- Solo uses the other seat's own priced proposal, never an
+			-- EQUALIZE on behalf of a computer or a human participant.
+			if cfg.SoloSeat == true or subject == pid or trade.seatKind(subject) ~= "ai"
+					or not (x and x > 0 and x < math.huge and x % 1 == 0)
+					or try(function() return Players[subject]:GetDiplomacy():HasOpenBordersFrom(pid); end, nil) ~= false then
+				return false, "sell_passage_unavailable";
+			end
+		elseif type(verb) ~= "string" or string.find(verb, "OPEN_BORDERS", 1, true) then
+			return false, "sell_passage_bundle";
+		end
 		local wanted = {};
 		for name, amount in string.gmatch(verb, "([%w_]+)=(%d+)") do
 			wanted[#wanted + 1] = { name = name, amount = tonumber(amount) or 0 };
 		end
-		if #wanted == 0 then return false, "sell_no_items"; end
+		if #wanted == 0 and not passage then return false, "sell_no_items"; end
 		local floor = math.max(0, math.floor(x or 0));
 		local ran, submitted, reason, gave, gaveText = pcall(function()
 			DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, subject);
 			local deal = DealManager.GetWorkingDeal(DealDirection.OUTGOING, pid, subject);
 			if deal == nil then return false, "no_working_deal", {}, ""; end
-			local possible = try(function()
+			local possible = not passage and try(function()
 				return DealManager.GetPossibleDealItems(pid, subject, DealItemTypes.RESOURCES, deal);
 			end, nil) or {};
 			local gave, text = {}, {};
+			local turns;
+			if passage then
+				local refused;
+				refused, turns = trade.seatAdd(deal, pid, subject, {name = verb, quote = true});
+				if refused or not turns then return false, "nothing_tradeable", {}, ""; end
+				gave.OPEN_BORDERS, text[1] = 1, verb;
+			end
 			for _, want in ipairs(wanted) do
 				if want.name == "FAVOR" then
 					-- Favor is a Gathering Storm item; a ruleset without it has
@@ -21971,7 +22015,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			-- synchronously, from inside this very call, the handler must
 			-- already know what was offered and at what floor.
 			trade.pending[subject] = {
-				turn = turn, floor = floor, gave = gave, verb = table.concat(text, ","),
+				turn = turn, floor = floor, gave = gave, verb = table.concat(text, ","), passage_turns = turns,
 			};
 			-- A quarantined rival is sent nothing (`CivvisTrade.ask`).
 			local sent = CivvisTrade.ask(pid, subject, "EQUALIZE", "sell", turn);
@@ -33568,7 +33612,10 @@ CivvisFrames.startStrike = function(pid, subject, turn, x, y, group, reserveMele
 	local ticket = CivvisFrames.strikeSequence;
 	CivvisFrames.pendingStrikes[ticket] = { player = pid, unit = subject, turn = turn, x = x, y = y,
 		group = group, reserve_melee = reserveMelee };
-	if rangedUnit and cfg.SoloEmbedded == true then
+	-- A gameplay receipt can arrive before the interface spends the shot
+	-- with either Single Player controller. Other modes keep their timing.
+	if rangedUnit and (cfg.SoloEmbedded == true
+			or (cfg.SoloSeat == true and cfg.SoloNamed == true and ExposedMembers and ExposedMembers.CivvisSoloApp)) then
 		CivvisFrames.pendingStrikes[ticket].attacks = tonumber(try(function()
 			return rangedUnit:GetAttacksRemaining();
 		end));
