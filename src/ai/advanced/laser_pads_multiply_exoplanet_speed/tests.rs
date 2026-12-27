@@ -9,6 +9,7 @@ fn setup_two_city_space_race() -> (Game, u32, u32, StrategicPlan) {
     for tile in g.map.tiles.values_mut() {
         tile.terrain = crate::name!("grassland");
         tile.feature = None;
+        tile.resource = None;
         tile.hills = false;
         tile.owner_city = None;
         tile.district = None;
