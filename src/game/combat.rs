@@ -349,7 +349,12 @@ impl Game {
     pub(super) fn unit_max_attacks(&self, uid: u32) -> i32 {
         self.units
             .get(&uid)
-            .map(|unit| 1 + self.promotion_effect(unit, crate::name!("extra_attacks")) as i32)
+            .map(|unit| {
+                let more = crate::name!("extra_attacks");
+                // The Warak'aq is born with it: `ABILITY_EXPERT_MARKSMAN`.
+                let born = self.rules.units[unit.kind].effects.get_name(more);
+                1 + (born.unwrap_or(0.0) + self.promotion_effect(unit, more)) as i32
+            })
             .unwrap_or(1)
     }
 

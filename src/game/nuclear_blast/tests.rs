@@ -71,11 +71,11 @@ fn a_blast_kills_the_citizens_at_work_in_it_and_no_others() {
     assert_eq!(game.cities[&city].pop, 8);
     assert!(game.cities[&city].center_pillaged);
 
-    // Everything they work: the last one lives.
+    // Everything they work: the game takes no loss that would leave nobody.
     let mut game = start.clone();
     let everywhere = start.wdisk(start.cities[&city].pos, 3);
     game.detonate(&everywhere, 110, None);
-    assert_eq!(game.cities[&city].pop, 1);
+    assert_eq!(game.cities[&city].pop, 8);
 }
 
 #[test]
