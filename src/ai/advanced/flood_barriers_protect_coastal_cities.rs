@@ -71,7 +71,7 @@ impl AdvancedAi {
         let Some(city) = g.cities.get(&cid) else {
             return 0.0;
         };
-        let mut exposed_value = 0.0;
+        let mut exposed_value: f64 = 0.0;
         let mut exposed_tiles = 0usize;
         for &pos in &city.owned_tiles {
             let Some(tile) = g.map.get(pos) else {
