@@ -257,12 +257,14 @@ def has_actions(row: dict) -> bool:
             and sum(counts.values()) == row["orders"])
 
 
-def validate_replay(report: dict, agents: list[str]) -> None:
-    live = sorted(set(solo.planner_lanes().values()))
+def validate_replay(report: dict, agents: list[str], *, require_live: bool = True) -> None:
+    groups = [("replay", agents)]
+    if require_live:
+        groups.append(("live_replay", sorted(set(solo.planner_lanes().values()))))
     for event in EVENTS:
         stamps = [h for h, _ in worker.frames(event, 0)]
         frames, replans = len(stamps), sum(h["frame"] > 0 for h in stamps)
-        for key, names in (("replay", agents), ("live_replay", live)):
+        for key, names in groups:
             stats = report.get(key, {}).get(event.name, {})
             if (not names or set(stats) != set(names) or not replans
                     or any(row["frames"] != frames or row["replans"] != replans or not has_actions(row)
