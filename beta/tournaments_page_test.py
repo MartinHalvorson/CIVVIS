@@ -1795,7 +1795,7 @@ class Drawn(unittest.TestCase):
         legends = self.dev.evaluate("""[...document.querySelectorAll('#tour-benchmark .tour-bench-box')].map((box) =>
           [box.querySelector('tbody td').textContent, box.querySelector('.tour-legend').textContent.split('; ')[1]])""")
         self.assertEqual([said for _, said in legends], [
-            "hover a day for its record.", "hover a day for its record. 2 games against AI mods are left out."])
+            "hover over or tap a day for its record.", "hover over or tap a day for its record. 2 games against AI mods are left out."])
         self.assertTrue(legends[1][0].startswith("10% 1–9"), legends)
         # Under the benchmark, one chart: a head a kind of game, and under it
         # a line a period with its dates, whose games they are, and the win
