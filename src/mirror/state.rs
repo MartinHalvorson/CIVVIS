@@ -2093,6 +2093,10 @@ pub struct StateSnapshot {
     pub civic: Option<String>,
     #[serde(default)]
     pub civic_progress: f64,
+    /// Complete revealed prerequisite lists from the host's active civic graph.
+    /// Missing on older exporters; hidden future/shuffled nodes are never inferred.
+    #[serde(default)]
+    pub civic_tree: Option<Vec<StateCivicTreeRow>>,
     /// Civ 6 type name of the government in force, e.g. `GOVERNMENT_OLIGARCHY`.
     ///
     /// ⚠ Nothing carried this and the consequence was not silent, only unread: 62

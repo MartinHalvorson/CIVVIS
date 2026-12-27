@@ -94,6 +94,8 @@ pub mod input_capture;
 mod religion_state;
 mod research_tree;
 pub use research_tree::StateResearchTreeRow;
+mod civic_tree;
+pub use civic_tree::StateCivicTreeRow;
 mod rivals;
 pub(crate) use rivals::*;
 mod seat;
@@ -3593,7 +3595,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "kind", "event", "run", "ctx", "turn", "frame", "t", "utc", "techs", "civics", "research",
         "science_projects", "science_victory_points", "science_victory_points_per_turn",
         "science_victory_points_needed", "boosted_techs", "boosted_civics", "inspiration_progress",
-        "research_progress", "research_quotes", "research_tree", "civic", "civic_progress", "government", "used_governments",
+        "research_progress", "research_quotes", "research_tree", "civic", "civic_progress", "civic_tree", "government", "used_governments",
         "pantheon", "taken_pantheons",
         "founded_religion", "founded_religions", "religion_beliefs",
         "holy_city", "inquisition_launched",
@@ -4156,6 +4158,7 @@ fn apply_host_research(
     }
     apply_research_quotes(game, state, unmapped);
     research_tree::apply(game, state, unmapped);
+    civic_tree::apply(game, state, unmapped);
 }
 
 /// Civilization VI's node name as CIVVIS spells it, or None if CIVVIS has no such node.
