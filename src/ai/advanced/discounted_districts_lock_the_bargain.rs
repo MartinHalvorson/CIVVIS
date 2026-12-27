@@ -136,7 +136,7 @@ impl AdvancedAi {
             || self.near_done_head_holds(g, pid, cid, plan, head)
             || self.capital_door_defender_holds(g, pid, cid, head)
             || self.post_peace_defender_holds(g, pid, head)
-            || self.diplo_competition_holds(g, pid, head)
+            || self.diplo_competition_holds(g, pid, cid, plan, head)
         {
             return false;
         }

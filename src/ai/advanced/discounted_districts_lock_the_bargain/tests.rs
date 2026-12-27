@@ -1,18 +1,28 @@
 use super::*;
-use crate::ai::Controller;
 
 fn setup_discounted_iz_game() -> (Game, u32, Pos, StrategicPlan) {
-    let mut g = Game::new_with_seed(910_202, 2, 24, 16);
+    let mut g = Game::new_full(2, 24, 16, 910_202, 250, 0, false);
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    g.cities.clear();
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+        tile.mountain = false;
+        tile.owner_city = None;
+        tile.district = None;
+        tile.improvement = None;
+        tile.wonder = None;
+    }
     g.players[0].techs.insert(crate::name!("apprenticeship"));
     g.players[0].underbuilt_districts = Some(vec![crate::name!("industrial_zone")]);
-    let cid = g.player_city_ids(0)[0];
-    let center = g.cities[&cid].pos;
+    let center = (6, 6);
+    let cid = g.found_city_for(0, center, Some("Forge".to_string()));
     g.cities.get_mut(&cid).unwrap().pop = 4;
-    let site = g
-        .nbrs(center)
-        .into_iter()
-        .find(|p| g.map.get(*p).is_some_and(|t| !t.is_water() && !t.mountain))
-        .unwrap();
+    g.cities.get_mut(&cid).unwrap().loyalty = 100.0;
+    let site = (7, 6);
     // Place two Mines adjacent to `site` so the Industrial Zone has +2 adjacency.
     let mut mines = 0;
     for n in g.nbrs(site) {
