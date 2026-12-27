@@ -80,7 +80,7 @@ fn atomic_culture_seat_picks_wish_you_were_here_and_science_picks_sky_and_stars(
 #[test]
 fn industrial_science_seat_with_campuses_picks_heartbeat_of_steam() {
     let (mut g, cap) = golden_board(4); // Industrial era
-    let campus_pos = g.nbrs(g.cities[&cap].pos)[0];
+    let campus_pos = g.nbrs(g.cities[&cap].pos).into_iter().next().unwrap();
     g.cities
         .get_mut(&cap)
         .unwrap()
