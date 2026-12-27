@@ -4200,6 +4200,11 @@ pub const GENES: &[Gene] = &[
     // `advanced/charge_spent_at_the_gate.rs`.
     Gene { tag: "charge-spent-at-the-gate", field: "charge_spent_at_the_gate", kind: Kind::OptIn, enable: AdvancedAi::enable_charge_spent_at_the_gate, disable: AdvancedAi::disable_charge_spent_at_the_gate },
     // ---- append: e-f ------------------------------------------------
+    // `fast-cities-build-the-builders`: keep slow baby cities from locking
+    // their queue on 18-40+ turn Builders when a faster core city can train
+    // them (and freeing the baby city for Monuments, Granaries, and Districts).
+    // Opt-in; see `ai/fast_cities_build_the_builders.rs`.
+    Gene { tag: "fast-cities-build-the-builders", field: "fast_cities_build_the_builders", kind: Kind::OptIn, enable: AdvancedAi::enable_fast_cities_build_the_builders, disable: AdvancedAi::disable_fast_cities_build_the_builders },
     // Live 6P RHAI v5, 2026-12-20..22 (98 games): a Neutral rival at +1 or
     // better turned Friendly on 303 of 328 turns, one met by turn 40 at -5 to
     // 0 on 2 of 24, and an Unfriendly one at +4 to +9 on none of 124 by turn 60.

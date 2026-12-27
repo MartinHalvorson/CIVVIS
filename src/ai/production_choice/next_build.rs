@@ -639,6 +639,9 @@ impl<'a> NextBuild<'a> {
     }
 
     fn builder(&self) -> Option<Item> {
+        if self.ai.slow_city_defers_builder(self.g, self.pid, self.cid) {
+            return None;
+        }
         let wanted = self.ai.w.builder_per_city * self.has.cities as f64;
         let short = (self.has.builders as f64) < wanted;
         (short && BasicAi::has_builder_work(self.g, self.pid)).then(|| unit("builder"))

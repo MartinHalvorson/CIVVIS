@@ -80,6 +80,10 @@ impl AdvancedAi {
     // `tools/test_treatment_append_points.py` holds the block below to its size.
     toggles! {
         // ---- append: a-b --------------------------------------------
+        /// Opt-in gene `fast-cities-build-the-builders`: defer unstarted slow
+        /// baby-city Builders to faster core cities; see
+        /// `ai/fast_cities_build_the_builders.rs`.
+        base.fast_cities_build_the_builders => enable_fast_cities_build_the_builders, disable_fast_cities_build_the_builders;
         /// Opt-in gene `adaptive-and-diplomat-monuments`; see
         /// `advanced/adaptive_and_diplomat_monuments.rs`.
         adaptive_and_diplomat_monuments => enable_adaptive_and_diplomat_monuments, disable_adaptive_and_diplomat_monuments;

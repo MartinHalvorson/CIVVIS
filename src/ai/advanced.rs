@@ -20926,6 +20926,9 @@ impl AdvancedAi {
                 }
             }
             Item::Unit { unit } if unit == "builder" => {
+                if self.plays_planning_rules() && self.base.slow_city_defers_builder(g, pid, cid) {
+                    return -10_000.0;
+                }
                 // Explicit victory targets use this strategic scorer instead
                 // of `delegated_cities`, so carry the production controller's
                 // 0.75-Builder floor here as well. The stronger opt-in still
