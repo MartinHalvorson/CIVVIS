@@ -19,6 +19,8 @@ use super::{border_buy_ceiling, own_unit, passage_sale_floor, sale_floor, sale_v
 
 #[path = "translation/names.rs"]
 mod names;
+#[path = "translation/product.rs"]
+mod product;
 #[path = "translation/targets.rs"]
 mod targets;
 #[path = "translation/work_sale.rs"]
@@ -237,6 +239,18 @@ pub(crate) fn translate_with_pos(
             let (follower, founder) = (civ6_belief_type(follower), civ6_belief_type(founder));
             seat("religion", format!("{follower},{founder}"))
         }
+        // CIVVIS pays for a Merchant and upgrades the Industry in one action.
+        // Recruitment is a separate step in Civ VI. Carry the site with the
+        // recruit, even though the simulated map already has the Corporation.
+        Action::FoundCorporation { pos } => {
+            super::corporation::enabled(state).then_some(())?;
+            order(
+                "gp_recruit",
+                None,
+                civ6_great_person_class("merchant"),
+                Some(plot(*pos)),
+            )
+        }
         // The mod finds which person the class offers now.
         Action::RecruitGreatPerson { kind } => seat("gp_recruit", civ6_great_person_class(kind)),
         Action::PatronizeGreatPerson { kind, currency } if currency == "faith" => {
@@ -333,6 +347,8 @@ pub(crate) fn translate_with_pos(
             seat("request_aid", "WC_EMERGENCY_REQUEST_AID")
         }
 
+        Action::MoveProduct { from, to, product } => product::transfer(&bridge, *from, *to, product),
+
         // ---- not sent
         //
         // No wildcard: a new `Action` does not compile until it has an arm above or
@@ -351,8 +367,6 @@ pub(crate) fn translate_with_pos(
         | Action::UnslotPolicy { .. }
         // Game modes the live seat does not play, and CIVVIS's own Future Era.
         | Action::ChooseSecretSociety { .. }
-        | Action::FoundCorporation { .. }
-        | Action::MoveProduct { .. }
         | Action::AimMassDriver { .. }
         | Action::MassDriverStrike { .. }
         // Orders the host has and the bridge does not send yet.

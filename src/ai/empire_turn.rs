@@ -273,6 +273,10 @@ impl BasicAi {
         // every headless civilization waited forever. Claim every earned and
         // currently activatable person before founding a Religion or valuing
         // paid patronage later in the turn.
+        // Both governors retire an earned Merchant to found a Corporation.
+        // General recruitment would spend those same points on the named
+        // effect first. It still gets the Merchant if no Industry qualifies.
+        self.corporations(g, pid);
         Self::claim_free_great_people(g, pid);
         if choose_government && g.government_is_free_to_change(pid) {
             for gname in GOV_PRIORITY {

@@ -98,6 +98,7 @@ impl<'a> Readback<'a> {
 
             "museum_swap" => self.work_verdict(self.work_moved(false)),
             "writing_evacuation" => self.work_verdict(self.work_moved(true)),
+            "move_product" => self.product_moved(),
             "palace_rehang" => self.palace_rehang(),
             "gp_recruit" | "gp_patronize" | "gp_patronize_faith" => {
                 // A person can arrive, act and be gone before the next turn.
@@ -355,6 +356,34 @@ impl<'a> Readback<'a> {
         };
         let gone = !source_after.iter().any(|work| work.kind == verb);
         Ok(vacated && arrived.is_some() && gone)
+    }
+
+    /// A newly produced copy of the same luxury is no proof of a transfer.
+    fn product_moved(&self) -> Verdict {
+        let (Some(from), Some((to, instance))) = (self.order.subject, self.order.pos) else {
+            return Verdict::failed("product_order_invalid");
+        };
+        let Ok(instance) = u32::try_from(instance) else {
+            return Verdict::failed("product_order_invalid");
+        };
+        let held = |state: &StateSnapshot, id| {
+            let works = own_city(state, id)?.great_works.as_deref()?;
+            Some(works.iter().any(|work| {
+                work.instance == Some(instance)
+                    && work.object == "GREATWORKOBJECT_PRODUCT"
+                    && work.kind == self.verb()
+            }))
+        };
+        match (
+            held(self.before, from),
+            held(self.after, from),
+            held(self.after, i64::from(to)),
+        ) {
+            (Some(was), Some(still), Some(there)) => {
+                Verdict::of(was && !still && there, "product_not_moved")
+            }
+            _ => Verdict::Unverifiable,
+        }
     }
 
     /// `palace-makes-room-for-the-music`: the work left the Palace for another city's slot.
