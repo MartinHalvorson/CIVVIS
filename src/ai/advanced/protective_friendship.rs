@@ -137,7 +137,8 @@ impl AdvancedAi {
     /// than Domination.
     pub(super) fn friendship_keeps_the_peace_on(&self, g: &Game) -> bool {
         self.friendship_keeps_the_peace
-            && matches!(self.active_victory_target(g), Some(target) if target != VictoryTarget::Domination)
+            && (matches!(self.active_victory_target(g), Some(target) if target != VictoryTarget::Domination)
+                || self.domination_flank_friends_active(g))
     }
 
     /// `friendship-keeps-the-peace`: remember each standing friendship's
@@ -204,6 +205,11 @@ impl AdvancedAi {
         // names as the campaign's is not befriended. `None` off.
         if self.score_keeps_friends_on(g) && self.score_keeps_friends_spares(g) == Some(other) {
             return Some("score-seat-keeps-friends: the campaign names their city");
+        }
+        // `domination-befriends-its-flanks`: conquest target, prey, and
+        // reserve corridor stay un-befriended. False off the gene.
+        if self.domination_flank_spares(g, pid, other) {
+            return Some("domination-befriends-its-flanks: rival stays open for conquest");
         }
         if g.are_friends(pid, other) {
             return Some("already a friend");

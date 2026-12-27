@@ -81,7 +81,7 @@ impl AdvancedAi {
     pub(super) fn score_keeps_friends_on(&self, g: &Game) -> bool {
         self.score_seat_keeps_friends
             && match self.active_victory_target(g) {
-                Some(VictoryTarget::Domination) => false,
+                Some(VictoryTarget::Domination) => self.domination_flank_friends_active(g),
                 Some(_) => true,
                 None => self
                     .plan
@@ -143,7 +143,9 @@ impl AdvancedAi {
     /// (`score-seat-takes-what-pays`). False with the gene off or for a
     /// Domination target.
     pub(crate) fn score_friends_hold_the_denouncement(&self, g: &Game, target: usize) -> bool {
-        self.score_keeps_friends_on(g) && self.score_keeps_friends_spares(g) != Some(target)
+        self.score_keeps_friends_on(g)
+            && self.score_keeps_friends_spares(g) != Some(target)
+            && !self.domination_flank_spares_denouncement(g, target)
     }
 
     /// `score-seat-keeps-friends`: the live dialogue closer's lease, and the
@@ -167,6 +169,7 @@ impl AdvancedAi {
                         || self.faith_war_v2_bars_pact(g, pid, other.id)
                         || self.culture_leader_bars_pact(g, pid, other.id)
                         || self.edge_rush_spares_friendship(g, other.id)
+                        || self.domination_flank_spares(g, pid, other.id)
                 })
                 .map(|other| other.id)
                 .filter(|id| !spared.contains(id))
