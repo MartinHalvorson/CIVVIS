@@ -160,7 +160,9 @@ mod tests {
 
     fn pillaged_mine_fixture() -> (Game, Pos, Pos, u32) {
         let mut g = Game::new_full(2, 24, 16, 42_939, 200, 0, false);
-        g.units.clear();
+        for id in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(id);
+        }
         g.turn = 45;
         let cap_pos = crate::hex::offset_to_axial(8, 8);
         let cap = g.found_city_for(0, cap_pos, None);
