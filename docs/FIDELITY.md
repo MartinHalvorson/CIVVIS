@@ -10447,6 +10447,19 @@ units inside it went, and with the last city every unit they had. 🟡 Which
 enemies count as near is the computer player's list of targets in the game, and any
 soldier at war with them here.
 
+**A city taken from the Free Cities is not occupied.** (2026-12-26) "Keep" marks a city as
+occupied only if whoever lost it is still in the game and is not the Free Cities (`c5d644`;
+`COMBAT_CITIES_OCCUPIED_FOREVER` is false). So a garrison brings it no Loyalty for martial
+law. In 340 logged games without a mod that changes the rules, by how much a garrison that
+came or went changed the Loyalty per turn of a city we had stormed:
+
+| Stormed from | Changes seen | Nothing | 8 |
+|---|---:|---:|---:|
+| a civilization (137 cities) | 390 | 116 | 86 |
+| the Free Cities (18 cities) | 89 | 46 | 2 |
+
+CIVVIS had such a city occupied for good, for there is no peace with the Free Cities.
+
 **The city asks.** The game puts "Keep or Free City" to its new owner
 (`ENDTURN_BLOCKING_CONSIDER_DISLOYAL_CITY`), and only the end of the turn waits for
 the answer. CIVVIS never asked. A refused city "will remain a Free City. This city
@@ -10698,13 +10711,54 @@ A levy pays 2 and not 1 when the city-state has an enemy's city within 6 tiles:
 129 of 129 logged levies up to 6 tiles away and none of the 94 further off, as
 here.
 
+**A city that takes a religion** pays its founder for an enemy's city, in a war
+(`CITY_CHANGED_RELIGION_ENEMY_CITY_DURING_WAR`), and for another religion's Holy City
+(`CITY_CHANGED_RELIGION_OTHER_HOLY_CITY`). The library (`60f7e8`, 2026-12-26) asks whether
+the founder had the first for the same tile and the second for the same religion. A city of
+the Free Cities is no enemy's, and a Holy City counts whoever holds it. CIVVIS paid for
+every conversion, for Free Cities too, and only for a Holy City its religion's founder held.
+In 330 logged games, on turns when one city at war with us took our religion:
+
+| The city | It paid | It did not |
+|---|---:|---:|
+| for the first time | 119 | 24 |
+| again | 4 | 13 |
+| of the Free Cities | 0 | 5 |
+
+**A city that changes hands** (`610b78`, `6122e4`, 2026-12-26):
+
+| Moment | Shipped | CIVVIS had |
+|---|---|---|
+| `CITY_TRANSFERRED_TO_ORIGINAL_OWNER` | to the founder who has it again, once for each city | also to who gave it back, and every time |
+| `CITY_TRANSFERRED_FOREIGN_CAPITAL` | for an original capital taken from its founder | from anybody, the Free Cities too |
+| `CITY_TRANSFERRED_PLAYER_DEFEATED` | for the last city of a civilization, in place of the one above, each time | once for each civilization, and not if the city was then given back |
+
+In 340 logged games all 25 cities of the player's that came home paid. Of the capitals taken
+by the player, the 6 from a founder with other cities paid as a capital and the 2 last ones
+as a defeat; the 14 from the Free Cities and the 18 of city-states paid nothing. One
+liberation is logged, and it brought its 100 Diplomatic Favor and no Moment.
+
+**A kill** pays one Moment at most (`61ff64`, 2026-12-26), and only to who attacked: the
+first kill under a General, a Comandante or an Admiral, else a victim two levels up, else
+one in a larger formation. CIVVIS paid all that applied, and to defenders too. In 330 logged
+games:
+
+| Turns with | No Moment | One | Two |
+|---|---:|---:|---:|
+| one kill by an attacker of the player's | 6,029 | 325 | 0 |
+| kills by their defenders alone | 399 | 1 | 0 |
+
+The nearest General or Admiral without such a kill has it. CIVVIS asked only the first that
+helped.
+
 The rest agrees: cities on Desert, Snow and Tundra pay each time (610 of 623), a
 city within 5 tiles of another civilization's each time (180 of 186), the first
 city on each new continent (43 of 43).
 
-**Not settled.** `MITIGATED_COASTAL_FLOOD` came once in each of the 6 games that
-had it. That is too few to prove, and it follows the river's rule here. No game
-founded a city beside two Natural Wonders at once; here both pay.
+`MITIGATED_COASTAL_FLOOD` came once in each of the 6 games that had it, and the library
+asks for an earlier one as it does for the river's (`6114c0`, `6162f0`).
+
+**Not settled.** No game founded a city beside two Natural Wonders at once; here both pay.
 
 ## Ground shown all at once (2026-12-25)
 

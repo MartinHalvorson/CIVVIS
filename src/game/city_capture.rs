@@ -222,16 +222,6 @@ impl Game {
     ) -> f64 {
         let grievances = self.city_fate_grievances(conqueror, defeated, cid, razed);
         bump(&mut self.players[conqueror], "captures");
-        if self.players[defeated].is_major()
-            && !self.cities.values().any(|other| other.owner == defeated)
-        {
-            self.first_historic_moment(
-                conqueror,
-                &format!("civilization_defeated:{defeated}"),
-                Some("MOMENT_CITY_TRANSFERRED_PLAYER_DEFEATED"),
-                None,
-            );
-        }
         // The last city is charged with every major instead, once its owner has
         // fallen: `last_city_grievances`.
         let last_city = !self.cities.values().any(|other| other.owner == defeated);
@@ -558,7 +548,6 @@ impl Game {
             .entry("cities_liberated".to_string())
             .and_modify(|count| *count += 1)
             .or_insert(1);
-        self.add_historic_moment(pid, "MOMENT_CITY_TRANSFERRED_TO_ORIGINAL_OWNER");
         self.leader_freed_a_city(pid);
         if self.players[original_owner].is_minor {
             // Shipped `Eras_XP1.LiberatedEnvoys`, which is 2 in the Ancient

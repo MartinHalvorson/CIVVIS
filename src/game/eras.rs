@@ -11,7 +11,7 @@
 //! The notes that award moments as things happen: a unit or formation
 //! created (`note_unit_created_moments`, `note_formation_moment`), a
 //! district, building or project completed, an underdog kill
-//! (`note_underdog_kill`), and the world-first moments that repeat
+//! (`note_kill_moment`), and the world-first moments that repeat
 //! (`repeatable_world_first_moment`). These moved verbatim out of the main
 //! `impl Game` block in `game.rs` later the same day.
 //!
@@ -173,16 +173,37 @@ impl Game {
             if self.players[founder].converted_cities.insert(*cid) {
                 self.dedication_trigger(founder, "city_converted", 1);
             }
-            let owner = self.cities[cid].owner;
-            if owner != founder && self.is_at_war(founder, owner) {
-                self.add_historic_moment(
-                    founder,
-                    "MOMENT_CITY_CHANGED_RELIGION_ENEMY_CITY_DURING_WAR",
-                );
+            let City { owner, pos, .. } = self.cities[cid];
+            if self.is_at_war(founder, owner) && !self.players[owner].is_free_city {
+                let moment = "MOMENT_CITY_CHANGED_RELIGION_ENEMY_CITY_DURING_WAR";
+                self.once_for(founder, moment, format_args!("{},{}", pos.0, pos.1));
             }
-            if owner != founder && self.players[owner].holy_city == Some(*cid) {
-                self.add_historic_moment(founder, "MOMENT_CITY_CHANGED_RELIGION_OTHER_HOLY_CITY");
+            let other_faith = (self.players.iter())
+                .find(|player| player.id != founder && player.holy_city == Some(*cid))
+                .map(|player| player.id);
+            if let Some(other) = other_faith {
+                let moment = "MOMENT_CITY_CHANGED_RELIGION_OTHER_HOLY_CITY";
+                self.once_for(founder, moment, format_args!("{other}"));
             }
+        }
+    }
+
+    /// A city is back with its founder (`610b78`, `6122e4`): once for each city.
+    pub(in crate::game) fn mark_homecoming(&mut self, cid: u32) {
+        let City {
+            original_owner,
+            pos,
+            ..
+        } = self.cities[&cid];
+        let moment = "MOMENT_CITY_TRANSFERRED_TO_ORIGINAL_OWNER";
+        self.once_for(original_owner, moment, format_args!("{},{}", pos.0, pos.1));
+    }
+
+    /// Award `moment` to `pid` unless they had it for the same `subject` before (`60f7e8`).
+    fn once_for(&mut self, pid: usize, moment: &str, subject: std::fmt::Arguments) {
+        let key = format!("historic_moment:{moment}:{subject}");
+        if self.players[pid].counters.insert(key, 1).is_none() {
+            self.add_historic_moment(pid, moment);
         }
     }
 
@@ -816,19 +837,21 @@ impl Game {
         }
     }
 
-    /// Record a combat kill with the detail the Eureka triggers ask about:
-    /// what did the killing, what died, and whether it was a Barbarian.
-    pub(super) fn note_underdog_kill(&mut self, pid: usize, attacker: &Unit, victim: &Unit) {
-        if self.rules.units[attacker.kind].class != "military"
-            || self.rules.units[victim.kind].class != "military"
+    /// What a kill is worth to the history of who struck, one Moment at most (`61ff64`):
+    /// the first for a General or an Admiral, or a victim two levels up, or one in a
+    /// larger formation. Whoever kills in defence gets none.
+    pub(super) fn note_kill_moment(&mut self, pid: usize, attacker: &Unit, victim: &Unit) {
+        let is_soldier = |unit: &Unit| self.rules.units[unit.kind].class == "military";
+        if !is_soldier(attacker)
+            || !is_soldier(victim)
+            || self.note_great_person_assisted_kill(pid, attacker)
         {
             return;
         }
-        if attacker.formation < victim.formation {
-            self.add_historic_moment(pid, "MOMENT_UNIT_KILLED_UNDERDOG_MILITARY_FORMATION");
-        }
-        if victim.promotions.len() >= attacker.promotions.len().saturating_add(2) {
+        if victim.level >= attacker.level + 2 {
             self.add_historic_moment(pid, "MOMENT_UNIT_KILLED_UNDERDOG_PROMOTIONS");
+        } else if victim.formation > attacker.formation {
+            self.add_historic_moment(pid, "MOMENT_UNIT_KILLED_UNDERDOG_MILITARY_FORMATION");
         }
     }
 }

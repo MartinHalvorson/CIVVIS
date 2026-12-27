@@ -4172,3 +4172,17 @@ corrected engine measures **16,988 decisions /
 `0x38ba_ad2c_12a7_6a7e`**. The legacy planning configuration and the five
 anchor profiles are unchanged. This re-pin records a rules boundary and does not establish
 stronger play.
+
+## v161 (2026-12-26) — Free Cities raise their own armies
+
+A city that breaks away stands up units of its own every fifth turn, from what its last
+owner could train there, and they are gone when it joins anybody. The Free Cities inherit
+no technology. A city taken from them is not occupied. New cities take the land the game
+gives them, city-states defend with what they have, carbon is counted in whole points, and
+several Historic Moments pay once. The rules are in `FIDELITY.md`.
+
+The engine before this change measures **16,988 decisions /
+`0x38ba_ad2c_12a7_6a7e`**. The corrected engine measures **16,961 decisions /
+`0xe7ba_ce01_1a65_0db1`**. The legacy planning
+configuration and the five anchor profiles are unchanged. This re-pin records a rules
+boundary and does not establish stronger play.

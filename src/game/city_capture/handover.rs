@@ -85,14 +85,20 @@ impl Game {
     /// the log of their war.
     fn tell_of_handover(&mut self, cid: u32, new_owner: usize, conquest: bool) {
         let city = &self.cities[&cid];
-        let (old, founder, is_capital) = (city.owner, city.original_owner, city.is_capital);
+        let (old, founder) = (city.owner, city.original_owner);
+        let capital = city.is_capital && founder == old;
         let (name, pos, pop) = (city.name.clone(), city.pos, city.pop);
         if self.players[new_owner].is_major() {
-            let last_city = conquest && self.player_city_ids(old).len() == 1;
-            if founder == new_owner {
-                self.add_historic_moment(new_owner, "MOMENT_CITY_TRANSFERRED_TO_ORIGINAL_OWNER");
-            } else if is_capital && !last_city {
-                self.add_historic_moment(new_owner, "MOMENT_CITY_TRANSFERRED_FOREIGN_CAPITAL");
+            // A Free City that joins its founder asks first: `welcome_city`.
+            if founder == new_owner && (conquest || !self.players[old].is_free_city) {
+                self.mark_homecoming(cid);
+            }
+            if self.players[old].is_major() {
+                if self.player_city_ids(old).len() == 1 {
+                    self.add_historic_moment(new_owner, "MOMENT_CITY_TRANSFERRED_PLAYER_DEFEATED");
+                } else if capital {
+                    self.add_historic_moment(new_owner, "MOMENT_CITY_TRANSFERRED_FOREIGN_CAPITAL");
+                }
             }
         }
         let verb = if conquest { "captured" } else { "took over" };
@@ -110,7 +116,6 @@ impl Game {
         self.note(new_owner, "War", message.clone(), Some(pos));
         self.note(old, "War", message, Some(pos));
         if conquest {
-            let capital = is_capital && founder == old;
             self.record_war_city_loss(new_owner, old, &name, capital, pop, pos);
         }
     }
@@ -200,10 +205,12 @@ impl Game {
         } else {
             50.0
         };
+        // Nobody is there to claim back a city taken from the Free Cities (`c5d644`).
+        let occupied = !self.players[old].is_free_city;
         let city = self.cities.get_mut(&cid).unwrap();
         city.captured_from = Some(old);
         city.held_before = taken_from.or(Some(old));
-        city.occupied_from = Some(old);
+        city.occupied_from = occupied.then_some(old);
         city.won_in_war = true;
         city.pop = people_left;
         city.hp = 100;

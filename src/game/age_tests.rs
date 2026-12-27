@@ -1225,14 +1225,14 @@ fn distinguished_units_and_underdog_kills_pay_their_rows() {
     let mut victim = attacker.clone();
     victim.owner = 1;
     victim.formation = attacker.formation + 1;
-    victim.promotions.insert(crate::name!("test_veteran_one"));
-    victim.promotions.insert(crate::name!("test_veteran_two"));
+    victim.level = attacker.level + 1;
     game.players[0].era_score = 0;
-    game.note_underdog_kill(0, &attacker, &victim);
-    assert_eq!(
-        game.players[0].era_score, 4,
-        "superior formation +1 and two-more-promotions +3 stack"
-    );
+    game.note_kill_moment(0, &attacker, &victim);
+    assert_eq!(game.players[0].era_score, 1, "a larger formation");
+    victim.level += 1;
+    game.players[0].era_score = 0;
+    game.note_kill_moment(0, &attacker, &victim);
+    assert_eq!(game.players[0].era_score, 3, "two levels up, and only that");
 
     let leads = |person: &str, leads| GreatCommander {
         owner: 0,
@@ -1244,18 +1244,21 @@ fn distinguished_units_and_underdog_kills_pay_their_rows() {
     game.great_commanders = Arc::new(vec![leads("hannibal_barca", Leads::Land(1))]);
     let mut attacker = attacker;
     attacker.kind = crate::name!("swordsman");
+    let mut plain = victim.clone();
+    (plain.formation, plain.level) = (attacker.formation, attacker.level);
     game.players[0].era_score = 0;
-    game.note_great_person_assisted_kill(0, &attacker);
-    game.note_great_person_assisted_kill(0, &attacker);
+    game.note_kill_moment(0, &attacker, &victim);
     assert_eq!(
         game.players[0].era_score, 2,
-        "each Great General pays only for the first land offensive they oversee"
+        "the first for a General goes before the rest"
     );
+    game.note_kill_moment(0, &attacker, &plain);
+    assert_eq!(game.players[0].era_score, 2, "a General pays once");
 
     Arc::make_mut(&mut game.great_commanders).push(leads("gaius_duilius", Leads::Sea(1)));
     let mut galley = attacker.clone();
     galley.kind = crate::name!("quadrireme");
-    game.note_great_person_assisted_kill(0, &galley);
+    game.note_kill_moment(0, &galley, &plain);
     assert_eq!(
         game.players[0].era_score, 4,
         "a Great Admiral independently pays for a naval offensive"
@@ -1923,7 +1926,7 @@ fn free_population_unique_buildings_and_prophets_reach_moment_hooks() {
 }
 
 #[test]
-fn repeat_conversions_keep_their_moments_but_not_repeat_dedication_credit() {
+fn a_city_converted_twice_brings_its_moments_and_its_dedication_once() {
     let mut game = two_player_game();
     let _founder_city = found_capital(&mut game, 0);
     let holy_city = found_capital(&mut game, 1);
@@ -1939,18 +1942,22 @@ fn repeat_conversions_keep_their_moments_but_not_repeat_dedication_credit() {
     game.players[0].era_score = 0;
     let before = vec![(holy_city, Some("Second Faith".to_string()))];
 
+    let (mut free, mut ours) = (game.clone(), game.clone());
+
     game.award_conversion_era_score(&before);
     game.award_conversion_era_score(&before);
 
-    assert_eq!(
-        game.players[0].era_score, 14,
-        "war + holy-city Moments pay on each conversion"
-    );
-    assert_eq!(
-        game.players[0].converted_cities.len(),
-        1,
-        "dedication credit stays first-only"
-    );
+    // 3 for an enemy's city and 4 for the Holy City of another religion.
+    assert_eq!(game.players[0].era_score, 7);
+    assert_eq!(game.players[0].converted_cities.len(), 1);
+
+    // No war counts against the Free Cities, and a Holy City is one whoever holds it.
+    free.revolt_to_free_cities(holy_city, 0);
+    free.award_conversion_era_score(&before);
+    assert_eq!(free.players[0].era_score, 4);
+    ours.cities.get_mut(&holy_city).unwrap().owner = 0;
+    ours.award_conversion_era_score(&before);
+    assert_eq!(ours.players[0].era_score, 4);
 }
 
 #[test]
@@ -1981,6 +1988,40 @@ fn team_contact_final_capitals_and_invalid_casus_belli_do_not_misaward() {
         .do_declare_war_with_casus_belli(0, 1, "golden_age_war")
         .is_err());
     assert_eq!(war.players[0].era_score, 0);
+}
+
+#[test]
+fn a_city_scores_for_who_takes_it_from_whom() {
+    let mut game = two_player_game();
+    found_capital(&mut game, 0);
+    let theirs = found_capital(&mut game, 1);
+    let far = (0..40)
+        .flat_map(|q| (0..40).map(move |r| (q, r)))
+        .find(|pos| {
+            game.map
+                .get(*pos)
+                .is_some_and(|tile| game.rules.is_passable(tile) && !game.rules.is_water(tile))
+                && game.city_at(*pos).is_none()
+        })
+        .unwrap();
+    game.place_city(1, far, None);
+    let scored = |game: &mut Game, seat: usize, city: u32, conquest: bool| {
+        game.players[seat].era_score = 0;
+        game.transfer_city(city, seat, conquest);
+        game.players[seat].era_score
+    };
+    // From the Free Cities it is nobody's capital.
+    let mut free = game.clone();
+    free.revolt_to_free_cities(theirs, 0);
+    assert_eq!(scored(&mut free, 0, theirs, true), 0);
+
+    assert_eq!(scored(&mut game, 0, theirs, true), 4, "a foreign capital");
+    assert_eq!(scored(&mut game, 1, theirs, true), 2, "home again");
+    assert_eq!(scored(&mut game, 0, theirs, true), 4);
+    // Whoever gives it back gets nothing, and its founder no second time.
+    game.players[0].era_score = 0;
+    assert_eq!(scored(&mut game, 1, theirs, false), 0);
+    assert_eq!(game.players[0].era_score, 0);
 }
 
 #[test]

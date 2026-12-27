@@ -165,3 +165,22 @@ fn an_idle_free_city_repairs_and_then_builds_the_walls_its_owner_knew() {
     game.rebels_rise(free);
     assert!(game.cities[&city].queue.is_empty());
 }
+
+#[test]
+fn a_city_taken_from_the_free_cities_is_not_occupied() {
+    let (mut game, city) = world();
+    let mut stormed = game.clone();
+    game.revolt_to_free_cities(city, 0);
+    game.capture_city(city, 1);
+    stormed.at_war.insert(pair(0, 1));
+    stormed.capture_city(city, 1);
+    // What a garrison brings: martial law, in a city taken from a civilization.
+    let garrison = |game: &mut Game| {
+        game.do_keep_city(1, city).unwrap();
+        let before = game.city_loyalty_per_turn(&game.cities[&city]);
+        game.spawn_unit("warrior", 1, CENTER);
+        game.city_loyalty_per_turn(&game.cities[&city]) - before
+    };
+    assert_eq!(garrison(&mut game), 0.0);
+    assert_eq!(garrison(&mut stormed), 8.0);
+}
