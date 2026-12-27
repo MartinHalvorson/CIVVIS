@@ -186,3 +186,52 @@ fn qins_builder_steps_onto_the_early_wonder_and_pays_for_it() {
         }
     }
 }
+
+#[test]
+fn builders_price_upgraded_production_every_lane_covers_adaptive_and_tech_mines() {
+    let mut g = Game::new_full(1, 30, 20, 61_404, 120, 0, false);
+    for unit in g.player_unit_ids(0) {
+        g.remove_unit(unit);
+    }
+    let plots: Vec<Pos> = g.map.tiles.keys().copied().collect();
+    for pos in plots {
+        let mut tile = crate::world::Tile::new(pos);
+        tile.terrain = crate::name!("grassland");
+        *g.map.tiles.get_mut(&pos).unwrap() = tile;
+    }
+    g.players[0].techs.extend([
+        crate::name!("mining"),
+        crate::name!("apprenticeship"),
+        crate::name!("industrialization"),
+    ]);
+    let home = (12, 10);
+    let cid = g.found_city_for(0, home, None);
+    let hill = g.nbrs(home)[0];
+    g.map.tiles.get_mut(&hill).unwrap().hills = true;
+    g.board_written();
+
+    let off = AdvancedAi::new();
+    let mut on = AdvancedAi::new();
+    on.enable_builders_price_upgraded_production_every_lane();
+
+    // Adaptive seat (victory_target == None) has 0.0 shortfall off vs positive shortfall on.
+    assert!(!off.builders_price_upgraded_production_every_lane);
+    assert_eq!(off.city_production_foundation_shortfall(&g, 0, cid), 0.0);
+    let on_shortfall = on.city_production_foundation_shortfall(&g, 0, cid);
+    assert!(on_shortfall > 0.5, "adaptive shortfall {on_shortfall}");
+    let mut ctx_off = BuilderCityCtx::new(cid, g.cities[&cid].pop);
+    let mut ctx_on = BuilderCityCtx::new(cid, g.cities[&cid].pop);
+    assert_eq!(ctx_off.shortfall(&off, &g), 0.0);
+    assert!((ctx_on.shortfall(&on, &g) - on_shortfall).abs() < 1e-9);
+
+    // Upgraded Apprenticeship + Industrialization Mine gets strictly higher bonus on.
+    let bonus_off =
+        off.production_foundation_improvement_bonus(&g, hill, "mine", GrandStrategy::Science, 0.5);
+    let bonus_on =
+        on.production_foundation_improvement_bonus(&g, hill, "mine", GrandStrategy::Science, 0.5);
+    assert!(
+        bonus_on >= bonus_off * 2.5,
+        "upgraded Mine bonus ({bonus_on}) should reflect +3 prod vs printed +1 ({bonus_off})"
+    );
+    assert!(!AdvancedAi::legacy().builders_price_upgraded_production_every_lane);
+}

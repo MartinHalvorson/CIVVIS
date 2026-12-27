@@ -80,6 +80,9 @@ impl AdvancedAi {
     // `tools/test_treatment_append_points.py` holds the block below to its size.
     toggles! {
         // ---- append: a-b --------------------------------------------
+        /// Opt-in gene `builders-price-upgraded-production-every-lane`; see
+        /// `advanced/builders.rs`.
+        builders_price_upgraded_production_every_lane => enable_builders_price_upgraded_production_every_lane, disable_builders_price_upgraded_production_every_lane;
         /// Opt-in gene `adaptive-and-diplomat-monuments`; see
         /// `advanced/adaptive_and_diplomat_monuments.rs`.
         adaptive_and_diplomat_monuments => enable_adaptive_and_diplomat_monuments, disable_adaptive_and_diplomat_monuments;

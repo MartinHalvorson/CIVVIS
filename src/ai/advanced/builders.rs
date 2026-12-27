@@ -33,6 +33,11 @@ pub(super) struct BuilderCityCtx {
     shortfall: Option<f64>,
 }
 
+/// Raised city production floor used when
+/// `builders-price-upgraded-production-every-lane` is enabled so developing
+/// mid-game cities still prioritize Mines, Quarries, and Lumber Mills.
+const EXPANDED_PRODUCTION_FOUNDATION_FLOOR: f64 = 22.0;
+
 impl BuilderCityCtx {
     #[inline]
     pub(super) fn new(cid: u32, pop: i32) -> Self {
@@ -67,12 +72,17 @@ impl BuilderCityCtx {
         if let Some(val) = self.shortfall {
             return val;
         }
-        let val = if ai.active_victory_target(g).is_none() {
+        let val = if !ai.builders_price_upgraded_production_every_lane
+            && ai.active_victory_target(g).is_none()
+        {
             0.0
         } else {
-            ((PRODUCTION_CITY_FOUNDATION_FLOOR - self.city_yields(g).production.max(0.0))
-                / PRODUCTION_CITY_FOUNDATION_FLOOR)
-                .clamp(0.0, 1.0)
+            let floor = if ai.builders_price_upgraded_production_every_lane {
+                EXPANDED_PRODUCTION_FOUNDATION_FLOOR
+            } else {
+                PRODUCTION_CITY_FOUNDATION_FLOOR
+            };
+            ((floor - self.city_yields(g).production.max(0.0)) / floor).clamp(0.0, 1.0)
         };
         self.shortfall = Some(val);
         val
@@ -341,14 +351,18 @@ impl AdvancedAi {
         pid: usize,
         cid: u32,
     ) -> f64 {
-        if self.active_victory_target(g).is_none()
+        if (!self.builders_price_upgraded_production_every_lane
+            && self.active_victory_target(g).is_none())
             || !g.cities.get(&cid).is_some_and(|city| city.owner == pid)
         {
             return 0.0;
         }
-        ((PRODUCTION_CITY_FOUNDATION_FLOOR - g.city_yields(cid).production.max(0.0))
-            / PRODUCTION_CITY_FOUNDATION_FLOOR)
-            .clamp(0.0, 1.0)
+        let floor = if self.builders_price_upgraded_production_every_lane {
+            EXPANDED_PRODUCTION_FOUNDATION_FLOOR
+        } else {
+            PRODUCTION_CITY_FOUNDATION_FLOOR
+        };
+        ((floor - g.city_yields(cid).production.max(0.0)) / floor).clamp(0.0, 1.0)
     }
 
     /// The extra value of an improvement that raises production in a city
@@ -367,13 +381,30 @@ impl AdvancedAi {
         if city_shortfall <= 0.0 {
             return 0.0;
         }
-        let standing_production = g.map.tiles[&pos]
+        let tile = &g.map.tiles[&pos];
+        let owner = self
+            .builders_price_upgraded_production_every_lane
+            .then(|| {
+                tile.owner_city
+                    .and_then(|cid| g.cities.get(&cid))
+                    .map(|city| city.owner)
+            })
+            .flatten();
+        let standing_production = tile
             .improvement
             .as_ref()
-            .map(|standing| g.rules.improvements[standing].yields.production)
+            .map(|standing| {
+                g.rules.improvements[standing].yields.production
+                    + owner
+                        .map(|o| Self::improvement_tree_yields(g, o, standing.as_str()).production)
+                        .unwrap_or(0.0)
+            })
             .unwrap_or(0.0);
-        let added_production =
-            (g.rules.improvements[improvement].yields.production - standing_production).max(0.0);
+        let candidate_production = g.rules.improvements[improvement].yields.production
+            + owner
+                .map(|o| Self::improvement_tree_yields(g, o, improvement).production)
+                .unwrap_or(0.0);
+        let added_production = (candidate_production - standing_production).max(0.0);
         self.yield_value(
             Yields {
                 production: added_production,
