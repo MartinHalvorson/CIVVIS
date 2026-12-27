@@ -15853,9 +15853,7 @@ fn a_purchase_row_prints_the_price_it_was_quoted() {
     // The Buy pages of the production panel said "Buy" and nothing else. Each
     // row now prints the engine's quote, cheapest first, and a server that
     // predates the quote still gets a row that says what it is for.
-    assert!(EMBEDDED_APP_JS.contains(
-        "const price = (offers[0] || entry.dear.find(action => paidIn(action) === cityBuildTab)).cost;"
-    ));
+    assert!(EMBEDDED_APP_JS.contains("const price = offers[0].cost;"));
     assert!(EMBEDDED_APP_JS.contains("cost: price === undefined ? `<b>Buy</b>`"));
     assert!(EMBEDDED_APP_JS
         .contains(": `<b>${Math.round(price)}</b><small>${titleCase(cityBuildTab)}</small>`,"));
@@ -15882,8 +15880,7 @@ fn a_building_is_listed_under_the_district_it_stands_in() {
         EMBEDDED_APP_JS
             .matches("return lead + cityBuildRow({")
             .count(),
-        3,
-        "to build, to buy, and what is too dear for now"
+        2
     );
     assert!(EMBEDDED_INDEX.contains("  .build-sub {\n"));
 }

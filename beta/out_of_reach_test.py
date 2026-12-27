@@ -18,7 +18,7 @@ APP = (pathlib.Path(__file__).resolve().parents[1] / "web" / "assets" / "app.js"
 PAGE = """
 const out = [], asked = [], waiting = [];
 let state = null, cityScreenId = 40, open = true, drawn = 0, done = false;
-const titleCase = text => text[0].toUpperCase() + text.slice(1), turnsWord = n => n === 1 ? "1 turn" : `${n} turns`;
+const titleCase = text => text[0].toUpperCase() + text.slice(1);
 const gameFinished = () => done, cityScreenOpen = () => open, drawCityScreen = () => { drawn += 1; goodsOutOfReach(cityScreenId); };
 const fetchJSON = (path, request) => { asked.push([path, JSON.parse(request.body)]); return new Promise((yes, no) => waiting.push({yes, no})); };
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
