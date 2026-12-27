@@ -253,7 +253,7 @@ impl AdvancedAi {
                     g.map
                         .get(pos)
                         .and_then(|t| t.feature)
-                        .is_some_and(|f| matches!(f.as_str(), "rainforest" | "marsh"))
+                        .is_some_and(|f| matches!(f.as_str(), "jungle" | "marsh"))
                 })
                 .count() as f64;
             special_science += tiles * rm_sci;
@@ -479,7 +479,7 @@ mod tests {
         let owned = g.cities[&cap].owned_tiles.clone();
         for pos in owned.into_iter().take(4) {
             if let Some(tile) = g.map.tiles.get_mut(&pos) {
-                tile.feature = Some(crate::name!("rainforest"));
+                tile.feature = Some(crate::name!("jungle"));
             }
         }
         g.board_written();
