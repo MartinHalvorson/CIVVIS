@@ -840,6 +840,7 @@ impl AdvancedAi {
     }
 
     pub(super) fn strategic_governors(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
+        self.defend_front_with_victor(g, pid, plan);
         let strategy = self.governor_title_strategy(g, pid, plan.strategy);
         while g.governor_titles_available(pid) > 0 {
             let priority = Self::governor_priority(strategy);

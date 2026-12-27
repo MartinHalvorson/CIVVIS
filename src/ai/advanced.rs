@@ -4412,6 +4412,9 @@ pub struct AdvancedAi {
     // verified by merging rather than asserted.
 
     // ---- append: a-b ------------------------------------------------
+    /// Opt-in gene `bastion-victor-defends-threatened-front`: appoint and reassign Victor to threatened border cities across all lanes and prioritize Garrison Commander and Embrasure.
+    /// See `advanced/bastion_victor_defends_threatened_front.rs`.
+    bastion_victor_defends_threatened_front: bool,
     /// Opt-in gene `adaptive-and-diplomat-monuments`: locally-held three-city
     /// Monument claim for adaptive (`civvis`) and Diplomatic seats, plus
     /// post-Prophet Holy Site discipline on adaptive seats. See
@@ -9591,6 +9594,8 @@ const URBAN_PLANNING_ORPHANED_TIMED_CARDS: [&str; 5] = [
     "expropriation",
 ];
 
+/// Opt-in gene `bastion-victor-defends-threatened-front`; see `advanced/bastion_victor_defends_threatened_front.rs`.
+mod bastion_victor_defends_threatened_front;
 /// Every treatment the live Civilization VI seat turns on: the identity its
 /// withholding arm is published under, the provenance tag, and the call that
 /// takes it back out. In `elo::LIVE_BRIDGE_TREATMENTS` order.
@@ -11834,6 +11839,7 @@ impl AdvancedAi {
             // pull requests merging cleanly. A gene needs no line here; they go in
             // a follow-up once those have landed.
             // ---- append: a-b ----------------------------------------
+            bastion_victor_defends_threatened_front: false,
             adaptive_and_diplomat_monuments: false,
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
