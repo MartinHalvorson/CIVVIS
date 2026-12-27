@@ -172,6 +172,7 @@ impl AdvancedAi {
         let mut bonus = self.yield_value(extra_yields, strategy);
 
         // Part 2: Frontier / young-city domestic jumpstart (applies on BOTH live and sim!).
+        // Calibrated to `self.yield_value` scale (Food ~1.4, Prod ~2.0, Alliance +45.0).
         if domestic {
             if let Some(oc) = origin_city {
                 let total_food = base_yields.food + extra_yields.food;
@@ -179,7 +180,7 @@ impl AdvancedAi {
                 let origin_prod = g.city_yields(oc.id).production;
                 if (oc.pop <= 5 || origin_prod < 10.0) && (total_prod > 0.0 || total_food > 0.0) {
                     let youth = if oc.pop <= 3 { 1.4 } else { 0.85 };
-                    bonus += (total_prod * 12.0 + total_food * 7.5) * youth;
+                    bonus += (total_prod * 2.5 + total_food * 1.5) * youth;
                 }
             }
         }
@@ -193,9 +194,9 @@ impl AdvancedAi {
             });
             if !already_routed {
                 bonus += match strategy {
-                    GrandStrategy::Conquest | GrandStrategy::Recovery => 28.0,
-                    GrandStrategy::Diplomacy | GrandStrategy::Culture => 18.0,
-                    _ => 14.0,
+                    GrandStrategy::Conquest | GrandStrategy::Recovery => 14.0,
+                    GrandStrategy::Diplomacy | GrandStrategy::Culture => 8.0,
+                    _ => 6.0,
                 };
             }
         }

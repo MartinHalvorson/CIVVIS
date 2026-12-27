@@ -38,8 +38,16 @@ fn democracy_allied_suzerain_and_kumasi_bonuses_lift_route_value() {
         .expect("p1 settler");
     let dest = g.found_city_for(cs_id, cs_pos, None);
 
-    // Give player 0 Democracy (allied/suzerain +4 Food, +4 Production).
+    // Give player 0 Democracy (allied/suzerain +4 Food, +4 Production) and
+    // a Campus in origin so Kumasi (+2 Cul/+1 Gold per origin specialty district) fires too.
     g.players[0].government = Some("democracy".to_string());
+    if let Some(tile_pos) = g.cities[&origin].owned_tiles.first().copied() {
+        g.cities
+            .get_mut(&origin)
+            .unwrap()
+            .districts
+            .insert(crate::name!("campus"), tile_pos);
+    }
 
     let base_yields = g.trade_route_yields(0, dest);
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
@@ -67,8 +75,8 @@ fn democracy_allied_suzerain_and_kumasi_bonuses_lift_route_value() {
         base_yields,
     );
     assert!(
-        bonus > 40.0,
-        "Democracy suzerain +4F/+4P route bonus must lift route valuation, got {bonus}"
+        bonus > 15.0,
+        "Democracy suzerain (+4F/+4P) + Kumasi bonus must lift route valuation, got {bonus}"
     );
 
     // Frozen/legacy parity: must read 0.0.
@@ -124,7 +132,7 @@ fn young_frontier_city_gets_domestic_jumpstart_even_when_observed_present() {
         domestic_yields,
     );
     assert!(
-        bonus > 40.0,
+        bonus > 14.0,
         "pop-2 frontier city must get domestic Food+Prod jumpstart even with observed host yields, got {bonus}"
     );
 }
