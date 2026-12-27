@@ -259,7 +259,7 @@ mod tests {
     #[test]
     fn foreign_ministry_and_monarchy_walls_earn_favor_bonus() {
         let (mut g, cap) = building_test_board();
-        g.players[0].government = Some(crate::name!("monarchy"));
+        g.players[0].government = Some("monarchy".to_string());
         g.board_written();
 
         let fm = crate::name!("foreign_ministry");
