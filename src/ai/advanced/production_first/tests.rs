@@ -179,7 +179,7 @@ fn learning_counts_for_more_as_the_game_goes_on() {
     let mut ai = armed();
     let mut at = |ai: &AdvancedAi, turn: u32| {
         game.turn = turn;
-        ai.production_first_learning(&game)
+        ai.production_first_learning(&game, 0)
     };
     assert_eq!(at(&ai, 49), Some(EARLY_LEARNING));
     assert_eq!(at(&ai, 50), Some(returns::LEARNING));
@@ -376,25 +376,25 @@ fn the_citizens_lean_until_the_opening_closes() {
 fn the_industry_turns_to_science_unless_a_lane_was_assigned() {
     let (mut game, _) = producer_empire("PRODUCTIONFIRST", 7, 1);
     let mut ai = armed();
-    ai.production_first_names_its_victory(&game);
+    ai.production_first_names_its_victory(&game, 0);
     assert_eq!(ai.victory_target, None, "open");
 
     game.turn = 120;
     let mut closed = game.clone();
     closed.victory_conditions.science = false;
-    ai.production_first_names_its_victory(&closed);
+    ai.production_first_names_its_victory(&closed, 0);
     assert_eq!(ai.victory_target, None);
 
-    ai.production_first_names_its_victory(&game);
+    ai.production_first_names_its_victory(&game, 0);
     assert_eq!(ai.victory_target, Some(VictoryTarget::Science));
     // Named once: a later hand-over is not undone.
     ai.retarget(VictoryTarget::Culture);
-    ai.production_first_names_its_victory(&game);
+    ai.production_first_names_its_victory(&game, 0);
     assert_eq!(ai.victory_target, Some(VictoryTarget::Culture));
 
     let mut assigned = AdvancedAi::targeting(VictoryTarget::Religion);
     assigned.enable_production_first();
-    assigned.production_first_names_its_victory(&game);
+    assigned.production_first_names_its_victory(&game, 0);
     assert_eq!(assigned.victory_target, Some(VictoryTarget::Religion));
 
     // The lane a seat opened on is its own and already paid for.
@@ -406,7 +406,7 @@ fn the_industry_turns_to_science_unless_a_lane_was_assigned() {
         let mut opened = armed();
         opened.retarget(lane);
         opened.chose_its_lane = true;
-        opened.production_first_names_its_victory(&game);
+        opened.production_first_names_its_victory(&game, 0);
         assert_eq!(opened.victory_target, Some(lane));
         assert!(opened.chose_its_lane, "it may still leave a contested race");
     }
@@ -434,7 +434,7 @@ fn the_plan_opens_on_no_race_and_names_its_victory_late() {
     let (mut game, ranked) = producer_empire("PRODUCTIONFIRST", 7, 1);
     planned.production_first_citizens(&mut game, 0);
     assert_eq!(game.players[0].city_directives.len(), ranked.len());
-    planned.production_first_names_its_victory(&game);
+    planned.production_first_names_its_victory(&game, 0);
     assert_eq!(planned.victory_target, None, "open");
     game.turn = 120;
     for (closed, victory) in [
@@ -450,8 +450,67 @@ fn the_plan_opens_on_no_race_and_names_its_victory_late() {
             _ => {}
         }
         let mut late = planned.clone();
-        late.production_first_names_its_victory(&game);
+        late.production_first_names_its_victory(&game, 0);
         assert_eq!(late.victory_target, Some(victory), "without {closed}");
+    }
+}
+
+/// ProdMaxxer on `turn` of an Online duel at `rung`, once it has named a victory.
+fn maxxer_in_a_duel(g: &mut Game, turn: u32) -> AdvancedAi {
+    g.turn = turn;
+    let mut ai = AdvancedAi::new();
+    ai.enable_adaptive_early_victory();
+    ai.play_industry_first();
+    ai.choose_early_victory(g, 0);
+    ai.production_first_names_its_victory(g, 0);
+    ai
+}
+
+fn duel(rung: &str, religion: bool) -> Game {
+    let mut g = Game::new_full(2, 44, 26, 11, 250, 0, false);
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.difficulty = rung.to_string();
+    g.victory_conditions.religious = religion;
+    g
+}
+
+/// In a duel ProdMaxxer names the victory that decides it on turn 75, and its
+/// industry goes on beside it: before turn 120 as the rest of the opening, and
+/// after it in the queues and the citizens.
+#[test]
+fn in_a_duel_the_plan_names_its_victory_at_turn_75_and_keeps_the_industry() {
+    for (religion, lane) in [
+        (true, VictoryTarget::Diplomacy),
+        (false, VictoryTarget::Culture),
+    ] {
+        let mut g = duel("prince", religion);
+        assert_eq!(maxxer_in_a_duel(&mut g, 74).victory_target, None);
+        let ai = maxxer_in_a_duel(&mut g, 75);
+        assert_eq!(ai.victory_target, Some(lane));
+        assert!(ai.production_first_open(&g), "{lane:?}: still the opening");
+        assert_eq!(ai.production_first_learning(&g, 0), Some(returns::LEARNING));
+        for turn in [120, 240] {
+            g.turn = turn;
+            assert!(!ai.production_first_open(&g));
+            assert_eq!(ai.production_first_learning(&g, 0), Some(LATE_LEARNING));
+            assert!(ai.industry_joined_a_duel(&g, 0), "{lane:?}: the lean stays");
+        }
+    }
+}
+
+/// Everywhere else it still names Science when the opening closes: in larger
+/// games, on a live board, and above Prince with Religion open.
+#[test]
+fn elsewhere_the_plan_still_names_science_late() {
+    let mut live = duel("prince", true);
+    live.host_observed = std::sync::Arc::new([(0, 0)].into());
+    let mut three = Game::new_full(3, 44, 26, 11, 250, 0, false);
+    three.game_speed = crate::setup::GameSpeed::Online;
+    for mut g in [live, three, duel("king", true)] {
+        assert_eq!(maxxer_in_a_duel(&mut g, 75).victory_target, None);
+        let late = maxxer_in_a_duel(&mut g, 120);
+        assert_eq!(late.victory_target, Some(VictoryTarget::Science));
+        assert!(!late.industry_joined_a_duel(&g, 0));
     }
 }
 
@@ -463,7 +522,7 @@ fn a_seat_assigned_diplomacy_stands_aside() {
     let mut assigned = AdvancedAi::targeting(VictoryTarget::Diplomacy);
     assigned.enable_production_first();
     assert!(!assigned.production_first_open(&game));
-    assert_eq!(assigned.production_first_learning(&game), None);
+    assert_eq!(assigned.production_first_learning(&game, 0), None);
     let mut taught = game.clone();
     taught.players[0].techs.insert(crate::name!("construction"));
     assert_eq!(assigned.production_first_tech_goal(&taught, 0), None);
