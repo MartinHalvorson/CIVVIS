@@ -372,26 +372,41 @@ fn upgrade_the_oldest(g: &mut Game, pid: usize) {
 
 /// The land soldiers `city` can train, strongest first, of the kind `draw`
 /// (in `[0, 1)`) names: siege one time in five, a shooter two, a front-liner
-/// two. With `mix` (a game of the live curves) the draw follows [`LIVE_MIX`],
-/// and a kind the city cannot train yet is a front-liner: without that a
-/// chair before Engineering trained nothing one time in five.
+/// two.
+///
+/// With `mix` (a game of the live curves) no draw names the kind: it is the
+/// one the chair is most short of by [`LIVE_MIX`], and one its city cannot
+/// train yet gives way to the next. A draw by the live shares was tried and
+/// left the chairs' siege at 3% on turn 50 and 5% on turn 60: a chair at the
+/// live number of soldiers trains little, so what it stood with before
+/// Engineering stayed. This way it stands at 10% and 11%, as live rivals do
+/// from turn 50.
 fn soldiers(g: &Game, pid: usize, city: u32, draw: f64, mix: bool) -> Vec<Name> {
     if !mix {
         let wanted = [0, 1, 1, 2, 2][((draw * 5.0) as usize).min(4)];
         return soldiers_of(g, pid, city, wanted, false);
     }
-    let part = if draw < LIVE_MIX[0] {
-        0
-    } else if draw < LIVE_MIX[0] + LIVE_MIX[1] {
-        1
-    } else {
-        2
-    };
-    let picks = soldiers_of(g, pid, city, part, true);
-    if picks.is_empty() && part != 2 {
-        return soldiers_of(g, pid, city, 2, true);
+    let mut counts = [0usize; 3];
+    for uid in g.player_unit_ids(pid) {
+        let Some(unit) = g.units.get(&uid) else {
+            continue;
+        };
+        let spec = &g.rules.units[unit.kind];
+        if spec.strength > 0.0 && spec.promotion_class != "recon" {
+            counts[part(spec)] += 1;
+        }
     }
-    picks
+    // With the one it is about to train.
+    let fighters = (counts.iter().sum::<usize>() + 1) as f64;
+    let short = |part: usize| LIVE_MIX[part] * fighters - counts[part] as f64;
+    // The front line on a tie.
+    let mut parts = [0usize, 1, 2];
+    parts.sort_by_shared(|&a, &b| short(b).total_cmp(&short(a)).then(b.cmp(&a)));
+    parts
+        .into_iter()
+        .map(|part| soldiers_of(g, pid, city, part, true))
+        .find(|picks| !picks.is_empty())
+        .unwrap_or_default()
 }
 
 /// The land soldiers of one kind (0 siege, 1 shooters, 2 the front line) that
@@ -574,33 +589,50 @@ mod tests {
     }
 
     #[test]
-    fn at_the_live_curves_a_kind_the_city_cannot_train_is_a_front_liner() {
+    fn at_the_live_curves_a_chair_trains_the_kind_it_is_most_short_of() {
         let mut g = chair_with_a_city(50);
         let city = g.player_city_ids(1)[0];
-        let front = soldiers(&g, 1, city, 0.9, true);
-        assert!(!front.is_empty());
-        // No Engineering: a siege draw trained nothing.
+        let home = g.cities[&city].pos;
+        for unit in g.player_unit_ids(1) {
+            if g.rules.units[g.units[&unit].kind].strength > 0.0 {
+                g.apply(1, &Action::DisbandUnit { unit })
+                    .expect("fixture: no soldier of its own");
+            }
+        }
+        fn is(g: &Game, picks: &[Name], wanted: usize) -> bool {
+            !picks.is_empty()
+                && picks
+                    .iter()
+                    .all(|unit| part(&g.rules.units[*unit]) == wanted)
+        }
+        // No soldier: the front line is two thirds of the live mix.
+        let front = soldiers(&g, 1, city, 0.0, true);
+        assert!(is(&g, &front, 2), "{front:?}");
+        // Four Warriors and nothing else: a shooter.
+        for _ in 0..4 {
+            g.spawn_unit("warrior", 1, home);
+        }
+        let shooters = soldiers(&g, 1, city, 0.0, true);
+        assert!(is(&g, &shooters, 1), "{shooters:?}");
+        // Two Slingers beside them: siege is what it lacks most, and before
+        // Engineering its city trains none, so the next kind it is short of.
+        for _ in 0..2 {
+            g.spawn_unit("slinger", 1, home);
+        }
+        assert_eq!(soldiers(&g, 1, city, 0.0, true), front);
         assert!(soldiers(&g, 1, city, 0.05, false).is_empty());
-        assert_eq!(soldiers(&g, 1, city, 0.05, true), front);
         g.players[1].techs.insert(Name::new("engineering"));
-        assert_eq!(
-            soldiers(&g, 1, city, 0.05, true),
-            vec![Name::new("catapult")]
-        );
-        // The draws follow the live mix: 12% siege, 22% shooters, the rest
-        // the front line, which a Catapult is not part of.
-        assert_eq!(
-            soldiers(&g, 1, city, 0.119, true),
-            vec![Name::new("catapult")]
-        );
-        let shooters = soldiers(&g, 1, city, 0.12, true);
-        assert!(shooters
-            .iter()
-            .all(|unit| g.rules.units[*unit].ranged_strength > 0.0));
-        assert_eq!(soldiers(&g, 1, city, 0.339, true), shooters);
-        assert_eq!(soldiers(&g, 1, city, 0.34, true), front);
+        let catapult = vec![Name::new("catapult")];
+        assert_eq!(soldiers(&g, 1, city, 0.0, true), catapult);
+        // No draw changes it.
+        assert_eq!(soldiers(&g, 1, city, 0.99, true), catapult);
+        // With a Catapult among seven it has its share of siege.
+        g.spawn_unit("catapult", 1, home);
+        assert_eq!(soldiers(&g, 1, city, 0.0, true), front);
         assert!(!front.contains(&Name::new("catapult")));
-        // Off the live curves a Catapult still stands among the front-liners.
+        // Off the live curves the draw names the kind, and a Catapult still
+        // stands among the front-liners.
+        assert_eq!(soldiers(&g, 1, city, 0.05, false), catapult);
         assert!(soldiers(&g, 1, city, 0.9, false).contains(&Name::new("catapult")));
     }
 
