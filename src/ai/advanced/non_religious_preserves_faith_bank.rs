@@ -198,11 +198,13 @@ mod tests {
         let off_bought = g_off
             .units
             .values()
-            .filter(|u| u.owner == 0 && matches!(u.kind.as_str(), "missionary" | "apostle"))
+            .filter(|u| {
+                u.owner == 0 && matches!(u.kind.as_str(), "missionary" | "apostle" | "inquisitor")
+            })
             .count();
         assert!(
-            off_bought > 0,
-            "off: spends Faith bank on religious spreaders for non-Holy-Site city"
+            off_bought > 0 && g_off.players[0].faith < 2_500.0,
+            "off: spends Faith bank on religious units for non-Holy-Site city"
         );
 
         let (mut g_on, _) = non_religious_founder_board();
@@ -217,11 +219,14 @@ mod tests {
         let on_bought = g_on
             .units
             .values()
-            .filter(|u| u.owner == 0 && matches!(u.kind.as_str(), "missionary" | "apostle"))
+            .filter(|u| {
+                u.owner == 0 && matches!(u.kind.as_str(), "missionary" | "apostle" | "inquisitor")
+            })
             .count();
         assert_eq!(
             on_bought, 0,
             "on: preserves Faith bank when Holy City is safe and no rival threatens Religious Victory"
         );
+        assert_eq!(g_on.players[0].faith, 2_500.0);
     }
 }
