@@ -28484,16 +28484,18 @@ end;
 -- with what the engine last asked it for, and builds that once the Hero is
 -- there. A Hero on the way to their work has no moves on the board. All others
 -- are soldiers of the engine's, as strong as they are (`heroStrength`).
-CivvisK.heroes = { led = {}, fighters = {}, tried = {}, last = {}, next = {}, era = -1, strength = {} };
+CivvisK.heroes = { led = {}, fighters = {}, commanders = {}, tried = {}, last = {}, next = {}, era = -1, strength = {} };
 
 -- The command of each Hero that the agent gives. `reach` is how many turns it
 -- walks them for it, and `shy` ones not up to an enemy. A `fighter` strikes from
 -- where the engine has led them. An `aimed` command wants the target's plot, and
--- so many of them fit into a turn.
+-- so many of them fit into a turn. `alt` is a second command on the same Hero.
 CivvisK.HERO_WORK = {
 	ANANSI = { command = "UNITCOMMAND_RESOURCE_INSPIRE", reach = 6, shy = true },
-	HERCULES = { command = "UNITCOMMAND_COMPLETE_DISTRICT", reach = 5, charges = 2 },
-	HIMIKO = { command = "UNITCOMMAND_GRANT_ENVOY", reach = 10, shy = true },
+	ARTHUR = { command = "UNITCOMMAND_TRANSFORM_UNIT", fighter = true, aimed = 1 },
+	HERCULES = { command = "UNITCOMMAND_COMPLETE_DISTRICT", alt = "UNITCOMMAND_DESTROY_DEVELOPMENT", reach = 5, charges = 2, fighter = true },
+	HIMIKO = { command = "UNITCOMMAND_GRANT_ENVOY", alt = "UNITCOMMAND_FORCE_LEVY_MILITARY", reach = 10, shy = true },
+	HIPPOLYTA = { command = "UNITCOMMAND_RESTORE_UNIT_MOVES", charges = 0, fighter = true, aimed = 1, commander = true },
 	MAUI = { command = "UNITCOMMAND_CREATE_RANDOM_RESOURCE", reach = 6 },
 	SINBAD = { command = "UNITCOMMAND_NAVAL_GOLD_RAID", reach = 4, fighter = true, aimed = 1 },
 	BEOWULF = { command = "UNITCOMMAND_KILL_WEAKER_UNIT", fighter = true, aimed = 3 },
@@ -28619,9 +28621,9 @@ function CivvisK.heroPlaces(name, player, pid, unit, view)
 			end
 		end
 	end
-	local function add(x, y, worth, key)
+	local function add(x, y, worth, key, cmd)
 		places[#places + 1] = { x = x, y = y, worth = worth, key = key or (x .. "," .. y),
-			away = Map.GetPlotDistance(ux, uy, x, y) };
+			away = Map.GetPlotDistance(ux, uy, x, y), cmd = cmd };
 	end
 	local function bare(plot)
 		return not plot:IsImpassable() and (plot:GetImprovementType() or -1) < 0
@@ -28640,20 +28642,49 @@ function CivvisK.heroPlaces(name, player, pid, unit, view)
 		end);
 	elseif name == "HERCULES" then
 		-- The Production a district still wants. A wonder is refused.
-		for _, home in ipairs(view.cities) do
-			local queue = home.city:GetBuildQueue();
-			for _, district in home.city:GetDistricts():Members() do
-				local row = GameInfo.Districts[district:GetType()];
-				if row ~= nil and row.DistrictType ~= "DISTRICT_WONDER" and not district:IsComplete() then
-					local left = queue:GetDistrictCost(row.Index) - (queue:GetDistrictProgress(row.Index) or 0);
-					if left >= 40 * view.scale then add(district:GetX(), district:GetY(), left); end
+		if unit.GetActionCharges == nil or (unit:GetActionCharges() or 0) >= 2 then
+			for _, home in ipairs(view.cities) do
+				local queue = home.city:GetBuildQueue();
+				for _, district in home.city:GetDistricts():Members() do
+					local row = GameInfo.Districts[district:GetType()];
+					if row ~= nil and row.DistrictType ~= "DISTRICT_WONDER" and not district:IsComplete() then
+						local left = queue:GetDistrictCost(row.Index) - (queue:GetDistrictProgress(row.Index) or 0);
+						if left >= 40 * view.scale then add(district:GetX(), district:GetY(), left); end
+					end
 				end
 			end
 		end
+		-- Hercules' Rage: smash a completed, unpillaged enemy specialty district when at war.
+		if view.war and unit.GetActionCharges ~= nil and cmdHash("UNITCOMMAND_DESTROY_DEVELOPMENT") ~= nil then
+			local diplomacy = player:GetDiplomacy();
+			around(ux, uy, 6, function(plot, x, y)
+				local owner = plot:GetOwner();
+				if owner == nil or owner < 0 or owner == pid or not diplomacy:IsAtWarWith(owner) then return; end
+				local dtype = plot:GetDistrictType() or -1;
+				if dtype < 0 then return; end
+				local row = GameInfo.Districts[dtype];
+				if row == nil or row.DistrictType == "DISTRICT_CITY_CENTER" or row.DistrictType == "DISTRICT_WONDER" then return; end
+				local dist = try(function() return CityManager.GetDistrictAt(x, y); end);
+				if dist ~= nil then
+					if try(function() return dist:IsComplete(); end, true) == false then return; end
+					if try(function() return dist:IsPillaged(); end, false) == true then return; end
+				end
+				add(x, y, 250 * view.scale, "rage " .. x .. "," .. y, "UNITCOMMAND_DESTROY_DEVELOPMENT");
+			end);
+		end
 	elseif name == "HIMIKO" then
+		local canLevy = view.war and cmdHash("UNITCOMMAND_FORCE_LEVY_MILITARY") ~= nil;
 		for _, minor in ipairs(view.minors) do
+			local suzerain = canLevy and try(function()
+				return Players[minor.id]:GetInfluence():GetSuzerain();
+			end) == pid;
 			around(minor.x, minor.y, 1, function(plot, x, y)
-				if not plot:IsImpassable() and not plot:IsWater() then add(x, y, 1, "city " .. minor.id); end
+				if not plot:IsImpassable() and not plot:IsWater() then
+					add(x, y, 1, "city " .. minor.id);
+					if suzerain then
+						add(x, y, 2, "levy " .. minor.id, "UNITCOMMAND_FORCE_LEVY_MILITARY");
+					end
+				end
 			end);
 		end
 	elseif name == "MAUI" then
@@ -28686,26 +28717,79 @@ function CivvisK.heroTurns(unit, x, y)
 end
 
 -- Give a Hero's command where they stand. True once the game has been asked.
-function CivvisK.heroActs(unit, name, turn, foes)
+function CivvisK.heroActs(unit, name, turn, foes, player, commandName)
 	local work = CivvisK.HERO_WORK[name];
-	local hash = cmdHash(work.command);
+	local cmd = commandName or work.command;
+	local hash = cmdHash(cmd);
 	if hash == nil then return false; end
 	local done = 0;
-	if work.aimed == nil then
+	if work.aimed == nil or commandName ~= nil then
 		done = commandUnit(unit, hash) and 1 or 0;
 	else
-		-- WorldInput.lua, `OnInterfaceModeChange_KillWeakerUnit` and `PerformKillWeakerUnit`.
+		-- WorldInput.lua: KillWeakerUnit, TransformUnit, RestoreUnitMoves, NavalGoldRaid.
 		local results = UnitManager.GetCommandTargets(unit, hash);
 		local targets = {};
+		local qkCombat = name == "ARTHUR" and math.max(34, CivvisK.heroStrength("UNIT_HERO_ARTHUR", "Combat", 36) - 2) or 0;
 		for _, index in ipairs(results ~= nil and results[CityCommandResults.PLOTS] or {}) do
 			local plot = Map.GetPlotByIndex(index);
-			local target = { x = plot:GetX(), y = plot:GetY(), strength = 0, index = index };
-			for _, foe in ipairs(foes or {}) do
-				if foe.x == target.x and foe.y == target.y then
-					target.strength = math.max(target.strength, foe.strength);
+			local tx, ty = plot:GetX(), plot:GetY();
+			if name == "ARTHUR" then
+				local bestWeak;
+				if player ~= nil then
+					eachUnit(player, function(other)
+						if other:GetID() == unit:GetID() or other:GetX() ~= tx or other:GetY() ~= ty then return; end
+						local kind = unitTypeName(other);
+						if kind == "UNIT_QUESTING_KNIGHT" or CivvisK.heroName(kind) ~= nil then return; end
+						if try(function() return other:GetMilitaryFormation(); end, 0) > 0 then return; end
+						local row = GameInfo.Units[kind];
+						if row == nil or row.PromotionClass == "PROMOTION_CLASS_SIEGE" then return; end
+						local strength = math.max(row.Combat or 0, row.RangedCombat or 0);
+						if strength > 0 and strength <= qkCombat - 5 and (bestWeak == nil or strength < bestWeak) then
+							bestWeak = strength;
+						end
+					end);
 				end
+				if bestWeak ~= nil then
+					-- Prefer upgrading the weakest eligible unit first (`score` negated).
+					targets[#targets + 1] = { x = tx, y = ty, strength = -bestWeak, index = index };
+				end
+			elseif name == "HIPPOLYTA" then
+				local bestScore;
+				if player ~= nil then
+					eachUnit(player, function(other)
+						if other:GetID() == unit:GetID() or other:GetX() ~= tx or other:GetY() ~= ty then return; end
+						local moves = other:GetMovesRemaining() or 0;
+						local attacks = other.GetAttacksRemaining ~= nil and try(function() return other:GetAttacksRemaining(); end, 1) or 1;
+						if moves > 0 and attacks > 0 then return; end
+						local kind = unitTypeName(other);
+						local row = GameInfo.Units[kind];
+						local strength = row ~= nil and math.max(
+							CivvisK.heroStrength(kind, "Combat", row.Combat or 0),
+							CivvisK.heroStrength(kind, "RangedCombat", row.RangedCombat or 0)) or 0;
+						local score = 10;
+						if strength > 0 then
+							local promo = row and row.PromotionClass or "";
+							local bonus = (CivvisK.heroName(kind) ~= nil or promo == "PROMOTION_CLASS_SIEGE"
+								or promo == "PROMOTION_CLASS_RANGED") and 50 or 0;
+							score = 100 + bonus + strength;
+						elseif kind == "UNIT_SETTLER" or kind == "UNIT_BUILDER" then
+							score = 40;
+						end
+						if bestScore == nil or score > bestScore then bestScore = score; end
+					end);
+				end
+				if bestScore ~= nil then
+					targets[#targets + 1] = { x = tx, y = ty, strength = bestScore, index = index };
+				end
+			else
+				local target = { x = tx, y = ty, strength = 0, index = index };
+				for _, foe in ipairs(foes or {}) do
+					if foe.x == tx and foe.y == ty then
+						target.strength = math.max(target.strength, foe.strength);
+					end
+				end
+				targets[#targets + 1] = target;
 			end
-			targets[#targets + 1] = target;
 		end
 		table.sort(targets, function(a, b)
 			if a.strength ~= b.strength then return a.strength > b.strength; end
@@ -28721,18 +28805,19 @@ function CivvisK.heroActs(unit, name, turn, foes)
 		end
 	end
 	if done == 0 then return false; end
-	emit("hero", { turn = turn, unit = unit:GetID(), hero = name, action = "work", times = done,
+	emit("hero", { turn = turn, unit = unit:GetID(), hero = name, action = "work", command = cmd, times = done,
 		x = unit:GetX(), y = unit:GetY() });
 	return true;
 end
 
 -- A fighter strikes whoever stands beside them. Oya's storm hits all of them and
 -- heals our own, so she waits for two at least, one of them an enemy.
-function CivvisK.heroStrikes(player, unit, name, turn, foes)
+function CivvisK.heroStrikes(player, unit, name, turn, foes, view)
+	local work = CivvisK.HERO_WORK[name];
 	if name == "OYA" then
 		local struck, healed = 0, 0;
 		local x, y = unit:GetX(), unit:GetY();
-		for _, foe in ipairs(foes) do
+		for _, foe in ipairs(foes or {}) do
 			if Map.GetPlotDistance(x, y, foe.x, foe.y) == 1 then struck = struck + 1; end
 		end
 		eachUnit(player, function(other)
@@ -28740,19 +28825,31 @@ function CivvisK.heroStrikes(player, unit, name, turn, foes)
 					and Map.GetPlotDistance(x, y, other:GetX(), other:GetY()) == 1 then healed = healed + 1; end
 		end);
 		if struck == 0 or struck + healed < 2 then return false; end
+	elseif name == "ARTHUR" then
+		local active = (view ~= nil and view.war) or CivvisK.heroNearest(foes or {}, unit:GetX(), unit:GetY()) <= 6;
+		if not active then return false; end
+	elseif name == "HERCULES" then
+		if (unit:GetActionCharges() or 0) < 1 then return false; end
+		return CivvisK.heroActs(unit, name, turn, foes, player, work.alt);
 	end
-	return CivvisK.heroActs(unit, name, turn, foes);
+	return CivvisK.heroActs(unit, name, turn, foes, player);
 end
 
 function CivvisK.leadHero(player, pid, turn, unit, name, view)
 	local heroes, work = CivvisK.heroes, CivvisK.HERO_WORK[name];
 	local id, x, y = unit:GetID(), unit:GetX(), unit:GetY();
-	if (unit:GetActionCharges() or 0) < (work.charges or 1) then return; end
+	local minCharges = work.alt ~= nil and 1 or (work.charges or 1);
+	if (unit:GetActionCharges() or 0) < minCharges then return; end
+	if work.commander then heroes.commanders[id] = true; end
 	if work.fighter then
-		heroes.fighters[id] = name;
-		if CivvisK.heroStrikes(player, unit, name, turn, view.foes) then
-			-- Beowulf goes on fighting. The other two are done for the turn.
-			if name ~= "BEOWULF" then heroes.led[id] = { x = x, y = y }; end
+		if name ~= "HERCULES" or view.war then heroes.fighters[id] = name; end
+		if (name ~= "HERCULES" or view.war) and CivvisK.heroStrikes(player, unit, name, turn, view.foes, view) then
+			if work.commander then heroes.commanders[id] = nil; end
+			-- Beowulf, Arthur and Hippolyta keep fighting if moves remain.
+			if (name ~= "BEOWULF" and name ~= "ARTHUR" and name ~= "HIPPOLYTA")
+					or (unit:GetMovesRemaining() or 0) <= 0 then
+				heroes.led[id] = { x = x, y = y };
+			end
 			return;
 		end
 		if work.reach == nil then return; end
@@ -28763,10 +28860,10 @@ function CivvisK.leadHero(player, pid, turn, unit, name, view)
 	if last ~= nil and last.x == x and last.y == y then tried[last.goal] = true; end
 	local all, places = CivvisK.heroPlaces(name, player, pid, unit, view), {};
 	for _, place in ipairs(all) do
-		if place.away == 0 then
+		if place.away == 0 and not tried[place.key] then
 			-- Asked with all of the turn's movement: a no is about the place.
 			tried[place.key] = true;
-			if CivvisK.heroActs(unit, name, turn, view.foes) then
+			if CivvisK.heroActs(unit, name, turn, view.foes, player, place.cmd) then
 				heroes.led[id] = { x = x, y = y };
 				return;
 			end
@@ -28794,27 +28891,59 @@ function CivvisK.leadHero(player, pid, turn, unit, name, view)
 	local params = {};
 	params[UnitOperationTypes.PARAM_X], params[UnitOperationTypes.PARAM_Y] = best.x, best.y;
 	if not operate(unit, OP["UNITOPERATION_MOVE_TO"], params) then return; end
-	heroes.led[id] = { x = best.x, y = best.y, name = name, turn = turn };
+	heroes.led[id] = { x = best.x, y = best.y, name = name, turn = turn, cmd = best.cmd };
 	heroes.last[id] = { x = x, y = y, goal = best.x .. "," .. best.y };
 	emit("hero", { turn = turn, unit = id, hero = name, action = "walk", x = best.x, y = best.y, turns = bestTurns });
 end
 
+-- Hippolyta refreshes an adjacent friendly unit that has already spent its moves or attack.
+function CivvisK.heroAssist(pid, turn)
+	local commanders = CivvisK.heroes.commanders;
+	if next(commanders) == nil or pid ~= Game.GetLocalPlayer() then return false; end
+	local player = Players[pid];
+	if player == nil then return false; end
+	local used = false;
+	for unitId in pairs(commanders) do
+		local unit = UnitManager.GetUnit(pid, unitId);
+		if unit == nil then
+			commanders[unitId] = nil;
+		elseif (unit:GetMovesRemaining() or 0) > 0 then
+			if CivvisK.heroStrikes(player, unit, "HIPPOLYTA", turn or Game.GetCurrentGameTurn()) then
+				commanders[unitId] = nil;
+				used = true;
+			end
+		end
+	end
+	return used;
+end
+
 -- A unit of ours has come to rest (`UnitMoveComplete`). A Hero at the goal does
--- the work at once, and a fighter strikes, if there is movement left for it.
+-- the work at once, a fighter strikes, and Hippolyta refreshes a spent ally beside her.
 function CivvisK.heroArrived(pid, unitId)
 	local heroes = CivvisK.heroes;
 	local goal, fighter = heroes.led[unitId], heroes.fighters[unitId];
-	if fighter == nil and (goal == nil or goal.name == nil) then return; end
+	local hasCommander = next(heroes.commanders) ~= nil;
+	if fighter == nil and (goal == nil or goal.name == nil) and not hasCommander then return; end
 	CivvisK.guard(function()
 		if pid ~= Game.GetLocalPlayer() then return; end
-		local unit = UnitManager.GetUnit(pid, unitId);
-		if unit == nil or (unit:GetMovesRemaining() or 0) <= 0 then return; end
-		if fighter ~= nil then
-			CivvisK.heroStrikes(Players[pid], unit, fighter, Game.GetCurrentGameTurn(),
-				CivvisK.heroView(Players[pid], pid).foes);
-		elseif unit:GetX() == goal.x and unit:GetY() == goal.y then
-			CivvisK.heroActs(unit, goal.name, goal.turn);
+		local player, turn = Players[pid], Game.GetCurrentGameTurn();
+		if fighter ~= nil or (goal ~= nil and goal.name ~= nil) then
+			local unit = UnitManager.GetUnit(pid, unitId);
+			if unit ~= nil and (unit:GetMovesRemaining() or 0) > 0 then
+				local acted = false;
+				if fighter ~= nil then
+					local view = CivvisK.heroView(player, pid);
+					acted = CivvisK.heroStrikes(player, unit, fighter, turn, view.foes, view);
+					if acted and fighter == "HIPPOLYTA" then heroes.commanders[unitId] = nil; end
+				end
+				if not acted and goal ~= nil and goal.name ~= nil
+						and unit:GetX() == goal.x and unit:GetY() == goal.y
+						and (unit:GetMovesRemaining() or 0) > 0 then
+					CivvisK.heroActs(unit, goal.name, goal.turn, nil, player, goal.cmd);
+				end
+			end
 		end
+		if hasCommander then CivvisK.heroAssist(pid, turn); end
 	end);
 end
 
@@ -28928,7 +29057,7 @@ end
 
 function CivvisK.openHeroes(player, pid, turn)
 	if cfg.Play == false or GameInfo.HeroClasses == nil then return; end
-	CivvisK.heroes.led, CivvisK.heroes.fighters = {}, {};
+	CivvisK.heroes.led, CivvisK.heroes.fighters, CivvisK.heroes.commanders = {}, {}, {};
 	local view = CivvisK.heroView(player, pid);
 	eachUnit(player, function(unit)
 		local name = CivvisK.heroName(unitTypeName(unit));
@@ -36276,6 +36405,7 @@ local function applyOrders(player, pid, turn, rows)
 	-- (`war_blocked`) describe built-ins that did not run.
 	-- One turn record per turn: a combat frame's answer is part of the same
 	-- turn, and the harness reads `turn` records as its clock.
+	CivvisK.guard(function() CivvisK.heroAssist(pid, turn); end);
 	if (awaiting.frame or 0) > 0 then return applied; end
 	local counts = countUnits(player);
 	local rivalTop, metCount, rivalTopAll, majorCount = rivalBest(player, pid);
@@ -42165,6 +42295,7 @@ function Initialize()
 			CivvisPace.settle(player, unitId);
 		end,
 		UnitOperationDeactivated = function(player, unitId)
+			CivvisK.guard(function() CivvisK.heroAssist(player); end);
 			CivvisQueue.onUnitSettled(player, unitId);
 			CivvisPace.settle(player, unitId);
 		end,
