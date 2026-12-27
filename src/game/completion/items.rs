@@ -412,6 +412,11 @@ impl Game {
                 // Another of our cities was first.
                 return true;
             }
+            if project == "exoplanet_expedition" {
+                player
+                    .counters
+                    .insert(EXPEDITION_CITY.to_string(), i64::from(cid));
+            }
             self.note_project_founded_moment(pid, &project);
         }
         for (kind, points) in self.project_completion_gpp_awards(pid, &project) {
