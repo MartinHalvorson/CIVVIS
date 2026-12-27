@@ -42,6 +42,8 @@ fn levy_board() -> (Game, usize, usize) {
     g.found_city_for(near_cs, (10, 8), None);
     // Width is 48 with cylindrical x-wrap, so x=30 is 24 hexes from x=6 in both directions.
     g.found_city_for(far_cs, (30, 8), None);
+    g.players[0].envoys.clear();
+    g.players[1].envoys.clear();
     g.players[0].envoys.push((near_cs, 3));
     g.players[0].envoys.push((far_cs, 3));
     g.players[0].gold = 1200.0;
