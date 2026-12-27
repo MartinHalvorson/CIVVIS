@@ -2252,6 +2252,10 @@ pub struct StateSnapshot {
     /// `None` means unavailable rather than an authoritative zero.
     #[serde(default)]
     pub favor: Option<f64>,
+    /// Price of an enabled disaster aid proposal for this seat on its opening
+    /// board. A disaster or an active competition alone gives no such offer.
+    #[serde(default)]
+    pub request_aid_cost: Option<f64>,
     /// 🔴🔴🔴 THE DIPLOMATIC STANDING THE SEAT IS SHOWN AND THE TRACKER NEVER SAW.
     ///
     /// [`StateRival`] is met-gated, so `players[*].dvp` only ever carried the

@@ -69,6 +69,8 @@ The check reports the difference explicitly:
 
 - `::notice::PR #123 edits the same file(s) in different places, no action needed`
   Nothing to do. Git will merge both.
+- `::notice::PR #123 edits the same lines of docs/GENE_RANKING_EVIDENCE.md, which ship rebuilds ...`
+  Nothing to do. See "A document `ship` rebuilds" below.
 - `::error::edits collide with PR #123 on the same lines of web/index.html`
   Real conflict. Resolve it.
 
@@ -82,6 +84,18 @@ them, open over 357 and 450 files, were named by at least 42 refused ships in
 ten hours of 2026-12-26. Marked ready, or under another title, it is compared
 like any other PR, and when it is the PR being checked it is compared with
 every other one.
+
+A document `ship` rebuilds collides with nobody either. The ranking and its
+evidence table, and the evaluation manifest's outputs, are written by a tool
+from sources in the tree (`REGENERATED_ON_MERGE` in `tools/civvis_collab.py`).
+When two PRs change the same lines of one, `ship` runs the tool on the merged
+sources for whichever merges second, so there is nothing to agree on and no
+note to leave. Every PR that adds a rule adds a row to the same short table of
+`docs/GENE_RANKING_EVIDENCE.md`; on 2026-12-26 one such ship was refused until
+it had left a note on four PRs, each saying there was nothing to do by hand.
+What those tools read (the ledger, the registry) and the list of armed rules
+are compared as before, and a PR that collides there as well is refused for
+that.
 
 ### Resolving a collision
 

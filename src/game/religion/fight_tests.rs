@@ -200,7 +200,10 @@ fn every_preview_is_the_fight_itself() {
     unit(&mut game, "apostle", 1, "B", ring[4]);
     game.units.get_mut(&rival).unwrap().hp = 65;
     let (att, def) = strengths(&game, ours, rival);
-    assert_eq!((att, def), (112.0, 98.5));
+    assert_eq!(
+        (att, def),
+        (112.0, 102.0 - crate::game::wounded_penalty(65))
+    );
     let expected = Some((expected_damage(att, def), expected_damage(def, att), 65));
     assert_eq!(game.theological_exchange_preview(ours, at), expected);
     assert_eq!(

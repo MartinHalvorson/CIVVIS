@@ -4107,3 +4107,42 @@ The engine before this change measures **17,518 decisions /
 `0xd7c5_71c2_2faa_951b`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v156 (2026-12-26) — camps, volcanoes, storms and antiquity sites follow the shipped library
+
+A Barbarian camp rises where nobody at all is looking, volcanoes wake sooner while the world is
+short of them, a storm strikes half as often on its last turn, and Antiquity Sites and Shipwrecks
+lie where the library puts them, each at its own civic. A visitor listed them (#10766). The rules
+are in `FIDELITY.md`.
+
+The engine before this change measures **17,525 decisions /
+`0xd7c5_71c2_2faa_951b`**. The corrected engine measures **16,687 decisions /
+`0xce24_e101_7c56_1862`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v157 (2026-12-26) — an air strike always lands, and a blow is reckoned in 256ths
+
+An aircraft strikes even when it is shot down, one fighter and one gun at the most meet
+it, and damage, wounds and the fuel penalty round where the installed game's library
+rounds them. Which unit of a tile takes a blow no longer depends on wounds, ground or
+promotions.
+
+The engine before this change measures **16,687 decisions / `0xce24_e101_7c56_1862`**. The
+corrected engine measures **16,896 decisions /
+`0x52e3_7f0d_52d4_e0a2`**. The legacy planning configuration and the five
+anchor profiles are unchanged. This re-pin records a rules boundary and does not establish
+stronger play.
+
+## v158 (2026-12-26) — Spies, raids, growth and an empty treasury follow the shipped library
+
+A Spy's level counts in full in its missions, a raid pays by the raider's own technologies
+or civics, a city grows after its build, a project that can run once runs in one city at a
+time, and an empty treasury costs one unit a turn and not the dearest. A visitor listed them
+(#10766). The rules are in `FIDELITY.md`.
+
+The engine before this change measures **16,896 decisions / `0x52e3_7f0d_52d4_e0a2`**. The
+corrected engine measures **16,753 decisions /
+`0x76e7_4a12_e748_9a70`**. The legacy planning configuration and the five
+anchor profiles are unchanged. This re-pin records a rules boundary and does not establish
+stronger play.

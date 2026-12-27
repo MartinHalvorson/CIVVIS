@@ -1147,6 +1147,29 @@ def drop_pin_only_collisions(
     ]
 
 
+def drop_rebuilt_by_ship(collisions: Sequence[str]) -> List[str]:
+    """Remove the documents `ship` rebuilds by itself from a collision list.
+
+    A document in `REGENERATED_ON_MERGE` is written by a tool from sources in
+    the tree. When two pull requests change its same lines, the one that
+    merges second meets a conflict there, and `settle_merge_conflict` settles
+    it by running the tool on the merged sources: no author decides anything.
+    The same-lines refusal still asked for a note in the other pull request
+    and its number in this body first. On 2026-12-26 one ship of a new rule
+    left that note on four pull requests in a minute, each saying "Nothing to
+    do by hand: `ship` regenerates it", because every change that adds a rule
+    adds a row to the same short table of `docs/GENE_RANKING_EVIDENCE.md`.
+
+    Only those documents. What a generator reads (`docs/gene_ledger.json`,
+    the registry) is a source, a conflict there is the author's, and it is
+    compared as before; so is a set of names (`MERGED_AS_NAME_SETS`), where
+    two changes to which rules are armed are worth each other's notice. And a
+    pull request that collides in such a document and in a source besides is
+    still refused, for the source.
+    """
+    return [path for path in collisions if path not in REGENERATED_ON_MERGE]
+
+
 def as_range_map(
     files: Iterable[str],
     ranges: Optional[Dict[str, Optional[List[Tuple[int, int]]]]],
@@ -1306,9 +1329,19 @@ def validate_pr(
         shared = sorted(set(mine) & set(theirs))
         if not shared:
             continue
-        collisions = drop_pin_only_collisions(
+        on_the_same_lines = drop_pin_only_collisions(
             colliding_paths(mine, theirs), added_lines
         )
+        collisions = drop_rebuilt_by_ship(on_the_same_lines)
+        if not collisions and on_the_same_lines:
+            # See `drop_rebuilt_by_ship`: there is nothing for two authors to
+            # agree on in a document neither of them writes.
+            notes.append(
+                f"PR #{other_number} edits the same lines of "
+                f"{', '.join(on_the_same_lines[:5])}, which `ship` rebuilds from "
+                "the merged sources for whichever merges second, no action needed"
+            )
+            continue
         if not collisions:
             # Same file, disjoint regions. Git merges this cleanly, so it is
             # information for the author, never a gate.
