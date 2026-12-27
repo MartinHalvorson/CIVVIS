@@ -2683,6 +2683,31 @@ fn god_of_healing_lifts_the_rate_beside_any_working_holy_site() {
 }
 
 #[test]
+fn a_religious_unit_heals_three_times_what_the_holy_site_yields_unpillaged() {
+    let (mut game, cities) = game_with_capitals(91_850);
+    let holy_site = place_district(&mut game, cities[0], "holy_site");
+    game.cities
+        .get_mut(&cities[0])
+        .unwrap()
+        .buildings
+        .push(crate::name!("shrine"));
+    let missionary = game.spawn_test_unit("missionary", 0, holy_site);
+    let whole = game.unit_heal_rate(missionary);
+    let shrine = 3 * game.rules.buildings["shrine"].yields.faith as i32;
+    assert!(whole >= shrine, "{whole}");
+
+    game.cities
+        .get_mut(&cities[0])
+        .unwrap()
+        .pillaged_buildings
+        .insert(crate::name!("shrine"));
+    assert_eq!(whole - game.unit_heal_rate(missionary), shrine);
+
+    game.map.tiles.get_mut(&holy_site).unwrap().pillaged = true;
+    assert_eq!(game.unit_heal_rate(missionary), 0);
+}
+
+#[test]
 fn holy_waters_heals_only_matching_religious_units_near_a_following_holy_site() {
     let (mut game, cities) = game_with_capitals(91_852);
     let holy_site = place_district(&mut game, cities[0], "holy_site");

@@ -13,6 +13,7 @@ use crate::name::Name;
 use crate::name_set::NameSet;
 use crate::parallel::WorkPool;
 use crate::reasoning::{plain, Journal};
+use crate::rules::space_race::{mars_parts, reached_mars, LAUNCHES};
 use crate::rules::Yields;
 use crate::shared_sort::SharedSort;
 use crate::think;
@@ -5869,6 +5870,10 @@ pub struct AdvancedAi {
     /// `spare-charges-hold-the-majority`: this turn's errands of the corps.
     corps_errands: RefCell<spare_charges_hold_the_majority::CorpsErrands>,
     // ---- append: e-f ------------------------------------------------
+    /// Opt-in gene `every-plaza-seats-the-ministry`: every lane's Plaza takes
+    /// the Foreign Ministry (3 Diplomatic Favor a turn) as its second tier.
+    /// See `advanced/plaza_serves_the_scientist_2.rs`.
+    every_plaza_seats_the_ministry: bool,
     /// `friend-gift-grants-borders`: the live bridge's gift to a cold rival
     /// grants our Open Borders too. See
     /// `bin/civvis_orders/friend_price.rs`. Off by default.
@@ -12952,10 +12957,10 @@ impl AdvancedAi {
     ///
     /// - **Ours.** `foreign_tourists` is the sum over rivals of that rival's
     ///   accumulated tourism pressure divided by
-    ///   `starting_majors * TOURISM_PER_VISITOR`, so one more visitor from
+    ///   [`Game::tourism_per_visitor`], so one more visitor from
     ///   every rival costs that much pressure each. `tourism_per_turn` is the
     ///   pressure we add to every rival each turn, which makes our gain
-    ///   `rivals * tourism_per_turn / (majors * TOURISM_PER_VISITOR)` visitors
+    ///   `rivals * tourism_per_turn / tourism_per_visitor` visitors
     ///   a turn.
     /// - **Theirs.** A rival's domestic tourists are its lifetime culture over
     ///   a hundred, less its own citizens already travelling. Its city culture
@@ -13059,12 +13064,9 @@ impl AdvancedAi {
 
     /// Our foreign tourists at the clock.
     fn culture_forecast_ours(&self, g: &Game, pid: usize, race: &CultureRace) -> f64 {
-        // `starting_major_count` is private to the engine, so count the same
-        // set here: `foreign_tourists` divides by the STARTING majors, not the
-        // living ones, and an eliminated civilization must not shrink the
-        // price of a visitor.
-        let starting = g.players.iter().filter(|player| player.is_major()).count();
-        let per_visitor = starting as f64 * crate::game::TOURISM_PER_VISITOR;
+        // Counts the STARTING majors, not the living ones: an eliminated
+        // civilization must not shrink the price of a visitor.
+        let per_visitor = g.tourism_per_visitor();
         if per_visitor > 0.0 {
             let tourism = g.tourism_per_turn(pid);
             let pressure = race.rivals as f64 * tourism;
@@ -13379,7 +13381,10 @@ impl AdvancedAi {
             // 25 points rather than the simulator's 50.
             78 + (22.0 * g.science_victory_points(pid) / g.science_victory_points_needed(pid))
                 .clamp(0.0, 22.0) as i32
-        } else if player.science_projects.contains("launch_mars_colony") {
+        } else if mars_parts(&player.science_projects) > 1 {
+            // The next part of the colony wins.
+            78
+        } else if reached_mars(&player.science_projects) {
             65
         } else if player.science_projects.contains("launch_moon_landing") {
             45
@@ -16960,8 +16965,10 @@ impl AdvancedAi {
                         continue;
                     };
                     price
+                } else if let Some(band) = g.rules.units.get("rock_band") {
+                    band.cost * 2.0
                 } else {
-                    g.rules.units["rock_band"].cost * 2.0
+                    continue;
                 };
                 if faith_budget + f64::EPSILON < price {
                     continue;
@@ -19202,6 +19209,14 @@ impl AdvancedAi {
                     let displaces_commitment = match &committed {
                         Some((current, current_item)) => {
                             *current_item != item
+                                && !self.active_domination_wall_breaker_holds(
+                                    g,
+                                    pid,
+                                    cid,
+                                    current_item,
+                                    &item,
+                                    plan,
+                                )
                                 && ((self.victory_planning
                                     && (*current <= -1_000.0 || !current.is_finite()))
                                     || (score > *current + current.abs() * (preempt_margin - 1.0)
@@ -21679,7 +21694,9 @@ impl AdvancedAi {
                         *building,
                         self.dig_museum_bonus(g, pid, *building) > 0.0,
                     )
-                    + if building == "monument" && g.turn < 120 {
+                    + if (building == "monument" || spec.replaces == Some(crate::name!("monument")))
+                        && g.turn < 120
+                    {
                         240.0
                     } else {
                         0.0
@@ -23068,7 +23085,6 @@ impl AdvancedAi {
             .filter(|uid| {
                 g.rules.units[g.units[uid].kind].class == "support"
                     && g.units[uid].kind != "military_engineer"
-                    && g.units[uid].linked_to.is_none()
             })
             .collect();
         let ground_air_cover = self.native_capital_ground_post(g, pid);
@@ -23080,6 +23096,20 @@ impl AdvancedAi {
             if Some(with) == ground_air_cover || anti_air_posts.contains(&with) {
                 continue;
             }
+            // The prewar march skips linked equipment. In India t41 the
+            // generic escort paired the Ram with a passing Scout, which
+            // carried it away from the siege for the next seventeen turns.
+            let equipment = &g.units[&with];
+            let needs_infantry = matches!(equipment.kind.as_str(), "battering_ram" | "siege_tower")
+                && !g.is_embarked(equipment)
+                && ((self.siege_needs_a_breaker && self.siege_train_on())
+                    || self.domination_breaker_active(g));
+            if let Some(peer) = equipment.linked_to {
+                if needs_infantry {
+                    super::siege_support::release_ineligible_escort(g, pid, with, peer);
+                }
+                continue;
+            }
             let pos = g.units[&with].pos;
             let escort = g
                 .unit_ids_at(pos)
@@ -23089,6 +23119,8 @@ impl AdvancedAi {
                     unit.owner == pid
                         && unit.linked_to.is_none()
                         && g.rules.units[unit.kind].class == "military"
+                        && (!needs_infantry
+                            || super::siege_support::eligible_attacker(&g.rules.units[unit.kind]))
                 })
                 .max_by_key(|unit| {
                     let unit = &g.units[unit];
@@ -23545,6 +23577,9 @@ impl AdvancedAi {
                 break;
             }
             took_a_turn = true;
+            if self.base.is_waiting(g, uid) {
+                break;
+            }
         }
         UnitIntent {
             actions: g
@@ -23673,6 +23708,9 @@ impl AdvancedAi {
         city_id: u32,
         project_capture: bool,
     ) -> f64 {
+        if !g.rules.parameters.loyalty {
+            return 0.0;
+        }
         let city = &g.cities[&city_id];
         let age_factor = |owner: usize| match g.players[owner].age.as_str() {
             "golden" | "heroic" => 1.5,
@@ -23805,10 +23843,7 @@ impl AdvancedAi {
             return true;
         }
         let city = &g.cities[&city_id];
-        let razable = !city.is_capital
-            && !g.players[city.original_owner].is_minor
-            && city.original_owner != pid
-            && !g.are_allied(pid, city.original_owner);
+        let razable = g.city_could_be_razed_by(pid, city);
         let liberatable = city.original_owner != pid
             && city.owner != city.original_owner
             && g.players

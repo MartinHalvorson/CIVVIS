@@ -188,23 +188,34 @@ the installed ruleset gives the whole list:
 
 | award | amount | competitions |
 |---|---:|---|
-| `NON_EMERGENCY_FIRST_PLACE_VICTORY_POINT` | 1 | Nobel **Peace**, World's Fair, Space Station, World Games |
+| `NON_EMERGENCY_FIRST_PLACE_VICTORY_POINT` | 1 | World's Fair, Space Station, World Games, and Nobel Peace, which is never called |
 | `AID_REQUEST_FIRST_PLACE_VICTORY_POINT` | 2 | Send Aid, Send Military Aid |
 | `CLIMATE_ACCORDS_FIRST_PLACE_VICTORY_POINT` | 2 | Climate Accords |
 
-**Seven competitions, and all seven are modelled** (`Game::NATIVE_COMPETITIONS`).
+**Six competitions, and all six are modelled** (`Game::NATIVE_COMPETITIONS`).
 Until #2379 a competition existed only while a live host named one
-(`Game::replace_host_competitions`), then in stages — #2169 seated the first
+(`Game::replace_host_competitions`), then in stages: #2169 seated the first
 two, #2171 gave them a switch, #2173 added the World's Fair, #2177 the World
-Games and the era gates, #2181 the aid requests — and #2379 added the last,
-Nobel Peace.
+Games and the era gates, #2181 the aid requests.
 
-⚠ **Nobel Literature and Nobel Physics are absent and that is not a gap.** They
-are scored competitions like the rest, but `EmergencyRewards` gives neither a
-victory-point row at all: Literature's first place takes cheaper Rock Bands and
-Physics' a technology boost. Peace is the only Nobel that pays a point. (An
-earlier note here said the other two were "commented out of `EmergencyRewards`";
-they are not — they have rows, and none of those rows is a victory point.)
+### The Nobel Prizes are never called
+
+The files have three more: Peace, Literature and Physics. Their
+`NOBEL_PRIZE_TARGET_REQUIREMENTS` ask for the Industrial era and for
+`REQUIREMENT_GAME_HAS_CIVILIZATION_OR_LEADER_TRAIT`, a trait of Sweden's alone. That
+test (`d4e2f4`) starts from a player and answers no when it is given none. A session of
+the World Congress hands its competitions to the common check with player -1 (`50eb1c`),
+so what is tested is the game itself (`508134`). The other competitions ask for an era
+alone, which needs no player. For a Nobel Prize the answer is always no.
+
+| Logged games | Competitions named in them | Nobel Prizes |
+|---|---:|---:|
+| 60 played as Sweden, the longest | 26 | 0 |
+| 32 with Sweden as a rival, of the newest 450 | 34 | 0 |
+
+CIVVIS called Nobel Peace whenever Sweden played, from the Industrial era on, and paid
+a Diplomatic Victory Point for it. It no longer does. Sweden's own ability is as before:
+Diplomatic Favor for a Great Person, and points from Universities and Factories.
 
 ### What each one is, off the install
 
@@ -219,11 +230,10 @@ counts; `EmergencyRewards` joined to `ModifierArguments` for the award.
 |---|---|---|---|
 | World's Fair | `ERA_MODERN` only (at-least **and** at-most) | Great Person **Points** per turn | 1 point, 50 Favor |
 | World Games | `ERA_ATOMIC`+ | athletes project (50), Stadiums and Aquatics Centers 1/turn | 1 point, 50 Favor |
-| Climate Accords | `ERA_INFORMATION`+ | the three decommissioning projects (100 each) | 2 points, 100 Favor |
+| Climate Accords | `ERA_INFORMATION`+ | CO2 under the biggest polluter's each turn, the three decommissioning projects (100 each) | 2 points, 100 Favor |
 | International Space Station | `ERA_FUTURE`+ | astronauts project (30), Spaceports 5/turn, Campuses 1/turn | 1 point, 50 Favor |
-| Nobel Peace Prize | `ERA_INDUSTRIAL`+ **and Sweden in the game** | Diplomatic Favor per turn | 1 point |
-| Send Aid | none | the aid project (200) | 2 points, 100 Favor |
-| Send Military Aid | none | the aid project (200) | 2 points, 100 Favor |
+| Send Aid | none | the aid project (200), Gold gifts, less 30 a turn at war with the target and CO2 over the average | 2 points, 100 Favor |
+| Send Military Aid | none | the aid project (200), Gold gifts, less 200 a turn at war with the target | 2 points, 100 Favor |
 
 **International Space Station and flight speed.** First place attaches
 `ISS_FIRST_PLACE_SPACESHIP_SPEED`. Its `Amount` is 3 light-years per turn.
@@ -250,21 +260,11 @@ separate from the first-place flight reward. For repeated awards the
 model retains the strongest bonus. The 16 recipients in the additional
 sample on ledger `1ea1114e` each received the award once.
 
-⚠ **The Nobel prizes need Sweden.** `NOBEL_PRIZE_TARGET_REQUIREMENTS` tests
-`REQUIREMENT_GAME_HAS_CIVILIZATION_OR_LEADER_TRAIT` for
-`TRAIT_CIVILIZATION_NOBEL_PRIZE`, and `CivilizationTraits` gives that trait to
-`CIVILIZATION_SWEDEN` and to nothing else. A game with no Sweden on the board
-never sees a Nobel prize. That makes Peace the rarest of the seven rather than a
-route every empire has, and loosening it because the lane needs points would be
-inventing a rule.
-
 ⚠ **The World's Fair counts points, not people, and that was wrong here until
 #2379.** All eight rows are `WORLDS_FAIR_SCORE_GPP_<class>` with
 `ScoreAmount="1"`, and their shared description is `LOC_EMERGENCY_SCORE_GPP_DESC`
-— "Generating [ICON_GREATPERSON] Great People Points **Per Turn**". The two
-Nobel `FromGreatPerson` groups are described the same way ("Generating Great
-Writer, Artist, and Musician **Points**"), so `FromGreatPerson` is a point, not a
-recruit. #2173 read it as one point per Great Person recruited; over a 29-turn
+— "Generating [ICON_GREATPERSON] Great People Points **Per Turn**". So
+`FromGreatPerson` is a point, not a recruit. #2173 read it as one point per Great Person recruited; over a 29-turn
 competition that is two orders of magnitude too small, and it decides the race
 on whether two empires each happened to claim one person. That can create
 an artificial tie for first.
@@ -338,7 +338,6 @@ bottom one and the last two nothing. `ModifierArguments` supplies the amounts.
 |---|---:|---:|---:|
 | Aid requests and Climate Accords | 2 | 100 | 50 |
 | World's Fair, World Games and International Space Station | 1 | 50 | 0 |
-| Nobel Peace Prize | 1 | 0 | 0 |
 
 The compiled tier rules were checked against the recorded host standings
 at ledger `7d682d80dcabce28d395ad43c11832cada64c123`. After developing
@@ -370,12 +369,43 @@ until turn 88, fell by 30 on turn 89, the first turn the target was at war with
 us, and kept falling by 30. In `civvis-20261223T052403Z` one rival went from
 -200 on turn 157 to -1,000 on turn 162 of a Military Aid request, 200 at a time.
 
-The third row, `SEND_AID_SCORE_FROM_POLLUTION_REQUEST_AID` (-400,
-`FromBadCO2Footprint`), is not modelled. Live members lost 0 to 14 a turn to it,
-against 200 for one Send Aid project. In that second game our own seat lost 1 or
-2 on some of the turns it made about a fifth of the world's CO2, and nothing
-when it made less. That is too little to give the rule, and the logs do not
-carry the rivals' emissions.
+The third row is `SEND_AID_SCORE_FROM_POLLUTION_REQUEST_AID` (-400,
+`FromBadCO2Footprint`), and Send Aid alone has it. Each turn the game counts what
+every civilization emitted and keeps the average, a whole number (`5745f8`). A member
+above it loses a thousandth of the 400 for each point over (`50c450`), so 0.4 a point,
+and the loss is cut to a whole number.
+
+Our seat's score was checked on 2,332 turns without a gift, a project or a war with the
+target, in 420 logged games. The log has our emissions and the world's, not each
+rival's, and in some games the world's is more than the average counts. So the loss must
+lie between the one with all of the world's in the average and the one with ours alone:
+it does on 2,294 turns, and on 238 of the 241 that lost anything. With all of the
+world's it is exact on 2,217.
+
+The Climate Accords count the other way: a member scores what the biggest polluter
+emitted over it (`50c294`), a point for each point on the climate screen. CIVVIS kept a
+turn's emissions in thousandths of a point and paid those, so a simulated game's Accords
+went to 1,000 times the score, and a decommissioned plant's 100 points were nothing.
+
+### What the Send Aid project brings the one who asked (2026-12-26)
+
+Finishing the project is worth 200 points, and it also puts 200 Gold into the
+target's treasury (`PROJECT_COMPLETION_SEND_AID_TO_AID_REQUESTS` and its military
+twin, Amount 200). The library (`d94218`) goes through the running requests, takes
+those the sender has joined, and adds the Gold to each target. It takes nothing from
+the sender, and the game's speed does not enter.
+
+Aid Requests in 420 logged games, each turn's change in the target's Gold less its
+income:
+
+| The turn | Turns | 100 Gold or more over the income |
+|---|---:|---:|
+| no member's score rose by a project | 2,419 | 42 |
+| a member's score rose by 180 or more | 365 | 154 |
+
+A rise in score can also be a gift of Gold. On the 59 turns with one project of our own
+and no Gold gone from us, the commonest change was 200, on 16 of them; without a
+project it was nought. CIVVIS paid the points alone.
 
 ### What the World's Fair pays
 
@@ -754,15 +784,34 @@ the direction nobody looks in.
 
 ⚠ **The other 23 rows are not a difficulty rule and must not be transcribed as
 one.** They are `MinorOnly = 0` with no `MinDifficulty`, keyed on `Era` from
-Medieval up: a Renaissance start gives a major civilization a finished
-Monument, Granary, Library, Shrine, Walls and Grove, an Information start adds
-a Sewer, Zoo, Ferris Wheel and Aquarium. That is a **start-era** rule, it is a
-real gap — CIVVIS's `open_in_start_era` grants an era's research and upgrades
-its units and deliberately grants no buildings — and it belongs to whoever
-audits Advanced Start, not to the ladder. The shipped table does not say when a
-non-City-Center row is granted (there is no `OnDistrictCreated` column as
-`MajorStartingUnits` has), so transcribing it needs an answer this database
-does not carry.
+Medieval up: a **start-era** rule. See "Games that open in a later era".
+
+### Games that open in a later era (2026-12-26)
+
+The tournament lobby starts in the Ancient era. The other start eras of our lobby
+gave an era's research, its Gold, Faith and Diplomatic Victory points, and
+upgraded the Ancient era's Settler and Warrior. The shipped `StartEras` table and
+the rows of each era give much more, and `src/game/start_era.rs` now has all of
+it, as the installed library reads it (`9b3758`, `327850`, `9b52b4`):
+
+| What | Rule |
+|---|---|
+| Units | `MajorStartingUnits` of the era. Those marked `OnDistrictCreated` come one of each kind with each new city. A computer player's extra soldiers are the era's own kind, 1 at King and 1 more a level |
+| City-states | `BonusMinorStartingUnits`, with extra soldiers from Emperor up |
+| Boosts | `StartingBoostedTechnologies` and `StartingBoostedCivics` of the era, for everybody |
+| A player's first city | The `Capital` columns: Citizens, Housing, Amenities. City-states have them too |
+| Every later city | The `OtherCities` columns, all game long |
+| Buildings | `StartingBuildings` of the era and all before it, complete the moment their district is. The City Center's go up when the city is founded. The civilization's own building stands in for the one named |
+| Prices | `ProductionRate` off buildings, Wonders and projects, `DistrictProductionRate` off districts, after the game speed and in 256ths. A Factory of 330 is 262 in an Industrial game. A district costs at least 1, which is its price from a Modern start on |
+| Growth | `GrowthRate` percent on every city |
+| City Strength | `StartingMeleeStrength` and `StartingRangedStrength` count as the strongest units ever trained |
+| Land | `Tiles` more for every new city of a civilization |
+
+A game that opens in the Future era uses the Information era's row, the last the
+shipped table has. Arenas and battlefields
+deal their own armies and have none of this. Where a unit beside the start stands
+is measured for the Ancient Warriors only. `FirstTurnCivicChange`,
+`IgnoreGoodyHutTurn` and `ObsoleteReligion` of the same table are not modelled.
 
 ### What the ladder does not carry
 
@@ -1844,6 +1893,24 @@ Wounds are taken as the fraction and not as the whole number the preview
 prints, as for a unit ("The host's blow"). Where the two differ by enough to
 tell, 19 previews miss the fraction by 0.45 of a hit point and the whole number
 by 0.61, which leans that way and does not settle it.
+
+**National Identity holds the city up too (2026-12-26).** The unit that holds a City
+Center or an Encampment lends it the card: half of what its health costs it in a blow,
+half of what its walls cost its strike, and half of the unit's own wounds in the strength
+it gives. An empty city gains nothing. This is from the library alone (`ad8bcc`, `ada5a8`,
+`4e5ad4`, all reading the unit's `+0x7d0`). A Samurai's rule is kept in another place and
+is not lent. CIVVIS gave the card to units in the open and to nothing else.
+
+**City-states start at 25 (2026-12-26).** The first line of the table has a floor:
+`StartEras.StartingMeleeStrength`, 20 for a civilization and 25 for a city-state
+in the Ancient era, counts as the strongest unit built from the first turn. A
+bare city-state so defends with 15, and 3 for the Palace. Ours started from its
+Warriors' 20. It also has 1 for each Envoy (`COMBAT_STRENGTH_FROM_ENVOYS`) of the
+largest delegation there, whoever sent it (library `9a9e44`); ours asked for a
+Suzerain, who needs 3. In 200 games there are 3,431 banners up to turn 60 of
+city-states without walls, districts or a unit in sight. 2,618 read exactly 18
+and the largest delegation. None reads less; the others have something stronger
+trained, or a unit inside that was not seen.
 
 `Game::city_banner_strength` is the banner and `Game::city_strength` the blow's.
 `observed_city_strength` holds banners, from the host or from a player's own
@@ -4814,26 +4881,44 @@ more owned tiles is more worked tiles is more Food.
 
 `annexes_tiles_with_own_yields` now gates both paths.
 
-### Deliberate divergence: a founding city-state takes its whole first ring
+### The land a new city opens with (2026-12-26)
 
-`StartingTilesForCity` is the one number in that table CIVVIS does not follow.
-The column counts tiles *besides* the centre — Russia's Mother Russia is
-`MODIFIER_PLAYER_ADJUST_CITY_TILES` with `Amount` **5**, and Russian cities
-visibly open with the whole first ring plus five more, which only adds up if
-the base 6 *is* the ring. So the shipped minor really does found one plot
-short.
+The game goes round the six tiles beside the center first and looks at
+`StartingTilesForCity` afterwards (library `2db4f0`, `2df250`):
 
-CIVVIS grants the full ring anyway. The count is shipped but the **choice**
-is not: nothing in the database says which of the six a city-state gives up,
-so it fell to the plot-influence picker, and the result was a neutral hole
-inside a city's own first ring on every single city-state — measured at 5 of 6
-owned across 96 city-states over 8 map seeds, always exactly one, never taken
-by anybody else. On the map that reads as a rendering fault rather than a
-rule. The gate above is what keeps a city-state small; this tile is worth
-about 2 Food and costs the map its legibility.
+1. The new city takes every ring tile nobody has, and every one another city of
+   the same player has, unless a district or a Wonder stands on it. It does so
+   even when its number is used up.
+2. If it still has fewer tiles than its number, it takes the difference beyond
+   the ring: the tiles its borders would grow to next (`2ddc74`), ties by lot.
+   Russia's five and the start era's tiles are added to the number.
 
-The grant is still free ground only: a ring plot a neighbouring city already
-holds stays with that neighbour, exactly as for a full civilization.
+So a city-state's 5 does not leave a hole in its ring. It only means that the
+first tile it cannot have is not made up. This section used to call the whole
+ring of ours a divergence; it is what the game does.
+
+The simulator left a ring tile with whichever city of the empire had it, and
+made up nothing except for Russia. In 420 logged games, 3,693 cities of ours
+were founded:
+
+| Ring tile, before | Goes to the new city |
+|---|---|
+| Nobody's | 21,232 of 21,254 |
+| Another city's of ours, no district | 430 of 430 |
+| Another city's of ours, with a district | 0 of 35 |
+
+107 of those cities missed one to four tiles of their ring. 91 opened with just
+as many beyond it, and 8 of Russia's with just as many and five more.
+
+Two differences stay. Where several tiles are equally cheap, ours takes the
+lowest position and not one by lot, so that a turn planned on a copy of the board
+finds the same land when it is played. And "a district or a Wonder" includes one
+whose foundation is laid.
+
+**Hic Sunt Dracones.** In a Golden Age this Dedication gives a city founded on
+another continent 3 Citizens on top of its first
+(`COMMEMORATION_EXPLORATION_GA_NEW_CITY_POPULATION`). Both logged ones opened
+with 4; ours had 3.
 
 ### Founding across a channel (2026-12-24)
 
@@ -5310,6 +5395,12 @@ neighbour that is finished and not pillaged, whoever owns it. So these pay once 
 many there are: a Stepwell's Faith from a Holy Site and Food from a Farm, and an Ice
 Hockey Rink's 4 Culture from a Stadium. CIVVIS paid for each. 🟡 God of Healing's text
 says "your Holy Site"; the test does not, and CIVVIS now heals beside any.
+
+**What a religious unit heals at a Holy Site (2026-12-26).** On or beside one of its
+owner's it heals 3 for each Faith the district and its buildings yield
+(`RELIGION_HEALING_MULTIPLIER`, `95eb4c`), the best district counting. A district in ruins
+yields none (`4e4098`), nor does a building in ruins (`4e43f4`). CIVVIS had the 3 and
+counted both as if whole.
 
 **Corporate Libertarianism** has two rows, 10% Production for a Commercial Hub and 10%
 for an Encampment (`REQUIREMENT_CITY_HAS_DISTRICT`, which passes over a pillaged one).
@@ -7772,8 +7863,8 @@ both onto seats by the rule the war bond and `apply_territory` use, assigns
 `captured_from` from every export so a taken directive clears it, and sets it
 only when the loser has a seat (the engine pays capture rewards to
 `players[defeated]`). With it set, `legal_city_disposition_actions` offers
-what the popup offers — Keep always, Raze unless a capital or the founder's
-own city, Liberate when the founder is neither us nor the loser.
+what the popup offers — Keep always, Raze where `CanRaze` allows it ("What can be
+razed"), Liberate when the founder is neither us nor the loser.
 
 **The order** is kind `city`, verb `KEEP` / `RAZE` / `LIBERATE`, subject =
 the host city id, `pos` = the city plot. Civilization VI has one command for
@@ -8303,6 +8394,19 @@ fits 51 of the 69 rows above, and 2 or 4 in place of 3 at most 24.
 It is not small: the penalty cost 15 of the 60 games Favor, up to 620 of 786
 earned.
 
+**Whole points, and last turn's (2026-12-26).** The library (`c19510`, `5745f8`) counts
+once for each turn of the world. It takes what every civilization's total, in whole
+points, has grown by since the last count, and the average of those cut to a whole
+number. A third of the difference, cut again, is the charge. That gives every row of the
+table above, and is exact on 1,703 of 1,762 logged turns on which nobody else emitted.
+Without the cuts it is 1,411.
+
+The count comes before the new turn's fuel burns, so the Favor of a turn pays for the
+turn before. On the turns when a coal plant burned more or less than the turn before (28
+where the stock tells), last turn's burn fits the charge on 22 and this turn's on 3. We
+charged this turn's. The CO2 the log shows runs a turn behind the stock in the same way,
+which is why the table reads as if both were the same turn's.
+
 **The climate on the live board.** The host's level counts climate points, and
 sea level rise N takes N + 1 of them, as `RandomEvents` says and our simulator
 had it. In 31 of 32 games the 1 m band first floods on the turn the level reads
@@ -8335,8 +8439,10 @@ turn has its rises on two turns; the engine had both at once. In
 `civvis-t12-20261214T210129Z` the level went from 4 to 6 on turn 163: the 1 m land
 sank that turn and the 3 m land flooded on the next.
 
-Still open: whether Carbon Recapture lowers its owner's own Favor charge for the
-turn. Only rivals have run it.
+**Recapture and Favor (2026-12-26).** Carbon Recapture lowers its owner's charge for the
+turn, since the charge is on what the total grew by and the total takes the recapture
+off. It lowers the average too, so the others pay more that turn. That is from the
+library alone (`575e58`, `5745f8`): only rivals have run the project in our logs.
 
 ## Closed: the Appeal of Mountains, Natural Wonders and water (2026-12-24)
 
@@ -9020,7 +9126,24 @@ by 100 over the speed's cost percentage (`Game::emissions_factor`). The other
 speeds follow from that reading and are not measured.
 
 **Units** burn at half the plant's rate, as before. The host counts whole lumps
-over the game, so one unit reads 6, 0, 7, 0 and we charge 3.28 a turn.
+over the game, so one unit reads 6, 0, 7, 0. So does CIVVIS since 2026-12-26; it
+gave 3.28 a turn.
+
+**Fuel burnt outside a power plant (2026-12-26).** The library has one function for
+carbon (`575788`) and twelve calls to it, each saying what burnt the fuel. We had two:
+upkeep and power plants. The others:
+
+| What burns | Share | Evidence |
+|---|---|---|
+| a unit's price, when its production starts, or when it is bought or upgraded | half | the counts below |
+| a Railroad's Coal | whole | library alone: our seat laid none in 440 logged games |
+| the Uranium of a nuclear device | whole | library alone |
+
+In `civvis-t12-20261215T092536Z` two Ironclads were started on turn 122 and our CO2 went
+from 0 to 6 on turn 123, with neither ship built. On 812 turns of 81 games with coal
+ships and no power plant yet, upkeep alone gives the host's number on 374 and upkeep with
+the prices on 782. Where the two differ it is 19 against 427. Only a major civilization's
+fires count.
 
 **A lump of coal is shared where its plant reaches.** We rounded the empire's
 whole draw up once. The host rounds up at a plant, and what the last lump makes
@@ -9436,16 +9559,14 @@ and each war that followed was one we or a rival declared for its own reasons.
 |---|---|---|
 | Holding a city taken in war | `GRIEVANCES_POSSESS_CAPITAL_PER_TURN` 3 or `GRIEVANCES_POSSESS_NON_CAPITAL_PER_TURN` 1, one term of the change each turn. Live: a balance of 6 a turn's fading moved by -3 with an original Capital held, and by nothing at 3 | taken off the fading and then added again, so a held Capital could make Grievances grow from the Industrial era on |
 | A city that came over by Loyalty or a trade | not occupied: in `civvis-t12-20261222T085007Z` one gained on turn 110 left the fading at the plain 7 | slowed the fading like a captured one |
-| A captured city that is lost again | `WARMONGER_STOP_OCCUPYING_REFUND_PERCENT` -100: "either refunded or doubled at the end of the war depending on whether or not you keep the city" | doubled when kept, never refunded |
-| A civilization's last city | the city's own charge, times `WARMONGER_FINAL_MAJOR_CITY_MULTIPLIER` 200 when it is kept (`RazeCity_Expansion2.lua:74`), with every major. A leader at war with the fallen one holds 40% less (`WARMONGER_REDUCTION_IF_AT_WAR`), one that had denounced it 20% less. Live: 141, 141 and 84, the last from a leader at war with the victim | 150 with everybody, whatever the city, the casus belli and the observer |
-| Razing a city-state | 140 with every major that had met it, 8 of 8 | 100 |
+| A captured city at the end of the war | `WARMONGER_STOP_OCCUPYING_REFUND_PERCENT` -100: "either refunded or doubled at the end of the war depending on whether or not you keep the city", and everybody charged for it gets their own charge again, or back. See "Kept, returned or taken back" below | doubled when kept, never refunded |
+| A civilization's last city | twice what a Surprise War charges for that city, with every major that has met the taker; razed, the razing price once. See "When the last city falls" below | 150 with everybody, whatever the city, the casus belli and who was fighting |
+| Razing a city-state | 100, twice the 50 of keeping it (`WARMONGER_RAZE_PENALTY_PERCENT` 200) | could not be done at all; it said 140 here until 2026-12-27, from games with RHAI, which asks 280 percent |
 | Bringing a civilization back | `FAVOR_FOR_LIBERATE_PLAYER_CITY` 100 and `FAVOR_FOR_REVIVE_PLAYER` 200 (`RazeCity_Expansion2.lua:42`) | 200 in all |
 | Geneva | `PLAYER_IS_AT_PEACE_WITH_ALL_MAJORS` | a war with a city-state ended it too |
 
 `City::won_in_war` remembers how the owner came by a city; a treaty does not
-clear it. A captured city that leaves its captor any way but razing leaves its
-charge on the war's record, and the peace gives it back to the captor alone, not
-to the friends and allies it was shared with: the rows do not say.
+clear it.
 
 **What a taken city costs** (2026-12-26). Read in the shipped library (`927c00`), which
 the city's menu and the ledger both ask:
@@ -9469,8 +9590,9 @@ of the full one by the city's share below the average population, in whole numbe
 average runs over the cities of the civilizations still in the game; ours counted the
 city-states' too.
 
-One logged city shows it. We founded Birmingham, lost it and took it back in the war
-(`civvis-t11-20261213T130646Z`, t165, 5 Citizens): the balance moved 35 against us, which
+One logged city shows it. We founded Birmingham, lost it to the Free Cities and took it
+from the rival it had joined (`civvis-t11-20261213T130646Z`, t165, 5 Citizens): the
+balance moved 35 against us, which
 is a Surprise War's 75 less 40 for a city of 5 where the average is 11. Arpinum, the
 rival's own, had cost 138 five turns before: 75 less 6 for a city of 10, twice, because
 Public Relations was in force against the rival.
@@ -9495,6 +9617,79 @@ One gain of 96 fits neither. Gains of 5 to 8 came as often before the victim as 
 
 CIVVIS did not read the row, and gave everybody the whole share. The shares are cut to
 whole numbers.
+
+**Kept, returned or taken back** (2026-12-27). The city itself remembers what each
+civilization was charged for its taking (`city+0x348`): the former owner, and its friends
+and allies with their own shares.
+
+- **At the peace a city is ceded or returned**, and nothing else. The deal's peace item puts
+  every city occupied between the two into the deal as ceded, whoever makes it (`41d0dc`);
+  taking that out puts the city in as returned (`41faec`). A ceded city charges every one of
+  them the same again (`919b3c`). On turn 174 of `23T082112Z` a deal ceded four cities:
+  their owner went from 546 to 896, the 100, 100, 50 and 100 it had been charged, and an
+  ally that was not in the war from 56 to 140, its own 24, 24, 12 and 24. CIVVIS charged the
+  friends and allies of that day a share instead. Of 53 counter-offers that ceded towns of
+  ours, 39 moved by what the cities had cost. 🟡 Four computer players' offers named no
+  town and charged nothing; how they leave it out is not read. 🟡 Not modelled: a peace of
+  ours cannot return a city.
+- Peaces that we had asked for ourselves moved by *twice* the price in 37 of 49 games: our
+  live mod had them enacted twice. An offer sent as PROPOSED is carried out as soon as a
+  computer player accepts it (`428350`), and the mod then accepted it again, which it no
+  longer does. Five of seven such offers also took twice the Gold they named.
+- **The fall of a civilization** cedes all cities still occupied from it (`af0ba0`).
+  🟡 Read, not seen.
+- **Handing the city over in a deal** takes each one's charge off (`919f58`). The charges
+  stay with the city, so a later deal takes them off once more. 🟡 Read, not seen: no
+  logged peace returned a city.
+- **Lost any other way, nothing comes back.** 7 of 7 peaces after a captured city had been
+  retaken left the balance where it was. CIVVIS paid the charge back at the peace.
+- **Whose city it was** is asked of the holder before the occupation, not of the one it was
+  just taken from (`9190b0`, `377924`). A city its holder takes back in the same war is
+  therefore charged to nobody and is not occupied: 56 of 56 in the logs. Three more came
+  back to their founder after the Free Cities had had them, so that somebody else was the
+  holder, and all three were charged. CIVVIS charged the holder and took the 5 Loyalty of
+  an occupied city off it. A city taken from its occupier is charged with its
+  holder, and is occupied only if the two are at war (`2c27e4`). 🟡 Read, not seen.
+
+The peace itself is the control: of 626 that ended a war of ours without a captured city,
+603 moved the balance by 8 at most.
+
+🟡 Not modelled: `9190b0` would charge the friends and allies of one who takes back a city
+that somebody else had founded.
+
+**When the last city falls** (2026-12-27). Read in the library (`91940c` kept, `919c18`
+razed) and held against 340 logged games without RHAI, which rewrites these rows
+(docs/CHEAT_SCALE.md). The first version of this table was measured with it.
+
+- **A civilization's last city, kept**: every major that has met the taker is charged twice
+  (`WARMONGER_FINAL_MAJOR_CITY_MULTIPLIER` 200) what a *Surprise War* charges for the city,
+  whatever war it was: two taken in Golden Age Wars, whose own price doubled could not pass
+  25, cost 119 and 97. One who had denounced the fallen leader, or was denounced by them, holds
+  a fifth less (`WARMONGER_REDUCTION_IF_DENOUNCED`): 146 and 117, 132 and 105, 97 and 77.
+- **No discount for being at war with the fallen one.** `WARMONGER_REDUCTION_IF_AT_WAR` 40
+  asks for a war with a leader who is still alive, and this one is not. The button's text
+  promises it. Rivals at war with the fallen leader paid in full: 118, 145, 97 and 68, the
+  last beside 55 for one who had denounced it.
+- The first living civilization that signed a Joint War on the fallen one with the taker is
+  passed over. 🟡 Read, not seen.
+- **Razed**: the razing price of the war's own kind, once and whole, with every major that
+  has met the one who did it.
+- **A city-state's city**: 50 when kept, with whoever had met the city-state, and 100 when
+  razed, with whoever has met the one who razed it. Where a rival held the city afterwards
+  we were charged 50 in 121 cases and 100 in 14; where the city was gone, 100 in 22 and
+  never 50.
+- The last of the Free Cities is nobody's last city: we took it 75 times, and nobody
+  charged us for it.
+
+One charge is not explained: 89 beside 119 in `civvis-t12-20261214T132751Z` on turn 174.
+
+**What can be razed** (2026-12-27) is `CanRaze` (`af0d1c`): anything but a major's original
+Capital and a city that the taker or an ally founded *or held before the occupation*. The
+button says so: "You cannot raze a major civilization's original capital or a city that you
+or an ally founded or owned at the start of this war." CIVVIS refused every city a
+city-state had founded, and let a player raze a city they had themselves held when the war
+began. The CPL's own rule that a second conquered city-state must be razed could not be
+followed.
 
 Not modelled: Alexander's and Gorgo's Grievances fade twice as fast
 (`TRAIT_SHORT_LIFE_GRIEVANCE_DECAY`, `TRAIT_WITH_SHIELD_GRIEVANCE_DECAY`). The two
@@ -10131,22 +10326,23 @@ own now (`mission_gold`).
 | Loyalty afterwards | "This city will be immune to Loyalty pressure from your cities and governors" (`LOC_RAZE_CITY_LIBERATE_EXPLANATION`) | the liberator pressed on it like anybody else |
 | Grievances against the liberator | `WARMONGER_LIBERATE_POINTS` 32 | up to 50 by population, 50 for a city-state |
 
-**Live**, 330 games. No text says what the 32 points do, so this is read off the
-ledgers around each city that went back to its founder:
+**Live and in the library** (`919810`, 2026-12-27). Every other major that has met the
+liberator holds 32 less against it, down to nothing, for any city: a major's or a
+city-state's, taken from a rival or from the Free Cities. Seen in games without RHAI:
 
-- A city-state came back nine times, and the Envoys there name who freed it. In
-  every case where we held 96 Grievances or more against that one we lost exactly
-  96: 710 to 614, 704 to 608, 563 to 467, 138 to 42. Three smaller sums went to 0,
-  and twice there was nothing to lose. The city of the 138 came out of the Free
-  Cities.
-- A major's city freed from another major took off 32, in the one case logged:
-  150 to 118.
-- We gave one major's city back ourselves, out of the Free Cities. It paid 100
-  Favor, and the 95 Grievances one rival held against us stayed 95.
+- Chuncheon, which we gave back in `civvis-t12-20261215T073116Z` on turn 168: 322 to 290
+  with its last holder, at war with us, and 286 to 252 with its owner, whose Grievances
+  also fade by 2 a turn. It paid 100 Favor.
+- A city-state freed by a rival on turn 235: what we held against them went from 124 to 90,
+  32 and a turn's 2.
 
-The last two rest on one case each. No log shows a major brought back, a major's
-original Capital freed, or how long the Loyalty rule lasts: here a major's city
-always counts 32, and the rule holds until the city changes hands again. Eleanor's
+This section said 96 for a city-state until then. All its cases (710 to 614, 704 to 608,
+563 to 467, 138 to 42) came from games with RHAI, which sets the row to 96. It also said
+that a city out of the Free Cities relieves nothing. The 138 was one such city, and the
+library asks nothing about the last holder.
+
+No log shows a major brought back, a major's original Capital freed, or how long the
+Loyalty rule lasts: here it holds until the city changes hands again. Eleanor's
 Great Works still count.
 
 The AI does not use the second choice. The control mod can order it
@@ -10271,6 +10467,71 @@ nothing when the loser had Steel too. The last three of the 26 read as undamaged
 and nothing in the log says why 🟡. An Encampment follows the same rule: 7 of 100
 became 7 of 400, and a pillaged one that had lost 288 of 400 still had. The city's
 own hit points stay as they were, except in a conquest.
+
+**A Free City keeps the Urban Defenses of whoever lost it.** The Free Cities inherit no
+technology, so the game notes for each city what its owner had as it turned free (`5600b8`
+writes it, `2c1490` reads it before the Walls that stand). Of the cities that went from
+us to the Free Cities without a rival in between, in 420 logged games:
+
+| The owner had | Outer defenses as a Free City |
+|---|---|
+| Steel (24) | 400, all 24, five of them without any Walls |
+| no Steel (67) | those of the Walls it had, 66; one without Walls stood at 100, and Free Cities do build Walls |
+
+CIVVIS asked whether the Free Cities themselves had Steel, so every such city fell back
+to its old Walls and a Battering Ram worked on it again. Who takes the city in goes by
+their own Steel, as before.
+
+**A Free City raises its own army.** (2026-12-26) The same note holds what the city could
+train and build under the owner it lost, whether or not the resource for it was in stock.
+
+| When | What rises within 3 tiles, on free land without a district |
+|---|---|
+| it breaks away | 2 of the best melee unit it could train |
+| every fifth turn after (`560794`) | 1 more: the best melee, ranged or light cavalry unit, each as likely |
+| the same, with a pillaged improvement within 3 tiles, no enemy within 5 and no Builder of its own | a Builder instead |
+| six of them stand, Builders aside | none, until one falls |
+| it joins anybody or is taken (`5605e4`) | all of them are gone, wherever they are |
+
+"Best" is the most Combat Strength, so the Field Cannon goes before the Ranger, and a
+civilization's own unit counts as the one it replaces. With nothing in production, the
+city repairs its districts, then its buildings, then builds the next Walls its last owner
+could have built. All else it makes is the computer player's choice, from what the Free
+Cities have learned themselves.
+
+Measured on the newest 420 logged games without a mod that changes the rules, 167 of
+which show a unit of theirs:
+
+- Of 294 units seen the turn a city broke away, 264 stood one to three tiles from it and
+  23 inside it.
+- With one revolt in the game, new units were first seen 4 turns after it (28), 5 (13)
+  and 9 (14), more than on any other turn.
+- Slingers and Warriors came beside Musketmen and Infantry, 29 of those Slingers after turn
+  140: the Free Cities did not know Archery.
+- In 32 of 592 spells as a Free City the outer defenses rose, 100 at a time.
+- In 117 of 127 cases the last units known of were gone with the last city known of. In most
+  of the rest a Slinger, a Warrior, a Catapult or a Builder stayed, for up to 34 turns. So
+  what a Free City trained itself outlives it.
+
+CIVVIS handed the Free Cities every technology and civic of whoever lost a city, placed
+two melee units (the first in the city, if nobody was there), and raised no more: they
+trained modern armies with the city's Production. When a city joined somebody, only the
+units inside it went, and with the last city every unit they had. 🟡 Which
+enemies count as near is the computer player's list of targets in the game, and any
+soldier at war with them here.
+
+**A city taken from the Free Cities is not occupied.** (2026-12-26) "Keep" marks a city as
+occupied only if whoever lost it is still in the game and is not the Free Cities (`c5d644`;
+`COMBAT_CITIES_OCCUPIED_FOREVER` is false). So a garrison brings it no Loyalty for martial
+law. In 340 logged games without a mod that changes the rules, by how much a garrison that
+came or went changed the Loyalty per turn of a city we had stormed:
+
+| Stormed from | Changes seen | Nothing | 8 |
+|---|---:|---:|---:|
+| a civilization (137 cities) | 390 | 116 | 86 |
+| the Free Cities (18 cities) | 89 | 46 | 2 |
+
+CIVVIS had such a city occupied for good, for there is no peace with the Free Cities.
 
 **The city asks.** The game puts "Keep or Free City" to its new owner
 (`ENDTURN_BLOCKING_CONSIDER_DISLOYAL_CITY`), and only the end of the turn waits for
@@ -10523,13 +10784,73 @@ A levy pays 2 and not 1 when the city-state has an enemy's city within 6 tiles:
 129 of 129 logged levies up to 6 tiles away and none of the 94 further off, as
 here.
 
+**A city that takes a religion** pays its founder for an enemy's city, in a war
+(`CITY_CHANGED_RELIGION_ENEMY_CITY_DURING_WAR`), and for another religion's Holy City
+(`CITY_CHANGED_RELIGION_OTHER_HOLY_CITY`). The library (`60f7e8`, 2026-12-26) asks whether
+the founder had the first for the same tile and the second for the same religion. A city of
+the Free Cities is no enemy's, and a Holy City counts whoever holds it. CIVVIS paid for
+every conversion, for Free Cities too, and only for a Holy City its religion's founder held.
+In 330 logged games, on turns when one city at war with us took our religion:
+
+| The city | It paid | It did not |
+|---|---:|---:|
+| for the first time | 119 | 24 |
+| again | 4 | 13 |
+| of the Free Cities | 0 | 5 |
+
+**A city that changes hands** (`610b78`, `6122e4`, 2026-12-26):
+
+| Moment | Shipped | CIVVIS had |
+|---|---|---|
+| `CITY_TRANSFERRED_TO_ORIGINAL_OWNER` | to the founder who has it again, once for each city | also to who gave it back, and every time |
+| `CITY_TRANSFERRED_FOREIGN_CAPITAL` | for an original capital taken from its founder | from anybody, the Free Cities too |
+| `CITY_TRANSFERRED_PLAYER_DEFEATED` | for the last city of a civilization, in place of the one above, each time | once for each civilization, and not if the city was then given back |
+
+In 340 logged games all 25 cities of the player's that came home paid. Of the capitals taken
+by the player, the 6 from a founder with other cities paid as a capital and the 2 last ones
+as a defeat; the 14 from the Free Cities and the 18 of city-states paid nothing. One
+liberation is logged, and it brought its 100 Diplomatic Favor and no Moment.
+
+**A kill** pays one Moment at most (`61ff64`, 2026-12-26), and only to who attacked: the
+first kill under a General, a Comandante or an Admiral, else a victim two levels up, else
+one in a larger formation. CIVVIS paid all that applied, and to defenders too. In 330 logged
+games:
+
+| Turns with | No Moment | One | Two |
+|---|---:|---:|---:|
+| one kill by an attacker of the player's | 6,029 | 325 | 0 |
+| kills by their defenders alone | 399 | 1 | 0 |
+
+The nearest General or Admiral without such a kill has it. CIVVIS asked only the first that
+helped.
+
+**When the others pay** (2026-12-26). Each is the library's own test for the Moment, and
+the counts are of logged games:
+
+| Moment | Shipped | Logged | CIVVIS had |
+|---|---|---|---|
+| `PLAYER_MET_ALL_MAJORS` | in place of `PLAYER_MET_MAJOR` for the last civilization met; the first in the world unless a third player knows them all (`60b714`) | with five rivals 4 of the one and 1 of the other, in 146 games; in 90 duels the one alone | both for the last |
+| `TRADING_POST_CONSTRUCTED_IN_EVERY_CIV` | in place of `TRADING_POST_CONSTRUCTED_IN_OTHER_CIV` for the last civilization (`616d78`) | alone in 30 of 30, all of them duels | both |
+| `TECH_RESEARCHED_IN_ERA_FIRST`, `CIVIC_CULTURVATED_IN_ERA_FIRST` | not for the era the game starts in (`616930`, `61107c`) | 0 of 446 | paid |
+| the same, `_IN_WORLD` | while no other player knows a node of that era. The Barbarians know Shipbuilding from the start | no Classical technology in 277 games; with every rival known, of the later technologies and all civics 1,214 of 1,215 plain ones had a rival ahead, and none of 372 world firsts had | asked only which civilization was first |
+| `WAR_DECLARED_USING_CASUS_BELLI` | not for a Formal, Surprise or Joint War (`60c1c4`) | 8 of 8 Golden Age and Protectorate Wars, 0 of 2 Formal | paid for Formal and Joint Wars |
+| `PLAYER_EARNED_DIPLOMATIC_VICTORY_POINT` | for the World Congress's Diplomatic Victory resolution alone | 0 of 255 gains outside the Congress | paid for winning a competition too |
+| `UNIT_HIGH_LEVEL` | a unit's fourth promotion, level 5 (`626ab8`) | 13 of 13; at level 4, 0 of 69 | the third |
+| `CITY_BUILT_NEW_CONTINENT` | a city where none of the player's others is on its continent (`60f0c8`) | | once for each continent |
+| `GREAT_PERSON_CREATED_*` | by the era of the person, a Prophet of Stonehenge too; Gold or Faith from half of the points up | 25 of 28 such Prophets were the one on offer, and the next was offered after | the Prophet on offer stayed, and always counted as of the present era |
+| `GOODY_HUT_TRIGGERED` | for a village the borders take too (`60be24`) | 13 of 13 in the Ancient era, and 208 of 7,276 turns without one | only for one a unit entered |
+| `GOVERNOR_ALL_APPOINTED_FIRST`, `GOVERNOR_FULLY_PROMOTED_FIRST` | a governor with `AssignToMajor`, Ibrahim, counts for neither (`614124`, `613bcc`) | nobody logged had him; the one seat with all seven was paid, and 106 of 106 full promotions | for both |
+| `ARTIFACT_EXTRACTED_SHIPWRECK_FIRST` | in place of the plain one (`60d650`) | | both |
+| `EMERGENCY_WON_AS_MEMBER` | for every member (`612f84`) | | for those who scored |
+
 The rest agrees: cities on Desert, Snow and Tundra pay each time (610 of 623), a
 city within 5 tiles of another civilization's each time (180 of 186), the first
 city on each new continent (43 of 43).
 
-**Not settled.** `MITIGATED_COASTAL_FLOOD` came once in each of the 6 games that
-had it. That is too few to prove, and it follows the river's rule here. No game
-founded a city beside two Natural Wonders at once; here both pay.
+`MITIGATED_COASTAL_FLOOD` came once in each of the 6 games that had it, and the library
+asks for an earlier one as it does for the river's (`6114c0`, `6162f0`).
+
+**Not settled.** No game founded a city beside two Natural Wonders at once; here both pay.
 
 ## Ground shown all at once (2026-12-25)
 
@@ -10755,6 +11076,26 @@ number, and 53% did.
 - Not known: whether anyone can be culturally dominant over a city-state or a Free City.
   CIVVIS says no.
 
+## No rebels rise for want of Amenities (2026-12-26)
+
+The base game had them: `Happinesses.RebellionPoints` (4 in Revolt, 1 in Unrest),
+`REBELLION_CHANCE_PER_POINT` 2 and "The lack of Amenities ... has caused people to take up
+arms against us". Those rows and that text still ship, but the Gathering Storm library reads
+neither the chance nor the text. It uses the notification for a city that turns free, and
+`Unit_RebellionTags` for a Spy's partisans alone (`f78ca4`). In 200 logged games a new
+Barbarian stood within two tiles of a city of ours in 4 of 667 turns of Revolt, and in 562
+of 103,655 turns of a content city: 0.6% against 0.5%. CIVVIS has no such rebels, and that
+is right.
+
+## A fraction above a Loyalty step does not count (2026-12-26)
+
+`LoyaltyLevels` runs from whole number to whole number: 0 to 25, 26 to 50, 51 to 75, 76 to
+100. A city's Loyalty has a fraction, and the library drops it before it looks for the row
+(`2cf144`, for yields and growth alike). In 300 logged games a city of ours stood a fraction
+above a step 126 times (13, 22 and 91 above 25, 50 and 75), and it paid for the lower level
+every time. CIVVIS had it a level higher: at 75.4 it lost nothing where the game takes a
+quarter of the yields other than Food, and of the growth.
+
 ## Who gets a city whose Loyalty is gone (2026-12-26)
 
 Item 28 of issue #10766, read in `GameCore_XP2.dll`. No logged game settles it.
@@ -10791,8 +11132,8 @@ here.
 
 **A Free City defends itself with its founder's best unit** (`4e5a84`): 10 less than the
 strongest its original owner ever trained. CIVVIS asked what the Free Cities themselves had.
-🟡 It also keeps the Urban Defenses of the civilization it left, whatever that one learns
-later (`2c1490`). Here the Free Cities share what all their cities brought along.
+It also keeps the Urban Defenses of the civilization it left, whatever that one learns
+later (`2c1490`), and raises its own units ("A Free City raises its own army").
 
 **Great Works reach ten tiles.** The text says nine.
 `CITIZEN_IDENTITY_GREAT_WORK_RADIUS_CUTOFF` is 10 and ten tiles are within it, as for a
@@ -11616,8 +11957,8 @@ Two things were wrong before:
 - The list of actions held a player's own cities alone, so on the page she could
   not be sent to a city-state at all. It now holds every city the rule allows.
 
-"All Governors appointed" counts those a player may have: seven, and eight for
-Suleiman.
+"All Governors appointed" counts the seven everybody may have, for Suleiman too: the
+library passes over a governor with `AssignToMajor` (`614124`).
 
 🟡 Not known, and no logged game shows it: what becomes of him when war breaks out
 with his host (he stays, as Amani does, and may not be sent there anew); whether
@@ -11965,9 +12306,35 @@ The logs hold 259 of our own Neighborhoods that were whole before partisans rose
 Every one was pillaged after, with the partisans within four tiles of it a turn later:
 Pike and Shot, AT Crews or Modern AT, by what the city itself could train.
 
+**In a city that has turned free (2026-12-26).** A Spy there would keep its whole menu, but
+none is ever there: see "Spies leave a city that changes hands". The library refuses the other missions at a city-state only (`f7586c`, `f76aa0`) and
+Fabricate Scandal everywhere else (`f73ac0`). CIVVIS offered it the scandal and nothing
+more. Unrest there also adds 75, and 25 for each of the Spy's levels, to what the city's
+tally holds for the Spy's owner (`f768c8`, `2ce5b0`), so it can decide whom the city
+joins. No Spy can be sent to a Free City (`f7abac`), and none of the 30,173 places our
+Spies stood in 200 logged games is one.
+
 🟡 Among several ranged units the game's computer picks by a judgement of its own;
 here the one with the most Combat Strength, then Ranged or Bombard. 🟡 The scandal and
 the Dam are from the library alone.
+
+## Spies leave a city that changes hands (2026-12-27)
+
+"Your agent has fled the city since a new empire is in power there." CIVVIS left every Spy
+where it was, with its mission, against whoever held the city next: a player who conquered
+the city went on siphoning their own Gold.
+
+- **The city passes to somebody else**, by war, Loyalty or a deal (`320840`), **or is razed**
+  (`8b5538`): every Spy in it, the old owner's guards and the new owner's own agents too,
+  drops its mission and stands in its own capital (`ae89c0`). It may leave again the same
+  turn. In 1,360 logged games this befell 170 Spies of ours with a later row to look at:
+  158 stood in our capital in the next one. Of the other 12, three stood in a city that was
+  not our first, four were still there for the rest of that turn, and five were off the map, on
+  their way somewhere else.
+- **An Alliance is signed** (`92546c`): each ally's Spies leave the other's cities. 🟡 Read
+  and in the shipped text, not counted in the logs.
+- **A Spy on its way there** turns back at its owner's next turn, also if the city's owner
+  has become an ally (`96ecc0`). 🟡 Read, not seen.
 
 ## Spies the unit list leaves out (2026-12-25)
 
@@ -12076,6 +12443,32 @@ two plots of water for 4 to 9 turns beside the site they were sent to. The
 searches in `pathfinding.rs` and `route_avoidance.rs` ask on every step now
 (`cliff_ends_road`), and so do the choice of a new city's site, the count of
 ground left to settle and the choice of a landing shore.
+
+
+## The road of fewest turns (2026-12-26)
+
+Civilization VI plans a unit's road by the turns it takes: a unit told to go far goes round
+hills and woods, and along roads. CIVVIS looked for the fewest tiles, whatever they cost to
+enter, and its common march did not look for a road at all: it took the neighbour nearest the
+goal in a straight line, and asked for a road only when none was nearer.
+
+What that cost, on 1,386 random journeys of 4 to 15 tiles over 8 empty maps, against the
+quickest road the rules allow:
+
+| Unit | Turns over the quickest | Not there in 60 turns |
+|---|---|---|
+| Settler | 12% to 16% | 39 of 455, 21 of 467 |
+| Scout | 19% to 22% | 35 of 463, 22 of 472 |
+| Horseman | 20% to 28% | 18 of 454, 24 of 469 |
+| each, by the road of fewest turns | 0% to 3.5% | none |
+
+`Game::quickest_road` prices a step as `move` charges for it, and what a turn has left when the
+next step costs more is lost. Of two roads as quick it takes the one that leaves more Movement,
+then the one of fewer tiles. A unit whose next step costs more than it has left waits for the
+next turn (`BasicAi::waits_for_tomorrow`), as a unit under a "move to" order does. `route_distance` counts the tiles of that road, so it can be more than the fewest.
+
+What still counts tiles: the nearest of many places (`route_step_to_any`, `first_route_step`),
+roads that keep dry or avoid danger, and `route_lengths`.
 
 ## City yields read on the same turn (2026-12-24)
 
@@ -12214,7 +12607,7 @@ The city menu of 240 logged games, wherever something was pillaged:
 The two listed all the same are one city's on the last turn of its game.
 
 A pillaged Aerodrome trains no aircraft either. The library asks its three questions
-of the unit's own district, whole, pillaged and contaminated, in one place
+of the unit's own district, pillaged, contaminated and held by an enemy, in one place
 (`2acecc`), and until 2026-12-26 our menu listed the Biplane and its successors all
 the same. 🟡 No logged city of ours had a pillaged Aerodrome on its menu.
 
@@ -12232,6 +12625,44 @@ order leaves, its work waits, and the city keeps the turn for its next build.
 fell. Ours stops them all, since the menu leaves such a Wonder out. 🟡 Recommission
 Reactor asks for no district in the rows and stayed listed in some pillaged
 Industrial Zones and not in others; ours still waits for the repair.
+
+## An enemy on a district (2026-12-27)
+
+"The district is occupied by an enemy" (`LOC_BUILDING_CONSTRUCT_IS_OCCUPIED`).
+`game/city/enemy_ground.rs`. An enemy who can fight and stands on a district keeps its
+city from work there, whether or not they have pillaged it. Barbarians count. A
+city-state's districts are left out (`aed6ec`). CIVVIS had this for new buildings and for
+repairs, for any enemy unit at all, and not for the rest.
+
+| With an enemy fighter on the ground | Logged games (640, rivals' units and Barbarians) | CIVVIS had |
+|---|---|---|
+| A building of the district, last turn on the menu | left out on 2,883 of 2,883 readings; without an enemy listed on 505,051 of 509,275 | left out |
+| The same for Gold or Faith | not for sale on 289 of 289 | not for sale |
+| The same with an enemy Builder or Battering Ram there alone | listed on 913 of 927 | left out |
+| Repair of a pillaged district | left out on 1,770 of 1,773 | left out |
+| Repair of a pillaged building in a whole district | left out on 1,086 of 1,088 | left out |
+| A district laid out and not finished | left out on 1,085 of 1,085 | listed |
+| A Wonder already begun, by its own ground | left out on 23 of 23 | listed |
+| A unit that needs the district | left out on 22 of 22 | listed |
+| A project of the district | listed on 5,504 of 5,510 | listed |
+| The ground of a district not yet laid out | offered on 147,163 of 147,595 | offered |
+
+**The order under way** leaves the queue when the city's turn begins, 243 of 243 for
+buildings and 261 of 261 for districts, and what was paid into it waits: 469 of 470 that
+came back. CIVVIS finished it under the enemy's feet. A building gets nothing more that
+turn (Yangsan's Library stood at 29 before and after). A district gets that turn's work
+first and leaves then (Baghdad's Commercial Hub went from 16 to 25), as the library has it:
+`2ac428` takes the order off and goes on to add the work.
+
+**A repair needs the technology or civic** of what was broken: "Cannot repair, requires
+Technology" (`95e894`). It matters in a city that was taken. A district whose technology
+its owner lacked was offered on 0 of 26 readings, a building whose own was lacking on 0 of
+46 (680 games). CIVVIS offered both. A ruined City Center holds up no other repair: with it
+ruined, what decides is fallout on the district's own plot.
+
+🟡 Read in the library, not seen in the logs: a Wonder also waits while an enemy stands on
+the city's own district that it needs beside it (`2ab4c0`), and so does a ship in a city
+whose Harbor is its only port (`2acecc`).
 
 ## What a finished build leaves over (2026-12-24)
 
@@ -12761,6 +13192,12 @@ Surprise War's 75 and 225, like anybody's.
 Territorial Expansion with Military Training, where everybody else needs
 Mobilization.
 
+**Who borders whom (2026-12-26).** The War of Territorial Expansion's text asks for "2 of
+your cities within 10 tiles of 2 opponents' cities". The library (`920ecc`) counts the
+attacker's cities that have any city of the other's within 10 tiles and wants two of
+them; one city of theirs near both is enough. CIVVIS follows it now, and asked for two of
+theirs before. No log carries the list of wars on offer.
+
 **From the rows alone:** Chandragupta's 5 Strength and his earlier civic, what
 Cyrus's blows cost, everything of Robert's (no game logged a War of
 Liberation), and Curtin's freed city. What a Surprise War of Cyrus costs his enemy
@@ -12961,9 +13398,10 @@ inside (1,512 of 1,532) and takes the Builders. The units marked
 People and two Rock Bands had moved. The engine has no Great People on the map, so
 there it is the Rock Band, the Archaeologist and the Naturalist.
 
-`Game::turn_out_the_garrison`, `Game::turned_out_destination`. Not measured: the
-rebels' own units when a Free City joins a civilization, which are removed as
-before, and a soldier linked to a civilian, where the link ends here.
+`Game::turn_out_the_garrison`, `Game::turned_out_destination`. The units that rose with a
+Free City are gone when it joins anybody ("A Free City raises its own army"). Not
+measured: those it trained and has inside, which are removed as before, and a soldier
+linked to a civilian, where the link ends here.
 
 ## Warriors start beside the Settler (2026-12-25)
 
@@ -13679,10 +14117,19 @@ counted one. It now reads the rows of the city's banner.
 "Pushes defending enemy units back from their hex in any battle where they score
 more damage" (Winged Hussar, `HUSSAR_FORCE_RETREAT`). The engine moved the
 defender alone, so a support unit linked to it stood a tile away and still
-linked. The two now go together to a tile that takes both. Where none does, the
-defender goes and the link ends; the game's text does not say what happens then,
-and no live game has shown it (`Game::force_retreat`). A Hussar that is hurt more than it
-hurts pushes nobody ("Six more rules of a fight").
+linked. The two now go together to a tile that takes both (`Game::force_retreat`). A
+Hussar that is hurt more than it hurts pushes nobody ("Six more rules of a fight").
+
+**Where it goes, and what follows (2026-12-26).** No logged game has a push, so this is
+the library's word alone (`374c4c`):
+
+| | The library | CIVVIS had |
+|---|---|---|
+| The tile | straight away from the attacker, else its neighbour clockwise, else the other | the first of the three in map order |
+| The Hussar | moves onto the tile left behind | stayed |
+| No tile takes a linked pair | they stay and are cornered | the defender went alone and the link ended |
+| Cornered | the blow is rolled again with the attacker 10 stronger, and what that does beyond the first is added: about 15 at even Strength | 10 more damage |
+| Cornered and killed | the Hussar stays | the unit stood on with no health left |
 
 ## Who the next Great Person is (2026-12-25)
 

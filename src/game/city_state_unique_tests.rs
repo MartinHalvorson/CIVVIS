@@ -1656,6 +1656,12 @@ fn leading_sent_envoys_expand_borders_and_strengthen_the_city_state() {
     let warrior = game.spawn_unit("warrior", minor, minor_position);
     let mut without_envoys = game.clone();
     without_envoys.players[1].envoys.clear();
+    // The largest delegation counts, whoever sent it: the other one is left, with 2.
+    assert_close(
+        game.city_strength(minor_city) - without_envoys.city_strength(minor_city),
+        1.0,
+    );
+    without_envoys.players[0].envoys.clear();
     // The city's own strength, not its units': the host's combat previews
     // name no Envoy in any blow with a city-state's unit.
     assert_close(

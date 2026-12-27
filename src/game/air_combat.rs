@@ -369,7 +369,7 @@ impl Game {
                 self.units.get_mut(&fighter).unwrap().acted = true;
                 self.award_unit_combat_xp(fighter, &attacker, false, false, false);
             } else {
-                self.note_underdog_kill(attacker.owner, &attacker, &interceptor);
+                self.note_kill_moment(attacker.owner, &attacker, &interceptor);
                 self.record_kill(attacker.owner, Some(&attacker.kind), &interceptor);
                 self.remove_unit(fighter);
                 self.on_unit_lost(interceptor.owner);
@@ -379,7 +379,6 @@ impl Game {
             return true;
         }
         if let Some(killer) = killer {
-            self.note_underdog_kill(killer.owner, &killer, &attacker);
             self.record_kill(killer.owner, Some(&killer.kind), &attacker);
         }
         self.remove_unit(uid);
@@ -569,8 +568,7 @@ impl Game {
             self.award_unit_combat_xp(struck, &attacker, true, false, false);
             return;
         }
-        self.note_underdog_kill(pid, &attacker, &defender);
-        self.note_great_person_assisted_kill(pid, &attacker);
+        self.note_kill_moment(pid, &attacker, &defender);
         self.record_kill(pid, Some(&attacker.kind), &defender);
         self.note_barbarian_kill(uid);
         if self.rules.units[defender.kind].class == "military" {

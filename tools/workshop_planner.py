@@ -9,7 +9,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import redirect_stdout
+from contextlib import ExitStack, redirect_stdout
 import hashlib
 import json
 import os
@@ -34,7 +34,7 @@ def recordings(opening: Path) -> tuple[Path, ...]:
     """Include new recordings automatically. A partial checkout must fail closed."""
     found = set(opening.parent.glob("live_mirror*events.jsonl"))
     required = {opening.with_name(f"live_mirror_{case}_events.jsonl")
-                for case in ("midgame", "war", "assault")}
+                for case in ("midgame", "war", "assault", "rise_and_fall", "standard_rules")}
     if missing := (required | {opening}) - found:
         raise FileNotFoundError("missing Workshop recording: " + ", ".join(sorted(p.name for p in missing)))
     return (opening, *sorted(found - {opening}))
@@ -66,8 +66,10 @@ def source_id() -> str:
     # The controller and SQL are assembled from source on every release.
     files = [ROOT / name for name in worker.inputs()]
     files.extend([Path(__file__).resolve(), Path(workshop_sources.__file__).resolve(), *EVENTS, rivals.SOURCE / "CivvisSetup.sql",
-                  ROOT / "tools/civ6_brain.py", ROOT / "tools/civ6_hotseat.py",
+                  ROOT / "tools/civ6_brain.py", ROOT / "tools/civ6_hotseat.py", ROOT / "tools/civ6_tactics_ledger.py",
                   ROOT / "tools/civ6_solo.py", ROOT / "tools/hotseat_options.py",
+                  # The native reference resolves lane overrides and their switch in Python.
+                  ROOT / "tools/lane_force.py", ROOT / "tools/verification_policy.py",
                   ROOT / "tools/civ6_control/solo.py", ROOT / "tools/civ6_control/mod/CivvisSoloEmbedded.lua"])
     for pattern in ("*.py", "*.lua"):
         files.extend(planner.HERE.glob(pattern))
@@ -129,33 +131,63 @@ def cpu_sample(data: bytes, agents: list[str], turns: list[int]) -> dict:
     return dict(load=load, seats=seats)
 
 
-def replay(directory: Path, wasm: Path, events: Path, agents: list[str], sample: dict | None = None) -> dict:
-    """First compare to the real native worker, then the exact Lua to the same Wasm."""
-    stats = worker.verify(wasm, worker.NATIVE, events, agents, 0, "tsv")
-    if set(stats) != set(agents) or not all(s["orders"] > 0 and s["replans"] > 0 for s in stats.values()):
-        raise ValueError(f"incomplete native replay for {events.name}")
-    with tempfile.TemporaryFile() as stream, worker.Instance(wasm) as instance:
-        def case(header, extra=b""):
-            expected = instance.ask(header, extra)
-            request = json.dumps(header, separators=(",", ":")).encode() + b"\n" + extra
-            tag = f"{header['plan']}/{header['format']}/{header['turn']}/{header['frame']}"
-            stream.write(f"{tag} {len(request)} {len(expected)}\n".encode() + request + expected)
+class _LuaCases(worker.Instance):
+    """Save the Wasm replies used in the native comparison for the Lua driver."""
 
-        turns = []
-        for agent in agents:
-            instance.reset()
-            stream.write(b"reset 0 0\n")
-            case(dict(seat=0, turn=0, frame=0, plan=agent, format="genome"))
-            for stamp, data in worker.frames(events, 0):
-                if agent == agents[0]:
-                    turns.append(stamp["turn"])
-                case(dict(stamp, plan=agent, format="tsv"), data)
-        stream.seek(0)
-        driver = "local measure=true\n" + DRIVER if sample is not None else DRIVER
-        result = subprocess.run(["lua5.1", "-e", driver], cwd=directory, stdin=stream,
-                                stdout=subprocess.PIPE, check=True, timeout=3600)
-        if sample is not None:
-            sample.update(cpu_sample(result.stdout, agents, turns))
+    def record(self, events: Path, agents: list[str], stream) -> dict:
+        self.stream = stream
+        self.genomes = []
+        self.turns = []
+        self.frames = Counter()
+        stats = worker.verify_worker(self, worker.NATIVE, events, agents, 0, "tsv")
+        if (set(stats) != set(agents) or self.genomes != agents or not all(
+                s["orders"] > 0 and s["replans"] > 0 and self.frames[plan] == s["frames"]
+                for plan, s in stats.items())):
+            raise ValueError(f"incomplete native replay for {events.name}")
+        return stats
+
+    def reset(self):
+        super().reset()
+        self.stream.write(b"reset 0 0\n")
+
+    def ask(self, header: dict, events: bytes = b"") -> bytes:
+        expected = super().ask(header, events)
+        plan = header["plan"]
+        if header["format"] == "genome":
+            self.genomes.append(plan)
+        else:
+            self.frames[plan] += 1
+            if len(self.genomes) == 1:
+                self.turns.append(header["turn"])
+        tag = f"{plan}/{header['format']}/{header['turn']}/{header['frame']}"
+        line = json.dumps(header, separators=(",", ":")).encode() + b"\n"
+        self.stream.write(f"{tag} {len(line) + len(events)} {len(expected)}\n".encode())
+        self.stream.write(line)
+        self.stream.write(events)
+        self.stream.write(expected)
+        return expected
+
+
+def replay(directory: Path, wasm: Path, recordings: tuple[Path, ...], agents: list[str],
+           samples: dict | None = None) -> dict:
+    """Load Wasm once per worker. Each match starts with a reset in verify_worker."""
+    stats = {}
+    with ExitStack() as files:
+        pending = []
+        with _LuaCases(wasm) as cases:
+            for events in recordings:
+                stream = files.enter_context(tempfile.TemporaryFile())
+                stats[events.name] = cases.record(events, agents, stream)
+                pending.append((events.name, stream, cases.turns))
+        # Release Node before loading Lua. A process per recording bounds the
+        # number of large seat arrays its allocator has to make room for.
+        driver = "local measure=true\n" + DRIVER if samples is not None else DRIVER
+        for name, stream, turns in pending:
+            stream.seek(0)
+            result = subprocess.run(["lua5.1", "-e", driver], cwd=directory, stdin=stream,
+                                    stdout=subprocess.PIPE, check=True, timeout=3600)
+            if samples is not None:
+                samples[name] = cpu_sample(result.stdout, agents, turns)
     return stats
 
 
@@ -224,15 +256,16 @@ def compile_and_test(jobs: int, directory: Path, samples: dict | None = None) ->
                        cwd=ROOT, check=True)
         pages, receipt = translating.result() if translating else _translate(wasm, directory, roster)
         receipt["live_replay"] = {}
+        print(f"Comparing native, Wasm and packaged Lua on {len(EVENTS)} recordings", file=sys.stderr, flush=True)
+        rows = [{} if samples is not None else None for _ in range(slots)]
+        checks = [pool.submit(replay, directory, wasm, EVENTS, profiles[i::slots], rows[i]) for i in range(slots)]
+        batches = [check.result() for check in checks]
         for events in EVENTS:
-            print(f"Comparing native, Wasm and packaged Lua on {events.name}", file=sys.stderr, flush=True)
-            rows = [{} if samples is not None else None for _ in range(slots)]
-            checks = [pool.submit(replay, directory, wasm, events, profiles[i::slots], rows[i]) for i in range(slots)]
-            stats = {k: v for check in checks for k, v in check.result().items()}
+            stats = {k: v for batch in batches for k, v in batch[events.name].items()}
             receipt["replay"][events.name] = {name: stats[name] for name in names}
             receipt["live_replay"][events.name] = {name: stats[name] for name in additional}
             if samples is not None:
-                samples[events.name] = rows
+                samples[events.name] = [row[events.name] for row in rows]
     return pages, receipt
 
 
@@ -277,6 +310,10 @@ def validate_replay(report: dict, agents: list[str], *, require_live: bool = Tru
                         raise ValueError(f"missing {field} for {name} on {event.name}")
                 if genomes.setdefault(name, row["genome_sha256"]) != row["genome_sha256"]:
                     raise ValueError(f"{name} changed settings on {event.name}")
+                actions = row.get("battle_actions", [])
+                if not isinstance(actions, list) or not all(isinstance(a, str) for a in actions):
+                    raise ValueError(f"invalid battle actions for {name} on {event.name}")
+                worker.require_battle(event.name, name, set(actions))
 
 
 def read_cache(archive: Path, source: str) -> tuple[dict[str, str], dict] | None:

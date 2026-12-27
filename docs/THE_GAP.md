@@ -166,9 +166,8 @@ the twelvefold gap is **structural** — a native empire has no route to 20 and 
 treatment can give it one. Two things have changed since that was written:
 
 - **Six of the seven competitions were already modelled** (#2169, #2171, #2173,
-  #2177, #2181, #2184); #2379 added the seventh (Nobel Peace Prize — gated on
-  `TRAIT_CIVILIZATION_NOBEL_PRIZE`, which only Sweden has, so **a game without
-  Sweden never sees one**).
+  #2177, #2181, #2184); #2379 added the seventh, the Nobel Peace Prize, which has
+  since gone again: the game never calls one (`docs/FIDELITY.md`).
 - **A native empire already reaches 20 without any of them.** Over 150 paired
   seeds at the standard shape with competitions **off**: the leading empire's
   DVP is **median 13, max 21**, and **3 of 150 games crossed 20**. Turning all

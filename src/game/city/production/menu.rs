@@ -113,7 +113,7 @@ struct StandingDistricts {
 /// The families of the districts at work in the city.
 struct WorkingDistricts {
     all: NameList<16>,
-    /// Without those an enemy unit stands on.
+    /// Without those an enemy that can fight stands on.
     unoccupied: NameList<16>,
 }
 
@@ -173,6 +173,9 @@ impl Game {
         if self.city_has_fallout(menu.city) {
             items.retain(|item| !self.contamination_stops(menu.city, item));
         }
+        if self.city_ground_is_held(menu.city) {
+            items.retain(|item| !self.enemy_stops(menu.city, item));
+        }
         items
     }
 }
@@ -222,6 +225,7 @@ impl<'a> Menu<'a> {
         let (game, rules, tables) = (self.game, self.rules, self.tables);
         if !self.allows(item)
             || (game.city_has_fallout(self.city) && game.contamination_stops(self.city, item))
+            || game.enemy_stops(self.city, item)
         {
             return false;
         }
@@ -481,6 +485,14 @@ impl<'a> Menu<'a> {
     /// Whether the player and the city meet what a unit asks of them, its age aside.
     /// `refund` is what an order it takes over gives back of its resource.
     fn is_fit_for(&self, unit: &Unit, refund: f64) -> bool {
+        self.is_fit_but_for_its_resource(unit)
+            && unit.spec.requires_resource.is_none_or(|resource| {
+                let item = Item::Unit { unit: unit.name };
+                self.is_committed(&item) || self.has_resource_for(&item, resource, refund)
+            })
+    }
+
+    fn is_fit_but_for_its_resource(&self, unit: &Unit) -> bool {
         let (name, spec) = (unit.name, unit.spec);
         self.city_owned
             && unit.row.is_trained
@@ -502,10 +514,23 @@ impl<'a> Menu<'a> {
             && (name != crate::name!("trader") || self.has_trader_slot())
             && (name != crate::name!("archaeologist")
                 || self.game.museum_wants_an_archaeologist(self.pid, self.cid))
-            && spec.requires_resource.is_none_or(|resource| {
-                let item = Item::Unit { unit: name };
-                self.is_committed(&item) || self.has_resource_for(&item, resource, refund)
+    }
+
+    /// Every unit the city could train if it had the resource for it. A unit of its
+    /// civilization's own counts as the one it replaces.
+    pub(super) fn units_but_for_resources(&self) -> Vec<Name> {
+        self.tables
+            .units(self.rules)
+            .filter(|unit| {
+                self.is_open(unit)
+                    && !self.is_obsolete(unit)
+                    && self.is_fit_but_for_its_resource(unit)
             })
+            .filter_map(|unit| match unit.row.civ {
+                Some(_) => unit.spec.replaces,
+                None => Some(unit.name),
+            })
+            .collect()
     }
 
     /// Whether the city may train a formation it is ready for. `alone` is whether it
@@ -563,7 +588,6 @@ impl<'a> Menu<'a> {
 
     fn working_districts(&self) -> WorkingDistricts {
         let game = self.game;
-        let at_war = game.war_mask_cached(self.pid) != Some(0);
         let mut working = WorkingDistricts {
             all: NameList::new(),
             unoccupied: NameList::new(),
@@ -575,12 +599,7 @@ impl<'a> Menu<'a> {
                     continue;
                 }
                 working.all.push(family);
-                let occupied = at_war
-                    && game.unit_ids_at(pos).iter().any(|unit| {
-                        let owner = game.units[unit].owner;
-                        owner != self.pid && game.is_at_war(self.pid, owner)
-                    });
-                if !occupied {
+                if !game.enemy_holds(self.pid, pos) {
                     working.unoccupied.push(family);
                 }
             }

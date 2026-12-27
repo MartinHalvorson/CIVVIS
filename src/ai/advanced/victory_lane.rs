@@ -101,9 +101,8 @@
 //!
 //! **`competition-victory-points`.** A scored competition's first place pays
 //! Diplomatic Victory Points: 2 for the Climate Accords, Send Aid and Send
-//! Military Aid, 1 for the World Games, the World's Fair, the International
-//! Space Station and the Nobel Peace Prize (`Game::NATIVE_COMPETITIONS`,
-//! which #2379 completed to all seven). Thirteen of
+//! Military Aid, 1 for the World Games, the World's Fair and the International
+//! Space Station (`Game::NATIVE_COMPETITIONS`). Thirteen of
 //! the twenty points a diplomatic victory needs come from the Congress and
 //! these competitions, and `host_competition_score_value` prices **none of
 //! them** — it prices the competition's own score, at the same rate for a
@@ -426,12 +425,13 @@ mod tests {
         let mut g = game();
         g.turn = 200;
         g.players[0].civics.insert(crate::name!("cold_war"));
+        let per_visitor = g.tourism_per_visitor();
         for rival in 1..4 {
             g.record_contact(0, rival);
             g.players[rival].culture_lifetime = 10_000.0;
             g.players[0]
                 .tourism_pressure
-                .insert(rival, 10.0 * 4.0 * crate::game::TOURISM_PER_VISITOR);
+                .insert(rival, 10.0 * per_visitor);
         }
         Arc::make_mut(&mut g.observed_tourism_per_turn).insert(0, 200.0);
         g.players[0].science_projects.extend([

@@ -13,11 +13,8 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! methods stay public; the code is otherwise unchanged.
 
+use super::emissions::Burner;
 use super::*;
-
-/// Points of wall one point of Production mends, at every game speed: the
-/// `COMBAT_HEAL_CITY_OUTER_DEFENSES` row of `GlobalParameters`.
-pub(super) const WALL_MENDED_PER_PRODUCTION: f64 = 10.0;
 
 pub(crate) struct TurnUnitLandMilitary {
     flags: Vec<bool>,
@@ -189,8 +186,13 @@ impl Game {
             )
     }
 
-    #[inline(never)]
+    #[cfg(test)]
     pub(super) fn reset_player_units_for_turn(&mut self, pid: usize) {
+        self.reset_player_units_after_income(pid, false);
+    }
+
+    #[inline(never)]
+    fn reset_player_units_after_income(&mut self, pid: usize, lacked_iron: bool) {
         let fortify_turn_max = self.rules.parameters.fortify_turn_max;
         let mut updates = UNIT_RESET_SCRATCH.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
         updates.clear();
@@ -256,6 +258,7 @@ impl Game {
                         };
                         let acted = u.acted;
                         let heal = if u.hp < 100
+                            && !(lacked_iron && self.needs_iron_for_healing(u))
                             && (!acted
                                 || (u.attacks_left < attacks
                                     && self.promotion_effect(u, heal_after_attack_name) > 0.0)
@@ -436,11 +439,10 @@ impl Game {
         // the same stockpile ceiling as a turn's mining rather than sitting
         // outside it.
         self.process_mass_drivers(pid);
-        let co2_before = self.players[pid].co2_emissions;
-        self.process_strategic_resources(pid);
-        // What this turn's upkeep and power plants emitted: the Climate
-        // Accords score every member against the biggest polluter's.
-        self.players[pid].co2_this_turn = (self.players[pid].co2_emissions - co2_before).max(0.0);
+        // Newly mined Iron cannot heal last turn's wounds. Other fuels
+        // still use the balance after paying this turn's upkeep.
+        let lacked_iron = self.lacks_iron_for_healing(pid);
+        self.burn_the_turns_fuel(pid);
         self.process_diplomacy(pid);
         self.reconcile_closed_border_units(Some(pid));
         self.process_routes(pid);
@@ -456,7 +458,7 @@ impl Game {
         self.irradiate_units(pid);
         let has_units = self.units.with_owner_ids(pid, |ids| !ids.is_empty());
         if has_units {
-            self.reset_player_units_for_turn(pid);
+            self.reset_player_units_after_income(pid, lacked_iron);
         }
         let mut stack_cids = [0u32; 32];
         let mut heap_cids: Vec<u32> = Vec::new();
@@ -573,6 +575,7 @@ impl Game {
         if !self.players[pid].is_minor && !self.is_arena() {
             self.earn_boosts_now(pid);
         }
+        self.rebels_rise(pid);
     }
 
     /// Only the turn processing that finished a district holds it back from
@@ -674,7 +677,10 @@ impl Game {
                         .insert(Name::new(resource), stock + old_commitment);
                 }
             }
-            if target_cost > 0.0 && !target_already_committed {
+            if target_cost > 0.0
+                && !target_already_committed
+                && !self.rules.parameters.strategic_resources_are_sources
+            {
                 let resource = target_resource
                     .as_deref()
                     .expect("resource cost has a resource");
@@ -687,6 +693,7 @@ impl Game {
                     .unwrap()
                     .strategic_resource_commitments
                     .insert(target_key.clone(), target_cost);
+                self.give_off_carbon(pid, Name::new(resource), target_cost, Burner::Unit);
             }
             let resumed = self
                 .cities
@@ -850,6 +857,7 @@ impl Game {
                     let broken = self.broken_wall(&self.cities[&cid]);
                     let price = self.wall_repair_price(&self.cities[&cid]);
                     let forts: Vec<_> = self.defending_districts(&self.cities[&cid]).collect();
+                    let a_point_mends = self.rules.parameters.combat_heal_city_outer_defenses;
                     let city = self.cities.get_mut(&cid).unwrap();
                     city.production += produced;
                     city.leftover_production = 0.0;
@@ -858,7 +866,7 @@ impl Game {
                     // 2026-12-23, a city making 6.9 went 144, 75, 6, 0. Every
                     // one of 62 logged repair turns begun on another item and
                     // not hit again fits (2026-12-18..24).
-                    let mendable = (city.production * WALL_MENDED_PER_PRODUCTION).floor() as i32;
+                    let mendable = (city.production * a_point_mends).floor() as i32;
                     let mended = mendable.min(broken);
                     let mend = |wall_hp: i32| wall_hp + mended.min((whole - wall_hp).max(0));
                     city.wall_hp = mend(city.wall_hp);
@@ -887,6 +895,7 @@ impl Game {
                 city.leftover_production = city.production;
             }
         }
+        self.leave_a_held_site(cid);
         let completion_ready = {
             let city = &self.cities[&cid];
             match city.queue.first() {
