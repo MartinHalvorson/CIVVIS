@@ -272,7 +272,6 @@ impl BasicAi {
                     }
                     && Self::live_gp_unit_fuel_sustainable(g, pid, cid, **name)
                     && g.can_produce(pid, cid, &Item::Unit { unit: **name })
-                    && (!sea || !self.native_unwalled_port_defers_slow_hull(g, pid, cid, **name))
             })
             .max_by(|(la, ls), (ra, rs)| {
                 let lp = ls.strength.max(ls.ranged_attack_strength());
