@@ -136,8 +136,8 @@ impl AdvancedAi {
     fn empire_has_garrisoned_city(g: &Game, pid: usize, cities: &[u32]) -> bool {
         cities.iter().any(|cid| {
             let pos = g.cities[cid].pos;
-            g.unit_ids_at(pos).into_iter().any(|uid| {
-                g.units.get(&uid).is_some_and(|unit| {
+            g.unit_ids_at(pos).iter().any(|uid| {
+                g.units.get(uid).is_some_and(|unit| {
                     unit.owner == pid && g.rules.units[unit.kind].class == "military"
                 })
             })
