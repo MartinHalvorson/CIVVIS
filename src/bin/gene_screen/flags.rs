@@ -91,6 +91,7 @@ pub(super) const GROUPS: &[(&str, &[Flag])] = &[
             flag("--scout-walk", "N", "Experiment only: each tile of the walk takes N quarters of an uncovered tile from our explorers' goals."),
             flag("--first-eyes", "N", "Experiment only: the measured seat wants N land scouts up to turn 25."),
             flag("--gift-contact", "TURN", "Experiment only: the measured seat meets everybody on this turn, with no map."),
+            flag("--gift-favor", "TURN,FAVOR", "Experiment only: this much Diplomatic Favor for each measured seat on this turn."),
             flag("--gift-map", "TURN", "Experiment only: show the measured seat the whole map on this turn."),
             flag("--gift-near", "", "Experiment only: the gift stands near home instead."),
             flag("--far-scout", "1 | 2", "Experiment only: see `far_refuge`."),
