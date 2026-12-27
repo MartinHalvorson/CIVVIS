@@ -143,6 +143,7 @@ struct TechnologyGoals {
     education_before_modernization: Option<&'static str>,
     every_lane_campus: Option<&'static str>,
     standing_archers_machinery: Option<&'static str>,
+    peacetime_industrial_defense: Option<&'static str>,
     science_harbor: Option<&'static str>,
     /// `chemistry-before-the-rocket`: the Research Lab's technology ahead of
     /// the Rocketry goal once a University stands. See
@@ -354,6 +355,7 @@ impl AdvancedAi {
         );
         let every_lane_campus = self.every_lane_campus_unlock_goal(g, pid);
         let standing_archers_machinery = self.standing_archers_machinery_goal(g, pid);
+        let peacetime_industrial_defense = self.peacetime_industrial_defense_goal(g, pid);
         let science_writes_first = self.science_seat_writes_first_goal(g, pid);
         let writes_before_long_chains =
             self.science_seat_writes_before_long_chains(g, pid, modernization);
@@ -408,6 +410,7 @@ impl AdvancedAi {
             education_before_modernization,
             every_lane_campus,
             standing_archers_machinery,
+            peacetime_industrial_defense,
             science_harbor,
             chemistry,
             science_victory,
@@ -646,7 +649,10 @@ impl AdvancedAi {
             let last = g.cities[cid].last_attacked;
             last > 0 && g.turn.saturating_sub(last) <= 8
         });
-        if plan.threatened_city.is_some() || recently_attacked {
+        if plan.threatened_city.is_some()
+            || recently_attacked
+            || self.wartime_fleet_in_home_reach(g, pid, &wartime_enemies, &city_ids)
+        {
             return true;
         }
         if plan.strategy != GrandStrategy::Recovery {
@@ -658,7 +664,7 @@ impl AdvancedAi {
                 && visible.contains(&unit.pos)
                 && g.rules.units.get(unit.kind).is_some_and(|spec| {
                     spec.class == "military"
-                        && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
+                        && self.defense_tech_counts_unit_domain(spec.domain.as_deref())
                 })
                 && city_ids
                     .iter()
@@ -861,6 +867,7 @@ impl AdvancedAi {
             .or(goals.every_lane_campus)
             .or(goals.science_harbor)
             .or(goals.standing_archers_machinery)
+            .or(goals.peacetime_industrial_defense)
             .or(goals.chemistry)
             .or(goals.science_victory)
             .or(goals.great_person)
@@ -1347,7 +1354,8 @@ impl AdvancedAi {
             .filter(|unit| wartime_enemies.contains(&unit.owner) && visible.contains(&unit.pos))
             .filter_map(|unit| g.rules.units.get(unit.kind))
             .filter(|spec| {
-                spec.class == "military" && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
+                spec.class == "military"
+                    && self.defense_tech_counts_unit_domain(spec.domain.as_deref())
             })
             .map(|spec| spec.strength.max(spec.ranged_attack_strength()))
             .fold(0.0_f64, f64::max);

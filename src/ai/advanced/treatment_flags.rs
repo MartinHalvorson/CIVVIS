@@ -459,6 +459,9 @@ impl AdvancedAi {
         /// `advanced/charge_spent_at_the_gate.rs`.
         charge_spent_at_the_gate => enable_charge_spent_at_the_gate, disable_charge_spent_at_the_gate;
         // ---- append: e-f --------------------------------------------
+        /// Opt-in gene `fleet-threat-triggers-defense-tech`; see
+        /// `advanced/fleet_threat_triggers_defense_tech.rs`.
+        fleet_threat_triggers_defense_tech => enable_fleet_threat_triggers_defense_tech, disable_fleet_threat_triggers_defense_tech;
         /// Opt-in gene `friend-gift-grants-borders`: the gift that warms a
         /// cold rival grants our Open Borders too; see
         /// `bin/civvis_orders/friend_price.rs`.
