@@ -646,6 +646,12 @@ CivvisPolicy = {
 	sent_turn = -1,
 	attempt_turn = -1,
 	pending = nil,
+	-- The government the last whole deck was sent under. A change of government
+	-- leaves cards in their slots and takes their effects away until they are
+	-- slotted again. The stock screen clears and fills every slot, so a person
+	-- never meets this. 11 of our one-card repairs in 900 games came right after
+	-- a change, and Conscription or Levee en Masse paid nothing after each.
+	full_government = nil,
 };
 -- Match GovernmentScreen_Expansion2.lua:IsPolicyAvailable. Unlocked is not
 -- sufficient: government exclusives and Congress bans can still reject a card.
@@ -23282,6 +23288,9 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			end
 			return true;
 		end
+		local government = try(function() return culture:GetCurrentGovernment(); end);
+		local carriedOver = CivvisPolicy.full_government ~= nil and government ~= nil
+			and CivvisPolicy.full_government ~= government;
 		local function request(clearList, addList, mode, repaired)
 			local layout = {};
 			for i = 0, slots - 1 do
@@ -23305,13 +23314,14 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			if ok then
 				CivvisPolicy.sent_signature = signature;
 				CivvisPolicy.sent_turn = turn;
+				if mode == "full" then CivvisPolicy.full_government = government; end
 				CivvisPolicy.pending = {
 					turn = turn, mode = mode, desired = desiredNames,
 				};
 			end
 			return ok;
 		end
-		if exactDeck() then return true, "policy_deck_already_applied"; end
+		if exactDeck() and not carriedOver then return true, "policy_deck_already_applied"; end
 		if CivvisPolicy.attempt_turn == turn then
 			emit("policy_deck_deferred", {
 				turn = turn, desired = desiredNames,
@@ -23367,7 +23377,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		-- the proven single-card arm and gives the host a fresh transaction after
 		-- a partial full-deck apply; it also keeps the retry bounded to one card
 		-- per turn instead of flooding the same asynchronous request.
-		if samePlan and CivvisPolicy.sent_signature == signature
+		if samePlan and not carriedOver and CivvisPolicy.sent_signature == signature
 				and CivvisPolicy.sent_turn < turn then
 			local missing = {};
 			for _, card in ipairs(desired) do
