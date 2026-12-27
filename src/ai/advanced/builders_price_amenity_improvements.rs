@@ -374,21 +374,27 @@ mod tests {
 
         // Once city is already Ecstatic (+5 or more), do not spend extra charges.
         g.cities.get_mut(&cap).unwrap().pop = 2;
-        g.cities
-            .get_mut(&cap)
-            .unwrap()
-            .buildings
-            .push(crate::name!("arena"));
-        g.cities
-            .get_mut(&cap)
-            .unwrap()
-            .buildings
-            .push(crate::name!("zoo"));
-        g.cities
-            .get_mut(&cap)
-            .unwrap()
-            .buildings
-            .push(crate::name!("stadium"));
+        let ring2: Vec<Pos> = g
+            .wdisk(g.cities[&cap].pos, 2)
+            .into_iter()
+            .filter(|&p| {
+                p != g.cities[&cap].pos && p != mountain && g.wdist(g.cities[&cap].pos, p) == 2
+            })
+            .collect();
+        for (&pos, lux) in ring2.iter().zip(["wine", "silk"].iter()) {
+            if let Some(tile) = g.map.tiles.get_mut(&pos) {
+                tile.terrain = crate::name!("grassland");
+                tile.hills = false;
+                tile.feature = None;
+                tile.district = None;
+                tile.owner_city = Some(cap);
+                tile.resource = Some(crate::name!(lux));
+                tile.improvement = Some(crate::name!("plantation"));
+            }
+            if !g.cities[&cap].owned_tiles.contains(&pos) {
+                g.cities.get_mut(&cap).unwrap().owned_tiles.push(pos);
+            }
+        }
         g.board_written();
         assert!(g.city_amenity_surplus(&g.cities[&cap]) >= ECSTATIC_SURPLUS);
         let ecstatic_val =
