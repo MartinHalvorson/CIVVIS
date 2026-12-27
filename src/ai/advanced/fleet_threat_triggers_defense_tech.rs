@@ -281,6 +281,15 @@ mod tests {
         let mut g = naval_war_board();
         g.at_war.clear();
         g.world_era = 4;
+        for anc in g
+            .rules
+            .tech_ancestors
+            .get("steel")
+            .cloned()
+            .unwrap_or_default()
+        {
+            g.players[0].techs.insert(Name::new(&anc));
+        }
         g.players[0].techs.insert(crate::name!("ballistics"));
         g.players[0].techs.insert(crate::name!("rifling"));
         g.board_written();
