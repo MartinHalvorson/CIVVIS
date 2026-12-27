@@ -415,14 +415,18 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	function CivvisSolo.fought(fight)
 		local first, struck = nil, nil;
 		for ticket, shot in pairs(CivvisFrames.pendingStrikes or {}) do
+			-- A shot at a garrison, or a late receipt from this unit's
+			-- last turn, does not settle a blow against a city center.
 			if shot.player == fight.player and shot.unit == fight.unit
+					and (shot.city_blow_at == nil or (shot.turn == fight.turn and shot.city_owner == fight.victim
+						and shot.city_district ~= nil and shot.city_district == fight.district))
 					and (first == nil or ticket < first) then
 				first, struck = ticket, shot;
 			end
 		end
 		if struck == nil then return; end
 		CivvisFrames.finishStrike(first);
-		if fight.target ~= nil and UnitManager.GetUnit(fight.victim, fight.target) == nil then
+		if struck.city_blow_at == nil and fight.target ~= nil and UnitManager.GetUnit(fight.victim, fight.target) == nil then
 			CivvisFrames.releaseKilledTarget(struck.turn, struck.x, struck.y);
 		end
 	end
