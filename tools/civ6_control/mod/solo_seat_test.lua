@@ -37,6 +37,7 @@ local function game(refuse, set, X0)
 	local hooks = { started = {}, complete = {}, fought = {}, CivvisSoloPressed = {}, CivvisSoloWar = {}, CivvisSoloPact = {}, activated = {}, deactivated = {}, peek = {}, over = {}, begin = {}, loaded = {}, enacted = {}, shut = {}, said = {}, plays = {} }
 	-- What the interface asks waits while the game is busy (`busy`, in seconds).
 	local queue = {}
+	hooks.CivvisSoloCheckMark = {}
 	local function core(f) if (g.busy or 0) > 0 then queue[#queue + 1] = f else f() end end
 	function g.work(dt)
 		if not g.busy then return end
@@ -62,7 +63,10 @@ local function game(refuse, set, X0)
 			IsHuman = function() return g.human[id] end,
 			IsTurnActive = function() return g.active == id end,
 			GetDiplomacy = function() return {
-				CanDeclareWarOn = function(_, to) return to ~= 5 end,
+				CanDeclareWarOn = function(_, to, war, all)
+					if g.warPermission then return g.warPermission(id, to, war, all) end
+					return to ~= 5
+				end,
 				-- An alliance takes a friendship first, and two friends declare no other.
 				IsDiplomaticActionValid = function(_, action, to)
 					if to == 5 then return false, { FailureReasons = { "too soon" } } end
@@ -207,6 +211,10 @@ local function game(refuse, set, X0)
 			GetValue = function(key)
 				-- Civ VI answers with no value at all, not nil, for a setting the game was
 				-- not begun with, and `tostring()` of that is an error.
+				if key == "CIVVIS_LIVE_RULES" then
+					if set and set.liveRules ~= nil then return set.liveRules end
+					return
+				end
 				if key == "CIVVIS_LINEUP" or key == "CIVVIS_BONUSES" then
 					local value = set and set[key == "CIVVIS_LINEUP" and "lineup" or "bonuses"]
 					if value ~= nil then return value end
@@ -240,6 +248,7 @@ local function game(refuse, set, X0)
 		end, HasSentTurnComplete = function() return g.over == true or g.localPlayer == 0 end,
 		GetInterfaceMode = function() return "move" end },
 		GameEvents = { PlayerTurnStarted = event(hooks.started), PlayerTurnStartComplete = event(hooks.complete),
+			CivvisSoloCheckMark = event(hooks.CivvisSoloCheckMark),
 			OnCombatOccurred = event(hooks.fought), CivvisSoloPlays = event(hooks.plays),
 			CivvisSoloPressed = event(hooks.CivvisSoloPressed), CivvisSoloWar = event(hooks.CivvisSoloWar), CivvisSoloPact = event(hooks.CivvisSoloPact) },
 		Events = { PlayerTurnActivated = event(hooks.activated), PlayerTurnDeactivated = event(hooks.deactivated),
@@ -617,6 +626,68 @@ end
 -- is turned down in a session from the other side; so is the person's, but later, for
 -- they see it as a refusal.
 local function frames(g, n, dt) for _ = 1, n do g.frame(dt or 0.1) end end
+
+-- The slot broadcast can precede the game core's player change. Only a
+-- current receipt shortens the first handoff. There is no wait for a lost one.
+do
+	local function ending()
+		local h = game(0, {embedded=true, lineup="site"})
+		fire(h.hooks.loaded)
+		h.toFirst()
+		h.agent.UI.RequestAction("end")
+		h.frame(0.01)
+		assert(h.slot[2] == 3 and not h.human[2] and h.X.CivvisSoloOpen.checkingMark == 2)
+		return h, h.X.CivvisSoloOpen
+	end
+	local h, open = ending()
+	h.human[2] = true
+	local check = h.hooks.CivvisSoloCheckMark
+	fire(check, 1, {Turn=open.turn-1, Target=2})
+	fire(check, 1, {Turn=open.turn, Target=3})
+	fire(check, 3, {Turn=open.turn, Target=2})
+	assert(not open.markConfirmed)
+	h.frame(0.01)
+	assert(open.markConfirmed and not open.presses and h.localPlayer == 0 and h.finished == 0)
+	h.processing = true
+	frames(h, 3, 0.01)
+	assert(not open.presses)
+	h.processing = false
+	frames(h, 2, 0.01)
+	assert(h.over and open.presses == 1 and h.sent[1].as == 1)
+
+	h, open = ending()
+	h.busy, h.human[2] = 0.035, true
+	frames(h, 3, 0.01)
+	assert(not open.markConfirmed and not open.presses)
+	h.frame(0.01)
+	assert(open.markConfirmed and not open.presses)
+	h.sessions["3>0"] = 90
+	frames(h, 20, 0.01)
+	assert(not open.checkingMark and not open.presses and h.sessions["3>0"] == 90)
+	h.sessions["3>0"] = nil
+	frames(h, 12, 0.01)
+	assert(not open.presses, "a dialogue restores the usual delay")
+	frames(h, 5, 0.01)
+	assert(h.over and #h.sent == 1 and #h.closed == 0)
+
+	for _, mode in ipairs({"old player", "old slot", "lost", "error"}) do
+		h, open = ending()
+		if mode ~= "old player" then h.human[2] = true end
+		if mode == "old slot" then h.slot[2] = 1 end
+		if mode == "lost" then h.shut = true end
+		local request = h.shared.UI.RequestPlayerOperation
+		if mode == "error" then h.shared.UI.RequestPlayerOperation = function() error("unavailable") end end
+		h.frame(0.01)
+		h.shared.UI.RequestPlayerOperation = request
+		h.shut, h.human[2], h.slot[2] = nil, true, 3
+		frames(h, 12, 0.01)
+		assert(not open.markConfirmed and not open.presses and h.localPlayer == 0, mode)
+		frames(h, 4, 0.01)
+		assert(h.over and open.presses == 1 and not open.checkingMark, mode)
+		fire(h.hooks.CivvisSoloCheckMark, 1, {Turn=open.turn, Target=2})
+		assert(not open.markConfirmed)
+	end
+end
 
 -- In a Workshop game with no app, borrow the same seat, then exercise
 -- the game's real press/release path, including an invalid decision.
@@ -1245,6 +1316,21 @@ do
 	end
 	local ok, why, war = busyWar(2, "DECLARE_FORMAL_WAR")
 	assert(ok and war == "1>2 formal true", tostring(why))
+	-- Seat 3 could declare only Formal War on 2 from t46. At t53 the core
+	-- said false for the bare check and true for the selected war type.
+	ok, why, war = busyWar(2, "DECLARE_FORMAL_WAR", function(h)
+		h.shared.WarTypes.FORMAL_WAR = 1941490022
+		h.warPermission = function(from, to, kind, all)
+			return h.core and from == 1 and to == 2 and kind == 1941490022 and all == true
+		end
+	end)
+	assert(ok and war == "1>2 1941490022 true", "check Formal War with the same arguments used to declare it")
+	ok, why, war = busyWar(2, "DECLARE_FORMAL_WAR", function(h)
+		h.warPermission = function(_, _, kind) return kind == nil end
+	end)
+	assert(ok and not war, "a general permission cannot stand in for a refused Formal War")
+	ok, why, war = busyWar(2, "DECLARE_FORMAL_WAR", function(h) h.shared.WarTypes.FORMAL_WAR = nil end)
+	assert(ok and not war, "no other war when the game lacks the chosen type")
 	ok, why, war = busyWar(3, "DECLARE")
 	assert(ok and war == "1>3 surprise true", tostring(why))
 	ok, why, war = busyWar(0, "DECLARE")
@@ -1434,8 +1520,8 @@ assert(done == 9 and not killed, "a district fight settles its own attack only")
 -- companion, missing gameplay hook or incomplete table keeps every rival
 -- with the standalone mod.
 do
-    local function deal(named, read)
-        local h = game(0, { age = 1, lineup = "site" })
+    local function deal(named, read, extra)
+        local h = game(0, { age = 1, lineup = "site", liveRules = extra })
         h.shared.CivvisControlConfig.SoloRoster = true
         h.shared.CivvisControlConfig.SoloNamed = named
         h.X.CivvisRivalsSite = read
@@ -1445,6 +1531,11 @@ do
     local function all() return "1=holy,2=foundry,3=jack,4=tourist,5=siege" end
     local seat, log = deal(true, all)
     assert(seat and log:find('"site_agents":{"1":"holy","2":"foundry","3":"jack","4":"tourist","5":"siege"}', 1, true), log)
+    assert(not log:find('"live_rules"', 1, true))
+    for _, value in ipairs({true, 1, false, 0, "true"}) do
+        local active, data = deal(true, all, value)
+        assert(active and (data:find('"live_rules":true', 1, true) ~= nil) == (value == true or value == 1), data)
+    end
     assert(not deal(false, all))
 	local direct, output = deal(true, all, true)
 	assert(direct and output:find('"lineup":"site"', 1, true), output)

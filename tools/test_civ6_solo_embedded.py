@@ -99,7 +99,13 @@ class EmbeddedController(unittest.TestCase):
 
     @unittest.skipIf(LuaRuntime is None, "requires Lua 5.1 via lupa")
     def test_generated_mark_and_seats(self):
+        for enabled in (False, True):
+            with self.subTest(live_rules=enabled):
+                self.check_generated_seats(enabled)
+
+    def check_generated_seats(self, enabled):
         lua = LuaRuntime()
+        lua.globals().extra = enabled
         lua.globals().files = lua.table_from(self.files)
         lua.execute(r"""
             local X, loaded, opened = {}, 0, 0
@@ -113,7 +119,10 @@ class EmbeddedController(unittest.TestCase):
             local events = setmetatable({CivvisSoloPlannerReady=invitation}, {__index=function() return event end})
             local game = {
                 IsAnyMultiplayer=function() return false end,
-                GetValue=function() return "site" end,
+                GetValue=function(key)
+                    if key == "CIVVIS_LIVE_RULES" then return extra end
+                    return "site"
+                end,
             }
             local function seat(id)
                 return {IsParticipant=function() return id <= 2 end,
@@ -135,7 +144,8 @@ class EmbeddedController(unittest.TestCase):
                         loaded = loaded + 1
                         env.CivvisPlanner = {version=1, new=function(id)
                             return {decide=function(_, input)
-                                assert(id == 1 and input:match("workshop:foundry"))
+                                local plan = extra and "production" or "workshop:foundry"
+                                assert(id == 1 and input:find('"plan":"' .. plan .. '"', 1, true))
                                 return "4\t0\t1\nunit\t8\tMOVE_TO\t4\t7\n"
                             end}
                         end}
