@@ -50,8 +50,31 @@
   }
 
   p { margin: 0 0 16px; color: #bcc9c0; }
-  p.play { text-align: center; text-wrap: balance; }
-  p.lead { text-align: center; font-size: clamp(15px, 2.3vw, 18px); color: #a9b8ae; }
+  p.lead { text-align: center; font-size: clamp(15px, 2.3vw, 18px); color: #a9b8ae; text-wrap: balance; }
+
+  .paths { display: grid; gap: 10px; margin: 22px 0 6px; }
+  .path-card {
+    padding: 14px 18px;
+    border: 1px solid #223e36;
+    border-radius: 10px;
+    background: linear-gradient(180deg, rgba(18, 39, 34, 0.72) 0%, rgba(10, 21, 18, 0.86) 100%);
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(215, 182, 106, 0.10);
+  }
+  .path-card.is-primary {
+    border-color: rgba(215, 182, 106, 0.52);
+    background: linear-gradient(180deg, rgba(28, 56, 47, 0.82) 0%, rgba(13, 27, 23, 0.90) 100%);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(246, 228, 172, 0.20);
+  }
+  .path-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; margin-bottom: 6px; }
+  .path-title { font-size: 16px; font-weight: 700; color: #f6e4ac; letter-spacing: 0.02em; }
+  .path-badge {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+    font-size: 10.5px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase;
+    color: #9bb5a8;
+  }
+  .path-card.is-primary .path-badge { color: #d7b66a; }
+  .path-card p { margin: 0 0 6px; font-size: 14.5px; line-height: 1.55; color: #c7d4cb; }
+  .path-card p:last-child { margin-bottom: 0; }
 
   ul { margin: 0 0 16px; padding-left: 20px; color: #bcc9c0; }
   li { margin-bottom: 8px; }
@@ -174,14 +197,48 @@
   <h1>CIVVIS</h1>
   <div class="rule"></div>
   <p class="lead">
-    Run the standalone CIVVIS simulator offline from a terminal.
-    You can also <a href="../">watch a simulation in your browser</a> without installing anything.
+    Play smarter, no-cheat AI inside Civilization VI, watch games in your browser,
+    or download the offline simulator below.
   </p>
-  <p class="play">
-    For Single Player in Civilization VI, subscribe to
-    <a href="https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201" target="_blank" rel="noopener">CIVVIS AI fix on the Steam Workshop</a>.<br>
-    <a href="../battle-civvis-ai-in-civ-6/">Set up the CIVVIS app for Single Player or Hot Seat</a>
-  </p>
+
+  <section class="paths" aria-label="Ways to use CIVVIS">
+    <div class="path-card is-primary">
+      <div class="path-head">
+        <span class="path-title">Play CIVVIS AI inside Civilization VI</span>
+        <span class="path-badge">Recommended for Civ VI players</span>
+      </div>
+      <p>
+        <b>Single Player:</b> Subscribe to
+        <a href="https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201" target="_blank" rel="noopener">CIVVIS AI fix on the Steam Workshop</a>
+        — free, offline, and no separate download or app needed.
+      </p>
+      <p>
+        <b>Hot Seat or faster large-map turns:</b> Follow
+        <a href="../battle-civvis-ai-in-civ-6/">Battle CIVVIS AI in Civ 6</a>
+        for setup steps and the optional desktop app.
+      </p>
+    </div>
+    <div class="path-card">
+      <div class="path-head">
+        <span class="path-title">Watch or debug in your browser</span>
+        <span class="path-badge">No install</span>
+      </div>
+      <p>
+        <a href="../">Watch an AI vs. AI simulation live</a> or open the
+        <a href="../debugger">AI Debugger</a> to inspect decisions and branch timelines right in your browser.
+      </p>
+    </div>
+    <div class="path-card">
+      <div class="path-head">
+        <span class="path-title">Run the standalone simulator offline</span>
+        <span class="path-badge">Downloads below</span>
+      </div>
+      <p>
+        Self-contained terminal program for researchers and fast local batches, soaks, and benchmarks.
+        It runs CIVVIS&#8217;s own simulator rules and does not connect to Civilization VI.
+      </p>
+    </div>
+  </section>
 
   <h2>Simulator downloads</h2>
   <div class="downloads">
@@ -261,6 +318,7 @@ cargo build --release
   <!-- Lane-relative, like every link between the site's pages: the test
        lane's download page sends you to the test home and test viewer. -->
   <nav class="back">
+    <a href="../battle-civvis-ai-in-civ-6/">Battle CIVVIS AI in Civ 6</a>
     <a href="../home/">Home</a>
     <a href="../">Play in the browser</a>
     <a href="https://www.youtube.com/@civvis">YouTube</a>
