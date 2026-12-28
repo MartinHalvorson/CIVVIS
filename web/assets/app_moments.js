@@ -398,8 +398,10 @@ function howItWasWon(st, winnerIds) {
 function nearestRace(st, me) {
   const {science, culture, religious, diplomatic, domination} = me.victories || {}, on = lane => st.victory_conditions?.[lane] !== false;
   if (!science) return "";
+  const flying = science.projects >= science.project_target;
   const [best] = [
-    ["science", science.projects / science.project_target, `${science.projects} of ${science.project_target} space projects done`],
+    ["science", science.projects / science.project_target, flying ? `your expedition had flown ${Math.floor(science.distance)} of the ${science.distance_target} light-years`
+      : `${science.projects} of ${science.project_target} space projects done`],
     ["culture", culture.tourists / culture.target, `${culture.tourists} of the ${culture.target} tourists it takes`],
     // A religion leads at home before it has won anyone over.
     ["religious", religious.converted > 1 ? religious.converted / religious.target : 0, `your religion leading in ${religious.converted} of ${religious.target} civilizations`],

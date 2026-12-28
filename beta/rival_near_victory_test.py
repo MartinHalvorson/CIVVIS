@@ -69,6 +69,9 @@ class RivalNearVictory(unittest.TestCase):
         self.assertNotIn("nearest", told[0])
         self.assertIn("You were nearest to a Culture Victory: 30 of the 60 tourists it takes.", told[1])
         self.assertNotIn("nearest", told[2])
+        flying = self.play("""world([player(1, "Aztec", {science: {projects: 4}})], {victory_type: "science"});
+            Object.assign(state.players[0].victories.science, {projects: 4, distance: 1.5}); out.push(howItWasWon(state, [1]));""")
+        self.assertIn("nearest to a Science Victory: your expedition had flown 1 of the 25 light-years.", flying[0])
         self.assertEqual(told[3:], ['<span class="winner-how">You drew 70 visiting tourists and needed 66.</span>', ""])
         self.assertIn("${verdict}</span>${howItWasWon(st, winnerIds)}`", APP)
 

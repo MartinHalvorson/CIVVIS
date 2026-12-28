@@ -304,6 +304,7 @@ impl AdvancedAi {
         {
             return -10_000.0;
         }
+        let mut admitted_spaceport = false;
         if family == "spaceport" {
             if self.space_race_unavailable(g)
                 || Self::modeled_spaceport_avoids_lowland(g, pid, cid, *pos)
@@ -347,10 +348,9 @@ impl AdvancedAi {
                 // was switched to another item.
                 return -10_000.0;
             }
-            if races_science
-                && !current_queued_spaceport
-                && !self.science_spaceport_city_is_admitted(g, pid, cid)
-            {
+            let city_admitted =
+                races_science && self.science_spaceport_city_is_admitted(g, pid, cid);
+            if races_science && !current_queued_spaceport && !city_admitted {
                 // The generic sweep visits every city. Without this
                 // hard gate each later city can still spend its queue
                 // on the ordinary 250-point Spaceport fallback after
@@ -358,6 +358,7 @@ impl AdvancedAi {
                 // launch-site budget.
                 return -10_000.0;
             }
+            admitted_spaceport = self.plays_planning_rules() && !threatened && city_admitted;
         }
         let district_count = g
             .cities
@@ -606,7 +607,30 @@ impl AdvancedAi {
                 250.0
             }
             (GrandStrategy::Science, "spaceport") if spaceport_count == Some(0) => 3_000.0,
+            (GrandStrategy::Science, "spaceport") if admitted_spaceport => 2_400.0,
             (GrandStrategy::Science, "spaceport") => 250.0,
+            // When a Science racer shifts to Recovery or Conquest, a safe city
+            // explicitly admitted by `science_spaceport_retained_cities` must
+            // keep Spaceport priority rather than scoring 0.0 and getting
+            // displaced by Campus Research Grants or spare units every turn.
+            (_, "spaceport")
+                if admitted_spaceport
+                    && (specialization_active || Self::city_has_spaceport_commitment(g, cid)) =>
+            {
+                if self.launch_pad_keeps_its_rung
+                    && Self::unfinished_launch_pad_site(g, pid) == Some(cid)
+                {
+                    3_000.0
+                } else if spaceport_count == Some(0) {
+                    if self.one_launch_pad && self.launch_pad_site(g, pid) != Some(cid) {
+                        250.0
+                    } else {
+                        3_000.0
+                    }
+                } else {
+                    2_400.0
+                }
+            }
             (GrandStrategy::Science, "campus") if specialization_active => 170.0,
             (GrandStrategy::Science, "campus") => 0.0,
             // One coastal Harbor pays back through empire-wide trade
@@ -628,6 +652,35 @@ impl AdvancedAi {
             (GrandStrategy::Science, "theater_square") if self.tally_culture => 170.0,
             (GrandStrategy::Science, "industrial_zone") => 150.0,
             (GrandStrategy::Religion, "holy_site") => 210.0,
+            // Once a Religion seat has established a core Holy Site base,
+            // keep Campuses and Industrial Zones competitive so it does
+            // not fall an era behind on science and production and get
+            // rolled by rival armies before its Apostles finish the map.
+            (GrandStrategy::Religion, "campus")
+                if self.plays_planning_rules()
+                    && g.player_city_ids(pid)
+                        .into_iter()
+                        .filter(|c| {
+                            g.city_has_district_family(&g.cities[c], crate::name!("holy_site"))
+                        })
+                        .count()
+                        >= 2 =>
+            {
+                140.0
+            }
+            (GrandStrategy::Religion, "industrial_zone")
+                if self.plays_planning_rules()
+                    && !core_capped
+                    && g.player_city_ids(pid)
+                        .into_iter()
+                        .filter(|c| {
+                            g.city_has_district_family(&g.cities[c], crate::name!("holy_site"))
+                        })
+                        .count()
+                        >= 2 =>
+            {
+                130.0
+            }
             (GrandStrategy::Culture, "theater_square") => 850.0,
             (GrandStrategy::Culture, "preserve") => 210.0,
             (GrandStrategy::Diplomacy, "diplomatic_quarter") => 360.0,
