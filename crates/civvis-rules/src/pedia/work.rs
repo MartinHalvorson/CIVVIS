@@ -485,7 +485,24 @@ pub(super) fn resource_facts(id: &str, spec: &ResourceSpec) -> Facts {
     let floodplains = |id: &str| id.ends_with("floodplains");
     let on_every_kind = spec.feature.iter().filter(|id| floodplains(id)).count() == 3;
     let mut ground: Vec<String> = Vec::new();
-    for id in spec.terrain.iter().chain(&spec.feature) {
+    if let Some(hills) = &spec.hill_terrain {
+        for id in &spec.terrain {
+            ground.push(if hills.contains(id) {
+                title(id)
+            } else {
+                format!("flat {}", title(id))
+            });
+        }
+        for id in hills.iter().filter(|id| !spec.terrain.contains(id)) {
+            ground.push(format!("{} Hills", title(id)));
+        }
+    }
+    for id in spec
+        .terrain
+        .iter()
+        .filter(|_| spec.hill_terrain.is_none())
+        .chain(&spec.feature)
+    {
         let name = if on_every_kind && floodplains(id) {
             "Floodplains".to_string()
         } else {

@@ -12,7 +12,7 @@ const KEPT: &str = "city_states_kept";
 
 impl Game {
     pub(in crate::game) fn league_team_seat(&self, pid: usize) -> bool {
-        self.base_ruleset == BaseRuleset::Bbg
+        self.base_ruleset.uses_bbg()
             && self.turn_structure == TurnStructure::Simultaneous
             && self.players[pid].team.is_some()
             && self.players[pid].is_major()

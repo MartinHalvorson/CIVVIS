@@ -712,6 +712,9 @@ fn terrain_and_improvements(check: &mut Check) {
     for (id, spec) in &resources {
         let subject = format!("resources/{id}");
         check.gates(&subject, spec.tech.as_ref(), spec.civic.as_ref());
+        if let Some(terrain) = &spec.hill_terrain {
+            check.references(&subject, "hill_terrain", terrain, &terrains, "terrain");
+        }
         check.references(&subject, "terrain", &spec.terrain, &terrains, "terrain");
         check.references(&subject, "feature", &spec.feature, &features, "feature");
         if !spec.improvement.is_empty() && !improvements.contains_key(&spec.improvement) {
