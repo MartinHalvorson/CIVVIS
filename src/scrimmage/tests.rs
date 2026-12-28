@@ -31,6 +31,7 @@ fn no_silent_rung_changes_short_games_or_unpaired_tables() {
     for bad in [
         "",
         "--side-a siege --side-b ghost",
+        "--side-a siege --side-b jack --require-clear-start",
         "--side-a jack --side-b holy,moonshot",
         "--side-a jack,holy --side-b siege,tourist",
     ] {
@@ -64,6 +65,8 @@ fn the_same_seats_get_the_same_map_and_opposite_agents() {
     let agents = fleet(&game, &study.lineup(0)).unwrap();
     assert!(agents[..8].iter().all(|ai| ai.uses_player_observation()));
     let report = study.pair(game.seed).unwrap();
+    assert_eq!(report["ruleset"], "cpl_practice");
+    assert!(game.rules.resources.contains_key("p0k_maple"));
     assert_eq!(report["teams"], json!(SEATS));
     assert_eq!(report["max_turns"], 250);
     assert_eq!(report["lobby"]["world_age"], "new");
@@ -80,6 +83,8 @@ fn duel_does_not_inherit_team_rules() {
     let duel = parse("--side-a jack --side-b siege --inspect-starts --map pangaea").unwrap();
     let report = duel.pair(6).unwrap();
     assert_eq!(report["format"], "duel_practice");
+    assert_eq!(report["ruleset"], "bbg");
+    assert!(report["starts"].get("expansion").is_none());
     assert_eq!(report["teams"], json!([null, null]));
     assert_eq!(report["cheat_levels"], json!({"0":0,"1":0}));
     assert!(report["starts"].get("pl6_review").is_none());
@@ -92,6 +97,26 @@ fn every_practice_map_deals_all_major_seats_under_the_same_settings() {
         let study = parse(&format!("{TEAMS} --map {map} --inspect-starts")).unwrap();
         let report = study.pair(20261228).unwrap();
         assert_eq!(report["map"], map);
+        let expansion = report["starts"]["expansion"].as_array().unwrap();
+        assert_eq!(expansion.len(), 8);
+        let required = if matches!(map, "highlands" | "lakes" | "pangaea" | "seven_seas") {
+            3
+        } else {
+            2
+        };
+        for (seat, evidence) in expansion.iter().enumerate() {
+            if let Some(sites) = evidence.as_array() {
+                assert_eq!(sites.len(), required);
+                assert!(sites
+                    .iter()
+                    .all(|site| (1..=7).contains(&site["turn"].as_u64().unwrap())));
+            } else {
+                let flags = report["starts"]["pl6_review"].as_array().unwrap();
+                assert!(flags
+                    .iter()
+                    .any(|f| f["issue"] == "review_expansion" && f["seat"] == seat));
+            }
+        }
         assert_eq!(report["starts"]["settlers"].as_array().unwrap().len(), 8);
         assert_eq!(
             report["cheat_levels"],
@@ -139,4 +164,23 @@ fn excluding_a_wonder_that_loses_its_site_keeps_the_deal() {
         .iter()
         .all(|flag| flag["issue"] != "excluded_wonder"));
     assert_eq!(before, study.pair(seed).unwrap()["starts"]);
+}
+
+#[test]
+fn screened_maps_keep_every_seed_and_only_play_complete_openings() {
+    let mut study = parse(&format!("{TEAMS} --require-clear-start --inspect-starts")).unwrap();
+    for seed in 501..521 {
+        let report = study.pair(seed).unwrap();
+        let clear = report["starts"]["pl6_review"]
+            .as_array()
+            .unwrap()
+            .is_empty();
+        assert_eq!(report["start_accepted"], clear);
+        if !clear {
+            study.inspect = false;
+            assert_eq!(report, study.pair(seed).unwrap());
+            return;
+        }
+    }
+    panic!("expected at least one opening needing review");
 }
