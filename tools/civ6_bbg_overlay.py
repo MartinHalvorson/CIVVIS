@@ -55,6 +55,7 @@ import civ6_bbg_governors as governors  # noqa: E402
 import civ6_bbg_liang as liang  # noqa: E402
 import civ6_bbg_production as production  # noqa: E402
 import civ6_bbg_retirements as retirements  # noqa: E402
+import civ6_bbg_specialists as specialists  # noqa: E402
 import civ6_congress as congress  # noqa: E402
 import civ6_cpl_units as military  # noqa: E402
 import civ6_fidelity as fidelity  # noqa: E402
@@ -2265,6 +2266,11 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         written["District housing, amenities and technology"] = 4
     else:
         problems.append("District discounts, Preserve defense, housing, amenities or Canal unlock differ")
+    with closing(sqlite3.connect(modded_path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        try:
+            written["District specialists and Great Person points"] = specialists.apply(db, districts)
+        except ValueError as error:
+            problems.append(str(error))
     if plantation_and_railroad_match(modded.tables, modded_path):
         ours.file("improvements")["plantation"].setdefault("effects", {})["flat_production"] = 1
         ours.file("tree_effects")["techs"].setdefault("scientific_theory", {})["railroad_iron_only"] = 1
