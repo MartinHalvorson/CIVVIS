@@ -870,9 +870,15 @@ margins err to the wide side; that costs 2 of the 41 points gained. They are
 fixed, so that a figure moves because a game was played. Single-seat games
 dealt a victory lane that is turned off in that category
 (`elo_page.DISABLED_AGENTS`: Diplomatic with Diplo off, Diplomatic and
-Religious with both off, and non-Domination lanes in 2P Domination duels) are
-excluded so they neither rate a strategy where its victory cannot trigger nor
-skew rival ratings. A person's rating has
+Religious with both off, and non-Domination lanes in 2P Domination duels) never
+rate the disabled strategy there: games played before `release_disabled_target`
+landed (`2026-12-12T08:37:13Z`, PR #7028) are excluded because the seat stayed
+on a dead target, while games from that timestamp onward are attributed to
+`JackOfAllTrades` (`jack`) because the planner switches those seats to the
+adaptive agent before turn 1 (including 2P duels, which keep Score enabled).
+Those switched seats still carried the dealt lane's deploy and lane-force-on
+rules when launched, which is a minor residual difference from a natively dealt
+`jack` seat. A person's rating has
 no relations to lean on and is placed as before, and a category with few games
 has wider margins than it had, for nothing now says its players are near 1000.
 

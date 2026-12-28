@@ -376,15 +376,19 @@ VERIFIED = {
     "continents6_no_diplo_religion": "religion_off", "pangaea2_domination": "duel",
 }
 #: Strategies whose assigned victory lane is switched off in a category's
-#: setup (`tools/scoreboard_scheduler.py`, `COLUMN_SPECS`). Single-seat games
-#: dealt a disabled lane cannot win their assigned victory and stay out of
-#: the Elo fits so they neither rate that strategy there nor skew rivals.
+#: setup (`tools/scoreboard_scheduler.py`, `COLUMN_SPECS`).
 DISABLED_AGENTS: dict[str, frozenset[str]] = {
     "on": frozenset(),
     "off": frozenset({"swing"}),
     "religion_off": frozenset({"swing", "holy"}),
     "duel": frozenset({"moonshot", "tourist", "holy", "swing"}),
 }
+#: When `release_disabled_target` (#7028, `d093009aee2`) landed on `main`:
+#: single-seat games dealt a disabled victory switch to the adaptive planner
+#: (`jack`) before turn 1, including 2P duels because `DUEL_VICTORIES` leaves
+#: Score on. Earlier disabled-lane games stayed on a dead target and are
+#: dropped; games from this timestamp onward are attributed to `jack`.
+DISABLED_ADAPT_AT = datetime.datetime(2026, 12, 12, 8, 37, 13)
 
 
 def disabled_lane(game: dict) -> bool:
@@ -392,6 +396,18 @@ def disabled_lane(game: dict) -> bool:
     if game.get("seats") or game.get("person"):
         return False
     return game.get("twin") in DISABLED_AGENTS.get(str(game.get("table") or ""), frozenset())
+
+
+def resolve_disabled_lane(game: dict) -> dict | None:
+    """Return the game as played for disabled-lane single-seat games: `None`
+    before `DISABLED_ADAPT_AT` (#7028), or re-attributed to `jack` from that
+    timestamp onward."""
+    if not disabled_lane(game):
+        return game
+    began = game.get("at")
+    if not isinstance(began, datetime.datetime) or began < DISABLED_ADAPT_AT:
+        return None
+    return {**game, "twin": "jack"}
 
 #: Home's scoreboard (`scoreboard`): its columns, a category of `VERIFIED`
 #: each, in the operator's order (2026-12-08: "4 cols: 6P continenst (all
@@ -933,7 +949,7 @@ def firaxis(games: list[dict], points: list[dict], names: dict[str, dict[str, st
     """The Firaxis levels: rated now, and a point a day. And our agents rated
     against them (`seats`), each from its own games of the window, named from
     the roster (`names`)."""
-    games = [g for g in games if not disabled_lane(g)]
+    games = [resolved for g in games if (resolved := resolve_disabled_lane(g)) is not None]
     if not games or not points:
         return None
     to = games[-1]["at"]
@@ -1453,7 +1469,7 @@ def verified(games: list[dict], names: dict[str, dict[str, str]] | None = None) 
     all_people = [g for g in window if any(p_[0] == "person" for p_, _ in table_of(g)[0])]
     out: dict[str, dict | None] = {}
     for key, table in VERIFIED.items():
-        mine = [g for g in window if g.get("table") == table and not disabled_lane(g)]
+        mine = [resolved for g in window if g.get("table") == table if (resolved := resolve_disabled_lane(g)) is not None]
         if not mine:
             out[key] = None
             continue
