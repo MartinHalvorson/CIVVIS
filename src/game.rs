@@ -1,9 +1,11 @@
 //! Core turn engine (mirrors civvis/game.py — same mechanics and action protocol).
 use crate::shared_sort::SharedSort;
 use serde::ser::SerializeMap;
+mod duel_deals;
 #[cfg(test)]
 mod favor_migration_tests;
 mod host_policy_windows;
+pub use duel_deals::DuelTrades;
 #[cfg(test)]
 mod host_trade_tests;
 mod native_settlement_loyalty;
@@ -523,6 +525,7 @@ pub(crate) fn vacate_land_combat_purchase_slot(game: &mut Game, player: usize, c
 }
 
 pub mod adjacency;
+pub mod premier_expansion;
 pub mod quests;
 
 mod query_tables;
@@ -12328,6 +12331,8 @@ pub struct Game {
     /// A private two-player BBG game may bar both sides from signing
     /// friendship or alliance deals. Distinct from temporary bench settings.
     pub(crate) no_duel_pacts: bool,
+    /// Optional trade item restrictions for private BBG duels.
+    pub duel_trades: Option<DuelTrades>,
     /// The Mercy Rule threshold this world was set up with, if any. Absent
     /// in saves written before the rule existed, all of which play to the
     /// natural end.

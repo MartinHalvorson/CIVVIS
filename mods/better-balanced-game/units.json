@@ -118,7 +118,8 @@
   },
   "hetairoi": {
     "cost": 110,
-    "obsolete_tech": "ballistics"
+    "obsolete_tech": "ballistics",
+    "replaces": null
   },
   "highlander": {
     "ranged_strength": 70,
@@ -129,6 +130,9 @@
     "strength": 32
   },
   "huszar": {
+    "effects": {
+      "combat_per_suzerain": 2
+    },
     "strength": 63
   },
   "hypaspist": {
@@ -291,6 +295,9 @@
   "okihtcitaw": {
     "strength": 15
   },
+  "oromo_cavalry": {
+    "modifiers": null
+  },
   "p51_mustang": {
     "ranged_strength": 95,
     "strength": 95
@@ -412,6 +419,9 @@
   },
   "war_cart": {
     "cost": 40,
+    "effects": {
+      "escort_mobility": 1
+    },
     "strength": 20
   },
   "warakaq": {

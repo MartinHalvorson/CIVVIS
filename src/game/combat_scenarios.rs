@@ -4302,6 +4302,41 @@ fn an_embarked_apostle_fights_onto_land_but_not_on_the_water() {
     assert!(!fight_offered(true), "the host has no path on the water");
 }
 
+#[test]
+fn an_inquisitor_ashore_fights_on_the_water_only_if_it_may_embark() {
+    // Whether the fight is offered, and where the winner of it stands.
+    let fight = |shipbuilding: bool| {
+        let (mut g, center, ring) = controlled_game(3175);
+        g.at_war.clear();
+        g.players[0].religion = Some("A".to_string());
+        g.players[1].religion = Some("B".to_string());
+        if shipbuilding {
+            g.players[0].techs.insert(crate::name!("shipbuilding"));
+        }
+        g.players[1].techs.insert(crate::name!("shipbuilding"));
+        g.map.tiles.get_mut(&center).unwrap().terrain = crate::name!("coast");
+        let inquisitor = g.spawn_unit("inquisitor", 0, ring[0]);
+        let heretic = g.spawn_unit("missionary", 1, center);
+        g.units.get_mut(&heretic).unwrap().hp = 1;
+        let action = Action::TheologicalAttack {
+            unit: inquisitor,
+            target: center,
+        };
+        let legal = g.legal_actions(0).contains(&action);
+        let applied = g.apply(0, &action).is_ok();
+        assert_eq!(legal, applied, "legal_actions and apply must agree");
+        let stands = g.units[&inquisitor].pos;
+        assert!(
+            g.unit_can_traverse(inquisitor, stands),
+            "a unit stands only where it may go"
+        );
+        (legal, stands == center)
+    };
+
+    assert_eq!(fight(true), (true, true), "it embarks after the kill");
+    assert_eq!(fight(false), (false, false), "it has no way onto the water");
+}
+
 /// `GameOptions::ai_theological_attack_pct`: over 400 turns a calibrated rival
 /// Apostle takes its share of the chances at the tested seat's unit, by that
 /// unit's health, and every chance at anyone else's.

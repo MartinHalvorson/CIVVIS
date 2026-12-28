@@ -10,19 +10,22 @@ The existing control-mod CI job parses the Premier Lua files and runs every
 `tools/civ6_control/cpl_*_test.lua` alongside the installed mod fixtures.
 Python discovery also runs the portable tests. The public runner has no
 Firaxis cache, saves or private game logs. Tests with those dependencies
-can skip there. Local qualification fails if even one test skips.
+can skip there. Local qualification runs the Premier modules and the BBG combat class
+checks against the same database. It fails if even one test skips.
 
 ## Local evidence
 
 1. Use the [private practice setup](COMPETITIVE.md) to verify the four CPL
-   releases and bonus-free RHAI. Build the current simulator with
+   releases and bonus-free RHAI. Keep the game's installed assets available.
+   Build the current simulator from this checkout with
    `cargo build --locked --release --bin civvis`.
 2. Use an accepted [recorded opening](CPL_REPLAY.md) from a drafted,
    immediate-gold RHAI game with the current league settings. Keep its
    `<fixture>/<map>/<side>` directory layout. The checker reconstructs both
    seeds from the fixture name. It reads the raw observer log, recorded lobby,
-   board and game receipt. A missing readback, changed draft, technical hold
-   or old settings should fail. Do not edit an archive to make it pass.
+   board, game receipt and `Player_Stats.csv`. The [opening balance
+   check](CPL_OPENING.md) compares all 20 seats in order. Missing evidence,
+   a changed draft, a technical hold or mismatched settings should fail. Do not edit an archive to make it pass.
 3. After the host exits, keep its `DebugGameplay.sqlite` and sibling
    `DebugConfiguration.sqlite` together. Use an offline copy before that
    profile starts another game. The database must resolve to the same rules
@@ -44,6 +47,25 @@ all nine Premier maps. Two games on one map count once toward this requirement.
 Each board passes through the real scrimmage importer with the clear-start
 requirement. The first board also exercises the rejection cases in the replay
 suite. The checker does not launch a game or change a controller.
+
+For a current RHAI comparison, include
+`--stock-database "$STOCK/DebugGameplay.sqlite"` from the matching
+[stock-AI control](CPL_RHAI.md). Keep its configuration file alongside
+it. This requires the shared gameplay profile and checks all differences
+against the reference. The receipt identifies both databases. Without
+that argument, `stock_comparison` is null. A legacy opening check can
+still establish coverage of that earlier build. Keep it separate from
+new games.
+
+The checker rebuilds the Gathering Storm database from the installed
+game files in a temporary directory. It applies the pinned BBG SQL and
+compares each generated balance file with this checkout. This avoids
+using a stock cache contaminated by another mod. The receipt lists the
+remaining exceptions separately. The checker also merges the shipped,
+BBG and CPL rules data and compares the result to the data fingerprint
+reported by the executable on every board. A different fingerprint
+requires a rebuild. Matching data does not prove that all Rust mechanics
+are identical, so retain the tested commit and executable hash as well.
 
 A zero exit produces one JSON receipt on standard output. Keep it with the
 tested source revision. It lists tested and untested maps, board digests,

@@ -21510,6 +21510,9 @@ CivvisLedger.strike = function(unit, subject, verb, x, y, turn, moveModifiers, p
 	elseif verb == "ATTACK" then
 		CivvisLedger.annotateMeleePath(unit, x, y, moveModifiers, payload);
 	end
+	-- CombatVis events can be missing for a Single Player rival. Tell the
+	-- verifier which seat sent the strike, independently of any movement.
+	if cfg.SoloSeat == true then payload.solo_rival = true; end
 	emit("strike", payload);
 	-- Single Player can export a moved Horseman before the interface
 	-- spends its adjacent attack. Reuse the actual forecast and counter
@@ -22011,6 +22014,15 @@ CivvisLedger.onUnitMoved = function(player, unitId, x, y, locallyVisible, stateC
 	local from = CivvisLedger.positions[key];
 	CivvisLedger.positions[key] = { x = toX, y = toY };
 	if from == nil or from.x == toX and from.y == toY then return; end
+	-- CivvisSoloSeat lends Game.GetLocalPlayer to the rival. UnitMoved's
+	-- flag still follows the person's view, even when the rival moves its
+	-- own unit. Only the moving seat may attest to seeing the destination.
+	if cfg.SoloSeat == true then
+		locallyVisible = try(function()
+			return pid == CivvisSeat.seat and pid >= 0
+				and PlayersVisibility[pid]:IsVisible(toX, toY) == true;
+		end, false);
+	end
 	emit("host_move", {
 		turn = tonumber(try(function() return Game.GetCurrentGameTurn(); end, -1)) or -1,
 		unit = id, unit_kind = CivvisLedger.kinds[key],
@@ -39202,6 +39214,10 @@ CivvisQueue.onLocalTurnEnd = function()
 		-- ledger); a normal turn ends with none.
 		held_locks = try(function() return ExposedMembers.CivvisEventLocks and ExposedMembers.CivvisEventLocks.count; end, nil),
 	});
+	-- One leader view released its reference during a replan on turn 70.
+	-- Another took one between our last request and this event, 0.19 s
+	-- apart. There will be no more requests to check the new reference.
+	if cfg.LabSeatHandoff == true then pcall(CivvisQueue.waitForLabView, turn, true); end
 	pcall(CivvisQueue.checkTimescaleClock);
 end;
 
@@ -40309,7 +40325,7 @@ end;
 -- In the unattended native seat a leader screen can take the last event
 -- reference without ever becoming visible. Give it a short chance to finish
 -- normally, then ask the owning context to check the view before End Turn.
-CivvisQueue.waitForLabView = function(turn)
+CivvisQueue.waitForLabView = function(turn, ended)
 	if cfg.LabSeatHandoff ~= true or cfg.CivvisDecides ~= true or cfg.Hotseat == true
 			or CivvisSeat.seat ~= nil then return false; end
 	-- A project can finish while an accepted deal is closing. Keep
@@ -40329,6 +40345,11 @@ CivvisQueue.waitForLabView = function(turn)
 		if ledger.count == (project and 2 or 1) then return view; end
 	end, nil);
 	if type(id) ~= "number" then return false; end
+	if ended then
+		-- Ask the owning context once. Never arm another End Turn.
+		if not project then pcall(function() LuaEvents.CivvisLabCheckView(id, turn); end); end
+		return false;
+	end
 	local now = CivvisClock.now();
 	if type(now) ~= "number" then return false; end
 	local w = CivvisQueue.labView;

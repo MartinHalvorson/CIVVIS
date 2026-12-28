@@ -51,6 +51,17 @@ class SeriesTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unreproducible"):
             series.load(self.folder, series.fingerprint(self.campaign))
 
+    def test_shared_rules_are_locked_for_every_pair_without_relabeling_old_plans(self):
+        lock = dict(LOCK, rhai_balance=series.match.cpl_rhai.receipt())
+        jobs = series.plan("Trial", 2, 2, [], False, lock)["fixtures"]
+        for old, new in zip(self.campaign["fixtures"], jobs, strict=True):
+            self.assertEqual(old["seed"], new["seed"])
+            self.assertEqual(old["draft"], new["draft"])
+            self.assertNotEqual(old["request"], new["request"])
+        lock["rhai_balance"]["script"] = "old"
+        with self.assertRaisesRegex(ValueError, "balance"):
+            series.plan("Trial", 2, 2, [], False, lock)
+
     def test_reject_colliding_names_empty_shares_and_wrong_counts(self):
         for name, count, shares in [("../campaign", 1, 1), ("abc", 0, 1), ("abc", True, 1),
                                      ("abc", 2, 3), ("abc", 2, 0), ("abc", 1000, 2)]:
@@ -147,6 +158,31 @@ class SeriesTests(unittest.TestCase):
         series.write(self.root / "inputs.json", source)
         series.write(self.root / "match.json", game)
         return audit, game
+
+    def test_current_series_needs_the_pinned_runner_in_both_records(self):
+        audit, game = self.receipts()
+        job = self.campaign["fixtures"][0]
+        lock = self.campaign["lock"].copy()
+        lock.update(runner_profile=series.cpl_provenance.PROFILE, scripts="a" * 64)
+        current = dict(self.campaign, lock=lock)
+        with self.assertRaisesRegex(ValueError, "runner"):
+            series.arm(self.root, current, job, False)
+        source = game["inputs"]
+        owl = series.match.cpl_art.OWL in source["draft"]["seats"]
+        source.update(runner=lock["scripts"],
+                      skipped_expansion_art_actions=dict(FrontEndActions=16, InGameActions=19 if owl else 20))
+        (self.root / "inputs.json").write_text(json.dumps(source))
+        with (patch.object(series.match, "audit", return_value=audit),
+              patch.object(series.match.cpl_board, "archive"),
+              patch.object(series.match.cpl_conduct.Review, "run", return_value=game["conduct"])):
+            for value in ("a" * 64, "b" * 64, ""):
+                game["observed"] = {"runner": value}
+                (self.root / "match.json").write_text(json.dumps(game))
+                if value == lock["scripts"]:
+                    self.assertEqual(series.arm(self.root, current, job, False)["side"], "civvis")
+                else:
+                    with self.assertRaisesRegex(ValueError, "runner"):
+                        series.arm(self.root, current, job, False)
 
     def test_recheck_every_derived_result_and_refuse_hidden_drift(self):
         audit, game = self.receipts()

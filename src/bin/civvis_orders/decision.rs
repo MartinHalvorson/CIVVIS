@@ -16,6 +16,9 @@ use super::board_note::{BeforeTurn, Note};
 use super::planned_actions::Crossed;
 use super::*;
 
+#[path = "decision/incoming_peace.rs"]
+mod incoming_peace;
+
 /// The immutable live-arm identity. Keeping it as one value prevents a new
 /// experimental gene from growing the already busy turn-decider signature.
 #[derive(Clone, Copy)]
@@ -1278,7 +1281,7 @@ impl Turn<'_> {
     }
 
     /// Deals at a table with people, by the seat's own prices. See `hotseat_deals`.
-    /// True when a reply to a Joint War invitation took the session.
+    /// True when a strategic reply took the session.
     fn hotseat_deals(&mut self, buys_material: bool) -> bool {
         let state = self.state;
         // The mod refuses an ask for equal terms from a human seat unsent.
@@ -1302,6 +1305,25 @@ impl Turn<'_> {
         let refusals = &self.memory.host_order_refusals;
         // Strategic agreements use the receiver's plan, even for a named
         // seat that has not opted into pricing resource and gold trades.
+        if let Some(order) = incoming_peace::reply(state, refusals, |from, gold, per_turn| {
+            let seats = mirror::host_major_seat_map(
+                state,
+                mirror::modeled_major_player_count(&mirror.game),
+            );
+            seats
+                .get(&from)
+                .is_some_and(|&seat| ai.welcomes_peace(&mirror.game, 0, seat, gold, per_turn))
+        }) {
+            if joint_war::reserve_reply(&mut self.orders, buys_material) {
+                self.notes.push(format!(
+                    "peace_offer={}:ACCEPT",
+                    order.subject.unwrap_or(-1)
+                ));
+                self.orders.push(order);
+                return true;
+            }
+            self.notes.push_count("peace_offer_held", 1);
+        }
         let replies = hotseat_deals::answer_orders_with_invitations(
             state,
             target,

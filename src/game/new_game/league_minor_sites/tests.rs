@@ -37,6 +37,44 @@ fn spacing_only_applies_on_the_premier_board() {
 }
 
 #[test]
+fn late_strategic_resources_start_beyond_the_inner_two_rings() {
+    // This Continents and Islands opening gave Gaul Coal, Niter and
+    // Aluminum within two tiles, while Canada had none within five.
+    let game = Game::new_with(options());
+    for settler in game
+        .units
+        .values()
+        .filter(|u| u.owner < 8 && u.kind == "settler")
+    {
+        assert!(game.map.tiles[&settler.pos].resource.is_none());
+        for pos in game.wdisk(settler.pos, 2) {
+            assert!(
+                !matches!(
+                    game.map.tiles[&pos].resource.as_deref(),
+                    Some("coal" | "niter" | "aluminum" | "oil" | "uranium")
+                ),
+                "seat {} at {pos:?}",
+                settler.owner
+            );
+        }
+        for resource in ["horses", "iron", "niter", "uranium"] {
+            let radius = if matches!(resource, "horses" | "iron") {
+                3
+            } else {
+                5
+            };
+            assert!(
+                game.map.disk_any(settler.pos, radius, |p| {
+                    game.map.tiles[&p].resource.as_deref() == Some(resource)
+                }),
+                "seat {} lacks {resource}",
+                settler.owner
+            );
+        }
+    }
+}
+
+#[test]
 fn a_city_state_six_tiles_from_two_players_clears_both_and_keeps_other_sites_free() {
     let mut g = Game::new_full(2, 30, 20, 9721, 150, 0, false);
     for tile in g.map.tiles.values_mut() {

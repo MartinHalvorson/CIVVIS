@@ -4,7 +4,9 @@
 //! world, including its civilizations, city-states and random stream.
 
 use civvis::ai::{Ai, BasicAi};
-use civvis::game::{Game, GameOptions, LeaderPool, VictoryConditions};
+use civvis::game::{
+    premier_expansion as expansion, DuelTrades, Game, GameOptions, LeaderPool, VictoryConditions,
+};
 use civvis::setup::{
     BaseRuleset, GameSpeed, MapScript, MapSize, MapTopology, StartPosition, TurnStructure, WorldAge,
 };
@@ -13,7 +15,6 @@ use serde_json::{json, Value};
 use std::collections::BTreeSet;
 
 mod duel;
-mod expansion;
 mod resources;
 mod starts;
 #[cfg(test)]
@@ -36,6 +37,7 @@ struct Match {
     /// Only the duel study can override the Online limit. It also disables Religious victory.
     no_religious_duel: Option<u32>,
     duel_pacts: Option<bool>,
+    duel_trades: Option<DuelTrades>,
     duel_agents: Option<[&'static str; 2]>,
 }
 
@@ -54,6 +56,7 @@ impl Match {
         let (mut draft, mut history, mut opening) = (None, None, None);
         let mut no_religious_duel = None;
         let mut duel_pacts = None;
+        let mut duel_trades = None;
         let mut seen = BTreeSet::new();
         let mut words = args.iter().map(String::as_str);
         while let Some(key) = words.next() {
@@ -74,6 +77,12 @@ impl Match {
                 "--side-b" => sides[1] = roster(value)?,
                 "--map" if MAPS.contains(&value) || value == "highlands" => map = value,
                 "--map" => return Err(format!("choose a practice map from {}", MAPS.join(", "))),
+                "--duel-trades" => {
+                    duel_trades = Some(
+                        DuelTrades::parse(value)
+                            .ok_or("choose --duel-trades ppl or royal-rumble")?,
+                    );
+                }
                 "--duel-pacts" => {
                     duel_pacts = Some(match value {
                         "on" => true,
@@ -114,6 +123,9 @@ impl Match {
         if no_religious_duel.is_some() && sides[0].len() != 1 {
             return Err("--duel-no-religious-victory requires one agent per side".into());
         }
+        if duel_trades.is_some() && sides[0].len() != 1 {
+            return Err("--duel-trades requires one agent per side".into());
+        }
         if duel_pacts.is_some() && sides[0].len() != 1 {
             return Err("--duel-pacts requires one agent per side".into());
         }
@@ -153,6 +165,7 @@ impl Match {
             require_clear_start: seen.contains("--require-clear-start"),
             no_religious_duel,
             duel_pacts,
+            duel_trades,
             duel_agents,
         })
     }
@@ -335,6 +348,7 @@ impl Match {
         };
         let mut report = json!({
             "format": format,
+            "rules_fingerprint":game.rules.source_fingerprint(),
             "seed":seed, "map":game.map_script.id(), "ruleset":game.base_ruleset.id(),
             "speed":game.game_speed.id(), "max_turns":game.max_turns, "turn_structure":game.turn_structure.id(),
             "lobby":{
@@ -359,6 +373,10 @@ impl Match {
         if let Some(allow) = self.duel_pacts {
             duel::configure(&mut game, allow)?;
             report["lobby"]["duel_pacts"] = json!(allow);
+        }
+        if let Some(terms) = self.duel_trades {
+            game.duel_trades = Some(terms);
+            report["lobby"]["duel_trades"] = json!(terms);
         }
         if let Some(agents) = self.duel_agents {
             report["lobby"]["duel_agents"] = json!(agents);

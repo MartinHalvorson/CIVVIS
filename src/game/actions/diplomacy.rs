@@ -841,6 +841,7 @@ impl Game {
             || self.players[pid].is_minor
             || self.players[pid].is_barbarian
             || !give_gold.is_finite()
+            || self.duel_bars_payment([give_gold, give_gpt, request_gold, request_gpt])
             || !give_gpt.is_finite()
             || !request_gold.is_finite()
             || !request_gpt.is_finite()
@@ -1145,6 +1146,12 @@ impl Game {
     pub(in crate::game) fn deal_still_stands(&self, deal: &DiplomaticDeal) -> Result<(), String> {
         if deal.expires < self.turn
             || !deal.give_gold.is_finite()
+            || self.duel_bars_payment([
+                deal.give_gold,
+                deal.give_gpt,
+                deal.request_gold,
+                deal.request_gpt,
+            ])
             || !deal.give_gpt.is_finite()
             || !deal.request_gold.is_finite()
             || !deal.request_gpt.is_finite()

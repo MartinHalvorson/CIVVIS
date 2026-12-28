@@ -56,6 +56,7 @@ import civ6_bbg_liang as liang  # noqa: E402
 import civ6_bbg_production as production  # noqa: E402
 import civ6_bbg_retirements as retirements  # noqa: E402
 import civ6_congress as congress  # noqa: E402
+import civ6_cpl_units as military  # noqa: E402
 import civ6_fidelity as fidelity  # noqa: E402
 
 OUT = fidelity.REPO / "mods" / "better-balanced-game"
@@ -1248,6 +1249,32 @@ def first_emperor_matches(db: sqlite3.Connection) -> bool:
         AND ModifierId IN ('BBG_QINSHI_WALL_GOLD', 'BBG_QINSHI_WALL_FAITH')""", (trait,)).fetchone()
 
 
+def recon_promotions_match(tables: dict) -> bool:
+    """BBG moves the sight modifier down one tier and adds movement at the old tier."""
+    owners = ability_values.attachments(tables)
+    for promotion, modifier, kind, amount in (
+        ("PROMOTION_SENTRY", "SPYGLASS_BONUS_SIGHT", "SIGHT", "1"),
+        ("PROMOTION_SPYGLASS", "BBG_PROMOTION_ENDURANCE", "MOVEMENT", "2"),
+    ):
+        if tables["UnitPromotions"].get((promotion,), {}).get("PromotionClass") != "PROMOTION_CLASS_RECON":
+            return False
+        if owners.get(modifier) != {("UnitPromotionModifiers", promotion)}:
+            return False
+        if ability_values.circumstances(tables, modifier, set()) != {
+            "type": f"MODIFIER_PLAYER_UNIT_ADJUST_{kind}", "once": ("0", "0"),
+            "for whom": None, "to what": None, "arguments": [("Amount", amount)],
+        }:
+            return False
+    woods = "SENTRY_SEE_THROUGH_FEATURES"
+    if owners.get(woods) != {("UnitPromotionModifiers", "PROMOTION_SENTRY")}:
+        return False
+    effect = ability_values.circumstances(tables, woods, set())
+    return effect.pop("arguments") in ([("CanSee", "true")], [("CanSee", "1")]) and effect == {
+        "type": "MODIFIER_PLAYER_UNIT_ADJUST_SEE_THROUGH_FEATURES", "once": ("0", "0"),
+        "for whom": None, "to what": None,
+    }
+
+
 def monks_purchase_matches(tables: dict) -> bool:
     """BBG delegates the stock grant to cities following the religion."""
     grant = ability_values.circumstances(tables, "ALLOW_WARRIOR_MONKS", set())
@@ -1261,6 +1288,32 @@ def monks_purchase_matches(tables: dict) -> bool:
         **always, "type": "MODIFIER_CITY_ENABLE_UNIT_FAITH_PURCHASE", "to what": None,
         "arguments": [("Tag", "CLASS_WARRIOR_MONK")],
     }
+
+
+def district_economy_matches(tables: dict, catalogue: dict) -> bool:
+    """Compare the discounts on the actual district types, including their exceptions."""
+    rows = tables["Districts"]
+    expanded = {"DISTRICT_SUK_DZONG": "dzong", "DISTRICT_LIME_TEO_TOLLAN": "pochteca_enclave",
+                "DISTRICT_CVS_TAINO_UI": "taino_batey"}
+    discounts = {
+        expanded.get(name, fidelity.slug(name, "DISTRICT_")): fidelity.number(row["CostProgressionParam1"])
+        for (name,), row in rows.items()
+        if row["CostProgressionModel"] == "COST_PROGRESSION_NUM_UNDER_AVG_PLUS_TECH"
+    }
+    expected = {name: 35 for name, spec in catalogue.items() if spec.get("specialty", True)}
+    expected.update(government_plaza=20, diplomatic_quarter=20, thanh=35)
+    if "pochteca_enclave" in catalogue:
+        expected["pochteca_enclave"] = 25
+    checks = (
+        ("PRESERVE", "CityStrengthModifier", "2"),
+        ("OBSERVATORY", "Housing", "1"),
+        ("BATH", "Entertainment", "0"),
+        ("ENTERTAINMENT_COMPLEX", "Entertainment", "2"),
+        ("CANAL", "PrereqTech", "TECH_BUTTRESS"),
+    )
+    return discounts == expected and all(
+        rows.get(("DISTRICT_" + kind,), {}).get(field) == value for kind, field, value in checks
+    )
 
 
 def mana_matches(tables: dict) -> bool:
@@ -1543,6 +1596,26 @@ def japanese_gold_matches(tables: dict, path: Path) -> bool:
     return True
 
 
+def cossack_matches(db, tables: dict) -> bool:
+    """Russia.sql moves the border test from the target to the unit's owner."""
+    modifier = "COSSACK_LOCAL_COMBAT"
+    if not db.execute("""
+            SELECT 1 FROM UnitAbilityModifiers JOIN UnitAbilities USING(UnitAbilityType)
+            JOIN TypeTags a ON a.Type=UnitAbilityType JOIN TypeTags u ON u.Tag=a.Tag
+            WHERE UnitAbilityType='ABILITY_COSSACK' AND Inactive=0
+              AND ModifierId=? AND u.Type='UNIT_RUSSIAN_COSSACK'
+            """, (modifier,)).fetchone():
+        return False
+    territory = ("REQUIREMENTSET_TEST_ANY", (
+        ("REQUIREMENT_UNIT_ADJACENT_TO_OWNER_TERRITORY", "0", (), None),
+        ("REQUIREMENT_UNIT_IN_OWNER_TERRITORY", "0", (), None),
+    ))
+    return (modifier,) in tables["Modifiers"] and ability_values.circumstances(tables, modifier, set()) == {
+        "type": "MODIFIER_UNIT_ADJUST_COMBAT_STRENGTH", "once": ("0", "0"),
+        "for whom": territory, "to what": None, "arguments": [("Amount", "5")],
+    }
+
+
 def lautaro_matches(tables: dict) -> bool:
     """Swift Hawk takes less Loyalty in the league and adds citywide Appeal."""
     trait = "TRAIT_LEADER_LAUTARO_ABILITY"
@@ -1608,6 +1681,41 @@ def leader_beliefs_match(tables: dict) -> bool:
     }
 
 
+def hetairoi_match(tables: dict, path: Path) -> bool:
+    """The General grants an ability to nearby Hetairoi. Horsemen remain available."""
+    unit = "UNIT_MACEDONIAN_HETAIROI"
+    grant = "GREAT_GENERAL_HETAIROI_COMBAT_STRENGTH_BBG"
+    ability = "ABILITY_HETAIROI_COMBAT_STRENGTH_BBG"
+    bonus = "HETAIROI_GREAT_GENERAL_COMBAT_BONUS"
+    generals = {name for (name,), row in tables["GreatPersonIndividuals"].items()
+                if row.get("GreatPersonClassType") == "GREAT_PERSON_CLASS_GENERAL"}
+    if not generals or generals != {name for name, modifier in tables["GreatPersonIndividualBirthModifiers"]
+                                    if modifier == grant}:
+        return False
+    if {name for name, modifier in tables["UnitAbilityModifiers"] if modifier == bonus} != {ability}:
+        return False
+    if (ability, "CLASS_HETAIROI") not in tables["TypeTags"] or (unit, "CLASS_HETAIROI") not in tables["TypeTags"]:
+        return False
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        if db.execute("SELECT 1 FROM UnitReplaces WHERE CivUniqueUnitType=?", (unit,)).fetchone():
+            return False
+        if db.execute("SELECT Inactive FROM UnitAbilities WHERE UnitAbilityType=?", (ability,)).fetchone() != (1,):
+            return False
+    return (ability_values.circumstances(tables, grant, set()) == {
+        "type": "MODIFIER_PLAYER_UNITS_GRANT_ABILITY",
+        "once": ("0", "0"), "for whom": None,
+        "to what": ("REQUIREMENTSET_TEST_ALL", (
+            ("REQUIREMENT_PLOT_ADJACENT_TO_OWNER", "0", (("MaxDistance", "1"), ("MinDistance", "0")), None),
+            ("REQUIREMENT_UNIT_TAG_MATCHES", "0", (("Tag", "CLASS_HETAIROI"),), None),
+        )),
+        "arguments": [("AbilityType", ability)],
+    } and ability_values.circumstances(tables, bonus, set()) == {
+        "type": "MODIFIER_UNIT_ADJUST_COMBAT_STRENGTH",
+        "once": ("0", "0"), "to what": None, "for whom": None,
+        "arguments": [("Amount", "5")],
+    })
+
+
 def macedon_matches(tables: dict, path: Path) -> bool:
     """BBG uses a hidden token for a timed, empire-wide production modifier."""
     trait = "TRAIT_CIVILIZATION_HELLENISTIC_FUSION"
@@ -1628,6 +1736,30 @@ def macedon_matches(tables: dict, path: Path) -> bool:
         "for whom": (None, (("REQUIREMENT_PLAYER_HAS_RESOURCE_OWNED", "0",
                              (("ResourceType", token),), None),)),
         "arguments": [("Amount", "20"), ("YieldType", "YIELD_PRODUCTION")],
+    }
+
+
+def political_philosophy_matches(tables: dict, path: Path) -> bool:
+    """BBG already raised the printed strengths. Check the temporary combat adjustment."""
+    modifier = "BBG_OLIGARCHY_UNIT_BASE_STRENGTH_REDUCER"
+    ability = modifier + "_ABILITY"
+    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        active = connection.execute(
+            "SELECT Inactive FROM UnitAbilities WHERE UnitAbilityType=?", (ability,)
+        ).fetchone()
+    finally:
+        connection.close()
+    if active != (0,) or (ability, modifier) not in tables["UnitAbilityModifiers"]:
+        return False
+    if {tag for unit, tag in tables["TypeTags"] if unit == ability} != {
+        "CLASS_MELEE", "CLASS_ANTI_CAVALRY", "CLASS_NAVAL_MELEE", "CLASS_WARRIOR_MONK",
+    }:
+        return False
+    check = ("REQUIREMENT_PLAYER_HAS_CIVIC", "1", (("CivicType", "CIVIC_POLITICAL_PHILOSOPHY"),), None)
+    return (modifier,) in tables["Modifiers"] and ability_values.circumstances(tables, modifier, set()) == {
+        "type": "MODIFIER_UNIT_ADJUST_COMBAT_STRENGTH", "once": ("0", "0"),
+        "for whom": (None, (check,)), "to what": None, "arguments": [("Amount", "-4")],
     }
 
 
@@ -1812,6 +1944,64 @@ def plantation_and_railroad_match(tables: dict, path: Path) -> bool:
             })
 
 
+def unique_unit_traits_match(tables: dict, path: Path) -> bool:
+    """Verify active ability links and their complete circumstances for four league units."""
+    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        active = {name for (name,) in connection.execute(
+            "SELECT UnitAbilityType FROM UnitAbilities WHERE Inactive=0"
+        )}
+    finally:
+        connection.close()
+    tags = tables["TypeTags"]
+    modifiers = tables["UnitAbilityModifiers"]
+
+    def grants(unit: str, tag: str, ability: str, modifier: str,
+               kind: str, condition: str | None, arguments: list) -> bool:
+        if (modifier,) not in tables["Modifiers"]:
+            return False
+        data = ability_values.circumstances(tables, modifier, set())
+        # Stock XML spells the shared EscortMobility flag "true". The
+        # resolved gameplay cache normalizes that same boolean to "1".
+        if data and data["arguments"] == [("EscortMobility", "true")]:
+            data = dict(data, arguments=[("EscortMobility", "1")])
+        return (ability in active and (unit, tag) in tags and (ability, tag) in tags
+                and (ability, modifier) in modifiers
+                and data == {
+                    "type": kind, "once": ("0", "0"), "for whom": None,
+                    "to what": (None, ((condition, "0", (), None),)) if condition else None,
+                    "arguments": arguments,
+                })
+
+    oromo = ("UNIT_ETHIOPIAN_OROMO_CAVALRY", "CLASS_ETHIOPIAN_OROMO_CAVALRY",
+             "ABILITY_ETHIOPIAN_OROMO_CAVALRY")
+    cart = ("UNIT_SUMERIAN_WAR_CART", "CLASS_WAR_CART")
+    hill = "REQUIREMENT_PLOT_IS_HILLS"
+    combat = "MODIFIER_UNIT_ADJUST_COMBAT_STRENGTH"
+    return (
+        # The SQL deletes the stock movement discount from Modifiers.
+        # An unbound UnitAbilityModifiers link can survive a local replay.
+        {name for ability, name in modifiers if ability == oromo[2] and (name,) in tables["Modifiers"]}
+        == {"BBG_OROMO_MOVEMENT_ON_HILL", "OROMO_HILLS_COMBAT_BBG"}
+        and grants(*oromo, "BBG_OROMO_MOVEMENT_ON_HILL", "MODIFIER_PLAYER_UNIT_ADJUST_MOVEMENT",
+                   hill, [("Amount", "1")])
+        and grants(*oromo, "OROMO_HILLS_COMBAT_BBG", combat, hill, [("Amount", "4")])
+        and grants("UNIT_CREE_OKIHTCITAW", "CLASS_CREE_OKIHTCITAW",
+                   "BBG_ABILITY_OKIHTCITAW_STRONG_AGAINST_STRONGER_UNITS",
+                   "BBG_OKIHTCITAW_STRONG_AGAINST_STRONGER_UNITS", combat,
+                   "REQUIREMENT_OPPONENT_IS_STRONGER", [("Amount", "5")])
+        and grants(*cart, "ABILITY_WAR_CART_COMBAT_STRENGTH_VS_BARBS_BBG",
+                   "WAR_CART_COMBAT_STRENGTH_VS_BARBS_BBG", combat,
+                   "REQUIREMENT_OPPONENT_IS_BARBARIAN", [("Amount", "4")])
+        and grants(*cart, "BBG_ABILITY_WAR_CART_ESCORT_CIVILIANS",
+                   "ESCORT_MOBILITY_SHARED_MOVEMENT", "MODIFIER_UNIT_ADJUST_ESCORT_MOBILITY",
+                   None, [("EscortMobility", "1")])
+        and grants("UNIT_OTTOMAN_BARBARY_CORSAIR", "CLASS_CORSAIR", "ABILITY_CORSAIR",
+                   "BBG_BARBARY_CORSAIR_OCEAN_NAVIGATION", "MODIFIER_PLAYER_UNIT_ADJUST_VALID_TERRAIN",
+                   None, [("TerrainType", "TERRAIN_OCEAN"), ("Valid", "1")])
+    )
+
+
 def malon_raider_matches(tables: dict, path: Path) -> bool:
     """Check the whole replacement kit before removing the two stock bonuses."""
     ability = "ABILITY_MAPUCHE_MALON_RAIDER"
@@ -1848,6 +2038,37 @@ def malon_raider_matches(tables: dict, path: Path) -> bool:
     }
 
 
+def wall_defense_matches(db: sqlite3.Connection, tables: dict) -> bool:
+    """Wall HP, the strength of a tier and the major leader's modifier are separate."""
+    if set(db.execute("""
+        SELECT BuildingType, OuterDefenseStrength FROM Buildings
+        WHERE OuterDefenseHitPoints > 0 OR OuterDefenseStrength <> 0""")) != {
+        ("BUILDING_WALLS", 1), ("BUILDING_CASTLE", 6),
+        ("BUILDING_STAR_FORT", 3), ("BUILDING_TSIKHE", 3),
+    }:
+        return False
+    if set(db.execute("""
+        SELECT Building, PrereqBuilding FROM BuildingPrereqs WHERE Building IN
+        ('BUILDING_WALLS', 'BUILDING_CASTLE', 'BUILDING_STAR_FORT', 'BUILDING_TSIKHE')""")) != {
+        ("BUILDING_CASTLE", "BUILDING_WALLS"), ("BUILDING_STAR_FORT", "BUILDING_CASTLE"),
+    }:
+        return False
+    if db.execute("""
+        SELECT ReplacesBuildingType FROM BuildingReplaces
+        WHERE CivUniqueBuildingType = 'BUILDING_TSIKHE'""").fetchall() != [("BUILDING_WALLS",)]:
+        return False
+    modifier = "ALL_CIV_WALL_BASTION_REFIX_MODIFIER_BBG"
+    if ability_values.attachments(tables).get(modifier) != {("TraitModifiers", "TRAIT_LEADER_MAJOR_CIV")}:
+        return False
+    return ability_values.circumstances(tables, modifier, set()) == {
+        "type": "MODIFIER_PLAYER_CITIES_ADJUST_OUTER_DEFENSE",
+        "once": ("0", "0"), "for whom": None,
+        "to what": (None, (("REQUIREMENT_CITY_HAS_BUILDING", "0",
+                            (("BuildingType", "BUILDING_WALLS"),), None),)),
+        "arguments": [("Amount", "-1")],
+    }
+
+
 def robot_air_defense_matches(tables: dict) -> bool:
     """The Advanced AI promotion adds 20 to the Robot's separate AntiAirCombat."""
     grant, bonus = "GDR_AA_DEFENSE_UPGRADE", "GDR_AA_DEFENSE"
@@ -1871,6 +2092,37 @@ def robot_air_defense_matches(tables: dict) -> bool:
         "once": ("0", "0"), "for whom": None, "to what": None,
         "arguments": [("Amount", "20")],
     }
+
+
+def huszar_matches(tables: dict, path: Path) -> bool:
+    """Every playable city-state has a grant. The host also has unused minor leaders."""
+    ability, tag = "ABILITY_HUSZAR", "CLASS_HUSZAR"
+    if {kind for owner, kind in tables["TypeTags"] if owner == ability} != {tag}:
+        return False
+    if {owner for owner, kind in tables["TypeTags"] if kind == tag} != {ability, "UNIT_HUNGARY_HUSZAR"}:
+        return False
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        if db.execute("SELECT Inactive FROM UnitAbilities WHERE UnitAbilityType=?", (ability,)).fetchone() != (0,):
+            return False
+        seats = {leader for leader, in db.execute("""
+            SELECT l.LeaderType FROM CivilizationLeaders l JOIN Civilizations c USING(CivilizationType)
+            WHERE c.StartingCivilizationLevelType='CIVILIZATION_LEVEL_CITY_STATE'""")}
+    prefix = "BBG_MODIFIER_HUSZAR_SUZ_"
+    grants = {key for owner, key in tables["UnitAbilityModifiers"] if owner == ability}
+    if not seats or any(prefix + seat not in grants for seat in seats):
+        return False
+    for key in grants:
+        if not key.startswith(prefix + "LEADER_MINOR_CIV_"):
+            return False
+        leader = key.removeprefix(prefix)
+        if ability_values.circumstances(tables, key, set()) != {
+            "type": "MODIFIER_UNIT_ADJUST_COMBAT_STRENGTH", "once": ("0", "0"), "for whom": None,
+            "to what": (None, (("REQUIREMENT_PLAYER_IS_SUZERAIN_OF_X", "0",
+                                (("LeaderType", leader),), None),)),
+            "arguments": [("Amount", "2")],
+        }:
+            return False
+    return True
 
 
 def tiger_matches(tables: dict, path: Path) -> bool:
@@ -1982,6 +2234,8 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         problems.append("Macedonian conquest grants differ from the engine")
     if not nkisi_rewards_match(modded.tables):
         problems.append("Kongo has different Great Work or Great Person rewards")
+    if not political_philosophy_matches(modded.tables, modded_path):
+        problems.append("Combat adjustment before Political Philosophy changed")
     if not hwarang_matches(modded.tables):
         problems.append("Seondeok has different Governor rewards")
     if not cities.matches(modded.tables, modded_path):
@@ -2002,12 +2256,26 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
     drop_level_above_ecstatic(modded)
     drop_modifiers_taken_away(modded, ours)
     written: dict[str, int] = {}
+    districts = ours.file("districts")
+    if district_economy_matches(modded.tables, districts):
+        districts["observatory"]["housing"] = 1
+        districts["entertainment_complex"]["amenity"] = 2
+        del districts["bath"]["amenity"]
+        districts["canal"]["tech"] = "buttress"
+        written["District housing, amenities and technology"] = 4
+    else:
+        problems.append("District discounts, Preserve defense, housing, amenities or Canal unlock differ")
     if plantation_and_railroad_match(modded.tables, modded_path):
         ours.file("improvements")["plantation"].setdefault("effects", {})["flat_production"] = 1
         ours.file("tree_effects")["techs"].setdefault("scientific_theory", {})["railroad_iron_only"] = 1
         written["Plantations and railroads"] = 2
     else:
         problems.append("Different Plantation Production, Railroad unlock or Railroad materials")
+    if huszar_matches(modded.tables, modded_path):
+        ours.file("units")["huszar"].setdefault("effects", {})["combat_per_suzerain"] = 2
+        written["Huszár suzerainty"] = 1
+    else:
+        problems.append("Huszár combat grants differ from the city-state roster or suzerainty rules")
     if robot_air_defense_matches(modded.tables):
         ours.file("tree_effects")["techs"]["advanced_ai"]["gdr_anti_air_strength"] = 20
         written["Advanced AI"] = 1
@@ -2022,6 +2290,15 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         written["Units"] = 3
     else:
         problems.append("Malón Raider has a different replacement or unit ability")
+    if unique_unit_traits_match(modded.tables, modded_path):
+        oromo = ours.file("units")["oromo_cavalry"]
+        oromo["modifiers"].remove("ethiopian_oromo_cavalry_ignore_hills_movement_penalty")
+        if not oromo["modifiers"]:
+            del oromo["modifiers"]
+        ours.file("units")["war_cart"].setdefault("effects", {})["escort_mobility"] = 1
+        written["Units"] = written.get("Units", 0) + 2
+    else:
+        problems.append("Oromo Cavalry, Okihtcitaw, War-Cart or Barbary Corsair ability changed")
     if tiger_matches(modded.tables, modded_path):
         tiger = ours.file("units")["crouching_tiger"]
         tiger["replaces"] = "crossbowman"
@@ -2029,6 +2306,11 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         written["Units"] = written.get("Units", 0) + 2
     else:
         problems.append("Crouching Tiger has a different replacement or adjacent shot")
+    if hetairoi_match(modded.tables, modded_path):
+        del ours.file("units")["hetairoi"]["replaces"]
+        written["Units"] = written.get("Units", 0) + 1
+    else:
+        problems.append("Hetairoi replacement or Great General ability changed")
     try:
         grants = commanders.changes(modded_path)
     except ValueError as error:
@@ -2101,6 +2383,23 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
     unlike = ability_values.told_apart(stock.tables, modded.tables, fidelity.load_ours)
     conditions.take_verified(modded.tables, unlike)
     with closing(sqlite3.connect(modded_path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        if not cossack_matches(db, modded.tables):
+            problems.append("Cossack local combat has a different owner or territory test")
+        try:
+            military.advancement(db, ours.file("units"))
+        except ValueError as error:
+            problems.append(str(error))
+        if wall_defense_matches(db, modded.tables):
+            buildings = ours.file("buildings")
+            buildings["walls"]["effects"]["outer_defense_strength"] = 1
+            buildings["medieval_walls"]["effects"]["outer_defense_strength"] = 6
+            buildings["tsikhe"]["replaces"] = "walls"
+            del buildings["tsikhe"]["requires"]
+            for ancient in ("walls", "tsikhe"):
+                buildings[ancient]["effects"]["major_wall_defense"] = -1
+            written["Wall strengths and Tsikhe replacement"] = 6
+        else:
+            problems.append("Wall strength, major leader modifier or Tsikhe replacement differs")
         if first_emperor_matches(db):
             ours.file("improvements")["great_wall"]["effects"]["adjacent_great_wall_gold"] = 1
             ours.file("tree_effects")["techs"]["castles"]["great_wall_culture_adjacency"] = 1
@@ -2114,6 +2413,16 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
                     problems.append(f"{modifier} no longer moves from China to Qin")
         else:
             problems.append("Great Wall or First Emperor bonuses differ from the engine")
+    if recon_promotions_match(modded.tables):
+        promotions = ours.file("promotions")
+        promotions["sentry"]["modifiers"] = ["spyglass_bonus_sight"]
+        promotions["sentry"]["note"] = "Sees 1 tile farther and through Woods and Rainforest."
+        del promotions["spyglass"]["modifiers"]
+        promotions["spyglass"]["effects"] = {"movement": 2}
+        promotions["spyglass"]["note"] = "+2 Movement."
+        written["Recon promotions"] = 2
+    else:
+        problems.append("Sentry sight or Spyglass movement has different recipients or effects")
     monks = "beliefs/follower/warrior_monks/effects/warrior_monks_in_city"
     if unlike.get(monks) == ["ALLOW_WARRIOR_MONKS: type, to what, arguments"] and monks_purchase_matches(
         modded.tables

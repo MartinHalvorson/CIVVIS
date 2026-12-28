@@ -13,6 +13,7 @@ import subprocess
 import sys
 
 import civ6_cpl_match as match
+from civ6_control import cpl_provenance
 
 FORMAT = "private-premier-rhai-series-1"
 HERE = Path(__file__).resolve().parent
@@ -46,11 +47,9 @@ def local():
     """Compare content, independent of local paths and unrelated commits."""
     rival = match.rival_mods.REGISTRY[match.RHAI]
     content = match.cpl.checked(match.cpl.cache())
-    scripts = [HERE / "civ6_cpl_match.py", HERE / "civ6_lab.py", match.cpl_draft.CATALOG]
-    scripts.extend(p for p in (HERE / "civ6_control").glob("cpl*")
-                   if p.suffix in {".lua", ".py"} and not p.name.endswith("_test.lua"))
-    code = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in scripts}
-    return dict(**content, build=match.rivals.build_id(match.rivals.own_ai()), scripts=fingerprint(code),
+    return dict(**content, build=match.rivals.build_id(match.rivals.own_ai()),
+                runner_profile=cpl_provenance.PROFILE, scripts=cpl_provenance.fingerprint(),
+                rhai_balance=match.cpl_rhai.receipt(),
                 rhai=dict(id=rival.mod_id, digest=rival.digest, release=rival.release))
 
 
@@ -70,6 +69,9 @@ def plan(name, count, shards, history, immediate, lock, *, domestic=False):
         draft = match.cpl_draft.generate(start, exclusions)
         request = match.setup(start, draft["map"], lock["presets"]["premier"], draft)
         request.update(CaptureGrid=True, ImmediateGold=immediate)
+        if "rhai_balance" in lock:
+            require(lock["rhai_balance"] == match.cpl_rhai.receipt(), "unknown Premier RHAI balance")
+            request["RhaiBalance"] = match.cpl_rhai.PROFILE
         if domestic:
             request["DomesticAmani"] = True
         require(request["MapSeed"] not in seeds, "repeated map seed")
@@ -128,7 +130,9 @@ def arm(path, series, job, control):
         require(encoded(source[key]) == encoded(lock[key]), f"different {key}")
     require(source["practice_vote_policy"] == "all_no" and source["host"], "unknown host or vote policy")
     require(encoded(source["draft"]) == encoded(job["draft"]), "unexpected draft")
+    cpl_provenance.check(source, game.get("observed", {}), lock)
     database = source["database"]
+    require(database.get("rhai_balance") == lock.get("rhai_balance"), "different Premier RHAI rules")
     require(database["stock_disabled"] is True and database["rhai_disabled"] > 0
             and database["base_ai"] == match.RHAI and database["victories"]["profile"] == "bbg_default"
             and database["gold_policy"] == ("immediate" if series["immediate_gold"] else "monitored"),
@@ -169,7 +173,7 @@ def inspect_pair(folder, series, job):
     require(encoded(pair) == encoded(read(folder / "pair.json")), "pair differs from both games")
     require(not pair["errors"], "different starts, settings or inputs")
     source = first["inputs"]
-    comparison = fingerprint({k: val for k, val in source.items() if k != "draft"})
+    comparison = fingerprint(cpl_provenance.conditions(source))
     summary = dict(host=source["host"], opening=first["opening"]["sha256"],
                    active_together=first["opposing_teams_active_together"], conditions=comparison)
     if pair["conduct_review"]:

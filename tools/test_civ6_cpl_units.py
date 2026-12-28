@@ -10,13 +10,52 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import civ6_cpl_units as units  # noqa: E402
+import civ6_bbg_overlay as overlay  # noqa: E402
 
 DATABASE = os.environ.get("CIVVIS_CPL_DATABASE")
 OVERLAY = json.loads(units.OUTPUT.read_text(encoding="utf-8"))
 
 
 class ExpandedUnits(unittest.TestCase):
-    def test_all_fifteen_distinctives_have_a_real_path(self):
+    def test_advancement_checks_both_rosters_and_all_three_links(self):
+        row = {"class": "military", "strength": 62, "promotion_class": "light_cavalry",
+               "replaces": "cavalry", "upgrade_to": "helicopter"}
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.executescript("""
+                CREATE TABLE Units(UnitType, CanTrain, Combat, RangedCombat, Bombard, PromotionClass);
+                CREATE TABLE UnitReplaces(CivUniqueUnitType, ReplacesUnitType);
+                CREATE TABLE UnitUpgrades(Unit, UpgradeUnit);
+                INSERT INTO Units VALUES
+                    ('UNIT_RUSSIAN_COSSACK',1,62,0,0,'PROMOTION_CLASS_LIGHT_CAVALRY'),
+                    ('UNIT_RH_NUCLEAR_BOMBER',1,85,0,0,'PROMOTION_CLASS_AIR_BOMBER'),
+                    ('UNIT_BUILDER',1,0,0,0,NULL);
+                INSERT INTO UnitReplaces VALUES ('UNIT_RUSSIAN_COSSACK','UNIT_CAVALRY');
+                INSERT INTO UnitUpgrades VALUES ('UNIT_RUSSIAN_COSSACK','UNIT_HELICOPTER');
+            """)
+            self.assertEqual(units.advancement(db, {"cossack": row}), 1)
+            for field in ("promotion_class", "replaces", "upgrade_to"):
+                with self.subTest(field=field), self.assertRaisesRegex(ValueError, "cossack"):
+                    units.advancement(db, {"cossack": row | {field: None}})
+            with self.assertRaisesRegex(ValueError, "cossack"):
+                units.advancement(db, {})
+            with self.assertRaisesRegex(ValueError, "duplicate"):
+                units.advancement(db, {"cossack": row, "duplicate": row})
+            db.execute("INSERT INTO UnitUpgrades VALUES ('UNIT_RUSSIAN_COSSACK','UNIT_TANK')")
+            with self.assertRaisesRegex(ValueError, "Multiple military advancement paths"):
+                units.advancement(db, {"cossack": row})
+
+    @unittest.skipUnless(DATABASE, "requires a private CPL gameplay database")
+    def test_cossack_bonus_follows_its_owner_in_the_league(self):
+        path = Path(DATABASE)
+        tables = overlay.fidelity.load_cache_database(path).tables
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+            self.assertTrue(overlay.cossack_matches(db, tables))
+            bonus = tables["Modifiers"][("COSSACK_LOCAL_COMBAT",)]
+            bonus["SubjectRequirementSetId"] = bonus["OwnerRequirementSetId"]
+            bonus["OwnerRequirementSetId"] = None
+            self.assertFalse(overlay.cossack_matches(db, tables))
+
+    def test_all_eighteen_distinctives_have_a_real_path(self):
         def base(name):
             return json.loads((units.ROOT / "data" / f"{name}.json").read_text(encoding="utf-8"))
 
@@ -24,8 +63,9 @@ class ExpandedUnits(unittest.TestCase):
         self.assertEqual(set(units.NAMES.values()) - set(base("units")), {
             "macana", "uhlan", "ehuatl_wearer", "dogsled_hunter", "grenzer", "great_diplomat",
             "militond", "gadrauht", "jahazi", "rta_pa",
+            "longbowman", "onager", "panzer",
         })
-        self.assertEqual(len(units.NAMES), 15)
+        self.assertEqual(len(units.NAMES), 18)
         for name in units.NAMES.values():
             row = base("units").get(name, {}) | OVERLAY.get(name, {})
             self.assertIn("unique_to", row, name)
@@ -44,6 +84,42 @@ class ExpandedUnits(unittest.TestCase):
         for name in ("bireme", "galley", "viking_longship"):
             self.assertEqual(OVERLAY[name]["upgrade_to"], "cog")
         self.assertEqual(OVERLAY["cog"]["upgrade_to"], "caravel")
+
+    def test_steel_thunder_replaces_the_right_units(self):
+        for unit, civ, before, after, promotion in (
+            ("longbowman", "England", "crossbowman", "field_cannon", "ranged"),
+            ("onager", "Rome", "catapult", "trebuchet", "siege"),
+            ("panzer", "Germany", "tank", "modern_armor", "heavy_cavalry"),
+        ):
+            row = OVERLAY[unit]
+            self.assertEqual((row["unique_to"], row["replaces"], row["upgrade_to"], row["promotion_class"]),
+                             (civ, before, after, promotion))
+        self.assertEqual(OVERLAY["longbowman"]["civic"], "medieval_faires")
+        self.assertNotIn("tech", OVERLAY["longbowman"])
+        self.assertEqual(OVERLAY["onager"]["effects"], {"free_promotion": 1})
+        self.assertEqual(OVERLAY["onager"]["bombard_strength"], 35)
+        self.assertEqual(OVERLAY["panzer"]["resource_maintenance"], 1)
+        self.assertEqual(OVERLAY["panzer"]["clear_terrain_start_movement"], 1)
+
+    @unittest.skipUnless(DATABASE, "requires a private CPL gameplay database")
+    def test_steel_thunder_rejects_missing_or_inverted_bonuses(self):
+        uri = Path(DATABASE).resolve().as_uri() + "?mode=ro&immutable=1"
+        with closing(sqlite3.connect(uri, uri=True)) as source, closing(sqlite3.connect(":memory:")) as db:
+            source.backup(db)
+            self.assertTrue(units.steel_bonuses_match(db))
+            for change in (
+                "UPDATE Requirements SET Inverse=0 WHERE RequirementId='BBG_PANZER_IS_NOT_ADJACENT'",
+                "DELETE FROM TypeTags WHERE Type='UNIT_ENGLISH_LONGBOWMAN' AND Tag='CLASS_ENGLISH_LONGBOWMAN'",
+                "DELETE FROM UnitAbilityModifiers WHERE ModifierId='PLUS_4_LONGBOWMAN_ADJACENCY_COMBAT_BONUS_ATTACH'",
+                "UPDATE ModifierArguments SET Value='2' WHERE ModifierId='BBG_ONAGER_FREE_PROMOTION'",
+            ):
+                with self.subTest(change=change):
+                    db.execute(change)
+                    self.assertFalse(units.steel_bonuses_match(db))
+                    db.rollback()
+            db.execute("DELETE FROM LeaderTraits WHERE TraitType='TRAIT_CIVILIZATION_UNIT_ROMAN_ONAGER'")
+            with self.assertRaisesRegex(ValueError, "Steel & Thunder unit owner"):
+                units.owners(db)
 
     @unittest.skipUnless(DATABASE, "requires a private CPL gameplay database")
     def test_active_rows_and_modifiers(self):

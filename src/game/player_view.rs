@@ -1363,6 +1363,7 @@ impl Game {
             decided: self.decided.clone(),
             victory_conditions: self.victory_conditions,
             no_duel_pacts: self.no_duel_pacts,
+            duel_trades: self.duel_trades,
             mercy_rule: self.mercy_rule,
             mercy_evaluator: self.mercy_evaluator,
             mercy_lanes: self.mercy_lanes.clone(),

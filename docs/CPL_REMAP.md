@@ -29,6 +29,21 @@ miss a legal route. A population drop to one through turn ten also requires
 review of its cause. A flag calls for review before voting. Only an accepted
 technical decision grants a new roll without charging a token.
 
+## Generated practice starts
+
+On balanced Premier maps outside East vs West, the simulator checks the
+two rings and expansion paths before placing units. A deficient start can
+move up to six tiles on its continent. A new site must preserve spacing,
+coastal access, any satisfied civilization bias, the estimated site quality
+and the other players’ existing expansion room. It cannot cover a resource
+or put a village within three tiles.
+
+For a team confined to one continent, the generator can exchange two
+compatible sites between teams if both teams then span continents. The
+draft, team order and terrain stay fixed. If no legal correction exists,
+the ordinary review still flags the opening. This pass cannot change a
+recorded BBM board.
+
 ## Ordinary votes
 
 Record one JSON array per fixture, with one entry for each successive roll.

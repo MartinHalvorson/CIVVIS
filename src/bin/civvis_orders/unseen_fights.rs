@@ -8,6 +8,10 @@
 //! (`HostOrderRefusals`) held the same attack back for ten turns, which is
 //! what a siege is: one unit, one target plot, turn after turn.
 //!
+//! A Single Player rival marks the strike itself. It knows what it sent
+//! even in a stationary siege and has no need to read the person's screen.
+//! For older journals keep the original clue from movement callbacks.
+//!
 //! Over the 125 computer seats logged on 2026-12-24, 1,497 attacks were graded
 //! `attacker_unproven`. All of them fell on a turn the same seat's own moves
 //! were reported out of view, 1,487 had been sent to the host (`strike`), and
@@ -25,8 +29,8 @@ fn says(event: &Value, key: &str, want: i64) -> bool {
     event.get(key).and_then(Value::as_i64) == Some(want)
 }
 
-/// One of this seat's own moves that the host did not show
-/// (`Events.UnitMoved`'s `locallyVisible`, on the ledger's `host_move`).
+/// A move without a positive sight report. In older journals the host
+/// supplied the flag from the view of the person at the screen.
 pub(super) fn is_unseen_move(event: &Value) -> bool {
     event.get("kind").and_then(Value::as_str) == Some("host_move")
         && event.get("locally_visible").and_then(Value::as_bool) == Some(false)
@@ -41,8 +45,8 @@ pub(super) fn first_sign(evidence: &[Value], event: &Value) -> bool {
             .any(|kept| is_unseen_move(kept) && kept.get("turn") == event.get("turn"))
 }
 
-/// The attack went to the host on a turn whose fights this seat could not
-/// see. A missing `combat` record then says nothing about it.
+/// An issued strike with evidence of damage may have landed without
+/// a combat animation. This excuses a missing report, never a refusal.
 pub(super) fn could_have_landed(check: &Readback<'_>, unit: i64, harmed: bool) -> bool {
     let Some((x, y)) = check.order.pos else {
         return false;
@@ -52,15 +56,15 @@ pub(super) fn could_have_landed(check: &Readback<'_>, unit: i64, harmed: bool) -
         return false;
     }
     let this_turn = |event: &&Value| says(event, "turn", i64::from(turn));
-    evidence.iter().filter(this_turn).any(is_unseen_move)
-        && evidence.iter().filter(this_turn).any(|event| {
-            event.get("kind").and_then(Value::as_str) == Some("strike")
-                && event.get("verb").and_then(Value::as_str) == Some(verb)
-                && says(event, "unit", unit)
-                && says(event, "x", i64::from(x))
-                && says(event, "y", i64::from(y))
-        })
-        && (harmed || intermediate_damage(check, unit, (x, y)))
+    let unseen = evidence.iter().filter(this_turn).any(is_unseen_move);
+    evidence.iter().filter(this_turn).any(|event| {
+        event.get("kind").and_then(Value::as_str) == Some("strike")
+            && event.get("verb").and_then(Value::as_str) == Some(verb)
+            && says(event, "unit", unit)
+            && says(event, "x", i64::from(x))
+            && says(event, "y", i64::from(y))
+            && (unseen || event.get("solo_rival").and_then(Value::as_bool) == Some(true))
+    }) && (harmed || intermediate_damage(check, unit, (x, y)))
 }
 
 /// Island Plates, turn 52. A Guru went from 100 HP to 68 and back to

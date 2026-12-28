@@ -30,7 +30,9 @@ same turn. They cannot change the commit order. The command rejects unknown
 agents or options, uneven sides, bonus overrides, mods and arbitrary turn limits.
 
 Use `--inspect-starts` with the same arguments to print the initial deal
-without playing. Pick the seed range before comparing agents. Keep every
+without playing. Compare `opening_balances` with the [host’s first
+sample](CPL_OPENING.md) and `rules_fingerprint` with the [local
+qualification](CPL_QUALIFICATION.md). Pick the seed range before comparing agents. Keep every
 result, including a split pair, a draw or a flagged map. Check the exit
 status and the number of records before pooling runs.
 
@@ -114,6 +116,22 @@ between samples can go uncounted. A forbidden pact seen at a sample or
 at game end invalidates the pair. Neither agent receives the counts.
 Omitting the switch preserves the regular rules and output.
 
+### Restrict deal items
+
+To test the [trade limits](CPL_DUELS.md#restrict-trade-separately) in
+each duel, compare the same command with and without `--duel-trades`.
+Only one agent per side is eligible. This option changes neither pacts
+nor the turn limit.
+
+```sh
+run_civvis_duel --duel-no-religious-victory 137 --duel-pacts off --duel-trades ppl
+run_civvis_duel --duel-no-religious-victory 150 --duel-pacts on --duel-trades royal-rumble
+```
+
+Check `lobby.duel_trades` for the selected rule in both the inspection
+and the paired result. Omit the option for ordinary deal rules. Comparing
+the two examples directly changes three settings at once.
+
 ## What gets checked
 
 By default both formats use Ancient starts, Online speed with the full 250-turn cap,
@@ -193,8 +211,10 @@ available for duels. On East-West the first two players of each team start
 in the rear. The draw excludes Mali and restricts coastal starts to the
 rear. The review checks the actual leaders and the starting columns.
 
-The command does not run the lobby draft, weekly bans or the
-[external game mods](CPL_MATCHES.md).
+The simulator validates a supplied draft and can check automatic bans from
+round history. Without a transcript the draw is automatic. The private
+[Firaxis host](CPL_MATCHES.md) runs the original game mods. Use
+[local qualification](CPL_QUALIFICATION.md) to compare the two openings.
 
 Count independent **maps** when assessing results. Two wins on the same
 map are one sweep. Pairing controls seat advantage but cannot establish

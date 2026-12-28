@@ -397,6 +397,48 @@ class WrittenOurWay(unittest.TestCase):
             }},
         })
 
+    def test_wall_strength_requires_the_correct_tiers_and_major_leader_trait(self):
+        modifier = "ALL_CIV_WALL_BASTION_REFIX_MODIFIER_BBG"
+        tables = {
+            "TraitModifiers": {("major", modifier): {
+                "TraitType": "TRAIT_LEADER_MAJOR_CIV", "ModifierId": modifier,
+            }},
+            "Modifiers": {(modifier,): {
+                "ModifierType": "MODIFIER_PLAYER_CITIES_ADJUST_OUTER_DEFENSE",
+                "SubjectRequirementSetId": "ancient",
+            }},
+            "ModifierArguments": {(modifier, "Amount"): {"Value": "-1"}},
+            "RequirementSets": {("ancient",): {"RequirementSetType": "REQUIREMENTSET_TEST_ALL"}},
+            "RequirementSetRequirements": {("ancient", "test"): {
+                "RequirementSetId": "ancient", "RequirementId": "test",
+            }},
+            "Requirements": {("test",): {"RequirementType": "REQUIREMENT_CITY_HAS_BUILDING"}},
+            "RequirementArguments": {("test", "BuildingType"): {"Value": "BUILDING_WALLS"}},
+        }
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.executescript("""
+            CREATE TABLE Buildings(BuildingType, OuterDefenseStrength, OuterDefenseHitPoints);
+            INSERT INTO Buildings VALUES ('BUILDING_WALLS', 1, 75), ('BUILDING_CASTLE', 6, 75),
+                ('BUILDING_STAR_FORT', 3, 75), ('BUILDING_TSIKHE', 3, 100);
+            CREATE TABLE BuildingPrereqs(Building, PrereqBuilding);
+            INSERT INTO BuildingPrereqs VALUES ('BUILDING_CASTLE', 'BUILDING_WALLS'),
+                ('BUILDING_STAR_FORT', 'BUILDING_CASTLE');
+            CREATE TABLE BuildingReplaces(CivUniqueBuildingType, ReplacesBuildingType);
+            INSERT INTO BuildingReplaces VALUES ('BUILDING_TSIKHE', 'BUILDING_WALLS');
+        """)
+        self.assertTrue(overlay.wall_defense_matches(db, tables))
+        for key in ("TraitModifiers", "RequirementArguments", "ModifierArguments"):
+            self.assertFalse(overlay.wall_defense_matches(db, {**tables, key: {}}), key)
+        for change in (
+            "UPDATE Buildings SET OuterDefenseStrength = 3 WHERE BuildingType = 'BUILDING_WALLS'",
+            "INSERT INTO BuildingPrereqs VALUES ('BUILDING_TSIKHE', 'BUILDING_CASTLE')",
+            "UPDATE BuildingReplaces SET ReplacesBuildingType = 'BUILDING_STAR_FORT'",
+        ):
+            db.execute(change)
+            self.assertFalse(overlay.wall_defense_matches(db, tables), change)
+            db.rollback()
+
     def test_advanced_ai_upgrade_requires_the_robot_tag_and_its_promotion(self):
         grant, bonus = "GDR_AA_DEFENSE_UPGRADE", "GDR_AA_DEFENSE"
         promotion, tag = "PROMOTION_GDR_AA_DEFENSE", "CLASS_GIANT_DEATH_ROBOT"
@@ -428,6 +470,49 @@ class WrittenOurWay(unittest.TestCase):
             self.assertFalse(overlay.robot_air_defense_matches({**tables, key: {}}), key)
         tables["ModifierArguments"][bonus, "Amount"]["Value"] = "40"
         self.assertFalse(overlay.robot_air_defense_matches(tables))
+
+    def test_huszar_grants_must_cover_each_minor_and_replace_the_alliance_bonus(self):
+        leader, ability = "LEADER_MINOR_CIV_GENEVA", "ABILITY_HUSZAR"
+        grant = "BBG_MODIFIER_HUSZAR_SUZ_" + leader
+        tables = {
+            "TypeTags": {(u, "CLASS_HUSZAR"): {} for u in (ability, "UNIT_HUNGARY_HUSZAR")},
+            "UnitAbilityModifiers": {(ability, grant): {}},
+            "Modifiers": {(grant,): {"ModifierType": "MODIFIER_UNIT_ADJUST_COMBAT_STRENGTH",
+                                     "SubjectRequirementSetId": "suzerain"}},
+            "ModifierArguments": {(grant, "Amount"): {"Value": "2"}},
+            "RequirementSets": {("suzerain",): {"RequirementSetType": "REQUIREMENTSET_TEST_ALL"}},
+            "RequirementSetRequirements": {("suzerain", "test"): {
+                "RequirementSetId": "suzerain", "RequirementId": "test",
+            }},
+            "Requirements": {("test",): {"RequirementType": "REQUIREMENT_PLAYER_IS_SUZERAIN_OF_X"}},
+            "RequirementArguments": {("test", "LeaderType"): {"Value": leader}},
+        }
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work) / "units.sqlite"
+            db = sqlite3.connect(path)
+            try:
+                db.executescript("""
+                    CREATE TABLE UnitAbilities(UnitAbilityType, Inactive);
+                    INSERT INTO UnitAbilities VALUES('ABILITY_HUSZAR', 0);
+                    CREATE TABLE Civilizations(CivilizationType, StartingCivilizationLevelType);
+                    INSERT INTO Civilizations VALUES('Geneva', 'CIVILIZATION_LEVEL_CITY_STATE');
+                    CREATE TABLE CivilizationLeaders(CivilizationType, LeaderType);
+                    INSERT INTO CivilizationLeaders VALUES('Geneva', 'LEADER_MINOR_CIV_GENEVA');
+                """)
+                self.assertTrue(overlay.huszar_matches(tables, path))
+                old = (ability, "HUSZAR_ALLIES_COMBAT_BONUS")
+                tables["UnitAbilityModifiers"][old] = {}
+                self.assertFalse(overlay.huszar_matches(tables, path))
+                del tables["UnitAbilityModifiers"][old]
+                tables["RequirementArguments"]["test", "LeaderType"]["Value"] = "LEADER_MINOR_CIV_KUMASI"
+                self.assertFalse(overlay.huszar_matches(tables, path))
+                tables["RequirementArguments"]["test", "LeaderType"]["Value"] = leader
+                db.execute("INSERT INTO Civilizations VALUES('Kumasi', 'CIVILIZATION_LEVEL_CITY_STATE')")
+                db.execute("INSERT INTO CivilizationLeaders VALUES('Kumasi', 'LEADER_MINOR_CIV_KUMASI')")
+                db.commit()
+                self.assertFalse(overlay.huszar_matches(tables, path))
+            finally:
+                db.close()
 
     def test_tiger_grant_requires_both_an_attack_and_an_adjacent_target(self):
         unit, ability = "UNIT_CHINESE_CROUCHING_TIGER", "ABILITY_TIGER_ADJACENCY_DAMAGE_CPLMOD"
@@ -690,6 +775,44 @@ class WrittenOurWay(unittest.TestCase):
                 args[key] = old
         tables["BeliefModifiers"].pop(("a", grant))
         self.assertFalse(overlay.leader_beliefs_match(tables))
+
+    def test_recon_grants_must_follow_the_correct_promotions(self):
+        sentry, spyglass = "PROMOTION_SENTRY", "PROMOTION_SPYGLASS"
+        sight, moves = "SPYGLASS_BONUS_SIGHT", "BBG_PROMOTION_ENDURANCE"
+        woods = "SENTRY_SEE_THROUGH_FEATURES"
+        tables = {
+            "UnitPromotions": {(p,): {"PromotionClass": "PROMOTION_CLASS_RECON"}
+                               for p in (sentry, spyglass)},
+            "UnitPromotionModifiers": {
+                (p, m): {"UnitPromotionType": p, "ModifierId": m} for p, m in (
+                    (sentry, woods), (sentry, sight), (spyglass, moves),
+                )
+            },
+            "Modifiers": {
+                (woods,): {"ModifierType": "MODIFIER_PLAYER_UNIT_ADJUST_SEE_THROUGH_FEATURES"},
+                (sight,): {"ModifierType": "MODIFIER_PLAYER_UNIT_ADJUST_SIGHT"},
+                (moves,): {"ModifierType": "MODIFIER_PLAYER_UNIT_ADJUST_MOVEMENT"},
+            },
+            "ModifierArguments": {
+                (woods, "CanSee"): {"Value": "true"},
+                (sight, "Amount"): {"Value": "1"}, (moves, "Amount"): {"Value": "2"},
+            },
+            "RequirementSetRequirements": {},
+        }
+        self.assertTrue(overlay.recon_promotions_match(tables))
+        tables["ModifierArguments"][woods, "CanSee"]["Value"] = "0"
+        self.assertFalse(overlay.recon_promotions_match(tables))
+        tables["ModifierArguments"][woods, "CanSee"]["Value"] = "1"
+        self.assertTrue(overlay.recon_promotions_match(tables))
+        extra = tables["UnitPromotionModifiers"]
+        extra[spyglass, sight] = {"UnitPromotionType": spyglass, "ModifierId": sight}
+        self.assertFalse(overlay.recon_promotions_match(tables))
+        del extra[spyglass, sight]
+        tables["ModifierArguments"][moves, "Amount"]["Value"] = "1"
+        self.assertFalse(overlay.recon_promotions_match(tables))
+        tables["ModifierArguments"][moves, "Amount"]["Value"] = "2"
+        tables["UnitPromotions"][sentry,]["PromotionClass"] = "PROMOTION_CLASS_MELEE"
+        self.assertFalse(overlay.recon_promotions_match(tables))
 
     def test_the_city_purchase_replaces_the_direct_grant_only_for_followers(self):
         grant, child = "ALLOW_WARRIOR_MONKS", overlay.MONKS_CITY
