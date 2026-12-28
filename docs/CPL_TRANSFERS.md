@@ -8,11 +8,11 @@ runs when generating prices and when processing orders. It checks
 acceptance again, including a proposal already waiting in a save.
 Players can still reject that proposal.
 
-The AI uses an additional precaution in CPL practice and in simultaneous
-BBG team games. It negotiates in lump sums because it cannot guarantee
-future solvency. Players who submit a recurring payment directly
-in Premier team practice must be able to cover it. The receiver must have
-nonnegative income after the transfer, even if the payer is an opponent.
+In CPL practice and simultaneous BBG team games, the AI prefers a lump
+sum when the treasury can cover it above the reserve. It can pay the
+balance with Gold per turn. The payer must be able to cover the payment
+and the receiver must have nonnegative income after the transfer, even
+if the payer is an opponent.
 The check accounts for other payments signed that turn and runs again on
 acceptance. For example, a player at −4 Gold per turn can receive a
 corrective payment of 4 or more. A lump sum changes the treasury balance

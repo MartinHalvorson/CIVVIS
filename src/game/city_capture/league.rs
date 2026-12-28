@@ -55,19 +55,24 @@ impl Game {
             || self.has_surviving_city(owner)
     }
 
-    /// CPL Premier League requires an immediate repair when a recipient
-    /// of per-turn Gold goes into deficit. A simultaneous seat cannot
-    /// guarantee another player's next budget or arrange that repair.
-    /// Price trades and peace in cash and leave the option of declining.
+    /// League planners follow the same limits on goods and recurring
+    /// payments as the practice game, including on simultaneous BBG teams.
     pub(in crate::game) fn league_trade_limits(&self, pid: usize) -> bool {
         self.planning_role == PlanningRole::Seat
             && pid < self.players.len()
             && self.league_team_seat(pid)
     }
 
+    /// CPL practice applies the same checks on commitment. Ordinary BBG
+    /// players retain the game's market outside their AI planning views.
+    pub(in crate::game) fn check_league_market(&self, pid: usize) -> bool {
+        (self.base_ruleset == BaseRuleset::CplPractice || self.planning_role == PlanningRole::Seat)
+            && pid < self.players.len()
+            && self.league_team_seat(pid)
+    }
+
     /// Check prohibited goods again at execution in CPL practice, including
-    /// gifts, peace terms and earlier quotes. Only planners need the extra
-    /// cash-only precaution. A pending deal can always be declined.
+    /// gifts, peace terms and earlier quotes. A pending deal can be declined.
     pub(in crate::game) fn check_league_terms(
         &self,
         pid: usize,
@@ -75,14 +80,9 @@ impl Game {
         request: &DealItems,
     ) -> Result<(), String> {
         self.check_duel_items(offer, request)?;
-        let cash_only = self.league_trade_limits(pid);
-        let practice = self.base_ruleset == BaseRuleset::CplPractice
-            && pid < self.players.len()
-            && self.league_team_seat(pid);
-        if (practice || cash_only)
+        if self.check_league_market(pid)
             && [offer, request].iter().any(|side| {
-                (cash_only && side.gold_per_turn > 0.0)
-                    || !side.cities.is_empty()
+                !side.cities.is_empty()
                     || !side.captured_spies.is_empty()
                     || (self.turn < 20 && side.great_works.contains_key("relic"))
             })

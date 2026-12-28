@@ -34,6 +34,20 @@ impl DealItems {
 }
 
 impl Game {
+    /// An earlier quote vouches for the goods. Its price can change, as
+    /// can either player's budget after another deal on the same turn.
+    fn quoted_income_fits(&self, from: usize, to: usize, give: f64, request: f64) -> bool {
+        if (give == 0.0 && request == 0.0) || !self.check_league_market(from) {
+            return true;
+        }
+        give >= 0.0
+            && request >= 0.0
+            && (give == 0.0 || request == 0.0)
+            && give <= self.available_deal_gpt(from) + 1e-9
+            && request <= self.available_deal_gpt(to) + 1e-9
+            && self.league_income_fits(from, to, give, request)
+    }
+
     /// The quotes `pid`'s next view carries: every one the board makes it, on
     /// a turn it trades. A board that mirrors a host has none.
     pub(super) fn quoted_deals(&self, pid: usize) -> Option<(usize, Vec<QuickDeal>)> {
@@ -59,6 +73,12 @@ impl Game {
                 .filter(|deal| {
                     self.check_league_terms(viewer, &deal.offer, &deal.request)
                         .is_ok()
+                        && self.quoted_income_fits(
+                            viewer,
+                            deal.partner,
+                            deal.offer.gold_per_turn,
+                            deal.request.gold_per_turn,
+                        )
                 })
                 .cloned()
                 .collect()
@@ -81,7 +101,10 @@ impl Game {
         let quote = quotes.iter().find(|deal| {
             deal.partner == to && deal.offer.same_goods(offer) && deal.request.same_goods(request)
         })?;
-        if offer.gold > self.players[from].gold || request.gold > self.players[to].gold {
+        if offer.gold > self.players[from].gold
+            || request.gold > self.players[to].gold
+            || !self.quoted_income_fits(from, to, offer.gold_per_turn, request.gold_per_turn)
+        {
             return None;
         }
         let gained = (request.gold_worth() - offer.gold_worth())
