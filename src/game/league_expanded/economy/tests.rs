@@ -88,6 +88,134 @@ fn olympias_gets_one_envoy_on_the_second_completion_and_science_on_odd_populatio
 }
 
 #[test]
+fn anacaona_policies_feed_their_own_districts_and_active_buildings() {
+    let (mut g, id) = capital(ANACAONA);
+    let campus = (5, 4);
+    place(&mut g, id, campus, "campus");
+    place(&mut g, id, (4, 5), "industrial_zone");
+    let library = crate::name!("library");
+    let city = g.cities.get_mut(&id).unwrap();
+    city.buildings.push(library);
+    city.buildings.push(crate::name!("workshop"));
+    let food = |g: &Game| {
+        let mut y = Yields::default();
+        g.expanded_city_yields(&g.cities[&id], &mut y);
+        y.food
+    };
+    g.players[0].policies.clear();
+    {
+        let trace = g.trace_policy_reads(0);
+        assert_eq!(food(&g), 0.0);
+        let reads = trace.finish();
+        for &(card, _) in POLICY_FOOD {
+            let name = Name::new(card);
+            assert!(g.rules.policies.get_interned(name).is_some(), "{card}");
+            assert!(!reads.card_is_inert(&g.rules, name), "{card}");
+        }
+    }
+    g.players[0].policies.insert(crate::name!("strategos"));
+    assert_eq!(food(&g), 0.0);
+    g.players[0].policies.insert(crate::name!("inspiration"));
+    assert_eq!(food(&g), 3.0);
+    g.players[0].policies.insert(crate::name!("nobel_prize"));
+    assert_eq!(food(&g), 9.0);
+    g.cities
+        .get_mut(&id)
+        .unwrap()
+        .pillaged_buildings
+        .insert(library);
+    assert_eq!(food(&g), 7.0);
+    g.map.tiles.get_mut(&campus).unwrap().pillaged = true;
+    assert_eq!(food(&g), 3.0);
+    g.players[0].anarchy_turns = 1;
+    assert_eq!(food(&g), 0.0);
+    g.players[0].anarchy_turns = 0;
+    std::sync::Arc::make_mut(&mut g.observed_leader_types).remove(&0);
+    assert_eq!(food(&g), 0.0);
+}
+
+#[test]
+fn anacaona_batey_counts_only_diplomatic_cards_in_its_city() {
+    let (mut g, id) = capital(ANACAONA);
+    let local = |g: &Game| g.city_local_amenities_uncached(&g.cities[&id]);
+    g.players[0].policies.clear();
+    let before = local(&g);
+    g.players[0]
+        .policies
+        .insert(crate::name!("charismatic_leader"));
+    assert_eq!(local(&g), before);
+    let pos = (5, 4);
+    place(&mut g, id, pos, "taino_batey");
+    let first = local(&g);
+    g.players[0].policies.clear();
+    {
+        let trace = g.trace_policy_reads(0);
+        assert_eq!(local(&g), first - 1);
+        assert!(!trace
+            .finish()
+            .card_is_inert(&g.rules, crate::name!("diplomatic_league")));
+    }
+    g.players[0]
+        .policies
+        .insert(crate::name!("charismatic_leader"));
+    g.players[0]
+        .policies
+        .insert(crate::name!("diplomatic_league"));
+    g.players[0].policies.insert(crate::name!("urban_planning"));
+    assert_eq!(local(&g), first + 1);
+    g.map.tiles.get_mut(&pos).unwrap().pillaged = true;
+    assert_eq!(g.leader_amenities(&g.cities[&id]), 0.0);
+    g.map.tiles.get_mut(&pos).unwrap().pillaged = false;
+    g.players[0].anarchy_turns = 1;
+    assert_eq!(g.leader_amenities(&g.cities[&id]), 0.0);
+    g.players[0].anarchy_turns = 0;
+    std::sync::Arc::make_mut(&mut g.observed_leader_types).remove(&0);
+    assert_eq!(g.leader_amenities(&g.cities[&id]), 0.0);
+}
+
+#[test]
+fn anacaona_dedication_slots_require_political_philosophy_and_end_with_the_age() {
+    let (mut g, _) = capital(ANACAONA);
+    g.players[0].government = Some("chiefdom".into());
+    let civic = crate::name!("political_philosophy");
+    g.players[0].civics.remove(&civic);
+    let slots = |g: &Game| {
+        let s = g.gov_slots(0);
+        [s.economic, s.military, s.diplomatic, s.wildcard]
+    };
+    g.players[0].dedications = ["monumentality".to_owned()].into_iter().collect();
+    assert_eq!(slots(&g), [1, 1, 0, 0]);
+    g.players[0].civics.insert(civic);
+    assert_eq!(slots(&g), [1, 1, 0, 1]);
+    g.players[0].dedications.insert("free_inquiry".into());
+    g.players[0]
+        .dedications
+        .insert("pen_brush_and_voice".into());
+    assert_eq!(slots(&g), [2, 1, 1, 1]);
+    g.players[0].dedications = ["exodus_of_the_evangelists".to_owned()]
+        .into_iter()
+        .collect();
+    assert_eq!(slots(&g), [1, 2, 0, 0]);
+    g.players[0].policies = ["urban_planning", "discipline", "agoge"]
+        .into_iter()
+        .map(Name::new)
+        .collect();
+    assert!(g.policies_fit(0, &g.players[0].policies));
+    g.world_era = 0;
+    g.world_era_since = 0;
+    g.turn = 61;
+    g.world_era_countdown_end = Some(g.turn);
+    g.process_eras();
+    assert!(g.players[0].dedications.is_empty());
+    assert_eq!(slots(&g), [1, 1, 0, 0]);
+    assert_eq!(g.players[0].policies.len(), 2);
+    assert!(g.players[0]
+        .policies
+        .contains(&crate::name!("urban_planning")));
+    assert!(g.policies_fit(0, &g.players[0].policies));
+}
+
+#[test]
 fn anacaona_arena_and_all_three_gold_bands() {
     let (mut g, id) = capital(ANACAONA);
     let writing = |g: &Game| {

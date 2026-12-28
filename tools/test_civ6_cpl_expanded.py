@@ -45,6 +45,28 @@ class ExpandedRoster(unittest.TestCase):
                 expanded.project(connection)
 
     @unittest.skipUnless(os.getenv("CIVVIS_CPL_DATABASE"), "requires a private host game")
+    def test_anacaona_policy_sources_and_eligibility(self):
+        db = Path(os.environ["CIVVIS_CPL_DATABASE"]).resolve()
+        with closing(sqlite3.connect(db.as_uri() + "?mode=ro&immutable=1", uri=True)) as connection:
+            self.assertTrue(expanded.anacaona_policies_match(connection))
+            for table, mutation in (
+                ("PolicyModifiers", "DELETE FROM PolicyModifiers WHERE ModifierId='BBG_POLICY_INSPIRATION_FOOD_DISTRICT_CAMPUS'"),
+                ("ModifierArguments", """UPDATE ModifierArguments SET Value='2'
+                    WHERE ModifierId='BBG_POLICY_STRATEGOS_FOOD_BUILDING_BARRACKS' AND Name='Amount'"""),
+                ("Modifiers", """UPDATE Modifiers SET SubjectRequirementSetId=NULL
+                    WHERE ModifierId='LIME_LILI_POLICY_CHARISMATIC_LEADER_AMENITIES'"""),
+                ("CommemorationModifiers", """DELETE FROM CommemorationModifiers
+                    WHERE CommemorationType='COMMEMORATION_AUTOMATON' AND ModifierId LIKE '%POLICY_SLOT_ON_DEDICATION'"""),
+                ("Requirements", "UPDATE Requirements SET Inverse=1 WHERE RequirementId='REQ_CVS_LEADER_IS_ANACAONA'"),
+            ):
+                with self.subTest(table):
+                    connection.execute(f"CREATE TEMP TABLE {table} AS SELECT * FROM main.{table}")
+                    self.assertEqual(connection.execute(mutation).rowcount, 1)
+                    self.assertFalse(expanded.anacaona_policies_match(connection))
+                    connection.rollback()
+                    connection.execute(f"DROP TABLE temp.{table}")
+
+    @unittest.skipUnless(os.getenv("CIVVIS_CPL_DATABASE"), "requires a private host game")
     def test_practice_bonuses_have_the_same_amount_side_and_class(self):
         db = Path(os.environ["CIVVIS_CPL_DATABASE"]).resolve()
         with closing(sqlite3.connect(db.as_uri() + "?mode=ro&immutable=1", uri=True)) as connection:
