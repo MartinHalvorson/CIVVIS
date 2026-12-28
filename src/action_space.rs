@@ -60,6 +60,7 @@ pub fn kind_name(action: &Action) -> &'static str {
         Action::AssignSpy { .. } => "assign_spy",
         Action::SpyMission { .. } => "spy_mission",
         Action::PromoteSpy { .. } => "promote_spy",
+        Action::SpyEscape { .. } => "spy_escape",
         Action::ChooseDedication { .. } => "choose_dedication",
         Action::Fortify { .. } => "fortify",
         Action::UpgradeUnit { .. } => "upgrade_unit",

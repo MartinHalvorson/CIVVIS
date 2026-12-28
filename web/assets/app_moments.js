@@ -367,6 +367,47 @@ function victoryThreats() {
   }
   return [...nearest.values()].sort((a, b) => b.last - a.last);
 }
+// Under the result of a player's own game: what the winner did, what stops it the
+// next time, and how near the player came. "Religious victory" says none of it.
+function howItWasWon(st, winnerIds) {
+  const me = st.players?.[0], winner = st.players?.[winnerIds[0]], lane = st.victory_type, race = winner?.victories?.[lane];
+  if (SPEC || !me || !race) return "";
+  const mine = winnerIds.includes(0), side = winnerIds.length > 1, They = mine ? "You" : side ? "They" : "It", their = mine ? "Your" : side ? "Their" : "Its";
+  const cities = (st.cities || []).filter(city => city.owner === 0), abroad = new Map();
+  if (!mine) for (const {religion} of cities) if (religion && religion !== st.me?.religion) abroad.set(religion, (abroad.get(religion) || 0) + 1);
+  const [faith, following] = [...abroad].sort((a, b) => b[1] - a[1])[0] || [];
+  const [did, stop] = ({
+    // The one that leads in the player's own cities is the winner's: it leads everywhere.
+    religious: () => [`${their} religion${2 * following > cities.length ? `, ${faith}, leads in every civilization, and in ${following} of your ${cities.length} cities` : " leads in every civilization"}.`,
+      "Missionaries of another religion, Inquisitors or a war"],
+    science: () => [`${They} finished the space projects, and the expedition reached another star.`,
+      "a Spy at the Spaceport, or an army that pillages it"],
+    culture: () => [`${They} drew ${race.tourists} visiting tourists and needed ${race.target}.`,
+      "more Culture of your own, which keeps your tourists at home, and no Open Borders or Trade Routes with the winner"],
+    diplomatic: () => [`${They} reached ${race.target} Diplomatic Victory points.`,
+      "votes in the World Congress, which can take points away"],
+    domination: () => [`${They} hold${They === "It" ? "s" : ""} all ${race.target} original Capitals.`,
+      "one original Capital that does not fall"],
+    score: () => [`The turns ran out, and ${their.toLowerCase()} score was the highest: ${race.points}${mine || !me.victories ? "" : ` to your ${me.victories.score.points}`}.`],
+  }[lane] || (() => []))();
+  if (!did) return "";
+  const near = mine ? "" : nearestRace(st, me);
+  return `<span class="winner-how">${escapeAttr(did)}${stop && !mine ? ` What stops it: ${escapeAttr(stop)}.` : ""}${near ? `<br>${escapeAttr(near)}` : ""}</span>`;
+}
+// The race the player was furthest along in, once a quarter of it was done.
+function nearestRace(st, me) {
+  const {science, culture, religious, diplomatic, domination} = me.victories || {}, on = lane => st.victory_conditions?.[lane] !== false;
+  if (!science) return "";
+  const [best] = [
+    ["science", science.projects / science.project_target, `${science.projects} of ${science.project_target} space projects done`],
+    ["culture", culture.tourists / culture.target, `${culture.tourists} of the ${culture.target} tourists it takes`],
+    // A religion leads at home before it has won anyone over.
+    ["religious", religious.converted > 1 ? religious.converted / religious.target : 0, `your religion leading in ${religious.converted} of ${religious.target} civilizations`],
+    ["diplomatic", diplomatic.points / diplomatic.target, `${diplomatic.points} of ${diplomatic.target} points`],
+    ["domination", domination.capitals > 1 ? domination.capitals / domination.target : 0, `${domination.capitals} of ${domination.target} original Capitals`],
+  ].filter(([lane, part]) => on(lane) && part >= .25 && part <= 1).sort((a, b) => b[1] - a[1]);
+  return best ? `You were nearest to a ${RACE_WORDS[best[0]]} Victory: ${best[2]}.` : "";
+}
 // Each is said once, and again when one more step would win.
 let racesTold = new Set(), racesWorld = null;
 function raceMoments() {
@@ -1070,6 +1111,25 @@ function spyMissionRow(offer) {
   ].filter(Boolean).join(" · ");
   return `<div class="spy-mission">${empireAct(offer, `⚙ ${titleCase(offer.mission)}${where}`, "primary")}` +
     `<span>${terms ? `<b>${terms}.</b> ` : ""}${SPY_MISSIONS[offer.mission] || ""}</span></div>`;
+}
+
+// The ways out of a city for a Spy that was seen, with the turns home (the shipped
+// `Districts.TravelTime`), and one of them as a button.
+const SPY_WAYS_OUT = {
+  aerodrome: ["By plane from the Aerodrome", 1],
+  harbor: ["By boat from the Harbor", 2],
+  commercial_hub: ["By car from the Commercial Hub", 3],
+  city_center: ["On foot from the City Center", 4],
+};
+function spyWay(by) {
+  const [words, turns] = SPY_WAYS_OUT[by] || [titleCase(by), 4];
+  return [words, `${turns} turn${turns === 1 ? "" : "s"} home`];
+}
+function spyWayOut(offer) {
+  const [words, home] = spyWay(offer.by);
+  return `<div class="spy-mission">${empireAct(offer, words, "primary")}` +
+    `<span><b>${home}.</b> ${offer.by === "city_center"
+      ? "The safest way: the police watch it least." : "The police watch a quicker way more often."}</span></div>`;
 }
 
 // The Civilopedia's prices are Standard speed's, and most games here run faster.

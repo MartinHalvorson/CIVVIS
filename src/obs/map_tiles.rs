@@ -2,6 +2,28 @@
 
 use super::*;
 
+/// The first map a spectator drew from the opening file. Keep exactly what
+/// writing that map would have kept for the first turn's tile patch.
+#[cfg(any(test, target_arch = "wasm32"))]
+pub(crate) fn opening_tile_marks(g: &Game, pid: usize) -> Vec<u64> {
+    let _memo = g.query_memo();
+    let viewer = Viewer::new(g, pid, true, false);
+    let land = Land::known_to(&viewer);
+    g.prepare_map_tile_queries();
+    let marks: Vec<_> = land
+        .whole_map()
+        .map(|doc| tile_mark::mark_of(&doc))
+        .collect();
+    if marks.len() == g.map.tiles.len() {
+        StillGround::read(g, &land.revealed, &land.planned, &land.tourism).keep(
+            g,
+            land.revealed,
+            &marks,
+        );
+    }
+    marks
+}
+
 /// What an observation holds of the map's tiles.
 pub(super) struct MapTiles {
     /// A document for each; none when the page was handed them as text.

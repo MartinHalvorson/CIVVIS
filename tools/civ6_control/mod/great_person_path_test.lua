@@ -18,7 +18,8 @@ local function stub()
 end
 
 local EXPORTS = {
-	CivvisApplyOrders = true, CivvisResolveActions = true,
+	CivvisApplyOrders = true, CivvisResolveActions = true, CivvisExportState = true,
+	CivvisFrames = true,
 }
 local LOG = {}
 Automation = { Log = function(line) LOG[#LOG + 1] = line end }
@@ -55,6 +56,12 @@ Map = {
 
 local GP_INDIVIDUAL = 1001
 local GP_CLASS = 2001
+local function emptyTable()
+	return setmetatable({}, {
+		__index = function() return nil end,
+		__call = function() return emptyIterator() end,
+	})
+end
 GameInfo = setmetatable({
 	GreatPersonIndividuals = {
 		[GP_INDIVIDUAL] = {
@@ -81,7 +88,7 @@ GameInfo = setmetatable({
 			__index = function(_, name) return { Hash = name } end,
 		})
 	end
-	return stub()
+	return emptyTable()
 end })
 
 rawset(_G, "CivvisControlConfig", {
@@ -123,6 +130,9 @@ local function unitObject(u)
 		GetBuildCharges = function() return 0 end,
 		GetSpreadCharges = function() return 0 end,
 		GetReligionType = function() return -1 end,
+		GetAttacksRemaining = function() return 1 end,
+		GetRange = function() return 0 end,
+		GetReligiousStrength = function() return 0 end,
 	}
 end
 
@@ -176,6 +186,14 @@ local player = setmetatable({
 	GetTreasury = function()
 		return { GetGoldBalance = function() return 0 end }
 	end,
+	GetTechs = function() return nil end,
+	GetCulture = function() return nil end,
+	GetReligion = function() return nil end,
+	GetGovernors = function() return nil end,
+	GetTrade = function() return nil end,
+	GetInfluence = function() return nil end,
+	GetResources = function() return nil end,
+	GetEra = function() return 0 end,
 	IsTurnActive = function() return true end,
 }, { __index = function() return stub() end })
 Players = setmetatable({}, { __index = function(_, pid)
@@ -189,6 +207,7 @@ end })
 PlayerManager = {
 	GetAliveIDs = function() return { PID, 63 } end,
 	GetAliveMajorIDs = function() return { PID } end,
+	GetAliveMinors = function() return {} end,
 }
 PlayersVisibility = setmetatable({}, { __index = function()
 	return { IsVisible = function() return true end, IsRevealed = function() return true end }
@@ -204,8 +223,10 @@ local ran, runtime_err = pcall(chunk)
 assert(ran, "CivvisControlAgent.lua raised at chunk load: " .. tostring(runtime_err))
 local applyOrders = rawget(_G, "CivvisApplyOrders")
 local resolveActions = rawget(_G, "CivvisResolveActions")
+local exportState = rawget(_G, "CivvisExportState")
 assert(type(applyOrders) == "function", "CivvisApplyOrders is not exported")
 assert(type(resolveActions) == "function", "CivvisResolveActions is not exported")
+assert(type(exportState) == "function", "CivvisExportState is not exported")
 resolveActions()
 
 local failures = 0
@@ -644,6 +665,39 @@ do
 	check("a synchronous removal names the activation",
 		(lastEvent("unit_lost") or ""):find('"cause":"great_person_activation"', 1, true) ~= nil, true)
 	check("the removal consumes its marker", CivvisLedger.expected_gp_activation["74"], nil)
+
+	-- A multi-charge Great Person remains on the map after its first activation
+	-- request on turn 7. While the host is still draining that request on a
+	-- later frame of turn 7, neither exportState nor the fallback driver may
+	-- advertise or trigger a second activation or walk it off its tile.
+	CivvisControlConfig.OrderQueue = false
+	CivvisControlConfig.ExportState = true
+	CivvisControlConfig.CivvisDecides = true
+	CivvisPace.on = false
+	local frames = rawget(_G, "CivvisFrames")
+	reset(75)
+	host.canActivate = true
+	host.paths["75:" .. reachable] = { plots = { origin, reachable }, turns = { 0, 1 } }
+	frames.current = 0
+	applyOrders(player, PID, 7, { { kind = "unit", subject = 75, verb = "ACTIVATE_GREAT_PERSON" } })
+	check("multi-charge activation fires once on frame 0", #host.commands, 1)
+	LOG = {}
+	exportState(player, PID, 7, 1)
+	local sameTurnState = lastEvent("state") or ""
+	check("same-turn replan exports can_activate false after activation request",
+		sameTurnState:find('"can_activate":false', 1, true) ~= nil, true)
+	frames.current = 1
+	applyOrders(player, PID, 7, {})
+	check("same-turn replan fallback does not send a second activation", #host.commands, 1)
+	check("same-turn replan fallback does not walk the spent person away", #host.ops, 0)
+	LOG = {}
+	frames.current = 0
+	exportState(player, PID, 8, 0)
+	local nextTurnState = lastEvent("state") or ""
+	check("next turn exports can_activate true again for remaining charges",
+		nextTurnState:find('"can_activate":true', 1, true) ~= nil, true)
+	applyOrders(player, PID, 8, {})
+	check("next turn fallback can spend the remaining charge", #host.commands, 2)
 end
 
 if failures > 0 then
