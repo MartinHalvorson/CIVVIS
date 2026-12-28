@@ -155,11 +155,13 @@ if context == "qd_offerautomator" then
     local function prepareDraft(pid, other)
         if not isManaged(other, pid) or not freePair(pid, other) then return nil end
         local pair = pairKey(pid, other)
+        -- An offer on its way to the trade screen stays as it was approved.
+        if accepting[pair] then return nil end
         local deal = outgoing(pid, other)
         if not deal then return nil end
         if deal:GetItemCount() ~= 0 then
-            -- Never discard an unrelated or edited human draft.
-            if drafts[pair] == nil or drafts[pair] ~= termsKey(deal) then return nil end
+            -- No talk is open, so this is left from an earlier one. Civ VI clears it before
+            -- the next talk (DiplomacyActionView.lua:455), and Quick Deals before its offers.
             DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, other)
             deal = outgoing(pid, other)
             if not deal then return nil end

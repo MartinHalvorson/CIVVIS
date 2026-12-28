@@ -50,11 +50,12 @@
 //! there a seat with no assigned lane opens on a race on turn 1 and keeps it, so
 //! industry is only how it gets there. ProdMaxxer opens on no race: it builds
 //! until the opening closes and names its victory then: on turn 120 Online, or on
-//! turn 75 above Prince among several rivals. With two to four civilizations it may
-//! name one at turn 75 and play for it beside the industry: the one that decides a
-//! duel, Diplomacy among three or four with every victory open, or Culture among
-//! four at Prince ([`AdvancedAi::industry_feeds`]). Its queues and citizens then
-//! stay with the industry to the end of the game.
+//! turn 75 above Prince among several rivals. With two, three, four or six
+//! civilizations it may name one at turn 75 and play for it beside the industry:
+//! the one that decides a duel, Diplomacy among three, four or six with every
+//! victory open, or Culture among four at Prince
+//! ([`AdvancedAi::industry_feeds`]). Its queues and citizens then stay with the
+//! industry to the end of the game.
 //!
 //! What it measured, and what was tried and dropped, is in
 //! `docs/PRODUCTION_FIRST.md`; `production_curve` is the instrument.
@@ -266,6 +267,8 @@ impl AdvancedAi {
     ///   57 of 300 against 32. On level terms Domination and Science seats leave for Diplomacy too
     ///   ([`Self::a_race_given_up_goes_to_diplomacy`]), and there it won no more
     ///   than Culture.
+    /// - six on level terms: at Prince 50 of 300 against 18 for Science. Culture won
+    ///   31 where Diplomacy won 50, on 299 of those maps. Five were not measured.
     ///
     /// Prince was measured, the levels below it were not.
     fn industry_feeds_the_congress(&self, g: &Game, pid: usize) -> bool {
@@ -277,6 +280,7 @@ impl AdvancedAi {
             && match Self::rivals_without_teams(g, pid) {
                 Some(2) => true,
                 Some(3) => !Self::on_level_terms(g),
+                Some(5) => Self::on_level_terms(g),
                 _ => false,
             }
     }

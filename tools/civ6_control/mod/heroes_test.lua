@@ -45,6 +45,8 @@ for i, name in ipairs(LIST) do
 end
 projects[#projects + 1] = { name = "PROJECT_DISCOVER_NEXT_HERO", ProjectType = "PROJECT_DISCOVER_NEXT_HERO",
     Index = 90, Hash = 6090 }
+projects[#projects + 1] = { name = "PROJECT_CONVERT_ZOMBIES_SCIENCE", ProjectType = "PROJECT_CONVERT_ZOMBIES_SCIENCE",
+    Index = 95, Hash = 6095 }
 projects[#projects + 1] = { name = "PROJECT_LAUNCH_EARTH_SATELLITE", ProjectType = "PROJECT_LAUNCH_EARTH_SATELLITE",
     Index = 91, Hash = 6091 }
 for i, name in ipairs({ "UNIT_WARRIOR", "UNIT_KNIGHT", "UNIT_SETTLER", "UNIT_SWORDSMAN", "UNIT_CATAPULT", "UNIT_SCOUT", "UNIT_QUESTING_KNIGHT" }) do
@@ -346,6 +348,7 @@ local function load_piece(text)
     local chunk = assert(loadstring(text)); setfenv(chunk, env); return chunk()
 end
 load_piece(assert(source:match("(function CivvisK%.readEra.-\nend)\n")))
+load_piece(assert(source:match("(function CivvisK%.zombieProject.-\nend)\n")))
 load_piece(assert(source:match("(CivvisK%.heroes = { led.-\nfunction CivvisK%.openHeroes.-\nend)\n")))
 local K = env.CivvisK
 env.K = K
@@ -373,15 +376,26 @@ end
 local function turns(first, last) for number = first, last do turn(number) end end
 local function said(list) return table.concat(list, " | ") end
 
--- Without the mode there is no such table, and nothing is asked.
-reset()
-local mode = env.GameInfo.HeroClasses
-env.GameInfo.HeroClasses = nil
-city(ME, 10, 10)
-turns(1, 5)
-check("an ordinary game claims nothing", #world.built + #world.moves + #events, 0)
+-- Without the mode the table has no rows (it is in Civ VI's own schema,
+-- 01_GameplaySchema.sql), and in an older game there may be none. Nothing is
+-- asked, and nobody looks over the map for a Hero's work.
+local mode, looks = env.GameInfo.HeroClasses, 0
+local look = K.heroView
+K.heroView = function(...) looks = looks + 1; return look(...) end
+for _, table_ in ipairs({ rows_of({}), false }) do
+    reset()
+    env.GameInfo.HeroClasses = table_ or nil
+    city(ME, 10, 10)
+    turns(1, 5)
+    check("an ordinary game claims nothing", #world.built + #world.moves + #events, 0)
+    check("and spends no look over the map on it", looks, 0)
+end
 check("and knows no Hero project", K.heroProject(6001), nil)
 env.GameInfo.HeroClasses = mode
+reset()
+turn(1)
+check("the mode does look", looks, 1)
+K.heroView = look
 
 -- Strength by era. The row keeps the first one's.
 reset()
@@ -678,9 +692,21 @@ local catapult = unit(ME, "UNIT_CATAPULT", 10, 9)
 local corps = unit(ME, "UNIT_WARRIOR", 11, 11, { formation = 1 })
 turn(143)
 check("Arthur spares permanent units in peace with no nearby foes", #world.asked, 0)
+-- A Questing Knight is gone after twelve turns, so a war far away or a lane of
+-- conquest is no reason to spend a soldier.
 world.wars = { [RIVAL] = true }
+turn(143)
+check("nor in a war whose front is far away", #world.asked, 0)
+env.cfg.VictoryLane = "domination"
+turn(143)
+check("nor on the lane of conquest without a foe near", #world.asked, 0)
+env.cfg.VictoryLane = "science"
+local foe = unit(RIVAL, "UNIT_SWORDSMAN", 17, 10)
+turn(143)
+check("nor with the foe seven tiles off", #world.asked, 0)
+foe.x = 16
 turn(144)
-check("in war he transforms the weakest eligible unit first (Scout)", said(world.asked), "TRANSFORM_UNIT 11,10")
+check("near a foe he transforms the weakest eligible unit first (Scout)", said(world.asked), "TRANSFORM_UNIT 11,10")
 check("the Scout is now a Questing Knight", scout.kind, "UNIT_QUESTING_KNIGHT")
 check("Arthur keeps his remaining moves for combat", K.heroes.led[arthur.id], nil)
 turn(145)
@@ -780,7 +806,7 @@ check("not for more than it would cost", #world.bought, 3)
 
 -- An order for a city at its devotion waits for the Hero.
 reset()
-local order = assert(source:match("\n(\t\tif not immediateThreat and CivvisK%.heroProject%(current%) ~= nil then.-\n\t\tend\n)"))
+local order = assert(source:match("\n(\t\tif not immediateThreat and CivvisK%.heldProject%(current%) ~= nil then.-\n\t\tend\n)"))
 env.civvisBuild = { ["7:next"] = "UNIT_SCOUT" }
 env.cityId, env.resolved, env.row2 = 7, "UNIT_WARRIOR", { Hash = 4101 }
 env.immediateThreat, env.current = false, 6004
@@ -788,7 +814,9 @@ check("it is taken", select(2, load_piece(order)), "after_the_hero")
 check("and remembered", K.heroes.next[7] .. " " .. env.civvisBuild[7] .. " " .. tostring(env.civvisBuild["7:next"]), "4101 UNIT_WARRIOR nil")
 env.immediateThreat = true
 check("an enemy at a city without walls comes first", load_piece(order), nil)
-env.immediateThreat, env.current = false, 4103
+env.immediateThreat, env.current = false, 6095
+check("a conversion of zombies is waited for as well", select(2, load_piece(order)), "after_the_hero")
+env.current = 4103
 check("and an ordinary build is replaced as ever", load_piece(order), nil)
 
 -- The soldier that stands for a Hero in the engine's rules has a successor. A Hero has none.

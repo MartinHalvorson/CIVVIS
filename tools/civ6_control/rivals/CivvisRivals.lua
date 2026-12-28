@@ -138,7 +138,11 @@ end
 
 local function remember(player, turn, choice)
     local memory = table.concat({choice.opening, choice.lane, choice.since, choice.guardUntil}, "|")
-    if player:GetProperty(memoryKey) ~= memory then player:SetProperty(memoryKey, memory) end
+    -- A round played for a planner that takes the rival back leaves its goal
+    -- alone. A game loaded in that round went on with the other one for good.
+    local shared = localGame and ExposedMembers or {}
+    local lent = shared.CivvisAiFixRest and shared.CivvisSoloPlans and shared.CivvisSoloPlans[player:GetID()]
+    if not lent and player:GetProperty(memoryKey) ~= memory then player:SetProperty(memoryKey, memory) end
     local history = player:GetProperty(historyKey) or ""
     local stage = choice.job .. "/" .. (choice.support or "-")
     if history:match("^%d+:([^,]+)") == stage then return end

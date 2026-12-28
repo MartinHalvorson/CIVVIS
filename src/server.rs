@@ -3451,10 +3451,12 @@ impl Session {
         // the session edits the game between turns without actions.
         g.keep_rival_yields(self.keeps_rival_yields);
         g.keep_own_yields(self.keeps_rival_yields && self.keeps_own_yields);
+        let turn = g.turn;
         self.ais[pid].take_turn(g, pid);
         g.keep_own_yields(false);
         g.keep_rival_yields(false);
-        if g.current == pid && !g.is_finished() {
+        // The last player alive is up again after its own turn.
+        if g.current == pid && g.turn == turn && !g.is_finished() {
             let _ = g.apply(pid, &Action::EndTurn);
         }
         g.finish_at_turn_limit();
@@ -3862,12 +3864,18 @@ fn list_saves() -> Vec<Value> {
     saves
 }
 
-/// Keep the newest `AUTOSAVES` turn-stamped autosaves and drop the rest.
-fn prune_autosaves() {
-    let Ok(entries) = std::fs::read_dir(SAVE_DIR) else {
+/// Keep the newest `AUTOSAVES` turn-stamped autosaves of the game being played
+/// and the last one of the game before it, and drop the rest.
+///
+/// Newest is by the time written, not by the turn: beside turns 196 to 200 of
+/// the last game, turn 2 of a new one was dropped as it was written. Read from
+/// the newest back, the turns fall as long as they are of one game, and where
+/// they do not another game ends, or a later turn this one was loaded from before.
+fn prune_autosaves(saves: &std::path::Path) {
+    let Ok(entries) = std::fs::read_dir(saves) else {
         return;
     };
-    let mut stamped: Vec<(u32, std::path::PathBuf)> = entries
+    let mut stamped: Vec<(std::time::SystemTime, u32, std::path::PathBuf)> = entries
         .flatten()
         .filter_map(|entry| {
             let path = entry.path();
@@ -3877,12 +3885,19 @@ fn prune_autosaves() {
                 .strip_suffix(".save.json")?
                 .parse::<u32>()
                 .ok()?;
-            Some((turn, path))
+            let written = entry.metadata().and_then(|file| file.modified()).ok()?;
+            Some((written, turn, path))
         })
         .collect();
-    stamped.sort_by_key_shared(|(turn, _)| std::cmp::Reverse(*turn));
-    for (_, path) in stamped.into_iter().skip(AUTOSAVES) {
-        let _ = std::fs::remove_file(path);
+    stamped.sort_by_key_shared(|(written, turn, _)| std::cmp::Reverse((*written, *turn)));
+    let game_before = stamped
+        .windows(2)
+        .position(|pair| pair[1].1 >= pair[0].1)
+        .map_or(stamped.len(), |last| last + 1);
+    for (place, (_, _, path)) in stamped.into_iter().enumerate() {
+        if place != game_before && place >= AUTOSAVES.min(game_before) {
+            let _ = std::fs::remove_file(path);
+        }
     }
 }
 

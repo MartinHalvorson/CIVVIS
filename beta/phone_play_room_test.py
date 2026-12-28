@@ -92,6 +92,22 @@ class RoomToPlay(unittest.TestCase):
         self.assertIn("body.civ6-frame.city-open #actionpanel { visibility: hidden; }", short)
         self.assertIn(".city-build { bottom: var(--panel-edge); }", short)
 
+    def test_the_charts_of_a_finished_game_have_room(self):
+        rules = PAGE[PAGE.index("  /* A phone has no room for the charts under all the rest."):]
+        rules = rules[:rules.index("\n  }\n")]
+        self.assertIn("@media (max-width: 640px), (max-height: 480px) {", rules)
+        self.assertRegex(rules, r"#winner:has\(\.game-stats\) \{[^}]*overflow-y: auto;")
+        self.assertIn("#winner .game-stats-plot { flex: none; height: 130px;", rules)
+        self.assertIn("> .winner-playon:not(#finale-charts) { display: none; }", rules)
+
+    def test_a_unit_that_waits_is_named_in_whole_words(self):
+        # At 1280 wide the list read "Crossbo wman": "100 health · 2 moves left" could not give way.
+        rule = lambda name: PAGE[(at := PAGE.index(f"\n  {name} {{") + 1):PAGE.index("\n  }", at)]
+        self.assertIn("grid-template-columns: 22px minmax(min-content, 1fr) auto;", rule(".action-option"))
+        self.assertIn("overflow-wrap: break-word;", rule(".action-option-name"))
+        self.assertNotIn("nowrap", rule(".action-option-note"))
+        self.assertIn("unitHasHealth(unit) && unit.hp < 100 ?", APP)
+
     def test_an_offer_out_of_reach_does_not_hold_the_turn(self):
         blockers = cut(APP, "function turnBlockers() {", '"Answer proposal"')
         self.assertIn('const replies = legal("accept_deal");\n  if (replies.length)', blockers)

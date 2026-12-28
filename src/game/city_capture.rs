@@ -564,6 +564,8 @@ impl Game {
         for state in &mut city.defending_districts {
             state.wall_hp = 0;
         }
+        self.put_beliefs_to_sleep(cid);
+        self.forget_the_cards_in_place(cid);
         self.palace_after_handover(cid, pid, had_palace);
         self.show_the_new_owner(cid);
         self.invalidate_routing_paths();

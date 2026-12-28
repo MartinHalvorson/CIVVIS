@@ -455,9 +455,9 @@ fn the_plan_opens_on_no_race_and_names_its_victory_late() {
     }
 }
 
-/// Among three or four civilizations ProdMaxxer names a victory at turn 75 and
+/// Among three, four or six civilizations ProdMaxxer names a victory at turn 75 and
 /// its opening goes on: Diplomacy with every victory open, Culture among four at
-/// Prince. Everywhere else it waits for turn 120.
+/// Prince. The other tables on level terms wait for turn 120.
 #[test]
 fn prodmaxxer_plays_for_a_victory_beside_its_industry() {
     let table = |players: usize, rung: &str| {
@@ -489,6 +489,7 @@ fn prodmaxxer_plays_for_a_victory_beside_its_industry() {
         (table(4, "king"), VictoryTarget::Diplomacy),
         (table(4, "emperor"), VictoryTarget::Diplomacy),
         (table(4, "prince"), VictoryTarget::Culture),
+        (table(6, "prince"), VictoryTarget::Diplomacy),
         (
             without("diplomatic", table(4, "prince")),
             VictoryTarget::Culture,
@@ -517,7 +518,12 @@ fn prodmaxxer_plays_for_a_victory_beside_its_industry() {
     let mut live = table(4, "prince");
     live.host_observed = std::sync::Arc::new([(0, 0)].into());
     for (mut game, why) in [
-        (table(6, "prince"), "six players"),
+        (table(5, "prince"), "five players"),
+        (table(8, "prince"), "eight players"),
+        (
+            without("diplomatic", table(6, "prince")),
+            "six players with Diplomacy closed",
+        ),
         (three("diplomatic"), "three players with Diplomacy closed"),
         (three("religious"), "three players with Religion closed"),
         (without("culture", table(4, "prince")), "Culture is closed"),
@@ -577,7 +583,7 @@ fn above_prince_prodmaxxer_turns_to_science_sooner() {
     let mut live = table(6, "king", 75);
     live.host_observed = std::sync::Arc::new([(0, 0)].into());
     for (mut game, why) in [
-        (table(6, "prince", 75), "on level terms"),
+        (table(5, "prince", 75), "on level terms"),
         (table(2, "king", 75), "a duel"),
         (live, "a live board"),
     ] {

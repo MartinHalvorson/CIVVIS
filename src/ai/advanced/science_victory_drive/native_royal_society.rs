@@ -16,11 +16,27 @@ impl AdvancedAi {
     fn native_royal_society_lane(&self, g: &Game, pid: usize) -> bool {
         pid == crate::game::MIRRORED_SEAT
             && !g.host_observed.is_empty()
-            && g.difficulty == "deity"
-            && crate::mirror::modeled_major_player_count(g) == 6
+            && (self.plays_planning_rules()
+                || (g.difficulty == "deity" && crate::mirror::modeled_major_player_count(g) == 6))
             && self.victory_target == Some(VictoryTarget::Science)
             && g.victory_conditions.science
             && g.players[pid].techs.contains(&crate::name!("rocketry"))
+    }
+
+    fn royal_society_build_limit(&self, g: &Game) -> f64 {
+        if self.plays_planning_rules() {
+            MAX_BUILD_TURNS.max(g.game_speed.scale(MAX_BUILD_TURNS))
+        } else {
+            MAX_BUILD_TURNS
+        }
+    }
+
+    fn royal_society_pad_limit(&self, g: &Game) -> f64 {
+        if self.plays_planning_rules() {
+            MAX_PAD_TURNS.max(g.game_speed.scale(MAX_PAD_TURNS))
+        } else {
+            MAX_PAD_TURNS
+        }
     }
 
     fn native_royal_society_item() -> Item {
@@ -58,6 +74,8 @@ impl AdvancedAi {
         }) {
             return None;
         }
+        let build_limit = self.royal_society_build_limit(g);
+        let pad_limit = self.royal_society_pad_limit(g);
         let mut plazas = cities.iter().filter_map(|&id| {
             let city = &g.cities[&id];
             if !city.queue.is_empty()
@@ -67,7 +85,7 @@ impl AdvancedAi {
             {
                 return None;
             }
-            Self::royal_society_native_turns(g, id, &item, MAX_BUILD_TURNS).map(|eta| (id, eta))
+            Self::royal_society_native_turns(g, id, &item, build_limit).map(|eta| (id, eta))
         });
         let (plaza, eta) = plazas.next()?;
         if eta + 6.0 >= Self::science_support_horizon(g, pid) {
@@ -90,7 +108,7 @@ impl AdvancedAi {
                     Some(head @ Item::District { district, pos })
                         if g.district_family(*district) == "spaceport" =>
                     {
-                        Self::royal_society_native_turns(g, id, head, MAX_PAD_TURNS)?;
+                        Self::royal_society_native_turns(g, id, head, pad_limit)?;
                         *pos
                     }
                     _ => {
@@ -176,7 +194,7 @@ impl AdvancedAi {
                 .contains("exoplanet_expedition")
             && g.cities[&cid].queue.first() == Some(item)
             && !Self::royal_society_recent_attack(g, &g.cities[&cid])
-            && Self::royal_society_native_turns(g, cid, item, MAX_BUILD_TURNS)
+            && Self::royal_society_native_turns(g, cid, item, self.royal_society_build_limit(g))
                 .is_some_and(|eta| eta + 2.0 < Self::science_support_horizon(g, pid))
     }
 

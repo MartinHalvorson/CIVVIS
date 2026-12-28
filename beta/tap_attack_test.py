@@ -183,5 +183,30 @@ class ACitysOwnStrike(unittest.TestCase):
         self.assertEqual(out["seen"], [["/forecast", strike]] * 2, "asked again after a wound, and not before")
 
 
+@unittest.skipUnless(shutil.which("node"), "needs node to run the page's code")
+class AMovePressedForOneUnit(unittest.TestCase):
+    """Move pressed for the Warrior, then the Settler picked: the next tap, on the
+    Warrior to pick it, sent the Settler there and spent its turn."""
+
+    def test_it_moves_that_unit_and_no_other(self):
+        code = "\n".join((
+            """const SPEC = false, sent = [], lines = [], key = p => p.join(), TMAP = new Map(), draw = () => {}, flightOrders = () => null;
+            const warrior = {id: 2, pos: [0, 0], moves_left: 2, reachable: [[1, 0]]}, settler = {id: 1, pos: [5, 0], moves_left: 2, reachable: [[0, 0], [1, 0]]};
+            const state = {turn: 1, legal_actions: []}, send = act => sent.push([act.unit, act.to]), orderTravel = (id, to) => sent.push([id, to]);
+            let sel = null, interfaceMode = null, interfaceModeFor = ""; const modeline = () => lines.push(interfaceMode);""",
+            cut("function setInterfaceMode(mode) {", "\n}\n"), cut("function dropStaleInterfaceMode() {", "\n}\n"),
+            cut("function applyInterfaceMode(pos) {", "\n}\n"),
+            """const seen = {}, press = (name, then) => { sel = warrior; state.turn = 1; interfaceMode = null; sent.length = 0; setInterfaceMode("move_to"); then();
+              const banner = (dropStaleInterfaceMode(), interfaceMode); seen[name] = [banner, applyInterfaceMode([1, 0]), sent.slice()]; };
+            press("the same unit", () => {}); press("another unit", () => { sel = settler; }); press("no unit", () => { sel = null; });
+            press("the next turn", () => { state.turn = 2; }); console.log(JSON.stringify(seen));"""))
+        done = subprocess.run(["node", "-"], input=code, text=True, capture_output=True)
+        self.assertEqual(done.returncode, 0, done.stderr[-3000:])
+        self.assertEqual(json.loads(done.stdout), {
+            "the same unit": ["move_to", True, [[2, [1, 0]]]],
+            "another unit": [None, False, []], "no unit": [None, False, []], "the next turn": [None, False, []]})
+        self.assertIn("function drawUbar() {\n  syncSettlerLens();\n  dropStaleInterfaceMode();", APP)
+
+
 if __name__ == "__main__":
     unittest.main()
