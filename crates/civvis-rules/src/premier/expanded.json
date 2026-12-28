@@ -1,0 +1,110 @@
+[
+  {
+    "capital": "Yaguana",
+    "civ": "Taino",
+    "civilization": "CIVILIZATION_CVS_TAINO",
+    "civilization_ability": "cvs_taino_ua",
+    "host": "LEADER_CVS_ANACAONA",
+    "leader_ability": "cvs_anacaona_ua",
+    "name": "Anacaona"
+  },
+  {
+    "capital": "Aigai",
+    "civ": "Macedon",
+    "civilization": "CIVILIZATION_MACEDON",
+    "civilization_ability": null,
+    "host": "LEADER_JFD_OLYMPIAS",
+    "leader_ability": "jfd_cabeiri_mysteries",
+    "name": "Olympias"
+  },
+  {
+    "capital": "Warsaw",
+    "civ": "Poland",
+    "civilization": "CIVILIZATION_POLAND",
+    "civilization_ability": null,
+    "host": "LEADER_JFD_STANISLAW",
+    "leader_ability": "jfd_national_education",
+    "name": "Stanislaw II"
+  },
+  {
+    "capital": "Byblos",
+    "civ": "Phoenicia",
+    "civilization": "CIVILIZATION_PHOENICIA",
+    "civilization_ability": null,
+    "host": "LEADER_LIME_PHOE_AHIRAM",
+    "leader_ability": "lime_phoe_ahiram_merchant_princes",
+    "name": "Ahiram"
+  },
+  {
+    "capital": "Teotihuacan",
+    "civ": "Teotihuacan",
+    "civilization": "CIVILIZATION_LIME_TEOTIHUACAN",
+    "civilization_ability": "lime_teo_men_become_gods",
+    "host": "LEADER_LIME_TEO_OWL",
+    "leader_ability": "lime_teo_owl_fire_is_born",
+    "name": "Spearthrower Owl"
+  },
+  {
+    "capital": "Qilakitsoq",
+    "civ": "Thule",
+    "civilization": "CIVILIZATION_LIME_THULE",
+    "civilization_ability": "lime_thule_hunting_bowhead",
+    "host": "LEADER_LIME_THULE_DAVE",
+    "leader_ability": "lime_thule_dave_heart_not_stone",
+    "name": "Kiviuq"
+  },
+  {
+    "capital": "Oxhuitzá",
+    "civ": "Maya",
+    "civilization": "CIVILIZATION_MAYA",
+    "civilization_ability": null,
+    "host": "LEADER_LL_TEKINICH_II",
+    "leader_ability": "ll_tekinich_ii_wrath_of_venus",
+    "name": "Te' K'inich II"
+  },
+  {
+    "capital": "Vienna",
+    "civ": "Austria",
+    "civilization": "CIVILIZATION_MER_AUSTRIA",
+    "civilization_ability": "mer_crownlands",
+    "host": "LEADER_MER_MARIA_THERESA",
+    "leader_ability": "mer_theresian_reform",
+    "name": "Maria Theresa"
+  },
+  {
+    "capital": "Ravenna",
+    "civ": "Goths",
+    "civilization": "CIVILIZATION_MER_GOTHS",
+    "civilization_ability": "mer_gothic_migration",
+    "host": "LEADER_MER_THEODORIC",
+    "leader_ability": "mer_theodoric_gothorum_romanorumque",
+    "name": "Theodoric"
+  },
+  {
+    "capital": "Kilwa Kisiwani",
+    "civ": "Swahili",
+    "civilization": "CIVILIZATION_SUK_SWAHILI",
+    "civilization_ability": "suk_coral_construction",
+    "host": "LEADER_SUK_AL_HASAN",
+    "leader_ability": "suk_husuni_kubwa",
+    "name": "Al-Hasan ibn Sulaiman"
+  },
+  {
+    "capital": "Lhasa",
+    "civ": "Tibet",
+    "civilization": "CIVILIZATION_SUK_TIBET",
+    "civilization_ability": "suk_dharma_kings",
+    "host": "LEADER_SUK_TRISONG_DETSEN",
+    "leader_ability": "suk_capture_of_changan",
+    "name": "Trisong Detsen"
+  },
+  {
+    "capital": "Bibracte",
+    "civ": "Gaul",
+    "civilization": "CIVILIZATION_GAUL",
+    "civilization_ability": null,
+    "host": "LEADER_SUK_VERCINGETORIX_DLC",
+    "leader_ability": "suk_gallic_war",
+    "name": "Vercingetorix"
+  }
+]

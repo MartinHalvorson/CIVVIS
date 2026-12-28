@@ -134,7 +134,8 @@ pub(super) fn can_have(wm: &WorldMap, rules: &Rules, pos: Pos, resource: Name) -
         .neighbors(pos)
         .into_iter()
         .filter_map(|plot| wm.get(plot));
-    let mut land = resource != BESIDE_LAND || !rules.is_water(tile);
+    // Resources.AdjacentToLand includes Penguins in the Expanded roster.
+    let mut land = !matches!(resource.as_str(), "amber" | "p0k_penguins") || !rules.is_water(tile);
     let kept_off = beside.any(|other| {
         land |= !rules.is_water(other);
         other
@@ -146,9 +147,6 @@ pub(super) fn can_have(wm: &WorldMap, rules: &Rules, pos: Pos, resource: Name) -
 
 /// The one sea resource `Resources.LakeEligible` keeps out of a lake.
 const NOT_IN_A_LAKE: &str = "whales";
-
-/// The one resource with `Resources.AdjacentToLand`.
-const BESIDE_LAND: &str = "amber";
 
 /// The one feature with `Features.NoResource`: nothing grows beside it.
 const KEEPS_RESOURCES_OFF: &str = "torres_del_paine";

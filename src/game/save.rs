@@ -608,9 +608,10 @@ fn saved_rules(s: &GameSer) -> Arc<Rules> {
     }
     let majors = s.players.iter().filter(|player| player.is_major());
     let civs: Vec<String> = majors.map(|player| player.civ.clone()).collect();
-    if civs
-        .iter()
-        .any(|civ| !leader_roster::uses_civ6_mechanics(civ))
+    if !(s.base_ruleset == BaseRuleset::CplPractice && s.leader_pool == LeaderPool::Civ6)
+        && civs
+            .iter()
+            .any(|civ| !leader_roster::uses_civ6_mechanics(civ))
     {
         leader_roster::install_neutral_identities(Rules::edit(&mut rules), &civs);
     }

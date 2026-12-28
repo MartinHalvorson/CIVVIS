@@ -563,6 +563,7 @@ impl Game {
             let worked = bank.get(&tech).copied().unwrap_or(0.0);
             bank.insert(tech, worked + credit);
         }
+        self.kinich_eureka(pid);
         self.quest_is_met(pid, "trigger_tech_boost", tech.as_str());
     }
 
@@ -709,6 +710,14 @@ impl Game {
             } else {
                 amounts.trait_civic_boost
             };
+        }
+        // The BBG Geneva bonus is on Eurekas at the time they fire, in or out of war.
+        if techs
+            && self.base_ruleset.uses_bbg()
+            && self.player_can_have_cs_bonus(pid)
+            && self.grants_city_state_unique_bonus(pid, "Geneva")
+        {
+            bonus += 5.0;
         }
         // COMMEMORATION_SCIENTIFIC_GA_BOOSTS and its CULTURAL counterpart
         // add ten percentage points in the age when the boost is earned.

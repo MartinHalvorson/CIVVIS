@@ -18,7 +18,7 @@ enum RouteTrait {
     /// Treasure Fleet: 3 Gold, 2 Faith and 1 Production, three times that
     /// between continents.
     TreasureFleet,
-    /// Satrapies: 2 Gold and 1 Culture at home.
+    /// Satrapies pays Persia's domestic routes, with leader bonuses in the league.
     Satrapies,
     /// Aksumite Legacy: half a Faith abroad for each resource of the origin.
     Aksum,
@@ -34,8 +34,8 @@ enum RouteTrait {
     Wilhelmina,
     /// Pachacuti: a Food at home for each Mountain of the origin.
     Pachacuti,
-    /// Tokugawa: at home a Culture, a Science and 2 Gold for each specialty
-    /// district of the destination; a quarter less of all six yields abroad.
+    /// Tokugawa earns domestic yields per specialty district of the destination.
+    /// He earns a quarter less of all six yields abroad.
     Tokugawa,
     /// Elizabeth: 3 Gold from a city-state for each specialty district of the
     /// origin.
@@ -129,6 +129,40 @@ impl Game {
         u8::from(self.owns_civ_unique(pid, "Persia"))
     }
 
+    /// BBG's Persia.sql moves Culture to Cyrus and lets every Persian route
+    /// at home gain more Gold with Banking and Economics. NaderShah.sql
+    /// replaces his captured-city yields with Science on domestic routes.
+    fn league_satrapies(&self, pid: usize, route: &mut Yields) {
+        let player = &self.players[pid];
+        for tech in [crate::name!("banking"), crate::name!("economics")] {
+            if player.techs.contains(&tech) {
+                route.gold += 2.0;
+            }
+        }
+        match self.observed_leader_types.get(&pid).map(String::as_str) {
+            None | Some("LEADER_CYRUS") => {
+                route.culture += 1.0;
+                for civic in [
+                    crate::name!("medieval_faires"),
+                    crate::name!("urbanization"),
+                ] {
+                    if player.civics.contains(&civic) {
+                        route.culture += 2.0;
+                    }
+                }
+            }
+            Some(NADER_SHAH) => {
+                route.science += 1.0;
+                for tech in [crate::name!("education"), crate::name!("scientific_theory")] {
+                    if player.techs.contains(&tech) {
+                        route.science += 2.0;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// `ELIZABETH_PLUNDER_ABILITY`: her ships plunder Trade Routes for twice
     /// the Gold.
     pub(super) fn leader_plunders_at_sea(&self, pid: usize) -> bool {
@@ -198,6 +232,9 @@ impl Game {
         mut route: Yields,
     ) -> Yields {
         let domestic = origin.owner == dest.owner;
+        if !domestic && self.base_ruleset == BaseRuleset::CplPractice {
+            self.pillar_tomb_trade(origin, &mut route);
+        }
         if !domestic && self.route_trait(dest.owner) == Some(RouteTrait::Cleopatra) {
             route.food += 2.0;
         }
@@ -220,16 +257,19 @@ impl Game {
             }
             RouteTrait::Satrapies if domestic => {
                 route.gold += 2.0;
-                route.culture += 1.0;
-                let taken = origin.original_owner != origin.owner;
-                if taken
-                    && self
-                        .observed_leader_types
-                        .get(&origin.owner)
-                        .is_some_and(|leader| leader == NADER_SHAH)
-                {
-                    route.gold += 3.0;
-                    route.faith += 2.0;
+                if self.base_ruleset.uses_bbg() {
+                    self.league_satrapies(origin.owner, &mut route);
+                } else {
+                    route.culture += 1.0;
+                    if origin.original_owner != origin.owner
+                        && self
+                            .observed_leader_types
+                            .get(&origin.owner)
+                            .is_some_and(|leader| leader == NADER_SHAH)
+                    {
+                        route.gold += 3.0;
+                        route.faith += 2.0;
+                    }
                 }
             }
             RouteTrait::Aksum if !domestic => {
@@ -250,9 +290,19 @@ impl Game {
             }
             RouteTrait::Tokugawa if domestic => {
                 let districts = self.city_specialty_district_count(dest) as f64;
-                route.culture += districts;
-                route.science += districts;
-                route.gold += 2.0 * districts;
+                if self.base_ruleset.uses_bbg() {
+                    // LP/Tokugawa.sql removes Gold. Only the first two of
+                    // its four additional modifiers are actually attached.
+                    let sender = &self.players[origin.owner];
+                    let educated = sender.techs.contains(&crate::name!("education"));
+                    let humanist = sender.civics.contains(&crate::name!("humanism"));
+                    route.science += districts * if educated { 1.0 } else { 0.5 };
+                    route.culture += districts * if humanist { 1.0 } else { 0.5 };
+                } else {
+                    route.culture += districts;
+                    route.science += districts;
+                    route.gold += 2.0 * districts;
+                }
             }
             RouteTrait::Elizabeth if self.players[dest.owner].is_minor => {
                 route.gold += 3.0 * self.city_specialty_district_count(origin) as f64;

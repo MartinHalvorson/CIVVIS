@@ -47,6 +47,7 @@ pub(super) mod parks;
 mod passages;
 /// The districts of one city, looked up once. See `game/city/placed_districts.rs`.
 pub(in crate::game) mod placed_districts;
+mod premier_structures;
 /// The production catalogue: what a city may produce, its costs, and what
 /// blocks it. See `game/city/production.rs`.
 mod production;
@@ -146,6 +147,8 @@ fn cs_bonus_bit_for_civ(civ: &str) -> u16 {
         (8, b'A') if civ == "Auckland" => CS_BONUS_AUCKLAND,
         (6, b'G') if civ == "Geneva" => CS_BONUS_GENEVA,
         (6, b'T') if civ == "Taruga" => CS_BONUS_TARUGA,
+        (9, b'M') if civ == "Mogadishu" => CS_BONUS_MOGADISHU,
+        (9, b'J') if civ == "Jerusalem" => CS_BONUS_JERUSALEM,
         _ => 0,
     }
 }
@@ -485,6 +488,8 @@ enum ImpYieldKind {
     Polder,
     Stepwell,
     TerraceFarm,
+    Conuco,
+    HuntersHouse,
 }
 
 impl ImpYieldKind {
@@ -526,6 +531,8 @@ impl ImpYieldKind {
             "polder" => Self::Polder,
             "stepwell" => Self::Stepwell,
             "terrace_farm" => Self::TerraceFarm,
+            "conuco" => Self::Conuco,
+            "hunters_house" => Self::HuntersHouse,
             _ => Self::Other,
         }
     }
@@ -705,6 +712,8 @@ pub(in crate::game) const CS_BONUS_BOLOGNA: u16 = 1 << 10;
 pub(in crate::game) const CS_BONUS_AUCKLAND: u16 = 1 << 11;
 pub(in crate::game) const CS_BONUS_GENEVA: u16 = 1 << 12;
 pub(in crate::game) const CS_BONUS_TARUGA: u16 = 1 << 13;
+pub(in crate::game) const CS_BONUS_MOGADISHU: u16 = 1 << 15;
+pub(in crate::game) const CS_BONUS_JERUSALEM: u16 = 1 << 14;
 const CS_BONUS_ALL_CITY_YIELDS: u16 = CS_BONUS_NAN_MADOL
     | CS_BONUS_ANSHAN
     | CS_BONUS_KANDY
@@ -716,7 +725,9 @@ const CS_BONUS_ALL_CITY_YIELDS: u16 = CS_BONUS_NAN_MADOL
     | CS_BONUS_VENICE
     | CS_BONUS_AUCKLAND
     | CS_BONUS_GENEVA
-    | CS_BONUS_TARUGA;
+    | CS_BONUS_TARUGA
+    | CS_BONUS_JERUSALEM
+    | CS_BONUS_MOGADISHU;
 
 #[derive(Clone, Copy, Default)]
 struct CivCityYields {
@@ -1331,6 +1342,8 @@ impl WorkedYieldTables {
                 "Auckland" => CS_BONUS_AUCKLAND,
                 "Geneva" => CS_BONUS_GENEVA,
                 "Taruga" => CS_BONUS_TARUGA,
+                "Mogadishu" => CS_BONUS_MOGADISHU,
+                "Jerusalem" => CS_BONUS_JERUSALEM,
                 _ => 0,
             };
         }
@@ -2500,6 +2513,8 @@ impl Game {
         let plantation_name = names.plantation;
         let fishing_boats_name = names.fishing_boats;
         match imp_kind {
+            ImpYieldKind::Conuco => self.conuco_yields(pid, pos, tile, yields),
+            ImpYieldKind::HuntersHouse => self.hunters_house_yields(pid, pos, tile, yields),
             ImpYieldKind::Seastead => {
                 let effects = &self.rules.improvements["seastead"].effects;
                 let adjacent_boats = self
@@ -4658,7 +4673,14 @@ impl Game {
         }
         if let Some(works) = self.housed_great_works(city.owner).get(&cid) {
             let mut relic_faith: Option<f64> = None;
-            let anshan = (cs_mask & CS_BONUS_ANSHAN) != 0;
+            let anshan = (cs_mask & CS_BONUS_ANSHAN) != 0
+                && !(self.base_ruleset.uses_bbg()
+                    && matches!(
+                        self.observed_leader_types
+                            .get(&city.owner)
+                            .map(String::as_str),
+                        Some("LEADER_ELEANOR_ENGLAND" | "LEADER_ELEANOR_FRANCE")
+                    ));
             for (kind, count) in works {
                 let count = *count as f64;
                 match kind.as_str() {
@@ -4733,7 +4755,7 @@ impl Game {
             Some(mask) => mask,
             None => {
                 if self.player_can_have_cs_bonus(city.owner) {
-                    let mut wanted = CS_BONUS_NAN_MADOL;
+                    let mut wanted = CS_BONUS_NAN_MADOL | CS_BONUS_JERUSALEM;
                     if may_have_great_works {
                         wanted |= CS_BONUS_ANSHAN | CS_BONUS_KANDY;
                     }
@@ -4769,8 +4791,14 @@ impl Game {
         // "+2 from City Center" in Rome and "+2 from Wonder" in Mediolanum
         // beside the specialty districts the model already paid, two Culture
         // short in every coastal city for a hundred turns.
-        if (cs_mask & CS_BONUS_NAN_MADOL) != 0 {
+        if (cs_mask & CS_BONUS_NAN_MADOL) != 0 && !self.base_ruleset.uses_bbg() {
             self.add_nan_madol_coastal_culture(city, names, &mut ys);
+        }
+        if (cs_mask & CS_BONUS_JERUSALEM) != 0
+            && self.base_ruleset.uses_bbg()
+            && self.city_has_active_district_family(city, names.holy_site)
+        {
+            ys.gold += 1.0;
         }
         self.add_building_yields(city, &mut ys);
         let skip_regional = self
@@ -5089,6 +5117,18 @@ impl Game {
             }
         };
         let wait = self.beliefs_wait(city);
+        // BBG adds this grant to every Follower belief. Its amount counts
+        // the city's entire population, even when only a majority converted.
+        if !wait
+            && self.base_ruleset.uses_bbg()
+            && self.seats_mvemba(city.owner)
+            && beliefs
+                .iter()
+                .any(|&b| self.rules.beliefs.follower.get_interned(b).is_some())
+        {
+            ys.gold += f64::from(city.pop);
+            ys.culture += 0.2 * f64::from(city.pop);
+        }
         for &belief in beliefs.iter().filter(|_| !wait) {
             add(majority.unwrap_or_default(), belief);
         }
@@ -5496,7 +5536,10 @@ impl Game {
     #[cold]
     #[inline(never)]
     fn add_cs_bonus_yield_pct(&self, city: &City, cs_mask: u16, pct: &mut Yields) {
-        if (cs_mask & CS_BONUS_GENEVA) != 0 && !self.at_war_with_a_major(city.owner) {
+        if (cs_mask & CS_BONUS_GENEVA) != 0
+            && !self.base_ruleset.uses_bbg()
+            && !self.at_war_with_a_major(city.owner)
+        {
             pct.science += 15.0;
         }
         if (cs_mask & CS_BONUS_TARUGA) != 0 {
@@ -5620,7 +5663,8 @@ impl Game {
                         | CS_BONUS_CHINGUETTI
                         | CS_BONUS_HUNZA
                         | CS_BONUS_KUMASI
-                        | CS_BONUS_VENICE;
+                        | CS_BONUS_VENICE
+                        | CS_BONUS_MOGADISHU;
                 }
                 self.city_yield_cs_bonus_mask(city.owner, wanted)
             }
@@ -5628,7 +5672,7 @@ impl Game {
         if (cs_mask & CS_BONUS_JOHANNESBURG) != 0 {
             self.add_johannesburg_production(city, names, &mut ys);
         }
-        if (cs_mask & CS_BONUS_SINGAPORE) != 0 {
+        if (cs_mask & CS_BONUS_SINGAPORE) != 0 && !self.base_ruleset.uses_bbg() {
             self.add_singapore_production(cid, city, &mut ys);
         }
         // Public Transport pays per Neighborhood, not once per city, and its
@@ -5680,6 +5724,7 @@ impl Game {
         if let Some(row) = leader {
             self.add_leader_yields(row, city, &mut ys);
         }
+        self.expanded_city_yields(city, &mut ys);
         let est_gov =
             self.city_established_governor_yield_effects(city.owner, city.id, tables, names);
         if incoming_foreign_routes > 0.0 {
@@ -5718,7 +5763,8 @@ impl Game {
             && (!city.buildings.is_empty()
                 || !city.wonders.is_empty()
                 || !city.districts.is_empty()
-                || tables.belief_pays_by_follower)
+                || tables.belief_pays_by_follower
+                || (self.base_ruleset.uses_bbg() && self.seats_mvemba(city.owner)))
         {
             follower_production_pct =
                 self.add_religion_belief_city_yields(city, tables, names, &mut ys);
@@ -5796,6 +5842,7 @@ impl Game {
         if let Some(row) = leader {
             self.add_leader_yield_pct(row, city, &mut pct);
         }
+        self.expanded_city_percentages(city, &mut pct);
         // Dark Age cards buy their strength with an empire-wide penalty.
         if has_policy_effects {
             if let Some(fp) = fast_policies {
@@ -6714,6 +6761,15 @@ impl Game {
                     continue;
                 }
                 if name == crate::name!("great_wall") && !self.wall_may_stand(pid, pos) {
+                    continue;
+                }
+                // Check the actual leader even for a cached list of Builder
+                // options, whose key deliberately describes a civilization.
+                if (name == crate::name!("conuco")
+                    && !self.expanded_leader_is(pid, "LEADER_CVS_ANACAONA"))
+                    || (name == crate::name!("hunters_house")
+                        && !self.expanded_leader_is(pid, "LEADER_LIME_THULE_DAVE"))
+                {
                     continue;
                 }
                 if !spec.requires_adjacent_resource_classes.is_empty()

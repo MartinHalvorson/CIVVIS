@@ -541,6 +541,7 @@ impl Game {
         let player = &self.players[pid];
         match player.religion.as_deref() {
             Some(religion) => self.religion_belief_effect(religion, effect),
+            None if self.base_ruleset.uses_bbg() => 0.0,
             None => (player.borrowed_beliefs.iter())
                 .map(|&belief| self.belief_effect(belief, effect))
                 .sum(),

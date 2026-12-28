@@ -459,8 +459,9 @@ impl Game {
         }
         // `PLAYER_HAS_NO_IMPROVED_*`: any improvement that is not pillaged ends
         // the bonus, a farm on the resource too. A source under a district or a
-        // City Center has none.
-        let hattusa = if !any_improvement
+        // City Center has none. BBG needs only visibility, already checked
+        // above. Keep this in sync with the batched rate below.
+        let hattusa = if (!any_improvement || self.base_ruleset.uses_bbg())
             && can_have_cs_bonus
             && (!player.alliances.is_empty()
                 || (!player.is_minor
@@ -839,7 +840,7 @@ impl Game {
             };
             let suzerain_city_states = suzerain_rates[i];
             let amani = amani_counts[i] as f64 * base[i];
-            let hattusa = if !any_improvement[i]
+            let hattusa = if (!any_improvement[i] || self.base_ruleset.uses_bbg())
                 && may_have_hattusa
                 && *hattusa_cached
                     .get_or_insert_with(|| self.grants_city_state_unique_bonus(pid, "Hattusa"))
