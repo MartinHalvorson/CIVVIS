@@ -63,6 +63,40 @@ fn a_fight_out_of_view_is_no_failure() {
     );
 }
 
+fn rival_shot() -> serde_json::Value {
+    let mut strike = sent();
+    strike["solo_rival"] = json!(true);
+    strike
+}
+
+#[test]
+fn a_single_player_rival_can_fire_without_a_fight_on_the_persons_screen() {
+    let strike = rival_shot();
+    // A stationary siege has no movement callback. A visible move elsewhere
+    // on the map also says nothing about this shot.
+    for mut events in [vec![], vec![own_move(6, true)]] {
+        events.push(strike.clone());
+        assert_eq!(verdict(62.0, &events), Verdict::Unverifiable);
+        assert_eq!(verdict(100.0, &events), failed("target_unharmed"));
+        events.push(json!({"kind":"war_refused","turn":6,"unit":589_824,"x":20,"y":9}));
+        assert_eq!(verdict(62.0, &events), failed("would_declare_war"));
+    }
+    for (key, other) in [
+        ("solo_rival", json!("true")),
+        ("solo_rival", json!(false)),
+        ("kind", json!("move")),
+        ("turn", json!(5)),
+        ("unit", json!(7)),
+        ("verb", json!("ATTACK")),
+        ("x", json!(19)),
+        ("y", json!(8)),
+    ] {
+        let mut wrong = strike.clone();
+        wrong[key] = other;
+        assert_eq!(verdict(62.0, &[sent(), wrong]), failed("attacker_unproven"));
+    }
+}
+
 #[test]
 fn a_seat_that_sees_its_fights_still_needs_the_record() {
     let unproven = failed("attacker_unproven");
@@ -119,6 +153,7 @@ fn a_siege_out_of_view_is_never_held_back() {
         refusals
     };
     assert!(siege(&[own_move(6, false), sent()]).seen.is_empty());
+    assert!(siege(&[rival_shot()]).seen.is_empty());
     assert_eq!(siege(&[sent()]).seen.len(), 1);
 }
 
