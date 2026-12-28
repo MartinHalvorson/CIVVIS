@@ -28,21 +28,27 @@ impl Game {
         let works = self.housed_great_works(old).get(&cid).cloned();
         let garrisoned = self.garrisoned_plots(cid);
         let old_walls = self.city_max_wall_hp(&self.cities[&cid]);
+        let rebels = (self.players[new_owner].is_free_city).then(|| Box::new(self.rebels_of(cid)));
         let estate = self.estate_for(cid, new_owner, conquest);
         let taken_from = self.cities[&cid].occupied_from;
-        self.settle_lost_occupation(cid, new_owner, conquest);
 
         self.pass_to(cid, new_owner);
         // Who takes a city they once refused has thought better of it.
         let city = self.cities.get_mut(&cid).unwrap();
         city.refused_by.remove(&new_owner);
+        if let Some(disbanded) = std::mem::replace(&mut city.rebels, rebels) {
+            self.disband_rebels(old, &disbanded);
+        }
         if conquest {
             self.occupy(cid, old, taken_from);
         }
         self.enter_estate(cid, estate);
         self.palace_after_handover(cid, old, had_palace);
+        self.show_the_new_owner(cid);
         self.restore_other_defending_districts(cid);
         self.hand_over_outer_defenses(cid, old_walls);
+        self.put_beliefs_to_sleep(cid);
+        self.forget_the_cards_in_place(cid);
         self.conquistadors_convert(cid, new_owner);
         self.invalidate_routing_paths();
         self.hand_over_great_works(works, old, new_owner);
@@ -51,8 +57,7 @@ impl Game {
         }
         self.remove_second_industry(cid);
         // A city that changes hands without a conquest lets its units go. What
-        // becomes of the rebels' own when a Free City joins a civilization is
-        // not measured.
+        // becomes of those a Free City trained itself is not measured.
         if conquest || self.players[old].is_free_city {
             self.fall_upon_the_garrison(new_owner, old, &garrisoned, conquest);
         } else {
@@ -62,6 +67,7 @@ impl Game {
             self.pay_caesar_for_a_city(new_owner, cid);
         }
         self.recall_governors_and_routes(cid);
+        self.spies_leave(cid, None);
         // The Alhambra, the Big Ben, the Potala Palace and the Forbidden City
         // each hold a policy slot, and the card in it goes with the city.
         if !self.cities[&cid].wonders.is_empty() {
@@ -70,6 +76,14 @@ impl Game {
             for wonder in held {
                 self.note_wonder_slots(new_owner, wonder);
             }
+        }
+        // Its districts are new ones to the game, set complete in the new owner's
+        // hands (`321830` in the installed library).
+        let families: BTreeSet<Name> = (self.cities[&cid].districts.keys())
+            .map(|district| self.district_family(*district))
+            .collect();
+        for family in families {
+            self.quest_is_met(new_owner, "zone_district_type", family.as_str());
         }
         if !conquest {
             self.players[new_owner].alive = true;
@@ -82,14 +96,20 @@ impl Game {
     /// the log of their war.
     fn tell_of_handover(&mut self, cid: u32, new_owner: usize, conquest: bool) {
         let city = &self.cities[&cid];
-        let (old, founder, is_capital) = (city.owner, city.original_owner, city.is_capital);
+        let (old, founder) = (city.owner, city.original_owner);
+        let capital = city.is_capital && founder == old;
         let (name, pos, pop) = (city.name.clone(), city.pos, city.pop);
         if self.players[new_owner].is_major() {
-            let last_city = conquest && self.player_city_ids(old).len() == 1;
-            if founder == new_owner {
-                self.add_historic_moment(new_owner, "MOMENT_CITY_TRANSFERRED_TO_ORIGINAL_OWNER");
-            } else if is_capital && !last_city {
-                self.add_historic_moment(new_owner, "MOMENT_CITY_TRANSFERRED_FOREIGN_CAPITAL");
+            // A Free City that joins its founder asks first: `welcome_city`.
+            if founder == new_owner && (conquest || !self.players[old].is_free_city) {
+                self.mark_homecoming(cid);
+            }
+            if self.players[old].is_major() {
+                if self.player_city_ids(old).len() == 1 {
+                    self.add_historic_moment(new_owner, "MOMENT_CITY_TRANSFERRED_PLAYER_DEFEATED");
+                } else if capital {
+                    self.add_historic_moment(new_owner, "MOMENT_CITY_TRANSFERRED_FOREIGN_CAPITAL");
+                }
             }
         }
         let verb = if conquest { "captured" } else { "took over" };
@@ -107,20 +127,7 @@ impl Game {
         self.note(new_owner, "War", message.clone(), Some(pos));
         self.note(old, "War", message, Some(pos));
         if conquest {
-            let capital = is_capital && founder == old;
             self.record_war_city_loss(new_owner, old, &name, capital, pop, pos);
-        }
-    }
-
-    /// A city handed back to whom it was taken from settles its charge in the deal; lost any
-    /// other way, it does at the peace.
-    fn settle_lost_occupation(&mut self, cid: u32, new_owner: usize, conquest: bool) {
-        let city = &self.cities[&cid];
-        let holder = city.owner;
-        if let Some((former, amount)) = city.occupied_from.zip(city.occupation_grievance) {
-            if conquest || former != new_owner {
-                self.owe_capture_refund(former, holder, amount);
-            }
         }
     }
 
@@ -131,6 +138,7 @@ impl Game {
         // the like never comes to this one.
         let missed = self.great_person_building_yields(owner);
         self.move_to_the_list_of(cid, owner);
+        self.ground_the_ship_of(cid);
         let city = self.cities.get_mut(&cid).unwrap();
         city.owner = owner;
         // What Great People left here was for the old city and its districts,
@@ -139,6 +147,8 @@ impl Game {
             missed,
             ..Default::default()
         };
+        city.sunk_land = Default::default();
+        city.tourist_districts.clear();
         city.great_person_foreign_route_gold = 0.0;
         for held in &city.owned_tiles {
             let tile = self.map.tiles.get_mut(held).unwrap();
@@ -160,7 +170,7 @@ impl Game {
         city.held_before = None;
         city.occupied_from = None;
         // A later peace cannot cede a war that is already resolved.
-        city.occupation_grievance = None;
+        city.occupation_charges.clear();
         city.won_in_war = false;
         city.freed_by = None;
         city.asks_to_join = false;
@@ -197,10 +207,17 @@ impl Game {
         } else {
             50.0
         };
+        let holder = taken_from.unwrap_or(old);
+        // Nobody is there to claim back a city taken from the Free Cities (`c5d644`), or
+        // one its own holder has taken back, or one of a third party the new owner is not
+        // at war with (`2c27e4`, `377fdc`).
+        let occupied = !self.players[old].is_free_city
+            && holder != city.owner
+            && (holder == old || self.is_at_war(holder, city.owner));
         let city = self.cities.get_mut(&cid).unwrap();
         city.captured_from = Some(old);
-        city.held_before = taken_from.or(Some(old));
-        city.occupied_from = Some(old);
+        city.held_before = Some(holder);
+        city.occupied_from = occupied.then_some(holder);
         city.won_in_war = true;
         city.pop = people_left;
         city.hp = 100;
@@ -243,6 +260,9 @@ impl Game {
             if !families.contains(&district) {
                 continue;
             }
+            // The game renames a building first and then copies the marks by name, so a
+            // University that turns into a Madrasa loses its own.
+            let marked = inherited == *building && city.pillaged_buildings.contains(building);
             // A Flood Barrier "will not be pillaged if the city is captured".
             let stormed = conquest && district == "city_center" && !spec.not_pillaged();
             let era = city.building_eras.get(building);
@@ -250,7 +270,7 @@ impl Game {
                 inherited,
                 InheritedBuilding {
                     era: era.copied().unwrap_or(self.world_era),
-                    pillaged: stormed || city.pillaged_buildings.contains(building),
+                    pillaged: stormed || marked,
                 },
             );
         }
@@ -274,6 +294,15 @@ impl Game {
             .map(|(name, _)| *name)
             .collect();
         city.buildings = buildings.map(|(name, _)| *name).collect();
+        // Each kind keeps the price it was placed at, under its new owner's name for it.
+        let paid = std::mem::take(&mut city.district_prices);
+        for (old, price) in paid {
+            let at = city.districts.get(old);
+            let new = (estate.districts.iter()).find(|(_, position)| at == Some(position));
+            if let Some((new, _)) = new {
+                city.district_prices.push((*new, price));
+            }
+        }
         city.districts.clear();
         for (district, position) in &estate.districts {
             city.districts.insert(*district, *position);
@@ -386,6 +415,7 @@ impl Game {
 
     /// Nobody's Governor stays in the city, and no Trader goes on to or from it.
     fn recall_governors_and_routes(&mut self, cid: u32) {
+        self.no_governor_knows(cid);
         for player in self.players.iter_mut() {
             player.governors.retain(|city| *city != cid);
             for governor in player.governor_roster.values_mut() {

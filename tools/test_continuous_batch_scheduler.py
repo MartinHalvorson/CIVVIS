@@ -3165,6 +3165,59 @@ class PublicationCollisions(unittest.TestCase):
             self.assertEqual(did, [["gh", "pr", "edit", "123", "--body", "#7426, #8346"],
                                    scheduler.publication_ship_command()])
 
+    def ship_refused_once(self, refusal: str, opened: list) -> tuple[list, dict]:
+        """A publication whose first ship ends in `refusal`, with `opened`
+        listed from then on. Returns the commands it ran and its batch."""
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            state, batch, _worktree = PublicationRecovery.pushed_publication(self, root)
+            batch["publication"].update(computer="c", coordinated="#7426")
+            did = []
+            ship = scheduler.publication_ship_command()
+
+            def run(command, **_kwargs):
+                if command[:3] == ["gh", "pr", "view"]:
+                    return SimpleNamespace(stdout=json.dumps(
+                        {"state": "OPEN", "mergedAt": None, "mergeCommit": None}))
+                if command[:3] == ["gh", "pr", "list"]:
+                    return SimpleNamespace(stdout=json.dumps(opened if ship in did else []))
+                did.append(command)
+                if command == ship and did.count(ship) == 1:
+                    raise scheduler.SchedulerError(refusal)
+                return SimpleNamespace(stdout="")
+
+            with mock.patch.object(scheduler, "refresh_status", return_value={"complete_games": 1}), \
+                    mock.patch.object(scheduler, "validate_analysis"), \
+                    mock.patch.object(scheduler, "check_quiet"), \
+                    mock.patch.object(scheduler, "regenerate_on_main", return_value=False), \
+                    mock.patch.object(scheduler, "publication_body",
+                                      side_effect=lambda *_a, **k: k["coordinated"]), \
+                    mock.patch.object(scheduler, "run_checked", side_effect=run):
+                try:
+                    scheduler.publish_batch(
+                        root, root / "scheduler-state.json", state, repo=root,
+                        machine="test-machine", agent="continuous-batch")
+                except scheduler.SchedulerError as error:
+                    did.append(str(error))
+            return did, batch
+
+    def test_pull_requests_opened_during_the_gate_run_are_named_at_once(self):
+        ship = scheduler.publication_ship_command()
+        policy = "stderr:\nERROR: required checks failed: collaboration-policy\n"
+        did, batch = self.ship_refused_once(policy, self.OPEN[:1])
+        self.assertEqual(
+            did, [ship, ["gh", "pr", "edit", "123", "--body", "#7426, #8346"], ship])
+        self.assertEqual(batch["phase"], "published")
+
+    def test_a_refusal_no_new_name_answers_waits_for_the_next_attempt(self):
+        ship = scheduler.publication_ship_command()
+        policy = "ERROR: required checks failed: collaboration-policy"
+        both = "ERROR: required checks failed: cargo-test, collaboration-policy"
+        for refusal, opened in ((policy, []), (both, self.OPEN[:1])):
+            did, batch = self.ship_refused_once(refusal, opened)
+            self.assertEqual(did, [ship, refusal])
+            self.assertNotEqual(batch["phase"], "published")
+
 
 class PublicationOvertaken(unittest.TestCase):
     """Two machines publish into the same generated files."""
@@ -3707,6 +3760,23 @@ class DeadlineRotation(unittest.TestCase):
                 repo=Path("/repo"), jobs=1, machine="machine", agent="agent", publish=True)
         self.assertEqual(outcome, "active_segment")
         status.assert_not_called()
+
+    def test_restarted_scheduler_builds_the_next_source_beside_that_child(self):
+        # 2026-12-27: a daemon restarted in the middle of a batch only watched the
+        # games it had inherited. An hour before their end no build had started.
+        state = scheduler.new_state(1_300, 10)
+        reservation = scheduler.reserve_segment(state, scheduler.empty_status())
+        reservation.update({"launch_state": "running", "pid": 4242, "process_group": 4242})
+        prebuilder = mock.Mock()
+        with mock.patch.object(scheduler, "process_is_alive", return_value=True):
+            for error in (None, scheduler.SchedulerError("no such worktree")):
+                prebuilder.poll.side_effect = error
+                self.assertEqual(scheduler.tick(
+                    Path("/state"), Path("/state/scheduler-state.json"), state,
+                    repo=Path("/repo"), jobs=1, machine="machine", agent="agent", publish=True,
+                    prebuilder=prebuilder), "active_segment")
+        self.assertEqual(prebuilder.poll.call_args_list,
+                         [mock.call(Path("/state"), state)] * 2)
 
 
 class CrashedSegment(unittest.TestCase):

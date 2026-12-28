@@ -59,6 +59,13 @@
 //! difficulty bonus, which piles up the Culture that keeps a rival's people at
 //! home.
 //!
+//! Beside a person the other computer seats leave Religion to the one dealt it,
+//! and it stays (`one_faith_at_the_table.rs`).
+//!
+//! The **Workshop's rivals** are told who else of theirs is at the table. Those
+//! without an assigned victory leave Religion to one that plays for it, and it
+//! is the only one to found a religion (`a_race_each.rs`).
+//!
 //! A seat leaves the Religion it opened on once a rival it has met holds to a
 //! faith of its own ([`AdvancedAi::leave_a_contested_religion`]). So does a
 //! seat assigned Religion, for Culture, on level terms and among three. Among
@@ -80,7 +87,7 @@ use super::*;
 /// The order of Prince, the difficulty that gives no major a bonus.
 const LEVEL_TERMS_ORDER: usize = 3;
 /// The most civilizations a crusade is the better opening among on level terms.
-const CRUSADE_MAJORS: usize = 4;
+pub(super) const CRUSADE_MAJORS: usize = 4;
 /// Start eras, counted from the Ancient era at 0.
 const MEDIEVAL: usize = 2;
 const INDUSTRIAL: usize = 4;
@@ -96,11 +103,18 @@ impl AdvancedAi {
         {
             return;
         }
+        let dealt = self.races_dealt(g);
+        // A seat that is alone at the table has nobody to leave it the Prophets,
+        // nor anybody whose race it could double.
+        let in_company = dealt.len() > 1;
+        if in_company {
+            self.table_has_one_faith = dealt.contains(&Some(VictoryTarget::Religion));
+        }
         if self.victory_target.is_some() {
             if !self.play_for_the_next_victory(g, pid) {
                 self.leave_a_contested_religion(g, pid);
                 self.leave_a_trailing_science_race(g, pid);
-                self.leave_a_trailing_congress_race(g, pid);
+                self.leave_a_congress_race(g, pid);
                 self.leave_a_trailing_culture_race(g, pid);
             }
             return;
@@ -112,9 +126,16 @@ impl AdvancedAi {
         }
         // Use the game's clock. Durations such as a trade agreement scale
         // differently. Enter only during the first tenth and leave at least
-        // four fifths of a normal game on the lobby's clock in total.
+        // four fifths of a normal game on the lobby's clock in total. A race
+        // dealt at a table of ours is the same whenever the game was loaded.
         let normal = g.game_speed.turn_limit();
-        if g.turn > normal / 10 || g.turn_limit().is_none_or(|end| end < 4 * normal / 5) {
+        let opens = g.turn <= normal / 10;
+        let dealt = dealt
+            .get(self.place_at_the_table)
+            .copied()
+            .flatten()
+            .filter(|_| in_company || !opens);
+        if dealt.is_none() && !opens || g.turn_limit().is_none_or(|end| end < 4 * normal / 5) {
             return;
         }
         let us = &g.players[pid];
@@ -122,6 +143,7 @@ impl AdvancedAi {
             return;
         }
         let target = match Self::rivals_without_teams(g, pid).map(|rivals| rivals + 1) {
+            Some(_) if dealt.is_some() => dealt,
             None => Self::team_opening(g, pid),
             Some(majors) if majors > 2 && self.plays_as_a_live_seat(g, pid) => {
                 self.opening_among_strangers(g, pid, majors)
@@ -157,6 +179,7 @@ impl AdvancedAi {
             "adaptive-early-victory: no assigned race, {} turns available for the opening plan", g.max_turns.saturating_sub(g.turn));
         self.retarget(target);
         self.chose_its_lane = true;
+        self.table_has_one_faith |= Self::a_computer_plays_for_religion(g, pid);
     }
 
     /// Whether the space race is the one race this lobby leaves open. Every
@@ -274,7 +297,7 @@ impl AdvancedAi {
     /// else. A race nobody plays for is a race an opponent has to itself. So the
     /// last computer seats take one each and the rest play for Culture. All
     /// they need to know of each other is the list of seats in the lobby.
-    fn split_opening(g: &Game, pid: usize, majors: usize) -> Option<VictoryTarget> {
+    pub(super) fn split_opening(g: &Game, pid: usize, majors: usize) -> Option<VictoryTarget> {
         use VictoryTarget::{Culture, Diplomacy, Religion, Science};
         let rules = &g.victory_conditions;
         let seats_after = g
@@ -495,7 +518,8 @@ impl AdvancedAi {
         } else {
             self.religion_race_lost_since = None;
             // A team's founder stays: its faith is what holds the other side's.
-            let Some(majors) = majors else {
+            // So does the one computer seat on Religion beside a person.
+            let Some(majors) = majors.filter(|_| !self.table_has_one_faith) else {
                 return;
             };
             // Among four or more an assigned seat with a religion plays it out:

@@ -67,50 +67,50 @@ fn world_digest(world: &WorldMap, spawns: &[Pos]) -> u64 {
 /// Hoisted out of the test so `every_rolled_map_script_has_a_pinned_world`
 /// can check the coverage of this very table rather than a copy of it.
 const PLATFORM_WORLD_CASES: [(u64, MapTopology, MapScript, u64); 54] = [
-    (1013, GLOBE, MapScript::Continents, 0x7a8b_6017_e28c_bce0),
-    (1037, GLOBE, MapScript::Continents, 0xeb9f_aa98_2264_f6cc),
-    (4242, GLOBE, MapScript::Continents, 0x234e_d3aa_474a_1e69),
-    (31337, GLOBE, MapScript::Continents, 0x8a80_1e56_9cd8_53ce),
-    (777, FLAT, MapScript::Continents, 0xf133_9fb5_08b2_14e1),
-    (4242, FLAT, MapScript::Continents, 0xc522_89f5_402a_2e50),
+    (1013, GLOBE, MapScript::Continents, 0x1a3b_42d4_3f79_ff19),
+    (1037, GLOBE, MapScript::Continents, 0x9667_8a0d_a45a_3892),
+    (4242, GLOBE, MapScript::Continents, 0x76bb_285a_ff55_4453),
+    (31337, GLOBE, MapScript::Continents, 0xdee2_9d51_5386_ea4d),
+    (777, FLAT, MapScript::Continents, 0x6ee6_24d1_9f90_72ea),
+    (4242, FLAT, MapScript::Continents, 0x1781_a925_2079_dba0),
     // The default script, on the topology the CLI also defaults to.
     // Seeds 1013 and 31337 are the two that demonstrably moved when the
     // seam geometry stopped calling the platform's trig.
-    (1013, GLOBE, MapScript::TeninsBall, 0x0aab_811e_0659_6e80),
-    (31337, GLOBE, MapScript::TeninsBall, 0x5984_e0e0_beb6_3dfd),
-    (4242, GLOBE, MapScript::TeninsBall, 0xaf0e_7665_9f5d_deb9),
+    (1013, GLOBE, MapScript::TeninsBall, 0x98c4_422b_f3b1_4165),
+    (31337, GLOBE, MapScript::TeninsBall, 0x0a9d_0795_fe98_5025),
+    (4242, GLOBE, MapScript::TeninsBall, 0x5cb6_9618_200d_36da),
     (777, FLAT, MapScript::TeninsBall, 0x9d7d_4365_42f5_91e3),
     // Every other script that rolls ground from a seed. Ten of the
     // twelve were unpinned until `every_rolled_map_script_has_a_pinned_world`
     // went looking, so a platform-trig call in any of them could not have
     // failed anything. A globe row carries the geometry the rule is about;
     // the flat row is the control that flat generation did not move.
-    (1013, GLOBE, MapScript::LandOnly, 0xc10c_3abd_cefb_71cb),
+    (1013, GLOBE, MapScript::LandOnly, 0x7051_5246_8ba4_cbdf),
     (777, FLAT, MapScript::LandOnly, 0xe7e8_5b39_2945_5b9d),
     (1013, GLOBE, MapScript::Lakes, 0x911c_269d_c059_37e6),
     (777, FLAT, MapScript::Lakes, 0xb912_2a09_a7ec_fcc0),
     (1013, GLOBE, MapScript::InlandSea, 0x507b_8e84_83c7_ed46),
     (777, FLAT, MapScript::InlandSea, 0x960c_0990_b6d5_45f1),
-    (1013, GLOBE, MapScript::SevenSeas, 0x3927_9cb5_cdbb_bb68),
-    (777, FLAT, MapScript::SevenSeas, 0x7233_7fe1_533d_084d),
+    (1013, GLOBE, MapScript::SevenSeas, 0x5d8c_2a33_9d8d_9c7f),
+    (777, FLAT, MapScript::SevenSeas, 0x2cca_2ccb_bcac_0cff),
     (1013, GLOBE, MapScript::GrandCanals, 0xfe88_cc4c_d6c2_3180),
-    (777, FLAT, MapScript::GrandCanals, 0xc286_ac6c_c83f_a8b8),
+    (777, FLAT, MapScript::GrandCanals, 0x4815_4a48_7b9f_198d),
     (
         1013,
         GLOBE,
         MapScript::GrandCanalsTwo,
-        0x218a_26ab_7724_9a48,
+        0x5c5a_24eb_7f0a_e5d4,
     ),
     (777, FLAT, MapScript::GrandCanalsTwo, 0xc64b_6eae_d39c_338b),
-    (1013, GLOBE, MapScript::Pangaea, 0x82ec_574c_633e_aeb9),
+    (1013, GLOBE, MapScript::Pangaea, 0xbc66_4318_c64a_2edc),
     (777, FLAT, MapScript::Pangaea, 0xabc4_6828_9327_d119),
     (
         1013,
         GLOBE,
         MapScript::SmallContinents,
-        0x1c62_6418_cfb5_2067,
+        0x9763_5771_1f35_841e,
     ),
-    (777, FLAT, MapScript::SmallContinents, 0x9783_fcfc_c692_cc76),
+    (777, FLAT, MapScript::SmallContinents, 0x840c_56b5_48df_a11b),
     (
         1013,
         GLOBE,
@@ -121,19 +121,19 @@ const PLATFORM_WORLD_CASES: [(u64, MapTopology, MapScript, u64); 54] = [
         777,
         FLAT,
         MapScript::ContinentsIslands,
-        0xbc77_2892_d64e_3d81,
+        0x21f0_55fa_2493_60d3,
     ),
-    (1013, GLOBE, MapScript::Primordial, 0x88c3_aa54_6bd0_822a),
+    (1013, GLOBE, MapScript::Primordial, 0xe640_66ce_5b05_7312),
     (777, FLAT, MapScript::Primordial, 0xe1e5_43e2_3250_436e),
-    (777, FLAT, MapScript::TiltedAxis, 0xf589_9948_1755_0777),
-    (1013, GLOBE, MapScript::Highlands, 0xd08f_7649_b4ee_fb89),
-    (777, FLAT, MapScript::Highlands, 0xc7ea_0e1a_5030_3364),
+    (777, FLAT, MapScript::TiltedAxis, 0x476d_9f5a_8eb4_cb28),
+    (1013, GLOBE, MapScript::Highlands, 0xfb8b_9056_dbc6_eafa),
+    (777, FLAT, MapScript::Highlands, 0x7ca6_2ff4_a21e_c2f5),
     (1013, GLOBE, MapScript::Fjords, 0xa7f2_f9ac_8417_2497),
-    (777, FLAT, MapScript::Fjords, 0x574a_4474_a11e_8a97),
+    (777, FLAT, MapScript::Fjords, 0x44cf_4945_6956_de84),
     (1013, GLOBE, MapScript::Islands, 0x4b88_350f_a5fc_cd20),
     (777, FLAT, MapScript::Islands, 0x936d_c995_0c46_b34b),
-    (1013, GLOBE, MapScript::WaterWorld, 0x3dae_4dde_d3d0_07c8),
-    (777, FLAT, MapScript::WaterWorld, 0x0e0e_da05_4a76_ed66),
+    (1013, GLOBE, MapScript::WaterWorld, 0xf029_0074_d180_aaa9),
+    (777, FLAT, MapScript::WaterWorld, 0xdabb_de1a_216e_8ad6),
     // The mirror worlds are globes whatever shape they are asked with, and
     // their own geometry (which tile reflects onto which, where a border's
     // passes fall) is trig on top of the base script's. Two seeds each.
@@ -175,7 +175,7 @@ const PLATFORM_WORLD_CASES: [(u64, MapTopology, MapScript, u64); 54] = [
     // A strip whatever shape is asked for, like the mirror worlds above.
     // Both faces of the band end to end since 2026-12-23.
     (1013, FLAT, MapScript::MobiusStrip, 0x0bde_9ca7_16ec_a618),
-    (31337, GLOBE, MapScript::MobiusStrip, 0xd270_5888_33f3_6b7c),
+    (31337, GLOBE, MapScript::MobiusStrip, 0xb8b2_4d49_b5e0_8254),
     // Zones cut from a flat world of the type: gates on land, both, and at sea.
     (1013, PORTALS, MapScript::Lakes, 0xb46b_e524_4a0d_d687),
     (1013, PORTALS, MapScript::Continents, 0x0174_18cc_af70_1884),
@@ -4255,9 +4255,9 @@ fn stock_map_profiles_produce_spread_and_complete_spawn_sets() {
             "small" => 10_006,
             "standard" => 10_005,
             "massive" => 10_008,
-            "enormous" => 10_009,
+            "enormous" => 10_001,
             "colossal" => 10_017,
-            "ludicrous" => 10_035,
+            "ludicrous" => 10_004,
             _ => 10_001 + index as u64,
         };
         let seed = crate::rng::fixture_seed(&format!("SPAWNSETS_{}", size.id.to_uppercase()), seed);

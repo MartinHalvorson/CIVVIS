@@ -203,3 +203,96 @@ fn the_upgrade_into_a_burner_waits_with_the_training() {
         1.0
     ));
 }
+
+/// Series 3 Game 5 p5 Khmer t217 Cullen: `production-first` delegated idle
+/// queues to `BasicAi::cities` without honoring `fuel-units-wait-for-the-income`,
+/// queuing an Oil-burning unit despite a fuel deficit that `advanced_production`
+/// immediately displaced at `-10000` on t218. Planning seats hold fuel-starved
+/// units out of `delegated_cities` and restore `blocked_production` cleanly;
+/// gene-off, frozen rival, and legacy controllers preserve pre-fix parity.
+#[test]
+fn delegated_cities_obey_fuel_units_wait_for_the_income() {
+    let (mut g, mut ai, city) = fixture(20.0, 2.0, VictoryTarget::Science);
+    let pos = g.cities[&city].pos;
+    for _ in 0..4 {
+        g.spawn_test_unit("infantry", 0, pos);
+    }
+    g.players[0].gold = 50.0;
+    g.players[0].gold_per_turn = 100.0;
+    g.cities
+        .get_mut(&city)
+        .unwrap()
+        .buildings
+        .extend([crate::name!("monument"), crate::name!("granary")]);
+    g.board_written();
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 1,
+        assessed_turn: g.turn,
+    };
+    ai.plan = Some(plan.clone());
+    let configure = |ctrl: &mut AdvancedAi| {
+        ctrl.base.book_pos = 4;
+        ctrl.base.w.mil_per_city = 10.0;
+        ctrl.base.w.city_target = 1.0;
+        ctrl.base.w.settler_stop_turn = 0.0;
+        ctrl.base.w.builder_per_city = 0.0;
+        ctrl.base.recon_replacement = false;
+    };
+    configure(&mut ai);
+
+    let burns_fuel = |g: &Game, item: Option<&Item>| -> bool {
+        let Some(Item::Unit { unit }) = item else {
+            return false;
+        };
+        g.rules
+            .units
+            .get(*unit)
+            .is_some_and(|spec| spec.requires_resource.is_some() && spec.resource_maintenance > 0.0)
+    };
+
+    let mut off_game = g.clone();
+    let mut off_ai = off(&ai);
+    off_ai.delegated_cities(&mut off_game, 0, &plan);
+    let off_pick = off_game.cities[&city].queue.first().cloned();
+    assert!(
+        burns_fuel(&off_game, off_pick.as_ref()),
+        "baseline gene-off delegated_cities picks a fuel burner: {off_pick:?}"
+    );
+
+    let mut live_game = g.clone();
+    ai.delegated_cities(&mut live_game, 0, &plan);
+    let live_pick = live_game.cities[&city].queue.first().cloned();
+    assert!(
+        !burns_fuel(&live_game, live_pick.as_ref()),
+        "planning seat blocks fuel-starved burners in delegated_cities: {live_pick:?}"
+    );
+    assert!(
+        live_game.blocked_production.is_empty(),
+        "temporary delegated fuel blocks are restored after the call"
+    );
+
+    let mut frozen_game = g.clone();
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    frozen.delegated_cities(&mut frozen_game, 0, &plan);
+    assert_eq!(
+        frozen_game.cities[&city].queue.first().cloned(),
+        off_pick,
+        "frozen rival chair preserves pre-fix delegated_cities selection"
+    );
+
+    let mut legacy_game = g;
+    let mut legacy = AdvancedAi::legacy();
+    legacy.enable_fuel_units_wait_for_the_income();
+    configure(&mut legacy);
+    legacy.delegated_cities(&mut legacy_game, 0, &plan);
+    assert_eq!(
+        legacy_game.cities[&city].queue.first().cloned(),
+        off_pick,
+        "legacy controller preserves pre-fix delegated_cities selection"
+    );
+}

@@ -3,6 +3,7 @@
 pub mod decision_ranker;
 pub mod finishing;
 pub mod player;
+use crate::fast_map::{FastMap, FastSet};
 use crate::game::pathfinding::route_lengths::RouteLengths;
 use crate::game::{
     effective_strength, expected_damage, Action, ActionFamilies, Game, Item, PolicyReadSet,
@@ -512,9 +513,9 @@ pub use advanced::{
     ledger_verdict, live_tags, repair_tags, repair_tags_on, screenable_genes, AdvancedAi,
     AirCityAssault, ArmyUpgradeMaterialWant, Axis, BarterSpare, ForceDomain, ForceGroup,
     ForcePosture, Gene, GeneLedgerApplied, GeneVerdict, GrandStrategy, GunResourceWant,
-    HostFrameMovement, Kind, Measure, StrategicPlan, StrategyCensus, UnwantedPerson, Verdict,
-    VictoryTarget, GENES, LAND_GRAB_CITY_CEILING, LAND_GRAB_CITY_FLOOR, LAND_GRAB_PIPELINE_BASE,
-    LAND_GRAB_TILES_PER_CITY, PRODUCTION_CITY_TARGET_FLOOR,
+    HostFrameMovement, Kind, Measure, StrategicPlan, StrategyCensus, TableSeat, UnwantedPerson,
+    Verdict, VictoryTarget, GENES, LAND_GRAB_CITY_CEILING, LAND_GRAB_CITY_FLOOR,
+    LAND_GRAB_PIPELINE_BASE, LAND_GRAB_TILES_PER_CITY, PRODUCTION_CITY_TARGET_FLOOR,
 };
 pub(crate) use policy_deck::*;
 pub use weights::*;
@@ -1651,6 +1652,9 @@ pub struct BasicAi {
     /// Set per turn from `AdvancedAi::take_turn_inner` by the gene
     /// `enter-the-prophet-race-2`, and only while `prophet_race_open_for` holds.
     pub(crate) enter_prophet_race: bool,
+    /// Another computer seat plays for Religion beside a person, so this one
+    /// founds none. See `advanced/one_faith_at_the_table.rs`.
+    pub(crate) founds_no_religion: bool,
     /// While `enter_prophet_race` holds and the empire has no Holy Site,
     /// built or queued, the Campus or Theater Square a campus-first or
     /// culture-defense step returns becomes this city's Holy Site
@@ -2454,10 +2458,10 @@ pub struct BasicAi {
     book_settler_pending: bool,
     /// Units that have withdrawn from combat stay in recovery until they are
     /// healthy enough to rejoin it, instead of advancing again after one tick.
-    recovering_units: HashSet<u32>,
+    recovering_units: FastSet<u32>,
     /// Persistent peacetime destinations keep surplus troops patrolling the
     /// empire's frontier instead of permanently stacking around the capital.
-    patrol_targets: HashMap<u32, Pos>,
+    patrol_targets: FastMap<u32, Pos>,
     /// Frontier posts are identical for military units in the same movement
     /// domain. Reuse the scan for the rest of this player's turn instead of
     /// walking the whole map once per idle unit.
@@ -2469,7 +2473,7 @@ pub struct BasicAi {
     /// Colonies, especially overseas ones, need a fixed destination. Re-scoring
     /// only a short local radius each step strands settlers on shorelines and
     /// can make them reverse course after embarking.
-    settler_targets: HashMap<u32, Pos>,
+    settler_targets: FastMap<u32, Pos>,
     /// The complete objective/threat/retreat ledger for individual units.
     /// `RefCell` lets both serial and snapshot tactical planners update only
     /// their own unit's entry without changing the broad movement API.
@@ -2543,7 +2547,10 @@ pub struct BasicAi {
     /// turn, in order. The last entry is the step it just took, which is all
     /// the shipped reversal guard reads; the rest of the trail is what
     /// [`BasicAi::whole_turn_backtrack_guard`] reads.
-    last_path_step_from: RefCell<HashMap<u32, (u32, Vec<Pos>)>>,
+    last_path_step_from: RefCell<FastMap<u32, (u32, Vec<Pos>)>>,
+    /// Per unit: the turn it last decided to go on tomorrow, and where it stood. See
+    /// [`BasicAi::waits_for_tomorrow`].
+    waited: RefCell<FastMap<u32, (u32, Pos)>>,
     /// Give up an exploration target the host will not move the unit toward.
     ///
     /// ★★★★ AN ACCEPTED MOVE THAT NEVER MOVES IS INVISIBLE TO EVERY DETECTOR.
@@ -2571,10 +2578,10 @@ pub struct BasicAi {
     /// game turn observed, the closest it has come to that goal, and how many
     /// turns running it has failed to come closer. Replanning does not advance
     /// the clock.
-    explore_last: RefCell<HashMap<u32, ExploreProgress>>,
+    explore_last: RefCell<FastMap<u32, ExploreProgress>>,
     /// Per unit: exploration goals proved unreachable, with the turn each
     /// expires. See `explore_dead_targets`.
-    explore_dead: RefCell<HashMap<u32, crate::fast_map::FastMap<Pos, u32>>>,
+    explore_dead: RefCell<FastMap<u32, FastMap<Pos, u32>>>,
     /// Per natural-wonder tile an explorer has been sent at, how the sweep of
     /// its pocket is going. Keyed by ground, so a rebuilt board keeps it.
     wonder_ring_watch: RefCell<HashMap<Pos, WonderRingWatch>>,
@@ -2630,7 +2637,7 @@ pub struct BasicAi {
     pub(crate) explore_commit: bool,
     /// Per unit: the committed exploration goal and the turn it was chosen.
     /// See `explore_commit`.
-    explore_goal: RefCell<HashMap<u32, (Pos, u32)>>,
+    explore_goal: RefCell<FastMap<u32, (Pos, u32)>>,
     /// An explorer walks the unseen ring of a natural wonder within settling
     /// range of an own city before it picks a frontier, so a site beside the
     /// wonder exists to be priced: on run civvis-20260825T162542Z Mount
@@ -2964,9 +2971,9 @@ pub struct BasicAi {
     /// have taken it, and the step it is barred from re-proposing while the
     /// bar lasts. All three are inert with the gene off.
     move_refusal_break: bool,
-    move_refusal_watch: RefCell<HashMap<u32, (u32, Pos, Pos)>>,
-    move_refusal_strikes: HashMap<u32, (Pos, Pos, u8)>,
-    move_refusal_blocks: HashMap<u32, (Pos, u32)>,
+    move_refusal_watch: RefCell<FastMap<u32, (u32, Pos, Pos)>>,
+    move_refusal_strikes: FastMap<u32, (Pos, Pos, u8)>,
+    move_refusal_blocks: FastMap<u32, (Pos, u32)>,
     /// `own-column-is-not-a-refusal` (OptIn): a planned step the host never
     /// received, or one onto a tile another of our units held when the frame
     /// began, is not the host's refusal. Live King civvis-20261005T060002Z
@@ -2983,15 +2990,15 @@ pub struct BasicAi {
     /// Per unit: the last host turn the live bridge reported on its planned
     /// moves, and whether any move order actually reached the host that turn.
     /// Written only by [`BasicAi::note_host_moves`].
-    host_move_feedback: HashMap<u32, (u32, bool)>,
+    host_move_feedback: FastMap<u32, (u32, bool)>,
     /// Whether the live bridge has reported sent moves at all. Off the bridge
     /// nothing reports, and every applied move is the host's own act.
     host_move_feedback_active: bool,
     /// Per unit: the turn whose watched step was onto a tile one of our own
     /// units on the same stacking layer held when the frame began.
-    move_refusal_congested: RefCell<HashMap<u32, u32>>,
+    move_refusal_congested: RefCell<FastMap<u32, u32>>,
     /// Where each of our units stood when this frame's movement began.
-    frame_own_tiles: HashMap<Pos, Vec<u32>>,
+    frame_own_tiles: FastMap<Pos, Vec<u32>>,
     /// `guns-stay-out-of-reach-3`: per siege gun, the tiles it can reach this
     /// turn where one visible hostile's blow would destroy it, with that
     /// blow. Written by the advanced controller each frame; empty with the
@@ -3235,6 +3242,7 @@ pub(crate) struct BasicUnitPlanState {
     settler_target: Option<Pos>,
     memory: Option<UnitMemory>,
     last_path_step: Option<(u32, Vec<Pos>)>,
+    waited: Option<(u32, Pos)>,
     patrol_posts: std::sync::Arc<HashMap<String, Vec<Pos>>>,
 }
 
@@ -4134,6 +4142,7 @@ impl BasicAi {
             lane_charting_gap: false,
             skip_prophet_race: false,
             enter_prophet_race: false,
+            founds_no_religion: false,
             prophet_race_takes_a_district_slot: false,
             victor_first_for_a_short_runway: false,
             science_building_first: false,
@@ -4203,11 +4212,11 @@ impl BasicAi {
             w,
             book_pos: 0,
             book_settler_pending: false,
-            recovering_units: HashSet::new(),
-            patrol_targets: HashMap::new(),
+            recovering_units: FastSet::default(),
+            patrol_targets: FastMap::default(),
             patrol_posts: std::sync::Arc::default(),
             patrol_posts_by_class: std::sync::Arc::default(),
-            settler_targets: HashMap::new(),
+            settler_targets: FastMap::default(),
             open_water_navy: false,
             unit_memories: RefCell::new(BTreeMap::new()),
             attack_envelope_cache: std::sync::Arc::new(std::sync::Mutex::new(None)),
@@ -4220,11 +4229,12 @@ impl BasicAi {
             covered_tiles_cache: std::sync::Arc::new(std::sync::Mutex::new(None)),
             safe_healing_targets_cache: FreshOnClone::default(),
             envelope_cache_across_own_moves: false,
-            last_path_step_from: RefCell::new(HashMap::new()),
+            last_path_step_from: RefCell::default(),
+            waited: RefCell::default(),
             explore_dead_targets: false,
             charted_fog_goal: false,
-            explore_last: RefCell::new(HashMap::new()),
-            explore_dead: RefCell::new(HashMap::new()),
+            explore_last: RefCell::default(),
+            explore_dead: RefCell::default(),
             wonder_ring_watch: RefCell::new(HashMap::new()),
             explore_commit: false,
             wonder_ring_recon: false,
@@ -4270,17 +4280,17 @@ impl BasicAi {
             deck_queue_signature: RefCell::new(BTreeMap::new()),
             solvency_first_trade_slot: false,
             naval_threat_triage: false,
-            explore_goal: RefCell::new(HashMap::new()),
+            explore_goal: RefCell::default(),
             unit_motion: BTreeMap::new(),
             move_refusal_break: false,
-            move_refusal_watch: RefCell::new(HashMap::new()),
-            move_refusal_strikes: HashMap::new(),
-            move_refusal_blocks: HashMap::new(),
+            move_refusal_watch: RefCell::default(),
+            move_refusal_strikes: FastMap::default(),
+            move_refusal_blocks: FastMap::default(),
             own_column_is_not_a_refusal: false,
-            host_move_feedback: HashMap::new(),
+            host_move_feedback: FastMap::default(),
             host_move_feedback_active: false,
-            move_refusal_congested: RefCell::new(HashMap::new()),
-            frame_own_tiles: HashMap::new(),
+            move_refusal_congested: RefCell::default(),
+            frame_own_tiles: FastMap::default(),
             gun_lethal_tiles: HashMap::new(),
             unit_lethal_blows: HashMap::new(),
             settler_strand_discount: false,
@@ -4373,7 +4383,6 @@ impl BasicAi {
                 self.minor_research(g, pid);
             } else {
                 self.research(g, pid);
-                self.corporations(g, pid);
                 self.diplomacy(g, pid);
                 self.spies(g, pid);
             }
@@ -4806,9 +4815,9 @@ impl BasicAi {
     /// to their memory anyway.
     pub fn remap_unit_memory(&mut self, map: &std::collections::BTreeMap<u32, u32>) {
         fn remap<V: Clone>(
-            old: &HashMap<u32, V>,
+            old: &FastMap<u32, V>,
             map: &std::collections::BTreeMap<u32, u32>,
-        ) -> HashMap<u32, V> {
+        ) -> FastMap<u32, V> {
             old.iter()
                 .filter_map(|(uid, value)| map.get(uid).map(|new| (*new, value.clone())))
                 .collect()
@@ -4878,6 +4887,11 @@ impl BasicAi {
             .into_iter()
             .filter_map(|(uid, trail)| map.get(&uid).map(|new| (*new, trail)))
             .collect();
+        let waited = std::mem::take(self.waited.get_mut());
+        *self.waited.get_mut() = waited
+            .into_iter()
+            .filter_map(|(uid, wait)| map.get(&uid).map(|new| (*new, wait)))
+            .collect();
         let explore_last = std::mem::take(self.explore_last.get_mut());
         *self.explore_last.get_mut() = explore_last
             .into_iter()
@@ -4901,6 +4915,9 @@ impl BasicAi {
     /// the expensive all-map candidate scan does not need to.
     pub(crate) fn begin_movement_turn(&mut self, g: &Game, pid: usize) {
         self.clear_patrol_posts_maps();
+        self.waited
+            .get_mut()
+            .retain(|_, (turn, _)| turn.saturating_add(1) >= g.turn);
         self.refresh_unit_memories(g, pid);
         self.observe_unit_motion(g, pid);
         self.judge_move_refusals(g, pid);
@@ -4941,8 +4958,8 @@ impl BasicAi {
     pub(crate) fn note_host_moves(
         &mut self,
         g: &Game,
-        before_paths: &HashMap<u32, (u32, Vec<Pos>)>,
-        before_watches: &HashMap<u32, (u32, Pos, Pos)>,
+        before_paths: &FastMap<u32, (u32, Vec<Pos>)>,
+        before_watches: &FastMap<u32, (u32, Pos, Pos)>,
         sent: &BTreeSet<u32>,
         unsent: &BTreeSet<u32>,
     ) -> usize {
@@ -5022,7 +5039,7 @@ impl BasicAi {
         self.move_refusal_strikes
             .retain(|uid, _| g.units.get(uid).is_some_and(|unit| unit.owner == pid));
         let watch = std::mem::take(&mut *self.move_refusal_watch.borrow_mut());
-        let mut keep: HashMap<u32, (u32, Pos, Pos)> = HashMap::new();
+        let mut keep: FastMap<u32, (u32, Pos, Pos)> = FastMap::default();
         let mut blocked: Vec<(u32, Pos, Pos, String)> = Vec::new();
         for (uid, (turn, from, step)) in watch {
             if turn == g.turn {
@@ -5104,6 +5121,7 @@ impl BasicAi {
             settler_target: self.settler_targets.get(&uid).copied(),
             memory: self.unit_memory(uid),
             last_path_step: self.last_path_step_from.borrow().get(&uid).cloned(),
+            waited: self.waited.borrow().get(&uid).copied(),
             patrol_posts: std::sync::Arc::clone(&self.patrol_posts),
         }
     }
@@ -5163,6 +5181,10 @@ impl BasicAi {
                 self.last_path_step_from.borrow_mut().remove(&uid);
             }
         }
+        match state.waited {
+            Some(wait) => self.waited.get_mut().insert(uid, wait),
+            None => self.waited.get_mut().remove(&uid),
+        };
         // Posts are immutable for the turn. A branch may have paid to build a
         // domain's list, so retain that work for later serial fallbacks.
         if !std::sync::Arc::ptr_eq(&self.patrol_posts, &state.patrol_posts)
@@ -6788,6 +6810,9 @@ impl BasicAi {
                     break;
                 }
                 took_a_turn = true;
+                if self.is_waiting(g, uid) {
+                    break;
+                }
             }
             if !took_a_turn {
                 self.hold_stood_down_unit(g, pid, uid);
@@ -7039,6 +7064,14 @@ impl BasicAi {
                 .legal_actions_within(pid, ActionFamilies::FORMATIONS)
                 .into_iter()
                 .find(|action| match action {
+                    // A pair is all it makes.
+                    Action::LinkUnits { unit, with }
+                        if [unit, with]
+                            .iter()
+                            .any(|id| g.units[id].linked_to.is_some()) =>
+                    {
+                        false
+                    }
                     Action::LinkUnits { unit, with } => {
                         let a = &g.rules.units[g.units[unit].kind];
                         let b = &g.rules.units[g.units[with].kind];
@@ -7274,6 +7307,32 @@ impl BasicAi {
         true
     }
 
+    /// `next` on the unit's road costs more than it has left today, so it stays where it is and
+    /// goes on tomorrow: any other tile would only be nearer in a straight line. To whoever
+    /// sent it that is a step taken, and it keeps its errand. The loop over the unit's steps
+    /// ends there, by [`Self::is_waiting`].
+    ///
+    /// A rested unit can always pay for one step, so a night is enough. If it was not (a live
+    /// unit can have less Movement than we think it has), the unit does not wait there again.
+    pub(crate) fn waits_for_tomorrow(&self, g: &Game, uid: u32, next: Pos) -> bool {
+        let unit = &g.units[&uid];
+        if unit.moves_left <= 0.0 || g.step_movement_shortfall(uid, next).is_none() {
+            return false;
+        }
+        let mut waited = self.waited.borrow_mut();
+        if waited.get(&uid) == Some(&(g.turn.wrapping_sub(1), unit.pos)) {
+            return false;
+        }
+        waited.insert(uid, (g.turn, unit.pos));
+        true
+    }
+
+    /// Whether the unit has decided this turn to go on tomorrow from where it stands.
+    pub(crate) fn is_waiting(&self, g: &Game, uid: u32) -> bool {
+        let here = g.units.get(&uid).map(|unit| (g.turn, unit.pos));
+        here.is_some() && self.waited.borrow().get(&uid).copied() == here
+    }
+
     fn revisits_this_turn(&self, turn: u32, uid: u32, to: Pos, whole_turn: bool) -> bool {
         self.last_path_step_from
             .borrow()
@@ -7349,6 +7408,16 @@ impl BasicAi {
         let march = self.spreading_abroad(g, pid, uid, target, stop_range);
         let turn = g.turn;
         let fresh = |to| !march || !self.revisits_this_turn(turn, uid, to, true);
+        // The road first: it is the one of fewest turns, over water or around it. What
+        // follows is for a road that is shut just now, or that there is not.
+        if let Some(next) = g.route_step(uid, target, stop_range) {
+            if self.waits_for_tomorrow(g, uid, next) {
+                return true;
+            }
+            if fresh(next) && g.can_move(uid, next) && self.path_move(g, pid, uid, next) {
+                return true;
+            }
+        }
         let mut local: Vec<Pos> = g
             .nbrs(cur)
             .into_iter()
@@ -7365,9 +7434,7 @@ impl BasicAi {
         // non-improving neighbours are dropped here rather than re-sorted
         // behind the dry ones — otherwise a dry tile that moves away from the
         // target would cut off the improving water tiles behind it and the
-        // unit would simply stop. A water step is still reachable: it sorts
-        // last, and the A* fallback below is untouched, so a genuine ocean
-        // crossing still happens when no dry neighbour makes progress.
+        // unit would simply stop. A water step is still reachable: it sorts last.
         let prefer_dry =
             self.come_ashore && g.rules.units[g.units[&uid].kind].domain.as_deref() != Some("sea");
         if prefer_dry {
@@ -7382,23 +7449,16 @@ impl BasicAi {
             if g.wdist(next, target) >= g.wdist(cur, target) {
                 break; // sorted: no remaining neighbor makes progress
             }
-            // A neighbor can still be refused (stacking, ZOC); try the next
-            // improving tile before paying for A*.
+            // A neighbor can still be refused (stacking, ZOC); try the next.
             if fresh(next) && self.path_move(g, pid, uid, next) {
                 return true;
             }
         }
 
-        // The common case above stays as cheap as the original greedy AI;
-        // invoke A* only when no legal neighbor makes geometric progress.
-        if let Some(next) = g
-            .route_step(uid, target, stop_range)
-            .filter(|p| g.can_move(uid, *p))
+        if g.route_step(uid, target, stop_range)
+            .is_some_and(|next| g.can_move(uid, next))
         {
-            if fresh(next) && self.path_move(g, pid, uid, next) {
-                return true;
-            }
-            // A peer can take the A* tile first; sidestep at equal distance so
+            // A peer can take the road's tile first; sidestep at equal distance so
             // a marching column keeps flowing around the blockage.
             for p in g.nbrs(cur) {
                 if g.wdist(p, target) == g.wdist(cur, target)
@@ -7842,6 +7902,9 @@ impl BasicAi {
         uid: u32,
         lengths: &RouteLengths,
     ) -> Vec<Pos> {
+        // Every stage asks each civilization's tourists again, and nothing
+        // here changes the board.
+        let _memo = g.query_memo();
         if self.bands_draw_from_the_bar {
             Self::rock_band_career_ranking(g, uid, lengths, |position| {
                 g.rock_concert_bar_value(pid, uid, position)

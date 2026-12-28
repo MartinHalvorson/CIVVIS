@@ -172,12 +172,32 @@ fn living_through_a_citys_shot_pays_two_whatever_the_bonus() {
 #[test]
 fn only_a_scout_learns_from_a_tribal_village() {
     let (mut game, center, ring) = plain();
-    game.players[0].government = Some("oligarchy".to_string());
+    game.human_seats.insert(0);
     let scout = game.spawn_unit("scout", 0, center);
     let warrior = game.spawn_unit("warrior", 0, ring[0]);
     game.award_village_xp(scout);
     game.award_village_xp(warrior);
     assert_eq!((game.units[&scout].xp, game.units[&warrior].xp), (5, 0));
+    for (card, xp) in [(None, 5), (Some(crate::name!("survey")), 10)] {
+        game.players[0].policies = card.into_iter().collect();
+        let scout = game.spawn_unit("scout", 0, ring[1]);
+        game.award_village_xp(scout);
+        assert_eq!(game.units[&scout].xp, xp, "{card:?}");
+        game.remove_unit(scout);
+    }
+}
+
+#[test]
+fn a_computer_players_scout_learns_nothing_from_a_village() {
+    let (mut game, center, _) = plain();
+    game.difficulty = "deity".to_string();
+    for (person, xp) in [(false, 0), (true, 5)] {
+        game.human_seats = person.then_some(0).into_iter().collect();
+        let scout = game.spawn_unit("scout", 0, center);
+        game.award_village_xp(scout);
+        assert_eq!(game.units[&scout].xp, xp, "a person: {person}");
+        game.remove_unit(scout);
+    }
 }
 
 #[test]
@@ -250,4 +270,32 @@ fn experience_compares_the_strengths_the_units_have_together_or_afloat() {
     let expected = (2.0 * afloat / 20.0 + 3.0).ceil() as i64;
     assert!(expected < 7);
     assert_eq!(learned(&mut game), expected);
+}
+
+/// `EXPERIENCE_BARB_SOFT_CAP`: the Free Cities teach a unit that has a promotion 1, by
+/// their units and by their city, and the bonuses come on top for the city alone.
+#[test]
+fn free_cities_teach_a_promoted_unit_little() {
+    let (mut game, center, ring) = plain();
+    let free = game.ensure_free_city_player();
+    let ours = game.spawn_unit("warrior", 0, center);
+    let theirs = game.spawn_unit("warrior", free, ring[0]);
+    let foe = game.units[&theirs].clone();
+    let learned = |game: &Game, level: i32, bonus: f64| {
+        let read = |storm: bool| {
+            let mut game = game.clone();
+            let unit = game.units.get_mut(&ours).unwrap();
+            (unit.level, unit.xp_bonus_pct) = (level, bonus);
+            if storm {
+                game.award_initiated_combat_xp(ours, free, 10.0);
+            } else {
+                game.award_unit_combat_xp(ours, &foe, false, true, false);
+            }
+            game.units[&ours].xp
+        };
+        [read(false), read(true)]
+    };
+    assert_eq!(learned(&game, 1, 0.0), [4, 10]);
+    assert_eq!(learned(&game, 2, 0.0), [1, 1]);
+    assert_eq!(learned(&game, 2, 50.0), [1, 2]);
 }

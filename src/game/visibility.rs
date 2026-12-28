@@ -650,14 +650,13 @@ impl Game {
             return;
         }
         // Reaching for a seat mutably copies it, so ask before taking.
-        // MOMENT_PLAYER_MET_MAJOR is +1 to each side, and completing the table
-        // is MOMENT_PLAYER_MET_ALL_MAJORS at +3, or +5 first in the world.
         let major = |player: &Player| player.is_major();
         let living_major = |player: &Player| player.alive && player.is_major();
         let major_civilization = |player: &Player| player.is_major();
         let city_state = |player: &Player| player.alive && player.is_minor && !player.is_barbarian;
         let between_majors = self.players.get(first).is_some_and(major)
             && self.players.get(second).is_some_and(major);
+        let mut introduced = Vec::new();
         for (observer, subject) in [(first, second), (second, first)] {
             if self.has_met(observer, subject) {
                 continue;
@@ -708,30 +707,36 @@ impl Game {
             }
             self.players[observer].met.insert(subject);
             if between_majors {
-                self.add_historic_moment(observer, "MOMENT_PLAYER_MET_MAJOR");
-                self.note_met_all_majors(observer);
+                introduced.push(observer);
             }
         }
+        self.note_meeting_moments(&introduced);
     }
 
-    /// `MOMENT_PLAYER_MET_ALL_MAJORS`, +3, or +5 as
-    /// `MOMENT_PLAYER_MET_ALL_MAJORS_FIRST_IN_WORLD`.
-    pub(super) fn note_met_all_majors(&mut self, pid: usize) {
-        if self.players[pid].counters.contains_key("met_all_majors") {
+    /// Two civilizations have met (`60b714`). Each has a Moment for the other, or, once it
+    /// knows every living civilization, the one for that in its place: the first in the world
+    /// unless somebody else already knows them all.
+    fn note_meeting_moments(&mut self, introduced: &[usize]) {
+        if introduced.is_empty() {
             return;
         }
-        let outstanding = self.players.iter().any(|other| {
-            other.id != pid && other.alive && other.is_major() && !self.has_met(pid, other.id)
-        });
-        if outstanding {
-            return;
+        let majors: Vec<usize> = (self.players.iter())
+            .filter(|player| player.alive && player.is_major())
+            .map(|player| player.id)
+            .collect();
+        let knows_all =
+            |pid: usize| (majors.iter()).all(|&other| other == pid || self.has_met(pid, other));
+        let beaten = (majors.iter()).any(|pid| !introduced.contains(pid) && knows_all(*pid));
+        let moments: Vec<&str> = (introduced.iter())
+            .map(|&pid| match (knows_all(pid), beaten) {
+                (false, _) => "MOMENT_PLAYER_MET_MAJOR",
+                (true, true) => "MOMENT_PLAYER_MET_ALL_MAJORS",
+                (true, false) => "MOMENT_PLAYER_MET_ALL_MAJORS_FIRST_IN_WORLD",
+            })
+            .collect();
+        for (&pid, moment) in introduced.iter().zip(moments) {
+            self.add_historic_moment(pid, moment);
         }
-        self.first_historic_moment(
-            pid,
-            "met_all_majors",
-            Some("MOMENT_PLAYER_MET_ALL_MAJORS"),
-            Some("MOMENT_PLAYER_MET_ALL_MAJORS_FIRST_IN_WORLD"),
-        );
     }
 
     /// Technology/civic visibility plus the non-stacking relationship sources
@@ -2501,7 +2506,7 @@ impl Game {
         let grid = &self.map.tiles;
         let tiles = grid.values().as_slice();
         let tiles_len = tiles.len();
-        let owner_epoch = self.units.owner_sight_epoch(pid);
+        let owner_epoch = self.kept_sight_epoch(pid);
         self.units.with_owner_ids(pid, |owner_uids| {
             if owner_uids.is_empty() {
                 return;
@@ -3623,15 +3628,10 @@ impl Game {
         ])
     }
 
-    /// The mirror is about to rebuild the board, or has written seat 0's memory of
-    /// it. See `Game::memory_follows`.
+    /// The mirror is about to rebuild the board, or has done so and written seat 0's
+    /// memory of it. See `Game::memory_follows`.
     pub(crate) fn hold_the_memory(&mut self, hold: bool) {
         self.memory_follows = hold;
-    }
-
-    #[inline]
-    fn memory_follows(&self, pid: usize) -> bool {
-        self.memory_follows && pid == 0
     }
 
     /// Stop (or resume) maintaining the remembered map of fogged tiles and
@@ -4124,7 +4124,7 @@ impl Game {
             return;
         }
         let keeps_memory = self.track_fog_memory && self.players[pid].is_major();
-        if !keeps_memory || self.memory_follows(pid) {
+        if !keeps_memory || self.memory_follows {
             if keeps_memory {
                 self.record_turn_visibility(pid, visible, span);
             }
@@ -4755,7 +4755,7 @@ impl Game {
         let mut mutated = false;
         let mut seen_city_owners: Option<u64> = None;
         let mut remembered_a_new_city = false;
-        if self.track_fog_memory && observed_seat && !self.memory_follows(pid) {
+        if self.track_fog_memory && observed_seat && !self.memory_follows {
             let turn = self.turn;
             let mut tiles: Vec<(Pos, RememberedTile)> = Vec::new();
             let mut needs_mark_seen = tracks_tile_memory && mark_all_seen;
@@ -5208,12 +5208,17 @@ impl Game {
         }
         let bands = self.lap_band_count();
         // An empty accumulation is a seat this cache has never counted — a new
-        // game, or a save from before the cache existed. Both are settled the
-        // same way: one classification of the full explored set, after which
-        // only fresh ground is ever looked at again.
+        // game, a save from before the cache existed, or a board a live seat
+        // builds anew every turn. All are settled the same way: one
+        // classification of the full explored set, after which only fresh
+        // ground is ever looked at again.
         if self.players[pid].lap_bands.is_empty() {
-            let everything: Vec<Pos> = self.players[pid].explored.iter().copied().collect();
-            self.note_lap_bands(pid, bands, &everything);
+            if self.map.sphere().is_some() {
+                let everything: Vec<Pos> = self.players[pid].explored.iter().copied().collect();
+                self.note_lap_bands(pid, bands, &everything);
+            } else {
+                self.note_explored_columns(pid);
+            }
         } else {
             self.note_lap_bands(pid, bands, new_positions);
         }
@@ -5241,7 +5246,7 @@ impl Game {
     /// How many longitude bands a lap of this world has to cover. A globe is
     /// carved into a fixed number of meridian slices; a cylinder's columns are
     /// its own bands.
-    fn lap_band_count(&self) -> usize {
+    pub(super) fn lap_band_count(&self) -> usize {
         if self.map.sphere().is_some() {
             GLOBE_LAP_BANDS
         } else {
@@ -5249,8 +5254,27 @@ impl Game {
         }
     }
 
+    /// The bands of all the ground a seat knows, on a map whose bands are its
+    /// columns. The explored set keeps its ground by column, so this reads the
+    /// answer off it and walks no ground.
+    pub(super) fn note_explored_columns(&mut self, pid: usize) {
+        let width = self.map.width;
+        let band = |column: i32| column.rem_euclid(width) as u32;
+        let (columns, strays) = self.players[pid].explored.columns();
+        let mut bands: BTreeSet<u32> = strays
+            .map(|&(q, r)| band(crate::hex::axial_to_offset(q, r).0))
+            .collect();
+        for (first, mut word) in [0, 64].into_iter().zip(columns) {
+            while word != 0 {
+                bands.insert(band(first + word.trailing_zeros() as i32));
+                word &= word - 1;
+            }
+        }
+        self.players[pid].lap_bands = bands.into();
+    }
+
     /// Fold these tiles into the seat's covered-longitude accumulation.
-    fn note_lap_bands(&mut self, pid: usize, bands: usize, positions: &[Pos]) {
+    pub(super) fn note_lap_bands(&mut self, pid: usize, bands: usize, positions: &[Pos]) {
         if positions.is_empty() {
             return;
         }
@@ -5626,6 +5650,13 @@ impl Game {
         self.remembered_under
             .iter_mut()
             .for_each(Self::forget_last_snapshot);
+    }
+
+    /// The same for `pid`'s alone.
+    pub(super) fn forget_last_snapshot_of(&mut self, pid: usize) {
+        if let Some(slot) = self.remembered_under.get_mut(pid) {
+            Self::forget_last_snapshot(slot);
+        }
     }
 
     fn forget_last_snapshot(slot: &mut Arc<MemoryUnder>) {

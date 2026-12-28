@@ -1160,6 +1160,10 @@ search result for the project's name. The public pages are listed for search
 engines in `/sitemap.xml`, which `link_preview.py` writes from the addresses the
 pages state; `/robots.txt` says where it is.
 
+A phone has no hover, so `touch_words.py` writes `web/assets/app_touch.js` into
+every page that does not load it: a finger that holds a button, or taps a
+figure, reads its `title`. A new page needs nothing but its titles.
+
 The routing is a `_worker.js` rather than the more obvious Pages `functions/`
 directory, and that is not a style choice. `functions/` is resolved against the
 **working directory wrangler runs in**, not the directory being deployed: run
@@ -1196,7 +1200,7 @@ a tag is public.
 
 ## Limits worth knowing
 
-- **Saved games live in IndexedDB**, as the bytes the engine produced, with what the list shows stored apart so listing never loads a game. They used to live in `localStorage`, whose few megabytes a Tiny map outgrew by about turn 130, and a save left there by an older build moves across on first use. Clearing site data still deletes them, and they stay in the browser that made them.
+- **Saved games live in IndexedDB**, as the bytes the engine produced, with what the list shows stored apart so listing never loads a game. They used to live in `localStorage`, whose few megabytes a Tiny map outgrew by about turn 130, and a save left there by an older build moves across on first use. A reload ends the game on the page, since the engine is in it, so a played game is saved as it moves on, the turns a Civ AI plays for the player included, and the page that opens next offers it back (`lookForLastGame`, `beta/comeback_test.py`). A new game's first autosave moves the last game's to `earlier-game`, and a game gone on with from an earlier turn keeps its furthest one as `later-turn`. Where the browser cannot keep an autosave, a card says so once. Clearing site data still deletes them, and they stay in the browser that made them.
 - **The league roster is in the bundle**, compiled in like every other file
   under `data/`, so seats carry the same ratings they do on the desktop build.
   It was read from disk until then, and there is no disk here, so every seat

@@ -93,12 +93,18 @@ local treasury = { GetGoldBalance = function() return 200 end, GetGoldYield = fu
 	GetTotalMaintenance = function() return 10 end }
 local noCities = { Members = function() return function() return nil end end,
 	FindID = function() return nil end }
+-- Cities by the player whose list they are in, then by ID: `held[4][983052]`.
+local held = {}
+local function citiesOf(id)
+	if held[id] == nil then return noCities end
+	return { Members = noCities.Members, FindID = function(_, city) return held[id][city] end }
+end
 -- Our Diplomatic Favor and strategic stockpile, as the turn-153 seat held them.
 local favorHeld, stock = 35, { RESOURCE_NITER = 5 }
 local stockpile = { GetResourceAmount = function(_, resource) return stock[resource] or 0 end }
 Players = setmetatable({}, { __index = function(_, id)
 	return { IsHuman = function() return humans[id] end, IsMajor = function() return true end,
-		GetTreasury = function() return treasury end, GetCities = function() return noCities end,
+		GetTreasury = function() return treasury end, GetCities = function() return citiesOf(id) end,
 		GetDiplomacy = function() return diplomacy end, GetFavor = function() return favorHeld end,
 		GetResources = function() return stockpile end }
 end })
@@ -146,15 +152,22 @@ local function deal(dir, a, b)
 				GetAmount = function() return item.amount end,
 				GetValueType = function() return item.value end,
 				GetSubType = function() return item.sub end,
+				IsLocked = function() return item.locked == true end,
 			}
 		end
 	end
 	function d:GetItemCount() return #list end
-	function d:AddItemOfType(kind, from)
-		local item = { kind = kind, from = from, id = #list + 1 }
+	function d:AddItemOfType(kind, from, to, sub, value)
+		if kind == DealItemTypes.CITIES and (type(to) ~= "number" or type(sub) ~= "number" or type(value) ~= "number") then
+			error("DealItemTypes.CITIES requires 5-arg AddItemOfType(kind, from, to, sub, value)")
+		end
+		local item = { kind = kind, from = from, to = to, sub = sub, value = value, id = #list + 1 }
 		list[#list + 1] = item
 		return {
-			SetDuration = function(_, v) item.duration = v end,
+			SetDuration = function(_, v)
+				if item.kind == DealItemTypes.CITIES then error("SetDuration called on DealItemTypes.CITIES") end
+				item.duration = v
+			end,
 			SetAmount = function(_, v) item.amount = v end,
 			SetValueType = function(_, v) item.value = v end,
 			SetSubType = function(_, v) item.sub = v end,
@@ -469,6 +482,69 @@ offer(1, { { kind = DealItemTypes.FAVOR, from = 2, amount = 10 } })
 check("a seat's peace for our Favor is not taken", order("peace", 1) ~= "peace_accepted", true)
 check("and not accepted", logged("send:ACCEPTED"), 0)
 
+-- ★ rhai5-ffa-20261227T140851Z, TouristTrap (here seat 2) and Rome (4): Rome
+-- took Xi'an, the seat's original capital, at turn 130 and at 135 offered
+-- peace for it, 5 Gold and 1 Gold a turn. The capital priced as nothing, so
+-- the package was never answered and the war went on with one city left.
+local function xian(owner, original)
+	return { GetOwner = function() return owner end, GetOriginalOwner = function() return original end,
+		IsOriginalCapital = function() return true end }
+end
+local function capitalPeace(sub)
+	return { { kind = DealItemTypes.CITIES, from = 2, sub = sub or 1, value = 983052, amount = 0, duration = 0 },
+		{ kind = DealItemTypes.GOLD, from = 2, amount = 5, duration = 0 },
+		{ kind = DealItemTypes.GOLD, from = 2, amount = 1, duration = 30 } }
+end
+held[4] = { [983052] = xian(4, 2) }
+offer(4, capitalPeace())
+turn = turn + 5
+check("an AI's peace for the capital it took is offered back", order("peace", 4), "peace_offered_back")
+sent = items("outgoing", 2, 4)
+check("as our peace, the capital and both Gold terms", #sent, 4)
+check("the capital is a city", sent[2] and sent[2].kind, DealItemTypes.CITIES)
+check("from us", sent[2] and sent[2].from, 2)
+check("ceded as an occupied city", sent[2] and sent[2].sub, 1)
+check("by its ID", sent[2] and sent[2].value, 983052)
+check("one town written down", field(last("peace_ai_offer"), "towns"), "1")
+check("and the Gold", field(last("peace_ai_offer"), "gold"), "5")
+
+-- Beside 8 of our Favor, as Cairo in rhai5-ffa-20261227T022207Z, turn 125.
+offer(4, { capitalPeace()[1], { kind = DealItemTypes.FAVOR, from = 2, amount = 8 } })
+turn = turn + 5
+check("the capital beside our Favor is offered back", order("peace", 4), "peace_offered_back")
+check("with the Favor", field(last("peace_ai_offer"), "favor"), "8")
+
+-- Never one we still hold, never one that was not ours, never outside CEDE_OCCUPIED.
+for _, case in ipairs({
+	{ "a capital we still hold", xian(2, 2), 1 },
+	{ "a capital that was never ours", xian(4, 5), 1 },
+	{ "a capital as a city of our own", xian(4, 2), 0 },
+}) do
+	held[4] = { [983052] = case[2] }
+	offer(4, capitalPeace(case[3]))
+	turn = turn + 5
+	check(case[1] .. " is not offered back", order("peace", 4) ~= "peace_offered_back", true)
+	check("and nothing is withdrawn", logged("send:CLOSED") + logged("send:REJECTED"), 0)
+end
+held[4] = { [983052] = xian(4, 2) }
+
+-- Past the Gold budget the capital changes nothing.
+local dear = capitalPeace()
+dear[3].amount = 20
+offer(4, dear)
+turn = turn + 5
+check("the capital past the Gold budget is not offered back", order("peace", 4) ~= "peace_offered_back", true)
+
+-- The same price from a human seat: one rule for people and computers.
+held[4], held[1] = nil, { [983052] = xian(1, 2) }
+offer(1, capitalPeace())
+check("a seat's peace for the capital it took is taken", order("peace", 1), "peace_accepted")
+check("one town written down", field(last("peace_accept"), "towns"), "1")
+held[1] = { [983052] = xian(2, 2) }
+offer(1, capitalPeace())
+check("but not for a capital we still hold", order("peace", 1) ~= "peace_accepted", true)
+held = {}
+
 -- The extras switched off: Gold and towns only.
 CivvisControlConfig.HotseatAiPeaceExtras = false
 offer(4, { { kind = DealItemTypes.FAVOR, from = 2, amount = 30 } })
@@ -599,11 +675,11 @@ check("and sends nothing", logged("send:"), 0)
 pending, working = { [2] = { [4] = true } }, {}
 check("a fresh ask's turn", order("peace", 4), "pending")
 counter()
-local held = CivvisHotseatPeaceHeld
+local savedPeaceHeld = CivvisHotseatPeaceHeld
 CivvisHotseatPeaceHeld = function() return true end
 check("held while winning: the tick does nothing", tick(player, 2, turn), 0)
 check("and sends nothing", logged("send:"), 0)
-CivvisHotseatPeaceHeld = held
+CivvisHotseatPeaceHeld = savedPeaceHeld
 
 -- Not at war with it: nothing.
 war[4] = nil
@@ -991,6 +1067,41 @@ check("with no session", logged("session:"), 0)
 check("sent directly", logged("send:PROPOSED:2>1"), 1)
 CivvisControlConfig.HotseatPeaceInSession = nil
 CivvisControlConfig.DealSessions = nil
+
+-- Mirroring a human/seat peace deal carrying CEDE_OCCUPIED uses 5-arg AddItemOfType
+-- without SetDuration and preserves IsLocked on MAKE_PEACE.
+fresh()
+held[1] = { [983052] = { GetOwner = function() return 1 end, GetOriginalOwner = function() return 2 end } }
+pending = { [1] = { [2] = true } }
+working = { outgoing = { [1] = { [2] = {
+	{ kind = DealItemTypes.AGREEMENTS, from = 1, sub = DealAgreementTypes.MAKE_PEACE, locked = true, id = 1 },
+	{ kind = DealItemTypes.AGREEMENTS, from = 2, sub = DealAgreementTypes.MAKE_PEACE, locked = true, id = 2 },
+	{ kind = DealItemTypes.CITIES, from = 2, sub = 1, value = 983052, id = 3 },
+} } } }
+check("seatMirror accepts CEDE_OCCUPIED peace using 5-arg CITIES add", order("peace", 1), "peace_accepted")
+local mirroredOut = items("outgoing", 2, 1)
+check("seatMirror preserves locked MAKE_PEACE", mirroredOut[1] and mirroredOut[1].locked, true)
+check("seatMirror passes 5-arg receiver on CITIES", mirroredOut[3] and mirroredOut[3].to, 1)
+check("seatMirror passes 5-arg sub on CITIES", mirroredOut[3] and mirroredOut[3].sub, 1)
+check("seatMirror passes 5-arg city id on CITIES", mirroredOut[3] and mirroredOut[3].value, 983052)
+
+-- Offering back an AI peace package carrying CEDE_OCCUPIED also uses 5-arg AddItemOfType.
+fresh()
+held[4] = { [983053] = { GetOwner = function() return 4 end, GetOriginalOwner = function() return 2 end } }
+pending = { [4] = { [2] = true } }
+working = { outgoing = { [4] = { [2] = {
+	{ kind = DealItemTypes.AGREEMENTS, from = 4, sub = DealAgreementTypes.MAKE_PEACE, locked = true, id = 1 },
+	{ kind = DealItemTypes.AGREEMENTS, from = 2, sub = DealAgreementTypes.MAKE_PEACE, locked = true, id = 2 },
+	{ kind = DealItemTypes.CITIES, from = 2, sub = 1, value = 983053, id = 3 },
+} } } }
+local aiRow = {}
+local aiWhy = trade.aiPeacePropose(2, 4, { { kind = DealItemTypes.CITIES, from = 2, sub = 1, value = 983053, duration = 0 } }, aiRow)
+check("aiPeacePropose accepts CEDE_OCCUPIED using 5-arg CITIES add", aiWhy, nil)
+local aiOut = items("outgoing", 2, 4)
+check("aiPeacePropose passes 5-arg receiver on CITIES", aiOut[2] and aiOut[2].to, 4)
+check("aiPeacePropose passes 5-arg sub on CITIES", aiOut[2] and aiOut[2].sub, 1)
+check("aiPeacePropose passes 5-arg city id on CITIES", aiOut[2] and aiOut[2].value, 983053)
+held = {}
 
 print = realPrint
 if failures > 0 then error(string.format("%d hotseat peace accept check(s) failed", failures)) end

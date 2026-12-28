@@ -526,3 +526,333 @@ fn bound_granary_does_not_displace_government_plaza_or_its_buildings() {
     ai.claim_bound_granaries(&mut g, 0, &plan);
     assert_eq!(head(&g, capital), Some(plaza));
 }
+
+/// Live Game 4 (Nicomedia t60): `claim_bound_granaries` displaced an invested
+/// Archer with 2.0 turns left, only for `claim_near_done_work_finishes` to
+/// immediately put the Archer back 3x on the same turn. Planning seats with
+/// `near-done-work-finishes` leave near-done invested heads alone, while
+/// frozen rivals stay bit-identical.
+#[test]
+fn bound_granary_spares_near_done_invested_head_for_planning_seats() {
+    let Some((mut g, capital, granary)) = bound_capital(1) else {
+        panic!("fixture: bound capital");
+    };
+    let scout = Item::Unit {
+        unit: crate::name!("scout"),
+    };
+    let cost = g.item_cost_for_city(0, capital, &scout);
+    let prod = g.city_yields(capital).production.max(1.0);
+    // Invest enough production that ~1.5 turns remain (> 1.0t, <= 2.0t).
+    let invested = (cost - prod * 1.5).max(1.0);
+    queue(&mut g, capital, scout.clone());
+    g.cities.get_mut(&capital).unwrap().production = invested;
+
+    let mut ai = armed();
+    ai.enable_near_done_work_finishes();
+    let plan = ai.assess(&g, 0);
+
+    let mut live = g.clone();
+    ai.claim_bound_granaries(&mut live, 0, &plan);
+    assert_eq!(
+        head(&live, capital),
+        Some(scout.clone()),
+        "planning seat spares invested 1.5-turn head instead of ping-ponging with near-done-work-finishes"
+    );
+
+    let mut frozen_ai = ai;
+    frozen_ai.set_rival_rules_frozen();
+    let mut frozen = g;
+    frozen_ai.claim_bound_granaries(&mut frozen, 0, &plan);
+    assert_eq!(
+        head(&frozen, capital),
+        Some(granary),
+        "frozen rival keeps pre-fix behavior"
+    );
+}
+
+#[test]
+fn bound_granary_yields_when_domination_monument_would_reclaim_and_keeps_frozen_parity() {
+    let Some((mut g, capital, granary)) = bound_capital(1) else {
+        panic!("fixture: bound capital");
+    };
+    g.players[0].civ = "Gran Colombia".into();
+    g.cities
+        .get_mut(&capital)
+        .unwrap()
+        .buildings
+        .retain(|b| *b != crate::name!("monument"));
+    g.barb_camps.clear();
+    let home = g.cities[&capital].pos;
+    let second_site = g
+        .map
+        .tiles
+        .iter()
+        .filter(|(pos, tile)| (5..=8).contains(&g.wdist(**pos, home)) && !g.rules.is_water(tile))
+        .map(|(pos, _)| *pos)
+        .min()
+        .expect("fixture: second city site");
+    g.place_city(0, second_site, None);
+    g.cities
+        .get_mut(&capital)
+        .unwrap()
+        .production_progress
+        .clear();
+    std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+        capital,
+        crate::rules::Yields {
+            production: 10.0,
+            ..Default::default()
+        },
+    );
+    g.board_written();
+    let warrior = unit("warrior");
+    queue(&mut g, capital, warrior.clone());
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    ai.enable_granary_claims_the_bound_queue();
+    ai.enable_domination_seat_raises_its_culture();
+    let plan = ai.assess(&g, 0);
+    assert!(
+        ai.bound_granary_item(&g, 0, capital, &plan).is_some(),
+        "fixture: housing-bound capital is eligible for a Granary"
+    );
+    assert!(
+        ai.domination_monument_item(&g, 0, capital, &plan).is_some(),
+        "fixture: capital is eligible for domination-seat-raises-its-culture"
+    );
+    assert!(
+        ai.domination_monument_passes(&g, 0, capital, &granary, true)
+            .is_some(),
+        "fixture: Domination Monument would immediately overwrite the Granary"
+    );
+
+    let mut live = g.clone();
+    ai.claim_bound_granaries(&mut live, 0, &plan);
+    assert_eq!(
+        head(&live, capital),
+        Some(warrior),
+        "planning seat skips writing Granary right before domination-seat-raises-its-culture overwrites it"
+    );
+
+    let mut frozen_ai = ai;
+    frozen_ai.set_rival_rules_frozen();
+    let mut frozen = g;
+    frozen_ai.claim_bound_granaries(&mut frozen, 0, &plan);
+    assert_eq!(
+        head(&frozen, capital),
+        Some(granary),
+        "frozen rival preserves pre-fix Granary claim"
+    );
+}
+
+#[test]
+fn granary_skips_held_spaceport_and_keeps_frozen_parity() {
+    let Some((mut g, capital, granary)) = bound_capital(1) else {
+        return;
+    };
+    g.victory_conditions.science = true;
+    g.max_turns = 100_000;
+    g.players[0].techs.insert(crate::name!("rocketry"));
+    let center = g.cities[&capital].pos;
+    let pad_plot = g.cities[&capital]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|&pos| pos != center && g.map.tiles[&pos].district.is_none())
+        .expect("fixture: owned non-center plot for Spaceport");
+    {
+        let tile = g.map.tiles.get_mut(&pad_plot).unwrap();
+        tile.terrain = crate::name!("grassland");
+        tile.hills = false;
+        tile.feature = None;
+        tile.resource = None;
+        tile.improvement = None;
+        tile.wonder = None;
+        tile.district_foundation = Some(crate::world::DistrictFoundation {
+            district: crate::name!("spaceport"),
+            cost: 900.0,
+        });
+    }
+    let pad = Item::District {
+        district: crate::name!("spaceport"),
+        pos: pad_plot,
+    };
+    g.cities.get_mut(&capital).unwrap().queue = vec![pad.clone()];
+    g.cities
+        .get_mut(&capital)
+        .unwrap()
+        .production_progress
+        .insert(Game::item_progress_key(&pad), 10.0);
+    g.board_written();
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_granary_claims_the_bound_queue();
+    ai.enable_launch_pad_holds_its_queue();
+    let plan = ai.assess(&g, 0);
+    assert!(
+        g.can_produce(0, capital, &pad),
+        "fixture: capital can produce the queued Spaceport"
+    );
+    assert!(
+        ai.launch_pad_holds_city(&g, 0, capital),
+        "fixture: launch-pad-holds-its-queue holds capital's Spaceport"
+    );
+    assert!(
+        ai.bound_granary_item(&g, 0, capital, &plan).is_some(),
+        "fixture: housing-bound capital is eligible for a Granary"
+    );
+
+    let mut live = g.clone();
+    ai.claim_bound_granaries(&mut live, 0, &plan);
+    assert_eq!(
+        head(&live, capital),
+        Some(pad),
+        "planning seat spares held Spaceport instead of bouncing Granary <-> Spaceport"
+    );
+
+    let mut frozen_ai = ai;
+    frozen_ai.set_rival_rules_frozen();
+    let mut frozen = g;
+    frozen_ai.claim_bound_granaries(&mut frozen, 0, &plan);
+    assert_eq!(
+        head(&frozen, capital),
+        Some(granary),
+        "frozen rival preserves pre-fix Granary claim"
+    );
+}
+
+#[test]
+fn granary_skips_first_campus_reclaim_and_keeps_frozen_parity() {
+    let Some((mut g, capital, granary)) = bound_capital(1) else {
+        return;
+    };
+    g.players[0].techs.insert(crate::name!("writing"));
+    g.cities.get_mut(&capital).unwrap().pop = g.cities[&capital].pop.max(4);
+    g.cities
+        .get_mut(&capital)
+        .unwrap()
+        .production_progress
+        .clear();
+    std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+        capital,
+        crate::rules::Yields {
+            production: 10.0,
+            ..Default::default()
+        },
+    );
+    g.board_written();
+    let warrior = unit("warrior");
+    queue(&mut g, capital, warrior.clone());
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_granary_claims_the_bound_queue();
+    ai.enable_science_campus_and_library_pass_the_claims();
+    let plan = ai.assess(&g, 0);
+    assert!(
+        ai.bound_granary_item(&g, 0, capital, &plan).is_some(),
+        "fixture: housing-bound capital is eligible for a Granary"
+    );
+    assert!(
+        ai.campus_and_library_will_reclaim(&g, 0, capital, &plan, &granary),
+        "fixture: first Campus will immediately overwrite the Granary"
+    );
+
+    let mut live = g.clone();
+    ai.claim_bound_granaries(&mut live, 0, &plan);
+    assert_eq!(
+        head(&live, capital),
+        Some(warrior),
+        "planning seat skips writing Granary right before campus-and-library-before-the-claims overwrites it"
+    );
+
+    let mut frozen_ai = ai;
+    frozen_ai.set_rival_rules_frozen();
+    let mut frozen = g;
+    frozen_ai.claim_bound_granaries(&mut frozen, 0, &plan);
+    assert_eq!(
+        head(&frozen, capital),
+        Some(granary),
+        "frozen rival preserves pre-fix Granary claim"
+    );
+}
+
+#[test]
+fn recovery_siege_yields_peacetime_claims_and_keeps_frozen_parity() {
+    let Some((mut g, capital, granary)) = bound_capital(2) else {
+        panic!("fixture: two majors and a capital that can build its Granary");
+    };
+    g.at_war.insert((0, 1));
+    g.board_written();
+
+    let make_ai = || {
+        let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+        ai.enable_granary_claims_the_bound_queue();
+        ai.enable_aqueduct_claims_the_capped_queue();
+        ai.enable_campus_building_claims_the_queue();
+        ai.enable_trader_fills_the_idle_route();
+        ai.enable_besieged_capital_holds_the_chest();
+        ai
+    };
+    let ai = make_ai();
+
+    // Another city is threatened during a losing defensive war: even though
+    // `capital` is not `plan.threatened_city`, peacetime claims yield so the
+    // Recovery governor can train defenders there instead of a Granary.
+    let mut plan = ai.assess(&g, 0);
+    plan.strategy = GrandStrategy::Recovery;
+    plan.threatened_city = Some(capital + 1);
+    assert!(ai.recovery_siege_holds_peacetime_claims(&g, 0, &plan));
+    assert!(ai.bound_granary_item(&g, 0, capital, &plan).is_none());
+    assert!(!ai.bound_granary_holds(&g, 0, capital, &plan, &granary));
+    assert!(ai.capped_aqueduct_item(&g, 0, capital, &plan).is_none());
+    assert!(ai
+        .campus_building_claim_item(&g, 0, capital, &plan)
+        .is_none());
+    assert!(!ai.idle_route_trader_holds(
+        &g,
+        0,
+        capital,
+        &plan,
+        &Item::Unit {
+            unit: crate::name!("trader"),
+        },
+    ));
+
+    let builder = unit("builder");
+    queue(&mut g, capital, builder.clone());
+
+    let mut live = g.clone();
+    ai.claim_bound_granaries(&mut live, 0, &plan);
+    assert_eq!(
+        head(&live, capital),
+        Some(builder),
+        "planning seat does not claim Granary during besieged Recovery"
+    );
+
+    // A frozen rival chair preserves the pre-fix Granary claim.
+    let mut frozen_ai = make_ai();
+    frozen_ai.set_rival_rules_frozen();
+    assert!(!frozen_ai.recovery_siege_holds_peacetime_claims(&g, 0, &plan));
+    let mut frozen = g.clone();
+    frozen_ai.claim_bound_granaries(&mut frozen, 0, &plan);
+    assert_eq!(
+        head(&frozen, capital),
+        Some(granary.clone()),
+        "frozen rival preserves pre-fix Granary claim"
+    );
+
+    // Without an active Recovery siege (Expansion at war), the Granary stays.
+    plan.strategy = GrandStrategy::Expansion;
+    assert!(!ai.recovery_siege_holds_peacetime_claims(&g, 0, &plan));
+    assert!(ai.bound_granary_item(&g, 0, capital, &plan).is_some());
+
+    // A damaged original capital under major war triggers the same hold even
+    // when `plan.threatened_city` is unset.
+    plan.strategy = GrandStrategy::Recovery;
+    plan.threatened_city = None;
+    assert!(!ai.recovery_siege_holds_peacetime_claims(&g, 0, &plan));
+    g.cities.get_mut(&capital).unwrap().hp = 120;
+    assert!(ai.recovery_siege_holds_peacetime_claims(&g, 0, &plan));
+    assert!(ai.bound_granary_item(&g, 0, capital, &plan).is_none());
+    assert_eq!(head(&frozen, capital), Some(granary));
+}

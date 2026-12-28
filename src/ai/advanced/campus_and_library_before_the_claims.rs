@@ -435,6 +435,50 @@ impl AdvancedAi {
                 (it keeps its progress); {turns:.1} turns");
     }
 
+    /// Whether `campus-and-library-before-the-claims` will immediately
+    /// overwrite a newly queued `proposed` item (backlog Builder or bound
+    /// Granary) in `cid` later in the same `run_idle_queue_claims` frame
+    /// (Series 3 Game 5 `p5` Khmer t67 `Vimayapura`:
+    /// `the-worked-backlog-gets-its-builder-first` ->
+    /// `campus-claims-the-free-slot`). Routing 1/turn backlog Builder claims
+    /// past such a city lets both the Campus step and the Builder proceed on
+    /// the same turn, and keeps bound-Granary passes from writing an item
+    /// overwritten milliseconds later.
+    pub(super) fn campus_and_library_will_reclaim(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        plan: &StrategicPlan,
+        proposed: &Item,
+    ) -> bool {
+        if !self.campus_and_library_opens(g, pid, cid, plan)
+            || g.cities.get(&cid).and_then(|city| city.queue.first()) == Some(proposed)
+        {
+            return false;
+        }
+        if self
+            .campus_building_claim_item(g, pid, cid, plan)
+            .is_some_and(|(_, rank, turns)| {
+                Self::campus_and_library_building(g, rank, turns) && {
+                    let what = if rank == 0 {
+                        ScienceFirstItem::Library
+                    } else {
+                        ScienceFirstItem::University
+                    };
+                    self.campus_and_library_passes(g, pid, cid, proposed, what)
+                        .is_some()
+                }
+            })
+        {
+            return true;
+        }
+        self.free_slot_campus_item(g, pid, cid, plan).is_some()
+            && self
+                .campus_and_library_passes(g, pid, cid, proposed, ScienceFirstItem::FirstCampus)
+                .is_some()
+    }
+
     /// The journal line for a Campus building the gene put first.
     pub(super) fn explain_campus_building_passes(
         &self,

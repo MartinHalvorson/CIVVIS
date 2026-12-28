@@ -44,7 +44,13 @@ pub(super) fn apply(game: &mut crate::game::Game, state: &StateSnapshot) {
             .original_owner
             .and_then(|host| seats.get(&host))
             .copied();
+        let taken_from = observed
+            .occupied_from
+            .and_then(|host| seats.get(&host))
+            .copied();
         let city = game.cities.get_mut(&cid).unwrap();
+        // Until the peace cedes it a garrison brings a taken city 8 Loyalty a turn.
+        city.occupied_from = taken_from.filter(|&seat| seat != city.owner);
         if let Some(founder) = founder {
             city.original_owner = founder;
         } else if observed.original_capital == Some(true) && observed.original_owner.is_some() {

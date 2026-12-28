@@ -150,6 +150,34 @@ fn two_whole_map_rewrites_of_one_grid_are_different_histories() {
     assert_ne!(grid().write_chain(), grid().write_chain());
 }
 
+/// Two boards laid on one ground write the same tile, each something else on it.
+#[test]
+fn copies_of_one_ground_have_histories_of_their_own() {
+    let mut ground = grid();
+    let (a, b) = (
+        *ground.keys().next().unwrap(),
+        *ground.keys().nth(3).unwrap(),
+    );
+    for _ in 0..5 {
+        ground.get_mut(&b);
+    }
+    let state = ground.state_id();
+    let (mut one, mut other) = (ground.clone(), ground.clone());
+    let (first, second) = (one.start_own_history(), other.start_own_history());
+    assert_ne!(first, second);
+    assert_eq!(one.writes_since(first), Some(Vec::new()));
+    one.get_mut(&a).unwrap().hills = true;
+    other.get_mut(&a).unwrap().road = 1;
+    assert_ne!(one.write_chain(), other.write_chain());
+    assert_eq!(one.writes_since(first), Some(vec![a]));
+    assert_eq!(one.writes_since(second), None);
+    assert_eq!(one.writes_since(ground.write_chain()), None);
+    // By its state the ground they share is still found.
+    let since = one.single_writes_since_state(state);
+    assert_eq!(since.map(<[_]>::len), Some(1));
+    assert_eq!(one.differing_positions(&other), Some(vec![a]));
+}
+
 /// A patch is told tile by tile to a reader who holds the grid as it was, and
 /// not at all to one who holds another patch of the same tiles: the chain
 /// cannot tell what was written there. A large patch is a whole-map write.

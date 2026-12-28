@@ -104,7 +104,7 @@
   // a strategic map sprite atlas, and goes to the network untouched.
   const ENGINE_ROUTES = new Set([
     "/state", "/status", "/runtime", "/rules", "/gene-program", "/pedia", "/save", "/saves",
-    "/load", "/action", "/travel", "/step", "/autoplay", "/debug", "/play-on", "/route", "/forecast", "/city-focus", "/city-citizen", "/view", "/fog-honest", "/chaos",
+    "/load", "/action", "/travel", "/step", "/autoplay", "/debug", "/play-on", "/route", "/forecast", "/shop", "/city-focus", "/city-citizen", "/view", "/fog-honest", "/chaos",
     "/intel", "/spectator-status", "/next-game-settings", "/new",
     "/supervisor-new", "/pace", "/next-game", "/forks", "/autosearch",
     "/machine-metrics", "/civ6", "/civ6/start", "/policy-effects", "/reasoning", "/map-search-buildings",
@@ -173,6 +173,10 @@
 
   const SAVE_PREFIX = "civvis.save.";
   const AUTOSAVE_NAME = "autosave";
+  // The game the newest one took the autosave's place from (`writeSave`).
+  const EARLIER_NAME = "earlier-game";
+  // The furthest turn of the same game, when it was gone on with from before it.
+  const LATER_NAME = "later-turn";
 
   // What a build check can read from outside the page.
   //
@@ -1409,63 +1413,45 @@
   let engineHeard;
   const engineCame = new Promise((resolve) => { engineHeard = () => resolve(null); });
 
-  // The engine's answer or the baked one, whichever comes first.
-  //
-  // The engine is always asked for its world: it answers a turn with what
-  // changed since the world it last gave, and one that has given none answers
-  // the first turn with the whole map. The rules are the same all game and
-  // asking for them leaves nothing behind, so the engine is asked for those
-  // only if it is in before the file is, or the file is lost. Asked every
-  // time, it made 860 KB of them that nobody read, between the world and the
-  // first turn. The gene program is not in the file: a panel shows it that a
-  // first frame does without, and the engine says it when it is in.
+  // The engine's answer or the baked one, whichever comes first. When the
+  // opening file wins, the page has its rules and map. Ask the engine to
+  // remember the tiles for the next turn. The publish check still compares
+  // both worlds whole. The gene program comes separately from the engine.
   function askOpening(method, target, body) {
     const name = bakedAnswerFor(method, target);
     if (name === null) return ask(method, target, body);
-    const read = baked.read;
-    if (name !== "state") {
-      return Promise.race([read, engineCame])
-        .then((opening) => (opening ? opening[name] : ask(method, target, body)));
-    }
-    const engineId = nextId;
-    const engineAnswer = ask(method, target, body);
-    return new Promise((resolve, reject) => {
-      let settled = false;
-      let drawn = null; // the baked world the page was handed: its text, or how many tiles it has
-      engineAnswer.then(
-        (answer) => {
-          if (!settled) { settled = true; resolve(answer); return; }
-          if (drawn === null) return;
-          // The engine has made the world that was drawn, or the bank is not
-          // this engine's. The publish check asks which (`?opening=check`,
-          // beta/verify.py) and gets the two compared whole. A visit does
-          // not: the engine's answer is 2.5 MB the page already has, and it
-          // is left packed, counted as the whole map it is.
-          if (!OPENING_CHECK_WHOLE) {
-            report.fullMapFrames++;
-            report.fullMapTiles += drawn;
-            report.fullMapBytes += answer.byteLength;
-            return;
-          }
+    const {read, view} = baked;
+    const check = name === "state" && OPENING_CHECK_WHOLE ? ask(method, target, body) : null;
+    const ready = check ? check.then(() => null, () => null) : engineCame;
+    return Promise.race([read, ready]).then((opening) => {
+      if (!opening) return check || ask(method, target, body);
+      if (name !== "state") return opening[name];
+      const world = opening.state;
+      report.opening = { seed: OPENING_SEED, baked: true, ms: Math.round(performance.now()) };
+      if (check) {
+        const drawn = JSON.stringify(world);
+        check.then((answer) => {
           report.opening.checked = true;
           report.opening.differed = JSON.stringify(answer) !== drawn;
-        },
-        (error) => { if (!settled) { settled = true; reject(error); } });
-      read.then((opening) => {
-        if (!opening || settled) return;
-        settled = true;
-        const world = opening.state;
-        if (OPENING_CHECK_WHOLE) drawn = JSON.stringify(world);
-        else {
-          drawn = world.map?.tiles?.length || 0;
-          const waiting = pending.get(engineId);
-          if (waiting) waiting.raw = true;
-        }
-        resolve(world);
-        report.opening = { seed: OPENING_SEED, baked: true, ms: Math.round(performance.now()) };
-        finishLoadingOnceDrawn();
-        engineNoteSoon();
-      });
+        }, () => {});
+      } else {
+        // Name the exact frame drawn. A seat, an older file without its
+        // byte count, or an older engine still gets the whole answer. It
+        // stays packed. Queue the request before handing the page its map.
+        const marks = view == null && world.spectate === true && !world.finished &&
+          world.seed === OPENING_SEED && world.turn === 1 && world.frame_sequence === 0 &&
+          Number.isSafeInteger(opening.state_bytes) && opening.state_bytes > 0;
+        const path = marks ? target + "&baked=" + world.seed + ":1:0:0" : target;
+        const tiles = world.map?.tiles?.length || 0;
+        ask(method, path, body, true).then((answer) => {
+          report.fullMapFrames++;
+          report.fullMapTiles += tiles;
+          report.fullMapBytes += marks ? opening.state_bytes : answer.byteLength;
+        }, () => {});
+      }
+      finishLoadingOnceDrawn();
+      engineNoteSoon();
+      return world;
     });
   }
 
@@ -1692,7 +1678,10 @@
 
   // The world a save belongs to, as the last answer described it. Reading it
   // back out of the save would mean parsing the thing this exists to avoid.
-  const seenWorld = { turn: 0, civ: null, difficulty: null };
+  const seenWorld = { turn: 0, civ: null, difficulty: null, over: false };
+  // Which game a save is of: another at every new world, and a loaded one's own.
+  let gameKey = `${Date.now()}-0`;
+  const anotherGame = () => { gameKey = `${Date.now()}-${games}`; };
   function noteWorld(answer) {
     if (answer && typeof answer.spectate === "boolean" && typeof answer.turn === "number")
       onTable = { seed: answer.seed, turn: answer.turn, played: !answer.spectate };
@@ -1702,19 +1691,144 @@
     if (answer.difficulty) seenWorld.difficulty = answer.difficulty;
     const civ = answer.players?.[0]?.civ;
     if (civ) seenWorld.civ = civ;
+    seenWorld.over = typeof answer.winner === "number";
   }
 
   async function writeSave(name) {
     const game = games;
+    const asked = { ...seenWorld, game: gameKey };
     const bytes = await ask("GET", "/save", "", true);
+    // What came meanwhile is of the same world, or of a game begun since.
+    const seen = game === games ? { ...seenWorld, game: gameKey } : asked;
     try {
-      await writeRecord(await saveDatabase(),
-        { name, ...seenWorld, savedAt: Date.now(), bytes: bytes.byteLength }, bytes);
+      const db = await saveDatabase();
+      if (name === AUTOSAVE_NAME) await keepWhatItReplaces(db, seen);
+      await writeRecord(db, { name, ...seen, savedAt: Date.now(), bytes: bytes.byteLength }, bytes);
     } catch (error) {
       return { error: `there is no room to save ${name}: ${error.message}` };
     }
     if (game === games) lastSave = { name, turn: seenWorld.turn };
     return { error: null, name, turn: seenWorld.turn };
+  }
+
+  // The first turn of a new game took the place of the last game's autosave,
+  // the only copy there was of it. It is kept under a name of its own instead.
+  // So is a turn further on in the same game: turn 50 loaded and one unit moved
+  // there took the place of turn 80 (2026-12-27). Of those the furthest stays.
+  function keepWhatItReplaces(db, seen) {
+    const transaction = db.transaction([SAVE_META, SAVE_BODY], "readwrite");
+    const meta = transaction.objectStore(SAVE_META), body = transaction.objectStore(SAVE_BODY);
+    const last = meta.get(AUTOSAVE_NAME), later = meta.get(LATER_NAME);
+    later.onsuccess = () => {
+      const held = last.result, kept = later.result;
+      if (!held || held.over || !(held.turn > 1)) return;
+      const same = held.game === seen.game;
+      if (same && (held.turn <= seen.turn || (kept && kept.game === held.game && kept.turn >= held.turn))) return;
+      const name = same ? LATER_NAME : EARLIER_NAME;
+      const bytes = body.get(AUTOSAVE_NAME);
+      bytes.onsuccess = () => {
+        meta.put({ ...held, name });
+        body.put(bytes.result, name);
+      };
+    };
+    return finished(transaction, () => null);
+  }
+
+  // --------------------------------------------- a game a reload would end
+  //
+  // The engine is in this page, so a reload, a closed tab or a phone that
+  // wants its memory back ends the game. The engine says when a turn the
+  // player ended is due a save (`autosave_due`), and of the turns a Civ AI
+  // plays for the player it says nothing: a game taken to turn 138 in the AI
+  // Debugger had no save at all, and a reload opened another world with no
+  // word of it (2026-12-27). So a played game that has moved on is saved once
+  // its turns stop coming, and every so often while they come. Looking back
+  // at a turn already played is not moving on: the save stays at the furthest.
+  //
+  // So are the orders of a turn under way. The save due at its top holds none
+  // of them, and a phone that dropped the page, or a pull down that reloaded
+  // it, took back all that was ordered since (2026-12-27). Those of turn 1 are
+  // not: a game nobody has gone on with does not take the last one's place.
+  const ORDERS = new Set(["/action", "/travel", "/city-focus", "/city-citizen"]);
+  const SAVE_QUIET_MS = 1500;
+  const SAVE_AT_LEAST_MS = 20000;
+  const LOOKS_BACK = new Set(["back", "forward", "jump", "walk", "restart", "undo", "goto_save"]);
+  let saveTimer = 0;
+  let unsavedSince = null;
+
+  function saveNow() {
+    clearTimeout(saveTimer);
+    if (unsavedSince === null) return;
+    unsavedSince = null;
+    autosave();
+  }
+
+  // The menu says that a game saves itself every turn. Where the browser has no
+  // room for it, or keeps nothing for this page, the player is told, once.
+  let saidUnsaved = false;
+  function autosave() {
+    writeSave(AUTOSAVE_NAME).then((done) => {
+      if (!done.error || saidUnsaved) return;
+      saidUnsaved = true;
+      const { card, button } = noteCard("civvis-unsaved", "This game is not being saved",
+        "Your browser has no room for a saved game, or does not let this page keep one. If you close or reload the page, the game is lost.");
+      card.setAttribute("role", "alert");
+      button("Play on", () => card.remove());
+    }).catch(() => {}); // the engine has stopped, which says so itself
+  }
+
+  // `before` is the world as the page last heard of it, ahead of this answer.
+  function saveWhenQuiet(path, asked, before, answer) {
+    const ordered = ORDERS.has(path);
+    if (!GOES_ON || halvesHeld || forks.length || !onTable || !onTable.played || (!ordered && path !== "/debug" && path !== "/autoplay") ||
+        !answer || (answer.error && path !== "/travel") || answer.turn === undefined) return; // a walk has gone as far as it could
+    const furthest = lastSave ? lastSave.turn : 1;
+    if (ordered) {
+      // A turn that has just opened is saved as it is, with what was owed.
+      if (answer.autosave_due != null) { unsavedSince = null; clearTimeout(saveTimer); return; }
+      if (answer.turn <= 1 || answer.turn < furthest) return;
+    } else {
+      const onward = answer.turn > (before && before.seed === answer.seed ? before.turn : 1);
+      if (answer.turn <= furthest && !(onward && !LOOKS_BACK.has(asked.op))) return;
+    }
+    const now = Date.now();
+    if (unsavedSince === null) unsavedSince = now;
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(saveNow, Math.max(0, Math.min(SAVE_QUIET_MS, unsavedSince + SAVE_AT_LEAST_MS - now)));
+  }
+  // A phone may never come back to a page it puts away.
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") saveNow(); });
+
+  // The page that opens on a new world says that the last game is still there.
+  const COMES_BACK_WITHIN_MS = 30 * 24 * 3600 * 1000;
+  const LOOK_FOR_IT_MS = 1200; // the world is drawn first
+  let comeback = "due"; // then its card, while that is up
+
+  function sinceWords(at) {
+    const minutes = Math.floor((Date.now() - at) / 60000);
+    if (minutes < 1) return "just now";
+    const [count, unit] = minutes < 60 ? [minutes, "minute"] : minutes < 1440 ? [Math.floor(minutes / 60), "hour"] : [Math.floor(minutes / 1440), "day"];
+    return `${count} ${unit}${count === 1 ? "" : "s"} ago`;
+  }
+
+  function offerLastGame() {
+    if (comeback instanceof Element && onTable && onTable.turn > 1) { comeback.remove(); comeback = null; }
+    if (comeback !== "due" || !onTable) return;
+    comeback = null; // of the world the page opens on, and of no later one
+    if (GOES_ON && onTable.played && onTable.turn <= 1) setTimeout(lookForLastGame, LOOK_FOR_IT_MS);
+  }
+
+  async function lookForLastGame() {
+    const last = (await storedSaves().catch(() => []))[0]; // no storage, no game kept in it
+    if (!last || last.over || last.game === gameKey || !(last.turn > 1) || Date.now() - last.savedAt > COMES_BACK_WITHIN_MS ||
+        !onTable || !onTable.played || onTable.turn > 1 || typeof window.loadSave !== "function") return;
+    const { card, button } = noteCard("civvis-comeback", "Your last game is still here",
+      `${last.civ ? `${last.civ}, turn` : "Turn"} ${last.turn}, saved ${sinceWords(last.savedAt)}. You can play on from that turn, but not go back before it. It also stays in Saved games, under Game setup.`);
+    card.setAttribute("role", "status");
+    const close = () => { card.remove(); comeback = null; };
+    button("Continue that game", () => { close(); window.loadSave(last.name); });
+    button("Play the new game", close);
+    comeback = card;
   }
 
   // ------------------------------------------------ an engine that has stopped
@@ -1812,6 +1926,7 @@
       // The same seed would come to the same error.
       OPENING_SEED = Math.floor(Math.random() * 0xffffffff) + 1;
       games += 1;
+      anotherGame();
       lastSave = null;
       const made = await put("/new",
         JSON.stringify({ ...lobby, seed: OPENING_SEED, paused, force: true, state: false }));
@@ -1823,30 +1938,40 @@
     return how;
   }
 
-  let stopCard = null;
-  function sayStopped(error, world, how) {
-    if (stopCard) stopCard.remove();
-    const card = stopCard = document.createElement("div");
-    card.id = "civvis-stopped";
-    card.setAttribute("role", "alert");
+  // A card over the foot of the page: a heading, a line, and what to press.
+  function noteCard(id, heading, words) {
+    const card = document.createElement("div");
+    card.id = id;
+    card.className = "civvis-note-card";
     const line = (tag, text) => card.appendChild(Object.assign(document.createElement(tag), { textContent: text }));
-    line("b", "An error in CIVVIS stopped this game");
-    line("p", how === "save" ? `You are back at its last save, turn ${lastSave.turn}.`
-      : how === null ? "Start again to open a new one. Your saved games are kept."
-        : world && world.played ? "It had no save to go back to, so this is a new game."
-          : "This is a new one, on the same settings.");
+    line("b", heading);
+    line("p", words);
     const buttons = card.appendChild(document.createElement("div"));
     const button = (text, press) => {
       const made = buttons.appendChild(Object.assign(document.createElement("button"), { type: "button", textContent: text }));
       made.addEventListener("click", () => press(made));
       return made;
     };
+    if (!style.isConnected) document.head.appendChild(style);
+    document.body.appendChild(card);
+    return { card, button };
+  }
+
+  let stopCard = null;
+  function sayStopped(error, world, how) {
+    if (stopCard) stopCard.remove();
+    if (comeback instanceof Element) { comeback.remove(); comeback = null; }
+    const { card, button } = noteCard("civvis-stopped", "An error in CIVVIS stopped this game",
+      how === "save" ? `You are back at its last save, turn ${lastSave.turn}.`
+        : how === null ? "Start again to open a new one. Your saved games are kept."
+          : world && world.played ? "It had no save to go back to, so this is a new game."
+            : "This is a new one, on the same settings.");
+    stopCard = card;
+    card.setAttribute("role", "alert");
     if (how === null) button("Start again", () => window.location.reload());
     button("Report the error", (pressed) => reportStop(pressed, error, world))
       .title = "Sends the error, the turn and the game's settings to the project's public list of problems. Nothing about you or your computer.";
     button("Close", () => card.remove());
-    if (!style.isConnected) document.head.appendChild(style);
-    document.body.appendChild(card);
     // A world nobody plays may have nobody there to close it.
     if (how === "new" && !(world && world.played)) setTimeout(() => card.remove(), STOP_CARD_MS);
   }
@@ -1922,7 +2047,8 @@
     }
 
     if (method === "POST" && path === "/load" && parsed.name) {
-      const held = await readSave(String(parsed.name));
+      const name = String(parsed.name);
+      const held = await readSave(name);
       if (held === null) return json({ error: `there is no save called ${parsed.name}` });
       // Spliced, not parsed: the engine reads this request, and nothing on the
       // page needs to look inside the game on its way there.
@@ -1930,9 +2056,12 @@
       const loaded = await ask("POST", "/load", `{"game":${game}}`);
       if (loaded && !loaded.error) {
         games += 1;
-        lastSave = { name: String(parsed.name), turn: loaded.turn };
+        anotherGame();
+        gameKey = ((await storedSaves().catch(() => [])).find((save) => save.name === name) || {}).game || gameKey;
+        lastSave = { name, turn: loaded.turn };
       }
       noteWorld(loaded);
+      offerLastGame();
       return json(loaded);
     }
 
@@ -2001,7 +2130,11 @@
     // has to be told, or the resumed world is priced and held as a paused one.
     if (path === "/play-on" && typeof answer?.paused === "boolean") paused = answer.paused;
     if (replaced && answer && answer.error) [lobby, lastSave, onTable] = replaced;
+    else if (replaced) { anotherGame(); unsavedSince = null; clearTimeout(saveTimer); }
+    const before = onTable;
     noteWorld(answer);
+    if (method === "POST") saveWhenQuiet(path, parsed, before, answer);
+    offerLastGame();
     report.requests++;
     if (answer && typeof answer.turn === "number") {
       report.lastTurn = answer.turn;
@@ -2040,7 +2173,7 @@
     if (answer && answer.autosave_due !== undefined && answer.autosave_due !== null) {
       const turn = answer.autosave_due;
       delete answer.autosave_due;
-      writeSave(AUTOSAVE_NAME).catch(() => {});
+      autosave();
       // The page reads `autosaved` — the field the desktop build sets once the
       // write succeeded. The write here is deliberately not awaited: a turn is
       // not held up by storage.
@@ -2247,27 +2380,27 @@
       background: rgba(7, 17, 15, 0.9); box-shadow: 0 12px 44px rgba(0, 0, 0, 0.55);
       pointer-events: none; animation: civvis-engine-note-in 300ms ease both;
     }
-    #civvis-stopped {
+    .civvis-note-card {
       position: fixed; left: 50%; bottom: calc(96px + env(safe-area-inset-bottom, 0px)); z-index: 99998;
       transform: translateX(-50%); box-sizing: border-box; width: max-content; max-width: min(460px, calc(100vw - 32px));
       padding: 16px 20px; border: 1px solid rgba(215, 182, 106, 0.55); border-radius: 14px;
       background: rgba(7, 17, 15, 0.96); box-shadow: 0 12px 44px rgba(0, 0, 0, 0.55); color: #e6ece9;
       font: 14px/1.45 system-ui, sans-serif; animation: civvis-engine-note-in 300ms ease both;
     }
-    #civvis-stopped b { color: #d7b66a; font-size: 16px; }
-    #civvis-stopped p { margin: 4px 0 12px; }
-    #civvis-stopped div { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-    #civvis-stopped button {
+    .civvis-note-card b { color: #d7b66a; font-size: 16px; }
+    .civvis-note-card p { margin: 4px 0 12px; }
+    .civvis-note-card div { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .civvis-note-card button {
       min-height: 44px; padding: 0 16px; border: 1px solid rgba(215, 182, 106, 0.55); border-radius: 8px;
       background: #13231f; color: #e6ece9; font: inherit; font-weight: 600; cursor: pointer;
     }
-    #civvis-stopped button:hover { background: #1d352f; }
-    #civvis-stopped button:disabled { opacity: 0.6; cursor: default; }
-    #civvis-stopped a { color: #d7b66a; }
+    .civvis-note-card button:hover { background: #1d352f; }
+    .civvis-note-card button:disabled { opacity: 0.6; cursor: default; }
+    .civvis-note-card a { color: #d7b66a; }
     @keyframes civvis-engine-note-in { from { opacity: 0; } }
     @media (prefers-reduced-motion: reduce) {
       #civvis-beta-loading, .civvis-engine-bar > div { transition: none; }
-      #civvis-engine-note, #civvis-stopped { animation: none; }
+      #civvis-engine-note, .civvis-note-card { animation: none; }
     }
   `;
   const LOADING_NOTICE_DELAY_MS = 350;

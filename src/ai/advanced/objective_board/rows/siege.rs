@@ -234,10 +234,7 @@ impl AdvancedAi {
             NeighbourAppraisal {
                 rival: owner,
                 power_ratio: g.military_power(pid) / g.military_power(owner).max(1.0),
-                tech_lead: g.players[pid].techs.len() as i64
-                    - g.players
-                        .get(owner)
-                        .map_or(0, |player| player.techs.len() as i64),
+                tech_lead: Self::campaign_tech_lead(g, pid, owner),
                 distance,
             }
         });

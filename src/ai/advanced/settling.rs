@@ -2304,7 +2304,7 @@ impl AdvancedAi {
         // `settlement_atlas_value` per plot on demand and computes the
         // identical number there. Same reasoning as the line above, one gate
         // further in.
-        if self.settlement_safety && self.battlefront_frame.is_some() && !stop_at_first {
+        if self.settlement_safety && self.settlement_atlas_active() && !stop_at_first {
             let atlas_positions = candidates
                 .iter()
                 .map(|(pos, _)| *pos)
@@ -2406,7 +2406,7 @@ impl AdvancedAi {
         if sites.is_empty() && !overflow.is_empty() {
             if stop_at_first {
                 overflow.sort_by_shared(prefilter_order);
-            } else if self.settlement_safety && self.battlefront_frame.is_some() {
+            } else if self.settlement_safety && self.settlement_atlas_active() {
                 let overflow_positions = overflow.iter().map(|(pos, _)| *pos).collect::<Vec<_>>();
                 if !overflow_positions.is_empty() {
                     self.settlement_atlas_values(g, pid, &overflow_positions);

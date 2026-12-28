@@ -868,6 +868,24 @@ class PaintedTurnReportTest(unittest.TestCase):
         self.assertEqual(report.call_count, 2)
 
 
+class StandingsRefreshTest(unittest.TestCase):
+    def test_only_legacy_boards_need_a_refresh_when_production_arrives(self):
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(follow, "_EVENT_CACHE", None):
+            path = Path(directory) / "events.jsonl"
+
+            def append(kind, **fields):
+                with path.open("a") as handle:
+                    print(json.dumps(dict(kind=kind, turn=30, **fields)), file=handle)
+                lines, *_ = follow.read_events(directory)
+                return lines.board_revision
+
+            self.assertEqual(append("state"), 1)
+            self.assertEqual(append("turn", major_production={"1": 157}), 2)
+            self.assertEqual(append("mirror_standings", frame=1), 2)
+            self.assertEqual(append("state", frame=1), 3)
+            self.assertEqual(append("turn", major_production={"1": 160}), 3)
+
+
 class VictoryRefreshTest(unittest.TestCase):
     def test_victory_alone_refreshes_the_board_and_advances_the_turn(self):
         with tempfile.TemporaryDirectory() as directory:

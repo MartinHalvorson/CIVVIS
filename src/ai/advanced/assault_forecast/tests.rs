@@ -147,6 +147,78 @@ fn both_genes_ship_off() {
 }
 
 #[test]
+fn one_empty_tank_does_not_set_the_recovery_of_the_whole_army() {
+    let (mut g, cid) = front(0, 30.0);
+    let tank = g.spawn_test_unit("tank", 0, (16, 8));
+    let warrior = g.spawn_test_unit("warrior", 0, (16, 9));
+    let enemy_tank = g.spawn_test_unit("tank", 1, (20, 8));
+    let enemy_warrior = g.spawn_test_unit("warrior", 1, (20, 9));
+    for uid in [tank, warrior, enemy_tank, enemy_warrior] {
+        let unit = g.units.get_mut(&uid).unwrap();
+        unit.hp = 50;
+        unit.acted = false;
+    }
+    for pid in 0..2 {
+        g.players[pid]
+            .strategic_resources
+            .insert(crate::name!("oil"), 0.0);
+    }
+    let members = [tank, warrior];
+    let defenders = [enemy_warrior, enemy_tank];
+    let empty = signature(&g, 0, &members, &defenders);
+    let check = |g: &Game, ours: &[u32], theirs: &[u32]| {
+        let layout = pose_layout(g, 0, cid, ours, theirs, &[], &BTreeMap::new()).unwrap();
+        let battle = &layout.posed;
+        let cached = CorpsPoseCache::new(g, 0, cid, &[], theirs)
+            .unwrap()
+            .pose_subset(ours)
+            .unwrap();
+        assert_eq!(cached.board.heal, battle.board.heal);
+        assert_eq!(cached.board.supplied, battle.board.supplied);
+        assert_eq!(layout.ids.len(), 4);
+        let mut sim = Sim::new(&battle.board, &battle.state, Weights::default(), None);
+        sim.begin_side(OURS);
+        sim.begin_side(THEIRS);
+        for (i, uid) in layout.ids.iter().copied().enumerate() {
+            assert_eq!(
+                i32::from(sim.s.units[i].hp),
+                50 + g.unit_heal_rate(uid),
+                "soldier {uid} on a mixed front"
+            );
+        }
+    };
+    assert_eq!(g.unit_heal_rate(tank), 0);
+    assert!(g.unit_heal_rate(warrior) > 0);
+    check(&g, &members, &defenders);
+    check(&g, &[warrior, tank], &[enemy_tank, enemy_warrior]);
+    g.players[0]
+        .strategic_resources
+        .insert(crate::name!("oil"), 1.0);
+    assert!(g.unit_heal_rate(tank) > 0);
+    assert_ne!(empty, signature(&g, 0, &members, &defenders));
+    check(&g, &members, &defenders);
+}
+
+#[test]
+fn a_reinforcement_can_be_the_first_soldier_with_supplies() {
+    let (mut g, cid) = front(0, 30.0);
+    let tank = g.spawn_test_unit("tank", 0, (16, 8));
+    g.players[0]
+        .strategic_resources
+        .insert(crate::name!("oil"), 0.0);
+    let mut layout = pose_layout(&g, 0, cid, &[tank], &[], &[], &BTreeMap::new()).unwrap();
+    let extra_tank = g.spawn_test_unit("tank", 0, (16, 9));
+    let warrior = g.spawn_test_unit("warrior", 0, (17, 9));
+    let extras = [(ShortOf::Taker, extra_tank), (ShortOf::Taker, warrior)];
+    extend_posed_with_extras(&mut layout, &g, &extras);
+    let expected = pose(&g, 0, cid, &[tank], &[], &extras, &BTreeMap::new()).unwrap();
+    let board = &layout.posed.board;
+    assert_eq!(board.supplied, [false, false, true]);
+    assert_eq!(board.heal, expected.board.heal);
+    assert!(board.heal.iter().any(|rates| rates[OURS as usize] > 0));
+}
+
+#[test]
 fn an_open_city_before_enough_melee_reads_high() {
     let (mut g, cid) = front(0, 20.0);
     let force = army(&mut g, &["swordsman"; 4], 2);

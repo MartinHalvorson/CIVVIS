@@ -178,10 +178,28 @@ BONUS_ACTIONS = """    <UpdateDatabase id="CivvisBonusesModifiers" criteria="Civ
 
 #: Civ VI's trade screen loads every script whose name begins with its own. This one asks a CIVVIS rival (Deals.lua).
 DEAL_SCREEN = "DiplomacyDealView_CivvisRivals.lua"
-DEAL_ACTIONS = f"""    <ImportFiles id="CivvisRivalsDeals">
-      <File>{DEAL_SCREEN}</File>
-    </ImportFiles>
-"""
+QUICK_DEALS_SCREEN = "CivvisRivalsQuickDeals.lua"
+QUICK_DEALS_CONTEXTS = ("qd_offerautomator", "qd_popuptab_sale", "qd_popuptab_purchase", "qd_popuptab_exchange")
+QUICK_DEALS_CRITERIA = (
+    '    <Criteria id="CivvisQuickDealsActive">\n'
+    f'      <ModInUse>{install.QUICK_DEALS_MOD_ID}</ModInUse>\n'
+    '    </Criteria>\n'
+)
+DEAL_ACTIONS = (
+    f'    <ImportFiles id="CivvisRivalsDeals">\n      <File>{DEAL_SCREEN}</File>\n    </ImportFiles>\n'
+    f'    <ImportFiles id="CivvisRivalsQuickDealsFiles" criteria="CivvisQuickDealsActive">\n'
+    f'      <File>{QUICK_DEALS_SCREEN}</File>\n    </ImportFiles>\n'
+    + "".join(
+        f'    <ReplaceUIScript id="CivvisRivalsQuickDeals_{context}" criteria="CivvisQuickDealsActive">\n'
+        f'      <Properties>\n'
+        f'        <LoadOrder>{install.HOTSEAT_LOAD_ORDER - 1}</LoadOrder>\n'
+        f'        <LuaContext>{context}</LuaContext>\n'
+        f'        <LuaReplace>{QUICK_DEALS_SCREEN}</LuaReplace>\n'
+        f'      </Properties>\n'
+        f'    </ReplaceUIScript>\n'
+        for context in QUICK_DEALS_CONTEXTS
+    )
+)
 
 
 def release() -> dict[str, str]:
@@ -203,7 +221,8 @@ def version_date() -> str:
 
 def files(pages: dict[str, str] | None = None) -> dict[str, str]:
     """The benchmark can exercise the fallback scripts alone. Steam always supplies the pages."""
-    extra = {**bonuses(), DEAL_SCREEN: (SOURCE / "DealScreen.lua").read_text(encoding="utf-8")}
+    extra = {**bonuses(), DEAL_SCREEN: (SOURCE / "DealScreen.lua").read_text(encoding="utf-8"),
+             QUICK_DEALS_SCREEN: (SOURCE / "QuickDeals.lua").read_text(encoding="utf-8")}
     seats = solo.payload(embedded=pages is not None)
     # Only stamp the subscriber build. Benchmark identities depend on content alone.
     payload = {**own_ai(version_date() if pages is not None else ""), **extra, **seats}
@@ -217,7 +236,7 @@ def files(pages: dict[str, str] | None = None) -> dict[str, str]:
         actions += f'    <ImportFiles id="CivvisPlanner">\n{scripts}    </ImportFiles>\n'
         listed += scripts
     payload[MANIFEST] = payload[MANIFEST].replace(
-        "  </ActionCriteria>\n", bonus_criteria() + "  </ActionCriteria>\n").replace(
+        "  </ActionCriteria>\n", bonus_criteria() + QUICK_DEALS_CRITERIA + "  </ActionCriteria>\n").replace(
         "  </InGameActions>\n", actions + "  </InGameActions>\n").replace(
         "  </Files>\n", listed + "  </Files>\n")
     info = ET.fromstring(payload[MANIFEST])

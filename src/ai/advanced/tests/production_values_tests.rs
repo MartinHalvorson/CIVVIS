@@ -613,3 +613,170 @@ fn multi_front_siege_redirect_rescues_secondary_bleeding_city() {
         "secondary bleeding city also switches to defense during multi-front siege"
     );
 }
+
+#[test]
+fn live_emergency_defense_fallback_skips_siege_engines_and_preserves_sim_parity() {
+    let mut game = Game::new_full(2, 24, 16, 44_339, 250, 0, false);
+    let cid = found_test_city(&mut game, 0);
+    let catapult = Action::Buy {
+        city: cid,
+        unit: crate::name!("catapult"),
+        formation: 0,
+        currency: "gold".to_string(),
+    };
+    let archer = Action::Buy {
+        city: cid,
+        unit: crate::name!("archer"),
+        formation: 0,
+        currency: "gold".to_string(),
+    };
+    let purchases = vec![catapult.clone(), archer.clone()];
+
+    // Simulated boards (`host_observed.is_empty()`) remain bit-identical.
+    let sim = AdvancedAi::best_affordable_emergency_land_buy(&game, &purchases, cid, "gold", 20.0);
+    assert_eq!(
+        sim.map(|(_, item)| item),
+        Some(Item::Unit {
+            unit: crate::name!("catapult"),
+        }),
+        "empty host_observed preserves pre-fix simulated behavior"
+    );
+
+    // On live boards (`!host_observed.is_empty()`), siege engines (-17 CS vs
+    // land units, cannot move and fire) are excluded so emergency Gold/Faith
+    // buys a real ranged/melee defender instead.
+    let cpos = game.cities[&cid].pos;
+    game.host_observed = std::sync::Arc::new(std::collections::BTreeSet::from([cpos]));
+    let live = AdvancedAi::best_affordable_emergency_land_buy(&game, &purchases, cid, "gold", 20.0);
+    assert_eq!(
+        live.map(|(_, item)| item),
+        Some(Item::Unit {
+            unit: crate::name!("archer"),
+        }),
+        "live emergency fallback picks Archer over Catapult"
+    );
+    assert!(
+        AdvancedAi::best_affordable_emergency_land_buy(&game, &[catapult], cid, "gold", 20.0)
+            .is_none(),
+        "live emergency fallback refuses a siege-only offer"
+    );
+
+    // Frozen rivals and legacy AI never enter the fallback path (`!plays_planning_rules()`).
+    let mut frozen = AdvancedAi::new();
+    frozen.set_rival_rules_frozen();
+    assert!(!frozen.plays_planning_rules());
+    assert!(!AdvancedAi::legacy().plays_planning_rules());
+}
+
+#[test]
+fn offensive_siege_support_stands_down_in_recovery_and_peace_with_frozen_parity() {
+    let mut game = Game::new_full(2, 24, 16, 71_019, 160, 0, false);
+    for pid in 0..2 {
+        game.current = pid;
+        let settler = game
+            .player_unit_ids(pid)
+            .into_iter()
+            .find(|unit| game.units[unit].kind == "settler")
+            .unwrap();
+        game.apply(pid, &Action::FoundCity { unit: settler })
+            .unwrap();
+    }
+    game.current = 0;
+    let home = game.player_city_ids(0)[0];
+    let target = game.player_city_ids(1)[0];
+    let pos = game.cities[&home].pos;
+    game.spawn_test_unit("artillery", 0, pos);
+    let warrior = game.spawn_test_unit("warrior", 0, pos);
+    game.spawn_test_unit("warrior", 0, pos);
+    game.units.get_mut(&warrior).unwrap().hp = 50;
+    game.cities.get_mut(&target).unwrap().buildings = vec![crate::name!("walls")];
+    game.cities.get_mut(&target).unwrap().wall_hp = 100;
+    game.players[0].techs.extend([
+        crate::name!("flight"),
+        crate::name!("computers"),
+        crate::name!("advanced_ballistics"),
+        crate::name!("sanitation"),
+    ]);
+
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    let mut frozen = AdvancedAi::targeting(VictoryTarget::Science);
+    frozen.set_rival_rules_frozen();
+
+    // At peace in Science, idle siege artillery must not pull Balloons/Drones
+    // ahead of peacetime builds; frozen rival preserves pre-fix scoring.
+    let counts = ai.counts(&game, 0);
+    let peace_science = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 3,
+        assessed_turn: game.turn,
+    };
+    for unit in ["observation_balloon", "drone"] {
+        assert!(
+            ai.support_unit_value(&game, 0, home, unit, &peace_science, &counts) < -9_000.0,
+            "peacetime Science skips {unit}"
+        );
+        assert!(
+            frozen.support_unit_value(&game, 0, home, unit, &peace_science, &counts) > 0.0,
+            "frozen rival preserves peacetime {unit} score"
+        );
+    }
+
+    // At war in Recovery (even with a walled enemy city), offensive siege
+    // support stands down so real defenders and Spaceports are not displaced.
+    // Anti-air against enemy bombers and field medics remain eligible.
+    game.at_war.insert((0, 1));
+    game.spawn_test_unit("bomber", 1, game.cities[&target].pos);
+    let counts = ai.counts(&game, 0);
+    let recovery = StrategicPlan {
+        strategy: GrandStrategy::Recovery,
+        target_player: Some(1),
+        target_city: Some(target),
+        threatened_city: None,
+        desired_cities: 3,
+        assessed_turn: game.turn,
+    };
+    for unit in [
+        "observation_balloon",
+        "drone",
+        "battering_ram",
+        "siege_tower",
+    ] {
+        assert!(
+            ai.support_unit_value(&game, 0, home, unit, &recovery, &counts) < -9_000.0,
+            "Recovery skips offensive siege support {unit}"
+        );
+        assert!(
+            frozen.support_unit_value(&game, 0, home, unit, &recovery, &counts) > 0.0,
+            "frozen rival preserves Recovery {unit} score"
+        );
+    }
+    assert!(
+        ai.support_unit_value(&game, 0, home, "anti_air_gun", &recovery, &counts) > 0.0,
+        "Recovery keeps defensive anti-air"
+    );
+    assert!(
+        ai.support_unit_value(&game, 0, home, "medic", &recovery, &counts) > 0.0,
+        "Recovery keeps field healing support"
+    );
+
+    // Conquest (and active wartime sieges outside Recovery) keep Balloons/Drones.
+    let conquest = StrategicPlan {
+        strategy: GrandStrategy::Conquest,
+        ..recovery
+    };
+    assert!(ai.support_unit_value(&game, 0, home, "observation_balloon", &conquest, &counts) > 0.0);
+    assert!(
+        ai.support_unit_value(
+            &game,
+            0,
+            home,
+            "observation_balloon",
+            &peace_science,
+            &counts
+        ) > 0.0,
+        "active wartime siege against a walled enemy city outside Recovery still allows balloons"
+    );
+}

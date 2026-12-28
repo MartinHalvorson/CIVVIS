@@ -134,7 +134,7 @@ fn damage_to_one_fort_preserves_the_other_fort_and_city_center() {
     let (mut g, city, enc, opp) = fixture();
     let before = g.defending_district_state(city, enc).unwrap();
     let center_hp = (g.cities[&city].hp, g.cities[&city].wall_hp);
-    g.defending_district_take_damage(city, opp, 40, 1.0, false);
+    g.defending_district_take_damage(city, opp, (40, 40), 1.0, false);
     let after = g.defending_district_state(city, opp).unwrap();
     assert_eq!((after.hp, after.wall_hp), (99, 60));
     assert_eq!(g.defending_district_state(city, enc), Some(before));

@@ -41,6 +41,7 @@
   "data/techs.json",
   "tools/"
  ],
+ "comeback_test.py": [],
  "control_times_test.py": [
   "data/performance/busy_games.json",
   "data/performance/fastest_game_videos.json",
@@ -260,6 +261,7 @@
  "tile_index_test.py": [],
  "tile_yield_sheet_test.py": [],
  "tiles_in_view_test.py": [],
+ "touch_words_test.py": [],
  "tournaments_page_test.py": [
   "data/tournaments.json"
  ],

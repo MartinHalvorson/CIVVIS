@@ -169,7 +169,7 @@ fn only_the_captor_passes_up_another_city_state_after_losing_the_first() {
     assert!(!blocked(&g));
     g.capture_city(first, 0);
     assert!(!g.league_city_state_kept(0));
-    assert!(!g.city_can_be_razed_by(0, &g.cities[&first]));
+    assert!(g.city_can_be_razed_by(0, &g.cities[&first]));
     g.do_keep_city(0, first).unwrap();
     assert!(blocked(&g));
     assert!(!g.strike_blocked(id, target), "game rules stay unchanged");

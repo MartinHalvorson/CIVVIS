@@ -125,7 +125,7 @@ impl Game {
 
     /// `TRAIT_SATRAPIES_IMPROVED_ROUTE_LEVEL` 1: "Roads built in your
     /// territory are one level more advanced than usual."
-    pub(super) fn satrapies_road_level(&self, pid: usize) -> u8 {
+    pub(in crate::game) fn satrapies_road_level(&self, pid: usize) -> u8 {
         u8::from(self.owns_civ_unique(pid, "Persia"))
     }
 
@@ -156,6 +156,21 @@ impl Game {
         } else {
             1.0
         }
+    }
+
+    /// The Science and Culture Peter's Grand Embassy pays `pid` for a route to
+    /// `host`: one for every three technologies, and Civics, it is ahead.
+    pub(in crate::game) fn grand_embassy_lead(&self, pid: usize, host: usize) -> (usize, usize) {
+        let (ours, theirs) = (&self.players[pid], &self.players[host]);
+        if pid == host || theirs.is_minor || self.route_trait(pid) != Some(RouteTrait::GrandEmbassy)
+        {
+            return (0, 0);
+        }
+        let lead = |ours: usize, theirs: usize| theirs.saturating_sub(ours).div_ceil(3);
+        (
+            lead(ours.techs.len(), theirs.techs.len()),
+            lead(ours.civics.len(), theirs.civics.len()),
+        )
     }
 
     fn route_trait(&self, pid: usize) -> Option<RouteTrait> {
@@ -242,11 +257,10 @@ impl Game {
             RouteTrait::Elizabeth if self.players[dest.owner].is_minor => {
                 route.gold += 3.0 * self.city_specialty_district_count(origin) as f64;
             }
-            RouteTrait::GrandEmbassy if !domestic && !self.players[dest.owner].is_minor => {
-                let (ours, theirs) = (&self.players[origin.owner], &self.players[dest.owner]);
-                let lead = |ours: usize, theirs: usize| theirs.saturating_sub(ours).div_ceil(3);
-                route.science += lead(ours.techs.len(), theirs.techs.len()) as f64;
-                route.culture += lead(ours.civics.len(), theirs.civics.len()) as f64;
+            RouteTrait::GrandEmbassy => {
+                let (science, culture) = self.grand_embassy_lead(origin.owner, dest.owner);
+                route.science += science as f64;
+                route.culture += culture as f64;
             }
             _ => {}
         }

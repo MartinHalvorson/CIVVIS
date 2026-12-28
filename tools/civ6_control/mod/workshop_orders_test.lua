@@ -79,12 +79,12 @@ end
 
 -- The walks. A strip of plains; `walls` are tiles nobody enters. A unit that stands nowhere (the game keeps those) is left alone.
 do
-local walks = part("(local function stepCost%(from, to%).-\nlocal function walk%(unit, steps%).-\nend\n)")
+local walks = part("(local function stepCost%(from, to%).-\nlocal function walk%(unit, steps, sure%).-\nend\n)")
 local function walkers(lead, job, spec, walls)
     local plots = {}
     for x = 0, 9 do
         plots[x] = {GetX = constant(x), GetY = constant(0), GetMovementCost = constant(1), GetRouteType = constant(-1), IsRoutePillaged = constant(false),
-            IsRiverCrossingToPlot = constant(false), IsWater = constant(false)}
+            IsRiverCrossingToPlot = constant(false), IsWater = constant(false), IsCity = constant(false)}
     end
     local unit = {x = spec.x, moves = spec.moves or 2, finished = false}
     unit.GetX, unit.GetY = function() return unit.x end, constant(0)

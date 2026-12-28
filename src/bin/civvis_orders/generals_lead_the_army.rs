@@ -51,9 +51,13 @@ pub(super) fn is_general(kind: &str) -> bool {
 }
 
 /// A land combat unit the aura strengthens: a promotion class that is neither
-/// naval nor air, with a melee or ranged strength, and not a Great Person.
+/// naval nor air, with a melee or ranged strength, not a Great Person, and not
+/// currently embarked on water.
 fn is_land_soldier(unit: &StateUnit) -> bool {
-    if unit.great_person.is_some() || (unit.combat <= 0.0 && unit.ranged <= 0.0) {
+    if unit.great_person.is_some()
+        || unit.embarked == Some(true)
+        || (unit.combat <= 0.0 && unit.ranged <= 0.0)
+    {
         return false;
     }
     match unit.class.as_deref() {
@@ -66,6 +70,80 @@ fn is_land_soldier(unit: &StateUnit) -> bool {
         }
         None => false,
     }
+}
+
+/// Whether `unit` occupies the civilian stacking layer that blocks a Great
+/// General or Comandante General from ending a move on the same plot. Combat,
+/// support, naval, air, religious, Trader, and Spy units do not block a
+/// General's plot, whereas Builders, Settlers, Archaeologists, Naturalists,
+/// Rock Bands, and other Great People cause the host to reject `MOVE_TO` with
+/// `move_no_path` (observed 78 times on `UNIT_COMANDANTE_GENERAL` across
+/// Series 3 FFA games).
+fn occupies_general_slot(unit: &StateUnit) -> bool {
+    if unit.great_person.is_some() {
+        return true;
+    }
+    if unit.combat > 0.0 || unit.ranged > 0.0 {
+        return false;
+    }
+    if unit.religious_strength.unwrap_or(0.0) > 0.0 {
+        return false;
+    }
+    if unit.kind.eq_ignore_ascii_case("UNIT_TRADER")
+        || unit.kind.eq_ignore_ascii_case("UNIT_SPY")
+        || unit.kind.eq_ignore_ascii_case("UNIT_MISSIONARY")
+        || unit.kind.eq_ignore_ascii_case("UNIT_APOSTLE")
+        || unit.kind.eq_ignore_ascii_case("UNIT_INQUISITOR")
+        || unit.kind.eq_ignore_ascii_case("UNIT_GURU")
+    {
+        return false;
+    }
+    if unit.class.as_deref().is_some_and(|class| {
+        let upper = class.to_ascii_uppercase();
+        upper.contains("SUPPORT") || upper.contains("AIR") || upper.contains("NAVAL")
+    }) {
+        return false;
+    }
+    true
+}
+
+/// Choose the destination tile for `general` assigned to `tile`, avoiding
+/// civilian-occupied tiles that Civ VI refuses with `move_no_path`.
+fn resolve_post_destination(
+    state: &StateSnapshot,
+    soldiers: &[&StateUnit],
+    general: &StateUnit,
+    tile: (i32, i32),
+    claimed_dests: &[(i32, i32)],
+) -> Option<(i32, i32)> {
+    let stand = (general.x, general.y);
+    if offset_distance(stand, tile) <= 1 {
+        return None;
+    }
+    let blocked = |pos: (i32, i32)| -> bool {
+        claimed_dests.contains(&pos)
+            || state
+                .units
+                .iter()
+                .any(|u| u.id != general.id && (u.x, u.y) == pos && occupies_general_slot(u))
+    };
+    if !blocked(tile) {
+        return Some(tile);
+    }
+    // Already within aura reach of the blocked post: hold instead of stepping
+    // into a guaranteed `move_no_path` refusal.
+    if offset_distance(stand, tile) <= AURA_RADIUS {
+        return None;
+    }
+    // Otherwise walk to the nearest unblocked land soldier or own city center
+    // inside the same aura radius.
+    let candidates = soldiers
+        .iter()
+        .map(|u| (u.x, u.y))
+        .chain(state.cities.iter().map(|c| (c.x, c.y)));
+    candidates
+        .filter(|&pos| pos != tile && offset_distance(pos, tile) <= AURA_RADIUS && !blocked(pos))
+        .min_by_key(|&pos| (offset_distance(pos, tile), offset_distance(stand, pos), pos))
 }
 
 /// Visible enemy soldiers: majors and city-states we are at war with, and
@@ -150,6 +228,7 @@ pub(super) fn plan(state: &StateSnapshot) -> BTreeMap<i64, Option<(i32, i32)>> {
         .copied()
         .collect();
     let mut taken: Vec<(i32, i32)> = Vec::new();
+    let mut claimed_dests: Vec<(i32, i32)> = Vec::new();
     let mut free: Vec<&StateUnit> = generals;
     for &(_, _, _, tile) in &posts {
         if free.is_empty() {
@@ -169,15 +248,11 @@ pub(super) fn plan(state: &StateSnapshot) -> BTreeMap<i64, Option<(i32, i32)>> {
             .map(|(i, g)| (i, *g))
             .expect("free is not empty");
         free.remove(index);
-        let stand = (general.x, general.y);
-        out.insert(
-            general.id,
-            if offset_distance(stand, tile) <= 1 {
-                None
-            } else {
-                Some(tile)
-            },
-        );
+        let dest = resolve_post_destination(state, &soldiers, general, tile, &claimed_dests);
+        if let Some(pos) = dest {
+            claimed_dests.push(pos);
+        }
+        out.insert(general.id, dest);
     }
     // Comandantes past the posts: the first few wait with the army.
     let posted = state
@@ -214,14 +289,11 @@ pub(super) fn plan(state: &StateSnapshot) -> BTreeMap<i64, Option<(i32, i32)>> {
             break;
         };
         taken.push(tile);
-        out.insert(
-            general.id,
-            if offset_distance(stand, tile) <= 1 {
-                None
-            } else {
-                Some(tile)
-            },
-        );
+        let dest = resolve_post_destination(state, &soldiers, general, tile, &claimed_dests);
+        if let Some(pos) = dest {
+            claimed_dests.push(pos);
+        }
+        out.insert(general.id, dest);
     }
     out
 }
@@ -435,5 +507,74 @@ mod tests {
         assert!(is_general("UNIT_COMANDANTE_GENERAL"));
         assert!(!is_general("UNIT_GREAT_PROPHET"));
         assert!(!is_general("UNIT_GREAT_ADMIRAL"));
+    }
+
+    fn civilian(id: i64, kind: &str, x: i32, y: i32) -> StateUnit {
+        StateUnit {
+            id,
+            kind: kind.into(),
+            x,
+            y,
+            ..StateUnit::default()
+        }
+    }
+
+    #[test]
+    fn a_general_avoids_a_builder_blocked_post_and_holds_inside_aura() {
+        // Live 022207Z-p4 T122: Comandante at (27, 29) targeting Horseman+Builder at (26, 30)
+        // or Crossbowman+Builder at (30, 30).
+        let state_near = StateSnapshot {
+            units: vec![
+                general(1, 27, 29),
+                soldier(10, 26, 30),
+                soldier(11, 26, 31),
+                civilian(20, "UNIT_BUILDER", 26, 30),
+            ],
+            ..StateSnapshot::default()
+        };
+        // Distance from (27, 29) to (26, 30) is <= 2 (within aura): hold rather than
+        // stepping onto the Builder's plot.
+        assert_eq!(plan(&state_near).get(&1), Some(&None));
+
+        // When farther away, step onto an unblocked soldier within aura radius instead
+        // of the Builder-occupied post.
+        let state_far = StateSnapshot {
+            units: vec![
+                general(1, 10, 10),
+                soldier(10, 26, 30),
+                soldier(11, 27, 30),
+                civilian(20, "UNIT_BUILDER", 26, 30),
+            ],
+            ..StateSnapshot::default()
+        };
+        let target = plan(&state_far)
+            .get(&1)
+            .copied()
+            .flatten()
+            .expect("walks to the unblocked neighbor in the same front");
+        assert_eq!(target, (27, 30));
+    }
+
+    #[test]
+    fn embarked_soldiers_are_skipped_while_traders_and_missionaries_do_not_block() {
+        let mut embarked = soldier(10, 10, 10);
+        embarked.embarked = Some(true);
+        let state = StateSnapshot {
+            units: vec![general(1, 0, 0), embarked],
+            ..StateSnapshot::default()
+        };
+        assert!(
+            plan(&state).is_empty(),
+            "embarked soldier is not a land post"
+        );
+
+        let mut missionary = civilian(21, "UNIT_MISSIONARY", 10, 10);
+        missionary.religious_strength = Some(100.0);
+        let trader = civilian(22, "UNIT_TRADER", 10, 10);
+        let state_open = StateSnapshot {
+            units: vec![general(1, 0, 0), soldier(10, 10, 10), missionary, trader],
+            ..StateSnapshot::default()
+        };
+        assert_eq!(plan(&state_open).get(&1), Some(&Some((10, 10))));
     }
 }
