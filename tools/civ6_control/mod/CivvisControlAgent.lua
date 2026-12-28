@@ -34453,7 +34453,7 @@ CivvisBoard.lessExposed = function(ax, ay, bx, by, threats, threatReaches)
 end;
 
 CivvisBoard.findSettlerCaptureEscape = function(settler, fromX, fromY, wantX, wantY,
-		threats, threatReaches, shelterOwner, lesser)
+		threats, threatReaches, shelterOwner, lesser, eligible)
 	local candidates, exposed = {}, {};
 	local checked = { [fromX .. ":" .. fromY] = true };
 	local function exposure(x, y)
@@ -34463,6 +34463,7 @@ CivvisBoard.findSettlerCaptureEscape = function(settler, fromX, fromY, wantX, wa
 		local key = x .. ":" .. y;
 		if checked[key] then return; end
 		checked[key] = true;
+		if eligible and not eligible(x, y) then return; end
 		if not CivvisBoard.reachesThisTurn(settler, x, y) then return; end
 		local distance = tonumber(try(function()
 			return Map.GetPlotDistance(x, y, wantX, wantY);
@@ -35515,6 +35516,59 @@ CivvisBoard.holdVisibleBarbarianCombatCaptureLegs = function(pid, turn, rows)
 	end
 end;
 
+-- On turn 181 a galley reached the Missionary before its next turn.
+-- Only redirect an unescorted replan when the same visible ship threatens
+-- both ends of the crossing. Keep any spread, escort or onward orders.
+CivvisBoard.spreaderEscape = function(pid, turn, rows, row, unit, threats, threatReaches)
+	if not CivvisFrames.activeRival(pid) then return; end
+	CivvisK.guard(function()
+		if unit:IsEmbarked() ~= true or unit:GetFormationUnitCount() ~= 1 then return; end
+		local id, fromX, fromY = unit:GetID(), unit:GetX(), unit:GetY();
+		local x, y = tonumber(row.x), tonumber(row.y);
+		local sight = PlayersVisibility[pid];
+		if sight:IsRevealed(x, y) ~= true then return; end
+		local plot = Map.GetPlot(x, y);
+		if (x == fromX and y == fromY) or not plot or plot:IsWater() ~= true then return; end
+		local ship = nil;
+		for _, threat in ipairs(threats) do
+			if CivvisBoard.unitDomain(threat.unit) == "DOMAIN_SEA"
+					and Map.GetPlotDistance(x, y, threat.x, threat.y) == 1
+					and threatReaches(threat, fromX, fromY) then
+				ship = threat;
+				break;
+			end
+		end
+		if not ship or not CivvisBoard.reachesThisTurn(unit, x, y) or CivvisBoard.ownCityShelters(pid, x, y) then return; end
+		for _, other in ipairs(rows) do
+			if other ~= row and other.kind == "unit" then
+				if tonumber(other.subject) == id then return; end
+				if other.verb == "MOVE_TO" and tonumber(other.x) == x and tonumber(other.y) == y then return; end
+			end
+		end
+		for _, guard in Players[pid]:GetUnits():Members() do
+			if guard:GetID() ~= id and CivvisBoard.isCombatEscort(guard)
+					and ((guard:GetX() == fromX and guard:GetY() == fromY)
+						or (guard:GetX() == x and guard:GetY() == y)) then return; end
+		end
+		-- The host can list a tile beyond sight before a clear landing.
+		-- Discard it before ranking, so it cannot crowd out the shore.
+		local hostile = CivvisBoard.hostilePlots(pid);
+		local function landing(lx, ly)
+			return sight:IsVisible(lx, ly) == true
+				and CivvisBoard.closedToShips(lx, ly)
+				and not hostile[lx .. "," .. ly] and CivvisBoard.hostileAdjacent(hostile, lx, ly) == 0;
+		end
+		local escape = CivvisBoard.findSettlerCaptureEscape(
+			unit, fromX, fromY, x, y, threats, threatReaches, pid, nil, landing);
+		if escape == nil then return; end
+		row.x, row.y = escape.x, escape.y;
+		emit("spreader_escaped", {
+			turn = turn, unit = id, from = { fromX, fromY }, want = { x, y }, sent = { escape.x, escape.y },
+			hostile = ship.id, hostile_type = ship.name, hostile_pos = { ship.x, ship.y },
+		});
+	end);
+end;
+
 -- Builders are civilians too.  One live Civ 6 run lost a Builder immediately
 -- after CIVVIS moved it onto `FEATURE_BURNING_FOREST`; there was no combat or
 -- capture callback, and the tile became `FEATURE_BURNT_FOREST` two turns later.
@@ -35738,7 +35792,10 @@ CivvisBoard.holdVisibleBuilderCaptureLegs = function(pid, turn, rows)
 				and row._civvis_builder_barbarian_capture_hold ~= true
 				and builderId ~= nil and wantX ~= nil and wantY ~= nil and held[builderId] == nil then
 			local builder = liveUnit(pid, builderId);
-			if builder ~= nil and unitTypeName(builder) == "UNIT_BUILDER" then
+			local kind = builder and unitTypeName(builder);
+			if (kind == "UNIT_MISSIONARY" or kind == "UNIT_APOSTLE") and (tonumber(row.frame) or 0) > 0 then
+				CivvisBoard.spreaderEscape(pid, turn, rows, row, builder, threats, threatReaches);
+			elseif kind == "UNIT_BUILDER" then
 				local fromX = tonumber(try(function() return builder:GetX(); end, nil));
 				local fromY = tonumber(try(function() return builder:GetY(); end, nil));
 				local capped = CivvisBoard.capToTurn(builder, wantX, wantY);

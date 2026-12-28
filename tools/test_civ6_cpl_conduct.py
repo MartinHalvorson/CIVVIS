@@ -47,6 +47,17 @@ class ReviewTests(unittest.TestCase):
     def report(self):
         return conduct.Review(self.path).run()
 
+    def test_rechecking_an_archived_game_preserves_the_restrictions(self):
+        self.game["requested"] = {"ImmediateGold": True}
+        self.write("match.json", json.dumps(self.game))
+        self.assertIn("recurring gold exchanged under the immediate-only policy", self.report()["review"])
+        self.assertIn("invalid turn archive", self.report()["incomplete"])
+        self.assertEqual(conduct.summarize(self.path, self.game)["review"], self.report()["review"])
+        self.game["requested"]["ImmediateGold"] = False
+        self.write("match.json", json.dumps(self.game))
+        self.assertEqual(self.report()["review"], [])
+        self.assertIn("invalid turn archive", self.report()["incomplete"])
+
     def test_clean_observations_coexist_with_scored_congress_and_lawful_gold(self):
         result = self.report()
         self.assertEqual(result["counts"], {"beliefs": 1, "competitions": 1, "deal_items": 1,
