@@ -8960,6 +8960,10 @@ pub struct AdvancedAi {
     /// first turn a city can build it, past the 30-turn bar. See
     /// `advanced/statue_starts_the_day_it_can.rs`. Off by default.
     statue_starts_the_day_it_can: bool,
+    /// `temple-claim-outranks-builders`: the Mahabodhi Temple's claim takes a
+    /// queue held only by a backlog Builder or a bound city's Granary. See
+    /// `advanced/temple_claim_outranks_builders.rs`. Off by default.
+    temple_claim_outranks_builders: bool,
     /// `safe-capital-yields-the-falling-city`: when our capital cannot fall
     /// within two enemy turns, the Defend row of another city of ours that
     /// can ranks ahead of the capital's. See
@@ -10824,6 +10828,9 @@ mod stranded_scientist_passes_the_claim;
 /// `sweden-builds-open-air-museums`: see
 /// `advanced/sweden_builds_open_air_museums.rs`.
 mod sweden_builds_open_air_museums;
+/// `temple-claim-outranks-builders`: see
+/// `advanced/temple_claim_outranks_builders.rs`.
+mod temple_claim_outranks_builders;
 /// `trade-district-follows-the-campus`: see
 /// `advanced/trade_district_follows_the_campus.rs`.
 mod trade_district_follows_the_campus;
