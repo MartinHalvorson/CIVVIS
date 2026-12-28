@@ -31,7 +31,9 @@ RHAI = match.rival_mods.REGISTRY[match.RHAI].mod_id
 
 
 def fixture(request, control=False):
-    settings = dict(complete="yes", bbm="true", placement="true", spacing=10, board="84x54/455",
+    settings = dict(ruleset=request["RuleSet"], speed=request["GameSpeed"], era=request["StartEra"],
+                    map_size=request["MapSize"], map_script=request["MapScript"], wonders="FEATURE_ULURU",
+                    complete="yes", bbm="true", placement="true", spacing=10, board="84x54/455",
                     minors=",".join(f"CIVILIZATION_CS{i}@{i}:2" for i in range(12)), opening_turn=1,
                     limit=42, speed_limit=42, simultaneous=-20, phase=-20, territorial="false",
                     unassisted=1, stock_modifiers=0, rhai_fair=1, sync_seed=request["GameSeed"], seed=request["MapSeed"])
@@ -92,7 +94,7 @@ class MatchChecks(unittest.TestCase):
         control = self.audit(control=True)
         self.assertEqual(match.compare(game, control), [])
         self.assertTrue(match.compare(game, game))
-        for key in ("board", "minors", "start.1", "team.4", "leader.7", "seed", "sync_seed"):
+        for key in ("board", "wonders", "minors", "start.1", "team.4", "leader.7", "seed", "sync_seed"):
             changed = copy.deepcopy(control)
             changed["observed"][key] = "different"
             self.assertIn(f"unmatched {key}", match.compare(game, changed))
@@ -207,6 +209,8 @@ class MatchChecks(unittest.TestCase):
             INSERT INTO MajorStartingUnits VALUES ('ERA_ANCIENT', 1, 'DIFFICULTY_KING');
             CREATE TABLE Features(FeatureType, NaturalWonder);
             CREATE TABLE Resources(ResourceType);
+            CREATE TABLE DealItems(DealItemType,AllowDurationTrade);
+            INSERT INTO DealItems VALUES ('DEAL_ITEM_GOLD',1);
         """)
         db.execute('CREATE TABLE EmergencyAlliances(EmergencyType, "Trigger", MemberRequirementSet)')
         db.executemany("INSERT INTO EmergencyAlliances VALUES (?, 'EMERGENCY_TRIGGER_WORLD_CONGRESS', 'MEMBERS')",
