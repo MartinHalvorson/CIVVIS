@@ -295,3 +295,47 @@ fn mogadishu_on_land_and_anshan_for_the_two_eleanors() {
         }
     }
 }
+
+#[test]
+fn johannesburg_counts_improved_classes_and_each_of_its_technology_grants() {
+    for rules in PROFILES {
+        let (mut g, [home, ..], minor) = board(rules);
+        let center = g.cities[&home].pos;
+        let sites = g.nbrs(center);
+        for (pos, resource, improvement) in [
+            (sites[0], "wheat", "farm"),
+            (sites[1], "cattle", "pasture"),
+            (sites[2], "wheat", "farm"),
+            (sites[3], "iron", "mine"),
+            (sites[4], "silk", "plantation"),
+        ] {
+            let plot = g.map.tiles.get_mut(&pos).unwrap();
+            plot.resource = Some(Name::new(resource));
+            plot.improvement = Some(Name::new(improvement));
+        }
+        g.map.tiles.get_mut(&sites[4]).unwrap().pillaged = true;
+        let paid = |g: &Game| {
+            let mut patron = g.clone();
+            patron.players[minor].civ = "Johannesburg".into();
+            patron.city_yields(home).production - g.city_yields(home).production
+        };
+        let expect = |g: &Game, league, stock| {
+            assert_close(paid(g), if rules.uses_bbg() { league } else { stock });
+        };
+        // Two different bonus resources, a duplicate and hidden Iron.
+        expect(&g, 1.0, 2.0);
+        g.players[0].techs.insert(crate::name!("bronze_working"));
+        expect(&g, 2.0, 3.0);
+        g.map.tiles.get_mut(&sites[4]).unwrap().pillaged = false;
+        expect(&g, 3.0, 4.0);
+        let mut ballistics = g.clone();
+        ballistics.players[0]
+            .techs
+            .insert(crate::name!("ballistics"));
+        expect(&ballistics, 6.0, 4.0);
+        g.players[0].techs.insert(crate::name!("industrialization"));
+        expect(&g, 6.0, 8.0);
+        g.players[0].techs.insert(crate::name!("ballistics"));
+        expect(&g, 9.0, 8.0);
+    }
+}

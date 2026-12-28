@@ -4930,15 +4930,27 @@ impl Game {
     #[cold]
     #[inline(never)]
     fn add_johannesburg_production(&self, city: &City, names: &CityYieldNames, ys: &mut Yields) {
-        let per_resource = if self.players[city.owner]
-            .techs
-            .contains(&names.industrialization)
-        {
-            2.0
+        let techs = &self.players[city.owner].techs;
+        let resources = self.resources_improved_in(city);
+        let industrial = techs.contains(&names.industrialization);
+        if self.base_ruleset.uses_bbg() {
+            // Each of the three BBG requirement sets matches any improved
+            // member of its class. Another kind in that class adds nothing.
+            let tables = worked_yield_tables(&self.rules);
+            let mut classes = 0u8;
+            for &(resource, _) in resources.iter() {
+                let class = tables.class_of(Some(resource));
+                if class != 0 {
+                    classes |= 1 << class;
+                }
+            }
+            let ballistics = techs.contains(&crate::name!("ballistics"));
+            let per_class = 1 + u32::from(industrial) + u32::from(ballistics);
+            ys.production += f64::from(per_class * classes.count_ones());
         } else {
-            1.0
-        };
-        ys.production += per_resource * self.resources_improved_in(city).len() as f64;
+            let per_resource = if industrial { 2.0 } else { 1.0 };
+            ys.production += per_resource * resources.len() as f64;
+        }
     }
 
     #[cold]
