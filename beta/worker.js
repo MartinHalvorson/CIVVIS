@@ -471,7 +471,19 @@ function applyEngineDelta(old, delta) {
     throw new Error("an engine difference for another engine");
   }
   const out = new Uint8Array(newSize);
+  // Most steps are short. Avoid making a typed array view for each
+  // of them. Large stretches still use the native bulk copy.
+  const copy = (source, start, length, dest) => {
+    if (length < 32) {
+      for (let i = 0; i < length; i++) out[dest + i] = source[start + i];
+    } else {
+      out.set(source.subarray(start, start + length), dest);
+    }
+  };
   let to = 0, from = 0, zeros = 0, changed = 0;
+  // The publisher verifies each patch by running this worker in a Node
+  // context. Looking up Math.min across that boundary for every run
+  // costs more than the copy itself.
   for (let step = 0; step < steps; step++) {
     let extra = 0, length = 0, seek = 0;
     for (let scale = 1; ; scale *= 128) { const b = delta[ctrlAt++]; extra += (b & 0x7f) * scale; if (b < 0x80) break; }
@@ -481,22 +493,22 @@ function applyEngineDelta(old, delta) {
     if (from < 0 || from + length > oldSize || to + extra + length > newSize) {
       throw new Error("an engine difference that reads outside its engines");
     }
-    out.set(delta.subarray(extraAt, extraAt + extra), to);
+    copy(delta, extraAt, extra, to);
     to += extra;
     extraAt += extra;
     // The old engine's bytes, and then the few of them that changed.
-    out.set(old.subarray(from, from + length), to);
+    copy(old, from, length, to);
     for (let left = length, spot = to; left > 0;) {
       if (zeros === 0 && changed === 0) {
         for (let scale = 1; ; scale *= 128) { const b = delta[runsAt++]; zeros += (b & 0x7f) * scale; if (b < 0x80) break; }
         for (let scale = 1; ; scale *= 128) { const b = delta[runsAt++]; changed += (b & 0x7f) * scale; if (b < 0x80) break; }
       }
       if (zeros > 0) {
-        const skip = Math.min(zeros, left);
+        const skip = zeros < left ? zeros : left;
         zeros -= skip; spot += skip; left -= skip;
         continue;
       }
-      const count = Math.min(changed, left);
+      const count = changed < left ? changed : left;
       for (let t = 0; t < count; t++) out[spot + t] += delta[dataAt + t];
       changed -= count; spot += count; left -= count; dataAt += count;
     }
