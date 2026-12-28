@@ -35,6 +35,7 @@ pub(super) mod founding_range;
 mod great_mountains;
 mod last_best_west;
 mod leader_land;
+mod league_capital;
 mod mining_civilizations;
 mod mother_russia;
 mod natural_wonder_gifts;
@@ -4387,6 +4388,9 @@ impl Game {
             )
         };
         ys.add(center);
+        if city.is_capital && self.league_team_seat(city.owner) {
+            ys.production += self.league_capital_production(city.owner, center_tile);
+        }
         if is_major {
             ys.add(self.desert_center_yields(city.owner, city.pos));
         }
