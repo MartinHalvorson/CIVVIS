@@ -239,3 +239,47 @@ fn every_start_bias_carries_the_tier_its_row_ships() {
         .collect();
     assert_eq!(city_states, ["Nan Madol", "Nazca", "Rapa Nui"]);
 }
+
+#[test]
+fn kupe_uses_a_shore_start_only_in_the_practice_profile() {
+    let rules = Rules::base(crate::setup::BaseRuleset::CplPractice);
+    let original = Rules::embedded();
+    assert!(starts_at_sea(&original, "Maori"));
+    assert!(!starts_at_sea(&rules, "Maori"));
+    let (mut wm, mut starts) = board();
+    let harbor = starts[3];
+    wm.tiles.get_mut(&beside(harbor, 1)).unwrap().terrain = "coast".into();
+    assign_starts_by_bias(
+        &rules,
+        &wm,
+        &mut starts,
+        &civs(["Maori", "Rome", "Rome", "Rome"]),
+        &mut Rng::new(17),
+    );
+    assert_eq!(starts[0], harbor);
+}
+
+#[test]
+fn practice_checks_a_second_resource_or_feature_tier_independently() {
+    let rules = Rules::base(crate::setup::BaseRuleset::CplPractice);
+    for (civ, resource, feature) in [
+        ("Scythia", Some("sheep"), None),
+        ("Kongo", None, Some("forest")),
+    ] {
+        let (mut wm, mut starts) = board();
+        let target = starts[2];
+        let tile = wm.tiles.get_mut(&beside(target, 1)).unwrap();
+        tile.resource = resource.map(Name::new);
+        tile.feature = feature.map(Name::new);
+        assert!(start_answers_bias(&rules, &wm, target, civ));
+        assert!(!start_answers_bias(&rules, &wm, starts[0], civ));
+        assign_starts_by_bias(
+            &rules,
+            &wm,
+            &mut starts,
+            &civs([civ, "Rome", "Rome", "Rome"]),
+            &mut Rng::new(27),
+        );
+        assert_eq!(starts[0], target);
+    }
+}

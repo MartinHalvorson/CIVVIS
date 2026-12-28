@@ -31,11 +31,44 @@ test may finish before a game has even created its trade or religion logs.
 | No city trades or early relic trades | Check enacted deals. A Great Work transfer before turn 20 requires review if its type is unclear. |
 | Gold per turn requires solvency | At the start of each turn from turn two, read net income and check live payments involving negative-income seats. Flag income from another player and payments to a teammate. A later correction may be legal. The reviewer cannot determine whether gold from a dead teammate was spent. |
 | Religion and pantheon restrictions | Check for another pantheon founded by one player, repeated religion identifiers and duplicate beliefs on one team. Religion icons and the exact timing of a choice still need verification. |
+| Governor moves | Flag Victor returning to a city in the same turn for an Embrasure and city-shot check. For Amani, flag a return within five turns if removing her may have cost suzerainty. |
+| Trader resets | Review cancellations or war resets on the following turn. Expiry, plunder and city destruction have separate causes. |
+| Liberation | Review each liberation against previous ownership, the survival of the original player and any previous liberation. |
 
-A single event is a reason to review the game. Logs can omit same-turn
+A flagged event is a reason to review the game. Logs can omit same-turn
 corrections, and production alone cannot establish every ownership change.
 These checks do not cover unlogged actions, all exploit sequences or human
 rulings. Preserve the raw records when investigating a discrepancy.
+
+## What the private observer records
+
+The game can finish a short run while the last turn's readings are being
+written. The observer sends the turn's city-state holdings, treasury
+coverage and suzerainty in one write. Missing turns still require review.
+
+Firaxis creates `Cultural_Identity.csv` on demand. Its absence is consistent
+with zero transfers only when all three city callbacks were registered on
+every observed turn, none fired and the twelve original city-state owners
+remained distinct and stable. A removal and a transfer can describe the
+same conquest. The reviewer counts signals separately from captures and
+uses the identity log to distinguish captures and other transfers.
+
+`Governors.csv` shows assignments. A governor can go straight to a new
+city without a separate departure row. Amani's five-turn restriction
+depends on the player losing suzerainty as a consequence of a voluntary
+move. The observer records within-turn changes from governor and influence
+events as well as turn-start readings. A loss or insufficient evidence
+requires review. Only a replay can establish intent and the cause of a
+loss. The governor log alone cannot establish a second city shot.
+
+`Game_TradeManager.csv` records endpoints and why a route ended. The
+reviewer checks the elapsed turns for each matching pair of endpoints.
+An independent city-state can also send a trader. A war that ends its
+route counts separately under `independent_trader_wars` when the origin
+keeps the same minor owner through the next turn and the transfer log
+and suzerainty snapshots agree. A conquered city, a missing observation,
+a transfer in that interval or a player sending a trader to a city-state
+still needs review. The records alone cannot establish intent.
 
 ## Turn saves
 
@@ -63,6 +96,13 @@ sums for both teams. This is a stricter private practice policy. It
 disables the duration option for the gold deal item, verifies the loaded
 database and checks actual deals. A recurring gold item under this policy
 holds the result for review. Other deal terms keep their usual durations.
+
+**Observed limitation.** In two full-length practice runs Firaxis used
+30-turn gold payments to buy resources despite loading
+`DealItems.AllowDurationTrade = 0` for gold. In one run the first such deal
+occurred on turn 113. Use the default monitored policy for the league's
+income rule. Keep the stricter experiment separate even if neither side
+ever shows negative income.
 
 ## Opening housing
 

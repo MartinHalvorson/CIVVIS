@@ -13,7 +13,7 @@ import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from . import cpl_records
+from . import cpl_events, cpl_records
 
 # Resolved Gathering Storm GameplayDB.EmergencyAlliances. The same log
 # also contains scored competitions that are allowed in the Premier League.
@@ -78,6 +78,8 @@ class Review:
         self.incomplete = set()
         self.captures = []
         self.holds = {}
+        self.transfers = cpl_events.Transfers()
+        self.suzerainty = cpl_events.Suzerainty()
 
     def rows(self, filename, columns):
         file = self.path / filename
@@ -169,6 +171,12 @@ class Review:
         funds = set()
         with path.open(encoding="utf-8-sig", errors="replace") as source:
             for line in source:
+                if line.startswith(("CPLLEAD ", "CPLSHIFT ")):
+                    self.suzerainty.read(line.split(), self)
+                    continue
+                if line.startswith(("CPLWATCH ", "CPLCITY ")):
+                    self.transfers.read(line.split(), self)
+                    continue
                 if not line.startswith(("CPLHOLD ", "CPLNET ", "CPLFUNDS ")):
                     continue
                 parts = line.split()
@@ -202,6 +210,11 @@ class Review:
         if last > 251:
             raise ValueError("invalid turn count")
         expected = set(range(2, last + 1))
+        leads = self.suzerainty.turns
+        if self.transfers.watch or leads:
+            if set(leads) != expected or any(set(row) != set(capitals.values()) for row in leads.values()):
+                self.incomplete.add("suzerainty coverage")
+            self.counts["suzerainty_snapshots"] = len(leads)
         if expected - funds:
             self.incomplete.add("missing gold checks")
         if expected - self.holds.keys():
@@ -218,6 +231,9 @@ class Review:
                 name = "BANDAR_BRUNEI" if match[1] == "JAKARTA" else match[1]
                 capitals["LOC_CITY_NAME_" + name] = "CIVILIZATION_" + match[1]
         self.witnesses(last, capitals)
+        self.transfers.check(self, last)
+        cpl_events.governors(self, capitals)
+        cpl_events.routes(self, capitals)
         if len(capitals) != 12:
             self.incomplete.add("city-state roster")
             return
@@ -225,6 +241,10 @@ class Review:
         for turn, row in self.rows("City_BuildQueue.csv", ["Game Turn", "City", "Production Added"]):
             if row[1] in capitals:
                 production[row[1]].append(turn)
+        if (not (self.path / "Cultural_Identity.csv").exists()
+                and self.transfers.quiet(last, self.holds)):
+            self.counts["verified_turns_without_transfers"] = last - 1
+            return
         changes = []
         for turn, row in self.rows("Cultural_Identity.csv", ["Turn", "EventType", "CityName", "Owner"]):
             if row[2] not in capitals:

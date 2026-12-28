@@ -12,34 +12,18 @@ from collections import Counter
 from hashlib import sha256
 from pathlib import Path
 
-FORMAT = "cpl-premier-6-practice-1"
-MAPS = ("lakes", "pangaea", "rich_highlands", "continents_islands", "east_west",
-        "primordial", "rich_riverlands", "seven_seas", "tilted_axis")
-TEAMS = (1, 2, 2, 1, 2, 1, 1, 2)
-ORDER = tuple((int(team), step) for step, sequence in (
-    ("ban", "1212121212"), ("pick", "1221"), ("ban", "212121"), ("pick", "2112")
-) for team in sequence)
-# The private lobby's Players:Expansion2_Players and resolved CivilizationLeaders.
-# Apply the complete leader domain before resolving StartBiasTerrains. In particular,
-# BBG sql/BBG_Expanded/TainoAnacaona.sql:6 removes the original Taino coast bias.
-COASTAL = frozenset("LEADER_" + name for name in """
-DIDO ELEANOR_ENGLAND ELIZABETH GITARJA HARALD_ALT HARDRADA HOJO JOAO_III JOHN_CURTIN KUPE
-LIME_PHOE_AHIRAM LIME_THULE_DAVE PHILIP_II SUK_AL_HASAN TOKUGAWA VICTORIA VICTORIA_ALT
-WILHELMINA
-""".split())
-LEADERS = COASTAL.union("LEADER_" + name for name in """
-ABRAHAM_LINCOLN ALEXANDER AMANITORE AMBIORIX BARBAROSSA BASIL CATHERINE_DE_MEDICI
-CATHERINE_DE_MEDICI_ALT CHANDRAGUPTA CLEOPATRA CLEOPATRA_ALT CVS_ANACAONA CYRUS
-ELEANOR_FRANCE GANDHI GENGHIS_KHAN GILGAMESH GORGO HAMMURABI JADWIGA JAYAVARMAN JFD_OLYMPIAS
-JFD_STANISLAW JULIUS_CAESAR KRISTINA KUBLAI_KHAN_CHINA KUBLAI_KHAN_MONGOLIA LADY_SIX_SKY
-LADY_TRIEU LAURIER LAUTARO LIME_TEO_OWL LL_TEKINICH_II LUDWIG MANSA_MUSA MATTHIAS_CORVINUS
-MENELIK MER_MARIA_THERESA MER_THEODORIC MONTEZUMA MVEMBA NADER_SHAH NZINGA_MBANDE PACHACUTI
-PEDRO PERICLES PETER_GREAT POUNDMAKER QIN QIN_ALT RAMSES ROBERT_THE_BRUCE SALADIN
-SALADIN_ALT SEJONG SEONDEOK SHAKA SIMON_BOLIVAR SUK_TRISONG_DETSEN SUK_VERCINGETORIX_DLC
-SULEIMAN SULEIMAN_ALT SUNDIATA_KEITA TAMAR THEODORA TOMYRIS TRAJAN T_ROOSEVELT
-T_ROOSEVELT_ROUGHRIDER WU_ZETIAN YONGLE
-""".split())
-MALI = {"LEADER_MANSA_MUSA", "LEADER_SUNDIATA_KEITA"}
+# Resolve the same pinned lobby and gameplay catalog as civvis-rules.
+# BBG removes the original Taino coast bias in BBG_Expanded/TainoAnacaona.sql.
+CATALOG = Path(__file__).resolve().parents[2] / "crates/civvis-rules/src/premier/roster.json"
+_roster = json.loads(CATALOG.read_text(encoding="utf-8"))
+FORMAT = _roster["format"]
+MAPS = tuple(_roster["maps"])
+TEAMS = tuple(_roster["teams"])
+ORDER = tuple(map(tuple, _roster["order"]))
+CIVILIZATIONS = _roster["civilizations"]
+COASTAL = frozenset(_roster["coastal"])
+LEADERS = frozenset(CIVILIZATIONS)
+MALI = {name for name, civ in CIVILIZATIONS.items() if civ == "CIVILIZATION_MALI"}
 
 
 def require(ok, why):
@@ -50,15 +34,16 @@ def require(ok, why):
 def verify_roster(db):
     """Check gameplay after DLC criteria and BBG leader changes have resolved."""
     rows = db.execute("""
-        SELECT l.LeaderType, b.Tier FROM CivilizationLeaders l JOIN Civilizations c USING(CivilizationType)
+        SELECT l.LeaderType, l.CivilizationType, b.Tier FROM CivilizationLeaders l JOIN Civilizations c USING(CivilizationType)
           LEFT JOIN StartBiasTerrains b ON b.CivilizationType = l.CivilizationType AND b.TerrainType='TERRAIN_COAST'
         WHERE c.StartingCivilizationLevelType='CIVILIZATION_LEVEL_FULL_CIV'
     """)
-    roster = dict(rows)
+    roster = {leader: (civ, tier) for leader, civ, tier in rows}
     missing = sorted(LEADERS - roster.keys())
     require(not missing, f"draft leaders failed to load: {', '.join(missing)}")
     require(set(roster) == LEADERS, "new gameplay leader, check the draft roster")
-    require({leader for leader, tier in roster.items() if tier is not None} == COASTAL, "coastal bias changed")
+    require({leader: info[0] for leader, info in roster.items()} == CIVILIZATIONS, "leader civilization changed")
+    require({leader for leader, (_, tier) in roster.items() if tier is not None} == COASTAL, "coastal bias changed")
     return {"leaders": len(LEADERS), "coastal": len(COASTAL)}
 
 

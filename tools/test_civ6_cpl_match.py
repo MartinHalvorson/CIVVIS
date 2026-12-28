@@ -105,6 +105,19 @@ class MatchChecks(unittest.TestCase):
         control["inputs"]["host"] = "different"
         self.assertTrue(match.compare(game, control))
 
+    def test_pair_requires_both_archived_grids(self):
+        game = self.audit()
+        self.values, self.events = fixture(self.request, control=True)
+        other = self.audit(control=True)
+        for arm in (game, other):
+            arm["requested"]["CaptureGrid"] = True
+        self.assertIn("unmatched opening grid", match.compare(game, other))
+        game["opening"] = {"sha256": "a" * 64}
+        other["opening"] = {"sha256": "b" * 64}
+        self.assertIn("unmatched opening grid", match.compare(game, other))
+        other["opening"] = game["opening"]
+        self.assertFalse(match.compare(game, other))
+
     def test_withhold_paired_outcomes_when_conduct_requires_review(self):
         intervention = self.audit()
         self.values, self.events = fixture(self.request, control=True)
@@ -228,11 +241,12 @@ class MatchChecks(unittest.TestCase):
         db.executemany("INSERT INTO EmergencyAlliances VALUES (?, 'EMERGENCY_TRIGGER_WORLD_CONGRESS', 'MEMBERS')",
                        [("EMERGENCY_" + key,) for key in match.cpl_conduct.COMPETITIONS | match.cpl_conduct.MISSIONS])
         db.executescript(match.cpl_conduct.block_missions(match.rival_fair.NEVER))
-        for name in match.cpl_draft.LEADERS:
-            db.execute("INSERT INTO Civilizations VALUES (?,'CIVILIZATION_LEVEL_FULL_CIV')", (name,))
-            db.execute("INSERT INTO CivilizationLeaders VALUES (?,?)", (name, name))
-            if name in match.cpl_draft.COASTAL:
-                db.execute("INSERT INTO StartBiasTerrains VALUES (?,'TERRAIN_COAST',1)", (name,))
+        for civ in set(match.cpl_draft.CIVILIZATIONS.values()):
+            db.execute("INSERT INTO Civilizations VALUES (?,'CIVILIZATION_LEVEL_FULL_CIV')", (civ,))
+        for name, civ in match.cpl_draft.CIVILIZATIONS.items():
+            db.execute("INSERT INTO CivilizationLeaders VALUES (?,?)", (name, civ))
+        for civ in {match.cpl_draft.CIVILIZATIONS[name] for name in match.cpl_draft.COASTAL}:
+            db.execute("INSERT INTO StartBiasTerrains VALUES (?,'TERRAIN_COAST',1)", (civ,))
         wonders = [f"FEATURE_{i}" for i in range(51)] + PRESET["Game"]["EXCLUDE_NATURAL_WONDERS"]
         db.executemany("INSERT INTO Features VALUES (?,1)", [(name,) for name in wonders])
         db.executemany("INSERT INTO Resources VALUES (?)", [(f"RESOURCE_P0K_{i}",) for i in range(6)])
@@ -245,8 +259,9 @@ class MatchChecks(unittest.TestCase):
                     "DELETE FROM EmergencyAlliances WHERE EmergencyType='EMERGENCY_SEND_AID'",
                     "UPDATE EmergencyAlliances SET MemberRequirementSet='OPEN' WHERE EmergencyType='EMERGENCY_MILITARY'",
                     "UPDATE EmergencyAlliances SET MemberRequirementSet='CIVVIS_NOBODY' WHERE EmergencyType='EMERGENCY_WORLDS_FAIR'",
+                    "UPDATE CivilizationLeaders SET CivilizationType='CIVILIZATION_ROME' WHERE LeaderType='LEADER_THEODORA'",
                     "DELETE FROM CivilizationLeaders WHERE LeaderType='LEADER_THEODORA'",
-                    "DELETE FROM StartBiasTerrains WHERE CivilizationType='LEADER_DIDO'",
+                    "DELETE FROM StartBiasTerrains WHERE CivilizationType='CIVILIZATION_PHOENICIA'",
                     "UPDATE Modifiers SET SubjectRequirementSetId = NULL",
                     "DELETE FROM RequirementSetRequirements WHERE RequirementId = 1",
                     "UPDATE RequirementSets SET RequirementSetType = 'REQUIREMENTSET_TEST_ANY'",
@@ -292,6 +307,7 @@ class MatchChecks(unittest.TestCase):
             self.assertEqual(game.setup["MapScript"], "pangaea_ultima.lua")
             values, _ = fixture(game.setup, control)
             actual = {key: match.value_text(value) for key, value in values.items()}
+            actual["grid"] = "v1"
             for slot, leader in enumerate(draft["seats"]):
                 actual[f"leader.{slot}"] = leader
             self.assertEqual(match.validate_settings(game.setup, actual, control), [])

@@ -28,6 +28,8 @@ class ReviewTests(unittest.TestCase):
                    "5, 3, Found Religion, RELIGION_A\n5, 0, Found Pantheon, BELIEF_A\n")
         self.write("DiplomacyDeals.log", "Turn 5, Enacting Deal id 3 for player 1 and 0\n"
                    ", Enacting Deal Item ID 2, from player 1, to player 0, type Gold, duration 30\n")
+        self.write("Governors.csv", "Turn, EventType, GovernorName, Owner, City\n")
+        self.write("Game_TradeManager.csv", "Turn, Event, Origin City, Destination City\n")
         self.observe({})
 
     def observe(self, changes):

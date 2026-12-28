@@ -477,22 +477,34 @@ differ from the previous packet, excluding the visibility flag.
 out of sight. A change alone cannot establish what a person knew or
 whether a decision depended on the update.
 
+A city can appear in a state packet without a new tile packet. The lab
+therefore asks the game about each rival or city-state city on every
+board. For visible cities it checks the owner and city ID at the plot.
+`replay.city_memory` uses the same counters as the plot check. It compares
+the owner and all city fields at each location across consecutive boards.
+A change can include the loss of a field that requires current sight.
+
 For a stricter private comparison, add `--last-seen` to the command
 above. The lab withholds new details on a tile until the seat sees it
 again. On first contact under fog it keeps only the initial geography,
 including passability, rivers, cliffs and water. Every other field, even
-one added later, requires sight. Each seat keeps its own memory. A
-reload starts with empty memory. The comparison checks these constraints
+one added later, requires sight.
+
+The same experiment withholds a foreign city record until the seat sees
+the city. Under fog the planner keeps the whole last sighting while that
+player remains on the board. It will still remember a razed town until
+it sees the site again. Each seat keeps its own memory. A reload starts
+with empty memory. The comparison checks these constraints
 against the recorded packets and the host's sight counts. As with
 `--independent-seats`, this requires `--no-bonuses --compare-native`.
 Either experiment can run alone. Release coverage rejects both.
 
 Counts are observations. The same tile can appear on several frames.
 Zero foreign units means the recording did not exercise that check.
-This covers exported plot details and unit sightings. It leaves other
-channels such as city records and public rankings outside this
-check. A computer drives the lab's human seat. Use separate, agreed exhibition games to
-evaluate a challenge against people.
+These checks cover plot details, individual city records and unit sightings.
+Public rankings, empire totals and other channels need a separate review.
+A computer drives the lab's human seat. Use separate, agreed exhibition
+games to evaluate a challenge against people.
 
 For a fresh game with `--lineup mixed`, `--lineup strong` or `--lineup split`,
 add `--compare-native target/release/civvis_orders --reload`. After the

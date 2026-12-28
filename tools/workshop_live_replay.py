@@ -14,6 +14,7 @@ import re
 import tempfile
 
 import civ6_embedded_orders as worker
+import workshop_cities as cities
 import workshop_dispatch as dispatch
 import workshop_outcomes as outcomes
 import workshop_sight as sight
@@ -96,7 +97,7 @@ def instrument(home: Path, staged: Path, content: Path, *, check_sight: bool = F
             if check_sight:
                 if text.count(sight.ANCHOR) != 1:
                     raise ValueError("cannot identify the sight hook")
-                text = text.replace(sight.ANCHOR, sight.ANCHOR + sight.TRACE)
+                text = text.replace(sight.ANCHOR, sight.ANCHOR + sight.TRACE + cities.TRACE)
             if independent:
                 # The dealer still makes and saves the same draw. The planner
                 # hears only its own name, Prophet restriction and :me marker.
@@ -104,7 +105,7 @@ def instrument(home: Path, staged: Path, content: Path, *, check_sight: bool = F
                     raise ValueError("cannot identify the planner lineup")
                 text = text.replace(SHARED, OWN)
         if last_seen and name == "CivvisSoloBody.lua":
-            text = memory.instrument(text)
+            text = cities.instrument(memory.instrument(text))
         edits.append((target, text.replace(anchor, insertion)))
     for target, text in edits:
         target.write_text(text, encoding="utf-8")
@@ -246,6 +247,7 @@ def verify(log: Path, content: Path, native: Path, draw: str | None, report: dic
         raise ValueError("tile memory requires the sight check")
     plots = {}
     if observations is not None:
+        city_rows = cities.verify(log, streams, strict=strict)
         plots = memory.verify(streams, strict=strict)
         for seat, observation in observations.items():
             seen = plots[seat]
@@ -275,6 +277,6 @@ def verify(log: Path, content: Path, native: Path, draw: str | None, report: dic
         raise ValueError("dispatcher totals disagree with replay")
     return dict(instrumented_lab_copy=True, strategies=len(set(plans.values())), dispatch=handoff,
                 independent_seats=independent, outcomes=verdicts,
-                **({"sight": observations, "plot_memory": plots} if observations is not None else {}),
+                **({"sight": observations, "plot_memory": plots, "city_memory": city_rows} if observations is not None else {}),
                 frames=frames, replans=replans, rows=sum(counts.values()),
                 by_kind=dict(counts), replies_sha256=lua.digest.hexdigest())
