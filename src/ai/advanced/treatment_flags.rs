@@ -2043,6 +2043,9 @@ impl AdvancedAi {
         /// Opt-in gene `favor-bought-before-congress`; see
         /// [`Self::favor_bought_before_congress`].
         favor_bought_before_congress => enable_favor_bought_before_congress, disable_favor_bought_before_congress;
+        /// Opt-in gene `future-diplomatic-cards-fuel-congress`; see
+        /// `advanced/future_diplomatic_cards_fuel_congress.rs`.
+        future_diplomatic_cards_fuel_congress => enable_future_diplomatic_cards_fuel_congress, disable_future_diplomatic_cards_fuel_congress;
         /// Opt-in gene `favor-spares-the-surprise-war`; see
         /// [`Self::favor_spares_the_surprise_war`].
         favor_spares_the_surprise_war => enable_favor_spares_the_surprise_war, disable_favor_spares_the_surprise_war;

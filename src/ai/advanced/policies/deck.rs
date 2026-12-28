@@ -426,6 +426,13 @@ impl AdvancedAi {
         for card in deck.against_tourism.clone().into_iter().rev() {
             deck.lead_with(card);
         }
+        for card in self
+            .future_diplomatic_cards_for_deck(g, now.pid, now.objective)
+            .into_iter()
+            .rev()
+        {
+            deck.lead_with(card);
+        }
         self.set_aside_the_idle_cards(g, now, &mut deck);
         self.keep_the_craftsmen(g, now, &mut deck);
         self.cheapen_the_upgrades(g, now, &mut deck);

@@ -6075,6 +6075,11 @@ pub struct AdvancedAi {
     /// session while a Diplomatic Victory contender stands and our bank is
     /// low. Read by the bridge through `favor_bought_before_congress_enabled`.
     favor_bought_before_congress: bool,
+    /// Opt-in gene `future-diplomatic-cards-fuel-congress`: promotes
+    /// `future_victory_diplomatic` (+4 Favor/t) and `future_counter_diplomatic`
+    /// (+1 Favor/t + 50% World Leader refund) across all lanes. See
+    /// `advanced/future_diplomatic_cards_fuel_congress.rs`. Off by default.
+    future_diplomatic_cards_fuel_congress: bool,
     /// `favor-spares-the-surprise-war`: with a Diplomatic Victory contender
     /// standing, a war opens by the denouncement's Formal War, not a surprise
     /// war. See `one_war::favor_spares_surprise`.
@@ -11063,6 +11068,9 @@ mod first_capital_before_the_walls;
 /// luxury ahead of an ordinary tile, priced by the Amenities the empire is
 /// short. One opt-in gene; see `advanced/first_luxury.rs`.
 mod first_luxury;
+/// `future-diplomatic-cards-fuel-congress`: see
+/// `advanced/future_diplomatic_cards_fuel_congress.rs`.
+mod future_diplomatic_cards_fuel_congress;
 /// `korea-mines-beside-the-seowon`: see `advanced/korea_mines_beside_the_seowon.rs`.
 mod korea_mines_beside_the_seowon;
 /// `kristina-builds-the-bibliotheque`: see

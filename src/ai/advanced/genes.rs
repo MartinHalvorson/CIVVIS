@@ -1866,6 +1866,11 @@ pub const GENES: &[Gene] = &[
     // at 0-40 Favor while holding 200-1,000 Gold, and rivals paid us about
     // 5.5 Gold a point. See `append_favor_buy_order` in `civvis_orders`.
     Gene { tag: "favor-bought-before-congress", field: "favor_bought_before_congress", kind: Kind::OptIn, enable: AdvancedAi::enable_favor_bought_before_congress, disable: AdvancedAi::disable_favor_bought_before_congress },
+    // `future-diplomatic-cards-fuel-congress`: promotes Future-era Diplomatic
+    // cards (+4 Favor/t and 50% World Leader -2 DVP refund) across every lane
+    // when Diplomatic Victory is contested. See
+    // `advanced/future_diplomatic_cards_fuel_congress.rs`.
+    Gene { tag: "future-diplomatic-cards-fuel-congress", field: "future_diplomatic_cards_fuel_congress", kind: Kind::OptIn, enable: AdvancedAi::enable_future_diplomatic_cards_fuel_congress, disable: AdvancedAi::disable_future_diplomatic_cards_fuel_congress },
     // Live King civvis-20261005T124739Z (game 130): Delhi held the campaign
     // at an army median of 15-20 tiles while walled Jabalpur stood 4 from our
     // city. See `stale_domination_objective_city`.
