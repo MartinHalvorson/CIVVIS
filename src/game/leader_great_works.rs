@@ -4,7 +4,8 @@
 //! Kongo (`TRAIT_CIVILIZATION_NKISI`, both of its leaders): every Relic,
 //! Artifact and Sculpture pays 2 Food, 2 Production, 4 Gold and 1 Faith beside
 //! what its kind pays; the Palace has four more slots for any Great Work; and
-//! Great Artist, Merchant and Musician points come 50% faster.
+//! Great Artist, Merchant and Musician points come 50% faster. In the league,
+//! works pay 2 Faith and Writers get the bonus. Only Mbande keeps the Merchant bonus.
 //!
 //! Poland (`TRAIT_LEADER_LITHUANIAN_UNION`,
 //! `TRAIT_CIVILIZATION_GOLDEN_LIBERTY`): every Relic pays 2 Culture, 2 Faith and
@@ -62,7 +63,20 @@ impl Game {
 
     /// The percentage `kind`'s Great Person points gain from the trait.
     pub(super) fn leader_great_person_pct(&self, pid: usize, kind: &str) -> f64 {
-        if matches!(kind, "artist" | "merchant" | "musician") && self.nkisi(pid) {
+        let league = self.base_ruleset.uses_bbg();
+        let applies = match kind {
+            "artist" | "musician" => true,
+            "writer" => league,
+            "merchant" => {
+                !league
+                    || self
+                        .observed_leader_types
+                        .get(&pid)
+                        .is_some_and(|leader| leader == "LEADER_NZINGA_MBANDE")
+            }
+            _ => false,
+        };
+        if applies && self.nkisi(pid) {
             NKISI_POINTS_PCT
         } else {
             0.0
@@ -97,7 +111,11 @@ impl Game {
             pays.food += 2.0 * count;
             pays.production += 2.0 * count;
             pays.gold += 4.0 * count;
-            pays.faith += count;
+            pays.faith += if self.base_ruleset.uses_bbg() {
+                2.0 * count
+            } else {
+                count
+            };
         }
         if of("relic") > 0 && self.golden_liberty(pid) {
             let relics = of("relic") as f64;

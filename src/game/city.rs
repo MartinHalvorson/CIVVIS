@@ -5089,6 +5089,18 @@ impl Game {
             }
         };
         let wait = self.beliefs_wait(city);
+        // BBG adds this grant to every Follower belief. Its amount counts
+        // the city's entire population, even when only a majority converted.
+        if !wait
+            && self.base_ruleset.uses_bbg()
+            && self.seats_mvemba(city.owner)
+            && beliefs
+                .iter()
+                .any(|&b| self.rules.beliefs.follower.get_interned(b).is_some())
+        {
+            ys.gold += f64::from(city.pop);
+            ys.culture += 0.2 * f64::from(city.pop);
+        }
         for &belief in beliefs.iter().filter(|_| !wait) {
             add(majority.unwrap_or_default(), belief);
         }
@@ -5719,7 +5731,8 @@ impl Game {
             && (!city.buildings.is_empty()
                 || !city.wonders.is_empty()
                 || !city.districts.is_empty()
-                || tables.belief_pays_by_follower)
+                || tables.belief_pays_by_follower
+                || (self.base_ruleset.uses_bbg() && self.seats_mvemba(city.owner)))
         {
             follower_production_pct =
                 self.add_religion_belief_city_yields(city, tables, names, &mut ys);
