@@ -518,7 +518,7 @@ mod tests {
 
     #[test]
     fn planning_rules_fighter_cover_works_across_maps_difficulties_and_any_rival_seat() {
-        let (mut g, mut ai, cid, _, _) = bogota();
+        let (mut g, ai, cid, _, _) = bogota();
         g.difficulty = "emperor".into();
         g.game_speed = crate::setup::GameSpeed::Standard;
         g.map_script = crate::setup::MapScript::Continents;
