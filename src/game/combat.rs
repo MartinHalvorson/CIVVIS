@@ -435,6 +435,9 @@ impl Game {
             .and_then(|tile| tile.owner_city)
             .filter(|city| {
                 self.cities.owner_of(*city) == Some(owner)
+                    || (self.base_ruleset.uses_bbg()
+                        && self.established_governor_city(owner, crate::name!("ibrahim"))
+                            == Some(*city))
                     || self
                         .emissary_post(owner)
                         .is_some_and(|post| post.id == *city)
@@ -1939,6 +1942,21 @@ impl Game {
         }
     }
 
+    /// Spain's early Fleets and Armadas apply to training, combining and
+    /// deciding whether to move two ships together before they can combine.
+    pub(crate) fn early_naval_formations(&self, pid: usize) -> [bool; 2] {
+        let civics = &self.players[pid].civics;
+        if self.base_ruleset.uses_bbg() && self.owns_civ_unique(pid, "Spain") {
+            return [
+                civics.contains(&crate::name!("mercenaries")),
+                civics.contains(&crate::name!("nationalism")),
+            ];
+        }
+        let early = self.civ_effect(pid, crate::name!("naval_formation_civic_mercantilism")) > 0.0
+            && civics.contains(&crate::name!("mercantilism"));
+        [early; 2]
+    }
+
     /// Whether this player may join units of `domain` as a pair, and as a three. Spain
     /// and Shaka have theirs early, from other civics.
     pub(super) fn formations_unlocked(&self, pid: usize, domain: Option<&str>) -> [bool; 2] {
@@ -1950,11 +1968,8 @@ impl Game {
         match domain {
             Some("air") => [pairs, threes],
             Some("sea") => {
-                let early = early(
-                    crate::name!("naval_formation_civic_mercantilism"),
-                    crate::name!("mercantilism"),
-                );
-                [pairs || early, threes || early]
+                let [fleet, armada] = self.early_naval_formations(pid);
+                [pairs || fleet, threes || armada]
             }
             _ => [
                 pairs

@@ -8,6 +8,8 @@ from contextlib import closing
 from pathlib import Path
 import sqlite3
 
+import civ6_bbg_amani as amani
+import civ6_bbg_ibrahim as ibrahim
 import civ6_bbg_liang as liang
 import civ6_bbg_moksha as moksha
 import civ6_bbg_reyna as reyna
@@ -18,11 +20,13 @@ def titles(prefix, *names):
 
 
 TREES = {
+    "amani": ("GOVERNOR_THE_AMBASSADOR", amani.TITLES),
     "moksha": ("GOVERNOR_THE_CARDINAL", titles(
         "", ("CARDINAL_BISHOP", None), ("CARDINAL_CITADEL_OF_GOD", "citadel_of_god"),
         ("CARDINAL_PATRON_SAINT", "patron_saint"), ("CARDINAL_DIVINE_ARCHITECT", "divine_architect"),
         ("EDUCATOR_CONNOISSEUR", "connoisseur"), ("MERCHANT_CURATOR", "curator"),
     )),
+    "ibrahim": (ibrahim.VIZIER, ibrahim.TITLES),
     "magnus": ("GOVERNOR_THE_RESOURCE_MANAGER", titles(
         "RESOURCE_MANAGER_", ("GROUNDBREAKER", None), ("EXPEDITION", "provision"),
         ("INDUSTRIALIST", "industrialist"), ("SURPLUS_LOGISTICS", "surplus_logistics"),
@@ -124,10 +128,12 @@ PLANTS = {
 
 
 def effects(db, title, *, expanded):
+    diplomat = [] if title in amani.TITLES else None
     merchant = reyna.expected(db, title) if title in TREES["reyna"][1] else None
     cardinal = {}
     result, plants, projects = {}, {}, {}
     plots = {}
+    vizier = [] if title in ibrahim.TITLES else None
     for modifier, kind, owner, subject in db.execute("""
             SELECT m.ModifierId, ModifierType, OwnerRequirementSetId, SubjectRequirementSetId
             FROM GovernorPromotionModifiers AS a JOIN Modifiers AS m USING (ModifierId)
@@ -143,6 +149,12 @@ def effects(db, title, *, expanded):
         # The reconstructed stock database can retain XML booleans.
         args = {key: {"true": "1", "false": "0"}.get(str(val), str(val))
                 for key, val in args.items()}
+        conditions = diplomat if diplomat is not None else vizier
+        if conditions is not None:
+            if owner:
+                raise ValueError(f"unexpected owner condition for {modifier}")
+            conditions.append((kind, subject, tuple(sorted(args.items()))))
+            continue
         if not owner and liang.collect(db, title, kind, subject, args, plots):
             continue
         if not owner and moksha.collect(db, title, kind, subject, args, cardinal):
@@ -179,6 +191,10 @@ def effects(db, title, *, expanded):
         if name in result:
             raise ValueError(f"{title}: duplicate {name}")
         result[name] = amount
+    if diplomat is not None:
+        return amani.check(db, title, diplomat)
+    if vizier is not None:
+        return ibrahim.check(db, title, vizier)
     if merchant:
         raise ValueError(f"{title}: missing Reyna modifiers {merchant}")
     result.update(moksha.combine(title, cardinal))

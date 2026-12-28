@@ -41,6 +41,31 @@ fn pct(g: &Game, cid: u32, item: &Item) -> i64 {
 }
 
 #[test]
+fn league_england_gives_the_industrial_construction_bonus_to_steam_alone() {
+    use crate::setup::BaseRuleset;
+    for base in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let (mut g, cid, _) = board();
+        g.base_ruleset = base;
+        g.rules = crate::rules::Rules::base(base);
+        g.players[0].civ = "England".into();
+        for leader in ["LEADER_VICTORIA", "LEADER_VICTORIA_ALT", "LEADER_ELIZABETH"] {
+            std::sync::Arc::make_mut(&mut g.observed_leader_types).insert(0, leader.to_owned());
+            let expected = if !base.uses_bbg() || leader == "LEADER_VICTORIA_ALT" {
+                20
+            } else {
+                0
+            };
+            assert_eq!(pct(&g, cid, &building("workshop")), expected);
+            assert_eq!(pct(&g, cid, &building("lighthouse")), 0);
+        }
+    }
+}
+
+#[test]
 fn a_card_speeds_the_builds_it_names_and_no_others() {
     let (mut g, cid, pos) = board();
     let district = |name: &str| Item::District {

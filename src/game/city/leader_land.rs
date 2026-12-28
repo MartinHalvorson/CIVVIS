@@ -41,6 +41,8 @@ const BREATHTAKING: i32 = 4;
 /// The civilizations with a row on their land.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum LeaderLand {
+    /// Land Down Under in BBG, once Political Philosophy is in place.
+    Australia,
     /// Theodore Roosevelt (Bull Moose), and no other leader of America.
     BullMoose,
     Khmer,
@@ -54,6 +56,8 @@ pub(super) enum LeaderLand {
     },
     Maya,
     Nubia,
+    /// Victoria's additional Production on improved strategic resources in BBG.
+    Steam,
     /// Cleopatra as the Ptolemaic queen, and no other leader of Egypt.
     Ptolemaic,
 }
@@ -61,6 +65,7 @@ pub(super) enum LeaderLand {
 impl LeaderLand {
     fn of_civ(civ: &str) -> Option<Self> {
         Some(match civ {
+            "Australia" => Self::Australia,
             "Khmer" => Self::Khmer,
             "Korea" => Self::Korea,
             "Maori" => Self::Maori {
@@ -70,6 +75,7 @@ impl LeaderLand {
             "Maya" => Self::Maya,
             "Nubia" => Self::Nubia,
             "Egypt" => Self::Ptolemaic,
+            "England" => Self::Steam,
             "France" => Self::Magnificence,
             "America" => Self::BullMoose,
             _ => return None,
@@ -81,7 +87,18 @@ impl Game {
     pub(super) fn leader_land(&self, pid: usize) -> Option<LeaderLand> {
         let civ = self.players.get(pid)?.civ.as_str();
         let mut land = LeaderLand::of_civ(civ).filter(|_| self.owns_civ_unique(pid, civ))?;
+        if land == LeaderLand::Australia
+            && !(self.base_ruleset.uses_bbg()
+                && self.players[pid]
+                    .civics
+                    .contains(&crate::name!("political_philosophy")))
+        {
+            return None;
+        }
         if land == LeaderLand::Ptolemaic && !self.led_by_the_ptolemaic_cleopatra(pid) {
+            return None;
+        }
+        if land == LeaderLand::Steam && !self.league_age_of_steam(pid) {
             return None;
         }
         let observed = match land {
@@ -214,9 +231,24 @@ impl Game {
             }
             return yields;
         }
+        if land == LeaderLand::Australia {
+            if improvement == crate::name!("pasture") {
+                yields.production = 1.0;
+            }
+            return yields;
+        }
         if land == LeaderLand::Magnificence {
             if self.is_a_magnificence(pos, resource, improvement) {
                 yields.culture = MAGNIFICENCE_CULTURE;
+            }
+            return yields;
+        }
+        if land == LeaderLand::Steam {
+            if resource.is_some_and(|name| {
+                self.rules.resources[name].class == "strategic"
+                    && self.improvement_connects_resource(improvement, name)
+            }) {
+                yields.production = 1.0;
             }
             return yields;
         }
@@ -305,10 +337,18 @@ impl Game {
                 yields.gold += 1.0;
             } else if is(crate::name!("holy_site")) {
                 yields.faith += 1.0;
-            } else if is(crate::name!("industrial_zone")) {
+            } else if is(crate::name!("industrial_zone"))
+                || (self.base_ruleset.uses_bbg()
+                    && (is(crate::name!("encampment")) || is(crate::name!("aerodrome"))))
+            {
                 yields.production += 1.0;
             } else if is(crate::name!("theater_square")) {
                 yields.culture += 1.0;
+            } else if self.base_ruleset.uses_bbg()
+                && (is(crate::name!("government_plaza")) || is(crate::name!("diplomatic_quarter")))
+            {
+                yields.culture += 1.0;
+                yields.gold += 2.0;
             }
         }
     }

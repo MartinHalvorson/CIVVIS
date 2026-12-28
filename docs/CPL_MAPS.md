@@ -72,11 +72,22 @@ starting site after assigning civilizations and before revealing the map.
 For a dry coast it tries one short river between two land tiles, with one
 end at the sea. Australia's saltwater placement keeps its coast unchanged.
 The same check applies to both teams, including human players. It uses no
-random draw, moves no settler and gives no player a housing modifier.
+random draw and gives no player a housing modifier. Imported openings
+keep the river edges and Settler positions recorded by the host.
 
 This follows the coastal water step in Better Balanced Maps 1.40.1
 ([when to add a river](https://github.com/CivilizationVIBetterBalancedGame/BetterBalancedStarts/blob/4261c6c696336db7976caa185aabad598e6b53a2/Data/BBS%20Maps/Utility/BBM_SpawnBalancing.lua#L643-L678),
 [which bank to use](https://github.com/CivilizationVIBetterBalancedGame/BetterBalancedStarts/blob/4261c6c696336db7976caa185aabad598e6b53a2/Data/BBS%20Maps/Utility/BBM_MapUtils.lua#L3029-L3125)).
+If a site cannot hold a city or a dry coast lacks a suitable bank, the
+generator checks adjacent plots before deploying the Settlers. A substitute
+must keep the same continent, terrain type, coastal status and East-West
+role, have two complete rings and stay at least ten tiles from every other
+major. It cannot contain a resource, improvement or natural wonder. The
+generator prefers existing fresh water, then more passable land next door.
+Site selection leaves the draft intact. If no neighbor qualifies, the
+original site remains in the review. This local fallback is a simulator
+approximation of BBM's [starting site checks](https://github.com/CivilizationVIBetterBalancedGame/BetterBalancedStarts/blob/4261c6c696336db7976caa185aabad598e6b53a2/Data/BBS%20Maps/Utility/BBM_MapUtils.lua#L1303-L1329).
+
 An island or narrow peninsula can still lack a suitable bank. The
 [scrimmage review](CPL_SCRIMMAGE.md) checks the actual housing after
 generation. Keep reviewing flagged starts before playing. Desert oases

@@ -1,6 +1,9 @@
 {
+  "America": {
+    "note": "Founding Fathers: Every Diplomatic policy slot becomes a Wildcard slot. +1 Diplomatic Favor a turn for each Wildcard slot.\nEmancipation Proclamation: +100% Production toward Aqueducts and Industrial Zones. An Industrial Zone gives +2 Amenities and +3 Loyalty a turn; a Plantation takes 2 Loyalty a turn. The district and each building in it bring a melee unit with +5 Combat Strength that needs no resources."
+  },
   "Australia": {
-    "note": "Land Down Under: A Campus, Commercial Hub, Holy Site or Theater Square pays +1 on a Charming tile and +3 on a Breathtaking one. A coastal city has +3 Housing. A Pasture claims the land around it, other players' too.\nCitadel of Civilization: Half as much Production again for 10 turns after Australia liberates a city."
+    "note": "Land Down Under: A Campus, Commercial Hub, Holy Site or Theater Square pays +1 on a Charming tile and +3 on a Breathtaking one. A coastal city has +3 Housing. From Early Empire, a Charming City Center has +1 Amenity and a Breathtaking one has +2. From Political Philosophy, each Pasture pays +1 Production. A Pasture claims the land around it, other players' too.\nCitadel of Civilization: Half as much Production again for 10 turns after Australia liberates a city."
   },
   "Byzantium": {
     "effects": {
@@ -13,6 +16,9 @@
   },
   "Cree": {
     "note": "Nîhithaw: Pottery brings one more Trade Route. A Trade Route claims the unowned land it crosses within 3 tiles of a Cree city.\nFavorable Terms: A Trade Route earns +1 Food for each Camp and Pasture of the city it goes to, and one that reaches a Cree city pays the Cree +1 Gold for each of theirs. Allies see what the Cree see, and the Cree what they see."
+  },
+  "Egypt": {
+    "note": "Iteru: +15% Production toward districts and Wonders on a River. Floods do no damage to Egypt's land.\nMediterranean's Bride: Cities founded on rivers have +15% Production toward Commercial Hubs and Theater Squares. A Trade Route to another civilization earns +4 Gold. One from another civilization brings its sender +2 Food and Egypt +2 Gold. Trade Routes with an ally earn twice the Alliance Points."
   },
   "England": {
     "effects": {
@@ -39,6 +45,9 @@
     },
     "note": "Pearl of the Danube: +50% Production toward districts across a River from the City Center, and toward the buildings in them.\nRaven King: Levied units have +1 Movement and cost 75% less to upgrade. A levy brings an Envoy at that city-state."
   },
+  "Indonesia": {
+    "note": "Great Nusantara: A Campus, Holy Site, Theater Square or Industrial Zone has +1 adjacency for every two Coast tiles beside it. An Entertainment Complex on the coast gives +1 Amenity.\nExalted Goddess of the Three Worlds: Warships and Harbor buildings can be bought with Faith. Religious units pay no extra Movement to embark or land. From Sailing, City Centers beside Coast or Lake give +2 Faith. Specialty districts beside Coast or Lake give +1 Faith from Sailing and +2 from Shipbuilding."
+  },
   "Japan": {
     "note": "Meiji Restoration: Each adjacent district gives +1 adjacency. Under Tokugawa, Commercial Hubs and Harbors get +1 for every two instead. Rivers give no Gold to Japan's Commercial Hubs. Tokugawa's domestic Trade Routes gain +0.5 Science and +0.5 Culture per specialty district at the destination, rising to +1 Science at Education and +1 Culture at Humanism.\nDivine Wind: +100% Production toward Encampments, Holy Sites and Theater Squares. +3 Combat Strength in fights on the coast and in shallow water. Hurricanes do not hurt Japan's units, and hurt its enemies' units on its land twice as much."
   },
@@ -52,7 +61,10 @@
     "note": "Three Kingdoms: A Farm pays +1 Food and a Mine +1 Science for each Seowon beside it.\nHwarang: A Governor gives the city +1 Amenity. Each title of an established Governor adds 30% Science to Campus buildings. Feudalism grants a title. From then on, cities Seondeok founded make 10% less of each yield without a Governor."
   },
   "Macedon": {
-    "note": "Hellenistic Fusion: Conquering another player's city brings a Eureka for its Encampment and one for its Campus, and an Inspiration for its Holy Site and one for its Theater Square.\nTo World's End: No war weariness. Every military unit heals completely when Macedon takes a city with a World Wonder. Killing a unit pays Science worth 40% of its Combat Strength."
+    "note": "Hellenistic Fusion: Conquering another player's city brings a Eureka for its Encampment and one for its Campus, and an Inspiration for its Holy Site and one for its Theater Square. Each conquest gives every city 20% more Production for ten turns, refreshing the duration.\nTo World's End: No war weariness. Every military unit heals completely when Macedon takes a city with a World Wonder. Killing a unit pays Science worth 40% of its Combat Strength."
+  },
+  "Mali": {
+    "note": "Songs of the Jeli: A City Center pays +1 Food and +1 Faith for each Desert tile beside it, Hills included. Mines pay 4 more Gold and 1 less Production. Commercial Hub buildings can be bought with Faith. 30% less Production toward units and buildings.\nSahel Merchants: +10% Production toward Holy Sites and their buildings. A Trade Route to another civilization earns +1 Gold for each flat Desert tile of the city that sends it. One more Trade Route for each Golden Age entered."
   },
   "Maori": {
     "note": "Mana: Unimproved Woods and Rainforest pay +1 Production at Early Empire, +1 more at Mercantilism and +2 more at Conservation. Fishing Boats pay +1 Food at Celestial Navigation. The Maori cannot harvest resources or have Great Writers.\nKupe's Voyage: Premier practice starts on land. Settlers can embark at Sailing. Shipbuilding adds +2 Movement to embarked units. The Palace gives +3 Housing. Ordinary BBG keeps the Ocean opening, starting technologies and voyage gifts."
@@ -66,6 +78,12 @@
   "Mongolia": {
     "note": "Örtöö: A Trade Route leaves a Trading Post as soon as it starts, and a post in a civilization's city gives one more level of Diplomatic Visibility of it. Each level Mongolia has over an enemy is worth 6 Combat Strength, twice the usual.\nMongol Horde: Light cavalry and Keshigs have +3 Combat Strength. They and heavy cavalry can capture the cavalry they beat."
   },
+  "Norway": {
+    "note": "Knarr: +50% Production toward Holy Sites. Units can cross Ocean with Shipbuilding, and pay no extra Movement to embark or land. Naval melee units heal in neutral waters.\nThunderbolt of the North: +50% Production toward naval melee units, and all of them can raid the coast."
+  },
+  "Nubia": {
+    "note": "Ta-Seti: +30% Production toward land and naval ranged units, which earn 50% more experience. A Mine pays +1 Production on a strategic resource and +2 Gold on a bonus or luxury one.\nKandake of Meroë: +20% Production toward districts, or +40% in a city with a working Nubian Pyramid. The Pyramid earns +1 Production per adjacent Encampment or Aerodrome and +2 Gold and +1 Culture per adjacent Government Plaza or Diplomatic Quarter."
+  },
   "Ottomans": {
     "note": "Great Turkish Bombard: +50% Production toward siege units, which have +3 Combat Strength against districts. Conquered cities lose no citizens. A city the Ottomans did not found has +1 Amenity and +4 Loyalty a turn.\nGrand Vizier: A Governor nobody else has, Ibrahim. One more Governor title with Gunpowder."
   },
@@ -76,10 +94,13 @@
     "note": "People of the Steppe: Training a light cavalry unit or a Saka Horse Archer brings a second one.\nKiller of Cyrus: +3 Combat Strength when attacking a wounded unit, +5 from the Medieval Era. A unit that kills another heals 30 HP."
   },
   "Spain": {
-    "note": "Treasure Fleet: Fleets and Armadas both come with Mercantilism. A Trade Route earns +3 Gold, +2 Faith and +1 Production, and three times as much between continents. Cities off the Capital's continent start with a Builder and have +25% Production toward districts.\nEl Escorial: +3 Combat Strength and Religious Strength against players of another religion. Inquisitors have one more charge and remove other religions completely. Missionaries cost 25% less."
+    "note": "Treasure Fleet: Fleets come with Mercenaries and Armadas with Nationalism. A Trade Route earns +3 Gold, +2 Faith and +1 Production. An international route between continents doubles these bonuses. Cities 8 or more tiles from the Capital have +25% Production toward districts.\nEl Escorial: +3 Combat Strength and Religious Strength against players of another religion. Inquisitors have one more charge and remove other religions completely. Missionaries cost 25% less."
   },
   "Sumeria": {
     "note": "Epic Quests: Clearing a Barbarian camp also brings a tribal village's reward. Levying a city-state's units costs half.\nAdventures of Enkidu: No Grievances for declaring war on somebody an ally is fighting. +1 Combat Strength and +2 Influence a turn for each level of its strongest alliance."
+  },
+  "Sweden": {
+    "note": "Nobel Prize: 20 Diplomatic Favor for each Great Person at Standard speed. +50% Production toward Campus, Industrial Zone and Government Plaza buildings. +1 Great Scientist point from each Campus building and +1 Great Engineer point from each Industrial Zone building.\nMinerva of the North: A building with three or more slots for Great Works, and a Wonder with two or more, is themed as soon as it is full."
   },
   "Vietnam": {
     "note": "Nine Dragon River Delta: Specialty districts on land can only stand on Woods, Rainforest or Marsh, and do not clear it. Each building in one pays +1 Culture in Woods, +1 Science in Rainforest or +1 Production in Marsh. Builders can plant Woods with Medieval Faires.\nDrive Out the Aggressors: In fights over Woods, Rainforest or Marsh, +4 Combat Strength on Vietnam's own land and +2 elsewhere. A land unit that starts its turn there has +2 Movement on Vietnam's own land; elsewhere only a Voi Chiến has more, +1."

@@ -1,16 +1,83 @@
 {
   "amani": {
+    "effects": {
+      "city_state_route_food": 2,
+      "city_state_route_production": 2
+    },
     "promotions": {
-      "emissary": {
+      "affluence": {
         "effects": {
-          "foreign_city_loyalty": null
+          "luxury_resources": null,
+          "revealed_strategic_per_turn": 2
         }
+      },
+      "emissary": null,
+      "foreign_investor": {
+        "effects": {
+          "city_state_resource_access": null,
+          "favor_per_plaza_tier": 1,
+          "influence_per_plaza_tier": 1
+        }
+      },
+      "local_informants": {
+        "effects": {
+          "nearby_city_loyalty": 4
+        },
+        "requires": [
+          "negotiator"
+        ]
+      },
+      "negotiator": {
+        "effects": {
+          "city_siege_immunity": 1,
+          "garrison_strength": 5
+        },
+        "tier": 1
+      },
+      "puppeteer": {
+        "requires": [
+          "foreign_investor",
+          "local_informants"
+        ]
       }
     }
   },
   "ibrahim": {
     "effects": {
+      "host_alliance_points": 0.5,
       "military_unit_production_pct": 25
+    },
+    "promotions": {
+      "capou_agha": {
+        "effects": {
+          "city_unit_defense": 3,
+          "host_grievance_fade": null,
+          "nearby_unit_movement": 1
+        }
+      },
+      "grand_vizier": {
+        "effects": {
+          "city_amenities": 5,
+          "city_center_housing": 5,
+          "host_loyalty_pressure_ignored": null
+        },
+        "requires": [
+          "capou_agha",
+          "khass_oda_bashi"
+        ]
+      },
+      "head_falconer": {
+        "effects": {
+          "city_unit_defense": null,
+          "science_per_pop": 1
+        }
+      },
+      "khass_oda_bashi": {
+        "effects": {
+          "culture_per_pop": 1,
+          "host_alliance_points": null
+        }
+      }
     }
   },
   "liang": {
