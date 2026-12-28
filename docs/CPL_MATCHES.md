@@ -87,3 +87,10 @@ the path of that game's `Cache/DebugGameplay.sqlite` and run
 `python3 -m unittest tools/test_cpl_expanded.py`. This reads the game database
 without changing it. Without a database the tests still check the overlay and
 its links to the original improvements.
+
+## Compare a private opening
+
+The [private board recorder](CPL_BOARDS.md) keeps the full opening grid
+and the twenty seats in each game directory. The pair checks the grid
+digest in addition to the seeds and the in-game lobby readings. Keep this
+file with the other private match records, away from the players.
