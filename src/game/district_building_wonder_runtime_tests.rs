@@ -527,6 +527,44 @@ fn routes_level_per_tile_and_engineers_lay_railroads() {
     assert!(!game.can_build_railroad(0, engineer));
 }
 
+/// `Routes_XP2.BuildWithUnitChargeCost` is 1 for every road but the Railroad.
+#[test]
+fn an_engineer_lays_roads_for_a_charge_until_steam_power() {
+    let (mut game, _, ring) = crate::game::combat_scenarios::controlled_game(41_021);
+    let engineer = game.spawn_unit("military_engineer", 0, ring[0]);
+    let lay = Action::BuildRoad { unit: engineer };
+    let rest = |game: &mut Game| {
+        game.units.get_mut(&engineer).unwrap().moves_left = 2.0;
+        game.legal_actions(0).contains(&lay)
+    };
+    let road = |game: &Game| game.map.tiles[&ring[0]].road;
+    let charges = game.units[&engineer].charges;
+    assert_eq!(charges, 2);
+    // Nobody's land will do, and the Ancient road is all there is at first.
+    assert!(rest(&mut game));
+    game.apply(0, &lay).unwrap();
+    assert_eq!(road(&game), 1);
+    assert_eq!(game.units[&engineer].charges, 1);
+    assert_eq!(game.units[&engineer].moves_left, 0.0);
+    assert!(!rest(&mut game), "a road as good is there already");
+    // A better one is laid over it, and over none of its kind that is only pillaged.
+    game.players[0].techs.insert(crate::name!("engineering"));
+    assert!(rest(&mut game));
+    let mut pillaged = game.clone();
+    let tile = pillaged.map.tiles.get_mut(&ring[0]).unwrap();
+    (tile.road, tile.pillaged_road) = (0, 2);
+    assert!(!rest(&mut pillaged));
+    // With Steam Power the best route is the Railroad, stock or no stock.
+    let mut steam = game.clone();
+    steam.players[0].techs.insert(crate::name!("steam_power"));
+    assert!(!rest(&mut steam));
+    assert!(steam.apply(0, &lay).is_err());
+    // The last charge takes the Engineer with it.
+    game.apply(0, &lay).unwrap();
+    assert_eq!(road(&game), 2);
+    assert!(!game.units.contains_key(&engineer));
+}
+
 #[test]
 fn a_bridged_river_crossing_costs_its_route_and_never_returns_movement() {
     let (mut game, _city, _) = one_city(88_2073);
@@ -2820,4 +2858,30 @@ fn a_chancery_adds_no_spy_defense_to_its_consulate() {
     };
     let with_consulate = build(&mut game, "consulate");
     assert_eq!(build(&mut game, "chancery"), with_consulate);
+}
+
+/// `CHANCERY_COUNTERYSPY_SCIENCE` is 50 for each level at Standard speed, and the
+/// logged games, all Online, paid 25.
+#[test]
+fn a_chancery_pays_for_a_caught_spy_at_the_speed_of_the_game() {
+    let (mut game, city, position) = one_city(774_413);
+    install_district(&mut game, city, position, "diplomatic_quarter");
+    let owned = &mut game.cities.get_mut(&city).unwrap().buildings;
+    owned.push(Name::new("chancery"));
+    let owner = game.cities[&city].owner;
+    for (speed, first, third) in [
+        (GameSpeed::Standard, 50.0, 150.0),
+        (GameSpeed::Online, 25.0, 75.0),
+        (GameSpeed::Quick, 33.5, 100.5),
+        (GameSpeed::Marathon, 150.0, 450.0),
+    ] {
+        game.game_speed = speed;
+        for (level, paid) in [(1, first), (3, third)] {
+            let science = game.spy_capture_science(owner, level);
+            assert!(
+                (science - paid).abs() < 1e-6,
+                "{speed:?} {level}: {science}"
+            );
+        }
+    }
 }

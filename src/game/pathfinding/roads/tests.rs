@@ -25,6 +25,36 @@ fn plains() -> (Game, Pos) {
     (g, (6, 8))
 }
 
+/// What a search without a road came to is kept, so the next one ends before it begins: on a
+/// board that lists closed borders, as every seat's view does, and with a friend beside the
+/// unit, whose tile the search came to another way.
+#[test]
+fn ground_without_a_road_is_searched_once() {
+    let (mut g, start) = plains();
+    g.players[1].civics.insert(crate::name!("early_empire"));
+    let city = g.found_city_for(1, (18, 3), None);
+    // A free tile behind a ring of closed land.
+    let (kept, to) = (UNREACHABLE_COMPONENT_CACHE.with(RefCell::take), (14, 10));
+    assert!(kept.is_empty());
+    for pos in g.nbrs(to) {
+        g.map.tiles.get_mut(&pos).unwrap().owner_city = Some(city);
+    }
+    g.closed_borders.insert((18, 4));
+    let one = g.spawn_test_unit("warrior", 0, start);
+    let friend = g.nbrs(start)[0];
+    g.spawn_test_unit("warrior", 0, friend);
+    let known = || UNREACHABLE_COMPONENT_CACHE.with(|kept| kept.borrow().len());
+    assert_eq!(g.route_step(one, to, 0), None);
+    assert_eq!(known(), 1, "what was found is kept");
+    let other = g.spawn_test_unit("warrior", 0, (start.0, start.1 + 3));
+    assert_eq!(g.route_step(other, to, 0), None);
+    assert_eq!(known(), 1, "and answers for the next unit too");
+    // A road once the ring opens.
+    let gap = g.nbrs(to)[0];
+    g.map.tiles.get_mut(&gap).unwrap().owner_city = None;
+    assert!(g.route_step(one, to, 0).is_some());
+}
+
 /// `uid` with all of its movement.
 fn rest(g: &mut Game, uid: u32) {
     let whole = g.unit_max_moves(uid);

@@ -404,7 +404,10 @@ pub fn map_search_buildings(session: &Session) -> Value {
 /// `GET /save` — the in-memory game save envelope, written as text at the end
 /// of `out`. False if the game could not be written.
 pub fn save(session: &Session, out: &mut Vec<u8>) -> bool {
-    crate::protocol::write_save(&session.game, out).is_ok()
+    if let Some(standings) = session.mirror_standings() {
+        return crate::protocol::write_mirror_save(&session.game, standings, out).is_ok();
+    }
+    crate::protocol::write_save(&session.game, session.rival_strategy_name(), out).is_ok()
 }
 
 /// `POST /pace` — apply the game-side portion of a pace update.
@@ -630,14 +633,14 @@ pub fn new_game(session: &mut Session, parsed: &Value) -> Result<(), String> {
 /// Load an uploaded save (as opposed to native's named-on-disk save). Parsing,
 /// mod safety, and replacing the live session are identical in both builds.
 pub fn load_uploaded(session: &mut Session, parsed: &Value) -> Result<(), String> {
-    let loaded: Result<crate::game::Game, String> = if !parsed["game"].is_null() {
-        crate::protocol::game_from_save(parsed["game"].clone())
+    let loaded: Result<crate::protocol::Saved, String> = if !parsed["game"].is_null() {
+        crate::protocol::saved_from(parsed["game"].clone())
     } else if parsed.get("save_format_version").is_some() {
-        crate::protocol::game_from_save(parsed.clone())
+        crate::protocol::saved_from(parsed.clone())
     } else {
         Err("load needs a game".to_string())
     };
-    let game = loaded?;
+    let crate::protocol::Saved { game, rivals } = loaded?;
     let active = crate::mods::active_names();
     if game.mods != active {
         return Err(format!(
@@ -672,13 +675,15 @@ pub fn load_uploaded(session: &mut Session, parsed: &Value) -> Result<(), String
             seat,
             lane,
             rivals_mod,
+            standings: serde_json::from_value(parsed["game"]["mirror_standings"].clone())
+                .unwrap_or_default(),
         };
         let mut next = Session::from_mirror(params, game, table);
         next.set_view_player(Some(seat))?;
         next.set_spectator_paused(true);
         next
     } else {
-        Session::from_saved_game(params, game)
+        Session::from_save(params, crate::protocol::Saved { game, rivals })
     };
     *session = next;
     Ok(())
@@ -945,6 +950,28 @@ pub fn forecast(session: &Session, parsed: &Value) -> Value {
         session,
         session.game.combat_forecast(0, unit, target, ranged),
     )
+}
+
+/// `POST /shop` — what a city of the seat sells for more than the seat has,
+/// each with its price. What it can pay for is among `legal_actions`.
+pub fn shop(session: &Session, parsed: &Value) -> Value {
+    let Some(city) = parsed["city"]
+        .as_u64()
+        .and_then(|id| u32::try_from(id).ok())
+    else {
+        return json!({"error": "a shop needs a city"});
+    };
+    let beyond = session.game.purchases_out_of_reach(0, city).into_iter();
+    let offers = beyond.map(|(purchase, price)| {
+        let mut offer = json!(purchase);
+        offer["cost"] = json!(price);
+        let takes = session.game.resource_still_to_pay(&purchase);
+        if takes > 0.0 {
+            offer["takes"] = json!(takes);
+        }
+        offer
+    });
+    json!({"offers": offers.collect::<Vec<_>>()})
 }
 
 fn forecast_answer(session: &Session, blow: Option<crate::game::CombatForecast>) -> Value {

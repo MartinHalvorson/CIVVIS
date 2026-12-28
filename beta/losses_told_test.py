@@ -35,9 +35,9 @@ const showNextMoment = () => {};
 const momentQueue = [], out = [];
 const base = () => ({seed: 7, turn: 40, me: {religion: "Zoroastrianism", routes: [{origin: 1, dest: 9, ends: 60}, {origin: 1, dest: 2, ends: 41}]},
   cities: [{id: 1, owner: 0, name: "Susa", pos: [5, 5], pop: 6, hp: 200, religion: "Zoroastrianism", loyalty: 60, loyalty_per_turn: -4.5, wall_hp: 100, wall_max: 100,
-            food_surplus: 1, queue: [{wonder: "petra"}], wonders: [], owned_tiles: [[5, 6], [6, 5], [4, 5]]},
+            food_surplus: 1, queue: [{wonder: "petra"}], wonders: {}, owned_tiles: [[5, 6], [6, 5], [4, 5]]},
            {id: 2, owner: 0, name: "Pasargadae", pos: [30, 5], pop: 3, hp: 200, religion: null, loyalty: 100, loyalty_per_turn: 5, wall_hp: 0, wall_max: 0,
-            food_surplus: 1, queue: [{unit: "settler"}], wonders: [], owned_tiles: []},
+            food_surplus: 1, queue: [{unit: "settler"}], wonders: {}, owned_tiles: []},
            {id: 9, owner: 1, name: "Rome", pos: [9, 9]}],
   units: [{id: 10, owner: 0, type: "man_at_arms", pos: [7, 5]}, {id: 11, owner: 0, type: "archer", pos: [5, 5], levied_until: 41},
           {id: 12, owner: 0, type: "trader", pos: [6, 6]}, {id: 13, owner: 1, type: "legion", pos: [8, 5]}],
@@ -86,9 +86,10 @@ class LossesAreTold(unittest.TestCase):
 
     def test_a_turn_with_no_loss_says_nothing(self):
         # A levied soldier goes home, a Trade Route runs out, a Settler leaves
-        # with a citizen and a rival's soldier is not the player's.
+        # with a citizen, a rival's soldier is not the player's and Petra is finished.
         (quiet,) = self.play("""out.push(endTurn(s => { s.units = s.units.filter(u => ![11, 13].includes(u.id));
-            s.me.routes = s.me.routes.slice(0, 1); s.cities[1].pop = 2; s.cities[1].queue = []; }));""")
+            s.me.routes = s.me.routes.slice(0, 1); s.cities[1].pop = 2; s.cities[1].queue = [];
+            s.cities[0].queue = []; s.cities[0].wonders = {petra: [6, 5]}; }));""")
         self.assertEqual(quiet, {"told": [], "banner": [], "log": []})
 
     def test_one_banner_leads_with_the_worst_and_the_log_has_them_all(self):

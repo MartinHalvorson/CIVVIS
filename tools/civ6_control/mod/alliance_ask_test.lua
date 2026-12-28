@@ -689,6 +689,69 @@ check("no borders to give, no gift", why, "deal_item_refused:OPEN_BORDERS")
 check("and no session", #sessions.requested, asks)
 check("the working deal is cleared", barred.cleared, "outgoing")
 
+-- ── SoloSeat: Split-game seatKind and human-facing Alliances ──
+do
+	local befCalls, ready = 0, true
+	CivvisControlConfig.Hotseat = true
+	CivvisControlConfig.SoloSeat = true
+	CivvisControlConfig.DealSessions = false
+	CivvisControlConfig.HotseatSeats = { 1, 2, 3, 4, 5, 6, 7 }
+	CivvisSolo = {
+		seat = 7,
+		person = function() return 0 end,
+		fellow = function(other) return other == 3 or other == 5 end,
+		befriend = function(to) befCalls = befCalls + 1; return true, "friendship_asked" end,
+		allyReady = function() return ready end,
+	}
+	check("SoloSeat seatKind: person", trade.seatKind(0), "person")
+	check("SoloSeat seatKind: self", trade.seatKind(7), "civvis")
+	check("SoloSeat seatKind: fellow CIVVIS", trade.seatKind(3), "civvis")
+	check("SoloSeat seatKind: Split Firaxis AI is ai, not civvis", trade.seatKind(2), "ai")
+
+	TURN = 340
+	-- Before friendship, human player has NEUTRAL (not AI FRIENDLY); alliance
+	-- routes pre-friendship through CivvisSolo.befriend instead of raw RequestSession.
+	GameInfo.DiplomaticStates[3] = { StateType = "DIPLO_STATE_NEUTRAL" }
+	local neutralBefore = #sessions.requested
+	local _, neutralHuman = fixture({ stateIndex = 3, invalid = { DIPLOACTION_ALLIANCE_RESEARCH = true } })
+	ok, why = alliance(neutralHuman, 0)
+	check("SoloSeat neutral human routes through CivvisSolo.befriend", why, "friendship_asked")
+	check("SoloSeat human friendship invokes befriend once", befCalls, 1)
+	check("SoloSeat human friendship opens no raw session", #sessions.requested, neutralBefore)
+
+	-- Declared friends with human (even if GetDiplomaticAI returns nil state):
+	-- sends locked ALLIANCE deal directly via DealManager.SendWorkingDeal.
+	TURN = 350
+	local humanFriends, humanPlayer = fixture({ stateIndex = 99 })
+	ok, why = alliance(humanPlayer, 0)
+	check("SoloSeat declared-friend human alliance succeeds", why, "alliance_asked")
+	check("SoloSeat human alliance sends PROPOSED directly",
+		humanFriends.sends[1] and humanFriends.sends[1][1], "proposed")
+	check("SoloSeat human alliance locks agreement item",
+		humanFriends.items[1] and humanFriends.items[1].locked, true)
+
+	-- Human refusal backoff (`CivvisSolo.allyReady`) holds the next ask.
+	TURN = 360
+	ready = false
+	ok, why = alliance(humanPlayer, 0)
+	check("SoloSeat human alliance respects allyReady cooldown", why, "alliance_cooldown")
+
+	-- SoloSeat rejects sell/buy EQUALIZE asks even for Firaxis AI in Split games.
+	local _, splitPlayer = fixture({})
+	check("SoloSeat sell to Split Firaxis AI refused",
+		select(2, applyOrder(splitPlayer, 7, { kind = "sell", subject = "2", verb = "RESOURCE_DYES=1", x = "20" }, TURN)),
+		"deal_human_seat")
+	check("SoloSeat buy from Split Firaxis AI refused",
+		select(2, applyOrder(splitPlayer, 7, { kind = "buy", subject = "2", verb = "RESOURCE_DYES;GPT_CAP=0", x = "20", y = "20" }, TURN)),
+		"deal_human_seat")
+
+	CivvisSolo = nil
+	CivvisControlConfig.SoloSeat = nil
+	CivvisControlConfig.Hotseat = nil
+	CivvisControlConfig.HotseatSeats = nil
+	CivvisControlConfig.DealSessions = true
+end
+
 if failures > 0 then
 	realPrint(failures .. " failure(s)")
 	os.exit(1)

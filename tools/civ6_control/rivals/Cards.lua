@@ -310,7 +310,7 @@ local function holdsEnoughArt(player)
     return false
 end
 
-local function betterCards(player, culture, job)
+local function betterCards(player, culture, job, asleep)
     local slots, held, total = {}, {}, read(culture, "GetNumPolicySlots")
     if type(total) ~= "number" or total <= 0 then return nil end
     for i = 0, total - 1 do
@@ -405,7 +405,7 @@ local function betterCards(player, culture, job)
         local card = GameInfo.Policies.POLICY_COLONIZATION
         if canSlot(culture, card) then settlerSlot.row, changed = card, true end
     end
-    if not changed then return nil end
+    if not changed and not asleep then return nil end
     local clear, add = {}, {}
     for i = 0, total - 1 do
         -- Confirm is disabled until every slot is filled. Leave the whole
@@ -440,6 +440,21 @@ local function cardWindow(id)
     return player, culture
 end
 
+-- A new government leaves the cards in their slots and takes their effects away
+-- until they are slotted again. The screen clears and fills every slot each time
+-- (GovernmentScreen.lua:1559-1570), so a person never meets this. The game's own
+-- AI changes one card and leaves the rest: in 384 recorded games a quarter of all
+-- card turns were lost. So this is the government of each rival's last whole set,
+-- and under another the set goes out again, also where it stays as it is.
+local sentUnder = {}
+local function sendCards(id, player, culture, job)
+    local government = read(culture, "GetCurrentGovernment")
+    local clear, add = betterCards(player, culture, job, sentUnder[id] ~= government)
+    if not clear then return end
+    culture:RequestPolicyChanges(clear, add)
+    sentUnder[id] = government
+end
+
 -- The gameplay callback can see the previous turn's deck. In Single Player
 -- the rival's own policy changes reach the UI before PlayerTurnActivated
 -- (UnitFlagManager.lua:2044). By deactivation a request is already too late.
@@ -454,8 +469,7 @@ local function onCardTurn(id)
     if not pending or pending.turn ~= turn then return end
     local player, culture = cardWindow(id)
     if not player or read(player, "IsTurnActive") ~= true then return end
-    local clear, add = betterCards(player, culture, pending.job)
-    if clear then culture:RequestPolicyChanges(clear, add) end
+    sendCards(id, player, culture, pending.job)
 end
 
 local waitForCards = false
@@ -480,6 +494,5 @@ local function chooseCards(id, job, turn)
         pendingCards[id] = {turn = turn, job = job}
         return
     end
-    local clear, add = betterCards(player, culture, job)
-    if clear then culture:RequestPolicyChanges(clear, add) end
+    sendCards(id, player, culture, job)
 end

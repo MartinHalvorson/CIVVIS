@@ -41,7 +41,8 @@ fn audit_units(g: &Game, before: &Before, reported: &mut Reported, found: &mut F
         };
         if let Some(peer) = unit.linked_to {
             let together = g.units.get(&peer).is_some_and(|other| {
-                other.linked_to == Some(*id) && other.owner == unit.owner && other.pos == unit.pos
+                // A leader's own link names the first of those it leads.
+                other.linked_to.is_some() && other.owner == unit.owner && other.pos == unit.pos
             });
             if !together {
                 let other = g.units.get(&peer);

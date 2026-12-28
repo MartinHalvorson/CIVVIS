@@ -2191,7 +2191,14 @@ fn every_issued_unit_verb_is_checked_or_declared_unverifiable() {
         } else {
             &[]
         };
-        let verdict = if verb == "BUILD_RAILROAD" {
+        let verdict = if matches!(
+            verb,
+            "BUILD_RAILROAD"
+                | "BUILD_ROAD"
+                | "PILLAGE_ROUTE"
+                | "REPAIR_ROUTE"
+                | "REMOVE_IMPROVEMENT"
+        ) {
             // An unobserved tile cannot prove what an Engineer built.
             let tiles = route_observation(2, "ROUTE_MODERN_ROAD", false);
             verify_order(&probe, 1, &before, &after, &tiles, evidence)
@@ -2209,7 +2216,7 @@ fn every_issued_unit_verb_is_checked_or_declared_unverifiable() {
 fn route_observation(turn: u32, route: &str, pillaged: bool) -> Snapshot {
     let chunk = serde_json::from_value(serde_json::json!({
         "turn": turn, "width": 12, "height": 12,
-        "plots": [{"x": 9, "y": 9, "rt": route, "rp": pillaged}]
+        "plots": [{"x": 9, "y": 9, "vis": true, "rt": route, "rp": pillaged}]
     }))
     .unwrap();
     Snapshot::from_chunks(&[chunk])
@@ -2232,6 +2239,52 @@ fn a_railroad_needs_a_fresh_intact_rail_on_the_planned_tile() {
     );
     assert_eq!(verdict(2, "ROUTE_RAILROAD", true), failed("no_railroad"));
     assert_eq!(verdict(2, "ROUTE_RAILROAD", false), Verdict::Verified);
+}
+
+#[test]
+fn road_work_and_removal_need_later_evidence_at_the_planned_site() {
+    let mut before = frame(1);
+    before.units = vec![unit(1, "UNIT_MILITARY_ENGINEER", 8, 9)];
+    let after = frame(2);
+    let check = |verb: &str, tiles: &Snapshot| {
+        let work = order("unit", Some(1), Some(verb), Some((9, 9)));
+        verify_order(&work, 1, &before, &after, tiles, &[])
+    };
+    let road = route_observation(2, "ROUTE_MODERN_ROAD", false);
+    let rail = route_observation(2, "ROUTE_RAILROAD", false);
+    let broken = route_observation(2, "ROUTE_MODERN_ROAD", true);
+    let stale = route_observation(1, "ROUTE_MODERN_ROAD", false);
+    let remove = "REMOVE_IMPROVEMENT:IMPROVEMENT_FARM";
+    for verb in ["BUILD_ROAD", "PILLAGE_ROUTE", "REPAIR_ROUTE", remove] {
+        assert_eq!(check(verb, &stale), Verdict::Unverifiable);
+    }
+    assert_eq!(check("BUILD_ROAD", &rail), failed("no_road"));
+    assert_eq!(check("BUILD_ROAD", &broken), failed("no_road"));
+    assert_eq!(check("BUILD_ROAD", &road), Verdict::Verified);
+    assert_eq!(check("PILLAGE_ROUTE", &road), failed("route_not_pillaged"));
+    assert_eq!(check("PILLAGE_ROUTE", &broken), Verdict::Verified);
+    assert_eq!(check("REPAIR_ROUTE", &broken), failed("route_not_repaired"));
+    assert_eq!(check("REPAIR_ROUTE", &rail), Verdict::Verified);
+    assert_eq!(
+        check("REPAIR_ROUTE", &route_observation(2, "", false)),
+        failed("route_not_repaired")
+    );
+    let observed = |improvement, visible| {
+        Snapshot::from_chunks(&[serde_json::from_value(serde_json::json!({
+            "turn": 2, "width": 12, "height": 12,
+            "plots": [{"x": 9, "y": 9, "p": true, "im": improvement, "vis":visible}]
+        }))
+        .unwrap()])
+    };
+    let empty = observed(None, true);
+    assert_eq!(check("PILLAGE_ROUTE", &empty), failed("route_not_pillaged"));
+    assert_eq!(check("REPAIR_ROUTE", &empty), failed("route_not_repaired"));
+    assert_eq!(check(remove, &observed(None, false)), Verdict::Unverifiable);
+    assert_eq!(
+        check(remove, &observed(Some("IMPROVEMENT_FARM"), true)),
+        failed("not_removed")
+    );
+    assert_eq!(check(remove, &empty), Verdict::Verified);
 }
 
 #[test]

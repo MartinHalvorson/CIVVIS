@@ -124,22 +124,22 @@ The tests take 1.4 s where they took 1.1. For a test that plays long games,
 or to time something, set `CARGO_PROFILE_CI_OPT_LEVEL=3`: a level of your
 own is kept, and the list goes only with the tool's.
 
-TWO THINGS TO KNOW ABOUT A RUN ON YOUR OWN MACHINE, any form.
+ON YOUR OWN MACHINE the build lives in `target/harness-share`. An ordinary
+`cargo test` must never mistake a focused test binary for the whole suite.
 
-* It builds into `target/harness-share`, and nowhere else. The tool puts the
-  sources back with the times they had so that cargo takes the build for
-  fresh and runs it. Anywhere another `cargo test` builds, that would be a
-  lie waiting to be believed: a later plain `cargo test` could find "its"
-  build fresh and run a few of the tests as if they were all of them. In a
-  directory nothing else uses, nothing can. (On a gate runner the build
-  stays where the job's next step looks for it.)
-* It rewrites your working tree for the length of the build. A file you
-  change in that time keeps your change: the tool undoes only its own lines
-  in it, tells you the build was not of what is there now, and does not run
-  it. If the process is killed outright, the tree is left as a share builds
-  it: `--undo` turns every `#[cfg(any())]` line back into `#[test]` and
-  touches nothing else. (`tools/test_harness_share.py` fails on such a line,
-  so it cannot be merged.)
+* By default `--changed` and `--only` on macOS and Linux give the compiler a
+  private copy of the library under that directory. Editors and ordinary
+  Cargo builds keep seeing the full sources. The next focused build writes
+  just the files whose contents differ, even when the selection changes.
+  Two focused builds of the same checkout take turns using this copy.
+* A custom command, a configured workspace compiler wrapper, the gate's
+  shares and machines without POSIX file locking use the original build
+  path. It rewrites tests in place for the build and puts them back with
+  their timestamps. If it is killed outright, `--undo` turns the tool's
+  `#[cfg(any())]` lines back into `#[test]`.
+* If you edit the library during a private build, your changes stay in
+  place and the tool stops before running the old tests. An in-place
+  build checks the files it rewrites.
 
 THE GATE'S SHARES. Why: the library's unit tests are one binary, built by one compiler process,
 and that build was the longest thing in the gate and the largest: eight to
@@ -609,7 +609,7 @@ def marked(root: Path) -> list[tuple[Path, int]]:
     return found
 
 
-def plan(root: Path, choice: Choice) -> Applied:
+def plan(root: Path, choice: Choice, *, originals: dict[Path, bytes] | None = None) -> Applied:
     """What `choice` would change under `root`. Nothing is written."""
     left = marked(root)
     if left:
@@ -625,6 +625,8 @@ def plan(root: Path, choice: Choice) -> Applied:
     applied = Applied()
     for path in library_sources(root):
         data = path.read_bytes()
+        if originals is not None:
+            originals[path] = data
         rewritten, seen, kept = switch_off(data, choice(path, applied.tests))
         applied.tests += seen
         applied.kept += kept
@@ -771,6 +773,16 @@ def run_workspace_crate_tests(
 
 def main(argv: Sequence[str] | None = None, root: Path = REPO) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
+    if (argv and argv[0] in ("--only", "--changed") and "--" not in argv
+            and os.name == "posix" and not on_a_gate_runner(os.environ)
+            and "RUSTC_WORKSPACE_WRAPPER" not in os.environ and (root / "Cargo.toml").is_file()):
+        import harness_tree
+        with harness_tree.locked(root / OWN_TARGET) as tree:
+            return run(argv, root, tree)
+    return run(argv, root, None)
+
+
+def run(argv: list[str], root: Path, tree: Path | None) -> int:
     if argv == ["--undo"]:
         return undo(root)
     at = argv.index("--") if "--" in argv else len(argv)
@@ -791,6 +803,7 @@ def main(argv: Sequence[str] | None = None, root: Path = REPO) -> int:
     def stop(signum, _frame):
         raise Stopped(signum)
 
+    originals: dict[Path, bytes] = {}
     ws_status = 0
     try:
         if by_change:
@@ -835,7 +848,7 @@ def main(argv: Sequence[str] | None = None, root: Path = REPO) -> int:
                 return ws_status
         if only:
             what = what if by_change else "only " + ", ".join(asked[1:])
-            applied = plan(root, the_files(root, asked[1:]))
+            applied = plan(root, the_files(root, asked[1:]), originals=originals if tree else None)
             if not applied.kept:
                 raise Refused(f"no test of the library is in {', '.join(asked[1:])}")
             command = command or the_gates_command(env)
@@ -854,13 +867,21 @@ def main(argv: Sequence[str] | None = None, root: Path = REPO) -> int:
     if SHORT_LIST[0] in env.get("RUSTFLAGS", ""):
         say(f"{what}: at opt-level 1 with a short list of LLVM's passes, the quickest build "
             "(CARGO_PROFILE_CI_OPT_LEVEL=3 builds what the release does)")
+    if tree is not None:
+        import harness_tree
+        selected = originals.copy()
+        selected.update({path: data for path, (_, data, _, _) in applied.files.items()})
+        harness_tree.prepare(root, tree, selected)
+        env["RUSTC_WORKSPACE_WRAPPER"] = str(root / "tools/harness_tree.py")
+        say(f"{what}: compiling the selected tests in {tree.relative_to(root)}")
     earlier = {number: signal.signal(number, stop)
                for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)}
     began = time.monotonic()
     changed: list[Path] = []
     try:
         try:
-            applied.write()
+            if tree is None:
+                applied.write()
             built = subprocess.run(with_no_run(command), env=env).returncode
         except FileNotFoundError:
             print(f"harness_share: there is no {command[0]!r} to run", file=sys.stderr)
@@ -868,7 +889,15 @@ def main(argv: Sequence[str] | None = None, root: Path = REPO) -> int:
         except Stopped as stopped:
             return 128 + int(stopped.args[0])
     finally:
-        changed = applied.restore()
+        if tree is None:
+            changed = applied.restore()
+        else:
+            # The selected files have private copies too. A new test,
+            # deletion or edit anywhere in the library can change the run.
+            now = set(library_sources(root))
+            changed = sorted((now ^ originals.keys()) | {
+                path for path in now & originals.keys() if path.read_bytes() != originals[path]
+            })
         for number, handler in earlier.items():
             signal.signal(number, handler)
     build_seconds = time.monotonic() - began

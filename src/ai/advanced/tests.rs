@@ -22173,3 +22173,65 @@ fn the_oldguard_chair_is_the_anchor_with_its_civilians_guarded() {
         anchor.base.legacy_defender_purchases
     );
 }
+
+#[test]
+fn scout_is_not_scored_as_a_wartime_or_threatened_defender() {
+    let mut g = Game::new(2, 24, 16, 77_401, 200, 0);
+    let cid = g.found_city_for(0, (6, 8), None);
+    let _enemy_city = g.found_city_for(1, (16, 8), None);
+    g.players[0].techs.insert(crate::name!("archery"));
+    g.board_written();
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Religion);
+    ai.enable_expansion_scales_with_difficulty();
+    let counts = ai.counts(&g, 0);
+    assert_eq!(counts.scouts, 0);
+
+    let scout_item = Item::Unit {
+        unit: crate::name!("scout"),
+    };
+    let archer_item = Item::Unit {
+        unit: crate::name!("archer"),
+    };
+    let peace_plan = StrategicPlan {
+        strategy: GrandStrategy::Expansion,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 4,
+        assessed_turn: 1,
+    };
+    assert!(
+        ai.production_value(&g, 0, cid, &scout_item, &peace_plan, &counts) > 0.0,
+        "at peace with no threat, Scout keeps its positive peacetime score"
+    );
+
+    // At major war in Recovery (Live Game 7 p3 T78), Scout must not outscore
+    // real defenders like Archer.
+    g.at_war.insert((0, 1));
+    let war_plan = StrategicPlan {
+        strategy: GrandStrategy::Recovery,
+        target_player: Some(1),
+        target_city: None,
+        threatened_city: Some(cid),
+        desired_cities: 4,
+        assessed_turn: 1,
+    };
+    assert_eq!(
+        ai.production_value(&g, 0, cid, &scout_item, &war_plan, &counts),
+        -2_000.0,
+        "planning seat must not score a 10-strength Scout as a wartime defender"
+    );
+    assert!(
+        ai.production_value(&g, 0, cid, &archer_item, &war_plan, &counts) > 0.0,
+        "real ranged defender keeps positive wartime score"
+    );
+
+    // Frozen rival chair preserves pre-fix scoring parity.
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert!(
+        frozen.production_value(&g, 0, cid, &scout_item, &war_plan, &counts) > 0.0,
+        "frozen rival chair stays bit-identical"
+    );
+}

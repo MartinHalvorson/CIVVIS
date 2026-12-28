@@ -17,9 +17,10 @@ end
 
 local ME, RIVAL, TOWN, OTHER_TOWN, CLAN = 2, 3, 7, 8, 63
 local WIDTH, HEIGHT = 40, 24
-local LIST = { "ANANSI", "ARTHUR", "BEOWULF", "HERCULES", "HIMIKO", "HUNAHPU", "MAUI", "OYA", "SINBAD" }
-local COMMANDS = { "RESOURCE_INSPIRE", "COMPLETE_DISTRICT", "GRANT_ENVOY", "CREATE_RANDOM_RESOURCE",
-    "NAVAL_GOLD_RAID", "KILL_WEAKER_UNIT", "AREA_DAMAGE_HEAL" }
+local LIST = { "ANANSI", "ARTHUR", "BEOWULF", "HERCULES", "HIMIKO", "HIPPOLYTA", "HUNAHPU", "MAUI", "OYA", "SINBAD" }
+local COMMANDS = { "RESOURCE_INSPIRE", "COMPLETE_DISTRICT", "DESTROY_DEVELOPMENT", "GRANT_ENVOY",
+    "FORCE_LEVY_MILITARY", "CREATE_RANDOM_RESOURCE", "NAVAL_GOLD_RAID", "KILL_WEAKER_UNIT",
+    "AREA_DAMAGE_HEAL", "TRANSFORM_UNIT", "RESTORE_UNIT_MOVES" }
 
 -- Rows are found by name, by Hash and by Index, as in the game's database.
 local function rows_of(list)
@@ -46,9 +47,12 @@ projects[#projects + 1] = { name = "PROJECT_DISCOVER_NEXT_HERO", ProjectType = "
     Index = 90, Hash = 6090 }
 projects[#projects + 1] = { name = "PROJECT_LAUNCH_EARTH_SATELLITE", ProjectType = "PROJECT_LAUNCH_EARTH_SATELLITE",
     Index = 91, Hash = 6091 }
-for i, name in ipairs({ "UNIT_WARRIOR", "UNIT_KNIGHT", "UNIT_SETTLER", "UNIT_SWORDSMAN" }) do
+for i, name in ipairs({ "UNIT_WARRIOR", "UNIT_KNIGHT", "UNIT_SETTLER", "UNIT_SWORDSMAN", "UNIT_CATAPULT", "UNIT_SCOUT", "UNIT_QUESTING_KNIGHT" }) do
     units[#units + 1] = { name = name, UnitType = name, Index = i, Hash = 4100 + i,
-        Combat = ({ 20, 50, 0, 35 })[i], RangedCombat = 0 }
+        Combat = ({ 20, 50, 0, 35, 23, 10, 34 })[i],
+        RangedCombat = ({ 0, 0, 0, 0, 35, 0, 0 })[i],
+        PromotionClass = ({ "PROMOTION_CLASS_MELEE", "PROMOTION_CLASS_HEAVY_CAVALRY", "", "PROMOTION_CLASS_MELEE",
+            "PROMOTION_CLASS_SIEGE", "PROMOTION_CLASS_RECON", "PROMOTION_CLASS_HEAVY_CAVALRY" })[i] }
 end
 for i, name in ipairs(COMMANDS) do commands[i] = { name = "UNITCOMMAND_" .. name, Index = i, Hash = 9000 + i } end
 local progressions = {
@@ -71,7 +75,9 @@ local Plot = { GetX = function(p) return p.x end, GetY = function(p) return p.y 
 Plot.__index = Plot
 local Unit = { GetID = function(u) return u.id end, GetX = function(u) return u.x end, GetY = function(u) return u.y end,
     GetMovesRemaining = function(u) return u.moves end, GetActionCharges = function(u) return u.charges end,
-    GetDamage = function(u) return u.damage or 0 end }
+    GetDamage = function(u) return u.damage or 0 end,
+    GetAttacksRemaining = function(u) return u.attacks == nil and 1 or u.attacks end,
+    GetMilitaryFormation = function(u) return u.formation or 0 end }
 Unit.__index = Unit
 local function unit(owner, kind, x, y, fields)
     world.last = world.last + 1
@@ -130,8 +136,9 @@ local function district(home, x, y, index, complete)
 end
 local function reset()
     world = { plots = {}, units = {}, cities = {}, last = 100, era = 0, known = {}, claimed = {}, cost = 10, price = 100,
-        faith = 0, wars = {}, met = { [TOWN] = true, [OTHER_TOWN] = true }, minors = {}, asked = {}, moves = {},
-        built = {}, bought = {}, visited = {}, looks = 0, district_cost = { [11] = 60, [12] = 300, [13] = 900 }, blocked = {} }
+        faith = 0, wars = {}, met = { [TOWN] = true, [OTHER_TOWN] = true }, minors = {}, suzerain = {}, levied = {},
+        asked = {}, moves = {}, built = {}, bought = {}, visited = {}, looks = 0,
+        district_cost = { [11] = 60, [12] = 300, [13] = 900 }, blocked = {}, enemy_districts = {} }
     for index = 0, WIDTH * HEIGHT - 1 do
         world.plots[index] = setmetatable({ index = index, x = index % WIDTH, y = math.floor(index / WIDTH), owner = -1 }, Plot)
     end
@@ -150,6 +157,7 @@ local function someone(id)
             end,
             GetCapitalCity = function() return world.minors[id] end,
         } end,
+        GetInfluence = function() return { GetSuzerain = function() return world.suzerain[id] or -1 end } end,
         GetDiplomacy = function() return { IsAtWarWith = function(_, other) return world.wars[other] == true end,
             HasMet = function(_, other) return world.met[other] == true end } end,
         GetReligion = function() return { GetFaithBalance = function() return world.faith end } end,
@@ -162,18 +170,43 @@ end
 -- The mode's own rules for a command, where the unit stands.
 local function allowed(u, hash, params)
     local name, ground = name_of(hash), at(u.x, u.y)
-    if u.moves <= 0 or u.charges < 1 then return false end
+    if u.moves <= 0 then return false end
+    if name ~= "RESTORE_UNIT_MOVES" and u.charges < 1 then return false end
     if name == "RESOURCE_INSPIRE" then return ground.resource ~= nil
     elseif name == "COMPLETE_DISTRICT" then
         for _, c in ipairs(world.cities) do for _, d in ipairs(c.districts) do
             if d:GetX() == u.x and d:GetY() == u.y then return not d.complete and u.charges >= 2 end
         end end
+    elseif name == "DESTROY_DEVELOPMENT" then
+        local ed = world.enemy_districts[u.x .. "," .. u.y]
+        return ed ~= nil and ed.complete and not ed.pillaged and world.wars[ed.owner] == true
     elseif name == "GRANT_ENVOY" then
         for id, town in pairs(world.minors) do
             if far(u.x, u.y, town.x, town.y) == 1 then return not world.visited[id] and not (world.refuses == id), id end
         end
+    elseif name == "FORCE_LEVY_MILITARY" then
+        for id, town in pairs(world.minors) do
+            if far(u.x, u.y, town.x, town.y) == 1 then
+                return world.suzerain[id] == ME and not world.levied[id], id
+            end
+        end
     elseif name == "CREATE_RANDOM_RESOURCE" then return ground.owner == -1 and ground.resource == nil and not ground.barren
     elseif name == "AREA_DAMAGE_HEAL" then return true
+    elseif name == "TRANSFORM_UNIT" and params ~= nil then
+        for _, other in ipairs(world.units) do
+            if other.owner == ME and other.id ~= u.id and other.x == params.X and other.y == params.Y
+                    and far(u.x, u.y, other.x, other.y) == 1 and row_of(other).Combat > 0 then
+                return true, other
+            end
+        end
+    elseif name == "RESTORE_UNIT_MOVES" and params ~= nil then
+        if u.restored_turn then return false end
+        for _, other in ipairs(world.units) do
+            if other.owner == ME and other.id ~= u.id and other.x == params.X and other.y == params.Y
+                    and far(u.x, u.y, other.x, other.y) == 1 then
+                return true, other
+            end
+        end
     elseif params ~= nil then
         for _, other in ipairs(world.units) do
             if other.owner ~= ME and other.x == params.X and other.y == params.Y and far(u.x, u.y, other.x, other.y) == 1 then
@@ -196,10 +229,18 @@ local function carry_out(u, hash, params)
             if d:GetX() == u.x and d:GetY() == u.y then d.complete = true end
         end end
         u.charges = u.charges - 1
+    elseif name == "DESTROY_DEVELOPMENT" then
+        world.enemy_districts[u.x .. "," .. u.y].pillaged = true
     elseif name == "GRANT_ENVOY" then world.visited[what] = true
-    elseif name == "CREATE_RANDOM_RESOURCE" then ground.resource = "RESOURCE_STONE" end
-    u.charges = u.charges - 1
-    u.moves = name == "KILL_WEAKER_UNIT" and u.moves - 1 or 0
+    elseif name == "FORCE_LEVY_MILITARY" then world.levied[what] = true
+    elseif name == "CREATE_RANDOM_RESOURCE" then ground.resource = "RESOURCE_STONE"
+    elseif name == "TRANSFORM_UNIT" then what.kind = "UNIT_QUESTING_KNIGHT"
+    elseif name == "RESTORE_UNIT_MOVES" then
+        what.moves, what.attacks = what.full, 1
+        u.restored_turn = true
+    end
+    if name ~= "RESTORE_UNIT_MOVES" then u.charges = u.charges - 1 end
+    u.moves = (name == "KILL_WEAKER_UNIT" or name == "TRANSFORM_UNIT" or name == "RESTORE_UNIT_MOVES") and u.moves - 1 or 0
 end
 
 env = setmetatable({
@@ -271,6 +312,11 @@ env = setmetatable({
             return not world.alive
         end,
         RequestCommand = function(c, what, params) world.bought[#world.bought + 1] = { city = c, params = params } end,
+        GetDistrictAt = function(x, y)
+            local ed = world.enemy_districts[x .. "," .. y]
+            if ed == nil then return nil end
+            return { IsComplete = function() return ed.complete end, IsPillaged = function() return ed.pillaged end }
+        end,
     },
     UnitManager = {
         GetUnit = function(_, id) for _, u in ipairs(world.units) do if u.id == id then return u end end end,
@@ -304,13 +350,13 @@ load_piece(assert(source:match("(CivvisK%.heroes = { led.-\nfunction CivvisK%.op
 local K = env.CivvisK
 env.K = K
 K.fresh = function()
-    return { led = {}, fighters = {}, tried = {}, last = {}, next = {}, era = -1, strength = {} }
+    return { led = {}, fighters = {}, commanders = {}, tried = {}, last = {}, next = {}, era = -1, strength = {} }
 end
 local me = someone(ME)
 
 -- One turn: every unit rests, the agent opens, and the walk it asked for is made.
 local function turn(number)
-    for _, u in ipairs(world.units) do u.moves = u.full end
+    for _, u in ipairs(world.units) do u.moves = u.full; u.attacks = 1; u.restored_turn = nil end
     world.walk = nil
     K.openHeroes(me, ME, number)
     local walk = world.walk
@@ -620,6 +666,83 @@ check("while the camp stands he does it again", #world.asked, 2)
 world.units[1].charges = 0
 turn(142)
 check("and leaves with nothing left to do it with", #world.moves + #world.asked, 3)
+
+-- Arthur transforms weak adjacent friendly units into Questing Knights in war,
+-- picking the weakest eligible soldier and sparing Corps, Siege, Knights and Heroes.
+reset()
+local arthur = unit(ME, "UNIT_HERO_ARTHUR", 10, 10, { charges = 4, full = 5 })
+local scout = unit(ME, "UNIT_SCOUT", 11, 10)
+local warrior = unit(ME, "UNIT_WARRIOR", 9, 10)
+local knight = unit(ME, "UNIT_KNIGHT", 10, 11)
+local catapult = unit(ME, "UNIT_CATAPULT", 10, 9)
+local corps = unit(ME, "UNIT_WARRIOR", 11, 11, { formation = 1 })
+turn(143)
+check("Arthur spares permanent units in peace with no nearby foes", #world.asked, 0)
+world.wars = { [RIVAL] = true }
+turn(144)
+check("in war he transforms the weakest eligible unit first (Scout)", said(world.asked), "TRANSFORM_UNIT 11,10")
+check("the Scout is now a Questing Knight", scout.kind, "UNIT_QUESTING_KNIGHT")
+check("Arthur keeps his remaining moves for combat", K.heroes.led[arthur.id], nil)
+turn(145)
+check("next turn he transforms the Warrior, never the Questing Knight/Knight/Catapult/Corps", world.asked[2], "TRANSFORM_UNIT 9,10")
+turn(146)
+check("with only Knight, Catapult, Questing Knights and Corps left he holds his charges", #world.asked, 2)
+
+-- Hippolyta (0 charges!) restores an adjacent spent friendly unit's moves & attack,
+-- choosing the highest-value spent unit and skipping units that have not acted yet.
+reset()
+local hippo = unit(ME, "UNIT_HERO_HIPPOLYTA", 10, 10, { charges = 0, full = 3 })
+local cat = unit(ME, "UNIT_CATAPULT", 11, 10, { moves = 2, full = 2, attacks = 1 })
+local w = unit(ME, "UNIT_WARRIOR", 9, 10, { moves = 2, full = 2, attacks = 1 })
+turn(147)
+check("Hippolyta waits while adjacent allies still have moves and attacks", #world.asked, 0)
+check("Hippolyta is registered as a commander despite 0 charges", K.heroes.commanders[hippo.id], true)
+-- Warrior spends its moves, Catapult fires (attacks == 0, still has moves).
+w.moves = 0
+cat.attacks = 0
+K.heroArrived(ME, w.id)
+check("Hippolyta refreshes the Siege unit ahead of the Warrior", said(world.asked), "RESTORE_UNIT_MOVES 11,10")
+check("Catapult's attack and moves are restored", cat.attacks .. " " .. cat.moves, "1 2")
+check("Hippolyta's once-per-turn command is consumed for this turn", K.heroes.commanders[hippo.id], nil)
+-- Second trigger same turn does not fire again.
+cat.attacks = 0
+K.heroAssist(ME, 147)
+check("no second restore in the same turn", #world.asked, 1)
+
+-- Hercules' Rage: smashes enemy completed specialty districts in war, even on his last 1 charge!
+reset()
+home = city(ME, 10, 10, { monument = false })
+local herc = unit(ME, "UNIT_HERO_HERCULES", 10, 10, { charges = 1, full = 3 })
+plot(12, 10, { owner = RIVAL, district = 11 })
+world.enemy_districts["12,10"] = { owner = RIVAL, complete = true, pillaged = false }
+plot(11, 10, { owner = RIVAL, district = 12 })
+world.enemy_districts["11,10"] = { owner = RIVAL, complete = true, pillaged = false }
+world.wars = { [RIVAL] = true }
+turn(148)
+check("with 1 charge in war Hercules marches to the enemy Campus (not a Wonder)", world.moves[1], "12,10")
+check("and destroys it on arrival with Hercules' Rage", said(world.asked), "DESTROY_DEVELOPMENT 12,10")
+check("enemy district is now pillaged", world.enemy_districts["12,10"].pillaged, true)
+-- Even while at war, Hercules with >=2 charges still finishes a friendly Spaceport on arrival.
+herc.charges, herc.x, herc.y = 4, 10, 10
+district(home, 10, 12, 13, false)
+turn(149)
+check("in war Hercules still finishes a high-value friendly Spaceport on arrival",
+    world.asked[2] .. " " .. tostring(home.districts[1].complete), "COMPLETE_DISTRICT 10,12 true")
+
+-- Himiko's Levy: levies Suzerain city-states for free in war (never in peace).
+reset()
+city(ME, 10, 10, { monument = false })
+world.minors = { [TOWN] = { x = 14, y = 10, GetX = function() return 14 end, GetY = function() return 10 end } }
+world.suzerain[TOWN] = ME
+world.visited[TOWN] = true
+local himi = unit(ME, "UNIT_HERO_HIMIKO", 10, 10, { charges = 4, moves = 4, full = 4 })
+K.heroes.tried[himi.id] = { ["city " .. TOWN] = true }
+turn(150)
+check("Himiko does not levy a city-state in peacetime", #world.moves + #world.asked, 0)
+world.wars = { [RIVAL] = true }
+turn(150)
+check("in war Himiko walks to our Suzerain city-state and levies it for free",
+    said(world.asked):match("^FORCE_LEVY_MILITARY 13,") ~= nil and world.levied[TOWN], true)
 
 -- Faith brings a Hero back, where the seat has better use for them than for it.
 reset()

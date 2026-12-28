@@ -86,11 +86,17 @@ class RivalNearVictory(unittest.TestCase):
             at(1, 5, 2); at(4, 2, 2); at(5, 1, 2); at(5, 1, 2);
             racesWorld = null; at(4, 0, 0, null); at(4, 0, 0, null, {victory_conditions: {religious: false}});"""),
             [[], ["Buddhism is one city from leading in your civilization. 4 of your 8 cities follow it. With 5 you count toward Aztec's Religious Victory. "
-                  "Missionaries from a city that still follows Hinduism can win cities back."],
+                  "Missionaries from a city that still follows Hinduism can win cities back. One with a Shrine sells them for Faith."],
              ["Buddhism leads in your civilization. 5 of your 8 cities follow it. You now count toward Aztec's Religious Victory. "
-              "Missionaries from a city that still follows Hinduism can win cities back."], [],
+              "Missionaries from a city that still follows Hinduism can win cities back. One with a Shrine sells them for Faith."], [],
              ["Buddhism leads in your civilization. 4 of your 4 cities follow it. You now count toward Aztec's Religious Victory. "
               "Missionaries of another religion can win cities back, and in a war your soldiers can condemn its own."], []])
+
+    def test_where_a_missionary_is_sold(self):
+        self.assertEqual(self.play("""
+            const at = buildings => { state = {me: {religion: "Hinduism"}, cities: [{owner: 0, religion: "Buddhism", buildings: ["shrine"]}, {owner: 0, religion: "Hinduism", buildings}]};
+              out.push(foreignFaith.help().split(". ")[1]); };
+            at(["monument"]); at(["monument", "shrine"]);"""), ["One with a Shrine sells them for Faith.", "Buy them there with Faith."])
 
     def test_the_last_civilization_standing_is_told_it_is(self):
         self.assertEqual(self.play("""

@@ -277,8 +277,8 @@ class Trial(lab.Game):
         config.update(RuleSet=self.ruleset, GameValues={"CIVVIS_LINEUP": self.lineup, **dict.fromkeys(self.modes, True)},
                       DebugTimeScale=self.clock if self.clock > 1 else None, AnnouncementSeconds=0.05, EraAnnouncementSeconds=0.05,
                       MaxTurns=500, OrdersDb=str(self.root / "orders.sqlite"))
-        if self.live_rules:
-            config["GameValues"]["CIVVIS_LIVE_RULES"] = True
+        # Exercise both profiles explicitly, even if the menu default changes.
+        config["GameValues"]["CIVVIS_LIVE_RULES"] = self.live_rules
         front = {k: config[k] for k in ("RuleSet", "MapScript", "MapSize", "Difficulty", "GameSpeed", "MapSeed",
                                         "GameSeed", "MaxTurns", "GameValues", "Leader", "CivvisDecides")
                  if config.get(k) is not None}
@@ -488,6 +488,8 @@ def main() -> None:
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--reload", action="store_true", help="also reload the penultimate round in another home")
     mode.add_argument("--opening", type=Path, help="create or reuse a private second-round save directory")
+    p.add_argument("--save-benchmark", type=Path, metavar="NEW_PRIVATE_DIRECTORY",
+                   help="save verified planner inputs and replies for local timing with workshop_benchmark.py")
     p.add_argument("--compare-native", type=Path, metavar="CIVVIS_ORDERS",
                    help="compare the actual game, packaged Lua and native worker for the site draw or a named plan")
     p.add_argument("--clock", type=int, choices=range(1, 5), default=3,
@@ -499,12 +501,17 @@ def main() -> None:
     p.add_argument("--start-era", choices=START_ERAS, default=DEFAULT_ERA,
                    help="e.g. ERA_INFORMATION. Count --turns from the start of that era")
     p.add_argument("--lineup", choices=(*install.AI_FIX_LINEUPS, "split"), default=install.AI_FIX_DEFAULT)
-    p.add_argument("--live-rules", action="store_true", help="use the experimental tactics option in Single Player")
+    p.add_argument("--live-rules", action="store_true", help="use competition tactics instead of the site settings")
     p.add_argument("--game-mode", action="append", default=[], choices=MODES,
                    help="play with this optional game mode (repeat it for several)")
     args = p.parse_args()
     if sys.platform != "darwin" or not 1 <= args.turns < 500:
         p.error("requires macOS and a trial of 1 to 499 rounds")
+    if args.save_benchmark:
+        if not args.compare_native:
+            p.error("--save-benchmark requires --compare-native")
+        if args.save_benchmark.exists() or args.save_benchmark.is_symlink():
+            p.error("--save-benchmark requires a new private directory")
     if args.compare_native:
         if args.lineup not in {"site", *solo.planner_lanes()} or args.turns < 2 or args.opening:
             p.error("a recorded comparison requires a fresh site or named lineup and at least two rounds")
@@ -539,6 +546,13 @@ def main() -> None:
                 raise ValueError("the board changed across a reload")
             if args.lineup == "site" and trial.draw != resumed.draw:
                 raise ValueError("the assignment changed across a reload")
+        if args.save_benchmark:
+            from workshop_benchmark import save_trial
+            folder = args.save_benchmark
+            folder.mkdir(mode=0o700)
+            save_trial(trial.out / "Automation.log", report, folder / "game.jsonl.gz")
+            if args.reload:
+                save_trial(resumed.out / "Automation.log", report["resume"], folder / "resume.jsonl.gz")
         print(json.dumps(report, indent=2))
 
 

@@ -295,9 +295,12 @@ function foreignFaith(me, rivals) {
   const strangers = state.players.some(player => player.id !== 0 && !player.is_minor && !player.is_barbarian && player.met === false);
   return {name, cities, of: mine.length, needs, leads: cities >= needs, founder: founders.length === 1 && !strangers ? founders[0] : null, help: foreignFaith.help()};
 }
-foreignFaith.help = () => (state.cities || []).some(city => city.owner === 0 && city.religion && city.religion === state.me?.religion)
-  ? `Missionaries from a city that still follows ${state.me.religion} can win cities back.`
-  : "Missionaries of another religion can win cities back, and in a war your soldiers can condemn its own.";
+foreignFaith.help = () => {
+  const own = state.me?.religion, faithful = (state.cities || []).filter(city => city.owner === 0 && own && city.religion === own);
+  if (faithful.length) return `Missionaries from a city that still follows ${own} can win cities back.` +
+    (faithful.some(city => (city.buildings || []).includes("shrine")) ? " Buy them there with Faith." : " One with a Shrine sells them for Faith.");
+  return "Missionaries of another religion can win cities back, and in a war your soldiers can condemn its own.";
+};
 const RACE_WORDS = {religious: "Religious", science: "Science", culture: "Culture", diplomatic: "Diplomatic", domination: "Domination"};
 function victoryThreats() {
   // A decided game that is played on has nothing left to lose, nor has a watcher,
@@ -470,7 +473,7 @@ function seatLosses(was, now) {
     if (!(route.ends > now.turn) || now.routes.some(({origin, dest, ends}) => origin === route.origin && dest === route.dest && ends === route.ends)) continue;
     if (named(route.origin) && named(route.dest)) tell("⇄", `Trade Route from ${named(route.origin)} to ${named(route.dest)} lost`, "Plundered, or closed by a war");
   }
-  for (const [old, city] of kept) if (old.making.wonder && city.making.wonder !== old.making.wonder && !(city.wonders || []).includes(old.making.wonder))
+  for (const [old, city] of kept) if (old.making.wonder && city.making.wonder !== old.making.wonder && !city.wonders?.[old.making.wonder])
     tell("★", `Another civilization finished ${titleCase(old.making.wonder)}`, `${city.name} was building it`, city.pos);
   const leaders = new Map(now.players.map(player => [player.id, player]));
   for (const old of was.players) {
@@ -1214,6 +1217,10 @@ const ORDER_TIPS = {
   air_patrol: "Guard the sky here against enemy aircraft that come near. Ends this unit's turn",
   swap: "The two units change places",
   build_railroad: "The fastest way over land. Takes 1 Iron and 1 Coal",
+  build_road: "Units walk faster along roads. Uses 1 charge",
+  pillage_road: "Wreck the road on this tile, so that it speeds nobody until it is repaired. Brings no loot",
+  repair_road: "Mend the road that was pillaged here. Uses no charge",
+  remove_improvement: "Clear away what is built on this tile and leave the land bare. Uses no charge",
   contribute_district: "Puts 20% of its cost into what is being built here, or 15% into a wonder. Uses 1 charge",
   contribute_project: "Puts Production into the project this city runs. Uses up the Builder, and counts each charge it has left",
   disband_unit: "Removes this unit for good. You get nothing for it",
