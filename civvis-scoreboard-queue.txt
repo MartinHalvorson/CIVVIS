@@ -9,5 +9,4 @@
 # 2026-12-27 operator ok: Canada games against rhai-5; leftover rhai-5 lines are removed when the batch ends
 diplomatic c6 DIFFICULTY_DEITY rhai-5
 diplomatic c6 DIFFICULTY_DEITY rhai-5
-diplomatic c6 DIFFICULTY_DEITY rhai-5
 diplomatic c6 DIFFICULTY_DEITY
