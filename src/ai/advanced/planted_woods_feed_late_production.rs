@@ -24,7 +24,8 @@
 //! chairs are unchanged.
 
 use super::{civilian_safety, AdvancedAi};
-use crate::game::{Action, Game, Pos};
+use crate::game::{Action, Game};
+use crate::Pos;
 
 const PLANT_WOODS_MIN_CHARGES: i32 = 2;
 const PLANT_WOODS_SCAN_RADIUS: i32 = 6;
