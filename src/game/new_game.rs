@@ -41,7 +41,8 @@ impl Game {
         game.moon_deposits = moon_deposits.into();
         game.forest_at_start = game.forest_tiles();
         game.name_the_leaders(leaders, &majors);
-        game.deploy_majors(&options, &majors, &starts);
+        game.create_majors(&options, &majors);
+        game.deploy_majors(&options, &starts);
         for (pos, name) in minors {
             game.deploy_city_state(pos, name);
         }
@@ -417,6 +418,7 @@ impl GameOptions {
             victory_type: None,
             decided: None,
             victory_conditions: self.victory_conditions,
+            no_duel_pacts: false,
             mercy_rule: self.mercy_rule,
             mercy_evaluator: self.mercy_evaluator,
             mercy_lanes: Vec::new(),
@@ -537,17 +539,23 @@ impl Game {
                 premier::sites::balance(self, options, majors, starts, minors);
             }
         }
-        self.deploy_majors(options, majors, starts);
+        self.create_majors(options, majors);
+        // The imported Premier layout already has its verified river edges.
+        // Balance only a generated map, before any unit can see it.
+        premier::coast::balance(self, options, starts);
+        self.deploy_majors(options, starts);
     }
 
-    fn deploy_majors(&mut self, options: &GameOptions, majors: &[String], starts: &[Pos]) {
-        let script = options.map_script;
+    fn create_majors(&mut self, options: &GameOptions, majors: &[String]) {
         for (seat, civ) in majors.iter().take(options.players).enumerate() {
             let mut player = Player::new(seat, civ, false);
             player.team = options.teams.get(seat).copied().flatten();
             self.players.push(player);
         }
-        premier::coast::balance(self, options, starts);
+    }
+
+    fn deploy_majors(&mut self, options: &GameOptions, starts: &[Pos]) {
+        let script = options.map_script;
         for (seat, &pos) in starts.iter().enumerate() {
             if script.is_battlefield() {
                 self.deploy_an_arena_side(options, seat, pos);

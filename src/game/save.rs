@@ -106,6 +106,8 @@ pub(super) struct GameSer {
     decided: Option<Decided>,
     #[serde(default)]
     victory_conditions: VictoryConditions,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    no_duel_pacts: bool,
     #[serde(default)]
     mercy_rule: Option<f64>,
     #[serde(default)]
@@ -429,6 +431,7 @@ impl From<GameSer> for Game {
             victory_type: s.victory_type,
             decided: s.decided,
             victory_conditions: s.victory_conditions,
+            no_duel_pacts: s.no_duel_pacts,
             mercy_rule: s.mercy_rule,
             mercy_evaluator: None,
             mercy_lanes: s.mercy_lanes,
@@ -770,6 +773,7 @@ impl From<Game> for GameSer {
             victory_type: g.victory_type,
             decided: g.decided,
             victory_conditions: g.victory_conditions,
+            no_duel_pacts: g.no_duel_pacts,
             mercy_rule: g.mercy_rule,
             mercy_lanes: g.mercy_lanes,
             required_victory_types: g.required_victory_types,

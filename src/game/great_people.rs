@@ -1201,6 +1201,7 @@ impl Game {
         let scottish_sci = self.civ_effect(pid, crate::name!("happy_campus_scientist_gpp"));
         let scottish_eng = self.civ_effect(pid, crate::name!("happy_industrial_engineer_gpp"));
         let has_scottish = scottish_sci != 0.0 || scottish_eng != 0.0;
+        let steam_lighthouses = self.league_age_of_steam(pid);
         let has_stockholm_or_bologna = self.player_can_have_cs_bonus(pid)
             && self.city_yield_cs_bonus_mask(
                 pid,
@@ -1327,9 +1328,9 @@ impl Game {
                     for (slot, earned) in self.city_prize_points(prize, c) {
                         // Taxis is a district's row, the Nobel Prize an empire's.
                         match prize {
-                            _ if !earned => {}
-                            PrizePoints::Taxis => add_city(Some(slot), "", 1.0),
-                            PrizePoints::Nobel => add_empire(slot, 1.0),
+                            _ if earned == 0 => {}
+                            PrizePoints::Taxis => add_city(Some(slot), "", f64::from(earned)),
+                            PrizePoints::Nobel => add_empire(slot, f64::from(earned)),
                         }
                     }
                 }
@@ -1351,6 +1352,11 @@ impl Game {
                             add_city(Some(4), "", industry_gpp);
                         }
                     }
+                }
+                if steam_lighthouses
+                    && self.city_has_active_building_family(c, crate::name!("lighthouse"))
+                {
+                    add_city(None, "engineer", 1.0);
                 }
                 if has_stockholm_or_bologna && !c.buildings.is_empty() {
                     for (buildings, slots) in &first_buildings {

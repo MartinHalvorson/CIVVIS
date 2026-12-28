@@ -11,7 +11,8 @@
 //!   Government Plaza and one for each building in it.
 //! - **Sweden**, `TRAIT_CIVILIZATION_NOBEL_PRIZE`: a Great Scientist point from
 //!   a University, a Great Engineer point from a Factory, and 50 Favor at
-//!   Standard speed for a Great Person.
+//!   Standard speed for a Great Person. In BBG each Campus and Industrial
+//!   Zone building contributes a point, and the Favor award is 20.
 //! - **Byzantium**, `BYZANTIUM_GREATPROPHETPOINTS`: a Great Prophet point from a
 //!   Holy Site.
 //! - **Lincoln**: 3 Loyalty in a city with an Industrial Zone, 2 less for each
@@ -164,7 +165,8 @@ impl Game {
         let near = self.rules.abilities.trait_leader_nearby_cities_gain_builder > 0.0
             && self.led_by_default(pid, "Maya", "LEADER_LADY_SIX_SKY")
             && self.wdist(at, capital) <= SIX_SKY_TILES;
-        let overseas = self.led_by_default(pid, "Spain", "LEADER_PHILIP_II")
+        let overseas = !self.base_ruleset.uses_bbg()
+            && self.led_by_default(pid, "Spain", "LEADER_PHILIP_II")
             && self.on_foreign_continent(pid, at);
         if near || overseas {
             self.place_new_unit("builder", pid, at);
@@ -254,9 +256,25 @@ impl Game {
     }
 
     /// The class and the points `city` earns of each.
-    pub(super) fn city_prize_points(&self, prize: PrizePoints, city: &City) -> [(usize, bool); 2] {
-        let built = |name: Name| self.city_has_active_building_family(city, name);
+    pub(super) fn city_prize_points(&self, prize: PrizePoints, city: &City) -> [(usize, u8); 2] {
+        let built = |name: Name| u8::from(self.city_has_active_building_family(city, name));
         match prize {
+            PrizePoints::Nobel if self.base_ruleset.uses_bbg() => [
+                (
+                    SCIENTIST,
+                    built(crate::name!("library"))
+                        + built(crate::name!("university"))
+                        + built(crate::name!("research_lab")),
+                ),
+                (
+                    ENGINEER,
+                    built(crate::name!("workshop"))
+                        + built(crate::name!("factory"))
+                        + built(crate::name!("coal_power_plant"))
+                        + built(crate::name!("oil_power_plant"))
+                        + built(crate::name!("nuclear_power_plant")),
+                ),
+            ],
             PrizePoints::Nobel => [
                 (SCIENTIST, built(crate::name!("university"))),
                 (ENGINEER, built(crate::name!("factory"))),
@@ -264,16 +282,21 @@ impl Game {
             PrizePoints::Taxis => [
                 (
                     PROPHET,
-                    self.city_has_active_district_family(city, crate::name!("holy_site")),
+                    u8::from(self.city_has_active_district_family(city, crate::name!("holy_site"))),
                 ),
-                (PROPHET, false),
+                (PROPHET, 0),
             ],
         }
     }
 
     pub(super) fn award_nobel_favor(&mut self, pid: usize) {
         if self.owns_civ_unique(pid, "Sweden") {
-            self.players[pid].diplomatic_favor += self.one_time_yield(NOBEL_FAVOR);
+            let award = if self.base_ruleset.uses_bbg() {
+                20.0
+            } else {
+                NOBEL_FAVOR
+            };
+            self.players[pid].diplomatic_favor += self.one_time_yield(award);
         }
     }
 
