@@ -3020,3 +3020,5 @@ fn two_half_prices_for_a_levy_leave_a_quarter() {
     home.buildings.push(crate::name!("foreign_ministry"));
     assert_eq!(game.levy_cost(0, minor), Some(31.0));
 }
+
+mod league;
