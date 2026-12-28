@@ -343,6 +343,29 @@ and the number of government switches held back. Only the lab copy contains
 this diagnostic. Dispatch occurs before the game's legality checks and the
 unit queue, so a matching row can still be refused by the host.
 
+Read `replay.outcomes` to check what the next board showed. For each seat,
+the replay matches the planner's verdicts to orders from every frame of the
+previous turn. It checks subjects, order labels, multiplicity and the totals.
+`by_kind` separates unit actions from policy settings. A verified policy
+setting says nothing about whether a move landed.
+
+- `verified` and `failed` count the planner's checks against the next board.
+  A checked turn can also contain `unverifiable` rows. Orders on the last
+  recorded turn remain `pending`.
+- `failures` keeps the seat, turn and kind. A failed research or civic choice
+  is marked `superseded` only when a later frame selected the choice seen
+  on the next board and that choice got a positive verdict.
+- A failed move can share a unit with a later move to a different tile.
+  `redirects` reports whether the next board shows the unit at the last
+  target. A missing unit gives a null result. Multiple moves in one frame
+  can be a planned chain and are excluded. A redirect never cancels a failure.
+
+These verdicts cover the planner's original requests, including settings and
+any government order held back before dispatch. Keep their totals separate
+from host return codes and queue retries. A unit's verdict omits the target
+tile, so two identical labels on one unit cannot be assigned to individual
+destinations from those labels alone.
+
 The recorded frames check translation and decision output on fixed boards.
 Also run a fresh in-game trial without the app. Confirm the ruleset, opened
 seats, completed turns, controller status and actual host receipts. Check
