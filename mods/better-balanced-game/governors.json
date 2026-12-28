@@ -47,6 +47,54 @@
       "military_unit_production_pct": 25
     }
   },
+  "liang": {
+    "establish_turns": 4,
+    "promotions": {
+      "agriculture": {
+        "effects": {
+          "improved_resource_food": 1
+        },
+        "tier": 1
+      },
+      "aquaculture": null,
+      "parks_and_recreation": {
+        "requires": [
+          "reinforced_materials"
+        ],
+        "tier": 2
+      },
+      "reinforced_materials": {
+        "effects": {
+          "floodplain_volcanic_production": 1
+        },
+        "requires": null,
+        "tier": 1
+      },
+      "water_works": {
+        "effects": {
+          "canal_dam_amenity": null,
+          "district_amenity": 1,
+          "district_housing": 1,
+          "neighborhood_aqueduct_housing": null
+        },
+        "requires": [
+          "parks_and_recreation",
+          "zoning_commissioner"
+        ],
+        "tier": 3
+      },
+      "zoning_commissioner": {
+        "effects": {
+          "district_production_pct": null,
+          "improved_resource_production": 1
+        },
+        "requires": [
+          "agriculture"
+        ],
+        "tier": 2
+      }
+    }
+  },
   "magnus": {
     "effects": {
       "harvest_pct": 40

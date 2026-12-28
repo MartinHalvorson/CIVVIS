@@ -133,8 +133,16 @@ const GOVERNOR_WORDS: &[(&str, &str)] = &[
         "Disasters cannot damage its improvements, buildings and districts",
     ),
     (
+        "district_amenity",
+        "+{} Amenity for each district and Wonder",
+    ),
+    (
         "district_attack_strength_nearby",
         "+{} Combat Strength against defended districts, for units within 10 tiles",
+    ),
+    (
+        "district_housing",
+        "+{} Housing for each district and Wonder",
     ),
     (
         "district_production_pct",
@@ -150,6 +158,10 @@ const GOVERNOR_WORDS: &[(&str, &str)] = &[
         "Districts can be bought with Faith",
     ),
     ("fishery", "The city can build Fisheries"),
+    (
+        "floodplain_volcanic_production",
+        "+{} Production on Floodplains and Volcanic Soil",
+    ),
     (
         "foreign_city_loyalty",
         "Cities within 9 tiles that are not yours lose {} Loyalty a turn",
@@ -186,6 +198,14 @@ const GOVERNOR_WORDS: &[(&str, &str)] = &[
     (
         "ignore_foreign_religious_pressure",
         "Religions you did not found put no pressure on the city",
+    ),
+    (
+        "improved_resource_food",
+        "+{} Food on resources with an improvement or a City Center",
+    ),
+    (
+        "improved_resource_production",
+        "+{} Production on resources with an improvement or a City Center",
     ),
     (
         "incoming_foreign_trade_gold",

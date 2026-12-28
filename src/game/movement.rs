@@ -1767,6 +1767,8 @@ impl Game {
             embarked_movement_tree: self.tree_effect(unit.owner, names.embarked_movement),
             exploration_age,
             embarks_faster: self.player_has_mana(unit.owner, tables)
+                && (!self.kupe_opens_on_land(unit.owner)
+                    || self.players[unit.owner].techs.contains(&names.shipbuilding))
                 || self.is_phoenician_settler(unit),
             naval_movement_wonder: self
                 .eval_movement_wonder_effect(unit.owner, &tables.naval_move_wonders),
@@ -1801,9 +1803,9 @@ impl Game {
         let tables = movement_tables(&self.rules);
         // Cartography is the stock gate for every naval and embarked unit.
         // Knarr substitutes Shipbuilding for Norway, for ships and embarked
-        // units alike; Mana lets Māori cross Ocean from the opening turn.
-        let crosses_without_research =
-            unit.kind == names.giant_death_robot || self.player_has_mana(unit.owner, tables);
+        // units alike. Mana only waives the gate for the Ocean opening.
+        let crosses_without_research = unit.kind == names.giant_death_robot
+            || (self.player_has_mana(unit.owner, tables) && !self.kupe_opens_on_land(unit.owner));
         let ocean = crosses_without_research
             || self.tree_effect(unit.owner, names.ocean_navigation) > 0.0
             || (self.player_has_knarr(unit.owner, tables)

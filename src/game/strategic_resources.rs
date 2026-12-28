@@ -264,6 +264,21 @@ impl Game {
         }
     }
 
+    fn great_person_extraction(&self, pid: usize, resource: Name, names: &StrategicNames) -> f64 {
+        let counter = if resource == names.oil {
+            "great_person:oil_per_turn"
+        } else if resource == names.coal {
+            "great_person:coal_per_turn"
+        } else if resource == names.aluminum {
+            "great_person:aluminum_per_turn"
+        } else if resource == names.uranium {
+            "great_person:uranium_per_turn"
+        } else {
+            return 0.0;
+        };
+        self.great_person_bonus(pid, counter)
+    }
+
     fn modeled_strategic_resource_rate_uncached(&self, pid: usize, res: &str) -> f64 {
         let names = StrategicNames::get();
         let resource = names.resource_name(res);
@@ -451,13 +466,7 @@ impl Game {
         } else {
             0.0
         };
-        let great_person = if resource == names.oil {
-            self.great_person_bonus(pid, "great_person:oil_per_turn")
-        } else if resource == names.coal {
-            self.great_person_bonus(pid, "great_person:coal_per_turn")
-        } else {
-            0.0
-        };
+        let great_person = self.great_person_extraction(pid, resource, names);
         if sources {
             return improved * base + suzerain_city_states + amani + great_person;
         }
@@ -820,13 +829,7 @@ impl Game {
                 out[i] = 0.0;
                 continue;
             }
-            let great_person = if resource == names.oil {
-                self.great_person_bonus(pid, "great_person:oil_per_turn")
-            } else if resource == names.coal {
-                self.great_person_bonus(pid, "great_person:coal_per_turn")
-            } else {
-                0.0
-            };
+            let great_person = self.great_person_extraction(pid, resource, names);
             if sources {
                 out[i] = (improved[i] + amani_counts[i] as f64) * base[i]
                     + suzerain_rates[i]

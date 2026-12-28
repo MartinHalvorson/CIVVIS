@@ -149,7 +149,7 @@ impl Game {
     pub(super) fn leader_claims_land_around(&self, pid: usize, what: &str) -> bool {
         match what {
             "encampment" | "fort" => self.golden_liberty(pid),
-            "fishing_boats" => self.has_ability(pid, "mana"),
+            "fishing_boats" => !self.base_ruleset.uses_bbg() && self.has_ability(pid, "mana"),
             "pasture" => self.has_ability(pid, "outback_stations"),
             "mine" => {
                 self.has_ability(pid, "hallstatt_culture")

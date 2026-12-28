@@ -1762,6 +1762,24 @@ impl City {
 impl Game {
     // -------------------------------------------------------- city helpers
 
+    /// BBG's Housing Boom counts the City Center, the city's other
+    /// working districts and its working Wonders.
+    pub(in crate::game) fn housing_boom(&self, city: &City, effect: Name) -> f64 {
+        if !self.base_ruleset.uses_bbg() {
+            return 0.0;
+        }
+        let amount = self.governor_effect(city.owner, city.id, effect);
+        if amount == 0.0 {
+            return 0.0;
+        }
+        let districts = city
+            .districts
+            .iter()
+            .filter(|&(&name, &pos)| self.district_is_active(city, name, pos))
+            .count();
+        amount * (1 + districts + city.working_wonders().count()) as f64
+    }
+
     /// Shared by the Settler's opening scan and the actual founding. Natural
     /// wonders and Oasis block settlement (`Features.Settlement=false`).
     /// The four fire features in `GranColombia_Maya_Expansion2.xml` also
@@ -6766,7 +6784,8 @@ impl Game {
                 if t.improvement.is_some() && !connects_strategic(name.as_str(), spec) {
                     continue;
                 }
-                if (name == fishery_name || name == city_park_name)
+                if (name == city_park_name
+                    || (name == fishery_name && !self.base_ruleset.uses_bbg()))
                     && oc.is_none_or(|city| self.governor_effect(pid, city, name) <= 0.0)
                 {
                     continue;
