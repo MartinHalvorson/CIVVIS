@@ -169,10 +169,11 @@ impl AdvancedAi {
                     }
                 } else if has_host_gp && first_class == "civilian" {
                     let uid = layer[0];
-                    if Self::step_apart_can_step(g, uid) && g.units[&uid].linked_to.is_none() {
-                        if self.step_non_soldier_off_tile(g, pid, tile, uid, "great person", 2) {
-                            stepped += 1;
-                        }
+                    if Self::step_apart_can_step(g, uid)
+                        && g.units[&uid].linked_to.is_none()
+                        && self.step_non_soldier_off_tile(g, pid, tile, uid, "great person", 2)
+                    {
+                        stepped += 1;
                     }
                 }
             }
