@@ -130,3 +130,24 @@ fn the_paid_sortie_keeps_its_place_whatever_the_seat_aims_at() {
         assert!(holds(&g, &ai, cid), "{target:?}");
     }
 }
+
+#[test]
+fn planning_rules_holds_capital_bomber_sortie_against_any_war_rival_and_lobby() {
+    let (mut g, ai, cid, _, _) = fixture();
+    g.difficulty = "emperor".into();
+    g.game_speed = crate::setup::GameSpeed::Standard;
+    g.map_script = crate::setup::MapScript::Continents;
+    g.victory_conditions = crate::game::VictoryConditions::default();
+    let mut seat2 = g.players[1].clone();
+    seat2.id = 2;
+    g.players.push(seat2);
+    g.at_war.clear();
+    g.at_war.insert((0, 2));
+    for uid in g.player_unit_ids(1) {
+        g.units.get_mut(&uid).unwrap().owner = 2;
+    }
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert!(!holds(&g, &frozen, cid));
+    assert!(holds(&g, &ai, cid));
+}
