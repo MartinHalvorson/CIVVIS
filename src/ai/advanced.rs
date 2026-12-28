@@ -10596,9 +10596,6 @@ mod campus_building_claims_the_queue;
 /// `campus-claims-the-free-slot`: a city's free district slot claims its
 /// first Campus. See `advanced/campus_claims_the_free_slot.rs`.
 mod campus_claims_the_free_slot;
-/// `wartime-cards-boost-defense-and-upgrades`: see
-/// `advanced/wartime_cards_boost_defense_and_upgrades.rs`.
-mod wartime_cards_boost_defense_and_upgrades;
 /// `captives-come-home`: the live bridge buys our captured Spies back. See
 /// `advanced/captives_come_home.rs`.
 mod captives_come_home;
@@ -10667,6 +10664,9 @@ mod native_duel_first_campus;
 /// Mongolia starts one affordable short Keshig before routine development.
 mod native_duel_first_keshig;
 mod native_screened_first_campus;
+/// `wartime-cards-boost-defense-and-upgrades`: see
+/// `advanced/wartime_cards_boost_defense_and_upgrades.rs`.
+mod wartime_cards_boost_defense_and_upgrades;
 
 /// The first working Horse pasture for a native Mongolia duel.
 mod duel_keshig_pasture;
