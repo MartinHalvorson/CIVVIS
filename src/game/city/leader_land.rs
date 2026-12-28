@@ -322,10 +322,18 @@ impl Game {
                 yields.gold += 1.0;
             } else if is(crate::name!("holy_site")) {
                 yields.faith += 1.0;
-            } else if is(crate::name!("industrial_zone")) {
+            } else if is(crate::name!("industrial_zone"))
+                || (self.base_ruleset.uses_bbg()
+                    && (is(crate::name!("encampment")) || is(crate::name!("aerodrome"))))
+            {
                 yields.production += 1.0;
             } else if is(crate::name!("theater_square")) {
                 yields.culture += 1.0;
+            } else if self.base_ruleset.uses_bbg()
+                && (is(crate::name!("government_plaza")) || is(crate::name!("diplomatic_quarter")))
+            {
+                yields.culture += 1.0;
+                yields.gold += 2.0;
             }
         }
     }

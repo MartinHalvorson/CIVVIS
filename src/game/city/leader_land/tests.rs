@@ -216,6 +216,36 @@ fn league_pastures_feed_australian_production_and_builder_estimates() {
 }
 
 #[test]
+fn league_pyramids_earn_from_military_and_government_districts() {
+    use crate::setup::BaseRuleset;
+    for base in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let (mut g, plot, beside) = land_of("Nubia");
+        g.base_ruleset = base;
+        g.rules = crate::rules::Rules::base(base);
+        let paid = |g: &Game| {
+            let mut y = Yields::default();
+            g.add_nubian_pyramid_districts(plot, &mut y);
+            (y.food, y.production, y.gold, y.culture)
+        };
+        let league = if base.uses_bbg() { 1.0 } else { 0.0 };
+        for name in ["encampment", "aerodrome"] {
+            g.map.tiles.get_mut(&beside).unwrap().district = Some(Name::new(name));
+            assert_eq!(paid(&g), (1.0, league, 0.0, 0.0));
+        }
+        for name in ["government_plaza", "diplomatic_quarter"] {
+            g.map.tiles.get_mut(&beside).unwrap().district = Some(Name::new(name));
+            assert_eq!(paid(&g), (1.0, 0.0, 2.0 * league, league));
+        }
+        g.map.tiles.get_mut(&beside).unwrap().pillaged = true;
+        assert_eq!(paid(&g), (1.0, 0.0, 0.0, 0.0));
+    }
+}
+
+#[test]
 fn league_mana_delays_woods_and_boats_and_does_not_claim_land() {
     use crate::setup::BaseRuleset;
     for base in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
