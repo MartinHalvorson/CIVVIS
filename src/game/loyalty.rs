@@ -1102,6 +1102,16 @@ impl Game {
         } else {
             delta += self.happiness_loyalty_delta(self.city_amenity_surplus(city));
             let cannot_starve = city.pop <= 1 && self.a_lone_citizen_is_fed(pid, cpos);
+            // The full forecast takes this for granted too, so comparing it with the
+            // quick one does not show where it is wrong.
+            if cannot_starve && speculative_loyalty_audit_enabled() {
+                let food = self.city_yields(cid).food;
+                assert!(
+                    food + f64::EPSILON >= 2.0 * city.pop as f64,
+                    "CIVVIS_SPECULATIVE_LOYALTY_AUDIT: {food} Food for a lone Citizen on turn {} pid {pid} city {cpos:?}",
+                    self.turn,
+                );
+            }
             if !cannot_starve && self.city_yields(cid).food + f64::EPSILON < 2.0 * city.pop as f64 {
                 delta -= 4.0;
             }
