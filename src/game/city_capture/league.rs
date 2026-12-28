@@ -3,8 +3,9 @@
 //! The CPL Premier League lets each player keep one conquered city-state
 //! for the entire match. Extra conquests must be razed, which angers every
 //! civilization it knows. The planner therefore leaves those cities
-//! alone and sends its army after major civilizations. Human orders and the
-//! ordinary combat and capture rules stay unchanged.
+//! alone and sends its army after major civilizations. In the dedicated
+//! CPL profile, also check special sessions and priority targets when a
+//! submitted order reaches the game.
 
 use super::*;
 
@@ -21,9 +22,10 @@ impl Game {
 
     /// CPL Premier League bars aid and emergency missions. A vote for a
     /// proposal can enroll its voter even if another player called it.
-    /// Leave regular Congress ballots and human orders alone.
+    /// Ordinary ballots are independent of the special session.
     pub(in crate::game) fn league_skips_special_session(&self, pid: usize) -> bool {
-        self.planning_role == PlanningRole::Seat && self.league_team_seat(pid)
+        (self.planning_role == PlanningRole::Seat || self.base_ruleset == BaseRuleset::CplPractice)
+            && self.league_team_seat(pid)
     }
 
     /// The league bars reviving a dead civilization. Requiring a known
