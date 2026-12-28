@@ -1824,12 +1824,8 @@ fn siege_and_recon_do_not_displace_garrison_or_beat_true_shooters_for_centre() {
 #[test]
 fn siege_threat_uses_minus_17_unit_attack_against_defenders_and_full_bombard_against_city() {
     let (mut g, city) = front();
-    let swordsman = spawn(
-        &mut g,
-        "swordsman",
-        0,
-        ring_tile_toward(&g, city, at(12, 8)),
-    );
+    let ring_pos = ring_tile_toward(&g, city, at(12, 8));
+    let swordsman = spawn(&mut g, "swordsman", 0, ring_pos);
     g.units.get_mut(&swordsman).unwrap().hp = 45;
     let bombard_pos = at(10, 8);
     spawn(&mut g, "bombard", 1, bombard_pos);
