@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""The site's two rankings, and the home page's fastest game, read from the
-lane's own revision.
+"""The site's rankings and benchmarks, read from the lane's own revision.
 
     home_rankings.py <source_tree>              print the rankings as JSON
     home_rankings.py <source_tree> <page.html>  write them into the page
@@ -33,13 +32,9 @@ tournaments a page of their own between Home and CIVVIS
 still lives here, because that page, the live mirror's Mode line and a lane
 pinned to a home page that still has the card all count the same series.
 
-The home page (`beta/landing.html`) is six videos now, and one of them
-follows a record: the fastest game is whichever video leads
-`data/performance/fastest_game_videos.json`, the list the Performance page
-shows. The page carries a second slot for it,
-`<script type="application/json" id="home-videos">null</script>`, which is
-filled here too (`videos`), so a new record reaches both pages from its one
-line in that file.
+Older home pages used a `home-videos` slot for the fastest game from the
+Performance page. Keep filling that slot for those pages. The current home
+page selects all six videos directly in `beta/landing.html`.
 
 The Firaxis Civ 6 AI benchmark — the four win-rate tables Win Analytics opens
 on — stood on the home page from 2026-11-24 until 2026-12-13, when it moved
@@ -721,22 +716,12 @@ def for_page(page: str, data: dict) -> dict:
     return {key: value for key, value in data.items() if key != "tournaments"}
 
 
-#: The home page's own slot: the videos of its six that follow a record.
+#: Older home pages used the fastest single game as a featured video.
 VIDEOS_SLOT = page_slot.named("home-videos")
 
 
 def videos(source: pathlib.Path) -> dict | None:
-    """The home page's videos that follow a record: `fastest`, the fastest
-    game on video, which is the record the Performance page leads with
-    (`performance_page.videos`, fewest seconds first). With it the game the
-    record played, when its line in the list says (`setup`, "4P Tennis Ball,
-    Online"): the tile's second line (operator 2026-11-24: "first video can
-    be "Fastest recorded CIVVIS self-play game" subtitle 4P Tennis Ball,
-    Online"). And the record's time, short, for the end of the tile's
-    title (operator 2026-11-25: "throw a time on fastest recorded civvis
-    game home/.:: <6s"): `short`, "<6s" for a game the list says was played
-    "under 6 seconds", "9s" for one in 9. `None` when the revision has no
-    list of records or the list has no video."""
+    """Return the fastest game, setup and short time for older home pages."""
     try:
         listed = json.loads((source / performance_page.VIDEOS).read_text(encoding="utf-8"))["videos"]
     except (OSError, ValueError, KeyError, TypeError):
