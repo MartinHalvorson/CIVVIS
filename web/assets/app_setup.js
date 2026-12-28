@@ -1197,23 +1197,26 @@ function syncCustomLeaderSelection() {
 // today's load from getting here — the same latent trap that #1447 turned
 // into a live one two functions away. A declaration hoists; a `const` does
 // not, and reading one early blanks the page.
-function teamRules() { return ["2", "3", "4", "pairs"]; }
+function teamRules() { return ["2", "3", "4", "pairs", "cpl4v4"]; }
 // A team of one is not a team, so a split is only on offer while every team it
 // makes can seat at least two civilizations.
 function teamCount(players, rule) {
   if (!Number.isFinite(players) || players < 4) return 0;
+  if (rule === "cpl4v4") return players === 8 ? 2 : 0;
   const most = Math.floor(players / 2);
   if (rule === "pairs") return most;
   const teams = Number(rule);
   return Number.isFinite(teams) && teams >= 2 && teams <= most ? teams : 0;
 }
-// The seats are dealt out in blocks, largest team first, so a division that
+// The ordinary splits deal out seats in blocks, largest team first, so a division that
 // does not come out even puts its spare civ at the top rather than scattering
 // odd teams through the middle. Seat 0 is the person at the keyboard, so a
 // human always leads the first team.
 function teamAssignment(players, rule) {
   const teams = teamCount(players, rule);
   if (!teams) return [];
+  // CPL Premier League Season 6, in playing order without caster slots.
+  if (rule === "cpl4v4") return [0, 1, 1, 0, 1, 0, 0, 1];
   const smallest = Math.floor(players / teams);
   const larger = players % teams;
   const assignment = [];
@@ -1240,12 +1243,15 @@ function teamSplit(players, rule) {
 // How a division is said inside a sentence rather than inside its own option.
 function teamPhrase(players, rule) {
   const split = teamSplit(players, rule);
+  if (split && rule === "cpl4v4") return "4v4 in CPL seat order";
   return !split || split.includes("teams") ? split : `${split} teams`;
 }
 // The world on screen and the staged world both arrive as an assignment, which
 // is read back here as the rule that would produce it.
 function teamRuleFromArray(teams) {
   if (!Array.isArray(teams)) return "ffa";
+  if (teams.length === 8 && teamAssignment(8, "cpl4v4").every((team, i) => teams[i] === team))
+    return "cpl4v4";
   const distinct = new Set(teams.filter(team => team !== null && team !== undefined));
   if (distinct.size < 2) return "ffa";
   const count = String(distinct.size);
@@ -1262,7 +1268,8 @@ function syncTeams() {
   const players = battlefieldSize(size.value) ? 2 : +size.value;
   for (const option of select.options) {
     if (!teamRules().includes(option.value)) continue;
-    const name = option.value === "pairs" ? "Pairs" : `${option.value} teams`;
+    const name = option.value === "cpl4v4" ? "CPL seat order"
+      : option.value === "pairs" ? "Pairs" : `${option.value} teams`;
     const split = teamSplit(players, option.value);
     option.disabled = !split;
     option.textContent = split ? `${name} · ${split}` : name;
@@ -1514,13 +1521,19 @@ for (const button of document.querySelectorAll("#preset-games [data-preset-playe
 // the seat's leader and the rivals' strategy, stays as it was chosen.
 const LEAGUE_MAPS = ["lakes", "pangaea", "seven_seas", "continents_islands", "primordial", "tilted_axis", "highlands"];
 const LEAGUE_LOBBY = {
-  np: "8", gamespeed: "online", startera: "ancient", teams: "2", leaderselection: "automatic",
+  np: "8", gamespeed: "online", startera: "ancient", teams: "cpl4v4", leaderselection: "automatic",
+  leaderpool: "civ6", futureera: "classic", mappoles: "poles",
   startposition: "balanced", worldage: "new", disasters: "0", barbarians: "off",
   baseruleset: "bbg",
   mercyrule: "", requiredvictories: "1",
 };
 function startLeagueGame() {
   if (newSimulationBusy) return;
+  if (tacticsMode()) {
+    document.getElementById("gamemode").value = "civ";
+    syncSetupMode();
+  }
+  document.getElementById("mapseed").value = "";
   for (const [id, value] of Object.entries(LEAGUE_LOBBY)) {
     const select = document.getElementById(id);
     if (select && [...select.options].some(option => option.value === value)) select.value = value;
@@ -1528,7 +1541,9 @@ function startLeagueGame() {
     if (id === "np") syncTeams();
   }
   for (const track of VICTORY_TRACKS) document.getElementById(`victory-${track.id}`).checked = true;
+  syncRequiredVictoriesCap();
   syncModSummary();
+  syncLeaderPool();
   syncCustomLeaderSelection();
   startPresetGame(8, LEAGUE_MAPS[Math.floor(Math.random() * LEAGUE_MAPS.length)], "flat");
 }
