@@ -1883,6 +1883,37 @@ def malon_raider_matches(tables: dict, path: Path) -> bool:
     }
 
 
+def wall_defense_matches(db: sqlite3.Connection, tables: dict) -> bool:
+    """Wall HP, the strength of a tier and the major leader's modifier are separate."""
+    if set(db.execute("""
+        SELECT BuildingType, OuterDefenseStrength FROM Buildings
+        WHERE OuterDefenseHitPoints > 0 OR OuterDefenseStrength <> 0""")) != {
+        ("BUILDING_WALLS", 1), ("BUILDING_CASTLE", 6),
+        ("BUILDING_STAR_FORT", 3), ("BUILDING_TSIKHE", 3),
+    }:
+        return False
+    if set(db.execute("""
+        SELECT Building, PrereqBuilding FROM BuildingPrereqs WHERE Building IN
+        ('BUILDING_WALLS', 'BUILDING_CASTLE', 'BUILDING_STAR_FORT', 'BUILDING_TSIKHE')""")) != {
+        ("BUILDING_CASTLE", "BUILDING_WALLS"), ("BUILDING_STAR_FORT", "BUILDING_CASTLE"),
+    }:
+        return False
+    if db.execute("""
+        SELECT ReplacesBuildingType FROM BuildingReplaces
+        WHERE CivUniqueBuildingType = 'BUILDING_TSIKHE'""").fetchall() != [("BUILDING_WALLS",)]:
+        return False
+    modifier = "ALL_CIV_WALL_BASTION_REFIX_MODIFIER_BBG"
+    if ability_values.attachments(tables).get(modifier) != {("TraitModifiers", "TRAIT_LEADER_MAJOR_CIV")}:
+        return False
+    return ability_values.circumstances(tables, modifier, set()) == {
+        "type": "MODIFIER_PLAYER_CITIES_ADJUST_OUTER_DEFENSE",
+        "once": ("0", "0"), "for whom": None,
+        "to what": (None, (("REQUIREMENT_CITY_HAS_BUILDING", "0",
+                            (("BuildingType", "BUILDING_WALLS"),), None),)),
+        "arguments": [("Amount", "-1")],
+    }
+
+
 def robot_air_defense_matches(tables: dict) -> bool:
     """The Advanced AI promotion adds 20 to the Robot's separate AntiAirCombat."""
     grant, bonus = "GDR_AA_DEFENSE_UPGRADE", "GDR_AA_DEFENSE"
@@ -2141,6 +2172,17 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
     unlike = ability_values.told_apart(stock.tables, modded.tables, fidelity.load_ours)
     conditions.take_verified(modded.tables, unlike)
     with closing(sqlite3.connect(modded_path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        if wall_defense_matches(db, modded.tables):
+            buildings = ours.file("buildings")
+            buildings["walls"]["effects"]["outer_defense_strength"] = 1
+            buildings["medieval_walls"]["effects"]["outer_defense_strength"] = 6
+            buildings["tsikhe"]["replaces"] = "walls"
+            del buildings["tsikhe"]["requires"]
+            for ancient in ("walls", "tsikhe"):
+                buildings[ancient]["effects"]["major_wall_defense"] = -1
+            written["Wall strengths and Tsikhe replacement"] = 6
+        else:
+            problems.append("Wall strength, major leader modifier or Tsikhe replacement differs")
         if first_emperor_matches(db):
             ours.file("improvements")["great_wall"]["effects"]["adjacent_great_wall_gold"] = 1
             ours.file("tree_effects")["techs"]["castles"]["great_wall_culture_adjacency"] = 1
