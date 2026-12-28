@@ -102,6 +102,9 @@
   },
   "medieval_walls": {
     "cost": 200,
+    "effects": {
+      "outer_defense_strength": 6
+    },
     "outer_defense": 75
   },
   "meeting_house": {
@@ -203,12 +206,15 @@
   "tsikhe": {
     "cost": 100,
     "effects": {
+      "major_wall_defense": -1,
       "siege_support_immunity": null
     },
     "great_person_points": {
       "prophet": 1
     },
     "outer_defense": 100,
+    "replaces": "walls",
+    "requires": null,
     "tech": "masonry",
     "yields": {
       "culture": 1
@@ -216,6 +222,10 @@
   },
   "walls": {
     "cost": 100,
+    "effects": {
+      "major_wall_defense": -1,
+      "outer_defense_strength": 1
+    },
     "outer_defense": 75
   },
   "wat": {
