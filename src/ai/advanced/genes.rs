@@ -5476,11 +5476,6 @@ pub const GENES: &[Gene] = &[
     // bar. 825 paired Deity maps: 401 > 421 wins, z 3.2. Opt-in; see
     // `advanced/statue_starts_the_day_it_can.rs`.
     Gene { tag: "statue-starts-the-day-it-can", field: "statue_starts_the_day_it_can", kind: Kind::OptIn, enable: AdvancedAi::enable_statue_starts_the_day_it_can, disable: AdvancedAi::disable_statue_starts_the_day_it_can },
-    // Seven live Deity games of 2026-12-27 that could build the Mahabodhi Temple:
-    // four started it 4 to 14 turns late, behind Builders and Granaries, and one of
-    // them lost the race for it and then the game, two points short. Opt-in; see
-    // `advanced/temple_claim_outranks_builders.rs`.
-    Gene { tag: "temple-claim-outranks-builders", field: "temple_claim_outranks_builders", kind: Kind::OptIn, enable: AdvancedAi::enable_temple_claim_outranks_builders, disable: AdvancedAi::disable_temple_claim_outranks_builders },
     // Hot Seat Game 5, 2026-12-25: our faith held every rival we could see at
     // turn 160, by one city each, and the released corps walked away from the
     // eighth city that broke it. Opt-in; see
@@ -5498,6 +5493,11 @@ pub const GENES: &[Gene] = &[
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "settler-turns-home-at-once", field: "settler_turns_home_at_once", kind: Kind::OptIn, enable: AdvancedAi::enable_settler_turns_home_at_once, disable: AdvancedAi::disable_settler_turns_home_at_once },
     // ---- append: t-z ------------------------------------------------
+    // Seven live Deity games of 2026-12-27 that could build the Mahabodhi Temple:
+    // four started it 4 to 14 turns late, behind Builders and Granaries, and one of
+    // them lost the race for it and then the game, two points short. Opt-in; see
+    // `advanced/temple_claim_outranks_builders.rs`.
+    Gene { tag: "temple-claim-outranks-builders", field: "temple_claim_outranks_builders", kind: Kind::OptIn, enable: AdvancedAi::enable_temple_claim_outranks_builders, disable: AdvancedAi::disable_temple_claim_outranks_builders },
     // `trader-braves-the-far-raid`: live T11 Deity 2026-12-05/06 held a route
     // slot empty with no Trader a median 26 turns before the first route; on
     // 11 of 19 replayed boards the home ring's barbarian alarm (a Scout, a
