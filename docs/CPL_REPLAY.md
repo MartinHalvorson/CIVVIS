@@ -56,9 +56,10 @@ installed before initial sight. The loader checks water, passability and
 fresh water for settleable land. It rejects unknown content and resource
 quantities it cannot preserve.
 
-CIVVIS uses its own initial units, city-state founding, random stream,
-combat, AI and turn resolution. City-state slots keep their relative
-host order. This comparison covers the opening. Keep the host's separate
+Check the [archive format](CPL_BOARDS.md) before comparing units.
+Legacy grids omit deployment and the simulator supplies the armies.
+City-state slots keep their relative host order. CIVVIS uses its own
+random stream, combat, AI and turn resolution. This comparison covers the opening. Keep the host's separate
 [conduct review](CPL_CONDUCT.md) and [turn save verification](CPL_CONDUCT.md#turn-saves)
 with its own result, including when the simulator accepts a board.
 
