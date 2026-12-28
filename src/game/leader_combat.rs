@@ -117,6 +117,7 @@ impl Game {
             Some(row) => self.leader_row_unit_strength(row, u),
         };
         row + self.leader_war_strength(u.owner)
+            + self.expanded_strength(u)
             + self.emancipated_strength(u)
             + self.gilgamesh_alliance_strength(u.owner)
     }
@@ -185,6 +186,7 @@ impl Game {
                 Some(row) => self.leader_row_ground_strength(row, u, ground),
             }
             + self.ability_ground_strength(u, ground)
+            + self.grenzer_strength(u, ground)
             + self.wonder_ground_strength(u, ground)
             + self.home_ground_cards(u, ground)
             + self.government_ground_strength(u, ground)
@@ -363,6 +365,11 @@ impl Game {
             _ => 0.0,
         };
         own + self.enkidu_strength(u.owner, opponent.owner)
+            + if attacking {
+                self.olympias_attack(u)
+            } else {
+                0.0
+            }
     }
 
     /// `CLASS_UNIQUE_UNIT`: a civilization's own, Lahore's, and the two that only

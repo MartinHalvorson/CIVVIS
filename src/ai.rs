@@ -6824,7 +6824,7 @@ impl BasicAi {
                     "builder" => self.builder_step(g, pid, uid),
                     "military_engineer" => self.military_engineer_step(g, pid, uid),
                     "naturalist" => self.naturalist_step(g, pid, uid),
-                    "great_general" | "great_admiral" | "comandante_general" => {
+                    "great_general" | "great_admiral" | "comandante_general" | "great_diplomat" => {
                         self.commander_step(g, pid, uid)
                     }
                     "archaeologist" => self.archaeologist_step(g, pid, uid),

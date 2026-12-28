@@ -47,6 +47,8 @@ pub(super) struct Before {
     orders: usize,
     /// The strategic resources every player holds, and the cap of each.
     stockpiles: Vec<(BTreeMap<Name, f64>, f64)>,
+    /// What each city's queue has taken out of a stockpile, by order.
+    committed: BTreeMap<(u32, String), f64>,
     techs: NameSet,
     civics: NameSet,
     /// Specialty Districts in each of the player's cities.
@@ -129,6 +131,7 @@ impl Before {
                     (player.strategic_resources.clone(), cap)
                 })
                 .collect(),
+            committed: committed(g),
             techs: g.players[pid].techs.clone(),
             civics: g.players[pid].civics.clone(),
             specialty: g
@@ -397,6 +400,14 @@ fn audit_growth(g: &Game, before: &Before, found: &mut Findings) {
     }
 }
 
+fn committed(g: &Game) -> BTreeMap<(u32, String), f64> {
+    let orders = g.cities.values().flat_map(|city| {
+        let taken = city.strategic_resource_commitments.iter();
+        taken.map(|(order, amount)| ((city.id, order.clone()), *amount))
+    });
+    orders.collect()
+}
+
 /// What the player holds at the end of its turn.
 fn audit_holdings(g: &Game, before: &Before, reported: &mut Reported, found: &mut Findings) {
     let (pid, turn) = (before.pid, before.turn);
@@ -422,15 +433,25 @@ fn audit_holdings(g: &Game, before: &Before, reported: &mut Reported, found: &mu
     }
     // Deals, villages and refunds can overfill a stockpile until the next
     // income. A victory can end play before that income runs (20261228041).
-    // A lost Encampment can also lower the cap just after income.
+    // A lost Encampment can also lower the cap just after income, and a unit
+    // that grew obsolete in the queue gives its resource back after it.
     let next = &g.players[g.current];
     if next.is_major() {
+        let now = committed(g);
+        let left = |order| now.get(order).copied().unwrap_or(0.0);
+        let mut returned = 0.0;
+        for (order, taken) in &before.committed {
+            if g.cities.get(&order.0).is_some_and(|c| c.owner == next.id) {
+                returned += (taken - left(order)).max(0.0);
+            }
+        }
         let (stock, cap) = &before.stockpiles[next.id];
         let cap = cap.max(g.strategic_stockpile_capacity(next.id));
         for (resource, held) in &next.strategic_resources {
             let had = stock.get(resource);
             let had = had.copied().unwrap_or(0.0);
-            if *held < -1e-6 || (!g.is_finished() && held.min(had) > cap + 1e-6) {
+            let most = cap + returned + 1e-6;
+            if *held < -1e-6 || (!g.is_finished() && held.min(had) > most) {
                 reported.violation(
                     found,
                     "strategic stockpile out of range",
@@ -889,6 +910,39 @@ mod tests {
             let before = Before::read(&g, 0);
             g.players[1].strategic_resources.insert(iron, held);
             g.current = 1;
+            assert_eq!(violations(&g, &before).contains(&fault), wrong);
+        }
+    }
+
+    /// Two turns running, Line Infantry became Infantry in the queue and gave its
+    /// Niter back after the income (map 20270305042).
+    #[test]
+    fn a_queue_may_give_back_what_it_took_after_the_income() {
+        let fault = "strategic stockpile out of range".to_string();
+        let niter = civvis::name!("niter");
+        let (mut g, theirs) = board();
+        g.current = 1;
+        g.apply(1, &Action::FoundCity { unit: theirs }).unwrap();
+        let city = g.player_city_ids(1)[0];
+        let cap = g.strategic_stockpile_capacity(1);
+        g.players[1].strategic_resources.insert(niter, cap + 20.0);
+        let order = "unit:line_infantry".to_string();
+        let taken = &mut g
+            .cities
+            .get_mut(&city)
+            .unwrap()
+            .strategic_resource_commitments;
+        taken.insert(order.clone(), 10.0);
+        let before = Before::read(&g, 0);
+        for (returned, held, wrong) in
+            [(false, 10.0, true), (true, 10.0, false), (true, 11.0, true)]
+        {
+            let mut g = g.clone();
+            g.players[1].strategic_resources.insert(niter, cap + held);
+            if returned {
+                let city = g.cities.get_mut(&city).unwrap();
+                city.strategic_resource_commitments.remove(&order);
+            }
             assert_eq!(violations(&g, &before).contains(&fault), wrong);
         }
     }

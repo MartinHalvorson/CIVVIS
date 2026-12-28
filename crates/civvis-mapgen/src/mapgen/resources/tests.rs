@@ -8,6 +8,7 @@ fn league_luxuries_obey_expanded_terrain_and_feature_rows() {
     let rules = Rules::base(BaseRuleset::CplPractice);
     let mut map = WorldMap::new(24, 16);
     let pos = (12, 8);
+    map.tiles.get_mut(&(11, 8)).unwrap().terrain = crate::name!("grassland");
     for (resource, terrain, hills, feature, valid) in [
         ("p0k_opal", "desert", false, None, false),
         ("p0k_opal", "desert", true, None, true),
@@ -24,7 +25,9 @@ fn league_luxuries_obey_expanded_terrain_and_feature_rows() {
         ("p0k_papyrus", "desert", false, Some("floodplains"), true),
         ("p0k_maple", "plains", true, None, true),
         ("p0k_penguins", "tundra", false, None, true),
-        ("p0k_penguins", "snow", false, None, false),
+        ("p0k_penguins", "snow", false, None, true),
+        ("p0k_penguins", "desert", true, None, true),
+        ("p0k_penguins", "coast", false, None, true),
     ] {
         let tile = map.tiles.get_mut(&pos).unwrap();
         tile.terrain = Name::new(terrain);
@@ -36,4 +39,8 @@ fn league_luxuries_obey_expanded_terrain_and_feature_rows() {
             "{resource} {terrain} {hills} {feature:?}"
         );
     }
+    for adjacent in map.neighbors(pos) {
+        map.tiles.get_mut(&adjacent).unwrap().terrain = crate::name!("coast");
+    }
+    assert!(!can_have(&map, &rules, pos, crate::name!("p0k_penguins")));
 }

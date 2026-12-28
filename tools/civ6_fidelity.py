@@ -1097,6 +1097,7 @@ def plunder(row: dict) -> list:
 # `Improvement_Tourism.TourismSource` -> the effect that pays it in improvements.json.
 TOURISM_EFFECTS = {
     "appeal": "appeal_tourism",
+    "gold": "gold_tourism",
     "faith": "faith_tourism_after_flight",
     "food": "food_tourism_after_flight",
 }
@@ -1568,6 +1569,7 @@ def project_improvements(database: Database) -> dict[str, dict]:
             # their +0.5, Seasteads 4 for their +2.
             "plunder": plunder(row),
             "tourism_from": tourism.get(name, "").removeprefix("culture"),
+            "min_appeal": number(row.get("MinimumAppeal"), -100),
             "housing": number(row.get("Housing")),
             "terrain": bases,
             "feature": valid_features,
@@ -1662,6 +1664,7 @@ def boost_spec(row) -> dict | None:
         "MEET_X_CITY_STATES": "met_city_states",
         "HAVE_X_WONDERS": "wonders",
         "HAVE_X_LAND_UNITS": "land_units",
+        "LAND_UNIT_LEVEL": "land_unit_level",
         "HAVE_ALLIANCE_LEVEL_X": "alliance_level",
         "HAVE_X_CITIES_FOLLOWING_YOUR_RELIGION": "religion_cities",
         "HAVE_X_GREAT_PEOPLE": "great_people",
@@ -2345,8 +2348,7 @@ def ours_great_people() -> dict[str, dict]:
 # CIVVIS names the adjacency source; the game names the column that matched.
 ADJACENCY_FEATURES = {
     "jungle": "rainforest",
-    "barrier_reef": "great_barrier_reef",
-    "everest": "mount_everest",
+    **FEATURE_ALIASES,
 }
 ADJACENCY_DISTRICTS = {
     "government": "government_plaza",
@@ -3255,6 +3257,8 @@ def ours_improvements() -> dict[str, dict]:
         row = {
             "yields": {k: v for k, v in entry.get("yields", {}).items() if v},
             "plunder": ours_plunder(entry),
+            # The stock Resort has a site check even without a field in the base file.
+            "min_appeal": entry.get("min_appeal", 4 if name == "seaside_resort" else -100),
             "tourism_from": next(
                 (source for source, effect in TOURISM_EFFECTS.items() if entry.get("effects", {}).get(effect)), ""
             ),

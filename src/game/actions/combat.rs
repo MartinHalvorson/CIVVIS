@@ -357,6 +357,9 @@ impl Game {
         // requirement. District fights already include it on either side.
         if self.base_ruleset.uses_bbg() {
             bonus += self.turkish_bombard_strength(u);
+            if self.base_ruleset == BaseRuleset::CplPractice {
+                bonus += self.expanded_matchup(u, opponent, attacking);
+            }
         }
         // `ANTI_CAVALRY_OPPONENT_REQUIREMENTS`: light, heavy and ranged cavalry.
         // A War Cart has none of the three tags.
@@ -512,8 +515,14 @@ impl Game {
                 && self.players[pid].religion.as_deref() == self.city_religion(&self.cities[&cid])
         };
         let akkad = || {
-            self.grants_city_state_unique_bonus(pid, "Akkad")
-                && matches!(spec.promotion_class.as_str(), "melee" | "anti_cavalry")
+            // XP2/new_bbg_citystates_xp2.sql attaches two more promotion
+            // classes to the Suzerain. PROMOTION_CLASS_MONK is warrior_monk.
+            let eligible = match spec.promotion_class.as_str() {
+                "melee" | "anti_cavalry" => true,
+                "nihang" | "warrior_monk" => self.base_ruleset.uses_bbg(),
+                _ => false,
+            };
+            eligible && self.grants_city_state_unique_bonus(pid, "Akkad")
         };
         if ram || basil_cavalry() || akkad() {
             1.0
@@ -624,6 +633,9 @@ impl Game {
             }
         }
         self.ability_kill_yields(attacker, defeated.pos, strength);
+        if self.base_ruleset == BaseRuleset::CplPractice {
+            self.expanded_kill_yield(attacker, strength);
+        }
         self.pay_leader_for_a_kill(attacker.owner, strength);
         // Runtime contextual `player_units` attachments carrying
         // `ADJUST_UNIT_POST_COMBAT_YIELD` keys (separate from static unit,
@@ -733,7 +745,12 @@ impl Game {
             .count();
         let multiplier = self.percent_multiplier(defender, crate::name!("support_multiplier"))
             + self.leader_company_pct(defender.owner) / 100.0;
-        2.0 * adjacent as f64 * multiplier
+        let support = 2.0 * adjacent as f64 * multiplier;
+        if self.base_ruleset.uses_bbg() {
+            support + self.league_support_adjustment(defender, adjacent)
+        } else {
+            support
+        }
     }
 
     pub(in crate::game) fn consume_melee_attack(&mut self, uid: u32, target: Pos) {

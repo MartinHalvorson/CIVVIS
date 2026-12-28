@@ -1130,7 +1130,7 @@ impl AdvancedAi {
                     .or_else(|| self.forward_airfield_engineer_step(g, pid, uid, plan))
                     .unwrap_or_else(|| self.base.military_engineer_step(g, pid, uid)),
                 "naturalist" => self.base.naturalist_step(g, pid, uid),
-                "great_general" | "great_admiral" | "comandante_general" => {
+                "great_general" | "great_admiral" | "comandante_general" | "great_diplomat" => {
                     self.base.commander_step(g, pid, uid)
                 }
                 // `culture-digs-every-site`: see `advanced/culture_digs_every_site.rs`.

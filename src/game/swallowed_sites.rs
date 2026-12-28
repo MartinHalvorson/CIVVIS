@@ -27,6 +27,9 @@ impl Game {
         for &pos in gained {
             let site = self.map.get(pos).and_then(|tile| tile.improvement);
             match site.as_deref() {
+                Some("mahavihara") if self.base_ruleset.uses_bbg() => {
+                    self.first_mahavihara_technology(owner, pos);
+                }
                 Some("goody_hut") => {
                     self.map.tiles.get_mut(&pos).unwrap().improvement = None;
                     if paid {

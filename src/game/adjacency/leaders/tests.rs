@@ -391,3 +391,82 @@ fn a_farm_pays_theodoras_holy_site_and_hippodrome_a_faith() {
     Arc::make_mut(&mut g.observed_leader_types).insert(0, "LEADER_BASIL".to_owned());
     assert!(g.city_yields(home).faith < theodora);
 }
+
+#[test]
+fn league_japan_gets_no_river_gold_and_only_hojo_keeps_full_gold_adjacency() {
+    use crate::setup::BaseRuleset;
+    for rules in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let (mut g, site, home) = ground("Japan");
+        g.base_ruleset = rules;
+        g.rules = crate::rules::Rules::base(rules);
+        neighbours(&mut g, site, home, 3, 0, 0);
+        pillage(&mut g, site, 1);
+        g.map.tiles.get_mut(&site).unwrap().river_edges[0] = true;
+        let river = if rules.uses_bbg() { 0. } else { 2. };
+        assert_eq!(paid(&g, "commercial_hub", site), 3. + river);
+        assert_eq!(paid(&g, "harbor", site), 3.);
+        for leader in ["LEADER_TOKUGAWA", "LEADER_HOJO"] {
+            Arc::make_mut(&mut g.observed_leader_types).insert(0, leader.into());
+            let districts = if rules.uses_bbg() && leader == "LEADER_TOKUGAWA" {
+                1.
+            } else {
+                3.
+            };
+            assert_eq!(paid(&g, "commercial_hub", site), districts + river);
+            assert_eq!(paid(&g, "harbor", site), districts);
+            assert_eq!(paid(&g, "campus", site), 3.);
+            let sources = g.district_adjacency_sources(crate::name!("commercial_hub"), site);
+            assert_eq!(
+                sources.iter().any(|s| s.source == "river"),
+                !rules.uses_bbg()
+            );
+        }
+        g.players[0].civ = "Rome".into();
+        assert_eq!(
+            paid(&g, "commercial_hub", site),
+            if rules.uses_bbg() { 2. } else { 3. }
+        );
+    }
+}
+
+#[test]
+fn league_settlement_prices_follow_the_japanese_leader_on_a_reused_board() {
+    use crate::setup::BaseRuleset;
+    for rules in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
+        let (mut g, site, home) = ground("Japan");
+        g.base_ruleset = rules;
+        g.rules = crate::rules::Rules::base(rules);
+        neighbours(&mut g, site, home, 2, 0, 0);
+        pillage(&mut g, site, 1);
+        let plot = g.map.tiles.get_mut(&site).unwrap();
+        plot.owner_city = None;
+        plot.river_edges[0] = true;
+        let center = g.nbrs(site)[5];
+        let mut prices = Default::default();
+        // The proposed center pays 2 Gold plus its district adjacency. Hojo
+        // counts all three districts. Tokugawa counts two unpillaged halves.
+        for (leader, gold) in [
+            ("LEADER_HOJO", 5.),
+            ("LEADER_TOKUGAWA", 3.),
+            ("LEADER_HOJO", 5.),
+        ] {
+            Arc::make_mut(&mut g.observed_leader_types).insert(0, leader.into());
+            let quick =
+                g.settlement_adjacency_summary_from_positions(0, center, &[site], &mut prices);
+            let detail = g
+                .settlement_adjacency_potential(0, center, 1)
+                .into_iter()
+                .find(|row| row.family == "commercial_hub")
+                .unwrap()
+                .sites
+                .into_iter()
+                .find(|row| row.pos == site)
+                .unwrap();
+            assert_eq!((quick.gold, detail.yields.gold), (gold, gold), "{leader}");
+        }
+    }
+}

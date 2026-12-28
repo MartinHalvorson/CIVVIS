@@ -23,8 +23,10 @@ class StartPreferences(unittest.TestCase):
         self.assertEqual(identifiers["Ottomans"], "CIVILIZATION_OTTOMAN")
         self.assertNotIn("Austria", identifiers)
 
-    def test_overlay_changes_only_start_preferences(self):
-        rows = json.loads(bias.OUTPUT.read_text())
+    def test_standard_rows_change_only_start_preferences(self):
+        overlay = json.loads(bias.OUTPUT.read_text())
+        rows = {key: value for key, value in overlay.items() if key in bias.civs()}
+        self.assertEqual(set(overlay) - rows.keys(), {name for name, _ in bias.expanded.CIVS.values()})
         self.assertEqual(len(rows), 35)
         self.assertFalse(set(rows) - bias.civs().keys())
         self.assertFalse({k for r in rows.values() for k in r} - {"start_bias", "starts_at_sea"})
