@@ -136,6 +136,18 @@ pub(super) fn set_process_switches(args: &[String]) {
     } else if present(args, "--no-kept-yields") {
         let _ = VIEW_YIELDS.set(ViewYields::Derived);
     }
+    // See `SEAT_GENES`.
+    if let Some(tags) = text(args, "--seat-genes") {
+        let tags: Vec<String> = tags.split(',').map(str::to_string).collect();
+        if let Some(tag) = tags.iter().find(|tag| civvis::ai::gene(tag).is_none()) {
+            refuse(format!("--seat-genes: no gene is called {tag:?}"));
+        }
+        if !present(args, "--deployment-genome") {
+            // A row's `genome` is what the ledger reads, and it would not say it.
+            refuse("--seat-genes goes with --deployment-genome: a screen draws its genes");
+        }
+        let _ = SEAT_GENES.set(tags);
+    }
     // See `HOST_ONLY_KEEP`.
     if let Some(p) = text(args, "--host-only-p") {
         let keep = p

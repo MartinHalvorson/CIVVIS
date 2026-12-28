@@ -267,6 +267,11 @@ addition to the ledger's defaults, so on its own it switches off every default i
 does not repeat, 195 rules on 2026-12-24. A live seat plays both together, and
 `gene_screen` warns when a list leaves more than 40 defaults out.
 
+`--seat-genes TAG,...` gives rules to the measured seats and to no rival chair.
+A `random` chair of `--rivals firaxis-mix` plays the measured seats' list, so a
+rule added by `--live-genome` goes to both sides. Use it for a rule that has to
+hold against our own AI, such as a defence against a Religious victory.
+
 120 games a level, against the live record of the last seven UTC days
 (`live_status.py`, read 2026-12-16):
 

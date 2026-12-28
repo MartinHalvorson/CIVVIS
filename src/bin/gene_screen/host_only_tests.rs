@@ -55,3 +55,16 @@ fn a_withheld_host_only_gene_is_off_and_the_draw_repeats() {
     }
     assert!(withheld_any && kept_any, "twelve seats draw both ways");
 }
+
+/// `--seat-genes` turns on what it names and leaves the rest of the seat alone.
+#[test]
+fn seat_genes_are_added_to_the_genome() {
+    let genes = gene_table();
+    let genome: Vec<bool> = genes.iter().map(|gene| gene.default_on).collect();
+    let mut ai = seat_with_genome(&genes, &genome);
+    let before = (played(&ai), ai.idle_faith_patronage, ai.lane_great_people);
+    assert!(!before.1 && !before.2, "neither is a default");
+    give_genes(&["idle-faith-patronage".to_string()], &mut ai);
+    let after = (played(&ai), ai.idle_faith_patronage, ai.lane_great_people);
+    assert_eq!(after, (before.0, true, false));
+}
