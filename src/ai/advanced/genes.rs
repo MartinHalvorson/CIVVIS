@@ -2920,6 +2920,11 @@ pub const GENES: &[Gene] = &[
     // 011801Z 19). A voyage that has crossed alone steps on while the sea
     // stays quiet. See `advanced/naval_crossing.rs`.
     Gene { tag: "naval-crossing-keeps-going", field: "naval_crossing_keeps_going", kind: Kind::OptIn, enable: AdvancedAi::enable_naval_crossing_keeps_going, disable: AdvancedAi::disable_naval_crossing_keeps_going },
+    // `naval-infrastructure-doubles-harbors`: promotes Naval Infrastructure
+    // and Economic Union across every lane when Harbor/Shipyard adjacency
+    // yields strong Gold and Production. See
+    // `advanced/naval_infrastructure_doubles_harbors.rs`.
+    Gene { tag: "naval-infrastructure-doubles-harbors", field: "naval_infrastructure_doubles_harbors", kind: Kind::OptIn, enable: AdvancedAi::enable_naval_infrastructure_doubles_harbors, disable: AdvancedAi::disable_naval_infrastructure_doubles_harbors },
     // Live Immortal seats 2026-10-30 (30 seats, t<=120): 63% of a Builder's
     // consecutive jobs sat near a different city, a median 6 turns and 5 hexes
     // apart against 2 and 2 inside one city, at 7.6 Builder-turns per

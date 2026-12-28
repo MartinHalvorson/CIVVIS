@@ -430,6 +430,9 @@ impl AdvancedAi {
         self.keep_the_craftsmen(g, now, &mut deck);
         self.cheapen_the_upgrades(g, now, &mut deck);
         self.house_the_districts(g, now, &mut deck);
+        if let Some(card) = self.naval_infrastructure_card_for_deck(g, now.pid, &now.cities) {
+            deck.lead_with(card);
+        }
         self.earn_the_gold(g, now, &mut deck);
         self.hasten_the_walls(g, now, &mut deck);
         self.keep_the_army_paid(g, now, &mut deck);

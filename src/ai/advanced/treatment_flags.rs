@@ -2479,6 +2479,9 @@ impl AdvancedAi {
         /// Opt-in gene `naval-crossing-keeps-going`; see
         /// [`Self::naval_crossing_keeps_going`].
         naval_crossing_keeps_going => enable_naval_crossing_keeps_going, disable_naval_crossing_keeps_going;
+        /// Opt-in gene `naval-infrastructure-doubles-harbors`; see
+        /// `advanced/naval_infrastructure_doubles_harbors.rs`.
+        naval_infrastructure_doubles_harbors => enable_naval_infrastructure_doubles_harbors, disable_naval_infrastructure_doubles_harbors;
         /// Opt-in gene `builder-prices-travel-in-turns`; see
         /// [`Self::builder_prices_travel_in_turns`].
         builder_prices_travel_in_turns => enable_builder_prices_travel_in_turns, disable_builder_prices_travel_in_turns;

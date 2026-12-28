@@ -7236,6 +7236,11 @@ pub struct AdvancedAi {
     /// crossing on a quiet sea instead of waiting again at every water tile.
     /// See `advanced/naval_crossing.rs`.
     naval_crossing_keeps_going: bool,
+    /// Opt-in gene `naval-infrastructure-doubles-harbors`: promotes
+    /// `naval_infrastructure` and `economic_union` across all lanes when
+    /// Harbors and Shipyards yield strong Gold and Production adjacency. See
+    /// `advanced/naval_infrastructure_doubles_harbors.rs`. Off by default.
+    naval_infrastructure_doubles_harbors: bool,
     /// `launch-pad-keeps-its-rung`: the city holding the empire's unfinished
     /// first Spaceport may resume it, and keeps the 3,000 first-pad rung
     /// until a pad stands.
@@ -10452,6 +10457,9 @@ mod native_breach_garrison_upgrade;
 mod native_route_offers;
 /// `naval-crossing-keeps-going`: see `advanced/naval_crossing.rs`.
 mod naval_crossing;
+/// `naval-infrastructure-doubles-harbors`: see
+/// `advanced/naval_infrastructure_doubles_harbors.rs`.
+mod naval_infrastructure_doubles_harbors;
 /// `near-done-work-finishes`: see `advanced/near_done_work_finishes.rs`.
 mod near_done_work_finishes;
 /// `near-rival-deterrence`: a land unit a turn while a neighbour at peace
