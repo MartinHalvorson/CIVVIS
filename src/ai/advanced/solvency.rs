@@ -343,6 +343,48 @@ impl AdvancedAi {
         if deal.item == "uranium" && g.victory_conditions.domination {
             return false;
         }
+        if self.plays_planning_rules() {
+            let item = deal.item.as_str();
+            if matches!(item, "coal" | "oil" | "uranium") {
+                let needs_grid_fuel = g.player_city_ids(pid).into_iter().any(|cid| {
+                    let city = &g.cities[&cid];
+                    g.city_power_demand(city) > g.city_power_supply(city)
+                        || (item == "coal"
+                            && (city.buildings.iter().any(|b| {
+                                g.building_is_family(*b, crate::name!("factory"))
+                                    || g.building_is_family(*b, crate::name!("coal_power_plant"))
+                            })))
+                        || (item == "oil"
+                            && city
+                                .buildings
+                                .iter()
+                                .any(|b| g.building_is_family(*b, crate::name!("oil_power_plant"))))
+                        || (item == "uranium"
+                            && city.buildings.iter().any(|b| {
+                                g.building_is_family(*b, crate::name!("nuclear_power_plant"))
+                            }))
+                });
+                if needs_grid_fuel {
+                    return false;
+                }
+            }
+            if item == "aluminum" && g.victory_conditions.science {
+                let spaceport = crate::name!("spaceport");
+                let own_space_race = g.players[pid].techs.contains(&crate::name!("rocketry"))
+                    || g.player_city_ids(pid).into_iter().any(|cid| {
+                        let city = &g.cities[&cid];
+                        g.city_has_district_family(city, spaceport)
+                            || city.queue.iter().any(|queued| {
+                                matches!(queued, Item::District { district, .. }
+                                    if g.district_family(*district) == spaceport)
+                            })
+                    });
+                let rival_in_space_race = !g.players[deal.partner].science_projects.is_empty();
+                if own_space_race || rival_in_space_race {
+                    return false;
+                }
+            }
+        }
         let modern_fuel = matches!(deal.item.as_str(), "oil" | "aluminum" | "uranium");
         if !modern_fuel {
             return true;

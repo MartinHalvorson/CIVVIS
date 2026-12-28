@@ -208,8 +208,10 @@ impl AdvancedAi {
             if reach == 0 {
                 return None;
             }
-            let science_alt_plants =
-                self.science_drive_active() && self.victory_target == Some(VictoryTarget::Science);
+            let science_alt_plants = self.science_drive_active()
+                && (self.victory_target == Some(VictoryTarget::Science)
+                    || (self.plays_planning_rules()
+                        && self.raced_target() == Some(VictoryTarget::Science)));
             let candidates: &[(&str, &str)] = if science_alt_plants {
                 &[
                     ("coal", "coal_power_plant"),
@@ -267,8 +269,10 @@ impl AdvancedAi {
         {
             return false;
         }
-        let science_alt_plants =
-            self.science_drive_active() && self.victory_target == Some(VictoryTarget::Science);
+        let science_alt_plants = self.science_drive_active()
+            && (self.victory_target == Some(VictoryTarget::Science)
+                || (self.plays_planning_rules()
+                    && self.raced_target() == Some(VictoryTarget::Science)));
         let industry = matches!(item, Item::Building { building }
             if is_factory(g, building)
                 || is_coal_plant(g, building)
