@@ -192,7 +192,11 @@ impl<'a> Attractions<'a> {
         }
         for (wonder, plot) in city.working_wonders() {
             let age = era.saturating_sub(self.game.wonder_era(wonder.as_str()));
-            draw.add(*plot, ((2.0 + age as f64) * factor).trunc());
+            draw.add(
+                *plot,
+                ((self.game.rules.parameters.tourism_base_from_wonder + age as f64) * factor)
+                    .trunc(),
+            );
             draw.add(*plot, self.tables.wonder_base(*wonder));
         }
     }

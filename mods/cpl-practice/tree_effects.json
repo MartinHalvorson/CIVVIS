@@ -1,0 +1,9 @@
+{
+  "techs": {
+    "steam_power": {"art_tourism_pct": 50}
+  },
+  "civics": {
+    "opera_ballet": {"writing_tourism_pct": 100},
+    "cultural_hegemony": {"tourism_pct": 25}
+  }
+}

@@ -525,11 +525,14 @@ impl Game {
         city.reactor_age = 0;
     }
 
-    /// The Moon Landing pays ten turns of the empire's Science as Culture.
+    /// The Moon Landing pays the ruleset's multiple of current Science as Culture.
     fn moon_landing_inspires(&mut self, pid: usize) {
         let cities = self.player_city_ids(pid).into_iter();
         let science: f64 = cities.map(|city| self.city_yields(city).science).sum();
-        self.study_with_culture(pid, 10.0 * science);
+        self.study_with_culture(
+            pid,
+            self.rules.parameters.moon_landing_culture_multiplier * science,
+        );
     }
 
     fn complete_product(&mut self, pid: usize, cid: u32, product: Name) -> bool {

@@ -2354,6 +2354,37 @@ impl Game {
         Some(self.rock_band_performance_level(unit, venue_levels))
     }
 
+    /// Whether this band could play at `position` at all.
+    pub(crate) fn rock_concert_has_venue(&self, pid: usize, uid: u32, position: Pos) -> bool {
+        self.units.get(&uid).is_some_and(|unit| {
+            unit.owner == pid
+                && unit.kind == "rock_band"
+                && !unit.promotions.is_empty()
+                && self
+                    .rock_concert_venue_details(pid, Some(unit), position)
+                    .is_some()
+        })
+    }
+
+    /// The cities `pid` knows of whose owner might hear a concert of its bands,
+    /// as `(owner, plot)` and in the order of the owners.
+    fn concert_audience(&self, pid: usize) -> ConcertAudience {
+        self.memo.concert_audience.remembered(pid, || {
+            let known = &self.players[pid].explored;
+            let hears = |owner: usize| {
+                let player = &self.players[owner];
+                owner != pid && player.alive && player.is_major() && self.has_met(pid, owner)
+            };
+            let cities = self.cities.values();
+            let mut audience: Vec<(usize, Pos)> = cities
+                .filter(|city| hears(city.owner) && known.contains(&city.pos))
+                .map(|city| (city.owner, city.pos))
+                .collect();
+            audience.sort_unstable();
+            audience.into()
+        })
+    }
+
     /// The band's concert reading at this venue: venue Tourism, the expected
     /// result and album multiplier, survival odds and the Goes To 11 audience.
     fn rock_concert_read(&self, pid: usize, unit: &Unit, position: Pos) -> Option<RockConcertRead> {
@@ -2378,40 +2409,14 @@ impl Game {
             self.promotion_effect(unit, crate::name!("rock_nearby_tourism_pct")) / 100.0;
         let host = self.cities[&host_city].owner;
         let nearby = if nearby_pct > 0.0 {
-            if self.players.len() <= 64 {
-                let mut mask = 0u64;
-                for city in self.cities.values() {
-                    let owner = city.owner;
-                    if owner == pid || owner == host || (mask & (1u64 << owner)) != 0 {
-                        continue;
-                    }
-                    let p = &self.players[owner];
-                    if p.alive
-                        && p.is_major()
-                        && self.has_met(pid, owner)
-                        && self.players[pid].explored.contains(&city.pos)
-                        && self.wdist(position, city.pos) <= 10
-                    {
-                        mask |= 1u64 << owner;
-                    }
-                }
-                mask.count_ones() as usize
-            } else {
-                self.cities
-                    .values()
-                    .filter(|city| {
-                        city.owner != pid
-                            && city.owner != host
-                            && self.players[city.owner].alive
-                            && self.players[city.owner].is_major()
-                            && self.has_met(pid, city.owner)
-                            && self.players[pid].explored.contains(&city.pos)
-                            && self.wdist(position, city.pos) <= 10
-                    })
-                    .map(|city| city.owner)
-                    .collect::<BTreeSet<_>>()
-                    .len()
-            }
+            self.concert_audience(pid)
+                .chunk_by(|city, next| city.0 == next.0)
+                .filter(|cities| cities[0].0 != host)
+                .filter(|cities| {
+                    let mut plots = cities.iter().map(|&(_, plot)| plot);
+                    plots.any(|plot| self.wdist(position, plot) <= 10)
+                })
+                .count()
         } else {
             0
         };
@@ -6037,19 +6042,19 @@ impl Game {
     }
 
     pub(super) fn great_work_receive_value(&self, pid: usize, kind: &str) -> f64 {
+        if !matches!(
+            kind,
+            "writing" | "art" | "religious_art" | "artifact" | "music" | "relic"
+        ) {
+            return 0.0;
+        }
         let tourism = self.great_work_tourism(pid, kind);
-        let (culture, faith) = match kind {
-            "writing" => (self.rules.parameters.great_work_of_writing, 0.0),
-            "art" | "religious_art" | "artifact" => (3.0, 0.0),
-            "music" => (4.0, 0.0),
-            "relic" => (0.0, 4.0),
-            _ => return 0.0,
-        };
+        let rate = self.rules.parameters.great_work(kind);
         // Permanent culture assets are valued over a substantial share of a
         // Standard-speed game. Player-specific Tourism modifiers (notably
         // Printing) make mutually useful transfers possible without assigning
         // every civilization the same fixed price.
-        60.0 + 32.0 * tourism + 18.0 * culture + 12.0 * faith
+        60.0 + 32.0 * tourism + 18.0 * rate.culture + 12.0 * rate.faith
     }
 
     pub(super) fn great_work_give_cost(&self, pid: usize, kind: &str) -> f64 {
