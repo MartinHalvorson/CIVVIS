@@ -338,6 +338,9 @@ impl AdvancedAi {
         /// `cold-war-then-heritage`: see
         /// `advanced/cold_war_then_heritage.rs`.
         cold_war_then_heritage => enable_cold_war_then_heritage, disable_cold_war_then_heritage;
+        /// Opt-in gene `climate-accords-claims-decommission`; see
+        /// `advanced/climate_accords_claims_decommission.rs`.
+        climate_accords_claims_decommission => enable_climate_accords_claims_decommission, disable_climate_accords_claims_decommission;
         /// `culture-faith-braves-the-barbarians`: see
         /// `advanced/culture_faith_sources.rs`.
         culture_faith_braves_the_barbarians => enable_culture_faith_braves_the_barbarians, disable_culture_faith_braves_the_barbarians;

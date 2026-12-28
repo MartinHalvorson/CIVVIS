@@ -3224,6 +3224,11 @@ pub const GENES: &[Gene] = &[
     // plan's Conquest target for a bounded window. See
     // `advanced/city_state_harvest.rs`.
     Gene { tag: "city-state-harvest", field: "city_state_harvest", kind: Kind::OptIn, enable: AdvancedAi::enable_city_state_harvest, disable: AdvancedAi::disable_city_state_harvest },
+    // `climate-accords-claims-decommission`: claims a spare non-Spaceport Power
+    // Plant decommission during EMERGENCY_CLIMATE_ACCORDS near Diplomatic
+    // Victory (+2 DVP, +100 Favor, CO2 relief). See
+    // `advanced/climate_accords_claims_decommission.rs`.
+    Gene { tag: "climate-accords-claims-decommission", field: "climate_accords_claims_decommission", kind: Kind::OptIn, enable: AdvancedAi::enable_climate_accords_claims_decommission, disable: AdvancedAi::disable_climate_accords_claims_decommission },
     // Live Immortal 6p Continents 11-02/03: the seat never reached its city
     // target, so Expansion (a beaker 1.2 against Science's 4.2) lasted to the
     // halfway clock, 55% of the logged strategy turns. Every decided game was

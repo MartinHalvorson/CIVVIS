@@ -5494,6 +5494,11 @@ pub struct AdvancedAi {
     city_state_harvest_target: Option<city_state_harvest::HarvestTarget>,
     /// No new harvest name before this turn.
     city_state_harvest_cooldown: u32,
+    /// Opt-in gene `climate-accords-claims-decommission`: claims a spare
+    /// non-Spaceport Power Plant decommission project during
+    /// `EMERGENCY_CLIMATE_ACCORDS` near Diplomatic Victory. See
+    /// `advanced/climate_accords_claims_decommission.rs`. Off by default.
+    climate_accords_claims_decommission: bool,
     /// The city-state the harvest declared on, while that war runs.
     city_state_harvest_war: Option<String>,
     /// `capital-leaves-the-frost`: while the empire has no city, a site's
@@ -10390,6 +10395,9 @@ mod war_policy;
 mod city_campaign;
 /// `city-state-harvest`: see `advanced/city_state_harvest.rs`.
 mod city_state_harvest;
+/// `climate-accords-claims-decommission`: see
+/// `advanced/climate_accords_claims_decommission.rs`.
+mod climate_accords_claims_decommission;
 
 /// Shared fog-safe battlefront observations and city-pressure calculations.
 mod battlefront;

@@ -245,6 +245,11 @@ impl AdvancedAi {
         // Diplomatic-point wonder. Exact no-op while the gene is off. See
         // `advanced/diplo_competition_claim.rs`.
         self.claim_diplo_competition(g, pid, plan);
+        // `climate-accords-claims-decommission`: one non-Spaceport Power Plant
+        // decommission during EMERGENCY_CLIMATE_ACCORDS near Diplomatic Victory.
+        // Exact no-op while the gene is off. See
+        // `advanced/climate_accords_claims_decommission.rs`.
+        self.claim_climate_accords_decommission(g, pid, plan);
         // `duel-peace-takes-the-bargain-wonders`: a Domination seat in a
         // two-player game at peace starts the wonder one of its strongest
         // cities finishes within twelve turns, after the Diplomatic claims.
