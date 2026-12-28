@@ -52,6 +52,21 @@ impl Game {
         if let Some(known) = cities.iter().map(known).collect() {
             return known;
         }
+        // A new queue drops the empire's luxury split, but only its own
+        // city's local supply (Carnival, for example, can change it).
+        // Recount that city alone. Keep the batch for a cold empire and
+        // for rivals, whose retained counts share a map across owners.
+        if pid == self.current
+            && cities.len() > 1
+            && self
+                .kept_derivations_for(pid)
+                .is_some_and(|held| held.borrow().local_amenities.len() + 1 >= cities.len())
+        {
+            return cities
+                .iter()
+                .map(|city| (city.id, self.city_local_amenities(city)))
+                .collect();
+        }
         let empire = EmpireAmenities::of(self, pid);
         let grounds: Vec<Grounds> = cities.iter().map(|city| empire.grounds(city)).collect();
         // A park pays its neighbours too, so one anywhere matters to them all.
