@@ -9651,14 +9651,11 @@ function drawCaptureChoice() {
     ["keep_city", "raze_city", "liberate_city", "restore_city", "refuse_city"].includes(action.type)) : [];
   // Loyalty can bring two cities in one turn: one question at a time.
   const actions = answers.filter(action => action.city === answers[0].city);
-  const endTurn = document.getElementById("endturn");
   if (!actions.length) {
     if (panel.classList.contains("open")) panel.classList.remove("open");
     if (panel.innerHTML) panel.innerHTML = "";
-    if (endTurn && endTurn.disabled) endTurn.disabled = false;
     return;
   }
-  if (endTurn) endTurn.disabled = true;
   closeTrade();
   const city = state.cities.find(candidate => candidate.id === actions[0].city) || {name:"Captured city", pop:"?"};
   const founder = state.players[city.original_owner];
@@ -9676,7 +9673,7 @@ function drawCaptureChoice() {
     return `<button class="${cls}" onclick='send(${JSON.stringify(action)})'>${label}</button>`;
   };
   const copy = asks ? `Population ${city.pop}. Your Loyalty is the strongest there, so it asks to join you. Refuse it and it stays a Free City: your cities and Governors no longer press on its Loyalty, and it never asks you again.` :
-    `Population ${city.pop}. Keep it${actions.some(action => action.type === "raze_city") ? ", raze it (the city is gone, and others hold it against you)" : ""}${freed.length ? `, or give it back to ${freed.join(" or ")} for Diplomatic Favor` : ""}. Capitals can never be razed.`;
+    `Population ${city.pop}. Keep it${actions.some(action => action.type === "raze_city") ? `${freed.length ? "," : " or"} raze it (the city is gone, and others hold it against you)` : ""}${freed.length ? `, or give it back to ${freed.join(" or ")} for Diplomatic Favor` : ""}. Capitals can never be razed.`;
   panel.innerHTML = `<div class="capture-kicker">${asks ? "A city asks to join" : "City conquered"} · decision required</div>
     <div class="capture-title" id="capturetitle">The fate of ${city.name}</div>
     <div class="capture-copy">${copy}</div>
@@ -38201,11 +38198,9 @@ function drawTurnButton() {
     button.title = "Your next turn will be ready when the other civilizations finish.";
     return;
   }
-  // The capture modal disables the button outright; leave that alone.
-  const captured = blockers.some(b => b.kind === "capture");
-  const next = blockers.find(b => b.kind !== "capture");
+  // A captured city comes first: the engine takes no other order until it is answered.
+  const next = blockers[0];
   button.classList.toggle("blocked", !!next);
-  if (captured) return;
   button.innerHTML = next
     ? `${next.icon} ${next.button || next.label}` +
       (next.hint ? `<span class="endturn-hint">${escapeAttr(next.hint)}</span>` : "")
@@ -38383,7 +38378,7 @@ function paintActionCorner() {
   const over = gameFinished(state);
   const eliminated = state.players[0] && state.players[0].alive === false;
   const blockers = turnBlockers();
-  const next = blockers.find(b => b.kind !== "capture") || blockers[0] || null;
+  const next = blockers[0] || null;
   const sleeper = next ? null : settlerAsleepWithNoCity();
   let eyebrow = "Next action", title, sub;
   if (autoplaying && !over && !eliminated) {
@@ -38421,8 +38416,9 @@ function advanceTurn(force = false) {
   if (gameFinished(state)) return;
   if (state.players[0] && state.players[0].alive === false) return;
   const blockers = turnBlockers();
-  const next = blockers.find(b => b.kind !== "capture");
-  if (blockers.some(b => b.kind === "capture")) return;
+  const next = blockers[0];
+  // The question stands over the map: point at it. Nothing else can be done first.
+  if (next?.kind === "capture") { closeScreens(); return flashSection(document.getElementById("capture-choice")); }
   // The next step may be on the map or in the corner, under a screen left open.
   if (next && !force) { endSitePick(); closeScreens(); }
   if (!force && PHONE_CORNER.matches && cornerAsks(next)) return flashSection(document.getElementById("actionoptions"));
