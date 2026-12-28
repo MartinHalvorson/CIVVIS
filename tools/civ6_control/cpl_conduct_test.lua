@@ -69,6 +69,8 @@ hooks.GovernorAssigned(8,14,0,1)
 assert(messages["CPLGOV 2 assigned CIVILIZATION_MAYA:0 LOC_GOVERNOR_THE_AMBASSADOR_NAME 8 14 LOC_CITY_NAME_GENEVA"])
 assert(messages["CPLCOURT 2 2 0 CIVILIZATION_MAYA:0=8:14:1:3,CIVILIZATION_MAYA:1=unknown"])
 assert(messages["CPLSHIFT 2 CIVILIZATION_GENEVA CIVILIZATION_MAYA:0 none"])
+hooks.CityRemovedFromMap(0, 41)
+assert(messages["CPLCITY 2 removed 0 41 CIVILIZATION_GENEVA=8"])
 hooks.CityRemovedFromMap(8, 42)
 hooks.CityTransfered(0, 45)
 hooks.CityLiberated(8, 48)
@@ -78,7 +80,7 @@ turn=3
 city.GetOwner=constant(0)
 payer=0
 callback()
-assert(messages["CPLWATCH 3 3 3"])
+assert(messages["CPLWATCH 3 3 4"])
 assert(messages["CPLHOLD 3 CIVILIZATION_GENEVA=0"])
 assert(not messages["CPLNET 3 0 outgoing"])
 Players[1].GetTeam=constant(0)
@@ -101,4 +103,12 @@ city.GetOriginalOwner=nil
 callback()
 assert(messages["CPLHOLD 6 CIVILIZATION_GENEVA=unknown"] and messages["CPLNET 6 0 unknown"])
 assert(messages["CPLFUNDS 6 0 1"])
+
+
+-- When ownership has changed, the observer cannot certify all the minors.
+city.GetOriginalOwner = constant(8)
+city.GetOwner = constant(1)
+Cities.GetCityInPlot = constant(city)
+hooks.CityRemovedFromMap(0, 55)
+assert(messages["CPLCITY " .. turn .. " removed 0 55"])
 print("CPL conduct observer passed")

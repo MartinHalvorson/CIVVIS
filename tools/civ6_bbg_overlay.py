@@ -48,6 +48,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import civ6_ability_values as ability_values  # noqa: E402
+import civ6_bbg_commanders as commanders  # noqa: E402
 import civ6_bbg_governors as governors  # noqa: E402
 import civ6_bbg_liang as liang  # noqa: E402
 import civ6_congress as congress  # noqa: E402
@@ -435,12 +436,23 @@ NOTES = {
         (
             "Great Artist, Merchant and Musician points come 50% faster.",
             "Great Artist, Writer and Musician points come 50% faster. "
-            "Nzinga Mbande also earns Great Merchant points 50% faster.",
+            "Nzinga Mbande also earns Great Merchant points 50% faster. Her cities with "
+            "an Mbanza earn 15% more Gold and Culture. Each adjacent Mbanza pays a "
+            "Commercial Hub +2 Gold and a Theater Square +2 Culture.",
         ),
         (
             "When a religion that most of its cities follow takes on a belief, Kongo gets "
             "what the belief gives the founder.",
             "Each city following a religion earns +1 Gold and +0.2 Culture per citizen.",
+        ),
+    ],
+    "civs/Korea": [
+        (
+            "A city with a Governor makes 3% more Science and Culture for each of the Governor's "
+            "titles, the first included.",
+            "A Governor gives the city +1 Amenity. Each title of an established Governor adds "
+            "30% Science to Campus buildings. Feudalism grants a title. From then on, cities "
+            "Seondeok founded make 10% less of each yield without a Governor.",
         ),
     ],
     "civs/Macedon": [
@@ -449,6 +461,14 @@ NOTES = {
             "with a World Wonder. Killing a unit pays Science worth 40% of its Combat Strength.",
         ),
     ],
+    "civs/Maori": (
+        "Mana: Unimproved Woods and Rainforest pay +1 Production at Early Empire, "
+        "+1 more at Mercantilism and +2 more at Conservation. Fishing Boats pay +1 Food "
+        "at Celestial Navigation. The Maori cannot harvest resources or have Great Writers.\n"
+        "Kupe's Voyage: Premier practice starts on land. Settlers can embark at Sailing. "
+        "Shipbuilding adds +2 Movement to embarked units. The Palace gives +3 Housing. "
+        "Ordinary BBG keeps the Ocean opening, starting technologies and voyage gifts."
+    ),
     "civs/Mapuche": [
         (
             "+10 Combat Strength against Free Cities and civilizations",
@@ -1192,6 +1212,57 @@ def monks_purchase_matches(tables: dict) -> bool:
     }
 
 
+def mana_matches(tables: dict) -> bool:
+    """The league land opening, plus the plot rules shared by both BBG profiles."""
+    attached = tables["TraitModifiers"]
+    voyage = {m for t, m in attached if t == "TRAIT_LEADER_KUPES_VOYAGE"}
+    if voyage != {"CAPITAL_HOUSING"}:
+        return False
+    mana = {m for t, m in attached if t == "TRAIT_CIVILIZATION_MAORI_MANA"}
+    if mana != {
+        "BBG_MAORI_EARLY_SETTLER_NAVIGATION", "TRAIT_MAORI_EMBARKED_ABILITY",
+        "TRAIT_MAORI_FISHING_BOAT_FOOD", "TRAIT_MAORI_PREVENT_HARVEST",
+        *("TRAIT_MAORI_PRODUCTION_" + kind + civic
+          for kind in ("RAINFOREST", "WOODS") for civic in ("", "_MERCANTILISM", "_CONSERVATION")),
+    }:
+        return False
+    if {m for ability, m in tables["UnitAbilityModifiers"] if ability == "ABILITY_MANA"} != {
+        "MANA_EMBARKED_EXTRA_MOVEMENT"
+    }:
+        return False
+
+    def tech(name):
+        return "REQUIREMENT_PLAYER_HAS_TECHNOLOGY", "0", (("TechnologyType", "TECH_" + name),), None
+
+    def grants(name, effect, args, owner=None, subjects=(), permanent="0"):
+        return ability_values.circumstances(tables, name, set()) == {
+            "type": "MODIFIER_" + effect, "once": ("0", permanent), "arguments": args,
+            "for whom": (None, (owner,)) if owner else None,
+            "to what": ("REQUIREMENTSET_TEST_ALL", subjects) if subjects else None,
+        }
+
+    for source, feature in (("WOODS", "FOREST"), ("RAINFOREST", "JUNGLE")):
+        if not grants("TRAIT_MAORI_PRODUCTION_" + source, "PLAYER_ADJUST_PLOT_YIELD",
+                      [("Amount", "1"), ("YieldType", "YIELD_PRODUCTION")], subjects=(
+                          ("REQUIREMENT_PLAYER_HAS_CIVIC", "0", (("CivicType", "CIVIC_EARLY_EMPIRE"),), None),
+                          ("REQUIREMENT_PLOT_FEATURE_TYPE_MATCHES", "0", (("FeatureType", "FEATURE_" + feature),), None),
+                          ("REQUIREMENT_PLOT_HAS_ANY_IMPROVEMENT", "1", (), None))):
+            return False
+    return all((
+        grants("CAPITAL_HOUSING", "PLAYER_CAPITAL_CITY_ADJUST_BUILDING_HOUSING", [("Amount", "3")]),
+        grants("BBG_MAORI_EARLY_SETTLER_NAVIGATION", "PLAYER_ADJUST_EMBARK_UNIT_PASS",
+               [("UnitType", "UNIT_SETTLER")], owner=tech("SAILING")),
+        grants("TRAIT_MAORI_EMBARKED_ABILITY", "PLAYER_UNITS_GRANT_ABILITY",
+               [("AbilityType", "ABILITY_MANA")], owner=tech("SHIPBUILDING"), permanent="1"),
+        grants("MANA_EMBARKED_EXTRA_MOVEMENT", "PLAYER_UNIT_ADJUST_MOVEMENT",
+               [("Amount", "2")], owner=("REQUIREMENT_UNIT_EMBARKED", "0", (), None)),
+        grants("TRAIT_MAORI_FISHING_BOAT_FOOD", "PLAYER_ADJUST_PLOT_YIELD",
+               [("Amount", "1"), ("YieldType", "YIELD_FOOD")], subjects=(
+                   tech("CELESTIAL_NAVIGATION"), ("REQUIREMENT_PLOT_IMPROVEMENT_TYPE_MATCHES", "0",
+                   (("ImprovementType", "IMPROVEMENT_FISHING_BOATS"),), None))),
+    ))
+
+
 def envoy_faith_matches(tables: dict) -> bool:
     """Tamar receives the same per-Envoy grant as Merchant Confederation in Faith."""
     grant = "BBG_GEORGIA_FAITH_PER_ENVOY"
@@ -1397,6 +1468,80 @@ def leader_beliefs_match(tables: dict) -> bool:
     }
 
 
+def hwarang_matches(tables: dict) -> bool:
+    """Assignment suffices for the Amenity. The Science grants require establishment."""
+    civic = (None, (("REQUIREMENT_PLAYER_HAS_CIVIC", "0", (("CivicType", "CIVIC_FEUDALISM"),), None),))
+    governed = "REQUIREMENT_CITY_HAS_GOVERNOR"
+    rows = {
+        "AMENITY_WITH_GOV": (
+            "PLAYER_CITIES_ADJUST_AMENITIES_FROM_GOVERNORS", None,
+            (None, ((governed, "0", (), None),)), [("Amount", "1")]),
+        "GOV_TITLE_FEUDALISM": ("PLAYER_ADJUST_GOVERNOR_POINTS", None, civic, [("Delta", "1")]),
+        "MINUS_AFTER_FEUDALISM_SEOWON_NO_GOV": (
+            "PLAYER_CITIES_ADJUST_CITY_YIELD_MODIFIER_GRANCOLOMBIA_MAYA", civic,
+            ("REQUIREMENTSET_TEST_ALL", ((governed, "1", (), None),
+                                         ("REQUIREMENT_CITY_IS_ORIGINAL_OWNER", "0", (), None))),
+            [("Amount", "-10, -10, -10, -10, -10, -10"),
+             ("YieldType", "YIELD_PRODUCTION, YIELD_FOOD, YIELD_SCIENCE, YIELD_CULTURE, YIELD_GOLD, YIELD_FAITH")]),
+    }
+    for count in range(1, 7):
+        title = (governed + "_WITH_X_TITLES", "0", (("Amount", str(count)), ("Established", "1")), None)
+        rows[f"YIELD_SEOWON_BUILDING_FOR_{count}_GOV_TITLE"] = (
+            "PLAYER_CITIES_ADJUST_BUILDING_YIELD_MODIFIERS_FOR_DISTRICT", None, (None, (title,)),
+            [("Amount", "30"), ("DistrictType", "DISTRICT_CAMPUS"), ("YieldType", "YIELD_SCIENCE")])
+    attached = {name for trait, name in tables["TraitModifiers"] if trait == "TRAIT_LEADER_HWARANG"}
+    return attached == {"BBG_SEONDEOK_" + key for key in rows} and all(
+        ability_values.circumstances(tables, "BBG_SEONDEOK_" + key, set()) == {
+            "type": "MODIFIER_" + kind, "once": ("0", "0"), "for whom": owner,
+            "to what": target, "arguments": args,
+        } for key, (kind, owner, target, args) in rows.items()
+    )
+
+
+def mbande_matches(tables: dict, path: Path) -> bool:
+    """Only Mbande gets the Mbanza grants. Her old continent bonuses are gone."""
+    leader = "TRAIT_LEADER_NZINGA_MBANDE"
+    grants = {name for trait, name in tables["TraitModifiers"] if trait == leader}
+    if grants.intersection({"TRAIT_SAME_CONTINENT_YIELD", "TRAIT_FOREIGN_CONTINENT_YIELD"}):
+        return False
+    district = ("REQUIREMENT_CITY_HAS_DISTRICT", "0", (("DistrictType", "DISTRICT_MBANZA"),), None)
+    for kind in ("GOLD", "CULTURE"):
+        name = f"BBG_MODIFIER_MBANZA_ADD{kind}YIELD"
+        if name not in grants or ability_values.circumstances(tables, name, set()) != {
+            "type": "MODIFIER_PLAYER_CITIES_ADJUST_CITY_YIELD_MODIFIER", "once": ("0", "0"),
+            "for whom": None, "to what": (None, (district,)),
+            "arguments": [("Amount", "15"), ("YieldType", "YIELD_" + kind)],
+        }:
+            return False
+    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        for rule, district_name, kind in (
+            ("COMMERCIAL_HUB", "COMMERCIAL_HUB", "GOLD"), ("THEATRE", "THEATER", "CULTURE"),
+        ):
+            row = f"BBG_MBANDE_{rule}_MBANZA"
+            awards = list(connection.execute("""
+                SELECT DistrictType, YieldType, YieldChange, TilesRequired, AdjacentDistrict
+                FROM District_Adjacencies JOIN Adjacency_YieldChanges ON YieldChangeId=ID
+                WHERE ID=?
+            """, (row,)))
+            if awards != [("DISTRICT_" + district_name, "YIELD_" + kind, 2, 1, "DISTRICT_MBANZA")]:
+                return False
+            allowed = set(connection.execute("""
+                SELECT CivilizationType FROM CivilizationTraits EXCEPT
+                SELECT CivilizationType FROM CivilizationTraits JOIN ExcludedAdjacencies USING (TraitType)
+                WHERE YieldChangeId=?
+            """, (row,)))
+            excluded = set(connection.execute("""
+                SELECT LeaderType FROM LeaderTraits JOIN ExcludedAdjacencies USING (TraitType)
+                WHERE YieldChangeId=? AND LeaderType IN ('LEADER_NZINGA_MBANDE','LEADER_MVEMBA')
+            """, (row,)))
+            if allowed != {("CIVILIZATION_KONGO",)} or excluded != {("LEADER_MVEMBA",)}:
+                return False
+    finally:
+        connection.close()
+    return True
+
+
 def nkisi_rewards_match(tables: dict) -> bool:
     """Check the Great Work and Great Person bonuses in game/leader_great_works.rs."""
     nkisi, mbande = "TRAIT_CIVILIZATION_NKISI", "TRAIT_LEADER_NZINGA_MBANDE"
@@ -1542,12 +1687,18 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         problems.append("Japan has different Gold adjacency")
     if not lautaro_matches(modded.tables):
         problems.append("Lautaro has different Loyalty or Appeal modifiers")
+    if not mana_matches(modded.tables):
+        problems.append("Kupe has different opening, navigation or plot bonuses")
     if not envoy_faith_matches(modded.tables):
         problems.append("Tamar has different envoy income")
     if not leader_beliefs_match(modded.tables):
         problems.append("Philip or Mvemba has different religion modifiers")
     if not nkisi_rewards_match(modded.tables):
         problems.append("Kongo has different Great Work or Great Person rewards")
+    if not hwarang_matches(modded.tables):
+        problems.append("Seondeok has different Governor rewards")
+    if not mbande_matches(modded.tables, modded_path):
+        problems.append("Nzinga Mbande has different Mbanza rewards")
     drop_rules_for_others(stock, stock_path, ours)
     drop_rules_for_others(modded, modded_path, ours)
     drop_abilities_moved_to_others(modded, stock, modded_path, ours)
@@ -1582,6 +1733,14 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         written["Units"] = written.get("Units", 0) + 2
     else:
         problems.append("Crouching Tiger has a different replacement or adjacent shot")
+    try:
+        grants = commanders.changes(modded_path)
+    except ValueError as error:
+        problems.append(str(error))
+    else:
+        for person, fields in grants.items():
+            ours.file("great_people")[person].update(fields)
+        written["GreatPeople"] = len(grants)
     revalued: set[str] = set()
     left: dict[str, list[str]] = {}
     new_rows: dict[str, list[str]] = {}

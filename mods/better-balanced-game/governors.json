@@ -251,10 +251,85 @@
   "reyna": {
     "effects": {
       "incoming_foreign_trade_gold": 4
+    },
+    "establish_turns": 4,
+    "promotions": {
+      "contractor": {
+        "effects": {
+          "building_purchase_discount_pct": 50,
+          "support_purchase_discount_pct": 50
+        }
+      },
+      "foreign_exchange": {
+        "effects": {
+          "economics_foreign_exchange": 1,
+          "foreign_exchange": 1
+        },
+        "requires": [
+          "tax_collector"
+        ],
+        "tier": 3
+      },
+      "forestry_management": {
+        "effects": {
+          "forestry_gold": 2,
+          "unimproved_feature_gold": null
+        }
+      },
+      "harbormaster": {
+        "effects": {
+          "market_lighthouse_capacity": 1
+        }
+      },
+      "renewable_subsidizer": null,
+      "tax_collector": {
+        "effects": {
+          "trade_route_capacity": 1
+        },
+        "requires": [
+          "forestry_management",
+          "harbormaster"
+        ]
+      }
     }
   },
   "victor": {
+    "effects": {
+      "loyalty": 14
+    },
     "promotions": {
+      "air_defense_initiative": {
+        "requires": [
+          "arms_race_proponent",
+          "embrasure"
+        ]
+      },
+      "arms_race_proponent": {
+        "effects": {
+          "military_free_promotion": 1,
+          "strategic_resource_discount_pct": 100
+        },
+        "requires": [
+          "defense_logistics"
+        ],
+        "tier": 2
+      },
+      "defense_logistics": {
+        "effects": {
+          "city_siege_immunity": null,
+          "strategic_resource_accumulation": null,
+          "unit_production_pct": 25
+        }
+      },
+      "embrasure": {
+        "effects": {
+          "city_siege_immunity": 1,
+          "military_free_promotion": null
+        },
+        "requires": [
+          "garrison_commander"
+        ]
+      },
       "garrison_commander": {
         "effects": {
           "city_unit_defense": 3

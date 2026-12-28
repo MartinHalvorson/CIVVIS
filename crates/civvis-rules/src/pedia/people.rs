@@ -150,6 +150,13 @@ const GOVERNOR_WORDS: &[(&str, &str)] = &[
     ),
     ("garrison_strength", "+{} Combat Strength for the garrison"),
     ("gold_per_pop", "+{} Gold for each Citizen"),
+    ("building_purchase_discount_pct", "Purchasing a building costs {}% less"),
+    ("support_purchase_discount_pct", "Purchasing a support unit costs {}% less"),
+    ("forestry_gold", "+{} Gold on tiles with an unimproved feature or Breathtaking Appeal"),
+    ("trade_route_capacity", "+{} Trade Route capacity"),
+    ("market_lighthouse_capacity", "+{} Trade Route capacity if the city has both a Market and a Lighthouse"),
+    ("foreign_exchange", "+{} Science and Culture for each foreign Trade Route entering or crossing this city"),
+    ("economics_foreign_exchange", "With Economics, +{} more Science and Culture from each such route"),
     (
         "gold_purchase_districts",
         "Districts can be bought with Gold",
