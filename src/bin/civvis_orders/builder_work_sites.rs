@@ -167,4 +167,143 @@ mod tests {
         assert_eq!(both[0].pos, Some((15, 9)));
         assert_eq!(both[1].pos, Some((16, 9)));
     }
+
+    #[test]
+    fn a_builder_cannot_get_credit_for_the_boats_it_left_behind() {
+        use super::super::{IssuedOrder, Later, Readback, Verdict};
+        use civvis::mirror::{Snapshot, TilesChunk};
+        use serde_json::json;
+        let mut before = observed();
+        before.turn = 192;
+        before.units[0].kind = "UNIT_BUILDER".into();
+        before.units[0].build_charges = Some(1);
+        let mut after = before.clone();
+        after.turn += 1;
+        after.units[0].x = 14;
+        after.units[0].y = 8;
+        let boats = "IMPROVEMENT_FISHING_BOATS";
+        let work = IssuedOrder {
+            kind: "unit".into(),
+            subject: Some(BUILDER),
+            verb: Some(format!("IMPROVE:{boats}")),
+            pos: Some((15, 6)),
+        };
+        let check = |observed_turn, at_start, at_target, events: &[serde_json::Value]| {
+            let tiles = Snapshot::from_chunks(&[TilesChunk {
+                turn: observed_turn,
+                width: 30,
+                height: 20,
+                chunk: 1,
+                plots: serde_json::from_value(json!([
+                    {"x":15,"y":9,"im":at_start,"w":true},
+                    {"x":15,"y":6,"im":at_target,"w":true}
+                ]))
+                .unwrap(),
+            }]);
+            Readback {
+                before: &before,
+                after: &after,
+                order: &work,
+                turn: 192,
+                evidence: events,
+                tiles: &tiles,
+                later: Later {
+                    same_turn_orders: std::slice::from_ref(&work),
+                    ..Default::default()
+                },
+            }
+            .verdict()
+        };
+        let failed = Verdict::failed("no_improvement");
+        let built = |y, im: &str| json!({"kind":"improved","turn":192,"x":15,"y":y,"im":im});
+        assert_eq!(check(192, Some(boats), None, &[]), failed);
+        assert_eq!(
+            check(192, None, Some(boats), &[]),
+            failed,
+            "a cached target is not new evidence"
+        );
+        assert_eq!(check(193, None, Some(boats), &[]), Verdict::Verified);
+        assert_eq!(
+            check(192, None, None, &[built(6, boats)]),
+            Verdict::Verified
+        );
+        assert_eq!(
+            check(
+                192,
+                None,
+                None,
+                &[built(9, boats), built(6, "IMPROVEMENT_FARM")]
+            ),
+            failed
+        );
+        let cleared = |y| json!({"kind":"improvement_replacement_started","turn":192,"unit":BUILDER,"want":boats,"x":15,"y":y,"previous":"IMPROVEMENT_FARM"});
+        assert_eq!(check(192, None, None, &[cleared(9)]), failed);
+        assert_eq!(check(192, None, None, &[cleared(6)]), Verdict::Verified);
+    }
+
+    #[test]
+    fn a_dropped_walk_does_not_strike_the_untried_job_out() {
+        use super::super::{
+            ledger_evidence_and_states, settle_pending_orders, HostOrderRefusals, IssuedOrder,
+            PendingOrders, ReceiptNeeds,
+        };
+        use civvis::mirror::Snapshot;
+        use serde_json::json;
+        let mut before = observed();
+        before.turn = 192;
+        before.frame = 0;
+        before.units[0].kind = "UNIT_BUILDER".into();
+        before.units[0].build_charges = Some(1);
+        let mut after = before.clone();
+        after.turn += 1;
+        after.units[0].x = 14;
+        after.units[0].y = 8;
+        let verb = "IMPROVE:IMPROVEMENT_FISHING_BOATS";
+        let work = IssuedOrder {
+            kind: "unit".into(),
+            subject: Some(BUILDER),
+            verb: Some(verb.into()),
+            pos: Some((15, 6)),
+        };
+        let tmp =
+            std::env::temp_dir().join(format!("civvis-dropped-work-{}.jsonl", std::process::id()));
+        let check = |event: serde_json::Value| {
+            std::fs::write(&tmp, format!("{event}\n")).unwrap();
+            let mut pending = vec![PendingOrders {
+                turn: 192,
+                frame: 0,
+                before: before.clone(),
+                orders: vec![work.clone()],
+            }];
+            let rows = settle_pending_orders(
+                &mut pending,
+                &tmp,
+                &after,
+                &Snapshot::from_chunks(&[]),
+                &mut HostOrderRefusals::default(),
+            );
+            assert!(pending.is_empty());
+            let ack = rows.last().unwrap();
+            assert_eq!(ack.kind, "turn_verified");
+            ack.verb.clone().unwrap()
+        };
+        let event = json!({"kind":"queue_follow_up_unlanded","unit":BUILDER,"turn":192,"want":[15,6],"at":[14,8],"next_verb":verb});
+        assert!(check(event.clone()).contains("verified=0 failed=0 unverifiable=1"));
+        assert!(
+            ledger_evidence_and_states(&tmp, &[192], ReceiptNeeds::default())
+                .0
+                .is_empty()
+        );
+        for (key, value) in [
+            ("want", json!([15, 9])),
+            ("unit", json!(BUILDER + 1)),
+            ("turn", json!(191)),
+            ("next_verb", json!("IMPROVE:IMPROVEMENT_MINE")),
+        ] {
+            let mut other = event.clone();
+            other[key] = value;
+            assert!(check(other).contains("failed=1"));
+        }
+        std::fs::remove_file(tmp).unwrap();
+    }
 }

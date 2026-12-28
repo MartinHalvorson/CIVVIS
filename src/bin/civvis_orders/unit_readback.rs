@@ -195,6 +195,7 @@ impl<'a> UnitReadback<'a> {
                     None => Verdict::Unverifiable,
                 }
             }
+            "IMPROVE" if self.work_did_not_start() => Verdict::Unverifiable,
             "IMPROVE"
             | "DESIGNATE_PARK"
             | "EXCAVATE"
@@ -677,19 +678,58 @@ impl<'a> UnitReadback<'a> {
         }
     }
 
+    /// The host abandoned the follow-up before it tried the improvement.
+    /// A dropped walk says nothing about whether the host would accept
+    /// that job. A second request for the same work may have succeeded.
+    fn work_did_not_start(&self) -> bool {
+        let Some(site) = self.all.order.pos else {
+            return false;
+        };
+        self.events("queue_follow_up_unlanded").any(|event| {
+            event["next_verb"] == self.all.verb()
+                && event["want"][0] == site.0
+                && event["want"][1] == site.1
+        }) && self
+            .all
+            .later
+            .same_turn_orders
+            .iter()
+            .filter(|o| *o == self.all.order)
+            .count()
+            == 1
+    }
+
     /// Whether the plot, the unit's charges or the host's log shows the work done. A unit
     /// that spends its last charge is used up.
     fn worked_the_land(&self) -> bool {
         self.spent(|unit| unit.build_charges)
             || self.was.is_some_and(|unit| {
-                let plot = self.all.tiles.plot(hex(unit));
+                let start = hex(unit);
+                if self.op == "IMPROVE" && !self.arg.is_empty() {
+                    // The turn 192 Builder left a Turtles reef with boats
+                    // for another one. The original boats prove nothing
+                    // about the site named in the plan.
+                    if let Some(site) = self.all.order.pos.filter(|&p| p != start) {
+                        let turn = self.all.turn;
+                        let tiles = self.all.tiles;
+                        let fresh = tiles
+                            .plot_later_in_turn(site, turn, self.all.before.frame)
+                            .or_else(|| tiles.plot_observed_since(site, turn.saturating_add(1)));
+                        return fresh.is_some_and(|plot| plot.im.as_deref() == Some(self.arg))
+                            || self
+                                .all
+                                .events("improved")
+                                .any(|e| event_hex(e) == Some(site) && e["im"] == self.arg);
+                    }
+                }
+                let plot = self.all.tiles.plot(start);
                 let built = plot.and_then(|plot| plot.im.as_deref());
                 let wanted = match self.op {
                     "IMPROVE" if !self.arg.is_empty() => Some(self.arg),
                     "DESIGNATE_PARK" => Some("IMPROVEMENT_NATIONAL_PARK"),
                     _ => None,
                 };
-                (wanted.is_some() && built == wanted) || self.improved(hex(unit))
+                (wanted.is_some() && built == wanted) || self.improved(start)
             })
             || (self.op == "EXCAVATE" && self.artifact_found())
             || (self.op == "IMPROVE" && !self.arg.is_empty() && self.old_improvement_cleared())
@@ -717,6 +757,9 @@ impl<'a> UnitReadback<'a> {
         started.any(|event| {
             event["want"].as_str() == Some(self.arg)
                 && event_hex(event).is_some_and(|site| {
+                    if self.all.order.pos.is_some_and(|target| target != site) {
+                        return false;
+                    }
                     let old = event["previous"].as_str();
                     let plot = self.all.tiles.plot(site);
                     plot.is_none_or(|plot| old.is_none_or(|old| plot.im.as_deref() != Some(old)))
