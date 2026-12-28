@@ -39,7 +39,7 @@ impl AdvancedAi {
             .filter(|(uid, bill)| {
                 bill.turn + 1 >= g.turn
                     && g.units
-                        .get(*uid)
+                        .get(uid)
                         .is_some_and(|unit| unit.owner == pid && unit.kind == bill.kind)
             })
             .map(|(_, bill)| *bill)
