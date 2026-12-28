@@ -31942,7 +31942,8 @@ CivvisQueue.WALK_STALL_TICKS = 10;
 -- the plot to change, and only when the host's own path
 -- (`UnitManager.GetMoveToPathEx`, WorldInput.lua:961; one read, at the
 -- event) says the walk reaches its plot this turn. A walk the host cannot
--- path is answered at once, as before. From the recorded timings of three
+-- path is answered at once, except for the Single Player case in
+-- `CivvisBoard.moveNoop`. From the recorded timings of three
 -- games (124823Z, 122335Z, 123222Z) the hold would have applied to 8, 5 and
 -- 62 replan boards and added 0.013, 0.002 and 0.036 s a turn; all 11, 7 and
 -- 120 late walks landed inside it.
@@ -32990,7 +32991,12 @@ CivvisQueue.drain = function(player, pid, turn)
 					CivvisQueue.refuseRest(subject, entry, "queue_operation_unsettled");
 				end
 				-- See `waitsToLand`: the host has ended the walk; its plot read has not caught up.
-				if ready and not unpathed and entry.wait < grace
+				if entry.solo_due ~= nil and not arrived and not spent and not moved_from_origin then
+					-- A completion event can lead the plot read. Probe again only
+					-- at the deadline, even if the event arrives in the meantime.
+					ready = (entry.wait >= entry.solo_due or entry.wait >= grace)
+						and (not active_operation or stuck_operation);
+				elseif ready and not unpathed and entry.wait < grace
 						and CivvisQueue.waitsToLand(entry, unit, subject, turn, arrived, spent, ux, uy) then
 					ready = false;
 				end
@@ -33129,8 +33135,7 @@ CivvisQueue.drain = function(player, pid, turn)
 				local atOrigin = entry.origin ~= nil and ux == entry.origin.x and uy == entry.origin.y;
 				local noop = ready and entry.expect ~= nil and not arrived and not spent and atOrigin;
 				if noop and CivvisBoard.moveNoop(player, pid, subject, unit, entry, turn, ux, uy, moves, grace) then
-					-- A legal neighbour step went out in its place and the watch
-					-- was re-armed on that plot; nothing else to do this tick.
+					-- Keep watching the accepted leg or its fallback.
 				elseif ready and CivvisQueue.dropWatch(subject, entry) then
 					-- The opening walk has landed; nothing follows it.
 				elseif ready and entry.expect ~= nil and not arrived and not spent
@@ -34153,8 +34158,8 @@ end;
 
 -- The queue's answer to a watched leg that never left its origin. Names the
 -- no-op, sends the fallback step, and re-arms the watch on the plot sent.
--- Returns true when a step went out (the caller leaves the entry alone), false
--- when the existing drop / `queue_prior_not_arrived` handling should run.
+-- Returns true to keep the watch on the same move or a new fallback step.
+-- Otherwise run the existing drop / `queue_prior_not_arrived` handling.
 CivvisBoard.moveNoop = function(player, pid, subject, unit, entry, turn, ux, uy, moves, grace)
 	if cfg.MoveFallback == false then return false; end
 	if entry == nil or entry.expect == nil then return false; end
@@ -34181,26 +34186,39 @@ CivvisBoard.moveNoop = function(player, pid, subject, unit, entry, turn, ux, uy,
 	-- board. Keep just this leg until arrival or the existing queue bounds.
 	-- A new leg gets a fresh expect table. No new path query on each tick.
 	local canWait = cfg.SoloSeat == true and issuingFrame ~= nil and entry.rows ~= nil
-		and #entry.rows > 0 and entry.stall_probe == nil and moves ~= nil and moves > 0
+		and entry.stall_probe == nil and moves ~= nil and moves > 0
 		and grace ~= nil and entry.wait < grace;
-	if canWait and entry.solo_walk == entry.expect then return false; end
+	if canWait and #entry.rows > 0 and entry.solo_walk == entry.expect then return false; end
 	local why = CivvisBoard.classifyNoop(player, pid, unit, ux, uy, wantX, wantY, moves);
 	-- A queue with follow-up rows re-reads its watch every tick. One stuck leg
 	-- was probed and reported up to 27 times; it is the same answer.
 	if entry.noop_named == why then return false; end
 	local native = CivvisBoard.noopEvidence(unit, wantX, wantY, why == "cannot_start");
+	if canWait and why == "cannot_start" and native.path_count == 0 and native.core_busy == false
+			and (native.activity_name == "awake" or native.activity_name == "hold")
+			and string.find(tostring(native.operation_failure), "can_start=false,no_reasons [", 1, true) == 1 then
+		if #entry.rows > 0 then
+			if entry.wait >= 5 then entry.solo_walk = entry.expect; end
+			return false;
+		end
+		-- A watch with no follow-up otherwise releases the replan immediately.
+		-- On turn 210 that sent an AT Crew a second move from its old plot
+		-- and tried to merge a Machine Gun that was already leaving.
+		local ticks = tonumber(cfg.WatchLandTicks) or CivvisQueue.WATCH_LAND_TICKS;
+		if ticks > 0 and entry.solo_due == nil and entry.land_feasible ~= true
+				and entry.opening_verb == "MOVE_TO" and cfg.CivvisDecides == true
+				and CivvisFrames.activeRival(pid) then
+			entry.solo_due = math.min(grace, entry.wait + ticks);
+			entry.path_probed = true;
+			return true;
+		end
+	end
 	-- ★ A WALK IN FLIGHT IS NOT A NO-OP. The host answers "cannot start" with no
 	-- reasons while it is still walking the unit we sent. Seven live games, read
 	-- against the next state: of those named in the first ticks 8,394 stood on
 	-- the wanted plot and 360 had not moved; every other reason reached it 0 times.
 	if why == "cannot_start" and entry.stall_probe == nil and (entry.wait or 0) < 5
 			and string.find(tostring(native.operation_failure), "no_reasons", 1, true) then
-		return false;
-	end
-	if canWait and why == "cannot_start" and native.path_count == 0 and native.core_busy == false
-			and (native.activity_name == "awake" or native.activity_name == "hold")
-			and string.find(tostring(native.operation_failure), "can_start=false,no_reasons [", 1, true) == 1 then
-		entry.solo_walk = entry.expect;
 		return false;
 	end
 	entry.noop_named = why;
@@ -34233,7 +34251,7 @@ CivvisBoard.moveNoop = function(player, pid, subject, unit, entry, turn, ux, uy,
 	entry.origin = { x = ux, y = uy };
 	entry.ready = false;
 	entry.wait = 0;
-	entry.path_probed, entry.idle_probed = nil, nil;
+	entry.path_probed, entry.idle_probed, entry.solo_due = nil, nil, nil;
 	return true;
 end;
 
