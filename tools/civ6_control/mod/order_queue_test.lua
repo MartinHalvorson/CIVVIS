@@ -279,6 +279,26 @@ local function reset()
 	queue.reset(7)
 end
 
+-- Both current Single Player controllers enter through Hot Seat.
+local function withSoloControllers(cfg, run)
+	local members, solo = rawget(_G, "ExposedMembers"), rawget(_G, "CivvisSolo")
+	-- The built-in planner gets the encoded receipts through its own channel.
+	CivvisSolo = { channel = { emit = function(_, _, line) LOG[#LOG + 1] = line end } }
+	local keys = {"Hotseat", "SoloSeat", "SoloNamed", "SoloEmbedded"}
+	local saved = {}
+	for _, key in ipairs(keys) do saved[key] = rawget(cfg, key) end
+	rawset(cfg, "Hotseat", true)
+	rawset(cfg, "SoloSeat", true)
+	rawset(cfg, "SoloNamed", true)
+	for _, embedded in ipairs({true, false}) do
+		rawset(cfg, "SoloEmbedded", embedded)
+		ExposedMembers = { CivvisSoloApp = not embedded and {} or nil }
+		run(embedded and "built-in" or "app")
+	end
+	ExposedMembers, CivvisSolo = members, solo
+	for _, key in ipairs(keys) do rawset(cfg, key, saved[key]) end
+end
+
 -- single-20261225T165520Z-p2, turn 88 frame 0. The Pike's strike record
 -- named (49,10) as the first of two steps to a city at 200/200 damage.
 -- The Musketman occupied that step on its way to attack (48,9). The Pike
@@ -730,6 +750,11 @@ do
 	end)
 	control("Unshortened predecessor", function(v) v.cap=nil; v.step={35,10} end)
 	control("Hotseat is out of scope", function(v) v.hotseat=true end)
+	dead.hotseat, live.hotseat = true, true
+	withSoloControllers(config, function(label)
+		tryAttack(label .. " capped Courser future path", dead)
+		tryAttack(label .. " capped Robot same-turn alternate", live)
+	end)
 	rawset(config, "CivvisDecides", priorDecides)
 	rawset(config, "Hotseat", priorHotseat)
 	rawset(config, "CapMovesToReach", priorCap)
@@ -1459,7 +1484,6 @@ check("the dropped follow-up is named", (lastEvent("orders") or ""):find("queue_
 -- (36,6), then attacked a Crossbowman at (36,5). If the second
 -- waypoint is refused, the attack must not run from the first tile.
 do
-	reset()
 	local cfg
 	for i = 1, 60 do
 		local name, value = debug.getupvalue(applyOrders, i)
@@ -1472,37 +1496,44 @@ do
 	rawset(cfg, "CivvisDecides", true)
 	rawset(cfg, "Hotseat", false)
 	rawset(cfg, "MoveFallback", false)
-	local knight, other = 4259874, 12
-	host.units[knight] = { id = knight, kind = "UNIT_KNIGHT", x = 34, y = 7, moves = 5 }
-	host.units[other] = { id = other, kind = "UNIT_ARCHER", x = 1, y = 1, moves = 2 }
-	local canStart = UnitManager.CanStartOperation
-	local secondRefused = false
-	UnitManager.CanStartOperation = function(unit, hash, options, params)
-		if unit:GetID() == knight and hash == "UNITOPERATION_MOVE_TO"
-				and params and params.x == 36 and params.y == 6 then
-			secondRefused = true
-			return false
+	local function refusedWaypoint(label)
+		reset()
+		LOG = {}
+		local knight, other = 4259874, 12
+		host.units[knight] = { id = knight, kind = "UNIT_KNIGHT", x = 34, y = 7, moves = 5 }
+		host.units[other] = { id = other, kind = "UNIT_ARCHER", x = 1, y = 1, moves = 2 }
+		local canStart = UnitManager.CanStartOperation
+		local secondRefused = false
+		UnitManager.CanStartOperation = function(unit, hash, options, params)
+			if unit:GetID() == knight and hash == "UNITOPERATION_MOVE_TO"
+					and params and params.x == 36 and params.y == 6 then
+				secondRefused = true
+				return false
+			end
+			return canStart(unit, hash, options, params)
 		end
-		return canStart(unit, hash, options, params)
+		applyOrders(player, PID, 7, {
+			row(knight, "MOVE_TO", 35, 7), row(knight, "MOVE_TO", 36, 6),
+			row(knight, "ATTACK", 36, 5),
+			row(other, "MOVE_TO", 2, 1), row(other, "RANGE_ATTACK", 4, 1),
+		})
+		host.arrive(knight)
+		host.arrive(other)
+		queue.drain(player, PID, 7)
+		check(label .. " queued Knight waypoint refused", secondRefused, true)
+		check(label .. " refused waypoint drops the dependent attack", queue.pendingCount(), 0)
+		check(label .. " refusal does not interrupt the other unit", ops(other),
+			"UNITOPERATION_MOVE_TO,UNITOPERATION_RANGE_ATTACK")
+		queue.drain(player, PID, 7)
+		check(label .. " dependent attack does not run from the previous plot", ops(knight), "UNITOPERATION_MOVE_TO")
+		check(label .. " rejected waypoint is named", field(lastEvent("order_refused"), "unit"), knight)
+		check(label .. " skipped tail is counted separately",
+			(lastEvent("orders_queue") or ""):find('"queue_prior_refused":1', 1, true) ~= nil, true)
+		UnitManager.CanStartOperation = canStart
 	end
-	applyOrders(player, PID, 7, {
-		row(knight, "MOVE_TO", 35, 7), row(knight, "MOVE_TO", 36, 6),
-		row(knight, "ATTACK", 36, 5),
-		row(other, "MOVE_TO", 2, 1), row(other, "RANGE_ATTACK", 4, 1),
-	})
-	host.arrive(knight)
-	host.arrive(other)
-	queue.drain(player, PID, 7)
-	check("native queued Knight waypoint refused", secondRefused, true)
-	check("native refused waypoint drops the dependent attack", queue.pendingCount(), 0)
-	check("native refusal does not interrupt the other unit", ops(other),
-		"UNITOPERATION_MOVE_TO,UNITOPERATION_RANGE_ATTACK")
-	queue.drain(player, PID, 7)
-	check("native dependent attack does not run from the previous plot", ops(knight), "UNITOPERATION_MOVE_TO")
-	check("native rejected waypoint is named", field(lastEvent("order_refused"), "unit"), knight)
-	check("native skipped tail is counted separately",
-		(lastEvent("orders_queue") or ""):find('"queue_prior_refused":1', 1, true) ~= nil, true)
-	UnitManager.CanStartOperation = canStart
+	refusedWaypoint("native")
+	rawset(cfg, "MoveFallback", true) -- Workshop default
+	withSoloControllers(cfg, refusedWaypoint)
 	rawset(cfg, "CivvisDecides", wasDecides)
 	rawset(cfg, "Hotseat", wasHotseat)
 	rawset(cfg, "MoveFallback", wasFallback)

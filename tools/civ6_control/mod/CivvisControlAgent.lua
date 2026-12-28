@@ -21328,7 +21328,7 @@ end;
 -- remember it, so the combat this strike produces can carry it.
 CivvisLedger.strike = function(unit, subject, verb, x, y, turn, moveModifiers, preview, previewRead, cappedApproach)
 	local meleePath;
-	if verb == "ATTACK" and cappedApproach == true and cfg.CivvisDecides == true and cfg.Hotseat ~= true then
+	if verb == "ATTACK" and cappedApproach == true and cfg.CivvisDecides == true and CivvisFrames.nativeQueue() then
 		meleePath = {};
 		CivvisLedger.annotateMeleePath(unit, x, y, moveModifiers, meleePath);
 		local first = meleePath.native_move_path_first_step;
@@ -33178,7 +33178,7 @@ CivvisQueue.drain = function(player, pid, turn)
 							-- (075925Z) there were none.
 							local landing = nil;
 							if not ok and entry.next <= #entry.rows
-									and cfg.CivvisDecides == true and cfg.Hotseat ~= true
+									and cfg.CivvisDecides == true and CivvisFrames.nativeQueue()
 									and CivvisQueue.expectFor(row) ~= nil then
 								-- A refused waypoint leaves the unit on the prior plot.
 								-- Clearing expect would let its dependent attack or work
