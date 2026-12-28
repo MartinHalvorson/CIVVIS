@@ -436,6 +436,8 @@ class Pages(unittest.TestCase):
         self.assertEqual(sections, ["elo", "games", "watch"])
         games = main[main.index('<section class="home-games"'):main.index("</section>", main.index('<section class="home-games"'))]
         self.assertIn('<section class="home-games" id="games" aria-label="Games played" hidden>', games)
+        self.assertIn('<h2 class="res-side-title">Games played: Simulator vs. Civilization VI</h2>', games)
+        self.assertIn('href="../charts/general/"', games)
         tiles = re.findall(
             r'<a class="games-tile ([a-z -]+)" id="([a-z-]+)" href="([^"]+)" title="[^"]*" hidden>\s*'
             r'<span class="games-tile-copy">\s*'
