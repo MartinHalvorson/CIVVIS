@@ -227,7 +227,7 @@ def files(pages: dict[str, str] | None = None) -> dict[str, str]:
     # Only stamp the subscriber build. Benchmark identities depend on content alone.
     payload = {**own_ai(version_date() if pages is not None else ""), **extra, **seats}
     listed = "".join(f"    <File>{name}</File>\n" for name in (*extra, *seats))
-    actions = BONUS_ACTIONS + DEAL_ACTIONS + solo.actions()
+    actions = BONUS_ACTIONS + DEAL_ACTIONS + solo.actions(embedded=pages is not None)
     if pages is not None:
         if "CivvisPlanner.lua" not in pages or payload.keys() & pages.keys():
             raise ValueError("missing or conflicting Workshop planner")
