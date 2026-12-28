@@ -57,12 +57,23 @@ Map Tacks is disallowed.
 
 ## Implemented competitive behavior
 
-The simulator supports pre-game teams, shared vision, team victory checks,
-[fog-filtered observations](FIDELITY.md), a spectator view, seeded games,
-save and restore, paired-seat tests and replayable action logs. These are
-useful for comparing strategies under the same conditions. The
-[BBG overlay](#better-balanced-game) changes gameplay independently of team
-selection and turn order.
+- Official free-for-all and pre-game team relationships and team victory rules,
+  including the alliances teammates may sign and the friendships that keep a team
+  from war ([FIDELITY.md](FIDELITY.md)).
+- Deterministic seeded games, stock map sizes/speeds, selectable maps and
+  victories, full save/restore, fog-filtered observations, and an omniscient
+  spectator view.
+- Headless agent tournaments, paired-seat evaluation, and replayable action
+  logs.
+- Ruleset overlays through `--mods`, with reference validation before play.
+  The [BBG overlay](#better-balanced-game) changes gameplay independently
+  of team selection and turn order.
+- Gathering Storm world systems, including Ages, Dedications, climate change,
+  sea level rise and disasters (`--disasters 0..4`). Season 6 uses level 0.
+  Stock rules still allow milder disasters at that level. In the
+  [BBG overlay](../mods/better-balanced-game/disasters.json) the only
+  remaining events at level 0 are eruptions of Eyjafjallajökull, Kilimanjaro
+  and Vesuvius.
 
 ## The CPL lobby, setting by setting
 
