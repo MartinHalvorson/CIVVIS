@@ -451,7 +451,10 @@ impl AdvancedAi {
         if deck.pantheon && card == "god_king" && current == "urban_planning" {
             return true;
         }
-        if deck.craftsmen_stay && card == "craftsmen" && current == "logistics" {
+        if deck.craftsmen_stay
+            && matches!(card, "craftsmen" | "master_artisans")
+            && current == "logistics"
+        {
             return true;
         }
         if self.religion_orders_may_displace(g, now.pid, &deck.cards, card, current)
