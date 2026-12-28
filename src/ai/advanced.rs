@@ -2720,6 +2720,9 @@ pub struct AdvancedAi {
     /// `naval-crossing-keeps-going`; remapped with the unit. See
     /// `advanced/naval_crossing.rs`.
     naval_crossing_units: BTreeMap<u32, u32>,
+    /// Units walking home to upgrade and what each will pay there; remapped
+    /// with the unit. See `domination_modernization/all_lane_return.rs`.
+    upgrade_returns: BTreeMap<u32, domination_modernization::UpgradeReturnBill>,
     /// Every visible hostile military unit as it stood BEFORE anything of
     /// ours acted this turn, under `settler_stack_discipline`. The live
     /// bridge's finishing volley (`civvis_orders::finish_live_war_units`)
@@ -11573,6 +11576,11 @@ impl AdvancedAi {
             .naval_crossing_units
             .iter()
             .filter_map(|(uid, turn)| map.get(uid).map(|new| (*new, *turn)))
+            .collect();
+        self.upgrade_returns = self
+            .upgrade_returns
+            .iter()
+            .filter_map(|(uid, bill)| map.get(uid).map(|new| (*new, *bill)))
             .collect();
         self.air_resource_colony_target = self
             .air_resource_colony_target
