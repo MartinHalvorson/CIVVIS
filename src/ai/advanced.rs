@@ -22303,7 +22303,7 @@ impl AdvancedAi {
                 && !water
                 && spec.is_melee_capable()
                 && !g.is_embarked(unit)
-                && crate::game::expected_damage(attacker, defender) >= f64::from(guard.hp)
+                && g.expected_damage(attacker, defender) >= f64::from(guard.hp)
             {
                 return true;
             }
