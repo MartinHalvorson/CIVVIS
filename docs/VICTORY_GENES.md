@@ -1686,6 +1686,26 @@ In half of the games at King, Emperor and Deity Diplomacy was closed as well, an
 made no difference (36 of 69 against 6 of 77). With every victory open at Immortal
 staying won 27 of 60, Culture 32 of 74 and Diplomacy 23 of 54, so there it stays.
 
+### With six players and Diplomacy closed it stays on Science (2026-12-27)
+
+A Rock Band's concert no longer counts through the percentages of a turn's own Tourism
+(#11413). In the first 10,000 tournament games with that and the rest of the day's
+changes, Culture decided 35.4% of the games and Science 36.4%; in the 10,000 before, 42.5%
+and 30.9%. So the switch to Culture was played again on a main that has it (`5088d9a81`): one
+assigned Science seat a game, both ways on the same maps, six players at Prince,
+Diplomacy closed in every game and Religion too in half of them (Online speed,
+Continents, random civilizations). Games it won:
+
+| Lobby | Maps | Leaves for Culture | Stays on Science | Only staying : only leaving | z |
+|---|---:|---:|---:|---:|---:|
+| Diplomacy closed | 150 | 18 | **24** | 13 : 7 | +1.3 |
+| Diplomacy and Religion closed | 150 | 28 | **32** | 13 : 9 | +0.9 |
+| Together | 300 | 46 | **56** | 26 : 16 | +1.5 |
+
+That is within chance. It stays because the rule set before the last games were in was to
+stay if it did at least as well: a Science seat then plays its own race, and one more
+strategy plays Science. Tables of other sizes were not played again and keep leaving.
+
 ### In a duel without Religion both always play for Culture (2026-12-26)
 
 The rules above and below this section kept an assigned Science or Diplomacy seat on its
@@ -1859,6 +1879,10 @@ followed the rule named:
 | Domination | Science, ProdMaxxer | 300 | 48 | 66 | 52 : 34 | +1.9 |
 | Science | Domination, ProdMaxxer | 300 | **68** | 54 | 25 : 39 | -1.8 |
 | Domination | ProdMaxxer | 300 | 57 | 75 | 48 : 30 | +2.0 |
+
+On the main with this rule the Science seat was played again on 300 new maps, beside a
+Domination seat and a ProdMaxxer that leave for Diplomacy: it won 56 when it left for
+Culture and 46 when it left for Diplomacy (36 maps to 26, z -1.3 for Diplomacy).
 
 ProdMaxxer's own rows are in `docs/PRODUCTION_FIRST.md`.
 

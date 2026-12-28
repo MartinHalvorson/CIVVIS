@@ -38311,7 +38311,7 @@ function actionOptionsFor(next) {
     const waiting = unitsNeedingOrders();
     return waiting.slice(0, ACTION_OPTION_CAP).map(unit => actionOption({icon: "⚑",
       name: escapeAttr(titleCase(unit.type)) + (unit.level > 1 ? ` <small>★${unit.level}</small>` : ""),
-      note: `${unitHasHealth(unit) ? `${Math.round(unit.hp)} health · ` : ""}` +
+      note: `${unitHasHealth(unit) && unit.hp < 100 ? `${Math.round(unit.hp)} health · ` : ""}` +
         `${Math.round(unit.moves_left * 10) / 10} move${+unit.moves_left === 1 ? "" : "s"} left`,
       onclick: `selectUnitById(${unit.id})`, cls: sel && sel.id === unit.id ? "primary" : "",
       title: "Select this unit — its orders are on the unit panel"})).join("") +

@@ -21306,8 +21306,8 @@ CivvisLedger.refuseLethalPreview = function(unit, subject, verb, x, y, turn, row
 	local damage = preview and tonumber(preview.damage_to_attacker);
 	local wounds = tonumber(try(function() return unit:GetDamage(); end, nil));
 	local maximum = tonumber(try(function() return unit:GetMaxDamage(); end, nil));
-	if damage == nil or wounds == nil or maximum == nil
-			or damage < maximum - wounds then return nil; end
+	if not (damage and wounds and maximum and wounds >= 0 and wounds < maximum
+			and damage >= maximum - wounds and damage < math.huge) then return nil; end
 	emit("strike_survival_refused", {
 		turn = turn, unit = subject, verb = verb, x = x, y = y,
 		hp = maximum - wounds, preview = preview,
@@ -26117,10 +26117,11 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 				-- Acting on that known lethal preview keeps the aircraft,
 				-- without changing ordinary legality or unrecoverable reads.
 				local preview, previewRead = nil, false;
-				if cfg ~= nil and cfg.StrikePreview ~= false and cfg.CivvisDecides == true and cfg.Hotseat ~= true
-						and cfg.Difficulty == "DIFFICULTY_DEITY" and cfg.MapScript == "Pangaea.lua"
-						and cfg.MapSize == "MAPSIZE_DUEL" and cfg.GameSpeed == "GAMESPEED_ONLINE"
-						and type(cfg.RunTag) == "string" and cfg.RunTag:match("^civvis%-t9%-") then
+				if cfg ~= nil and cfg.StrikePreview ~= false and cfg.CivvisDecides == true
+						and (CivvisFrames.activeRival(pid) or (cfg.Hotseat ~= true
+							and cfg.Difficulty == "DIFFICULTY_DEITY" and cfg.MapScript == "Pangaea.lua"
+							and cfg.MapSize == "MAPSIZE_DUEL" and cfg.GameSpeed == "GAMESPEED_ONLINE"
+							and type(cfg.RunTag) == "string" and cfg.RunTag:match("^civvis%-t9%-"))) then
 					local aircraft = unitTypeName(unit);
 					if aircraft == "UNIT_BOMBER" or aircraft == "UNIT_JET_BOMBER" then
 						preview = CivvisLedger.preview(unit, verb, x, y);
@@ -32067,15 +32068,8 @@ end;
 -- unoccupied waypoint within the same contiguous walk. Don't invent a new
 -- destination or step over another action. Use the earliest such waypoint
 -- the native host actually quotes a complete route to in this turn.
-CivvisQueue.aroundStationaryStack = function(player, pid, turn, rows, index, subject, ordered)
-	if cfg.CivvisDecides ~= true or cfg.Hotseat == true or cfg.CapMovesToReach == false
-			or cfg.Difficulty ~= "DIFFICULTY_DEITY" or cfg.GameSpeed ~= "GAMESPEED_ONLINE"
-			or type(cfg.RunTag) ~= "string" then return nil; end
-	local duel = cfg.MapScript == "Pangaea.lua" and cfg.MapSize == "MAPSIZE_DUEL"
-			and cfg.RunTag:match("^civvis%-t9%-");
-	local column = cfg.MapScript == "Continents.lua" and cfg.MapSize == "MAPSIZE_SMALL"
-			and cfg.RunTag:match("^civvis%-");
-	if not duel and not column then return nil; end
+CivvisQueue.aroundStationaryStack = function(player, pid, turn, rows, index, subject, ordered, profile)
+	if not profile then return nil; end
 	local row, nextRow = rows[index], rows[index + 1];
 	if row.verb ~= "MOVE_TO" or row._civvis_escort_shadow == true
 			or nextRow == nil or nextRow.kind ~= "unit"
@@ -32111,21 +32105,17 @@ CivvisQueue.aroundStationaryStack = function(player, pid, turn, rows, index, sub
 			end
 		end
 		if not stationary then return nil; end
-		if column then
-			if #PlayerManager.GetAliveMajorIDs() ~= 6 then return nil; end
-			local cap, why = CivvisBoard.capToTurn(unit, x, y);
-			if cap ~= false or why ~= "no_path" then return nil; end
-			return CivvisQueue.throughColumn(player, pid, turn, rows, index, unit, ordered);
-		end
-		if #PlayerManager.GetAliveMajorIDs() ~= 2
-				or Game.IsVictoryEnabled("VICTORY_CONQUEST") ~= true
-				or Game.IsVictoryEnabled("VICTORY_SCORE") ~= true
-				or Game.IsVictoryEnabled("VICTORY_TECHNOLOGY") ~= false
-				or Game.IsVictoryEnabled("VICTORY_CULTURE") ~= false
-				or Game.IsVictoryEnabled("VICTORY_RELIGIOUS") ~= false
-				or Game.IsVictoryEnabled("VICTORY_DIPLOMATIC") ~= false then return nil; end
+		local majors = #PlayerManager.GetAliveMajorIDs();
+		if profile == "column" and majors ~= 6 then return nil; end
+		if profile == "duel" and not CivvisQueue.conquestDuel(majors) then return nil; end
 		local cap, why = CivvisBoard.capToTurn(unit, x, y);
 		if cap ~= false or why ~= "no_path" then return nil; end
+		-- On a crowded board require the whole retreat to match the host
+		-- path, down to the intermediate tiles. In a duel the route below
+		-- may go around the blocker to a later planned waypoint.
+		if profile == "column" or (profile == "solo" and majors > 2) then
+			return CivvisQueue.throughColumn(player, pid, turn, rows, index, unit, ordered);
+		end
 		local origin, blocked = Map.GetPlotIndex(ux, uy), Map.GetPlotIndex(x, y);
 		local hostile = CivvisBoard.hostilePlots(pid);
 		for later = index + 1, #rows do
@@ -32302,21 +32292,37 @@ CivvisQueue.waitSentryFortify = function(pid, unit, subject, row, entry, turn, u
 	return true;
 end;
 
+-- Single Player gives each computer its own tag. Select its movement
+-- checks once per batch and preserve both native trial configurations.
+CivvisQueue.blockedMoveProfile = function(pid)
+	if CivvisFrames.activeRival(pid) then return "solo"; end
+	if cfg.Hotseat == true or cfg.Difficulty ~= "DIFFICULTY_DEITY" or cfg.GameSpeed ~= "GAMESPEED_ONLINE"
+			or type(cfg.RunTag) ~= "string" then return nil; end
+	if cfg.MapScript == "Pangaea.lua" and cfg.MapSize == "MAPSIZE_DUEL"
+			and cfg.RunTag:match("^civvis%-t9%-") then return "duel"; end
+	if cfg.MapScript == "Continents.lua" and cfg.MapSize == "MAPSIZE_SMALL"
+			and cfg.RunTag:match("^civvis%-") then return "column"; end
+end;
+
+CivvisQueue.conquestDuel = function(majors)
+	return majors == 2 and Game.IsVictoryEnabled("VICTORY_CONQUEST") == true
+		and Game.IsVictoryEnabled("VICTORY_SCORE") == true
+		and Game.IsVictoryEnabled("VICTORY_TECHNOLOGY") == false
+		and Game.IsVictoryEnabled("VICTORY_CULTURE") == false
+		and Game.IsVictoryEnabled("VICTORY_RELIGIOUS") == false
+		and Game.IsVictoryEnabled("VICTORY_DIPLOMATIC") == false;
+end;
+
 -- Native T9 Suleiman t49: a wounded Warrior and an Archer repeatedly
 -- walked into each other's occupied tiles. In 14 such frames both ordinary
 -- paths were refused, and every pair had later orders for at least one unit.
 -- Treat only the reciprocal first steps as one host exchange. Neither tail
 -- can run from a half-read swap, and a refused swap leaves stock dispatch.
-CivvisQueue.reciprocalFirsts = function(rows)
-	if cfg.CivvisDecides ~= true or cfg.Hotseat == true or cfg.CapMovesToReach == false
-			or cfg.Difficulty ~= "DIFFICULTY_DEITY" or cfg.GameSpeed ~= "GAMESPEED_ONLINE"
-			or type(cfg.RunTag) ~= "string" then return nil; end
-	local duel = cfg.MapScript == "Pangaea.lua" and cfg.MapSize == "MAPSIZE_DUEL"
-			and cfg.RunTag:match("^civvis%-t9%-");
-	local relief = cfg.MapScript == "Continents.lua" and cfg.MapSize == "MAPSIZE_SMALL"
-			and cfg.RunTag:match("^civvis%-");
-	if not duel and not relief then return nil; end
-	local first = {};
+CivvisQueue.reciprocalFirsts = function(rows, pid)
+	if cfg.CivvisDecides ~= true or cfg.CapMovesToReach == false then return nil; end
+	local profile = CivvisQueue.blockedMoveProfile(pid);
+	if not profile then return nil; end
+	local first = { profile = profile };
 	for index, row in ipairs(rows) do
 		if row.kind == "unit" then
 			local subject = tonumber(row.subject);
@@ -32363,15 +32369,10 @@ CivvisQueue.tryReciprocal = function(player, pid, rows, first, index, subject, t
 		-- tried to withdraw through a full-strength replacement. Both
 		-- walks failed. Only exchange a wounded front unit for a fit one.
 		local majors = #PlayerManager.GetAliveMajorIDs();
-		if cfg.MapSize == "MAPSIZE_SMALL" then
-			if majors ~= 6 or a:GetDamage() < 50 or b:GetDamage() >= 50 then return nil; end
-		elseif majors ~= 2
-				or Game.IsVictoryEnabled("VICTORY_CONQUEST") ~= true
-				or Game.IsVictoryEnabled("VICTORY_SCORE") ~= true
-				or Game.IsVictoryEnabled("VICTORY_TECHNOLOGY") ~= false
-				or Game.IsVictoryEnabled("VICTORY_CULTURE") ~= false
-				or Game.IsVictoryEnabled("VICTORY_RELIGIOUS") ~= false
-				or Game.IsVictoryEnabled("VICTORY_DIPLOMATIC") ~= false then return nil; end
+		if first.profile == "column" and majors ~= 6 then return nil; end
+		local duel = first.profile ~= "column" and CivvisQueue.conquestDuel(majors);
+		if first.profile == "duel" and not duel then return nil; end
+		if not duel and (a:GetDamage() < 50 or b:GetDamage() >= 50) then return nil; end
 		local aCap, aWhy = CivvisBoard.capToTurn(a, x, y);
 		local bCap, bWhy = CivvisBoard.capToTurn(b, ax, ay);
 		if aCap ~= false or aWhy ~= "no_path" or bCap ~= false or bWhy ~= "no_path" then return nil; end
@@ -36090,6 +36091,17 @@ CivvisFrames.watchesSoloOrders = function()
 		or (cfg.SoloSeat == true and cfg.SoloNamed == true and ExposedMembers and ExposedMembers.CivvisSoloApp);
 end;
 
+-- Single Player uses the Hot Seat adapter. Check the open computer slot,
+-- including its planner connection, before changing a requested operation.
+CivvisFrames.activeRival = function(pid)
+	if cfg.SoloSeat ~= true or not CivvisFrames.watchesSoloOrders() then return false; end
+	return try(function()
+		local person = CivvisSolo.person();
+		return CivvisSolo.seat == pid and CivvisSolo.open() == true and Game.GetLocalPlayer() == pid
+			and type(person) == "number" and person >= 0 and person ~= pid and UI.HasSentTurnComplete() == false;
+	end, false);
+end;
+
 -- Single Player borrows the Hot Seat dispatcher. Both current Solo
 -- controllers can wait for a command and replan on its result. Ordinary
 -- Hot Seat and older apps keep their original queue timing.
@@ -37069,7 +37081,7 @@ local function applyOrders(player, pid, turn, rows)
 	CivvisQueue.plotClaims = nil;
 	-- See `moveDepartureState`: whose move the host accepted in this batch.
 	CivvisQueue.departing = {};
-	local reciprocalFirsts = queueOn and CivvisQueue.reciprocalFirsts(rows) or nil;
+	local reciprocalFirsts = queueOn and CivvisQueue.reciprocalFirsts(rows, pid) or nil;
 	-- See `CivvisTrade.concertWaits`: a deal ask goes out after the frame's unit
 	-- orders, so a concert in the same frame plays before its leader screen.
 	local visits;
@@ -37214,7 +37226,8 @@ local function applyOrders(player, pid, turn, rows)
 				local dispatchIndex = index;
 				local bypass;
 				if queueOn and isUnit and firstRun[subject] == nil then
-					bypass = CivvisQueue.aroundStationaryStack(player, pid, turn, rows, index, subject, ordered)
+					bypass = CivvisQueue.aroundStationaryStack(player, pid, turn, rows, index, subject, ordered,
+							reciprocalFirsts and reciprocalFirsts.profile)
 						or CivvisQueue.throughSoloLanding(player, pid, turn, rows, index, subject, ordered);
 					if bypass ~= nil then dispatchIndex = bypass; end
 				end

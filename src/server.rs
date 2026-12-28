@@ -3451,10 +3451,12 @@ impl Session {
         // the session edits the game between turns without actions.
         g.keep_rival_yields(self.keeps_rival_yields);
         g.keep_own_yields(self.keeps_rival_yields && self.keeps_own_yields);
+        let turn = g.turn;
         self.ais[pid].take_turn(g, pid);
         g.keep_own_yields(false);
         g.keep_rival_yields(false);
-        if g.current == pid && !g.is_finished() {
+        // The last player alive is up again after its own turn.
+        if g.current == pid && g.turn == turn && !g.is_finished() {
             let _ = g.apply(pid, &Action::EndTurn);
         }
         g.finish_at_turn_limit();

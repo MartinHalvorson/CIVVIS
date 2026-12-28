@@ -852,11 +852,13 @@ impl Game {
         self.plot_borders(city.pos, |tile| mtables.is_water(tile))
     }
 
-    /// Whether a ship may lie in the City Center: water it can enter beside it, a
-    /// lake's too, and not under Ice.
+    /// Whether the City Center launches ships: water they can enter beside it, a
+    /// lake's too, and not under Ice. It had to be there when the city came to its
+    /// owner (`docs/FIDELITY.md`, "A coast that comes late").
     #[inline]
     pub(in crate::game) fn city_center_is_a_port(&self, city: &City) -> bool {
-        self.plot_borders(city.pos, |tile| self.is_open_water(tile))
+        city.keepsakes.port_came_late == 0
+            && self.plot_borders(city.pos, |tile| self.is_open_water(tile))
     }
 
     #[inline]
