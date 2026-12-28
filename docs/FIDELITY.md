@@ -9771,8 +9771,17 @@ ours hold no formation of three, because no order of ours asks for one.
 
 🟡 A civilian and a support unit whose soldier is gone go on together there. Here they part.
 
-🟡 The game lets a strike on a civilization at peace go ahead where a surprise war could
-be declared, and asks to declare it first. Here the war has to be declared before.
+**A nuclear strike opens the surprise war by its launch.** Where the strike would change who
+is at war, the game asks to confirm a surprise war, and what the confirmation runs is the strike
+(`WorldInput.lua:2143`, `CombatManager.IsAttackChangeWarState`; `DeclareWarPopup.lua:94`: "WMDs
+and ICBMs, which declare war differently"). CIVVIS refused the strike until the war was
+declared. Now it goes ahead against everybody under the blast on whom a surprise war could be
+declared, and is refused, with nothing spent, if there is one on whom it could not: a friend, an
+ally, a partner in a treaty, somebody not met, Canada. The war is on before the device flies,
+so their guns and fighters may shoot it down.
+
+🟡 The list of legal orders still offers only strikes that open no war, so no CIVVIS player
+starts one by picking from it, and on the page the war is declared first.
 
 🟡 The game disbands without paying anything, and so does CIVVIS.
 
