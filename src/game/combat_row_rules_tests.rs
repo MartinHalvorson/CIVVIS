@@ -307,3 +307,89 @@ fn a_legion_cleans_contamination_and_stays_a_legion() {
     assert_eq!(game.map.tiles[&center].fallout_until, 0);
     assert_eq!(game.units[&legion].charges, 0);
 }
+
+/// The two extra `PromotionClass` rows are attached to the Suzerain only.
+/// Check both the UI estimate and the blow that lands on each kind of wall.
+#[test]
+fn league_akkad_extends_wall_attacks_to_monks_and_nihangs() {
+    use super::city_state_unique_tests::{add_city_state, make_suzerain};
+
+    for (base_ruleset, league) in [
+        (BaseRuleset::Civ6, false),
+        (BaseRuleset::Bbg, true),
+        (BaseRuleset::CplPractice, true),
+    ] {
+        let mut g = Game::new_with(GameOptions {
+            base_ruleset,
+            barbarians: false,
+            ..GameOptions::new(2, 20, 14, 512_023, 40, 0)
+        });
+        for id in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(id);
+        }
+        g.map.clear_rivers();
+        for tile in g.map.tiles.values_mut() {
+            *tile = crate::world::Tile::new(tile.pos);
+            tile.terrain = crate::name!("plains");
+        }
+        g.current = 0;
+        g.at_war.insert(pair(0, 1));
+        let akkad = add_city_state(&mut g, "Akkad");
+        let center = (10, 6);
+        let district = (11, 6);
+        let cid = g.found_city_for(1, center, None);
+        let fort = crate::name!("encampment");
+        g.map.tiles.get_mut(&district).unwrap().district = Some(fort);
+        let city = g.cities.get_mut(&cid).unwrap();
+        city.districts.insert(fort, district);
+        city.buildings.push(crate::name!("walls"));
+        city.wall_hp = 100;
+        city.encampment_hp = 100;
+        city.encampment_wall_hp = 100;
+        let share = |g: &Game, kind: &str| g.melee_wall_damage(0, &g.rules.units[kind], cid, false);
+        for kind in ["warrior", "spearman", "warrior_monk", "nihang"] {
+            assert_eq!(share(&g, kind), 0.15);
+        }
+        make_suzerain(&mut g, 0, akkad);
+        for kind in ["warrior", "spearman"] {
+            assert_eq!(share(&g, kind), 1.0);
+        }
+        for kind in ["scout", "horseman", "archer"] {
+            assert_eq!(share(&g, kind), 0.15);
+        }
+        for (kind, target, from) in [
+            ("warrior_monk", center, (9, 6)),
+            ("nihang", district, (12, 6)),
+        ] {
+            let mut blow = g.clone();
+            let unit = blow.spawn_unit(kind, 0, from);
+            blow.units.get_mut(&unit).unwrap().moves_left = 4.0;
+            let forecast = blow.combat_forecast(0, unit, target, false).unwrap();
+            let what = format!("{kind} {base_ruleset:?}");
+            assert_eq!(forecast.defender_is_fort, target == district, "{what}");
+            assert_eq!(
+                forecast.walls_share,
+                if league { 1.0 } else { 0.15 },
+                "{what}"
+            );
+            assert!(!forecast.past_the_walls);
+            let [low, _, high] = forecast.walls_lost(&g.rules.parameters);
+            blow.apply(0, &Action::Attack { unit, target }).unwrap();
+            let city = &blow.cities[&cid];
+            let loss = 100
+                - if target == district {
+                    city.encampment_wall_hp
+                } else {
+                    city.wall_hp
+                };
+            assert!(
+                (low..=high).contains(&loss) && loss > 0,
+                "{what} took {loss}"
+            );
+        }
+        make_suzerain(&mut g, 1, akkad);
+        for kind in ["warrior", "spearman", "warrior_monk", "nihang"] {
+            assert_eq!(share(&g, kind), 0.15);
+        }
+    }
+}
