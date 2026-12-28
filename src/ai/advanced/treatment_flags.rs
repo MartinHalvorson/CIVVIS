@@ -1001,6 +1001,8 @@ impl AdvancedAi {
         /// Opt-in gene `score-seat-holds-its-faith-strikes`; see
         /// `advanced/score_seat_holds_its_faith_strikes.rs`.
         score_seat_holds_its_faith_strikes => enable_score_seat_holds_its_faith_strikes, disable_score_seat_holds_its_faith_strikes;
+        /// Opt-in gene `governor-amani-claims-city-state-luxuries`.
+        governor_amani_claims_city_state_luxuries => enable_governor_amani_claims_city_state_luxuries, disable_governor_amani_claims_city_state_luxuries;
         /// Opt-in gene `settler-keeps-its-named-site`; see
         /// `advanced/settler_keeps_its_named_site.rs`.
         settler_keeps_its_named_site => enable_settler_keeps_its_named_site, disable_settler_keeps_its_named_site;

@@ -904,6 +904,9 @@ impl AdvancedAi {
 
             // After both tier-one promotions are online, establish one
             // complementary governor before completing the primary's tree.
+            if self.amani_affluence_title_step(g, pid, plan) {
+                continue;
+            }
             if g.players[pid].governor_roster.len() < 2 {
                 if let Some((governor, city)) = priority.iter().skip(1).find_map(|governor| {
                     (!g.players[pid].governor_roster.contains_key(governor))

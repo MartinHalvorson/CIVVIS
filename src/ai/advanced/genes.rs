@@ -2402,6 +2402,10 @@ pub const GENES: &[Gene] = &[
     // only when the mean exchange kills or trades evenly and survives. See
     // `advanced/theology_fights.rs`.
     Gene { tag: "theology-fights-only-to-win", field: "theology_fights_only_to_win", kind: Kind::OptIn, enable: AdvancedAi::enable_theology_fights_only_to_win, disable: AdvancedAi::disable_theology_fights_only_to_win },
+    // `governor-amani-claims-city-state-luxuries`: appoint Amani to an
+    // unowned-Luxury City-State and promote Affluence for zero-farming Amenities.
+    // See `advanced/governor_amani_claims_city_state_luxuries.rs`.
+    Gene { tag: "governor-amani-claims-city-state-luxuries", field: "governor_amani_claims_city_state_luxuries", kind: Kind::OptIn, enable: AdvancedAi::enable_governor_amani_claims_city_state_luxuries, disable: AdvancedAi::disable_governor_amani_claims_city_state_luxuries },
     // Live Emperor founders 10-09/10: the Holy City left our faith in 40 of 83
     // games and in five of the seven Religious defeats, 27-51 turns before the
     // end. The host named the rival as its next faith in 29 of the 40 flips

@@ -6587,6 +6587,8 @@ pub struct AdvancedAi {
     /// showed a column beside one of our cities, by (city, rival).
     frontier_massings: BTreeMap<(u32, usize), u32>,
     // ---- append: g-k ------------------------------------------------
+    /// `governor-amani-claims-city-state-luxuries`: see `advanced/governor_amani_claims_city_state_luxuries.rs`. Off by default.
+    governor_amani_claims_city_state_luxuries: bool,
     /// `idle-army-takes-the-open-city`: on the Science, Culture and Diplomatic
     /// lanes, the army that stands idle takes a neighbour's open city with the Score seat's machinery: no new soldiers, no city-state,
     /// no stronger owner. See `advanced/score_takes_what_pays.rs`. Opt-in.
@@ -9789,6 +9791,9 @@ mod embassy_capital;
 mod golden_dedications;
 #[cfg(test)]
 mod golden_dedications_tests;
+/// `governor-amani-claims-city-state-luxuries`: see
+/// `advanced/governor_amani_claims_city_state_luxuries.rs`.
+mod governor_amani_claims_city_state_luxuries;
 /// `racer-chart-buys-the-passage`: see
 /// `advanced/racer_chart_buys_the_passage.rs`.
 mod racer_chart_buys_the_passage;
@@ -11892,6 +11897,7 @@ impl AdvancedAi {
             frontier_walls_read_the_massing: false,
             frontier_massings: BTreeMap::new(),
             // ---- append: g-k ----------------------------------------
+            governor_amani_claims_city_state_luxuries: false,
             guards_its_faith: false,
             // ---- append: l-o ----------------------------------------
             nusantara_settles_the_shore: false,
