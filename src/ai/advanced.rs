@@ -15963,6 +15963,19 @@ impl AdvancedAi {
                 }
                 let closes_age =
                     age_deadline.is_some() && Self::purchase_reaches_normal_age(g, pid, &action);
+                // A founded Religion-target seat must keep its Faith for
+                // Apostles and Missionaries instead of dumping its Faith bank
+                // on an off-lane Great Artist or Merchant when a distant war
+                // temporarily puts the empire on a Recovery plan.
+                if currency == "faith"
+                    && !closes_age
+                    && kind != "prophet"
+                    && g.victory_conditions.religious
+                    && self.active_victory_target(g) == Some(VictoryTarget::Religion)
+                    && g.players[pid].religion.is_some()
+                {
+                    continue;
+                }
                 // Version two relaxes the ordinary gate only for a purchase
                 // whose actual result covers the era shortfall in time.
                 // Idle Faith and version one's original arm keep their rules.
