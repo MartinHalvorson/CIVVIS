@@ -165,27 +165,37 @@ class RivalsBuild(unittest.TestCase):
         page = rivals.PUBLIC_DESCRIPTION
         self.assertLessEqual(len(page.encode("utf-8")), 7999)
         self.assertNotIn("&amp;", page)  # Steam BBCode renders literal ampersands.
+        version = ET.parse(rivals.SOURCE / rivals.MANIFEST).getroot().get("version")
+        self.assertEqual(re.findall(r"\[h2\]What changed in version (\d+)\[/h2\]", page), [version])
+        # The first section gets a subscriber from download to a confirmed turn.
+        start = page.split("[h2]", 2)[1]
+        self.assertIn("[olist]", start)
+        self.assertEqual(start.count("[*]"), 3)
+        for step in ("Subscribe", "Single Player → Create Game", "CIVVIS - civvis.ai lineup",
+                     "Reports → Global → CIVVIS AI fix", "CIVVIS active"):
+            self.assertIn(step, start)
+        for tag in ("h2", "olist", "list", "b", "url"):
+            self.assertEqual(page.count("[url=" if tag == "url" else f"[{tag}]"), page.count(f"[/{tag}]"), tag)
         for essential in (
-            "https://civvis.ai",
-            "https://civvis.ai/battle-civvis-ai-in-civ-6",
-            "https://civvis.ai/charts/elo-rankings",
-            "https://civvis.ai/charts/win-analytics",
+            "[url=https://civvis.ai/]",
+            "[url=https://civvis.ai/battle-civvis-ai-in-civ-6/]",
+            "[url=https://civvis.ai/charts/elo-rankings/]",
+            "[url=https://civvis.ai/charts/win-analytics/]",
             "fog of war",
             "No external app is required",
             "Quick Deals, Detailed Map Tacks",
             "Additional Content → Mods",
             "CIVVIS stopped",
-            "CIVVIS active",
-            "CIVVIS - civvis.ai lineup",
             "CIVVIS + Firaxis",
             "CIVVIS bonuses",
             "Lv 4 (Prince) - No bonuses",
-            "Brief HUD hide between turns is normal",
+            "interface briefly hides",
             "Faster CIVVIS turns",
             "CIVVIS competition tactics",
             "Show CIVVIS strategies",
             "Your Elo",
-            "What changed in version 15[",
+            "Hot Seat",
+            "experimental network play",
         ):
             self.assertIn(essential, page)
         source = (rivals.DATA.parent / "src/strategies.rs").read_text(encoding="utf-8")
