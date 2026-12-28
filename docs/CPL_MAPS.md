@@ -19,6 +19,17 @@ between the two engines.
 | Rich Riverlands | `rich_riverlands` | 74 × 46 |
 | Pangaea Ultima East-West | `east_west` | 84 × 54 |
 
+## City-state spacing
+
+On generated Premier 4v4 maps, the simulator checks each city-state site
+against the actual starting Settlers. A city-state within six tiles of
+a Settler moves to the nearest eligible plot at least seven tiles from
+every major. The replacement also leaves at least four tiles to other
+city-states, including pending sites. If the map has no room, the
+[opening review](CPL_SCRIMMAGE.md) records the conflict. Use
+`--require-clear-start` to withhold that pair. [Imported boards](CPL_REPLAY.md)
+retain the original placements.
+
 ## BBM variants
 
 With [the verified BBM cache](CPL_MATCHES.md), compare the input settings
@@ -53,3 +64,20 @@ The simulator does not reproduce BBM's full sequence of redraws, river
 smoothing, mountain corrections or last-mile yield balancing. Check the
 actual opening before accepting a game for a comparison. A technical
 remap is a property of the drawn board. It can differ between engines.
+
+## Housing on the coast
+
+On a flat Balanced 4v4 practice map in this pool, the simulator checks each
+starting site after assigning civilizations and before revealing the map.
+For a dry coast it tries one short river between two land tiles, with one
+end at the sea. Australia's saltwater placement keeps its coast unchanged.
+The same check applies to both teams, including human players. It uses no
+random draw, moves no settler and gives no player a housing modifier.
+
+This follows the coastal water step in Better Balanced Maps 1.40.1
+([when to add a river](https://github.com/CivilizationVIBetterBalancedGame/BetterBalancedStarts/blob/4261c6c696336db7976caa185aabad598e6b53a2/Data/BBS%20Maps/Utility/BBM_SpawnBalancing.lua#L643-L678),
+[which bank to use](https://github.com/CivilizationVIBetterBalancedGame/BetterBalancedStarts/blob/4261c6c696336db7976caa185aabad598e6b53a2/Data/BBS%20Maps/Utility/BBM_MapUtils.lua#L3029-L3125)).
+An island or narrow peninsula can still lack a suitable bank. The
+[scrimmage review](CPL_SCRIMMAGE.md) checks the actual housing after
+generation. Keep reviewing flagged starts before playing. Desert oases
+and the rest of BBM's start balancing are separate.

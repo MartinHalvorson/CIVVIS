@@ -149,7 +149,9 @@ impl Game {
         };
         match row {
             LeaderComfort::Maya => self.luxuries_beside(city.pos) as f64,
-            LeaderComfort::Kupe => f64::from(u8::from(self.city_has_palace(city))),
+            LeaderComfort::Kupe => f64::from(u8::from(
+                self.city_has_palace(city) && !self.kupe_opens_on_land(city.owner),
+            )),
             LeaderComfort::Khmer => self
                 .active_districts_of(city, crate::name!("aqueduct"))
                 .count() as f64,
@@ -188,7 +190,9 @@ impl Game {
     ) -> Option<f64> {
         match self.leader_comfort(pid) {
             Some(LeaderComfort::Maya) => Some(self.luxuries_beside(site) as f64),
-            Some(LeaderComfort::Kupe) => Some(f64::from(u8::from(is_palace))),
+            Some(LeaderComfort::Kupe) => Some(f64::from(u8::from(
+                is_palace && !self.kupe_opens_on_land(pid),
+            ))),
             // It may begin with followers of the founder's religion.
             Some(LeaderComfort::India) if self.players[pid].religion.is_some() => None,
             _ => Some(0.0),
