@@ -134,10 +134,38 @@ class TrialTests(unittest.TestCase):
                   patch.object(w, "tested_files"), patch.object(workshop_live_replay, "instrument") as tap):
                 game.prepare()
             if native:
-                tap.assert_called_once_with(self.root, mods / "CivvisRivals", stage, check_sight=fair)
+                tap.assert_called_once_with(self.root, mods / "CivvisRivals", stage, check_sight=fair, independent=False)
             else:
                 tap.assert_not_called()
             w.shutil.rmtree(game.root)
+
+    def test_independent_experiment_requires_both_checks_and_cannot_qualify_a_release(self):
+        import workshop_coverage
+        import workshop_live_replay
+
+        stage, worker = self.root / "stage", self.root / "worker"
+        stage.mkdir()
+        for fair, native in ((True, None), (False, worker)):
+            with self.assertRaisesRegex(ValueError, "independent rivals"):
+                w.Trial(stage, "MAPSIZE_TINY", "site", w.RULESETS[0], 3, native=native,
+                        no_bonuses=fair, independent_seats=True)
+        game = w.Trial(stage, "MAPSIZE_TINY", "site", w.RULESETS[0], 3, native=worker,
+                       no_bonuses=True, independent_seats=True)
+        mods = game.root / w.lab.DOCUMENTS / "Mods"
+        signed = dict(package_sha256="a" * 64, native_sha256="b" * 64)
+
+        def home(*_, **__):
+            mods.mkdir(parents=True)
+
+        with (patch.object(w, "available"), patch.object(w.lab, "make_home", home),
+              patch.object(w.lab, "install_mods"), patch.object(w, "gate_human"),
+              patch.object(w, "tested_files", return_value=signed.copy()),
+              patch.object(workshop_live_replay, "instrument") as tap):
+            game.prepare()
+        tap.assert_called_once_with(self.root, mods / "CivvisRivals", stage, check_sight=True, independent=True)
+        self.assertEqual(game.tested, dict(signed, independent_seats=True))
+        with self.assertRaisesRegex(ValueError, "another Workshop package"):
+            workshop_coverage.coverage([dict(tested=game.tested, replay={})], signed, "build")
 
     def test_the_hosted_game_gets_every_requested_mode(self):
         modes = ["GAMEMODE_HEROES", "GAMEMODE_BARBARIAN_CLANS", "GAMEMODE_HEROES"]
