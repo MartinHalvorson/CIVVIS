@@ -133,16 +133,22 @@ mod tests {
     use super::super::test_support::opt_in_off_in_both_controllers;
     use super::super::tests::wonder_plan;
     use super::*;
-    use crate::game::combat_scenarios::controlled_game;
 
     fn favor_market_board(gold: f64, world_era: usize) -> Game {
-        let (mut g, center, _) = controlled_game(93_001);
-        g.found_city_for(0, center, None);
-        let p1_pos = g
-            .wdisk(center, 8)
+        let mut g = Game::new_full(2, 24, 16, 93_001, 300, 0, false);
+        let s0 = g
+            .player_unit_ids(0)
             .into_iter()
-            .find(|&p| g.wdist(center, p) == 8 && !g.rules.is_water(&g.map.tiles[&p]))
+            .find(|u| g.units[u].kind == "settler")
             .unwrap();
+        let c0 = g.units[&s0].pos;
+        g.found_city_for(0, c0, None);
+        let s1 = g
+            .player_unit_ids(1)
+            .into_iter()
+            .find(|u| g.units[u].kind == "settler")
+            .unwrap();
+        let p1_pos = g.units[&s1].pos;
         g.found_city_for(1, p1_pos, None);
         g.record_contact(0, 1);
         g.victory_conditions.diplomatic = true;
