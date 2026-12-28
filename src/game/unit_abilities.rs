@@ -295,9 +295,14 @@ impl Game {
     /// What `u` has against this very unit.
     #[inline]
     pub(super) fn ability_matchup(&self, u: &Unit, opponent: &Unit, attacking: bool) -> f64 {
-        match self.ability_of(u) {
+        let ability = match self.ability_of(u) {
             None => 0.0,
             Some(ability) => self.ability_strength_against(ability, opponent, attacking),
+        };
+        if self.base_ruleset.uses_bbg() {
+            ability + self.mounted_matchup(u, opponent)
+        } else {
+            ability
         }
     }
 
@@ -385,7 +390,12 @@ impl Game {
             Some(UnitAbility::DeZevenProvincien) => 7.0,
             _ => 0.0,
         };
-        ability + Self::montilla_strength(u)
+        let bonus = ability + Self::montilla_strength(u);
+        if self.base_ruleset.uses_bbg() {
+            bonus - self.early_district_penalty(u)
+        } else {
+            bonus
+        }
     }
 
     /// `UNIT_WEAK_WHEN_DEFENDING`: a Berserker under a melee blow, and not a shot.
@@ -469,6 +479,8 @@ impl Game {
         of_kind - 1.0 + self.promotion_effect(u, effect).max(1.0)
     }
 }
+
+mod league_classes;
 
 #[cfg(test)]
 mod tests;
