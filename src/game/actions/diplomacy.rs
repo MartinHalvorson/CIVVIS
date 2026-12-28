@@ -658,8 +658,33 @@ impl Game {
         self.host_war_type_permission(pid, other, "surprise_war")
             .unwrap_or_else(|| {
                 !self.owns_civ_unique(pid, "Canada")
-                    && !(self.owns_civ_unique(other, "Canada") && self.players[pid].is_major())
+                    && !(self.owns_civ_unique(other, "Canada")
+                        && self.players[pid].is_major()
+                        && !self.exp_other_war_open(pid))
             })
+    }
+
+    /// PRIVATE, never pushed: `CIVVIS_EXP_FORMAL=EARLY,LATE`, the share of a
+    /// rival's turns up to 100 and after on which it could open another kind of
+    /// war on Canada than a Surprise War.
+    fn exp_other_war_open(&self, pid: usize) -> bool {
+        static SHARE: std::sync::OnceLock<Option<(f64, f64)>> = std::sync::OnceLock::new();
+        let share = *SHARE.get_or_init(|| {
+            let text = std::env::var("CIVVIS_EXP_FORMAL").ok()?;
+            let (early, late) = text.split_once(',')?;
+            Some((early.parse().ok()?, late.parse().ok()?))
+        });
+        let Some((early, late)) = share else {
+            return false;
+        };
+        let mut x = self.seed ^ ((self.turn as u64) << 20) ^ ((pid as u64) << 44) ^ 0x9e37_79b9_7f4a_7c15;
+        for _ in 0..3 {
+            x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+            x ^= x >> 31;
+        }
+        let share = if self.turn <= 100 { early } else { late };
+        ((x >> 11) as f64) / ((1u64 << 53) as f64) < share
     }
 
     pub(in crate::game) fn do_declare_war(

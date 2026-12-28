@@ -418,7 +418,24 @@ impl Game {
         (totals, infrastructure_upkeep_total)
     }
 
+    /// PRIVATE, never pushed: `CIVVIS_EXP_POINTS=TURN,POINTS` hands Canada that
+    /// many Diplomatic Victory Points as its turn begins.
+    fn exp_free_points(&mut self, pid: usize) {
+        static GIFT: std::sync::OnceLock<Option<(u32, i64)>> = std::sync::OnceLock::new();
+        let gift = *GIFT.get_or_init(|| {
+            let text = std::env::var("CIVVIS_EXP_POINTS").ok()?;
+            let (turn, points) = text.split_once(',')?;
+            Some((turn.parse().ok()?, points.parse().ok()?))
+        });
+        if let Some((turn, points)) = gift {
+            if self.turn == turn && self.owns_civ_unique(pid, "Canada") {
+                self.players[pid].dvp += points;
+            }
+        }
+    }
+
     pub(super) fn begin_turn(&mut self, pid: usize) {
+        self.exp_free_points(pid);
         self.forget_districts_finished(pid);
         self.ask_sunk_land_again(pid);
         self.process_anarchy(pid);
