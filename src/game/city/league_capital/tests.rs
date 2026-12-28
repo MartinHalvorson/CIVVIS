@@ -102,6 +102,8 @@ fn only_the_original_league_capital_gets_a_city_modifier() {
     let ordinary = payouts(&game);
     assert_eq!(team, [ordinary[0] + 1.0, ordinary[1]]);
     assert_eq!(game.modeled_tile_yields(a), worked);
+    game.base_ruleset = BaseRuleset::CplPractice;
+    assert_eq!(payouts(&game), team);
     game.turn_structure = TurnStructure::Simultaneous;
     game.players[0].team = None;
     assert_eq!(payouts(&game), ordinary);

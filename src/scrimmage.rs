@@ -12,12 +12,12 @@ use civvis::strategies::{self, PlayerStrategy};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 
+mod expansion;
 mod starts;
 #[cfg(test)]
 mod tests;
 
-// Premier League Season 6, Game Setup. The stock simulator has no Namib
-// Sand Sea. Include its id so adding that wonder cannot put it in this pool.
+// Premier League Season 6, Game Setup. Keep 51 of the 54 natural wonders.
 const EXCLUDED: &[&str] = &["bermuda_triangle", "matterhorn", "namib_sand_sea"];
 const SEATS: [usize; 8] = [0, 1, 1, 0, 1, 0, 0, 1];
 const MAPS: [&str; 7] = [
@@ -39,6 +39,7 @@ struct Match {
     jobs: usize,
     map: MapScript,
     inspect: bool,
+    require_clear_start: bool,
 }
 
 fn roster(names: &str) -> Result<Roster, String> {
@@ -59,7 +60,7 @@ impl Match {
             if !seen.insert(key) {
                 return Err(format!("repeated option {key}"));
             }
-            if key == "--inspect-starts" {
+            if matches!(key, "--inspect-starts" | "--require-clear-start") {
                 continue;
             }
             let value = words
@@ -79,6 +80,9 @@ impl Match {
         if !matches!(sides[0].len(), 1 | 4) || sides[0].len() != sides[1].len() {
             return Err("supply --side-a and --side-b with one agent each or four each".into());
         }
+        if seen.contains("--require-clear-start") && sides[0].len() != 4 {
+            return Err("Premier opening checks require four players per side".into());
+        }
         if pairs == 0 || seed.checked_add(pairs - 1).is_none() || jobs == 0 {
             return Err(
                 "need valid consecutive seeds, at least one pair and at least one job".into(),
@@ -91,6 +95,7 @@ impl Match {
             jobs,
             map: MapScript::from_id(map).ok_or("unavailable practice map")?,
             inspect: seen.contains("--inspect-starts"),
+            require_clear_start: seen.contains("--require-clear-start"),
         })
     }
 
@@ -98,11 +103,19 @@ impl Match {
         self.sides[0].len() == 4
     }
 
+    fn profile(&self) -> BaseRuleset {
+        if self.teams() {
+            BaseRuleset::CplPractice
+        } else {
+            BaseRuleset::Bbg
+        }
+    }
+
     fn options(&self, seed: u64) -> GameOptions {
         let n = self.sides[0].len() * 2;
         let size = MapSize::for_players(n);
         GameOptions {
-            base_ruleset: BaseRuleset::Bbg,
+            base_ruleset: self.profile(),
             turn_structure: TurnStructure::Simultaneous,
             speed: GameSpeed::Online.id().to_string(),
             map_script: self.map,
@@ -208,7 +221,7 @@ impl Match {
             || game.mercy_rule.is_some()
             || game.required_victory_types != 1
             || game.victory_conditions != VictoryConditions::default()
-            || game.base_ruleset != BaseRuleset::Bbg
+            || game.base_ruleset != self.profile()
             || game.turn_structure != TurnStructure::Simultaneous
             || game.game_speed != GameSpeed::Online
             || game.max_turns != GameSpeed::Online.turn_limit()
@@ -247,6 +260,16 @@ impl Match {
             "teams": majors.iter().map(|p| p.team).collect::<Vec<_>>(),
             "starts": starts::review(&game, n)?,
         });
+        if self.require_clear_start {
+            let flags = report["starts"]["pl6_review"]
+                .as_array()
+                .ok_or("missing Premier start review")?;
+            let clear = flags.is_empty();
+            report["start_accepted"] = json!(clear);
+            if !clear {
+                return Ok(report);
+            }
+        }
         if !self.inspect {
             let first = self.play(game.clone(), 0)?;
             let second = self.play(game, 1)?;

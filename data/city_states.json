@@ -503,13 +503,13 @@
   },
   {
    "name": "Seoul",
-   "type": "militaristic",
+   "type": "scientific",
    "latitude": 37.57,
    "longitude": 126.98
   },
   {
    "name": "Amsterdam",
-   "type": "scientific",
+   "type": "trade",
    "latitude": 52.37,
    "longitude": 4.9
   },
@@ -1292,6 +1292,12 @@
    "type": "trade",
    "latitude": -9.59,
    "longitude": -77.18
+  },
+  {
+   "name": "Toronto",
+   "type": "industrial",
+   "latitude": 43.65,
+   "longitude": -79.38
   }
  ]
 }

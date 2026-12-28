@@ -746,11 +746,12 @@ do
 	host.arrive(partner); tick(); tick()
 	check("host decides the landed merge", asks, 1)
 	check("denied merge sends nothing", #host.commands, 0)
-	for _, case in ipairs({"handoff", "later", "ended", "lost", "changed", "drift", "wrong tile", "timeout", "tail"}) do
+	for _, case in ipairs({"handoff", "later", "ended", "lost", "replaced", "changed", "drift", "wrong tile", "timeout", "tail"}) do
 		start(case == "tail" and case or "embedded")
 		mode = case
 		if case ~= "timeout" and case ~= "tail" then host.arrive(partner) end
 		if case == "lost" then host.units[partner].gone = true end
+		if case == "replaced" then host.units[partner].id = partner + 65536 end
 		if case == "changed" then host.units[partner].kind = "UNIT_SCOUT" end
 		if case == "drift" then host.units[actor].y = 12 end
 		if case == "wrong tile" then host.units[partner].y = 13 end
@@ -1945,6 +1946,50 @@ host.units[12].gone = true
 queue.drain(player, PID, 7)
 check("gone unit's follow-up refused", queue.pendingCount(), 0)
 check("gone unit named", (lastEvent("orders_queue") or ""):find("unit_gone:12", 1, true) ~= nil, true)
+
+-- A removed Missionary and a later Settler shared the same unit slot on
+-- a v12 turn-180 save. The manager can return the Settler for the old ID.
+do
+	local config
+	for i = 1, 60 do
+		local name, value = debug.getupvalue(applyOrders, i)
+		if name == "cfg" then config = value; break end
+	end
+	local old, fresh = 1638413, 10878989
+	local lookup = UnitManager.GetUnit
+	UnitManager.GetUnit = function(pid, id)
+		if id == old and not host.units[old] then return lookup(pid, fresh) end
+		return lookup(pid, id)
+	end
+	withRivalTurn(config, function(mode)
+		reset()
+		host.units[fresh] = { id = fresh, kind = "UNIT_SETTLER", x = 47, y = 31, moves = 2 }
+		applyOrders(player, PID, 7, { row(old, "MOVE_TO", 46, 31) })
+		check(mode .. " only the ordinary idle Settler hold remains", ops(fresh), "UNITOPERATION_SKIP_TURN")
+		check(mode .. " the stale move has no queue", queue.pendingCount(), 0)
+
+		reset()
+		host.units[fresh] = { id = fresh, kind = "UNIT_SETTLER", x = 47, y = 31, moves = 2 }
+		applyOrders(player, PID, 7, { row(fresh, "MOVE_TO", 46, 31) })
+		check(mode .. " the current Settler still moves", ops(fresh), "UNITOPERATION_MOVE_TO")
+
+		-- A unit of the very same type on the expected tile cannot
+		-- inherit a queued order either.
+		reset()
+		host.units[old] = { id = old, kind = "UNIT_WARRIOR", x = 5, y = 5, moves = 2 }
+		applyOrders(player, PID, 7, { row(old, "MOVE_TO", 6, 5), row(old, "FORTIFY") })
+		check(mode .. " the original can start", ops(old), "UNITOPERATION_MOVE_TO")
+		host.units[old] = nil
+		host.units[fresh] = { id = fresh, kind = "UNIT_WARRIOR", x = 6, y = 5, moves = 1 }
+		for _ = 1, 8 do queue.drain(player, PID, 7) end
+		check(mode .. " replacement receives no tail", ops(fresh), "")
+		check(mode .. " queue closes on replacement", queue.pendingCount(), 0)
+		check(mode .. " refusal names the former unit",
+			(lastEvent("orders_queue") or ""):find("unit_gone:" .. old, 1, true) ~= nil, true)
+	end)
+	UnitManager.GetUnit = lookup
+	reset()
+end
 
 -- 5. A settler's refused found is retried behind its walk and lands.
 reset()

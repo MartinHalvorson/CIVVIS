@@ -72,7 +72,11 @@ pub struct BaseRulesetSpec {
     pub ruleset: BaseRuleset,
 }
 
-pub const BASE_RULESETS: [BaseRulesetSpec; 2] = [
+/// The eight uncast seats and the three omissions in Premier League Season 6.
+pub const PREMIER_TEAMS: [usize; 8] = [0, 1, 1, 0, 1, 0, 0, 1];
+pub const PREMIER_EXCLUSIONS: &[&str] = &["bermuda_triangle", "matterhorn", "namib_sand_sea"];
+
+pub const BASE_RULESETS: [BaseRulesetSpec; 3] = [
     BaseRulesetSpec {
         id: "civ6",
         name: "Civ 6",
@@ -86,6 +90,13 @@ pub const BASE_RULESETS: [BaseRulesetSpec; 2] = [
         description:
             "The numbers of Better Balanced Game 7.5.1, the rules mod league games are played on: costs, strengths, yields, Amenities, combat without a die, its policy cards, governments, beliefs and World Congress, and what many abilities are worth. The leaders, Governors and Great People it rebuilds are not in yet.",
         ruleset: BaseRuleset::Bbg,
+    },
+    BaseRulesetSpec {
+        id: "cpl_practice",
+        name: "CPL practice",
+        description:
+            "Better Balanced Game with six Expanded luxuries and the league wonder pool. The 4v4 preset uses simultaneous AI planning when watched. Human seats take sequential turns. Some leader and map rules remain approximate.",
+        ruleset: BaseRuleset::CplPractice,
     },
 ];
 

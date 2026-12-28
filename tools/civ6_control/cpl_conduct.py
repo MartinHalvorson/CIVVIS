@@ -13,6 +13,8 @@ import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
+from . import cpl_records
+
 # Resolved Gathering Storm GameplayDB.EmergencyAlliances. The same log
 # also contains scored competitions that are allowed in the Premier League.
 MISSIONS = {
@@ -272,6 +274,7 @@ class Review:
                 self.flags.append(f"turn {item['turn']} confirm the disposition of {item['city']}")
 
     def run(self, game=None):
+        recheck = game is None
         if game is None:
             game = json.loads((self.path / "match.json").read_text())
         observed = game["observed"]
@@ -280,6 +283,14 @@ class Review:
         self.missions()
         self.faith()
         self.trades()
+        requested = game.get("requested", {})
+        if requested.get("ImmediateGold") and self.counts["gold_per_turn_items"]:
+            self.flags.append("recurring gold exchanged under the immediate-only policy")
+        if recheck and ("ImmediateGold" in requested or "turn_saves" in game):
+            try:
+                self.incomplete.update(cpl_records.verify(self.path, game))
+            except (OSError, ValueError, KeyError, TypeError):
+                self.incomplete.add("invalid turn archive")
         self.cities(observed, game.get("last_turn"))
         return {
             "scope": "selected private practice logs",
