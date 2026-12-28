@@ -504,8 +504,8 @@ impl AdvancedAi {
             | "press_gangs"
             | "after_action_reports"
             | "wars_of_religion" => true,
-            "agoge" | "feudal_contract" | "grande_armee" | "military_first" | "maneuver"
-            | "chivalry" => {
+            "agoge" | "feudal_contract" | "grande_armee" | "modern_drill" | "military_first"
+            | "maneuver" | "chivalry" => {
                 let is_cav_card = matches!(card.as_str(), "maneuver" | "chivalry");
                 let mut wall_gain = 0.0;
                 let mut unit_gain = 0.0;
