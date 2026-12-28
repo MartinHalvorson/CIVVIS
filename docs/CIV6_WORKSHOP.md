@@ -723,7 +723,7 @@ above to verify real orders and handoffs.
    The downloaded copy matched all 93 files, totaling 48,221,382 bytes
    under Steam manifest `6479787771208862600`. For the log check above,
    use that revision with the [tested planner pages](CIV6_PLANNER.md#reusing-the-pages-tested-with-the-site)
-   from [run 52214557223](https://github.com/MartinHalvorson/CIVVIS/actions/runs/52214557223)
+   from [run 52214557223](https://civvis.ai/github/actions/runs/52214557223)
    or the preserved release cache. A fresh compilation can produce different bytes.
 
    To check just the files after the build artifacts expire, run this from
