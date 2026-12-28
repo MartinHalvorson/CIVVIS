@@ -150,11 +150,16 @@ impl Game {
         city.sunk_land = Default::default();
         city.tourist_districts.clear();
         city.great_person_foreign_route_gold = 0.0;
+        let mut mahavihara = None;
         for held in &city.owned_tiles {
             let tile = self.map.tiles.get_mut(held).unwrap();
             tile.still_walked = false;
             // An improvement is whoever has the land's.
             tile.improvement_owner = tile.improvement.map(|_| owner);
+            if self.base_ruleset.uses_bbg() && tile.improvement == Some(crate::name!("mahavihara"))
+            {
+                mahavihara = Some(*held);
+            }
         }
         for player in self.players.iter_mut() {
             player
@@ -174,6 +179,9 @@ impl Game {
         city.won_in_war = false;
         city.freed_by = None;
         city.asks_to_join = false;
+        if let Some(pos) = mahavihara {
+            self.first_mahavihara_technology(owner, pos);
+        }
     }
 
     /// A city that changes hands is a new one to the game. Its Food box, the work it had

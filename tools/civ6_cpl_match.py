@@ -111,6 +111,8 @@ def setup(start: str, selected: str, preset: dict, draft=None, *, stock=False) -
 def observer(control: Path, settings: dict) -> None:
     rules = (EMPTY_SET if settings["RivalMods"] == [] else "") + UNASSISTED
     rules += (cpl_records.IMMEDIATE_GOLD if settings.get("ImmediateGold") else "")
+    if settings.get("DomesticAmani"):
+        rules += cpl_records.DOMESTIC_AMANI
     install._bench_database(control, "InGameActions", "CivvisCplUnassisted", rival_fair.LOAD_ORDER + 1, rules)
     watch = dict(stock=list(STOCK), game=sorted(settings["GameValues"]), map=sorted(settings["MapValues"]),
                  mods=[r.mod_id for r in cpl.RELEASES] + [rival_mods.REGISTRY[RHAI].mod_id, rivals.TRIAL_ID],
@@ -165,6 +167,9 @@ def validate_settings(request: dict, actual: dict, control: bool) -> list[str]:
                 "active." + rival_mods.REGISTRY[RHAI].mod_id: rhai, "active." + rivals.TRIAL_ID: not control}
     if request.get("CaptureGrid"):
         expected["grid"] = "v1"
+    if "DomesticAmani" in request or "amani_city_states" in actual:
+        expected["amani_city_states"] = int(not request.get("DomesticAmani"))
+
     expected.update({"active." + mod.mod_id: True for mod in cpl.RELEASES})
     for section in ("Game", "Map"):
         expected.update({section.lower() + "." + k: v for k, v in request[section + "Values"].items()})
@@ -342,7 +347,8 @@ def audit(directory: Path, request: dict, control: bool, build: str, ending: str
     return result
 
 
-def database(path: Path, *, immediate_gold: bool = False, stock: bool = False) -> dict:
+def database(path: Path, *, immediate_gold: bool = False, stock: bool = False,
+             domestic_amani: bool = False) -> dict:
     """Read the host's resolved gameplay rules, after every mod's SQL has run."""
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
         def column(query: str) -> set:
@@ -394,6 +400,7 @@ def database(path: Path, *, immediate_gold: bool = False, stock: bool = False) -
                                  "from this game, even if the launcher found the files.")
             raise ValueError("wrong BBG Expanded resource definitions")
         return dict(victories=cpl_victory.check(db),
+                    **cpl_records.amani_policy(db, domestic_amani),
                     gold_policy=cpl_records.gold_policy(db, immediate_gold),
                     congress=cpl_conduct.check_missions(db, rival_fair.NEVER),
                     stock_disabled=True, eligible_wonders=len(wonders - excluded), roster=cpl_draft.verify_roster(db),
@@ -423,7 +430,7 @@ def headless_expansion(mods: Path) -> dict:
 
 class Match(lab.Game):
     def __init__(self, number: int, start: str, selected: str, until: int, control: bool, draft=None, *,
-                 immediate_gold=False, stock=False):
+                 immediate_gold=False, stock=False, domestic_amani=False):
         self.draft = draft
         self.control = control
         self.source = cpl.cache()
@@ -435,8 +442,12 @@ class Match(lab.Game):
         self.out = lab.LAB / "out" / "cpl" / start / selected / self.side
         super().__init__(number, self.out, None, until, start=start, setup=setup(start, selected, preset, draft, stock=stock))
         self.setup["ImmediateGold"] = immediate_gold
+        if domestic_amani:
+            self.setup["DomesticAmani"] = True
         self.setup["CaptureGrid"] = True
         self.label = f"CPL {selected} {self.side}"
+        if domestic_amani:
+            self.label += " (domestic Amani)"
         self.build = rivals.build_id(rivals.own_ai()) if not control else ""
         self.checked_start = False
         self.limit_s = 900 + 25 * until
@@ -518,7 +529,8 @@ class Match(lab.Game):
         super().collect()
         try:
             self.receipt["database"] = database(
-                self.gameplay, immediate_gold=self.setup["ImmediateGold"], stock=self.setup["RivalMods"] == [])
+                self.gameplay, immediate_gold=self.setup["ImmediateGold"], stock=self.setup["RivalMods"] == [],
+                domestic_amani=self.setup.get("DomesticAmani", False))
         except (sqlite3.Error, ValueError, OSError) as exc:
             self.receipt["database_error"] = str(exc)
         (self.out / "inputs.json").write_text(json.dumps(self.receipt, sort_keys=True, indent=2))
@@ -535,6 +547,10 @@ def compare(first: dict, other: dict) -> list[str]:
         database = (game.get("inputs") or {}).get("database", {})
         if database.get("victories", {}).get("profile") != "bbg_default":
             errors.append(f"unverified BBG Default victory rules for {game['side']}")
+        domestic = game.get("requested", {}).get("DomesticAmani", False)
+        if (type(domestic) is not bool or database.get("amani_policy") != ("domestic" if domestic else None)
+                or (domestic and game["observed"].get("amani_city_states") != "0")):
+            errors.append(f"unverified Amani policy for {game['side']}")
     for key in ("requested", "inputs", "opposing_teams_active_together"):
         if first.get(key) != other.get(key) or first.get(key) is None:
             errors.append(f"unverified pair {key}")
@@ -584,7 +600,8 @@ def paired_report(first, second):
     errors = compare(first, second)
     review = cpl_conduct.pending([first, second])
     outcomes = [first["outcome"], second["outcome"]]
-    return dict(errors=errors, conduct_review=review,
+    profile = {"amani_policy": "domestic"} if first.get("requested", {}).get("DomesticAmani") else {}
+    return dict(**profile, errors=errors, conduct_review=review,
                 outcomes=outcomes if not errors and not review and all(outcomes) else None)
 
 
@@ -604,6 +621,8 @@ def main():
     ap.add_argument("--immediate-gold", action="store_true",
                     help="optional simulator-style AI policy allowing lump sums only for both sides")
     ap.add_argument("--until", type=int, default=250)
+    ap.add_argument("--domestic-amani", action="store_true",
+                    help="separate restricted practice, Amani can only serve at home on both teams")
     ap.add_argument("--home", type=int, default=729)
     args = ap.parse_args()
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,44}", args.start):
@@ -625,7 +644,7 @@ def main():
         ap.error(str(exc))
     def arm(control):
         return Match(args.home, args.start, selected, args.until, control, draft,
-                     immediate_gold=args.immediate_gold, stock=args.stock)
+                     immediate_gold=args.immediate_gold, stock=args.stock, domestic_amani=args.domestic_amani)
 
     game = arm(args.control)
     control = arm(True) if args.pair else None
