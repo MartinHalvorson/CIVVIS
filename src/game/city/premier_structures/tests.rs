@@ -348,6 +348,31 @@ fn house_counts_each_camp_and_sea_resource_but_pays_adjacent_food_only_once() {
 }
 
 #[test]
+fn cold_city_centers_get_food_before_sailing_and_fishing_boats_get_both_after() {
+    let (mut g, home) = board("LEADER_LIME_THULE_DAVE");
+    g.map.tiles.get_mut(&HOME).unwrap().terrain = crate::name!("snow");
+    let boats = g.map.tiles.get_mut(&NEXT).unwrap();
+    boats.owner_city = Some(home);
+    boats.terrain = crate::name!("coast");
+    boats.resource = Some(crate::name!("fish"));
+    boats.improvement = Some(crate::name!("fishing_boats"));
+    let pay = |g: &Game, pos: Pos| g.player_tile_yields(0, pos, &g.map.tiles[&pos]);
+    let center = pay(&g, HOME);
+    let shore = pay(&g, NEXT);
+    g.map.tiles.get_mut(&SITE).unwrap().improvement = Some(crate::name!("hunters_house"));
+    assert_eq!(pay(&g, HOME).food, center.food + 2.0);
+    assert_eq!(pay(&g, NEXT), shore);
+    g.players[0].techs.insert(crate::name!("sailing"));
+    let active = pay(&g, NEXT);
+    assert_eq!(pay(&g, HOME).food, center.food + 2.0);
+    g.map.tiles.get_mut(&SITE).unwrap().pillaged = true;
+    let broken = pay(&g, NEXT);
+    assert_eq!(active.food - broken.food, 1.0);
+    assert_eq!(active.production - broken.production, 1.0);
+    assert_eq!(pay(&g, HOME).food, center.food);
+}
+
+#[test]
 fn penguins_are_connected_by_camps_on_land_and_boats_at_sea() {
     let (mut g, _) = board("LEADER_LIME_THULE_DAVE");
     g.players[0].techs.insert(crate::name!("sailing"));
