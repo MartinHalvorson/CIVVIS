@@ -4212,7 +4212,7 @@ pub(crate) fn simulation_settings(params: &Params) -> Value {
     .into_iter()
     .filter_map(|(enabled, name)| enabled.then_some(name))
     .collect::<Vec<_>>();
-    json!({
+    let mut settings = json!({
         "seed": params.seed,
         "players": params.num_players,
         "width": params.width,
@@ -4236,7 +4236,14 @@ pub(crate) fn simulation_settings(params: &Params) -> Value {
         "victories": victories,
         "mercy_rule": params.mercy_rule,
         "required_victory_types": params.required_victory_types,
-    })
+    });
+    // Keep ordinary lobby and supervisor messages unchanged. Only a table
+    // dealt explicit levels needs the distinction between the two Princes.
+    if !params.cheat_levels.is_empty() {
+        settings["difficulty"] = json!(params.difficulty);
+        settings["seat_cheat_levels"] = json!(params.cheat_levels);
+    }
+    settings
 }
 
 /// A table's cheat levels as [`Params::cheat_levels`] carries them, from the

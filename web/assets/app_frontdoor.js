@@ -76,7 +76,13 @@ function fdAbility(civ, leader = "") {
   return colon < 0 ? {name: "", text: sentence(note)}
     : {name: note.slice(0, colon), text: sentence(note.slice(colon + 1).trim())};
 }
+function fdGameDifficulty(game) {
+  const players = (game.players || []).filter(p => !p.is_minor && !p.is_barbarian).length;
+  return setupDifficulty(game.difficulty, game.seat_cheat_levels, players, false) === "fair4"
+    ? "No difficulty bonuses" : titleCase(game.difficulty || "");
+}
 function fdDifficultyNote(id) {
+  if (id === "fair4") return "Both sides play without extra yields, strength, experience or starting units from difficulty.";
   const rules = RULES?.difficulties?.[id];
   if (!rules) return "";
   const edge = rules.human_combat_strength || 0;
@@ -219,7 +225,7 @@ async function fdRefreshContinue() {
     delete button.dataset.save;
     button.hidden = false;
     fdElement("fd-continue-sub").textContent = `${me?.civ || "Your game"} · Turn ${state.turn}` +
-      (state.difficulty ? ` · ${titleCase(state.difficulty)}` : "");
+      (state.difficulty ? ` · ${fdGameDifficulty(state)}` : "");
     return;
   }
   let saves = [];
@@ -288,7 +294,7 @@ function fdShowIntro() {
   if (!me || SPEC || state.turn !== 1) return;
   const ability = fdAbility(me.civ, me.leader);
   fdElement("fd-intro-crest").innerHTML = fdCrest(me.civ, "fd-crest-large");
-  fdElement("fd-intro-kicker").textContent = `${me.civ} · ${titleCase(state.difficulty || "")}`;
+  fdElement("fd-intro-kicker").textContent = `${me.civ} · ${fdGameDifficulty(state)}`;
   fdElement("fd-intro-leader").textContent = me.leader || me.civ;
   fdElement("fd-intro-ability").innerHTML = ability.name
     ? `<b>${FD_ESCAPE(ability.name)}</b>${FD_ESCAPE(ability.text)}` : FD_ESCAPE(ability.text);

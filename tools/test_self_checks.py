@@ -6,6 +6,7 @@ from __future__ import annotations
 import datetime
 import io
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -96,6 +97,26 @@ class SelfChecks(unittest.TestCase):
         self.assertIn("game 3 stopped at exit 0, and no game was written", said)
         self.assertIn("2 of 4 games ended", said)
         self.assertEqual(self_checks.shape(71), self_checks.shape(71))
+
+    def test_only_large_standard_simulations_get_more_time_and_still_stop(self) -> None:
+        for kind, seats, speed, limit in [
+            ("shapes", 12, "standard", 2400),
+            ("shapes", 8, "standard", 1600),
+            ("shapes", 6, "standard", 1200),
+            ("shapes", 2, "standard", 1200),
+            ("shapes", 12, "online", 1200),
+            ("shapes", 12, "quick", 1200),
+            ("rules", 12, "standard", 1200),
+            ("games", 12, "standard", 1200),
+        ]:
+            options = ["--players", str(seats), "--speed", speed]
+            expired = subprocess.TimeoutExpired("game", limit)
+            with self.subTest(kind=kind, seats=seats, speed=speed), \
+                    mock.patch.object(self_checks, "shape", return_value=options), \
+                    mock.patch.object(subprocess, "run", side_effect=expired) as run:
+                ended = self_checks.play(self.binary, 70, 1, 0, [], kind)
+                self.assertEqual(run.call_args.kwargs["timeout"], limit)
+                self.assertEqual(ended.stopped, f"still playing after {limit} s")
 
     def test_a_broken_rule_is_named_with_its_game(self) -> None:
         status, said = self.run_it("--rules", "4")
