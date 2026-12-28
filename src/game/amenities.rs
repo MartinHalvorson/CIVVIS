@@ -1088,18 +1088,22 @@ impl Game {
         let regional = &amenity_rule_tables(&self.rules).regional_buildings;
         let mut groups = SmallList::<(usize, f64), 8>::new((0, 0.0));
         for slot in slots {
-            if self.wdist_capped(slot.origin, pos, slot.range) > slot.range {
+            // An empire with a Zoo may have many Factories. Only a positive
+            // offer can change the maximum for a group. Include the bonus
+            // from Great People and both power states before testing range.
+            let row = &regional[slot.building];
+            let ordinary = slot.amenity + row.amenity;
+            let powered = slot.amenity + row.powered_amenity;
+            if (ordinary <= 0.0 && powered <= 0.0)
+                || self.wdist_capped(slot.origin, pos, slot.range) > slot.range
+            {
                 continue;
             }
-            let row = &regional[slot.building];
-            let powered = row.powered_amenity != row.amenity
-                && self.city_is_powered(&self.cities[&slot.source]);
-            let paid = slot.amenity
-                + if powered {
-                    row.powered_amenity
-                } else {
-                    row.amenity
-                };
+            let paid = if powered != ordinary && self.city_is_powered(&self.cities[&slot.source]) {
+                powered
+            } else {
+                ordinary
+            };
             match groups.iter_mut().find(|(group, _)| *group == row.group) {
                 Some((_, best)) => *best = best.max(paid),
                 None => groups.push((row.group, paid.max(0.0))),
