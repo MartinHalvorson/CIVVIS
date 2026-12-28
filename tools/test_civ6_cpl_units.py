@@ -16,7 +16,7 @@ OVERLAY = json.loads(units.OUTPUT.read_text(encoding="utf-8"))
 
 
 class ExpandedUnits(unittest.TestCase):
-    def test_all_fifteen_distinctives_have_a_real_path(self):
+    def test_all_eighteen_distinctives_have_a_real_path(self):
         def base(name):
             return json.loads((units.ROOT / "data" / f"{name}.json").read_text(encoding="utf-8"))
 
@@ -24,8 +24,9 @@ class ExpandedUnits(unittest.TestCase):
         self.assertEqual(set(units.NAMES.values()) - set(base("units")), {
             "macana", "uhlan", "ehuatl_wearer", "dogsled_hunter", "grenzer", "great_diplomat",
             "militond", "gadrauht", "jahazi", "rta_pa",
+            "longbowman", "onager", "panzer",
         })
-        self.assertEqual(len(units.NAMES), 15)
+        self.assertEqual(len(units.NAMES), 18)
         for name in units.NAMES.values():
             row = base("units").get(name, {}) | OVERLAY.get(name, {})
             self.assertIn("unique_to", row, name)
@@ -44,6 +45,42 @@ class ExpandedUnits(unittest.TestCase):
         for name in ("bireme", "galley", "viking_longship"):
             self.assertEqual(OVERLAY[name]["upgrade_to"], "cog")
         self.assertEqual(OVERLAY["cog"]["upgrade_to"], "caravel")
+
+    def test_steel_thunder_replaces_the_right_units(self):
+        for unit, civ, before, after, promotion in (
+            ("longbowman", "England", "crossbowman", "field_cannon", "ranged"),
+            ("onager", "Rome", "catapult", "trebuchet", "siege"),
+            ("panzer", "Germany", "tank", "modern_armor", "heavy_cavalry"),
+        ):
+            row = OVERLAY[unit]
+            self.assertEqual((row["unique_to"], row["replaces"], row["upgrade_to"], row["promotion_class"]),
+                             (civ, before, after, promotion))
+        self.assertEqual(OVERLAY["longbowman"]["civic"], "medieval_faires")
+        self.assertNotIn("tech", OVERLAY["longbowman"])
+        self.assertEqual(OVERLAY["onager"]["effects"], {"free_promotion": 1})
+        self.assertEqual(OVERLAY["onager"]["bombard_strength"], 35)
+        self.assertEqual(OVERLAY["panzer"]["resource_maintenance"], 1)
+        self.assertEqual(OVERLAY["panzer"]["clear_terrain_start_movement"], 1)
+
+    @unittest.skipUnless(DATABASE, "requires a private CPL gameplay database")
+    def test_steel_thunder_rejects_missing_or_inverted_bonuses(self):
+        uri = Path(DATABASE).resolve().as_uri() + "?mode=ro&immutable=1"
+        with closing(sqlite3.connect(uri, uri=True)) as source, closing(sqlite3.connect(":memory:")) as db:
+            source.backup(db)
+            self.assertTrue(units.steel_bonuses_match(db))
+            for change in (
+                "UPDATE Requirements SET Inverse=0 WHERE RequirementId='BBG_PANZER_IS_NOT_ADJACENT'",
+                "DELETE FROM TypeTags WHERE Type='UNIT_ENGLISH_LONGBOWMAN' AND Tag='CLASS_ENGLISH_LONGBOWMAN'",
+                "DELETE FROM UnitAbilityModifiers WHERE ModifierId='PLUS_4_LONGBOWMAN_ADJACENCY_COMBAT_BONUS_ATTACH'",
+                "UPDATE ModifierArguments SET Value='2' WHERE ModifierId='BBG_ONAGER_FREE_PROMOTION'",
+            ):
+                with self.subTest(change=change):
+                    db.execute(change)
+                    self.assertFalse(units.steel_bonuses_match(db))
+                    db.rollback()
+            db.execute("DELETE FROM LeaderTraits WHERE TraitType='TRAIT_CIVILIZATION_UNIT_ROMAN_ONAGER'")
+            with self.assertRaisesRegex(ValueError, "Steel & Thunder unit owner"):
+                units.owners(db)
 
     @unittest.skipUnless(DATABASE, "requires a private CPL gameplay database")
     def test_active_rows_and_modifiers(self):
