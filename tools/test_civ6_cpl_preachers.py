@@ -44,6 +44,17 @@ class LeaguePreachers(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "BBG_MOSQUE_GRANT_MISSIONARY"):
             preachers.apply(tables, {}, {})
 
+    def test_league_stave_church_pays_faith_on_resources(self):
+        self.assertEqual(premier("buildings")["stave_church"]["effects"],
+                         {"coastal_resource_production": 1, "visible_resource_faith": 1})
+
+    @unittest.skipUnless(DATABASE, "requires the private Premier gameplay database")
+    def test_a_woods_bonus_cannot_return_alongside_the_active_stave_church_income(self):
+        tables = fidelity.load_cache_database(Path(DATABASE)).tables
+        tables["ModifierArguments"]["STAVE_CHURCH_FAITHWOODSADJACENCY", "Amount"]["Value"] = "1"
+        with self.assertRaisesRegex(ValueError, "STAVE_CHURCH_FAITHWOODSADJACENCY"):
+            preachers.apply(tables, {}, {})
+
     @unittest.skipUnless(DATABASE, "requires the private Premier gameplay database")
     def test_pressure_and_religious_unit_cost_progression(self):
         db = fidelity.load_cache_database(Path(DATABASE))

@@ -257,3 +257,68 @@ fn a_stave_church_pays_the_varangian_influence() {
     assert_eq!(paid(varangian, false), 6.0);
     assert_eq!(paid(varangian, true), 5.0);
 }
+
+#[test]
+fn a_league_stave_church_pays_for_visible_resources_in_place_of_woods_adjacency() {
+    use crate::setup::BaseRuleset;
+    for base in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let (mut game, home, _) = three_continents("Norway", None);
+        game.rules = crate::rules::Rules::base(base);
+        game.base_ruleset = base;
+        let site = crate::game::install_test_district(&mut game, home, "holy_site");
+        let plot = game
+            .nbrs(site)
+            .into_iter()
+            .find(|pos| {
+                game.map.tiles[pos].owner_city == Some(home) && *pos != game.cities[&home].pos
+            })
+            .unwrap();
+        let stave = crate::name!("stave_church");
+        game.cities.get_mut(&home).unwrap().buildings.push(stave);
+        for (terrain, resource, revealed, faith) in [
+            ("grassland", None, false, 0.0),
+            ("grassland", Some("deer"), false, 1.0),
+            ("coast", Some("fish"), false, 1.0),
+            ("grassland", Some("iron"), false, 0.0),
+            ("grassland", Some("iron"), true, 1.0),
+        ] {
+            let mut with = game.clone();
+            if revealed {
+                with.players[0].techs.insert(crate::name!("bronze_working"));
+            }
+            let woods = terrain == "grassland" && resource != Some("iron");
+            let tile = with.map.tiles.get_mut(&plot).unwrap();
+            tile.terrain = Name::new(terrain);
+            tile.resource = resource.map(Name::new);
+            tile.feature = woods.then_some(crate::name!("forest"));
+            with.board_written();
+            let mut pillaged = with.clone();
+            pillaged
+                .cities
+                .get_mut(&home)
+                .unwrap()
+                .pillaged_buildings
+                .insert(stave);
+            let worked = with.workable_tile_yields(plot);
+            let before = pillaged.workable_tile_yields(plot);
+            assert_eq!(
+                worked.faith - before.faith,
+                if base.uses_bbg() { faith } else { 0.0 },
+                "{base:?}/{resource:?}"
+            );
+            assert_eq!(
+                worked.production - before.production,
+                if terrain == "coast" { 1.0 } else { 0.0 }
+            );
+            let adjacency = |g: &Game| g.district_yields("holy_site", site).faith;
+            assert_eq!(
+                adjacency(&with) - adjacency(&pillaged),
+                if woods && !base.uses_bbg() { 1.0 } else { 0.0 }
+            );
+        }
+    }
+}

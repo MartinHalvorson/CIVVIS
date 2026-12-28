@@ -16,6 +16,12 @@ def apply(tables, buildings, wonders):
         }:
             raise ValueError(f"Unexpected grant or requirements for {modifier}")
 
+    check("STAVE_CHURCH", "STAVECHURCH_RESOURCE_FAITH", "CITY_PLOT_YIELDS_ADJUST_PLOT_YIELD",
+          target=requirement("PLOT_RESOURCE_VISIBLE"), Amount="1", YieldType="YIELD_FAITH")
+    check("STAVE_CHURCH", "STAVE_CHURCH_FAITHWOODSADJACENCY", "SINGLE_CITY_FEATURE_ADJACENCY",
+          Amount="0", Description="LOC_STAVE_CHURCH_FOREST_FAITH", DistrictType="DISTRICT_HOLY_SITE",
+          FeatureType="FEATURE_FOREST", YieldType="YIELD_FAITH")
+
     spreaders = {unit for unit, tag in tables["TypeTags"] if tag == "CLASS_RELIGIOUS_SPREAD"}
     if spreaders != {"UNIT_APOSTLE", "UNIT_MISSIONARY", "UNIT_INQUISITOR"}:
         raise ValueError("Unexpected religious spread class")
@@ -47,3 +53,6 @@ def apply(tables, buildings, wonders):
     temple = wonders["meenakshi_temple"]["effects"]
     del temple["gurus"]
     temple.update(apostles=2, empire_woods_rainforest_faith=1)
+    stave = buildings["stave_church"]["effects"]
+    del stave["holy_site_woods_adjacency"]
+    stave["visible_resource_faith"] = 1

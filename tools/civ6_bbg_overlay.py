@@ -2295,6 +2295,7 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
     preachers.apply(modded.tables, ours.file("buildings"), ours.file("wonders"))
     written: dict[str, int] = {"Religious buildings": 7}
     districts = ours.file("districts")
+    written["Stave Church"] = 2
     if district_economy_matches(modded.tables, districts):
         districts["observatory"]["housing"] = 1
         districts["entertainment_complex"]["amenity"] = 2

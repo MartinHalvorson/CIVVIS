@@ -187,6 +187,12 @@
       "production": 2
     }
   },
+  "stave_church": {
+    "effects": {
+      "holy_site_woods_adjacency": null,
+      "visible_resource_faith": 1
+    }
+  },
   "stock_exchange": {
     "great_person_points": {
       "merchant": 3
