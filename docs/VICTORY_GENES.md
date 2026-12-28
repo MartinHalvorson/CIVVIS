@@ -1405,8 +1405,13 @@ maps for each of the five plans):
 | 6 | 94 of 120 | **77 of 120** |
 | 4 | 98 of 120 | 104 of 120 |
 
-So it holds where computers outnumber people. With five or more players and other
-numbers of people that is an assumption.
+So it holds where computers outnumber people. With other numbers of people that is
+an assumption.
+
+Five and eight players, played later on 40 maps for each of the five plans: the
+person won 118 of 200 games without the rule and **37** with it at five players, 96
+and **30** at eight. Of the maps that changed hands the person lost 88 and won 7 at
+five, and lost 69 and won 3 at eight.
 
 With six players the Religion seat wins most of those games, around turn 130. A
 person set on conquest or Diplomacy often finishes by Science, which is why
@@ -1766,12 +1771,15 @@ The rule below was for exactly three players. It now covers three to six
 (`a_race_given_up_goes_to_diplomacy` in `stalled_conquest_takes_science.rs`).
 In 1,000 games at each size, at Prince with every victory open, about half of the
 seats assigned Domination or Science followed it and the others left for Culture as
-before (main `3821ca786`, random civilizations, opening plans dealt at random):
+before (main `3821ca786`, random civilizations, opening plans dealt at random).
+Five players were played after the rule was in, 800 games:
 
 | Players | Assigned | To Culture | To Diplomacy | z |
 |---:|---|---:|---:|---:|
 | 6 | Domination | 101 of 761 (13%) | **191 of 783 (24%)** | +5.6 |
 | 6 | Science | 53 of 377 (14%) | **101 of 352 (29%)** | +4.8 |
+| 5 | Domination | 63 of 495 (13%) | **123 of 543 (23%)** | +4.2 |
+| 5 | Science | 42 of 250 (17%) | 58 of 266 (22%) | +1.4 |
 | 4 | Domination | 109 of 513 (21%) | **162 of 523 (31%)** | +3.6 |
 | 4 | Science | 62 of 246 (25%) | 69 of 228 (30%) | +1.2 |
 
@@ -1785,8 +1793,8 @@ before (main `3821ca786`, random civilizations, opening plans dealt at random):
 | 3 or more | 48 of 234 | 23 of 129 | 13 of 30 | 2 of 8 |
 
 So a second seat that leaves adds little, and with four players a third loses. A seat
-cannot tell how many others there are, so the rule does not ask. Five players were not
-played apart, and tables of more than six keep going to Culture.
+cannot tell how many others there are, so the rule does not ask. Tables of more than
+six keep going to Culture.
 
 ### With three players a race given up goes to Diplomacy (2026-12-26)
 
