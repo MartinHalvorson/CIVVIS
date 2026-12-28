@@ -3,34 +3,53 @@
 -- receives none of these records. No gameplay action is issued.
 local CplConduct = {}
 
--- Base/Assets/UI/Screens/ReportScreen.lua:363-423 counts the remaining turns
--- from enactment. Lump sums and expired payments are irrelevant here.
-local function ongoing(deal, source, turn)
-    local items = deal:FindItemsByType(DealItemTypes.GOLD, DealItemSubTypes.NONE, source)
-    for _, item in ipairs(items or {}) do
-        local term = item:GetDuration()
-        if term > 0 and turn - item:GetEnactedTurn() < term and item:GetAmount() > 0 then
-            return true
-        end
+-- ReportScreen.lua:363-423 measures the term from the enacted turn.
+-- Inspect each living pair once. A zero duration transfers cash only.
+local function payments(turn, count, alive, note)
+    local income, items, incoming, outgoing = {}, {}, {}, {}
+    for index = 1, count do income[index] = "x" end
+    for _, player in ipairs(alive) do
+        local slot = player:GetID()
+        local treasury = player:GetTreasury()
+        -- Expansion2/UI/Replacements/TopPanel.lua:140
+        local net = treasury:GetGoldYield() - treasury:GetTotalMaintenance()
+        assert(slot >= 0 and slot < count and income[slot + 1] == "x")
+        income[slot + 1] = net
     end
-    return false
-end
-
-local function checkGold(player, count, turn)
-    -- Expansion2/UI/Replacements/TopPanel.lua:140
-    local treasury = player:GetTreasury()
-    local net = treasury:GetGoldYield() - treasury:GetTotalMaintenance()
-    if net >= 0 then return end
-    local slot = player:GetID()
-    for other = 0, count - 1 do
-        if other ~= slot and Players[other]:IsAlive() then
-            local deals = DealManager.GetPlayerDeals(slot, other)
-            for _, deal in ipairs(deals or {}) do
-                if ongoing(deal, other, turn) then return "incoming" end
-                if player:GetTeam() == Players[other]:GetTeam() and ongoing(deal, slot, turn) then
-                    return "outgoing"
+    local function read(deal, source, target)
+        local gold = deal:FindItemsByType(DealItemTypes.GOLD, DealItemSubTypes.NONE, source)
+        for _, item in ipairs(gold or {}) do
+            local term = item:GetDuration()
+            if term > 0 then
+                local first, amount = item:GetEnactedTurn(), item:GetAmount()
+                if turn - first < term and amount > 0 then
+                    items[#items + 1] = table.concat({source, target, amount, first, term}, ":")
+                    incoming[target] = true
+                    if Players[source]:GetTeam() == Players[target]:GetTeam() then
+                        outgoing[source] = true
+                    end
                 end
             end
+        end
+    end
+    for i, player in ipairs(alive) do
+        local a = player:GetID()
+        for j = i + 1, #alive do
+            local b = alive[j]:GetID()
+            for _, deal in ipairs(DealManager.GetPlayerDeals(a, b) or {}) do
+                read(deal, a, b)
+                read(deal, b, a)
+            end
+        end
+    end
+    table.sort(items)
+    note("CPLPAY " .. turn .. " " .. table.concat(income, ",") .. " "
+        .. (#items > 0 and table.concat(items, ",") or "-"))
+    for i, net in ipairs(income) do
+        if net ~= "x" and net < 0 then
+            local slot = i - 1
+            if incoming[slot] then note("CPLNET " .. turn .. " " .. slot .. " incoming") end
+            if outgoing[slot] then note("CPLNET " .. turn .. " " .. slot .. " outgoing") end
         end
     end
 end
@@ -92,6 +111,7 @@ end
 
 function CplConduct.watch(starts, count, emit)
     emit("CIVVISCPL religion_icons=1")
+    emit("CIVVISCPL payments=v1")
     local capitals = {}
     for id, plot in pairs(starts) do
         capitals[#capitals + 1] = {id=id, name=PlayerConfigurations[id]:GetCivilizationTypeName(),
@@ -224,20 +244,16 @@ function CplConduct.watch(starts, count, emit)
         end
         table.sort(holds)
         note("CPLHOLD " .. turn .. " " .. table.concat(holds, ","))
-        local checked = 0
         local alive = PlayerManager.GetAliveMajors()
         for _, player in ipairs(alive) do
             if turn <= 3 then
                 local ok, line = pcall(housing, player, turn)
                 if ok and line then note(line) end
             end
-            local ok, why = pcall(checkGold, player, count, turn)
-            if ok then checked = checked + 1 end
-            if not ok or why then
-                note("CPLNET " .. turn .. " " .. player:GetID() .. " " .. (ok and why or "unknown"))
-            end
         end
-        note("CPLFUNDS " .. turn .. " " .. checked .. " " .. #alive)
+        local ok = pcall(payments, turn, count, alive, note)
+        if not ok then note("CPLPAY " .. turn .. " unknown") end
+        note("CPLFUNDS " .. turn .. " " .. (ok and #alive or 0) .. " " .. #alive)
         emit(table.concat(batch, "\n"))
     end
     Events.TurnBegin.Add(review)

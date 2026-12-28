@@ -529,59 +529,20 @@ class HomeRankings(unittest.TestCase):
             self.assertNotIn(gone, LANDING)
 
     def test_the_home_page_is_six_videos_two_to_a_row(self):
-        # Operator 2026-12-04: "cut edge of tomorrow and doc strange civvis
-        # from home/". Videos 7 and 8, CIVVIS: Edge of Tomorrow
-        # (kcDyO_tOpmQ) and Doctor Strange's CIVVIS (11wYuujdddk), are gone;
-        # the two games stay in the site list, under Thought exercises/.
-        #
-        # Eight stood there from 2026-11-26: "swap video 5 on home for
-        # https://youtu.be/U0iwoVTK5q8. vid 5 (ai debugger) can be vid 6. 7 is
-        # https://youtu.be/kcDyO_tOpmQ. 8 is https://youtu.be/11wYuujdddk."
-        # CIVVIS.ai is still the fifth, titled as YouTube titles it.
-        #
-        # Six of them stood there from 2026-11-24: "on home, first video can be "Fastest recorded
-        # CIVVIS self-play game" subtitle 4P Tennis Ball, Online. Single
-        # Player POV is great as is. Space 3 we can insert a Lv 8 scienec win
-        # - https://www.youtube.com/watch?v=rVDor7Xb4Mg. space 4 is culture
-        # win. titles can be Lv 8 Deity Win - Culture, Maya. and Lv 8 Deity
-        # Win - France, Science for vid 3 (first title for vid 4). vid 5 can
-        # be our AI Debugger - Multiverse, Time Travel. vid 6 can be Doctor
-        # Strange's Civ 6 https://www.youtube.com/watch?v=H50wfMantkY."
-        #
-        # Four of them stood there from 2026-11-22: "On home, we can have our
-        # fastest game youtube video embedded to watch in the upper left. in
-        # upper right, we can have a single player pov game (should be under
-        # performance). Maybe the AI Debugger - Multiverse, Time Travel video
-        # in the lower right. lower left please save for a lv 8 victory video
-        # lv 8 maya cluture from the youtube." And later that day: "swap the
-        # positions of the bottom 2 videos to the Maya Culture win is lower
-        # right", "Make the video Titles above the video and bigger or more
-        # readable", "have the home upper right video start at 6 seconds in".
-        # Since 2026-12-10 the top two have changed places: "swap single
-        # player pov video to the left and fastest game to the right".
+        # The top row pairs the single-player view with 11 games in real time.
         tiles = re.findall(
             r'<figure class="watch-tile" id="(watch-[a-z]+)" data-video="([\w-]{11})"( data-start="\d+")?(?: data-tool="[^"]+")?>\s*'
-            r"<figcaption><b>([^<]+(?:<span data-watch-time>[^<]+</span>)?)</b> (?:<span data-watch-title>([^<]+)</span> )?<a [^>]+>(?:<svg [^>]+><path [^>]+/></svg>)?[^<]+</a></figcaption>\s*"
+            r"<figcaption><b>([^<]+)</b> (?:<span data-watch-title>([^<]+)</span> )?<a [^>]+>(?:<svg [^>]+><path [^>]+/></svg>)?[^<]+</a></figcaption>\s*"
             r'<a class="watch-poster" href="([^"]+)"((?: target="_blank" rel="noreferrer")?)>\s*'
             r'<img alt="" width="1280" height="720" decoding="async" referrerpolicy="no-referrer" '
             r'src="https://i\.ytimg\.com/vi_webp/([\w-]{11})/hq720\.webp" loading="lazy">',
             LANDING,
         )
-        # Two columns, so document order reads left then right, row by
-        # row: his spaces 1 to 6. A tile's title is the first thing in it,
-        # over its video, which the pattern above reads in that order. A
-        # title that says everything has no second line: the two victories
-        # are titled as he wrote them, and so is CIVVIS.ai. The
-        # culture win is still at the right (2026-11-22), of the second row.
-        # Since 2026-11-25 the fastest game's title ends with its time
-        # ("throw a time on fastest recorded civvis game home/.:: <6s") and
-        # the culture win names the civ first ("swap culture, maya to Maya,
-        # Culture"), as the science win does.
         self.assertEqual(
             [(ident, video, label, title) for ident, video, _, label, title, _, _, _ in tiles],
             [
                 ("watch-pov", "9c8m87e3rCg", "Single player POV", "A full Civ 6 match in 14 seconds"),
-                ("watch-fastest", "iHlUWPIqr5g", "Fastest recorded CIVVIS self-play game:&#160;<span data-watch-time>&lt;6s</span>", "4P Tennis Ball, Online"),
+                ("watch-selfplay", "ukt5GRNiIFs", "11 games in 90 seconds", "CIVVIS self-play, shown in real time"),
                 ("watch-science", "rVDor7Xb4Mg", "Lv 8 Deity Win - France, Science", ""),
                 ("watch-culture", "6PCd4R08UPM", "Lv 8 Deity Win - Maya, Culture", ""),
                 ("watch-civvis", "U0iwoVTK5q8", "CIVVIS.ai", ""),
@@ -603,7 +564,7 @@ class HomeRankings(unittest.TestCase):
         new_tab = ' target="_blank" rel="noreferrer"'
         self.assertEqual([(ident, poster, tab) for ident, _, _, _, _, poster, tab, _ in tiles], [
             ("watch-pov", youtube + "9c8m87e3rCg&amp;t=6s", new_tab),
-            ("watch-fastest", youtube + "iHlUWPIqr5g", new_tab),
+            ("watch-selfplay", youtube + "ukt5GRNiIFs", new_tab),
             ("watch-science", youtube + "rVDor7Xb4Mg", new_tab),
             ("watch-culture", youtube + "6PCd4R08UPM", new_tab),
             ("watch-civvis", "../", ""),
@@ -611,13 +572,13 @@ class HomeRankings(unittest.TestCase):
         ])
         tools = re.findall(r'<figure class="watch-tile" id="(watch-[a-z]+)" data-video="[\w-]{11}" data-tool="([^"]+)">', LANDING)
         self.assertEqual(tools, [(ident, poster) for ident, _, _, _, _, poster, tab, _ in tiles if not tab])
-        # The link at the upper right of a video: the two records lead to
+        # The link at the upper right of a video: the top two lead to
         # CIVVIS Performance, the two victories to the playlist of them, and
         # a tool's video to itself on YouTube, with YouTube's mark.
         more = re.findall(r'<figure class="watch-tile" id="(watch-[a-z]+)".*?<figcaption>.*?<a href="([^"]+)"[^>]*>(<svg [^>]+><path [^>]+/></svg>)?([^<]+)</a></figcaption>', LANDING, re.S)
         self.assertEqual([(ident, href, text, bool(mark)) for ident, href, mark, text in more], [
             ("watch-pov", "../charts/civvis-performance/", "CIVVIS Performance", False),
-            ("watch-fastest", "../charts/civvis-performance/", "CIVVIS Performance", False),
+            ("watch-selfplay", "../charts/civvis-performance/", "CIVVIS Performance", False),
             ("watch-science", "https://www.youtube.com/playlist?list=PLWcKlP8e8iy4", "Lv 8 Deity Wins", False),
             ("watch-culture", "https://www.youtube.com/playlist?list=PLWcKlP8e8iy4", "Lv 8 Deity Wins", False),
             ("watch-civvis", youtube + "U0iwoVTK5q8", "YouTube", True),
@@ -676,7 +637,7 @@ class HomeRankings(unittest.TestCase):
         # when the tile is on screen, playing without sound (operator
         # 2026-11-22: "please have the videos autoplay if possible (no
         # audio)"). A picture pressed first plays with its sound.
-        markup = LANDING[: LANDING.index('<script type="application/json" id="home-videos">')]
+        markup = LANDING[: LANDING.index("</main>")]
         self.assertNotIn("youtube-nocookie", markup)
         self.assertNotIn("<iframe", markup)
         self.assertIn('const PLAYER = "https://www.youtube-nocookie.com";', LANDING)
@@ -708,68 +669,34 @@ class HomeRankings(unittest.TestCase):
         self.assertIn("if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button) return;", LANDING)
         self.assertNotIn("innerHTML", LANDING)
 
-    def test_the_fastest_game_follows_the_record_list(self):
-        # The fastest game's tile (upper right since 2026-12-10) is whichever
-        # record leads
-        # data/performance/fastest_game_videos.json, the list the Performance
-        # page shows: publishing writes it into the page's own slot, so a new
-        # record reaches the home page from its one line in that file.
-        self.assertEqual(LANDING.count('<script type="application/json" id="home-videos">null</script>'), 1)
-        records = performance_page.videos(json.loads((ROOT / performance_page.VIDEOS).read_text(encoding="utf-8"))["videos"])
-        # With it, the game the record played, from its line in the list:
-        # the tile's second line (operator 2026-11-24: "first video can be
-        # "Fastest recorded CIVVIS self-play game" subtitle 4P Tennis Ball,
-        # Online").
-        fastest = {"fastest": {**{key: records[0][key] for key in ("id", "title", "time")}, "short": "<6s", "setup": "4P Tennis Ball, Online"}}
-        self.assertEqual(home_rankings.videos(ROOT), fastest)
-        listed = json.loads((ROOT / performance_page.VIDEOS).read_text(encoding="utf-8"))["videos"]
-        self.assertEqual([entry["video"][-11:] for entry in listed if entry.get("setup")], [records[0]["id"]])
-        self.assertIn("<span data-watch-title>4P Tennis Ball, Online</span>", LANDING)
-        # And its time, at the end of the tile's title: the record's, as
-        # the page is written with it ("under 6 seconds").
-        self.assertEqual(records[0]["time"], "under 6 seconds")
-        self.assertIn("<b>Fastest recorded CIVVIS self-play game:&#160;<span data-watch-time>&lt;6s</span></b>", LANDING)
-        self.assertIn(".watch-tile figcaption b [data-watch-time] { color: inherit; font-size: inherit; line-height: inherit; }", LANDING)
-        self.assertEqual(records[0]["seconds"], min(v["seconds"] for v in records))
-        with tempfile.TemporaryDirectory() as scratch:
-            page = pathlib.Path(scratch) / "index.html"
+    def test_publishing_keeps_the_featured_video_independent_of_the_single_game_record(self):
+        self.assertNotIn('id="home-videos"', LANDING)
+        self.assertNotIn("iHlUWPIqr5g", LANDING)
+        with tempfile.TemporaryDirectory() as scratch, contextlib.redirect_stderr(io.StringIO()):
+            source = pathlib.Path(scratch)
+            page = source / "index.html"
+            records = source / performance_page.VIDEOS
+            records.parent.mkdir(parents=True)
+            records.write_text(json.dumps({"videos": [{
+                "video": "https://www.youtube.com/watch?v=aaaaaaaaaaa", "seconds": 5, "title": "A faster game",
+            }]}), encoding="utf-8")
             page.write_text(LANDING, encoding="utf-8")
-            with contextlib.redirect_stderr(io.StringIO()) as said:
-                self.assertEqual(home_rankings.main(["home_rankings.py", str(ROOT), str(page)]), 0)
-            self.assertIn("the fastest game's video", said.getvalue())
-            filled = page.read_text(encoding="utf-8")
-            self.assertEqual(json.loads(home_rankings.VIDEOS_SLOT.search(filled)[2]), fastest)
-            # Nothing but the page's slots moved: this one and the Firaxis
-            # AI benchmark's.
-            bare = lambda text: home_rankings.BENCHMARK_SLOT.sub("", home_rankings.VIDEOS_SLOT.sub("", text))  # noqa: E731
-            self.assertEqual(bare(filled), bare(LANDING))
-            # A record that does not say what game it played: no setup in
-            # the slot, and the tile's second line is its video's title.
-            (pathlib.Path(scratch) / performance_page.VIDEOS).parent.mkdir(parents=True)
-            (pathlib.Path(scratch) / performance_page.VIDEOS).write_text(
-                json.dumps({"videos": [{"video": "https://www.youtube.com/watch?v=" + "a" * 11, "seconds": 5, "title": "A faster one"}]}), encoding="utf-8")
-            self.assertEqual(home_rankings.videos(pathlib.Path(scratch))["fastest"], {"id": "a" * 11, "title": "A faster one", "time": "5 seconds", "short": "5s"})
-            (pathlib.Path(scratch) / performance_page.VIDEOS).unlink()
-            # A revision with no list of records: the slot says so, and the
-            # tile stays the video it is written with.
-            self.assertIsNone(home_rankings.videos(pathlib.Path(scratch)))
-            page.write_text(LANDING, encoding="utf-8")
-            with contextlib.redirect_stderr(io.StringIO()):
-                self.assertEqual(home_rankings.main(["home_rankings.py", scratch, str(page)]), 0)
-            self.assertIsNone(json.loads(home_rankings.VIDEOS_SLOT.search(page.read_text(encoding="utf-8"))[2]))
-        for line in (
-            "const fastest = data && data.fastest;",
-            "if (fastest && VIDEO_ID.test(fastest.id)) {",
-            "tile.dataset.video = fastest.id;",
-            'if (fastest.setup || fastest.title) tile.querySelector("[data-watch-title]").textContent = fastest.setup || fastest.title;',
-            'if (fastest.short) tile.querySelector("[data-watch-time]").textContent = fastest.short;',
-        ):
-            self.assertIn(line, LANDING)
+            self.assertEqual(home_rankings.main(["home_rankings.py", scratch, str(page)]), 0)
+            self.assertEqual(page.read_text(encoding="utf-8"), LANDING)
+
+            # Older versions of Home can still ask for the fastest single game.
+            old = '<script type="application/json" id="home-videos">null</script>'
+            page.write_text(old, encoding="utf-8")
+            self.assertEqual(home_rankings.main(["home_rankings.py", scratch, str(page)]), 0)
+            self.assertEqual(json.loads(home_rankings.VIDEOS_SLOT.search(page.read_text(encoding="utf-8"))[2]),
+                             {"fastest": {"id": "aaaaaaaaaaa", "title": "A faster game", "time": "5 seconds", "short": "5s"}})
+            records.unlink()
+            self.assertIsNone(home_rankings.videos(source))
 
     def test_the_firaxis_benchmark_stands_at_the_bottom_of_tournaments_as_win_analytics_has_it(self):
         # Moved from Home to the bottom of Tournaments on 2026-12-13.
-        # Home opens on the ELO Leaderboard, then the four vertically stacked
-        # game-count rows, then the six videos, with no benchmark section.
+        # Home opens on the ELO Leaderboard, then the two play modes,
+        # game counts and six videos.
         home_main = LANDING[LANDING.index('<main class="shell">'):LANDING.index("</main>")]
         self.assertEqual(re.findall(r"<section [^>]*\bid=\"([\w-]+)\"", home_main), ["elo", "games", "watch"])
         self.assertNotIn('id="bench"', LANDING)

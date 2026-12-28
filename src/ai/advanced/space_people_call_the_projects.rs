@@ -333,7 +333,23 @@ impl AdvancedAi {
                     .into_iter()
                     .filter(|cid| {
                         let head = g.cities[cid].queue.first();
+                        let industrial_head = self.plays_planning_rules()
+                            && head.is_some_and(|head| match head {
+                                Item::District { district, .. } => {
+                                    g.district_family(*district) == crate::name!("industrial_zone")
+                                }
+                                Item::Building { building } => {
+                                    g.rules.buildings.get(building).is_some_and(|spec| {
+                                        spec.district.is_some_and(|district| {
+                                            g.district_family(district)
+                                                == crate::name!("industrial_zone")
+                                        })
+                                    })
+                                }
+                                _ => false,
+                            });
                         head != Some(&item)
+                            && !industrial_head
                             && !(self.plays_planning_rules()
                                 && self.launch_pad_holds_city(g, pid, *cid))
                             && head.is_none_or(|head| Self::queue_claim_may_displace(g, head))
@@ -538,8 +554,16 @@ impl AdvancedAi {
     /// 6. Campus Research Grants in mature (>= 22 prod/t) Campus cities past
     ///    Industrialization whose local research & core industrial chain are done.
     fn claim_mature_science_idle_queues(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
+        let science_seat = self.victory_target == Some(VictoryTarget::Science)
+            || (self.plays_planning_rules()
+                && !self.lane_lost
+                && g.victory_conditions.science
+                && (self.raced_target() == Some(VictoryTarget::Science)
+                    || self.science_endgame_lane_committed(g, pid)
+                    || (self.active_victory_target(g).is_none()
+                        && plan.strategy == GrandStrategy::Science)));
         if !self.science_drive_active()
-            || self.victory_target != Some(VictoryTarget::Science)
+            || !science_seat
             || plan.strategy == GrandStrategy::Recovery
             || self.base.minor
             || self.base.barb

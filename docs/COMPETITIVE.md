@@ -7,6 +7,12 @@ then the general CPL rules where the event is silent. Use the selected mods
 for changes to Gathering Storm and the [game's own rules](MECHANICS.md)
 elsewhere.
 
+Keep legal options available to every deployed strategy. For example, an AI
+can pursue the Manhattan Project, Operation Ivy and both types of nuclear
+device. It weighs the target, the range of its delivery platforms and the
+weapons it already has. The old experiment that suppressed all four projects
+when Civ VI launch orders were unavailable stays out of the default strategies.
+
 This comparison uses the [CPL Premier League Season 6 rulebook](https://docs.google.com/document/d/1G4CEnAM3qLMDKWBM_rNCj13OM_JgxmLDoYFZbcNdoVM/)
 for **4v4**, revised October 2, 2026 and checked December 27, 2026. The
 rulebook points to `#pl-news` and `#pl-information-hub` on the

@@ -10910,6 +10910,7 @@ const TOMORROW_STYLE = `
      where an earlier loop ended in the lower, so that a loop that ended in
      the war it saw shows both, one over the other. */
   #tomorrowbar .tmr-end, #tomorrowbar .tmr-mem {
+    left: clamp(8px, var(--tmr-at), calc(100% - 8px)) !important;
     width: 16px; height: 16px; margin-left: -8px; display: grid; place-items: center;
     font-style: normal; font-size: 15px; line-height: 1; text-shadow: 0 0 2px #000, 0 0 4px #000; cursor: default;
   }
@@ -10917,8 +10918,9 @@ const TOMORROW_STYLE = `
   #tomorrowbar .tmr-end { bottom: 4px; color: #ff6b5e; font-weight: 800; }
   #tomorrowbar .tmr-end.tmr-by-hand { color: #c3ced7; }
   /* Where a jump back wakes, and the turn that is open. */
-  #tomorrowbar .tmr-wake { top: -4px; bottom: -4px; width: 4px; margin-left: -2px; border-radius: 2px; background: #eef3f7; box-shadow: 0 0 6px #eef3f7aa; }
+  #tomorrowbar .tmr-wake { left: clamp(2px, var(--tmr-at), calc(100% - 2px)) !important; top: -4px; bottom: -4px; width: 4px; margin-left: -2px; border-radius: 2px; background: #eef3f7; box-shadow: 0 0 6px #eef3f7aa; }
   #tomorrowbar .tmr-now {
+    left: clamp(var(--tmr-pad, 16px), var(--tmr-at), calc(100% - var(--tmr-pad, 16px))) !important;
     top: 50%; min-width: 30px; height: 22px; padding: 0 6px; transform: translate(-50%, -50%); display: grid; place-items: center;
     color: #1a1206; background: #f5a742; border: 1px solid #ffd9a0; border-radius: 11px;
     font: 800 12px/1 system-ui, sans-serif; font-variant-numeric: tabular-nums; box-shadow: 0 2px 8px #000a;
@@ -11440,6 +11442,7 @@ function tomorrowDraw(measure = true) {
   const hi = Math.max(limit ?? Math.ceil((Math.max(t.far, turn) + 25) / 50) * 50, t.far, turn, lo + 1);
   const along = at => 100 * (Math.max(lo, Math.min(hi, at)) - lo) / (hi - lo);
   const place = at => `left:${along(at).toFixed(2)}%`;
+  const placeMark = at => { const pct = `${along(at).toFixed(2)}%`; return `left:${pct};--tmr-at:${pct}`; };
   const span = (from, to) => `${place(from)};width:${Math.max(0, along(to) - along(from)).toFixed(2)}%`;
   const step = hi - lo > 300 ? 100 : hi - lo > 120 ? 50 : hi - lo > 40 ? 25 : 10;
   const ahead = [...t.seen.values()].filter(seen => seen.turn > turn).sort((one, other) => one.turn - other.turn);
@@ -11450,16 +11453,17 @@ function tomorrowDraw(measure = true) {
     rail += `<span class="tmr-tick" style="${place(at)}">${at}</span>`;
   for (const end of t.ends) {
     if (end.turn < wake) continue;
-    rail += `<i class="tmr-end${end.how === "jumped" ? " tmr-by-hand" : ""}" style="${place(end.turn)}" ` +
+    rail += `<i class="tmr-end${end.how === "jumped" ? " tmr-by-hand" : ""}" style="${placeMark(end.turn)}" ` +
       `title="${escapeAttr(`Loop ${end.loop} ended on turn ${end.turn}: ${end.words}`)}">${end.how === "jumped" ? "↺" : "✕"}</i>`;
   }
   for (const seen of ahead) {
     const [sign, colour] = TOMORROW_SEEN[seen.kind];
-    rail += `<i class="tmr-mem" style="${place(seen.turn)};color:${colour}" ` +
+    rail += `<i class="tmr-mem" style="${placeMark(seen.turn)};color:${colour}" ` +
       `title="${escapeAttr(`Loop ${seen.loop}, turn ${seen.turn}: ${seen.text}`)}">${sign}</i>`;
   }
-  rail += `<b class="tmr-wake" style="${place(wake)}" title="Checkpoint: a jump back returns to turn ${wake}"></b>` +
-    `<b class="tmr-now" style="${place(turn)}" title="Turn ${turn} of loop ${t.loop}">${turn}</b>`;
+  const nowPad = turn >= 100 ? 19 : 16;
+  rail += `<b class="tmr-wake" style="${placeMark(wake)}" title="Checkpoint: a jump back returns to turn ${wake}"></b>` +
+    `<b class="tmr-now" style="${placeMark(turn)};--tmr-pad:${nowPad}px" title="Turn ${turn} of loop ${t.loop}">${turn}</b>`;
   const railBox = bar.querySelector("#tmr-rail");
   debugDrawn(railBox, rail);
   railBox.setAttribute("aria-label", `Loop ${t.loop}, turn ${turn}. A jump back returns to turn ${wake}`);

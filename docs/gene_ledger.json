@@ -291,7 +291,6 @@
       "near-done-work-finishes",
       "near-rival-deterrence-opens-early",
       "nearly-built-keeps-its-queue",
-      "nuclear-goal-needs-a-launcher",
       "one-launch-pad",
       "one-upgrade-lifts-every-city",
       "opening-defense-spares-the-holy-site",
@@ -665,7 +664,6 @@
       "near-done-work-finishes",
       "near-rival-deterrence-opens-early",
       "nearly-built-keeps-its-queue",
-      "nuclear-goal-needs-a-launcher",
       "opening-defense-spares-the-holy-site",
       "opening-warrior-recon-2",
       "outclassed-siege-stands-down",
@@ -5991,6 +5989,7 @@
       "naval-recon-2",
       "naval-threat-triage",
       "never-an-empty-queue-2",
+      "nuclear-goal-needs-a-launcher",
       "plant-reads-the-grid",
       "prod-tiles-call-the-builders",
       "quest-production",
@@ -6277,7 +6276,6 @@
       "near-done-work-finishes",
       "near-rival-deterrence-opens-early",
       "nearly-built-keeps-its-queue",
-      "nuclear-goal-needs-a-launcher",
       "one-launch-pad",
       "one-upgrade-lifts-every-city",
       "opening-defense-spares-the-holy-site",
@@ -7222,7 +7220,7 @@
     "helps": 14,
     "hurts": 0,
     "unresolved": 36,
-    "default_on": 465
+    "default_on": 464
   },
   "genes": [
     {
