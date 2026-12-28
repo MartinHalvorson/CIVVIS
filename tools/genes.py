@@ -808,6 +808,10 @@ def pinned_before_pricing(rules: dict) -> tuple[str, ...]:
 #: single-gene screens against `rhai-5-live` before and after #9610 did not
 #: repeat, and in 1,280 whole games wins moved by -0.2 points (95%: -3.2 to
 #: +2.7). See #9109.
+#: Keep the old no-launch workaround out of deployed play. The Civ VI
+#: controller has supported strikes since #4905. A later batch (#5617)
+#: selected the workaround again, blocking every nuclear project even
+#: when the player had a launcher in range.
 OPERATOR_DEFAULT_OFF = (
     "band-plays-what-it-can-reach",
     "barbarian-bargain",
@@ -832,6 +836,7 @@ OPERATOR_DEFAULT_OFF = (
     "naval-recon-2",
     "naval-threat-triage",
     "never-an-empty-queue-2",
+    "nuclear-goal-needs-a-launcher",
     "plant-reads-the-grid",
     "prod-tiles-call-the-builders",
     "quest-production",

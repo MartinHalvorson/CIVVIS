@@ -407,17 +407,9 @@ impl AdvancedAi {
         {
             return None;
         }
-        // Cities that can run the programme. Delivery is a separate question,
-        // answered per target by `Game::wmd_can_reach`.
-        let builders = g.player_city_ids(pid);
-        if builders.is_empty()
-            || !builders.iter().any(|city| {
-                g.cities[city].districts.iter().any(|(district, position)| {
-                    g.district_family(*district) == crate::name!("industrial_zone")
-                        && !g.map.tiles[position].pillaged
-                })
-            })
-        {
+        // The nuclear projects run in the City Center. The production
+        // menu checks each city's eligibility when choosing what to build.
+        if g.player_city_ids(pid).is_empty() {
             return None;
         }
         let mut best: Option<(f64, NuclearWarGoal)> = None;
