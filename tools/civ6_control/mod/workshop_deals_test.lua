@@ -356,6 +356,14 @@ h:answer()
 h:change(G, 9, 30)
 same(h:result(), "ACCEPTED: I give 116 gold, I give 9 gold/t, they give 20 favor")
 
+-- Quick Deals asks the same rival behind the closed screen, after the person has asked here what it would take.
+h = table_()
+h:offer({{RIVAL, F, 20}, {ME, G, 1}})
+h.env.ContextPtr = {IsHidden = function() return true end}
+h.env.RequestEqualizeWorkingDeal()
+h:answer()
+same(table.concat(h.sent, " "), "INSPECT EQUALIZE")
+
 -- "Stop Asking" sends INSPECT directly: clear equalize state so the reinspection is weighed fresh.
 h = table_()
 h:offer({{RIVAL, F, 20}, {ME, G, 1}})

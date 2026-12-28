@@ -1,7 +1,8 @@
 -- Optional compatibility wrapper for wltk's Quick Deals mod (5aceed03-8639-4a81-8cbf-03f54d543502).
--- Active only when Quick Deals is enabled alongside CIVVIS AI fix. CIVVIS rivals are
--- quoted locally with Price.lua/Deals.lua across Sale, Purchase and Exchange and routed
--- through Details for review. Stock Firaxis rivals keep Quick Deals' native behavior.
+-- Active only when Quick Deals is enabled alongside CIVVIS AI fix. Quick Deals asks Civ VI's
+-- AI about a CIVVIS rival as about any other, and the rival holds the answer against its own
+-- price (Price.lua/Deals.lua), as on the trade screen: an offer is listed when both take it.
+-- Its rows open the trade screen for review. Stock Firaxis rivals keep Quick Deals' behavior.
 local contexts = {
     qd_offerautomator = true,
     qd_popuptab_sale = true,
@@ -50,10 +51,13 @@ local function outgoing(pid, other)
     return DealManager.GetWorkingDeal(DealDirection.OUTGOING, pid, other)
 end
 
+-- Civ VI may still be closing the talk in which Quick Deals has just asked a rival.
+local askedIn = {}
 local function freePair(pid, other)
+    local open = DiplomacyManager.FindOpenSessionID(pid, other)
     return not DealManager.HasPendingDeal(pid, other)
         and not DealManager.HasPendingDeal(other, pid)
-        and DiplomacyManager.FindOpenSessionID(pid, other) == nil
+        and (open == nil or open == askedIn[pairKey(pid, other)])
 end
 
 local function validDeal(deal)
@@ -98,7 +102,11 @@ if context == "qd_offerautomator" then
         or type(EndAIOfferAccept) ~= "function" or type(HasJobRunning) ~= "function"
         or type(GetPlayerOfferInDeal) ~= "function" or type(AddAIOfferedItemsToDeal) ~= "function"
         or type(AddHumanOfferedItemsToDeal) ~= "function" or type(OnPopupCloseRequested) ~= "function"
-        or type(OnSurpriseSession) ~= "function" then
+        or type(OnSurpriseSession) ~= "function" or type(SendDealForInspection) ~= "function"
+        or type(ContinueAIOfferFetch) ~= "function" or type(ContinueToNextAIOfferFetch) ~= "function"
+        or type(ContinueAIGoldExchange) ~= "function" or type(ContinueToNextAIGoldExchange) ~= "function"
+        or type(ContinueMultiTurnGoldUpdate) ~= "function" or type(EndMultiTurnGoldUpdate) ~= "function"
+        or type(GetPlayerGoldInDeal) ~= "function" or type(UpdatePlayerGoldInDeal) ~= "function" then
         return
     end
 
@@ -107,8 +115,13 @@ if context == "qd_offerautomator" then
     local startMtg = OnStartMultiTurnGoldUpdate
     local startAccept, endAccept = OnStartAIOfferAccept, EndAIOfferAccept
     local popupClose, surpriseSession = OnPopupCloseRequested, OnSurpriseSession
+    local continueFetch, nextFetch = ContinueAIOfferFetch, ContinueToNextAIOfferFetch
+    local continueExchange, nextExchange = ContinueAIGoldExchange, ContinueToNextAIGoldExchange
+    local continueMtg = ContinueMultiTurnGoldUpdate
 
-    local fetchJob, exchangeJob, hasPending = nil, nil, false
+    local fetchJob, exchangeJob, mtgJob, hasPending = nil, nil, nil, false
+    -- Our own terms are before Civ VI's AI; and the row whose Gold it has just let us change.
+    local named, converted = false, nil
     local drafts, quoted, accepting = {}, {}, {}
     local sessionToken, openingFor = 0, nil
 
@@ -131,25 +144,14 @@ if context == "qd_offerautomator" then
     local function invalidateSession(keepOther)
         sessionToken = sessionToken + 1
         quoted, accepting = {}, {}
-        fetchJob, exchangeJob, hasPending = nil, nil, false
+        fetchJob, exchangeJob, mtgJob, hasPending = nil, nil, nil, false
+        named, converted = false, nil
         if ExposedMembers then
             ExposedMembers.CivvisRivalsQDFetch = nil
             ExposedMembers.CivvisRivalsQDExchange = nil
         end
         local pid = Game and Game.GetLocalPlayer and Game.GetLocalPlayer() or -1
         if pid ~= -1 then clearOurDrafts(pid, keepOther) end
-    end
-
-    local function splitRivals(pid, rivals)
-        local native, ours = {}, {}
-        for _, other in ipairs(rivals or {}) do
-            if isManaged(other, pid) then
-                ours[#ours + 1] = other
-            else
-                native[#native + 1] = other
-            end
-        end
-        return native, ours
     end
 
     local function prepareDraft(pid, other)
@@ -168,6 +170,59 @@ if context == "qd_offerautomator" then
         end
         drafts[pair], quoted[pair] = nil, nil
         return deal, pair
+    end
+
+    local function clearTable(pid, other)
+        DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, other)
+        return outgoing(pid, other)
+    end
+
+    -- A search asks every rival in turn. One of ours that is busy with another deal is left out.
+    local function newJob(pid, rivals)
+        local job = {pid = pid, turn = Game.GetCurrentGameTurn(), token = sessionToken, all = {}, ours = {}, isOurs = {}}
+        for _, other in ipairs(rivals or {}) do
+            if not isManaged(other, pid) then
+                job.all[#job.all + 1] = other
+            elseif prepareDraft(pid, other) then
+                job.all[#job.all + 1], job.ours[#job.ours + 1], job.isOurs[other] = other, other, true
+            end
+        end
+        return job
+    end
+
+    -- Civ VI's AI takes what is on the table. The rival does too when it is worth it by its own price.
+    local function takes(job, other)
+        local pid, pair = job.pid, pairKey(job.pid, other)
+        local deal = outgoing(pid, other)
+        if not validDeal(deal) or deal:GetItemCount(pid, other) == 0 or deal:GetItemCount(other, pid) == 0
+            or not isApproved(other, pid, deal) then
+            return false
+        end
+        drafts[pair] = termsKey(deal)
+        quoted[pair] = {key = drafts[pair], turn = job.turn, token = job.token}
+        return true
+    end
+
+    -- The rows of our rivals. `isRow` says which offers the tab can show.
+    local function rowsOf(job, isAISelling, isRow)
+        local rows = {}
+        for _, other in ipairs(job.ours) do
+            local pair = pairKey(job.pid, other)
+            local q, deal = quoted[pair], outgoing(job.pid, other)
+            local offer = q and deal and termsKey(deal) == q.key and GetPlayerOfferInDeal(deal, job.pid, other, isAISelling)
+            if offer and isRow(offer) then
+                offer.Civvis = true
+                rows[#rows + 1] = {offer = offer, key = q.key}
+            else
+                drafts[pair], quoted[pair] = nil, nil
+                if freePair(job.pid, other) then clearTable(job.pid, other) end
+            end
+        end
+        return {pid = job.pid, turn = job.turn, token = job.token, rows = rows}
+    end
+
+    local function isCurrent(job)
+        return job and api() and Game.GetCurrentGameTurn() == job.turn and job.token == sessionToken
     end
 
     -- One final approval check shared by Details review and direct Accept.
@@ -205,6 +260,11 @@ if context == "qd_offerautomator" then
 
     local state = {
         isManaged = isManaged,
+        takeConverted = function()
+            local offer = converted
+            converted = nil
+            return offer
+        end,
         verifyForDetails = function(pid, other, expectedKey, expectedTurn, expectedToken)
             return verifyAndConsume(pid, other, expectedKey, expectedTurn, expectedToken, true)
         end,
@@ -218,18 +278,43 @@ if context == "qd_offerautomator" then
             hasPending = true
             return startFetch(pid, rivals, items, sellingType, subtype, ...)
         end
-        local native, ours = splitRivals(pid, rivals)
-        fetchJob = {
-            pid = pid,
-            turn = Game.GetCurrentGameTurn(),
-            asking = sellingType ~= nil,
-            ours = ours,
-            token = sessionToken,
-        }
+        fetchJob, named = newJob(pid, rivals), false
+        fetchJob.asking = sellingType ~= nil
         if ExposedMembers then ExposedMembers.CivvisRivalsQDFetch = nil end
-        return startFetch(pid, native, items, sellingType, subtype, ...)
+        return startFetch(pid, fetchJob.all, items, sellingType, subtype, ...)
     end
     LuaEvents.QD_StartAIOfferFetch.Add(OnStartAIOfferFetch)
+
+    -- Quick Deals comes here with the terms Civ VI's AI has named or taken, or with none. When they are not worth it to
+    -- the rival, its own go before Civ VI's AI in the same talk, once, and are listed only if that takes them.
+    ContinueToNextAIOfferFetch = function(other, sessionId, ...)
+        local job = fetchJob
+        if job and job.isOurs[other] then
+            if not takes(job, other) then
+                local deal, first = clearTable(job.pid, other), job.isOurs[other] ~= "named"
+                job.isOurs[other] = "named"
+                if first and deal then
+                    if job.asking then AddAIOfferedItemsToDeal(deal, other) else AddHumanOfferedItemsToDeal(deal, other) end
+                    if quoteDeal(other, job.pid, deal, job.asking and "purchase" or "sale") and validDeal(deal) then
+                        named = true
+                        return SendDealForInspection(deal, other, sessionId)
+                    end
+                    clearTable(job.pid, other)
+                end
+            end
+            askedIn[pairKey(job.pid, other)] = sessionId
+        end
+        return nextFetch(other, sessionId, ...)
+    end
+
+    -- Quick Deals knows a yes and a no to a whole offer, and would wait for ever on anything else.
+    ContinueAIOfferFetch = function(lastAction, answer, ...)
+        if named and lastAction == DealProposalAction.INSPECT then
+            named = false
+            if answer ~= DealProposalAction.ACCEPTED then answer = DealProposalAction.REJECTED end
+        end
+        return continueFetch(lastAction, answer, ...)
+    end
 
     EndAIOfferFetch = function(...)
         local job = fetchJob
@@ -238,48 +323,8 @@ if context == "qd_offerautomator" then
             hasPending = false
             return endFetch(...)
         end
-        if job and api() and Game.GetCurrentGameTurn() == job.turn and job.token == sessionToken then
-            local pid, rows = job.pid, {}
-            for _, other in ipairs(job.ours) do
-                local deal, pair = prepareDraft(pid, other)
-                if deal then
-                    local ok, built, equalized = pcall(function()
-                        if job.asking then
-                            AddAIOfferedItemsToDeal(deal, other)
-                        else
-                            AddHumanOfferedItemsToDeal(deal, other)
-                        end
-                        return quoteDeal(other, pid, deal, job.asking and "purchase" or "sale")
-                    end)
-                    local offer, fp
-                    if ok and built and validDeal(deal) then
-                        offer = GetPlayerOfferInDeal(deal, pid, other, job.asking)
-                        fp = termsKey(deal)
-                    end
-                    if offer and fp then
-                        offer.Civvis = true
-                        offer.Equalized = equalized
-                        drafts[pair] = fp
-                        quoted[pair] = {
-                            key = fp,
-                            turn = job.turn,
-                            token = job.token,
-                            mode = job.asking and "purchase" or "sale",
-                        }
-                        rows[#rows + 1] = { offer = offer, key = fp }
-                    else
-                        DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, other)
-                    end
-                end
-            end
-            if ExposedMembers then
-                ExposedMembers.CivvisRivalsQDFetch = {
-                    pid = pid,
-                    turn = job.turn,
-                    token = job.token,
-                    rows = rows,
-                }
-            end
+        if isCurrent(job) and ExposedMembers then
+            ExposedMembers.CivvisRivalsQDFetch = rowsOf(job, job.asking, function() return true end)
         end
         return endFetch(...)
     end
@@ -291,18 +336,32 @@ if context == "qd_offerautomator" then
             hasPending = true
             return startExchange(pid, rivals, isPlayerOTG, ...)
         end
-        local native, ours = splitRivals(pid, rivals)
-        exchangeJob = {
-            pid = pid,
-            turn = Game.GetCurrentGameTurn(),
-            isPlayerOTG = isPlayerOTG == true,
-            ours = ours,
-            token = sessionToken,
-        }
+        exchangeJob = newJob(pid, rivals)
+        exchangeJob.isPlayerOTG = isPlayerOTG == true
         if ExposedMembers then ExposedMembers.CivvisRivalsQDExchange = nil end
-        return startExchange(pid, native, isPlayerOTG, ...)
+        return startExchange(pid, exchangeJob.all, isPlayerOTG, ...)
     end
     LuaEvents.QD_StartAIGoldExchange.Add(OnStartAIGoldExchange)
+
+    -- Gold for Gold is a loan. The rival names the best it will do, and Civ VI's AI takes that or not.
+    ContinueAIGoldExchange = function(lastAction, answer, sessionId, ...)
+        local job, other = exchangeJob, nil
+        for _, id in ipairs(job and lastAction and job.ours or {}) do
+            if DiplomacyManager.FindOpenSessionID(job.pid, id) == sessionId then other = id end
+        end
+        if not other then return continueExchange(lastAction, answer, sessionId, ...) end
+        if lastAction == 0 then
+            local deal = outgoing(job.pid, other)
+            if deal and quoteDeal(other, job.pid, deal, "exchange", {isPlayerOTG = job.isPlayerOTG}) and validDeal(deal) then
+                return SendDealForInspection(deal, other, sessionId)
+            end
+            clearTable(job.pid, other)
+        elseif answer ~= DealProposalAction.ACCEPTED or not takes(job, other) then
+            clearTable(job.pid, other)
+        end
+        askedIn[pairKey(job.pid, other)] = sessionId
+        return nextExchange(other, sessionId)
+    end
 
     EndAIGoldExchange = function(...)
         local job = exchangeJob
@@ -311,43 +370,10 @@ if context == "qd_offerautomator" then
             hasPending = false
             return endExchange(...)
         end
-        if job and api() and Game.GetCurrentGameTurn() == job.turn and job.token == sessionToken then
-            local pid, rows = job.pid, {}
-            for _, other in ipairs(job.ours) do
-                local deal, pair = prepareDraft(pid, other)
-                if deal then
-                    local ok, built, equalized = pcall(quoteDeal, other, pid, deal, "exchange", {
-                        isPlayerOTG = job.isPlayerOTG,
-                    })
-                    local offer, fp
-                    if ok and built and validDeal(deal) then
-                        offer = GetPlayerOfferInDeal(deal, pid, other, true)
-                        fp = termsKey(deal)
-                    end
-                    if offer and fp and offer.OfferedItems and #offer.OfferedItems == 1 then
-                        offer.Civvis = true
-                        offer.Equalized = equalized
-                        drafts[pair] = fp
-                        quoted[pair] = {
-                            key = fp,
-                            turn = job.turn,
-                            token = job.token,
-                            mode = "exchange",
-                        }
-                        rows[#rows + 1] = { offer = offer, key = fp }
-                    else
-                        DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, other)
-                    end
-                end
-            end
-            if ExposedMembers then
-                ExposedMembers.CivvisRivalsQDExchange = {
-                    pid = pid,
-                    turn = job.turn,
-                    token = job.token,
-                    rows = rows,
-                }
-            end
+        if isCurrent(job) and ExposedMembers then
+            ExposedMembers.CivvisRivalsQDExchange = rowsOf(job, true, function(offer)
+                return offer.OfferedItems and #offer.OfferedItems == 1
+            end)
         end
         return endExchange(...)
     end
@@ -372,29 +398,51 @@ if context == "qd_offerautomator" then
             LuaEvents.QD_EndMultiTurnGoldUpdate({}, controlInstance)
             return
         end
-        local built, equalized = quoteDeal(other, pid, deal, "mtg", {
+        converted = nil
+        mtgJob = {pid = pid, other = other, turn = turn, token = sessionToken, quote = q, opts = {
             delta = delta,
             isPlayerMTG = isPlayerMTG == true,
             isGoldExchange = isGoldExchange == true,
-        })
-        if built and validDeal(deal) then
-            local offer = GetPlayerOfferInDeal(deal, pid, other, (isPlayerMTG == true) or (isGoldExchange == true))
-            local fp = termsKey(deal)
-            if offer and fp then
-                offer.Civvis = true
-                offer.Equalized = equalized
-                offer.CivvisKey = fp
-                offer.CivvisTurn = turn
-                offer.CivvisToken = sessionToken
-                drafts[pair] = fp
-                quoted[pair] = { key = fp, turn = turn, token = sessionToken, mode = q.mode }
-                LuaEvents.QD_EndMultiTurnGoldUpdate({ offer }, controlInstance)
-                return
-            end
-        end
-        LuaEvents.QD_EndMultiTurnGoldUpdate({}, controlInstance)
+        }}
+        return startMtg(pid, other, delta, controlInstance, isPlayerMTG, isGoldExchange, goldRatio, ...)
     end
     LuaEvents.QD_StartMultiTurnGoldUpdate.Add(OnStartMultiTurnGoldUpdate)
+
+    -- The arrows of a row trade Gold now against Gold a turn, at the rival's price. Civ VI's AI has to take the new
+    -- terms as well, or the row keeps the old ones.
+    ContinueMultiTurnGoldUpdate = function(other, lastAction, answer, sessionId, ...)
+        local job = mtgJob
+        if not job then return continueMtg(other, lastAction, answer, sessionId, ...) end
+        local pid, deal = job.pid, outgoing(job.pid, job.other)
+        other = job.other
+        if lastAction == nil then
+            local open = DiplomacyManager.FindOpenSessionID(pid, other)
+            if open == nil then return continueMtg(other) end
+            lastAction, sessionId = 0, open
+        end
+        if lastAction == 0 then
+            job.was = {[pid] = GetPlayerGoldInDeal(deal, pid), [other] = GetPlayerGoldInDeal(deal, other)}
+            if termsKey(deal) == job.quote.key and quoteDeal(other, pid, deal, "mtg", job.opts) and validDeal(deal) then
+                return SendDealForInspection(deal, other, sessionId)
+            end
+        elseif answer == DealProposalAction.ACCEPTED and isCurrent(job) and takes(job, other) then
+            local offer = GetPlayerOfferInDeal(deal, pid, other, job.opts.isPlayerMTG or job.opts.isGoldExchange)
+            if offer then
+                offer.Civvis = true
+                offer.CivvisKey, offer.CivvisTurn, offer.CivvisToken = termsKey(deal), job.turn, job.token
+                converted = offer
+            end
+        else
+            for who, was in pairs(job.was) do
+                local now = GetPlayerGoldInDeal(deal, who)
+                UpdatePlayerGoldInDeal(deal, who, was.OneTimeGold - now.OneTimeGold, was.MultiTurnGold - now.MultiTurnGold)
+            end
+        end
+        mtgJob = nil
+        askedIn[pairKey(pid, other)] = sessionId
+        DiplomacyManager.CloseSession(sessionId)
+        return EndMultiTurnGoldUpdate()
+    end
 
     LuaEvents.QD_StartAIOfferAccept.Remove(startAccept)
     OnStartAIOfferAccept = function(pid, other, ...)
@@ -477,17 +525,20 @@ local function onMergedOffers(offers, ...)
     clearReviewable()
     local pid = Game.GetLocalPlayer()
     local turn = Game.GetCurrentGameTurn()
+    -- Quick Deals has met our rivals too. Their rows are the ones they agreed to themselves.
+    local state = ExposedMembers and ExposedMembers.CivvisRivalsQDState
+    local both = {}
+    for _, offer in ipairs(offers or {}) do
+        if not (state and state.isManaged(offer.PlayerId, pid)) then both[#both + 1] = offer end
+    end
     local book = ExposedMembers and (isExchange and ExposedMembers.CivvisRivalsQDExchange or ExposedMembers.CivvisRivalsQDFetch)
     if api() and not ContextPtr:IsHidden() and book and book.pid == pid and book.turn == turn then
-        local both = {}
-        for _, offer in ipairs(offers or {}) do both[#both + 1] = offer end
         for _, row in ipairs(book.rows or {}) do
             reviewable[row.offer.PlayerId] = { key = row.key, turn = turn, token = book.token }
             both[#both + 1] = row.offer
         end
-        offers = both
     end
-    return endHandler(offers, ...)
+    return endHandler(both, ...)
 end
 
 endEvent.Remove(endHandler)
@@ -500,6 +551,9 @@ endEvent.Add(onMergedOffers)
 
 LuaEvents.QD_EndMultiTurnGoldUpdate.Remove(endMtg)
 OnEndMultiTurnGoldUpdate = function(offers, controlInstance, ...)
+    local state = ExposedMembers and ExposedMembers.CivvisRivalsQDState
+    local ours = state and not ContextPtr:IsHidden() and state.takeConverted()
+    if ours then offers = {ours} end
     if not ContextPtr:IsHidden() and offers and #offers > 0 and offers[1].Civvis then
         local offer = offers[1]
         reviewable[offer.PlayerId] = {

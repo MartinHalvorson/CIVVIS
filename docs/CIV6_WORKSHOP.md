@@ -482,9 +482,11 @@ What Civ VI's AI refuses stays refused. Gifts, peace deals and the offers a
 rival makes you stay as the game has them. A war, an alliance, a city or a
 Corporation's Product has no price here, so the game decides, as long as the
 rest of the deal costs the rival little and does not disguise underpriced goods.
-When the optional mod Quick Deals is installed, CIVVIS rivals are quoted with
-the same valuation across Sale, Purchase and Exchange and routed through Details
-for review while stock Firaxis rivals keep their native behavior.
+When the optional mod Quick Deals is installed, the same two answers decide
+there: an offer of a CIVVIS rival is listed only when Civ VI's AI takes it and
+it meets the rival's own price, in Sale, Purchase and Exchange. Its row opens
+the trade screen with those terms for you to accept. The other rivals keep
+Quick Deals' own behavior.
 
 ### Research, cards and envoys
 
