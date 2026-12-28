@@ -4233,6 +4233,10 @@ pub(crate) fn simulation_settings(params: &Params) -> Value {
         "speed": params.game_speed.id(),
         "leader_pool": params.leader_pool.id(),
         "teams": params.teams,
+        // Stock Prince and the no-bonus challenge share a rung. Preserve
+        // the explicit zeroes when the page reads back a queued game.
+        "difficulty": params.difficulty,
+        "seat_cheat_levels": params.cheat_levels,
         "victories": victories,
         "mercy_rule": params.mercy_rule,
         "required_victory_types": params.required_victory_types,
