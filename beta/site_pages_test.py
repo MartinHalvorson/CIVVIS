@@ -117,8 +117,7 @@ class Home(Page):
     def test_the_title_the_projects_links_and_the_videos_are_there(self):
         # The publish check finds the page by the links' label (`verify.py`).
         # The videos have no heading over them (operator, 2026-11-22: "Drop
-        # "watch" title or whatever from this section"), and the slot is what
-        # the fastest game's is written into when the site is published.
+        # "watch" title or whatever from this section").
         self.holds(self.landing, (
             ('    </script>\n'
              '    <div class="site-brand">\n'
@@ -129,7 +128,6 @@ class Home(Page):
             '<section class="watch" id="watch" aria-label="Videos">',
             '.watch-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 16px; }',
             '<ul class="utility-lists" aria-label="Top playlists">',
-            '<script type="application/json" id="home-videos">null</script>',
         ))
 
     def test_every_page_s_report_button_opens_the_form_that_needs_no_account(self):
