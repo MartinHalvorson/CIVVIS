@@ -52,11 +52,17 @@ In Single Player, rivals wait before asking for friendship and stop leaving one-
 [h2]Compatibility & multiplayer[/h2]
 [list]
 [*][b]Rulesets & modes:[/b] Works with Standard Rules, Rise and Fall, Gathering Storm, and official game modes (Barbarian Clans, Secret Societies, Heroes, etc.). Scenarios and the tutorial keep Civ VI’s original AI.
-[*][b]Other mods:[/b] Use only one major AI overhaul at a time (do not stack with RHAI, Real Strategy, or AI+). Keep this mod enabled when loading saves made with it; start a new game to change lineups or bonus levels.
+[*][b]Other mods & saves:[/b] UI mods such as Quick Deals, Detailed Map Tacks, and Extended Policy Cards work alongside CIVVIS. Use only one major AI overhaul at a time (do not stack with RHAI, Real Strategy, or AI+). Keep this mod enabled when loading saves made with it; start a new game to change lineups or bonus levels.
+[*][b]Troubleshooting:[/b] If [b]Choose AI[/b] is missing, open [b]Additional Content → Mods[/b] from the main menu to confirm [b]CIVVIS AI fix[/b] is enabled. If the report says [b]CIVVIS stopped[/b], Civ VI safely continues with CIVVIS priorities — reload your save to restart the built-in engine, or let Steam finish updating and restart Civ VI.
 [*][b]Multiplayer (Hot Seat & experimental network play):[/b] Full unit-by-unit engine control is Single Player only. In Hot Seat and experimental LAN/Internet/Play by Cloud games, CIVVIS sets strategic priorities and bonuses while Civ VI moves units. For network games, the host opts in under [b]Choose AI[/b] and everyone needs the same version.
 [/list]
 
-[h2]Learn more[/h2]
-Watch live AI vs. AI simulations in your browser, inspect AI decisions in the AI Debugger, and see live Elo rankings and benchmarks at [url=https://civvis.ai]civvis.ai[/url]. Everything is free and open source.
+[h2]Learn more (free & open source)[/h2]
+[list]
+[*][url=https://civvis.ai]Watch live AI vs. AI simulations[/url] in your browser — or inspect decisions in the AI Debugger
+[*][url=https://civvis.ai/charts/elo-rankings]Live ELO Rankings[/url] — compare CIVVIS strategies, Firaxis AI, and AI mods head-to-head
+[*][url=https://civvis.ai/charts/win-analytics]Win Analytics[/url] — win rates against Firaxis AI by difficulty level and victory type
+[*][url=https://civvis.ai/battle-civvis-ai-in-civ-6]Setup Guide, Comparison & FAQ[/url] — full comparison table, troubleshooting, and optional desktop app
+[/list]
 
 Public beta. Previously called CIVVIS Rivals. Your subscription and saves carry over.
