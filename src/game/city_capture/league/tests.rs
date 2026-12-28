@@ -745,3 +745,138 @@ fn practice_generals_cannot_make_a_robot_corps_or_army() {
         assert_eq!(levels, [1, 2]);
     }
 }
+
+/// The horse can still attack while a passenger is stopped. A winning
+/// advance must not carry the passenger farther than an ordinary step.
+#[test]
+fn relinking_after_a_zone_step_cannot_tow_the_stopped_passenger_on_a_kill() {
+    for kind in ["battering_ram", "builder"] {
+        let mut table = practice_board(BaseRuleset::CplPractice);
+        table.spawn_unit("warrior", 1, GUARD);
+        let (horse, peer) = mounted_escort(&mut table, kind);
+        let victim = table.spawn_unit("warrior", 1, SECOND);
+        table.units.get_mut(&victim).unwrap().hp = 1;
+        assert!(table.in_enemy_zoc(0, ENTRY) && table.in_enemy_zoc(0, SECOND));
+        table.apply(0, &walk(horse, ENTRY)).unwrap();
+        let mut planner = table.clone();
+        planner.set_planning_role(PlanningRole::Seat);
+        for g in [&mut table, &mut planner] {
+            g.apply(0, &Action::UnlinkUnits { unit: peer }).unwrap();
+            g.apply(
+                0,
+                &Action::LinkUnits {
+                    unit: horse,
+                    with: peer,
+                },
+            )
+            .unwrap();
+            assert!(g.formation_movement_locked_by_zoc(horse));
+            let before = g.units[&peer].moves_left;
+            assert!(before > 0.0);
+            let attack = Action::Attack {
+                unit: horse,
+                target: SECOND,
+            };
+            assert!(g.legal_actions(0).contains(&attack));
+            g.apply(0, &attack).unwrap();
+            assert!(!g.units.contains_key(&victim));
+            assert_eq!(g.units[&horse].pos, SECOND);
+            assert_eq!(g.units[&peer].pos, ENTRY, "{kind} crossed twice");
+            assert_eq!(g.units[&peer].moves_left, before);
+            assert_eq!(g.units[&peer].linked_to, None);
+            assert_eq!(g.units[&horse].linked_to, None);
+            assert!(g.units[&peer].zoc_stopped);
+        }
+    }
+}
+#[test]
+fn league_melee_keeps_valid_escorts_and_does_not_stop_a_new_turn() {
+    for (rules, unlink, reset, host, late) in [
+        (BaseRuleset::Civ6, true, false, false, false),
+        (BaseRuleset::Bbg, true, false, false, false),
+        (BaseRuleset::CplPractice, false, false, false, false),
+        (BaseRuleset::CplPractice, true, true, false, false),
+        (BaseRuleset::CplPractice, true, false, true, false),
+        (BaseRuleset::CplPractice, true, false, false, true),
+    ] {
+        let mut g = practice_board(rules);
+        if host {
+            g.host_observed = Arc::new(g.map.tiles.keys().copied().collect());
+        }
+        if !late {
+            g.spawn_unit("warrior", 1, GUARD);
+        }
+        let (horse, peer) = mounted_escort(&mut g, "builder");
+        g.apply(0, &walk(horse, ENTRY)).unwrap();
+        let victim = g.spawn_unit("warrior", 1, SECOND);
+        g.units.get_mut(&victim).unwrap().hp = 1;
+        if unlink {
+            g.apply(0, &Action::UnlinkUnits { unit: horse }).unwrap();
+            g.apply(
+                0,
+                &Action::LinkUnits {
+                    unit: horse,
+                    with: peer,
+                },
+            )
+            .unwrap();
+        }
+        if reset {
+            g.reset_player_units_for_turn(0);
+        }
+        g.apply(
+            0,
+            &Action::Attack {
+                unit: horse,
+                target: SECOND,
+            },
+        )
+        .unwrap();
+        assert_eq!(g.units[&horse].pos, SECOND);
+        assert_eq!(g.units[&peer].pos, SECOND);
+        assert_eq!(g.units[&peer].linked_to, Some(horse));
+    }
+}
+
+#[test]
+fn a_city_capture_leaves_only_the_stopped_member_of_a_larger_formation() {
+    let mut g = practice_board(BaseRuleset::CplPractice);
+    let city = g.place_city(1, SECOND, None);
+    g.cities.get_mut(&city).unwrap().hp = 0;
+    g.spawn_unit("warrior", 1, GUARD);
+    let (horse, ram) = mounted_escort(&mut g, "battering_ram");
+    g.apply(0, &walk(horse, ENTRY)).unwrap();
+    g.apply(0, &Action::UnlinkUnits { unit: horse }).unwrap();
+    g.apply(
+        0,
+        &Action::LinkUnits {
+            unit: horse,
+            with: ram,
+        },
+    )
+    .unwrap();
+    let builder = g.spawn_unit("builder", 0, ENTRY);
+    g.apply(
+        0,
+        &Action::LinkUnits {
+            unit: horse,
+            with: builder,
+        },
+    )
+    .unwrap();
+    g.apply(
+        0,
+        &Action::Attack {
+            unit: horse,
+            target: SECOND,
+        },
+    )
+    .unwrap();
+    assert_eq!(g.cities[&city].owner, 0);
+    assert_eq!(g.units[&horse].pos, SECOND);
+    assert_eq!(g.units[&builder].pos, SECOND);
+    assert_eq!(g.units[&builder].linked_to, Some(horse));
+    assert_eq!(g.units[&horse].linked_to, Some(builder));
+    assert_eq!(g.units[&ram].pos, ENTRY);
+    assert_eq!(g.units[&ram].linked_to, None);
+}

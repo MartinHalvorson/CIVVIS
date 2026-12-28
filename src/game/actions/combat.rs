@@ -1238,7 +1238,11 @@ impl Game {
         // winner goes in all the same: all 22 with a unit linked to them did in
         // 598 live games. The other stays behind, and the link ends.
         for &peer in &linked {
-            if !self.can_stop(peer, pos) {
+            // Premier League Season 6, link/unlink to bypass ZoC. After
+            // detaching and relinking, a stopped passenger cannot ride a
+            // winning advance past the same lock that forbids a walk.
+            let passenger = &self.units[&peer];
+            if (passenger.escorted_zoc && passenger.zoc_stopped) || !self.can_stop(peer, pos) {
                 self.unlink(peer);
             }
         }
