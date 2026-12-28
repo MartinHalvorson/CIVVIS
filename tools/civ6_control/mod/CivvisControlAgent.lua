@@ -33356,10 +33356,10 @@ CivvisQueue.drain = function(player, pid, turn)
 					CivvisQueue.refuseRest(subject, entry, "queue_operation_unsettled");
 				end
 				-- See `waitsToLand`: the host has ended the walk; its plot read has not caught up.
-				if entry.solo_due ~= nil and not arrived and not spent and not moved_from_origin then
+				if entry.walk_due ~= nil and not arrived and not spent and not moved_from_origin then
 					-- A completion event can lead the plot read. Probe again only
 					-- at the deadline, even if the event arrives in the meantime.
-					ready = (entry.wait >= entry.solo_due or entry.wait >= grace)
+					ready = (entry.wait >= entry.walk_due or entry.wait >= grace)
 						and (not active_operation or stuck_operation);
 				elseif ready and not unpathed and entry.wait < grace
 						and CivvisQueue.waitsToLand(entry, unit, subject, turn, arrived, spent, ux, uy) then
@@ -34702,7 +34702,12 @@ CivvisBoard.moveNoop = function(player, pid, subject, unit, entry, turn, ux, uy,
 	-- matched walks dropped on this signal, 493 landed before the next
 	-- board. Keep just this leg until arrival or the existing queue bounds.
 	-- A new leg gets a fresh expect table. No new path query on each tick.
-	local canWait = cfg.SoloSeat == true and issuingFrame ~= nil and entry.rows ~= nil
+	-- Native replans can also read the origin before movement is published.
+	-- Match a lone accepted MOVE_TO. Queued follow-ups and ordinary Hot Seat
+	-- keep their own timing.
+	local nativeWatch = cfg.SoloSeat ~= true and cfg.Hotseat ~= true and cfg.CivvisDecides == true
+		and entry.rows ~= nil and #entry.rows == 0 and entry.opening_verb == "MOVE_TO";
+	local canWait = (cfg.SoloSeat == true or nativeWatch) and issuingFrame ~= nil and entry.rows ~= nil
 		and entry.stall_probe == nil and moves ~= nil and moves > 0
 		and grace ~= nil and entry.wait < grace;
 	if canWait and #entry.rows > 0 and entry.solo_walk == entry.expect then return false; end
@@ -34722,13 +34727,13 @@ CivvisBoard.moveNoop = function(player, pid, subject, unit, entry, turn, ux, uy,
 		-- On turn 210 that sent an AT Crew a second move from its old plot
 		-- and tried to merge a Machine Gun that was already leaving.
 		-- A busy turn can take more than eight drains to publish those
-		-- moves. Use the same grace as an accepted leg with a follow-up.
-		-- An explicit landing limit can shorten or disable the hold.
-		local ticks = tonumber(cfg.WatchLandTicks) or grace;
-		if ticks > 0 and entry.solo_due == nil and entry.land_feasible ~= true
+		-- moves. Single Player rivals use the grace of a leg with a follow-up.
+		-- Native watches use the shorter landing bound. Zero disables both.
+		local ticks = tonumber(cfg.WatchLandTicks) or (nativeWatch and CivvisQueue.WATCH_LAND_TICKS or grace);
+		if ticks > 0 and entry.walk_due == nil and entry.land_feasible ~= true
 				and entry.opening_verb == "MOVE_TO" and cfg.CivvisDecides == true
-				and CivvisFrames.activeRival(pid) then
-			entry.solo_due = math.min(grace, entry.wait + ticks);
+				and (nativeWatch or CivvisFrames.activeRival(pid)) then
+			entry.walk_due = math.min(grace, entry.wait + ticks);
 			entry.path_probed = true;
 			return true;
 		end
@@ -34771,7 +34776,7 @@ CivvisBoard.moveNoop = function(player, pid, subject, unit, entry, turn, ux, uy,
 	entry.origin = { x = ux, y = uy };
 	entry.ready = false;
 	entry.wait = 0;
-	entry.path_probed, entry.idle_probed, entry.solo_due = nil, nil, nil;
+	entry.path_probed, entry.idle_probed, entry.walk_due = nil, nil, nil;
 	return true;
 end;
 
