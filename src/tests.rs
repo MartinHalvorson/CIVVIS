@@ -2131,6 +2131,7 @@ fn religion() {
         &Action::FoundReligion {
             follower: crate::name!("choral_music"),
             founder: crate::name!("tithe"),
+            third: None,
             city: None,
         },
     )

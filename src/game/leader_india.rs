@@ -40,6 +40,13 @@ impl Game {
                 .is_none_or(|leader| leader == "LEADER_GANDHI")
     }
 
+    /// BBG's EXTRA_BELIEF_MODIFIER attaches to Satyagraha. The Firaxis
+    /// controller still sends a pair of beliefs, so only offer a third on
+    /// simulator boards, including their simultaneous planning copies.
+    pub(super) fn grants_third_founding_belief(&self, pid: usize) -> bool {
+        self.base_ruleset.uses_bbg() && self.host_observed.is_empty() && self.satyagraha(pid)
+    }
+
     /// Spreads a religious unit of `pid` has beyond its own.
     pub(super) fn leader_spread_charges(&self, pid: usize, kind: &str) -> i32 {
         if kind == "missionary" && self.dharma(pid) {
