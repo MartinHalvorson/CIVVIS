@@ -42,6 +42,12 @@
     "civic": "drama_poetry",
     "cost": 500
   },
+  "hagia_sophia": {
+    "effects": {
+      "empire_shrine_science": 2,
+      "religious_spread_charges": null
+    }
+  },
   "hanging_gardens": {
     "cost": 220,
     "housing": 1
@@ -67,6 +73,13 @@
   },
   "mausoleum_at_halicarnassus": {
     "cost": 500
+  },
+  "meenakshi_temple": {
+    "effects": {
+      "apostles": 2,
+      "empire_woods_rainforest_faith": 1,
+      "gurus": null
+    }
   },
   "oxford_university": {
     "civic": "urbanization",

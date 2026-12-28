@@ -535,6 +535,8 @@ fn game_options(
         teams
     };
     let leader_pool = leader_pool(args);
+    let base_ruleset = base_ruleset(args);
+    let map_script = map_script(args);
     // A headless game has nobody at the keyboard, so the difficulty only
     // reaches the AI side of the ladder unless a seat is named human.
     let human_seats: BTreeSet<usize> = arg_text(args, "--human-seats", "")
@@ -555,7 +557,7 @@ fn game_options(
         std::process::exit(2);
     });
     GameOptions {
-        base_ruleset: base_ruleset(args),
+        base_ruleset,
         start_era: start_era(args, seed),
         // ⚠⚠ `--victories` PARSED, VALIDATED, AND THEN REACHED ONE SUBCOMMAND.
         //
@@ -578,7 +580,7 @@ fn game_options(
         // training against without going through a lobby. Ignored on a world.
         tactics,
         future_era: future_era(args),
-        map_script: map_script(args),
+        map_script,
         map_topology: map_topology(args),
         map_poles: map_poles(args),
         start_position: start_position(args),
@@ -602,8 +604,11 @@ fn game_options(
                 .map(|civ| civ.trim().to_string())
                 .filter(|civ| !civ.is_empty())
                 .collect();
+            use civvis_rules::premier::expanded;
+            let league = expanded::available_in(base_ruleset, leader_pool, map_script);
             for civ in &chosen {
-                if !leaders::offered_in(civ, leader_pool) {
+                let extra = league && expanded::find(civ).is_some();
+                if !extra && !leaders::offered_in(civ, leader_pool) {
                     let mut known: Vec<&str> = leader_pool
                         .entries()
                         .map(|entry| entry.civ.as_str())
@@ -2123,6 +2128,8 @@ fn play_command(args: Vec<String>) {
             game_speed,
             max_turns: play_options.max_turns,
             victory_conditions: victory_conditions(&args),
+            no_duel_pacts: false,
+            duel_trades: None,
             // The engine's stock setup leaves mercy off. The lobby
             // can still opt into any listed threshold after launch.
             mercy_rule: play_options.mercy_rule,
@@ -2325,10 +2332,10 @@ Every command and flag:
 /// Every command and every flag, in one line.
 fn usage() -> &'static str {
     "usage: civvis <simulate|scrimmage|soak|chaos-monkey|odds-audit|benchmark|site-bench|autosearch|play|evolve|validate|pedia|rollouts|core-probe> \
-              [scrimmage: --side-a NAME[,NAME,NAME,NAME] --side-b NAME[,NAME,NAME,NAME] --pairs N --inspect-starts] \
+              [scrimmage: --side-a NAME[,NAME,NAME,NAME] --side-b NAME[,NAME,NAME,NAME] --pairs N --draft FILE --history FILE --opening DIR --inspect-starts --require-clear-start --duel-no-religious-victory LIMIT --duel-pacts on|off --duel-trades ppl|royal-rumble --require-distinct-duel --turn-structure sequential|simultaneous (duel only)] \
               [--players N] [--seed N] [--turns N] [--width N] [--height N] \
               [--city-states N] [--games N] [--port N] [--no-open] \
-              [--map land_only|lakes|inland_sea|seven_seas|tenins_ball|grand_canals|grand_canals_2|pangaea|earth|true_start_earth|continents|continents_islands|small_continents|primordial|tilted_axis|highlands|fjords|islands|water_world|duel_pangaea|mirror_planet|mirror_tennis_ball|mirror_continents|tetrahedron|mobius_strip|battlefield|tactics_planet|tactics_ocean|trafalgar] \
+              [--map land_only|lakes|inland_sea|seven_seas|tenins_ball|grand_canals|grand_canals_2|pangaea|earth|true_start_earth|continents|continents_islands|small_continents|primordial|tilted_axis|highlands|rich_highlands|rich_riverlands|east_west|fjords|islands|water_world|duel_pangaea|mirror_planet|mirror_tennis_ball|mirror_continents|tetrahedron|mobius_strip|battlefield|tactics_planet|tactics_ocean|trafalgar] \
               [--shape flat|planet|tetrahedron|mobius|portals] [--poles poles|randomized] \
               [--start-position balanced|standard|legendary] [--world-age new|standard|old] \
               [--difficulty settler|chieftain|warlord|prince|king|emperor|immortal|deity] \
@@ -2337,8 +2344,8 @@ fn usage() -> &'static str {
               [--disasters 0|1|2|3|4] [--barbarians on|off] \
               [--chaos N (play: natural disasters N times as often as shipped, 1 by default)] \
               [--frequencies 1,10,30,100,300,1000 (chaos-monkey: every seed is played at each)] \
-              [--turn-structure sequential|simultaneous (everything defaults to \
-               sequential; simultaneous is a research regime)] \
+              [--turn-structure sequential|simultaneous (sequential by default, \
+               scrimmages default to simultaneous)] \
               [--game-modes apocalypse,secret_societies,monopolies] \
               [--leader-pool civ6|historical|today] \
               [--human-seats 0,1] [--teams 0,0,1,1] [--mods path/to/mod,path/to/other] \
@@ -2745,6 +2752,23 @@ mod tests {
         );
     }
 
+    #[test]
+    fn cpl_cli_accepts_all_twelve_drafted_expanded_leaders() {
+        for entry in civvis_rules::premier::expanded::all() {
+            let args = [
+                "--ruleset",
+                "cpl_practice",
+                "--map",
+                "lakes",
+                "--civs",
+                entry.leader.host,
+            ]
+            .map(String::from);
+            let options = game_options(&args, 8, 37121, TurnStructure::Simultaneous);
+            assert_eq!(options.civs, [entry.leader.host]);
+        }
+    }
+
     /// The stock game somebody gets by asking for nothing: a Tennis Ball
     /// world. The four-seat half of the promise lives in the `play` arm's
     /// `--players` default, and the serde default stays Pangaea so a client
@@ -2763,6 +2787,9 @@ mod tests {
         // An explicit choice still wins, under either accepted spelling.
         for (asked, chosen) in [
             ("pangaea", MapScript::Pangaea),
+            ("rich_highlands", MapScript::RichHighlands),
+            ("rich_riverlands", MapScript::RichRiverlands),
+            ("east_west", MapScript::EastWest),
             ("tennis_ball", MapScript::TeninsBall),
             ("tenins_ball", MapScript::TeninsBall),
             ("tactics_planet", MapScript::TacticsPlanet),

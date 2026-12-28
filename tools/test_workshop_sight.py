@@ -70,8 +70,7 @@ class SightTests(unittest.TestCase):
             with self.subTest(how=how), self.assertRaises(ValueError):
                 sight.verify(self.log, {1: [frame]})
 
-    @unittest.skipUnless(shutil.which("lua5.1"), "requires Lua 5.1")
-    def test_real_observer_checks_tile_sight_and_individual_unit_sight(self):
+    def observations(self, events):
         program = """
 local seat, hidden, spy = 1, false, false
 Automation = { Log = function(text) io.write(text) end }
@@ -84,11 +83,62 @@ PlayersVisibility = {[seat] = {
     IsVisible = function(_, x) return x == 2 end,
     IsUnitVisible = function(_, u) return not spy and u == unit end,
 }}
+local w = {events={}}
 local function observe(kind, payload, line)
+    w.events[#w.events + 1] = line
 """ + sight.TRACE + """
 end
 local plots = {{x=2, y=7, vis=true}, {x=3, y=7}}
 local packet = {turn=8, chunk=1, plots=plots}
+""" + events
+        run = subprocess.run(["lua5.1", "-"], input=program, text=True, capture_output=True, check=True)
+        return run.stdout.splitlines()
+
+    @unittest.skipUnless(shutil.which("lua5.1"), "requires Lua 5.1")
+    def test_failed_tile_check_still_surfaces_without_another_board(self):
+        seen = self.observations("""
+hidden = true
+observe("tiles", packet, "abc")
+PlayersVisibility = nil
+observe("tiles", packet, "abc")
+""")
+        self.assertEqual(seen, [sight.PREFIX + "1 8 0 tiles 3 38600999 unrevealed", sight.PREFIX + "error"])
+
+    @unittest.skipUnless(shutil.which("lua5.1"), "requires Lua 5.1")
+    def test_last_turn_can_end_between_a_tile_update_and_the_next_board(self):
+        # Deity start and reload both closed seat 3 on turn 4 after a
+        # one-tile update for frame 2. The last request was frame 1.
+        seen = self.observations("""
+observe("tiles", packet, "abc")
+observe("state", {turn=8}, "ab")
+assert(table.concat(w.events, "\\n") == "abc\\nab")
+w.events = {}
+packet.frame = 2
+observe("tiles", packet, "abc")
+""")
+        self.assertEqual(seen, [sight.PREFIX + "1 8 0 tiles 3 38600999 1 2 1",
+                                sight.PREFIX + "1 8 0 state 2 19267780 0 0 0"])
+
+    @unittest.skipUnless(shutil.which("lua5.1"), "requires Lua 5.1")
+    def test_late_tile_follows_its_packet_with_the_original_sight(self):
+        seen = self.observations("""
+packet.frame = 2
+observe("tiles", packet, "abc")
+hidden = true
+local late = w.events
+w.events = {}
+observe("state", {turn=9}, "ab")
+w.events = late
+observe("state", {turn=9}, "ab")
+assert(table.concat(w.events, "\\n") == "abc\\nab")
+""")
+        self.assertEqual(seen, [sight.PREFIX + "1 9 0 state 2 19267780 0 0 0",
+                                sight.PREFIX + "1 8 2 tiles 3 38600999 1 2 1",
+                                sight.PREFIX + "1 9 0 state 2 19267780 0 0 0"])
+
+    @unittest.skipUnless(shutil.which("lua5.1"), "requires Lua 5.1")
+    def test_real_observer_checks_tile_sight_and_individual_unit_sight(self):
+        seen = self.observations("""
 observe("tiles", packet, "abc")
 hidden = true
 observe("tiles", packet, "abc")
@@ -107,9 +157,8 @@ other.y = 6
 observe("state", board, "ab")
 PlayersVisibility = nil
 observe("state", board, "ab")
-"""
-        run = subprocess.run(["lua5.1", "-"], input=program, text=True, capture_output=True, check=True)
-        self.assertEqual(run.stdout.splitlines(), [sight.PREFIX + row for row in (
+""")
+        self.assertEqual(seen, [sight.PREFIX + row for row in (
             "1 8 0 tiles 3 38600999 1 2 1", "1 8 0 tiles 3 38600999 unrevealed", "1 8 0 tiles 3 38600999 visibility",
             "1 8 1 state 2 19267780 1 0 1", "1 8 1 state 2 19267780 hostile", "1 8 1 state 2 19267780 -1 0 0",
             "1 8 1 state 2 19267780 -1 0 0", "error")])

@@ -20,9 +20,12 @@ pub(super) fn review(game: &Game, players: usize) -> Result<Value, String> {
         .players
         .iter()
         .filter(|p| p.is_city_state())
-        .flat_map(|p| game.player_city_ids(p.id))
-        .map(|id| game.cities[&id].pos)
-        .collect();
+        .map(|p| match game.player_city_ids(p.id).as_slice() {
+            [] => settler(game, p.id),
+            [id] => Ok(game.cities[id].pos),
+            _ => Err(format!("multiple cities for minor seat {}", p.id)),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     let mut report = json!({"settlers":sites, "city_states":cities.len()});
     if players != SEATS.len() {
         return Ok(report);
@@ -31,8 +34,22 @@ pub(super) fn review(game: &Game, players: usize) -> Result<Value, String> {
     if cities.len() != 12 {
         flags.push(json!({"issue":"city_state_count","actual":cities.len()}));
     }
+    let mut expansion = Vec::with_capacity(players);
+    let needed = super::expansion::additional_cities(game.map_script);
+    let mut occupied = sites.clone();
+    occupied.extend_from_slice(&cities);
     let mut continents = [BTreeSet::new(), BTreeSet::new()];
     for (seat, &at) in sites.iter().enumerate() {
+        if game.map_script == civvis::setup::MapScript::EastWest {
+            let x = civvis::hex::axial_to_offset(at.0, at.1).0;
+            let west = SEATS[seat] == game.seed as usize % 2;
+            if !civvis::mapgen::in_east_west_band(game.map.width, x, west, seat < 4) {
+                flags.push(json!({"issue":"east_west_band","seat":seat,"west":west,"x":x}));
+            }
+            if !super::GameOptions::east_west_eligible(&game.rules, seat, &game.players[seat].civ) {
+                flags.push(json!({"issue":"east_west_leader","seat":seat}));
+            }
+        }
         let tile = &game.map.tiles[&at];
         continents[SEATS[seat]].insert(tile.continent);
         for (other, &start) in sites[..seat].iter().enumerate() {
@@ -52,17 +69,16 @@ pub(super) fn review(game: &Game, players: usize) -> Result<Value, String> {
         if game.wdisk(at, 2).len() < 19 {
             flags.push(json!({"issue":"incomplete_rings","seat":seat}));
         }
-        // A water supply is a screening signal. Civilization-specific housing
-        // and the spot the player ultimately settles require separate review.
-        if !tile.has_river()
-            && !game
-                .nbrs(at)
-                .iter()
-                .any(|p| game.rules.is_fresh_water_source(&game.map.tiles[p]))
-        {
+        if !game.has_full_opening_water(seat, at) {
             flags.push(json!({"issue":"review_housing","seat":seat}));
         }
+        let routes = super::expansion::sites(game, at, &occupied, needed);
+        if routes.is_none() {
+            flags.push(json!({"issue":"review_expansion","seat":seat,"cities":needed+1}));
+        }
+        expansion.push(routes);
     }
+    report["expansion"] = json!(expansion);
     for (team, set) in continents.iter().enumerate() {
         if set.len() == 1 && !set.contains(&None) {
             flags.push(json!({"issue":"single_continent","team":team}));

@@ -21,6 +21,9 @@
 
 use super::*;
 
+#[cfg(test)]
+mod premier_tests;
+
 impl Game {
     /// Civilization VI's Advanced Start: a game set to open past the first age
     /// begins with the earlier ages already behind it.
@@ -474,10 +477,15 @@ impl Game {
         }
         self.players[pid].dedications.insert(dedication.to_string());
         self.players[pid].dedication_choices -= 1;
-        if dedication == "automaton_warfare" && self.dedication_active(pid, dedication) {
+        if dedication == "automaton_warfare"
+            && self.dedication_active(pid, dedication)
+            && (!self.base_ruleset.uses_bbg()
+                || self.players[pid].techs.contains(&crate::name!("robotics")))
+        {
             // `COMMEMORATION_AUTOMATON_GA_FREE_GDR`: one Giant Death Robot in
-            // the Capital each time the age dedicates to it. A gift, so it
-            // takes no Uranium.
+            // the Capital each time the age dedicates to it. BBG 7.5.1 adds
+            // `BBG_PLAYER_HAS_GOLDEN_AGE_ROBOTICS_REQSET`
+            // (`sql/XP1/Other_XP1_or_XP2.sql:283`). A gift, so it takes no Uranium.
             let capital = self
                 .cities
                 .values()
@@ -490,14 +498,21 @@ impl Game {
         if dedication == "sky_and_stars" && self.dedication_active(pid, dedication) {
             // COMMEMORATION_AERONAUTICAL_GA_* uses REQUIREMENT_GAME_ERA_IS,
             // even if this player's research is ahead of or behind the world.
-            // Rise and Fall offers it an era earlier, and Robotics beside the rest.
+            // BBG 7.5.1 removes the four era-gated Eurekas and grants Smart
+            // Materials and Offworld Mission in any Golden Age
+            // (`sql/XP1/Other_XP1_or_XP2.sql:273-274`). Rise and Fall offers it
+            // an era earlier, and Robotics beside the rest.
             let earlier = self.rules.dedications[dedication].available_in(6);
-            let grants: &[&str] = match self.world_era {
-                6 => &["advanced_flight", "nuclear_fission", "rocketry"],
-                7 if earlier => &["satellites", "nanotechnology", "nuclear_fusion", "robotics"],
-                7 => &["satellites", "nanotechnology", "nuclear_fusion"],
-                8 => &["smart_materials", "offworld_mission", "predictive_systems"],
-                _ => return Ok(()),
+            let grants: &[&str] = if self.base_ruleset.uses_bbg() {
+                &["smart_materials", "offworld_mission"]
+            } else {
+                match self.world_era {
+                    6 => &["advanced_flight", "nuclear_fission", "rocketry"],
+                    7 if earlier => &["satellites", "nanotechnology", "nuclear_fusion", "robotics"],
+                    7 => &["satellites", "nanotechnology", "nuclear_fusion"],
+                    8 => &["smart_materials", "offworld_mission", "predictive_systems"],
+                    _ => return Ok(()),
+                }
             };
             for &tech in grants {
                 if self.rules.techs.contains_key(tech) {
@@ -552,9 +567,16 @@ impl Game {
         }
         let era = self.opening_era();
         let speed = self.game_speed;
+        // On turn one in Premier practice, every city-state has the same
+        // opening treasury as a major. No such grant to Free Cities.
+        let minor_gold = self.base_ruleset == BaseRuleset::CplPractice
+            && self.start_era == 0
+            && speed == GameSpeed::Online;
         for player in self.players.iter_mut() {
-            if player.is_major() {
+            if player.is_major() || (minor_gold && player.is_city_state()) {
                 player.gold += f64::from(speed.scale_whole(era.gold));
+            }
+            if player.is_major() {
                 player.faith += f64::from(speed.scale_whole(era.faith));
                 player.dvp += era.victory_points;
             }

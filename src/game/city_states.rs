@@ -423,7 +423,7 @@ impl Game {
             .unwrap_or(0)
     }
 
-    /// Effective city-state representation includes an established Amani.
+    /// Effective representation includes Amani and the Premier Emissary.
     /// Messenger contributes two Envoys and Puppeteer doubles the complete
     /// effective delegation, while the stored envoy balance remains unchanged.
     #[inline]
@@ -432,7 +432,7 @@ impl Game {
         if self.players[pid].governor_roster.is_empty() {
             return raw;
         }
-        let (messenger, multiplier) = self.amani_envoy_terms(pid, minor);
+        let (messenger, multiplier) = self.governor_envoy_terms(pid, minor);
         if messenger == 0.0 && multiplier == 1.0 {
             return raw;
         }
@@ -471,6 +471,31 @@ impl Game {
         (messenger, multiplier)
     }
 
+    fn governor_envoy_terms(&self, pid: usize, minor: usize) -> (f64, f64) {
+        let (mut envoys, multiplier) = self.amani_envoy_terms(pid, minor);
+        if let Some(city) = self
+            .emissary_post(pid)
+            .filter(|c| c.owner == minor && minor != pid)
+        {
+            envoys += self.governor_effect(pid, city.id, crate::name!("city_state_envoys"));
+        }
+        (envoys, multiplier)
+    }
+
+    /// The same trade-route condition as Roosevelt's Corollary, once per
+    /// Envoy arriving, regardless of where Fire Is Born himself is posted.
+    fn outpost_envoys(&self, pid: usize, minor: usize) -> i64 {
+        let Some(city) = self.emissary_post(pid) else {
+            return 0;
+        };
+        let extra = self.governor_effect(pid, city.id, crate::name!("trade_route_envoys"));
+        if extra > 0.0 && self.trades_with_minor(pid, minor) {
+            extra as i64
+        } else {
+            0
+        }
+    }
+
     /// Suzerain: at least 3 envoys and strictly more than every other major.
     ///
     /// Answers directly from the flat per-minor `suzerain_stable` table keyed
@@ -507,8 +532,6 @@ impl Game {
             let mut best_n = [2i64; 32];
             let mut best_pid = [NONE_PID; 32];
             let amani = crate::name!("amani");
-            let cs_envoys = crate::name!("city_state_envoys");
-            let cs_mult = crate::name!("city_state_envoys_multiplier");
             for p in self.players.iter() {
                 if p.is_minor
                     || !p.alive
@@ -523,22 +546,15 @@ impl Game {
                         .is_some_and(|s| s.city.is_some() && self.turn >= s.disabled_until)
                 {
                     self.established_governor_city(p.id, amani)
-                        .and_then(|cid| self.cities.get(&cid).map(|c| (cid, c.owner)))
+                        .and_then(|cid| self.cities.owner_of(cid))
                 } else {
                     None
                 };
                 let mut seen_mask: u32 = 0;
-                if let Some((cid, m)) = amani_target {
-                    if m < n_players {
+                for m in amani_target.into_iter().chain(self.emissary_minor(p.id)) {
+                    if m < n_players && seen_mask & (1u32 << m) == 0 {
                         seen_mask |= 1u32 << m;
-                        let raw = self.raw_envoys_at(p.id, m);
-                        let messenger = self.governor_effect(p.id, cid, cs_envoys);
-                        let multiplier = self.governor_effect(p.id, cid, cs_mult).max(1.0);
-                        let n = if messenger == 0.0 && multiplier == 1.0 {
-                            raw
-                        } else {
-                            ((raw as f64 + messenger) * multiplier).round() as i64
-                        };
+                        let n = self.envoys_at(p.id, m);
                         if n > best_n[m] {
                             best_n[m] = n;
                             best_pid[m] = p.id as u8;
@@ -639,10 +655,11 @@ impl Game {
                 && p.governor_roster
                     .get_interned(amani)
                     .is_some_and(|s| s.city.is_some() && self.turn >= s.disabled_until);
-            if !has_amani && p.envoys.is_empty() {
+            let represented = has_amani || self.emissary_minor(p.id).is_some();
+            if !represented && p.envoys.is_empty() {
                 continue;
             }
-            let n = if has_amani {
+            let n = if represented {
                 self.envoys_at(p.id, minor)
             } else {
                 p.envoys
@@ -740,7 +757,10 @@ impl Game {
                     .governor_roster
                     .get_interned(crate::name!("amani"))
                     .is_some_and(|s| s.city.is_some() && self.turn >= s.disabled_until);
-            if !amani_est && !player.envoys.iter().any(|&(_, n)| n >= 3) {
+            if !amani_est
+                && !player.envoys.iter().any(|&(_, n)| n >= 3)
+                && self.emissary_minor(pid).is_none()
+            {
                 return false;
             }
         }
@@ -870,7 +890,7 @@ impl Game {
             })
             .map(|_| self.civ_effect(pid, crate::name!("same_religion_envoy_bonus")) as i64)
             .unwrap_or(0);
-        let by_route = self.corollary_envoys(pid, minor);
+        let by_route = self.corollary_envoys(pid, minor) + self.outpost_envoys(pid, minor);
         let amount = 1 + first + different_government + same_religion + by_route;
         self.land_envoys(pid, minor, amount);
         self.papal_primacy_presses(pid, minor, amount);
@@ -1279,7 +1299,8 @@ impl Game {
         let defend = self.suzerain_of(minor) == Some(pid) && current == rival + 1;
         let target = 6.max(if defend { current + 1 } else { capture });
         let kind = self.cs_type(&self.players[minor].civ);
-        let (messenger, multiplier) = self.amani_envoy_terms(pid, minor);
+        let (messenger, multiplier) = self.governor_envoy_terms(pid, minor);
+        let extra = self.outpost_envoys(pid, minor);
         let foreign_government = self
             .suzerain_of(minor)
             .filter(|leader| *leader != pid)
@@ -1311,7 +1332,7 @@ impl Game {
             } else {
                 0
             };
-            raw += 1 + first + foreign;
+            raw += 1 + first + foreign + extra;
             let count = ((raw as f64 + messenger) * multiplier).round() as i64;
             let pays = [1, 3, 6]
                 .into_iter()
@@ -1658,7 +1679,7 @@ impl Game {
                 let mut t1_mask = 0u64;
                 let mut t3_mask = 0u64;
                 let mut t6_mask = 0u64;
-                if let Some(minor) = represented {
+                for minor in represented.into_iter().chain(self.emissary_minor(pid)) {
                     if minor < 64 {
                         let bit = 1u64 << minor;
                         seen_mask |= bit;
@@ -1781,8 +1802,7 @@ impl Game {
     ) -> Yields {
         let mut yields = Yields::default();
         let player = &self.players[pid];
-        // Amani can represent a seat even without a single stored Envoy.
-        // Only the owner of her post can have an adjusted delegation.
+        // Both Governors can represent a seat with no stored Envoys.
         let represented = if player.governor_roster.is_empty() {
             None
         } else {
@@ -1790,7 +1810,8 @@ impl Game {
                 .and_then(|post| self.cities.get(&post))
                 .map(|post| post.owner)
         };
-        if represented.is_none() && player.envoys.is_empty() {
+        let emissary = self.emissary_minor(pid);
+        if represented.is_none() && emissary.is_none() && player.envoys.is_empty() {
             return yields;
         }
         const CONSULATE_BIT: u32 = 1 << 24;
@@ -1864,23 +1885,24 @@ impl Game {
         // into a war against us (run civvis-20260816T223457Z t90) and came
         // back the turn peace was made (t98); Rome's capital point from the
         // same city-state went and returned with it.
-        let mut handled_represented = false;
         for (idx, &(minor, raw)) in player.envoys.iter().enumerate() {
             // Preserve `raw_envoys_at`'s first-match semantics if a fixture
             // ever records a minor twice.
             if player.envoys[..idx].iter().any(|&(prev, _)| prev == minor) {
                 continue;
             }
-            let envoys = if represented == Some(minor) {
-                handled_represented = true;
+            let envoys = if represented == Some(minor) || emissary == Some(minor) {
                 self.envoys_at(pid, minor)
             } else {
                 raw
             };
             add_minor(&mut yields, minor, envoys);
         }
-        if !handled_represented {
-            if let Some(minor) = represented {
+        for minor in represented
+            .into_iter()
+            .chain(emissary.filter(|m| represented != Some(*m)))
+        {
+            if !player.envoys.iter().any(|&(m, _)| m == minor) {
                 add_minor(&mut yields, minor, self.envoys_at(pid, minor));
             }
         }

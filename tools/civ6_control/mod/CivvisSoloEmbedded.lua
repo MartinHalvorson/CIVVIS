@@ -108,6 +108,7 @@ do
 		assert(type(code) == "table" and code.version == 1 and type(code.new) == "function");
 
 		local workers, bridge, alive, started = {}, {}, true, false;
+		local dispatched = false;
 		-- Older saves have no setting. Only an explicit opt-in can skip a look.
 		local quick = GameConfiguration.GetValue("CIVVIS_QUICK_TURNS");
 		local quickTurns = quick == true or quick == 1;
@@ -306,9 +307,11 @@ do
 			-- No frame takes this long but the one after the computer slept.
 			local request, passed = pending, math.min(dt, 2);
 			if request then working = working + passed; else idle = idle + passed; end
-			-- Two minutes of thinking are a computer too slow for any of them.
-			if working > 120 then stop("time limit"); return; end
-			if idle > 40 or frames > 15000 then fail(open.seat, "time limit", true); return; end
+			-- Two minutes without a single dispatch since loading is too slow
+			-- for this computer. A later timeout can be one busy seat (Windows
+			-- v13, t91 and t100). Keep its limit and the repeated-wait cutoff.
+			if working > 120 and not dispatched then stop("time limit"); return; end
+			if working > 120 or idle > 40 or frames > 15000 then fail(open.seat, "time limit", true); return; end
 			if not request then
 				if times.looks > 0 then stage = "last"; end
 				return;
@@ -366,6 +369,7 @@ do
 				local turn = (tonumber(payload.turn) or 0) + late();
 				if kind == "orders" and payload.source == "civvis" and w.answer
 						and w.answer.turn == payload.turn and w.answer.frame == (payload.frame or 0) then
+					dispatched = true;
 					-- Another seat's receipt cannot confirm a retry. Wait for
 					-- each missed rival to dispatch on a later turn.
 					local state = X.CivvisRivalsEngine;

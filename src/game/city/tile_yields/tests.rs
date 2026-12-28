@@ -28,6 +28,37 @@ fn center(g: &Game) -> (f64, f64) {
     (paid.food, paid.production)
 }
 
+#[test]
+fn league_plantations_add_production_only_off_hills_and_while_intact() {
+    use crate::setup::BaseRuleset;
+    for base in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let (mut g, _) = city_on("grassland");
+        g.base_ruleset = base;
+        g.rules = crate::rules::Rules::base(base);
+        let pos = g.nbrs(CENTER)[0];
+        let mut plot = g.map.tiles[&pos];
+        plot.resource = Some(crate::name!("citrus"));
+        for hills in [true, false] {
+            plot.hills = hills;
+            plot.improvement = None;
+            plot.pillaged = false;
+            let pay = |tile: &crate::world::Tile| g.modeled_tile_yields_uncached(tile).production;
+            let bare = pay(&plot);
+            plot.improvement = Some(crate::name!("plantation"));
+            assert_eq!(
+                pay(&plot) - bare,
+                if base.uses_bbg() && !hills { 1. } else { 0. }
+            );
+            plot.pillaged = true;
+            assert_eq!(pay(&plot), bare);
+        }
+    }
+}
+
 /// Live: a Desert City Center had 4 Food, 2 Production and 2 Gold once its city had Petra,
 /// and 3 Food beside Yosemite. The least of 2 and 1 is the ground's own.
 #[test]
@@ -214,4 +245,70 @@ fn a_policy_trace_sees_what_a_citys_tiles_ask_of_the_deck() {
     g.modeled_tile_yields(g.nbrs(CENTER)[0]);
     let asked = trace.finish().effects;
     assert!(asked.contains_name(crate::name!("improved_strategic_production")));
+}
+
+#[test]
+fn etemenanki_pays_marshes_across_the_empire_and_floodplains_only_at_home() {
+    use crate::setup::BaseRuleset;
+
+    for ruleset in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let (mut g, city) = city_on("grassland");
+        g.base_ruleset = ruleset;
+        g.rules = crate::rules::Rules::base(ruleset);
+        let league = ruleset.uses_bbg();
+        let far = (22, 12);
+        g.place_city(0, far, None);
+        let wonder = crate::name!("etemenanki");
+        let at = g.nbrs(CENTER)[0];
+        let home = g.nbrs(CENTER)[3];
+        let away = g.nbrs(far)[3];
+        let bonus = |g: &mut Game, pos, feature: &str, farm| {
+            let tile = g.map.tiles.get_mut(&pos).unwrap();
+            tile.feature = Some(Name::new(feature));
+            tile.improvement = if farm {
+                Some(crate::name!("farm"))
+            } else {
+                None
+            };
+            g.board_written();
+            let before = g.modeled_tile_yields(pos);
+            g.cities.get_mut(&city).unwrap().wonders.insert(wonder, at);
+            g.map.tiles.get_mut(&at).unwrap().wonder = Some(wonder);
+            g.board_written();
+            let after = g.modeled_tile_yields(pos);
+            g.cities.get_mut(&city).unwrap().wonders.remove(&wonder);
+            g.map.tiles.get_mut(&at).unwrap().wonder = None;
+            (
+                after.science - before.science,
+                after.production - before.production,
+            )
+        };
+        for pos in [home, away] {
+            assert_eq!(
+                bonus(&mut g, pos, "marsh", false),
+                (if league { 1.0 } else { 2.0 }, 1.0)
+            );
+            for feature in ["pantanal", "ubsunur_hollow"] {
+                let each = if league { 1.0 } else { 0.0 };
+                assert_eq!(
+                    bonus(&mut g, pos, feature, false),
+                    (each, each),
+                    "{feature}"
+                );
+            }
+            assert_eq!(bonus(&mut g, pos, "forest", false), (0.0, 0.0));
+        }
+        for floodplain in ["floodplains", "grassland_floodplains", "plains_floodplains"] {
+            assert_eq!(
+                bonus(&mut g, home, floodplain, false),
+                (if league { 0.0 } else { 1.0 }, 1.0)
+            );
+            assert_eq!(bonus(&mut g, home, floodplain, true), (1.0, 1.0));
+            assert_eq!(bonus(&mut g, away, floodplain, true), (0.0, 0.0));
+        }
+    }
 }

@@ -401,6 +401,10 @@ function selectedSimulationSettings() {
           // table's seat-by-seat team assignment and civilization choices.
           teams,
           ...(leaderSelection === "custom" ? {custom_leaders: customLeaders} : {}),
+          // A fresh league draw must clear the last game's named seats.
+          ...(humanPlayers === "ai_sim" && leaderSelection === "automatic"
+              && baseRuleset === "cpl_practice" && readSetting("teams") === "cpl4v4"
+            ? {civs: []} : {}),
           victory_conditions: victoryConditions,
           mercy_rule: mercyRule === "" ? null : Number(mercyRule),
           required_victory_types: requiredVictories,
@@ -1546,14 +1550,14 @@ for (const button of document.querySelectorAll("#preset-games [data-preset-playe
   button.onclick = () => startPresetGame(Number(button.dataset.presetPlayers), button.dataset.presetMap, button.dataset.presetShape);
 // The league's 4v4 lobby (docs/COMPETITIVE.md): each setting the league fixes
 // that this panel has, and a map drawn from those of its pool the engine
-// draws. A match drafts its map; here the roll does. Everything else, such as
-// the seat's leader and the rivals' strategy, stays as it was chosen.
-const LEAGUE_MAPS = ["lakes", "pangaea", "seven_seas", "continents_islands", "primordial", "tilted_axis", "highlands"];
+// draws. With no named seats, the world seed drafts all eight leaders.
+// A person who selected a leader keeps that choice.
+const LEAGUE_MAPS = ["lakes", "pangaea", "rich_highlands", "continents_islands", "east_west", "primordial", "rich_riverlands", "seven_seas", "tilted_axis"];
 const LEAGUE_LOBBY = {
   np: "8", gamespeed: "online", startera: "ancient", teams: "cpl4v4", leaderselection: "automatic",
   leaderpool: "civ6", futureera: "classic", mappoles: "poles",
   startposition: "balanced", worldage: "new", disasters: "0", barbarians: "off",
-  baseruleset: "bbg",
+  baseruleset: "cpl_practice",
   difficulty: "fair4",
   mercyrule: "", requiredvictories: "1",
 };
@@ -1564,7 +1568,7 @@ function startLeagueGame() {
   for (const id of ["baseruleset", "difficulty"]) {
     const options = document.getElementById(id).options;
     if (![...options].some(option => option.value === LEAGUE_LOBBY[id] && !option.disabled))
-      return showNewSimulationError(new Error("League practice needs the BBG and no-bonus options"), "start game");
+      return showNewSimulationError(new Error("League practice needs the CPL rules and no-bonus options"), "start game");
   }
   if (tacticsMode()) {
     document.getElementById("gamemode").value = "civ";

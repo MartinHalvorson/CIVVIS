@@ -43,10 +43,12 @@ pub(in crate::game) enum UnitAbility {
     Jong,
     Khevsureti,
     Llanero,
+    Longbowman,
     MalonRaider,
     Mountie,
     Mustang,
     Nihang,
+    Panzer,
     Redcoat,
     RoughRider,
     SabumKibittum,
@@ -74,9 +76,11 @@ impl UnitAbility {
             "jong" => Self::Jong,
             "khevsureti" => Self::Khevsureti,
             "llanero" => Self::Llanero,
+            "longbowman" => Self::Longbowman,
             "malon_raider" => Self::MalonRaider,
             "mountie" => Self::Mountie,
             "nihang" => Self::Nihang,
+            "panzer" => Self::Panzer,
             "p51_mustang" => Self::Mustang,
             "redcoat" => Self::Redcoat,
             "rough_rider" => Self::RoughRider,
@@ -107,9 +111,14 @@ impl Game {
     /// melee and ranged.
     #[inline]
     pub(super) fn ability_strength(&self, u: &Unit) -> f64 {
-        match self.ability_of(u) {
+        let bonus = match self.ability_of(u) {
             None => 0.0,
             Some(ability) => self.ability_own_strength(ability, u),
+        };
+        if self.base_ruleset.uses_bbg() {
+            bonus + self.before_political_philosophy(u)
+        } else {
+            bonus
         }
     }
 
@@ -117,6 +126,19 @@ impl Game {
     #[inline(never)]
     fn ability_own_strength(&self, ability: UnitAbility, u: &Unit) -> f64 {
         match ability {
+            // Each league General grants the ability to its owner's
+            // Hetairoi within one tile, including its own. The ability is
+            // on the cavalry before it attacks a unit or city.
+            UnitAbility::Hetairoi
+                if self.base_ruleset.uses_bbg()
+                    && self.great_commanders.iter().any(|commander| {
+                        matches!(commander.leads, Leads::Land(_))
+                            && commander.owner == u.owner
+                            && self.wdist(commander.pos, u.pos) <= 1
+                    }) =>
+            {
+                5.0
+            }
             // `CAROLEAN_UNUSED_MOVEMENT_COMBAT`.
             UnitAbility::Carolean => 3.0 * self.unused_movement(u),
             // `CONQUISTADOR_SPECIFIC_UNIT_COMBAT`, `IncludeCenter`.
@@ -128,8 +150,27 @@ impl Game {
             {
                 self.rules.abilities.conquistador_specific_unit_combat
             }
-            // `HUSZAR_ALLIES_COMBAT_BONUS`.
+            // BBG replaces HUSZAR_ALLIES_COMBAT_BONUS with one modifier
+            // per city-state for which the unit's owner is the suzerain.
             UnitAbility::Huszar => {
+                if let Some(each) = self.rules.units[u.kind]
+                    .effects
+                    .get_name(crate::name!("combat_per_suzerain"))
+                {
+                    if !self.may_be_a_suzerain(u.owner) {
+                        return 0.0;
+                    }
+                    return each
+                        * self
+                            .players
+                            .iter()
+                            .filter(|minor| {
+                                minor.alive
+                                    && minor.is_city_state()
+                                    && self.suzerain_of(minor.id) == Some(u.owner)
+                            })
+                            .count() as f64;
+                }
                 let allies = self.players[u.owner]
                     .alliances
                     .values()
@@ -143,6 +184,18 @@ impl Game {
                     * self.beside(u, false, |other| {
                         other.owner == u.owner && other.levied_from.is_some()
                     }) as f64
+            }
+            // Expanded uses a single adjacency test for both units. An
+            // additional neighbor never adds another bonus.
+            UnitAbility::Longbowman | UnitAbility::Panzer => {
+                let beside = self.beside(u, false, |other| {
+                    other.kind == u.kind && self.is_friendly_player(u.owner, other.owner)
+                }) > 0;
+                match (ability, beside) {
+                    (UnitAbility::Longbowman, true) => 4.0,
+                    (UnitAbility::Panzer, false) => 3.0,
+                    _ => 0.0,
+                }
             }
             // `LLANERO_ADJACENCY_STRENGTH`.
             UnitAbility::Llanero => {
@@ -195,6 +248,14 @@ impl Game {
     #[inline]
     pub(super) fn ability_ground_strength(&self, u: &Unit, ground: Pos) -> f64 {
         match self.ability_of(u) {
+            // OROMO_HILLS_COMBAT_BBG uses the same PLOT_IS_HILLS
+            // requirement as Khevsureti, on the tile under attack.
+            None if self.base_ruleset.uses_bbg()
+                && u.kind == "oromo_cavalry"
+                && self.map.get(ground).is_some_and(|tile| tile.hills) =>
+            {
+                4.0
+            }
             None => 0.0,
             Some(ability) => self.ability_strength_over(ability, u, ground),
         }
@@ -249,15 +310,28 @@ impl Game {
                 };
                 coast + abroad
             }
-            // `COSSACK_LOCAL_COMBAT`.
-            UnitAbility::Cossack if self.on_own_land_or_from_beside_it(u, ground) => 5.0,
+            // BBG Base/Russia.sql moves both COSSACK_LOCAL_COMBAT tests
+            // onto the owner. A strike out of Russian land keeps the bonus.
+            UnitAbility::Cossack => {
+                let tested = if self.base_ruleset.uses_bbg() {
+                    u.pos
+                } else {
+                    ground
+                };
+                if self.on_own_land_or_from_beside_it(u, tested) {
+                    5.0
+                } else {
+                    0.0
+                }
+            }
             // `MALON_RAIDER_TERRITORY_COMBAT_BONUS`: friendly territory, an
-            // ally's and a city-state's of its own among it.
+            // ally's and a city-state's of its own among it. BBG removes it.
             UnitAbility::MalonRaider
-                if self
-                    .wdisk(ground, MALON_RANGE)
-                    .into_iter()
-                    .any(|pos| self.is_friendly_ground(u.owner, pos)) =>
+                if !self.base_ruleset.uses_bbg()
+                    && self
+                        .wdisk(ground, MALON_RANGE)
+                        .into_iter()
+                        .any(|pos| self.is_friendly_ground(u.owner, pos)) =>
             {
                 5.0
             }
@@ -280,11 +354,12 @@ impl Game {
             // `UNIT_GREAT_GENERAL` of any era, and not a Comandante, on the tile
             // under attack or beside it.
             UnitAbility::Hetairoi
-                if self.great_commanders.iter().any(|commander| {
-                    matches!(commander.leads, Leads::Land(_))
-                        && self.is_friendly_player(u.owner, commander.owner)
-                        && self.wdist(commander.pos, ground) <= 1
-                }) =>
+                if !self.base_ruleset.uses_bbg()
+                    && self.great_commanders.iter().any(|commander| {
+                        matches!(commander.leads, Leads::Land(_))
+                            && self.is_friendly_player(u.owner, commander.owner)
+                            && self.wdist(commander.pos, ground) <= 1
+                    }) =>
             {
                 5.0
             }
@@ -295,9 +370,14 @@ impl Game {
     /// What `u` has against this very unit.
     #[inline]
     pub(super) fn ability_matchup(&self, u: &Unit, opponent: &Unit, attacking: bool) -> f64 {
-        match self.ability_of(u) {
+        let ability = match self.ability_of(u) {
             None => 0.0,
             Some(ability) => self.ability_strength_against(ability, opponent, attacking),
+        };
+        if self.base_ruleset.uses_bbg() {
+            ability + self.league_matchup(u, opponent)
+        } else {
+            ability
         }
     }
 
@@ -370,6 +450,7 @@ impl Game {
             + self.ability_facing_district(u)
             + self.attack_card_strength(u)
             + self.cyrus_attack_strength(u.owner)
+            + self.olympias_attack(u)
             + self.serasker_strength(u)
     }
 
@@ -384,7 +465,20 @@ impl Game {
             Some(UnitAbility::DeZevenProvincien) => 7.0,
             _ => 0.0,
         };
-        ability + Self::montilla_strength(u)
+        let bonus = ability + Self::montilla_strength(u);
+        if self.base_ruleset.uses_bbg() {
+            // BBG_ARTILLERY_DEFENSIBLE_DISTRICTS grants every CLASS_SIEGE
+            // unit +5. The sole requirement, OPPONENT_IS_DISTRICT, works
+            // in both directions, just like the Shells promotion.
+            let siege = if self.rules.units[u.kind].promotion_class == "siege" {
+                5.0
+            } else {
+                0.0
+            };
+            bonus + siege - self.early_district_penalty(u)
+        } else {
+            bonus
+        }
     }
 
     /// `UNIT_WEAK_WHEN_DEFENDING`: a Berserker under a melee blow, and not a shot.
@@ -468,6 +562,8 @@ impl Game {
         of_kind - 1.0 + self.promotion_effect(u, effect).max(1.0)
     }
 }
+
+mod league_classes;
 
 #[cfg(test)]
 mod tests;

@@ -16,7 +16,8 @@ mod future_technology;
 mod parameters;
 pub mod space_race;
 pub use abilities::Abilities;
-pub use parameters::{HappinessBand, Parameters};
+pub use cpl::{AdditionalBias, StartPlacement};
+pub use parameters::{GreatWorkRate, GreatWorkRates, HappinessBand, Parameters};
 mod world_congress;
 pub use world_congress::{Resolution, ResolutionSide};
 
@@ -120,12 +121,13 @@ pub fn volcanic_soil_valid_terrain(tile: &impl RuleTile) -> bool {
 /// `TOURISMSOURCE_CULTURE` rows of `Improvement_Tourism`. A Pasture or a
 /// Plantation has Culture only from a pantheon or a leader. Gaul's Mines are
 /// a row of 0 that a trait raises.
-pub const CULTURE_DRAWS_AFTER_FLIGHT: [&str; 14] = [
+pub const CULTURE_DRAWS_AFTER_FLIGHT: [&str; 15] = [
     "alcazar",
     "batey",
     "chateau",
     "chemamull",
     "city_park",
+    "conuco",
     "golf_course",
     "great_wall",
     "ice_hockey_rink",
@@ -853,9 +855,12 @@ pub struct UnitSpec {
     /// Base pressure from one Spread Religion charge.
     #[serde(default)]
     pub religious_spread: f64,
-    /// Religious units are faith-purchased in a city containing this building.
+    /// A building the city must have for training or purchase.
     #[serde(default)]
     pub requires_building: Option<Name>,
+    /// Also require one of these building families when the list is nonempty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub requires_any_buildings: Vec<Name>,
     #[serde(default)]
     pub requires_district: Option<Name>,
     /// Improvements this specialist can construct (builders use the whole
@@ -1249,6 +1254,15 @@ pub struct GreatPersonBoostTargets {
     pub inspirations: usize,
 }
 
+/// Where a retired commander's free unit is mustered when the modifier
+/// names a city instead of using the commander's tile.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GreatPersonUnitSite {
+    Capital,
+    NearestCity,
+}
+
 /// What a Great Person hands over that an amount alone cannot name.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -1259,6 +1273,9 @@ pub struct GreatPersonGifts {
     pub unit: Option<Name>,
     /// The newest unit of a promotion class the owner can train.
     pub unit_class: Option<String>,
+    /// Without a named site a commander gives the unit where they retire.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unit_site: Option<GreatPersonUnitSite>,
     /// Whether that unit has its first promotion earned.
     pub unit_promoted: bool,
     /// Movement that unit has beyond others of its kind.
@@ -1302,6 +1319,9 @@ pub struct CityKeepsakes {
     pub loyalty: i16,
     /// Appeal of every tile the city owns.
     pub appeal: i16,
+    /// Gold on Breathtaking plots worked by this city.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub breathtaking_gold: i16,
     /// Specialty districts beyond what the population allows.
     pub district_slots: i16,
     /// Production each regional building of its Industrial Zone also provides.
@@ -1337,6 +1357,9 @@ pub struct CityKeepsakes {
     /// kind when this city came to them from somebody else. It never gets it.
     #[serde(skip_serializing_if = "GreatPersonBuildingYields::is_none")]
     pub missed: GreatPersonBuildingYields,
+    /// Admirals Ahiram has recruited while this was one of his cities.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub royal_tomb_science: i16,
     /// The game asks whether a city is on the coast once, when it hands a bonus
     /// out. 1 where the rising sea reached the City Center later than that: its
     /// owner had it while no sea was beside it, or while no lake was either, or
@@ -1404,7 +1427,7 @@ fn no_luxuries(sent_home: &[Option<Name>; 2]) -> bool {
 }
 
 impl CityKeepsakes {
-    fn fields(&self) -> [i16; 33] {
+    fn fields(&self) -> [i16; 34] {
         let [science, gold, culture, faith] = self.cards_forgotten;
         [
             self.housing,
@@ -1431,6 +1454,7 @@ impl CityKeepsakes {
             self.missed.research_lab_science,
             self.missed.workshop_culture,
             self.missed.factory_production,
+            self.royal_tomb_science,
             self.sea_came_late,
             self.water_came_late,
             self.lighthouse_came_first,
@@ -1475,6 +1499,7 @@ impl CityKeepsakes {
         self.amenities += other.amenities;
         self.loyalty += other.loyalty;
         self.appeal += other.appeal;
+        self.breathtaking_gold += other.breathtaking_gold;
         self.district_slots += other.district_slots;
         self.industry_production += other.industry_production;
         self.industry_reach += other.industry_reach;
@@ -1519,6 +1544,7 @@ impl CityKeepsakes {
             .map(|&field| u64::from(field as u16))
             .chain(sent_home)
             .chain([waiting])
+            .chain((self.breathtaking_gold != 0).then_some(self.breathtaking_gold as u64))
             .fold(1, |stamp: u64, field| {
                 stamp
                     .wrapping_mul(0x9E37_79B9_7F4A_7C15)
@@ -1938,6 +1964,10 @@ pub struct StartBias {
     pub resource_tier: i32,
     #[serde(default)]
     pub river_tier: i32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub additional: Vec<AdditionalBias>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placement: Option<StartPlacement>,
 }
 
 /// One terrain of `StartBiasTerrains`. The game has a Hills variant of each
@@ -4503,8 +4533,21 @@ macro_rules! overlay_files {
 }
 
 /// Supported BBG Expanded and BBM features, applied after the BBG overlay.
-pub const CPL_PRACTICE_FILES: [(&str, &str); 3] =
-    overlay_files!("cpl-practice", "resources", "improvements", "features");
+pub const CPL_PRACTICE_FILES: &[(&str, &str)] = &overlay_files!(
+    "cpl-practice",
+    "governors",
+    "resources",
+    "improvements",
+    "districts",
+    "buildings",
+    "features",
+    "units",
+    "civs",
+    "parameters",
+    "civics",
+    "tree_effects",
+    "modifiers",
+);
 
 /// The Modified Future Era, as the same kind of JSON overlay any mod is.
 ///
@@ -4518,13 +4561,14 @@ pub const FUTURE_ERA_MODIFIED_FILES: [(&str, &str); 2] =
 /// The numbers of Better Balanced Game, embedded from
 /// `mods/better-balanced-game/` the same way: `tools/civ6_bbg_overlay.py`
 /// writes that folder.
-pub const BETTER_BALANCED_GAME_FILES: [(&str, &str); 24] = overlay_files!(
+pub const BETTER_BALANCED_GAME_FILES: [(&str, &str); 25] = overlay_files!(
     "better-balanced-game",
     "abilities",
     "beliefs",
     "buildings",
     "civics",
     "civs",
+    "dedications",
     "disasters",
     "districts",
     "features",
@@ -4666,6 +4710,25 @@ impl From<RuleSheet> for Rules {
 }
 
 impl Rules {
+    /// BBG moves the Railroad to Scientific Theory and removes its Coal cost.
+    pub fn railroad_iron_only(&self) -> bool {
+        self.techs.get("scientific_theory").is_some_and(|tech| {
+            tech.effects
+                .get("railroad_iron_only")
+                .copied()
+                .unwrap_or(0.)
+                > 0.
+        })
+    }
+
+    pub fn railroad_tech(&self) -> Name {
+        if self.railroad_iron_only() {
+            crate::name!("scientific_theory")
+        } else {
+            crate::name!("steam_power")
+        }
+    }
+
     /// The rules held here, to be changed.
     ///
     /// The holder gets rules of their own: nobody else who holds these sees the
@@ -4811,7 +4874,7 @@ impl Rules {
                     merge_embedded(&mut values, what, files);
                 }
                 if base_ruleset == BaseRuleset::CplPractice {
-                    merge_embedded(&mut values, "CPL practice", &CPL_PRACTICE_FILES);
+                    merge_embedded(&mut values, "CPL practice", CPL_PRACTICE_FILES);
                 }
                 if modified {
                     merge_embedded(

@@ -82,6 +82,39 @@ valid. Matching seeds cannot guarantee identical play. Check for early
 order failures in the journal beside the report, `events.jsonl.gz`.
 These experiments stay in the lab and never enter the ladder.
 
+### Compare the played orders with a packaged planner
+
+The ordinary lab seat uses the live ladder settings. To check the lane
+used for private player games, select `--player-profile` when starting
+the game. This includes the settings from `deploy/hotseat-force-on.txt`.
+The player profile also renders the world in the private lab home. On
+macOS, an incoming first meeting stalled in interface-only mode. The
+same save advanced three turns with normal rendering, both with and
+without the six optional interface mods. This can cost more GPU time.
+The ordinary lab and the player's graphics file are unchanged.
+
+Use matching native and Workshop builds and the same checkout throughout.
+After the game, run the comparison with Lua 5.1 available.
+
+```sh
+python3 tools/civ6_lab_seat.py d1 --bin ./target/release/civvis_orders --label player --player-profile
+python3 tools/workshop_lab_match.py /path/to/content /path/to/out/seats/d1/player \
+  --bin ./target/release/civvis_orders
+```
+
+The comparison reads the compressed game journal, checks the native
+worker and player settings, and sends successive observations to one
+packaged planner session. It compares the returned orders to the native
+worker's recorded orders, including replans. The first mismatch names
+the turn, frame and row. Keep the raw observations private. The JSON
+summary reports counts and digests.
+
+The native worker played the human seat against the original opponents.
+A match demonstrates order parity on those observations for that lane.
+Measure turn time, host execution and results from actual Workshop
+opponents separately. For a Workshop seat playing inside the game, see
+[the private trial](CIV6_PLANNER.md#isolated-game-check-on-macos).
+
 ## Private CPL practice against RHAI
 
 Use [the verified CPL cache](CPL_MATCHES.md) on a Mac with the supported Civ VI
@@ -95,6 +128,25 @@ python3 tools/civ6_cpl_match.py LakesCheck --map lakes --pair --until 5
 python3 tools/civ6_cpl_match.py Round1Game1 --pair
 ```
 
+To use the game's AI on the same league mods, skip the RHAI fetch and
+add `--stock` to the match command. For example, run a short check with
+
+```sh
+python3 tools/civ6_cpl_match.py StockLakes --map lakes --pair --until 5 --stock
+```
+
+Both games remove difficulty bonuses for every major and disable aid and
+emergency missions. The first also runs the CIVVIS trial on the second team.
+The control requires a recorded empty list of rival AI mods. Check
+`inputs.database.base_ai` before comparing games. Keep stock and RHAI
+results separate. A verified cache alone cannot prove that a game loaded
+BBG Expanded. Check the in-game mod list and all six luxury definitions.
+If the game lacks Julius Caesar, that dependency can leave Expanded inactive
+even when every file is present. Discard the run.
+
+Without `--stock` the pinned, bonus-free RHAI build
+is still required.
+
 Give each start a new name. It determines both game seeds and, by default,
 the [private Season 6 draft](CPL_DRAFT.md). Both games receive the same draft.
 Use `--draft FILE` for an existing transcript or `--draft-seed KEY` to keep a
@@ -106,12 +158,12 @@ Use `--home` to select a free lab home. Without `--pair`, the command plays
 just the CIVVIS arm. Use `--control` for the baseline alone. The lab waits for
 available CPU and the game lock.
 
-Both teams play on Prince with the stock major difficulty effects removed
-and [RHAI v5.222 without its AI bonuses](CHEAT_SCALE.md).
+Both teams play on Prince with the stock major difficulty effects removed.
+The default pairs use [RHAI v5.222 without its AI bonuses](CHEAT_SCALE.md).
 Civ VI shares one AI database among all computer players. The question this
 pair answers is how much the CIVVIS AI fix controller adds to that common
 base. In the first game it plays slots 1, 2, 4 and 7, counting from zero.
-In the second game RHAI plays all eight slots alone. The two games use
+In the second game the shared baseline plays all eight slots alone. The two games use
 the same four competition mods and the same rules for both teams.
 By default the host permits recurring gold and reviews income and payments.
 Use `--immediate-gold` for a separate practice series with a more restrictive
@@ -128,7 +180,8 @@ Read `out/cpl/NAME/MAP/civvis/match.json` and its `control` counterpart under
 the lab directory. They record the versions, active mods, settings, controller
 seats, game result and reasons for rejection. The runner also checks the
 gameplay database for difficulty effects, RHAI grants, the 51 eligible
-wonders, six Expanded luxuries and capital yields. It reads back the active
+wonders, six Expanded luxuries, capital yields and [BBG Default victory
+rules](CPL_VICTORIES.md). It reads back the active
 ruleset, speed, era, map script, size and the natural wonders placed on the
 board. The pair check compares the
 actual board fingerprint, city-states, leaders, teams and starting positions.

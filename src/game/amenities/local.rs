@@ -123,6 +123,7 @@ impl<'g> EmpireAmenities<'g> {
             self.paid_by_cards(city, specialties),
             // Amani's Promoter, in Rise and Fall.
             game.governor_effect(self.pid, city.id, self.names.city_amenities),
+            game.housing_boom(city, crate::name!("district_amenity")),
         ];
         sources.iter().sum::<f64>().round() as i64
     }
@@ -160,6 +161,13 @@ impl<'g> EmpireAmenities<'g> {
             let mut paid = game.district_amenity(name, pos);
             if family == names.canal || family == names.dam {
                 paid += game.governor_effect(self.pid, city.id, names.canal_dam_amenity);
+            }
+            if game.base_ruleset.uses_bbg()
+                && family == crate::name!("aqueduct")
+                && game.player_can_have_cs_bonus(self.pid)
+                && game.grants_city_state_unique_bonus(self.pid, "Mexico City")
+            {
+                paid += 1.0;
             }
             if family == names.commercial_hub && self.has_muscat() {
                 paid += 1.0;
@@ -305,6 +313,25 @@ impl<'g> EmpireAmenities<'g> {
             }
             grounds.mounds += usize::from(row.mound);
             grounds.improvements += row.own;
+            if row.after_guilds != 0.0
+                && self.game.players[self.pid]
+                    .civics
+                    .contains(&crate::name!("guilds"))
+            {
+                grounds.improvements += row.after_guilds;
+            }
+            // The BBG Golf Course condition asks whether any Entertainment
+            // Complex is adjacent. Its Culture, in contrast, counts each one.
+            if row.beside_entertainment != 0.0
+                && self.game.nbrs(at).into_iter().any(|pos| {
+                    map.tiles[&pos].working_district().is_some_and(|district| {
+                        self.game
+                            .district_is_family(district, crate::name!("entertainment_complex"))
+                    })
+                })
+            {
+                grounds.improvements += row.beside_entertainment;
+            }
             if row.beside_water != 0.0 && (tile.has_river() || self.beside_water(at)) {
                 grounds.improvements += row.beside_water;
             }

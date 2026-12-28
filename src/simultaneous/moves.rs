@@ -17,6 +17,7 @@ impl StepRefusals {
         g: &Game,
         action: &Action,
         reason: &str,
+        mover: Option<u32>,
         failed: &mut BTreeSet<u32>,
     ) {
         let Action::Move { unit, to } = action else {
@@ -25,6 +26,7 @@ impl StepRefusals {
         // Keep a bounded vocabulary. Never export an error string or the
         // identity, location or owner of a unit under fog.
         let label = match reason {
+            "unmatched new unit" => "unmatched_new_unit",
             "no moves left" => "no_moves",
             "not your unit" => "unit_gone_or_captured",
             "stopped by zone of control"
@@ -49,7 +51,7 @@ impl StepRefusals {
             },
             _ => "other",
         };
-        let counts = if failed.insert(*unit) {
+        let counts = if failed.insert(mover.unwrap_or(*unit)) {
             &mut self.first
         } else {
             &mut self.later
@@ -71,21 +73,32 @@ mod tests {
         let to = g.units[&id].pos;
         g.units.get_mut(&id).unwrap().moves_left = 0.0;
         let tired = Action::Move { unit: id, to };
-        let missing = Action::Move { unit: u32::MAX, to };
+        let missing = Action::Move {
+            unit: u32::MAX - 1,
+            to,
+        };
         let other = Action::Fortify { unit: u32::MAX };
         let mut census = SimultaneousCensus::default();
         census.commit_orders(
             &mut g,
             seat,
-            &[
+            &mut [
                 other,
                 missing.clone(),
                 tired.clone(),
                 missing,
                 tired.clone(),
             ],
+            super::super::Bindings::default(),
+            u32::MAX,
         );
-        census.commit_orders(&mut g, seat, &[tired]);
+        census.commit_orders(
+            &mut g,
+            seat,
+            &mut [tired],
+            super::super::Bindings::default(),
+            u32::MAX,
+        );
         let counts = &census.step_refusals;
         assert_eq!(counts.first["no_moves"], 2);
         assert_eq!(counts.first["unit_gone_or_captured"], 1);

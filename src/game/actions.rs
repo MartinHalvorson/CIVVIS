@@ -173,7 +173,9 @@ impl Game {
                     continue;
                 }
                 let can_raze = self.city_can_be_razed_by(pid, city);
-                if !self.players[pid].is_minor || !can_raze {
+                if (!self.players[pid].is_minor || !can_raze)
+                    && !self.league_requires_raze(pid, city)
+                {
                     actions.push(Action::KeepCity { city: city.id });
                 }
                 if can_raze {
@@ -294,10 +296,13 @@ impl Game {
 
     /// Preserve the game's choice of support unit. Skipping a forbidden
     /// defender and picking a different one would change the order.
+    /// The order names a tile. In a practice match a different support
+    /// unit can be there by the time simultaneous orders are committed.
     fn priority_target_for(&self, pid: usize, uid: u32, pos: Pos) -> Option<u32> {
         self.priority_support_target_at(pid, pos)
             .filter(|&defender| {
-                self.planning_role != PlanningRole::Seat
+                (self.planning_role != PlanningRole::Seat
+                    && self.base_ruleset != crate::setup::BaseRuleset::CplPractice)
                     || !self.league_air_priority_blocked(pid, uid, defender)
             })
     }
@@ -681,6 +686,7 @@ impl Game {
                 passenger.fortify_turns = 0;
             });
             self.relocate(peer, to);
+            self.note_escorted_zone_entry(peer);
             let escort_speed = self.unit_shares_escort_movement(&self.units[&uid]);
             let peer_cost = if escort_speed {
                 cost
@@ -1053,6 +1059,7 @@ impl Game {
                 | "naturalist"
                 | "great_general"
                 | "great_admiral"
+                | "great_diplomat"
                 | "comandante_general"
         )
     }
@@ -1296,6 +1303,7 @@ impl Game {
             return Err("Isolationism forbids settling new cities".into());
         }
         let cid = self.found_city_for(pid, u.pos, None);
+        self.note_league_settlement(cid);
         self.break_promises_on_settlement(pid, self.cities[&cid].pos);
         if self.empire_building_sum(pid, |building| {
             building
@@ -1613,6 +1621,37 @@ impl Game {
         self.build_improvement_at(pid, uid, improvement.as_str(), pos)
     }
 
+    /// BBG moved Nalanda's reward from the suzerain to a permanent,
+    /// once-per-player GameModifier. Its trigger is owning a Mahavihara,
+    /// including one gained with the land. Losing the last one, even across
+    /// a save and reload, does not reset it. The host pays its own grants.
+    pub(super) fn first_mahavihara_technology(&mut self, pid: usize, at: Pos) {
+        if self.base_ruleset.uses_bbg()
+            && (!self.players[pid].is_major()
+                || !self.host_observed.is_empty()
+                || self.players[pid]
+                    .counters
+                    .insert("first_mahavihara".to_owned(), 1)
+                    .is_some())
+        {
+            return;
+        }
+        let technologies = self.rules.improvements["mahavihara"]
+            .effects
+            .get("first_build_random_tech")
+            .copied()
+            .unwrap_or(0.0) as usize;
+        if technologies > 0 {
+            self.complete_random_nodes(pid, technologies, true);
+            self.note(
+                pid,
+                "Science",
+                "Nalanda's first Mahavihara granted a random technology",
+                Some(at),
+            );
+        }
+    }
+
     fn build_improvement_at(
         &mut self,
         pid: usize,
@@ -1697,6 +1736,7 @@ impl Game {
             if excavates_artifact {
                 t.resource = None;
             } else {
+                t.jahazi_boats = imp == "fishing_boats" && self.units[&uid].kind == "jahazi";
                 t.improvement = Some(Name::new(imp));
                 t.improvement_owner = Some(pid);
                 t.pillaged = false;
@@ -1721,20 +1761,7 @@ impl Game {
             }
         }
         if first_mahavihara {
-            let technologies = self.rules.improvements[imp]
-                .effects
-                .get("first_build_random_tech")
-                .copied()
-                .unwrap_or(0.0) as usize;
-            if technologies > 0 {
-                self.complete_random_nodes(pid, technologies, true);
-                self.note(
-                    pid,
-                    "Science",
-                    "Nalanda's first Mahavihara granted a random technology",
-                    Some(improvement_position),
-                );
-            }
+            self.first_mahavihara_technology(pid, improvement_position);
         }
         if excavates_artifact {
             let (era, origin) = self.dig_up(pid, improvement_position);
@@ -1957,6 +1984,18 @@ impl Game {
         self.contribution_foundation(cid, *district, *pos)
     }
 
+    /// One unit of each material in Route_ResourceCosts per tile. The league
+    /// removes Coal, including its carbon emissions and the AI's reserve check.
+    fn railroad_materials(&self) -> impl Iterator<Item = Name> {
+        std::iter::once(crate::name!("iron"))
+            .chain((!self.rules.railroad_iron_only()).then(|| crate::name!("coal")))
+    }
+
+    pub(crate) fn has_railroad_materials(&self, pid: usize, reserve: f64) -> bool {
+        self.railroad_materials()
+            .all(|material| self.strategic_stockpile(pid, material) >= reserve + 1.0)
+    }
+
     pub(crate) fn can_build_railroad(&self, pid: usize, uid: u32) -> bool {
         let Some(unit) = self.units.get(&uid) else {
             return false;
@@ -1967,16 +2006,15 @@ impl Game {
             && unit.moves_left > 0.0
             && self.players[pid]
                 .techs
-                .contains(&crate::name!("steam_power"))
+                .contains(&self.rules.railroad_tech())
             && !self.rules.is_water(tile)
             && tile.road.max(tile.pillaged_road) < 5
-            && self.strategic_stockpile(pid, crate::name!("iron")) >= 1.0
-            && self.strategic_stockpile(pid, crate::name!("coal")) >= 1.0
+            && self.has_railroad_materials(pid, 0.)
     }
 
     /// Gathering Storm Railroads: engineer-built only (BuildOnlyWithUnit),
-    /// gated on Steam Power (Routes_XP2 PrereqTech), free of build charges
-    /// (BuildWithUnitChargeCost 0), and costing 1 Iron and 1 Coal per tile
+    /// gated on Steam Power or BBG's Scientific Theory (Routes_XP2), free of build charges
+    /// (BuildWithUnitChargeCost 0), and costing 1 Iron and, outside BBG, 1 Coal
     /// (Route_ResourceCosts).
     pub(super) fn has_railroad_city_connection(&self, pid: usize) -> bool {
         let city_positions: BTreeSet<Pos> = self
@@ -2006,14 +2044,11 @@ impl Game {
         if !self.can_build_railroad(pid, uid) {
             return Err("cannot lay a railroad here".to_string());
         }
-        for resource in ["iron", "coal"] {
-            if let Some(stock) = self.players[pid]
-                .strategic_resources
-                .get_mut(&Name::new(resource))
-            {
+        for resource in self.railroad_materials() {
+            if let Some(stock) = self.players[pid].strategic_resources.get_mut(&resource) {
                 *stock -= 1.0;
             }
-            self.give_off_carbon(pid, Name::new(resource), 1.0, Burner::Railroad);
+            self.give_off_carbon(pid, resource, 1.0, Burner::Railroad);
         }
         let pos = self.units[&uid].pos;
         self.map.tiles.get_mut(&pos).unwrap().build_road(5);
@@ -2030,17 +2065,18 @@ impl Game {
     }
 
     /// `UNITOPERATION_BUILD_ROUTE` (`fbe248`) lays the best route there is and nothing
-    /// worse, so an Engineer whose empire knows Steam Power lays Railroads alone. A road
+    /// worse, so an Engineer with Railroads unlocked lays Railroads alone. A road
     /// as good that is only pillaged stays as it is, to be repaired.
     pub(crate) fn can_build_road(&self, pid: usize, uid: u32) -> bool {
-        let steam_power = crate::name!("steam_power");
         self.units.get(&uid).is_some_and(|unit| {
             let tile = &self.map.tiles[&unit.pos];
             unit.owner == pid
                 && unit.kind == "military_engineer"
                 && unit.charges > 0
                 && unit.moves_left > 0.0
-                && !self.players[pid].techs.contains(&steam_power)
+                && !self.players[pid]
+                    .techs
+                    .contains(&self.rules.railroad_tech())
                 && !self.rules.is_water(tile)
                 && tile.road.max(tile.pillaged_road) < self.road_level_at(pid, unit.pos)
         })
@@ -2086,7 +2122,8 @@ impl Game {
 
     /// One Builder charge adds 20% to an active Aztec district, or 15% to an
     /// early Wonder of Qin's (`first_emperor_site`). A Military Engineer's adds
-    /// 20% to an engineering district or a Flood Barrier. An eligible
+    /// 20% to an engineering district or a standard Flood Barrier, and
+    /// 50% to a league Flood Barrier. An eligible
     /// contribution can complete the work immediately.
     pub(super) fn do_contribute_district(
         &mut self,
@@ -2101,8 +2138,11 @@ impl Game {
         let cost = self.item_cost_for_city(pid, cid, &item);
         let percent = match item {
             Item::Wonder { .. } => leader_remainders::FIRST_EMPEROR_PCT,
-            // District_BuildChargeProductions and Building_BuildChargeProductions:
-            // 20 for every district, building and unit they name.
+            Item::Building { building }
+                if self.base_ruleset.uses_bbg() && building == crate::name!("flood_barrier") =>
+            {
+                50.0
+            }
             _ => 20.0,
         };
         self.cities.get_mut(&cid).unwrap().production += cost * percent / 100.0;
@@ -2354,6 +2394,37 @@ impl Game {
         Some(self.rock_band_performance_level(unit, venue_levels))
     }
 
+    /// Whether this band could play at `position` at all.
+    pub(crate) fn rock_concert_has_venue(&self, pid: usize, uid: u32, position: Pos) -> bool {
+        self.units.get(&uid).is_some_and(|unit| {
+            unit.owner == pid
+                && unit.kind == "rock_band"
+                && !unit.promotions.is_empty()
+                && self
+                    .rock_concert_venue_details(pid, Some(unit), position)
+                    .is_some()
+        })
+    }
+
+    /// The cities `pid` knows of whose owner might hear a concert of its bands,
+    /// as `(owner, plot)` and in the order of the owners.
+    fn concert_audience(&self, pid: usize) -> ConcertAudience {
+        self.memo.concert_audience.remembered(pid, || {
+            let known = &self.players[pid].explored;
+            let hears = |owner: usize| {
+                let player = &self.players[owner];
+                owner != pid && player.alive && player.is_major() && self.has_met(pid, owner)
+            };
+            let cities = self.cities.values();
+            let mut audience: Vec<(usize, Pos)> = cities
+                .filter(|city| hears(city.owner) && known.contains(&city.pos))
+                .map(|city| (city.owner, city.pos))
+                .collect();
+            audience.sort_unstable();
+            audience.into()
+        })
+    }
+
     /// The band's concert reading at this venue: venue Tourism, the expected
     /// result and album multiplier, survival odds and the Goes To 11 audience.
     fn rock_concert_read(&self, pid: usize, unit: &Unit, position: Pos) -> Option<RockConcertRead> {
@@ -2378,40 +2449,14 @@ impl Game {
             self.promotion_effect(unit, crate::name!("rock_nearby_tourism_pct")) / 100.0;
         let host = self.cities[&host_city].owner;
         let nearby = if nearby_pct > 0.0 {
-            if self.players.len() <= 64 {
-                let mut mask = 0u64;
-                for city in self.cities.values() {
-                    let owner = city.owner;
-                    if owner == pid || owner == host || (mask & (1u64 << owner)) != 0 {
-                        continue;
-                    }
-                    let p = &self.players[owner];
-                    if p.alive
-                        && p.is_major()
-                        && self.has_met(pid, owner)
-                        && self.players[pid].explored.contains(&city.pos)
-                        && self.wdist(position, city.pos) <= 10
-                    {
-                        mask |= 1u64 << owner;
-                    }
-                }
-                mask.count_ones() as usize
-            } else {
-                self.cities
-                    .values()
-                    .filter(|city| {
-                        city.owner != pid
-                            && city.owner != host
-                            && self.players[city.owner].alive
-                            && self.players[city.owner].is_major()
-                            && self.has_met(pid, city.owner)
-                            && self.players[pid].explored.contains(&city.pos)
-                            && self.wdist(position, city.pos) <= 10
-                    })
-                    .map(|city| city.owner)
-                    .collect::<BTreeSet<_>>()
-                    .len()
-            }
+            self.concert_audience(pid)
+                .chunk_by(|city, next| city.0 == next.0)
+                .filter(|cities| cities[0].0 != host)
+                .filter(|cities| {
+                    let mut plots = cities.iter().map(|&(_, plot)| plot);
+                    plots.any(|plot| self.wdist(position, plot) <= 10)
+                })
+                .count()
         } else {
             0
         };
@@ -2772,6 +2817,7 @@ impl Game {
         if city.owner == pid
             || (require_war && !self.is_at_war(pid, city.owner))
             || self.city_at(pos).is_some()
+            || self.league_pillage_spent(pid, city.id)
         {
             return false;
         }
@@ -2998,6 +3044,7 @@ impl Game {
                 return Err("district is already fully pillaged".to_string());
             }
         };
+        self.note_league_pillage(pid, pos);
         self.scatter_aircraft_from(pos);
         if award_spoils {
             self.grant_pillage_reward(pid, uid, &source, improvement, coastal);
@@ -3045,7 +3092,13 @@ impl Game {
     fn has_a_build_charge(unit: &Unit) -> bool {
         let builds = matches!(
             unit.kind.as_str(),
-            "builder" | "military_engineer" | "legion" | "toa" | "nau"
+            "builder"
+                | "military_engineer"
+                | "legion"
+                | "toa"
+                | "nau"
+                | "dogsled_hunter"
+                | "jahazi"
         );
         builds && unit.charges > 0
     }
@@ -3144,6 +3197,7 @@ impl Game {
         }
         let tile = self.map.tiles.get_mut(&unit.pos).unwrap();
         tile.improvement = None;
+        tile.jahazi_boats = false;
         tile.improvement_owner = None;
         tile.pillaged = false;
         self.ends_its_turn_at_work(uid);
@@ -3435,8 +3489,14 @@ impl Game {
                 && self.tree_effect(unit.owner, "gdr_air_defense") > 0.0
                 && self.unit_modifier_grants_promotion(unit, "gdr_aa_defense")
             {
-                self.tree_effect(unit.owner, "gdr_anti_air_strength")
-                    .max(40.0)
+                // The promotion can also be attached without researching Advanced AI.
+                // Read its amount once from the selected ruleset in either case.
+                self.rules
+                    .techs
+                    .get("advanced_ai")
+                    .and_then(|tech| tech.effects.get("gdr_anti_air_strength"))
+                    .copied()
+                    .unwrap_or(40.0)
             } else {
                 0.0
             }
@@ -3546,6 +3606,43 @@ impl Game {
         }
     }
 
+    /// Premier League season 6, Public Transport gold. This also covers
+    /// simultaneous BBG teams that predate the dedicated CPL profile.
+    pub(super) fn league_protects_farms(&self, pid: usize, district: Name) -> bool {
+        (self.base_ruleset == crate::setup::BaseRuleset::CplPractice || self.league_team_seat(pid))
+            && self.district_is_family(district, crate::name!("neighborhood"))
+            && self.has_policy(pid, "public_transport")
+    }
+
+    /// PUBLICTRANSPORT_FARMREPLACEGOLD applies when the district replaces
+    /// the Farm. A purchased district can skip the foundation. A queued
+    /// district clears the Farm here once and has none left at completion.
+    pub(super) fn clear_for_district(
+        &mut self,
+        pid: usize,
+        district: Name,
+        pos: Pos,
+        kept: bool,
+    ) -> bool {
+        if self.base_ruleset.uses_bbg()
+            && self.map.tiles[&pos].improvement == Some(crate::name!("farm"))
+            && self.district_is_family(district, crate::name!("neighborhood"))
+            && self.has_policy(pid, "public_transport")
+        {
+            if self.base_ruleset == crate::setup::BaseRuleset::CplPractice
+                || self.league_team_seat(pid)
+            {
+                return false;
+            }
+            let amount = self.policy_effect(pid, crate::name!("farm_replacement_gold_per_appeal"));
+            if amount != 0.0 {
+                self.players[pid].gold += amount * f64::from(self.tile_appeal(pos).max(0));
+            }
+        }
+        self.clear_for_building(pos, kept);
+        true
+    }
+
     pub(super) fn place_district_foundation(
         &mut self,
         pid: usize,
@@ -3570,7 +3667,9 @@ impl Game {
         let spec = &self.rules.districts[district];
         let specialty = spec.specialty;
         let kept = self.players[pid].civ == "Vietnam" && specialty;
-        self.clear_for_building(pos, kept);
+        if !self.clear_for_district(pid, district, pos, kept) {
+            return false;
+        }
         let tile = self.map.tiles.get_mut(&pos).unwrap();
         tile.district_foundation = Some(DistrictFoundation { district, cost });
         if specialty {
@@ -3786,6 +3885,12 @@ impl Game {
             .ok_or_else(|| "no space to place unit".to_string())?;
 
         self.finish_new_unit(pid, cid, placed, formation);
+        // A normal purchase on a Firaxis board joins with no movement.
+        // We forecast it before the host assigns an ID. Leave charges,
+        // attacks and formation eligibility intact for the next observation.
+        if pid == MIRRORED_SEAT && !self.host_observed.is_empty() {
+            self.units.get_mut(&placed).unwrap().moves_left = 0.0;
+        }
         if unit == crate::name!("warrior_monk") {
             // In India a city sells them for a religion that is not its own.
             let faith = self.faith_of_new_monks(pid, self.cities[&cid].pos);
@@ -3876,7 +3981,7 @@ impl Game {
 
     /// The spread charges that `cid`'s buildings add go with the unit it sold. `spawn_unit`
     /// has given it those of the city it stands in, which may be another of its owner's or none.
-    fn give_spread_charges_of(&mut self, cid: u32, uid: u32) {
+    pub(super) fn give_spread_charges_of(&mut self, cid: u32, uid: u32) {
         let unit = &self.units[&uid];
         if !units::carries_spread_charges(&self.rules.units[unit.kind], unit.kind.as_str()) {
             return;
@@ -4941,7 +5046,8 @@ impl Game {
     /// ordinary offer, the demanded Gold is not required to be mutually
     /// valued; the target may still refuse and create grievances.
     pub(super) fn demand_available(&self, demander: usize, target: usize) -> bool {
-        self.major_diplomatic_counterpart(demander, target)
+        !self.duel_bars_gold()
+            && self.major_diplomatic_counterpart(demander, target)
             && !self.is_at_war(demander, target)
             && (self.relationship_state(demander, target) == "unfriendly"
                 || self.relationship_state(target, demander) == "unfriendly"
@@ -6037,19 +6143,19 @@ impl Game {
     }
 
     pub(super) fn great_work_receive_value(&self, pid: usize, kind: &str) -> f64 {
+        if !matches!(
+            kind,
+            "writing" | "art" | "religious_art" | "artifact" | "music" | "relic"
+        ) {
+            return 0.0;
+        }
         let tourism = self.great_work_tourism(pid, kind);
-        let (culture, faith) = match kind {
-            "writing" => (self.rules.parameters.great_work_of_writing, 0.0),
-            "art" | "religious_art" | "artifact" => (3.0, 0.0),
-            "music" => (4.0, 0.0),
-            "relic" => (0.0, 4.0),
-            _ => return 0.0,
-        };
+        let rate = self.rules.parameters.great_work(kind);
         // Permanent culture assets are valued over a substantial share of a
         // Standard-speed game. Player-specific Tourism modifiers (notably
         // Printing) make mutually useful transfers possible without assigning
         // every civilization the same fixed price.
-        60.0 + 32.0 * tourism + 18.0 * culture + 12.0 * faith
+        60.0 + 32.0 * tourism + 18.0 * rate.culture + 12.0 * rate.faith
     }
 
     pub(super) fn great_work_give_cost(&self, pid: usize, kind: &str) -> f64 {
@@ -6357,15 +6463,7 @@ impl Game {
     ) -> Result<(f64, f64), String> {
         // Recheck even a stored price. A fogged planning board may have
         // received that quote before the planner chose its payment terms.
-        if self.league_trade_limits(from)
-            && [offer, request].iter().any(|side| {
-                side.gold_per_turn > 0.0
-                    || !side.cities.is_empty()
-                    || (self.turn < 20 && side.great_works.contains_key("relic"))
-            })
-        {
-            return Err("trade outside league team terms".into());
-        }
+        self.check_league_terms(from, offer, request)?;
         if let Some(quoted) = self.quoted_trade_utilities(from, to, offer, request) {
             // The view cannot check the rival's side of the exchange; the
             // board that quoted it has.
@@ -6995,7 +7093,8 @@ impl Game {
                 .bbg_sumer_influence_point_per_alliance_level
                 * self.gilgamesh_alliance_level(pid)
             + building_effect("influence_points")
-            + self.leader_influence(pid))
+            + self.leader_influence(pid)
+            + self.amani_plaza_bonus(pid, crate::name!("influence_per_plaza_tier")))
             * (1.0 + self.gov_effects(pid).influence_pct / 100.0);
         // Rogue State: ROGUESTATE_DISABLE_INFLUENCE — no points, no Envoys.
         if self.policy_effect(pid, crate::name!("no_influence")) > 0.0 {

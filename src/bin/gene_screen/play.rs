@@ -341,6 +341,7 @@ impl Header {
             seat_cheat_level: profile.seat_cheat_level,
             seat_civ: profile.seat_civ.clone().unwrap_or_default(),
             deployment_genome: draw.deployment_genome,
+            seat_genes: SEAT_GENES.get().cloned().unwrap_or_default(),
             design: "independent".to_string(),
             prior: draw.probabilities.clone(),
             families: draw

@@ -59,7 +59,7 @@ const WORDS: &[(&str, &str)] = &[
 
 /// What the engine gives one unit and no other. The lines with a figure the
 /// rules hold are in [`own_words`].
-fn engine_words(id: &str) -> &'static [&'static str] {
+fn engine_words(id: &str, spec: &UnitSpec) -> &'static [&'static str] {
     match id {
         "settler" => &[
             "Founds a new city, and is used up",
@@ -112,8 +112,6 @@ fn engine_words(id: &str) -> &'static [&'static str] {
         ],
         "military_engineer" => &[
             "A charge can instead add 20% of the cost of an Aqueduct, a Canal, a Dam or a Flood Barrier the city is building",
-            "Lays a road on its tile for a charge, until you have Steam Power",
-            "From then on it lays railroads, for 1 Iron and 1 Coal a tile. That uses no charge",
         ],
         "naturalist" => &["Creates one National Park, and is used up"],
         "great_general" => &[
@@ -185,6 +183,7 @@ fn engine_words(id: &str) -> &'static [&'static str] {
         "huszar" => &["+3 Combat Strength for each alliance you have"],
         "jong" => &["+5 Combat Strength while it escorts another unit"],
         "khevsureti" => &["+7 Combat Strength when the fight is on Hills"],
+        "malon_raider" if spec.replaces.as_deref() == Some("courser") => &["+1 Movement when it starts its turn off Hills"],
         "malon_raider" => &["+5 Combat Strength when the fight is within 4 tiles of your land or an ally's"],
         "mountie" => &[
             "+5 Combat Strength within 2 tiles of a National Park, and 5 more if the park is yours",
@@ -196,11 +195,23 @@ fn engine_words(id: &str) -> &'static [&'static str] {
     }
 }
 
-/// What the engine gives one unit by a figure of `data/abilities.json`.
+/// What the engine gives one unit by a figure in the rules.
 fn own_words(rules: &Rules, id: &str) -> Vec<String> {
     let of = &rules.abilities;
     let strength = |amount: f64, when: &str| format!("{} Combat Strength {when}", signed(amount));
     match id {
+        "military_engineer" => vec![
+            format!(
+                "Lays a road on its tile for a charge, until you have {}",
+                title(&rules.railroad_tech())
+            ),
+            if rules.railroad_iron_only() {
+                "From then on it lays railroads, for 1 Iron a tile. That uses no charge"
+            } else {
+                "From then on it lays railroads, for 1 Iron and 1 Coal a tile. That uses no charge"
+            }
+            .to_string(),
+        ],
         "berserker" => vec![strength(
             of.unit_weak_when_defending,
             "when a melee attack hits it",
@@ -386,7 +397,7 @@ fn robot_words(rules: &Rules) -> Vec<String> {
 
 /// Everything a unit does, one sentence each: its own first.
 fn does(rules: &Rules, id: &str, spec: &UnitSpec) -> Vec<String> {
-    let mut lines: Vec<String> = engine_words(id)
+    let mut lines: Vec<String> = engine_words(id, spec)
         .iter()
         .map(|line| line.to_string())
         .collect();
@@ -507,6 +518,14 @@ pub(super) fn unit_facts(rules: &Rules, id: &str, spec: &UnitSpec) -> Facts {
     for place in spec.requires_building.iter().chain(&spec.requires_district) {
         say("Requires", format!("{} in the city", title(place)));
     }
+    if !spec.requires_any_buildings.is_empty() {
+        let choices = spec
+            .requires_any_buildings
+            .iter()
+            .map(|place| title(place))
+            .collect::<Vec<_>>();
+        say("Requires", format!("{} in the city", choices.join(" or ")));
+    }
     // The dig, the concert and the park have sentences of their own.
     let builds: Vec<String> = spec
         .builds
@@ -608,6 +627,61 @@ mod tests {
                     .any(|(own, _)| *own == *key || format!("{id}/{own}") == *key)
             });
             assert!(used, "no unit has {key}");
+        }
+    }
+
+    #[test]
+    fn the_engineer_and_research_agree_on_railroad_materials_and_unlock() {
+        use crate::setup::BaseRuleset;
+        for base in [
+            BaseRuleset::Civ6,
+            BaseRuleset::Bbg,
+            BaseRuleset::CplPractice,
+        ] {
+            let rules = Rules::base(base);
+            let lines = does(
+                &rules,
+                "military_engineer",
+                &rules.units["military_engineer"],
+            );
+            let words = super::super::work::tree_words(&rules);
+            let (unlock, other) = if base.uses_bbg() {
+                ("scientific_theory", "steam_power")
+            } else {
+                ("steam_power", "scientific_theory")
+            };
+            assert!(lines.iter().any(|line| line.contains(&title(unlock))));
+            assert!(!words
+                .get(other)
+                .is_some_and(|card| card.values().any(|line| line.contains("railroads"))));
+            let tech = &words[unlock];
+            for card in [lines, tech.values().cloned().collect()] {
+                let cost: Vec<_> = card
+                    .iter()
+                    .filter(|line| line.contains("railroads"))
+                    .collect();
+                assert_eq!(cost.len(), 1);
+                assert!(cost[0].contains("1 Iron"));
+                assert_eq!(cost[0].contains("1 Coal"), !base.uses_bbg());
+            }
+        }
+    }
+
+    #[test]
+    fn the_league_raider_page_drops_stock_pillaging_and_combat() {
+        use crate::setup::BaseRuleset;
+        for base in [
+            BaseRuleset::Civ6,
+            BaseRuleset::Bbg,
+            BaseRuleset::CplPractice,
+        ] {
+            let rules = Rules::base(base);
+            let lines = does(&rules, "malon_raider", &rules.units["malon_raider"]);
+            let shows = |words: &str| lines.iter().any(|line| line.contains(words));
+            assert_eq!(shows("Pillages for 1"), !base.uses_bbg());
+            assert_eq!(shows("+5 Combat Strength"), !base.uses_bbg());
+            assert_eq!(shows("+1 Movement when it starts"), base.uses_bbg());
+            assert_eq!(shows("Starts with a free promotion"), base.uses_bbg());
         }
     }
 

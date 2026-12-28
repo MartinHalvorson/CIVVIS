@@ -1274,6 +1274,33 @@ class FreshnessTests(unittest.TestCase):
             self.assertTrue(rows["local-task"]["dirty"])
             self.assertEqual(rows["local-task"]["behind"], 1)
 
+    def test_a_background_status_check_leaves_the_index_to_its_writer(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary).resolve() / "repo"
+            self.committed_repo(repo)
+            head = self.git(repo, "rev-parse", "HEAD")
+            index = repo / ".git" / "index"
+            before = index.read_bytes()
+            # Same contents, different timestamp. An ordinary status refreshes
+            # the index under index.lock, which a concurrent commit also needs.
+            tracked = repo / "tracked.txt"
+            earlier = tracked.stat().st_mtime - 60
+            os.utime(tracked, (earlier, earlier))
+
+            def dirty():
+                row, = collab.worktree_freshness(repo, head)
+                return row["dirty"]
+
+            self.assertFalse(dirty())
+            self.assertEqual(index.read_bytes(), before)
+            new = repo / "new.txt"
+            new.write_text("untracked\n", encoding="utf-8")
+            self.assertTrue(dirty())
+            self.git(repo, "add", new.name)
+            staged = index.read_bytes()
+            self.assertTrue(dirty())
+            self.assertEqual(index.read_bytes(), staged)
+
     def test_every_worktree_is_read_with_one_walk_of_the_history(self):
         """Three questions for each of 97 worktrees held the refresh's lock
         for 57 seconds (2026-12-24)."""
@@ -1324,9 +1351,14 @@ class FreshnessTests(unittest.TestCase):
             self.assertEqual({Path(row["path"]).name: row["head"] for row in rows if "head" in row},
                              {name: self.git(base / name, "rev-parse", "HEAD")
                               for name in ("repo", "behind", "level", "ahead", "loose")})
-            # Only a worktree on no branch has its own walk, and none is
-            # asked for a commit the listing names.
-            self.assertEqual(sum("rev-list" in command for command in asked), 1)
+            statuses = [command for command in asked if "status" in command]
+            self.assertEqual(len(statuses), 5)
+            for command in statuses:
+                self.assertIn("--no-optional-locks", command)
+                self.assertIn("core.preloadIndex=false", command)
+                self.assertIn("index.threads=1", command)
+            # The detached worktree shares the walk with the rest.
+            self.assertEqual(sum("rev-list" in command for command in asked), 0)
             self.assertEqual(sum("rev-parse" in command for command in asked), 0)
             self.assertEqual(sum("for-each-ref" in command for command in asked), 1)
 
@@ -1348,11 +1380,64 @@ class FreshnessTests(unittest.TestCase):
             self.assertIn("level: ahead 0, behind 0, dirty", out.getvalue())
 
             # A git that does not know the field: each is walked, same answer.
-            with mock.patch.object(collab, "branch_distances", return_value={}):
+            with mock.patch.object(collab, "worktree_distances", return_value={}):
                 self.assertEqual(collab.worktree_freshness(repo, origin_main), rows)
             old_git = subprocess.CompletedProcess([], 128, "", "fatal: unknown field name: ahead-behind")
             with mock.patch.object(collab, "run", return_value=old_git):
-                self.assertEqual(collab.branch_distances(repo, origin_main), {})
+                self.assertEqual(collab.worktree_distances(repo, origin_main, [first]), {})
+
+    def test_distances_use_the_listed_tips_when_branches_move(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary).resolve()
+            repo = base / "repo"
+            self.committed_repo(repo)
+            root = self.git(repo, "rev-parse", "HEAD")
+            self.git(repo, "commit", "--allow-empty", "-m", "main only")
+            pinned = self.git(repo, "rev-parse", "HEAD")
+            self.git(repo, "update-ref", "refs/remotes/origin/main", pinned)
+            self.git(repo, "worktree", "add", "-q", "--detach", str(base / "other"), root)
+            for i in range(2):
+                self.git(base / "other", "commit", "--allow-empty", "-m", f"other {i}")
+            tip = self.git(base / "other", "rev-parse", "HEAD")
+            self.git(repo, "commit", "--allow-empty", "-m", "local only")
+            now = self.git(repo, "rev-parse", "HEAD")
+            # Local main moved. The pinned remote still identifies the right row.
+            heads = [now, root, tip, tip, pinned]
+            self.assertEqual(collab.worktree_distances(repo, pinned, heads), {
+                now: (1, 0), root: (0, 1), tip: (2, 1), pinned: (0, 0),
+            })
+            self.git(repo, "update-ref", "refs/remotes/origin/main", now)
+            self.assertEqual(collab.worktree_distances(repo, pinned, heads), {})
+            rows = collab.worktree_freshness(repo, pinned)
+            self.assertEqual({r["head"]: (r["ahead"], r["behind"]) for r in rows},
+                             {now: (1, 0), tip: (2, 1)})
+
+    def test_distances_batch_distinct_commits_and_keep_valid_batches(self):
+        main = "f" * 40
+        heads = [f"{n:040x}" for n in range(513)]
+        seen = []
+
+        def query(repo, command, *args, check):
+            self.assertEqual(command, "for-each-ref")
+            self.assertFalse(check)
+            fields = next(arg for arg in args if arg.startswith("--format=")).split()[1:]
+            self.assertLessEqual(len(fields), 256)
+            tips = [field.removeprefix("%(ahead-behind:").removesuffix(")") for field in fields]
+            seen.extend(tips)
+            if heads[300] in tips:
+                return ""
+            return main + "".join(f" 1 {int(tip, 16)}" for tip in tips)
+
+        with mock.patch.object(collab, "git", side_effect=query):
+            result = collab.worktree_distances(Path("."), main, reversed(heads + heads))
+        self.assertEqual(seen, heads)
+        self.assertEqual(result, {tip: (n, 1) for n, tip in enumerate(heads) if not 256 <= n < 512})
+
+    def test_distances_reject_an_incomplete_or_misidentified_batch(self):
+        pinned, other = "a" * 40, "b" * 40
+        for line in (pinned + " 0 0", other + " 0 0 0 1", pinned + " 0 0 0 ?"):
+            with mock.patch.object(collab, "git", return_value=line):
+                self.assertEqual(collab.worktree_distances(Path("."), pinned, [pinned, other]), {})
 
     def test_refresh_preserves_divergent_main_before_forcing_remote_head(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -3246,19 +3331,60 @@ class AReadFromGitHubIsAskedAgain(unittest.TestCase):
     def test_fetching_main_is_as_patient(self):
         slept = []
         refused = collab.CommandError("git fetch failed (128): " + ON_THE_WIRE[1])
-        with patch.object(collab, "git", side_effect=[refused, refused, ""]) as git, \
+        # A question that got no answer either is no reason to stay away.
+        moved = patch.object(collab, "main_is_here", return_value=False)
+        with moved, patch.object(collab, "git", side_effect=[refused, refused, ""]) as git, \
                 patch.object(collab.time, "sleep", side_effect=slept.append):
             collab.fetch_main(Path("/repo"))
         self.assertEqual(git.call_count, 3)
         self.assertEqual(slept, list(collab.READ_RETRY_SECONDS[:2]))
         slept.clear()
-        with patch.object(collab, "git", side_effect=refused) as git, \
+        with moved, patch.object(collab, "git", side_effect=refused) as git, \
                 patch.object(collab.time, "sleep", side_effect=slept.append):
             with self.assertRaises(collab.CommandError):
                 collab.fetch_main(Path("/repo"))
         self.assertEqual(git.call_count, len(slept) + 1)
         self.assertGreaterEqual(sum(slept), 30)
         self.assertLessEqual(sum(slept), 120)
+
+    def test_main_is_fetched_only_when_it_has_moved(self):
+        """A waiting `ship` asks every ten seconds, and `main` moves in minutes."""
+        with tempfile.TemporaryDirectory() as directory:
+            origin, clone = Path(directory, "origin"), Path(directory, "clone")
+
+            def git(where, *words):
+                return subprocess.run(
+                    ("git", "-C", str(where), "-c", "user.name=t", "-c", "user.email=t@example.com",
+                     *words), check=True, capture_output=True, text=True).stdout.strip()
+
+            def commit(message):
+                git(origin, "commit", "-q", "--allow-empty", "--no-verify", "-m", message)
+                return git(origin, "rev-parse", "HEAD")
+
+            origin.mkdir()
+            git(origin, "init", "-q", "-b", collab.DEFAULT_BRANCH)
+            commit("one")
+            git(directory, "clone", "-q", str(origin), str(clone))
+            fetches = []
+            asked = collab.git
+
+            def counted(repo, *words, **options):
+                fetches.extend(word for word in words if word == "fetch")
+                return asked(repo, *words, **options)
+
+            with patch.object(collab, "git", side_effect=counted):
+                collab.fetch_main(clone)
+                self.assertEqual(fetches, [])
+                two = commit("two")
+                collab.fetch_main(clone)
+                self.assertEqual(git(clone, "rev-parse", "origin/main"), two)
+                collab.fetch_main(clone)
+                self.assertEqual(fetches, ["fetch"])
+                git(clone, "update-ref", "-d", "refs/remotes/origin/main")
+                collab.fetch_main(clone)
+                self.assertEqual(git(clone, "rev-parse", "origin/main"), two)
+            git(clone, "remote", "set-url", "origin", str(Path(directory, "gone")))
+            self.assertFalse(collab.main_is_here(clone), "no answer is not a yes")
 
 
 class ACommandWithABound(unittest.TestCase):

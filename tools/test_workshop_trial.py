@@ -173,6 +173,39 @@ class TrialTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "another Workshop package"):
                 workshop_coverage.coverage([dict(tested=experiment, replay={})], signed, "build")
 
+    def test_last_sightings_uses_the_packaged_controller_without_an_extra_filter(self):
+        import workshop_live_replay
+
+        stage = self.root / "stage"
+        stage.mkdir()
+        (stage / "CivvisSetup.sql").write_bytes(b"CIVVIS_LAST_SEEN")
+        with self.assertRaisesRegex(ValueError, "setup and controller"):
+            w.packaged_memory(stage)
+        (stage / "CivvisSoloBody.lua").write_bytes(b"CIVVIS_LAST_SEEN")
+        game = w.Trial(stage, "MAPSIZE_DUEL", "siege", w.RULESETS[0], 3,
+                       native=self.root / "worker", no_bonuses=True, last_seen=True)
+        mods = game.root / w.lab.DOCUMENTS / "Mods"
+
+        def home(*_, **__):
+            mods.mkdir(parents=True)
+
+        with (patch.object(w, "available"), patch.object(w.lab, "make_home", home),
+              patch.object(w.lab, "install_mods") as install, patch.object(w, "gate_human"),
+              patch.object(w, "tested_files", return_value={}),
+              patch.object(workshop_live_replay, "instrument") as tap):
+            game.prepare()
+        self.assertIs(install.call_args.args[-1]["GameValues"]["CIVVIS_LAST_SEEN"], True)
+        tap.assert_called_once_with(self.root, mods / "CivvisRivals", stage, check_sight=True,
+                                    independent=False, last_seen=False)
+        self.assertEqual(game.tested, {"last_seen": True, "packaged_memory": True})
+        log = self.root / "Automation.log"
+        for lines in ("", "false", "true\nCIVVISLAB memory false"):
+            log.write_text("CIVVISLAB memory " + lines + "\n")
+            with self.assertRaisesRegex(ValueError, "last sightings"):
+                w.check_memory_setting(log)
+        log.write_text("CIVVISLAB memory true\nCIVVISLAB memory true\n")
+        w.check_memory_setting(log)
+
     def test_the_hosted_game_gets_every_requested_mode(self):
         modes = ["GAMEMODE_HEROES", "GAMEMODE_BARBARIAN_CLANS", "GAMEMODE_HEROES"]
         for live, wanted in ((False, ()), (True, modes)):
@@ -294,6 +327,29 @@ class TrialTests(unittest.TestCase):
             w.check_board(1, [first, (second, b"2\t0\t0\n")], report)
         for order in (b"unit\t12\tFOUND_CITY", b"produce\t7\tUNIT_SCOUT"):
             w.check_board(1, [first, (second, b"2\t0\t1\n" + order + b"\t\t\n")], report)
+
+    def test_handoffs_cover_each_rival_and_restore_the_original_ui(self):
+        self.write_controller_manifest()
+        target = self.root / "Agent.lua"
+        target.write_bytes((w.install.MOD_SOURCE / "CivvisControlAgent.lua").read_bytes())
+        w.gate_human(self.root, 4, handoffs=True)
+        self.assertIn(w.HANDOFF_OBSERVER, target.read_text(encoding="utf-8"))
+        log = self.root / "Automation.log"
+        away = "CIVVISLAB handoff 1 true 0 0 false false 0 0 0\n"
+        home = "CIVVISLAB handoff 0 true nil 0.3 true false 73 42 61\n"
+        good = away + away.replace("1 true", "2 true") + home
+        for enabled in (True, False):
+            log.write_text(good if enabled else good.replace("true", "false"))
+            self.assertEqual(w.handoff_report(log, [1, 2], enabled),
+                             dict(seats=[1, 2], restored=1, yields=enabled))
+        for bad in ("", "CIVVISLAB handoff error\n", away + home, good + away,
+                    good.replace("true 0 0", "true 0 0.1"), good.replace("false false", "true false"),
+                    good.replace("false false", "false true"), good.replace("true 0 0", "true nil 0"),
+                    good.replace("0 0 0\n", "0 0 1\n"), good.replace("73", "0"),
+                    good.replace("true nil", "false nil"), good.replace("0.3 true", "0.3 false")):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                log.write_text(bad)
+                w.handoff_report(log, [1, 2], True)
 
     def test_simulated_human_stops_after_the_requested_round_in_a_later_era(self):
         self.write_controller_manifest()

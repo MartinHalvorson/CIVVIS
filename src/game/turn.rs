@@ -305,6 +305,7 @@ impl Game {
                             && u.attacks_left == attacks
                             && !u.moved
                             && !u.zoc_stopped
+                            && !u.escorted_zoc
                             && u.started_turn_in_zoc == started_in_zoc
                             && u.hp == new_hp
                             && u.fortify_turns == new_fortify
@@ -330,6 +331,7 @@ impl Game {
                 u.attacks_left = upd.attacks;
                 u.moved = false;
                 u.zoc_stopped = false;
+                u.escorted_zoc = false;
                 u.started_turn_in_zoc = upd.started_in_zoc;
                 u.hp = (u.hp + upd.heal).min(100);
                 u.fortify_turns = upd.new_fortify;
@@ -421,6 +423,9 @@ impl Game {
     }
 
     pub(super) fn begin_turn(&mut self, pid: usize) {
+        if self.turn == 1 {
+            self.settle_opening_minor(pid);
+        }
         self.forget_districts_finished(pid);
         self.end_the_gifts_of_pillaged_districts(pid);
         self.ask_sunk_land_again(pid);

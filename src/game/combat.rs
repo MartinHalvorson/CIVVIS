@@ -218,6 +218,8 @@ mod gaesatae_tests;
 #[cfg(test)]
 mod host_preview_tests;
 #[cfg(test)]
+mod league_conditions_tests;
+#[cfg(test)]
 mod promotion_deck_tests;
 #[cfg(test)]
 mod strike_boundary_tests;
@@ -317,6 +319,7 @@ impl Game {
             + self.vs_bonus(unit, owner)
             + self.matchup_bonus_against_player(unit.owner, owner)
             + self.ability_against_district(unit)
+            + self.militond_district_strength(unit)
             + self.gdr_siege_bonus(unit)
             + self.promotion_effect(unit, crate::name!("vs_unit_in_district"))
             + self.promotion_effect(unit, crate::name!("district_melee"))
@@ -430,7 +433,15 @@ impl Game {
         self.map
             .get(ground)
             .and_then(|tile| tile.owner_city)
-            .filter(|city| self.cities.owner_of(*city) == Some(owner))
+            .filter(|city| {
+                self.cities.owner_of(*city) == Some(owner)
+                    || (self.base_ruleset.uses_bbg()
+                        && self.established_governor_city(owner, crate::name!("ibrahim"))
+                            == Some(*city))
+                    || self
+                        .emissary_post(owner)
+                        .is_some_and(|post| post.id == *city)
+            })
             .map_or(0.0, |city| {
                 self.governor_effect(owner, city, crate::name!("city_unit_defense"))
             })
@@ -461,10 +472,14 @@ impl Game {
     /// Gathering Storm's ABILITY_THE_RAVEN_KING adjusts the strength of
     /// levied units in all land combat, not just when they attack in melee.
     pub(super) fn levied_unit_combat_strength(&self, u: &Unit) -> f64 {
-        if u.levied_from.is_some() && self.reaches(Reach::Card, u) {
-            self.civ_effect(u.owner, crate::name!("levied_unit_combat_strength"))
+        if u.levied_from.is_none() {
+            return 0.0;
+        }
+        let bonus = self.emissary_levy_strength(u);
+        if self.reaches(Reach::Card, u) {
+            bonus + self.civ_effect(u.owner, crate::name!("levied_unit_combat_strength"))
         } else {
-            0.0
+            bonus
         }
     }
 
@@ -1927,6 +1942,21 @@ impl Game {
         }
     }
 
+    /// Spain's early Fleets and Armadas apply to training, combining and
+    /// deciding whether to move two ships together before they can combine.
+    pub(crate) fn early_naval_formations(&self, pid: usize) -> [bool; 2] {
+        let civics = &self.players[pid].civics;
+        if self.base_ruleset.uses_bbg() && self.owns_civ_unique(pid, "Spain") {
+            return [
+                civics.contains(&crate::name!("mercenaries")),
+                civics.contains(&crate::name!("nationalism")),
+            ];
+        }
+        let early = self.civ_effect(pid, crate::name!("naval_formation_civic_mercantilism")) > 0.0
+            && civics.contains(&crate::name!("mercantilism"));
+        [early; 2]
+    }
+
     /// Whether this player may join units of `domain` as a pair, and as a three. Spain
     /// and Shaka have theirs early, from other civics.
     pub(super) fn formations_unlocked(&self, pid: usize, domain: Option<&str>) -> [bool; 2] {
@@ -1938,11 +1968,8 @@ impl Game {
         match domain {
             Some("air") => [pairs, threes],
             Some("sea") => {
-                let early = early(
-                    crate::name!("naval_formation_civic_mercantilism"),
-                    crate::name!("mercantilism"),
-                );
-                [pairs || early, threes || early]
+                let [fleet, armada] = self.early_naval_formations(pid);
+                [pairs || fleet, threes || armada]
             }
             _ => [
                 pairs
@@ -1970,6 +1997,10 @@ impl Game {
                 self.rules.units[unit.kind].domain.as_deref(),
                 Some("sea" | "air")
             )
+            // BBG's TRAIT_LAND_CORPS_COMBAT_STRENGTH and its Army twin
+            // require Mobilization. The earlier unlocks above still apply.
+            && (!self.base_ruleset.uses_bbg()
+                || self.players[unit.owner].civics.contains(&crate::name!("mobilization")))
         {
             base + self.civ_effect(unit.owner, crate::name!("formation_combat_strength"))
         } else {

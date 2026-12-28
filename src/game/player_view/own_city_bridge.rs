@@ -18,6 +18,9 @@ pub(super) struct OwnCityBridge<'a> {
     /// Where the Temple of Artemis stands and how far it reaches, if only the
     /// board or only the view knows of it.
     unshared_temple: Option<(Pos, i32)>,
+    /// The buildings of an Encampment beside the land pay it, and the view knows
+    /// no other player's buildings.
+    encampments_pay: bool,
     /// A bit for each tile already found to be the same on both.
     same_tiles: RefCell<Vec<u64>>,
 }
@@ -77,6 +80,7 @@ impl<'a> OwnCityBridge<'a> {
                 .unwrap_or_else(|| board.luxury_split_in_memo(pid)),
             walks_posts,
             unshared_temple,
+            encampments_pay: board.encampments_pay_the_land(pid),
             same_tiles: RefCell::new(vec![0; board.map.tiles.len().div_ceil(64)]),
         })
     }
@@ -141,7 +145,9 @@ impl<'a> OwnCityBridge<'a> {
         let mut same = |index: usize| {
             let (word, bit) = (index / 64, 1 << (index % 64));
             if same_tiles[word] & bit == 0 {
-                if !self.shows(&tiles[index], &seen[index]) {
+                if !self.shows(&tiles[index], &seen[index])
+                    || self.pays_by_unseen_buildings(&tiles[index])
+                {
                     return false;
                 }
                 same_tiles[word] |= bit;
@@ -183,6 +189,19 @@ impl<'a> OwnCityBridge<'a> {
         let mut shown = *tile;
         shown.resource = None;
         shown.same_contents(seen)
+    }
+
+    /// Whether another player's Encampment stands on `tile` and may pay the plots
+    /// beside it.
+    fn pays_by_unseen_buildings(&self, tile: &crate::world::Tile) -> bool {
+        self.encampments_pay
+            && (tile.district).is_some_and(|district| {
+                (self.board).district_is_family(district, crate::name!("encampment"))
+            })
+            && tile
+                .owner_city
+                .and_then(|cid| self.board.cities.owner_of(cid))
+                != Some(self.pid)
     }
 
     /// Whether the Temple may pay this plot's improvement on one board only.

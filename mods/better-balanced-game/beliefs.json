@@ -265,13 +265,19 @@
       "note": "Unlocks the Cathedral: +3 Faith, and a slot for any Great Work"
     },
     "dar_e_mehr": {
-      "note": "Unlocks the Dar-e Mehr: +3 Faith and +3 Culture, and +1 Faith more for each era since it was built or last repaired"
+      "note": "Unlocks the Dar-e Mehr, which gives +3 Faith and +3 Culture"
     },
     "gurdwara": {
       "note": "Unlocks the Gurdwara: +3 Faith, +3 Food and +1 Housing"
     },
     "meeting_house": {
       "note": "Unlocks the Meeting House: +3 Faith and +3 Production"
+    },
+    "mosque": {
+      "note": "Unlocks the Mosque, which gives +3 Faith and a free Missionary. Missionaries, Apostles and Inquisitors from this city get 2 extra charges."
+    },
+    "pagoda": {
+      "note": "Unlocks the Pagoda, which gives +3 Faith and +1 Influence Point a turn"
     },
     "synagogue": {
       "note": "Unlocks the Synagogue: +9 Faith"

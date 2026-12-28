@@ -1,7 +1,15 @@
 use super::*;
 
 fn armor_game() -> (Game, u32, u32) {
-    let mut game = Game::new_full(2, 20, 14, 3_880_001, 300, 0, false);
+    armor_game_with(BaseRuleset::Civ6)
+}
+
+fn armor_game_with(base_ruleset: BaseRuleset) -> (Game, u32, u32) {
+    let mut game = Game::new_with(GameOptions {
+        base_ruleset,
+        barbarians: false,
+        ..GameOptions::new(2, 20, 14, 3_880_001, 300, 0)
+    });
     for id in game.units.keys().copied().collect::<Vec<_>>() {
         game.remove_unit(id);
     }
@@ -89,6 +97,59 @@ fn smart_materials_does_not_stack_on_dedicated_air_defense() {
         game.unit_anti_air_strength(&game.units[&robot]),
         before + 40.0
     );
+}
+
+#[test]
+fn advanced_ai_uses_the_rulesets_robot_upgrade_in_air_defense() {
+    for (rules, guns, upgrade) in [
+        (BaseRuleset::Civ6, 90.0, 40.0),
+        (BaseRuleset::Bbg, 120.0, 20.0),
+        (BaseRuleset::CplPractice, 120.0, 20.0),
+    ] {
+        let (mut game, robot, _) = armor_game_with(rules);
+        let target = game.units[&robot].pos;
+        game.players[1].techs.insert(crate::name!("robotics"));
+        let base = game.anti_air_defense(&game.units[&robot], target);
+        let attack = game.unit_strength(&game.units[&robot], false);
+        assert_eq!(game.anti_air_guns(&game.units[&robot]), guns);
+        game.attach_modifier_to_player(1, "gdr_aa_defense_upgrade")
+            .unwrap();
+        assert_eq!(game.anti_air_guns(&game.units[&robot]), guns + upgrade);
+        game.detach_modifier_from_player(1, "gdr_aa_defense_upgrade");
+        assert_eq!(game.anti_air_guns(&game.units[&robot]), guns);
+        game.players[1].techs.insert(crate::name!("advanced_ai"));
+        assert_eq!(
+            game.anti_air_guns(&game.units[&robot]),
+            guns + upgrade,
+            "{rules:?}"
+        );
+        assert_eq!(
+            game.anti_air_defense(&game.units[&robot], target),
+            base + upgrade
+        );
+        assert_eq!(game.unit_strength(&game.units[&robot], false), attack);
+    }
+}
+
+#[test]
+fn mobile_sams_use_their_own_anti_air_strength() {
+    for (rules, guns) in [
+        (BaseRuleset::Civ6, 100.0),
+        (BaseRuleset::Bbg, 125.0),
+        (BaseRuleset::CplPractice, 125.0),
+    ] {
+        let (mut game, robot, _) = armor_game_with(rules);
+        let target = game.units[&robot].pos;
+        game.remove_unit(robot);
+        let sam = game.spawn_unit("mobile_sam", 1, target);
+        game.players[1].techs.insert(crate::name!("robotics"));
+        game.players[1].techs.insert(crate::name!("advanced_ai"));
+        assert_eq!(
+            game.anti_air_defense(&game.units[&sam], target),
+            guns,
+            "{rules:?}"
+        );
+    }
 }
 
 #[test]

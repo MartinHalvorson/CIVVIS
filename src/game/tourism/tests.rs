@@ -187,6 +187,42 @@ fn beach(game: &mut Game, city: u32, distance: i32) -> Pos {
     site
 }
 
+#[test]
+fn geothermal_power_and_biosphere_tourism_follow_the_league_upgrade_together() {
+    use crate::setup::BaseRuleset;
+    for rules in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let (mut g, id) = capital();
+        g.base_ruleset = rules;
+        g.rules = crate::rules::Rules::base(rules);
+        let pos = beach(&mut g, id, 2);
+        let site = g.map.tiles.get_mut(&pos).unwrap();
+        site.feature = Some(crate::name!("geothermal_fissure"));
+        site.improvement = Some(crate::name!("geothermal_plant"));
+        let watts = |g: &Game| g.city_renewable_power(&g.cities[&id]);
+        let tourism = |g: &Game| g.tourism_by_tile(0).get(&pos).copied().unwrap_or(0.);
+        let base = if rules.uses_bbg() { 3. } else { 4. };
+        assert_eq!((watts(&g), tourism(&g)), (base, 0.));
+        let center = g.cities[&id].pos;
+        g.cities
+            .get_mut(&id)
+            .unwrap()
+            .wonders
+            .insert(crate::name!("biosphere"), center);
+        assert_eq!((watts(&g), tourism(&g)), (base * 3., base * 3.));
+        g.players[0]
+            .techs
+            .insert(crate::name!("synthetic_materials"));
+        let upgraded = if rules.uses_bbg() { 18. } else { 12. };
+        assert_eq!((watts(&g), tourism(&g)), (upgraded, upgraded));
+        g.map.tiles.get_mut(&pos).unwrap().pillaged = true;
+        assert_eq!((watts(&g), tourism(&g)), (0., 0.));
+    }
+}
+
 /// 0x2dc7b8 looks for improvements in the 37 plots about the City Center.
 #[test]
 fn an_improvement_pays_within_three_tiles_of_its_city() {
@@ -320,6 +356,12 @@ fn every_improvement_that_draws_by_its_culture_is_one_of_ours() {
     let rules = crate::rules::Rules::shared();
     let named = crate::rules::CULTURE_DRAWS_AFTER_FLIGHT.iter();
     for improvement in named.chain(&crate::rules::CULTURE_DRAWS_AT_ONCE) {
+        if *improvement == "conuco" {
+            let practice = crate::rules::Rules::base(BaseRuleset::CplPractice);
+            assert!(practice.improvements.contains_key(*improvement));
+            assert!(!rules.improvements.contains_key(*improvement));
+            continue;
+        }
         assert!(
             rules.improvements.contains_key(*improvement),
             "{improvement}"
@@ -422,4 +464,44 @@ fn a_wonder_in_ruins_pays_no_tourism() {
     assert_eq!(game.tourism_per_turn(0) - 16.0, both - one);
     game.cities.get_mut(&city).unwrap().ruined.insert(cathedral);
     assert_eq!(game.tourism_per_turn(0), 8.0);
+}
+
+#[test]
+fn a_league_resort_draws_from_the_gold_it_adds_and_stops_when_pillaged() {
+    use crate::setup::BaseRuleset;
+    use std::sync::Arc;
+
+    let resort = crate::name!("seaside_resort");
+    for ruleset in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let (mut game, city) = capital();
+        game.base_ruleset = ruleset;
+        game.rules = crate::rules::Rules::base(ruleset);
+        game.players[0].techs.insert(crate::name!("radio"));
+        let site = beach(&mut game, city, 2);
+        game.map.tiles.get_mut(&site).unwrap().improvement = None;
+        for appeal in [1, 2, 3, 4] {
+            Arc::make_mut(&mut game.observed_appeal).insert(site, appeal);
+            let offered = game.valid_improvements(0, site).contains(&resort);
+            assert_eq!(offered, appeal >= if ruleset.uses_bbg() { 2 } else { 4 });
+        }
+        game.map.tiles.get_mut(&site).unwrap().improvement = Some(resort);
+        // An extra two Gold separates this source from Appeal before Flight.
+        game.edit_rules()
+            .improvements
+            .get_mut(resort)
+            .unwrap()
+            .yields
+            .gold = 2.0;
+        let expected = if ruleset.uses_bbg() { 6.0 } else { 4.0 };
+        assert_eq!(game.tourism_per_turn(0), expected);
+        game.map.tiles.get_mut(&site).unwrap().pillaged = true;
+        assert_eq!(
+            game.tourism_per_turn(0),
+            if ruleset.uses_bbg() { 0.0 } else { 4.0 }
+        );
+    }
 }

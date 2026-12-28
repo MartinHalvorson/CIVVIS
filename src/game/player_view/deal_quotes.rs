@@ -56,6 +56,10 @@ impl Game {
             quotes
                 .iter()
                 .filter(|deal| !self.is_at_war(viewer, deal.partner))
+                .filter(|deal| {
+                    self.check_league_terms(viewer, &deal.offer, &deal.request)
+                        .is_ok()
+                })
                 .cloned()
                 .collect()
         })

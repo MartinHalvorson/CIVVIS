@@ -52,6 +52,7 @@
     "class": "luxury",
     "frequency": 2,
     "yields": {
+      "production": 1,
       "science": 1
     },
     "terrain": [],
@@ -66,12 +67,24 @@
   "p0k_penguins": {
     "class": "luxury",
     "frequency": 2,
+    "sea_frequency": 1,
     "yields": {
+      "food": 1,
       "science": 1
     },
     "terrain": [
+      "coast",
+      "desert",
       "grassland",
       "plains",
+      "snow",
+      "tundra"
+    ],
+    "hill_terrain": [
+      "desert",
+      "grassland",
+      "plains",
+      "snow",
       "tundra"
     ],
     "improvement": "camp"

@@ -2959,3 +2959,8 @@ fn a_spanish_seaport_sells_armadas_from_mercantilism_on() {
         }
     }
 }
+
+mod league;
+mod liang;
+mod moksha;
+mod reyna;

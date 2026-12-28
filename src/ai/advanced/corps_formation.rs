@@ -46,14 +46,10 @@ impl AdvancedAi {
         match (domain, tier) {
             (Some("air"), _) => false,
             (Some("sea"), 1) => {
-                civics.contains(&crate::name!("nationalism"))
-                    || (g.civ_effect(pid, crate::name!("naval_formation_civic_mercantilism")) > 0.0
-                        && civics.contains(&crate::name!("mercantilism")))
+                civics.contains(&crate::name!("nationalism")) || g.early_naval_formations(pid)[0]
             }
             (Some("sea"), 2) => {
-                civics.contains(&crate::name!("mobilization"))
-                    || (g.civ_effect(pid, crate::name!("naval_formation_civic_mercantilism")) > 0.0
-                        && civics.contains(&crate::name!("mercantilism")))
+                civics.contains(&crate::name!("mobilization")) || g.early_naval_formations(pid)[1]
             }
             (_, 1) => {
                 civics.contains(&crate::name!("nationalism"))

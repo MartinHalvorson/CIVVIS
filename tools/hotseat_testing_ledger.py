@@ -26,8 +26,9 @@ What is recorded:
   self-play should represent the previous potential speed/ability of
   self-play games within firaxis. say like 6 firaxis ais competing in a
   hotseat game or whatever"). Its line has no CIVVIS seat and carries how
-  long the game took (`firaxis_self_play_row`). Nothing rates a player from
-  this file, so a game that is not ours can be counted here.
+  long the game took (`firaxis_self_play_row`). These games count toward
+  play time. Only verified free-for-alls with both CIVVIS and computer
+  opponents can enter the leaderboard from this file (`beta/elo_page.py`).
 
 For a free-for-all, the record keeps the independent team IDs the seats
 reported. Compare the requested rivals (`rival_mods`), the game reading
@@ -68,6 +69,18 @@ LEDGER_BRANCH = people_elo.LEDGER_BRANCH
 HOTSEAT_TESTING_PATH = "hotseat_testing.jsonl"
 #: Result kinds that constitute a finished game.
 FINISHED_KINDS = ("victory", "defeat", "time")
+#: Civilization VI difficulty names in rung order (Lv 1 Settler .. Lv 8 Deity).
+DIFFICULTY_RUNGS = (
+    "DIFFICULTY_SETTLER", "DIFFICULTY_CHIEFTAIN", "DIFFICULTY_WARLORD", "DIFFICULTY_PRINCE",
+    "DIFFICULTY_KING", "DIFFICULTY_EMPEROR", "DIFFICULTY_IMMORTAL", "DIFFICULTY_DEITY",
+)
+#: Prince's level: cheat-scale steps count above it (5 -> Lv 9, 6 -> Lv 10).
+BASELINE_LEVEL = 4
+
+
+def _difficulty_level(name: object) -> int | None:
+    text = str(name or "").strip().upper()
+    return DIFFICULTY_RUNGS.index(text) + 1 if text in DIFFICULTY_RUNGS else None
 
 
 class NotRecorded(ValueError):
@@ -210,9 +223,29 @@ def game_row(summary: dict, *, earlier: list[dict] | None = None) -> dict:
     if genome is not None:
         row["genome"] = genome
     if isinstance(summary.get("seat_cheat_levels"), dict) and summary["seat_cheat_levels"]:
-        row["seat_cheat_levels"] = {str(k): int(v) for k, v in summary["seat_cheat_levels"].items()}
+        scl = {str(k): int(v) for k, v in summary["seat_cheat_levels"].items()}
+        row["seat_cheat_levels"] = scl
+        # Align each CIVVIS seat's cheat level 1-to-1 with `agents` so Elo
+        # readers know which strategy received which handicap without guessing
+        # slot numbers.
+        row["agent_cheat_levels"] = [int(scl.get(str(seat), 0)) for seat in seats]
+        if kind == "victory" and result.get("ours"):
+            won_seat = result.get("winner_seat")
+            if won_seat is not None and int(won_seat) in seats:
+                row["winner_cheat_level"] = int(scl.get(str(int(won_seat)), 0))
     if isinstance(summary.get("firaxis_cheat_levels"), dict) and summary["firaxis_cheat_levels"]:
-        row["firaxis_cheat_levels"] = {str(k): int(v) for k, v in summary["firaxis_cheat_levels"].items()}
+        fcl = {str(k): int(v) for k, v in summary["firaxis_cheat_levels"].items()}
+        row["firaxis_cheat_levels"] = fcl
+        base_level = _difficulty_level(summary.get("rival_difficulty") or summary.get("difficulty"))
+        firaxis_slots = [slot for slot in range(players) if slot not in set(seats)]
+        if base_level is not None and len(firaxis_slots) == firaxis_seats and firaxis_seats > 0:
+            f_levels = [max(base_level, BASELINE_LEVEL + int(fcl[str(slot)])) if str(slot) in fcl else base_level
+                        for slot in firaxis_slots]
+            row["firaxis_levels"] = f_levels
+            if winner == people_elo.FIRAXIS and result.get("winner_seat") is not None:
+                won_seat = int(result["winner_seat"])
+                if won_seat in firaxis_slots:
+                    row["winner_firaxis_level"] = f_levels[firaxis_slots.index(won_seat)]
     return row
 
 

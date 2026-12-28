@@ -68,6 +68,7 @@ load(assert(source:match("(local function settleTurn.-CivvisSettleTurn = settleT
 local frames = env.CivvisFrames
 local function unit(id, tier)
     local u = { id = id, tier = tier, moves = 1 }
+    u.GetID = function() return u.id end
     u.GetMilitaryFormation = function() return u.tier end
     u.GetMovesRemaining = function() return u.moves end
     return u
@@ -149,6 +150,24 @@ for _, embedded in ipairs({true, false}) do
     complete(11, 12, 1); settle()
     check("Solo sees the raised formation", (exports[1] or {})[11], 1)
     check("Solo does not plan for a consumed unit", (exports[1] or {})[12], nil)
+
+    -- The roster names the new occupant, but the old lookup can return it too.
+    reset(); cfg.Hotseat = true
+    issue(); frames.noteStrike(); complete(11, 12, 1)
+    local fresh = 65536 + 12
+    units[fresh] = unit(fresh, 0)
+    local lookup = env.UnitManager.GetUnit
+    env.UnitManager.GetUnit = function(pid, id)
+        return lookup(pid, id == 12 and fresh or id)
+    end
+    units[fresh].GetID = function() return nil end
+    settle()
+    check("unreadable partner ID cannot release the frame", #exports, 0)
+    units[fresh].GetID = function() return fresh end
+    settle()
+    check("the new occupant does not delay the Corps", (exports[1] or {})[11], 1)
+    check("the new occupant keeps its own ID", (exports[1] or {})[fresh], 0)
+    env.UnitManager.GetUnit = lookup
     cfg.SoloSeat, cfg.SoloNamed, cfg.SoloEmbedded, env.ExposedMembers = nil, nil, nil, nil
 end
 reset(); foreign = 7; issue(11, 12, "FORM_CORPS", foreign); newly_revealed = 2; settle()

@@ -65,6 +65,22 @@ impl AdvancedAi {
         .then_some("natural_history")
     }
 
+    /// Civic that unlocks Rock Bands under the active ruleset (`cold_war` in
+    /// stock Gathering Storm; `space_race` in BBG 7.5.1).
+    pub(super) fn rock_band_civic(g: &Game) -> Name {
+        g.rules
+            .units
+            .get("rock_band")
+            .and_then(|spec| spec.civic)
+            .unwrap_or_else(|| crate::name!("cold_war"))
+    }
+
+    /// Whether the active ruleset unlocks Rock Bands at `cold_war` (stock
+    /// Gathering Storm) rather than a later civic such as BBG's `space_race`.
+    pub(super) fn rock_bands_unlock_at_cold_war(g: &Game) -> bool {
+        Self::rock_band_civic(g) == crate::name!("cold_war")
+    }
+
     /// Once the Faith unlock and eight policy slots are secured, a museum's
     /// worth of housed art/artifacts should earn Heritage Tourism before a
     /// later government. Native 080217Z had nine works of art at turn 170,
@@ -77,10 +93,11 @@ impl AdvancedAi {
         let player = &g.players[pid];
         let slots = g.gov_slots(pid);
         let min_slots = if self.plays_planning_rules() { 6 } else { 8 };
+        let needs_cold_war = Self::rock_bands_unlock_at_cold_war(g);
         if !self.culture_cold_war_window
             || self.lane_lost
             || !g.victory_conditions.culture
-            || !player.civics.contains(&crate::name!("cold_war"))
+            || (needs_cold_war && !player.civics.contains(&crate::name!("cold_war")))
             || player.civics.contains(&crate::name!("cultural_heritage"))
             || slots.military + slots.economic + slots.diplomatic + slots.wildcard < min_slots
         {
@@ -102,41 +119,56 @@ impl AdvancedAi {
     /// goal. It does not bypass government, survival, or Great Person goals in
     /// the caller, and the unchanged purchase pass still pays for every band.
     pub(super) fn culture_civic_goal(&self, g: &Game, pid: usize) -> Option<&'static str> {
-        let goals: &[&str] = if self.culture_cold_war_window && g.victory_conditions.culture {
-            if self.victory_planning {
+        let goals: &[&str] =
+            if !Self::rock_bands_unlock_at_cold_war(g) && g.victory_conditions.culture {
+                // Under BBG 7.5.1 Rock Bands move to Space Race, so Conservation,
+                // Cultural Heritage (+100% Art/Artifact Tourism), and
+                // Environmentalism (+25% empire Tourism) come before Cold War.
                 &[
                     "humanism",
                     "conservation",
-                    "cold_war",
                     "cultural_heritage",
                     "environmentalism",
                     "space_race",
+                    "cold_war",
                     "professional_sports",
                     "social_media",
                 ]
+            } else if self.culture_cold_war_window && g.victory_conditions.culture {
+                if self.victory_planning {
+                    &[
+                        "humanism",
+                        "conservation",
+                        "cold_war",
+                        "cultural_heritage",
+                        "environmentalism",
+                        "space_race",
+                        "professional_sports",
+                        "social_media",
+                    ]
+                } else {
+                    &[
+                        "humanism",
+                        "conservation",
+                        "cold_war",
+                        "professional_sports",
+                        "cultural_heritage",
+                        "space_race",
+                        "environmentalism",
+                        "social_media",
+                    ]
+                }
             } else {
                 &[
                     "humanism",
                     "conservation",
-                    "cold_war",
                     "professional_sports",
                     "cultural_heritage",
                     "space_race",
                     "environmentalism",
                     "social_media",
                 ]
-            }
-        } else {
-            &[
-                "humanism",
-                "conservation",
-                "professional_sports",
-                "cultural_heritage",
-                "space_race",
-                "environmentalism",
-                "social_media",
-            ]
-        };
+            };
         goals
             .iter()
             .copied()
@@ -145,7 +177,8 @@ impl AdvancedAi {
 
     /// Prioritizes `cultural_heritage` (+100% Art/Artifact Tourism) and
     /// `environmentalism` (+25% empire-wide Tourism) ahead of Tier-4 government
-    /// filler once Cold War and a Tier-3 government (8+ policy slots) are held.
+    /// filler once Cold War (or Conservation under BBG) and a Tier-3 government
+    /// (8+ policy slots) are held.
     pub(super) fn culture_post_cold_war_tourism_civic(
         &self,
         g: &Game,
@@ -165,9 +198,12 @@ impl AdvancedAi {
         }
         let player = &g.players[pid];
         let slots = g.gov_slots(pid);
-        if !player.civics.contains(&crate::name!("cold_war"))
-            || slots.military + slots.economic + slots.diplomatic + slots.wildcard < 8
-        {
+        let gate_met = if Self::rock_bands_unlock_at_cold_war(g) {
+            player.civics.contains(&crate::name!("cold_war"))
+        } else {
+            player.civics.contains(&crate::name!("conservation"))
+        };
+        if !gate_met || slots.military + slots.economic + slots.diplomatic + slots.wildcard < 8 {
             return None;
         }
         ["cultural_heritage", "environmentalism"]
@@ -175,7 +211,8 @@ impl AdvancedAi {
             .find(|civic| !player.civics.contains(&Name::new(civic)))
     }
 
-    /// Finish the available unlock when the Culture seat can already buy a
+    /// Finish the available Rock Band unlock (`cold_war` in stock GS,
+    /// `space_race` in BBG 7.5.1) when the Culture seat can already buy a
     /// band and knows a venue. On native Deity turn 162 of 20261128T143556Z,
     /// Monarchy and Ideology were in hand and 2,476 Faith was banked. Class
     /// Struggle and Suffrage still took the slots before Cold War, and the
@@ -192,11 +229,16 @@ impl AdvancedAi {
     ) -> Option<&'static str> {
         let culture_seat = self.active_victory_target(g) == Some(VictoryTarget::Culture)
             || (self.active_victory_target(g).is_none() && plan.strategy == GrandStrategy::Culture);
+        let unlock = Self::rock_band_civic(g);
+        let unlock_str = match unlock.as_str() {
+            "space_race" => "space_race",
+            _ => "cold_war",
+        };
         if !self.victory_planning
             || self.lane_lost
             || !culture_seat
             || plan.threatened_city.is_some()
-            || !available.contains(&crate::name!("cold_war"))
+            || !available.contains(&unlock)
         {
             return None;
         }
@@ -226,7 +268,7 @@ impl AdvancedAi {
                     .and_then(|cid| g.cities.get(&cid))
                     .is_some_and(|city| !g.same_team(pid, city.owner))
             })
-            .then_some("cold_war")
+            .then_some(unlock_str)
     }
 
     /// Public counters, not score or our own small domestic total. Firaxis's
@@ -237,17 +279,39 @@ impl AdvancedAi {
         self.culture_threats_at(g, pid, CULTURE_THREAT_PRESSURE)
     }
 
-    /// Met, living, non-allied-team rivals at or above `CULTURE_OPEN_BORDERS_PRESSURE`
-    /// in the Industrial+ era (`world_era >= 4`, with >= `CULTURE_THREAT_MIN_TOURISTS`
-    /// foreign tourists) who must not be sold one-way Open Borders (+25%
-    /// incoming Tourism) or boosted in World Congress `heritage_organization`.
+    /// `(min_world_era, min_foreign_tourists, min_pressure_pct)` for denying
+    /// one-way Open Borders (+25% incoming Tourism), new Friendships/Alliances,
+    /// and Heritage Organization boosts to a snowballing Culture rival.
+    ///
+    /// Under BBG 7.5.1 (`TOURISM_TOURISM_TO_MOVE_CITIZEN = 150` vs 200 in stock
+    /// Gathering Storm), Culture victories accelerate a full era earlier, and
+    /// 30-turn Open Borders / Friendship pacts signed at 20-25% pressure lock
+    /// in +25% Tourism straight through an Industrial/Modern finish.
+    pub(super) fn culture_open_borders_thresholds(g: &Game) -> (usize, i64, i32) {
+        if g.base_ruleset.uses_bbg() {
+            (3, 12, 20)
+        } else {
+            (
+                4,
+                CULTURE_THREAT_MIN_TOURISTS,
+                CULTURE_OPEN_BORDERS_PRESSURE,
+            )
+        }
+    }
+
+    /// Met, living, non-allied-team rivals at or above the Open Borders
+    /// pressure threshold (`world_era >= 4`, 35%, 25 tourists in stock rules;
+    /// `world_era >= 3`, 20%, 12 tourists in BBG) who must not be sold one-way
+    /// Open Borders (+25% incoming Tourism) or boosted in World Congress
+    /// `heritage_organization`.
     pub(super) fn culture_open_borders_threats(&self, g: &Game, pid: usize) -> BTreeSet<usize> {
-        if g.world_era < 4 {
+        let (min_era, min_tourists, min_pressure) = Self::culture_open_borders_thresholds(g);
+        if g.world_era < min_era {
             return BTreeSet::new();
         }
-        self.culture_threats_at(g, pid, CULTURE_OPEN_BORDERS_PRESSURE)
+        self.culture_threats_at(g, pid, min_pressure)
             .into_iter()
-            .filter(|&rival| g.foreign_tourists(rival) >= CULTURE_THREAT_MIN_TOURISTS)
+            .filter(|&rival| g.foreign_tourists(rival) >= min_tourists)
             .collect()
     }
 
@@ -331,9 +395,10 @@ impl AdvancedAi {
         pid: usize,
         target: usize,
     ) -> bool {
-        g.world_era >= 4
-            && g.foreign_tourists(target) >= CULTURE_THREAT_MIN_TOURISTS
-            && self.is_culture_threat_at(g, pid, target, CULTURE_OPEN_BORDERS_PRESSURE)
+        let (min_era, min_tourists, min_pressure) = Self::culture_open_borders_thresholds(g);
+        g.world_era >= min_era
+            && g.foreign_tourists(target) >= min_tourists
+            && self.is_culture_threat_at(g, pid, target, min_pressure)
     }
 
     /// Late tourism defense is useful even when someone else holds the
@@ -388,9 +453,10 @@ impl AdvancedAi {
                             .count()
                             < 2
                     }));
+        let band_civic = Self::rock_band_civic(g);
         if threats.iter().any(|rival| {
             pressures.get(rival).copied().unwrap_or(0) >= CULTURE_THREAT_PRESSURE
-                && g.players[*rival].civics.contains(&crate::name!("cold_war"))
+                && g.players[*rival].civics.contains(&band_civic)
         }) || Self::culture_visible_band_threat(g, pid, &threats)
             || atomic_censorship
         {
