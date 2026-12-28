@@ -288,7 +288,7 @@ impl AdvancedAi {
             }
             options.push((score, to));
         }
-        options.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+        options.sort_by_shared(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
         for (score, to) in options {
             if g.apply(pid, &Action::Move { unit: uid, to }).is_err() {
                 continue;
