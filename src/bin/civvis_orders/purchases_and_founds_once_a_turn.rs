@@ -61,6 +61,11 @@
 //!   same Settler on the same site (`attack_once_a_turn`'s memory, a second
 //!   one for this verb; `found_sent_this_turn=`). Another site or another
 //!   Settler is a new order.
+//! - MOVE_TO: the city can appear one frame before its Settler disappears.
+//!   In activation-odd5-p5 turn 2, frame 0 founded at (28,26) and frame 1
+//!   tried to walk 65536 to (27,26). The host refused it as unit_gone.
+//!   Wait for the transition from an empty site to our city before
+//!   suppressing the old unit's walk. An unanswered FOUND alone proves nothing.
 //!
 //! A frame the mod asks twice is the same frame. A new host turn starts both
 //! memories again. Off, nothing is read or kept.
@@ -135,9 +140,50 @@ impl Purchases {
 pub(super) struct PurchasesAndFounds {
     purchases: Purchases,
     founds: attack_once_a_turn::Attacks,
+    pending: Vec<Foundation>,
+}
+
+/// A FOUND_CITY sent on a board with no city at the site.
+struct Foundation {
+    turn: u32,
+    frame: u32,
+    settler: i64,
+    site: (i32, i32),
 }
 
 impl PurchasesAndFounds {
+    /// City and unit ids can coincide. Match the unit at its site and
+    /// leave city orders (including the first production) alone.
+    pub(super) fn drop_spent_settlers(
+        &self,
+        orders: &mut Vec<Order>,
+        state: &civvis::mirror::StateSnapshot,
+    ) -> Vec<String> {
+        let mut dropped = Vec::new();
+        for found in &self.pending {
+            let (x, y) = found.site;
+            if found.turn != state.turn
+                || found.frame >= state.frame
+                || !state.cities.iter().any(|c| (c.x, c.y) == found.site)
+                || !state.units.iter().any(|u| {
+                    u.id == found.settler && u.kind == "UNIT_SETTLER" && (u.x, u.y) == found.site
+                })
+            {
+                continue;
+            }
+            orders.retain(|order| {
+                let spent = order.kind == "unit"
+                    && order.subject == Some(found.settler)
+                    && order.verb.as_deref() == Some("MOVE_TO");
+                if spent {
+                    dropped.push(format!("{}@{x},{y}", found.settler));
+                }
+                !spent
+            });
+        }
+        dropped
+    }
+
     /// Apply both rules to one frame's `orders`. Returns the dropped Gold
     /// purchases and the dropped FOUND_CITYs (`settler@x,y`).
     pub(super) fn keep(
@@ -149,6 +195,23 @@ impl PurchasesAndFounds {
         let founds =
             self.founds
                 .keep_once_of("FOUND_CITY", orders, state.turn, state.frame, |_| false);
+        self.pending
+            .retain(|f| f.turn == state.turn && f.frame != state.frame);
+        for order in orders.iter() {
+            let ("unit", Some("FOUND_CITY"), Some(settler), Some(site)) =
+                (order.kind, order.verb.as_deref(), order.subject, order.pos)
+            else {
+                continue;
+            };
+            if !state.cities.iter().any(|c| (c.x, c.y) == site) {
+                self.pending.push(Foundation {
+                    turn: state.turn,
+                    frame: state.frame,
+                    settler,
+                    site,
+                });
+            }
+        }
         (purchases, founds)
     }
 }

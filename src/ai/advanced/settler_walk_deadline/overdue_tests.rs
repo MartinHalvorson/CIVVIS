@@ -20,7 +20,7 @@ fn coast(land: Pos) -> (Game, AdvancedAi, u32) {
     g.found_city_for(0, (3, 8), None);
     let uid = g.spawn_test_unit("settler", 0, (10, 8));
     g.players[0].explored.extend(g.map.tiles.keys().copied());
-    Arc::make_mut(&mut g.rules).enable_unknown_terrain();
+    g.edit_rules().enable_unknown_terrain();
     let tile = g.map.tiles.get_mut(&FOG).unwrap();
     tile.terrain = crate::name!("unknown");
     tile.assumed_traversable = true;

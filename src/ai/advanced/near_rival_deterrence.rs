@@ -373,13 +373,12 @@ impl AdvancedAi {
             // Do not train a paid deterrent into a bankruptcy drain that
             // `bankruptcy-exits-the-drain` will immediately disband.
             let discount = g.unit_maintenance_discount(pid);
-            let surcharge = g.policy_effect(pid, "unit_maintenance_surcharge");
             let base_upkeep = g
                 .rules
                 .units
                 .get(Name::new(&unit))
                 .map_or(0.0, |spec| spec.maintenance);
-            let net_upkeep = (base_upkeep - discount).max(0.0) + surcharge;
+            let net_upkeep = Game::upkeep_after(base_upkeep, discount);
             if net_upkeep > 0.0
                 && (self.drained(g, pid)
                     || (g.players[pid].gold_per_turn < 0.0 && g.players[pid].gold < 40.0))

@@ -1,0 +1,54 @@
+name: cloudflare-usage-auto-3h
+
+# Every three hours, reads from Cloudflare how many of the day's 100,000 free
+# Worker requests the account has used (`tools/cloudflare_usage.py` says what
+# counts as one, and what happened on 2026-12-24 when they ran out). The run's
+# summary has each of the last seven days and the addresses asked for most.
+# When a day has used half, or is on its way past all of them, it opens one
+# issue that names the owner, and closes it when a day stays under again.
+#
+# The run itself stays green either way: the issue is the word.
+#
+# A pull request that changes the tool or this file reads the count too, and
+# touches no issue.
+#
+# To switch it off: `gh workflow disable cloudflare-usage-auto-3h.yml`.
+
+on:
+  schedule:
+    - cron: "23 */3 * * *"
+  workflow_dispatch: {}
+  pull_request:
+    paths:
+      - .github/workflows/cloudflare-usage-auto-3h.yml
+      - tools/cloudflare_usage.py
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: cloudflare-usage-auto-3h-${{ github.event.pull_request.number || 'main' }}
+  cancel-in-progress: false
+
+jobs:
+  cloudflare-usage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/cloudflare_usage.py
+            /tools/site_watch.py
+            /tools/_common.py
+            /beta/_routes.json
+      - name: Read the day's Worker requests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          DRY_RUN: ${{ github.event_name == 'pull_request' && '--dry-run' || '' }}
+        run: python3 tools/cloudflare_usage.py $DRY_RUN

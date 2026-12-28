@@ -13,6 +13,7 @@ pub mod civ6;
 pub mod great_person_words;
 pub mod historical_scenarios;
 pub mod leader_roster;
+pub mod leaders;
 pub mod mods;
 pub mod pedia;
 pub mod rules;

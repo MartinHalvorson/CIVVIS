@@ -50,6 +50,11 @@ fn a_citys_repairs_are_the_repairs_on_its_menu() {
         for pid in 0..2 {
             let capital = game.player_city_ids(pid)[0];
             game.cities.get_mut(&capital).unwrap().pop = 12;
+            for tech in ["writing", "astrology"] {
+                game.players[pid].techs.insert(Name::new(tech));
+            }
+            let civics = &mut game.players[pid].civics;
+            civics.insert(crate::name!("drama_poetry"));
             for district in ["campus", "holy_site", "theater_square"] {
                 sites.push(install_test_district(&mut game, capital, district));
             }

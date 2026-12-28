@@ -168,6 +168,83 @@ fn a_mustered_train_or_an_invested_siege_keeps_its_war() {
     );
 }
 
+/// The first reassessment after our denouncement can coincide with the
+/// first legal Formal War. The elective frontier now names player 1. The
+/// army, aimed at player 2, survives a fresh board without its force groups.
+fn deployed_at_second_capital() -> (Game, AdvancedAi, u32, Vec<u32>) {
+    let (mut g, mut ai, first, city) = two_capitals();
+    let pos = g.cities[&city].pos;
+    Arc::make_mut(&mut g.observed_city_max_wall_hp).insert(city, 100);
+    let since = g.turn - g.standard_duration(5);
+    g.players[0].denounced_since.insert(2, since);
+    g.players[0].denounced_until.insert(2, g.turn + 20);
+    ai.plan = Some(StrategicPlan {
+        strategy: GrandStrategy::Conquest,
+        target_player: Some(2),
+        target_city: Some(city),
+        threatened_city: None,
+        desired_cities: 4,
+        assessed_turn: since,
+    });
+    let troops = ["infantry", "infantry", "bombard", "bombard"]
+        .into_iter()
+        .zip([(10, 17), (9, 17), (11, 17), (10, 16)])
+        .map(|(kind, (x, y))| g.spawn_test_unit(kind, 0, offset_to_axial(x, y)))
+        .collect();
+    assert!(ai.force_groups.is_empty());
+    assert!(g.formal_war_open(0, 2));
+    assert!(ai.campaign_staged_for_war(&g, 0, 2, pos, true));
+    assert!(ai.declaration_breaker_at_hand(&g, 0, city));
+    // The new default can be taken at least as quickly by the wall clock.
+    g.cities.get_mut(&first).unwrap().wall_hp = 0;
+    (g, ai, city, troops)
+}
+
+#[test]
+fn a_changed_frontier_does_not_erase_the_muster_as_formal_war_opens() {
+    let (mut g, mut ai, city, _) = deployed_at_second_capital();
+    assert_eq!(ai.wall_priced_war_target(&g, 0, Some(1)), Some(2));
+    assert_eq!(ai.wall_priced_war_target(&g, 0, Some(2)), None);
+    ai.disable_war_target_prices_the_walls();
+    assert_eq!(ai.wall_priced_war_target(&g, 0, Some(1)), None);
+    ai.enable_war_target_prices_the_walls();
+    g.peace_treaties.insert((0, 2), g.turn + 1);
+    assert_eq!(ai.wall_priced_war_target(&g, 0, Some(1)), None);
+    g.peace_treaties.clear();
+    g.players[0].friends_until.insert(2, g.turn + 1);
+    g.players[2].friends_until.insert(0, g.turn + 1);
+    assert_eq!(ai.wall_priced_war_target(&g, 0, Some(1)), None);
+    g.players[0].friends_until.clear();
+    g.players[2].friends_until.clear();
+    // A city under a third flag cannot prove a muster against its old owner.
+    g.cities.get_mut(&city).unwrap().owner = 1;
+    assert_eq!(ai.wall_priced_war_target(&g, 0, Some(1)), None);
+}
+
+#[test]
+fn the_denouncement_cannot_pin_an_army_or_replace_its_breakers() {
+    let (mut g, mut ai, city, troops) = deployed_at_second_capital();
+    let since = g.players[0].denounced_since[&2];
+    g.players[0].denounced_since.insert(2, g.turn);
+    assert!(!g.formal_war_open(0, 2));
+    assert_eq!(ai.wall_priced_war_target(&g, 0, Some(1)), None);
+    g.players[0].denounced_since.insert(2, since);
+    ai.plan.as_mut().unwrap().assessed_turn = g.turn;
+    assert_eq!(ai.wall_priced_war_target(&g, 0, Some(1)), None);
+    ai.plan.as_mut().unwrap().assessed_turn = since;
+    for &gun in &troops[2..] {
+        g.remove_unit(gun);
+    }
+    assert!(!ai.declaration_breaker_at_hand(&g, 0, city));
+    assert_eq!(ai.wall_priced_war_target(&g, 0, Some(1)), None);
+    g.cities.get_mut(&city).unwrap().wall_hp = 0;
+    assert_eq!(ai.wall_priced_war_target(&g, 0, Some(1)), Some(2));
+    for &soldier in &troops[..2] {
+        g.remove_unit(soldier);
+    }
+    assert_eq!(ai.wall_priced_war_target(&g, 0, Some(1)), None);
+}
+
 #[test]
 fn off_the_gene_changes_nothing() {
     let (g, mut ai, _, _) = two_capitals();

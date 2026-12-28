@@ -267,7 +267,8 @@ fn modeled_treasury_tick_spares_maintained_units_when_the_discount_is_restored()
     for uid in g.player_unit_ids(0) {
         g.remove_unit(uid);
     }
-    for x in 4..14 {
+    // One Gold each is saved, and it takes ten unpaid ones to lose a unit.
+    for x in 4..18 {
         g.spawn_test_unit("swordsman", 0, (x, 6));
     }
     let gross_gold: f64 = g

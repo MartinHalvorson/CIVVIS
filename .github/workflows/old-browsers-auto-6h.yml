@@ -1,0 +1,75 @@
+name: old-browsers-auto-6h
+
+# Every six hours, half an hour before to-prod-auto-6h makes /test the front
+# page, opens /test in browsers of years ago and in one that keeps nothing for
+# a site (`tools/old_browsers_check.mjs` says what for).
+#
+# Safari 15.4 is what an iPhone 6s or 7 has, which stay on iOS 15. Chrome 109
+# and Firefox 115 are the last ones for Windows 7 and 8. Each is in the
+# container image of the Playwright of its day.
+#
+# A run that finds something is red and says what in its summary. It holds
+# nothing up, as `safari-auto-6h` does not. Run workflow looks at any lane now:
+# `https://civvis.ai/` for the front page.
+#
+# To switch it off: `gh workflow disable old-browsers-auto-6h.yml`.
+
+on:
+  schedule:
+    - cron: "41 5,11,17,23 * * *"
+  workflow_dispatch:
+    inputs:
+      site:
+        description: "The lane to open"
+        default: "https://civvis.ai/test/"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: old-browsers-auto-6h-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  look:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "Safari 15.4", playwright: "1.20.0", system: focal, browsers: "webkit webkit-phone" }
+          - { name: "Safari 16.0", playwright: "1.25.0", system: focal, browsers: "webkit webkit-phone" }
+          - { name: "Chrome 109", playwright: "1.29.0", system: focal, browsers: "chromium" }
+          - { name: "Firefox 115", playwright: "1.36.0", system: focal, browsers: "firefox" }
+          - { name: "Firefox that keeps nothing", playwright: "1.66.1", system: noble, browsers: "firefox-keeps-nothing" }
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container:
+      image: mcr.microsoft.com/playwright:v${{ matrix.playwright }}-${{ matrix.system }}
+      options: --ipc=host
+    steps:
+      # The images are older than git's partial clones and today's checkout
+      # may ask of them: one file is all that is needed.
+      - name: Fetch the check and its Playwright
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+          CHECK: https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/tools/old_browsers_check.mjs
+        run: |
+          mkdir -p /look && cd /look
+          curl --fail --silent --show-error --location --retry 5 "$CHECK" --output old_browsers_check.mjs
+          npm init --yes > /dev/null
+          npm install --no-audit --no-fund playwright@${{ matrix.playwright }}
+      - name: Look at the site
+        env:
+          HOME: /root
+          SITE: ${{ inputs.site || 'https://civvis.ai/test/' }}
+          BROWSERS: ${{ matrix.browsers }}
+        run: |
+          cd /look
+          status=0
+          for browser in $BROWSERS; do
+            node old_browsers_check.mjs "$browser" "$SITE" > report.md || status=1
+            cat report.md
+            cat report.md >> "$GITHUB_STEP_SUMMARY"
+          done
+          exit "$status"

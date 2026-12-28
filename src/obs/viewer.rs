@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::game::Player;
+use std::cell::OnceCell;
 
 /// The seat an observation is about, and what it is told of the world.
 pub(super) struct Viewer<'a> {
@@ -19,6 +20,9 @@ pub(super) struct Viewer<'a> {
     pub(super) in_sight: BTreeSet<Pos>,
     /// Every tile a seat has ever seen. `None` for a spectator.
     pub(super) explored: Option<BTreeSet<Pos>>,
+    /// The board its moves are planned on where that is another: see
+    /// [`Self::planning_board`].
+    as_seen: OnceCell<Box<Game>>,
 }
 
 impl<'a> Viewer<'a> {
@@ -31,6 +35,7 @@ impl<'a> Viewer<'a> {
             watchers: Vec::new(),
             in_sight: BTreeSet::new(),
             explored: None,
+            as_seen: OnceCell::new(),
         };
         if !omniscient {
             viewer.watchers = g.visibility_viewers(pid).into_iter().collect();
@@ -42,6 +47,16 @@ impl<'a> Viewer<'a> {
             viewer.explored = Some(explored);
         }
         viewer
+    }
+
+    /// The board that says where `unit`, one of the seat's own, could go. It leaves out
+    /// whom the seat does not see: a shorter reach would tell of them.
+    pub(super) fn planning_board(&self, unit: u32) -> &Game {
+        if self.omniscient || !self.g.unseen_units_hem_in(unit) {
+            return self.g;
+        }
+        self.as_seen
+            .get_or_init(|| Box::new(self.g.without_unseen_units(self.pid)))
     }
 
     /// The seat itself.

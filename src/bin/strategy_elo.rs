@@ -99,6 +99,14 @@
 //!   --rungs prince,deity --log /tmp/moonshot.jsonl --jobs 6
 //! ```
 //!
+//! `--list` plays nothing: it prints the tables the same command would play,
+//! a stretch of one series to a line, as the arguments that play it. With
+//! those (`--series <pool or a rung> --start-seed S --games N`) the tables go
+//! to standard output, as the log would have held them, and nothing is logged
+//! or fitted. A series' seeds count up with its indices, so any part of a
+//! stretch is a stretch: `tools/elo_run.py play --hosted` has them played on
+//! GitHub's runners and adds the rows to the log here.
+//!
 //! `continents6-no-diplo-religion` has the Diplomatic and the Religious
 //! victory both off, the third kind of 6P Continents game the tournaments
 //! play (T11's "no diplo or religion") and the third of Home's non-cheating
@@ -452,6 +460,77 @@ fn one_seat_plan(
             .collect(),
         challengers: vec![own],
     }
+}
+
+/// The options that say which tables a run plays, or where they go: `--list`
+/// leaves them out of a stretch, which says the first and sends the rows to
+/// standard output. Each but `--list` has a value.
+const NOT_IN_A_STRETCH: [&str; 9] = [
+    "--add-games",
+    "--add-rung-games",
+    "--games",
+    "--rung-games",
+    "--rungs",
+    "--keep-runs",
+    "--jobs",
+    "--log",
+    "--out",
+];
+
+/// What a series is called on the command line: its rung, or the pool.
+fn series_name(plan: &Plan) -> &str {
+    match plan.kind {
+        "pool" => "pool",
+        _ => &plan.rung,
+    }
+}
+
+/// `series` as the arguments that play it, a line for each stretch of tables
+/// whose seeds follow one another (`--list`).
+fn stretches(args: &[String], series: &[Vec<Plan>]) -> Vec<String> {
+    let mut shape = Vec::new();
+    let mut words = args.iter();
+    while let Some(word) = words.next() {
+        if NOT_IN_A_STRETCH.contains(&word.as_str()) {
+            words.next();
+        } else if word != "--list" {
+            shape.push(word.as_str());
+        }
+    }
+    let shape = shape.join(" ");
+    series
+        .iter()
+        .flat_map(|plans| plans.chunk_by(|a, b| a.seed + 1 == b.seed))
+        .map(|run| {
+            format!(
+                "{shape} --series {} --start-seed {} --games {}",
+                series_name(&run[0]),
+                run[0].seed,
+                run.len()
+            )
+            .trim_start()
+            .to_string()
+        })
+        .collect()
+}
+
+/// The `games` tables of the series `name` from the one with seed `first` on.
+fn stretch(options: &Options, name: &str, first: u64, games: usize) -> Result<Vec<Plan>, String> {
+    let order = CIV6_RUNGS.iter().position(|(id, _)| *id == name);
+    let at = |index: usize| match order {
+        Some(order) => rung_plan(options, order, name, index),
+        None => pool_plan(options, index),
+    };
+    if name != "pool" && (order.is_none() || name == PRINCE) {
+        return Err(format!(
+            "--series wants pool or a rung other than {PRINCE}, not {name:?}"
+        ));
+    }
+    let start = first
+        .checked_sub(at(0).seed)
+        .ok_or_else(|| format!("--series {name} starts at seed {}", at(0).seed))?
+        as usize;
+    Ok((start..start + games).map(at).collect())
 }
 
 /// Whether this run plays tables at `rung`: never at the pin, which the pool
@@ -936,6 +1015,19 @@ fn main() {
         return;
     }
 
+    if let Some(name) = text(&args, "--series") {
+        let first = number(&args, "--start-seed", 0);
+        let plans = stretch(&options, &name, first, options.games).unwrap_or_else(|error| {
+            eprintln!("{error}");
+            std::process::exit(2);
+        });
+        for mut line in parallel::map(plans.len(), options.jobs, |at| play(&options, &plans[at])) {
+            label(&options, &mut line);
+            println!("{line}");
+        }
+        return;
+    }
+
     let adding = options.add_games > 0 || options.add_rung_games > 0;
     if adding && options.run.is_none() {
         eprintln!("--add-games and --add-rung-games want a --run label to resume under");
@@ -1007,6 +1099,12 @@ fn main() {
                     .collect(),
             );
         }
+        if args.iter().any(|arg| arg == "--list") {
+            for line in stretches(&args, &series) {
+                println!("{line}");
+            }
+            return;
+        }
         play_series(&options, &series, logged.len());
     }
     if options.keep_runs > 0 {
@@ -1046,6 +1144,13 @@ fn play_one_seat(options: &Options, seat: &OneSeat) {
     play_series(options, &series, logged.len());
 }
 
+/// Put the run's label, when it has one, on a table it played.
+fn label(options: &Options, line: &mut Value) {
+    if let Some(run) = &options.run {
+        line["run"] = json!(run);
+    }
+}
+
 /// Play every plan and append each finished table to the log.
 fn play_series(options: &Options, series: &[Vec<Plan>], logged: usize) {
     // Every series advances through its own share together, so a run that
@@ -1072,9 +1177,7 @@ fn play_series(options: &Options, series: &[Vec<Plan>], logged: usize) {
     for batch in plans.chunks(options.jobs * 2) {
         let results = parallel::map(batch.len(), options.jobs, |at| play(options, &batch[at]));
         for mut line in results {
-            if let Some(run) = &options.run {
-                line["run"] = json!(run);
-            }
+            label(options, &mut line);
             if let Some(seat) = &options.one_seat {
                 line["rules"] = json!(seat.rules.len());
                 line["congress"] = json!(LIVE_CONGRESS);
@@ -1148,6 +1251,48 @@ mod tests {
             setup,
             one_seat: None,
         }
+    }
+
+    /// What `--list` prints plays the run's own tables: the same seats and
+    /// seeds, whatever part of a stretch is asked for, and a hole in a series
+    /// ends one stretch and starts the next.
+    #[test]
+    fn a_listed_stretch_is_the_runs_own_tables() {
+        let options = options(None);
+        let deity = CIV6_RUNGS.iter().position(|(id, _)| *id == "deity");
+        let pool = [3, 4, 5, 9].map(|index| pool_plan(&options, index));
+        let rung = [70, 71].map(|index| rung_plan(&options, deity.unwrap(), "deity", index));
+        let args = "--no-diplo --seed 1 --run a --rungs deity --add-games 4 --jobs 2 --list";
+        let args: Vec<String> = args.split(' ').map(str::to_string).collect();
+        let lines = stretches(&args, &[pool.to_vec(), Vec::new(), rung.to_vec()]);
+        let sizes: Vec<&str> = lines
+            .iter()
+            .map(|l| l.rsplit(' ').next().unwrap())
+            .collect();
+        assert_eq!(sizes, ["3", "1", "2"]);
+        let mut played = Vec::new();
+        for line in &lines {
+            let line: Vec<String> = line.split(' ').map(str::to_string).collect();
+            assert_eq!(line[..5], ["--no-diplo", "--seed", "1", "--run", "a"]);
+            let (name, first) = (text(&line, "--series"), number(&line, "--start-seed", 0));
+            // In two parts, as two runners would have it.
+            let games = number(&line, "--games", 0) as usize;
+            for (from, count) in [(0, games / 2), (games / 2, games - games / 2)] {
+                let from = first + from as u64;
+                played.extend(stretch(&options, name.as_deref().unwrap(), from, count).unwrap());
+            }
+        }
+        let same = |plan: &Plan| (plan.kind, plan.index, plan.seed, plan.seats.clone());
+        let wanted: Vec<_> = pool.iter().chain(&rung).map(same).collect();
+        assert_eq!(played.iter().map(same).collect::<Vec<_>>(), wanted);
+        assert!(
+            stretch(&options, PRINCE, 1, 1).is_err(),
+            "the pool rates it"
+        );
+        assert!(
+            stretch(&options, "deity", 1, 1).is_err(),
+            "before its first"
+        );
     }
 
     /// Every table, at the pool and at each rung, in the stock shape and in

@@ -53,7 +53,7 @@ impl AdvancedAi {
         let capital = &g.cities[&city];
         if plan.threatened_city == Some(city)
             || self.hint_city_in_reach_of_war(g, pid, city)
-            || Self::early_settler_raider_near(g, capital.pos)
+            || Self::early_settler_raider_near(g, pid, capital.pos)
         {
             return None;
         }

@@ -158,10 +158,14 @@ fn an_instant_nuclear_war_sets_every_civilization_on_every_other() {
         let struck = game.city_at(strike.target).unwrap();
         assert_ne!(game.cities[&struck].owner, strike.attacker);
     }
+    let mut smaller = 0;
     for ((pop, jobs), (left, _)) in before.into_iter().zip(people(&game)) {
-        assert!(left < pop, "somebody worked beside each City Center");
         assert!(left >= (pop - jobs).max(1), "only those at work die");
+        smaller += usize::from(left < pop);
+        // A blast over everybody's work kills nobody.
+        assert!(left < pop || jobs == pop, "{jobs} of {pop} at work");
     }
+    assert!(smaller > 0, "somebody worked beside a City Center");
     assert!(
         swan.text.contains("All 3 civilizations") && swan.text.contains("6 nuclear devices"),
         "{}",

@@ -623,7 +623,7 @@ mod tests {
     #[test]
     fn the_finish_uses_this_games_combat_die() {
         let (mut g, ..) = setup(1);
-        let parameters = &mut std::sync::Arc::make_mut(&mut g.rules).parameters;
+        let parameters = &mut g.edit_rules().parameters;
         parameters.combat_base_damage = 18;
         parameters.combat_max_extra_damage = 5;
         assert_eq!(AdvancedAi::breach_mean(&g, 40.0, 40.0), 20.0);

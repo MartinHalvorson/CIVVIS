@@ -19,6 +19,56 @@ use super::*;
 use crate::game::city_roster::CityVisionStamps;
 use crate::shared_sort::SharedSort;
 
+mod observed;
+
+/// All and only the tile fields used to compute one term of the vision stamp.
+#[derive(Copy, Clone, PartialEq)]
+struct TileSight {
+    pos: Pos,
+    terrain: Name,
+    feature: Option<Name>,
+    district: Option<Name>,
+    owner_city: Option<u32>,
+    hills: bool,
+    pillaged: bool,
+}
+
+impl From<&Tile> for TileSight {
+    #[inline]
+    fn from(tile: &Tile) -> Self {
+        Self {
+            pos: tile.pos,
+            terrain: tile.terrain,
+            feature: tile.feature,
+            district: tile.district,
+            owner_city: tile.owner_city,
+            hills: tile.hills,
+            pillaged: tile.pillaged,
+        }
+    }
+}
+
+impl TileSight {
+    #[inline]
+    fn key(self) -> u64 {
+        let district_and_owner = match self.district {
+            Some(district) => {
+                (u64::from(district.id()) << 32) | u64::from(self.owner_city.unwrap_or(u32::MAX))
+            }
+            None => (u64::from(u32::MAX) << 32) | u64::from(u32::MAX),
+        };
+        let flags =
+            u64::from(self.hills) | (u64::from(self.district.is_some() && self.pillaged) << 1);
+        vision_key(&[
+            (u64::from(self.pos.0 as u32) << 32) | u64::from(self.pos.1 as u32),
+            (u64::from(self.terrain.id()) << 32)
+                | u64::from(self.feature.map_or(u32::MAX, Name::id)),
+            district_and_owner,
+            flags,
+        ])
+    }
+}
+
 /// How far beyond its own reach a changed tile still drops a kept ray. A
 /// globe's sight arc follows the nearest tiles of a great circle, which can
 /// step one tile wide of the straight path; two more keeps clear of that.
@@ -80,7 +130,35 @@ fn unit_sight_key(
     super::vision_avalanche(key)
 }
 
+/// How many boards a store of derived maps remembers on one thread: the
+/// routing zones, the owners of tiles, the land areas. Self-play thinks about
+/// many boards at once. The planner that runs inside Civilization VI has one
+/// seat of one game, and its memory is what is short: a map of 4,000 tiles
+/// takes four times its size in the game's Lua.
+pub(super) const BOARDS_KEPT: usize = if cfg!(feature = "embedded-orders") {
+    4
+} else {
+    16
+};
+/// The same for [`Game::map_vision_geometry_stamp`].
+const GEOMETRIES_KEPT: usize = if cfg!(feature = "embedded-orders") {
+    4
+} else {
+    24
+};
+
 impl Game {
+    /// Whether what a seat saw of each tile is written down for later. The
+    /// throwaway boards of a search leave it out, and so does the planner that
+    /// runs inside Civilization VI: the host keeps the fog there, and nothing
+    /// that plans asks what a tile looked like when it was last in sight. The
+    /// switch is in this file because a change here replays whole games
+    /// against the app (`wasm-qualify.yml`).
+    pub(crate) fn keeps_tile_memory(&self) -> bool {
+        self.planning_role != PlanningRole::Seat
+            && !cfg!(all(target_arch = "wasm32", feature = "embedded-orders"))
+    }
+
     /// A number that changes whenever anything a sweep reads could have
     /// changed: the map itself, and the cities whose centers and Encampments
     /// look out over it.
@@ -165,8 +243,9 @@ impl Game {
             stamp: u64,
         }
         thread_local! {
-            static TLS_MAP_GEOMETRY: std::cell::RefCell<[Option<TlsMapGeometryEntry>; 24]> =
-                const { std::cell::RefCell::new([const { None }; 24]) };
+            static TLS_MAP_GEOMETRY: std::cell::RefCell<
+                [Option<TlsMapGeometryEntry>; GEOMETRIES_KEPT],
+            > = const { std::cell::RefCell::new([const { None }; GEOMETRIES_KEPT]) };
         }
         let state_id = grid.state_id();
         let tls_hit = TLS_MAP_GEOMETRY.with(|cell| {
@@ -261,17 +340,23 @@ impl Game {
             return stamp;
         }
         let tiles = grid.values().as_slice();
-        let mut keys = Vec::with_capacity(tiles.len());
-        let mut sum = 0u64;
-        for tile in tiles {
-            let key = Self::tile_geometry_key(tile);
-            sum = sum.wrapping_add(key);
-            keys.push(key);
-        }
+        #[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
+        let (keys, sum) = {
+            let mut keys = Vec::with_capacity(tiles.len());
+            let mut sum = 0u64;
+            for tile in tiles {
+                let key = Self::tile_geometry_key(tile);
+                sum = sum.wrapping_add(key);
+                keys.push(key);
+            }
+            (Arc::new(keys), sum)
+        };
+        #[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
+        let (keys, sum) = Self::embedded_geometry(tiles);
         let geometry = MapGeometry {
             epoch,
             chain,
-            tiles: Arc::new(keys),
+            tiles: keys,
             sum,
             changes: Arc::default(),
             changes_base: sum,
@@ -291,26 +376,77 @@ impl Game {
         stamp
     }
 
+    /// This board's ground is laid, and other boards will start from it. Fold what a
+    /// sight ray reads of it once for all of them, and leave them the write log.
+    pub(crate) fn close_ground(&mut self) {
+        self.map_vision_geometry_stamp();
+        self.map.tiles.start_history();
+    }
+
+    /// A board of its own on this ground, and where its write history begins.
+    pub(crate) fn open_ground(&self) -> (Self, u64) {
+        let mut game = self.clone_for_native_rebuild();
+        let folded_at = game.map.tiles.write_chain();
+        let since = game.map.tiles.start_own_history();
+        let geometry = game.vision_frames.map_geometry.get_mut();
+        if let Some(geometry) = geometry.as_mut().filter(|kept| kept.chain == folded_at) {
+            // The same tiles under another name.
+            geometry.chain = since;
+        }
+        (game, since)
+    }
+
+    /// A rebuilt board has a new grid identity even when no sight geometry
+    /// changed. Keep the last tile inputs across rebuilds and update only the
+    /// changed terms of the very same wrapping sum. This also handles a new
+    /// map with the same area, since position is part of each tile's input.
+    #[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
+    fn embedded_geometry(tiles: &[Tile]) -> (Arc<Vec<u64>>, u64) {
+        #[derive(Default)]
+        struct Geometry {
+            inputs: Vec<TileSight>,
+            keys: Arc<Vec<u64>>,
+            sum: u64,
+        }
+        thread_local! {
+            static LAST: std::cell::RefCell<Geometry> = std::cell::RefCell::default();
+        }
+        LAST.with_borrow_mut(|last| {
+            if tiles.len() != last.inputs.len() {
+                last.inputs.clear();
+                last.sum = 0;
+                let keys = Arc::make_mut(&mut last.keys);
+                keys.clear();
+                keys.reserve(tiles.len());
+                for tile in tiles {
+                    let input = TileSight::from(tile);
+                    let key = input.key();
+                    last.sum = last.sum.wrapping_add(key);
+                    last.inputs.push(input);
+                    keys.push(key);
+                }
+            } else {
+                for (index, (tile, previous)) in tiles.iter().zip(&mut last.inputs).enumerate() {
+                    let input = TileSight::from(tile);
+                    if *previous != input {
+                        let key = input.key();
+                        let keys = Arc::make_mut(&mut last.keys);
+                        last.sum = last.sum.wrapping_sub(keys[index]).wrapping_add(key);
+                        keys[index] = key;
+                        *previous = input;
+                    }
+                }
+            }
+            (last.keys.clone(), last.sum)
+        })
+    }
+
     /// One tile's sight fields, the terms [`Self::map_vision_geometry_stamp`]
     /// sums. The position is part of the key, so two tiles trading contents
     /// still move the sum.
     #[inline]
     fn tile_geometry_key(tile: &Tile) -> u64 {
-        let district_and_owner = match tile.district {
-            Some(district) => {
-                (u64::from(district.id()) << 32) | u64::from(tile.owner_city.unwrap_or(u32::MAX))
-            }
-            None => (u64::from(u32::MAX) << 32) | u64::from(u32::MAX),
-        };
-        let flags =
-            u64::from(tile.hills) | (u64::from(tile.district.is_some() && tile.pillaged) << 1);
-        vision_key(&[
-            (u64::from(tile.pos.0 as u32) << 32) | u64::from(tile.pos.1 as u32),
-            (u64::from(tile.terrain.id()) << 32)
-                | u64::from(tile.feature.map_or(u32::MAX, Name::id)),
-            district_and_owner,
-            flags,
-        ])
+        TileSight::from(tile).key()
     }
 
     fn map_geometry_stamp(geometry: &MapGeometry) -> u64 {
@@ -580,7 +716,7 @@ impl Game {
     }
 
     /// Read or lazily populate one viewer's unit-source stamp for its current
-    /// `owner_sight_epoch`. Moving another seat's unit leaves this viewer's
+    /// `kept_sight_epoch`. Moving another seat's unit leaves this viewer's
     /// cached stamp untouched.
     fn unit_vision_stamp_for_viewer(
         &self,
@@ -588,7 +724,7 @@ impl Game {
         by_owner: &mut Option<Arc<Vec<Vec<u32>>>>,
     ) -> u64 {
         let has_unit_sight_mods = self.player_has_unit_sight_modifiers(viewer);
-        let epoch = self.units.owner_sight_epoch(viewer);
+        let epoch = self.kept_sight_epoch(viewer);
         if !has_unit_sight_mods
             && self
                 .vision_frames
@@ -643,7 +779,7 @@ impl Game {
         for &viewer in viewers {
             let mut h = (acc ^ (viewer as u64)).wrapping_mul(MUL);
             h ^= h >> 29;
-            h = (h ^ self.units.owner_sight_epoch(viewer)).wrapping_mul(MUL);
+            h = (h ^ self.kept_sight_epoch(viewer)).wrapping_mul(MUL);
             acc = h ^ (h >> 29);
         }
         acc
@@ -853,7 +989,7 @@ impl Game {
             .get(pid)
             .copied()?;
         if solo_viewer {
-            return (units_epoch == self.units.owner_sight_epoch(pid)).then_some(stamp);
+            return (units_epoch == self.kept_sight_epoch(pid)).then_some(stamp);
         }
         let current_epoch = self.with_visibility_viewers_at(pid, key.diplomacy, |viewers| {
             self.viewers_units_sight_epoch(viewers)
@@ -901,9 +1037,9 @@ impl Game {
 
     /// Read one pid's exact frame signature, rebuilding it only after a
     /// conservative input changes. `host_observed` is an externally writable
-    /// `Arc<BTreeSet<_>>` with no mutation epoch, so its populated mirrored
-    /// seat deliberately takes the original exact path instead of risking a
-    /// stale live-host observation.
+    /// `Arc<BTreeSet<_>>` with no mutation epoch. Keep a populated mirrored
+    /// seat out of this memo. The embedded planner can still reuse the
+    /// final fold when the identical observed set is alive and unchanged.
     /// Like [`Self::with_vision_input_stamp`], also forwarding the computed
     /// `vision_geometry_stamp()` so callers that miss the frame cache reuse
     /// the exact geometry stamp without recomputing it.
@@ -1053,7 +1189,7 @@ impl Game {
                     .iter()
                     .any(|emergency| emergency.shares_sight_with(pid, self.turn)));
         let (mut stamp, units_epoch, solo_viewer) = if trivially_solo {
-            let units_epoch = self.units.owner_sight_epoch(pid);
+            let units_epoch = self.kept_sight_epoch(pid);
             let stamp = vision_key(&[stamp, 1]);
             let unit_stamp = self.unit_vision_stamp_for_viewer(pid, &mut by_owner);
             let stamp = vision_key(&[
@@ -1066,7 +1202,7 @@ impl Game {
             self.with_visibility_viewers_at(pid, diplomacy, |viewers| {
                 let solo_viewer = viewers.len() == 1 && viewers.contains(&pid);
                 let units_epoch = if solo_viewer {
-                    self.units.owner_sight_epoch(pid)
+                    self.kept_sight_epoch(pid)
                 } else {
                     self.viewers_units_sight_epoch(viewers)
                 };
@@ -1083,9 +1219,7 @@ impl Game {
             })
         };
         if pid == MIRRORED_SEAT {
-            for position in self.host_observed.iter() {
-                stamp = vision_key(&[stamp, position.0 as i64 as u64, position.1 as i64 as u64]);
-            }
+            stamp = observed::extend(stamp, &self.host_observed);
         }
         (stamp, units_epoch, solo_viewer)
     }
@@ -1204,30 +1338,11 @@ impl Game {
     /// constructing an input stamp.  Keep that poll one-per-minor for the
     /// duration of the frame lookup, without requiring a mutable `Game`.
     fn with_suzerain_read_memo<R>(&self, pass: impl FnOnce() -> R) -> R {
-        thread_local! {
-            static SUZERAIN_READ_MEMO_SPARE: std::cell::RefCell<
-                Option<crate::fast_map::FastMap<usize, Option<usize>>>,
-            > = const { std::cell::RefCell::new(None) };
-        }
-        let installed = self.query_memo.suzerain.borrow().is_none();
-        if installed {
-            let mut map = SUZERAIN_READ_MEMO_SPARE
-                .with(|cell| cell.borrow_mut().take())
-                .unwrap_or_default();
-            map.clear();
-            *self.query_memo.suzerain.borrow_mut() = Some(map);
-        }
+        let suzerains = &self.memo.suzerain;
+        let opened = suzerains.open();
         let result = pass();
-        if installed {
-            if let Some(mut map) = self.query_memo.suzerain.borrow_mut().take() {
-                map.clear();
-                SUZERAIN_READ_MEMO_SPARE.with(|cell| {
-                    let mut slot = cell.borrow_mut();
-                    if slot.as_ref().is_none_or(|s| map.capacity() > s.capacity()) {
-                        *slot = Some(map);
-                    }
-                });
-            }
+        if opened {
+            suzerains.shut();
         }
         result
     }

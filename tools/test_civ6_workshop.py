@@ -163,8 +163,10 @@ class BuildTest(unittest.TestCase):
 
     def test_the_person_facing_shape(self) -> None:
         self.assertNotIn("<FrontEndActions>", self.modinfo)
+        body = install.agent_body().encode("utf-8")
         for seat in workshop.CONTEXT_SEATS:
             self.assertIn(f"<File>CivvisControlAgentSeat{seat}.xml</File>", self.modinfo)
+            self.assertTrue((self.out / f"CivvisControlAgentSeat{seat}.lua").read_bytes().endswith(body))
         self.assertEqual(workshop.CONTEXT_SEATS, (0, 1, 2, 3, 4, 5))
         self.assertIn('<AddUserInterfaces id="CivvisHotseatCoverUI">', self.modinfo)
         self.assertNotIn("<File>CivvisControlAgent.xml</File>", self.modinfo)
@@ -189,7 +191,8 @@ class BuildTest(unittest.TestCase):
         self.assertIn('"appid"\t\t"289070"', text)
         self.assertIn('"publishedfileid"\t"12345"', text)
         self.assertIn('"visibility"\t"2"', text)
-        self.assertIn(str(self.out.resolve()), text)
+        folder = str(self.out.resolve()).replace("\\", "\\\\").replace('"', '\\"')
+        self.assertIn(f'"contentfolder"\t"{folder}"', text)
 
 
 @unittest.skipIf(lua51 is None, "lupa is not installed (pip install lupa)")

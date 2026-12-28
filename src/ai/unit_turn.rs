@@ -170,19 +170,6 @@ impl SafeHealingTargets {
         let mut neutral_tiles = crate::fast_map::FastSet::default();
         neutral_tiles.reserve(tiles_slice.len());
         let has_blocked = blocked_bits.is_some();
-        let (friendly_mask, friendly_healing_mask) = BasicAi::healing_friendly_masks(g, pid);
-        let is_friendly = |owner: usize| match friendly_mask {
-            Some(mask) => owner < 64 && (mask & (1u64 << owner)) != 0,
-            None => owner == pid || g.suzerain_of(owner) == Some(pid),
-        };
-        let is_friendly_healing = |owner: usize| match friendly_healing_mask {
-            Some(mask) => owner < 64 && (mask & (1u64 << owner)) != 0,
-            None => {
-                owner == pid
-                    || (g.players.get(owner).is_some_and(|p| p.is_minor)
-                        && g.suzerain_of(owner) == Some(pid))
-            }
-        };
         let mut last_cid = u32::MAX;
         let mut last_owner: Option<usize> = None;
         for (index, raw_tile) in tiles_slice.iter().enumerate() {
@@ -242,19 +229,7 @@ impl SafeHealingTargets {
                         last_owner
                     }
                 };
-                let friendly_owner = claim_owner.is_some_and(is_friendly);
-                let rate = if tile.district.is_some() || city_here.is_some() {
-                    20
-                } else if let Some(owner) = claim_owner {
-                    if is_friendly_healing(owner) {
-                        15
-                    } else {
-                        5
-                    }
-                } else {
-                    10
-                };
-                !friendly_owner && rate == 10
+                claim_owner.is_none()
             } else {
                 BasicAi::healing_priority(g, pid, position, tile.owner_city, city_here)
                     == Some(HealingPriority::Neutral)
@@ -469,8 +444,8 @@ impl BasicAi {
                     .map(|city| city.owner);
                 let friendly_owner = claim_owner.is_some_and(is_friendly);
                 if !friendly_owner {
-                    // With a city here, healing_location returns District (20 != 10),
-                    // so !friendly_owner always yields None.
+                    // Ground of another's, or of nobody's, is no city of ours,
+                    // whoever holds the city on it.
                     return false;
                 }
                 let _ = is_friendly_healing;
@@ -659,22 +634,9 @@ impl BasicAi {
                             last_owner
                         }
                     };
-                    let friendly_owner = claim_owner.is_some_and(is_friendly);
-                    if !friendly_owner {
-                        continue;
-                    }
-                    let rate = if tile.district.is_some() || city_here.is_some() {
-                        20
-                    } else if let Some(owner) = claim_owner {
-                        if is_friendly_healing(owner) {
-                            15
-                        } else {
-                            5
-                        }
-                    } else {
-                        10
-                    };
-                    if rate < 15 {
+                    if !claim_owner
+                        .is_some_and(|owner| is_friendly(owner) && is_friendly_healing(owner))
+                    {
                         continue;
                     }
                     if city_here.is_some_and(|city| is_friendly(g.cities[&city].owner)) {
@@ -802,7 +764,7 @@ impl BasicAi {
         // A route to a city settles the choice. Only the other two
         // priorities need a map scan and the coverage of hostile sources.
         // Keep the movement check after choosing the first route.
-        let _memo = g.scoped_movement_query_memo();
+        let _memo = g.movement_query_memo();
         let cached_targets = {
             let stamp = g.healing_target_stamp();
             let slot = self.safe_healing_targets_cache.lock();
@@ -862,7 +824,7 @@ impl BasicAi {
             };
             return (env, None);
         }
-        let _memo = g.scoped_movement_query_memo();
+        let _memo = g.movement_query_memo();
         let cities = Self::healing_cities(g, pid);
         if !cities.is_empty() {
             if let Some(raw_step) = g.route_step_to_any(uid, &cities) {
@@ -2993,7 +2955,7 @@ impl BasicAi {
         // to shore distance 1 and never landing, which is the defect wearing
         // a different hat.
         let (home, any): (crate::fast_map::FastSet<Pos>, crate::fast_map::FastSet<Pos>) = {
-            let _memo = g.scoped_movement_query_memo();
+            let _memo = g.movement_query_memo();
             let landable: Vec<(Pos, bool)> = g
                 .map
                 .tiles
@@ -3059,10 +3021,11 @@ impl BasicAi {
         let previous = self.patrol_targets.get(&uid).copied();
         if let Some(target) = previous {
             if target != current && self.patrol_tile(g, pid, uid, target) {
-                if let Some(next) = g
-                    .route_step(uid, target, 0)
-                    .filter(|pos| g.can_move(uid, *pos))
-                {
+                let next = g.route_step(uid, target, 0);
+                if next.is_some_and(|next| self.waits_for_tomorrow(g, uid, next)) {
+                    return true;
+                }
+                if let Some(next) = next.filter(|pos| g.can_move(uid, *pos)) {
                     // A dense frontier can offer two adjacent posts, and a
                     // unit that keeps swapping between them is pacing, not
                     // patrolling. `path_move` declines the retread, which
@@ -3093,6 +3056,9 @@ impl BasicAi {
         // If an A* probe exhausts the open set, record the unit's reachable
         // component so remaining unreachable posts skip in O(1).
         let mut reachable_component = None;
+        // Asked once a step is refused: every road starts with one of a few steps, and if this
+        // unit takes none of them, no other post is worth a search.
+        let mut some_step_will_do = None;
         for offset in 0..posts.len().min(24) {
             let target = posts[(start + offset) % posts.len()];
             // A post inside the footprint this unit has been circling is not a
@@ -3100,19 +3066,36 @@ impl BasicAi {
             if target == current || self.retreads_a_loop(uid, target) {
                 continue;
             }
-            let Some(next) = g
-                .route_step_with_unreachable(uid, target, 0, &mut reachable_component)
-                .filter(|pos| g.can_move(uid, *pos))
+            let Some(next) =
+                g.route_step_with_unreachable(uid, target, 0, &mut reachable_component)
             else {
                 continue;
             };
-            if !self.path_move(g, pid, uid, next) {
-                continue;
+            if self.waits_for_tomorrow(g, uid, next) {
+                self.patrol_targets.insert(uid, target);
+                return true;
+            }
+            if !g.can_move(uid, next) || !self.path_move(g, pid, uid, next) {
+                if *some_step_will_do.get_or_insert_with(|| self.some_first_step_will_do(g, uid)) {
+                    continue;
+                }
+                return false;
             }
             self.patrol_targets.insert(uid, target);
             return true;
         }
         false
+    }
+
+    /// Whether this unit could begin some road today: take its first step, or wait for
+    /// tomorrow to.
+    fn some_first_step_will_do(&self, g: &Game, uid: u32) -> bool {
+        let unit = &g.units[&uid];
+        let waits = |next| unit.moves_left > 0.0 && g.step_movement_shortfall(uid, next).is_some();
+        let goes =
+            |next| self.path_step_allowed(g, uid, unit.pos, next, false) && g.can_move(uid, next);
+        let steps = g.first_steps(uid);
+        steps.into_iter().any(|next| waits(next) || goes(next))
     }
 
     pub(super) fn healing_step(&mut self, g: &mut Game, pid: usize, uid: u32) -> Option<bool> {
@@ -3484,7 +3467,7 @@ impl BasicAi {
                             (g.player_vision_frame(pid), g.visibility_viewers(pid))
                         });
                         g.units[&uid].attacks_left > 0
-                            && g.combat_target_visible_at(pid, pos, &frames.0, &frames.1)
+                            && g.strike_target_visible_at(pid, pos, &frames.0, &frames.1)
                             && g.unit_has_line_of_sight(uid, pos)
                     })
                 {

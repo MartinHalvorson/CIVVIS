@@ -45,10 +45,11 @@ Symlinks, never copies: a home copy of a tracked script is exactly what
    current (the tree you run the installer from), and one tree the games run
    in — the supervisor `git checkout --detach origin/main`s it every cycle, so
    it cannot be the worktree holding `main`. A second clone or a detached
-   worktree of the first is fine.
+   worktree of the first is fine. The filter leaves the run logs (41 GB on
+   2026-12-25) on GitHub until something asks for one.
 
    ```bash
-   git clone https://civvis.ai/github.git ~/civvis-main
+   git clone --filter=blob:none https://civvis.ai/github.git ~/civvis-main
    git -C ~/civvis-main worktree add --detach ~/CIVVIS origin/main
    ```
 3. **The managed services.** `python3 ~/civvis-main/tools/civvis_collab.py

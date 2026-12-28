@@ -1,0 +1,560 @@
+#!/usr/bin/env python3
+"""Test a staged AI fix build with the actual macOS game and no companion.
+
+    python3 tools/workshop_trial.py STAGE/content --turns 6 --ruleset RULESET_STANDARD
+    python3 tools/workshop_trial.py STAGE/content --turns 5 --opening PRIVATE_DIRECTORY
+    python3 tools/workshop_trial.py STAGE/content --turns 5 --compare-native target/release/civvis_orders
+    python3 tools/workshop_trial.py STAGE/content --map InlandSea.lua --start-era ERA_INFORMATION --reload
+
+Cover all seven ranked plans with --map-size MAPSIZE_STANDARD in Gathering
+Storm. Run the same comparison with --map-size MAPSIZE_DUEL --lineup forward
+to exercise the other named plan. The verifier checks the requested strategy
+on every decision, even when another name would give identical orders.
+Play each optional game mode once with --game-mode, and all of them together
+by repeating it. The game itself has to say that exactly these were on.
+With --compare-native each seat must also see the same map, edges and
+rules as the human. A later era counts rounds from its own opening.
+The report gives the game's raw turn numbers and the start in board.origin.
+
+For repeated measurements use the same private opening directory from
+each release checkout. Its first use plays a short setup game and keeps
+the round-two autosave. Every timing run, including the first, reloads
+that save in another clean profile. Only reuse trusted local openings.
+`pace` splits a rival's turn into thinking and waiting (workshop_game.py).
+Civ VI's clock runs three times as fast here as in a person's game, and what
+waits for that clock ends sooner: use --clock 1 to see what a person sees.
+The reported wall times are sampled at the lab's half-second interval.
+Game CPU time includes rendering, the host and all players. An identical
+opening does not guarantee identical later boards.
+
+Only seat zero is simulated by a separate test controller. By default all
+computer seats run the unmodified stage under its actual mod ID. For a
+separate diagnostic, --compare-native logs requests and replies in a
+disposable copy of the UI adapter. After Civ VI exits, the unmodified Lua
+pages and supplied worker must reproduce those decisions. The test also
+compares each AI seat's game rules with the observed human seat and
+requires an actual unit or production order from each opening player.
+Use normal trials for performance measurements and unmodified package checks.
+
+Steam may give an older subscription precedence even in a scratch home.
+Hide that one folder from the child only, leaving the subscription untouched.
+The lab supplies its usual game lock, CPU guard, process and home isolation.
+"""
+from __future__ import annotations
+
+import argparse
+from collections.abc import Iterable
+import contextlib
+import hashlib
+import json
+from pathlib import Path
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+import civ6_lab as lab
+import workshop_game
+from civ6_control import gamelock, install, operator_presence, rivals, solo
+from civ6_control.rivals.verify import START_ERAS, _resolved_setup, verify
+
+RULESETS = ("RULESET_EXPANSION_2", "RULESET_EXPANSION_1", "RULESET_STANDARD")
+SIZES = {"MAPSIZE_DUEL": 2, "MAPSIZE_TINY": 4, "MAPSIZE_SMALL": 6, "MAPSIZE_STANDARD": 8,
+         "MAPSIZE_LARGE": 10, "MAPSIZE_HUGE": 12}
+#: The switches of the Create Game screen. The last one picks others by itself.
+MODES = tuple(mode for mode in lab.civ6_play.GAME_MODES if mode != "GAMEMODE_RANDOM")
+DEFAULT_MAP = "Continents.lua"
+DEFAULT_ERA = "ERA_ANCIENT"
+
+
+def seats(size: str, lineup: str) -> list[int]:
+    return list(range(1, SIZES[size], 2 if lineup == "split" else 1))
+
+
+def board_rules(event: dict, size: str) -> dict:
+    """Rules that change decisions, independent of who controls the seat."""
+    speed, victories = event.get("speed"), event.get("victories")
+    if (type(event.get("players")) is not int or event["players"] != SIZES[size] or not isinstance(speed, str)
+            or not speed.startswith("GAMESPEED_") or not isinstance(victories, dict)
+            or "conquest" not in victories or not all(isinstance(v, bool) for v in victories.values())):
+        raise ValueError("incomplete board rules")
+    return dict(players=event["players"], speed=speed, victories=victories)
+
+
+def check_board(seat: int, stream, report: dict) -> None:
+    """All workers can agree on bad inputs. Compare each seat with the host."""
+    from civ6_embedded_orders import order_counts, tsv_orders
+
+    board = report["board"]
+    first = report["first"] - board["origin"] + 1
+    last = report["last"] - board["origin"] + 1
+    seen = False
+    # Reloads and mid-game seats can legitimately have nothing to do.
+    needs_action = first == 1 and last > first
+    previous, next_frame = first - 1, 0
+    for request, reply in stream:
+        header, _, events = request.partition(b"\n")
+        stamp = json.loads(header)
+        turn, frame = stamp["turn"], stamp.get("frame")
+        if type(turn) is not int or not first <= turn <= last or turn not in (previous, previous + 1):
+            raise ValueError(f"wrong planner round for seat {seat}")
+        # Contact and production may open extra frames beyond the normal limit.
+        if type(frame) is not int or frame != (next_frame if turn == previous else 0):
+            raise ValueError(f"wrong planner frame for seat {seat}")
+        previous, next_frame = turn, frame + 1
+        for line in events.splitlines():
+            if b'"seat"' not in line:
+                continue
+            event = json.loads(line)
+            if event.get("kind") != "seat":
+                continue
+            if (event.get("local_player") != seat or event.get("map") != board["map"]
+                    or event.get("walled", False) is not board["walled"]
+                    or event.get("start_era") != board["start_era"]
+                    or board_rules(event, report["size"]) != board_rules(board, report["size"])
+                    or event.get("size") != report["size"] or event.get("ruleset") != report["ruleset"]
+                    or sorted(event.get("modes") or []) != report["modes"]):
+                raise ValueError(f"wrong board for seat {seat}")
+            # The game temporarily borrows computer seats. is_human can be true.
+            required = ("computer", "order_queue", "moves_at_turn_start", "settler_escort_sync",
+                        "tile_delta", "replan_frames")
+            if (any(event.get(k) is not True for k in required)
+                    or type(event.get("replan_frame_limit")) is not int or event["replan_frame_limit"] != 2):
+                raise ValueError(f"unexpected planning settings for seat {seat}")
+            seen = True
+        if not seen:
+            raise ValueError(f"missing board for seat {seat}")
+        if needs_action:
+            rows = order_counts(tsv_orders(reply, stamp))
+            needs_action = not (rows["unit"] or rows["produce"])
+    if previous != last:
+        raise ValueError(f"missing final round for seat {seat}")
+    if needs_action:
+        raise ValueError(f"no opening unit or production order for seat {seat}")
+
+
+def gate_human(control: Path, turns: int, *, relative: bool = False) -> None:
+    """Dismiss the load screen as usual. Never drive a borrowed rival turn.
+
+    The statistics file advances on the next human turn. Stop there to
+    leave a complete game log, not an open seat from the following round.
+    """
+    guard = 'rivals = type(cfg.SoloSeats) == "table" and #cfg.SoloSeats > 0'
+    gate = "if CivvisSeat.seat == nil then return not CivvisSeat.rivals or Game.GetLocalPlayer() == 0; end"
+    files = [(f, f.read_text(encoding="utf-8")) for f in control.glob("*.lua")]
+    # A lab can have the source controller or the installer's compact one.
+    # Do not select one if both are present, even in different files.
+    forms = [(guard, gate), (install.installed_lua(guard, compact=True),
+                             install.installed_lua(gate, compact=True))]
+    matches = [(f, text, key, check) for f, text in files for key, check in forms if key in text]
+    if len(matches) != 1:
+        raise RuntimeError("cannot isolate the lab controller to the human seat")
+    file, text, guard, gate = matches[0]
+    if text.count(guard) != 1 or text.count(gate) != 1:
+        raise RuntimeError("cannot isolate the lab controller to the human seat")
+    turn = "(Game.GetCurrentGameTurn() or 0)"
+    if relative:
+        turn += "-math.max(1,GameConfiguration.GetStartTurn() or 1)+1"
+    view = f"if CivvisSeat.seat == nil then return Game.GetLocalPlayer()==0 and {turn}<={turns}; end"
+    # Only this lab's simulated player can see these private receipts. The
+    # report, CI and public mod never include opponents' assigned strategies.
+    observe = r"""
+Events.LocalPlayerTurnBegin.Add(function()
+    if Game.GetLocalPlayer() ~= 0 then return end
+    local era = GameInfo.Eras[GameConfiguration.GetStartEra()]
+    local quick = GameConfiguration.GetValue("CIVVIS_QUICK_TURNS")
+    Automation.Log("CIVVISLAB board "..tostring(GameConfiguration.GetStartTurn()).." "
+        ..tostring(era and era.EraType).." "..tostring(Map.IsWrapX()).." "..tostring(quick == true or quick == 1).."\n")
+    local read = ExposedMembers.CivvisRivalsSite
+    if read then
+        Automation.Log("CIVVISLAB draw "..tostring(Game.GetCurrentGameTurn()).." "..tostring(read())
+            .." "..tostring(Game:GetProperty("CivvisRivalsSite1")).."\n")
+    end
+end)
+"""
+    # The simulated person uses the stock stub, so install._write_mod
+    # leaves the leader screen at its ordinary priority. Load the lab's
+    # handler after Quick Deals too. Otherwise a first meeting can leave
+    # a rival waiting forever for a reply from the unattended seat.
+    info = control / "CivvisControl.modinfo"
+    ordered = install.leader_screen_load_order(info.read_text(encoding="utf-8"))
+    info.write_text(ordered, encoding="utf-8")
+    file.write_text(text.replace(guard, "rivals = true").replace(gate, view) + observe, encoding="utf-8")
+
+
+def draw(log: Path, first: int, last: int, expected: list[int], *, origin: int = 1) -> str:
+    """The first round can begin before the game saves the assignment."""
+    first = max(first, origin + 1)
+    observed, turns = set(), set()
+    for line in log.read_text(encoding="utf-8-sig", errors="replace").splitlines():
+        match = re.fullmatch(r"CIVVISLAB draw (\d+) (\S+) (\S+)", line)
+        if not match or not first <= int(match[1]) <= last:
+            continue
+        picked = match[2]
+        if (picked != match[3] or not re.fullmatch(r"\d+=[a-z]+(?:,\d+=[a-z]+)*", picked)
+                or [int(x) for x in re.findall(r"(\d+)=", picked)] != expected):
+            raise ValueError("active lineup disagrees with the saved seats")
+        observed.add(picked)
+        turns.add(int(match[1]))
+    if len(observed) != 1 or turns != set(range(first, last + 1)):
+        raise ValueError("missing or changed saved lineup")
+    return observed.pop()
+
+
+def available() -> None:
+    if reason := gamelock.operator_halt_description() or lab.seat_taken():
+        raise RuntimeError(reason)
+    if (operator_presence.hid_idle_seconds() or 0) < operator_presence.DEFAULT_THRESHOLD_SECONDS:
+        raise RuntimeError("the desktop is in use")
+
+
+def process_cpu(pid: int) -> float | None:
+    """The game's accumulated CPU time in seconds, independent of the lab process."""
+    try:
+        value = subprocess.run(["ps", "-o", "cputime=", "-p", str(pid)], capture_output=True, text=True,
+                               timeout=2, check=True).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if not re.fullmatch(r"(?:\d+:){1,2}\d+(?:\.\d+)?", value):
+        return None
+    return sum(float(part) * 60**i for i, part in enumerate(reversed(value.split(":"))))
+
+
+def native_digest(native: Path) -> str:
+    with native.open("rb") as binary:
+        return hashlib.file_digest(binary, "sha256").hexdigest()
+
+
+def tested_files(content: Path, native: Path | None) -> dict:
+    """Identify the entire unmodified input, before any private lab instrumentation."""
+    files = verify(content)["payload_sha256"]
+    payload = json.dumps(files, sort_keys=True, separators=(",", ":")).encode()
+    result = {"package_sha256": hashlib.sha256(payload).hexdigest()}
+    if native:
+        result["native_sha256"] = native_digest(native)
+    return result
+
+
+class Trial(lab.Game):
+    def __init__(self, content: Path, size: str, lineup: str, ruleset: str, turns: int, *,
+                 first: int = 1, opening: bytes | None = None, native: Path | None = None,
+                 clock: int = 3, live_rules: bool = False, modes: Iterable[str] = (),
+                 map_script: str = DEFAULT_MAP, start_era: str = DEFAULT_ERA):
+        super().__init__(1 if first == 1 else 2, lab.LAB / f"logs-{first}", None, turns)
+        self.first, self.opening, self.native, self.clock = first, opening, native, clock
+        self.live_rules, self.modes = live_rules, sorted(set(modes))
+        self.map_script, self.start_era = map_script, start_era
+        self.later_start = first == 1 and start_era != DEFAULT_ERA
+        self.draw = None
+        self.launched = None
+        self.marks = {}
+        self.tested = None
+        self.content, self.size, self.lineup, self.ruleset = content, size, lineup, ruleset
+        self.label = f"AI fix {lineup} {ruleset}"
+
+    def say(self, text: str) -> None:
+        print(f"{self.label} {text}", file=sys.stderr, flush=True)
+
+    def prepare(self) -> None:
+        available()
+        if self.root.exists():
+            raise RuntimeError("expected a fresh lab home")
+        lab.make_home(self.number, save_every_turn=True)
+        setup = lab.civ6_play.build_parser().parse_args([
+            "--tag", lab.SEAT, "--difficulty", "DIFFICULTY_PRINCE", "--map-size", self.size,
+            "--map", self.map_script,
+            *(word for mode in self.modes for word in ("--game-mode", mode)),
+        ])
+        config = lab.civ6_play.build_config(setup)
+        # Even an empty filter would exclude all AI fix players.
+        config.pop("AiFixSeats", None)
+        if any(config.get(key) for key in ("Hotseat", "SoloSeats", "FiraxisSelfPlay", "CivvisDecides", "RivalMods")):
+            raise RuntimeError("another controller selected")
+        # The lab's menu script hosts with `GameValues` alone.
+        config.update(RuleSet=self.ruleset, GameValues={"CIVVIS_LINEUP": self.lineup, **dict.fromkeys(self.modes, True)},
+                      DebugTimeScale=self.clock if self.clock > 1 else None, AnnouncementSeconds=0.05, EraAnnouncementSeconds=0.05,
+                      MaxTurns=500, OrdersDb=str(self.root / "orders.sqlite"))
+        # Exercise both profiles explicitly, even if the menu default changes.
+        config["GameValues"]["CIVVIS_LIVE_RULES"] = self.live_rules
+        front = {k: config[k] for k in ("RuleSet", "MapScript", "MapSize", "Difficulty", "GameSpeed", "MapSeed",
+                                        "GameSeed", "MaxTurns", "GameValues", "Leader", "CivvisDecides")
+                 if config.get(k) is not None}
+        if self.later_start:
+            front["StartEra"] = self.start_era
+        if self.first > 1:
+            saves = Path(lab.DOCUMENTS) / "Saves/Single"
+            source = lab.LAB / "homes/1" / saves / "auto" / f"AutoSave_{self.first:04d}.Civ6Save"
+            target = self.root / saves / f"{lab.SAVE}.Civ6Save"
+            if self.opening is None:
+                shutil.copy2(source, target)
+            else:
+                target.write_bytes(self.opening)
+            front = {"Save": lab.SAVE}
+        mods = self.root / lab.DOCUMENTS / "Mods"
+        if any(mods.iterdir()):
+            raise RuntimeError("expected a clean lab profile")
+        lab.install_mods(self.root, None, config, front)
+        gate_human(mods / "CivvisControl", self.until, relative=self.later_start)
+        staged = shutil.copytree(self.content, mods / "CivvisRivals", symlinks=True)
+        self.tested = tested_files(staged, self.native)
+        if self.native:
+            import workshop_live_replay
+            workshop_live_replay.instrument(lab.LAB, staged, self.content)
+
+    def launch_command(self) -> list[str]:
+        available()
+        sub = lab.env.macos_workshop_dir() / rivals.PUBLIC_ITEM
+        start = super().launch_command()
+        self.launched = time.monotonic()
+        if not sub.exists():
+            return start
+        profile = '(version 1)(allow default)(deny file-read* (subpath (param "ITEM")))'
+        return ["/usr/bin/sandbox-exec", "-D", f"ITEM={sub.resolve()}", "-p", profile, *start]
+
+    def turn(self) -> int:
+        turn = super().turn()
+        # The first Information era round can be 208. Keep the lab, its
+        # measurements and autosaves on the game's clock, including reloads.
+        if self.later_start and self.first == 1 and turn > 1:
+            self.first, self.until = turn, turn + self.until - 1
+        if self.process and self.first <= turn <= self.until + 1 and turn not in self.marks:
+            # Only sample process CPU at the two boundaries. Missing ticks
+            # must not make a two-round interval look like one slow round.
+            now = time.monotonic()
+            cpu = process_cpu(self.process.pid) if turn in (self.first, self.until + 1) else None
+            self.marks[turn] = now, cpu
+        return turn
+
+    def timing(self) -> dict | None:
+        marks = self.marks
+        if self.launched is None or self.first not in marks or self.until + 1 not in marks:
+            return None
+        begin, initial = marks[self.first]
+        end, total = marks[self.until + 1]
+        return {
+            "load_wall_s": round(begin - self.launched, 3),
+            "load_cpu_s": initial,
+            "rounds_wall_s": round(end - begin, 3),
+            "rounds_cpu_s": round(total - initial, 3) if None not in (initial, total) else None,
+            "round_wall_s": [round(marks[n + 1][0] - marks[n][0], 3) if n in marks and n + 1 in marks else None
+                             for n in range(self.first, self.until + 1)],
+        }
+
+    def result(self, turn: int) -> str | None:
+        return gamelock.operator_halt_description() or super().result(turn)
+
+    def board(self, records: Path, human: dict) -> dict:
+        """Check the human seat's map against Civ VI's own start and wrap queries."""
+        with records.open(encoding="utf-8-sig", errors="replace") as lines:
+            readings = {line.strip() for line in lines if line.startswith("CIVVISLAB board ")}
+        if len(readings) != 1:
+            raise ValueError("missing or inconsistent board readings")
+        observed = re.fullmatch(r"CIVVISLAB board (\d+) (\w+) (true|false) (true|false)", readings.pop())
+        if not observed:
+            raise ValueError("invalid board reading")
+        origin, era, wraps, quick = observed.groups()
+        first, walled = max(1, int(origin)), wraps == "false"
+        if (era != self.start_era or era != human.get("start_era") or (first == 1) != (era == DEFAULT_ERA)
+                or (self.number == 1 and self.first != first) or self.first < first
+                or human.get("map") != self.map_script or human.get("size") != self.size
+                or human.get("walled", False) is not walled):
+            raise ValueError("game did not use the requested board")
+        return dict(origin=first, start_era=era, map=self.map_script, walled=walled,
+                    quick_turns=quick == "true", **board_rules(human, self.size))
+
+    def report(self) -> dict:
+        log = (self.out / "Modding.log").read_text(encoding="utf-8-sig", errors="replace")
+        script = self.root / lab.DOCUMENTS / "Mods/CivvisRivals/CivvisSolo.lua"
+        if (f"GameplayScripts - Registering {script.resolve()}" not in log
+                or "Applying Component - CivvisPlanner (ImportFiles)" not in log):
+            raise ValueError("game did not register this profile's staged planner")
+        lineup, _ = _resolved_setup(self.out)
+        with (self.out / "events.jsonl").open(encoding="utf-8") as events:
+            controllers = [e for e in map(json.loads, events) if e.get("kind") == "seat"]
+        if (len(controllers) != 1 or controllers[0].get("local_player") != 0
+                or controllers[0].get("ruleset") != self.ruleset
+                or sorted(controllers[0].get("modes") or []) != self.modes
+                or (self.number == 1 and lineup != self.lineup)):
+            raise ValueError("game did not use the requested controller, ruleset, game modes or lineup")
+        expected = seats(self.size, self.lineup)
+        records = self.out / "Automation.log"
+        board = self.board(records, controllers[0])
+        result = workshop_game.verify(self.content, records, expected, self.until - self.first + 1)
+        if result["first"] != self.first or result["last"] != self.until or not result["reported_applied"]:
+            raise ValueError("incomplete fresh game or no applied orders")
+        if result.get("live_rules") is not self.live_rules:
+            raise ValueError("game did not use the requested tactical profile")
+        if self.lineup == "site" and self.until > board["origin"]:
+            self.draw = draw(records, self.first, self.until, expected, origin=board["origin"])
+        report = {**result, "board": board, "ruleset": self.ruleset, "size": self.size, "lineup": self.lineup,
+                  "modes": self.modes, "live_rules": self.live_rules, "clock": self.clock, "timing": self.timing()}
+        if self.native:
+            # Check the recorded inputs here, independently of the later output comparison.
+            from workshop_live_replay import capture
+            for seat, stream in capture(records, expected).items():
+                check_board(seat, stream, report)
+        return report
+
+    def exercise(self) -> dict:
+        try:
+            end = self.play()
+            if end != f"turn {self.until + 1}":
+                raise RuntimeError(f"incomplete trial ({end})")
+            result = self.report()
+        finally:
+            self.stop()
+        result["tested"] = self.tested
+        if self.draw:
+            result["draw"] = self.draw
+        if self.native:
+            import workshop_live_replay
+            result["replay"] = workshop_live_replay.verify(self.out / "Automation.log", self.content,
+                                                            self.native, self.draw, result)
+            if self.tested and native_digest(self.native) != self.tested["native_sha256"]:
+                raise ValueError("native worker changed during trial")
+        return result
+
+
+@contextlib.contextmanager
+def profile():
+    old = lab.LAB, lab.SEAT
+    with tempfile.TemporaryDirectory(prefix="civvis-trial-") as temp:
+        lab.LAB = Path(temp).resolve()
+        lab.SEAT = lab.LAB.name
+        try:
+            yield
+        finally:
+            lab.leave_seat()
+            lab.LAB, lab.SEAT = old
+
+
+def matched(folder: Path, content: Path, size: str, lineup: str, ruleset: str, rounds: int,
+            clock: int = 3, *, live_rules: bool = False, modes: Iterable[str] = (),
+            map_script: str = DEFAULT_MAP, start_era: str = DEFAULT_ERA) -> dict:
+    """Start each measurement on the same human turn of the same unmodified game."""
+    requested = {"map_size": size, "lineup": lineup, "ruleset": ruleset}
+    modes = sorted(set(modes))
+    info = folder / "opening.json"
+    settings = dict(live_rules=live_rules, modes=modes, map_script=map_script, start_era=start_era)
+    if not folder.exists():
+        with profile():
+            start = Trial(content, size, lineup, ruleset, 3, **settings)
+            start.exercise()
+            first = start.first + 1
+            save = folder / f"AutoSave_{first:04d}.Civ6Save"
+            body = (start.root / lab.DOCUMENTS / "Saves/Single/auto" / save.name).read_bytes()
+            details = dict(requested, sha256=hashlib.sha256(body).hexdigest(), first=first, **settings)
+            if lineup == "site":
+                details["draw_sha256"] = hashlib.sha256(start.draw.encode()).hexdigest()
+        # Do not merge into an existing folder or replace a player's save.
+        folder.mkdir(mode=0o700)
+        save.write_bytes(body)
+        info.write_text(json.dumps(details, indent=2), encoding="utf-8")
+    if folder.is_symlink() or not info.is_file() or info.is_symlink():
+        raise ValueError("expected a local trial opening")
+    details = json.loads(info.read_text(encoding="utf-8"))
+    first = details.get("first", 2) if isinstance(details, dict) else None
+    if type(first) is not int or first < 2 or (first == 2) != (start_era == DEFAULT_ERA):
+        raise ValueError("different opening or trial settings")
+    save = folder / f"AutoSave_{first:04d}.Civ6Save"
+    if not save.is_file() or save.is_symlink():
+        raise ValueError("expected a local trial opening")
+    body = save.read_bytes()
+    digest = hashlib.sha256(body).hexdigest()
+    if (not body or digest != details.get("sha256")
+            or details.get("map_script", DEFAULT_MAP) != map_script
+            or details.get("start_era", DEFAULT_ERA) != start_era
+            or details.get("live_rules", False) is not live_rules or details.get("modes", []) != modes
+            or any(details.get(k) != v for k, v in requested.items())):
+        raise ValueError("different opening or trial settings")
+    with profile():
+        test = Trial(content, size, lineup, ruleset, first + rounds - 1, first=first, opening=body,
+                     clock=clock, **settings)
+        result = test.exercise()
+        if lineup == "site" and hashlib.sha256(test.draw.encode()).hexdigest() != details.get("draw_sha256"):
+            raise ValueError("the assignment changed from the saved opening")
+        if result["timing"] is None:
+            raise ValueError("missing timing boundaries for the saved opening")
+        return dict(result, opening_sha256=digest)
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("content", type=Path)
+    p.add_argument("--turns", type=int, default=6, help="complete rounds, including every expected AI seat")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--reload", action="store_true", help="also reload the penultimate round in another home")
+    mode.add_argument("--opening", type=Path, help="create or reuse a private second-round save directory")
+    p.add_argument("--save-benchmark", type=Path, metavar="NEW_PRIVATE_DIRECTORY",
+                   help="save verified planner inputs and replies for local timing with workshop_benchmark.py")
+    p.add_argument("--compare-native", type=Path, metavar="CIVVIS_ORDERS",
+                   help="compare the actual game, packaged Lua and native worker for the site draw or a named plan")
+    p.add_argument("--clock", type=int, choices=range(1, 5), default=3,
+                   help="speed of the game's own clock; 1 waits as long as a person's game does")
+    p.add_argument("--ruleset", choices=RULESETS, default=RULESETS[0])
+    p.add_argument("--map-size", choices=SIZES, default="MAPSIZE_TINY")
+    p.add_argument("--map", choices=lab.civ6_play.OPTIONS["map_type"], default=DEFAULT_MAP,
+                   help="map script, e.g. InlandSea.lua for a map with eastern and western edges")
+    p.add_argument("--start-era", choices=START_ERAS, default=DEFAULT_ERA,
+                   help="e.g. ERA_INFORMATION. Count --turns from the start of that era")
+    p.add_argument("--lineup", choices=(*install.AI_FIX_LINEUPS, "split"), default=install.AI_FIX_DEFAULT)
+    p.add_argument("--live-rules", action="store_true", help="use competition tactics instead of the site settings")
+    p.add_argument("--game-mode", action="append", default=[], choices=MODES,
+                   help="play with this optional game mode (repeat it for several)")
+    args = p.parse_args()
+    if sys.platform != "darwin" or not 1 <= args.turns < 500:
+        p.error("requires macOS and a trial of 1 to 499 rounds")
+    if args.save_benchmark:
+        if not args.compare_native:
+            p.error("--save-benchmark requires --compare-native")
+        if args.save_benchmark.exists() or args.save_benchmark.is_symlink():
+            p.error("--save-benchmark requires a new private directory")
+    if args.compare_native:
+        if args.lineup not in {"site", *solo.planner_lanes()} or args.turns < 2 or args.opening:
+            p.error("a recorded comparison requires a fresh site or named lineup and at least two rounds")
+        if not args.compare_native.is_file() or not shutil.which("lua5.1"):
+            p.error("a recorded comparison requires a native worker and lua5.1")
+    if args.opening and args.turns >= 499:
+        p.error("a saved opening allows at most 498 rounds")
+    if args.reload and args.turns < 3:
+        p.error("reloading requires at least three rounds")
+
+    def halt(*_):
+        raise KeyboardInterrupt
+
+    signal.signal(signal.SIGTERM, halt)
+    verify(args.content)
+    settings = dict(clock=args.clock, live_rules=args.live_rules, modes=args.game_mode,
+                    map_script=args.map, start_era=args.start_era)
+    if args.opening:
+        result = matched(args.opening, args.content, args.map_size, args.lineup, args.ruleset, args.turns,
+                         **settings)
+        print(json.dumps(result, indent=2))
+        return
+    with profile():
+        trial = Trial(args.content, args.map_size, args.lineup, args.ruleset, args.turns,
+                      native=args.compare_native, **settings)
+        report = trial.exercise()
+        if args.reload:
+            resumed = Trial(args.content, args.map_size, args.lineup, args.ruleset, trial.until,
+                            first=trial.until - 1, native=args.compare_native, **settings)
+            report["resume"] = resumed.exercise()
+            if report["resume"]["board"] != report["board"]:
+                raise ValueError("the board changed across a reload")
+            if args.lineup == "site" and trial.draw != resumed.draw:
+                raise ValueError("the assignment changed across a reload")
+        if args.save_benchmark:
+            from workshop_benchmark import save_trial
+            folder = args.save_benchmark
+            folder.mkdir(mode=0o700)
+            save_trial(trial.out / "Automation.log", report, folder / "game.jsonl.gz")
+            if args.reload:
+                save_trial(resumed.out / "Automation.log", report["resume"], folder / "resume.jsonl.gz")
+        print(json.dumps(report, indent=2))
+
+
+if __name__ == "__main__":
+    main()

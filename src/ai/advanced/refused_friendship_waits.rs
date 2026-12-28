@@ -23,7 +23,10 @@
 //! `friendship_block` names this gene and the major is no candidate; the
 //! rest of the choice (`befriend-the-strongest`, `score-seat-keeps-friends`,
 //! `friendship-keeps-the-peace`'s renewal) is unchanged. A verified ask clears
-//! the channel's record and so the wait. A native board is handed nothing.
+//! the channel's record and so the wait. A refusal given while Neutral does not
+//! hold back a rival that reads Friendly now (`friendship_refusals.rs`): the
+//! host turns most of them Friendly the turn after a friendship runs out.
+//! A native board is handed nothing.
 //! Off, nothing is read. Grep the journal for `refused-friendship-waits:`.
 
 use super::*;

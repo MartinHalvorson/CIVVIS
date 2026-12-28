@@ -35,6 +35,24 @@ impl History {
         self.turn = Some(state.turn);
 
         let seats = host_major_seat_map(state, modeled_major_player_count(&board.game));
+        // Firaxis unit IDs are local to each player. The imported facts are
+        // keyed by unique board IDs, so two rivals can both contribute even
+        // when their host IDs coincide. Ignore unmapped or simulated units.
+        let mut observed = vec![0_i64; board.game.players.len()];
+        for (uid, facts) in board.game.host_unit_facts.iter() {
+            if facts.civ6_id.is_none() {
+                continue;
+            }
+            let Some(unit) = board.game.units.get(uid) else {
+                continue;
+            };
+            let spec = &board.game.rules.units[unit.kind];
+            if spec.arms_cities() {
+                // Nominal type strength only. Combat modifiers do not persist.
+                let best = &mut observed[unit.owner];
+                *best = (*best).max(spec.ranged_strength.round() as i64);
+            }
+        }
         let identities = usize::try_from(state.seat.local_player)
             .ok()
             .map(|host| (host, state.seat.civ.as_str()))
@@ -49,27 +67,14 @@ impl History {
             let Some(&owner) = seats.get(&host) else {
                 continue;
             };
-            if owner >= board.game.players.len() {
+            let Some(&strength) = observed.get(owner) else {
                 continue;
-            }
+            };
             self.strongest.retain(|(previous_host, previous_civ), _| {
                 *previous_host != host || previous_civ == civ
             });
-            let observed = board
-                .uid_of
-                .values()
-                .chain(board.foreign_uid_of.values())
-                .filter_map(|uid| board.game.units.get(uid))
-                .filter(|unit| unit.owner == owner)
-                .map(|unit| &board.game.rules.units[unit.kind])
-                .filter(|spec| spec.arms_cities())
-                // Nominal type strength only: no formation, promotion, damage,
-                // terrain, policy or current attack bonuses become history.
-                .map(|spec| spec.ranged_strength.round() as i64)
-                .max()
-                .unwrap_or(0);
             let remembered = self.strongest.entry((host, civ.to_owned())).or_default();
-            *remembered = (*remembered).max(observed);
+            *remembered = (*remembered).max(strength);
             if *remembered > 0 {
                 let counter = board.game.players[owner]
                     .counters

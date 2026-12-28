@@ -200,22 +200,43 @@ def version_lane(lane: pathlib.Path) -> None:
 #: second. Its arrival is noted where the simulator's shim reads it
 #: (`civvis-engine-seen`), so the simulator then opens on a world of its own
 #: rather than a baked one.
+#:
+#: Where the lane has its engine in two parts (beta/engine_halves.mjs) those
+#: are what is fetched, the first and then the second, and noted as the shim
+#: notes them (`civvis-engine-parts`). A visitor who goes on before it is all
+#: in has the simulator ask for the first part, which the engine whole is no
+#: help with: on a 5 Mbit/s phone, four seconds after the fetch began, the
+#: world then played 7.4 s after the press, and 4.3 s with the parts fetched
+#: (2026-12-25). A browser that has this engine, in either form, fetches
+#: nothing over the line.
 ENGINE_PREFETCH = """<script data-engine-prefetch>
 (() => {
   const line = navigator.connection;
   if (line && (line.saveData || /2g|3g/.test(line.effectiveType || ""))) return;
   const url = new URL("%(up)scivvis.wasm?v=%(version)s", location.href).href;
-  const fetchAhead = () => {
+  const parts = %(parts)s.map((part) => new URL(part, location.href).href);
+  const kept = (key) => { try { return localStorage.getItem(key); } catch (_) { return null; } };
+  const keep = (key, value) => { try { localStorage.setItem(key, value); } catch (_) {} };
+  let held = null;
+  try { held = JSON.parse(kept("civvis-engine-parts")); } catch (_) {}
+  if (held && (parts.length ? [held.whole, held.first, held.second].join() === [url, ...parts].join() : held.whole === url)) return;
+  const inParts = parts.length > 0 && kept("civvis-engine-seen") !== url;
+  const fetchAhead = ([next, ...rest]) => {
     const hint = document.createElement("link");
     hint.rel = "prefetch";
     hint.as = "fetch";
     hint.crossOrigin = "anonymous";
-    hint.href = url;
-    hint.onload = () => { try { localStorage.setItem("civvis-engine-seen", url); } catch (_) {} };
+    hint.href = next;
+    hint.onload = () => {
+      if (rest.length) fetchAhead(rest);
+      else if (inParts) keep("civvis-engine-parts", JSON.stringify({ whole: url, first: parts[0], second: parts[1] }));
+      else keep("civvis-engine-seen", url);
+    };
     document.head.appendChild(hint);
   };
+  const begin = () => fetchAhead(inParts ? parts : [url]);
   const idle = () => window.requestIdleCallback
-    ? requestIdleCallback(fetchAhead, { timeout: 4000 }) : setTimeout(fetchAhead, 1500);
+    ? requestIdleCallback(begin, { timeout: 4000 }) : setTimeout(begin, 1500);
   if (document.readyState === "complete") idle();
   else addEventListener("load", idle, { once: true });
 })();
@@ -223,13 +244,31 @@ ENGINE_PREFETCH = """<script data-engine-prefetch>
 """
 
 
+#: The table engine_halves.mjs writes into the shim, as it writes it and as
+#: the minifier leaves it.
+ENGINE_HALVES = re.compile(r'\bENGINE_HALVES\s*=\s*\{\s*"?first"?:\s*"([^"]+)",\s*"?second"?:\s*"([^"]+)"')
+
+
+def engine_parts(lane: pathlib.Path) -> list[str]:
+    """The addresses of the lane's engine in two parts, from its root, or
+    none for a lane that has it whole only."""
+    shim = lane / "shim.js"
+    found = ENGINE_HALVES.search(shim.read_text(encoding="utf-8")) if shim.is_file() else None
+    return list(found.groups()) if found else []
+
+
 def prefetch_engine(lane: pathlib.Path, wasm_version: str) -> int:
     """Give every page of the lane but the simulator the engine prefetch.
 
     Discovered, not listed: any `index.html` below the lane root is a page.
     The engine's address is the lane root's, as many directories up as the
-    page is deep. Returns how many pages carry it."""
+    page is deep. Each part is written with those directories in front of it:
+    what a page names is looked for from where the page is, by the checks of a
+    publish too (`check_pictures` in verify.py, held_versions.py), and a name
+    from the lane's root failed every publish of 2026-12-26. Returns how many
+    pages carry it."""
     carried = 0
+    parts = engine_parts(lane)
     for page_path in sorted(lane.glob("*/**/index.html")):
         relative = page_path.relative_to(lane)
         if relative.parts[0] == "assets":
@@ -238,7 +277,8 @@ def prefetch_engine(lane: pathlib.Path, wasm_version: str) -> int:
         if "data-engine-prefetch" in text:
             continue
         up = "../" * (len(relative.parts) - 1)
-        snippet = ENGINE_PREFETCH % {"up": up, "version": wasm_version}
+        snippet = ENGINE_PREFETCH % {"up": up, "version": wasm_version,
+                                     "parts": json.dumps([up + part for part in parts])}
         end = text.rfind("</body>")
         text = text[:end] + snippet + text[end:] if end != -1 else text + snippet
         page_path.write_text(text, encoding="utf-8")

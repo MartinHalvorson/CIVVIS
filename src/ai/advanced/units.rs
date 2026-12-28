@@ -600,9 +600,8 @@ impl AdvancedAi {
                 Action::TheologicalAttack { unit, target } if *unit == uid => {
                     // `theology-fights-only-to-win`: a fight the mean roll loses
                     // is not taken (see `theology_fight_is_winnable`).
-                    if self.theology_fights_only_to_win
-                        && !self.theology_fight_is_winnable(g, uid, *target)
-                    {
+                    let tf_on = self.theology_fights_only_to_win || self.plays_planning_rules();
+                    if tf_on && !self.theology_fight_is_winnable(g, uid, *target) {
                         return None;
                     }
                     let defender_hp = g
@@ -1131,6 +1130,9 @@ impl AdvancedAi {
                     .or_else(|| self.forward_airfield_engineer_step(g, pid, uid, plan))
                     .unwrap_or_else(|| self.base.military_engineer_step(g, pid, uid)),
                 "naturalist" => self.base.naturalist_step(g, pid, uid),
+                "great_general" | "great_admiral" | "comandante_general" => {
+                    self.base.commander_step(g, pid, uid)
+                }
                 // `culture-digs-every-site`: see `advanced/culture_digs_every_site.rs`.
                 "archaeologist" if self.dig_every_site_active(g) => {
                     self.dig_every_site_step(g, pid, uid)
@@ -1141,7 +1143,12 @@ impl AdvancedAi {
                     self.advanced_missionary_step(g, pid, uid, religious_offensive)
                 }
                 "missionary" => self.base.missionary_step(g, pid, uid),
-                "rock_band" => self.base.rock_band_step(g, pid, uid),
+                "rock_band" => self.base.rock_band_step_with_reachable(
+                    g,
+                    pid,
+                    uid,
+                    self.base.band_plays_what_it_can_reach || self.plays_planning_rules(),
+                ),
                 _ if is_religious => self.advanced_religious_step(g, pid, uid, religious_offensive),
                 _ => self.credited_military_step(g, pid, uid, plan, decline_settlers),
             };
@@ -1151,6 +1158,9 @@ impl AdvancedAi {
                 break;
             }
             took_a_turn = true;
+            if self.base.is_waiting(g, uid) {
+                break;
+            }
         }
         took_a_turn
     }
@@ -1538,14 +1548,15 @@ impl AdvancedAi {
         // plan, the later pre-passes and the ladder leave them where they
         // stand). Nothing with the gene off. See
         // `advanced/shooters_man_the_capital.rs`.
-        let manning = if self.shooters_man_the_capital && !self.base.minor && !self.base.barb {
-            self.owned_pass(g, OrderStep::CentreGarrison, |ai, g| {
-                ai.plan_shooters_man_the_capital(g, pid)
-            })
-        } else {
-            self.credit_orders(g, OrderStep::CentreGarrison);
-            BTreeSet::new()
-        };
+        let manning =
+            if self.shooters_man_the_capital_active() && !self.base.minor && !self.base.barb {
+                self.owned_pass(g, OrderStep::CentreGarrison, |ai, g| {
+                    ai.plan_shooters_man_the_capital(g, pid)
+                })
+            } else {
+                self.credit_orders(g, OrderStep::CentreGarrison);
+                BTreeSet::new()
+            };
         for uid in &manning {
             if let Some(unit) = g.units.get_mut(uid) {
                 held_readiness.push((*uid, unit.moves_left, unit.attacks_left));
@@ -1691,6 +1702,10 @@ impl AdvancedAi {
                 ai.final_war_bombing(g, pid, &air_assault_units)
             });
             air_assault_units.extend(bombing);
+            let jumping_in = self.owned_pass(g, OrderStep::FallingCity, |ai, g| {
+                ai.final_war_jump_in(g, pid, &air_assault_units)
+            });
+            air_assault_units.extend(jumping_in);
             let walking_in = self.owned_pass(g, OrderStep::FallingCity, |ai, g| {
                 ai.final_war_walk_in(g, pid, &air_assault_units)
             });

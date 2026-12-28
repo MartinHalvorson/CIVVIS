@@ -3,7 +3,7 @@ use crate::game::{HostMaintenance, HostUnitFacts, HostUnitUpgrade, HostUnitUpgra
 use std::sync::Arc;
 
 fn fixture() -> (Game, AdvancedAi, u32, u32, u32, u32) {
-    let mut g = Game::new_full(6, 56, 36, 808_451, 250, 0, false);
+    let mut g = Game::new_full(6, 56, 36, 808_452, 250, 0, false);
     g.units.clear();
     for tile in g.map.tiles.values_mut() {
         tile.terrain = crate::name!("grassland");
