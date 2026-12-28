@@ -4400,12 +4400,13 @@ function strangeResultDraw(fate) {
   const key = `${state.seed}|${fate.how}|${fate.turn}`, me = (state.players || [])[0] || {};
   if (card.dataset.key !== key) {
     const count = value => STRANGE_WHOLE.format(Math.round(+value || 0));
+    const cityCount = Math.round(+me.cities || 0);
     card.className = chip.className = `strange-result ${fate.how}`;
     card.setAttribute("aria-label", `${fate.kicker}: ${fate.title}`);
     card.innerHTML = `<span class="sr-kicker">${fate.kicker}</span>` +
       `<strong class="sr-title">${escapeAttr(fate.title)}</strong>` +
       (fate.verdict ? `<span class="sr-verdict">${escapeAttr(fate.verdict)}</span>` : "") +
-      `<span class="sr-meta">Turn ${fate.turn} · Score ${count(me.score)} · ${count(me.cities)} cities</span>` +
+      `<span class="sr-meta">Turn ${fate.turn} · Score ${count(me.score)} · ${count(cityCount)} ${cityCount === 1 ? "city" : "cities"}</span>` +
       `<div class="sr-actions"><button type="button" data-sr="map">View map</button>` +
       `<button type="button" data-sr="close">Close</button></div>`;
     chip.textContent = `${fate.how === "won" ? "★" : "✕"} ${fate.kicker} · turn ${fate.turn}`;
@@ -5578,9 +5579,10 @@ function debugDrawSearch(bar) {
   let status = "";
   if (search) {
     const seconds = Math.max(.001, ((search.ended ?? performance.now()) - search.began) / 1000);
-    const work = `${search.futures.toLocaleString("en-US")} future${search.futures === 1 ? "" : "s"} · ${search.played.toLocaleString("en-US")} turns`;
+    const work = `${search.futures.toLocaleString("en-US")} future${search.futures === 1 ? "" : "s"} · ${search.played.toLocaleString("en-US")} turn${search.played === 1 ? "" : "s"}`;
+    const rate = Math.round(search.played / seconds);
     if (search.state === "starting") status = `Copying the game to ${search.cores} core${search.cores === 1 ? "" : "s"}…`;
-    else if (search.state === "running") status = `${work} · ${Math.round(search.played / seconds)} turns a second`;
+    else if (search.state === "running") status = `${work} · ${rate} turn${rate === 1 ? "" : "s"} a second`;
     else if (search.state === "done") status = `Done in ${debugSearchNumber(seconds)} s: ${work}. Nothing it tried was better`;
     else if (search.state === "stopped") status = `Stopped after ${debugSearchNumber(seconds)} s: ${work}`;
     else status = `The search could not go on: ${search.note}`;
