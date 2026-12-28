@@ -2264,6 +2264,11 @@ pub const GENES: &[Gene] = &[
     // band hunt's safety envelope. G422 made peace with Sumeria the turn its
     // Mars base landed. See `advanced/launcher_war.rs`.
     Gene { tag: "war-raids-the-pads", field: "war_raids_the_pads", kind: Kind::OptIn, enable: AdvancedAi::enable_war_raids_the_pads, disable: AdvancedAi::disable_war_raids_the_pads },
+    // `wartime-cards-boost-defense-and-upgrades`: promote Finest Hour,
+    // National Identity, Retinues, and Equestrian Orders when combat or
+    // strategic-resource upgrades warrant them. See
+    // `advanced/wartime_cards_boost_defense_and_upgrades.rs`.
+    Gene { tag: "wartime-cards-boost-defense-and-upgrades", field: "wartime_cards_boost_defense_and_upgrades", kind: Kind::OptIn, enable: AdvancedAi::enable_wartime_cards_boost_defense_and_upgrades, disable: AdvancedAi::disable_wartime_cards_boost_defense_and_upgrades },
     // `advanced/band_hunt.rs`.
     Gene { tag: "war-kills-the-bands-2", field: "war_kills_the_bands_2", kind: Kind::OptIn, enable: AdvancedAi::enable_war_kills_the_bands_2, disable: AdvancedAi::disable_war_kills_the_bands_2 },
     // `match-point-interception-ignores-power`: live Emperor G425 held the

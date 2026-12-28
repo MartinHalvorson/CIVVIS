@@ -2214,6 +2214,9 @@ impl AdvancedAi {
         science_suppression_hits_the_pads => enable_science_suppression_hits_the_pads, disable_science_suppression_hits_the_pads;
         /// Enable `war-raids-the-pads`.
         war_raids_the_pads => enable_war_raids_the_pads, disable_war_raids_the_pads;
+        /// Opt-in gene `wartime-cards-boost-defense-and-upgrades`; see
+        /// `advanced/wartime_cards_boost_defense_and_upgrades.rs`.
+        wartime_cards_boost_defense_and_upgrades => enable_wartime_cards_boost_defense_and_upgrades, disable_wartime_cards_boost_defense_and_upgrades;
         /// Enable `launcher-war-ignores-the-edge`.
         launcher_war_ignores_the_edge => enable_launcher_war_ignores_the_edge, disable_launcher_war_ignores_the_edge;
         /// Opt-in gene `defeated-majors-leave-the-board`; see

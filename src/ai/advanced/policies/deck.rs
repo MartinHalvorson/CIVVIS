@@ -429,6 +429,13 @@ impl AdvancedAi {
         self.set_aside_the_idle_cards(g, now, &mut deck);
         self.keep_the_craftsmen(g, now, &mut deck);
         self.cheapen_the_upgrades(g, now, &mut deck);
+        for card in self
+            .wartime_combat_cards_for_deck(g, now.pid, now.at_major_war)
+            .into_iter()
+            .rev()
+        {
+            deck.lead_with(card);
+        }
         self.house_the_districts(g, now, &mut deck);
         self.earn_the_gold(g, now, &mut deck);
         self.hasten_the_walls(g, now, &mut deck);

@@ -9095,6 +9095,10 @@ pub struct AdvancedAi {
     /// one and pillages it, inside the band hunt's safety envelope. See
     /// `advanced/launcher_war.rs`.
     war_raids_the_pads: bool,
+    /// `wartime-cards-boost-defense-and-upgrades`: slot Finest Hour, National
+    /// Identity, Retinues, and Equestrian Orders when warranted. See
+    /// `advanced/wartime_cards_boost_defense_and_upgrades.rs`. Off by default.
+    wartime_cards_boost_defense_and_upgrades: bool,
     /// `urban-planning-fills-the-slot`: Urban Planning (+1 Production in
     /// every city) is wanted at the tail of every lane's policy portfolio, so
     /// it takes any slot no wanted card holds and is protected from a card
@@ -10592,6 +10596,9 @@ mod campus_building_claims_the_queue;
 /// `campus-claims-the-free-slot`: a city's free district slot claims its
 /// first Campus. See `advanced/campus_claims_the_free_slot.rs`.
 mod campus_claims_the_free_slot;
+/// `wartime-cards-boost-defense-and-upgrades`: see
+/// `advanced/wartime_cards_boost_defense_and_upgrades.rs`.
+mod wartime_cards_boost_defense_and_upgrades;
 /// `captives-come-home`: the live bridge buys our captured Spies back. See
 /// `advanced/captives_come_home.rs`.
 mod captives_come_home;
