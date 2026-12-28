@@ -5112,6 +5112,10 @@ pub struct Unit {
     pub acted: bool,
     #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub zoc_stopped: bool,
+    /// CPL practice. This passenger crossed a zone this turn only because
+    /// its escort ignored it. Breaking that link ends independent movement.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) escorted_zoc: bool,
     /// The host's own `Unit:IsEmbarked` reading, pinned to the position it was
     /// observed on. While the unit stands there it wins over the "its tile is
     /// water" derivation; a unit the board has moved, and an older export that
