@@ -24,7 +24,7 @@ local env = setmetatable({
 	GameConfiguration={IsAnyMultiplayer=function() return multi end},
 	Game={GetBarbarianManager=function() return tribes end},
 	GameInfo={UnitCommands=mode, Improvements={IMPROVEMENT_BARBARIAN_CAMP={Index=42}},
-		Units={{PromotionClass="PROMOTION_CLASS_ANTI_CAVALRY"},{PromotionClass="PROMOTION_CLASS_RECON"},
+		Units={{UnitType="UNIT_SPEARMAN",PromotionClass="PROMOTION_CLASS_ANTI_CAVALRY"},{PromotionClass="PROMOTION_CLASS_RECON"},
 			{PromotionClass="PROMOTION_CLASS_MELEE"}},
 		BarbarianTribes={{DefenderTag="CLASS_ANTI_CAVALRY"},{DefenderTag="CLASS_MELEE"}}},
 	Map={GetPlot=function(x) return {GetImprovementType=function() return x==4 and camp or -1 end} end},
@@ -45,5 +45,10 @@ tribe=2; check(0); tribe=1
 index=-1; check(0); index=7
 camp=-1; check(0); camp=42
 env.GameInfo.UnitCommands={}; check(0); env.GameInfo.UnitCommands=mode
-tribes=nil; check(0)
+-- The Mac gameplay context can see the camp without UI tribe queries.
+tribes={}; check(1)
+tribes=nil; check(1)
+env.Game.GetBarbarianManager=nil; check(1)
+camp=-1; check(0); camp=42
+env.GameInfo.Units[1].UnitType="UNIT_PIKE_AND_SHOT"; check(0)
 print("Clan defender, raid, scout, conversion, mode and seat checks passed")
