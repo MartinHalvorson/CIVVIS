@@ -2881,6 +2881,21 @@ pub struct Seat {
     /// The actual ruleset reported by the seat. Older logs may omit it.
     #[serde(default)]
     pub ruleset: Option<String>,
+    /// Better Balanced Game (BBG) mod is active on this seat's game.
+    #[serde(default)]
+    pub bbg: Option<bool>,
+    /// Barbarians are disabled in lobby setup (`GAME_NO_BARBARIANS`).
+    #[serde(default)]
+    pub no_barbarians: Option<bool>,
+    /// League trade restrictions (`NO_TRADING_*`, `ALLIANCE_MILITARY=0`).
+    #[serde(default)]
+    pub no_trading_gold: Option<bool>,
+    #[serde(default)]
+    pub no_trading_strategics: Option<bool>,
+    #[serde(default)]
+    pub no_trading_favor: Option<bool>,
+    #[serde(default)]
+    pub no_military_alliance: Option<bool>,
     /// A computer player's seat in a person's game (`tools/civ6_solo.py`): the host pays
     /// it the difficulty's bonuses. Every other seat we play is a person's.
     #[serde(default)]
@@ -3203,6 +3218,19 @@ const GOVERNOR_PROMOTION_TYPES: &[(&str, &str)] = &[
     ),
 ];
 
+/// Governor promotions introduced or renamed by Better Balanced Game
+/// (`sql/XP1/Governors_XP1_or_XP2.sql`, `sql/XP2/Governors.sql`).
+const BBG_GOVERNOR_PROMOTION_TYPES: &[(&str, &str)] = &[
+    ("agriculture", "BBG_AGRICULTURE_PROMOTION"),
+    ("negotiator", "BBG_GOVERNOR_PROMOTION_NEGOTIATOR"),
+    (
+        "campus_buildings",
+        "BBG_GOVERNOR_PROMOTION_EDUCATOR_CAMPUS_BUILDING_YIELDS",
+    ),
+    ("domestic_trade", "BBG_GOVERNOR_PROMOTION_EDUCATOR_TRADE"),
+    ("foreign_exchange", "BBG_GOVERNOR_PROMOTION_MANAGER"),
+];
+
 const GOVERNOR_BASE_PROMOTION_TYPES: &[(&str, &str)] = &[
     ("amani", "GOVERNOR_PROMOTION_AMBASSADOR_MESSENGER"),
     ("ibrahim", "GOVERNOR_PROMOTION_PASHA"),
@@ -3232,19 +3260,36 @@ pub fn civ6_governor_name(civvis: &str) -> Option<&'static str> {
         .find_map(|(ours, host)| (*ours == civvis).then_some(*host))
 }
 
-/// Translate Firaxis's Governor promotion ids into CIVVIS's promotion keys.
+/// Translate Firaxis's or BBG's Governor promotion ids into CIVVIS's promotion keys.
 pub fn civvis_governor_promotion(civ6: &str) -> Option<&'static str> {
     let civ6 = civ6.trim();
+    BBG_GOVERNOR_PROMOTION_TYPES
+        .iter()
+        .chain(GOVERNOR_PROMOTION_TYPES.iter())
+        .find_map(|(ours, host)| (*host == civ6).then_some(*ours))
+}
+
+/// Translate a CIVVIS promotion key into the exact database type for `ruleset`.
+pub fn civ6_governor_promotion_for_ruleset(
+    ruleset: BaseRuleset,
+    civvis: &str,
+) -> Option<&'static str> {
+    if ruleset.uses_bbg() {
+        if let Some(host) = BBG_GOVERNOR_PROMOTION_TYPES
+            .iter()
+            .find_map(|(ours, host)| (*ours == civvis).then_some(*host))
+        {
+            return Some(host);
+        }
+    }
     GOVERNOR_PROMOTION_TYPES
         .iter()
-        .find_map(|(ours, host)| (*host == civ6).then_some(*ours))
+        .find_map(|(ours, host)| (*ours == civvis).then_some(*host))
 }
 
 /// Translate a CIVVIS promotion key into the exact Firaxis database type.
 pub fn civ6_governor_promotion(civvis: &str) -> Option<&'static str> {
-    GOVERNOR_PROMOTION_TYPES
-        .iter()
-        .find_map(|(ours, host)| (*ours == civvis).then_some(*host))
+    civ6_governor_promotion_for_ruleset(BaseRuleset::Civ6, civvis)
 }
 
 /// Firaxis exposes each Governor's intrinsic appointment ability through the

@@ -494,7 +494,7 @@ impl AdvancedAi {
             return false;
         }
         match card.as_str() {
-            "discipline" => at_major_war,
+            "discipline" => at_major_war || g.barb_pid.is_none(),
             "survey"
             | "strategos"
             | "logistics"

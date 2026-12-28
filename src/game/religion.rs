@@ -1697,11 +1697,7 @@ impl Game {
     /// The winner moves onto the loser's tile unless a soldier still stands
     /// there (docs/FIDELITY.md, "a theological kill"). An escort stays behind.
     fn enter_after_theological_kill(&mut self, uid: u32, target: Pos) {
-        let held = self.unit_ids_at(target).iter().any(|id| {
-            let spec = &self.rules.units[self.units[id].kind];
-            spec.class == "military" && spec.domain.as_deref() != Some("air")
-        });
-        if held || !self.can_stop(uid, target) {
+        if self.a_soldier_holds(target) || !self.can_stop(uid, target) {
             return;
         }
         self.unlink(uid);
