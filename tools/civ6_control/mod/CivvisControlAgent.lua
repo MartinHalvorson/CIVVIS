@@ -21510,6 +21510,9 @@ CivvisLedger.strike = function(unit, subject, verb, x, y, turn, moveModifiers, p
 	elseif verb == "ATTACK" then
 		CivvisLedger.annotateMeleePath(unit, x, y, moveModifiers, payload);
 	end
+	-- CombatVis events can be missing for a Single Player rival. Tell the
+	-- verifier which seat sent the strike, independently of any movement.
+	if cfg.SoloSeat == true then payload.solo_rival = true; end
 	emit("strike", payload);
 	-- Single Player can export a moved Horseman before the interface
 	-- spends its adjacent attack. Reuse the actual forecast and counter
@@ -22011,6 +22014,15 @@ CivvisLedger.onUnitMoved = function(player, unitId, x, y, locallyVisible, stateC
 	local from = CivvisLedger.positions[key];
 	CivvisLedger.positions[key] = { x = toX, y = toY };
 	if from == nil or from.x == toX and from.y == toY then return; end
+	-- CivvisSoloSeat lends Game.GetLocalPlayer to the rival. UnitMoved's
+	-- flag still follows the person's view, even when the rival moves its
+	-- own unit. Only the moving seat may attest to seeing the destination.
+	if cfg.SoloSeat == true then
+		locallyVisible = try(function()
+			return pid == CivvisSeat.seat and pid >= 0
+				and PlayersVisibility[pid]:IsVisible(toX, toY) == true;
+		end, false);
+	end
 	emit("host_move", {
 		turn = tonumber(try(function() return Game.GetCurrentGameTurn(); end, -1)) or -1,
 		unit = id, unit_kind = CivvisLedger.kinds[key],

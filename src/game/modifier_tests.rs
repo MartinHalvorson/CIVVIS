@@ -547,6 +547,67 @@ fn the_embarked_movement_rows_reach_an_embarked_unit() {
     );
 }
 
+#[test]
+fn sentry_and_spyglass_grant_sight_and_movement_to_the_promoted_scout() {
+    for (rules, sentry_sight, extra_moves) in [
+        (BaseRuleset::Civ6, 0, 0.0),
+        (BaseRuleset::Bbg, 1, 2.0),
+        (BaseRuleset::CplPractice, 1, 2.0),
+    ] {
+        let mut game = Game::new_with(GameOptions {
+            base_ruleset: rules,
+            barbarians: false,
+            ..GameOptions::new(2, 26, 16, 86_109, 100, 0)
+        });
+        for uid in game.units.keys().copied().collect::<Vec<_>>() {
+            game.remove_unit(uid);
+        }
+        game.players[0].civ = "Rome".to_owned();
+        game.players[0].policies.clear();
+        for tile in game.map.tiles.values_mut() {
+            tile.terrain = crate::name!("plains");
+            tile.feature = None;
+            tile.hills = false;
+        }
+        let at = |col| hex::offset_to_axial(col, 8);
+        game.map.tiles.get_mut(&at(11)).unwrap().feature = Some(crate::name!("forest"));
+        let scout = game.spawn_unit("scout", 0, at(10));
+        let other = game.spawn_unit("scout", 0, at(9));
+        let warrior = game.spawn_unit("warrior", 0, at(8));
+        let range = game.unit_sight(scout);
+        let moves = game.unit_max_moves(scout);
+        assert_eq!(range, 2);
+        assert!(!game.unit_visible_tiles(scout).contains(&at(12)));
+        game.earn_next_promotion(warrior);
+        assert!(game.do_promote(0, warrior, "sentry").is_err());
+        for promotion in ["ranger", "sentry"] {
+            game.earn_next_promotion(scout);
+            assert!(game.do_promote(0, scout, "spyglass").is_err());
+            game.do_promote(0, scout, promotion).unwrap();
+            game.reset_player_units_for_turn(0);
+        }
+        assert_eq!(game.unit_sight(scout), range + sentry_sight, "{rules:?}");
+        assert!(game.unit_visible_tiles(scout).contains(&at(12)));
+        assert_eq!(
+            game.unit_visible_tiles(scout).contains(&at(13)),
+            sentry_sight > 0
+        );
+        assert_eq!(game.units[&scout].moves_left, moves);
+        game.earn_next_promotion(scout);
+        game.do_promote(0, scout, "spyglass").unwrap();
+        assert_eq!(game.units[&scout].moves_left, 0.0);
+        assert_eq!(game.unit_sight(scout), range + 1);
+        assert_eq!(game.unit_max_moves(scout), moves + extra_moves);
+        game.reset_player_units_for_turn(0);
+        assert_eq!(game.units[&scout].moves_left, moves + extra_moves);
+        assert_eq!(game.unit_sight(other), range);
+        assert_eq!(game.units[&other].moves_left, moves);
+        game.players[0].policies.insert(crate::name!("discipline"));
+        assert_eq!(game.unit_sight(scout), range + 1 + sentry_sight);
+        assert_eq!(game.unit_sight(other), range + sentry_sight);
+    }
+}
+
 /// Sight, attack range, extra attacks, movement after an attack and carrier
 /// slots each arrive from the promotion row that grants them.
 #[test]

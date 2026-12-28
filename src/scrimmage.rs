@@ -4,7 +4,9 @@
 //! world, including its civilizations, city-states and random stream.
 
 use civvis::ai::{Ai, BasicAi};
-use civvis::game::{Game, GameOptions, LeaderPool, VictoryConditions};
+use civvis::game::{
+    premier_expansion as expansion, Game, GameOptions, LeaderPool, VictoryConditions,
+};
 use civvis::setup::{
     BaseRuleset, GameSpeed, MapScript, MapSize, MapTopology, StartPosition, TurnStructure, WorldAge,
 };
@@ -13,7 +15,6 @@ use serde_json::{json, Value};
 use std::collections::BTreeSet;
 
 mod duel;
-mod expansion;
 mod resources;
 mod starts;
 #[cfg(test)]
@@ -335,6 +336,7 @@ impl Match {
         };
         let mut report = json!({
             "format": format,
+            "rules_fingerprint":game.rules.source_fingerprint(),
             "seed":seed, "map":game.map_script.id(), "ruleset":game.base_ruleset.id(),
             "speed":game.game_speed.id(), "max_turns":game.max_turns, "turn_structure":game.turn_structure.id(),
             "lobby":{
