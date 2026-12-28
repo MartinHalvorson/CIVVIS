@@ -12,14 +12,32 @@
 use super::*;
 
 const MAX_RENDEZVOUS_STEPS_PER_TURN: usize = 2;
+/// An enemy soldier this close to either twin keeps them from marching together.
+const ENGAGED_TILES: i32 = 3;
 
 impl AdvancedAi {
+    /// Whether one body fewer eases a fuel the army burns faster than it comes
+    /// in. Iron, Horses and Niter are paid once, when the unit is made: merging
+    /// Swordsmen saves none.
     fn planning_pair_relieves_strategic_upkeep(g: &Game, pid: usize, kind: Name) -> bool {
-        let Some(res) = g.rules.units[kind].requires_resource else {
+        let spec = &g.rules.units[kind];
+        let Some(res) = spec
+            .requires_resource
+            .filter(|_| spec.resource_maintenance > 0.0)
+        else {
             return false;
         };
+        let burnt: f64 = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .map(|uid| &g.units[&uid])
+            .filter(|unit| !unit.free_upkeep)
+            .map(|unit| &g.rules.units[unit.kind])
+            .filter(|spec| spec.requires_resource == Some(res))
+            .map(|spec| spec.resource_maintenance)
+            .sum();
         g.strategic_stockpile(pid, res) <= 15.0
-            || g.strategic_resource_rate(pid, res.as_str()) < 0.0
+            && burnt > g.strategic_resource_rate(pid, res.as_str())
     }
 
     fn planning_formation_tier_unlocked(g: &Game, pid: usize, kind: Name, tier: u8) -> bool {
@@ -169,27 +187,33 @@ impl AdvancedAi {
         }
     }
 
+    /// The garrison of a city already damaged stays inside.
     fn planning_holds_threatened_garrison(g: &Game, pid: usize, uid: u32) -> bool {
-        let Some(unit) = g.units.get(&uid) else {
-            return false;
-        };
-        let Some(cid) = g.city_at(unit.pos).filter(|cid| g.cities[cid].owner == pid) else {
-            return false;
-        };
-        let city = &g.cities[&cid];
-        if city.hp < CITY_MAX_HP || city.wall_hp < g.city_max_wall_hp(city) {
-            return true;
-        }
+        g.units
+            .get(&uid)
+            .and_then(|unit| g.city_at(unit.pos))
+            .map(|cid| &g.cities[&cid])
+            .is_some_and(|city| {
+                city.owner == pid
+                    && (city.hp < CITY_MAX_HP || city.wall_hp < g.city_max_wall_hp(city))
+            })
+    }
+
+    /// Where the enemy soldiers in sight stand.
+    fn planning_enemies_in_sight(g: &Game, pid: usize) -> Vec<Pos> {
         let visible = g.player_vision_frame(pid);
-        g.units.values().any(|other| {
-            other.owner != pid
-                && other.hp > 0
-                && g.is_at_war(pid, other.owner)
-                && g.rules.units[other.kind].class == "military"
-                && g.wdist(other.pos, city.pos) <= 3
-                && g.sees(&visible, other.pos)
-                && g.unit_visible_to(other.id, pid)
-        })
+        g.units
+            .values()
+            .filter(|unit| {
+                unit.owner != pid
+                    && unit.hp > 0
+                    && g.is_at_war(pid, unit.owner)
+                    && g.rules.units[unit.kind].class == "military"
+                    && g.sees(&visible, unit.pos)
+                    && g.unit_visible_to(unit.id, pid)
+            })
+            .map(|unit| unit.pos)
+            .collect()
     }
 
     pub(super) fn planning_combine_formations(&self, g: &mut Game, pid: usize, native_rules: bool) {
@@ -205,6 +229,10 @@ impl AdvancedAi {
         if live_military <= relief_reserve {
             return;
         }
+        // The soldier watching over a Settler or a Builder is not linked to it
+        // on the live board. It neither leaves nor spends its turn here.
+        let free = |uid: &u32| !self.guard_is_reserved_for_civilian(*uid);
+        let military: Vec<u32> = military.into_iter().filter(free).collect();
 
         let focus = self.planning_formation_focus(g, pid);
         let mut pairs = Vec::new();
@@ -269,7 +297,9 @@ impl AdvancedAi {
             .player_unit_ids(pid)
             .into_iter()
             .filter(|uid| {
-                !used.contains(uid) && g.rules.units[g.units[uid].kind].class == "military"
+                !used.contains(uid)
+                    && free(uid)
+                    && g.rules.units[g.units[uid].kind].class == "military"
             })
             .collect();
         let mut nearby = Vec::new();
@@ -295,7 +325,18 @@ impl AdvancedAi {
                 ));
             }
         }
+        if nearby.is_empty() {
+            return;
+        }
         nearby.sort_unstable();
+        // Merging ends both units' turn, and this pass comes before the battle.
+        // Where an enemy is close, the battle planner moves them.
+        let enemies = Self::planning_enemies_in_sight(g, pid);
+        let engaged = |g: &Game, at: Pos| {
+            enemies
+                .iter()
+                .any(|enemy| g.wdist_capped(*enemy, at, ENGAGED_TILES) <= ENGAGED_TILES)
+        };
 
         for (_, relief, first, second) in nearby {
             if rendezvous_steps >= MAX_RENDEZVOUS_STEPS_PER_TURN {
@@ -320,6 +361,9 @@ impl AdvancedAi {
             }
             let anchor_pos = g.units[&anchor].pos;
             let mover_pos = g.units[&mover].pos;
+            if engaged(g, anchor_pos) || engaged(g, mover_pos) {
+                continue;
+            }
             let Some(step) = g.route_step(mover, anchor_pos, 0) else {
                 continue;
             };
