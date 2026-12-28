@@ -387,6 +387,11 @@ NOTES = {
             "districts beside Coast or Lake give +1 Faith from Sailing and +2 from Shipbuilding.",
         ),
     ],
+    "civs/Babylon": (
+        "Enuma Anu Enlil: Each Library brings a random Eureka.\n"
+        "Ninu Ilu Sirum: The first district of each specialty brings the cheapest "
+        "building it can hold."
+    ),
     "civs/Byzantium": [
         ("+3 Combat Strength and Religious", "+2 Combat Strength and Religious"),
     ],
@@ -401,6 +406,12 @@ NOTES = {
             "Canals need only Masonry. Each Wonder provides +1 Food. Finishing one grants "
             "a random Eureka and Inspiration of its era. A Great Wall segment beside at least "
             "one other segment earns +1 Gold and +1 Faith.",
+        ),
+    ],
+    "civs/Canada": [
+        (
+            "and tiles cost half the Gold.",
+            "and tiles cost half the Gold. On Tundra, Pastures and City Centers pay +1 Food.",
         ),
     ],
     "civs/Cree": [
@@ -490,9 +501,15 @@ NOTES = {
             "with a World Wonder. Killing a unit pays Science worth 40% of its Combat Strength.",
         ),
     ],
-    "civs/Mali": [
-        ("Sahel Merchants:", "Sahel Merchants: +10% Production toward Holy Sites and their buildings."),
-    ],
+    "civs/Mali": (
+        "Songs of the Jeli: Desert pays +2 Food, but not under a City Center, an Oasis or "
+        "Floodplains. Farms can stand on Desert, and on Desert Hills with Civil "
+        "Engineering. A Mine on Desert pays +2 Gold. From Foreign Trade, the Capital and "
+        "every City Center on Desert pay +2 Faith. Commercial Hub buildings can be bought "
+        "with Faith.\n"
+        "Sahel Merchants: +10% Production toward Holy Sites and their buildings. One more "
+        "Trade Route at Banking."
+    ),
     "civs/Maori": (
         "Mana: Unimproved Woods and Rainforest pay +1 Production at Early Empire, "
         "+1 more at Mercantilism and +2 more at Conservation. Fishing Boats pay +1 Food "
