@@ -1836,7 +1836,7 @@
           <details class="fine">
             <summary>How it is counted</summary>
             <p class="rank-note">
-              A game counts in the week it began, under the Victories allowed switch, as a day&#8217;s share of the week&#8217;s days on record (the newest week is still being played). A victory gets a panel once a game aimed for it in the last two weeks. Only six-player games against Firaxis&#8217; own AI count. A week of fewer than ten games in all is a faint dot off the line. The Days switch does not change this chart.
+              A game counts in the week it began, under the Victories allowed switch, as a day&#8217;s share of the week&#8217;s days on record (the newest week is still being played). A victory gets a panel once a game aimed for it in the last two weeks. Only six-player games under the Rivals switch count. A week of fewer than ten games in all is a faint dot off the line. The Days switch does not change this chart.
               Testing one AI rule takes about a hundred games with it on and a hundred with it off: at five a day, forty days.
             </p>
             <div class="civ-gap-wide" id="civ-volume-figures"></div>
@@ -4153,8 +4153,8 @@
         dot.style.setProperty("--at", at(one.rate));
         track.append(el("i"), range, dot);
         const other = one.autoplay || 0;
-        tipped(track, Math.round(one.rate) + "% (" + rangeSaid(low, high) + ")", one.build + " of CIVVIS AI fix won " + one.won + " of " + one.games +
-          " games on " + one.difficulty + ". Firaxis won " + (one.games - one.won - other) + "." + (other ? " The autoplay slot won " + other + "." : ""));
+        tipped(track, Math.round(one.rate) + "% (" + rangeSaid(low, high) + ")", one.build + " of CIVVIS AI fix won " + one.won + " of " + plural(one.games, "game", "games") +
+          " on " + one.difficulty + ". Firaxis won " + (one.games - one.won - other) + "." + (other ? " The autoplay slot won " + other + "." : ""));
         row.append(name, track, el("span", "car-value", Math.round(one.rate) + "%"));
         return row;
       }));
@@ -4405,7 +4405,7 @@
           faithTop, [0, faithTop / 2, faithTop], (v) => Math.round(v) + " Faith")] : []),
         panel("Cities following our religion", weeks,
           [["Turn 100, the median", OFFER_INK, "follow100"], ["Turn 150, the median", BUILT_INK, "follow150"]],
-          followTop, [0, followTop / 2, followTop], (v) => Math.round(v) + " cities"),
+          followTop, [0, followTop / 2, followTop], (v) => plural(Math.round(v), "city", "cities")),
         panel("Our losses: the way to a Religious victory", weeks, [["The median", CIVVIS_INK, "progress"]],
           100, [0, 50, 100], whole, "%"),
       );
@@ -4658,7 +4658,7 @@
         panel("Our science a turn at turn 100", weeks, [["The median", CIVVIS_INK, "science"]],
           scienceTop, [0, scienceTop / 2, scienceTop], (v) => Math.round(v) + " science"),
         panel("Our cities at turn 100", weeks, [["The median", CIVVIS_INK, "cities"]],
-          citiesTop, [0, citiesTop / 2, citiesTop], (v) => Math.round(v) + " cities"),
+          citiesTop, [0, citiesTop / 2, citiesTop], (v) => plural(Math.round(v), "city", "cities")),
         panel("Our cities with a Campus at turn 100", weeks, [["The median share", CIVVIS_INK, "campuses"]],
           100, [0, 50, 100], (v) => Math.round(v) + "%", "%"),
         panel("Citizens per city at turn 100", weeks, [["The median", CIVVIS_INK, "citizens"]],
@@ -4733,7 +4733,7 @@
       const top = (keys) => ceiling(Math.max(0, ...weeks.flatMap((w) => keys.filter((k) => w[k]).map((k) => w[k][0]))), 10, 40);
       const top100 = top(["ours100", "rival100"]), top150 = top(["ours150", "rival150"]);
       const topBoosts = ceiling(Math.max(0, ...weeks.flatMap((w) => ["boosted", "inspired"].filter((k) => w[k]).map((k) => w[k][0]))), 5, 15);
-      const techs = (v) => Math.round(v) + " technologies";
+      const techs = (v) => plural(Math.round(v), "technology", "technologies");
       const [ours, theirs, ours150, theirs150] = ["ours100", "rival100", "ours150", "rival150"].map((key) => ran(weeks, key));
       if (ours && theirs) {
         const trails = (our, their) => our && their && our.to < their.to && !byLuck(our.fig, their.fig, false);
@@ -5046,7 +5046,7 @@
           [["We opened a war", CIVVIS_INK, "wars"], ["We pillaged a tile", RIVAL_INK, "pillaged"]],
           (v) => share(v) + " of the games")] : []),
         ...(weeks.some((w) => w.edge) ? [panel("Turns an army edge over a neighbour went unused", weeks,
-          [["The median a game, at peace", CIVVIS_INK, "edge"]], edgeTop, [0, edgeTop / 2, edgeTop], (v) => count(v) + " turns")] : []),
+          [["The median a game, at peace", CIVVIS_INK, "edge"]], edgeTop, [0, edgeTop / 2, edgeTop], (v) => count(v) + (count(v) === "1" ? " turn" : " turns"))] : []),
         ...(weeks.some((w) => w.passed) ? [panel("Unescorted Settlers and Builders that passed our soldiers", weeks,
           [["The mean a game, by turn 100", CIVVIS_INK, "passed"]], passedTop, [0, passedTop / 2, passedTop], (v) => count(v) + " a game")] : []),
       );
@@ -6228,6 +6228,7 @@
     let data = null;
     try { data = JSON.parse(document.getElementById("research-data").textContent); } catch (_) { return; }
     if (!data) return;
+    const fmt = (n) => Number.isSafeInteger(n = Number(n)) ? String(n).replace(/\B(?=(?:\d{3})+$)/g, ",") : n.toLocaleString("en-US");
     // ---- The simulator's levels beside Civilization VI's: how often the same
     // CIVVIS strategies win against five AI, in the real game and in the
     // simulator (`simulated_levels` in `beta/research_page.py`).
@@ -6293,7 +6294,7 @@
         const wins = (of) => [1, 2].map((at) => rows.reduce((sum, cell) => sum + of(cell)[at], 0));
         const [real, realDiplo] = wins((cell) => cell.real), [simulated, simDiplo] = wins((cell) => cell.sim);
         panel.append(el("h3", "", name + " (" + aim(name) + ")"), el("p", "", table
-          + (side === "on" && real && simulated ? ". By Diplomacy: " + realDiplo + " of " + real + " real wins, " + simDiplo + " of " + simulated + " simulated" : "")));
+          + (side === "on" && real && simulated ? ". By Diplomacy: " + fmt(realDiplo) + " of " + fmt(real) + (real === 1 ? " real win, " : " real wins, ") + fmt(simDiplo) + " of " + fmt(simulated) + " simulated" : "")));
         for (const cell of rows) {
           const r = read([cell]), row = el("div", "lev-row"), track = el("div", "lev-track");
           if (r.apart) track.append(mark("is-gap", Math.min(r.real.rate, r.sim.rate), Math.max(r.real.rate, r.sim.rate)));
@@ -6301,7 +6302,7 @@
             track.append(mark("is-range " + cls, one.low, one.high), mark("is-dot " + cls, one.rate));
           }
           row.append(el("span", "", cell.title), track, el("b", "", pct(r.real.rate)), el("b", "", pct(r.sim.rate)));
-          const say = (one, [games, won]) => pct(one.rate) + ", " + won + " of " + games + " games (95% range " + pct(one.low) + " to " + pct(one.high) + ")";
+          const say = (one, [games, won]) => pct(one.rate) + ", " + fmt(won) + " of " + fmt(games) + (games === 1 ? " game" : " games") + " (95% range " + pct(one.low) + " to " + pct(one.high) + ")";
           row.title = "Won in Civilization VI: " + say(r.real, cell.real) + " · in the simulator: " + say(r.sim, cell.sim);
           panel.append(row);
         }
@@ -6318,7 +6319,10 @@
         const panel = el("div");
         const apart = ({ real, sim }) => real[2] > sim[3] || sim[2] > real[3];
         const sooner = launches.filter((row) => apart(row) && row.sim[1] < row.real[1]), later = launches.filter((row) => apart(row) && row.sim[1] > row.real[1]);
-        const turnsAt = (rows, word) => rows.map(({ name, real, sim }, i) => Math.abs(real[1] - sim[1]) + (i ? "" : " turns " + word) + " at " + name.replace(/^Lv \d+ /, "")).join(", ");
+        const turnsAt = (rows, word) => rows.map(({ name, real, sim }, i) => {
+          const diff = Math.abs(real[1] - sim[1]);
+          return diff + (i ? "" : (diff === 1 ? " turn " : " turns ") + word) + " at " + name.replace(/^Lv \d+ /, "");
+        }).join(", ");
         const told = [[sooner, "sooner"], [later, "later"]].filter(([rows]) => rows.length).map(([rows, word]) => turnsAt(rows, word)).join("; ");
         panel.append(el("h3", "", "When a rival wins by Science"), el("p", "", "Median turn. " + (told ? "In the simulator, " + told : "No clear gap between the two") + "."));
         const turns = launches.flatMap(({ real, sim }) => [...real.slice(2), ...sim.slice(2)]);
@@ -6331,7 +6335,7 @@
             track.append(mark("is-range " + cls, at(one[2]), at(one[3])), mark("is-dot " + cls, at(one[1])));
           }
           row.append(el("span", "", name), track, el("b", "", "t" + real[1]), el("b", "", "t" + sim[1]));
-          const say = ([games, turn, low, high]) => "turn " + turn + " over " + games + " games (95% range " + low + " to " + high + ")";
+          const say = ([games, turn, low, high]) => "turn " + turn + " over " + fmt(games) + (games === 1 ? " game" : " games") + " (95% range " + low + " to " + high + ")";
           row.title = "In Civilization VI: " + say(real) + " · in the simulator: " + say(sim);
           panel.append(row);
         }
@@ -6456,7 +6460,6 @@
       for (const [k, v] of Object.entries(attrs || {})) node.setAttribute(k, v);
       return node;
     };
-    const fmt = (n) => Number.isSafeInteger(n = Number(n)) ? String(n).replace(/\B(?=(?:\d{3})+$)/g, ",") : n.toLocaleString("en-US");
     // A share as the charts print it: whole percents from 10%, a decimal
     // under, "0%" for none, and "<0.1%" for a share that is not nothing but
     // rounds to it.
