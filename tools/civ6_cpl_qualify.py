@@ -20,6 +20,7 @@ import unittest
 
 import civ6_cpl_balance as balance_audit
 import civ6_cpl_match as match
+import civ6_cpl_reference as rulebook
 import civ6_cpl_series as series
 from civ6_control import cpl, cpl_board, cpl_draft, cpl_endowment, cpl_provenance, cpl_records, cpl_rules
 
@@ -235,17 +236,24 @@ def main():
     parser.add_argument("--domestic-amani", action="store_true", help="standalone domestic Amani practice")
     parser.add_argument("--series", type=Path, help="derive policies and check openings against this fixture plan")
     parser.add_argument("--expect", help="original series fingerprint, required with --series")
+    parser.add_argument("--rulebook", help="Premier export file or 'current' to check the published rulebook")
     args = parser.parse_args()
     if (args.series is None) != (args.expect is None):
         parser.error("supply --series and --expect together")
     try:
+        reference = rulebook.check(args.rulebook)
         db, cli = args.database.resolve(strict=True), args.cli.resolve(strict=True)
         openings = [path.resolve(strict=True) for path in args.opening]
         plan = series.load(args.series, args.expect) if args.series is not None else None
-        os.chdir(ROOT)
         stock = args.stock_database.resolve(strict=True) if args.stock_database else None
-        return qualify(db, cli, openings, args.all_maps, stock, gold=args.gold_policy,
-                       domestic=args.domestic_amani, plan=plan)
+        previous = Path.cwd()
+        try:
+            os.chdir(ROOT)
+            result = qualify(db, cli, openings, args.all_maps, stock, gold=args.gold_policy,
+                             domestic=args.domestic_amani, plan=plan)
+        finally:
+            os.chdir(previous)
+        return dict(result, rulebook=reference)
     except (ValueError, KeyError, IndexError, TypeError, AttributeError, OSError,
             sqlite3.Error, subprocess.SubprocessError) as exc:
         parser.error(str(exc))
