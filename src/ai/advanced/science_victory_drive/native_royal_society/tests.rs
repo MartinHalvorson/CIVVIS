@@ -156,7 +156,9 @@ fn planning_rules_royal_society_runs_on_any_difficulty_and_player_count() {
     assert!(ai.native_science_reserves_project_builders(&g, 0));
 
     // Also works in non-6-player lobbies (e.g., 4-player and 8-player Single Player).
-    g.players.truncate(4);
+    g.players[4].is_minor = true;
+    g.players[5].is_minor = true;
+    assert_eq!(crate::mirror::modeled_major_player_count(&g), 4);
     assert_eq!(
         ai.native_royal_society_claim(&g, 0, &plan()),
         Some((plaza, pad, 8.0, 6))
