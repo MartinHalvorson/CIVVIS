@@ -1269,6 +1269,42 @@ def nkisi_rewards_match(tables: dict) -> bool:
     return True
 
 
+def malon_raider_matches(tables: dict, path: Path) -> bool:
+    """Check the whole replacement kit before removing the two stock bonuses."""
+    ability = "ABILITY_MAPUCHE_MALON_RAIDER"
+    unit = "UNIT_MAPUCHE_MALON_RAIDER"
+    tag = "CLASS_MAPUCHE_MALON_RAIDER"
+    promotion = "BBG_MALON_RAIDER_FREE_PROMOTION"
+    movement = "BBG_MALON_MOV_FLAT_TERRAIN"
+    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        replacement = connection.execute(
+            "SELECT ReplacesUnitType FROM UnitReplaces WHERE CivUniqueUnitType = ?", (unit,)
+        ).fetchone()
+        active = connection.execute(
+            "SELECT Inactive FROM UnitAbilities WHERE UnitAbilityType = ?", (ability,)
+        ).fetchone()
+    finally:
+        connection.close()
+    if replacement != ("UNIT_COURSER",) or active != (0,):
+        return False
+    if not {(unit, tag), (ability, tag)} <= tables["TypeTags"].keys():
+        return False
+    if {name for owner, name in tables["UnitAbilityModifiers"] if owner == ability} != {
+        promotion, movement,
+    }:
+        return False
+    always = {"once": ("0", "0"), "for whom": None}
+    return ability_values.circumstances(tables, promotion, set()) == {
+        **always, "type": "MODIFIER_PLAYER_UNIT_ADJUST_GRANT_EXPERIENCE",
+        "to what": None, "arguments": [("Amount", "-1")],
+    } and ability_values.circumstances(tables, movement, set()) == {
+        **always, "type": "MODIFIER_PLAYER_UNIT_ADJUST_MOVEMENT",
+        "to what": (None, (("REQUIREMENT_PLOT_IS_HILLS", "1", (), None),)),
+        "arguments": [("Amount", "1")],
+    }
+
+
 def marsh_wonders_match(tables: dict) -> bool:
     """The two conditions implemented in game/city/tile_yields.rs, including the
     unchanged Production amount. A different wonder or a new condition needs review."""
@@ -1307,6 +1343,15 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
     drop_level_above_ecstatic(modded)
     drop_modifiers_taken_away(modded, ours)
     written: dict[str, int] = {}
+    # UnitReplaces and a unit's own ability are outside the Units table.
+    if malon_raider_matches(modded.tables, modded_path):
+        raider = ours.file("units")["malon_raider"]
+        raider["replaces"] = "courser"
+        del raider["effects"]["pillage_cost"]
+        raider["effects"]["free_promotion"] = 1
+        written["Units"] = 3
+    else:
+        problems.append("Malón Raider has a different replacement or unit ability")
     revalued: set[str] = set()
     left: dict[str, list[str]] = {}
     new_rows: dict[str, list[str]] = {}

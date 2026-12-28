@@ -161,6 +161,13 @@ impl<'g> EmpireAmenities<'g> {
             if family == names.canal || family == names.dam {
                 paid += game.governor_effect(self.pid, city.id, names.canal_dam_amenity);
             }
+            if game.base_ruleset.uses_bbg()
+                && family == crate::name!("aqueduct")
+                && game.player_can_have_cs_bonus(self.pid)
+                && game.grants_city_state_unique_bonus(self.pid, "Mexico City")
+            {
+                paid += 1.0;
+            }
             if family == names.commercial_hub && self.has_muscat() {
                 paid += 1.0;
             }

@@ -77,6 +77,7 @@ use crate::shared_sort::SharedSort;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 
+use super::fight_model::dice::CombatRules;
 use super::fight_model::model::{
     Board, CitySpec, Sim, State, Unit, Weights, F_CAPTURES, F_IGNORES_ZOC, F_MELEE,
     F_MOVE_AND_FIRE, F_RANGED, F_SIEGE, F_WALL_SUPPORTED, F_ZOC, IMPASSABLE, MP, NO_CITY, NO_TILE,
@@ -1023,7 +1024,9 @@ impl<'a> CorpsPoseCache<'a> {
                 max_moves_mp: max_moves_mp.max(1.0),
                 value: spec.cost as f32,
                 max_attacks,
-                fort: u.fortify_turns.clamp(0, 2) as u8,
+                fort: u
+                    .fortify_turns
+                    .clamp(0, i32::from(CombatRules::of(g).fort_limit)) as u8,
                 flags,
                 range: if spec.has_ranged_attack() {
                     g.unit_attack_range(uid).clamp(1, 8) as u8
@@ -1263,6 +1266,7 @@ impl<'a> CorpsPoseCache<'a> {
         }
 
         let board = Board {
+            combat: CombatRules::of(g),
             tiles,
             nbrs: self.nbrs.clone(),
             river: self.river.clone(),
@@ -1514,7 +1518,8 @@ fn pose_layout(
             attacks: max_attacks,
             max_attacks,
             fort: if here {
-                u.fortify_turns.clamp(0, 2) as u8
+                u.fortify_turns
+                    .clamp(0, i32::from(CombatRules::of(g).fort_limit)) as u8
             } else {
                 0
             },
@@ -1684,6 +1689,7 @@ fn pose_layout(
         }
     };
     let board = Board {
+        combat: CombatRules::of(g),
         tiles,
         nbrs,
         river,
@@ -3345,6 +3351,77 @@ mod world_tests;
 #[cfg(test)]
 mod corps_cache_parity_tests {
     use super::*;
+
+    /// The siege planner builds its board twice: for the initial forecast
+    /// and the cached search over subsets of the force.
+    #[test]
+    fn league_rollouts_follow_the_forecast_and_the_attack_on_fortified_units() {
+        use crate::game::{Action, GameOptions};
+        use crate::setup::BaseRuleset;
+        for (rules, fort_steps, defence) in [
+            (BaseRuleset::Civ6, 2, 6.0),
+            (BaseRuleset::Bbg, 1, 4.0),
+            (BaseRuleset::CplPractice, 1, 4.0),
+        ] {
+            let mut game = Game::new_with(GameOptions {
+                base_ruleset: rules,
+                barbarians: false,
+                ..GameOptions::new(2, 36, 22, 4_175, 300, 0)
+            });
+            for id in game.units.keys().copied().collect::<Vec<_>>() {
+                game.remove_unit(id);
+            }
+            for tile in game.map.tiles.values_mut() {
+                *tile = crate::world::Tile::new(tile.pos);
+                tile.terrain = crate::name!("grassland");
+            }
+            game.map.clear_rivers();
+            game.found_city_for(0, (2, 8), None);
+            let city = game.found_city_for(1, (18, 8), None);
+            game.record_contact(0, 1);
+            game.at_war.insert((0, 1));
+            game.current = 0;
+            for (kind, ranged) in [("warrior", false), ("archer", true)] {
+                let mut g = game.clone();
+                let target = (16, 8);
+                let unit = g.spawn_test_unit(kind, 0, (15, 8));
+                let guard = g.spawn_test_unit("warrior", 1, target);
+                let base = g.combat_forecast(0, unit, target, ranged).unwrap();
+                g.units.get_mut(&guard).unwrap().fortify_turns = 2;
+                let preview = g.combat_forecast(0, unit, target, ranged).unwrap();
+                assert_eq!(preview.defender_strength - base.defender_strength, defence);
+
+                let mut cache = CorpsPoseCache::new(&g, 0, city, &[], &[guard]).unwrap();
+                let cached = cache.pose_subset(&[unit]).unwrap();
+                let fresh = pose(&g, 0, city, &[unit], &[guard], &[], &BTreeMap::new()).unwrap();
+                let action = if ranged {
+                    Action::Ranged { unit, target }
+                } else {
+                    Action::Attack { unit, target }
+                };
+                g.apply(0, &action).unwrap();
+                for posed in [cached, fresh] {
+                    let mut sim = Sim::new(&posed.board, &posed.state, Weights::default(), None);
+                    let expected = (
+                        preview.attacker_strength as f32,
+                        preview.defender_strength as f32,
+                    );
+                    assert_eq!(sim.s.units[1].fort, fort_steps);
+                    if ranged {
+                        assert_eq!(sim.ranged_strengths(0, 1), expected);
+                        sim.strike_ranged(0, 1);
+                    } else {
+                        assert_eq!(sim.melee_strengths(0, 1), expected);
+                        sim.strike_melee(0, 1);
+                    }
+                    if rules.uses_bbg() {
+                        assert_eq!(i32::from(sim.s.units[0].hp), g.units[&unit].hp);
+                        assert_eq!(i32::from(sim.s.units[1].hp), g.units[&guard].hp);
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn corps_pose_cache_and_horizon_playout_match_uncached_bit_for_bit() {
