@@ -31852,6 +31852,16 @@ CivvisQueue.noteUnitEvent = function(pid, player, unitId)
 		end, false) then return false; end
 	end
 	entry.ready = true;
+	-- An event for a walk with nothing behind it must not run the
+	-- entire Single Player queue once per moving unit. On turn 180
+	-- 21 units were still at their origins when the 30th drain
+	-- discarded all three follow-ups. The host moved them just after
+	-- the replan. Keep the notice for the next drain. A unit with
+	-- orders of its own can still wake the queue immediately.
+	if q.count > 0 and entry.opening_verb == "MOVE_TO" and #entry.rows == 0
+			and cfg.CivvisDecides == true and CivvisFrames.activeRival(pid) then
+		return false;
+	end
 	return true;
 end;
 

@@ -815,6 +815,40 @@ do
 	check("the woken drain releases the landed watch", queue.pendingCount(), 0)
 	check("an already retired watch cannot wake again", queue.noteUnitEvent(PID, PID, 10), false)
 	check("a landing-only wake issues no order", ops(10), "")
+
+	-- Turn 180, 45 movement watches and three queued follow-ups. Thirty
+	-- unrelated movement completions can spend the entire wait before
+	-- the host publishes the positions of the other units.
+	withRivalTurn(config, function(mode)
+		reset()
+		for id = 1, 45 do
+			queue.watch(id, {x=4, y=2}, {x=3, y=2}, "MOVE_TO")
+		end
+		for id = 1, 3 do queue.push(id, row(id, "RANGE_ATTACK", 5, 2)) end
+		local wakes, marked = 0, 0
+		for id = 4, 45 do
+			if queue.noteUnitEvent(PID, PID, id) then wakes = wakes + 1 end
+			if queue.pending[id].ready then marked = marked + 1 end
+		end
+		check(mode .. " other walks spend no follow-up ticks", wakes, 0)
+		check(mode .. " remember all movement notices for the next drain", marked, 42)
+		check(mode .. " keep real follow-ups", queue.count, 3)
+		check(mode .. " the Archer's own notice still wakes its attack", queue.noteUnitEvent(PID, PID, 1), true)
+		check(mode .. " the Archer is ready", queue.pending[1].ready, true)
+		check(mode .. " a foreign notice never marks an Archer", queue.noteUnitEvent(PID, PID + 1, 2), false)
+		check(mode .. " a foreign notice leaves the watch intact", queue.pending[2].ready, false)
+		queue.push(4, row(4, "MOVE_TO", 5, 2))
+		check(mode .. " attaching a new row restores a walk's wake", queue.noteUnitEvent(PID, PID, 4), true)
+		queue.watch(46, {x=4, y=2}, {x=3, y=2}, "ATTACK")
+		check(mode .. " a melee operation keeps its wake", queue.noteUnitEvent(PID, PID, 46), true)
+		CivvisSolo.open = function() return false end
+		check(mode .. " leave other turn handlers alone", queue.noteUnitEvent(PID, PID, 5), true)
+		CivvisSolo.open = function() return true end
+		CivvisSolo.person = function() return PID end
+		check(mode .. " leave the human's turn alone", queue.noteUnitEvent(PID, PID, 6), true)
+	end)
+	check("ordinary seats retain movement wakeups", queue.noteUnitEvent(PID, PID, 7), true)
+	reset()
 	rawset(config, "CivvisDecides", prev_decides)
 	rawset(config, "Hotseat", prev_hotseat)
 end
