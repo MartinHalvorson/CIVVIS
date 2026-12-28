@@ -1651,6 +1651,9 @@ impl AdvancedAi {
         /// the markers: the append-point check reads a method line's first
         /// identifier.
         build_what_cards_boost => enable_build_what_cards_boost, disable_build_what_cards_boost;
+        /// Opt-in gene `engineer-and-merchant-cards-fuel-victory`; see
+        /// `advanced/engineer_and_merchant_cards_fuel_victory.rs`.
+        engineer_and_merchant_cards_fuel_victory => enable_engineer_and_merchant_cards_fuel_victory, disable_engineer_and_merchant_cards_fuel_victory;
         /// Site the Encampment on the pass, a tile no foreign unit may ever
         /// enter. `can_enter_past` refuses an unpillaged foreign Encampment with
         /// no war, alliance or Open Borders exception. Off in production; opted

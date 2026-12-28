@@ -2942,6 +2942,11 @@ pub const GENES: &[Gene] = &[
     // ~100 Online turns, route Production outbids that premium. See
     // `advanced/early_route_production.rs`.
     Gene { tag: "early-route-feeds-production", field: "early_route_feeds_production", kind: Kind::OptIn, enable: AdvancedAi::enable_early_route_feeds_production, disable: AdvancedAi::disable_early_route_feeds_production },
+    // `engineer-and-merchant-cards-fuel-victory`: slot Invention and Laissez
+    // Faire across lanes when active Workshops, Banks, Stock Exchanges,
+    // Shipyards, and Seaports justify their Wildcard GPP yield. See
+    // `advanced/engineer_and_merchant_cards_fuel_victory.rs`.
+    Gene { tag: "engineer-and-merchant-cards-fuel-victory", field: "engineer_and_merchant_cards_fuel_victory", kind: Kind::OptIn, enable: AdvancedAi::enable_engineer_and_merchant_cards_fuel_victory, disable: AdvancedAi::disable_engineer_and_merchant_cards_fuel_victory },
     // On a Religion seat, `spreader-steps-out-of-the-apostle` pins the corps
     // in a pocket while an out-trading Apostle camps on every approach: live
     // Immortal 063431Z logged 821 holds on 43 turns (one Missionary t118-177)

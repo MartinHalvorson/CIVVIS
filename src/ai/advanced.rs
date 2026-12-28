@@ -5928,6 +5928,10 @@ pub struct AdvancedAi {
     /// route's Production outbids the foreign-Gold premium. See
     /// `advanced/early_route_production.rs`. Off by default.
     early_route_feeds_production: bool,
+    /// `engineer-and-merchant-cards-fuel-victory`: slot Invention and Laissez
+    /// Faire when active empire buildings and open GP pools warrant them. See
+    /// `advanced/engineer_and_merchant_cards_fuel_victory.rs`. Off by default.
+    engineer_and_merchant_cards_fuel_victory: bool,
     /// `food-focus-grows-the-small-city`: `civvis_orders` also asks the host
     /// to favour Food in a small city growing at two a turn or less. See
     /// `advanced/food_focus_grows_the_small_city.rs`. Off by default.
@@ -9780,6 +9784,9 @@ mod defend_force_holds_the_city;
 mod defense_formation;
 /// `early-route-feeds-production`: see `advanced/early_route_production.rs`.
 mod early_route_production;
+/// `engineer-and-merchant-cards-fuel-victory`: see
+/// `advanced/engineer_and_merchant_cards_fuel_victory.rs`.
+mod engineer_and_merchant_cards_fuel_victory;
 
 /// `embassy-finds-the-capital`: see `advanced/embassy_capital.rs`.
 mod embassy_capital;
