@@ -64,12 +64,24 @@
     }
   },
   "geothermal_plant": {
+    "effects": {
+      "power": 3,
+      "power_after_synthetic_materials": 3
+    },
     "plunder_amount": 35,
     "plunder_type": "science",
     "tech": "chemistry"
   },
   "golf_course": {
     "civic": "games_recreation",
+    "effects": {
+      "adjacent_city_center_gold": 1,
+      "adjacent_entertainment_complex_amenity": 1,
+      "amenity": 1,
+      "amenity_after_guilds": 1,
+      "housing_after_globalization": null,
+      "housing_after_urbanization": 1
+    },
     "yields": {
       "culture": 1
     }
