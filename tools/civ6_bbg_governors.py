@@ -1,0 +1,158 @@
+"""Resolve the BBG governor trees whose promotions have engine implementations.
+
+Keep the identifiers of the original Firaxis rows. BBG can change the effect
+under an existing name, move its position or transfer it to another Governor.
+"""
+
+from contextlib import closing
+from pathlib import Path
+import sqlite3
+
+
+def titles(prefix, *names):
+    return {"GOVERNOR_PROMOTION_" + prefix + key: name for key, name in names}
+
+
+TREES = {
+    "magnus": ("GOVERNOR_THE_RESOURCE_MANAGER", titles(
+        "RESOURCE_MANAGER_", ("GROUNDBREAKER", None), ("EXPEDITION", "provision"),
+        ("INDUSTRIALIST", "industrialist"), ("SURPLUS_LOGISTICS", "surplus_logistics"),
+        ("BLACK_MARKETEER", "black_marketeer"), ("VERTICAL_INTEGRATION", "vertical_integration"),
+    )),
+    "pingala": ("GOVERNOR_THE_EDUCATOR", {
+        **titles("EDUCATOR_", ("LIBRARIAN", None), ("GRANTS", "grants"),
+                 ("RESEARCHER", "researcher"), ("SPACE_INITIATIVE", "space_initiative")),
+        "BBG_GOVERNOR_PROMOTION_EDUCATOR_CAMPUS_BUILDING_YIELDS": "campus_buildings",
+        "BBG_GOVERNOR_PROMOTION_EDUCATOR_TRADE": "domestic_trade",
+    }),
+}
+
+# A matching amount does not suffice. Match who receives it, the type of
+# modifier, and every remaining argument, including the domestic route flag.
+def effect(kind, **args):
+    return "MODIFIER_" + kind, tuple(sorted(args.items()))
+
+
+EFFECTS = {
+    effect("CITY_ADJUST_RESOURCE_HARVEST_BONUS"): "harvest_pct",
+    effect("SINGLE_CITY_ADJUST_CITY_GROWTH"): "growth_pct",
+    effect("CITY_ADJUST_SETTLER_CONSUME_POPULATION", Enabled="0"): "settler_no_population",
+    effect("SINGLE_CITY_ADJUST_BUILDING_PRODUCTION", DistrictType="DISTRICT_INDUSTRIAL_ZONE"):
+        "industrial_zone_building_production_pct",
+    effect("SINGLE_CITY_ADJUST_BUILDING_PRODUCTION_MODIFIER", IsWonder="0"): "building_production_pct",
+    effect("SINGLE_CITY_ADJUST_DISTRICT_PRODUCTION_MODIFIER"): "all_district_production_pct",
+    effect("SINGLE_CITY_ADJUST_UNIT_PRODUCTION_MODIFIER"): "unit_production_pct",
+    effect("GOVERNOR_ADJUST_RESOURCE_POWER_PROVIDED_GOVERNOR"): "power_per_resource_bonus",
+    effect("CITY_ADJUST_ALLOWED_INCOMING_REGIONAL_STACKING", YieldType="YIELD_PRODUCTION"):
+        "regional_industry_all",
+    effect("CITY_INCREASE_GREAT_PERSON_POINT_BONUS"): "great_people_pct",
+    effect("SINGLE_CITY_ADJUST_CITY_YIELD_MODIFIER", YieldType="YIELD_SCIENCE"): "science_pct",
+    effect("SINGLE_CITY_ADJUST_CITY_YIELD_PER_POPULATION", YieldType="YIELD_SCIENCE"): "science_per_pop",
+    effect("SINGLE_CITY_ADJUST_SPACE_RACE_PROJECTS_PRODUCTION"): "space_project_production_pct",
+    **{
+        effect("SINGLE_CITY_ADJUST_TRADE_ROUTE_YIELD_TO_OTHERS", Domestic="1", YieldType="YIELD_" + kind):
+            "incoming_trade_" + kind.lower() for kind in ("FOOD", "PRODUCTION", "SCIENCE")
+    },
+    **{
+        effect("BUILDING_YIELD_CHANGE", BuildingType="BUILDING_" + building, YieldType="YIELD_SCIENCE"):
+            building.lower() + "_science" for building in ("LIBRARY", "UNIVERSITY", "RESEARCH_LAB")
+    },
+    **{
+        effect("BUILDING_YIELD_CHANGE", BuildingType="BUILDING_" + building, YieldType="YIELD_PRODUCTION"):
+            building.lower() + "_production" for building in ("FACTORY", "WORKSHOP")
+    },
+}
+PLANTS = {
+    effect("BUILDING_YIELD_CHANGE", BuildingType="BUILDING_" + plant, YieldType="YIELD_PRODUCTION")
+    for plant in ("POWER_PLANT", "FOSSIL_FUEL_POWER_PLANT", "COAL_POWER_PLANT")
+}
+
+
+def effects(db, title, *, expanded):
+    result, plants = {}, {}
+    for modifier, kind, owner, subject in db.execute("""
+            SELECT m.ModifierId, ModifierType, OwnerRequirementSetId, SubjectRequirementSetId
+            FROM GovernorPromotionModifiers AS a JOIN Modifiers AS m USING (ModifierId)
+            WHERE GovernorPromotionType = ?""", (title,)):
+        # The Expanded leader and RHAI layers have their own checks. Neither
+        # of these conditional grants is a general ability of a Governor.
+        if expanded and ((modifier.startswith("RH_GOV_") and subject == "RH_AI_ANCIENT_ONLY_REQ_S")
+                         or (modifier.startswith("BBG_AUSTRIA_GOV_")
+                             and owner == "BBG_PLAYER_IS_LEADER_MER_MARIA_THERESA_REQSET")):
+            continue
+        args = dict(db.execute("SELECT Name, Value FROM ModifierArguments WHERE ModifierId = ?",
+                               (modifier,)))
+        # The reconstructed stock database can retain XML booleans.
+        args = {key: {"true": "1", "false": "0"}.get(str(val), str(val))
+                for key, val in args.items()}
+        raw = args.pop("Amount", None)
+        key = kind, tuple(sorted(args.items()))
+        if owner or subject or key not in EFFECTS and key not in PLANTS:
+            raise ValueError(f"{title}: unsupported {modifier} {key} {owner} {subject}")
+        switch = EFFECTS.get(key) in {"settler_no_population", "regional_industry_all"}
+        if switch != (raw is None):
+            raise ValueError(f"{title}: unexpected or missing Amount for {modifier}")
+        amount = 1 if switch else int(raw)
+        if key in PLANTS:
+            if key in plants:
+                raise ValueError(f"{title}: duplicate power plant")
+            plants[key] = amount
+            continue
+        name = EFFECTS[key]
+        if name in result:
+            raise ValueError(f"{title}: duplicate {name}")
+        result[name] = amount
+    if plants:
+        if plants.keys() != PLANTS or len(set(plants.values())) != 1:
+            raise ValueError(f"{title}: power plants differ")
+        result["power_plant_production"] = next(iter(plants.values()))
+    if not result:
+        raise ValueError(f"{title}: missing modifiers")
+    return result
+
+
+def project(db, *, expanded=False):
+    base, = db.execute("SELECT Value FROM GlobalParameters WHERE Name = 'GOVERNOR_BASE_TURNS_TO_ESTABLISH'").fetchone()
+    rows = {}
+    for name, (kind, ids) in TREES.items():
+        loyalty, strength = db.execute(
+            "SELECT IdentityPressure, TransitionStrength FROM Governors WHERE GovernorType = ?", (kind,)
+        ).fetchone()
+        row = {"establish_turns": int(base) * 100 // strength, "promotions": {}}
+        nodes = db.execute("""
+            SELECT GovernorPromotion, Level, BaseAbility FROM GovernorPromotionSets
+            JOIN GovernorPromotions ON GovernorPromotionType = GovernorPromotion
+            WHERE GovernorType = ?""", (kind,)).fetchall()
+        if {key for key, _, _ in nodes} != ids.keys():
+            raise ValueError(f"{kind}: changed promotion list")
+        for key, level, own in nodes:
+            awards = effects(db, key, expanded=expanded)
+            if bool(own) != (ids[key] is None):
+                raise ValueError(f"{key}: base promotion changed")
+            if own:
+                row["effects"] = {"loyalty": loyalty, **awards}
+                continue
+            # Firaxis treats the prerequisites as alternatives. Grants also
+            # lists two other titles, but Librarian alone unlocks it.
+            needed = {pre for pre, in db.execute("""
+                SELECT PrereqGovernorPromotion FROM GovernorPromotionPrereqs
+                WHERE GovernorPromotionType = ?""", (key,))}
+            item = {"tier": level, "effects": awards}
+            # Grants still includes an obsolete reference to a title
+            # transferred to Moksha. A direct path from the base title
+            # takes precedence over any of these redundant alternatives.
+            if any(ids.get(pre, "") is None for pre in needed):
+                needed.clear()
+            if missing := needed - ids.keys():
+                raise ValueError(f"{key}: unknown prerequisites {missing}")
+            if needed:
+                item["requires"] = sorted(ids[pre] for pre in needed)
+            row["promotions"][ids[key]] = item
+        rows[name] = row
+    return rows
+
+
+def apply(path: Path, governors: dict):
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        for name, row in project(db).items():
+            governors[name].update(row)

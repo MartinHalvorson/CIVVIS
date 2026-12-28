@@ -19,6 +19,10 @@ use super::*;
 use crate::shared_sort::SharedSort;
 use std::sync::OnceLock;
 
+/// XP1/xp1__rise_and_fall.sql removes the building requirement and both
+/// later tiers. The one remaining modifier applies to every city.
+const BBG_PRESLAV_LOYALTY: f64 = 40.0;
+
 /// Format `n` into a stack buffer as ASCII decimal with zero heap allocation.
 #[inline]
 fn fmt_usize_stack(mut n: usize, buf: &mut [u8; 20]) -> &str {
@@ -841,15 +845,17 @@ impl Game {
                 })
                 .sum::<f64>();
         }
-        // Preslav, as the expansions rewrote it: `ADJUST_IDENTITY_PER_TURN` 2
-        // for its Suzerain, one row for a Barracks or a Stable (`TEST_ANY`),
-        // one for an Armory and one for a Military Academy.
-        let has_preslav = !city.buildings.is_empty()
+        // In BBG this includes a new city with no buildings.
+        let league = self.base_ruleset.uses_bbg();
+        let has_preslav = (league || !city.buildings.is_empty())
             && ctx.map(|c| c.preslav).unwrap_or_else(|| {
                 (!player.is_minor || !player.alliances.is_empty())
                     && self.grants_city_state_unique_bonus(pid, "Preslav")
             });
-        if has_preslav {
+        if has_preslav && league {
+            delta += BBG_PRESLAV_LOYALTY;
+        } else if has_preslav {
+            // Gathering Storm: Barracks or Stable is one TEST_ANY row.
             let held = usize::from(
                 self.city_has_active_building_family(city, names.barracks)
                     || self.city_has_active_building_family(city, names.stable),
@@ -1353,6 +1359,9 @@ impl Game {
                 }
             }
         }
+        if ctx.preslav && self.base_ruleset.uses_bbg() {
+            delta += BBG_PRESLAV_LOYALTY;
+        }
         // `prepare_city_center` clears improvements on `site`. Of what the city opens on past
         // the free tiles of its ring, an improvement that brings Loyalty is seldom there.
         let brings_loyalty = |improvement: Name| {
@@ -1760,6 +1769,8 @@ impl Game {
 
 #[cfg(test)]
 mod founder_grievances_tests;
+#[cfg(test)]
+mod preslav_tests;
 #[cfg(test)]
 mod who_presses_tests;
 

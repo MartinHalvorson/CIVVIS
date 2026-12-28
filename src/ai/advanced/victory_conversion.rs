@@ -4,6 +4,7 @@
 //! remain authoritative. No win-rate uplift is assumed by these constants.
 
 use super::*;
+#[cfg(test)]
 use crate::game::expected_damage;
 use crate::shared_sort::SharedSort;
 
@@ -565,7 +566,7 @@ impl AdvancedAi {
                     attack += Self::gdr_city_ranged_bonus(g, unit);
                 }
             }
-            let damage = expected_damage(attack, g.city_strength(cid));
+            let damage = g.expected_city_damage(attack, g.city_strength(cid));
             let shooter = posted.is_some() && super::siege_train::is_siege_shooter(g, *uid);
             if shooter
                 && posted
@@ -615,13 +616,13 @@ impl AdvancedAi {
                 tower_swingers = true;
             }
             let mut incoming =
-                expected_damage(g.city_ranged_strength(cid), g.unit_strength(unit, false));
+                g.expected_damage(g.city_ranged_strength(cid), g.unit_strength(unit, false));
             // `unwalled-city-takes-the-swarm`: a member that swings every turn
             // takes the city's reply on every swing.
             if supported {
                 // `siege-budget-counts-the-ram`: a supported member swings
                 // every turn and takes the city's reply on each swing.
-                incoming += expected_damage(g.city_strength(cid), attack);
+                incoming += g.expected_damage(g.city_strength(cid), attack);
             }
             endurance += (unit.hp as f64 - 20.0).max(0.0) / incoming.max(1.0);
             taker |= (!ranged && spec.is_melee_capable())

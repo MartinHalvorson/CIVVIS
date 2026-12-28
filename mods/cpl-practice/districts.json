@@ -1,4 +1,42 @@
 {
+  "campus": {
+    "adjacency": {
+      "bioluminescent_bay": {
+        "science": 2.0
+      },
+      "cerro_de_potosi": {
+        "science": 1.0
+      },
+      "gibraltar": {
+        "science": 1.0
+      },
+      "grand_mesa": {
+        "science": 1.0
+      },
+      "kailash": {
+        "science": 1.0
+      },
+      "krakatoa": {
+        "science": 1.0
+      },
+      "old_faithful": {
+        "science": 2.0
+      },
+      "sinai": {
+        "science": 1.0
+      },
+      "sri_pada": {
+        "science": 1.0
+      }
+    }
+  },
+  "commercial_hub": {
+    "adjacency": {
+      "salar_de_uyuni": {
+        "gold": 2.0
+      }
+    }
+  },
   "dzong": {
     "adjacency": {
       "district": {

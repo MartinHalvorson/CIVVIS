@@ -215,6 +215,24 @@ impl Game {
         }
     }
 
+    /// Power from the improvement itself, before the Governor or Biosphère.
+    /// Both the grid and the Tourism lens need the same research upgrades.
+    pub(super) fn improvement_power(&self, pid: usize, improvement: Name) -> f64 {
+        let effects = &self.rules.improvements[improvement].effects;
+        let mut power = effects.get("power").copied().unwrap_or(0.0);
+        if improvement == crate::name!("geothermal_plant")
+            && self.players[pid]
+                .techs
+                .contains(&crate::name!("synthetic_materials"))
+        {
+            power += effects
+                .get("power_after_synthetic_materials")
+                .copied()
+                .unwrap_or(0.);
+        }
+        power
+    }
+
     pub(super) fn city_renewable_power(&self, city: &City) -> f64 {
         let mut renewable = city
             .buildings
@@ -252,11 +270,7 @@ impl Game {
                 continue;
             }
             if let Some(improvement) = &tile.improvement {
-                renewable += self.rules.improvements[improvement]
-                    .effects
-                    .get("power")
-                    .copied()
-                    .unwrap_or(0.0);
+                renewable += self.improvement_power(city.owner, *improvement);
                 if matches!(
                     improvement.as_str(),
                     "wind_farm" | "solar_farm" | "offshore_wind_farm" | "geothermal_plant"

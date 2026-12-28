@@ -92,7 +92,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::assault_forecast;
 use super::{AdvancedAi, AppliedAttack, ForceDomain, ForceGroup, StrategicPlan};
 use crate::fast_map::FastSet;
-use crate::game::{effective_strength, expected_damage, Action, Game, RouteReach};
+#[cfg(test)]
+use crate::game::expected_damage;
+use crate::game::{effective_strength, Action, Game, RouteReach};
 use crate::think;
 use crate::Pos;
 
@@ -611,9 +613,9 @@ impl AdvancedAi {
                 if spec.ranged_strength > 0.0 {
                     attack -= 17.0;
                 }
-                ranged += expected_damage(effective_strength(attack, unit.hp), defense);
+                ranged += g.expected_city_damage(effective_strength(attack, unit.hp), defense);
             } else if spec.is_melee_capable() && distance >= 1 && distance < moves {
-                melee.push(expected_damage(
+                melee.push(g.expected_city_damage(
                     effective_strength(g.unit_strength(unit, true), unit.hp),
                     defense,
                 ));
@@ -858,7 +860,7 @@ fn wall_damage_per_shot_reading(g: &Game, uid: u32, cid: u32, read_gdr: bool) ->
     if spec.ranged_strength > 0.0 && spec.domain.as_deref() != Some("sea") {
         base -= 17.0;
     }
-    let dealt = expected_damage(effective_strength(base, unit.hp), g.city_strength(cid));
+    let dealt = g.expected_city_damage(effective_strength(base, unit.hp), g.city_strength(cid));
     let full = spec.siege || (read_gdr && AdvancedAi::is_particle_beam_gdr(g, unit));
     dealt * if full { 1.0 } else { 0.5 }
 }
@@ -1048,7 +1050,7 @@ pub(super) fn taker_blow(g: &Game, pid: usize, uid: u32, cid: u32) -> f64 {
     ) else {
         return 0.0;
     };
-    let mean = expected_damage(att, defense);
+    let mean = g.expected_city_damage(att, defense);
     let (_, tower) = g.siege_support_effects(
         pid,
         cid,
@@ -2563,7 +2565,7 @@ impl AdvancedAi {
                 if spec.ranged_strength > 0.0 {
                     strength -= 17.0;
                 }
-                expected_damage(g.shot_strength(unit, strength), defense)
+                g.expected_city_damage(g.shot_strength(unit, strength), defense)
                     * if spec.siege { 1.0 } else { 0.5 }
             })
             .sum()
@@ -4624,13 +4626,13 @@ impl AdvancedAi {
                     if spec.ranged_strength > 0.0 && spec.domain.as_deref() != Some("sea") {
                         attack += g.promotion_effect(unit, "ranged_vs_district") - 17.0;
                     }
-                    crate::game::expected_damage(attack, defense)
+                    g.expected_city_damage(attack, defense)
                 } else if spec.is_melee_capable()
                     && unit.hp >= ASSAULT_MIN_HP
                     && (distance <= 1
                         || (self.breach_assault_closes_in && self.closing_in(g, unit.id, city)))
                 {
-                    crate::game::expected_damage(g.unit_strength(unit, false), defense)
+                    g.expected_city_damage(g.unit_strength(unit, false), defense)
                 } else {
                     0.0
                 }
@@ -4998,7 +5000,7 @@ impl AdvancedAi {
         if !threat_near {
             return false;
         }
-        self.approach_danger(g, pid, tile, uid) * crate::ai::COMBAT_ROLL_MAX >= f64::from(unit.hp)
+        self.approach_danger(g, pid, tile, uid) * g.combat_roll_max() >= f64::from(unit.hp)
     }
 
     /// Whether the approach refuses `uid` the stand `tile` inside a city's
@@ -5176,7 +5178,7 @@ impl AdvancedAi {
                 continue;
             };
             let hp = g.units[&defender].hp;
-            let dealt = expected_damage(att, def);
+            let dealt = g.expected_damage(att, def);
             let kill = dealt >= f64::from(hp) * KILL_MARGIN;
             if kills_only && !kill {
                 continue;
@@ -5365,8 +5367,8 @@ impl AdvancedAi {
             let Some((att, def)) = g.melee_exchange_strengths(uid, defender) else {
                 continue;
             };
-            let dealt = expected_damage(att, def);
-            let taken = expected_damage(def, att);
+            let dealt = g.expected_damage(att, def);
+            let taken = g.expected_damage(def, att);
             let kill = dealt >= f64::from(g.units[&defender].hp) * KILL_MARGIN;
             if taken >= f64::from(unit.hp) || !(kill || dealt > taken) {
                 continue;
@@ -5437,7 +5439,7 @@ impl AdvancedAi {
                 Some(RememberedStriker {
                     from: record.pos,
                     reach: moves * (elapsed + 1),
-                    blow: expected_damage(effective_strength(spec.strength, 100), defence),
+                    blow: g.expected_damage(effective_strength(spec.strength, 100), defence),
                     elapsed: elapsed as u32,
                 })
             })

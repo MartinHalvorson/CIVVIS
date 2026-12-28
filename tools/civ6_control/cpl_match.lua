@@ -99,6 +99,12 @@ local function snapshot()
         return "v1"
     end)
     note("unassisted", function() return GameInfo.GlobalParameters.CIVVIS_CPL_UNASSISTED.Value end)
+    note("amani_city_states", function()
+        local flag = GameInfo.Governors.GOVERNOR_THE_AMBASSADOR.AssignCityState
+        if flag == true or flag == 1 then return 1 end
+        if flag == false or flag == 0 then return 0 end
+        return "missing"
+    end)
     note("stock_modifiers", function()
         local count = 0
         for row in GameInfo.TraitModifiers() do
