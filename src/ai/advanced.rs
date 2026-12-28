@@ -9746,13 +9746,6 @@ mod settler_card_needs_a_settler;
 /// Settling: site choice, the walk there, escorts and guards, and the Settler
 /// step. See `advanced/settling.rs`.
 mod settling;
-/// Free what the settling sites of the last board were priced with. For a
-/// caller whose next board is a new one, as in the Workshop mod.
-#[cfg(feature = "embedded-orders")]
-pub fn forget_settling_boards() {
-    settling::forget_boards();
-    settlement_value::forget_boards();
-}
 /// The war's tactical layer: force groups, their objectives and moves, war
 /// staging and the air arm. See `advanced/tactics.rs`.
 mod tactics;
@@ -9783,6 +9776,8 @@ mod watched_capital_keeps_its_defender_gold;
 /// `watched-capital-trains-its-defender`: see
 /// `advanced/watched_capital_trains_its_defender.rs`.
 mod watched_capital_trains_its_defender;
+/// What only the Workshop mod's planner asks. See `advanced/workshop_boards.rs`.
+pub mod workshop_boards;
 
 /// `defence-holds-under-fire`: see `advanced/defence_holds.rs`.
 mod defence_holds;

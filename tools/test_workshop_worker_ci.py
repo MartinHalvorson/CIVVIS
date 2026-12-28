@@ -169,6 +169,15 @@ class WorkshopCertification(unittest.TestCase):
                     for p in patterns
                 ), f"Add {name} to wasm-qualify.yml so the Workshop and native outputs are compared")
 
+    def test_the_three_busiest_files_hold_no_planner_branch(self):
+        # Every pull request that touches a listed file waits 14 to 21 minutes for a full
+        # replay, and a file with such a branch must be listed (the test above). Put the
+        # branch in a small file of its own, as src/game/vision_key.rs does.
+        busiest = {"src/game.rs", "src/ai.rs", "src/ai/advanced.rs"}
+        self.assertEqual(list(planner_splits(ROOT, busiest)), [])
+        for name in busiest:
+            self.assertTrue((ROOT / name).is_file(), name)
+
     def test_new_planner_branches_are_visible_even_in_an_ordinary_strategy_file(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
