@@ -98,6 +98,11 @@ impl Game {
         } else {
             speed.add(civilization);
         }
+        // BBG limits the Governor's building rate to IsWonder=0. Apply
+        // the same non-wonder rule as the building rate above.
+        if self.base_ruleset.uses_bbg() && matches!(item, Item::Building { .. }) {
+            rate += self.governor_effect(pid, cid, crate::name!("building_production_pct")) / 100.0;
+        }
         (1.0 + speed.bonus) * rate
     }
 
@@ -108,6 +113,15 @@ impl Game {
     /// Mali's for buildings that are not wonders: see [`Game::item_prod_mult`].
     pub(super) fn order_production_pct(&self, city: &City, order: OrderKind) -> f64 {
         let pid = city.owner;
+        // Only the BBG trees have a general unit or district rate.
+        // Keep the stock path free of governor lookups.
+        let league_rate = |base, effect: Name| {
+            if self.base_ruleset.uses_bbg() {
+                base + self.governor_effect(pid, city.id, effect)
+            } else {
+                base
+            }
+        };
         match order {
             OrderKind::Other => 0.0,
             // TRAIT_LESS_UNIT_PRODUCTION. At t44 of civvis-t11-20261208T215049Z a
@@ -119,14 +133,18 @@ impl Game {
                 } else {
                     0.0
                 };
-                less + self.kilwa_type_bonus_pct(pid, city, "militaristic")
+                league_rate(
+                    less + self.kilwa_type_bonus_pct(pid, city, "militaristic"),
+                    crate::name!("unit_production_pct"),
+                )
             }
             OrderKind::Building => self.kilwa_type_bonus_pct(pid, city, "industrial"),
-            OrderKind::District => {
+            OrderKind::District => league_rate(
                 self.kilwa_type_bonus_pct(pid, city, "industrial")
                     + self.first_district_pct(city)
-                    + self.government_plaza_district_pct(city)
-            }
+                    + self.government_plaza_district_pct(city),
+                crate::name!("all_district_production_pct"),
+            ),
         }
     }
 
