@@ -354,6 +354,7 @@ uiPeek()
 check("inside the shared 50 ms budget: no query", readyQueries, 1)
 check("…no wake", wakes(), 0)
 -- 0d. The next due UI peek finds it, says so, and forces the poll.
+CivvisControlConfig.SoloSeat = true
 local beforeForce = queue.forcePoll
 clock = clock + 0.05
 queue.lastTickAt = clock - 0.75              -- the core went quiet 0.75 s ago
@@ -364,6 +365,10 @@ check("…naming the turn", has(lastEvent("orders_peek_wake"), '"turn":4'), true
 check("…with the time since the last tick", has(lastEvent("orders_peek_wake"), '"since_tick":0.75'), true)
 check("the forced poll was armed (or already consumed by the tick)",
 	beforeForce == false and (queue.forcePoll == true or ops(8, "UNITOPERATION_MOVE_TO") == 1), true)
+settleTurn(player, PID, 4, function() end)
+check("the early wake reaches the dispatcher", ops(8, "UNITOPERATION_MOVE_TO"), 1)
+check("no duplicate marker after a peek", count("orders_dispatch"), 0)
+CivvisControlConfig.SoloSeat = nil
 -- 0e. A publish-batch peek and a UI peek share one budget.
 host.units = { [9] = { id = 9, kind = "UNIT_SCOUT", x = 1, y = 1, moves = 3 } }
 host.ops = {}
@@ -436,6 +441,41 @@ local ok, errText = pcall(function()
 end)
 check("the publish handler runs cleanly", ok, true)
 if not ok then print(errText) end
+
+-- A scheduled poll and an early peek use different paths into the same
+-- dispatcher. In a computer seat, both have to date subsequent host moves.
+check("ordinary seats do not add a dispatch record", count("orders_dispatch"), 0)
+local function computerTurn(turn, empty)
+	local id = turn + 100
+	host.units = { [id] = { id = id, kind = "UNIT_SCOUT", x = 1, y = 1, moves = 3 } }
+	host.ops = {}
+	channel.ready = {}; channel.orders = {}
+	clock = clock + 1
+	openTurn(turn)
+	CivvisControlConfig.SoloSeat = true
+	local seen, before = count("orders_dispatch"), wakes()
+	local op = UnitManager.RequestOperation
+	local atDispatch = nil
+	UnitManager.RequestOperation = function(...)
+		atDispatch = count("orders_dispatch") - seen
+		return op(...)
+	end
+	answer(turn, 0, empty and {} or { row(0, id, "MOVE_TO", 2, 1, 0) })
+	for _ = 1, 3 do settleTurn(player, PID, turn, function() end) end
+	UnitManager.RequestOperation = op
+	CivvisControlConfig.SoloSeat = nil
+	return atDispatch, count("orders_dispatch") - seen, wakes() - before
+end
+local atDispatch, dispatches, peeks = computerTurn(33, false)
+check("a scheduled poll dates the move before calling the game", atDispatch, 1)
+check("one answer gives one dispatch", dispatches, 1)
+check("a scheduled poll is not a peek", peeks, 0)
+local mark = lastEvent("orders_dispatch")
+check("dispatch identifies the right turn", has(mark, '"turn":33'), true)
+check("dispatch identifies the right board", has(mark, '"frame":0'), true)
+check("dispatch counts the fetched rows", has(mark, '"seen":1'), true)
+atDispatch, dispatches = computerTurn(35, true)
+check("no boundary for an empty answer", dispatches, 0)
 
 if failures > 0 then
 	print(string.format("\n%d check(s) failed", failures))
