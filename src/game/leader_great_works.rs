@@ -134,7 +134,10 @@ impl Game {
             "encampment" | "fort" => self.golden_liberty(pid),
             "fishing_boats" => self.has_ability(pid, "mana"),
             "pasture" => self.has_ability(pid, "outback_stations"),
-            "mine" => self.has_ability(pid, "hallstatt_culture"),
+            "mine" => {
+                self.has_ability(pid, "hallstatt_culture")
+                    && !self.expanded_leader_is(pid, "LEADER_SUK_VERCINGETORIX_DLC")
+            }
             // `TRAIT_HARBOR_CULTURE_BOMB`, `TRAIT_HOLY_SITE_CULTURE_BOMB`.
             "harbor" => self.has_ability(pid, "grootscheepsvaart"),
             "holy_site" => self.has_ability(pid, "baray"),
