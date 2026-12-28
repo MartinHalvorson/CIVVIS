@@ -45,12 +45,17 @@
 //!   bonuses of that level (4 is Deity's), by the rules of a live seat
 //!   (`AdvancedAi::set_keeps_its_assignment`), and told who else of ours plays
 //!   (`strategies::sit_at`), as the Workshop's rivals are. One with
-//!   `"person":true` sits in a person's chair and stands in for them. The same
+//!   `"person":true` sits in a person's chair and stands in for them. One with
+//!   `"war":200` attacks: it declares on whom it has met at twice the odds of
+//!   Civ VI's own AI and then fights to conquer (`rival_war_pace`). With
+//!   `"war":560,"army":true` it does so as live RHAI v5 rivals do, with an army
+//!   as large as theirs, which few seats of ours have stood up to. The same
 //!   file works across runner slices via `tools/hosted_games.py play --program
 //!   clock_export`. Keep it alongside the results, which name the seat keys.
 use civvis::ai::player::{parse_targets, target_for, TRAINING_TARGETS};
 use civvis::ai::{AdvancedAi, Ai, BasicAi};
 use civvis::game::{Action, Game, GameOptions, VictoryConditions};
+use civvis::rival_war_pace::{Pace, PacedSeat};
 use civvis::rng::Rng;
 use civvis::setup::{GameSpeed, MapPoles, MapScript, MapSize, MapTopology};
 use serde_json::{json, Value};
@@ -86,6 +91,23 @@ struct Dealt {
     live: bool,
     #[serde(default)]
     table: bool,
+    /// Goes to war, at this many percent of the odds at which Civ VI's own AI declares on
+    /// a seat of ours, more often through turn 45, and then plays to conquer for thirty
+    /// turns (`rival_war_pace`). Without it a seat goes to war when its own AI wants to.
+    #[serde(default)]
+    war: Option<u32>,
+    /// With `war`: keeps the army that live RHAI v5 rivals keep at this difficulty, and
+    /// goes to war when they do (`rival_war_pace::rival_army`).
+    #[serde(default)]
+    army: bool,
+}
+
+/// Where an [`Agent`] sits: what it hears of its table, and whom it could attack.
+#[derive(Default)]
+struct Chair {
+    told: Option<String>,
+    seed: u64,
+    others: Vec<usize>,
 }
 
 impl Agent {
@@ -107,8 +129,8 @@ impl Agent {
         matches!(self, Agent::Dealt(dealt) if dealt.person)
     }
 
-    /// The player, told of its `table` if it is one that hears of it.
-    fn build(&self, table: Option<&str>) -> Result<Box<dyn Ai + Send>, String> {
+    /// The player, told of its table if it is one that hears of it.
+    fn build(&self, chair: Chair) -> Result<Box<dyn Ai + Send>, String> {
         let dealt = match self {
             Agent::Named(name) => return Ok(civvis::strategies::build_named(name)?.0),
             Agent::Dealt(dealt) => dealt,
@@ -117,10 +139,27 @@ impl Agent {
         if dealt.live {
             ai.set_keeps_its_assignment();
         }
-        if let Some(table) = table.filter(|_| dealt.table) {
-            civvis::strategies::sit_at(&mut ai, table)?;
+        if let Some(table) = chair.told.filter(|_| dealt.table) {
+            civvis::strategies::sit_at(&mut ai, &table)?;
         }
-        Ok(Box::new(ai))
+        let Some(pct) = dealt.war else {
+            if dealt.army {
+                return Err("an army goes with a war".into());
+            }
+            return Ok(Box::new(ai));
+        };
+        let pace = Pace {
+            pct,
+            walls_pct: None,
+            seed: chair.seed,
+            targets: chair.others,
+            opening: true,
+            own_wars: false,
+            live_army: dealt.army,
+            moods: false,
+            peace_rate: None,
+        };
+        Ok(Box::new(PacedSeat::new(ai, Some(pace))))
     }
 }
 
@@ -146,7 +185,7 @@ impl Roster {
 
     fn check(&self, first: u64, games: usize, players: usize) -> Result<(), String> {
         for (label, agent) in &self.agents {
-            let ai = agent.build(None)?;
+            let ai = agent.build(Chair::default())?;
             if !ai.uses_player_observation() {
                 return Err(format!("{label} does not use player observation"));
             }
@@ -403,12 +442,18 @@ fn main() {
                     .iter()
                     .map(|&seat| game.players[seat].civ.clone())
                     .collect();
-                for (place, (seat, label)) in seats.into_iter().zip(labels).enumerate() {
+                for (place, (&seat, label)) in seats.iter().zip(labels).enumerate() {
                     let agent = &plan.agents[label];
                     assert!(game.is_handicap_exempt(seat));
                     assert_eq!(game.ai_handicap_spec(seat).is_some(), agent.level() > 0);
                     let told = (!agent.is_person()).then(|| plan.told(seed, place, &civs));
-                    ais[seat] = agent.build(told.as_deref()).expect("checked strategy");
+                    let others = seats
+                        .iter()
+                        .copied()
+                        .filter(|&other| other != seat)
+                        .collect();
+                    let chair = Chair { told, seed, others };
+                    ais[seat] = agent.build(chair).expect("checked strategy");
                 }
             } else {
                 let table = civvis::strategies::table(seats.len(), game.seed);
@@ -616,7 +661,7 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{Agent, Roster};
+    use super::{Agent, Chair, Game, Roster};
 
     fn deal() -> Roster {
         serde_json::from_str(
@@ -677,7 +722,37 @@ mod tests {
             "holy:me,jack:no-prophet,foundry,swing,jack"
         );
         let nobody: Agent = serde_json::from_str(r#"{"name":"nobody"}"#).unwrap();
-        assert!(nobody.build(None).is_err());
+        assert!(nobody.build(Chair::default()).is_err());
         assert!(serde_json::from_str::<Agent>(r#"{"name":"jack","bonus":4}"#).is_err());
+        let army: Agent = serde_json::from_str(r#"{"name":"jack","army":true}"#).unwrap();
+        assert!(army.build(Chair::default()).is_err(), "an army for no war");
+    }
+
+    /// Two neighbours leave each other alone until one of them is dealt a war.
+    #[test]
+    fn an_agent_dealt_a_war_attacks_a_neighbour_it_has_met() {
+        let at_war = |war: &str| {
+            let agent = format!(r#"{{"name":"jack","person":true{war}}}"#);
+            let agent: Agent = serde_json::from_str(&agent).unwrap();
+            let mut game = Game::new_full(2, 20, 14, 7_301, 60, 0, false);
+            let mut seats: Vec<_> = [vec![1], vec![0]]
+                .into_iter()
+                .map(|others| {
+                    let chair = Chair {
+                        told: None,
+                        seed: game.seed,
+                        others,
+                    };
+                    agent.build(chair).unwrap()
+                })
+                .collect();
+            while game.turn < 25 && !game.is_at_war(0, 1) {
+                let pid = game.current;
+                seats[pid].take_turn(&mut game, pid);
+            }
+            game.is_at_war(0, 1)
+        };
+        assert!(!at_war(""));
+        assert!(at_war(r#","war":10000"#));
     }
 }
