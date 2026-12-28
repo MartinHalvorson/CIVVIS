@@ -30,6 +30,31 @@ pub(in crate::game) struct LeaderAdjacency {
 }
 
 impl LeaderAdjacency {
+    /// Whether this leader earns the adjacency that other leaders of the
+    /// same civilization may lack. Settlement prices depend on this too.
+    #[inline]
+    pub(super) fn leader_bonus(game: &Game, pid: usize) -> bool {
+        match game.players[pid].civ.as_str() {
+            "Poland" => game.led_by_default(pid, "Poland", "LEADER_JADWIGA"),
+            "Japan" => {
+                !game.base_ruleset.uses_bbg() || game.led_by_default(pid, "Japan", "LEADER_HOJO")
+            }
+            _ => false,
+        }
+    }
+
+    /// Base/Japan.sql excludes River_Gold for both leaders.
+    #[inline]
+    pub(super) fn excludes_river_gold(
+        game: &Game,
+        pid: usize,
+        family: Option<AdjacencyFamily>,
+    ) -> bool {
+        family == Some(AdjacencyFamily::CommercialHub)
+            && game.base_ruleset.uses_bbg()
+            && game.players[pid].civ == "Japan"
+    }
+
     /// The rule this seat has for districts of `family`. No civilization has two
     /// for the same family.
     #[inline]
@@ -54,9 +79,12 @@ impl LeaderAdjacency {
         };
         match (civ, family) {
             // Meiji Restoration: a whole point for each district beside it.
+            // BBG moves the two Gold rules to Hojo. Tokugawa keeps the
+            // ordinary half point for each unpillaged district.
+            ("Japan", CommercialHub | Harbor) if !Self::leader_bonus(game, pid) => None,
             ("Japan", _) => instead(Kinds::ANY_DISTRICT, Kinds::DISTRICT),
             // Lithuanian Union.
-            ("Poland", HolySite) if game.led_by_default(pid, "Poland", "LEADER_JADWIGA") => {
+            ("Poland", HolySite) if Self::leader_bonus(game, pid) => {
                 instead(Kinds::ANY_DISTRICT, Kinds::DISTRICT)
             }
             // Amazon. Only the Campus had a rainforest rule to replace.
