@@ -6,7 +6,15 @@ The steps a player follows are on the site, at
 the canonical setup; this guide is the reference behind it. A change to what
 a player does is made there.
 
-One thing you download and open, and a Hot Seat game of the real Sid Meier's
+> **Just want Single Player in Civilization VI?** You do **not** need this
+> desktop download. Subscribe to
+> [CIVVIS AI fix on the Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
+> — from version 13 onward, the full CIVVIS AI engine (cities, research, fair
+> deals, and unit movement/combat) runs offline inside Civ VI with no external
+> app required. Use the desktop app described below for **Hot Seat** play or
+> **faster native late-game turns** in Gathering Storm.
+
+One thing you download and open, and a Hot Seat or Gathering Storm Single Player game of the real Sid Meier's
 Civilization VI in which you play the first seat and CIVVIS plays every other
 human seat. No checkout, no Rust, no Python install, and no terminal: it opens
 a window with one **Play** button.
@@ -39,27 +47,37 @@ copy does not have.
 
 ## Choosing between CIVVIS AI fix and the desktop controller
 
-1. [Subscribe to CIVVIS AI fix on Steam](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
-   with Civ VI closed. For [standalone play](https://civvis.ai/battle-civvis-ai-in-civ-6/#steam-workshop),
-   start **Single Player → Create Game** with **Computer** opponents. Leave
-   **Choose AI** on its default, **CIVVIS - civvis.ai lineup** in version 12
-   or **CIVVIS - Mixed AI Strategies** in earlier releases. The mod adapts
-   the strategies inside Civ VI. The game handles combat.
-2. To use the [full engine in Gathering Storm](https://civvis.ai/battle-civvis-ai-in-civ-6/#full-engine),
-   open the free CIVVIS app, choose **Single Player** and press **Play**
-   before starting or loading your game. With version 12 and the current app,
-   the civvis.ai lineup and named strategies use the same planners as the site.
-   A saved game keeps each rival's strategy. Network games default to Firaxis.
+1. **Recommended for Single Player (no app required):**
+   [Subscribe to CIVVIS AI fix on Steam](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
+   with Civ VI closed, then open **Single Player → Create Game** with
+   **Computer** opponents. Leave **Choose AI** on its default
+   (**CIVVIS - civvis.ai lineup**; see
+   [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/#steam-workshop)).
+   From **version 13 onward**, the Steam Workshop mod runs the full CIVVIS AI
+   engine — cities, research, fair deals, and every unit move and battle under
+   full fog of war — completely offline inside Civ VI. (On version 12 or
+   earlier, the mod sets strategy priorities and Civ VI moves units.)
+2. **Optional desktop app (faster turns in Gathering Storm, or Hot Seat):**
+   For faster native late-game planning in Gathering Storm Single Player — or
+   to play **Hot Seat** against CIVVIS opponents — open the free CIVVIS desktop
+   app, choose **Single Player** (or a Hot Seat preset), and press **Play**
+   before starting or loading your game (see
+   [Use the desktop app for faster AI turns](https://civvis.ai/battle-civvis-ai-in-civ-6/#full-engine)).
+   With the Steam mod enabled, the desktop app honors **Choose AI** and
+   **CIVVIS bonuses** and keeps each rival's strategy on reload. Network games
+   default to Firaxis.
 
-With AI fix enabled, check **Reports → Global → CIVVIS AI fix** after a
-computer turn. Look for **Connected** when playing with the mod alone or
-**CIVVIS app** when the engine is playing.
+With CIVVIS AI fix enabled, open **Reports → Global → CIVVIS AI fix** after a
+computer opponent takes a turn:
+- **`CIVVIS active`** — the built-in Single Player CIVVIS engine is issuing orders (v13+, no desktop app needed).
+- **`CIVVIS app`** — the optional desktop app is running the CIVVIS engine natively.
+- **`Connected`** — priority scripts only (Hot Seat, experimental network play, fallback, or version 12 and earlier), with Civ VI moving units.
 
-The app can also play human Hot Seat slots or all computer opponents in
+The desktop app can also play human Hot Seat slots or all computer opponents in
 Single Player without a Workshop subscription. It includes the controller,
-its mod and the launcher. [Civ VI scripts cannot start the engine](https://civvis.ai/github/blob/main/docs/CIV6_COMPUTER_CONTROL.md).
-The app runs beside the game and exchanges orders through the game log and
-a small database.
+its mod and the launcher. [Civ VI scripts cannot start an external program](https://civvis.ai/github/blob/main/docs/CIV6_COMPUTER_CONTROL.md),
+so when you use the optional desktop app it runs beside the game and exchanges
+orders through the game log and a small database.
 
 The Mac build's `Logs/Modding.log` recorded nine subscriptions on 2026-11-29.
 For example, it loaded `steamapps/workshop/content/289070/871712879/MoreLenses.modinfo`
