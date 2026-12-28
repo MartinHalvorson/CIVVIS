@@ -487,6 +487,21 @@ fn the_great_bomb_projects_are_worked_on_in_the_city_center() {
         .insert("manhattan_project".to_string());
     assert!(on_offer(&later, city, &project("operation_ivy")));
 
+    // The devices too: 23 logged games list them in every city, and more than half of
+    // those had no working Industrial Zone.
+    let (device, bigger) = ("build_nuclear_device", "build_thermonuclear_device");
+    later.players[0]
+        .science_projects
+        .insert("operation_ivy".to_string());
+    let uranium = crate::name!("uranium");
+    (later.players[0].strategic_resources).insert(uranium, 100.0);
+    later.query_memo.producible.borrow_mut().clear();
+    assert!(on_offer(&later, city, &project(device)));
+    assert!(on_offer(&later, city, &project(bigger)));
+    later.cities.get_mut(&city).unwrap().center_pillaged = true;
+    later.query_memo.producible.borrow_mut().clear();
+    assert!(!on_offer(&later, city, &project(device)));
+
     game.cities.get_mut(&city).unwrap().center_pillaged = true;
     assert!(!on_offer(&game, city, &project("manhattan_project")));
     assert!(!on_offer(&game, city, &granary), "nor a building there");

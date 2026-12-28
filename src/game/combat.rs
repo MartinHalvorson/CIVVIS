@@ -317,6 +317,7 @@ impl Game {
             + self.vs_bonus(unit, owner)
             + self.matchup_bonus_against_player(unit.owner, owner)
             + self.ability_against_district(unit)
+            + self.gdr_siege_bonus(unit)
             + self.promotion_effect(unit, crate::name!("vs_unit_in_district"))
             + self.promotion_effect(unit, crate::name!("district_melee"))
             - self.enemy_beside_penalty(unit)
