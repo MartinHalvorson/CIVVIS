@@ -554,6 +554,10 @@ NOTES = {
         ),
         ("other religions completely.", "other religions completely. Missionaries cost 25% less."),
         ("+5 Combat Strength and Religious", "+3 Combat Strength and Religious"),
+        ("Fleets and Armadas both come with Mercantilism.",
+         "Fleets come with Mercenaries and Armadas with Nationalism."),
+        (", and three times as much between continents.",
+         ". An international route between continents doubles these bonuses."),
     ],
     "civs/Sumeria": [
         (
@@ -1450,6 +1454,43 @@ def write_improvement_grants(ours: Ours) -> int:
     return sum(map(len, changes.values()))
 
 
+def treasure_fleet_matches(tables: dict) -> bool:
+    """Check both naval civics, all nine route bonuses and the removed domestic bonuses."""
+    trait = "TRAIT_CIVILIZATION_TREASURE_FLEET"
+
+    def active(name):
+        return (trait, name) in tables["TraitModifiers"] and (name,) in tables["Modifiers"]
+
+    def pays(name, effect, **args):
+        if not active(name):
+            return False
+        row = ability_values.circumstances(tables, name, set())
+        # The gameplay cache encodes SQLite booleans as 1 or 0.
+        row["arguments"] = [
+            (key, {"1": "true", "0": "false"}.get(value, value)
+             if key in ("Corps", "Intercontinental") else value)
+            for key, value in row["arguments"]
+        ]
+        return row == {
+            "type": "MODIFIER_PLAYER_" + effect, "once": ("0", "0"),
+            "for whom": None, "to what": None, "arguments": sorted(args.items()),
+        }
+
+    for kind, civic, corps in (("CORPS", "MERCENARIES", "true"), ("ARMIES", "NATIONALISM", "false")):
+        if not pays(f"TRAIT_NAVAL_{kind}_EARLY", "CORPS_ARMY_PREREQ",
+                    CivicType="CIVIC_" + civic, Domain="DOMAIN_SEA", Corps=corps):
+            return False
+    for kind, amount in (("GOLD", "3"), ("FAITH", "2"), ("PRODUCTION", "1")):
+        if active("TRAIT_INTERCONTINENTAL_DOMESTIC_" + kind):
+            return False
+        for route in ("DOMESTIC", "INTERNATIONAL", "INTERCONTINENTAL_INTERNATIONAL"):
+            gate = {"Intercontinental": "true"} if route.startswith("INTERCONTINENTAL") else {}
+            effect = "ADJUST_TRADE_ROUTE_YIELD_FOR_" + route.removeprefix("INTERCONTINENTAL_")
+            if not pays(f"TRAIT_{route}_{kind}", effect, Amount=amount, YieldType="YIELD_" + kind, **gate):
+                return False
+    return True
+
+
 def tokugawa_routes_match(tables: dict) -> bool:
     """Only Education and Humanism are attached. Chemistry and Radio are unused."""
     active = {
@@ -1807,6 +1848,31 @@ def malon_raider_matches(tables: dict, path: Path) -> bool:
     }
 
 
+def robot_air_defense_matches(tables: dict) -> bool:
+    """The Advanced AI promotion adds 20 to the Robot's separate AntiAirCombat."""
+    grant, bonus = "GDR_AA_DEFENSE_UPGRADE", "GDR_AA_DEFENSE"
+    promotion, tag = "PROMOTION_GDR_AA_DEFENSE", "CLASS_GIANT_DEATH_ROBOT"
+    held = ability_values.attachments(tables)
+    if held.get(grant) != {("TechnologyModifiers", "TECH_ADVANCED_AI")}:
+        return False
+    if held.get(bonus) != {("UnitPromotionModifiers", promotion)}:
+        return False
+    robots = {unit for unit, kind in tables["TypeTags"] if kind == tag and unit.startswith("UNIT_")}
+    if robots != {"UNIT_GIANT_DEATH_ROBOT"}:
+        return False
+    if ability_values.circumstances(tables, grant, set()) != {
+        "type": "MODIFIER_PLAYER_UNITS_GRANT_PROMOTION", "once": ("0", "0"), "for whom": None,
+        "to what": (None, (("REQUIREMENT_UNIT_TAG_MATCHES", "0", (("Tag", tag),), None),)),
+        "arguments": [("PromotionType", promotion)],
+    }:
+        return False
+    return ability_values.circumstances(tables, bonus, set()) == {
+        "type": "MODIFIER_SINGLE_UNIT_ADJUST_ANTI_AIR_STRENGTH_MODIFIER",
+        "once": ("0", "0"), "for whom": None, "to what": None,
+        "arguments": [("Amount", "20")],
+    }
+
+
 def tiger_matches(tables: dict, path: Path) -> bool:
     """Only an attacking Crouching Tiger firing at an adjacent enemy unit."""
     unit = "UNIT_CHINESE_CROUCHING_TIGER"
@@ -1894,6 +1960,8 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
     stock = fidelity.load_cache_database(stock_path)
     modded = fidelity.load_cache_database(modded_path)
     ours, problems = Ours(), []
+    if not treasure_fleet_matches(modded.tables):
+        problems.append("Spain has different naval formation civics or trade bonuses")
     if not tokugawa_routes_match(modded.tables):
         problems.append("Tokugawa has different domestic trade modifiers")
     if not japanese_gold_matches(modded.tables, modded_path):
@@ -1940,6 +2008,11 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         written["Plantations and railroads"] = 2
     else:
         problems.append("Different Plantation Production, Railroad unlock or Railroad materials")
+    if robot_air_defense_matches(modded.tables):
+        ours.file("tree_effects")["techs"]["advanced_ai"]["gdr_anti_air_strength"] = 20
+        written["Advanced AI"] = 1
+    else:
+        problems.append("Giant Death Robot has a different Advanced AI air defense upgrade")
     # UnitReplaces and a unit's own ability are outside the Units table.
     if malon_raider_matches(modded.tables, modded_path):
         raider = ours.file("units")["malon_raider"]

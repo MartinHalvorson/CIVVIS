@@ -99,6 +99,13 @@ local function snapshot()
         return "v1"
     end)
     note("unassisted", function() return GameInfo.GlobalParameters.CIVVIS_CPL_UNASSISTED.Value end)
+    if config.shared then
+        note("rhai_balance", function() return GameInfo.GlobalParameters.CIVVIS_CPL_SHARED_RULES.Value end)
+        note("min_war_turns", function() return GameInfo.GlobalParameters.DIPLOMACY_WAR_MIN_TURNS.Value end)
+        note("fuel_penalty", function()
+            return GameInfo.GlobalParameters.COMBAT_STRENGTH_REDUCTION_INSUFFICIENT_FUEL.Value
+        end)
+    end
     note("amani_city_states", function()
         local flag = GameInfo.Governors.GOVERNOR_THE_AMBASSADOR.AssignCityState
         if flag == true or flag == 1 then return 1 end
