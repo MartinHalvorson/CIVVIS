@@ -252,6 +252,7 @@ mod tests {
         let mut before = observed();
         before.turn = 192;
         before.frame = 0;
+        before.seat.order_queue = true;
         before.units[0].kind = "UNIT_BUILDER".into();
         before.units[0].build_charges = Some(1);
         let mut after = before.clone();
@@ -267,13 +268,13 @@ mod tests {
         };
         let tmp =
             std::env::temp_dir().join(format!("civvis-dropped-work-{}.jsonl", std::process::id()));
-        let check = |event: serde_json::Value| {
+        let judge = |event: serde_json::Value, orders| {
             std::fs::write(&tmp, format!("{event}\n")).unwrap();
             let mut pending = vec![PendingOrders {
                 turn: 192,
                 frame: 0,
                 before: before.clone(),
-                orders: vec![work.clone()],
+                orders,
             }];
             let rows = settle_pending_orders(
                 &mut pending,
@@ -287,6 +288,7 @@ mod tests {
             assert_eq!(ack.kind, "turn_verified");
             ack.verb.clone().unwrap()
         };
+        let check = |event| judge(event, vec![work.clone()]);
         let event = json!({"kind":"queue_follow_up_unlanded","unit":BUILDER,"turn":192,"want":[15,6],"at":[14,8],"next_verb":verb});
         assert!(check(event.clone()).contains("verified=0 failed=0 unverifiable=1"));
         assert!(
@@ -304,6 +306,26 @@ mod tests {
             other[key] = value;
             assert!(check(other).contains("failed=1"));
         }
+        // Turn 124, a Pike and Shot one turn from the planned Farm.
+        let held = json!({"kind":"order_refused","ctx":"agent","unit":BUILDER,"unit_kind":"UNIT_BUILDER",
+            "turn":192,"issued_frame":0,"verb":"MOVE_TO","why":"builder_barbarian_capture_hold","issued_want":[15,6]});
+        let walk = IssuedOrder {
+            verb: Some("MOVE_TO".into()),
+            ..work.clone()
+        };
+        let follow = |event| judge(event, vec![walk.clone(), work.clone()]);
+        assert!(follow(held.clone()).contains("unverifiable=1"));
+        assert!(check(held.clone()).contains("failed=1"));
+        for (key, value) in [
+            ("issued_frame", json!(1)),
+            ("issued_want", json!([14, 8])),
+            ("why", json!("other")),
+        ] {
+            let mut other = held.clone();
+            other[key] = value;
+            assert!(follow(other).contains("unverifiable=0"));
+        }
+        assert!(judge(event, vec![work.clone(), work.clone()]).contains("unverifiable=0"));
         std::fs::remove_file(tmp).unwrap();
     }
 }

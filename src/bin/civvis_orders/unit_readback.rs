@@ -482,6 +482,9 @@ impl<'a> UnitReadback<'a> {
         }
         let Some(to) = walk.pos else { return false };
         let Some(was) = self.was else { return false };
+        if self.op == "IMPROVE" && (self.all.order.pos != Some(to) || hex(was) == to) {
+            return false;
+        }
         let mut rejected = self
             .events("order_refused")
             .filter(|e| e["issued_frame"] == before.frame);
@@ -490,7 +493,10 @@ impl<'a> UnitReadback<'a> {
         };
         event["ctx"] == "agent"
             && event["verb"] == "MOVE_TO"
-            && event["why"] == "move_no_path"
+            && (event["why"] == "move_no_path"
+                || (self.op == "IMPROVE"
+                    && was.kind == "UNIT_BUILDER"
+                    && event["why"] == "builder_barbarian_capture_hold"))
             && event["unit_kind"] == was.kind
             && event["issued_want"] == serde_json::json!(to)
             && event["after_fallback"] != true
@@ -685,18 +691,22 @@ impl<'a> UnitReadback<'a> {
         let Some(site) = self.all.order.pos else {
             return false;
         };
-        self.events("queue_follow_up_unlanded").any(|event| {
+        // A Builder held back from a barbarian has no walk to finish.
+        // Its queue records just the refusal of the original move.
+        let dropped = self.events("queue_follow_up_unlanded").any(|event| {
             event["next_verb"] == self.all.verb()
                 && event["want"][0] == site.0
                 && event["want"][1] == site.1
-        }) && self
-            .all
-            .later
-            .same_turn_orders
-            .iter()
-            .filter(|o| *o == self.all.order)
-            .count()
-            == 1
+        });
+        (dropped || self.cancelled_after_move())
+            && self
+                .all
+                .later
+                .same_turn_orders
+                .iter()
+                .filter(|o| *o == self.all.order)
+                .count()
+                == 1
     }
 
     /// Whether the plot, the unit's charges or the host's log shows the work done. A unit
