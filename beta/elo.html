@@ -12,7 +12,7 @@
 <link rel="expect" href="#intro-read" blocking="render">
 <script data-reading>document.documentElement.classList.add("reading"); addEventListener("DOMContentLoaded", () => { for (const part of document.querySelectorAll(".intro, main")) part.classList.add("read"); });</script>
 <title>ELO Rankings · CIVVIS.ai</title>
-<meta name="description" content="How strong each CIVVIS AI strategy is, beside Civilization VI's own AI at Lv 4–8 and AI mods, on one Elo scale from games in Civilization VI. Also self-play ratings over time.">
+<meta name="description" content="How strong each CIVVIS AI strategy is, beside Civilization VI’s own AI at Lv 4–8 and AI mods, on one Elo scale from games in Civilization VI. Also self-play ratings over time.">
 <link rel="canonical" href="https://civvis.ai/charts/elo-rankings/">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171d25'/%3E%3Ccircle cx='16' cy='16' r='11.5' fill='none' stroke='%2366c0f4'/%3E%3Cpath d='M7 16h18M16 4.5c-4.2 4.1-4.2 18.9 0 23M16 4.5c4.2 4.1 4.2 18.9 0 23' fill='none' stroke='%2366c0f4' stroke-width='1.15'/%3E%3C/svg%3E">
 <style>
@@ -1007,18 +1007,29 @@
           }
         }
         // A fit from new games only moves our lines alone.
-        // Its words stand left of its line, and are left out where they would
-        // run over the words of the one before: the note under the graph
-        // names every such day.
+        // Its words stand left of its line, flipping right or stepping aside
+        // where they would run over the Y-axis or the words of the one before:
+        // the note under the graph names every such day.
         const said = narrow ? "new games only" : "rated from new games only";
-        let clear = -Infinity;
+        const need = said.length * 6 + 8;
+        let clear = m.left;
         for (const fit of halves[0].ours ? afresh : []) {
-          root.append(svg("line", { class: "elo-afresh", x1: x(fit.t), x2: x(fit.t), y1: top - 3, y2: halves[0].end }));
-          if (x(fit.t) - clear < said.length * 6 + 8) continue;
-          const mark = svg("text", { class: "elo-tick", x: x(fit.t) + 3, y: top - 7, "text-anchor": "end" });
+          const fx = x(fit.t);
+          root.append(svg("line", { class: "elo-afresh", x1: fx, x2: fx, y1: top - 3, y2: halves[0].end }));
+          let anchor = "end", tx = fx + 3, nextClear = fx;
+          if (fx - clear < need) {
+            if (fx >= clear && fx + need <= w - m.right) {
+              anchor = "start";
+              tx = fx + 5;
+              nextClear = fx + 5 + need;
+            } else {
+              continue;
+            }
+          }
+          const mark = svg("text", { class: "elo-tick", x: tx, y: top - 7, "text-anchor": anchor });
           mark.textContent = said;
           root.append(mark);
-          clear = x(fit.t);
+          clear = nextClear;
         }
         for (const { lines: drawn, y, held, end: foot } of halves) {
           // Lines: an agent's as steps (a rating holds until the next fit),
