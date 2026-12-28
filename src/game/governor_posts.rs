@@ -18,6 +18,8 @@
 
 use super::*;
 
+mod league;
+
 /// `PLOT_10_TILES_AWAY_MAX_REQUIREMENTS`.
 const SERASKER_RANGE: i32 = 10;
 
@@ -67,6 +69,7 @@ impl Game {
             && !self.is_at_war(pid, city.owner)
             && (self.players[city.owner].is_city_state() || self.city_has_palace(city))
             && self.players[pid].explored.contains(&city.pos)
+            && !self.amani_return_blocked(pid, governor, city.owner)
     }
 
     /// The cities of others `pid` may send `governor` to, by player and then

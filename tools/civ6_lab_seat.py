@@ -122,7 +122,7 @@ class Seat(lab.Game):
     def controller_config(self) -> dict:
         self.report["arms"] = play.apply_tree_mod_arms(self.args)
         self.report["shipped_mod_genes"] = play.apply_shipped_mod_genes(self.args)
-        config = {**play.build_config(self.args), **self.setup}
+        config = {**play.build_config(self.args), **self.setup, "LabSeatHandoff": True}
         self.report["policy"] = {"DealSessions": config["DealSessions"], **civ6_switches.config(self.args)}
         return config
 

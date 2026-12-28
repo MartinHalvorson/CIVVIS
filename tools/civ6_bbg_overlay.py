@@ -70,14 +70,15 @@ UNKNOWN_BOOST = "the engine has no such trigger"
 NO_NEIGHBOUR = "a district does not count this neighbour"
 DRAWN_COST = "drawn from TechnologyRandomCosts, which the mod leaves alone"
 NOT_CARRIED: dict[tuple[str, str | None, str | None], str] = {
-    ("Boosts", "nationalism", None): UNKNOWN_BOOST,
+    # The Standard Rules generator also uses these exclusions. Its separate
+    # Nationalism credit predates the BBG trigger and count.
+    ("Boosts", "nationalism", "percent"): "the Standard Rules overlay retains its old credit",
     ("Boosts", "steel", "count"): "a building asked for no times is one asked for once",
     **{
         ("Technologies", node, "cost"): DRAWN_COST
         for node in ("advanced_ai", "advanced_power_cells", "cybernetics",
                      "predictive_systems", "seasteads", "smart_materials")
     },
-    ("Improvements", "seaside_resort", "tourism_from"): "Tourism from Gold is not modelled",
     ("Units", "military_engineer", "requires_building"):
         "a unit asks for one building here, not for either of two",
 }
@@ -95,8 +96,6 @@ STILL_DIFFERENT = {
     "civs/Zulu/effects/formation_combat_strength": "the mod asks for Mobilization",
     "promotions/battlecry/effects/attack_vs_melee_ranged":
         "the mod adds Recon units, Warrior Monks and Nihangs",
-    "wonders/etemenanki/effects/empire_marsh_science":
-        "the mod adds the Pantanal and Ubsunur Hollow",
 }
 
 # What the site says an entry does, where that states a number the mod changed.
@@ -400,6 +399,7 @@ NOTES = {
         ),
     ],
     "civs/Georgia": [
+        ("counts as two.", "counts as two. Each Envoy at a city-state earns +1 Faith."),
         ("Faith worth 50%", "Faith worth 100%"),
     ],
     "civs/Germany": [
@@ -414,6 +414,19 @@ NOTES = {
     ],
     "civs/Khmer": [
         ("+1 Amenity and +1 Faith for each citizen", "+1 Amenity"),
+    ],
+    "civs/Kongo": [
+        ("+4 Gold and +1 Faith", "+4 Gold and +2 Faith"),
+        (
+            "Great Artist, Merchant and Musician points come 50% faster.",
+            "Great Artist, Writer and Musician points come 50% faster. "
+            "Nzinga Mbande also earns Great Merchant points 50% faster.",
+        ),
+        (
+            "When a religion that most of its cities follow takes on a belief, Kongo gets "
+            "what the belief gives the founder.",
+            "Each city following a religion earns +1 Gold and +0.2 Culture per citizen.",
+        ),
     ],
     "civs/Macedon": [
         (
@@ -443,6 +456,13 @@ NOTES = {
     ],
     "civs/Persia": [
         (
+            "Trade Routes between Persia's own cities earn +2 Gold and +1 Culture.",
+            "Trade Routes between Persia's own cities earn +2 Gold, another +2 at Banking "
+            "and another +2 at Economics. Cyrus also earns +1 Culture, another +2 at Medieval "
+            "Faires and another +2 at Urbanization. Nader Shah earns +1 Science instead, another "
+            "+2 at Education and another +2 at Scientific Theory.",
+        ),
+        (
             "+2 Movement for 10 turns after declaring a Surprise War. Declaring one causes",
             "+3 Combat Strength for units that attack. Declaring a Surprise War causes",
         ),
@@ -454,6 +474,7 @@ NOTES = {
         ),
     ],
     "civs/Spain": [
+        ("other religions completely.", "other religions completely. Missionaries cost 25% less."),
         ("+5 Combat Strength and Religious", "+3 Combat Strength and Religious"),
     ],
     "civs/Sumeria": [
@@ -729,6 +750,33 @@ def put_plunder(entry: dict, value) -> None:
     put(entry, "plunder_amount", value[1] if value else None)
 
 
+def improvement_sites(database: fidelity.Database) -> dict[str, dict]:
+    """BBG's changes to how Builders can place improvements and the Appeal they give."""
+    return {
+        fidelity.slug(row["ImprovementType"], "IMPROVEMENT_"): {
+            "one_per_city": fidelity.truthy(row.get("OnePerCity")),
+            "same_adjacent_valid": fidelity.truthy(row.get("SameAdjacentValid"), True),
+            "adjacent_appeal": fidelity.number(row.get("Appeal")),
+        }
+        for row in database.rows("Improvements")
+    }
+
+
+def league_audits(database: fidelity.Database):
+    """Compare placement and Appeal in both passes, including the generated overlay."""
+    for table, ours, theirs in fidelity.audits(database):
+        if table == "Improvements":
+            for name, entry in fidelity.load_ours("improvements").items():
+                ours[name].update({
+                    "one_per_city": entry.get("one_per_city", False),
+                    "same_adjacent_valid": entry.get("same_adjacent_valid", True),
+                    "adjacent_appeal": entry.get("effects", {}).get("adjacent_appeal", 0),
+                })
+            for name, sites in improvement_sites(database).items():
+                theirs[name].update(sites)
+        yield table, ours, theirs
+
+
 def put_land(entry: dict, value) -> None:
     """A lake is a coast tile to the game and a terrain of its own here."""
     land = set(value or ())
@@ -866,6 +914,14 @@ class Ours:
         elif field == "feature":
             gated = set(entry.get("feature_after_civic", ()))
             put(entry, field, sorted(set(value or ()) - gated))
+        elif field == "same_adjacent_valid":
+            # False is meaningful here. Missing means the improvement can touch itself.
+            if value:
+                entry.pop(field, None)
+            else:
+                entry[field] = False
+        elif field == "adjacent_appeal":
+            put(entry.setdefault("effects", {}), field, value or None)
         elif field == "tourism_from":
             if value and value not in fidelity.TOURISM_EFFECTS:
                 return False
@@ -1029,12 +1085,126 @@ def reason(table: str, entry: str, field: str) -> str | None:
 # --------------------------------------------------------------------- the run
 
 
+MONKS_CITY = "BBG_PLAYER_ALLOW_MONKS_IN_CITY"
+
+
+def monks_purchase_matches(tables: dict) -> bool:
+    """BBG delegates the stock grant to cities following the religion."""
+    grant = ability_values.circumstances(tables, "ALLOW_WARRIOR_MONKS", set())
+    city = ability_values.circumstances(tables, MONKS_CITY, set())
+    always = {"once": ("0", "0"), "for whom": None}
+    return grant == {
+        **always, "type": "MODIFIER_ALL_CITIES_ATTACH_MODIFIER",
+        "to what": (None, (("REQUIREMENT_CITY_FOLLOWS_RELIGION", "0", (), None),)),
+        "arguments": [("ModifierId", MONKS_CITY)],
+    } and city == {
+        **always, "type": "MODIFIER_CITY_ENABLE_UNIT_FAITH_PURCHASE", "to what": None,
+        "arguments": [("Tag", "CLASS_WARRIOR_MONK")],
+    }
+
+
+def envoy_faith_matches(tables: dict) -> bool:
+    """Tamar receives the same per-Envoy grant as Merchant Confederation in Faith."""
+    grant = "BBG_GEORGIA_FAITH_PER_ENVOY"
+    return (("TRAIT_LEADER_RELIGION_CITY_STATES", grant) in tables["TraitModifiers"]
+            and ability_values.circumstances(tables, grant, set()) == {
+                "type": "MODIFIER_PLAYER_ADJUST_YIELD_CHANGE_PER_USED_INFLUENCE_TOKEN",
+                "once": ("0", "0"), "for whom": None, "to what": None,
+                "arguments": [("Amount", "1"), ("YieldType", "YIELD_FAITH")],
+            })
+
+
+def leader_beliefs_match(tables: dict) -> bool:
+    """Check the two leader bonuses which cannot be given to every buyer or convert."""
+    traits = tables["TraitModifiers"]
+    price = "HOLY_ORDER_MISSIONARY_DISCOUNT_MODIFIER"
+    if (("TRAIT_LEADER_EL_ESCORIAL", price) not in traits
+            or ("TRAIT_LEADER_EL_ESCORIAL", "HOLY_ORDER_APOSTLE_DISCOUNT_MODIFIER") in traits
+            or ("TRAIT_LEADER_RELIGIOUS_CONVERT", "TRAIT_GAINS_FOUNDER_BELIEF_MAJORITY_RELIGION") in traits):
+        return False
+    always = {"once": ("0", "0"), "for whom": None}
+    if ability_values.circumstances(tables, price, set()) != {
+        **always, "type": "MODIFIER_PLAYER_CITIES_ADJUST_UNIT_PURCHASE_COST", "to what": None,
+        "arguments": [("Amount", "25"), ("UnitType", "UNIT_MISSIONARY")],
+    } or tables["Modifiers"][price,].get("SubjectStackLimit"):
+        return False
+
+    followers = {
+        row["BeliefType"] for row in tables["Beliefs"].values()
+        if row["BeliefClassType"] == "BELIEF_CLASS_FOLLOWER"
+    }
+    grants = set()
+    for resource, amount in (("GOLD", "1"), ("CULTURE", "0.2")):
+        grant = f"BBG_KONGO_{resource}_PER_POPULATION_CONVERTED"
+        grants.update((belief, grant) for belief in followers)
+        child = grant + "_MODIFIER"
+        if ability_values.circumstances(tables, grant, set()) != {
+            **always, "type": "MODIFIER_ALL_CITIES_ATTACH_MODIFIER",
+            "to what": (None, (("REQUIREMENT_CITY_FOLLOWS_RELIGION", "0", (), None),)),
+            "arguments": [("ModifierId", child)],
+        } or ability_values.circumstances(tables, child, set()) != {
+            **always, "type": "MODIFIER_SINGLE_CITY_ADJUST_CITY_YIELD_PER_POPULATION",
+            "to what": (None, (("REQUIREMENT_PLAYER_LEADER_TYPE_MATCHES", "0",
+                                (("LeaderType", "LEADER_MVEMBA"),), None),)),
+            "arguments": [("Amount", amount), ("YieldType", f"YIELD_{resource}")],
+        }:
+            return False
+    return bool(grants) and grants == {
+        (belief, modifier) for belief, modifier in tables["BeliefModifiers"]
+        if modifier.startswith(ability_values.FOR_KONGO)
+    }
+
+
+def nkisi_rewards_match(tables: dict) -> bool:
+    """Check the Great Work and Great Person bonuses in game/leader_great_works.rs."""
+    nkisi, mbande = "TRAIT_CIVILIZATION_NKISI", "TRAIT_LEADER_NZINGA_MBANDE"
+    always = {"once": ("0", "0"), "for whom": None, "to what": None}
+    for kind in ("RELIC", "ARTIFACT", "SCULPTURE"):
+        name = "TRAIT_GREAT_WORK_FAITH_" + kind
+        actual = ability_values.circumstances(tables, name, set())
+        if (nkisi, name) not in tables["TraitModifiers"] or actual != {
+            **always, "type": "MODIFIER_PLAYER_CITIES_ADJUST_GREATWORK_YIELD",
+            "arguments": [("GreatWorkObjectType", "GREATWORKOBJECT_" + kind),
+                          ("YieldChange", "2"), ("YieldType", "YIELD_FAITH")],
+        }:
+            return False
+    for kind in ("WRITER", "MERCHANT", "ARTIST", "MUSICIAN"):
+        name = f"TRAIT_DOUBLE_{kind}_POINTS"
+        owners = {trait for trait, modifier in tables["TraitModifiers"] if modifier == name}
+        actual = ability_values.circumstances(tables, name, set())
+        if owners != {mbande if kind == "MERCHANT" else nkisi} or actual != {
+            **always, "type": "MODIFIER_PLAYER_ADJUST_GREAT_PERSON_POINTS_PERCENT",
+            "arguments": [("Amount", "50"), ("GreatPersonClassType", "GREAT_PERSON_CLASS_" + kind)],
+        }:
+            return False
+    return True
+
+
+def marsh_wonders_match(tables: dict) -> bool:
+    """The two conditions implemented in game/city/tile_yields.rs, including the
+    unchanged Production amount. A different wonder or a new condition needs review."""
+    expected = ("REQUIREMENTSET_TEST_ANY", tuple(
+        ("REQUIREMENT_PLOT_FEATURE_TYPE_MATCHES", "0", (("FeatureType", feature),), None)
+        for feature in ("FEATURE_MARSH", "FEATURE_PANTANAL", "FEATURE_UBSUNUR_HOLLOW")
+    ))
+    return all(
+        ability_values.circumstances(tables, modifier, set())["to what"] == expected
+        for modifier in ("ETEMENANKI_SCIENCE_MARSH", "ETEMENANKI_PRODUCTION_MARSH")
+    )
+
+
 def build(mod: Path, stock_path: Path, modded_path: Path):
     """(files, report lines, problems) for the mod on this database."""
     statements_run = run_mod(mod, stock_path, modded_path)
     stock = fidelity.load_cache_database(stock_path)
     modded = fidelity.load_cache_database(modded_path)
     ours, problems = Ours(), []
+    if not envoy_faith_matches(modded.tables):
+        problems.append("Tamar has different envoy income")
+    if not leader_beliefs_match(modded.tables):
+        problems.append("Philip or Mvemba has different religion modifiers")
+    if not nkisi_rewards_match(modded.tables):
+        problems.append("Kongo has different Great Work or Great Person rewards")
     drop_rules_for_others(stock, stock_path, ours)
     drop_rules_for_others(modded, modded_path, ours)
     drop_abilities_moved_to_others(modded, stock, modded_path, ours)
@@ -1045,7 +1215,7 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
     revalued: set[str] = set()
     left: dict[str, list[str]] = {}
     new_rows: dict[str, list[str]] = {}
-    for (table, _, before), (_, _, after) in zip(fidelity.audits(stock), fidelity.audits(modded)):
+    for (table, _, before), (_, _, after) in zip(league_audits(stock), league_audits(modded)):
         for entry, field, value in changes(before, after, table in NODE_TABLES):
             why = reason(table, entry, field)
             if why is None and not ours.models(table, entry):
@@ -1081,6 +1251,20 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         f"{path}: its note is the game's" for path in rewrite_notes(ours, revalued)
     ]
     unlike = ability_values.told_apart(stock.tables, modded.tables, fidelity.load_ours)
+    monks = "beliefs/follower/warrior_monks/effects/warrior_monks_in_city"
+    if unlike.get(monks) == ["ALLOW_WARRIOR_MONKS: type, to what, arguments"] and monks_purchase_matches(
+        modded.tables
+    ):
+        del unlike[monks]
+    else:
+        problems.append("Warrior Monks purchase differs from the engine")
+    etemenanki = "wonders/etemenanki/effects/empire_marsh_science"
+    if unlike.get(etemenanki) == ["ETEMENANKI_SCIENCE_MARSH: to what"] and marsh_wonders_match(
+        modded.tables
+    ):
+        del unlike[etemenanki]
+    else:
+        problems.append("Etemenanki marsh requirements differ from the engine")
     problems += [
         f"{path} differs in more than its amount ({'; '.join(unlike[path])})"
         for path in sorted(unlike.keys() - STILL_DIFFERENT.keys())
@@ -1092,6 +1276,7 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
     left_out = ability_values.card_parts_left_out(
         stock.tables, modded.tables, fidelity.load_ours
     )
+    left_out.discard(("BELIEF_WARRIOR_MONKS", MONKS_CITY))  # Checked above.
     parts = {
         **ability_values.CARD_PARTS_NOT_CARRIED, **ability_values.GOVERNMENT_PARTS_NOT_CARRIED,
     }
@@ -1107,7 +1292,7 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
     shipped_reader = fidelity.load_ours
     fidelity.load_ours = lambda name: ours.files.get(name) or shipped_reader(name)
     try:
-        for audit in fidelity.audits(modded):
+        for audit in league_audits(modded):
             result = fidelity.compare(*audit)
             for row in result["divergences"]:
                 if reason(row["table"], row["entry"], row["field"]) is None:
@@ -1136,7 +1321,7 @@ def modifier_report(stock: dict, modded: dict) -> str:
     """How much of what things do is left out, counted in the modifiers that
     somebody has."""
     pairs = ability_values.abilities(fidelity.load_ours).values()
-    carried = {name for pair in pairs for name in pair.modifiers}
+    carried = {name for pair in pairs for name in pair.modifiers} | {MONKS_CITY}
     had, held = ability_values.attachments(stock), ability_values.attachments(modded)
     changed = {
         key[0]

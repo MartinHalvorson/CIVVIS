@@ -648,6 +648,7 @@ mod leader_spoils;
 /// What Cyrus, Chandragupta, Robert the Bruce and Curtin gain for the ten turns
 /// after a war begins. See `game/leader_wars.rs`.
 mod leader_wars;
+mod league_expanded;
 /// Rivals' policy cards a live host has shown. See `game/previewed_cards.rs`.
 mod previewed_cards;
 /// What a project turns into yields, Catherine's Court Festival and Yongle's
@@ -14710,7 +14711,7 @@ impl Game {
     }
 
     /// Policy income paid to the PLAYER rather than to any city: Merchant
-    /// Confederation's and an Emergency's Gold per Envoy
+    /// Confederation's and an Emergency's Gold and league Tamar's Faith per Envoy
     /// (`MODIFIER_PLAYER_ADJUST_YIELD_CHANGE_PER_USED_INFLUENCE_TOKEN`) and
     /// Raj's Science, Culture, Faith and Gold per tributary
     /// (`MODIFIER_PLAYER_ADJUST_YIELD_CHANGE_PER_TRIBUTARY`). None of it is a
@@ -14731,7 +14732,8 @@ impl Game {
                 .get("emergency_gold_per_envoy")
                 .copied()
                 .unwrap_or(0) as f64;
-        if gold_per_envoy != 0.0 {
+        let earns_faith = self.earns_envoy_faith(pid);
+        if gold_per_envoy != 0.0 || earns_faith {
             // Every Envoy that counts there, Amani's two and Puppeteer's doubling
             // with those sent (0x9a8714).
             let envoys: i64 = self
@@ -14741,6 +14743,9 @@ impl Game {
                 .map(|minor| self.envoys_at(pid, minor.id))
                 .sum();
             yields.gold += envoys as f64 * gold_per_envoy;
+            if earns_faith {
+                yields.faith += envoys as f64;
+            }
         }
         let raj_rate = self.policy_effect(pid, crate::name!("suzerain_all_yields"));
         if raj_rate != 0.0 {
@@ -15665,13 +15670,22 @@ impl Game {
             return Err("invalid swap".into());
         }
         // What a charge finds on the other tile has to leave with the other party.
+        // A foreign unit there keeps everybody off but a Trader's company and the
+        // other faith layer, as in `can_stop`: a levied soldier may stand on its
+        // city-state's Builder, and nobody else may take that place.
+        let religious = |kind: Name| self.rules.units[kind].class == "religious";
         let staying = |at: Pos, leaving: &[u32], arriving: &[u32]| {
             self.unit_ids_at(at).iter().any(|stays| {
-                let kind = self.units[stays].kind;
+                let (kind, foreign) = (self.units[stays].kind, self.units[stays].owner != pid);
                 !leaving.contains(stays)
-                    && arriving
-                        .iter()
-                        .any(|id| self.shares_stacking_layer(self.units[id].kind, kind))
+                    && arriving.iter().any(|id| {
+                        let comes = self.units[id].kind;
+                        if foreign {
+                            kind != "trader" && religious(kind) == religious(comes)
+                        } else {
+                            self.shares_stacking_layer(comes, kind)
+                        }
+                    })
             })
         };
         if staying(to, &parties[1].0, &parties[0].0) || staying(from, &parties[0].0, &parties[1].0)
@@ -16037,7 +16051,7 @@ impl Game {
         if !self.may_post_governor(pid, Name::new(governor), cid) {
             return Err("governor cannot be assigned to that city".into());
         }
-        self.governors_leave(pid, cid);
+        self.vacate_governor_post(pid, cid);
         self.players[pid].governor_roster.insert(
             governor.to_string(),
             GovernorState {
@@ -16083,9 +16097,9 @@ impl Game {
             return Err("governor is already assigned there".into());
         }
         if let Some(left) = seat {
-            self.governors_leave(pid, left);
+            self.vacate_governor_post(pid, left);
         }
-        self.governors_leave(pid, cid);
+        self.vacate_governor_post(pid, cid);
         let since = self.turn - self.turns_known_there(pid, governor, cid);
         let state = self.players[pid].governor_roster.get_mut(governor).unwrap();
         state.city = Some(cid);

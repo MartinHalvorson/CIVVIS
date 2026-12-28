@@ -80,6 +80,7 @@ mod great_people_used;
 mod host_deaths;
 mod kept_ground;
 mod laser_power;
+mod league_board;
 mod native_builder_denials;
 mod native_city_rules;
 mod odd_rows;

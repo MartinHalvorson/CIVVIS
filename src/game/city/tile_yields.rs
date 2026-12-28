@@ -419,6 +419,9 @@ impl Game {
         if let Some(kind) = kind {
             self.add_improvement_yields(tables, pid, pos, tile, kind, beside.partners, &mut yields);
         }
+        if self.base_ruleset == BaseRuleset::CplPractice && self.players[pid].civ == "Thule" {
+            self.hunters_house_neighbors(pid, pos, tile, city_center, &mut yields);
+        }
         // Nazca Lines deliberately have no workable yield of their own. Their
         // value is the pattern they create around them, so apply every active
         // neighbouring line to this tile rather than teaching the governor to
@@ -435,6 +438,7 @@ impl Game {
         if tile.drought {
             self.apply_drought_food_penalty(tile, &mut yields);
         }
+        self.expanded_plot_yields(pid, pos, tile, &mut yields);
         yields
     }
 
@@ -727,7 +731,12 @@ impl Game {
                 _ => {}
             }
         }
-        if tile.feature == Some(crate::name!("marsh")) {
+        // BBG's REQSET_PLOT_IS_MARSH_OR_MARSH_WONDER_BBG applies to both
+        // Etemenanki modifiers, without making those Wonders marshes for other bonuses.
+        if tile.feature == Some(crate::name!("marsh"))
+            || (self.base_ruleset.uses_bbg()
+                && matches!(tile.feature.as_deref(), Some("pantanal" | "ubsunur_hollow")))
+        {
             yields.add(bonuses.empire_marsh);
         }
         if is_lake {
@@ -736,7 +745,12 @@ impl Game {
         if let Some(wonders) = &bonuses.wonders {
             let is_floodplain = feature & WYT_F_FLOODPLAIN != 0;
             if is_floodplain {
-                yields.add(wonders.floodplain);
+                // BBG requires a Farm for the Science only, on all three Floodplains.
+                let mut floodplain = wonders.floodplain;
+                if self.base_ruleset.uses_bbg() && improvement != Some(crate::name!("farm")) {
+                    floodplain.science = 0.0;
+                }
+                yields.add(floodplain);
             }
             // `HALICARNASSUS_MAUSOLEUM_YIELD_MODIFIER` leaves lakes out.
             if is_coast_or_lake && !is_lake {

@@ -320,6 +320,12 @@ fn every_improvement_that_draws_by_its_culture_is_one_of_ours() {
     let rules = crate::rules::Rules::shared();
     let named = crate::rules::CULTURE_DRAWS_AFTER_FLIGHT.iter();
     for improvement in named.chain(&crate::rules::CULTURE_DRAWS_AT_ONCE) {
+        if *improvement == "conuco" {
+            let practice = crate::rules::Rules::base(BaseRuleset::CplPractice);
+            assert!(practice.improvements.contains_key(*improvement));
+            assert!(!rules.improvements.contains_key(*improvement));
+            continue;
+        }
         assert!(
             rules.improvements.contains_key(*improvement),
             "{improvement}"
@@ -422,4 +428,44 @@ fn a_wonder_in_ruins_pays_no_tourism() {
     assert_eq!(game.tourism_per_turn(0) - 16.0, both - one);
     game.cities.get_mut(&city).unwrap().ruined.insert(cathedral);
     assert_eq!(game.tourism_per_turn(0), 8.0);
+}
+
+#[test]
+fn a_league_resort_draws_from_the_gold_it_adds_and_stops_when_pillaged() {
+    use crate::setup::BaseRuleset;
+    use std::sync::Arc;
+
+    let resort = crate::name!("seaside_resort");
+    for ruleset in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let (mut game, city) = capital();
+        game.base_ruleset = ruleset;
+        game.rules = crate::rules::Rules::base(ruleset);
+        game.players[0].techs.insert(crate::name!("radio"));
+        let site = beach(&mut game, city, 2);
+        game.map.tiles.get_mut(&site).unwrap().improvement = None;
+        for appeal in [1, 2, 3, 4] {
+            Arc::make_mut(&mut game.observed_appeal).insert(site, appeal);
+            let offered = game.valid_improvements(0, site).contains(&resort);
+            assert_eq!(offered, appeal >= if ruleset.uses_bbg() { 2 } else { 4 });
+        }
+        game.map.tiles.get_mut(&site).unwrap().improvement = Some(resort);
+        // An extra two Gold separates this source from Appeal before Flight.
+        game.edit_rules()
+            .improvements
+            .get_mut(resort)
+            .unwrap()
+            .yields
+            .gold = 2.0;
+        let expected = if ruleset.uses_bbg() { 6.0 } else { 4.0 };
+        assert_eq!(game.tourism_per_turn(0), expected);
+        game.map.tiles.get_mut(&site).unwrap().pillaged = true;
+        assert_eq!(
+            game.tourism_per_turn(0),
+            if ruleset.uses_bbg() { 0.0 } else { 4.0 }
+        );
+    }
 }

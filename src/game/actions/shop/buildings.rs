@@ -116,6 +116,15 @@ impl Shop<'_, '_> {
         // Theocracy's 15% covers buildings as well: 190 Faith for a Mosque
         // becomes 160 and 80 for a Water Mill 65, rounded down to a five.
         let mut discount = self.district_discount() + buyer.government_discount(currency);
+        if spec.district == Some(crate::name!("holy_site"))
+            && game.expanded_leader_is(buyer.pid, "LEADER_SUK_TRISONG_DETSEN")
+            && self.city.districts.iter().any(|(&district, &pos)| {
+                district == crate::name!("dzong")
+                    && game.district_is_active(self.city, district, pos)
+            })
+        {
+            discount += 10.0;
+        }
         // Walls take a further 50% off, on top of a government's percentage and
         // not after it (`MINOR_CIV_VALLETTA_PURCHASE_CHEAPER_*_BONUS`): 40 Faith
         // for Walls of 40 Production, and 25 under Theocracy. The game names the three

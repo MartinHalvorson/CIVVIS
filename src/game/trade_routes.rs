@@ -138,6 +138,7 @@ impl Game {
         self.cities.with_ids_for_owner(pid, |cids| {
             for &cid in cids {
                 let city = &self.cities[&cid];
+                cap += self.husuni_capacity(city);
                 // Market and Lighthouse are the same either/or capacity tier.
                 // This follows the installed rules database: both attach
                 // MODIFIER_PLAYER_ADJUST_TRADE_ROUTE_CAPACITY, while the base
@@ -324,7 +325,8 @@ impl Game {
                     } else {
                         ys.gold += 2.0;
                     }
-                } else if fam == names.diplomatic_quarter {
+                } else if fam == names.diplomatic_quarter && *d != crate::name!("pochteca_enclave")
+                {
                     if domestic {
                         ys.food += 1.0;
                         ys.production += 1.0;
@@ -356,6 +358,7 @@ impl Game {
                 yields.gold += self.offered_way_gold(owner, origin, dest);
             }
             yields = self.with_leader_route_yields(origin, dest, yields);
+            self.expanded_route_yields(origin, dest, &mut yields);
         }
         yields
     }

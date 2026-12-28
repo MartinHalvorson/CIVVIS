@@ -376,6 +376,7 @@ impl Game {
             let mut keeps = kept.get(&city).copied().unwrap_or_default();
             keeps.add(&everywhere);
             keeps.missed = self.cities[&city].keepsakes.missed;
+            keeps.royal_tomb_science = self.cities[&city].keepsakes.royal_tomb_science;
             let gold = route_gold.get(&city).copied().unwrap_or_default();
             let known = &self.cities[&city];
             if known.keepsakes != keeps || known.great_person_foreign_route_gold != gold {

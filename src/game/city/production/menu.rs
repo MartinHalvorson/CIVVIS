@@ -694,6 +694,13 @@ impl<'a> Menu<'a> {
         };
         is_buildable
             && self.is_ours(row.civ)
+            && row.civ.is_none_or(|civ| {
+                self.game.may_replace_building(
+                    self.pid,
+                    civ.as_str(),
+                    spec.replaces.unwrap_or(name),
+                )
+            })
             && self.unlocked(&spec.tech, &spec.civic)
             && self.has_whole_district(row.district)
             && !self.city.buildings.contains(&name)
@@ -760,7 +767,12 @@ impl<'a> Menu<'a> {
     /// Whether one of this player's own buildings stands in the place of this one.
     fn building_is_replaced(&self, building: &Building) -> bool {
         building.row.replaced_by.iter().any(|&(civ, society)| {
-            (civ.is_some() && self.is_ours(civ)) || (society.is_some() && society == self.society)
+            (self.is_ours(civ)
+                && civ.is_some_and(|civ| {
+                    self.game
+                        .may_replace_building(self.pid, civ.as_str(), building.name)
+                }))
+                || (society.is_some() && society == self.society)
         })
     }
 
@@ -1019,11 +1031,14 @@ impl<'a> Menu<'a> {
     /// Whether the player builds this district anywhere.
     fn may_have(&self, district: &District) -> bool {
         let (spec, row) = (district.spec, district.row);
+        let eligible = |civ: Name| {
+            self.is_ours(Some(civ)) && self.game.structure_owner_eligible(self.pid, civ.as_str())
+        };
         spec.buildable
-            && self.is_ours(row.civ)
+            && row.civ.is_none_or(eligible)
             && (self.unlocked(&spec.tech, &spec.civic)
                 || self.game.digs_early(self.pid, district.name))
-            && !row.replaced_by.iter().any(|&civ| self.is_ours(Some(civ)))
+            && !row.replaced_by.iter().copied().any(eligible)
     }
 
     /// Whether the city's other districts, standing or begun, leave room for this one.

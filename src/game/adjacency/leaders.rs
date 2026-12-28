@@ -30,10 +30,11 @@ pub(in crate::game) struct LeaderAdjacency {
 }
 
 impl LeaderAdjacency {
-    /// The rule `civ` has for districts of `family`. No civilization has two
+    /// The rule this seat has for districts of `family`. No civilization has two
     /// for the same family.
     #[inline]
-    pub(in crate::game) fn of(civ: &str, family: AdjacencyFamily) -> Option<Self> {
+    pub(super) fn of(game: &Game, pid: usize, family: AdjacencyFamily) -> Option<Self> {
+        let civ = game.players[pid].civ.as_str();
         use AdjacencyFamily::{Campus, CommercialHub, Harbor, HolySite};
         let more = |kind, amount| {
             let replaces = Kinds::NONE;
@@ -55,7 +56,9 @@ impl LeaderAdjacency {
             // Meiji Restoration: a whole point for each district beside it.
             ("Japan", _) => instead(Kinds::ANY_DISTRICT, Kinds::DISTRICT),
             // Lithuanian Union.
-            ("Poland", HolySite) => instead(Kinds::ANY_DISTRICT, Kinds::DISTRICT),
+            ("Poland", HolySite) if game.led_by_default(pid, "Poland", "LEADER_JADWIGA") => {
+                instead(Kinds::ANY_DISTRICT, Kinds::DISTRICT)
+            }
             // Amazon. Only the Campus had a rainforest rule to replace.
             ("Brazil", Campus) => instead(Kinds::JUNGLE, Kinds::JUNGLE),
             ("Brazil", Harbor | AdjacencyFamily::IndustrialZone) => None,
@@ -101,7 +104,7 @@ impl Game {
                 replaces: Kinds::NONE,
             });
         }
-        LeaderAdjacency::of(civ, family)
+        LeaderAdjacency::of(self, pid, family)
     }
 
     /// Theodora's Faith for the Farms beside the city's Hippodromes. A

@@ -37,6 +37,9 @@ impl Game {
             return MayEarn::Nothing;
         }
         match action {
+            Action::Promote { .. } | Action::PromoteSpy { .. } if self.base_ruleset.uses_bbg() => {
+                MayEarn::Something
+            }
             Action::EndTurn
             | Action::Produce { .. }
             | Action::Research { .. }
