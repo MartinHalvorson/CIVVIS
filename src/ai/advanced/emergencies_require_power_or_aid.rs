@@ -164,7 +164,7 @@ mod tests {
         let spawn = g.nbrs(c1_pos);
         for &pos in spawn.iter().take(4) {
             if !g.rules.is_water(&g.map.tiles[&pos]) {
-                g.spawn_unit(crate::name!("tank"), 1, pos);
+                g.spawn_unit("tank", 1, pos);
             }
         }
         let _ = c0;
@@ -211,7 +211,7 @@ mod tests {
         // Seat 0 clearly outguns rival 1.
         for &pos in g.nbrs(center).iter().take(3) {
             if !g.rules.is_water(&g.map.tiles[&pos]) {
-                g.spawn_unit(crate::name!("tank"), 0, pos);
+                g.spawn_unit("tank", 0, pos);
             }
         }
         let _ = c0;
