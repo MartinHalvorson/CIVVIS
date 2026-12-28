@@ -281,6 +281,31 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		CivvisSolo.say(to, "DECLARE_FRIEND");
 		return true, "friendship_asked";
 	end
+	function CivvisSolo.isAllianceDeal(items)
+		local alliance = DealAgreementTypes and DealAgreementTypes.ALLIANCE;
+		if alliance == nil or type(items) ~= "table" then return false; end
+		for _, term in ipairs(items) do
+			if term.kind == DealItemTypes.AGREEMENTS and term.sub == alliance then return true; end
+		end
+		return false;
+	end
+	-- Polite escalating backoff (15 / 30 / 45 turns) for Alliance proposals to the
+	-- person, mirroring `befriend`. Resets once an alliance is actually enacted.
+	function CivvisSolo.allyReady(to)
+		local turn = CivvisSolo.shipped.Game.GetCurrentGameTurn();
+		local allied = ExposedMembers.CivvisSoloAllied or {};
+		local last = allied[CivvisSolo.seat];
+		if last ~= nil and turn >= last.turn and turn - last.turn < 15 * last.times then
+			return false;
+		end
+		for _, ask in ipairs((ExposedMembers.CivvisSoloAsks or {})[CivvisSolo.seat] or {}) do
+			if ask.kind == "MAKE_DEAL" and ask.to == to and ask.turn == turn
+					and CivvisSolo.isAllianceDeal(ask.items) then
+				return false;
+			end
+		end
+		return true;
+	end
 	DiplomacyManager = CivvisSolo.over(DiplomacyManager, {
 		RequestSession = function(from, to, kind, ...)
 			if from ~= CivvisSolo.seat or not CivvisSolo.open() then
@@ -455,6 +480,15 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			CivvisSolo.congress(ok and lane and GameConfiguration.GetValue("CIVVIS_LIVE_RULES"));
 		end
 		CivvisSolo.played = true;
+		-- Once the person accepts an alliance, clear any prior refusal backoff so
+		-- renewal after the alliance expires starts fresh.
+		pcall(function()
+			local allied = ExposedMembers.CivvisSoloAllied;
+			if type(allied) == "table" and allied[CivvisSolo.seat] ~= nil
+					and (tonumber(Players[CivvisSolo.seat]:GetDiplomacy():GetAllianceType(CivvisSolo.person())) or -1) >= 0 then
+				allied[CivvisSolo.seat] = nil;
+			end
+		end);
 		pcall(CivvisSolo.court);
 		for _, f in ipairs(CivvisSolo.begin) do pcall(f); end
 	end);

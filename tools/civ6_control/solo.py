@@ -191,7 +191,8 @@ def _embedded_settings() -> dict:
         raise ValueError("gene_ledger.json and the engine disagree on " + ", ".join(changed))
 
     settings = app.play.build_parser().parse_args([
-        "--tag", "embedded", "--civvis-decides", "--civvis-victory", "civvis"])
+        "--tag", "embedded", "--civvis-decides", "--civvis-victory", "civvis",
+        "--wc-join-competitions"])
     # A named engine uses the deployment genome. The app also enables
     # host-side switches from the live and Hot Seat lists, including
     # diplomacy and contact replans. Match those in the dispatcher only.

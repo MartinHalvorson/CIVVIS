@@ -97,10 +97,6 @@ impl Game {
                 att_base -= 10.0;
             }
         }
-        let attack = strength_in_a_blow(att_base, attacker.hp);
-        if let Some(afloat) = self.struck_afloat(defender) {
-            return Some((attack, afloat));
-        }
         let mut def_base = self.unit_strength(defender, true)
             + self.matchup_bonus(did, attacker, false)
             + self.tile_defense_bonus(target)
@@ -110,7 +106,10 @@ impl Game {
         if self.crosses_river(attacker.pos, target) && !ignores_river {
             def_base += 5.0;
         }
-        Some((attack, strength_in_a_blow(def_base, defender.hp)))
+        Some((
+            strength_in_a_blow(att_base, attacker.hp),
+            strength_in_a_blow(def_base, defender.hp),
+        ))
     }
 
     /// The two strengths `do_ranged` resolves a shot with, `(shooter,
@@ -183,9 +182,6 @@ impl Game {
             + self.ground_strength(aircraft, target)
             + self.vs_bonus(aircraft, defender.owner);
         let attack = air_strike_strength(attack, took_off_with, aircraft.hp);
-        if let Some(afloat) = self.struck_afloat(defender) {
-            return (attack, afloat);
-        }
         let spec = &self.rules.units[defender.kind];
         let own = if spec.anti_air_strength > 0.0 {
             self.anti_air_defense(defender, target)
@@ -264,18 +260,16 @@ impl Game {
         owner: usize,
         from_the_center: bool,
     ) -> f64 {
-        self.struck_afloat(unit).unwrap_or_else(|| {
-            let base = self.unit_strength(unit, true)
-                + self.ranged_defense_bonus(unit, from_the_center)
-                + self.vs_bonus(unit, owner)
-                + self.matchup_bonus_against_player(unit.owner, owner)
-                + self.gdr_siege_bonus(unit)
-                + self.turkish_bombard_strength(unit)
-                + self.ability_facing_district(unit)
-                + self.shells_strength(unit)
-                - self.enemy_beside_penalty(unit);
-            strength_in_a_blow(base, unit.hp) + self.tile_defense_bonus(unit.pos)
-        })
+        let base = self.unit_strength(unit, true)
+            + self.ranged_defense_bonus(unit, from_the_center)
+            + self.vs_bonus(unit, owner)
+            + self.matchup_bonus_against_player(unit.owner, owner)
+            + self.gdr_siege_bonus(unit)
+            + self.turkish_bombard_strength(unit)
+            + self.ability_facing_district(unit)
+            + self.shells_strength(unit)
+            - self.enemy_beside_penalty(unit);
+        strength_in_a_blow(base, unit.hp) + self.tile_defense_bonus(unit.pos)
     }
 
     /// `SHELLS_BONUS_VS_DISTRICTS`. The other promotions with this effect are
@@ -1026,7 +1020,11 @@ impl Game {
             self.record_war_unit_participation(&attacker, d.owner);
             self.record_war_unit_participation(&d, attacker.owner);
             let dmg_out = damage(att, ds, &self.rules.parameters, &mut self.rng);
-            let dmg_in = damage(ds, att, &self.rules.parameters, &mut self.rng);
+            let dmg_in = if self.strikes_back(&d) {
+                damage(ds, att, &self.rules.parameters, &mut self.rng)
+            } else {
+                0
+            };
             let (dmg_out, dmg_in) = settle_melee(dmg_out, d.hp, dmg_in, attacker.hp);
             self.apply_unit_damage(uid, did, dmg_out);
             self.apply_unit_damage(did, uid, dmg_in);
@@ -1751,16 +1749,28 @@ impl Game {
             .is_empty()
     }
 
-    /// Whether a device of `pid`'s going off on `blast` hits nobody it is at peace with:
-    /// neither units nor cities nor empty land (`adc710`, asked of every tile).
-    pub(in crate::game) fn blast_spares_the_peaceful(&self, pid: usize, blast: &[Pos]) -> bool {
-        let fair = |owner: usize| {
-            owner == pid || self.players[owner].is_barbarian || self.is_at_war(pid, owner)
+    /// Whom a device of `pid`'s going off on `blast` would hit that `pid` is at peace with:
+    /// by their units, their cities or their empty land (`adc710`, asked of every tile).
+    fn peaceful_under_the_blast(&self, pid: usize, blast: &[Pos]) -> BTreeSet<usize> {
+        let peaceful = |owner: &usize| {
+            *owner != pid && !self.players[*owner].is_barbarian && !self.is_at_war(pid, *owner)
         };
-        blast.iter().all(|pos| {
-            self.territory_owner_at(*pos).is_none_or(fair)
-                && (self.unit_ids_at(*pos).iter()).all(|uid| fair(self.units[uid].owner))
-        })
+        blast
+            .iter()
+            .flat_map(|pos| {
+                let units = self.unit_ids_at(*pos).iter();
+                units
+                    .map(|uid| self.units[uid].owner)
+                    .chain(self.territory_owner_at(*pos))
+            })
+            .filter(peaceful)
+            .collect()
+    }
+
+    /// Whether a device of `pid`'s going off on `blast` hits nobody it is at peace with.
+    /// The menu offers those strikes alone, so nobody starts a war by picking from a list.
+    pub(in crate::game) fn blast_spares_the_peaceful(&self, pid: usize, blast: &[Pos]) -> bool {
+        self.peaceful_under_the_blast(pid, blast).is_empty()
     }
 
     /// Launch a stockpiled device. Range, blast radius and fallout duration
@@ -1814,10 +1824,17 @@ impl Game {
             .ok_or_else(|| "target out of ICBM range".to_string())?;
         let platform = carrier.kind.to_string();
         let launched_from = carrier.from;
-        // Nuking a major you are at peace with is not a legal order.
+        // A strike on somebody at peace goes ahead where a surprise war could be declared,
+        // and its launch declares it: the game's confirmation of that war runs the strike
+        // and no declaration of its own (`Base/Assets/UI/WorldInput.lua:2143`,
+        // `DeclareWarPopup.lua:94`). Every one of them is asked about before anything is
+        // spent, so a refused strike leaves the world as it was.
         let blast: Vec<Pos> = self.wdisk(target, spec.blast_radius);
-        if !self.blast_spares_the_peaceful(pid, &blast) {
-            return Err("cannot nuke a civilization you are at peace with".into());
+        let peaceful = self.peaceful_under_the_blast(pid, &blast);
+        for owner in &peaceful {
+            self.may_open_a_surprise_war(pid, *owner).map_err(|why| {
+                format!("cannot nuke a civilization you are at peace with: {why}")
+            })?;
         }
         let mut targeted_owners = BTreeSet::new();
         for position in &blast {
@@ -1842,8 +1859,20 @@ impl Game {
             .entry(device_key.to_string())
             .or_insert(0) -= 1;
         let launch_unit = carrier.unit.and_then(|uid| self.units.get(&uid).cloned());
+        // Before the flight: guns and fighters fire only at whom they are at war with.
+        // `apply` read whom the blow is struck at when there was no war, and found nobody.
+        let struck_in_peace = self.blow_at(pid, target).is_none();
+        for owner in &peaceful {
+            // An ally of the last one declared on may be in the war already.
+            if !self.is_at_war(pid, *owner) {
+                self.do_declare_war(pid, *owner)?;
+            }
+        }
+        let first_blow = self.blow_at(pid, target).filter(|_| struck_in_peace);
         if !self.device_gets_through(pid, carrier.unit, launched_from, target) {
             self.announce_lost_device(pid, target, thermonuclear, &targeted_owners);
+            self.weary_of_launch(pid, first_blow);
+            self.weary_of_being_struck(pid, first_blow);
             return Ok(());
         }
         bump(&mut self.players[pid], "wmd_strikes");
@@ -1943,6 +1972,8 @@ impl Game {
             let excess = self.chronicle.nuclear_strikes.len() - STRIKES_KEPT;
             self.chronicle.nuclear_strikes_mut().drain(..excess);
         }
+        self.weary_of_launch(pid, first_blow);
+        self.weary_of_being_struck(pid, first_blow);
         // After the strike is on record: it may be what ends the world.
         self.lost_among(stood);
         Ok(())

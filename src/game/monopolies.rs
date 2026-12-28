@@ -47,7 +47,7 @@ impl Game {
             || tile.pillaged
             || !self.players[pid].techs.contains(&crate::name!("economics"))
             || self.controlled_resource_count(pid, resource) < 3
-            || !self.great_person_class_offered_now(pid, "merchant")
+            || !self.may_still_have_great_person(pid, "merchant")
             || self.current_great_person("merchant").is_none_or(|_| {
                 self.players[pid]
                     .gpp

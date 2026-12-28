@@ -9589,8 +9589,17 @@ pub struct Player {
     pub envoys_free: i64,
     #[serde(default)]
     pub gpp: BTreeMap<String, f64>, // great person points by type
+    /// Those of them that projects have brought since the turn's own were counted.
+    #[serde(default)]
+    pub project_points: BTreeMap<String, f64>,
     #[serde(default)]
     pub gp_claimed: CowMap<String, i64>,
+    /// Named Great People this player has passed on, for good.
+    #[serde(default)]
+    pub great_people_passed: BTreeSet<String>,
+    /// Named Great People who wait for this player's answer since another passed.
+    #[serde(default)]
+    pub great_people_held: BTreeSet<String>,
     /// IDs of named Great People recruited from the global market.
     #[serde(default)]
     pub great_people: Vec<String>,
@@ -9898,6 +9907,9 @@ impl Player {
             envoys_free: 0,
             gpp: BTreeMap::new(),
             gp_claimed: CowMap::new(),
+            project_points: BTreeMap::new(),
+            great_people_passed: BTreeSet::new(),
+            great_people_held: BTreeSet::new(),
             great_people: Vec::new(),
             pantheon: None,
             religion: None,
@@ -10321,6 +10333,10 @@ pub enum Action {
         #[serde(default = "gold_s")]
         currency: String,
     },
+    /// Give up whoever this class offers for a fifth of their price.
+    PassGreatPerson {
+        kind: String,
+    },
     ChoosePantheon {
         belief: Name,
     },
@@ -10508,6 +10524,7 @@ impl Action {
                 | Action::LevyMilitary { .. }
                 | Action::RecruitGreatPerson { .. }
                 | Action::PatronizeGreatPerson { .. }
+                | Action::PassGreatPerson { .. }
                 | Action::ChoosePantheon { .. }
                 | Action::ChooseSecretSociety { .. }
                 | Action::AssignGovernor { .. }
@@ -14817,28 +14834,27 @@ impl Game {
         UnitPowerTable::get(&self.rules).era_embarked_strength[era]
     }
 
-    /// All an embarked unit fights with before its wounds. Its Strength climbs
-    /// the shipped era ladder, 10 in the Ancient era up to 55 from the Atomic
-    /// era on, and a Corps, an Army and an unpaid fuel bill count. Nothing else
-    /// does: 2,253 of 2,253 logged fights.
-    fn strength_afloat(&self, u: &Unit) -> f64 {
-        self.embarked_strength_of(u.owner)
-            + self.unit_formation_bonus(u)
-            + self.unpaid_fuel_strength(u)
+    /// Whether `defender` strikes back at a melee attack. An embarked unit does
+    /// not: 639 of 640 logged attacks on our own cost the attacker nothing, and
+    /// the last was on a Giant Death Robot, which walks through water and fights
+    /// there as on land.
+    pub(crate) fn strikes_back(&self, defender: &Unit) -> bool {
+        !self.is_embarked(defender)
     }
 
-    /// What `u` is struck at in any fight if it is embarked.
-    fn struck_afloat(&self, u: &Unit) -> Option<f64> {
-        self.is_embarked(u)
-            .then(|| strength_in_a_blow(self.strength_afloat(u), u.hp))
-    }
-
+    /// `u`'s Strength before wounds and before what depends on the enemy.
+    ///
+    /// An embarked unit has its player's era Strength (10 in the Ancient era up
+    /// to 55 from the Atomic era on) for its own and keeps everything else. The
+    /// host's combat *preview* says otherwise, and only the preview: `0xad5998`
+    /// works out a fighter's bonuses and writes the preview's lines, and for an
+    /// embarked unit it stops early only when it has lines to write.
     pub fn unit_strength(&self, u: &Unit, defending: bool) -> f64 {
         let tables = embarkation::embark_unit_tables(&self.rules);
-        if self.unit_is_embarked_at_with_tables(u, u.pos, tables) {
-            return self.strength_afloat(u);
-        }
         let mut s = self.unit_unembarked_strength_with_tables(u, tables);
+        if self.unit_is_embarked_at_with_tables(u, u.pos, tables) {
+            s += self.embarked_strength_of(u.owner) - self.rules.units[u.kind].strength.max(1.0);
+        }
         if defending {
             struct DefendStrengthNames {
                 forest: Name,
@@ -17037,6 +17053,7 @@ impl Game {
             }
             return;
         }
+        self.settle_unanswered_great_people(self.current);
         self.retire_the_cityless();
         if self.is_finished() {
             return;

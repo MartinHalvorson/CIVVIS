@@ -2685,6 +2685,7 @@
   .empire-tabs button.on {
     color: #17160f; background: linear-gradient(135deg, #f0d58f, #c99e4e); border-color: #efd184;
   }
+  :is(#pedia, #tree, #empire, #diplomacy, #trade) .ghost { flex: none; white-space: nowrap; }
   .empire-body { flex: 1; overflow: auto; padding: 16px 20px 20px; }
   .empire-group + .empire-group { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line-soft); }
   .empire-heading {
@@ -2712,7 +2713,7 @@
   .empire-slot-diplomatic { --slot: #76cde4; }
   .empire-slot-wildcard { --slot: #c49be8; }
   .empire-card[class*="empire-slot-"] { border-left: 3px solid var(--slot); }
-  .empire-meter { display: flex; align-items: center; gap: 8px; font-size: var(--type-secondary); color: var(--muted); }
+  .empire-meter { font-size: var(--type-secondary); color: var(--muted); }
   .empire-meter b { color: var(--text); font-variant-numeric: tabular-nums; }
   .cs-gain { color: var(--muted); }
   .cs-gain.has { color: #c1cfc9; }
@@ -2948,7 +2949,7 @@
   }
   .city-yield.disfavoured .city-focus-mark { color: #f08b82; }
   .city-focus-note { margin: -3px 0 9px; color: var(--muted); font-size: var(--type-small); line-height: 1.4; }
-  .city-yield span { color: var(--muted); font-size: var(--type-label); font-weight: 850; letter-spacing: .07em; text-transform: uppercase; }
+  .city-yield span { color: var(--muted); font-size: var(--type-label); font-weight: 850; letter-spacing: 0; text-transform: uppercase; }
   .city-group { margin-top: 14px; }
   .city-group-head {
     display: flex; align-items: baseline; gap: 8px; margin-bottom: 7px;
@@ -6913,6 +6914,46 @@
   @media (max-width: 1180px) {
     body.civ6-frame .civtop-resources { display: none; }
     body.civ6-frame #worldtracker { width: clamp(178px, 22vw, 220px); }
+    /* A yield that does not fit wraps out of sight whole: +109 cut to +10 is
+       worse than nothing. */
+    body.civ6-frame .civtop-left { flex: 1; flex-wrap: wrap; align-content: flex-start; height: 23px; gap: 14px 6px; }
+    body.civ6-frame :is(.civtop-yield, .civtop-meter) { box-sizing: border-box; height: 23px; }
+  }
+  /* The bar has room for three yields beside the turn: Gold is what a
+     purchase and a deal are weighed against, so it leads. */
+  @container map-stage (max-width: 760px) {
+    body.civ6-frame .civtop-gold { order: -1; }
+    body.civ6-frame .civtop-erascore { display: none; }
+  }
+  /* The corner is at its narrowest here, and three tabs share its width; in a
+     city its words stand aside for the list above it. */
+  @media (max-width: 1300px) {
+    .build-tabs button { flex: 1 1 auto; min-width: 0; padding-inline: 2px; font-size: 11px; letter-spacing: 0; }
+    .build-head { padding-inline: 5px; }
+    .city-yields { gap: 3px; }
+    .city-yield { padding-inline: 0; }
+    .city-yield span { font-size: var(--type-micro); letter-spacing: -.01em; }
+  }
+  @media (max-height: 820px) {
+    body.civ6-frame.city-open #actionpanel :is(.action-eyebrow, .action-sub) { display: none; }
+  }
+  /* A phone on its side is wide and very short: the tabs of a screen are one
+     row that slides, and what a city can build has the whole height, over
+     the corner, as it has on a phone held upright. */
+  @media (max-height: 480px) {
+    .empire-head { padding-block: 9px; }
+    .empire-title { white-space: nowrap; }
+    .empire-tabs { order: 0; flex: 1; min-width: 0; flex-wrap: nowrap; overflow-x: auto; }
+    .empire-tabs button { flex: none; }
+    body.civ6-frame.city-open #actionpanel { visibility: hidden; }
+    .city-build { bottom: var(--panel-edge); }
+    /* Too narrow to dock both: the city and its list share one sheet, side
+       by side here, for stacked they would each have an inch. */
+    @container map-stage (max-width: 760px) {
+      #cityscreen.open { flex-direction: row; }
+      .city-panel { flex: 1 1 50%; max-height: none; border-bottom: 0; border-right: 1px solid var(--line-soft); }
+      .city-build { flex: 1 1 50%; }
+    }
   }
   @media (max-width: 900px) {
     body.civ6-frame #worldtracker { display: none; }
@@ -7178,6 +7219,10 @@
     body.civ6-frame:has(#actionpanel.asks) #moments { top: 8px; z-index: 10; }
     body.civ6-frame #actionpanel #endturn { width: auto; min-height: 0; padding: 9px 14px; font-size: 13px; }
     body.civ6-frame #actionpanel #endturn .endturn-hint { display: none; }
+    body.civ6-frame .civtop-left { gap: 14px 4px; }
+    body.civ6-frame .civtop-yield { padding: 3px 6px; gap: 3px; }
+    body.civ6-frame .civtop-turn b + small { display: none; }
+    body.civ6-frame #trade { top: 42px; }
     /* What a tile is chosen for, and the way back, within the width. */
     #site-pick { left: 8px; right: 8px; justify-content: space-between; white-space: normal; transform: none; }
     #site-pick button { flex: none; min-height: 40px; }
