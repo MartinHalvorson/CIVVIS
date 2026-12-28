@@ -758,9 +758,10 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-27, words only: Seduction, Surveillance, three Dedications, Kabul, Persia
     // and Sweden say what the week's rules made of them.
     // 2026-12-27: Persia's words say that its better roads are those on its land.
+    // 2026-12-27, words only: Gandhi is paid for founders that are at war with nobody.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:eb3e56ead126d761"
+        "fnv1a64:0c2c9a809fdeb8c1"
     );
 }
 

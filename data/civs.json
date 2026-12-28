@@ -1122,7 +1122,7 @@
     "leader": "Gandhi",
     "ability": "dharma",
     "agenda": "peacekeeper",
-    "note": "Dharma: A city has the Follower belief of every religion with a follower there, and +1 Amenity for each of those religions. Missionaries have 2 more charges, and India's Trade Routes spread religion twice as strongly.\nSatyagraha: +5 Faith a turn for each civilization Gandhi has met, India too, that founded a religion and is not at war with him. Those who fight him have twice the war weariness.",
+    "note": "Dharma: A city has the Follower belief of every religion with a follower there, and +1 Amenity for each of those religions. Missionaries have 2 more charges, and India's Trade Routes spread religion twice as strongly.\nSatyagraha: +5 Faith a turn for each civilization Gandhi has met, India too, that founded a religion and is at war with nobody. Those who fight him have twice the war weariness.",
     "traits": [
       "religious_major_civ"
     ]

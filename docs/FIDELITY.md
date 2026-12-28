@@ -4807,10 +4807,13 @@ Every hall that filled in the one logged game she led for us far enough:
 | Art Museum | three by two artists | 6 | 18 |
 | Amphitheater (2 slots), three cities | two by one writer | 2 | 4 |
 
-- 🟡 Wonders, the Archaeological Museum and the National History Museum go by
-  the rows alone; no logged game filled one. So does the doubled Faith of the
+- 🟡 That her own Wonders, Archaeological Museum and National History Museum double goes by
+  the rows alone; no logged game of hers filled one. So does the doubled Faith of the
   Relics in Mont St. Michel and St. Basil's Cathedral, which we take on the
   printed 4, before Kandy's or a belief's share.
+- **For everybody else a full Mont St. Michel is not a theme (2026-12-27).** Its two Relics
+  paid Simon Bolivar 8 Faith, 4 each, and under Kandy 12. Three in St. Basil's Cathedral paid
+  Eleanor what her Palace's and Temple's did, 6 each under Kandy.
 - 🟡 Whether a museum that also meets the usual theme pays more than double is
   not known; we pay double.
 - In a simulated game works fill the cities in order, and a city gives its
@@ -8367,8 +8370,10 @@ games fell with it: Simon Bolivar's from 77 to 2, Laurier's from 112 to 9.
   | Amphitheater, Market (0) | | in full, 190 of 190 |
 
   So the row counts for art alone, and where it names no amount a repeat pays
-  nothing. That holds for the National History Museum's four slots as well (🟡 by
-  the row; no log has art twice there). The Hermitage and the Queen's
+  nothing. That holds for the National History Museum's four slots as well: three works by
+  one artist paid 3 Culture there, as one does, in all five logged cities that had them (Lódz,
+  Paris, Knossos, Pokrovka and Lisbon), and music and writing by one hand in full (Seville,
+  Olympia, Hariharalaya). The Hermitage and the Queen's
   Bibliotheque name 3 and 2 and pay every work in full. A simulated game hangs a
   repeat where it pays most. Tourism follows `NonUniquePersonTourism`, 1 or 0, by
   the rows.
@@ -8832,11 +8837,17 @@ comparison over all 37 civilizations agreed on 1,226 other decks. The rest are a
 World Ideology resolution naming that government, the Forbidden City, Kublai Khan's
 own slot, or the turn of a change of government.
 
-No logged Kongo or Poland held a Great Work, so what a Relic, an Artifact and a
-Sculpture pay them, and the Palace's four further slots, follow the shipped rows
-alone. So do the Artist and Musician points and Poland's claims around an Encampment
-and a Fort, which the Māori's Fishing Boats and Australia's Pastures share. Whether the 50% adds to a government's percentage or multiplies it is
-not known; here it adds. A Polish claim that takes a rival's land and converts its
+**Kongo's works are measured (2026-12-27).** Twelve unmodified logged games were
+played as Mvemba a Nzinga. A Relic, an Artifact and a Sculpture each add 2 Food, 2 Production, 1 Faith and
+4 Gold to their city, on 878 of 916 city-turns; the other 38 are one captured city that pays
+as with one Relic more than the export lists. Kandy's half more is taken of a Relic's own
+4 Faith alone (two of them in Mbanza Kongo paid 14, not 15). The Palace holds five works. The
+50% on Artist and Merchant points adds to Classical Republic's 15%: 1.65 fits every turn that
+can tell and 1.725 none.
+
+No logged Poland held a Relic, so what one pays it follows the shipped rows alone. So do
+Poland's claims around an Encampment
+and a Fort, which the Māori's Fishing Boats and Australia's Pastures share. A Polish claim that takes a rival's land and converts its
 city is in "What Poundmaker, Qin, Jadwiga and Gilgamesh were never given".
 
 ## The Cree's early Trader (2026-12-23)
@@ -8911,12 +8922,27 @@ progress, so the choice of price is not confirmed by a host reading.
 | --- | --- |
 | `TRAIT_MISSIONARY_SPREADS` | a Missionary has 2 more spreads |
 | `TRAIT_ORIGIN_DESTINATION_RELIGIOUS_PRESSURE` | India's own Trade Routes carry twice the pressure, both ways |
-| `TRAIT_FAITH_PEACEFUL_FOUNDERS` | Gandhi: 5 Faith a turn for each civilization met, India too, that founded a religion and is not at war with India |
+| `TRAIT_FAITH_PEACEFUL_FOUNDERS` | Gandhi: 5 Faith a turn for each civilization met, India too, that founded a religion and is at war with nobody |
 | `TRAIT_INCREASE_ENEMY_WAR_WEARINESS` | Gandhi: double war weariness for a blow struck at India |
 
 In 60 logged live games a rival Gandhi's Missionaries were seen with 5 spreads on 33 of 55 sightings and never above 5 but twice; every other civilization's were at 3 or fewer on 85%.
 
-Two readings are the text's and not measured, as no logged game was played as Gandhi. The Faith text says a founder "is not currently at war", which is taken as at war with India. Double weariness multiplies what policies leave.
+**A founder counts while it is at war with nobody (2026-12-27).** The text says a founder "is not currently at war", which CIVVIS took as at war with India. The game asks the founder's own wars, all of them (`9fe3b0`, `91de90`), and India's for its own share. The log names the source ("+10 from peaceful religion founders"), and five games played as Gandhi also list who is at war with whom, as far as he has met them. Of 862 turns the founders' own wars explain 852, and the wars with India alone 582. For example:
+
+| What happened | Paid |
+| --- | --- |
+| two founders at peace with India go to war with each other (`civvis-t12-20261215T004009Z`, turn 103) | 10 to 0 |
+| they make peace (turn 147) | 0 to 10 |
+| India, a founder itself, goes to war with somebody who founded nothing (`civvis-t12-20261213T022652Z`, turn 64) | 10 to 5 |
+| India fights the Free Cities alone (66 turns) | its own 5 every time |
+
+The other ten turns are one stretch in which a founder at peace with everybody on the list was not paid for. The list leaves out city-states and whoever India has not met.
+
+🟡 A war with a city-state alone counts too: the library asks every living player, and no logged Gandhi had such a war. The same question decides Flower Power's half more for a concert's host, which now minds its city-state wars as well.
+
+The Gathering Storm text also promises 1 Diplomatic Favor for each such founder. No row pays it, and on all 1,027 logged turns the game's own list of Favor adds up without it, so CIVVIS pays none.
+
+Double weariness multiplies what policies leave. That reading is the text's.
 
 `TRAIT_GAINS_ALL_FOLLOWER_BELIEFS`: a city India owns has the follower belief of every religion with a follower in it, and its majority's other beliefs once. In a live Deity game (2026-12-22) Patna, which holds the Great Lighthouse, was paid Divine Inspiration's 4 Faith by Buddhism on every turn from 92 to 122, whether its majority was Judaism, Buddhism or no one's.
 
@@ -9111,8 +9137,10 @@ Bath, both beside its City Center, and nothing for Stonehenge, which stood
 beside no district. With Castles (`LUDWIG_CULTURE_TOURISM_DISTRICTS`) the same
 Culture is Tourism too: the host ran 2, 4 and then 6 Tourism over the engine as
 the first, second and third such Wonder stood. The trait covers every
-district's Culture adjacency, so a Theater Square's is paid as well; no logged
-Ludwig city had one.
+district's Culture adjacency, a Theater Square's as well. That is measured (2026-12-27): on
+168 turns of 34 logged games the Culture adjacency of his Theater Squares changed and that of
+no other district, and Tourism moved by the same number on 120 of them and by nothing on 2.
+Before Castles it stood still on 72 of 73.
 
 The host pays from the turn the Wonder is placed, and so does the engine since
 "[Every leader replayed](#every-leader-replayed-2026-12-26)".
@@ -11796,7 +11824,7 @@ that had been given the game's own list of plots.
 **Flower Power.** The card says "All Civilizations not currently at war receive +100% of
 the Tourism from your Concerts". Its row says 50, and the game (`91de90`) adds it to what
 the host of the concert receives, if that host is at war with no other living
-civilization. 18 of 41 concerts on Wonders under the card started from 1,500, and 1 of
+civilization or city-state. 18 of 41 concerts on Wonders under the card started from 1,500, and 1 of
 703 without it. CIVVIS sent half to every civilization at peace with the band's owner
 and nothing more to the host.
 
@@ -12434,19 +12462,38 @@ the full price: 35 Gold on t84 where he paid 2. So a card that saves upkeep, a
 disbanded unit and an upgrade were all priced on Gold he does not pay. The AI
 now asks `Game::unit_maintenance_discount`, which has cards and leader both.
 
+**Caesar's Gold is measured (2026-12-27).** Eight logged games were played as him, all at
+Online speed, where the 300, 500 and 700 are 150, 250 and 350:
+
+| What he took | Paid |
+| --- | --- |
+| six conquered cities, with Steel (`civvis-t12-20261214T030002Z`, turns 182 to 216) | 350 each |
+| a camp without Metal Casting, and one with it (`civvis-t12-20261215T181913Z`, turns 54 and 134) | 175 and 275, of which 25 are the camp's own |
+| a Free City that joined by its Loyalty (`civvis-t12-20261214T030002Z`, turn 96) | nothing |
+| Bologna, which Stamford Raffles annexed (`civvis-t12-20261215T181913Z`, turn 189) | nothing |
+
+It is 700 with Steel and not 900, as the 200 of Metal Casting is for a player without Steel
+(`REQUIRES_PLAYER_HAS_NO_STEEL`). His fights with Barbarians list "+5 Advantage vs.
+Barbarians", and +10 with Discipline.
+
+**The Varangian Harald's levies are measured (2026-12-27).** All 27 levies of three games cost
+a quarter of what the army's units cost to build at the game's speed
+(`civvis-t11-20261213T120847Z` has 12 of them; Online speed, 20 to 100 Gold).
+
+**Victoria's soldier and Trade Route are measured (2026-12-27).** In four games five cities
+were founded as the first on a continent not her home's. Each brought one Trade Route and one
+melee unit on its own tile at once: a Musketman with Gunpowder, a Man-at-Arms before it. One
+Man-at-Arms came to a player with no Iron at all, so the resource is not asked for. A
+conquered city brings neither (Mikisiw-Wacîhk, `civvis-20261102T142440Z`, turn 181: its Trade
+Route is its Market's). Gathering Storm deletes the base game's rows, which gave a unit in
+every such city.
+
 **From the rows and the text alone,** as no logged game shows them:
 
-- his levies at 75% off, added to the Foreign Ministry's 50%, and the Faith,
-  Science and Culture for a levied unit's kill;
-- Caesar's Gold and Combat Strength, for no logged game was played as him. The
-  Gold is paid at the game's speed, as a camp's own is. It is 700 with Steel, not
-  900: the 200 of Metal Casting is for a player without Steel
-  (`REQUIRES_PLAYER_HAS_NO_STEEL`);
-- Victoria's melee unit and Trade Route for the first city on each foreign
-  continent. Gathering Storm deletes the base game's rows, which gave a unit in
-  every such city;
-- "the strongest" unit. We take the highest Combat or Ranged Strength among the
-  units whose technology or civic is in, without asking for its resource.
+- the Faith, Science and Culture for a levied unit's kill;
+- the ship of Victoria's Royal Navy Dockyard;
+- "the strongest" unit, where more than one class would do. We take the highest Combat or
+  Ranged Strength among the units whose technology or civic is in.
 
 **Harald's raids were on both Haralds.** Raiding with melee ships, and Science
 and Culture from pillaging, are rows of `TRAIT_LEADER_MELEE_COASTAL_RAIDS`,
@@ -14878,8 +14925,15 @@ defender alone, so a support unit linked to it stood a tile away and still
 linked. The two now go together to a tile that takes both (`Game::force_retreat`). A
 Hussar that is hurt more than it hurts pushes nobody ("Six more rules of a fight").
 
-**Where it goes, and what follows (2026-12-26).** No logged game has a push, so this is
-the library's word alone (`374c4c`):
+**Where it goes, and what follows (2026-12-26).** This is the library's word (`374c4c`), and
+the logs agree (2026-12-27). In 1,900 logged games a Hussar hurt a unit more than it was hurt
+31 times without killing it. It stood on the unit's tile afterwards 27 times, and in the other
+four it was out of sight or gone. Of the 25 units still in sight after those 27, 20 had gone
+straight away from it. Two went to the clockwise neighbour, past a Mountain and past a
+soldier, one of them with the other neighbour free. Three went to that other one, two of them
+with soldiers on both tiles before it. One unit with soldiers on all three stayed. After six
+more that hurt the Hussar at least as much it had not moved in five, and is out of sight in one. How hard a cornered unit is hit is the
+library's word alone:
 
 | | The library | CIVVIS had |
 |---|---|---|
