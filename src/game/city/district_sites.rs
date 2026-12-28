@@ -417,7 +417,8 @@ impl Game {
     /// `excavation_sites` without its empty-Artifact-slot gate: every site
     /// `pid` could dig if a slot stood empty. A planner asking how many
     /// Archaeological Museums the land would fill reads this
-    /// (`culture-digs-every-site`).
+    /// (`culture-digs-every-site`). An enemy's land is left out: a dig there is
+    /// allowed, and no plan to send a civilian for.
     pub(crate) fn excavation_sites_ignoring_slots(&self, pid: usize) -> Vec<(Pos, String)> {
         let enames = ExcavationNames::get();
         let can_dig = self.resource_visible_to(pid, enames.antiquity_site)
@@ -530,6 +531,10 @@ impl Game {
                 if (is_wreck && !can_wreck) || (!is_wreck && !can_dig) {
                     continue;
                 }
+                let owner = self.territory_owner_at(pos);
+                if owner.is_some_and(|owner| self.is_at_war(pid, owner)) {
+                    continue;
+                }
                 if let Some(improvement) = self.excavation_at(pid, pos) {
                     out.push((pos, improvement));
                 }
@@ -563,13 +568,17 @@ impl Game {
         if !spec.buildable || self.leader_never_builds(city.owner, dname) {
             return false;
         }
+        // `BuildQueue:HasBeenPlaced`: a Neighborhood, Dam or Canal that is begun is
+        // finished before the city places the next one.
+        if self.city_foundation_count(city, Some(dname)) > 0 {
+            return false;
+        }
         if let Some(limit) = spec.max_per_city {
             let city_family_count = city
                 .districts
                 .keys()
                 .filter(|built| self.district_is_family(*built, dname))
-                .count()
-                + self.city_foundation_count(city, Some(dname));
+                .count();
             if city_family_count >= limit {
                 return false;
             }
@@ -1199,14 +1208,19 @@ impl Game {
         let uniform_yields = uniform_base && !scan.nan_madol;
 
         let mut foundations: Vec<Pos> = Vec::new();
+        let mut is_begun = false;
         if !scan.foundations.is_empty() {
             for &(pos, fd, _) in &scan.foundations {
                 if fd == dname {
-                    foundations.push(pos);
+                    is_begun = true;
+                    if !self.map.tiles[&pos].flooded {
+                        foundations.push(pos);
+                    }
                 }
             }
         }
-        if !accepts_new {
+        // What is begun is finished before the next one of its kind.
+        if !accepts_new || is_begun {
             if foundations.is_empty() {
                 return;
             }
@@ -1282,7 +1296,6 @@ impl Game {
             let player_civ = self.players[city.owner].civ.as_str();
             let vietnam_specialty = player_civ == "Vietnam" && spec.is_land_specialty();
             let gaul_specialty = player_civ == "Gaul" && spec.specialty;
-            let has_foundations = !foundations.is_empty();
 
             #[inline]
             fn is_better(cand: (f64, Pos), cur: (f64, Pos)) -> bool {
@@ -1308,7 +1321,7 @@ impl Game {
                     }
                     return best2.is_some() && (!want_extra_dry_pad || best_dry.is_some());
                 }
-                if !has_foundations && best1.is_none() && first_fresh.is_none() {
+                if best1.is_none() && first_fresh.is_none() {
                     first_fresh = Some((pos, idx));
                     return false;
                 }
@@ -1427,35 +1440,7 @@ impl Game {
             }
         }
 
-        // Emit foundations first (matching `b.0.cmp(&a.0)`), then top 2 fresh sites,
-        // then `best_dry` if distinct from both.
-        if foundations.len() == 1 || (uniform_yields && !foundations.is_empty()) {
-            for pos in foundations {
-                items.push(Item::District {
-                    district: dname,
-                    pos,
-                });
-            }
-        } else if foundations.len() > 1 {
-            let mut ranked_f: Vec<(f64, Pos)> = foundations
-                .into_iter()
-                .map(|pos| {
-                    let y = if let Some(idx) = self.map.tiles.index_of(pos) {
-                        site_yield_total(idx)
-                    } else {
-                        self.district_yields(dname, pos).total()
-                    };
-                    (y, pos)
-                })
-                .collect();
-            ranked_f.sort_by_shared(|a, b| b.0.partial_cmp(&a.0).unwrap().then(a.1.cmp(&b.1)));
-            for (_, pos) in ranked_f {
-                items.push(Item::District {
-                    district: dname,
-                    pos,
-                });
-            }
-        }
+        // The top 2 sites, then `best_dry` if distinct from both.
         if let Some((only, _)) = first_fresh {
             items.push(Item::District {
                 district: dname,
@@ -1618,10 +1603,13 @@ impl Game {
                 .iter()
                 .copied()
                 .filter(|position| {
-                    self.map.tiles[position]
-                        .district_foundation
-                        .as_ref()
-                        .is_some_and(|foundation| foundation.district == dname)
+                    let tile = &self.map.tiles[position];
+                    // No work goes into one that lies on flooded ground.
+                    !tile.flooded
+                        && tile
+                            .district_foundation
+                            .as_ref()
+                            .is_some_and(|foundation| foundation.district == dname)
                 })
                 .collect();
             out.sort_unstable();

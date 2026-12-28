@@ -16,21 +16,13 @@ use super::*;
 use crate::leaders::{self, Leader};
 
 impl Game {
-    /// The standalone bridge rebuilds a planning board from the host on every
-    /// frame. Allocate an unobserved cylinder and the selected player slots
-    /// directly. The regular constructor generates a throwaway map, units and
-    /// cities here, and the native mirror erases them before any order.
-    ///
-    /// `change` gets the board's own rules before anything is worked out from
-    /// them. Changed afterwards, the rules it was made with stayed in memory
-    /// for the whole game, held by what the players keep of them.
-    #[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
-    pub(crate) fn empty_mirror(
-        options: GameOptions,
-        change: impl FnOnce(&mut crate::rules::RuleSheet),
-    ) -> Game {
+    /// Both decision workers rebuild the same host board. Generating a game
+    /// first leaves the opening units' sight, travel and discoveries behind
+    /// even after erasing every tile. Start with player slots and unknown
+    /// terrain. Install its rules before any player keeps a copy of them.
+    pub(crate) fn empty_mirror(options: GameOptions) -> Game {
         let (options, mut rules, majors, city_states) = options.roster_and_rules();
-        change(Rules::edit(&mut rules));
+        Rules::edit(&mut rules).enable_unknown_terrain();
         let mut map = WorldMap::new(options.width, options.height);
         let unknown = Name::new("unknown");
         for tile in map.tiles.values_mut() {
@@ -318,6 +310,7 @@ impl GameOptions {
             track_fog_memory: true,
             track_war_ledger: true,
             planning_role: PlanningRole::Off,
+            close_unread: false,
             observed_by: None,
             concert_halls: BTreeMap::new(),
             spy_menus: BTreeMap::new(),

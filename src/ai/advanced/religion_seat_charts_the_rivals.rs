@@ -338,7 +338,7 @@ impl AdvancedAi {
         // reachable fog in a bounded local horizon before spending the hull.
         let next = next.or_else(|| {
             let radius = g.unit_max_moves(uid).ceil().clamp(1.0, 8.0) as i32 + 3;
-            let frontier: std::collections::HashSet<_> = g
+            let frontier: crate::fast_map::FastSet<_> = g
                 .wdisk(unit.pos, radius)
                 .into_iter()
                 .filter(|pos| {

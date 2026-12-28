@@ -757,9 +757,13 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-27: Disguise takes the time to settle in off a Spy's trip abroad.
     // 2026-12-27, words only: Seduction, Surveillance, three Dedications, Kabul, Persia
     // and Sweden say what the week's rules made of them.
+    // 2026-12-27: Persia's words say that its better roads are those on its land.
+    // 2026-12-27, words only: Gandhi is paid for founders that are at war with nobody.
+    // 2026-12-27: the Nuclear and the Thermonuclear Device need no Industrial Zone.
+    // 2026-12-28: neither does Recommission Reactor.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:2c0d9ded47806ced"
+        "fnv1a64:52f45a16df8edf55"
     );
 }
 

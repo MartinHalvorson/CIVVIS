@@ -1776,7 +1776,8 @@ impl Game {
             // culture, faith, production, or gold — never food — and record no
             // policy reads, so they contribute 0.0 to the nutrition check.
             if !city.pressure.is_empty() && !city.buildings.is_empty() {
-                if let Some(religion) = self.city_religion(city) {
+                let religion = self.city_religion(city);
+                if let Some(religion) = religion.filter(|_| !self.beliefs_wait(city)) {
                     let shrine_food = self.religion_belief_effect(religion, names.shrine_food);
                     if shrine_food != 0.0
                         && self.city_has_active_building_family(city, names.shrine)

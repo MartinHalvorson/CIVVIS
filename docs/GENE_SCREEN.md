@@ -1124,6 +1124,46 @@ and armed carries the risk on its own, with no further action by anyone. If a
 gene PR cannot be merged today, **take it out of ready** rather than leaving a
 stale premise armed against a ranking that moves four times a day.
 
+## Left early, scored from the board
+
+For an initial comparison of two openings, keep the usual turn limit and
+add `--trace --stop-at 125` to each sequential `gene_screen` run. Use
+the same maps and settings and change only the rule under test. The AI
+still plans for the full game. Each unfinished game stops after recording
+the board at the start of turn 125. Games won earlier retain their result.
+Use a separate output file for each version.
+
+```sh
+python3 tools/score_games.py candidate.jsonl --against baseline.jsonl
+```
+
+The score is an estimated chance of winning, expressed as a percentage.
+The reported gain is the mean difference in percentage points over paired
+maps. The ± figure is one standard error across those maps. It omits
+model error. At least 30 seeds with matching starting land must be shared.
+Use `--turn 125` to compare a full run with one stopped at 125. The
+ordinary `--analyze` command refuses stopped batches.
+
+| Field with one measured seat | Default turn | Other fitted turn |
+|---|---:|---:|
+| King or Emperor duel, Domination target, one RHAI 5 rival | 125 | 150 |
+| Deity, six players, five RHAI 5 rivals | 150 | 125 |
+
+The logistic models in `tools/score_games.json` compare the seat's economy,
+army and progress with its rivals. A seat with no cities scores zero. On
+split samples the estimated effect of an opening in duels missed its win
+effect by roughly 1–2 points. For changes to when armies attack, the miss
+was 4–7 points. In six-player tests it was about 4 points at turn 125 and
+2 points at turn 150. More maps reduce sampling noise but cannot reveal a
+late decision that has yet to happen.
+
+Confirm gains in whole games. Use whole games from the start for changes
+to the endgame or the timing of a war. See [Surrogate endpoints](SURROGATE_ENDPOINT.md)
+for other limits of early measures. To estimate fresh weights from complete
+traced games of one field, run
+`python3 tools/score_games.py --fit --turn 125 full.jsonl`. Check them
+on separate versions and maps before replacing any weights.
+
 ## Cost
 
 The same run prices the runtime cost of every gene without adding a timer to
@@ -3568,6 +3608,12 @@ gene_screen --players 2 --width 44 --height 26 --city-states 3 --map pangaea \
   --rival-luxury-sales 60 --rival-peace-rate 65 --rival-war-pace 120 \
   --difficulty king --trace --out rows.jsonl
 ```
+
+**The rival's wars, 2026-12-27.** In a duel the chair opens wars on a clock
+fitted on the 64 live duels against v5, and 120 plays it as it stands
+([the numbers](gene_screens/rival_war_pace.md#a-duel-has-its-own-clock-2026-12-27)).
+Before, King duels saw almost no war opened in turns 110 to 139. Rows from
+before that day are another field: do not pair them with new ones.
 
 **Corrected on 2026-12-25.** The recipe here before had neither
 `--rival-live-yields` nor the live army, and its rival made about twice what a

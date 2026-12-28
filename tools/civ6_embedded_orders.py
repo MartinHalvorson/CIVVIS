@@ -339,6 +339,7 @@ def frames(source: Path, limit: int):
     """Pass each decision only the events published by its state line."""
     pending = bytearray()
     last = None
+    terminal = False
     seat = 0
     seen = 0
     with source.open("rb") as f:
@@ -351,6 +352,13 @@ def frames(source: Path, limit: int):
                 seat = data.get("local_player", 0)
             if data.get("kind") != "state":
                 continue
+            # TeamVictory exports the final scores at frame zero, even
+            # after a replan. Like the live brain, never decide on it.
+            if data.get("terminal_snapshot") is True:
+                terminal = True
+                continue
+            if terminal:
+                raise ValueError("recording restarts after a final scoreboard")
             stamp = (data["turn"], data.get("frame", 0))
             if stamp == last:
                 # A retry of an already answered frame contributes observations
@@ -396,6 +404,8 @@ def order_counts(orders: list[dict]) -> Counter:
 
 WAR_OPENINGS = {f"live_mirror_{rules}_events.jsonl" for rules in ("war", "standard_rules", "rise_and_fall")}
 ASSAULT = "live_mirror_assault_events.jsonl"
+#: Turn 94, where a race makes a difference and nobody who knows nobody takes one up.
+TOLD = "live_mirror_midgame_events.jsonl"
 
 
 def battle_actions(board: dict, orders: list[dict]) -> set[str]:
@@ -470,16 +480,27 @@ def reply_line(stamp: dict, rows: list[tuple]) -> bytes:
 
 def live_profiles(native: Path, run: Path, plans: list[str]) -> dict[str, list[str]]:
     import civ6_hotseat
-    import civ6_solo
     lanes = sorted({p for p in plans if not p.startswith("workshop:")})
     if not lanes:
         return {}
     table = argparse.Namespace(genome="live")
-    civ6_hotseat.live_genome(table, native, run, lambda _: None, roster=civ6_solo.ROSTER_GENES)
+    civ6_hotseat.live_genome(table, native, run, lambda _: None)
     return {p: civ6_hotseat.seat_treatments(table.treatments, table.lane_treatments, p) for p in lanes}
 
 
-def verify_worker(instance: Instance, native: Path, events: Path, plans: list[str], limit: int, output: str) -> dict:
+def replay_table(events: Path, plan: str) -> str | None:
+    """Who else of ours plays in a certified replay, as `civ6_solo.told` writes it. One
+    recording tells the agents without a victory of their own, so every build proves that
+    it hears the table. In the others they choose as if they knew nobody: on the opening
+    turns that is Religion, the one decision that sets them apart from ProdMaxxer."""
+    name = plan.removeprefix("workshop:")
+    if events.name == TOLD and plan != name and name in ("jack", "forward"):
+        return f"tourist,{name}:me,holy"
+    return None
+
+
+def verify_worker(instance: Instance, native: Path, events: Path, plans: list[str], limit: int, output: str,
+                  table: str | None = None) -> dict:
     import civ6_brain
     results = {}
     battle = (not limit and events.name in WAR_OPENINGS | {ASSAULT}
@@ -495,7 +516,8 @@ def verify_worker(instance: Instance, native: Path, events: Path, plans: list[st
         for plan in plans:
             instance.start_match(seat)
             tags = live.get(plan, [])
-            command = civ6_brain.Decider(native, run, plan, with_=tags, explain=False).command()
+            told = table or replay_table(events, plan)
+            command = civ6_brain.Decider(native, run, plan, with_=tags, explain=False, table=told).command()
             header = dict(seat=0, turn=0, frame=0, plan=plan, format="genome")
             genome = json.loads(instance.ask(header))
             genome.pop("revision", None)
@@ -514,7 +536,7 @@ def verify_worker(instance: Instance, native: Path, events: Path, plans: list[st
                         if key not in genome or key not in expected or genome[key] != expected[key]:
                             raise ValueError(f"{plan} differs in {key}")
                     for stamp, prefix in frames(events, limit):
-                        header = dict(stamp, plan=plan, format=output)
+                        header = dict(stamp, plan=plan, format=output, **({"table": told} if told else {}))
                         f.write(prefix)
                         f.flush()
                         proc.stdin.write(f"{stamp['turn']}\n".encode())

@@ -136,11 +136,14 @@ impl Game {
         }
     }
 
-    /// Is there a finished district of `city` at `pos`, its center and Wonders included?
+    /// Is there a finished district of `city` at `pos`, its center and Wonders included? A
+    /// Wonder's plot counts from the day it is begun ([`Game::wonder_plots`]).
     fn district_stands(&self, city: &City, pos: Pos) -> bool {
         let tile = &self.map.tiles[&pos];
         tile.owner_city == Some(city.id)
-            && (city.pos == pos || tile.district.is_some() || tile.wonder.is_some())
+            && (city.pos == pos
+                || tile.district.is_some()
+                || self.wonder_plots(city).any(|at| at == pos))
     }
 
     fn on_or_by_the_coast(&self, pos: Pos) -> bool {

@@ -118,13 +118,14 @@ export function modesWithEyes(shim) {
 // of different ages and this one script bakes for both, so what goes in a
 // file is the shim's to say: on 2026-12-26 the gene program was left out of
 // every file, the stable lane's shim took none without it, and no publish
-// could pass. All three for a shim that has no such list.
+// could pass. All three for a shim that has no such list. A shim that asks how
+// long the state was (`opening.state_bytes`) is told that as well.
 export function answersRead(shim) {
   const found = /\bleft: new Set\((\[[^\]]*\])\)/.exec(shim);
   const names = found ? JSON.parse(found[1]) : ["state", "rules", "gene_program"];
   const unknown = names.filter((name) => !["state", "rules", "gene_program"].includes(name));
   if (unknown.length) throw new Error(`the shim reads ${unknown.join(" and ")} from a world's file, which nothing here bakes`);
-  return names;
+  return /\bopening\.state_bytes\b/.test(shim) ? [...names, "state_bytes"] : names;
 }
 
 // The opening answers of the world one such request makes, as the engine's
@@ -245,8 +246,12 @@ export function withSeams(state, grid) {
 // those of `names` (`answersRead`), and no others.
 export function rawOpening(opening, grid, names) {
   return Buffer.concat([
-    ...["state", "rules", "gene_program"].filter((name) => names.includes(name)).flatMap((name, at) => [
-      Buffer.from(`${at ? "," : "{"}"${name}":`), name === "state" ? withSeams(opening.state, grid) : opening[name]]),
+    ...["state", "rules", "gene_program", "state_bytes"].filter((name) => names.includes(name)).flatMap((name, at) => [
+      Buffer.from(`${at ? "," : "{"}"${name}":`),
+      name === "state" ? withSeams(opening.state, grid)
+        // How long the engine's own state is, before its grid is folded: the
+        // page counts the frame it drew as that many bytes.
+        : name === "state_bytes" ? Buffer.from(String(opening.state.length)) : opening[name]]),
     Buffer.from("}"),
   ]);
 }

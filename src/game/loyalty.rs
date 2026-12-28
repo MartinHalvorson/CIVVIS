@@ -548,10 +548,11 @@ impl Game {
         } else {
             0.0
         };
-        let has_active_emergency = self
-            .active_emergencies
-            .iter()
-            .any(|emergency| emergency.ends > self.turn && emergency.target == pid);
+        let has_active_emergency = !self.players[pid].emergency_marks.host_cities.is_empty()
+            || self
+                .active_emergencies
+                .iter()
+                .any(|emergency| emergency.ends > self.turn && emergency.target == pid);
         let (
             governor_loyalty_policy,
             governor_title_loyalty_policy,
@@ -966,16 +967,18 @@ impl Game {
                 delta += 5.0;
             }
         }
-        let check_emergencies = ctx
-            .map(|c| c.has_active_emergency)
-            .unwrap_or(!self.active_emergencies.is_empty());
+        let check_emergencies = ctx.map(|c| c.has_active_emergency).unwrap_or(true);
         if check_emergencies
-            && self.active_emergencies.iter().any(|emergency| {
-                emergency.ends > self.turn
-                    && emergency.is_a_war()
-                    && emergency.target == pid
-                    && emergency.city == cid
-            })
+            && (self.players[pid]
+                .emergency_marks
+                .host_cities
+                .contains(&cpos)
+                || self.active_emergencies.iter().any(|emergency| {
+                    emergency.ends > self.turn
+                        && emergency.is_a_war()
+                        && emergency.target == pid
+                        && emergency.city == cid
+                }))
         {
             delta += 20.0;
         }

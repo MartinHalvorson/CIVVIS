@@ -80,8 +80,10 @@ fn an_indian_trade_route_carries_twice_the_pressure_both_ways() {
     assert_eq!(carried("India"), (2.0 * there, 2.0 * home));
 }
 
+/// A founder's own wars explain what 852 of 862 logged turns paid Gandhi, and its war with
+/// India alone 582 of them.
 #[test]
-fn gandhi_is_paid_for_each_founder_at_peace_with_india() {
+fn gandhi_is_paid_for_each_founder_that_is_at_war_with_nobody() {
     let (mut game, _) = board("India");
     let faith = |game: &Game| game.player_yield_extras(0).faith;
     let before = faith(&game);
@@ -92,15 +94,33 @@ fn gandhi_is_paid_for_each_founder_at_peace_with_india() {
     // India counts itself.
     game.players[0].religion = Some("Hinduism".to_string());
     assert_eq!(game.leader_peaceful_founder_faith(0), 10.0);
-    // A war with India ends a founder's share, one between others does not.
     game.players[2].religion = Some("Islam".to_string());
-    game.at_war.insert(pair(1, 2));
     assert_eq!(game.leader_peaceful_founder_faith(0), 15.0);
+    // A war between two of them ends the share of both.
+    game.at_war.insert(pair(1, 2));
+    game.board_written();
+    assert_eq!(game.leader_peaceful_founder_faith(0), 5.0);
+    // A war of India's own ends its own as well.
+    game.at_war.clear();
     game.at_war.insert(pair(0, 1));
+    game.board_written();
+    assert_eq!(game.leader_peaceful_founder_faith(0), 5.0);
+    game.at_war.clear();
+    // Everybody fights the Free Cities, and a city-state is somebody.
+    let other = game.players.len();
+    game.players.push(Player::new(other, "Free Cities", true));
+    game.players[other].is_free_city = true;
+    game.board_written();
+    assert_eq!(game.leader_peaceful_founder_faith(0), 15.0);
+    game.players[other].is_free_city = false;
+    game.at_war.insert(pair(1, other));
+    game.board_written();
     assert_eq!(game.leader_peaceful_founder_faith(0), 10.0);
+    game.at_war.clear();
+    game.board_written();
     // A stranger pays nothing.
     game.players[0].met.remove(&2);
-    assert_eq!(game.leader_peaceful_founder_faith(0), 5.0);
+    assert_eq!(game.leader_peaceful_founder_faith(0), 10.0);
 
     // The trait is Gandhi's and not India's.
     std::sync::Arc::make_mut(&mut game.observed_leader_types)

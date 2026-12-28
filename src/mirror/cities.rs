@@ -359,11 +359,11 @@ pub(super) fn apply_pillaged_buildings(
             city.ruined.insert(crate::name::Name::new(&name));
         }
     }
-    // A pillaged district is on the menu at the price it was placed at.
-    for broken in (state.districts.iter()).filter(|district| district.complete && district.pillaged)
-    {
-        let priced = row(&broken.kind).filter(|row| row.c.is_finite() && row.c > 0.0);
-        let name = civvis_node_name(&rules.districts, &broken.kind, "DISTRICT_");
+    // A district that stands is on the menu at the price it was placed at: as its own
+    // repair, or as the city's next Neighborhood.
+    for standing in (state.districts.iter()).filter(|district| district.complete) {
+        let priced = row(&standing.kind).filter(|row| row.c.is_finite() && row.c > 0.0);
+        let name = civvis_node_name(&rules.districts, &standing.kind, "DISTRICT_");
         if let (Some(row), Some(name)) = (priced, name) {
             let name = crate::name::Name::new(&name);
             city.district_prices

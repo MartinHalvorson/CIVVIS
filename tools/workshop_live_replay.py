@@ -17,6 +17,10 @@ import civ6_embedded_orders as worker
 import workshop_dispatch as dispatch
 from civ6_control import rivals, solo
 
+# These lineups store each rival's victory lane on its player, separately
+# from the ranked table in the game's CivvisRivalsSite1 property.
+ASSIGNED_LINEUPS = {"mixed", "strong", "split"}
+
 # Run in the Mark context itself. The game does not support observing
 # coroutines or their engine tables across UI contexts.
 ANCHOR = "request.input = nil;"
@@ -82,7 +86,7 @@ def instrument(home: Path, staged: Path, content: Path) -> None:
         target.write_text(text, encoding="utf-8")
 
 
-def capture(log: Path, seats: list[int]) -> dict:
+def capture(log: Path, seats: list[int], *, on_frame=None) -> dict:
     """One entry per completed request. Tabs and trailing empty fields matter."""
     streams = {seat: deque() for seat in seats}
     current = None
@@ -92,7 +96,10 @@ def capture(log: Path, seats: list[int]) -> dict:
             if (len(request), len(answer)) != sizes:
                 raise ValueError(f"incomplete decision trace for seat {current}, "
                                  f"expected bytes {sizes}, got {(len(request), len(answer))}")
-            streams[current].append((bytes(request), bytes(answer)))
+            entry = bytes(request), bytes(answer)
+            streams[current].append(entry)
+            if on_frame is not None:
+                on_frame(current, *entry)
 
     with log.open(encoding="utf-8-sig") as lines:
         for line in lines:
@@ -142,22 +149,32 @@ class ComparedPlanner(worker.PackagedPlanner):
         self.digest.update(answer)
 
 
-def expected_plans(draw: str | None, report: dict) -> dict[int, str]:
-    """A fixed plan comes from setup. A site draw must match the saved and active seats."""
-    lanes = solo.planner_lanes()
-
-    def worker_plan(name: str) -> str:
-        return lanes[name] if report.get("live_rules") is True else "workshop:" + name
-
+def expected_agents(draw: str | None, report: dict) -> dict[int, str]:
+    """A fixed plan comes from setup. A draw must match the saved and active seats."""
     seats, lineup = report["seats"], report["lineup"]
-    if lineup in lanes and draw is None:
-        return {seat: worker_plan(lineup) for seat in seats}
-    if lineup != "site" or not draw or not re.fullmatch(r"\d+=[a-z]+(?:,\d+=[a-z]+)*", draw):
+    if lineup in solo.planner_lanes() and draw is None:
+        return dict.fromkeys(seats, lineup)
+    if lineup in ASSIGNED_LINEUPS and seats == [1]:
+        # CivvisRivals.engineGoals gives a lone rival the adaptive plan.
+        # CivvisSoloEmbedded does not save that as an assigned victory.
+        if draw is not None:
+            raise ValueError("unexpected assignment for a lone adaptive rival")
+        return {1: "jack"}
+    if (lineup not in {"site", *ASSIGNED_LINEUPS} or not draw
+            or not re.fullmatch(r"\d+=[a-z]+(?:,\d+=[a-z]+)*", draw)):
         raise ValueError("invalid saved lineup")
     entries = draw.split(",")
     plans = {int(n): name for n, name in (entry.split("=") for entry in entries)}
     if sorted(plans) != seats or len(entries) != len(seats):
         raise ValueError("recording does not cover the saved lineup")
+    if lineup in ASSIGNED_LINEUPS:
+        from civ6_solo import AGENT_FOR_GOAL, RACES
+        allowed = {AGENT_FOR_GOAL[lane] for lane in RACES.values()}
+        if lineup == "split":
+            allowed.discard("holy")
+        if not set(plans.values()) <= allowed:
+            raise ValueError("unexpected specialist in the saved lineup")
+        return plans
     ranked = set(rivals.site_ranks())
     if not set(plans.values()) <= ranked:
         raise ValueError("unexpected plan in the saved lineup")
@@ -166,12 +183,28 @@ def expected_plans(draw: str | None, report: dict) -> dict[int, str]:
     if (report["ruleset"] == "RULESET_EXPANSION_2" and len(seats) >= len(ranked)
             and set(plans.values()) != ranked):
         raise ValueError("missing ranked strategy in the saved lineup")
-    return {seat: worker_plan(name) for seat, name in plans.items()}
+    return plans
+
+
+def expected_plans(draw: str | None, report: dict) -> dict[int, str]:
+    lanes = solo.planner_lanes()
+    return {seat: lanes[name] if report.get("live_rules") is True else "workshop:" + name
+            for seat, name in expected_agents(draw, report).items()}
+
+
+def told_table(request: bytes, agents: dict[int, str], seat: int) -> str:
+    """What this seat's engine heard of the others. The game alone knows whose civilization
+    can recruit no Great Prophet. The names have to be those of the saved draw."""
+    from civ6_solo import told
+    table = json.loads(request.partition(b"\n")[0]).get("table") or ""
+    if table.replace(":no-prophet", "") != told(agents, seat):
+        raise ValueError(f"seat {seat} heard of another table: {table}")
+    return table
 
 
 def verify(log: Path, content: Path, native: Path, draw: str | None, report: dict) -> dict:
     """Every actual request must use its independently selected strategy."""
-    plans = expected_plans(draw, report)
+    agents, plans = expected_agents(draw, report), expected_plans(draw, report)
     streams = capture(log, report["seats"])
     handoff = dispatch.verify(log, streams)
     frames = replans = 0
@@ -184,7 +217,8 @@ def verify(log: Path, content: Path, native: Path, draw: str | None, report: dic
             with events.open("wb") as out:
                 for request, _ in lua.pending:
                     out.write(request.partition(b"\n")[2])
-            result = worker.verify_worker(lua, native, events, [plan], 0, "tsv")[plan]
+            table = told_table(lua.pending[0][0], agents, seat)
+            result = worker.verify_worker(lua, native, events, [plan], 0, "tsv", table)[plan]
             if lua.pending:
                 raise ValueError(f"unreplayed game decisions for seat {seat}")
             frames += result["frames"]

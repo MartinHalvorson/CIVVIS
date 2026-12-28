@@ -1,6 +1,7 @@
 //! Trips through the mountains, one test per rule.
 
 use super::*;
+use std::collections::HashSet;
 
 /// Two seats at war on bare plains, with a wall of mountains two thick across
 /// the map from `(x, 4)` to `(x, 5)`, and a tunnel at each of `holes`.

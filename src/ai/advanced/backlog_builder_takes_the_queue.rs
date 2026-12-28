@@ -350,6 +350,7 @@ impl AdvancedAi {
         item: &Item,
     ) -> bool {
         let amphitheater = crate::name!("amphitheater");
+        let general = self.plays_planning_rules();
         if !matches!(item, Item::Building { building } if g.building_is_family(*building, amphitheater))
             || !self.culture_theater_buildings_pass_the_claims
             || self.lane_lost
@@ -357,14 +358,20 @@ impl AdvancedAi {
             || pid != crate::game::MIRRORED_SEAT
             || g.host_observed.is_empty()
             || g.is_arena()
-            || g.difficulty != "deity"
-            || g.game_speed != crate::setup::GameSpeed::Online
-            || g.map_script != crate::setup::MapScript::Continents
+            || (!general
+                && (g.difficulty != "deity"
+                    || g.game_speed != crate::setup::GameSpeed::Online
+                    || g.map_script != crate::setup::MapScript::Continents
+                    || crate::mirror::modeled_major_player_count(g) != 6))
             || !g.victory_conditions.culture
-            || crate::mirror::modeled_major_player_count(g) != 6
         {
             return false;
         }
+        let max_turns = if general {
+            6.0_f64.max(g.game_speed.scale(6.0))
+        } else {
+            6.0
+        };
         let city = &g.cities[&cid];
         if city.hp < CITY_MAX_HP
             || city.wall_hp < 100
@@ -376,7 +383,7 @@ impl AdvancedAi {
                 .is_some_and(|&paid| paid.is_finite() && paid > 0.0)
             || !g
                 .host_production_turns(cid, item)
-                .is_some_and(|turns| turns > 0.0 && turns <= 6.0)
+                .is_some_and(|turns| turns > 0.0 && turns <= max_turns)
             || BasicAi::builder_charge_cover(g, pid) < 5
             || g.player_city_ids(pid).into_iter().any(|home| {
                 g.cities[&home]

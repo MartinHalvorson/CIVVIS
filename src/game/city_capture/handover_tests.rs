@@ -50,6 +50,34 @@ fn a_revolt_turns_soldiers_out_and_leaves_the_rest_inside() {
     }
 }
 
+/// Of the buildings in a pillaged district, all 75 that kept their name at a conquest were
+/// pillaged, and all 3 that took the new owner's name for it stood whole.
+#[test]
+fn a_building_that_takes_a_new_name_comes_out_whole() {
+    let (mut game, city) = world();
+    game.players[0].civ = "Rome".into();
+    game.players[1].civ = "Arabia".into();
+    let campus = install_test_district(&mut game, city, "campus");
+    let held = game.cities.get_mut(&city).unwrap();
+    held.buildings = ["library", "monument", "university"]
+        .map(Name::new)
+        .to_vec();
+    game.map.tiles.get_mut(&campus).unwrap().pillaged = true;
+    game.pillage_every_building(city, crate::name!("campus"), campus);
+
+    game.transfer_city(city, 1, true);
+
+    let held = &game.cities[&city];
+    assert!(game.map.tiles[&campus].pillaged);
+    assert!(held.buildings.contains(&crate::name!("madrasa")));
+    let broken: Vec<&str> = held
+        .pillaged_buildings
+        .iter()
+        .map(|name| name.as_str())
+        .collect();
+    assert_eq!(broken, ["library", "monument"]);
+}
+
 /// The log says "captured" of a conquest alone: a city that rebels is lost to
 /// the Free Cities, and a city-state is not taken "from" itself.
 #[test]

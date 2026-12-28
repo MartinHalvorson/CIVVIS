@@ -151,7 +151,7 @@ fn the_sweep_walks_to_the_wanted_iron_over_its_own_citys_work() {
 #[test]
 fn the_ranked_jobs_put_the_wanted_iron_first() {
     let (g, builder, here, far) = board((5, 5));
-    let reserved = HashSet::new();
+    let reserved = FastSet::default();
     let off = controller(VictoryTarget::Domination, false)
         .builder_jobs_ranked(&g, 0, builder, STRATEGY, &reserved);
     let on = controller(VictoryTarget::Domination, true)
@@ -163,7 +163,7 @@ fn the_ranked_jobs_put_the_wanted_iron_first() {
 #[test]
 fn a_science_seat_at_peace_keeps_the_per_turn_price_and_a_war_lifts_it() {
     let (mut g, builder, here, far) = board((5, 5));
-    let reserved = HashSet::new();
+    let reserved = FastSet::default();
     let science = controller(VictoryTarget::Science, true);
     assert!(science.builder_wanted_deposits(&g, 0).is_empty());
     assert_eq!(
@@ -191,7 +191,7 @@ fn without_the_unit_that_needs_it_the_deposit_is_not_wanted() {
     let on = controller(VictoryTarget::Domination, true);
     assert!(on.builder_wanted_deposits(&g, 0).is_empty());
     assert_eq!(
-        on.builder_jobs_ranked(&g, 0, builder, STRATEGY, &HashSet::new())
+        on.builder_jobs_ranked(&g, 0, builder, STRATEGY, &FastSet::default())
             .first(),
         Some(&here)
     );
@@ -232,7 +232,7 @@ fn the_score_never_ranks_a_deposit_lower_and_leaves_other_work_alone() {
 #[test]
 fn peaceful_science_seat_walks_to_oil_and_uranium_power_fuels() {
     let (mut g, builder, here, far) = board((5, 5));
-    let reserved = HashSet::new();
+    let reserved = FastSet::default();
     let science = controller(VictoryTarget::Science, true);
 
     // Oil revealed at Refining is wanted even at peace and without Oil military

@@ -948,7 +948,13 @@ impl AdvancedAi {
             // Nothing this unit is willing to fight: explore or garrison
             // rather than shadowing a raider it will never strike.
             self.ordering(OrderStep::Peacetime);
-            return self.base.peacetime_step(g, pid, uid, !enemies.is_empty());
+            return self.base.peacetime_step_with_dry_land(
+                g,
+                pid,
+                uid,
+                !enemies.is_empty(),
+                self.plays_planning_rules(),
+            );
         };
         self.ordering(OrderStep::Tactical);
         self.base

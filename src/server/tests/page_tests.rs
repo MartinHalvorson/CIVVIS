@@ -948,7 +948,7 @@ fn teams_and_climate_are_settings_of_the_world() {
     assert!(EMBEDDED_INDEX.contains("Teams<select id=\"teams\""));
     assert!(EMBEDDED_INDEX.contains("<option value=\"ffa\" selected>Free-for-all</option>"));
     assert!(EMBEDDED_INDEX
-        .contains("function teamRules() { return [\"2\", \"3\", \"4\", \"pairs\"]; }"));
+        .contains("function teamRules() { return [\"2\", \"3\", \"4\", \"pairs\", \"cpl4v4\"]; }"));
     assert!(EMBEDDED_INDEX.contains("option.disabled = !split;"));
     // The world size decides which splits exist, so it re-fits them before
     // the panel's own delegated listener stages what is now selected. In
@@ -1066,7 +1066,10 @@ fn the_league_button_asks_for_the_leagues_own_lobby() {
         ("np", "8"),
         ("gamespeed", "online"),
         ("startera", "ancient"),
-        ("teams", "2"),
+        ("teams", "cpl4v4"),
+        ("leaderpool", "civ6"),
+        ("futureera", "classic"),
+        ("mappoles", "poles"),
         ("startposition", "balanced"),
         ("worldage", "new"),
         ("disasters", "0"),

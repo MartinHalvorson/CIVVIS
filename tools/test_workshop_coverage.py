@@ -78,6 +78,19 @@ class TrialCoverage(unittest.TestCase):
         self.assertEqual(result["rows_dispatched"], 6 * 17)
         self.assertEqual(result["replans_compared"], 6)
 
+    def test_split_can_be_traced_but_cannot_stand_in_for_a_ranked_draw(self):
+        split = sample("split")
+        split.update(size="MAPSIZE_TINY", seats=[1, 3], turns=4, decisions=5, draw="1=tourist,3=moonshot")
+        split["board"]["players"] = 4
+        split["replay"].update(frames=5, strategies=2)
+        split["replay"]["dispatch"]["frames"] = 5
+        split["resume"] = deepcopy(split)
+        self.assertTrue(self.check([*examples(), split])["complete"])
+        self.assertIn("ranked draw", self.check([*examples()[1:], split])["missing"])
+        split["resume"]["draw"] = "1=moonshot,3=tourist"
+        with self.assertRaisesRegex(ValueError, "reload"):
+            self.check([*examples(), split])
+
     def test_each_full_draw_needs_a_real_replan_even_with_equal_decisions(self):
         def opening_only(run):
             run["decisions"] = run["turns"]

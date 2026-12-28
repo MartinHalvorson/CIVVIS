@@ -33,7 +33,7 @@ const nothing = () => {}, congressLaws = () => [], titleCase = text => text, deb
 const refreshSaves = nothing, playSound = nothing, drawTurnLoop = nothing, restoreCityQueues = nothing;
 const resumeAllTravel = nothing, resumeCityQueues = nothing, followStudyPlan = nothing;
 const tellLosses = () => [], raceMoments = () => [], momentUnlocks = () => "", rivalMoments = () => [], boostMoments = () => [];
-const showNextMoment = () => { while (momentQueue.length) { const m = momentQueue.shift(); shown.push([m.kicker, m.name, m.note]); } };
+const dropOldNews = () => {}; const showNextMoment = () => { while (momentQueue.length) { const m = momentQueue.shift(); shown.push([m.kicker, m.name, m.note]); } };
 const setTimeout = nothing;
 """,
     cut(MOMENTS, "const MOMENT_PER_TURN", "const SOUND_PREFERENCE_KEY"),

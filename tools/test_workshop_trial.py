@@ -111,8 +111,8 @@ class TrialTests(unittest.TestCase):
 
     def test_the_hosted_game_gets_every_requested_mode(self):
         modes = ["GAMEMODE_HEROES", "GAMEMODE_BARBARIAN_CLANS", "GAMEMODE_HEROES"]
-        for wanted in ((), modes):
-            game = w.Trial(self.root / "stage", "MAPSIZE_DUEL", "site", w.RULESETS[0], 1, modes=wanted,
+        for live, wanted in ((False, ()), (True, modes)):
+            game = w.Trial(self.root / "stage", "MAPSIZE_DUEL", "site", w.RULESETS[0], 1, modes=wanted, live_rules=live,
                            map_script="InlandSea.lua", start_era="ERA_INFORMATION")
 
             def home(*_, **__):
@@ -123,6 +123,7 @@ class TrialTests(unittest.TestCase):
                 self.assertEqual(given, set(wanted))
                 self.assertEqual({key for key in front["GameValues"] if key.startswith("GAMEMODE_")}, set(wanted))
                 self.assertEqual(front["GameValues"]["CIVVIS_LINEUP"], "site")
+                self.assertIs(front["GameValues"]["CIVVIS_LIVE_RULES"], live)
                 self.assertEqual(front["MapScript"], "InlandSea.lua")
                 self.assertEqual(front["StartEra"], "ERA_INFORMATION")
                 self.assertIn("GameConfiguration.SetStartEra(cfg.StartEra)", w.lab.MENU)
@@ -347,6 +348,49 @@ class TrialTests(unittest.TestCase):
         self.assertEqual(w.lab.LAB, self.root)
         self.assertEqual(w.lab.SEAT, key)
         self.assertTrue(self.root.is_dir())
+
+    def test_assigned_observer_checks_the_saved_lane_across_a_gap_in_the_seats(self):
+        self.write_controller_manifest()
+        target = self.root / "Agent.lua"
+        target.write_bytes((Path(__file__).resolve().parent / "civ6_control/mod/CivvisControlAgent.lua").read_bytes())
+        w.gate_human(self.root, 3, assigned=True)
+        log = self.root / "Automation.log"
+        script = target.read_text()
+        self.assertIn(w.ASSIGNMENTS, script)
+        if not w.shutil.which("lua5.1"):
+            self.skipTest("requires lua5.1")
+        observe = r"""
+Game = {GetLocalPlayer=function() return 0 end, GetCurrentGameTurn=function() return turn end}
+Events = {LocalPlayerTurnBegin={Add=function(fn) observe=fn end}}
+Automation = {Log=function(row) io.write(row) end}
+ExposedMembers = {CivvisSoloPlans={[3]="moonshot", [1]="tourist"}}
+local function plan(lane)
+    return {GetProperty=function(_,key)
+        assert(key=="CivvisRivalsMemory1")
+        return "jack|"..lane.."|12|14"
+    end}
+end
+Players = {[1]=plan("tourist"), [3]=plan("moonshot")}
+""" + w.ASSIGNMENTS + """
+turn=2
+observe()
+turn=3
+observe()
+Players[3]=plan("swing")
+turn=4
+observe()
+"""
+        lines = w.subprocess.check_output(["lua5.1", "-"], input=observe, text=True)
+        log.write_text(lines)
+        self.assertEqual(w.draw(log, 1, 3, [1, 3], assigned=True), "1=tourist,3=moonshot")
+        for first, last, seats in [(2, 4, [1, 3]), (1, 3, [1, 2]), (2, 3, [1, 2, 3]), (5, 5, [1, 3])]:
+            with self.assertRaises(ValueError):
+                w.draw(log, first, last, seats, assigned=True)
+        with self.assertRaises(ValueError):
+            w.draw(log, 1, 3, [1, 3])
+        log.write_text(lines.replace("assigned", "draw"))
+        with self.assertRaises(ValueError):
+            w.draw(log, 1, 3, [1, 3], assigned=True)
 
     def test_in_a_late_start_the_draw_is_due_by_its_second_round(self):
         log = self.root / "Automation.log"

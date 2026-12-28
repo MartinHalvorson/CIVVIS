@@ -10,13 +10,18 @@ const MAX_BUILD_TURNS: f64 = 4.0;
 
 impl AdvancedAi {
     fn frontier_wall_profile(&self, g: &Game, pid: usize) -> bool {
+        if self.plays_planning_rules() {
+            return pid == crate::game::MIRRORED_SEAT
+                && !g.host_observed.is_empty()
+                && g.at_war_with_a_major(pid);
+        }
         g.difficulty == "deity"
             && g.map_script == crate::setup::MapScript::Pangaea
             && self.native_duel_wall_profile(g, pid)
             && g.is_at_war(pid, 1)
     }
 
-    fn frontier_armor_contact(g: &Game, pid: usize, cid: u32) -> bool {
+    fn frontier_armor_contact(&self, g: &Game, pid: usize, cid: u32) -> bool {
         let center = g.cities[&cid].pos;
         let Some(defense) = g.observed_city_strength.get(&cid).copied() else {
             return false;
@@ -26,7 +31,17 @@ impl AdvancedAi {
         }
         let mut armor = false;
         let mut attackers = 0;
-        for unit in g.units.values().filter(|unit| unit.owner == 1) {
+        let general = self.plays_planning_rules();
+        for unit in g.units.values().filter(|unit| {
+            if general {
+                unit.owner != pid
+                    && g.players[unit.owner].alive
+                    && g.players[unit.owner].is_major()
+                    && g.is_at_war(pid, unit.owner)
+            } else {
+                unit.owner == 1
+            }
+        }) {
             let spec = &g.rules.units[unit.kind];
             if unit.hp < 60
                 || spec.class != "military"
@@ -57,8 +72,38 @@ impl AdvancedAi {
         false
     }
 
-    fn frontier_wall_production_hold(g: &Game, pid: usize, cid: u32) -> Option<f64> {
+    /// Whether the armor that asks for this frontier city's wall is still
+    /// there: the wall it began keeps the queue until it is done.
+    pub(in crate::ai::advanced) fn frontier_wall_still_wanted(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+    ) -> bool {
+        self.frontier_wall_profile(g, pid)
+            && g.cities
+                .get(&cid)
+                .is_some_and(|city| !city.is_capital && city.original_owner == pid)
+            && self.frontier_armor_contact(g, pid, cid)
+    }
+
+    fn frontier_wall_production_hold(&self, g: &Game, pid: usize, cid: u32) -> Option<f64> {
         let item = g.cities[&cid].queue.first()?;
+        // A Spaceport or a launch is the game itself, and its own holds would
+        // put it back over the wall next turn.
+        let launch = match item {
+            Item::District { district, .. } => {
+                g.district_family(*district) == crate::name!("spaceport")
+            }
+            Item::Project { project } => Game::is_space_race_project(project.as_str()),
+            _ => false,
+        };
+        if launch
+            && self.plays_planning_rules()
+            && Self::production_commitment_is_legal(g, pid, cid, item)
+        {
+            return Some(0.0);
+        }
         if g.item_invested_production(cid, item) <= 0.0
             || !Self::production_commitment_is_legal(g, pid, cid, item)
         {
@@ -90,7 +135,8 @@ impl AdvancedAi {
         g.player_city_ids(pid)
             .into_iter()
             .filter_map(|cid| {
-                Self::frontier_wall_production_hold(g, pid, cid).map(|eta| (cid, eta))
+                self.frontier_wall_production_hold(g, pid, cid)
+                    .map(|eta| (cid, eta))
             })
             .collect()
     }
@@ -132,7 +178,7 @@ impl AdvancedAi {
                 g.host_production_turns(cid, &wall)
                     .is_some_and(|eta| 0.0 < eta && eta <= MAX_BUILD_TURNS && *held <= eta)
             })
-            && Self::frontier_armor_contact(g, pid, cid)
+            && self.frontier_armor_contact(g, pid, cid)
     }
 
     pub(in crate::ai::advanced) fn take_frontier_wall_production(
@@ -192,8 +238,14 @@ impl AdvancedAi {
                 || !g.players[pid].techs.contains(&tech)
                 || !g.can_produce(pid, cid, &wall)
                 || observed_holds.get(&cid).is_some_and(|eta| *eta <= turns)
-                || Self::frontier_wall_production_hold(g, pid, cid).is_some_and(|eta| eta <= turns)
-                || !Self::frontier_armor_contact(g, pid, cid)
+                || self
+                    .frontier_wall_production_hold(g, pid, cid)
+                    .is_some_and(|eta| eta <= turns)
+                // One or two turns from done, and `claim_paused_district_finishes`
+                // would take the queue back for it.
+                || (self.plays_planning_rules()
+                    && self.paused_district_finish_item(g, pid, cid).is_some())
+                || !self.frontier_armor_contact(g, pid, cid)
             {
                 continue;
             }

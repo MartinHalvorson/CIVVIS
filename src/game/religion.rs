@@ -669,6 +669,9 @@ impl Game {
         if self.players[founder].religion_beliefs.is_empty() {
             return minority;
         }
+        if self.beliefs_wait(city) {
+            return minority;
+        }
         self.founder_belief_effect_named(founder, effect_name) + minority
     }
 
@@ -1697,9 +1700,7 @@ impl Game {
         if held || !self.can_stop(uid, target) {
             return;
         }
-        if let Some(peer) = self.units.get_mut(&uid).unwrap().linked_to.take() {
-            self.units.get_mut(&peer).unwrap().linked_to = None;
-        }
+        self.unlink(uid);
         self.enter_tile(uid, target);
     }
 

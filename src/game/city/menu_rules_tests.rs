@@ -371,8 +371,9 @@ fn a_trader_needs_a_free_trade_route() {
     assert!(on_offer(&game, city, &trader));
     assert!(for_sale(&game, city, "trader"));
 
-    // One in training elsewhere takes the route from the next in training, not
-    // from one that is bought. The city's own never stands in its way.
+    // One in training elsewhere takes the route from the next, trained or bought:
+    // 46,610 logged offers of 397 games, 15 of them otherwise. The city's own never
+    // stands in its way.
     let mut training = game.clone();
     training
         .cities
@@ -382,7 +383,8 @@ fn a_trader_needs_a_free_trade_route() {
         .push(trader.clone());
     assert!(!on_offer(&training, city, &trader));
     assert!(on_offer(&training, second, &trader));
-    assert!(for_sale(&training, city, "trader"));
+    assert!(!for_sale(&training, city, "trader"));
+    assert!(for_sale(&training, second, "trader"));
 
     // One that is waiting, and one that is on its way.
     let mut waiting = game.clone();
@@ -487,7 +489,202 @@ fn the_great_bomb_projects_are_worked_on_in_the_city_center() {
         .insert("manhattan_project".to_string());
     assert!(on_offer(&later, city, &project("operation_ivy")));
 
+    // The devices too: 23 logged games list them in every city, and more than half of
+    // those had no working Industrial Zone.
+    let (device, bigger) = ("build_nuclear_device", "build_thermonuclear_device");
+    later.players[0]
+        .science_projects
+        .insert("operation_ivy".to_string());
+    let uranium = crate::name!("uranium");
+    (later.players[0].strategic_resources).insert(uranium, 100.0);
+    later.query_memo.producible.borrow_mut().clear();
+    assert!(on_offer(&later, city, &project(device)));
+    assert!(on_offer(&later, city, &project(bigger)));
+    later.cities.get_mut(&city).unwrap().center_pillaged = true;
+    later.query_memo.producible.borrow_mut().clear();
+    assert!(!on_offer(&later, city, &project(device)));
+
     game.cities.get_mut(&city).unwrap().center_pillaged = true;
     assert!(!on_offer(&game, city, &project("manhattan_project")));
     assert!(!on_offer(&game, city, &granary), "nor a building there");
+}
+
+/// 621 logged menus of 21 cities founded on flooded ground: no building of the City
+/// Center to build or to buy, and with Computers no Flood Barrier in 124 of them.
+#[test]
+fn a_district_on_flooded_ground_takes_no_building() {
+    let (mut game, city, _) = capital();
+    let player = &mut game.players[0];
+    player.gold = 5_000.0;
+    for tech in ["pottery", "masonry", "computers"] {
+        player.techs.insert(crate::name::Name::new(tech));
+    }
+    let center = game.cities[&city].pos;
+    game.map.tiles.get_mut(&center).unwrap().coastal_lowland = 1;
+    let building = |name: &str| Item::Building {
+        building: crate::name::Name::new(name),
+    };
+    let of_the_center = ["granary", "walls", "flood_barrier"];
+    for name in of_the_center {
+        assert!(on_offer(&game, city, &building(name)), "{name}");
+    }
+    game.map.tiles.get_mut(&center).unwrap().flooded = true;
+    game.query_memo.producible.borrow_mut().clear();
+    for name in of_the_center {
+        assert!(!on_offer(&game, city, &building(name)), "{name}");
+    }
+    let bought = |action: &Action| matches!(action, Action::BuyBuilding { building, .. } if of_the_center.contains(&building.as_str()));
+    assert!(!game.legal_actions(0).iter().any(bought));
+    assert!(on_offer(&game, city, &unit("builder")));
+
+    // Nor does any other district there: 0 of 342 readings in 35 games, against 123,858
+    // of 124,690 on dry ground.
+    let (mut game, city, _) = capital();
+    let campus = crate::game::install_test_district(&mut game, city, "campus");
+    game.players[0].techs.insert(crate::name!("writing"));
+    game.board_written();
+    assert!(on_offer(&game, city, &building("library")));
+    game.map.tiles.get_mut(&campus).unwrap().flooded = true;
+    game.board_written();
+    assert!(!on_offer(&game, city, &building("library")));
+}
+
+/// With the last of the lowland sunk, 281 logged menus kept a Flood Barrier that had been
+/// begun and 2,442 had none.
+#[test]
+fn a_flood_barrier_that_is_begun_outlives_the_lowland() {
+    let (mut game, city, pos) = capital();
+    let barrier = Item::Building {
+        building: crate::name!("flood_barrier"),
+    };
+    (game.players[0].techs).insert(crate::name!("computers"));
+    game.map.tiles.get_mut(&pos).unwrap().coastal_lowland = 1;
+    assert!(on_offer(&game, city, &barrier));
+    game.map.tiles.get_mut(&pos).unwrap().submerged = true;
+    game.query_memo.producible.borrow_mut().clear();
+    assert!(!on_offer(&game, city, &barrier));
+    let home = game.cities.get_mut(&city).unwrap();
+    home.queue = vec![barrier.clone()];
+    home.production = 12.0;
+    assert!(on_offer(&game, city, &barrier));
+    assert!(game.pause_city_production(city));
+    assert!(
+        on_offer(&game, city, &barrier),
+        "nor is it lost when set aside"
+    );
+}
+
+/// A district begun on ground that is flooded was on none of 1,132 logged menus, and on
+/// 173,627 of 175,128 where the ground was dry. No city had two unfinished Neighborhoods,
+/// Dams or Canals in 10,369 readings. A city at work on one when the flood came went on
+/// with it in 87 of 91 cases, and 57 were finished there.
+#[test]
+fn a_district_on_flooded_ground_is_finished_but_not_taken_up_again() {
+    for name in ["campus", "neighborhood"] {
+        let kind = crate::name::Name::new(name);
+        let (mut game, city, _) = capital();
+        let techs: Vec<_> = game.rules.techs.keys().copied().collect();
+        let civics: Vec<_> = game.rules.civics.keys().copied().collect();
+        game.players[0].techs.extend(techs);
+        game.players[0].civics.extend(civics);
+        game.query_memo.producible.borrow_mut().clear();
+        let offered = |game: &Game| -> Vec<Pos> {
+            let items = game.producible_items(0, city).into_iter();
+            items
+                .filter_map(|item| match item {
+                    Item::District { district, pos } if district == kind => Some(pos),
+                    _ => None,
+                })
+                .collect()
+        };
+        let sites = offered(&game);
+        assert!(sites.len() > 1, "{name}");
+        let item = |pos| Item::District {
+            district: kind,
+            pos,
+        };
+        game.do_produce(0, city, &item(sites[0])).unwrap();
+        game.query_memo.producible.borrow_mut().clear();
+        assert_eq!(
+            offered(&game),
+            [sites[0]],
+            "{name}: the begun one goes first"
+        );
+        assert!(!game.can_produce(0, city, &item(sites[1])), "{name}");
+
+        game.cities.get_mut(&city).unwrap().production = 7.0;
+        game.map.tiles.get_mut(&sites[0]).unwrap().flooded = true;
+        game.query_memo.producible.borrow_mut().clear();
+        assert!(offered(&game).is_empty(), "{name}");
+        game.stop_work_on_pillaged_ground(city);
+        assert_eq!(game.cities[&city].queue, [item(sites[0])], "{name}");
+        let mut finished = game.clone();
+        assert!(finished.complete_item(0, city, &item(sites[0])));
+        let ground = &finished.map.tiles[&sites[0]];
+        assert!(ground.flooded && ground.district.is_some(), "{name}");
+        // Set aside, it waits for a Flood Barrier.
+        assert!(game.pause_city_production(city));
+        game.query_memo.producible.borrow_mut().clear();
+        assert!(offered(&game).is_empty(), "{name}");
+        // That drains the ground, and the work paid is still there.
+        game.map.tiles.get_mut(&sites[0]).unwrap().flooded = false;
+        game.query_memo.producible.borrow_mut().clear();
+        assert_eq!(offered(&game), [sites[0]], "{name}");
+        assert_eq!(game.item_invested_production(city, &item(sites[0])), 7.0);
+    }
+}
+
+/// With the first of the city's Neighborhoods on flooded ground 182 of 183 logged menus
+/// had no Food Market and no Shopping Mall, a sound second one or not. With only a later
+/// one on such ground 217 of 217 had them.
+#[test]
+fn the_first_neighborhood_decides_for_the_others() {
+    let (mut game, city, _) = capital();
+    let neighborhood = crate::name!("neighborhood");
+    let first = crate::game::install_test_district(&mut game, city, "neighborhood");
+    let second = *(game.cities[&city].owned_tiles.iter())
+        .find(|at| **at != game.cities[&city].pos && game.map.tiles[at].district.is_none())
+        .unwrap();
+    game.map.tiles.get_mut(&second).unwrap().district = Some(neighborhood);
+    let home = game.cities.get_mut(&city).unwrap();
+    home.districts.insert(neighborhood, second);
+    let techs: Vec<_> = game.rules.techs.keys().copied().collect();
+    game.players[0].techs.extend(techs);
+    let market = Item::Building {
+        building: crate::name!("food_market"),
+    };
+    for (flooded, listed) in [(None, true), (Some(first), false), (Some(second), true)] {
+        for at in [first, second] {
+            game.map.tiles.get_mut(&at).unwrap().flooded = flooded == Some(at);
+        }
+        game.query_memo.producible.borrow_mut().clear();
+        assert_eq!(on_offer(&game, city, &market), listed, "{flooded:?}");
+    }
+}
+
+/// The row of Recommission Reactor names no district, so it is work of the City Center:
+/// listed on 293 of 293 logged menus with the Industrial Zone pillaged, and on none of 133
+/// with the City Center in ruins.
+#[test]
+fn a_pillaged_zone_does_not_keep_the_reactor_from_its_repair() {
+    let (mut game, city, _) = capital();
+    let zone = crate::game::install_test_district(&mut game, city, "industrial_zone");
+    let plant = crate::name!("nuclear_power_plant");
+    let works = [crate::name!("workshop"), crate::name!("factory"), plant];
+    game.cities.get_mut(&city).unwrap().buildings.extend(works);
+    game.players[0]
+        .techs
+        .insert(crate::name!("nuclear_fission"));
+    game.query_memo.producible.borrow_mut().clear();
+    let recommission = Item::Project {
+        project: crate::name!("recommission_reactor"),
+    };
+    assert!(on_offer(&game, city, &recommission));
+    game.map.tiles.get_mut(&zone).unwrap().pillaged = true;
+    game.pillage_buildings(city, works);
+    game.query_memo.producible.borrow_mut().clear();
+    assert!(on_offer(&game, city, &recommission));
+    game.cities.get_mut(&city).unwrap().center_pillaged = true;
+    game.query_memo.producible.borrow_mut().clear();
+    assert!(!on_offer(&game, city, &recommission));
 }

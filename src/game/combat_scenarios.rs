@@ -1,5 +1,6 @@
 use super::*;
 use crate::rules::PillageReward;
+use std::collections::HashSet;
 
 pub(super) fn controlled_game(seed: u64) -> (Game, Pos, Vec<Pos>) {
     controlled_game_of(2, seed)

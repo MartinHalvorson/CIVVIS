@@ -2049,6 +2049,41 @@ fn firaxis_escort_formation_survives_the_fresh_board_rebuild() {
     assert_eq!(rebuilt.game.units[&warrior].linked_to, Some(settler));
 }
 
+#[test]
+fn a_formation_of_three_survives_the_fresh_board_rebuild() {
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 93,
+        width: 8,
+        height: 8,
+        chunk: 1,
+        plots: vec![host_grass(3, 3)],
+    }]);
+    let kinds = ["UNIT_SETTLER", "UNIT_BATTERING_RAM", "UNIT_WARRIOR"];
+    let units = kinds.iter().zip(501..).map(|(kind, id)| StateUnit {
+        id,
+        kind: kind.to_string(),
+        x: 3,
+        y: 3,
+        hp: 100.0,
+        formation_count: 3,
+        ..StateUnit::default()
+    });
+    let state = StateSnapshot {
+        turn: 93,
+        units: units.collect(),
+        ..StateSnapshot::default()
+    };
+    let rebuilt = rebuild_from_state(&snapshot, &state, 4, 1, 250, 0);
+    let of_kind = |kind: &str| {
+        let mut units = rebuilt.game.units.values();
+        units.find(|unit| unit.kind == kind).expect("it crosses")
+    };
+    let warrior = of_kind("warrior");
+    assert_eq!(of_kind("settler").linked_to, Some(warrior.id));
+    assert_eq!(of_kind("battering_ram").linked_to, Some(warrior.id));
+    assert!(warrior.linked_to.is_some());
+}
+
 /// ★★★★★ A CORPS EXPORTED BY THE HOST HAS TO ARRIVE AS A CORPS.
 ///
 /// #2373 wired `Action::CombineUnits` to Firaxis's two merge commands and
@@ -2981,7 +3016,7 @@ const FIRAXIS_KINDS: &str = "\
     UNIT_AMERICAN_P51 UNIT_AMERICAN_ROUGH_RIDER UNIT_ARABIAN_MAMLUK UNIT_AZTEC_EAGLE_WARRIOR \
     UNIT_BRAZILIAN_MINAS_GERAES UNIT_BYZANTINE_DROMON UNIT_BYZANTINE_TAGMA \
     UNIT_COLOMBIAN_LLANERO UNIT_CREE_OKIHTCITAW UNIT_DE_ZEVEN_PROVINCIEN UNIT_DIGGER \
-    UNIT_ENGLISH_REDCOAT UNIT_ENGLISH_SEADOG UNIT_ETHIOPIAN_OROMO_CAVALRY \
+    UNIT_EGYPTIAN_CHARIOT_ARCHER UNIT_ENGLISH_REDCOAT UNIT_ENGLISH_SEADOG UNIT_ETHIOPIAN_OROMO_CAVALRY \
     UNIT_FRENCH_GARDE_IMPERIALE UNIT_GAUL_GAESATAE UNIT_GEORGIAN_KHEVSURETI UNIT_GERMAN_UBOAT \
     UNIT_GREEK_HOPLITE UNIT_HUNGARY_BLACK_ARMY UNIT_HUNGARY_HUSZAR UNIT_INCA_WARAKAQ \
     UNIT_INDONESIAN_JONG UNIT_JAPANESE_SAMURAI UNIT_KHMER_DOMREY UNIT_KONGO_SHIELD_BEARER \
@@ -3000,11 +3035,22 @@ const FIRAXIS_KINDS: &str = "\
     BUILDING_STAVE_CHURCH BUILDING_SUKIENNICE BUILDING_THERMAL_BATH BUILDING_TLACHTLI \
     BUILDING_TSIKHE";
 
+/// Under Standard Rules and Rise and Fall these replace the Heavy Chariot (Units.xml:483).
+/// Gathering Storm, whose rules these are, deletes that row.
+const REPLACES_WITHOUT_GATHERING_STORM: &str = "UNIT_EGYPTIAN_CHARIOT_ARCHER";
+
 #[test]
 fn the_agent_keeps_the_names_of_the_uniques_the_rules_know() {
     let rules = crate::rules::Rules::embedded();
     let mut found = BTreeSet::new();
     for host in FIRAXIS_KINDS.split_whitespace() {
+        if host == REPLACES_WITHOUT_GATHERING_STORM {
+            let name = resolved_civvis_unit_name(&rules, host).expect(host);
+            let unit = &rules.units[name.as_str()];
+            assert!(unit.unique_to.is_some() && unit.replaces.is_none());
+            assert!(unit.ranged_strength > 0.0, "{host} shoots");
+            continue;
+        }
         let replaces = if host.starts_with("UNIT_") {
             resolved_civvis_unit_name(&rules, host)
                 .and_then(|name| Some((rules.units.get(name.as_str())?.replaces?, name)))

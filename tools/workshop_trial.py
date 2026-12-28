@@ -58,6 +58,7 @@ import time
 
 import civ6_lab as lab
 import workshop_game
+from workshop_live_replay import ASSIGNED_LINEUPS
 from civ6_control import gamelock, install, operator_presence, rivals, solo
 from civ6_control.rivals.verify import START_ERAS, _resolved_setup, verify
 
@@ -136,7 +137,29 @@ def check_board(seat: int, stream, report: dict) -> None:
         raise ValueError(f"no opening unit or production order for seat {seat}")
 
 
-def gate_human(control: Path, turns: int, *, relative: bool = False) -> None:
+# CivvisSolo stores the assigned lane in the second field of the player's
+# memory. Read both sides from the simulated human seat after each round,
+# independently of the request going into the planner. Split seats have gaps.
+ASSIGNMENTS = r"""
+Events.LocalPlayerTurnBegin.Add(function()
+    if Game.GetLocalPlayer() ~= 0 then return end
+    local plans = ExposedMembers.CivvisSoloPlans or {}
+    local seats, active, saved = {}, {}, {}
+    for id in pairs(plans) do seats[#seats+1] = id end
+    table.sort(seats)
+    for _, id in ipairs(seats) do
+        local memory = Players[id]:GetProperty("CivvisRivalsMemory1") or ""
+        local lane = memory:match("^%a+|(%a+)|%d+|%d+$")
+        active[#active+1] = id.."="..plans[id]
+        saved[#saved+1] = id.."="..tostring(lane)
+    end
+    Automation.Log("CIVVISLAB assigned "..Game.GetCurrentGameTurn().." "..table.concat(active,",")
+        .." "..table.concat(saved,",").."\n")
+end)
+"""
+
+
+def gate_human(control: Path, turns: int, *, relative: bool = False, assigned: bool = False) -> None:
     """Dismiss the load screen as usual. Never drive a borrowed rival turn.
 
     The statistics file advances on the next human turn. Stop there to
@@ -182,15 +205,19 @@ end)
     info = control / "CivvisControl.modinfo"
     ordered = install.leader_screen_load_order(info.read_text(encoding="utf-8"))
     info.write_text(ordered, encoding="utf-8")
+    if assigned:
+        observe += ASSIGNMENTS
     file.write_text(text.replace(guard, "rivals = true").replace(gate, view) + observe, encoding="utf-8")
 
 
-def draw(log: Path, first: int, last: int, expected: list[int], *, origin: int = 1) -> str:
+def draw(log: Path, first: int, last: int, expected: list[int], *, origin: int = 1,
+         assigned: bool = False) -> str:
     """The first round can begin before the game saves the assignment."""
     first = max(first, origin + 1)
+    tag = "assigned" if assigned else "draw"
     observed, turns = set(), set()
     for line in log.read_text(encoding="utf-8-sig", errors="replace").splitlines():
-        match = re.fullmatch(r"CIVVISLAB draw (\d+) (\S+) (\S+)", line)
+        match = re.fullmatch(rf"CIVVISLAB {tag} (\d+) (\S+) (\S+)", line)
         if not match or not first <= int(match[1]) <= last:
             continue
         picked = match[2]
@@ -258,6 +285,10 @@ class Trial(lab.Game):
     def say(self, text: str) -> None:
         print(f"{self.label} {text}", file=sys.stderr, flush=True)
 
+    def record_assignments(self) -> bool:
+        return (self.native is not None and self.lineup in ASSIGNED_LINEUPS
+                and len(seats(self.size, self.lineup)) > 1)
+
     def prepare(self) -> None:
         available()
         if self.root.exists():
@@ -277,8 +308,8 @@ class Trial(lab.Game):
         config.update(RuleSet=self.ruleset, GameValues={"CIVVIS_LINEUP": self.lineup, **dict.fromkeys(self.modes, True)},
                       DebugTimeScale=self.clock if self.clock > 1 else None, AnnouncementSeconds=0.05, EraAnnouncementSeconds=0.05,
                       MaxTurns=500, OrdersDb=str(self.root / "orders.sqlite"))
-        if self.live_rules:
-            config["GameValues"]["CIVVIS_LIVE_RULES"] = True
+        # Exercise both profiles explicitly, even if the menu default changes.
+        config["GameValues"]["CIVVIS_LIVE_RULES"] = self.live_rules
         front = {k: config[k] for k in ("RuleSet", "MapScript", "MapSize", "Difficulty", "GameSpeed", "MapSeed",
                                         "GameSeed", "MaxTurns", "GameValues", "Leader", "CivvisDecides")
                  if config.get(k) is not None}
@@ -297,7 +328,8 @@ class Trial(lab.Game):
         if any(mods.iterdir()):
             raise RuntimeError("expected a clean lab profile")
         lab.install_mods(self.root, None, config, front)
-        gate_human(mods / "CivvisControl", self.until, relative=self.later_start)
+        gate_human(mods / "CivvisControl", self.until, relative=self.later_start,
+                   assigned=self.record_assignments())
         staged = shutil.copytree(self.content, mods / "CivvisRivals", symlinks=True)
         self.tested = tested_files(staged, self.native)
         if self.native:
@@ -387,8 +419,9 @@ class Trial(lab.Game):
             raise ValueError("incomplete fresh game or no applied orders")
         if result.get("live_rules") is not self.live_rules:
             raise ValueError("game did not use the requested tactical profile")
-        if self.lineup == "site" and self.until > board["origin"]:
-            self.draw = draw(records, self.first, self.until, expected, origin=board["origin"])
+        if (self.lineup == "site" or self.record_assignments()) and self.until > board["origin"]:
+            self.draw = draw(records, self.first, self.until, expected, origin=board["origin"],
+                             assigned=self.record_assignments())
         report = {**result, "board": board, "ruleset": self.ruleset, "size": self.size, "lineup": self.lineup,
                   "modes": self.modes, "live_rules": self.live_rules, "clock": self.clock, "timing": self.timing()}
         if self.native:
@@ -488,8 +521,10 @@ def main() -> None:
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--reload", action="store_true", help="also reload the penultimate round in another home")
     mode.add_argument("--opening", type=Path, help="create or reuse a private second-round save directory")
+    p.add_argument("--save-benchmark", type=Path, metavar="NEW_PRIVATE_DIRECTORY",
+                   help="save verified planner inputs and replies for local timing with workshop_benchmark.py")
     p.add_argument("--compare-native", type=Path, metavar="CIVVIS_ORDERS",
-                   help="compare the actual game, packaged Lua and native worker for the site draw or a named plan")
+                   help="compare the packaged Lua and native worker on every CIVVIS seat in a fresh game")
     p.add_argument("--clock", type=int, choices=range(1, 5), default=3,
                    help="speed of the game's own clock; 1 waits as long as a person's game does")
     p.add_argument("--ruleset", choices=RULESETS, default=RULESETS[0])
@@ -499,15 +534,20 @@ def main() -> None:
     p.add_argument("--start-era", choices=START_ERAS, default=DEFAULT_ERA,
                    help="e.g. ERA_INFORMATION. Count --turns from the start of that era")
     p.add_argument("--lineup", choices=(*install.AI_FIX_LINEUPS, "split"), default=install.AI_FIX_DEFAULT)
-    p.add_argument("--live-rules", action="store_true", help="use the experimental tactics option in Single Player")
+    p.add_argument("--live-rules", action="store_true", help="use competition tactics instead of the site settings")
     p.add_argument("--game-mode", action="append", default=[], choices=MODES,
                    help="play with this optional game mode (repeat it for several)")
     args = p.parse_args()
     if sys.platform != "darwin" or not 1 <= args.turns < 500:
         p.error("requires macOS and a trial of 1 to 499 rounds")
+    if args.save_benchmark:
+        if not args.compare_native:
+            p.error("--save-benchmark requires --compare-native")
+        if args.save_benchmark.exists() or args.save_benchmark.is_symlink():
+            p.error("--save-benchmark requires a new private directory")
     if args.compare_native:
-        if args.lineup not in {"site", *solo.planner_lanes()} or args.turns < 2 or args.opening:
-            p.error("a recorded comparison requires a fresh site or named lineup and at least two rounds")
+        if args.lineup not in {"site", *ASSIGNED_LINEUPS, *solo.planner_lanes()} or args.turns < 2 or args.opening:
+            p.error("a recorded comparison requires a fresh game with a supported lineup and at least two rounds")
         if not args.compare_native.is_file() or not shutil.which("lua5.1"):
             p.error("a recorded comparison requires a native worker and lua5.1")
     if args.opening and args.turns >= 499:
@@ -537,8 +577,15 @@ def main() -> None:
             report["resume"] = resumed.exercise()
             if report["resume"]["board"] != report["board"]:
                 raise ValueError("the board changed across a reload")
-            if args.lineup == "site" and trial.draw != resumed.draw:
+            if trial.draw != resumed.draw:
                 raise ValueError("the assignment changed across a reload")
+        if args.save_benchmark:
+            from workshop_benchmark import save_trial
+            folder = args.save_benchmark
+            folder.mkdir(mode=0o700)
+            save_trial(trial.out / "Automation.log", report, folder / "game.jsonl.gz")
+            if args.reload:
+                save_trial(resumed.out / "Automation.log", report["resume"], folder / "resume.jsonl.gz")
         print(json.dumps(report, indent=2))
 
 

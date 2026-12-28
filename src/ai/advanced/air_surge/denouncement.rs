@@ -21,17 +21,18 @@ impl AdvancedAi {
         let v = &g.victory_conditions;
         if pid != MIRRORED_SEAT
             || g.host_observed.is_empty()
-            || g.difficulty != "deity"
-            || g.game_speed != GameSpeed::Online
-            || g.map_script != MapScript::Pangaea
-            || !v.domination
-            || !v.score
-            || v.science
-            || v.culture
-            || v.religious
-            || v.diplomatic
-            || crate::mirror::modeled_major_player_count(g) != 2
-            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
+            || (!self.plays_planning_rules()
+                && (g.difficulty != "deity"
+                    || g.game_speed != GameSpeed::Online
+                    || g.map_script != MapScript::Pangaea
+                    || !v.domination
+                    || !v.score
+                    || v.science
+                    || v.culture
+                    || v.religious
+                    || v.diplomatic
+                    || crate::mirror::modeled_major_player_count(g) != 2
+                    || self.active_victory_target(g) != Some(VictoryTarget::Domination)))
             || g.players[plan.target_player].is_minor
         {
             return None;
@@ -237,12 +238,18 @@ mod tests {
     #[test]
     fn other_formats_and_an_army_with_a_ground_edge_keep_the_old_opening() {
         let (mut g, ai, _) = fixture();
+        let mut frozen = ai.clone();
+        frozen.set_rival_rules_frozen();
         let mut prince = g.clone();
         prince.difficulty = "prince".into();
-        assert!(!holds(&prince, &ai));
+        assert!(!holds(&prince, &frozen));
+        assert!(holds(&prince, &ai));
         let mut nonduel = g.clone();
         nonduel.map_script = MapScript::Continents;
-        assert!(!holds(&nonduel, &ai));
+        nonduel.game_speed = GameSpeed::Standard;
+        nonduel.victory_conditions = crate::game::VictoryConditions::default();
+        assert!(!holds(&nonduel, &frozen));
+        assert!(holds(&nonduel, &ai));
         Arc::make_mut(&mut g.observed_military_power).insert(1, 1500.0);
         assert!(!holds(&g, &ai));
     }

@@ -27,7 +27,7 @@ PAGE = """
 let state = null, battlefield = false, done = false;
 const SPEC = false, log = [], out = [];
 const watchingBattlefield = () => battlefield, gameFinished = () => done, drawEvents = () => {};
-const addEvent = (icon, text) => log.push(text);
+const addEvent = (icon, text) => log.push(text), escapeAttr = text => text;
 """ + cut("function foreignFaith", "// A boost lands") + cut("function onTeam", "function teamOf") + """
 const far = () => ({religious: {converted: 1, target: 6}, science: {projects: 0, project_target: 4, distance: 0, distance_target: 25, speed: 0},
   culture: {tourists: 3, target: 60}, diplomatic: {points: 2, target: 20}, domination: {capitals: 1, target: 6}, score: {points: 300}});
@@ -44,6 +44,37 @@ const names = () => raceMoments().map(moment => moment.name);
 
 @unittest.skipUnless(shutil.which("node"), "needs node to run the page's code")
 class RivalNearVictory(unittest.TestCase):
+    def test_the_end_says_how_it_was_won_and_what_stops_it(self):
+        ends = {
+            "religious": ("religious: {converted: 6}", "Its religion, Islam, leads in every civilization, and in 2 of your 3 cities. What stops it: Missionaries"),
+            "science": ("science: {projects: 4, distance: 25}", "It finished the space projects, and the expedition reached another star. What stops it: a Spy"),
+            "culture": ("culture: {tourists: 61}", "It drew 61 visiting tourists and needed 60. What stops it: more Culture"),
+            "diplomatic": ("diplomatic: {points: 20}", "It reached 20 Diplomatic Victory points. What stops it: votes in the World Congress"),
+            "domination": ("domination: {capitals: 6}", "It holds all 6 original Capitals. What stops it: one original Capital"),
+            "score": ("score: {points: 900}", "The turns ran out, and its score was the highest: 900 to your 300."),
+        }
+        told = self.play("".join(
+            f"world([player(1, 'Aztec', {{{race}}})], {{victory_type: '{lane}', me: {{religion: 'Taoism'}}, cities: ['Islam', 'Islam', 'Taoism'].map(religion => ({{owner: 0, religion}}))}});"
+            "out.push(howItWasWon(state, [1]));" for lane, (race, _) in ends.items()))
+        for text, (_, wanted) in zip(told, ends.values()):
+            self.assertIn(f'<span class="winner-how">{wanted}', text)
+
+    def test_the_end_says_how_near_the_player_came(self):
+        told = self.play("""
+            const end = (more, about) => { world([player(1, "Aztec", {religious: {converted: 6}})], {victory_type: "religious", ...about});
+              Object.entries(more).forEach(([lane, change]) => Object.assign(state.players[0].victories[lane], change)); return howItWasWon(state, [1]); };
+            out.push(end({}), end({culture: {tourists: 30}, science: {projects: 1}}), end({culture: {tourists: 30}}, {victory_conditions: {culture: false}}));
+            state.victory_type = "culture"; state.players[0].victories.culture = {tourists: 70, target: 66}; out.push(howItWasWon(state, [0]));
+            state.victory_type = "mercy"; out.push(howItWasWon(state, [1]));""")
+        self.assertNotIn("nearest", told[0])
+        self.assertIn("You were nearest to a Culture Victory: 30 of the 60 tourists it takes.", told[1])
+        self.assertNotIn("nearest", told[2])
+        flying = self.play("""world([player(1, "Aztec", {science: {projects: 4}})], {victory_type: "science"});
+            Object.assign(state.players[0].victories.science, {projects: 4, distance: 1.5}); out.push(howItWasWon(state, [1]));""")
+        self.assertIn("nearest to a Science Victory: your expedition had flown 1 of the 25 light-years.", flying[0])
+        self.assertEqual(told[3:], ['<span class="winner-how">You drew 70 visiting tourists and needed 66.</span>', ""])
+        self.assertIn("${verdict}</span>${howItWasWon(st, winnerIds)}`", APP)
+
     def play(self, script: str):
         ran = subprocess.run(["node", "-"], input=f"{PAGE}\n{script}\nconsole.log(JSON.stringify(out));",
                              capture_output=True, text=True, check=False)
@@ -86,11 +117,17 @@ class RivalNearVictory(unittest.TestCase):
             at(1, 5, 2); at(4, 2, 2); at(5, 1, 2); at(5, 1, 2);
             racesWorld = null; at(4, 0, 0, null); at(4, 0, 0, null, {victory_conditions: {religious: false}});"""),
             [[], ["Buddhism is one city from leading in your civilization. 4 of your 8 cities follow it. With 5 you count toward Aztec's Religious Victory. "
-                  "Missionaries from a city that still follows Hinduism can win cities back."],
+                  "Missionaries from a city that still follows Hinduism can win cities back. One with a Shrine sells them for Faith."],
              ["Buddhism leads in your civilization. 5 of your 8 cities follow it. You now count toward Aztec's Religious Victory. "
-              "Missionaries from a city that still follows Hinduism can win cities back."], [],
+              "Missionaries from a city that still follows Hinduism can win cities back. One with a Shrine sells them for Faith."], [],
              ["Buddhism leads in your civilization. 4 of your 4 cities follow it. You now count toward Aztec's Religious Victory. "
               "Missionaries of another religion can win cities back, and in a war your soldiers can condemn its own."], []])
+
+    def test_where_a_missionary_is_sold(self):
+        self.assertEqual(self.play("""
+            const at = buildings => { state = {me: {religion: "Hinduism"}, cities: [{owner: 0, religion: "Buddhism", buildings: ["shrine"]}, {owner: 0, religion: "Hinduism", buildings}]};
+              out.push(foreignFaith.help().split(". ")[1]); };
+            at(["monument"]); at(["monument", "shrine"]);"""), ["One with a Shrine sells them for Faith.", "Buy them there with Faith."])
 
     def test_the_last_civilization_standing_is_told_it_is(self):
         self.assertEqual(self.play("""
@@ -137,7 +174,7 @@ class RivalNearVictory(unittest.TestCase):
         # turned to a rival's, the answer to the warning above helps the rival.
         note = APP[APP.index("function soldFaithNote"):APP.index("function itemNote")]
         self.assertEqual(self.play("""
-            const escapeAttr = text => text, titleCase = text => text[0].toUpperCase() + text.slice(1);
+            const titleCase = text => text[0].toUpperCase() + text.slice(1);
             const RULES = {units: {missionary: {class: "religious", religious_spread: 200}, inquisitor: {class: "religious", religious_spread: 0}, warrior: {class: "melee"}}};
             """ + note + """
             const said = (unit, religion, own) => { state = {me: {religion: own}}; out.push(soldFaithNote(unit, {religion}).replace(/<[^>]*>/g, "")); };

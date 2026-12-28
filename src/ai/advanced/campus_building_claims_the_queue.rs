@@ -143,7 +143,9 @@ impl AdvancedAi {
         cid: u32,
         plan: &StrategicPlan,
     ) -> Option<(Item, u8, f64)> {
-        if self.culture_releases_science_claims(g, pid) {
+        if self.culture_releases_science_claims(g, pid)
+            || self.recovery_siege_holds_peacetime_claims(g, pid, plan)
+        {
             return None;
         }
         let science_drive_open = self.science_drive_campus_building_claim_open();

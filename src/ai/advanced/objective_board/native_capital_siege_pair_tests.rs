@@ -64,7 +64,7 @@ fn a_tank_and_an_in_range_artillery_raise_the_intact_capital_over_other_defenses
 }
 
 #[test]
-fn screen_requires_two_visible_viable_threats_in_the_native_domination_duel() {
+fn screen_requires_two_visible_viable_threats_and_keeps_frozen_duel_parity() {
     for case in [
         "no captor",
         "no gun",
@@ -73,7 +73,7 @@ fn screen_requires_two_visible_viable_threats_in_the_native_domination_duel() {
         "not adjacent",
         "hurt",
         "peace",
-        "science",
+        "frozen science",
         "off",
     ] {
         let (mut g, mut ai, _, _, tank, gun) = uruk();
@@ -88,7 +88,10 @@ fn screen_requires_two_visible_viable_threats_in_the_native_domination_duel() {
             "not adjacent" => g.relocate(tank, at(11, 8)),
             "hurt" => g.units.get_mut(&tank).unwrap().hp = 40,
             "peace" => g.at_war.clear(),
-            "science" => g.victory_conditions.science = true,
+            "frozen science" => {
+                g.victory_conditions.science = true;
+                ai.set_rival_rules_frozen();
+            }
             "off" => ai.disable_capital_defense_holds(),
             _ => unreachable!(),
         }
@@ -98,4 +101,17 @@ fn screen_requires_two_visible_viable_threats_in_the_native_domination_duel() {
             "{case}"
         );
     }
+}
+
+#[test]
+fn live_planning_seat_screens_capital_siege_pair_on_general_maps_and_rules() {
+    let (mut g, ai, capital, _, _, _) = uruk();
+    g.difficulty = "emperor".into();
+    g.map_script = MapScript::Continents;
+    g.game_speed = GameSpeed::Quick;
+    g.victory_conditions = VictoryConditions::default();
+    assert_eq!(
+        ai.native_capital_siege_pair(&g, 0, &g.player_vision_frame(0)),
+        Some(capital)
+    );
 }

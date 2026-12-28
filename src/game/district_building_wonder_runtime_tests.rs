@@ -527,6 +527,44 @@ fn routes_level_per_tile_and_engineers_lay_railroads() {
     assert!(!game.can_build_railroad(0, engineer));
 }
 
+/// `Routes_XP2.BuildWithUnitChargeCost` is 1 for every road but the Railroad.
+#[test]
+fn an_engineer_lays_roads_for_a_charge_until_steam_power() {
+    let (mut game, _, ring) = crate::game::combat_scenarios::controlled_game(41_021);
+    let engineer = game.spawn_unit("military_engineer", 0, ring[0]);
+    let lay = Action::BuildRoad { unit: engineer };
+    let rest = |game: &mut Game| {
+        game.units.get_mut(&engineer).unwrap().moves_left = 2.0;
+        game.legal_actions(0).contains(&lay)
+    };
+    let road = |game: &Game| game.map.tiles[&ring[0]].road;
+    let charges = game.units[&engineer].charges;
+    assert_eq!(charges, 2);
+    // Nobody's land will do, and the Ancient road is all there is at first.
+    assert!(rest(&mut game));
+    game.apply(0, &lay).unwrap();
+    assert_eq!(road(&game), 1);
+    assert_eq!(game.units[&engineer].charges, 1);
+    assert_eq!(game.units[&engineer].moves_left, 0.0);
+    assert!(!rest(&mut game), "a road as good is there already");
+    // A better one is laid over it, and over none of its kind that is only pillaged.
+    game.players[0].techs.insert(crate::name!("engineering"));
+    assert!(rest(&mut game));
+    let mut pillaged = game.clone();
+    let tile = pillaged.map.tiles.get_mut(&ring[0]).unwrap();
+    (tile.road, tile.pillaged_road) = (0, 2);
+    assert!(!rest(&mut pillaged));
+    // With Steam Power the best route is the Railroad, stock or no stock.
+    let mut steam = game.clone();
+    steam.players[0].techs.insert(crate::name!("steam_power"));
+    assert!(!rest(&mut steam));
+    assert!(steam.apply(0, &lay).is_err());
+    // The last charge takes the Engineer with it.
+    game.apply(0, &lay).unwrap();
+    assert_eq!(road(&game), 2);
+    assert!(!game.units.contains_key(&engineer));
+}
+
 #[test]
 fn a_bridged_river_crossing_costs_its_route_and_never_returns_movement() {
     let (mut game, _city, _) = one_city(88_2073);
@@ -2316,6 +2354,27 @@ fn power_conversion_projects_replace_exactly_one_existing_plant() {
     };
     assert!(!game.can_produce(0, city, &coal));
     assert!(game.can_produce(0, city, &oil));
+    // The plant that the Global Energy Treaty bans: listed in none of 814 logged menus,
+    // and another plant's in all 1,443.
+    for (choice, target, offered) in [
+        ("A", "oil_power_plant", false),
+        ("A", "coal_power_plant", true),
+        ("B", "oil_power_plant", true),
+    ] {
+        let mut treaty = game.clone();
+        treaty.active_congress_effects.push(CongressEffect {
+            resolution: "global_energy_treaty".to_string(),
+            outcome: choice.to_string(),
+            target: target.to_string(),
+            expires: game.turn + 30,
+        });
+        treaty.query_memo.producible.borrow_mut().clear();
+        assert_eq!(
+            treaty.can_produce(0, city, &oil),
+            offered,
+            "{choice}, {target}"
+        );
+    }
     assert!(game.complete_item(0, city, &oil));
     assert!(game.cities[&city]
         .buildings

@@ -16,7 +16,7 @@ a cancelled run would report a failure instead of a cancellation that `ship`
 knows how to retry.
 
     python3 tools/ci_gate.py --rust-gate true \
-        --rust-lane rust-target-tests --advisory published-build
+        --rust-lane rust-target-tests --unless-red-on-main control-mod
 
 The jobs are discovered from the run, not listed: any job that is not this
 one and not named `--advisory` has to conclude `success`. A `--rust-lane` job
@@ -48,6 +48,10 @@ pull request that broke a different script merged, because its failure was
 compared: a step that failed here and not there, or a test script that
 failed here and not there (`beta/run_tests.py` leaves their names on the job
 as an annotation), is the pull request's, and is held against it.
+
+An `--unless-red-on-main` job is held the same way, `--site-gate` included, and
+is always read from the run itself: `control-mod`, the tests of the mod that
+players have on Steam. It names the tests that failed as the site's job does.
 
 `speed.yml` uses the same step for the same reason: `paired-cost` builds the
 candidate while `paired-cost-baseline` builds the base commit, and it reads
@@ -83,6 +87,7 @@ def verdict(
     push: bool = False,
     site_lane: Sequence[str] = (),
     site_gate: bool = True,
+    unless_red_on_main: Sequence[str] = (),
     on_main: Callable[[str], str] | None = None,
     beyond: Callable[[str, dict], Sequence[str] | None] | None = None,
 ) -> tuple[str, list[str]]:
@@ -94,7 +99,8 @@ def verdict(
     when the gate passes they name each failure that was not held against
     the change, and are empty otherwise.
 
-    `on_main(job)` is asked only about a `site_lane` job that failed here:
+    `on_main(job)` is asked only about a `site_lane` or an
+    `unless_red_on_main` job that failed here:
     what the same job concluded on the `main` this run was merged with
     (`ON_MAIN_FAILED`, `ON_MAIN_PENDING`, or anything else for "it did not
     fail there, as far as can be read").
@@ -117,12 +123,13 @@ def verdict(
     failed: list[str] = []
     pending: list[str] = []
     excused: list[str] = []
-    # A site job the change is not held to is not read at all.
-    unread = {*advisory, *(() if site_gate else site_lane)}
-    held_site = [name for name in site_lane if site_gate and name not in advisory]
+    # A job held only against `main` is not read at all where nothing is held.
+    against_main = (*site_lane, *unless_red_on_main)
+    unread = {*advisory, *(() if site_gate else against_main)}
+    held_against_main = [name for name in against_main if name not in unread]
     # A job this one cannot do without is waited for by name, so a run that
     # has not listed it yet is never read as a run that does not have it.
-    for name in (*rust_lane, *needs, *held_site):
+    for name in (*rust_lane, *needs, *held_against_main):
         if name not in listed and name != own and name not in unread:
             pending.append(f"{name}: not started")
     for name in sorted(listed):
@@ -139,7 +146,7 @@ def verdict(
             continue
         elif conclusion == "skipped" and name in pull_request_only and push:
             continue
-        elif conclusion == "failure" and name in held_site:
+        elif conclusion == "failure" and name in held_against_main:
             there = on_main(name) if on_main is not None else ""
             more = beyond(name, job) if there == ON_MAIN_FAILED and beyond is not None else None
             if there == ON_MAIN_FAILED and more:
@@ -185,6 +192,51 @@ ON_MAIN_PENDING = "pending"
 JobPages = dict[str, tuple[str, dict]]
 
 
+class Allowance:
+    """What is left of the requests GitHub lets this repository make in an hour.
+
+    Every workflow of the repository spends the same 1,000. In the five hours
+    from 03:00 UTC on 2026-12-27 the runners were full, some thirty gates an
+    hour waited five minutes each, asking every twenty seconds, and the
+    requests ran out before every hour did. Of 160 gates 55 were refused from
+    then on, and a pull request whose jobs had all passed was held until the
+    hour turned: five minutes on the average, eighteen at worst.
+
+    So a gate asks less often the less there is left, to share it with nine
+    others until it is renewed. GitHub says both numbers with every answer, a
+    refusal included. In a simulation of such hours that brings the mean delay
+    from 156 seconds to 22; in a quiet hour it adds four.
+    """
+
+    SHARED_BY = 10
+    SLOWEST_SECONDS = 60.0
+
+    def __init__(self) -> None:
+        self.left: int | None = None
+        self.renewed_at = 0.0
+
+    def hear(self, headers: object) -> None:
+        """Read the two numbers from an answer; one without them changes nothing."""
+        try:
+            left, renewed_at = int(headers["X-RateLimit-Remaining"]), float(headers["X-RateLimit-Reset"])
+        except (KeyError, TypeError, ValueError):
+            return
+        self.left, self.renewed_at = left, renewed_at
+
+    def pause(self, poll_seconds: float, now: float) -> float:
+        """Seconds until the next question: `poll_seconds`, or more when little is left."""
+        until = self.renewed_at - now
+        if self.left is None or until <= 0:
+            return poll_seconds
+        share = self.SHARED_BY * until / max(self.left, 1)
+        # A moment after it is renewed there is no reason left to wait.
+        return max(poll_seconds, min(share, self.SLOWEST_SECONDS, until + 2.0))
+
+
+#: One for the process: every request it makes is paid from the same thousand.
+ALLOWANCE = Allowance()
+
+
 def api_json(url: str, token: str, *, cache: JobPages | None = None) -> dict:
     request = urllib.request.Request(
         url,
@@ -203,6 +255,7 @@ def api_json(url: str, token: str, *, cache: JobPages | None = None) -> dict:
     try:
         with urllib.request.urlopen(request, timeout=30) as response:
             answer = json.load(response)
+            ALLOWANCE.hear(response.headers)
             if cache is not None:
                 if tag := response.headers.get("ETag"):
                     cache[url] = tag, answer
@@ -210,6 +263,7 @@ def api_json(url: str, token: str, *, cache: JobPages | None = None) -> dict:
                     cache.pop(url, None)
             return answer
     except urllib.error.HTTPError as error:
+        ALLOWANCE.hear(error.headers)
         if error.code != 304 or previous is None:
             raise
         error.close()
@@ -326,6 +380,8 @@ def run_after(run: dict, *, api: str, repository: str, token: str, fetch: Callab
 #: site tests failed. Its message is the scripts that failed, a space
 #: between them. `tools/test_ci_gate.py` holds the two files to one spelling.
 SITE_TESTS_FAILED = "site tests failed"
+#: The same for the tests of the Steam mod, which `control-mod` runs itself.
+MOD_TESTS_FAILED = "mod tests failed"
 
 
 #: The step that runs the site's tests, under one name in both jobs that have
@@ -369,7 +425,7 @@ def failed_steps(job: dict) -> set[str]:
 
 
 def failed_site_tests(job: dict, token: str, fetch: Callable[[str, str], object] = api_json) -> set[str] | None:
-    """The site test scripts that failed in `job`, or None when the job does
+    """The site or mod tests that failed in `job`, or None when the job does
     not say: it failed at some other step, or its `beta/run_tests.py` is
     from before the scripts were named, or GitHub will not show its
     annotations to this token. A read that fails some other way (the API is
@@ -387,7 +443,7 @@ def failed_site_tests(job: dict, token: str, fetch: Callable[[str, str], object]
         raise
     names: set[str] = set()
     for note in notes if isinstance(notes, list) else []:
-        if isinstance(note, dict) and str(note.get("title") or "") == SITE_TESTS_FAILED:
+        if isinstance(note, dict) and str(note.get("title") or "") in (SITE_TESTS_FAILED, MOD_TESTS_FAILED):
             names.update(str(note.get("message") or "").split())
     return names or None
 
@@ -450,6 +506,7 @@ def wait(
     poll_seconds: float,
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
+    pause: Callable[[float], float] = lambda poll_seconds: ALLOWANCE.pause(poll_seconds, time.time()),
     say: Callable[[str], None] = print,
 ) -> bool:
     """Poll until the run's other jobs pass, one fails, or time runs out.
@@ -479,7 +536,7 @@ def wait(
         if clock() >= deadline:
             say(f"timed out waiting on: {report}")
             return False
-        sleep(poll_seconds)
+        sleep(pause(poll_seconds))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -502,7 +559,11 @@ def main(argv: list[str] | None = None) -> int:
                              "`--site-gate` is true, unless it failed on the "
                              "tested main too; not read otherwise")
     parser.add_argument("--site-gate", choices=("true", "false"), default="true",
-                        help="whether this change is held to the `--site-lane` jobs")
+                        help="whether this change is held to the `--site-lane` "
+                             "and `--unless-red-on-main` jobs")
+    parser.add_argument("--unless-red-on-main", action="append", default=[], metavar="JOB",
+                        help="another job held like `--site-lane`, always read "
+                             "from the run itself")
     parser.add_argument("--site-here", default="", metavar="FILE",
                         help="what the site's tests said when this job ran them "
                              "itself, in place of the `--site-lane` job")
@@ -554,6 +615,7 @@ def main(argv: list[str] | None = None) -> int:
             push=env.get("GITHUB_EVENT_NAME") == "push",
             site_lane=args.site_lane,
             site_gate=args.site_gate == "true",
+            unless_red_on_main=args.unless_red_on_main,
             on_main=on_main,
             beyond=beyond,
         ),

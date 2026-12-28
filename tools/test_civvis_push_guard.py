@@ -1,4 +1,5 @@
 from pathlib import Path
+import json
 import os
 import shutil
 import subprocess
@@ -85,6 +86,65 @@ class PushGuardTests(unittest.TestCase):
         nowhere = mock.Mock(stdout="/nonexistent/worktree\n")
         with mock.patch.object(guard.subprocess, "run", return_value=nowhere):
             self.assertFalse(guard.names_somebody(named))
+
+    def test_experiment_pause_ends_with_each_sessions_original_drafts(self):
+        machine = "mbp-m4-max-128-1"
+        agent = "antigravity-dominate"
+        target = dict(headRefName=f"agent/{machine}/{agent}/work", isDraft=True, number=11604)
+        unrelated = [
+            dict(target, number=10767), dict(target, number=11605),
+            dict(target, isDraft=False), dict(target, isCrossRepository=True),
+            dict(target, headRefName=f"agent/{machine}/{agent}-other/work"),
+            dict(target, headRefName=f"agent/other/{agent}/work"),
+            dict(target, headRefName=f"agent/{machine}/antigravity-mastery/work", number=10850),
+        ]
+        self.assertIsNone(guard.experiment_pause(machine, agent, unrelated))
+        self.assertIsNone(guard.experiment_pause(machine, "antigravity-apex", [target]))
+        error = guard.experiment_pause(machine, agent, [target, *unrelated, dict(target, number=10768)])
+        self.assertIn("#10768, #11604", error)
+        self.assertNotIn("#10850", error)
+
+    @mock.patch.object(guard, "names_somebody", return_value=False)
+    def test_only_first_push_of_new_opt_in_needs_the_queue(self, _names):
+        branch = BRANCH.replace("render-win-02/codex-47", "mbp-m4-max-128-1/antigravity-mastery")
+        ref = "refs/heads/" + branch
+        old = 'Gene { tag: "existing", kind: Kind::OptIn },'
+        new = old + 'Gene { tag: "experiment", kind: Kind::OptIn },'
+        draft = dict(headRefName=branch, number=11387, isDraft=True)
+
+        def answer(*strings):
+            return [subprocess.CompletedProcess([], 0, text) for text in strings]
+
+        with mock.patch.object(guard.subprocess, "run") as run:
+            self.assertIsNone(self.validate(ref, remote_sha=OLD)[0])
+            self.assertIsNone(self.validate(ref, local_sha=ZERO, remote_sha=OLD)[0])
+            self.assertIsNone(self.validate("refs/heads/" + BRANCH)[0])
+            run.assert_not_called()
+            run.side_effect = answer(OLD, old, old)
+            self.assertIsNone(self.validate(ref)[0])
+            self.assertFalse(any(c.args[0][0] == "gh" for c in run.call_args_list))
+            run.side_effect = answer(OLD, new, old, json.dumps([draft]))
+            self.assertIn("#11387", self.validate(ref)[0])
+            self.assertIn("is:draft head:agent/mbp-m4-max-128-1/antigravity-mastery/",
+                          run.call_args.args[0])
+            run.side_effect = answer(OLD, new, old, "[]")
+            self.assertIsNone(self.validate(ref)[0])
+            run.side_effect = [*answer(OLD, new, old), OSError("offline")]
+            self.assertIn("Cannot verify", self.validate(ref)[0])
+
+    def test_combining_drafts_for_hosted_games_cannot_introduce_another_rule(self):
+        branch = BRANCH.replace("render-win-02/codex-47/task",
+                                "mbp-m4-max-128-1/antigravity-dominate/batch10-eval")
+        draft = dict(headRefName=branch, headRefOid=OLD, number=11269,
+                     isDraft=True, isCrossRepository=False)
+        rule = 'Gene { tag: "existing", kind: Kind::OptIn },'
+        other = 'Gene { tag: "another", kind: Kind::OptIn },'
+        for added, paused in [(rule, False), (rule + other, True)]:
+            answers = [subprocess.CompletedProcess([], 0, text)
+                       for text in (OLD, added, "", json.dumps([draft]), rule)]
+            with mock.patch.object(guard.subprocess, "run", side_effect=answers) as run:
+                self.assertEqual(bool(guard.new_experiment_error(branch, NEW)), paused)
+                self.assertIn(OLD, run.call_args.args[0])
 
     def test_malformed_new_branch_is_rejected(self):
         error, _ = self.validate("refs/heads/feature/shared")

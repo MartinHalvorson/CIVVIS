@@ -30,6 +30,8 @@ CHECKED = {
     # Read once, while the board is whole, and remembered.
     "great_people_used.rs read", "competition_prizes.rs read", "dedication_history.rs through",
     "previewed_cards.rs through",
+    # Only a capture frame from this turn, before Keep City clears captured_from.
+    "captured_wonders.rs confirm_transfers",
     # Only the previews of this same turn.
     "mirror.rs host_previews_on",
 }

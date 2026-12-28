@@ -4611,8 +4611,8 @@ impl Game {
         if pays(city.pos) {
             ys.culture += 2.0;
         }
-        for wonder_pos in city.wonders.values() {
-            if pays(*wonder_pos) {
+        for wonder_pos in self.wonder_plots(city) {
+            if pays(wonder_pos) {
                 ys.culture += 2.0;
             }
         }
@@ -5083,11 +5083,16 @@ impl Game {
                 }
             }
         };
-        for &belief in beliefs {
+        let wait = self.beliefs_wait(city);
+        for &belief in beliefs.iter().filter(|_| !wait) {
             add(majority.unwrap_or_default(), belief);
         }
         if dharma {
             self.each_minority_follower_belief(city, |religion, belief, _| add(religion, belief));
+        }
+        if wait && need_districts && !self.holy_site_beliefs_wait(city) {
+            let rows = (beliefs.iter()).filter_map(|&belief| tables.belief_city_yield(belief));
+            work_ethic += rows.map(|row| row[4]).sum::<f64>();
         }
         let pays = |building: &Yields| *building != Yields::default();
         if need_buildings && (choral_music != 0.0 || pays(&shrine) || pays(&temple)) {
@@ -5506,7 +5511,7 @@ impl Game {
             if self.project_has_active_district(city, spec) {
                 let work = self.project_work_this_turn(city, project, ys.production);
                 for (kind, percent) in &spec.ongoing_yields {
-                    let amount = work * percent / 100.0;
+                    let amount = work * project_work::share_of_the_work(*percent);
                     match kind.as_str() {
                         "science" => ys.science += amount,
                         "culture" => ys.culture += amount,
@@ -6835,12 +6840,12 @@ impl Game {
             .and_then(|city| self.cities.get(&city))
             .map(|city| city.owner);
         if territory_owner.is_some_and(|owner| {
+            // The game asks only for an Archaeologist on the site (`bcb318`), and an
+            // enemy's border stops nobody.
             owner != pid
-                && (self.is_at_war(pid, owner)
-                    || (!self.has_open_borders(pid, owner)
-                        && self
-                            .empire_wonder_effect(pid, crate::name!("archaeologist_open_borders"))
-                            <= 0.0))
+                && !self.is_at_war(pid, owner)
+                && !self.has_open_borders(pid, owner)
+                && self.empire_wonder_effect(pid, crate::name!("archaeologist_open_borders")) <= 0.0
         }) {
             return None;
         }

@@ -160,7 +160,8 @@ impl AdvancedAi {
         deal: &DiplomaticDeal,
         plan: &StrategicPlan,
     ) -> f64 {
-        if let Some(worth) = g.trade_offer_worth(deal) {
+        let goods = g.trade_offer_worth(deal);
+        if let Some(worth) = goods.filter(|_| !deal.peace) {
             return if worth > 0.25 { worth } else { -1.0 };
         }
         let partner = deal.from;
@@ -187,10 +188,10 @@ impl AdvancedAi {
         let deal_turns = g.diplomatic_deal_turns() as f64;
         let offered_gold = deal.give_gold + deal.give_gpt * deal_turns;
         let requested_gold = deal.request_gold + deal.request_gpt * deal_turns;
-        let mut value = offered_gold - requested_gold;
+        let mut value = offered_gold - requested_gold + goods.unwrap_or(0.0);
         if deal.peace {
             let active_conquest_hold = !self.battlefront_observation
-                || offered_gold <= requested_gold
+                || value <= 0.0
                 || self.active_victory_target(g) == Some(VictoryTarget::Domination)
                 || self.rival_victory_pressure(g, partner).progress >= 78
                 || self.domination_front_crushed(g, pid, partner)
@@ -2882,7 +2883,37 @@ impl AdvancedAi {
                 }
                 // `disrupt-before-the-sources`: in a racer's city an offered
                 // Disrupt Rocketry comes before the training step.
-                let training_yields = g.spies[&spy_id].level < 2
+                let urgent_launch_disrupt = current_city
+                    .and_then(|cid| g.cities.get(&cid))
+                    .is_some_and(|city| {
+                        reached_mars(&g.players[city.owner].science_projects)
+                            || g.players[city.owner]
+                                .science_projects
+                                .contains("exoplanet_expedition")
+                    })
+                    && legal.iter().any(|action| {
+                        matches!(action, Action::SpyMission { mission, .. } if mission == "disrupt_rocketry")
+                    });
+                let senior_needs_sources = self.plays_planning_rules()
+                    && g.spies[&spy_id].level >= 2
+                    && g.turn + g.standard_duration(12) < g.max_turns
+                    && !urgent_launch_disrupt
+                    && current_city
+                        .and_then(|cid| g.cities.get(&cid))
+                        .is_some_and(|city| {
+                            racer_spy_racers.is_empty() || racer_spy_racers.contains(&city.owner)
+                        })
+                    && legal.iter().any(|action| {
+                        matches!(
+                            action,
+                            Action::SpyMission { mission, .. }
+                                if !matches!(
+                                    mission.as_str(),
+                                    "gain_sources" | "counterspy" | "listening_post"
+                                )
+                        )
+                    });
+                let training_yields = (g.spies[&spy_id].level < 2 || senior_needs_sources)
                     && !prepare
                     && self.training_yields_to_the_disrupt(
                         g,
@@ -2894,7 +2925,7 @@ impl AdvancedAi {
                 if training_yields {
                     self.journal_training_yields(g, spy_id);
                 }
-                if g.spies[&spy_id].level < 2 && !training_yields {
+                if (g.spies[&spy_id].level < 2 || senior_needs_sources) && !training_yields {
                     if let Some(action) = legal.iter().find(|action| {
                         matches!(action, Action::SpyMission { mission, .. } if mission == "gain_sources")
                     }) {

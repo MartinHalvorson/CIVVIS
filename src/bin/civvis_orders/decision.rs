@@ -265,6 +265,8 @@ impl<'a> Turn<'a> {
             });
 
         let mut planned = game.clone_for_live_orders();
+        // Of the `EndTurn` a plan closes with only whose turn comes next is read.
+        planned.close_without_a_next_turn();
         // A hostile seen as the frame opened stays known while our own units walk out
         // of sight of it. See `Game::rival_unit_sight`.
         planned.mark_observed_by(0);
@@ -1300,10 +1302,13 @@ impl Turn<'_> {
         let refusals = &self.memory.host_order_refusals;
         // Strategic agreements use the receiver's plan, even for a named
         // seat that has not opted into pricing resource and gold trades.
-        let replies =
-            hotseat_deals::answer_orders_with_invitations(state, target, answers, |from, rival| {
-                joint_war::welcome(ai, mirror, state, from, rival)
-            });
+        let replies = hotseat_deals::answer_orders_with_invitations(
+            state,
+            target,
+            answers,
+            refusals,
+            |from, rival| joint_war::welcome(ai, mirror, state, from, rival),
+        );
         let mut deals = replies.orders;
         self.notes.extend(replies.notes);
         if proposes && !replies.invitation {
@@ -1325,6 +1330,8 @@ impl Turn<'_> {
             self.notes
                 .push(format!("own_price_deal_withheld={count} [{withheld}]"));
         }
+        let held_sessions = hotseat_deals::keep_one_hotseat_session(state, &mut deals);
+        self.note("hotseat_deal_sessions_held", held_sessions);
         let replying = replies.invitation && !deals.is_empty();
         if replying && !joint_war::reserve_reply(&mut self.orders, buys_material) {
             self.note("joint_war_reply_held", 1);
@@ -1503,5 +1510,49 @@ impl Turn<'_> {
             held.extend(upgrades.into_iter().map(|want| want.resource));
         }
         ai.siege_barter_spares(planned, 0, &held)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use civvis::mirror::TilesChunk;
+    use serde_json::json;
+
+    /// The plan ends its turn on the board it was given. The next seat's turn does
+    /// not begin there, with an income and a growth that nobody reads.
+    #[test]
+    fn the_close_of_a_plan_begins_nobody_elses_turn() {
+        let ground = (0..20).flat_map(|x| (0..12).map(move |y| (x, y)));
+        let plots: Vec<_> = ground
+            .map(|(x, y)| json!({"x": x, "y": y, "t": "TERRAIN_GRASS", "vis": true}))
+            .collect();
+        let chunk: TilesChunk =
+            serde_json::from_value(json!({"turn": 40, "width": 20, "height": 12, "plots": plots}))
+                .unwrap();
+        let snapshot = Snapshot::from_chunks(&[chunk]);
+        let state: StateSnapshot = serde_json::from_value(json!({
+            "turn": 40,
+            "cities": [{"id": 7, "name": "Amphipolis", "x": 4, "y": 4, "pop": 4}],
+            "rivals": [{"player": 3, "cities": [
+                {"id": 8, "name": "Berlin", "x": 14, "y": 6, "pop": 5}
+            ]}]
+        }))
+        .unwrap();
+        let mirror = LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+        let mut ai = AdvancedAi::new();
+        ai.enable_live_bridge();
+        let mut memory = DecisionMemory::default();
+        let turn = Turn::plan(&mirror, &mut ai, &snapshot, &state, &mut memory, false);
+
+        let rival = |game: &Game| {
+            let city = game.cities.values().find(|city| city.owner == 1).unwrap();
+            (game.current, game.players[1].gold, city.food, city.pop)
+        };
+        let (_, gold, food, pop) = rival(&mirror.game);
+        assert_eq!(rival(&turn.planned), (1, gold, food, pop));
+        let mut played = mirror.game.clone();
+        played.apply(0, &Action::EndTurn).unwrap();
+        assert_ne!(rival(&played), (1, gold, food, pop));
     }
 }

@@ -22,20 +22,22 @@ impl AdvancedAi {
         air_goal: Option<&str>,
     ) -> Option<Name> {
         let victory = &g.victory_conditions;
+        let general = self.plays_planning_rules();
         if air_goal != Some("industrialization")
             || pid != MIRRORED_SEAT
             || g.host_observed.is_empty()
-            || g.difficulty != "deity"
-            || g.game_speed != GameSpeed::Online
-            || g.map_script != MapScript::Pangaea
-            || !victory.domination
-            || !victory.score
-            || victory.science
-            || victory.culture
-            || victory.religious
-            || victory.diplomatic
-            || crate::mirror::modeled_major_player_count(g) != 2
-            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
+            || (!general
+                && (g.difficulty != "deity"
+                    || g.game_speed != GameSpeed::Online
+                    || g.map_script != MapScript::Pangaea
+                    || !victory.domination
+                    || !victory.score
+                    || victory.science
+                    || victory.culture
+                    || victory.religious
+                    || victory.diplomatic
+                    || crate::mirror::modeled_major_player_count(g) != 2
+                    || self.active_victory_target(g) != Some(VictoryTarget::Domination)))
             || plan.strategy != GrandStrategy::Recovery
             || g.players[pid].research.is_some()
         {
@@ -97,7 +99,12 @@ impl AdvancedAi {
                 continue;
             };
             let turns = (cost / science).ceil().max(1.0);
-            if turns > MAX_GROUND_RESEARCH_TURNS
+            let max_turns = if general {
+                MAX_GROUND_RESEARCH_TURNS.max(g.game_speed.scale(MAX_GROUND_RESEARCH_TURNS))
+            } else {
+                MAX_GROUND_RESEARCH_TURNS
+            };
+            if turns > max_turns
                 || turns >= f64::from(g.max_turns.saturating_sub(g.turn))
                 || 2.0 * cost > industry_cost
             {
@@ -315,9 +322,10 @@ mod tests {
 
     #[test]
     fn requires_a_native_legal_short_offer_and_a_stronger_war_opponent() {
-        let (g, ai, plan, _) = board();
+        let (g, base_ai, plan, _) = board();
         for case in 0..6 {
             let mut game = g.clone();
+            let mut ai = base_ai.clone();
             match case {
                 0 => game.at_war.clear(),
                 1 => {
@@ -342,9 +350,28 @@ mod tests {
                         .unwrap()
                         .science += correction;
                 }
-                _ => game.victory_conditions.religious = true,
+                _ => {
+                    game.victory_conditions.religious = true;
+                    ai.set_rival_rules_frozen();
+                }
             }
             assert_eq!(choose(&game, &ai, &plan), None, "case {case}");
         }
+    }
+
+    #[test]
+    fn planning_rules_ground_recovery_runs_on_any_map_speed_difficulty_and_lane() {
+        let (mut g, mut ai, plan, _) = board();
+        g.difficulty = "emperor".into();
+        g.game_speed = GameSpeed::Standard;
+        g.map_script = MapScript::Continents;
+        g.victory_conditions = VictoryConditions::default();
+        g.players[0].gold = 400.0;
+        ai.victory_target = Some(VictoryTarget::Science);
+        assert_eq!(choose(&g, &ai, &plan), Some(science()));
+
+        // Frozen rivals keep the exact legacy duel gate.
+        ai.set_rival_rules_frozen();
+        assert_eq!(choose(&g, &ai, &plan), None);
     }
 }
