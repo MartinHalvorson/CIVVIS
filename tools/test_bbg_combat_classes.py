@@ -55,6 +55,17 @@ class LeagueClasses(unittest.TestCase):
             def classes(*names):
                 return {k for k, row in units.items() if row.get("promotion_class") in names}
 
+            self.assertEqual(tagged("ARTILLERY_DEFENSIBLE_DISTRICTS"), classes("siege"))
+            self.assertEqual(list(db.execute("""
+                SELECT m.ModifierType, m.OwnerRequirementSetId, r.RequirementType, r.Inverse,
+                       amount.Name, amount.Value
+                FROM UnitAbilityModifiers a JOIN Modifiers m USING (ModifierId)
+                JOIN ModifierArguments amount USING (ModifierId)
+                LEFT JOIN RequirementSetRequirements rs ON rs.RequirementSetId=m.SubjectRequirementSetId
+                LEFT JOIN Requirements r ON r.RequirementId=rs.RequirementId
+                WHERE a.UnitAbilityType='BBG_ABILITY_ARTILLERY_DEFENSIBLE_DISTRICTS'
+                """)), [("MODIFIER_UNIT_ADJUST_COMBAT_STRENGTH", None,
+                         "REQUIREMENT_OPPONENT_IS_DISTRICT", 0, "Amount", "5")])
             # Jahazi shares the Naval Melee tag, but is an unarmed support.
             self.assertEqual(rows["jahazi"]["class"], "support")
             self.assertEqual(tagged("BBG_OLIGARCHY_UNIT_BASE_STRENGTH_REDUCER_ABILITY"),
