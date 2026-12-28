@@ -200,3 +200,45 @@ fn a_new_follower_moves_the_luxury_split() {
     city.pressure.insert("hinduism".into(), 1_000.0);
     assert_eq!(share(&game), 0);
 }
+
+#[test]
+fn league_housing_uses_the_civilizations_starting_water_rules() {
+    let (mut game, id) = board("Maya");
+    assert!(game.has_full_opening_water(0, HOME));
+    let initial = game
+        .city_housing_sources_uncached(&game.cities[&id])
+        .total();
+    assert_eq!(initial, 3.0);
+    for rules in [
+        crate::setup::BaseRuleset::Bbg,
+        crate::setup::BaseRuleset::CplPractice,
+    ] {
+        game.base_ruleset = rules;
+        assert_eq!(
+            game.city_housing_sources_uncached(&game.cities[&id])
+                .total(),
+            4.0
+        );
+    }
+    let other = game.found_city_for(0, (11, 6), None);
+    assert_eq!(
+        game.city_housing_sources_uncached(&game.cities[&other])
+            .total(),
+        2.0
+    );
+    let coast = beside(&game, 0);
+    game.players[0].civ = "Australia".into();
+    assert!(!game.has_full_opening_water(0, HOME));
+    tile(&mut game, coast).terrain = crate::name!("coast");
+    assert!(game.has_full_opening_water(0, HOME));
+    assert_eq!(
+        game.city_housing_sources_uncached(&game.cities[&id])
+            .total(),
+        7.0
+    );
+    game.players[0].civ = "Rome".into();
+    assert!(!game.has_full_opening_water(0, HOME));
+    tile(&mut game, coast).terrain = crate::name!("lake");
+    assert!(game.has_full_opening_water(0, HOME));
+    assert!(!game.has_full_opening_water(0, coast));
+}
