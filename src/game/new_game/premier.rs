@@ -4,6 +4,7 @@ use crate::setup::PREMIER_TEAMS;
 
 pub(super) mod coast;
 mod deploy;
+pub(super) mod sites;
 
 impl GameOptions {
     /// The first two picks on each side are in the rear. All slots are zero based.

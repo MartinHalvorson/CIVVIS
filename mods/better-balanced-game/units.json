@@ -118,7 +118,8 @@
   },
   "hetairoi": {
     "cost": 110,
-    "obsolete_tech": "ballistics"
+    "obsolete_tech": "ballistics",
+    "replaces": null
   },
   "highlander": {
     "ranged_strength": 70,
