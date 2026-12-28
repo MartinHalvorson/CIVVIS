@@ -10049,6 +10049,98 @@ CivvisHotseatSpreaderRefused = function(pid, city, verb)
 	return faiths[majority] ~= true;
 end;
 
+-- ★★★★ WHERE A TRADER COULD GO AND WHAT EACH ROUTE WOULD PAY, priced
+-- by the host. `trade_routes[].yields` has carried the host's figure
+-- for ACTIVE routes; the choice of the NEXT route was priced by the
+-- model alone, which cannot see a destination's districts in fog
+-- (Ostia -> Stockholm read "+1 Science", run civvis-20260816T233226Z
+-- t177+). The shipped chooser's own legality and yield calls
+-- (Base/Assets/UI/Choosers/TradeRouteChooser.lua:227 `CanStartRoute`,
+-- :864 `CalculateOriginYieldFromPotentialRoute`) over every city of
+-- every player from each of our cities, only while a route slot is
+-- open (`GetOutgoingRouteCapacity` above the active count, the gate
+-- under which a Trader can start one at all), the 12 richest per
+-- origin so the record stays bounded. Yields are summed the way the
+-- active-route export sums them (route + path + modifiers under the
+-- international multiplier). nil when nothing can be started.
+function CivvisK.routeOptions(player, pid, cities, tradeRoutes)
+	local trade = player:GetTrade();
+	if trade == nil then return nil; end
+	local capacity = trade:GetOutgoingRouteCapacity() or 0;
+	if capacity <= #tradeRoutes then return nil; end
+	local manager = Game.GetTradeManager();
+	if manager == nil then return nil; end
+	local names = { food = "FOOD", production = "PRODUCTION", gold = "GOLD", science = "SCIENCE", culture = "CULTURE", faith = "FAITH" };
+	local out = {};
+	for _, origin in player:GetCities():Members() do
+		local originID = origin:GetID();
+		local options = {};
+		-- The shortlist can omit a real route, including when a yield read
+		-- fails. Only explicit denials throughout the survey prove an empty menu.
+		local denied, complete = false, true;
+		for _, other in ipairs(Game.GetPlayers() or {}) do
+			local otherId = try(function() return other:GetID(); end, -1);
+			local ok = CivvisK.attempt(function()
+				for _, city in other:GetCities():Members() do
+					local cityID = city:GetID();
+					local pair = otherId ~= pid or cityID ~= originID;
+					local offered = pair and manager:CanStartRoute(pid, originID, otherId, cityID);
+					if pair then
+						if offered ~= false then
+							complete = false;
+						elseif not denied then
+							-- With no account of this seat's sight, only count domestic cities.
+							denied = otherId == pid or try(function()
+								return PlayersVisibility[pid]:IsRevealed(city:GetX(), city:GetY()) == true;
+							end, false);
+						end
+					end
+					if offered then
+						local fromRoute = manager:CalculateOriginYieldsFromPotentialRoute(pid, originID, otherId, cityID);
+						if type(fromRoute) == "table" then
+							local fromPath = manager:CalculateOriginYieldsFromPath(pid, originID, otherId, cityID);
+							local fromModifiers = manager:CalculateOriginYieldsFromModifiers(pid, originID, otherId, cityID);
+							local yields, total = {}, 0;
+							for key, tag in pairs(names) do
+								local index = YieldTypes[tag];
+								if index ~= nil then
+									local sum = (fromRoute[index + 1] or 0)
+										+ ((type(fromPath) == "table" and fromPath[index + 1]) or 0)
+										+ ((type(fromModifiers) == "table" and fromModifiers[index + 1]) or 0);
+									local mult = otherId ~= pid and trade:GetInternationalYieldModifier(index) or 1;
+									if type(mult) ~= "number" or mult <= 0 then mult = 1; end
+									yields[key] = sum * mult;
+									total = total + yields[key];
+								end
+							end
+							options[#options + 1] = {
+								origin = originID,
+								origin_x = origin:GetX(), origin_y = origin:GetY(),
+								dest = cityID, dest_player = otherId,
+								dest_x = city:GetX(), dest_y = city:GetY(),
+								yields = yields, total = total,
+							};
+						end
+					end
+				end
+			end);
+			if not ok or otherId < 0 then complete = false; end
+		end
+		if denied and complete then
+			for _, row in ipairs(cities) do
+				if row.id == originID then row.no_trade_route = true; break; end
+			end
+		end
+		table.sort(options, function(a, b) return a.total > b.total; end);
+		for i = 1, math.min(12, #options) do
+			options[i].total = nil;
+			out[#out + 1] = options[i];
+		end
+	end
+	if #out == 0 then return nil; end
+	return out;
+end
+
 -- UnitPanel.lua:2151-2155 and EspionageOverview.lua:644-647 use the
 -- purchase city even when a running Spy stands on its target district.
 -- Only our own Spy crosses; no foreign agent or unobserved city is sampled.
@@ -11068,98 +11160,6 @@ function CivvisGoneCityStates.count(diplomacy)
 	return count;
 end
 -- END CivvisGoneCityStates
-
--- ★★★★ WHERE A TRADER COULD GO AND WHAT EACH ROUTE WOULD PAY, priced
--- by the host. `trade_routes[].yields` has carried the host's figure
--- for ACTIVE routes; the choice of the NEXT route was priced by the
--- model alone, which cannot see a destination's districts in fog
--- (Ostia -> Stockholm read "+1 Science", run civvis-20260816T233226Z
--- t177+). The shipped chooser's own legality and yield calls
--- (Base/Assets/UI/Choosers/TradeRouteChooser.lua:227 `CanStartRoute`,
--- :864 `CalculateOriginYieldFromPotentialRoute`) over every city of
--- every player from each of our cities, only while a route slot is
--- open (`GetOutgoingRouteCapacity` above the active count, the gate
--- under which a Trader can start one at all), the 12 richest per
--- origin so the record stays bounded. Yields are summed the way the
--- active-route export sums them (route + path + modifiers under the
--- international multiplier). nil when nothing can be started.
-function CivvisK.routeOptions(player, pid, cities, tradeRoutes)
-	local trade = player:GetTrade();
-	if trade == nil then return nil; end
-	local capacity = trade:GetOutgoingRouteCapacity() or 0;
-	if capacity <= #tradeRoutes then return nil; end
-	local manager = Game.GetTradeManager();
-	if manager == nil then return nil; end
-	local names = { food = "FOOD", production = "PRODUCTION", gold = "GOLD", science = "SCIENCE", culture = "CULTURE", faith = "FAITH" };
-	local out = {};
-	for _, origin in player:GetCities():Members() do
-		local originID = origin:GetID();
-		local options = {};
-		-- The shortlist can omit a real route, including when a yield read
-		-- fails. Only explicit denials throughout the survey prove an empty menu.
-		local denied, complete = false, true;
-		for _, other in ipairs(Game.GetPlayers() or {}) do
-			local otherId = try(function() return other:GetID(); end, -1);
-			local ok = CivvisK.attempt(function()
-				for _, city in other:GetCities():Members() do
-					local cityID = city:GetID();
-					local pair = otherId ~= pid or cityID ~= originID;
-					local offered = pair and manager:CanStartRoute(pid, originID, otherId, cityID);
-					if pair then
-						if offered ~= false then
-							complete = false;
-						elseif not denied then
-							-- With no account of this seat's sight, only count domestic cities.
-							denied = otherId == pid or try(function()
-								return PlayersVisibility[pid]:IsRevealed(city:GetX(), city:GetY()) == true;
-							end, false);
-						end
-					end
-					if offered then
-						local fromRoute = manager:CalculateOriginYieldsFromPotentialRoute(pid, originID, otherId, cityID);
-						if type(fromRoute) == "table" then
-							local fromPath = manager:CalculateOriginYieldsFromPath(pid, originID, otherId, cityID);
-							local fromModifiers = manager:CalculateOriginYieldsFromModifiers(pid, originID, otherId, cityID);
-							local yields, total = {}, 0;
-							for key, tag in pairs(names) do
-								local index = YieldTypes[tag];
-								if index ~= nil then
-									local sum = (fromRoute[index + 1] or 0)
-										+ ((type(fromPath) == "table" and fromPath[index + 1]) or 0)
-										+ ((type(fromModifiers) == "table" and fromModifiers[index + 1]) or 0);
-									local mult = otherId ~= pid and trade:GetInternationalYieldModifier(index) or 1;
-									if type(mult) ~= "number" or mult <= 0 then mult = 1; end
-									yields[key] = sum * mult;
-									total = total + yields[key];
-								end
-							end
-							options[#options + 1] = {
-								origin = originID,
-								origin_x = origin:GetX(), origin_y = origin:GetY(),
-								dest = cityID, dest_player = otherId,
-								dest_x = city:GetX(), dest_y = city:GetY(),
-								yields = yields, total = total,
-							};
-						end
-					end
-				end
-			end);
-			if not ok or otherId < 0 then complete = false; end
-		end
-		if denied and complete then
-			for _, row in ipairs(cities) do
-				if row.id == originID then row.no_trade_route = true; break; end
-			end
-		end
-		table.sort(options, function(a, b) return a.total > b.total; end);
-		for i = 1, math.min(12, #options) do
-			options[i].total = nil;
-			out[#out + 1] = options[i];
-		end
-	end
-	if #out == 0 then return nil; end
-	return out;
-end
 
 local function exportState(player, pid, turn, frame, eventKind)
 	-- Victory uses a marked state export rather than a separate event type.
