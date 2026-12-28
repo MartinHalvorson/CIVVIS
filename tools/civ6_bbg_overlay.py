@@ -51,6 +51,7 @@ import civ6_ability_values as ability_values  # noqa: E402
 import civ6_bbg_commanders as commanders  # noqa: E402
 import civ6_bbg_governors as governors  # noqa: E402
 import civ6_bbg_liang as liang  # noqa: E402
+import civ6_bbg_retirements as retirements  # noqa: E402
 import civ6_congress as congress  # noqa: E402
 import civ6_fidelity as fidelity  # noqa: E402
 
@@ -1844,6 +1845,12 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
             if ours.remove(table, entry):
                 written[table] = written.get(table, 0) + 1
 
+    try:
+        added = retirements.project(modded_path, ours.file("great_people"))
+    except ValueError as error:
+        problems.append(str(error))
+    else:
+        written["GreatPeople"] = written.get("GreatPeople", 0) + added
     written["Improvement modifiers"] = grants_written
     problems += [
         f"{path}: its note is the game's" for path in rewrite_notes(ours, revalued)

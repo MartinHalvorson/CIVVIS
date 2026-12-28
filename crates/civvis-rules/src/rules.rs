@@ -1319,6 +1319,9 @@ pub struct CityKeepsakes {
     pub loyalty: i16,
     /// Appeal of every tile the city owns.
     pub appeal: i16,
+    /// Gold on Breathtaking plots worked by this city.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub breathtaking_gold: i16,
     /// Specialty districts beyond what the population allows.
     pub district_slots: i16,
     /// Production each regional building of its Industrial Zone also provides.
@@ -1496,6 +1499,7 @@ impl CityKeepsakes {
         self.amenities += other.amenities;
         self.loyalty += other.loyalty;
         self.appeal += other.appeal;
+        self.breathtaking_gold += other.breathtaking_gold;
         self.district_slots += other.district_slots;
         self.industry_production += other.industry_production;
         self.industry_reach += other.industry_reach;
@@ -1540,6 +1544,7 @@ impl CityKeepsakes {
             .map(|&field| u64::from(field as u16))
             .chain(sent_home)
             .chain([waiting])
+            .chain((self.breathtaking_gold != 0).then_some(self.breathtaking_gold as u64))
             .fold(1, |stamp: u64, field| {
                 stamp
                     .wrapping_mul(0x9E37_79B9_7F4A_7C15)

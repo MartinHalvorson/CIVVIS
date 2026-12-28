@@ -126,6 +126,13 @@ impl Shop<'_, '_> {
         // Theocracy's 15% covers buildings as well: 190 Faith for a Mosque
         // becomes 160 and 80 for a Water Mill 65, rounded down to a five.
         let mut discount = self.district_discount() + buyer.government_discount(currency);
+        if game.base_ruleset.uses_bbg() {
+            discount += game.governor_effect(
+                buyer.pid,
+                self.cid,
+                crate::name!("building_purchase_discount_pct"),
+            );
+        }
         if spec.district == Some(crate::name!("holy_site"))
             && game.expanded_leader_is(buyer.pid, "LEADER_SUK_TRISONG_DETSEN")
             && self.city.districts.iter().any(|(&district, &pos)| {

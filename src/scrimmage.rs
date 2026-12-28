@@ -35,6 +35,7 @@ struct Match {
     /// Only the duel study can override the Online limit. It also disables Religious victory.
     no_religious_duel: Option<u32>,
     duel_pacts: Option<bool>,
+    duel_agents: Option<[&'static str; 2]>,
 }
 
 fn roster(names: &str) -> Result<Roster, String> {
@@ -58,7 +59,10 @@ impl Match {
             if !seen.insert(key) {
                 return Err(format!("repeated option {key}"));
             }
-            if matches!(key, "--inspect-starts" | "--require-clear-start") {
+            if matches!(
+                key,
+                "--inspect-starts" | "--require-clear-start" | "--require-distinct-duel"
+            ) {
                 continue;
             }
             let value = words
@@ -133,6 +137,10 @@ impl Match {
                 "need valid consecutive seeds, at least one pair and at least one job".into(),
             );
         }
+        let duel_agents = seen
+            .contains("--require-distinct-duel")
+            .then(|| duel::distinct(&sides, no_religious_duel.is_none()))
+            .transpose()?;
         Ok(Self {
             sides,
             seed,
@@ -144,6 +152,7 @@ impl Match {
             require_clear_start: seen.contains("--require-clear-start"),
             no_religious_duel,
             duel_pacts,
+            duel_agents,
         })
     }
 
@@ -346,6 +355,9 @@ impl Match {
         if let Some(allow) = self.duel_pacts {
             duel::configure(&mut game, allow)?;
             report["lobby"]["duel_pacts"] = json!(allow);
+        }
+        if let Some(agents) = self.duel_agents {
+            report["lobby"]["duel_agents"] = json!(agents);
         }
         if self.require_clear_start {
             let flags = report["starts"]["pl6_review"]

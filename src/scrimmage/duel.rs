@@ -1,8 +1,50 @@
-//! Optional measurements for a duel whose lobby explicitly permits or bars
-//! friendship. The referee reads the world between turns. Neither planner
-//! receives these counts or learns anything extra about the other seat.
+//! Detect duplicate duel opponents before play and count treaty turns.
+//! Only the referee sees these reports.
 
 use super::*;
+
+/// Find the first roster name for each policy in this lobby. The two
+/// supported duel formats differ in one available objective. A seat assigned
+/// Religion in the second format opens adaptively (release_disabled_target).
+/// Industry-first remains distinct even when its active genes match Jack's.
+fn identity(one: &PlayerStrategy, religion: bool) -> Result<&'static str, String> {
+    use strategies::Chassis;
+    if matches!(one.chassis, Chassis::Basic | Chassis::Legacy) {
+        return Ok(one.id);
+    }
+    let target = |row: &PlayerStrategy| {
+        row.target
+            .filter(|t| religion || *t != civvis::ai::VictoryTarget::Religion)
+    };
+    let genes = |row: &PlayerStrategy| {
+        strategies::genes_on(row.id).map(|(_, on)| on.into_iter().collect::<BTreeSet<_>>())
+    };
+    let active = genes(one)?;
+    for row in strategies::ROSTER {
+        if row.chassis == one.chassis
+            && row.industry_first == one.industry_first
+            && target(row) == target(one)
+            && genes(row)? == active
+        {
+            return Ok(row.id);
+        }
+    }
+    Err(format!("no policy for {}", one.id))
+}
+
+pub(super) fn distinct(sides: &[Roster; 2], religion: bool) -> Result<[&'static str; 2], String> {
+    let ([a], [b]) = (sides[0].as_slice(), sides[1].as_slice()) else {
+        return Err("--require-distinct-duel requires one agent per side".into());
+    };
+    let pair = [identity(a, religion)?, identity(b, religion)?];
+    if pair[0] == pair[1] {
+        return Err(format!(
+            "{} and {} both play as {} under these victory conditions",
+            a.id, b.id, pair[0]
+        ));
+    }
+    Ok(pair)
+}
 
 pub(super) fn configure(game: &mut Game, allow: bool) -> Result<(), String> {
     if game.players.iter().filter(|p| p.is_major()).count() != 2
@@ -111,6 +153,50 @@ mod tests {
             );
             assert_eq!(baseline, result);
         }
+    }
+
+    #[test]
+    fn distinguish_deployed_policies_with_the_actual_victory_switches() {
+        let distinct = |a: &str, b: &str, opts: &str| {
+            parse(&format!(
+                "--require-distinct-duel --side-a {a} --side-b {b} {opts}"
+            ))
+        };
+        let short = "--duel-no-religious-victory 137 --duel-pacts off";
+        for (a, b) in [
+            ("forward", "jack"),
+            ("jack", "JackOfAllTrades"),
+            ("advanced", "stock"),
+            ("holy", "forward"),
+            ("holy", "jack"),
+            ("wheels", "basic"),
+        ] {
+            assert!(distinct(a, b, short).is_err(), "{a}, {b}");
+        }
+        assert!(distinct("jack", "jack", "").is_err());
+        assert!(distinct("holy", "forward", "").is_ok());
+        assert!(distinct("jack", "foundry", short).is_ok());
+        assert!(distinct("stock", "wheels", short).is_ok());
+        assert!(distinct(
+            "jack,siege,holy,forward",
+            "tourist,swing,moonshot,foundry",
+            ""
+        )
+        .is_err());
+        let inspect = format!("{short} --inspect-starts");
+        for name in ["jack", "forward", "holy"] {
+            let pair = distinct("tourist", name, &inspect)
+                .unwrap()
+                .pair(33)
+                .unwrap();
+            assert_eq!(pair["lobby"]["duel_agents"], json!(["tourist", "jack"]));
+        }
+        // Intentional mirror games and the original output remain possible.
+        let control = parse(&format!("--side-a jack --side-b holy {inspect}"))
+            .unwrap()
+            .pair(33)
+            .unwrap();
+        assert!(control["lobby"].get("duel_agents").is_none());
     }
 
     fn offer(other: usize) -> Action {
