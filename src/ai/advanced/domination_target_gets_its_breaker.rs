@@ -63,7 +63,6 @@
 //! Off, or on any other lane, nothing changes.
 
 use super::*;
-use crate::game::expected_damage;
 
 /// Standard turns before a land capital the plan does not target yet is named
 /// the breach target: turn 35 Online. Rival capitals read 100 walls or less
@@ -185,7 +184,7 @@ impl AdvancedAi {
             && spec.siege
             && spec.has_ranged_attack()
             && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
-            && expected_damage(spec.ranged_attack_strength(), g.city_strength(cid))
+            && g.expected_city_damage(spec.ranged_attack_strength(), g.city_strength(cid))
                 > super::siege_production::BREAKER_MATCH_MIN_HIT
     }
 

@@ -378,6 +378,47 @@ class WrittenOurWay(unittest.TestCase):
             }},
         })
 
+    def test_tiger_grant_requires_both_an_attack_and_an_adjacent_target(self):
+        unit, ability = "UNIT_CHINESE_CROUCHING_TIGER", "ABILITY_TIGER_ADJACENCY_DAMAGE_CPLMOD"
+        modifier = "TIGER_ADJACENCY_DAMAGE"
+        tables = {
+            "TypeTags": {(key, "CLASS_CROUCHING_TIGER"): {} for key in (unit, ability)},
+            "UnitAbilityModifiers": {(ability, modifier): {}},
+            "Modifiers": {(modifier,): {"ModifierType": "MODIFIER_UNIT_ADJUST_COMBAT_STRENGTH",
+                                         "SubjectRequirementSetId": "both"}},
+            "ModifierArguments": {(modifier, "Amount"): {"Value": "7"}},
+            "RequirementSets": {("both",): {"RequirementSetType": "REQUIREMENTSET_TEST_ALL"}},
+            "Requirements": {
+                ("attack",): {"RequirementType": "REQUIREMENT_PLAYER_IS_ATTACKING"},
+                ("near",): {"RequirementType": "REQUIREMENT_PLOT_ADJACENT_TO_OWNER"},
+            },
+            "RequirementSetRequirements": {
+                ("both", key): {"RequirementSetId": "both", "RequirementId": key}
+                for key in ("attack", "near")
+            },
+            "RequirementArguments": {("near", "MinDistance"): {"Value": "0"}},
+        }
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work) / "units.sqlite"
+            db = sqlite3.connect(path)
+            try:
+                db.execute("CREATE TABLE UnitReplaces(CivUniqueUnitType, ReplacesUnitType)")
+                db.execute("CREATE TABLE UnitAbilities(UnitAbilityType, Inactive)")
+                db.execute("INSERT INTO UnitAbilities VALUES (?, 0)", (ability,))
+                db.commit()
+                self.assertFalse(overlay.tiger_matches(tables, path))
+                db.execute("INSERT INTO UnitReplaces VALUES (?, 'UNIT_CROSSBOWMAN')", (unit,))
+                db.commit()
+            finally:
+                db.close()
+            self.assertTrue(overlay.tiger_matches(tables, path))
+            for lost in ("attack", "near"):
+                row = tables["RequirementSetRequirements"].pop(("both", lost))
+                self.assertFalse(overlay.tiger_matches(tables, path))
+                tables["RequirementSetRequirements"]["both", lost] = row
+            tables["UnitAbilityModifiers"].clear()
+            self.assertFalse(overlay.tiger_matches(tables, path))
+
     def test_the_league_raider_replaces_the_courser_and_only_keeps_the_new_grants(self):
         unit, ability = "UNIT_MAPUCHE_MALON_RAIDER", "ABILITY_MAPUCHE_MALON_RAIDER"
         promotion, movement = "BBG_MALON_RAIDER_FREE_PROMOTION", "BBG_MALON_MOV_FLAT_TERRAIN"
@@ -579,11 +620,38 @@ class WrittenOurWay(unittest.TestCase):
         del tables["Modifiers"][child,]
         self.assertFalse(overlay.monks_purchase_matches(tables))
 
+    def test_the_league_projects_bireme_and_either_engineer_building(self):
+        ours = overlay.Ours()
+        before = {
+            "phoenicia_bireme": {"strength": 35},
+            "military_engineer": {"requires_building": "armory"},
+        }
+        after = {
+            "phoenicia_bireme": {"strength": 39},
+            "military_engineer": {"requires_building": "barracks or stable"},
+        }
+        for snapshot in (before, after):
+            overlay.unit_prerequisites({}, snapshot, {})
+        for name, field, value in overlay.changes(before, after):
+            self.assertTrue(ours.models("Units", name))
+            self.assertIsNone(overlay.reason("Units", name, field))
+            self.assertTrue(ours.write("Units", name, field, value))
+        units = ours.file("units")
+        self.assertEqual(units["bireme"]["strength"], 39)
+        expected = ["barracks", "stable"]
+        self.assertNotIn("requires_building", units["military_engineer"])
+        self.assertEqual(units["military_engineer"]["requires_any_buildings"], expected)
+        checked = {"military_engineer": {}}
+        overlay.unit_prerequisites(checked, after, units)
+        self.assertEqual(checked["military_engineer"]["requires_any_buildings"], expected)
+        with self.assertRaises(ValueError):
+            overlay.unit_prerequisites({}, {"phoenicia_bireme": {}, "bireme": {}}, {})
+
     def test_what_the_engine_cannot_say_is_refused(self):
         ours = overlay.Ours()
         self.assertFalse(ours.write("Adjacency", "campus", "unknown_feature_science", 1))
         self.assertFalse(ours.write("Boosts", "nationalism", "trigger", "?unknown"))
-        self.assertFalse(ours.models("Units", "phoenicia_bireme"))
+        self.assertFalse(ours.models("Units", "unit_not_in_the_catalogue"))
         self.assertIsNotNone(overlay.reason("Technologies", "seasteads", "cost"))
         self.assertIsNone(overlay.reason("Units", "warrior", "strength"))
         self.assertIsNone(overlay.reason("Happinesses", "happy", "growth"))
