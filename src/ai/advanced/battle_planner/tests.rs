@@ -2756,3 +2756,114 @@ fn trailing_straggler_routes_cleanly_toward_vanguard_rally_around_barrier() {
         "straggler must strictly shorten its A* route distance to the vanguard rally ({route_before} -> {route_after}, moved {start:?} -> {after_pos:?})"
     );
 }
+
+#[test]
+fn position_end_tile_keeps_land_units_dry_around_same_landmass_water_and_allows_crossings() {
+    let start = at(10, 6);
+    let slot = at(14, 6);
+
+    // Same-landmass bay: coast lies directly between start and slot, while dry
+    // plains loop around the north and south ends of the bay.
+    let mut bay = open_field();
+    bay.players[0].techs.insert(crate::name!("shipbuilding"));
+    for pos in [at(11, 5), at(11, 6), at(11, 7)] {
+        if let Some(tile) = bay.map.tiles.get_mut(&pos) {
+            tile.terrain = crate::name!("coast");
+        }
+    }
+    let unit = bay.spawn_unit("warrior", 0, start);
+    assert!(
+        bay.same_dry_landmass(start, slot),
+        "dry plains around the bay connect start and slot on the same landmass"
+    );
+    let plan = PositionPlan {
+        group: unit,
+        target: slot,
+        contacts: 0,
+        slots: vec![Slot {
+            role: SlotRole::Front,
+            tile: slot,
+            depth: 1,
+        }],
+        placements: vec![Placement {
+            unit,
+            tile: slot,
+            role: Some(SlotRole::Front),
+            depth: 1,
+        }],
+        pace_floor: None,
+    };
+    let reserved = BTreeSet::new();
+
+    let live = version_three();
+    let mut live_field = DangerField::new(&bay, 0);
+    let (live_end, _) = live.position_end_tile(&bay, &mut live_field, unit, slot, &reserved, &plan);
+    assert!(
+        bay.map
+            .get(live_end)
+            .is_some_and(|tile| !bay.rules.is_water(tile)),
+        "live planning rules must not embark into a same-landmass bay: chose {live_end:?}"
+    );
+
+    let mut frozen = version_three();
+    frozen.set_rival_rules_frozen();
+    let mut frozen_field = DangerField::new(&bay, 0);
+    let (frozen_end, _) =
+        frozen.position_end_tile(&bay, &mut frozen_field, unit, slot, &reserved, &plan);
+    assert!(
+        bay.map
+            .get(frozen_end)
+            .is_some_and(|tile| bay.rules.is_water(tile)),
+        "frozen rivals retain legacy coastal shortcut parity: chose {frozen_end:?}"
+    );
+
+    // True overseas crossing: full north-south sea channels on both sides
+    // separate start and slot even on east-west wrapping maps.
+    let mut strait = open_field();
+    strait.players[0].techs.insert(crate::name!("shipbuilding"));
+    for row in 0..strait.map.height {
+        for col in [0, 11] {
+            if let Some(tile) = strait.map.tiles.get_mut(&at(col, row)) {
+                tile.terrain = crate::name!("coast");
+            }
+        }
+    }
+    let swimmer = strait.spawn_unit("warrior", 0, start);
+    assert!(
+        !strait.same_dry_landmass(start, slot),
+        "full north-south strait separates the two landmasses"
+    );
+    let strait_plan = PositionPlan {
+        group: swimmer,
+        target: slot,
+        contacts: 0,
+        slots: vec![Slot {
+            role: SlotRole::Front,
+            tile: slot,
+            depth: 1,
+        }],
+        placements: vec![Placement {
+            unit: swimmer,
+            tile: slot,
+            role: Some(SlotRole::Front),
+            depth: 1,
+        }],
+        pace_floor: None,
+    };
+    let mut strait_field = DangerField::new(&strait, 0);
+    let (crossing_end, _) = live.position_end_tile(
+        &strait,
+        &mut strait_field,
+        swimmer,
+        slot,
+        &reserved,
+        &strait_plan,
+    );
+    assert!(
+        strait
+            .map
+            .get(crossing_end)
+            .is_some_and(|tile| strait.rules.is_water(tile)),
+        "genuine overseas crossings must still embark onto the strait: chose {crossing_end:?}"
+    );
+}
