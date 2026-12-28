@@ -119,4 +119,35 @@ assert(ledger.count == 0 and closes == 2 and not queue.waitForLabView(turn))
 held = UI.ReferenceCurrentEvent()
 for _ = 1, 80 do assert(queue.waitForLabView(turn)) end
 assert(not queue.waitForLabView(turn) and closes == 2, "a frozen clock cannot delay End Turn indefinitely")
+
+-- A project finished as an accepted trade closed on turn 164. The
+-- shorter-lived popup may be holding a second reference at End Turn.
+local project = held + 1
+ledger.held[project] = { ctx = "ProjectBuiltPopup", turn = turn }
+ledger.count = 2
+queue.labView = nil
+assert(queue.waitForLabView(turn), "wait for the project popup before ending the turn")
+now = now + 0.7
+assert(queue.waitForLabView(turn) and closes == 2 and ledger.count == 2)
+ledger.held[project] = nil
+ledger.count = 1
+assert(queue.waitForLabView(turn) and closes == 3 and ledger.count == 0,
+	"only the owner of the final reference can close its own view")
+assert(not queue.waitForLabView(turn))
+
+-- A mixed ledger, a stale popup or two leaders do not identify this case.
+held = UI.ReferenceCurrentEvent()
+for _,extra in ipairs({
+	{ ctx = "ProjectBuiltPopup", turn = turn - 1 },
+	{ ctx = "DiplomacyActionView", turn = turn },
+	{ ctx = "Other", turn = turn },
+}) do
+	ledger.count, ledger.held[held + 1] = 2, extra
+	assert(not queue.waitForLabView(turn) and closes == 3)
+end
+ledger.held[held + 1] = { ctx = "ProjectBuiltPopup", turn = turn }
+assert(queue.waitForLabView(turn))
+now = now + 1.4
+assert(not queue.waitForLabView(turn) and closes == 3 and ledger.count == 2,
+	"a project popup cannot extend the bounded wait")
 print("native lab diplomacy handoff passed")

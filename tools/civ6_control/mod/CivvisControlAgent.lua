@@ -40108,12 +40108,21 @@ end;
 CivvisQueue.waitForLabView = function(turn)
 	if cfg.LabSeatHandoff ~= true or cfg.CivvisDecides ~= true or cfg.Hotseat == true
 			or CivvisSeat.seat ~= nil then return false; end
+	-- A project can finish while an accepted deal is closing. Keep
+	-- the same short wait across that overlap. Ask the leader view
+	-- only when the project has released its own reference.
+	local project = false;
 	local id = try(function()
 		local ledger = ExposedMembers.CivvisEventLocks;
-		if not ledger or ledger.count ~= 1 or ledger.overflow ~= 0 then return nil; end
+		if not ledger or ledger.overflow ~= 0 then return nil; end
+		local view;
 		for key, lock in pairs(ledger.held) do
-			if lock.ctx == "DiplomacyActionView" and lock.turn == turn then return key; end
+			if lock.turn ~= turn then return nil; end
+			if lock.ctx == "DiplomacyActionView" and view == nil then view = key;
+			elseif lock.ctx == "ProjectBuiltPopup" and not project then project = true;
+			else return nil; end
 		end
+		if ledger.count == (project and 2 or 1) then return view; end
 	end, nil);
 	if type(id) ~= "number" then return false; end
 	local now = CivvisClock.now();
@@ -40124,7 +40133,7 @@ CivvisQueue.waitForLabView = function(turn)
 		CivvisQueue.labView = w;
 	end
 	w.polls = w.polls + 1;
-	if now - w.start >= 0.6 and not w.sent then
+	if not project and now - w.start >= 0.6 and not w.sent then
 		w.sent = true;
 		pcall(function() LuaEvents.CivvisLabCheckView(id, turn); end);
 	end

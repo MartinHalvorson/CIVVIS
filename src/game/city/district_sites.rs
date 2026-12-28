@@ -2112,7 +2112,8 @@ impl Game {
             && spec
                 .unique_to
                 .as_deref()
-                .is_none_or(|civilization| self.owns_civ_unique(pid, civilization))
+                .is_none_or(|civilization| self.owns_civ_unique(pid, civilization)
+                    && self.structure_owner_eligible(pid, civilization))
             // ★ By the name in hand: this interned the district's text
             // again, taking the registry lock, for every district in the
             // ruleset, and the discount below asks it of every district.
@@ -2121,7 +2122,8 @@ impl Game {
                     && candidate
                         .unique_to
                         .as_deref()
-                        .is_some_and(|owner| self.owns_civ_unique(pid, owner))
+                        .is_some_and(|owner| self.owns_civ_unique(pid, owner)
+                            && self.structure_owner_eligible(pid, owner))
             })
     }
 
@@ -2146,9 +2148,12 @@ impl Game {
     ) -> f64 {
         let names = DistrictSiteNames::get();
         let spec = &self.rules.districts[district];
-        // The Thanh is discounted like any other, though it is no specialty district and
-        // stays out of the average.
-        if district != names.thanh && (!spec.specialty || district == names.preserve) {
+        // The Thanh and Pochteca Enclave are eligible for the discount
+        // even though neither counts in the specialty district average.
+        if district != names.thanh
+            && district != crate::name!("pochteca_enclave")
+            && (!spec.specialty || district == names.preserve)
+        {
             return 0.0;
         }
         let family = self.district_family(district);
@@ -2160,6 +2165,8 @@ impl Game {
             0.0
         } else if family == names.government_plaza || family == names.diplomatic_quarter {
             0.25
+        } else if matches!(district.as_str(), "dzong" | "taino_batey") {
+            0.35
         } else {
             0.40
         }
@@ -2171,7 +2178,10 @@ impl Game {
         let player_civ = self.players[pid].civ.as_str();
         let mut uses_civ6_cache: Option<bool> = None;
         let mut owns_civ = |civ: &str| -> bool {
-            civ == player_civ && *uses_civ6_cache.get_or_insert_with(|| self.uses_civ6_content(pid))
+            civ == player_civ
+                && *uses_civ6_cache.get_or_insert_with(|| {
+                    self.uses_civ6_content(pid) && self.structure_owner_eligible(pid, civ)
+                })
         };
         let mut replaced_by_civ: Vec<Name> = Vec::new();
         for cand_spec in self.rules.districts.values() {

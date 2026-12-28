@@ -47,6 +47,7 @@ pub(super) mod parks;
 mod passages;
 /// The districts of one city, looked up once. See `game/city/placed_districts.rs`.
 pub(in crate::game) mod placed_districts;
+mod premier_structures;
 /// The production catalogue: what a city may produce, its costs, and what
 /// blocks it. See `game/city/production.rs`.
 mod production;
@@ -485,6 +486,8 @@ enum ImpYieldKind {
     Polder,
     Stepwell,
     TerraceFarm,
+    Conuco,
+    HuntersHouse,
 }
 
 impl ImpYieldKind {
@@ -526,6 +529,8 @@ impl ImpYieldKind {
             "polder" => Self::Polder,
             "stepwell" => Self::Stepwell,
             "terrace_farm" => Self::TerraceFarm,
+            "conuco" => Self::Conuco,
+            "hunters_house" => Self::HuntersHouse,
             _ => Self::Other,
         }
     }
@@ -2500,6 +2505,8 @@ impl Game {
         let plantation_name = names.plantation;
         let fishing_boats_name = names.fishing_boats;
         match imp_kind {
+            ImpYieldKind::Conuco => self.conuco_yields(pid, pos, tile, yields),
+            ImpYieldKind::HuntersHouse => self.hunters_house_yields(pid, pos, tile, yields),
             ImpYieldKind::Seastead => {
                 let effects = &self.rules.improvements["seastead"].effects;
                 let adjacent_boats = self
@@ -6729,6 +6736,15 @@ impl Game {
                     continue;
                 }
                 if name == crate::name!("great_wall") && !self.wall_may_stand(pid, pos) {
+                    continue;
+                }
+                // Check the actual leader even for a cached list of Builder
+                // options, whose key deliberately describes a civilization.
+                if (name == crate::name!("conuco")
+                    && !self.expanded_leader_is(pid, "LEADER_CVS_ANACAONA"))
+                    || (name == crate::name!("hunters_house")
+                        && !self.expanded_leader_is(pid, "LEADER_LIME_THULE_DAVE"))
+                {
                     continue;
                 }
                 if !spec.requires_adjacent_resource_classes.is_empty()

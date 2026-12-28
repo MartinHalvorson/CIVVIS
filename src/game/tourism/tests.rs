@@ -320,6 +320,12 @@ fn every_improvement_that_draws_by_its_culture_is_one_of_ours() {
     let rules = crate::rules::Rules::shared();
     let named = crate::rules::CULTURE_DRAWS_AFTER_FLIGHT.iter();
     for improvement in named.chain(&crate::rules::CULTURE_DRAWS_AT_ONCE) {
+        if *improvement == "conuco" {
+            let practice = crate::rules::Rules::base(BaseRuleset::CplPractice);
+            assert!(practice.improvements.contains_key(*improvement));
+            assert!(!rules.improvements.contains_key(*improvement));
+            continue;
+        }
         assert!(
             rules.improvements.contains_key(*improvement),
             "{improvement}"
