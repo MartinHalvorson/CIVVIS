@@ -711,6 +711,14 @@ impl Game {
                 amounts.trait_civic_boost
             };
         }
+        // The BBG Geneva bonus is on Eurekas at the time they fire, in or out of war.
+        if techs
+            && self.base_ruleset.uses_bbg()
+            && self.player_can_have_cs_bonus(pid)
+            && self.grants_city_state_unique_bonus(pid, "Geneva")
+        {
+            bonus += 5.0;
+        }
         // COMMEMORATION_SCIENTIFIC_GA_BOOSTS and its CULTURAL counterpart
         // add ten percentage points in the age when the boost is earned.
         let dedication = if techs {
