@@ -94,7 +94,7 @@ type Trips = BTreeMap<usize, Vec<usize>>;
 /// The cities each origin reaches and the ways there, kept until the ground a
 /// route crosses is another. Tiles are written on nearly every order, and
 /// hardly ever so.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(in crate::game) struct TradeReaches {
     /// `TileGrid::state_id` when `ground` was last brought up to date.
     state: u64,
@@ -323,7 +323,7 @@ impl Game {
             .filter(|(_, way)| abroad(way))
             .map(|(index, way)| {
                 let mut stood = self.cities[&way.origin].pos;
-                let mut score = worth(stood);
+                let mut score = 0;
                 for &pos in &way.tiles {
                     // Only a trip through the mountains goes further than a tile.
                     if self.wdist_capped(stood, pos, 1) != 1 {
@@ -690,7 +690,7 @@ struct Trader {
     at: u32,
     /// The last tile it stood on, in the search's trail.
     from: u32,
-    /// What its tiles are worth, the first and the last included.
+    /// What its tiles are worth, all but the one it left from.
     score: u32,
     /// The tiles it walked.
     steps: u16,
@@ -716,8 +716,10 @@ impl Trader {
             by: 0,
             left: 0,
         };
+        // The game scores a way from its second tile on, and divides by them all.
         Trader {
             steps: 0,
+            score: 0,
             ..nowhere.steps_onto(at, ground, 0, NOWHERE, by, left)
         }
     }
@@ -752,6 +754,8 @@ impl Trader {
         u64::from(self.bare) << 32 | u64::from(!self.cities) << 16 | u64::from(self.steps)
     }
 }
+
+mod live_frames;
 
 #[cfg(test)]
 mod search_tests;

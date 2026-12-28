@@ -100,6 +100,7 @@ use std::collections::BTreeSet;
 use super::racer_keeps_the_spies::RACER_SCIENCE_EDGE;
 use super::AdvancedAi;
 use crate::game::{Action, Game};
+use crate::rules::space_race::reached_mars;
 use crate::shared_sort::SharedSort;
 use crate::think;
 
@@ -313,9 +314,7 @@ impl AdvancedAi {
                 let leader = co_leaders[0];
                 if leader != stock.1
                     && Self::science_denial_stages(g, leader) > stages
-                    && g.players[leader]
-                        .science_projects
-                        .contains("launch_mars_colony")
+                    && reached_mars(&g.players[leader].science_projects)
                     && !g.players[leader]
                         .science_projects
                         .contains("exoplanet_expedition")

@@ -81,6 +81,7 @@ impl CityIndex {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn clear(&mut self) {
         self.slots = std::sync::Arc::default();
         self.off_grid.clear();
@@ -116,8 +117,13 @@ impl super::Game {
     }
 }
 
-/// The units standing on each tile, in the order they arrived, read through
+/// The units standing on each tile, in the order of their ids, read through
 /// the tile grid's own index.
+///
+/// Until 2026-12-27 they stood in the order they came. A save does not hold
+/// that, so a storm over a Pikeman and a Builder drew their two rolls the
+/// other way round in the loaded game, and only there the Builder lived. A
+/// unit that a plan moved away and back also came last.
 ///
 /// `unit_ids_at` is asked for every neighbour of every tile a movement flood,
 /// zone-of-control test or combat reach expands; hashed it was still near 3%
@@ -128,7 +134,7 @@ impl super::Game {
 /// avoids hundreds of per-tile heap allocations whenever a speculative clone
 /// detaches `slots` to move or remove a unit. A position the grid has no index
 /// for is kept by position, so every position answers exactly the units put
-/// there and not taken away, in the order they came.
+/// there and not taken away.
 #[derive(Clone, Default)]
 pub(crate) struct UnitIndex {
     /// By `TileGrid::index_of`: `EMPTY`, an inline unit id (`< STACK_BIT`), or
@@ -197,7 +203,12 @@ impl UnitIndex {
         }
     }
 
-    /// Put `unit` on `pos`, after any unit already there.
+    /// Put `unit` in its place among `ids`.
+    fn file(ids: &mut Vec<u32>, unit: u32) {
+        ids.insert(ids.partition_point(|&id| id < unit), unit);
+    }
+
+    /// Put `unit` on `pos`, among the units already there.
     pub(crate) fn push(&mut self, grid: &crate::world::TileGrid, pos: crate::Pos, unit: u32) {
         match grid.index_of(pos) {
             Some(index) => {
@@ -221,15 +232,18 @@ impl UnitIndex {
                 } else if existing & Self::STACK_BIT == 0 {
                     let tag = Self::alloc_stack(
                         std::sync::Arc::make_mut(&mut self.stacked),
-                        &[existing, unit],
+                        &[existing.min(unit), existing.max(unit)],
                     );
                     std::sync::Arc::make_mut(&mut self.slots)[index] = tag;
                 } else {
                     let stack_idx = (existing & !Self::STACK_BIT) as usize;
-                    std::sync::Arc::make_mut(&mut self.stacked)[stack_idx].push(unit);
+                    Self::file(
+                        &mut std::sync::Arc::make_mut(&mut self.stacked)[stack_idx],
+                        unit,
+                    );
                 }
             }
-            None => self.off_grid.entry(pos).or_default().push(unit),
+            None => Self::file(self.off_grid.entry(pos).or_default(), unit),
         }
     }
 
@@ -340,8 +354,25 @@ mod tests {
         check(&index, &reference);
     }
 
+    /// Whoever comes first, the units of a tile stand in the order of their ids, as they
+    /// do in a game that was saved and loaded.
+    #[test]
+    fn a_tile_lists_its_units_in_the_order_of_their_ids() {
+        let grid = crate::world::TileGrid::new(6, 4);
+        for tile in [(1, 1), (-40, 3)] {
+            let mut index = UnitIndex::default();
+            for unit in [7, 3, 9, 5] {
+                index.push(&grid, tile, unit);
+            }
+            assert_eq!(index.get(&grid, tile), [3, 5, 7, 9]);
+            index.remove(&grid, tile, 3);
+            index.push(&grid, tile, 3);
+            assert_eq!(index.get(&grid, tile), [3, 5, 7, 9]);
+        }
+    }
+
     /// Every position answers exactly the units a map by position of lists
-    /// would: those put there and not taken away, in the order they came.
+    /// would: those put there and not taken away, in the order of their ids.
     #[test]
     fn the_unit_index_answers_as_a_map_by_position_does() {
         let grid = crate::world::TileGrid::new(10, 6);

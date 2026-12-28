@@ -586,3 +586,52 @@ fn capped_aqueduct_does_not_defer_labs_industry_power_amenities_or_spaceports() 
         );
     }
 }
+
+#[test]
+fn capped_aqueduct_skips_near_done_head_and_keeps_frozen_parity() {
+    let (mut game, city, aqueduct) = capped_city(1, 60).expect("fixture: capped city");
+    let warrior = unit("warrior");
+    assert!(game.can_produce(0, city, &warrior));
+    queue(&mut game, city, warrior.clone());
+    let cost = game.item_cost_for_city(0, city, &warrior);
+    let target_prod = (cost / 2.5).max(12.0);
+    let base_prod = game.city_yields(city).production;
+    std::sync::Arc::make_mut(&mut game.observed_city_yield_adjustments).insert(
+        city,
+        crate::rules::Yields {
+            production: target_prod - base_prod,
+            ..Default::default()
+        },
+    );
+    game.board_written();
+    let prod = game.city_yields(city).production;
+    // 1.5 turns left: > 1 turn (deferrable by capped_aqueduct_may_defer),
+    // <= 2 turns (protected by near-done-work-finishes).
+    game.cities.get_mut(&city).unwrap().production = (cost - 1.5 * prod).max(1.0);
+
+    let mut ai = armed();
+    ai.enable_near_done_work_finishes();
+    let plan = ai.assess(&game, 0);
+    assert!(
+        ai.near_done_head_holds(&game, 0, city, &plan, &warrior),
+        "fixture: near-done Warrior is held by near-done-work-finishes"
+    );
+
+    let mut live = game.clone();
+    ai.claim_capped_aqueduct(&mut live, 0, &plan);
+    assert_eq!(
+        head(&live, city),
+        Some(warrior),
+        "city keeps its near-done Warrior instead of bouncing the 1/turn Aqueduct claim"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    let mut frozen_g = game;
+    frozen.claim_capped_aqueduct(&mut frozen_g, 0, &plan);
+    assert_eq!(
+        head(&frozen_g, city),
+        Some(aqueduct),
+        "frozen rival chair preserves pre-fix Aqueduct selection"
+    );
+}

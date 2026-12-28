@@ -1870,6 +1870,21 @@ impl TileGrid {
         self.write_chain
     }
 
+    /// [`Self::start_history`] for one of several grids copied from the same ground.
+    ///
+    /// The chain names the tiles written and not what was written to them (see
+    /// [`Self::record_write`]), so two such grids could come to one chain over
+    /// different tiles. From here on this grid has a chain of its own. By `state_id` a
+    /// reader still finds the ground they share.
+    pub fn start_own_history(&mut self) -> u64 {
+        self.start_history();
+        self.write_chain ^= next_tile_state_nonce();
+        if let Some(last) = std::sync::Arc::make_mut(&mut self.writes).last_mut() {
+            last.0 = self.write_chain;
+        }
+        self.write_chain
+    }
+
     /// The tiles opened for writing since this grid stood at `chain`, in
     /// order and possibly repeated, or `None` when that cannot be told: the
     /// chain is not in this grid's recent history (another branch of a cloned
@@ -2710,7 +2725,7 @@ impl WorldMap {
     }
 
     /// The globe, if its cell numbers are this grid's tile indices.
-    fn cells_are_tiles(&self) -> Option<&crate::sphere::Sphere> {
+    pub fn cells_are_tiles(&self) -> Option<&crate::sphere::Sphere> {
         self.sphere().filter(|_| {
             self.cells_in_order && std::sync::Arc::ptr_eq(&self.adjacency_slot, &self.tiles.slot)
         })
@@ -2791,6 +2806,12 @@ impl WorldMap {
     /// on all four sides instead of wrapping east to west.
     pub fn arena(width: i32, height: i32) -> WorldMap {
         WorldMap::from_parts(TileGrid::new(width, height), Topology::Rectangle, None)
+    }
+
+    /// The same ground with a wall in the east and in the west, for a world
+    /// that ends there. Whatever was laid over the tiles is not carried along.
+    pub fn walled(&self) -> WorldMap {
+        WorldMap::from_parts(self.tiles.clone(), Topology::Rectangle, None)
     }
 
     /// A Möbius strip: `width` columns are both faces of the band, end to end,

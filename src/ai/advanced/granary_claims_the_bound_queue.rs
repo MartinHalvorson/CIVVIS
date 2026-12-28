@@ -56,7 +56,9 @@ impl AdvancedAi {
         cid: u32,
         plan: &StrategicPlan,
     ) -> Option<(Item, f64)> {
-        if !self.granary_claims_the_bound_queue {
+        if !self.granary_claims_the_bound_queue
+            || self.recovery_siege_holds_peacetime_claims(g, pid, plan)
+        {
             return None;
         }
         let city = &g.cities[&cid];
@@ -245,9 +247,50 @@ impl AdvancedAi {
             if head.as_ref() == Some(&granary) {
                 continue;
             }
+            // Live Game 4: `claim_bound_granaries` runs before
+            // `claim_pillaged_repairs`, `claim_paused_district_finishes`,
+            // `claim_near_done_work_finishes`, and `claim_domination_monuments`.
+            // Leave planning seats to complete ready repairs, paused districts,
+            // or cities where `domination-seat-raises-its-culture` would
+            // immediately overwrite the Granary on the same frame (Chengdu t47,
+            // Changsha t52-54, Shendu t69).
+            if self.plays_planning_rules()
+                && (self.pillaged_repair_item(g, pid, cid).is_some()
+                    || self.paused_district_finish_item(g, pid, cid).is_some()
+                    || self.launch_pad_holds_city(g, pid, cid)
+                    || self.campus_and_library_will_reclaim(g, pid, cid, plan, &granary)
+                    || (self.endgame_army_clock(g, pid).is_none()
+                        && !self.early_settler_floor_holds(g, pid, cid, plan)
+                        && self
+                            .domination_monument_item(g, pid, cid, plan)
+                            .is_some_and(|(_, _, army)| {
+                                self.domination_monument_passes(g, pid, cid, &granary, army)
+                                    .is_some()
+                            })))
+            {
+                continue;
+            }
             match &head {
                 Some(item) => {
-                    if self.charting_hull_holds(g, pid, cid, plan, item)
+                    let near_done_head = self.plays_planning_rules()
+                        && self.near_done_work_finishes
+                        && plan.strategy != GrandStrategy::Recovery
+                        && plan.threatened_city != Some(cid)
+                        && !(g.cities[&cid].last_attacked > 0
+                            && g.turn.saturating_sub(g.cities[&cid].last_attacked) <= 4)
+                        && g.item_invested_production(cid, item) > 0.0
+                        && {
+                            let rem_turns = self.production_build_turns(g, pid, cid, item);
+                            rem_turns.is_finite()
+                                && rem_turns <= super::near_done_work_finishes::NEAR_DONE_MAX_TURNS
+                        };
+                    if near_done_head
+                        || (self.plays_planning_rules()
+                            && (self.capital_door_defender_holds(g, pid, cid, item)
+                                || self.post_peace_defender_holds(g, pid, item)
+                                || self.keep_royal_society_launch_item(g, pid, cid, item)
+                                || self.stuck_trade_slot_market_holds(g, pid, cid, plan, item)))
+                        || self.charting_hull_holds(g, pid, cid, plan, item)
                         || self.first_capital_training_holds(g, pid, cid, item)
                         // `campus-and-library-before-the-claims`: its first
                         // Campus, Library or University goes first.

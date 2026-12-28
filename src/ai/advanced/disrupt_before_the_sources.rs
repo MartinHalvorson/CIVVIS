@@ -116,7 +116,7 @@ impl AdvancedAi {
             })
         };
         Self::science_denial_stages(g, city.owner) >= DISRUPT_FROM_STAGES
-            && !completed.contains("launch_mars_colony")
+            && !reached_mars(completed)
             && !completed.contains("exoplanet_expedition")
             && offered("gain_sources", sources.pos)
             && offered("disrupt_rocketry", disrupt.pos)

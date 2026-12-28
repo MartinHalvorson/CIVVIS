@@ -928,7 +928,7 @@ fn the_rush_marches_in_one_order_and_declares_only_unwalked() {
     let (mut g, _) = rush_fixture();
     let mut ai = rush_on(VictoryTarget::Score);
     let cart = g.spawn_test_unit("war_cart", 0, (4, 15));
-    let goals: std::collections::HashSet<Pos> = g.wdisk(CAPITAL, 1).into_iter().collect();
+    let goals: crate::fast_map::FastSet<Pos> = g.wdisk(CAPITAL, 1).into_iter().collect();
     let before = g.wdist(g.units[&cart].pos, CAPITAL);
     assert!(ai.edge_rush_march(&mut g, 0, cart, &goals, None));
     assert!(before - g.wdist(g.units[&cart].pos, CAPITAL) >= 2);

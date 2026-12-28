@@ -153,6 +153,10 @@ impl Session {
             VIEW_YIELD_READS[0].load(Ordering::Relaxed),
             VIEW_YIELD_READS[1].load(Ordering::Relaxed),
         );
+        if self.header.stop_at > 0 {
+            println!("{}", stopped_line(self.header.stop_at));
+            return;
+        }
         print_table(
             &self.header,
             &rows,
@@ -313,6 +317,7 @@ impl Header {
             rival_victory_pace: profile.rival_victory_pace.unwrap_or(0),
             rival_late_science: profile.rival_late_science.unwrap_or(0),
             rival_live_yields: profile.rival_live_yields,
+            stop_at: profile.stop_at.unwrap_or(0),
             rival_space_floor: profile.rival_space_floor.unwrap_or(0),
             rival_luxury_sales: profile.rival_luxury_sales,
             rival_war_pace: profile.rival_war_pace.unwrap_or(0),

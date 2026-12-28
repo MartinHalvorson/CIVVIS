@@ -510,6 +510,30 @@ Culture leader that runs away (#10364), the World Congress votes (#10459,
 #10525), Settlers that found near home (#10594) and roads that stop at a cliff
 (#10704).
 
+**The run of 2026-12-27** (`2026-12-27-2663b94`) adds 7,620 games
+across all thirteen setups. The four-run window now contains 27,061 games.
+The four-player log with all victories open had 926 identical repeat rows
+from the previous run. Each game counts once. The other twelve logs had
+no repeats.
+
+ProdMaxxer's duel opening changed in #10133 and its four-player plan
+changed in #9779. The duel and four-player fits exclude 680 and 2,651
+older games respectively that seated the previous version. The six-player
+fits keep all four runs. Each arrow compares the previous published rating
+with the new fit. The change in which games count also moves the ratings,
+so the difference alone cannot measure the effect of an opening.
+
+| Entrant | Four players, every victory | Diplomacy off | Duel, every victory | Duel, Religion off |
+|---|---|---|---|---|
+| `holy` HolyRoller | 1581 → 1566 | 1606 → 1579 | 1448 → 1427 | 1743 → 1689 |
+| `swing` SwingVote | 1566 → 1540 | 1580 → 1525 | 1505 → 1475 | 1520 → 1507 |
+| `tourist` TouristTrap | 1586 → 1525 | 1609 → 1534 | 1321 → 1303 | 1758 → 1706 |
+| `jack` JackOfAllTrades | 1567 → 1518 | 1601 → 1549 | 1549 → 1505 | 1748 → 1690 |
+| `forward` ForwardSettle | 1573 → 1516 | 1614 → 1534 | 1534 → 1492 | 1744 → 1676 |
+| `foundry` ProdMaxxer | 1401 → 1515 | 1405 → 1525 | 1276 → 1505 | 1248 → 1556 |
+| `siege` SiegeTheDay | 1520 → 1468 | 1565 → 1504 | 1441 → 1367 | 1733 → 1670 |
+| `moonshot` MoonshotMaven | 1481 → 1424 | 1521 → 1466 | 1176 → 1163 | 1350 → 1430 |
+
 **The benchmark games.** The tournaments against Civilization VI's own AI
 (the Indefinite Benchmarking Tourney and the ones before it) rate the
 Firaxis levels themselves, measured on the real AI rather than on our

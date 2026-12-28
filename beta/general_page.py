@@ -82,7 +82,8 @@ Both pages carry the same empty slot,
     two are CIVVIS Performance's own (`times`): self-play's newest benchmark
     hour, and the last week games were played against the Firaxis AI. A Hot
     Seat test's is `hotseat_time` and a Firaxis self-play game's
-    `firaxis_self_play_time`.
+    `firaxis_self_play_time`, which also has **nine**, the p5 and p95: Home
+    shows that row's middle game with the middle nine in ten under it.
 
 `None` when no kind can be read. A game recorded after `to` (a test's `to`,
 or a clock that ran ahead) is not counted.
@@ -298,14 +299,23 @@ def firaxis_self_play_time(hotseat_rows: list[dict] | None) -> dict | None:
     to the game's ending, or `None` with fewer than `TIMED_TABLES` to read it
     off. The harness's own run clock timed each (`seconds`, the clock the games
     against the Firaxis AI are timed by). Home had "5.5–10 min" by hand until
-    2026-12-26, the only two games timed by then."""
+    2026-12-26, the only two games timed by then.
+
+    `nine` is the middle nine in ten (p5 and p95), the range Home shows under
+    the middle game (operator 2026-12-26: "let's change our time estimate to 7
+    minutes then on the website (range can be 5-10)"): of the twelve games
+    timed that day, the fastest and the slowest."""
     clocked = {str(row.get("tag") or "").strip(): row.get("seconds") for row in hotseat_rows or () if isinstance(row, dict)}
     timed = []
     for tag, _, ended in _valid_hotseat_rows(hotseat_rows, self_play_only=True):
         secs = clocked.get(tag)
         if ended and isinstance(secs, (int, float)) and not isinstance(secs, bool) and secs > 0:
             timed.append((secs, ended))
-    return _spread(timed)
+    took = _spread(timed)
+    if took:
+        ordered = sorted(secs for secs, _ in timed)
+        took["nine"] = [performance_page.percentile(ordered, p) for p in (5, 95)]
+    return took
 
 
 def _spread(timed: list[tuple[float, datetime.datetime]]) -> dict | None:

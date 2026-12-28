@@ -225,7 +225,8 @@ impl Game {
             .as_deref()
             .is_none_or(|domain| domain == "land")
             && unit.kind != crate::name!("trader")
-            && unit.kind != crate::name!("spy");
+            && unit.kind != crate::name!("spy")
+            && self.commander_person(uid).is_none();
         if !by_land
             || unit.moves_left <= 0.0
             || self.tree_effect(pid, "airport_transfer") <= 0.0
@@ -254,12 +255,7 @@ impl Game {
 
     /// Set `uid` down on `to`: out of its formation, with no movement left.
     fn come_down(&mut self, uid: u32, to: Pos) {
-        if let Some(peer) = self.units[&uid].linked_to {
-            self.units.get_mut(&uid).unwrap().linked_to = None;
-            if let Some(other) = self.units.get_mut(&peer) {
-                other.linked_to = None;
-            }
-        }
+        self.unlink(uid);
         self.units.update_in_place(&uid, |unit| {
             unit.moves_left = 0.0;
             unit.acted = true;

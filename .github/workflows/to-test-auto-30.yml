@@ -115,9 +115,20 @@ jobs:
     outputs:
       go: ${{ steps.decide.outputs.go }}
     steps:
+      # Successful run attempts are immutable. Keep their publish results
+      # on the default branch, out of pull requests and promotion jobs.
+      - name: Reuse completed publish checks
+        if: github.event_name == 'schedule' && !inputs.promotion
+        uses: actions/cache@v4
+        continue-on-error: true
+        with:
+          path: site-publishes.json
+          key: site-publishes-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: site-publishes-v1-
       - name: Is a scheduled deploy worth it?
         id: decide
         env:
+          PUBLISH_COUNTS: site-publishes.json
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
@@ -211,56 +222,95 @@ jobs:
           day="$(date -u +%-d)"
           days_in_month="$(python3 -c 'import calendar,datetime; now=datetime.datetime.utcnow(); print(calendar.monthrange(now.year, now.month)[1])')"
           used="$(MONTH_START="$month_start" python3 - <<'PY'
-          import json, os, urllib.error, urllib.request
+          import calendar, datetime, json, os, sys, urllib.error, urllib.request
           from concurrent.futures import ThreadPoolExecutor
+          from pathlib import Path
 
           repo = os.environ["GITHUB_REPOSITORY"]
-          since = os.environ["MONTH_START"]
-          token = os.environ["GH_TOKEN"]
+          since = datetime.date.fromisoformat(os.environ["MONTH_START"])
+          cache = Path(os.environ["PUBLISH_COUNTS"])
+          remaining = None
 
           def api(path):
+              global remaining
               request = urllib.request.Request(
                   "https://api.github.com/" + path,
-                  headers={"Authorization": "Bearer " + token,
+                  headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"],
                            "Accept": "application/vnd.github+json"})
               with urllib.request.urlopen(request, timeout=30) as response:
+                  if "/actions/workflows/" in path:
+                      remaining = int(response.headers["X-RateLimit-Remaining"])
                   return json.load(response)
 
-          def deployed(run):
-              try:
-                  jobs = api(f"repos/{repo}/actions/runs/{run}/jobs?per_page=50")["jobs"]
-              except Exception:
-                  return 1
-              return int(any(job["conclusion"] == "success"
-                             and job["name"].endswith("publish") for job in jobs))
-
-          # Only a 404 is a real zero — a workflow name this repository has
-          # since dropped. Every other failure has to propagate: swallowing it
-          # would report an empty month and read as a wide-open budget.
-          def runs_for(workflow):
-              found, page = [], 1
-              while True:
+          # A filtered Actions search can report 1,238 matches yet give us
+          # nothing after the thousandth. Split a crowded date range at midnight
+          # UTC and check each half against its own total before using either.
+          def runs_for(workflow, first, last):
+              found = {}
+              for page in range(1, 11):
                   try:
-                      batch = api(f"repos/{repo}/actions/workflows/{workflow}/runs"
-                                  f"?status=success&created=>={since}"
-                                  f"&per_page=100&page={page}")["workflow_runs"]
+                      result = api(f"repos/{repo}/actions/workflows/{workflow}/runs"
+                                   f"?status=success&created={first}..{last}&per_page=100&page={page}")
                   except urllib.error.HTTPError as error:
-                      if error.code == 404:
-                          return found
+                      if error.code == 404 and page == 1 and workflow in ("publish-site.yml", "promote-site.yml"):
+                          return {}  # Retired workflows.
                       raise
-                  found += [run["id"] for run in batch]
-                  if len(batch) < 100:
+                  total = result["total_count"]
+                  if total >= 1000:
+                      if first == last:
+                          raise ValueError("too many workflow runs in one day")
+                      middle = first + (last - first) // 2
+                      return (runs_for(workflow, first, middle)
+                              | runs_for(workflow, middle + datetime.timedelta(days=1), last))
+                  batch = result["workflow_runs"]
+                  for run in batch:
+                      found[run["id"]] = run["run_attempt"]
+                  if len(batch) < 100 or page * 100 >= total:
+                      if len(found) != total:
+                          raise ValueError("incomplete list of workflow runs")
                       return found
-                  page += 1
+              raise ValueError("incomplete list of workflow runs")
 
-          runs = []
-          for workflow in ("to-test-auto-30.yml", "to-prod-manual-only.yml",
-                           "to-prod-auto-6h.yml",
+          def published(run):
+              try:
+                  result = api(f"repos/{repo}/actions/runs/{run}/jobs?per_page=50")
+                  jobs = result["jobs"]
+                  if jobs and len(jobs) == result["total_count"] and all(job["conclusion"] for job in jobs):
+                      return any(job["conclusion"] == "success" and job["name"].endswith("publish")
+                                 for job in jobs)
+              except (OSError, ValueError, KeyError, TypeError):
+                  pass
+              return None
+
+          through = since.replace(day=calendar.monthrange(since.year, since.month)[1])
+          runs = {}
+          for workflow in ("to-test-auto-30.yml", "to-prod-manual-only.yml", "to-prod-auto-6h.yml",
                            "publish-site.yml", "promote-site.yml"):
-              runs += runs_for(workflow)
+              runs.update(runs_for(workflow, since, through))
 
+          # Reuse only job results for the exact successful attempts still
+          # listed this month. Never save a guess, the token or a decision to deploy.
+          try:
+              saved = json.loads(cache.read_bytes())
+          except (OSError, ValueError):
+              saved = {}
+          if not isinstance(saved, dict):
+              saved = {}
+          keys = {run: f"{run}/{attempt}" for run, attempt in runs.items()}
+          known = {key: saved[key] for key in keys.values() if type(saved.get(key)) is bool}
+          todo = [run for run, key in keys.items() if key not in known]
+          # A cold cache can exceed the hourly API limit. Leave
+          # headroom for the rest of the gate. Resume on the next tick.
+          todo = todo[:max(0, remaining - 10)]
           with ThreadPoolExecutor(max_workers=8) as pool:
-              print(sum(pool.map(deployed, runs)))
+              for run, answer in zip(todo, pool.map(published, todo)):
+                  if answer is not None:
+                      known[keys[run]] = answer
+          cache.write_text(json.dumps(known, separators=(",", ":")))
+          unknown = len(keys) - len(known)
+          if unknown:
+              print(f"::warning::Counting {unknown} unchecked runs as deployments this time", file=sys.stderr)
+          print(sum(known.values()) + unknown)
           PY
           )" || used=""
           elapsed=$(( (day - 1) * 86400 + $(date -u +%s) % 86400 ))
@@ -355,9 +405,23 @@ jobs:
       # `main`, 8 of them one more than half an hour old, and the longest wait
       # left out 19. A run somebody started on another branch still builds
       # that branch.
+      - id: objects
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/git-objects
+          key: git-objects-none
+          restore-keys: git-objects-
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.ref == 'refs/heads/main' && 'main' || github.sha }}
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+        env:
+          GIT_TEMPLATE_DIR: ${{ steps.objects.outputs.cache-matched-key && '/home/runner/git-objects/template' || '/usr/share/git-core/templates' }}
       - name: Fetch what the two lanes read
         run: bash .github/scripts/publish-fetch.sh
       - uses: dtolnay/rust-toolchain@stable

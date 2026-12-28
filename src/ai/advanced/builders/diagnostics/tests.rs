@@ -43,7 +43,8 @@ fn diagnostics_show_real_food_and_production_alternatives_and_scores() {
     let jobs = report["jobs"].as_array().unwrap();
     assert!(jobs.iter().any(|j| j["improvement"] == "farm"));
     assert!(jobs.iter().any(|j| j["improvement"] == "mine"));
-    let ranked = ai.builder_jobs_ranked(&g, 0, builder, GrandStrategy::Science, &HashSet::new());
+    let ranked =
+        ai.builder_jobs_ranked(&g, 0, builder, GrandStrategy::Science, &FastSet::default());
     assert_eq!(
         report["ranked_positions_without_reservations"],
         serde_json::json!(ranked)

@@ -20,6 +20,7 @@ pub(super) fn land_siege_justifies_holding(
     pid: usize,
     capital: &City,
     guard: &Unit,
+    any_at_war_rival: bool,
 ) -> bool {
     let guard_spec = &g.rules.units[guard.kind];
     let Some(&defense) = g.observed_city_strength.get(&capital.id) else {
@@ -52,7 +53,12 @@ pub(super) fn land_siege_justifies_holding(
     // This is a staging radius, not a claim the siege unit can fire now.
     let (mut close_contact, mut heavy_battery) = (false, false);
     for unit in g.units.values().filter(|unit| {
-        unit.owner == 1
+        let hostile = if any_at_war_rival {
+            unit.owner != pid && g.is_at_war(pid, unit.owner)
+        } else {
+            unit.owner == 1
+        };
+        hostile
             && unit.hp > 0
             && g.host_observed.contains(&unit.pos)
             && g.unit_visible_to(unit.id, pid)

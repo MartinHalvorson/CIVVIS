@@ -200,6 +200,30 @@ class ARunThatNeverEndsIsStrandedWork(unittest.TestCase):
         self.assertIn("Workflow runs that never ended", body)
         self.assertIn("- a stuck run", body)
 
+    def test_a_record_older_than_any_run_can_be_asks_for_nothing(self):
+        """GitHub ends a run after 35 days, and refuses to cancel these records.
+
+        Six from July to September kept the issue open in December, with a
+        remedy (`gh run cancel`) that GitHub answered with an error.
+        """
+        ancient = self.run_row(id=30107494667, run_started_at="2026-07-10T15:58:08Z")
+        with mock.patch.object(report, "commentless_closes", lambda now: []), \
+             mock.patch.object(report, "idle_branches", lambda now: []), \
+             mock.patch.object(report, "rescue_refs", lambda: []):
+            with self.payloads([ancient]):
+                body, actionable = report.compose(self.NOW)
+            self.assertFalse(actionable)
+            self.assertIn("1 older record(s) still say queued", body)
+            self.assertNotIn("30107494667", body)
+            self.assertNotIn("gh run cancel", body)
+            # Beside a run that can still be ended, the note is only a note.
+            with self.payloads([ancient, self.run_row()]):
+                body, actionable = report.compose(self.NOW)
+        self.assertTrue(actionable)
+        self.assertIn("31116714949", body)
+        self.assertIn("1 older record(s) still say queued", body)
+        self.assertIn("gh run cancel", body)
+
     def test_a_quoted_commit_subject_is_published_without_the_name_in_it(self):
         """A row quotes a branch tip's subject, and an old subject can spell a
         machine ID that was built from a person's name. The issue is public."""
@@ -296,7 +320,7 @@ class GitHubIsAskedAboutTheRowsAndNotAboutItsHistory(unittest.TestCase):
 
     def test_silent_closes_are_what_is_searched_for(self):
         row = {"number": 8745, "title": "Recorded History", "closedAt": "2026-12-23T10:51:26Z",
-               "headRefName": "agent/a/history"}
+               "headRefName": "agent/a/history", "changedFiles": 2, "comments": {"totalCount": 0}}
         questions, patched = self.asked(
             lambda query: {"data": {"search": {"issueCount": 103, "nodes": [row]}}})
         with patched:
@@ -306,6 +330,37 @@ class GitHubIsAskedAboutTheRowsAndNotAboutItsHistory(unittest.TestCase):
             self.assertIn(term, questions[0])
         self.assertIn("agent/a/history closed 2026-12-23T10:51 with no stated reason", rows[0])
         self.assertIn("102 more are not listed", rows[-1])
+        self.assertIn("comments { totalCount }", questions[0])
+
+    def test_a_close_that_was_explained_since_the_search_index_was_made_is_no_row(self):
+        """GitHub's index still said "no comments" of 20 closes an hour after
+        each had been given its reason."""
+        def node(number, comments):
+            return {"number": number, "title": "T", "closedAt": "2026-12-23T10:51:26Z",
+                    "headRefName": f"agent/a/b{number}", "changedFiles": 1,
+                    "comments": {"totalCount": comments}}
+
+        _, patched = self.asked(
+            lambda query: {"data": {"search": {"issueCount": 2, "nodes": [node(1, 1), node(2, 0)]}}})
+        with patched:
+            rows = report.commentless_closes(self.NOW)
+        self.assertEqual(len(rows), 1, rows)
+        self.assertIn("agent/a/b2", rows[0])
+
+    def test_a_claim_closed_with_no_file_in_it_is_no_row(self):
+        """#11564, #11624 and #11648: measured, dropped, and nothing pushed."""
+        def node(number, files):
+            return {"number": number, "title": "T", "closedAt": "2026-12-23T10:51:26Z",
+                    "headRefName": f"agent/a/b{number}", "changedFiles": files,
+                    "comments": {"totalCount": 0}}
+
+        questions, patched = self.asked(
+            lambda query: {"data": {"search": {"issueCount": 2, "nodes": [node(1, 0), node(2, 1)]}}})
+        with patched:
+            rows = report.commentless_closes(self.NOW)
+        self.assertIn("changedFiles", questions[0])
+        self.assertEqual(len(rows), 1, rows)
+        self.assertIn("agent/a/b2", rows[0])
 
     def test_an_answer_with_errors_is_not_an_empty_answer(self):
         _, patched = self.asked(lambda query: {"data": None, "errors": [{"message": "no access"}]})

@@ -12,6 +12,7 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! methods stay public; the code is otherwise unchanged.
 
+use super::emissions::Burner;
 use super::*;
 
 impl Game {
@@ -122,9 +123,11 @@ impl Game {
     /// GOLD_EQUIVALENT_OTHER_YIELDS          2
     /// PURCHASE_DIVISOR                      5
     /// ```
+    ///
+    /// The third is not the same in every rule set, so it stands in
+    /// [`crate::rules::Parameters`].
     pub(super) const UPGRADE_BASE_COST: f64 = 10.0;
     pub(super) const UPGRADE_MINIMUM_COST: f64 = 15.0;
-    pub(super) const UPGRADE_NET_PRODUCTION_PERCENT_COST: f64 = 100.0;
     pub(super) const GOLD_EQUIVALENT_OTHER_YIELDS: f64 = 2.0;
     pub(super) const PURCHASE_DIVISOR: f64 = 5.0;
 
@@ -207,8 +210,9 @@ impl Game {
         // scales its base by itself: a Black Army is 102 on Online, not 102.5,
         // and costs a Horseman 125 Gold, not 130.
         let whole = |cost: f64| self.game_speed.scale(cost).floor();
+        let percent = self.rules.parameters.upgrade_net_production_percent_cost;
         let net = (whole(spec.cost) - whole(from)).max(0.0)
-            * (Self::UPGRADE_NET_PRODUCTION_PERCENT_COST / 100.0)
+            * (percent / 100.0)
             * Self::GOLD_EQUIVALENT_OTHER_YIELDS;
         let bodies = match formation {
             0 => 1.0,
@@ -220,7 +224,11 @@ impl Game {
         // material already supplied carries through a same-resource
         // upgrade, even when the new type costs more to build from scratch
         // (civvis-t11-20261211T050021Z, turn 132, Tagma to Cuirassier).
-        let material = if source.requires_resource == spec.requires_resource {
+        // Before Gathering Storm every upgrade asked for a source
+        // (`STRATEGIC_RESOURCE_MINIMUM_FOR_UNIT_UPGRADING`).
+        let material = if self.rules.parameters.strategic_resources_are_sources {
+            self.unit_resource_base_cost(spec)
+        } else if source.requires_resource == spec.requires_resource {
             0.0
         } else {
             self.unit_resource_base_cost(spec) * bodies
@@ -444,9 +452,8 @@ impl Game {
         if let Some(resource) = resource {
             if resources > 0.0 {
                 let held = self.strategic_stockpile(pid, resource);
-                self.players[pid]
-                    .strategic_resources
-                    .insert(Name::new(&resource), (held - resources).max(0.0));
+                self.spend_strategic_resource(pid, resource, held.min(resources));
+                self.give_off_carbon(pid, resource, resources, Burner::Unit);
             }
         }
         let keep: Vec<Name> = unit
@@ -495,6 +502,8 @@ impl Game {
             format!("upgraded {} to {}", pretty(&from), pretty(&target)),
             Some(pos),
         );
+        // The game takes the old unit away and makes one of the new kind.
+        self.quest_is_met(pid, "train_unit_type", target.as_str());
         Ok(())
     }
 }

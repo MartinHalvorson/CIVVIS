@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import shutil
 import sys
 import tempfile
 import unittest
@@ -11,9 +12,45 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import civ6_embedded_orders as worker  # noqa: E402
+from test_workshop_battles import sample_actions, sample_orders  # noqa: E402
 
 
 class Transport(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("lua5.1"), "requires Lua 5.1")
+    def test_packaged_constructor_uses_the_recorded_seat_and_resets_between_players(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / "CivvisPlanner.lua").write_text("""
+                function decide(self, request)
+                    self.calls = self.calls + 1
+                    if request:find('"format":"genome"', 1, true) then
+                        -- Stop at the probe, before any native process starts.
+                        return '{"error":"genome on seat '..self.id..'"}'
+                    end
+                    return self.id..':'..self.calls..':'..request
+                end
+                CivvisPlanner = {new=function(id)
+                    return {id=id, calls=0, memory={size=1}, decide=decide}
+                end}
+            """)
+            events = folder / "events.jsonl"
+            events.write_bytes(b'{"kind":"seat","local_player":3}\n{"kind":"state","turn":1}\n')
+            with worker.PackagedPlanner(folder) as lua:
+                for invalid in (-1, True, 2**32 - 1):
+                    with self.assertRaisesRegex(ValueError, "invalid seat"):
+                        lua.ask(dict(seat=invalid))
+                self.assertEqual(lua.ask({}), b'0:1:{}\n')
+                with self.assertRaisesRegex(ValueError, "genome on seat 3"):
+                    worker.verify_worker(lua, folder / "unused", events, ["workshop:jack"], 0, "tsv")
+                for seat in (3, 0, 3):
+                    lua.reset()
+                    for count in (1, 2):
+                        data = b'{"seat":7}\n'
+                        expected = f'{seat}:{count}:{{"seat":{seat},"table":"jack:me"}}\n'.encode() + data
+                        self.assertEqual(lua.ask(dict(seat=seat, table="jack:me"), data), expected)
+                    with self.assertRaisesRegex(ValueError, "wrong seat"):
+                        lua.ask(dict(seat=seat + 1))
+
     def test_package_option_requires_every_test_profile_in_addition_to_the_named_replay(self):
         import workshop_planner as release
         lanes = {"jack": "civvis", "forward": "civvis", "siege": "domination"}
@@ -23,7 +60,8 @@ class Transport(unittest.TestCase):
             self.assertEqual(profiles, plans + ["civvis", "domination"])
             frames = [h for h, _ in worker.frames(event, 0)]
             return {p: dict(frames=len(frames), replans=sum(h["frame"] > 0 for h in frames),
-                            orders=2, by_kind=dict(unit=1, produce=1)) for p in profiles}
+                            orders=2, by_kind=dict(unit=1, produce=1), orders_sha256=sample_orders(p),
+                            genome_sha256="b" * 64, battle_actions=sample_actions(event.name)) for p in profiles}
 
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(worker, "PackagedPlanner") as lua, \
                 mock.patch.object(release.solo, "planner_lanes", return_value=lanes), \
@@ -57,6 +95,20 @@ class Transport(unittest.TestCase):
                 (dict(seat=2, turn=50, frame=1), b"".join(rows[3:7])),
             ])
             path.write_bytes(b"".join(rows + rows))
+            with self.assertRaisesRegex(ValueError, "restarts"):
+                list(worker.frames(path, 0))
+
+    def test_final_scoreboard_never_requests_orders_or_hides_a_restart(self):
+        opening = b'{"kind":"state","turn":50,"terminal_snapshot":false}\n'
+        final = b'{"kind":"state","turn":51,"frame":0,"terminal_snapshot":true}\n'
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "events.jsonl"
+            path.write_bytes(opening + final)
+            self.assertEqual(list(worker.frames(path, 0)), [(dict(seat=0, turn=50, frame=0), opening)])
+            path.write_bytes(final)
+            with self.assertRaisesRegex(ValueError, "no state frames"):
+                list(worker.frames(path, 0))
+            path.write_bytes(opening + final + opening)
             with self.assertRaisesRegex(ValueError, "restarts"):
                 list(worker.frames(path, 0))
 
@@ -164,6 +216,20 @@ class RealWorker(unittest.TestCase):
             self.assertTrue(stats["replans"])
             self.assertEqual(stats["orders"], sum(stats["by_kind"].values()))
             self.assertTrue({"unit", "produce"} <= stats["by_kind"].keys())
+
+    def test_localized_text_and_damaged_names_keep_the_board_playable(self):
+        stamp, data = next(worker.frames(worker.FIXTURE, 1))
+        header = dict(stamp, plan="workshop:siege", format="tsv")
+        field = b'"kind":"state"'
+        self.assertEqual(data.count(field), 1)
+        with worker.Instance(self.wasm) as vm:
+            baseline = vm.ask(header, data)
+            self.assertIn(b"unit\t", baseline)
+            for name in ("Bogotá 東京".encode(), b"C\xffrdoba", b"Montr\xc3", b"\x80city"):
+                with self.subTest(name=name):
+                    vm.reset()
+                    board = data.replace(field, field + b',"name":"' + name + b'"')
+                    self.assertEqual(vm.ask(header, board), baseline)
 
     def test_duplicate_and_wrong_seat_rejected_and_reset_matches_fresh_instance(self):
         ((q, data), (q2, more)) = worker.frames(worker.FIXTURE, 2)

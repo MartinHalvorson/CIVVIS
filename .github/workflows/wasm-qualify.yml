@@ -25,20 +25,33 @@ on:
       # Full replay belongs on changes to the boundary, deployment roster or
       # release checks. Ordinary strategy work still takes the fast PR gate.
       - .github/scripts/workshop-worker-ci.sh
+      # The companion reads these at launch. The standalone worker embeds them.
+      - deploy/live-force-on.txt
+      - deploy/hotseat-force-on.txt
+      - deploy/lane-force-on/*.txt
       - src/strategies.rs
       # Keep each Rust path that switches implementation for the standalone
       # worker here. test_workshop_worker_ci.py checks for new branches.
+      # `src/game.rs`, `src/ai.rs` and `src/ai/advanced.rs` are not: that same
+      # test keeps such a switch out of them. Their own few lines are in
+      # vision_key.rs and workshop_boards.rs. In 15 hours of 2026-12-27, 40 of
+      # the 94 merges that waited for this touched nothing else on the list.
       - crates/civvis-foundation/src/fast_map.rs
+      - crates/civvis-foundation/src/hex.rs
       - crates/civvis-foundation/src/reasoning.rs
       - crates/civvis-foundation/src/residues.rs
       - crates/civvis-foundation/src/shared_sort.rs
       - crates/civvis-foundation/src/specmap.rs
+      - crates/civvis-rules/build.rs
+      - crates/civvis-rules/src/leader_roster.rs
       - crates/civvis-rules/src/rules.rs
       - crates/civvis-world/src/world.rs
-      - src/ai.rs
-      - src/ai/advanced.rs
+      - src/ai/advanced/march_moves.rs
       - src/ai/advanced/settlement_value.rs
       - src/ai/advanced/settling.rs
+      - src/ai/advanced/siege_train.rs
+      - src/ai/advanced/tactics.rs
+      - src/ai/advanced/workshop_boards.rs
       - src/bin/civvis_orders.rs
       - src/bin/civvis_orders/closed_ground.rs
       - src/bin/civvis_orders/decision.rs
@@ -47,8 +60,9 @@ on:
       - src/bin/civvis_orders/host_log.rs
       - src/bin/civvis_orders/native_aluminum_barter.rs
       - src/bin/civvis_orders/session.rs
-      - src/game.rs
       - src/game/new_game.rs
+      - src/game/pathfinding.rs
+      - src/game/vision_key.rs
       - src/game/vision_memo.rs
       - src/game/vision_memo/**
       - src/lib.rs
@@ -58,21 +72,28 @@ on:
       - src/mirror/embedded*.rs
       - src/mirror/embedded_history/**
       - src/obs.rs
+      - src/obs/map_tiles.rs
       - src/pools.rs
       - src/server.rs
       - tools/civ6_embedded_orders.py
+      - tools/civ6_tactics_ledger.py
       - tools/civ6_control/planner/**
       - tools/civ6_control/solo.py
       - tools/civ6_control/workshop.py
       - tools/civ6_control/rivals/__init__.py
       - tools/civ6_control/mod/CivvisSoloEmbedded.lua
       - tools/civ6_control/rivals/CivvisSetup.sql
+      - tools/lane_force.py
+      - tools/verification_policy.py
+      - tools/workshop_archive.py
+      - tools/test_workshop_archive.py
       - tools/workshop_planner.py
       - tools/workshop_parity.mjs
       - tools/workshop_sources.py
       - tools/test_workshop_sources.py
       - tools/test_workshop_worker_ci.py
       - tools/test_workshop_planner*.py
+      - tools/test_workshop_battles.py
       - tools/test_workshop_parity.py
       - tests/fixtures/differential/live_mirror*events.jsonl
   workflow_dispatch:
@@ -127,10 +148,24 @@ jobs:
       # everything a lane reads, and how it was measured). This was
       # `fetch-depth: 0`, every branch and tag with every file, 218 to 586 s
       # of each of sixteen runs for 38 GB that a lane reads some 2 GB of.
+      - id: objects
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/git-objects
+          key: git-objects-none
+          restore-keys: git-objects-
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
       - uses: actions/checkout@v4
         with:
           # A branch can advance while the dispatch waits for a runner.
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+        env:
+          GIT_TEMPLATE_DIR: ${{ steps.objects.outputs.cache-matched-key && '/home/runner/git-objects/template' || '/usr/share/git-core/templates' }}
       - name: Fetch what a lane reads
         run: bash .github/scripts/publish-fetch.sh
       - name: Resolve the requested source

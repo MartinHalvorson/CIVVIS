@@ -78,6 +78,14 @@ fn lahore_purchase_uses_the_leading_civic_tree_and_needs_suzerainty() {
     assert_eq!(g.unit_purchase_cost(0, cid, "nihang", "gold"), None);
     g.game_speed = GameSpeed::Standard;
     assert_eq!(g.unit_purchase_cost(0, cid, "nihang", "faith"), Some(340.0));
+    // It needs room, as every soldier does.
+    let center = g.cities[&cid].pos;
+    let guard = g.spawn_test_unit("warrior", 0, center);
+    g.board_written();
+    assert_eq!(g.unit_purchase_cost(0, cid, "nihang", "faith"), None);
+    g.remove_unit(guard);
+    g.board_written();
+    assert!(g.unit_purchase_cost(0, cid, "nihang", "faith").is_some());
 }
 
 #[test]

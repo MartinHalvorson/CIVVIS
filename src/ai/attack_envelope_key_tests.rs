@@ -271,8 +271,8 @@ fn the_board_delta_reports_every_tile_a_change_touched() {
 /// one-change-at-a-time test does not look.
 #[test]
 fn the_merge_diff_reports_what_a_whole_board_diff_would() {
-    let whole_board_diff = |before: &HashMap<u32, EnvelopeUnit>, g: &Game| -> Vec<Pos> {
-        let mut current: HashMap<u32, EnvelopeUnit> = HashMap::new();
+    let whole_board_diff = |before: &FastMap<u32, EnvelopeUnit>, g: &Game| -> Vec<Pos> {
+        let mut current: FastMap<u32, EnvelopeUnit> = FastMap::default();
         for unit in g.units.values() {
             current.insert(unit.id, EnvelopeUnit::of(unit));
         }
@@ -317,7 +317,7 @@ fn the_merge_diff_reports_what_a_whole_board_diff_would() {
     );
 
     // The board the delta will be taken against, kept the old way.
-    let mut before: HashMap<u32, EnvelopeUnit> = HashMap::new();
+    let mut before: FastMap<u32, EnvelopeUnit> = FastMap::default();
     for unit in game.units.values() {
         before.insert(unit.id, EnvelopeUnit::of(unit));
     }

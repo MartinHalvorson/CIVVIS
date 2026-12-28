@@ -12,6 +12,7 @@ Two rules, checked on every update git is about to send:
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
@@ -72,6 +73,75 @@ def names_somebody(text: str) -> bool:
         return False
 
 
+# The two sessions in #11665 opened 258 experimental drafts. Hold new
+# experiments only while the session still has drafts from that batch.
+# Bound both ends so that later work can never renew the pause.
+EXPERIMENT_BATCHES = {
+    ("mbp-m4-max-128-1", "antigravity-mastery"): (10798, 11387),
+    ("mbp-m4-max-128-1", "antigravity-dominate"): (10768, 11604),
+}
+REGISTRY = "src/ai/advanced/genes.rs"
+
+
+def experiment_pause(machine: str, agent: str, pulls: Iterable[dict]) -> Optional[str]:
+    """Point a paused session back to its existing experiments."""
+    bounds = EXPERIMENT_BATCHES.get((machine, agent))
+    if not bounds:
+        return None
+    prefix = f"agent/{machine}/{agent}/"
+    pending = sorted(p["number"] for p in pulls
+                     if p.get("isDraft") and not p.get("isCrossRepository")
+                     and p["headRefName"].startswith(prefix)
+                     and bounds[0] <= p["number"] <= bounds[1])
+    if not pending:
+        return None
+    examples = ", ".join(f"#{n}" for n in pending[:3])
+    return (f"New experiments for {agent} are paused. Drafts awaiting review: "
+            f"{len(pending)}, starting with {examples}. Validate the existing "
+            "branches with matched games, commit evidence and run "
+            "'python3 tools/gene_fires.py --max 0'. See #11665.")
+
+
+def new_experiment_error(branch: str, tip: str) -> Optional[str]:
+    """Also cover manual first pushes of a completed experiment."""
+    match = BRANCH_RE.fullmatch(branch)
+    if not match or match.group("machine", "agent") not in EXPERIMENT_BATCHES:
+        return None
+    machine, agent = match.group("machine", "agent")
+
+    def output(*args: str) -> str:
+        return subprocess.run(args, capture_output=True, text=True, check=True, timeout=30).stdout
+
+    def opt_ins(revision: str) -> Set[str]:
+        registry = output("git", "show", f"{revision}:{REGISTRY}")
+        return set(re.findall(r'\bGene\s*\{\s*tag:\s*"([^"]+)"[^}]*\bkind:\s*Kind::OptIn\b', registry))
+
+    try:
+        base = output("git", "merge-base", "origin/main", tip).strip()
+        added = opt_ins(tip) - opt_ins(base)
+        if not added:
+            return None
+        rows = output("gh", "pr", "list", "--state", "open", "--limit", "1000",
+                      "--search", f"is:draft head:agent/{machine}/{agent}/",
+                      "--json", "number,headRefName,headRefOid,isDraft,isCrossRepository")
+        pulls = json.loads(rows)
+        pause = experiment_pause(machine, agent, pulls)
+        # Hosted games build one evaluation branch combining several open
+        # drafts. Allow a batch only if the rules are already on those branches.
+        if pause and "eval" in match.group("task").split("-"):
+            heads = [p["headRefOid"] for p in pulls if not p["isCrossRepository"]
+                     and p["headRefName"].startswith(f"agent/{machine}/{agent}/")]
+            patterns = [arg for tag in sorted(added) for arg in ("-e", f'tag: "{tag}"')]
+            found = subprocess.run(
+                ("git", "grep", "--threads=1", "-h", "-F", *patterns, *heads, "--", REGISTRY),
+                capture_output=True, text=True, timeout=30)
+            if found.returncode == 0 and added <= set(re.findall(r'tag: "([^"]+)"', found.stdout)):
+                return None
+        return pause
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError):
+        return f"Cannot verify the experiment pause for {agent}. Refresh origin/main and check GitHub access."
+
+
 def validate_push_update(
     local_ref: str,
     local_sha: str,
@@ -105,7 +175,7 @@ def validate_push_update(
     if is_zero_sha(remote_sha):
         # Only a NEW name is refused. A branch that is already on the remote
         # under such a name has an open pull request to finish.
-        return NAMED_BRANCH if names_somebody(branch) else None
+        return NAMED_BRANCH if names_somebody(branch) else new_experiment_error(branch, local_sha)
     if not is_ancestor(remote_sha, local_sha):
         return "non-fast-forward task-branch pushes are forbidden; never force-push"
     return None

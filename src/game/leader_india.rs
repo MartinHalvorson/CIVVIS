@@ -8,8 +8,8 @@
 //! religion is in `leader_comforts.rs`.
 //!
 //! Satyagraha (`TRAIT_LEADER_SATYAGRAHA`, Gandhi alone): 5 Faith a turn for
-//! each civilization met, India too, that founded a religion and is not at war
-//! with India (`TRAIT_FAITH_PEACEFUL_FOUNDERS`), and double war weariness for
+//! each civilization met, India too, that founded a religion and is at war with
+//! nobody (`TRAIT_FAITH_PEACEFUL_FOUNDERS`), and double war weariness for
 //! whoever fights India (`TRAIT_INCREASE_ENEMY_WAR_WEARINESS`).
 
 use super::*;
@@ -58,7 +58,20 @@ impl Game {
         }
     }
 
-    /// Faith a turn from the founders `pid` is at peace with.
+    /// Whether `pid` is at war with another civilization or a city-state (`91de90` in the
+    /// shipped library). The Barbarians and the Free Cities, whom everybody fights, do not
+    /// count.
+    pub(super) fn at_war_with_somebody(&self, pid: usize) -> bool {
+        self.players.iter().any(|other| {
+            other.alive
+                && !other.is_free_city
+                && self.barb_pid != Some(other.id)
+                && self.is_at_war(pid, other.id)
+        })
+    }
+
+    /// Faith a turn from the founders `pid` knows, itself included, that are at war with
+    /// nobody (`9fe3b0`).
     pub(super) fn leader_peaceful_founder_faith(&self, pid: usize) -> f64 {
         if !self.satyagraha(pid) {
             return 0.0;
@@ -67,7 +80,7 @@ impl Game {
             .players
             .iter()
             .filter(|other| other.alive && other.religion.is_some())
-            .filter(|other| self.has_met(pid, other.id) && !self.is_at_war(pid, other.id))
+            .filter(|other| self.has_met(pid, other.id) && !self.at_war_with_somebody(other.id))
             .count();
         SATYAGRAHA_FAITH * founders as f64
     }

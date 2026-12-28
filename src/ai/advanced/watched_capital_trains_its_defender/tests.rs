@@ -184,7 +184,7 @@ fn native_tomyris_rearms_a_walled_capital_during_the_truce() {
 
 #[test]
 fn native_truce_claim_leaves_paid_work_and_requires_a_live_modern_threat_and_quote() {
-    let (fixture, capital, digger, ai) = native_truce();
+    let (fixture, capital, digger, base_ai) = native_truce();
     for control in [
         "paid museum",
         "already defending",
@@ -199,6 +199,7 @@ fn native_truce_claim_leaves_paid_work_and_requires_a_live_modern_threat_and_quo
         "materials absent",
     ] {
         let mut g = fixture.clone();
+        let mut ai = base_ai.clone();
         let key = Game::production_block_key(&line_infantry());
         match control {
             "paid museum" => {
@@ -226,7 +227,10 @@ fn native_truce_claim_leaves_paid_work_and_requires_a_live_modern_threat_and_quo
             "war" => {
                 g.at_war.insert((0, 1));
             }
-            "not deity" => g.difficulty = "immortal".into(),
+            "not deity" => {
+                g.difficulty = "immortal".into();
+                ai.set_rival_rules_frozen();
+            }
             "weak rival" => power(&mut g, 1, 1000.0),
             "missing quote" => {
                 Arc::make_mut(&mut g.host_buildable)
@@ -592,4 +596,40 @@ fn the_truce_rearms_the_capital_whatever_the_seat_aims_at() {
         ai.claim_watched_capital_defender(&mut g, 0);
         assert_eq!(head(&g, capital), Some(line_infantry()), "{target:?}");
     }
+}
+
+#[test]
+fn planning_rules_truce_rearm_and_statue_screen_work_on_any_map_difficulty_and_rival() {
+    let (mut g, cid, _, ai) = native_armored_truce();
+    g.difficulty = "emperor".into();
+    g.game_speed = crate::setup::GameSpeed::Standard;
+    g.map_script = crate::setup::MapScript::Continents;
+    g.victory_conditions = crate::game::VictoryConditions::default();
+    let rival = g.players.len();
+    let mut extra = g.players[1].clone();
+    extra.id = rival;
+    g.players.push(extra);
+    g.players[0].met.insert(rival);
+    power(&mut g, rival, 1930.0);
+    for uid in g.player_unit_ids(1) {
+        g.units.get_mut(&uid).unwrap().owner = rival;
+    }
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    let mut frozen_g = g.clone();
+    frozen.claim_watched_capital_defender(&mut frozen_g, 0);
+    assert_ne!(head(&frozen_g, cid), Some(anti_tank_crew()));
+
+    ai.claim_watched_capital_defender(&mut g, 0);
+    assert_eq!(head(&g, cid), Some(anti_tank_crew()));
+
+    let (mut statue_g, capital, _, pike, _) = maya_statue_screen();
+    statue_g.difficulty = "emperor".into();
+    statue_g.game_speed = crate::setup::GameSpeed::Standard;
+    statue_g.map_script = crate::setup::MapScript::Pangaea;
+    let mut frozen_statue = armed();
+    frozen_statue.set_rival_rules_frozen();
+    assert!(!frozen_statue.screen_native_statue_before_war(&mut statue_g.clone(), 0));
+    assert!(armed().screen_native_statue_before_war(&mut statue_g, 0));
+    assert_eq!(head(&statue_g, capital), Some(pike));
 }

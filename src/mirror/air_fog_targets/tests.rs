@@ -92,10 +92,16 @@ fn native_sight_refresh_reopens_a_previously_fogged_air_target() {
     let bomber = live.uid_of[&11927570];
     let target = offset_to_axial(46, 24);
     assert!(live.game.blocked_strikes.contains(&(bomber, target)));
+    let city = offset_to_axial(45, 26);
+    assert!(!live.game.air_city_fog_only.contains(&(bomber, target)));
+    assert!(live.game.air_city_fog_only.contains(&(bomber, city)));
     let (shown, mut later) = fixture(true, true);
     later.turn += 1;
+    later.refused_strikes.insert((11927570, 45, 26));
     live.sync(&shown, &later, 0);
     let bomber = live.uid_of[&11927570];
+    assert!(live.game.strike_blocked(bomber, city));
+    assert!(!live.game.air_city_fog_only.contains(&(bomber, city)));
     assert!(!live.game.blocked_strikes.contains(&(bomber, target)));
     assert!(live.game.legal_actions(0).contains(&Action::AirPillage {
         unit: bomber,

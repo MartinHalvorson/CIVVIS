@@ -22,9 +22,8 @@
 //! territory) applies to the destination and, where the caller says so, to
 //! the path.
 
-use std::collections::HashSet;
-
 use super::AdvancedAi;
+use crate::fast_map::FastSet;
 use crate::game::Game;
 use crate::Pos;
 
@@ -44,7 +43,7 @@ impl AdvancedAi {
         &self,
         g: &Game,
         uid: u32,
-        goals: &HashSet<Pos>,
+        goals: &FastSet<Pos>,
         step: Pos,
         mut accept: impl FnMut(&Game, Pos, &[Pos]) -> bool,
     ) -> Option<Pos> {

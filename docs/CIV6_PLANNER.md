@@ -17,31 +17,45 @@ planning in Gathering Storm. Leave it closed to use only the mod.
   entry point to WebAssembly, initializes its immutable rules and translates
   it to ordinary Lua 5.1. The game gets source scripts. The Wasm module,
   native executable and compiler stay on the build machine.
+* The engine plays by the rule set the game reports. `data/` holds Gathering
+  Storm's rules. What Rise and Fall and Standard Rules do otherwise is compiled
+  in from `mods/rise-and-fall/` and `mods/standard-rules/`: other trees and
+  prices, the space race of three Mars modules, and units that need a source of
+  Iron or Oil where Gathering Storm keeps a stock.
+  `tools/civ6_older_rules_overlay.py` writes both folders from an installed game.
 * Each AI seat owns its state. Code and the initial data are shared.
   The controller yields to the UI during computation. A board update after
   earlier orders can trigger a new decision in the same turn. By default,
   the built-in planner and desktop app get the same opportunities to review
   newly explored land. The same dispatcher handles orders in both modes.
+* Each engine is told which strategies the CIVVIS rivals drew and which of
+  their civilizations can recruit no Great Prophet, and nothing else about them
+  (`table` in the request header). A rival without an assigned victory leaves
+  Religion to one that plays for it, and only that one founds a religion: see
+  [the Workshop notes](CIV6_WORKSHOP.md#the-full-engine-in-single-player).
 * Civ VI supplies observations, validates orders and owns the final game
   state. Compare the same seat, strategy and sequence of observed events.
   Different game rules, hidden information, movement rejections and timing
   can all change what happens next. Matching planned orders alone cannot
   prove an order was executed or predict the winner of a game.
 
-For the experimental rules used in CIVVIS test games, select **Single
-Player → Advanced Setup → CIVVIS experimental tactics** before starting a
-game. This option is off by default. It keeps the saved lineup and each
-rival's victory goal, then runs the test settings for that goal. For example,
-SiegeTheDay can switch from expansion to conquest when it has a strong
-army and an exposed target. The two all-rounders share the adaptive
-test settings. These rules may also change economic choices. They have
-no established win-rate advantage. Leave this option off to compare
-with the website's named strategies.
+New Single Player games start with **CIVVIS competition tactics** on
+under **Advanced Setup**. Rivals keep their assigned strategies and
+victory goals. They use the same common rules, Hot Seat additions and
+goal-specific rules as CIVVIS competition seats. Both all-rounders
+use the adaptive settings. A Domination rival with a strong army may
+attack an exposed city earlier.
 
-The experimental rules ship with the mod. They do not need a live connection
-or the app. If using the app, use a companion built from the same revision.
-Older companions can ignore the option. The separate turn-speed option
-controls when to ask for another decision and leaves the selected rules intact.
+Turn the option off to use the website’s named planners. These carry
+their own expansion settings. The competition planners read expansion
+rules from the live lists just like the seats in the competition. Saves
+without the option keep the named profiles. The **Faster CIVVIS turns**
+setting changes when a rival looks again at the board, independently
+of the strategy you choose.
+
+The mod includes both sets of rules. No connection or app is required.
+If using the app, use a companion built from the same revision. Older
+companions can ignore the option.
 
 For shorter turns, use **Single Player → Advanced Setup → Faster CIVVIS
 turns**. On busy turns this lets the built-in planner defer a third look
@@ -64,6 +78,113 @@ returns control of all opponents to Civ VI. **CIVVIS stopped** reports the
 reason. Reload to try again.
 A live companion present at load takes precedence. Closing it during play
 does not transfer its private decision history into the built-in planner.
+
+## Civilizations from other mods
+
+A rival may draw a civilization that another mod added. The planner has no
+rules for it, so on its board that seat has no abilities. The agent hands over
+the seat's own units, districts and buildings by the name of what they replace,
+and turns the planner's orders back into the seat's own
+(`CivvisK.nameOwnKinds`). The game still applies their real strength, price and
+yields; the planner reckons with the ordinary ones and picks a district's place
+by the ordinary rules. A unit, building or improvement that replaces nothing is
+left alone.
+
+## Maps that end in the east and in the west
+
+On most maps the last column is the neighbour of the first. Inland Sea, Tilted Axis
+and the fixed maps of Europe, East Asia and the Mediterranean end there. The agent
+asks the game which kind it is (`Map.IsWrapX`) and says so in the seat's first
+message (`walled`). The planner's board then has a wall at both ends
+(`WorldMap::walled`). Without it, a Scout at the edge would keep trying to walk on
+to the other side of the world.
+
+## Scenarios and other rulesets
+
+The planner knows Standard Rules, Rise and Fall and Gathering Storm. A scenario,
+the tutorial or another mod's ruleset has its own technologies, units, victories
+and turn limit, so no rival there is given to the planner
+(`CivvisSoloLineup` in `CivvisSoloLive.lua`), and the Workshop's priorities stay
+away as well (`civvisGame` in `rivals/Observe.lua`).
+
+## Optional game modes
+
+The planner plans by the rules of Gathering Storm. A game with one of Civ VI's
+optional modes switched on is played by the same planner, and this is what it
+makes of each mode:
+
+* **Barbarian Clans.** A soldier that has walked onto an Outpost clears it with
+  the mode's own order, Disperse (`CivvisK.disperseClan` in the agent). The
+  rival also treats with revealed outposts via `CivvisK.treatWithClans`:
+  ransoming captured civilians, inciting clans against active war enemies when
+  treasury permits, hiring clan troops during war or army shortfalls, and
+  bribing nearby clans away from undefended cities.
+* **Zombie Defense.** Zombies stand on its board as foot soldiers, as strong as
+  the fallen ones have made them (`src/mirror/stand_ins.rs`). When visible
+  zombies threaten its cities, `CivvisK.defendZombies` starts the Campus or
+  Holy Site conversion projects (`PROJECT_CONVERT_ZOMBIES_SCIENCE`,
+  `PROJECT_CONVERT_ZOMBIES_RELIGIOUS`) in a walled city that needs at most five
+  turns for one (at Standard speed), and has Builders and Military Engineers
+  on threatened approaches build Traps and Barricades. The planner's order for
+  that city waits until the project is done.
+* **Tech and Civic Shuffle.** It plans on the real prerequisites and live
+  eligibility of every technology (`research_tree`) and civic (`civic_tree`)
+  the game has revealed, without inferring hidden shuffled nodes.
+* **Monopolies and Corporations.** It builds Industries. When the planner
+  chooses a Corporation, the rival recruits a Great Merchant and sends that
+  individual to the chosen Industry. The Merchant resumes ordinary work
+  if the site is lost or the trip takes 12 turns. Civ VI checks the build
+  on arrival. A city with a Corporation can make its luxury's Product when
+  the project is available. The rival can move a specific copy to another
+  city's empty Product slot. A transfer shares the turn's allowance for
+  moving Great Works.
+* **Secret Societies.** The rival spends its first free Governor Title on a
+  society it has met. Domination prefers the Sanguine Pact, Culture and
+  Religion prefer the Voidsingers, Science prefers the Hermetic Order from the
+  Medieval Era on, and otherwise the Owls of Minerva come first. It promotes
+  through all usable phases (`CivvisK.leadSociety`), builds Vampire Castles on
+  high-yield safe tiles, and uses Cultists' `UNITCOMMAND_SPREAD_DISSENT`
+  (`CivvisK.leadSocietyUnits`). Another player's Vampire counts as an
+  ordinary soldier.
+* **Heroes & Legends.** It claims one Hero at a time through a city's Devotion
+  project, the one worth most to it if the price is right. A rival that never had
+  one and knows of none still free may have its Monument tell of one first
+  (`CivvisK.openHeroes` in the agent). Anansi, Hercules (both completing friendly
+  districts and smashing enemy specialty districts in war), Himiko (both granting
+  Envoys and levying Suzerain city-states in war), Maui and Sinbad go where their
+  gift is worth most; Arthur turns weak adjacent soldiers into Questing Knights
+  within six tiles of a foe; Hippolyta restores an adjacent spent ally's moves and attack; Beowulf,
+  Oya and Sinbad use their strike; a Hero whose life is over is called back for
+  Faith. On the planner's board a Hero is a soldier of its class and strength.
+* **Apocalypse** and **Dramatic Ages.** Soothsayers (`CivvisK.leadSoothsayer`)
+  trigger disasters inside active war enemies' borders and sacrifice cheap or
+  heavily damaged units during Appease the Gods competitions while sparing
+  Heroes, Great People, Settlers, and Corps/Armies. Policy fallback under
+  Dramatic Ages (`fillPolicies`) respects `CivvisPolicy.isAvailable` and
+  prioritizes lane-matched Golden Age Wildcard policies in open Wildcard slots.
+
+This was read from the game's files and is tested on small models of its rules.
+A game with each mode inside Civ VI is still to be played
+([how to](#isolated-game-check-on-macos)).
+
+## Later start eras and turn limits
+
+A game that starts in a later era does not begin at turn 1. At Online speed one of
+the Information era opens on turn 208, and its 250 turns count from there. The
+planner counts from 1. So a rival's copy of the agent takes the start off every
+turn the game names (`CivvisSolo.counted` in `CivvisSoloSeat.lua`,
+`CivvisK.turnHere` in the agent), and so does the turn that the CIVVIS program
+shows. What the scripts keep for each other, and the lines they write to Civ VI's
+log, stay in the game's own turns.
+
+What a later start gives lasts all game long: housing, Amenities, growth, cheaper
+districts and buildings with every new city. The planner's board knows the era
+(`start_era` in the seat's first message). A game without a turn limit, or one that
+goes on past it, has a fifth of the speed's turns ahead of it at all times
+(`host_turn_limit` in `src/mirror.rs`), or its rivals would stop building what pays
+for itself later.
+
+A Hot Seat game still counts the game's own turns.
 
 ## Building a release
 
@@ -111,10 +232,18 @@ verification and live site check before a Steam upload.
    battles. On turn 101 a rival goes from a legal target to an active enemy
    between decisions. On turns 185 and 186 a Winged Hussar lands beside
    Macedon's last city and the city falls to zero health with Religious
-   Victory disabled. Compare the planner settings and every ordered action
+   Victory disabled. Two more hold the first of these battles as Rise and Fall
+   and Standard Rules would report it. `tools/civ6_older_rules_recording.py`
+   made them, until a game under those rules has been recorded. Compare the
+   planner settings and every ordered action
    between the native process and the memory entry point, including replans.
    Test every named strategy and every distinct experimental profile. Store
    the results separately in each build receipt under `replay` and `live_replay`.
+   Each profile has a settings digest and a digest of its complete sequence
+   of turns, frames and order rows. This includes the acting unit, the verb,
+   both coordinates and any empty frames. The companion release checks each
+   unpacked platform worker against these results. A different destination
+   on a single replan fails the check even if every order count matches.
    These are recorded boards. The next observation comes from the recording,
    so a matched attack order alone cannot prove that Civ VI took the city.
 3. Load the actual generated pages in Lua 5.1. Replay identical requests and
@@ -174,6 +303,11 @@ integers, no bit operators and no `goto`. Five rules keep the result fast:
   and `link_words` routines in `Natives.lua`. A missing name or a changed
   signature leaves that search in ordinary translated Lua. Check `search_helpers` in the build receipt to
   see which routines were selected. Only the generated scripts go into the mod.
+* The board of a turn is JSON text. `Tape.lua` turns it into numbers, one for
+  most names and values, with Lua's own string search, and `src/mirror/json_tape.rs`
+  reads the board from those. A name keeps its number from one board to the
+  next. Both forms must write down the same numbers:
+  `tools/test_workshop_planner_tape.py` and the Rust tests share their examples.
 
 Time follows the number of instructions Lua executes: a table read costs only
 a little more than an addition, a call about as much as ten of them. Compare
@@ -194,10 +328,20 @@ a few seconds, and they find a fault long before the recorded games do.
 
 ### Checking a build in the game
 
-The lab accepts `--live-rules` to turn on experimental tactics. Use
+The lab requests the site settings unless you pass `--live-rules` for competition tactics. Use
 `--compare-native` to check the active profile for every decision on each
 seat. The trial checks the loaded setting even on a reload and refuses
 to compare timings from an opening saved with a different setting.
+
+In the private profile the trial also records the rows that enter
+`applyOrders`. After the game exits, it checks the seat, turn, frame and row
+sequence, including empty batches. The desktop government's anarchy guard
+runs on the recorded boards separately for each seat. The remaining orders
+must reach the dispatcher in exactly the same order with the same subjects,
+verbs and coordinates. `replay.dispatch` reports the number of rows delivered
+and the number of government switches held back. Only the lab copy contains
+this diagnostic. Dispatch occurs before the game's legality checks and the
+unit queue, so a matching row can still be refused by the host.
 
 The recorded frames check translation and decision output on fixed boards.
 Also run a fresh in-game trial without the app. Confirm the ruleset, opened
@@ -236,11 +380,60 @@ for every CIVVIS seat. With the default lineup it compares the active draw
 with the save property and requires the same assignments on reload. Only
 aggregate results leave the scratch profiles.
 
+For a fresh game with `--lineup mixed`, `--lineup strong` or `--lineup split`,
+add `--compare-native target/release/civvis_orders --reload`. After the
+opening round the lab checks each active CIVVIS plan against that player's
+saved strategy on every turn. It requires the same plans after loading and
+compares every decision with the native worker using those strategies.
+Split games skip the Firaxis seats. A lone CIVVIS rival in these three
+lineups uses the adaptive strategy without a saved victory assignment.
+
 Repeat with `--ruleset RULESET_STANDARD`, `--ruleset RULESET_EXPANSION_1`
 or `--lineup split` to check the other rulesets and alternating opponents.
+`--game-mode GAMEMODE_BARBARIAN_CLANS` plays with an [optional game
+mode](#optional-game-modes). Give it several times to combine modes.
 This check covers the opening while all computer players are alive.
 Use a short run. Winning or eliminating a rival early makes the test
 inconclusive.
+
+### Check the trial set for one release
+
+Run these checks on an idle Mac with Civ VI closed, from the checkout
+that built the release. Keep a new directory for each build. For example,
+set `stage` to the unpacked `CivvisRivals` directory. The first command
+plays unmodified files. The remaining games also compare the actual
+requests and dispatched rows against the native worker.
+
+```sh
+set -e
+worker=target/release/civvis_orders
+reports=$(mktemp -d)
+play_civvis_trial() { python3 tools/workshop_trial.py "$stage" --turns 4 "$@"; }
+compare_civvis_trial() { play_civvis_trial --compare-native "$worker" "$@"; }
+play_civvis_trial --lineup split --reload > "$reports/plain.json"
+compare_civvis_trial --map-size MAPSIZE_STANDARD > "$reports/ranked.json"
+compare_civvis_trial --map-size MAPSIZE_STANDARD --live-rules > "$reports/experimental.json"
+compare_civvis_trial --map-size MAPSIZE_DUEL --lineup forward --reload > "$reports/forward.json"
+compare_civvis_trial --map-size MAPSIZE_DUEL --lineup siege --start-era ERA_INFORMATION \
+  --map InlandSea.lua --reload > "$reports/edges.json"
+compare_civvis_trial --ruleset RULESET_STANDARD --lineup siege > "$reports/standard.json"
+compare_civvis_trial --ruleset RULESET_EXPANSION_1 --lineup siege > "$reports/rise.json"
+python3 tools/workshop_coverage.py "$stage" "$worker" "$reports"/*.json
+```
+
+The summary requires both ranked draws, every named plan and experimental
+profile, the three rulesets, both kinds of map edge, ancient and later
+starts, a native comparison after reloading and an unmodified game.
+It checks the hash of **all** staged files and of the worker used for
+comparisons. Changing only the controller invalidates previous reports.
+Keep the JSON from trusted, fresh runs. A timing run from an existing
+opening cannot substitute for a new game.
+
+The summary lists missing optional modes separately. With the DLC
+installed, save one comparison per mode, plus one enabling them together,
+in the same directory. Give the summary command `--require-modes` to
+also fail on missing mode coverage. Each reload contributes another set
+of observations. A dispatched row can still be refused by Civ VI.
 
 ## Timing the packaged planner
 
@@ -254,6 +447,10 @@ A fresh build also records `lua_cpu_us` during the existing decision
 comparisons. Find it in `workshop-reports/planner.json` from qualification
 or run the build command above with `--refresh`. Each recording has one
 entry per Lua process. Page loading is shared by that process's seats.
+Each worker starts with the shipped Lua text (`loader: source`). Later
+recordings start fresh processes with bytecode from the same Lua interpreter
+and the same pages (`loader: bytecode`). Use the source samples for startup
+timing. Only the temporary build directory holds the bytecode.
 Each seat reports initialization, genome lookup, all decisions and its
 slowest turn in CPU microseconds. A turn includes its replans. These are
 short recorded samples, excluding rendering and the rest of the game.
@@ -280,8 +477,24 @@ or finish partway through a turn.
 This isolates planner cost. The game also spends time drawing, collecting
 the board, yielding between updates and executing moves. Verify the full
 game separately with the [Single Player trial](#isolated-game-check-on-macos).
-A replay measures one strategy on recorded boards. It cannot measure a
+A replay measures decisions on recorded boards. It cannot measure a
 change in win rate.
+
+To time all computer seats on exactly the boards Civ VI sent them, save
+the exchanges from a verified trial in a new private directory.
+
+```sh
+python3 tools/workshop_trial.py /tmp/old/content --turns 6 --reload \
+    --compare-native target/release/civvis_orders --save-benchmark "$HOME/private-turns"
+python3 tools/workshop_benchmark.py /tmp/old/content /tmp/new/content \
+    --trial "$HOME/private-turns/game.jsonl.gz" --pairs 3
+```
+
+Each seat keeps its own planner in a shared Lua process. The benchmark
+times seats in game order, including each replan. Both builds have to
+reproduce every reply from the game. Use `resume.jsonl.gz` separately to
+measure the fresh process after a reload. These files contain private
+game state. Keep them local and share only the timing report.
 
 The trial's `pace` shows both parts for every twenty turns, as the mean
 seconds of one rival's turn: `board_s` up to its first board, `thinking_s`
@@ -291,3 +504,12 @@ the last answer and `closing_s` from its end turn to the next player.
 work for the same turn on every computer. Trials run Civ VI's own clock at
 three times its speed, and some waits end with that clock. Use `--clock 1`
 for the waits of a person's game.
+
+A rival builds its whole board again at every look of a turn, up to three
+times. What would come out the same each time is kept from one look to the
+next: Civ VI's names in our spelling, the tech and civic trees while their
+rows are unchanged, and the sum of the plots in sight. A plan also ends
+without beginning the next player's turn (`Game::close_without_a_next_turn`).
+Before you merge a speed change, replay the recorded live games through the
+old and the new program with `tools/live_decisions.py`. Every unit test can
+pass while moves go missing.

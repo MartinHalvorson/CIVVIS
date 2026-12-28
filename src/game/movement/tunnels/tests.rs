@@ -1,6 +1,7 @@
 //! Trips through the mountains, one test per rule.
 
 use super::*;
+use std::collections::HashSet;
 
 /// Two seats at war on bare plains, with a wall of mountains two thick across
 /// the map from `(x, 4)` to `(x, 5)`, and a tunnel at each of `holes`.
@@ -212,6 +213,23 @@ fn a_trip_ends_where_a_step_could() {
     assert!(reaches(&g, there) && reaches(&g, past));
     g.relocate(foe, *tiles.iter().find(|pos| **pos != past).unwrap());
     assert!(reaches(&g, there) && !reaches(&g, past));
+}
+
+/// The host asks who owns the tile a unit comes out on, not whose mountain it was.
+#[test]
+fn closed_borders_do_not_close_a_tunnel() {
+    let (mut g, warrior, _, there) = at_the_north_hole("warrior");
+    let theirs = g.place_city(1, (12, 9), None);
+    g.players[1].civics.insert(crate::name!("early_empire"));
+    let claim = |g: &mut Game, pos: Pos| {
+        g.map.tiles.get_mut(&pos).unwrap().owner_city = Some(theirs);
+        g.board_written();
+    };
+    claim(&mut g, NORTH);
+    claim(&mut g, SOUTH);
+    assert!(g.can_move(warrior, there));
+    claim(&mut g, there);
+    assert!(!g.can_move(warrior, there));
 }
 
 #[test]

@@ -93,6 +93,9 @@ fn a_committed_formation_survives_an_empty_stockpile() {
     let menu = assert_unit_menu(&g, cid);
     assert!(!menu.contains(&Item::Unit { unit }));
     assert!(menu.contains(&corps));
+    // What is paid does not keep a unit that has gone out of date.
+    g.players[0].techs.insert(crate::name!("replaceable_parts"));
+    assert!(!assert_unit_menu(&g, cid).contains(&corps));
 }
 
 #[test]
@@ -205,6 +208,64 @@ fn a_pillaged_academy_trains_no_corps() {
     assert!(!corps(&g));
 }
 
+#[test]
+fn a_pillaged_aerodrome_trains_no_biplane() {
+    let (mut g, cid) = capital();
+    let field = install_test_district(&mut g, cid, "aerodrome");
+    g.players[0].techs.insert(Name::new("flight"));
+    g.players[0]
+        .strategic_resources
+        .insert(Name::new("oil"), 20.0);
+    g.board_written();
+    let biplane = Item::Unit {
+        unit: Name::new("biplane"),
+    };
+    let listed = |g: &Game| g.clone().producible_items(0, cid).contains(&biplane);
+    assert!(listed(&g));
+    g.map.tiles.get_mut(&field).unwrap().pillaged = true;
+    g.board_written();
+    assert!(!listed(&g));
+}
+
+/// The Aerodrome holds two, and the City Center's own slot does not count.
+#[test]
+fn a_full_aerodrome_trains_and_sells_no_aircraft() {
+    let (mut g, cid) = capital();
+    let field = install_test_district(&mut g, cid, "aerodrome");
+    g.players[0].techs.insert(Name::new("flight"));
+    g.players[0].gold = 10_000.0;
+    g.players[0]
+        .strategic_resources
+        .insert(Name::new("oil"), 20.0);
+    g.current = 0;
+    let biplane = Name::new("biplane");
+    let listed = |g: &Game| {
+        let mut g = g.clone();
+        g.board_written();
+        let made = g
+            .producible_items(0, cid)
+            .contains(&Item::Unit { unit: biplane });
+        let sold = g.legal_actions(0).iter().any(
+            |action| matches!(action, Action::Buy { city, unit, .. } if *city == cid && *unit == biplane),
+        );
+        assert_eq!(made, sold);
+        made
+    };
+    g.spawn_test_unit("biplane", 0, field);
+    assert!(listed(&g), "one slot is left");
+    let second = g.spawn_test_unit("biplane", 0, field);
+    assert!(!listed(&g));
+    let center = g.cities[&cid].pos;
+    assert!(g.can_air_base_at(0, center, None), "the Center has room");
+    g.relocate(second, center);
+    assert!(listed(&g), "and takes one of them");
+    g.spawn_test_unit("biplane", 0, field);
+    assert!(!listed(&g));
+    let city = g.cities.get_mut(&cid).unwrap();
+    city.buildings.push(Name::new("hangar"));
+    assert!(listed(&g), "a Hangar has two more");
+}
+
 /// One satellite is launched, by whichever city is at work on it; a second order for one
 /// that is up is dropped before it takes any more Production.
 #[test]
@@ -241,4 +302,167 @@ fn a_one_off_project_is_run_in_one_city_at_a_time() {
     g.board_written();
     g.stop_work_on_pillaged_ground(second);
     assert!(g.cities[&second].queue.is_empty());
+}
+
+/// An order's place on the host's menu: its kind, then its name.
+#[test]
+fn an_order_is_filed_under_its_kind_and_name() {
+    let (name, pos) = (crate::name!("library"), (3, 4));
+    for (item, key) in [
+        (Item::Unit { unit: name }, "unit:library"),
+        (Item::Building { building: name }, "building:library"),
+        (
+            Item::District {
+                district: name,
+                pos,
+            },
+            "district:library",
+        ),
+        (Item::Wonder { wonder: name, pos }, "wonder:library"),
+        (Item::Repair { repair: name, pos }, "repair:library"),
+        (Item::Project { project: name }, "project:library"),
+        (Item::Product { product: name }, "product:library"),
+        (
+            Item::Formation {
+                unit: name,
+                formation: 2,
+            },
+            "formation:library:2",
+        ),
+    ] {
+        assert_eq!(Game::production_block_key(&item), key);
+    }
+}
+
+/// On a live board the host's menu and its refusals close what the tree leaves open, to
+/// the list and to the question about one item alike, and open nothing the tree closes.
+/// A district leaves the list with its last site (`Game::district_sites`), not here.
+#[test]
+fn what_the_host_closes_is_closed_to_the_list_and_to_the_question() {
+    let (mut g, cid) = capital();
+    let center = g.cities[&cid].pos;
+    for pos in g.wdisk(center, 1) {
+        if let Some(tile) = g.map.tiles.get_mut(&pos).filter(|_| pos != center) {
+            tile.terrain = crate::name!("plains");
+            tile.feature = None;
+            tile.resource = None;
+            tile.improvement = None;
+            tile.hills = false;
+        }
+    }
+    let sanitation = crate::name!("sanitation");
+    let techs: Vec<Name> = g.rules.techs.keys().copied().collect();
+    let civics: Vec<Name> = g.rules.civics.keys().copied().collect();
+    for tech in techs.into_iter().filter(|&tech| tech != sanitation) {
+        g.players[0].techs.insert(tech);
+    }
+    for civic in civics {
+        g.players[0].civics.insert(civic);
+    }
+    for district in ["campus", "encampment"] {
+        install_test_district(&mut g, cid, district);
+    }
+    let city = g.cities.get_mut(&cid).unwrap();
+    city.pop = 12;
+    for name in ["library", "barracks", "armory", "military_academy"] {
+        city.buildings.push(Name::new(name));
+    }
+    city.pillaged_buildings.insert(crate::name!("library"));
+    g.board_written();
+
+    let open = g.clone().producible_items(0, cid);
+    let keys: BTreeSet<String> = open.iter().map(Game::production_block_key).collect();
+    for kind in [
+        "unit:",
+        "formation:",
+        "building:",
+        "district:",
+        "wonder:",
+        "repair:",
+        "project:",
+    ] {
+        assert!(keys.iter().any(|key| key.starts_with(kind)), "{kind}");
+    }
+    let sewer = Item::Building {
+        building: crate::name!("sewer"),
+    };
+    assert!(!keys.contains("building:sewer"));
+
+    // Each key in turn is offered, offered but lately refused, and left out.
+    for shift in 0..3 {
+        let place = |item: &Item| {
+            let key = Game::production_block_key(item);
+            (keys.iter().position(|other| *other == key).unwrap() + shift) % 3
+        };
+        // The host files a repair under what is broken, so its own key only refuses it.
+        let mut offered = BTreeMap::from(
+            ["building:sewer", "building:library"]
+                .map(|key| (key.to_string(), HostMenuEntry::default())),
+        );
+        let mut refused = BTreeSet::new();
+        for item in &open {
+            let key = Game::production_block_key(item);
+            match place(item) {
+                0 => drop(offered.insert(key, HostMenuEntry::default())),
+                1 => {
+                    offered.insert(key.clone(), HostMenuEntry::default());
+                    refused.insert(key);
+                }
+                _ => {}
+            }
+        }
+        let stands = |item: &Item| match place(item) {
+            0 => true,
+            1 => false,
+            _ => matches!(item, Item::Repair { .. }),
+        };
+        // A pair or a three is trained where the unit alone is.
+        let is_open = |item: &Item| match *item {
+            Item::Formation { unit, .. } => stands(item) && stands(&Item::Unit { unit }),
+            _ => stands(item),
+        };
+        let mut live = g.clone();
+        Arc::make_mut(&mut live.host_buildable).insert(cid, offered);
+        Arc::make_mut(&mut live.blocked_production).insert(cid, refused);
+        live.board_written();
+        let mut expected = open.clone();
+        expected.retain(|item| is_open(item) || matches!(item, Item::District { .. }));
+        assert_eq!(live.producible_items(0, cid), expected, "{shift}");
+        for item in &open {
+            let asked = live.can_produce(0, cid, item);
+            assert_eq!(asked, is_open(item), "{shift}: {item:?}");
+        }
+        assert!(!live.can_produce(0, cid, &sewer));
+        live.players[0].techs.insert(sanitation);
+        live.board_written();
+        assert!(live.can_produce(0, cid, &sewer));
+    }
+}
+
+/// `2c1588` in the installed library: the worst wall of any of the city's
+/// districts stops the next tier, not the City Center's alone.
+#[test]
+fn a_broken_encampment_wall_holds_up_the_next_walls() {
+    let (mut g, cid) = capital();
+    g.players[0].techs.insert(crate::name!("castles"));
+    install_test_district(&mut g, cid, "encampment");
+    let city = g.cities.get_mut(&cid).unwrap();
+    city.buildings.push(crate::name!("walls"));
+    (city.wall_hp, city.encampment_wall_hp) = (100, 100);
+    let next = Item::Building {
+        building: crate::name!("medieval_walls"),
+    };
+    let offered = |g: &Game| {
+        g.query_memo.producible.borrow_mut().clear();
+        (
+            g.can_produce(0, cid, &next),
+            g.producible_items(0, cid).contains(&next),
+        )
+    };
+    assert_eq!(offered(&g), (true, true));
+    g.cities.get_mut(&cid).unwrap().encampment_wall_hp = 99;
+    assert_eq!(offered(&g), (false, false));
+    let city = g.cities.get_mut(&cid).unwrap();
+    (city.wall_hp, city.encampment_wall_hp) = (99, 100);
+    assert_eq!(offered(&g), (false, false));
 }

@@ -80,6 +80,27 @@ fn a_temple_out_of_sight_parts_only_the_city_it_reaches() {
 }
 
 #[test]
+fn a_city_state_that_fell_out_of_sight_parts_the_two_where_it_holds_envoys() {
+    for envoys in [0, 1] {
+        let mut game = Game::new_full(2, 40, 24, 86_943, 200, 1, false);
+        let settler = game.player_unit_ids(0)[0];
+        let home = game.found_city_for(0, game.units[&settler].pos, None);
+        let minor = game.players.iter().position(|p| p.is_city_state()).unwrap();
+        game.record_contact(0, minor);
+        // The first to meet a city-state has an Envoy there.
+        game.players[0].envoys.clear();
+        game.players[0].envoys.push((minor, envoys));
+        let mut view = game.player_decision_view(0);
+        let bridge = |view: &Game| OwnCityBridge::open(&game, view, 0, false, false, None);
+        assert!(bridge(&view).is_some());
+        let paid = view.city_yields_model(home);
+        view.players[minor].alive = false;
+        assert_eq!(bridge(&view).is_none(), envoys > 0);
+        assert_eq!(view.city_yields_model(home) != paid, envoys > 0);
+    }
+}
+
+#[test]
 fn an_alliance_parts_the_two_only_where_it_pays_a_city() {
     let (mut game, home, abroad) = two_empires();
     for (kind, level, open) in [

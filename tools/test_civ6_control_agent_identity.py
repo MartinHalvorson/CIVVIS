@@ -57,11 +57,14 @@ class AgentIdentityTest(unittest.TestCase):
             src.mkdir()
             observed = []
             with patch.object(install, "MOD_SOURCE", src), patch.object(install, "check_syntax", return_value=None):
-                for idx, source in enumerate(versions):
+                # This one local has no collision. Its shortened prefix, like
+                # the literal, is part of the bytes covered by the stamp.
+                name = "sample"[:install.AGENT_NAME_LETTERS]
+                for idx, (source, value) in enumerate(zip(versions, (1, 1, 2), strict=True)):
                     (src / AGENT).write_text(source, encoding="utf-8")
                     target = root / str(idx)
                     install._write_mod(target, {})
-                    observed.append(self._verify(target / AGENT, install.installed_lua(source, compact=True)))
+                    observed.append(self._verify(target / AGENT, f"local {name}={value}\n"))
             self.assertEqual(observed[0], observed[1])
             self.assertNotEqual(observed[1], observed[2])
 

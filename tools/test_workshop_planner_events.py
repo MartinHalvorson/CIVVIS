@@ -19,14 +19,21 @@ CHECKED = {
     "mirror.rs requested_state", "mirror.rs latest_state_range_bounded",
     "mirror.rs latest_state_range_scan", "mirror.rs latest_state_value_bounded",
     "mirror.rs state_from_events", "host_log.rs ledger_evidence_and_states",
+    # Only the receipts between the last two boards of this same turn.
+    "arrival.rs discarded", "zone_stops.rs check_receipts",
     # Refusals, which stay in the log. Their kind is handed over, or a reason is looked for.
     "mirror.rs refusals_of_kind_through", "mirror.rs recent_host_item_refusals",
     "mirror.rs refused_policies_through", "mirror.rs refused_pantheons_through",
     "native_builder_denials.rs before", "held_steps.rs before", "host_log.rs indexed_events",
-    # What a cut board still says: era, climate, and the rivals before a combat preview.
-    "era_history.rs through", "climate_history.rs note_rivals", "previewed_cards.rs through",
+    # What a cut board still says: era and climate.
+    "era_history.rs through", "climate_history.rs note_rivals",
     # Read once, while the board is whole, and remembered.
     "great_people_used.rs read", "competition_prizes.rs read", "dedication_history.rs through",
+    "previewed_cards.rs through",
+    # Only a capture frame from this turn, before Keep City clears captured_from.
+    "captured_wonders.rs confirm_transfers",
+    # Only the previews of this same turn.
+    "mirror.rs host_previews_on",
 }
 
 

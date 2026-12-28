@@ -574,6 +574,35 @@ fn liberalism_zen_meditation_and_new_deal_require_functioning_specialty_district
     assert_eq!(amenities(&game), before + 4);
 }
 
+/// 592 of 670 logged readings of a city with a Stadium under the card are one above the
+/// empire's other cities, and 15,901 of 16,242 without the card are level with them.
+#[test]
+fn sports_media_pays_the_city_of_a_stadium() {
+    let (mut game, cid) = test_city();
+    crate::game::install_test_district(&mut game, cid, "entertainment_complex");
+    let stadium = crate::name!("stadium");
+    let amenities = |g: &Game| g.city_local_amenities(&g.cities[&cid]);
+    let card = |game: &mut Game| {
+        let before = amenities(game);
+        let sports_media = crate::name!("sports_media");
+        game.players[0].policies.insert(sports_media);
+        game.board_written();
+        let after = amenities(game);
+        game.players[0].policies.remove(&sports_media);
+        game.board_written();
+        after - before
+    };
+    assert_eq!(card(&mut game), 0, "no Stadium yet");
+    let city = game.cities.get_mut(&cid).unwrap();
+    city.buildings.push(stadium);
+    game.board_written();
+    assert_eq!(card(&mut game), 1);
+    let city = game.cities.get_mut(&cid).unwrap();
+    city.pillaged_buildings.insert(stadium);
+    game.board_written();
+    assert_eq!(card(&mut game), 0, "pillaged");
+}
+
 /// Its city had one Amenity more than the Lakes beside it on 135 of 135
 /// city-turns of five live games: "within one tile" has the Wonder's own Lake.
 #[test]
@@ -732,6 +761,52 @@ fn a_mods_buildings_have_rows_for_what_they_pay() {
     }
     assert!(!shipped.building_housing.contains_key("bank"));
     assert!(shipped.regional_buildings.contains_key("stadium"));
+}
+
+#[test]
+fn local_supply_matches_the_regional_yield_ledger_before_and_after_pillage() {
+    let (mut game, [source, _]) = two_cities_on_grass([(5, 6), (26, 6)]);
+    let district = (6, 6);
+    let target = game.found_city_for(0, (10, 6), None);
+    let local = |g: &Game| g.city_local_amenities_uncached(&g.cities[&target]);
+    let base = local(&game);
+    let rows = &amenity_rule_tables(&game.rules).regional_buildings;
+    let mut paid = false;
+    let mut skipped = false;
+    for &building in rows.keys() {
+        let city = game.cities.get_mut(&source).unwrap();
+        city.buildings = vec![building];
+        city.districts.clear();
+        if let Some(family) = game.rules.buildings[building].district {
+            city.districts.insert(family, district);
+        }
+        for (power, pillaged, bonus) in [
+            (0.0, false, 0),
+            (1000.0, false, 0),
+            (1000.0, true, 1),
+            (1000.0, false, 1),
+        ] {
+            game.players[0].city_power.insert(source, power);
+            game.map.tiles.get_mut(&district).unwrap().pillaged = pillaged;
+            game.cities
+                .get_mut(&source)
+                .unwrap()
+                .keepsakes
+                .entertainment_amenities = bonus;
+            let _scope = game.query_memo();
+            let cold = local(&game);
+            let extra = game.regional_building_effects(&game.cities[&target]).1;
+            paid |= extra > 0.0;
+            skipped |= extra == 0.0 && !pillaged;
+            assert_eq!(
+                cold,
+                base + extra.round() as i64,
+                "{building} power={power} pillaged={pillaged} bonus={bonus}"
+            );
+            assert_eq!(local(&game), cold, "{building} with the yield table warm");
+        }
+    }
+    assert!(paid && skipped);
 }
 
 #[test]

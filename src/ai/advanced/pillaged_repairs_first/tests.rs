@@ -11,6 +11,7 @@ fn pillaged_capital() -> (Game, u32, Pos) {
         .expect("fixture: a settler");
     game.apply(0, &Action::FoundCity { unit: settler })
         .expect("fixture: the capital founds");
+    game.players[0].techs.insert(crate::name!("writing"));
     for pid in [0, 1] {
         for uid in game.player_unit_ids(pid) {
             game.remove_unit(uid);
@@ -414,4 +415,35 @@ fn damaged_city_under_fire_keeps_its_defender_over_non_center_repair() {
         Some(&swordsman),
         "damaged city must not interrupt its emergency defender for a non-center district repair"
     );
+}
+
+#[test]
+fn pillaged_repair_holds_through_advanced_production_on_safe_city() {
+    let (mut game, capital, site) = pillaged_capital();
+    let rep = Item::Repair {
+        repair: crate::name!("district"),
+        pos: site,
+    };
+    let mut ai = seat(true);
+    ai.victory_planning = true;
+    ai.claim_pillaged_repairs(&mut game, 0);
+    assert_eq!(game.cities[&capital].queue.first(), Some(&rep));
+    assert!(
+        ai.pillaged_repair_holds(&game, 0, capital, &rep),
+        "safe planning seat must hold a claimed pillaged repair"
+    );
+
+    // An under-fire city must yield a non-center repair so defense can act.
+    game.cities.get_mut(&capital).unwrap().hp = 120;
+    assert!(
+        !ai.pillaged_repair_holds(&game, 0, capital, &rep),
+        "under-fire city must not lock a non-center district repair"
+    );
+    game.cities.get_mut(&capital).unwrap().hp = CITY_MAX_HP;
+
+    // Frozen/legacy rivals keep their historical behavior.
+    let mut frozen = seat(true);
+    frozen.victory_planning = true;
+    frozen.rival_rules_frozen = true;
+    assert!(!frozen.pillaged_repair_holds(&game, 0, capital, &rep));
 }

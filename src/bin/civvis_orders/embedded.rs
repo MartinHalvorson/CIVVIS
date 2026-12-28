@@ -26,6 +26,9 @@ struct Request {
     with: Vec<String>,
     #[serde(default)]
     without: Vec<String>,
+    /// Who else of ours plays in this game: `civvis::strategies::sit_at`.
+    #[serde(default)]
+    table: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -55,12 +58,11 @@ fn family(tag: &str) -> &str {
         .map_or(tag, |(name, _)| name)
 }
 
-/// Match the companion's deployed treatments for unnamed victory lanes.
+/// Competition lanes use the live table, including its per-goal additions.
 /// A named roster entry supplies its own genome via --workshop-agent.
 fn deployment(lane: &str) -> Vec<&'static str> {
     let mut defaults = Vec::new();
     for tag in tags(include_str!("../../../deploy/live-force-on.txt"))
-        .chain(["no-city-limit"])
         .chain(tags(include_str!("../../../deploy/hotseat-force-on.txt")))
     {
         if !defaults.contains(&tag) {
@@ -126,6 +128,9 @@ fn options(request: &Request) -> Result<Options, String> {
             args.extend([flag.to_owned(), tag.to_owned()]);
         }
     }
+    if let Some(table) = &request.table {
+        args.extend(["--table".to_owned(), table.clone()]);
+    }
     Options::read(args)
 }
 
@@ -137,9 +142,12 @@ struct Worker {
 
 impl Worker {
     fn ask(slot: &mut Option<Box<Self>>, bytes: Vec<u8>) -> Result<String, String> {
-        // The host's texts are in the player's language, and other mods write
-        // some of them. One stray byte in a name must not cost the seat its board.
-        let text = String::from_utf8_lossy(&bytes);
+        // Most of a board is ASCII JSON. The standard validator checks runs
+        // of it by whole words. Only take the byte-wise, repairing path when
+        // a localized name or another mod actually supplied broken UTF-8.
+        let text = std::str::from_utf8(&bytes)
+            .map(std::borrow::Cow::Borrowed)
+            .unwrap_or_else(|_| String::from_utf8_lossy(&bytes));
         let (header, lines) = text.split_once('\n').unwrap_or((&text, ""));
         let request: Request = serde_json::from_str(header).map_err(|err| err.to_string())?;
         let stamp = (request.turn, request.frame);
@@ -165,6 +173,7 @@ impl Worker {
                 || worker.first.plan != request.plan
                 || worker.first.with != request.with
                 || worker.first.without != request.without
+                || worker.first.table != request.table
             {
                 return Err("reset required before changing seats or plans".to_owned());
             }
@@ -191,7 +200,7 @@ impl Worker {
             .session
             .embedded_turn(stamp, worker.first.seat, compact)?;
         worker.session.compact_journal(stamp.0);
-        civvis::ai::forget_settling_boards();
+        civvis::ai::workshop_boards::forget();
         worker.last = Some(stamp);
         Ok(answer)
     }

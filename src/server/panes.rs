@@ -130,12 +130,12 @@ fn other_half<'a>(pane: &str, name: &'a str) -> Option<&'a str> {
 /// Whether a request leaves the world it is answered from as it was. These
 /// are the routes that take the session by shared reference in `answer`.
 fn only_reads(method: &str, path: &str) -> bool {
-    method == "GET" || matches!(path, "/route" | "/forecast" | "/intel")
+    method == "GET" || matches!(path, "/route" | "/forecast" | "/shop" | "/intel")
 }
 
 /// Whether a request is one a pane answers from its own session.
 pub(super) fn concerns_a_world(method: &str, path: &str) -> bool {
-    const WORLD: [(&str, &str); 23] = [
+    const WORLD: [(&str, &str); 24] = [
         ("GET", "/state"),
         ("GET", "/reasoning"),
         ("GET", "/rules"),
@@ -152,6 +152,7 @@ pub(super) fn concerns_a_world(method: &str, path: &str) -> bool {
         ("POST", "/play-on"),
         ("POST", "/route"),
         ("POST", "/forecast"),
+        ("POST", "/shop"),
         ("POST", "/intel"),
         ("POST", "/city-focus"),
         ("POST", "/city-citizen"),
@@ -379,7 +380,10 @@ pub(super) fn answer(
         ("GET", "/reasoning") => bare(crate::routes::reasoning(session, target)),
         ("GET", "/policy-effects") => whole(crate::routes::policy_effects(session)),
         ("GET", "/map-search-buildings") => whole(crate::routes::map_search_buildings(session)),
-        ("GET", "/save") => bare(crate::protocol::save_value(&session.game).unwrap_or(Value::Null)),
+        ("GET", "/save") => bare(
+            crate::protocol::save_value_against(&session.game, session.rival_strategy_name())
+                .unwrap_or(Value::Null),
+        ),
         // Only an uploaded game: a save named in storage is the front end's
         // to read, and it arrives here as the game it held.
         ("POST", "/load") => {
@@ -406,6 +410,7 @@ pub(super) fn answer(
         }),
         ("POST", "/route") => bare(crate::routes::route_step(session, parsed)),
         ("POST", "/forecast") => bare(crate::routes::forecast(session, parsed)),
+        ("POST", "/shop") => bare(crate::routes::shop(session, parsed)),
         ("POST", "/intel") => bare(crate::routes::intel(session, parsed)),
         ("POST", "/city-focus") => whole(crate::routes::city_focus(session, parsed)),
         ("POST", "/city-citizen") => whole(crate::routes::city_citizen(session, parsed)),
@@ -556,7 +561,7 @@ pub(super) mod socket {
             if path == "/save" {
                 let answer = match save_path(name) {
                     None => json!({"error": "a save name is letters, digits, - and _"}),
-                    Some(file) => match write_save(&session.game, &file) {
+                    Some(file) => match write_save(session, &file) {
                         Ok(()) => {
                             json!({"error": Value::Null, "name": name, "turn": session.game.turn})
                         }

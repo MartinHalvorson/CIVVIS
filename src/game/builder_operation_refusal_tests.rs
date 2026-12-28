@@ -79,6 +79,34 @@ fn refused_harvest_cannot_spend_the_builders_turn_in_speculation() {
 }
 
 #[test]
+fn refused_repair_blocks_only_the_refused_plot() {
+    let (mut game, builder, site, other) = fixture();
+    for pos in [site, other] {
+        let tile = game.map.tiles.get_mut(&pos).unwrap();
+        tile.feature = None;
+        tile.resource = None;
+        tile.improvement = Some(crate::name!("farm"));
+        tile.pillaged = true;
+    }
+    assert_eq!(game.repairable_improvement_owner(site), Some(0));
+    assert_eq!(game.repairable_improvement_owner(other), Some(0));
+
+    std::sync::Arc::make_mut(&mut game.blocked_improvements)
+        .entry(site)
+        .or_default()
+        .insert(Name::new("repair"));
+    let before = (game.units[&builder].moves_left, game.log.len());
+
+    assert_eq!(game.repairable_improvement_owner(site), None);
+    assert_eq!(game.repairable_improvement_owner(other), Some(0));
+    assert!(game
+        .apply(0, &Action::RepairImprovement { unit: builder })
+        .is_err());
+    assert_eq!((game.units[&builder].moves_left, game.log.len()), before);
+    assert!(game.map.tiles[&site].pillaged);
+}
+
+#[test]
 fn site_refusals_cover_clearing_and_releasing_them_restores_it() {
     let (mut game, builder, site, _) = fixture();
     std::sync::Arc::make_mut(&mut game.blocked_improvement_sites).insert(site);
@@ -274,6 +302,33 @@ fn a_clearing_is_paid_by_the_farther_tree() {
 }
 
 /// "No yield from removing second-growth", and the tile remembers for good.
+/// The hover of a Builder's button says what the job does to the tile and what
+/// it pays at once. Doing the job does just that.
+#[test]
+fn a_builders_job_does_what_its_button_says() {
+    for job in ["chop_woods", "harvest_resource", "camp"] {
+        let (mut game, builder, site, _) = fixture();
+        let job = crate::name::Name::new(job);
+        let city = game.map.tiles[&site].owner_city.unwrap();
+        let banked = |game: &Game| (game.cities[&city].production, game.players[0].gold);
+        let (said, once) = game.builder_job_change(0, site, job);
+        let (before, bank) = (game.modeled_tile_yields(site), banked(&game));
+        game.do_improve(0, builder, &job).expect("it is on offer");
+        let mut change = game.modeled_tile_yields(site);
+        change.add_scaled(before, -1.0);
+        assert_eq!(change, said, "{job}");
+        assert_eq!(once.is_empty(), job == "camp", "{job}");
+        for (kind, amount) in once {
+            let after = banked(&game);
+            match kind.as_str() {
+                "production" => assert_eq!(after.0 - bank.0, amount, "{job}"),
+                "gold" => assert_eq!(after.1 - bank.1, amount, "{job}"),
+                _ => {}
+            }
+        }
+    }
+}
+
 #[test]
 fn planted_woods_pay_nothing_when_they_are_cleared() {
     let (mut game, builder, site, _) = fixture();

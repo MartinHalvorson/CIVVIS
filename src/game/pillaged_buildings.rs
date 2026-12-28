@@ -1,14 +1,35 @@
-//! Buildings that a raid, a Spy, a disaster or a bomb leaves pillaged.
+//! Buildings that a raid, a Spy, a disaster or a bomb leaves pillaged, and which of a city's
+//! Neighborhoods or Dams they stand in.
 //!
 //! `ELECTRONICSFACTORY_CULTURE` is a `Permanent` row. What it added stays with
 //! the city when the factory is pillaged, and the repair adds it once more: 4,
 //! 8, 12 and 16 Culture in Fukuoka (`docs/FIDELITY.md`, "An Electronics Factory
-//! repaired pays more").
+//! repaired pays more"). `HANGAR_BONUS_AIR_SLOTS` and `AIRPORT_BONUS_AIR_SLOTS` are
+//! `Permanent` too.
 
-use super::Game;
+use super::{City, Game};
 use crate::name::Name;
+use crate::Pos;
 
 impl Game {
+    /// Is `building` in another district of its kind than the one on `ground`? A city may
+    /// have several Neighborhoods and Dams, and an order puts a building in the first that
+    /// is complete (`docs/FIDELITY.md`, "A Shopping Mall stands in one Neighborhood").
+    pub(in crate::game) fn stands_elsewhere(
+        &self,
+        city: &City,
+        building: Name,
+        ground: Pos,
+    ) -> bool {
+        let Some(family) = self.rules.buildings[building].district else {
+            return false;
+        };
+        let mut homes = city.districts.iter();
+        homes
+            .find(|(kind, _)| self.district_is_family(**kind, family))
+            .is_some_and(|(_, home)| *home != ground)
+    }
+
     /// `fallen` are pillaged in `city` from now on.
     pub(in crate::game) fn pillage_buildings(
         &mut self,
@@ -19,12 +40,17 @@ impl Game {
         let electricity = self.players[owner]
             .techs
             .contains(&crate::name!("electricity"));
+        let rules = self.rules.clone();
         let city = self.cities.get_mut(&city).unwrap();
         for building in fallen {
-            let paid_culture = electricity && building == crate::name!("electronics_factory");
-            if city.pillaged_buildings.insert(building) && paid_culture {
+            if !city.pillaged_buildings.insert(building) {
+                continue;
+            }
+            if electricity && building == crate::name!("electronics_factory") {
                 city.keepsakes.electronics_left += 1;
             }
+            let slots = rules.buildings[building].effects.get("air_slots");
+            city.keepsakes.air_slots += slots.map_or(0, |slots| *slots as i16);
         }
     }
 }

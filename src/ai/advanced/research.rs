@@ -12,6 +12,10 @@
 
 use super::*;
 
+/// How near one of our cities an enemy warship stands to be the war there: a
+/// Frigate's turn of sailing and its shot.
+const WARSHIP_OFF_A_CITY_TILES: i32 = 5;
+
 #[derive(Clone)]
 struct TechChildUnlockSummary {
     base_unlocks: usize,
@@ -959,6 +963,24 @@ impl AdvancedAi {
             .map(|(_, node)| node)
     }
 
+    /// Whether a warship at war with us is in sight within
+    /// [`WARSHIP_OFF_A_CITY_TILES`] of one of our cities: a war being lost at
+    /// sea is answered with ships.
+    pub(super) fn enemy_warships_off_our_cities(&self, g: &Game, pid: usize) -> bool {
+        g.units.values().any(|unit| {
+            let spec = &g.rules.units[unit.kind];
+            unit.owner != pid
+                && unit.hp > 0
+                && spec.class == "military"
+                && spec.domain.as_deref() == Some("sea")
+                && g.is_at_war(pid, unit.owner)
+                && g.cities.values().any(|city| {
+                    city.owner == pid && g.wdist(city.pos, unit.pos) <= WARSHIP_OFF_A_CITY_TILES
+                })
+                && self.battlefront_unit_visible(g, pid, unit.id)
+        })
+    }
+
     pub(super) fn tech_value(
         &self,
         g: &Game,
@@ -973,6 +995,13 @@ impl AdvancedAi {
         // boost in hand and nothing otherwise, exactly as before. See
         // `advanced/boost_research.rs`.
         let mut value = self.boost_research_value(g, pid, tech, true);
+        let wartime_recovery = self.plays_planning_rules()
+            && strategy == GrandStrategy::Recovery
+            && g.players[pid].met.iter().any(|&other| {
+                g.players
+                    .get(other)
+                    .is_some_and(|rival| rival.alive && rival.is_major() && g.is_at_war(pid, other))
+            });
         for (name, unit) in &g.rules.units {
             if unit.tech.as_deref() == Some(tech)
                 && unit
@@ -981,8 +1010,14 @@ impl AdvancedAi {
                     .is_none_or(|c| c == &g.players[pid].civ)
             {
                 let power = unit.strength.max(unit.ranged_attack_strength());
+                let wartime_defender = wartime_recovery
+                    && !unit.siege
+                    && unit.promotion_class != "recon"
+                    && !matches!(unit.domain.as_deref(), Some("sea" | "air"));
                 value += if strategy == GrandStrategy::Conquest {
                     power * 3.2
+                } else if wartime_defender {
+                    power * 2.6
                 } else {
                     power * 1.1
                 };
@@ -994,7 +1029,8 @@ impl AdvancedAi {
                 let ours = if self.base.unique_unit_preference {
                     unit.unique_to.as_deref() == Some(g.players[pid].civ.as_str())
                 } else {
-                    g.rules.civs[&g.players[pid].civ].unique_unit.as_deref() == Some(name)
+                    let civ = g.rules.civs.get(&g.players[pid].civ);
+                    civ.and_then(|civ| civ.unique_unit.as_deref()) == Some(name)
                 };
                 if ours {
                     value += 55.0;
@@ -1032,12 +1068,44 @@ impl AdvancedAi {
         // it: at the ceiling this is worth about as much as an embarkation
         // prerequisite, which is the largest bonus already in this function.
         value += (stranded
-            * if strategy == GrandStrategy::Conquest {
+            * if strategy == GrandStrategy::Conquest || wartime_recovery {
                 2.4
             } else {
                 1.4
             })
         .min(150.0);
+        if wartime_recovery && !g.players[pid].techs.contains(&crate::name!("steel")) {
+            let cities = g.player_city_ids(pid);
+            let needs_wall_tier = match tech {
+                "steel" => cities.iter().any(|cid| {
+                    !g.cities[cid]
+                        .buildings
+                        .contains(&crate::name!("renaissance_walls"))
+                }),
+                "masonry" => cities
+                    .iter()
+                    .any(|cid| g.city_max_wall_hp(&g.cities[cid]) == 0),
+                "castles" => cities.iter().any(|cid| {
+                    let c = &g.cities[cid];
+                    c.buildings.contains(&crate::name!("walls"))
+                        && !c.buildings.contains(&crate::name!("medieval_walls"))
+                        && !c.buildings.contains(&crate::name!("renaissance_walls"))
+                }),
+                "siege_tactics" => cities.iter().any(|cid| {
+                    let c = &g.cities[cid];
+                    c.buildings.contains(&crate::name!("medieval_walls"))
+                        && !c.buildings.contains(&crate::name!("renaissance_walls"))
+                }),
+                _ => false,
+            };
+            if needs_wall_tier {
+                value += match tech {
+                    "steel" => 280.0,
+                    "masonry" => 220.0,
+                    _ => 180.0,
+                };
+            }
+        }
         for building in g
             .rules
             .buildings
@@ -1099,6 +1167,9 @@ impl AdvancedAi {
         value += self.early_archers_research_value(g, pid, tech);
         if let Some(goal) = BasicAi::water_research_goal(g, pid) {
             if self.tech_leads_to(g, tech, goal)
+                && (!wartime_recovery
+                    || goal == "sailing"
+                    || self.enemy_warships_off_our_cities(g, pid))
                 && !self.native_duel_navigation_is_optional(g, pid, goal)
             {
                 // Embarkation and ocean access change which parts of the map

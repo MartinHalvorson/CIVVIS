@@ -31,6 +31,45 @@ pub(crate) const DEFENCE_HOLD_TILES: i32 = 4;
 impl AdvancedAi {
     /// Whether `current`, the city's defensive commitment, holds against the
     /// non-defensive `candidate`. `false` with the gene off.
+    ///
+    /// On planning seats (`plays_planning_rules()`), an economic district or
+    /// building repair (or a Recon unit) does not count as a siege-answering
+    /// replacement while the city is under fire — only Walls, a land combat
+    /// defender, a fortified-district repair, or a ruined City Center repair
+    /// may displace the current defense. Stops same-frame `advanced_production`
+    /// (`repairs to the district`) <-> `redirect_unsafe_city_queue_for_defense`
+    /// (`cavalry`) ping-pong observed on Game 4 `p5` The Hague t239 while
+    /// keeping frozen/legacy rivals bit-identical.
+    /// Whether an active pre-war, border, war-front, raided-city, or
+    /// post-peace wall claim currently wants Walls in `cid`, so routine
+    /// `advanced_production` rescoring does not immediately displace `walls`
+    /// at score `0` back to a civilian build on the next frame (observed on
+    /// live Series 3 Game 8 `p4` Manaus t102: `frontier-walls-before-the-surprise`
+    /// queued Walls for a 2.1x Cree soldier within 8 tiles, and `advanced_production`
+    /// immediately switched back to Industrial Zone on the same turn).
+    fn active_wall_claim_holds(&self, g: &Game, pid: usize, cid: u32, current: &Item) -> bool {
+        if !self.plays_planning_rules() {
+            return false;
+        }
+        let Item::Building { building } = current else {
+            return false;
+        };
+        if !g.rules.is_wall(*building) {
+            return false;
+        }
+        self.frontier_walls_threat(g, pid, cid).is_some()
+            || (self.border_cities_wall_against_the_stronger
+                && Self::border_walls_threat(g, pid, cid).is_some())
+            || self.war_front_walls_threat(g, pid, cid).is_some()
+            || self.raided_city_struck_on(g, pid, cid).is_some()
+            || (g
+                .cities
+                .get(&cid)
+                .is_some_and(|city| g.city_max_wall_hp(city) == 0)
+                && self.post_peace_defense_hold_threat(g, pid).is_some())
+            || self.frontier_wall_still_wanted(g, pid, cid)
+    }
+
     pub(super) fn defence_holds_under_fire(
         &self,
         g: &Game,
@@ -39,10 +78,19 @@ impl AdvancedAi {
         current: &Item,
         candidate: &Item,
     ) -> bool {
-        self.defence_holds_under_fire
+        let candidate_defensive = if self.plays_planning_rules() {
+            Self::active_queue_answers_siege(g, candidate)
+                || Self::repairs_the_city_center(g, cid, candidate)
+        } else {
+            Self::active_queue_is_defensive(g, candidate)
+        };
+        if candidate_defensive {
+            return false;
+        }
+        (self.defence_holds_under_fire
             && Self::active_queue_is_defensive(g, current)
-            && !Self::active_queue_is_defensive(g, candidate)
-            && self.city_under_fire_for_the_hold(g, pid, cid)
+            && self.city_under_fire_for_the_hold(g, pid, cid))
+            || self.active_wall_claim_holds(g, pid, cid, current)
     }
 
     /// The city is damaged, its walls are, or a visible land soldier of a

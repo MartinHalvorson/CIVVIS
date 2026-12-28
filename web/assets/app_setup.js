@@ -1080,6 +1080,18 @@ function normalizedLeaderPoolId(id) {
   return id === "expanded" ? "historical" : id;
 }
 
+// Every leader of a pool. `pick` is what the server is asked for: the name of the
+// civilization for its usual leader, and for another his or her own.
+function leaderPoolEntries(pool) {
+  const usual = (pool?.leaders || []).map(entry =>
+    ({...entry, leader: entry.leader || entry.civ, pick: entry.civ}));
+  const others = (pool?.other_leaders || []).map(entry =>
+    ({...usual.find(first => first.civ === entry.civ), ...entry, pick: entry.leader}));
+  return [...usual, ...others];
+}
+// Eleanor and Kublai Khan have a civilization in their names, as they lead two.
+function leaderLabel(entry) { return entry.leader.replace(` (${entry.civ})`, ""); }
+
 // The server owns the ordered roster data.  That makes the picker match the
 // identities it can actually seat, including future Today's Leaders records
 // that do not have an entry in the Civilization VI rules data.
@@ -1098,19 +1110,14 @@ function syncLeaderPool() {
     ` title="${escapeAttr(entry.description || "")}">${escapeAttr(entry.name)}</option>`
   ).join("");
   pool.value = active.id;
-  const leaders = (active.leaders || [])
-    .map(entry => ({
-      civ: entry.civ,
-      leader: entry.leader || entry.civ,
-      latitude: Number(entry.latitude),
-      longitude: Number(entry.longitude),
-    }))
+  const leaders = leaderPoolEntries(active)
+    .map(entry => ({...entry, latitude: Number(entry.latitude), longitude: Number(entry.longitude)}))
     .sort((first, second) => first.leader.localeCompare(second.leader));
   select.innerHTML = `<option value="">Random leader</option>` + leaders.map(entry =>
-    `<option value="${escapeAttr(entry.civ)}" title="${escapeAttr(
+    `<option value="${escapeAttr(entry.pick)}" title="${escapeAttr(
       `True Start: ${entry.latitude.toFixed(2)}°, ${entry.longitude.toFixed(2)}°`
-    )}">${escapeAttr(entry.leader)} of ${escapeAttr(entry.civ)}</option>`).join("");
-  if (leaders.some(entry => entry.civ === selected)) select.value = selected;
+    )}">${escapeAttr(leaderLabel(entry))} of ${escapeAttr(entry.civ)}</option>`).join("");
+  if (leaders.some(entry => entry.pick === selected)) select.value = selected;
   syncCustomLeaderSelection();
 }
 
@@ -1121,11 +1128,7 @@ function activeLeaderPool() {
     || pools.find(pool => pool.available) || null;
 }
 function customLeaderEntries() {
-  return (activeLeaderPool()?.leaders || [])
-    .map(entry => ({
-      civ: entry.civ,
-      leader: entry.leader || entry.civ,
-    }))
+  return leaderPoolEntries(activeLeaderPool())
     .sort((first, second) => `${first.civ} ${first.leader}`.localeCompare(`${second.civ} ${second.leader}`));
 }
 function customLeaderRowsFromDom() {
@@ -1151,6 +1154,7 @@ function syncCustomLeaderSelection() {
   if (!custom) return;
   const prior = customLeaderRowsFromDom();
   const entries = customLeaderEntries();
+  const usual = entries.filter(entry => entry.pick === entry.civ);
   // A battlefield id in the size control means two seats, not a seat count.
   const players = battlefieldSize(readSetting("np"))
     ? 2 : Math.max(0, Number(readSetting("np")) || 0);
@@ -1162,22 +1166,22 @@ function syncCustomLeaderSelection() {
   }
   const rows = Array.from({length: players}, (_, seat) => {
     const old = prior[seat] || {};
-    const entry = entries.find(candidate => candidate.civ === old.civ) || entries[seat % entries.length];
+    const entry = entries.find(candidate => candidate.pick === old.civ) || usual[seat % usual.length];
     const team = teamCount(players, rule)
       ? (Number.isInteger(Number(old.team)) && Number(old.team) < teamCount(players, rule)
         ? String(old.team) : String(automaticTeams[seat] ?? 0))
       : "";
     return {
       team,
-      civ: entry.civ,
+      civ: entry.pick,
       leader: entry.leader,
     };
   });
   body.innerHTML = rows.map((row, seat) => `<tr data-seat="${seat}">
     <td><select data-custom-team aria-label="Team for seat ${seat + 1}">${customTeamOptions(players, rule, row.team)}</select></td>
     <td><select data-custom-civ aria-label="Civilization and leader for seat ${seat + 1}">${entries.map(entry =>
-      `<option value="${escapeAttr(entry.civ)}" data-leader="${escapeAttr(entry.leader)}"` +
-      `${entry.civ === row.civ ? " selected" : ""}>${escapeAttr(entry.civ)} — ${escapeAttr(entry.leader)}</option>`
+      `<option value="${escapeAttr(entry.pick)}" data-leader="${escapeAttr(entry.leader)}"` +
+      `${entry.pick === row.civ ? " selected" : ""}>${escapeAttr(entry.civ)} — ${escapeAttr(leaderLabel(entry))}</option>`
     ).join("")}</select></td>
   </tr>`).join("");
 }
@@ -1193,23 +1197,26 @@ function syncCustomLeaderSelection() {
 // today's load from getting here — the same latent trap that #1447 turned
 // into a live one two functions away. A declaration hoists; a `const` does
 // not, and reading one early blanks the page.
-function teamRules() { return ["2", "3", "4", "pairs"]; }
+function teamRules() { return ["2", "3", "4", "pairs", "cpl4v4"]; }
 // A team of one is not a team, so a split is only on offer while every team it
 // makes can seat at least two civilizations.
 function teamCount(players, rule) {
   if (!Number.isFinite(players) || players < 4) return 0;
+  if (rule === "cpl4v4") return players === 8 ? 2 : 0;
   const most = Math.floor(players / 2);
   if (rule === "pairs") return most;
   const teams = Number(rule);
   return Number.isFinite(teams) && teams >= 2 && teams <= most ? teams : 0;
 }
-// The seats are dealt out in blocks, largest team first, so a division that
+// The ordinary splits deal out seats in blocks, largest team first, so a division that
 // does not come out even puts its spare civ at the top rather than scattering
 // odd teams through the middle. Seat 0 is the person at the keyboard, so a
 // human always leads the first team.
 function teamAssignment(players, rule) {
   const teams = teamCount(players, rule);
   if (!teams) return [];
+  // CPL Premier League Season 6, in playing order without caster slots.
+  if (rule === "cpl4v4") return [0, 1, 1, 0, 1, 0, 0, 1];
   const smallest = Math.floor(players / teams);
   const larger = players % teams;
   const assignment = [];
@@ -1236,12 +1243,15 @@ function teamSplit(players, rule) {
 // How a division is said inside a sentence rather than inside its own option.
 function teamPhrase(players, rule) {
   const split = teamSplit(players, rule);
+  if (split && rule === "cpl4v4") return "4v4 in CPL seat order";
   return !split || split.includes("teams") ? split : `${split} teams`;
 }
 // The world on screen and the staged world both arrive as an assignment, which
 // is read back here as the rule that would produce it.
 function teamRuleFromArray(teams) {
   if (!Array.isArray(teams)) return "ffa";
+  if (teams.length === 8 && teamAssignment(8, "cpl4v4").every((team, i) => teams[i] === team))
+    return "cpl4v4";
   const distinct = new Set(teams.filter(team => team !== null && team !== undefined));
   if (distinct.size < 2) return "ffa";
   const count = String(distinct.size);
@@ -1258,7 +1268,8 @@ function syncTeams() {
   const players = battlefieldSize(size.value) ? 2 : +size.value;
   for (const option of select.options) {
     if (!teamRules().includes(option.value)) continue;
-    const name = option.value === "pairs" ? "Pairs" : `${option.value} teams`;
+    const name = option.value === "cpl4v4" ? "CPL seat order"
+      : option.value === "pairs" ? "Pairs" : `${option.value} teams`;
     const split = teamSplit(players, option.value);
     option.disabled = !split;
     option.textContent = split ? `${name} · ${split}` : name;
@@ -1303,7 +1314,7 @@ async function refreshSaves() {
   group.style.display = "block";
   document.getElementById("saves-count").textContent = saves.length ? ` ${saves.length}` : "";
   document.getElementById("saves-list").innerHTML = saves.length
-    ? saves.slice(0, 8).map(save =>
+    ? saves.map(save =>
         `<div class="save-entry"><div><b>${escapeAttr(save.name)}</b><br>` +
         `<span>Turn ${save.turn}${save.civ ? ` · ${escapeAttr(save.civ)}` : ""}` +
         `${save.difficulty ? ` · ${titleCase(save.difficulty)}` : ""}</span></div>` +
@@ -1317,6 +1328,8 @@ async function loadSave(name) {
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify({name})});
     if (next.error) throw new Error(next.error);
+    // An earlier turn of this same world: the journeys and sleepers are the later one's.
+    if (state && next.seed === state.seed && next.turn !== state.turn) unitOrders.clear();
     render(next);
   } catch (error) {
     showNewSimulationError(error, "load that save");
@@ -1508,13 +1521,19 @@ for (const button of document.querySelectorAll("#preset-games [data-preset-playe
 // the seat's leader and the rivals' strategy, stays as it was chosen.
 const LEAGUE_MAPS = ["lakes", "pangaea", "seven_seas", "continents_islands", "primordial", "tilted_axis", "highlands"];
 const LEAGUE_LOBBY = {
-  np: "8", gamespeed: "online", startera: "ancient", teams: "2", leaderselection: "automatic",
+  np: "8", gamespeed: "online", startera: "ancient", teams: "cpl4v4", leaderselection: "automatic",
+  leaderpool: "civ6", futureera: "classic", mappoles: "poles",
   startposition: "balanced", worldage: "new", disasters: "0", barbarians: "off",
   baseruleset: "bbg",
   mercyrule: "", requiredvictories: "1",
 };
 function startLeagueGame() {
   if (newSimulationBusy) return;
+  if (tacticsMode()) {
+    document.getElementById("gamemode").value = "civ";
+    syncSetupMode();
+  }
+  document.getElementById("mapseed").value = "";
   for (const [id, value] of Object.entries(LEAGUE_LOBBY)) {
     const select = document.getElementById(id);
     if (select && [...select.options].some(option => option.value === value)) select.value = value;
@@ -1522,7 +1541,9 @@ function startLeagueGame() {
     if (id === "np") syncTeams();
   }
   for (const track of VICTORY_TRACKS) document.getElementById(`victory-${track.id}`).checked = true;
+  syncRequiredVictoriesCap();
   syncModSummary();
+  syncLeaderPool();
   syncCustomLeaderSelection();
   startPresetGame(8, LEAGUE_MAPS[Math.floor(Math.random() * LEAGUE_MAPS.length)], "flat");
 }
@@ -7493,14 +7514,68 @@ function turnsLeftWords(ends) {
   const turns = Math.max(0, ends - state.turn);
   return `${turns} turn${turns === 1 ? "" : "s"} left`;
 }
+// One more than half: at exactly half the target has held out
+// (src/game/emergencies.rs, `emergency_outcome`).
+function religiousTurnsNeeded(emergency) { return Math.floor((emergency.ends - emergency.started) / 2) + 1; }
+// When the members of an Emergency win. One still to be voted on has no end yet.
+function emergencyGoal(emergency) {
+  const target = state.players[emergency.target]?.civ || `player ${emergency.target}`;
+  const city = (state.cities || []).find(each => each.id === emergency.city)?.name;
+  if (emergency.kind === "religious") {
+    const turns = emergency.ends ? `${religiousTurnsNeeded(emergency)} turns in all` : "more than half of the time";
+    return `once ${city || "the Holy City"} has spent ${turns} without ` +
+      `${emergency.religion ? titleCase(emergency.religion) : "the new faith"} as its religion`;
+  }
+  const capital = emergency.kind === "nuclear" || emergency.kind === "betrayal";
+  return `if ${target} loses ${capital ? `its Capital${city ? `, ${city},` : ""}` : city || "the city it took"} in time`;
+}
 function emergencyRow(emergency, seat) {
   const target = state.players[emergency.target]?.civ || `player ${emergency.target}`;
-  const progress = (emergency.kind === "religious"
-    ? ` · held off ${emergency.turns_held || 0} of ${Math.floor((emergency.ends - emergency.started) / 2)} turns` : "") +
-    (emergency.members?.includes(seat)
-      ? ` · ${seatOwn(seat)} score ${compactStat(emergency.contributions?.[seat] ?? 0)}` : "");
-  return `<div class="row"><span class="muted">${titleCase(emergency.kind)}</span>` +
-    `<b>${target} · ${turnsLeftWords(emergency.ends)}${progress}</b></div>`;
+  const religious = emergency.kind === "religious", member = emergency.members?.includes(seat);
+  const progress = (religious ? ` · ${emergency.turns_held || 0} of ${religiousTurnsNeeded(emergency)} turns done` : "") +
+    (member ? ` · ${seatOwn(seat)} score ${compactStat(emergency.contributions?.[seat] ?? 0)}` : "");
+  // Canada's ability doubles what a member earns, not what a target does.
+  const words = `Its members win ${emergencyGoal(emergency)}.` + (member
+    ? ` Score 1 a turn for each ${religious ? "religious unit in that city's land"
+      : `military unit in ${target}'s land, 5 for each attack on its cities and 5 for each of its units killed`}.` +
+      ` If they win, any score above 0 earns ${state.players[seat]?.civ === "Canada" ? 200 : 100} Favor.`
+    : seat === emergency.target ? ` If they do not, ${SPEC ? `${target} earns` : "you earn"} 200 Favor.` : "");
+  return `<div class="row"><span class="muted">${REQUEST_NAMES[emergency.kind] || titleCase(emergency.kind)}</span>` +
+    `<b>${target} · ${turnsLeftWords(emergency.ends)}${progress}</b></div><div class="action-sub">${escapeAttr(words)}</div>`;
+}
+// What calling a Special Session for a request leads to.
+function sessionWords(request) {
+  const vote = "The World Congress votes on it next turn.";
+  if (String(request.kind).startsWith("send_")) return `${vote} Those who vote for it compete to send you Gold.`;
+  const target = state.players[request.target]?.civ || `player ${request.target}`;
+  return `${vote} Those who vote for it ${request.kind === "religious" ? "" : `go to war with ${target} and `}win ${emergencyGoal(request)}.`;
+}
+// What each World Congress competition counts, and the Diplomatic Victory
+// points of first place (src/game/city/competitions.rs, `NATIVE_COMPETITIONS`).
+const COMPETITION_SCORES = {
+  EMERGENCY_WORLDS_FAIR: ["1 for each Great Person point earned", 1],
+  EMERGENCY_WORLD_GAMES: ["50 for each Train Athletes project, and each turn 1 for every Stadium and Aquatics Center", 1],
+  EMERGENCY_CLIMATE_ACCORDS: ["each turn, how far CO₂ output is below the biggest polluter's; 100 for each power plant decommissioned", 2],
+  EMERGENCY_SPACE_STATION: ["30 for each Train Astronauts project, and each turn 5 for every Spaceport and 1 for every Campus", 1],
+  EMERGENCY_SEND_AID: ["200 for each Send Aid project, 1 for each Gold given; war with whoever asked, or more CO₂ than average, costs points", 2],
+  EMERGENCY_SEND_MILITARY_AID: ["200 for each Send Aid project, 1 for each Gold given; war with whoever asked costs points", 2],
+};
+function competitionWords(kind) {
+  const [scores, points] = COMPETITION_SCORES[kind] || [];
+  return scores ? `Score: ${scores}. First place earns ${points} Diplomatic Victory Point${points === 1 ? "" : "s"}.` : "";
+}
+// What a vote for a Special Session's request, or for a competition, commits
+// the voter to if it passes. `request` is absent for a competition.
+function supportWords(id, request) {
+  const passes = "It goes ahead if this side wins";
+  if (request && request.target === state.player) return `${passes}.`;
+  if (!request || request.kind.startsWith("send_")) {
+    const kind = request ? `EMERGENCY_${request.kind.toUpperCase()}` : id.replace("competition:", "");
+    return `${passes}, and you take part. ${competitionWords(kind)}`.trim();
+  }
+  const target = state.players[request.target]?.civ || `player ${request.target}`;
+  return request.kind === "religious" ? `${passes}, and you take part. You win ${emergencyGoal(request)}.`
+    : `${passes}. You then go to war with ${target}, unless a peace treaty holds, and win ${emergencyGoal(request)}.`;
 }
 function competitionRow(running, seat) {
   const scores = running.scores || {};
@@ -7511,10 +7586,12 @@ function competitionRow(running, seat) {
       : `${seatOwn(seat)} score ${compactStat(scores[seat] || 0)}`;
   const ahead = best > 0 && Number(leader) !== seat
     ? ` · ${state.players[leader]?.civ || `player ${leader}`} leads with ${compactStat(best)}` : "";
+  const words = running.target === seat || (running.members?.length && !running.members.includes(seat))
+    ? "" : competitionWords(running.kind);
   const asker = Number.isInteger(running.target) && running.target !== seat
     ? ` for ${state.players[running.target]?.civ || `player ${running.target}`}` : "";
   return `<div class="row"><span class="muted">${COMPETITION_NAMES[running.kind] || titleCase(running.kind)}${asker}</span>` +
-    `<b>${ours}${ahead} · ${turnsLeftWords(running.ends)}</b></div>`;
+    `<b>${ours}${ahead} · ${turnsLeftWords(running.ends)}</b></div>${words ? `<div class="action-sub">${words}</div>` : ""}`;
 }
 
 // The markup of one entry of the AI strategy log, made once: a turn adds a few

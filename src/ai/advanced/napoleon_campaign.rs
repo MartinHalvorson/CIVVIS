@@ -513,10 +513,7 @@ impl AdvancedAi {
 
     /// Reads the campaign and lends the turn its weights.
     pub(crate) fn napoleon_lend_weights(&mut self, g: &Game, pid: usize, plan: &StrategicPlan) {
-        // `lane-takes-the-weak-neighbour`: its soldiers a city stand over the
-        // maxims that spare the army.
-        let arming = self.soldiers_for_the_neighbour();
-        if !(self.napoleon_lends() || arming.is_some()) || self.napoleon_campaign.lent.is_some() {
+        if !self.napoleon_lends() || self.napoleon_campaign.lent.is_some() {
             return;
         }
         let mut read = Self::napoleon_campaign_read(g, pid, plan);
@@ -529,9 +526,6 @@ impl AdvancedAi {
         self.napoleon_campaign.hostile_posts = std::mem::take(&mut read.hostile_posts);
         let mut lent = self.base.w.clone();
         let spoke = self.napoleon_lent(&read, &mut lent);
-        if let Some(a_city) = arming {
-            lent.mil_per_city = lent.mil_per_city.max(a_city);
-        }
         if spoke != self.napoleon_campaign.spoke {
             let maxims = if spoke.is_empty() {
                 "no maxim".to_string()
@@ -547,7 +541,7 @@ impl AdvancedAi {
                    read.field_hostile, read.field_ours, read.walled, read.cities,
                    lent.mil_per_city);
         }
-        let silent = spoke.is_empty() && arming.is_none();
+        let silent = spoke.is_empty();
         self.napoleon_campaign.spoke = spoke;
         if silent {
             return;

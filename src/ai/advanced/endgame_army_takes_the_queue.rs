@@ -283,7 +283,7 @@ impl AdvancedAi {
         let projects = &g.players[rival].science_projects;
         if projects.contains("exoplanet_expedition") {
             Some(SCIENCE_TURNS_AFTER_EXOPLANET)
-        } else if projects.contains("launch_mars_colony") {
+        } else if reached_mars(projects) {
             Some(SCIENCE_TURNS_AFTER_MARS)
         } else if projects.contains("launch_moon_landing") {
             Some(SCIENCE_TURNS_AFTER_MOON)
@@ -419,6 +419,97 @@ impl AdvancedAi {
             || !g.producible_repairs(pid, cid).is_empty()
     }
 
+    /// Whether `unit` passes the seat's active strategic-fuel gates
+    /// (`air-resource-allocation`, `guns-keep-the-oil`,
+    /// `fuel-units-wait-for-the-income`). Keeps `claim_endgame_army_queues`
+    /// from over-drafting Oil/Aluminum on Infantry/Tanks after those rules
+    /// already closed the tap in `production_value`.
+    fn endgame_unit_resource_allowed(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        unit: Name,
+        plan: &StrategicPlan,
+    ) -> bool {
+        let item = Item::Unit { unit };
+        self.air_resource_item_preserves_wing(g, pid, cid, &item)
+            && self.guns_keep_the_oil_item(g, pid, cid, &item)
+            && self.fuel_income_item(g, pid, cid, &item, plan)
+    }
+
+    /// Strongest buildable non-siege land combat unit in `cid` that respects
+    /// the seat's active fuel gates (e.g. Machine Gun or AT Crew when Oil is
+    /// already over-committed).
+    fn endgame_fuel_safe_unit(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        want_ranged: Option<bool>,
+        plan: &StrategicPlan,
+    ) -> Option<Name> {
+        let mut best: Option<(f64, Name)> = None;
+        for (name, spec) in &g.rules.units {
+            if spec.class != "military"
+                || spec.siege
+                || matches!(spec.domain.as_deref(), Some("sea" | "air"))
+                || matches!(name.as_str(), "battering_ram" | "siege_tower")
+            {
+                continue;
+            }
+            let matches_role = match want_ranged {
+                Some(true) => spec.has_ranged_attack(),
+                Some(false) => spec.is_melee_capable(),
+                None => spec.has_ranged_attack() || spec.is_melee_capable(),
+            };
+            if !matches_role
+                || !g.can_produce(pid, cid, &Item::Unit { unit: *name })
+                || !self.endgame_unit_resource_allowed(g, pid, cid, *name, plan)
+            {
+                continue;
+            }
+            let power = spec.strength.max(spec.ranged_attack_strength());
+            let better = best.as_ref().is_none_or(|(best_power, best_name)| {
+                power.total_cmp(best_power).is_gt()
+                    || (power.total_cmp(best_power).is_eq() && name.as_str() < best_name.as_str())
+            });
+            if better {
+                best = Some((power, *name));
+            }
+        }
+        best.map(|(_, unit)| unit)
+    }
+
+    /// Pick the endgame unit for `cid`: `combined_arms_unit`'s choice when
+    /// allowed by the seat's active fuel gates, otherwise the strongest
+    /// fuel-safe land combat alternative so the army does not crash Oil to 0.
+    fn endgame_army_unit(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        melee: usize,
+        ranged: usize,
+        plan: &StrategicPlan,
+    ) -> Option<Name> {
+        let pick = self
+            .base
+            .combined_arms_unit(g, pid, cid, melee, ranged)
+            .map(|unit| Name::new(&unit));
+        if !self.plays_planning_rules() {
+            return pick;
+        }
+        if let Some(unit) = pick {
+            if self.endgame_unit_resource_allowed(g, pid, cid, unit, plan) {
+                return Some(unit);
+            }
+        }
+        let want_ranged = melee > ranged;
+        self.endgame_fuel_safe_unit(g, pid, cid, Some(want_ranged), plan)
+            .or_else(|| self.endgame_fuel_safe_unit(g, pid, cid, None, plan))
+    }
+
     /// `endgame-army-takes-the-queue`: inside the window, while the land army
     /// is under its endgame target, each city (fastest producer first) that
     /// is idle or holds a fresh long-payback start trains the delegated
@@ -459,6 +550,13 @@ impl AdvancedAi {
             let head = g.cities[&cid].queue.first().cloned();
             let mut freed = 0.0;
             if let Some(item) = head.as_ref() {
+                if self.plays_planning_rules()
+                    && self
+                        .paused_district_finish_item(g, pid, cid)
+                        .is_some_and(|(paused, _, _)| paused == *item)
+                {
+                    continue;
+                }
                 if !self.endgame_long_payback(g, item) {
                     continue;
                 }
@@ -471,13 +569,10 @@ impl AdvancedAi {
             if Self::endgame_city_keeps_its_queue(g, pid, cid, plan) {
                 continue;
             }
-            let Some(unit) = self
-                .base
-                .combined_arms_unit(g, pid, cid, army.melee, army.ranged)
+            let Some(unit) = self.endgame_army_unit(g, pid, cid, army.melee, army.ranged, plan)
             else {
                 continue;
             };
-            let unit = Name::new(&unit);
             let item = Item::Unit { unit };
             let upkeep = Self::item_added_upkeep(g, &item);
             if room + freed - upkeep < 0.0 {

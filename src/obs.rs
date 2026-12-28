@@ -408,7 +408,7 @@ fn world_politics_json(g: &Game, pid: usize, omniscient: bool) -> Value {
             .map(|(since, first, second)| json!({"first": first, "second": second, "since": since}))
             .collect::<Vec<_>>(),
         "attitudes": attitudes,
-        "partial": !g.observed_leader_types.is_empty(),
+        "partial": g.leaders_come_from_a_host(),
     })
 }
 
@@ -431,7 +431,7 @@ fn world_politics_attitudes(g: &Game, civs: Vec<usize>) -> Value {
         "denounced" => 'D',
         _ => '-',
     };
-    let rows: Vec<String> = if g.observed_leader_types.is_empty() {
+    let rows: Vec<String> = if !g.leaders_come_from_a_host() {
         g.relationship_states_among(&civs)
             .into_iter()
             .enumerate()
@@ -1360,7 +1360,7 @@ fn tile_doc<'a>(
         // it. Only the owner can unlock the payment. Never infer a rival's
         // missing research from an incomplete host roster or a fog memory.
         resource_inactive: live
-            && g.observed_leader_types.is_empty()
+            && !g.leaders_come_from_a_host()
             && resource_entry
                 .zip(owner.owner)
                 .is_some_and(|((res, idx), pid)| {
@@ -1735,6 +1735,8 @@ mod player_rows;
 mod units_and_cities;
 mod viewer;
 mod world;
+#[cfg(any(test, target_arch = "wasm32"))]
+pub(crate) use map_tiles::opening_tile_marks;
 use map_tiles::MapTiles;
 use own_empire::own_empire;
 pub(crate) use player_rows::SpectatorRows;
