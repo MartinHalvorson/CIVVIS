@@ -527,7 +527,7 @@ impl AdvancedAi {
                         && spec.siege
                         && spec.bombard_strength > 0.0
                     {
-                        spec.ranged_attack_strength()
+                        spec.ranged_strength
                             .max((spec.bombard_strength - 17.0).max(0.0))
                     } else if spec.has_ranged_attack() {
                         spec.ranged_attack_strength().max(spec.bombard_strength)
