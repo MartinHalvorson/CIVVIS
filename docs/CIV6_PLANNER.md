@@ -359,6 +359,16 @@ setting says nothing about whether a move landed.
   `redirects` reports whether the next board shows the unit at the last
   target. A missing unit gives a null result. Multiple moves in one frame
   can be a planned chain and are excluded. A redirect never cancels a failure.
+* `move_signals.matched` counts individual move requests with an observed
+  refusal or a step that went nowhere. It separates capture safeguards for
+  builders and settler escorts, exhausted movement, zones of control and
+  missing paths. The seat, turn, decision frame, unit and destination must
+  pick out one earlier order. A repeated receipt counts once. Unmatched
+  events are counted separately.
+* `move_signals.failed` groups failed movement verdicts by the planner's
+  next-board diagnosis. These counts can overlap the receipts above.
+  A verdict omits the destination. A held move may be redirected, and a
+  route can still succeed after a failed attempt. Keep the two counts separate.
 
 These verdicts cover the planner's original requests, including settings and
 any government order held back before dispatch. Keep their totals separate
