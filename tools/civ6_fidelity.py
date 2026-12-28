@@ -1680,6 +1680,12 @@ def boost_spec(row) -> dict | None:
     if cls in counted:
         return {"trigger": counted[cls], "count": n}
     if cls == "HAVE_X_BUILDINGS":
+        # BBG Base/base.sql changes Steel's trigger but leaves the zero
+        # from the stock unit-and-mine requirement in NumItems. The new
+        # LOC_BOOST_TRIGGER_STEEL asks for one set of Renaissance Walls.
+        if (n == 0 and row.get("TechnologyType") == "TECH_STEEL"
+                and row.get("BuildingType") == "BUILDING_STAR_FORT"):
+            n = 1
         return {
             "trigger": f"building:{named(row['BuildingType'], 'BUILDING_', BUILDING_ALIASES)}",
             "count": n,

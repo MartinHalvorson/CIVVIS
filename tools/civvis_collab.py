@@ -6180,17 +6180,31 @@ def force_update_main_worktree(repo: Path, origin_main: str) -> Dict[str, str]:
 STATUS_AT_ONCE = 6
 
 
-def branch_distances(repo: Path, origin_main: str) -> Dict[str, Tuple[int, int]]:
-    """How far every local branch is ahead of and behind `origin_main`, by its
-    full ref name, in one walk of the history. Empty from a git older than
-    2.41, which does not know the field."""
-    listed = git(repo, "for-each-ref", f"--format=%(refname) %(ahead-behind:{origin_main})", "refs/heads",
-                 check=False)
+def worktree_distances(repo: Path, origin_main: str, heads: Iterable[str]) -> Dict[str, Tuple[int, int]]:
+    """Count distances from the listed commits, including detached worktrees.
+
+    Ask Git about one ref at the pinned main commit, with one field per
+    distinct worktree tip. This also keeps a branch that moves after the
+    listing from changing the counts for the head we report. The fields
+    describe main relative to each tip, so reverse each pair.
+    """
+    tips = sorted(set(heads))
     distances: Dict[str, Tuple[int, int]] = {}
-    for line in listed.splitlines():
-        words = line.split(" ")
-        if len(words) == 3 and words[1].isdigit() and words[2].isdigit():
-            distances[words[0]] = (int(words[1]), int(words[2]))
+    # Bound the size of the single --format argument even on a busy clone.
+    batch_size = 256
+    for start in range(0, len(tips), batch_size):
+        batch = tips[start:start + batch_size]
+        fields = " ".join(f"%(ahead-behind:{tip})" for tip in batch)
+        words = git(repo, "for-each-ref", "--count=1", f"--points-at={origin_main}",
+                    f"--format=%(objectname) {fields}", f"refs/remotes/origin/{DEFAULT_BRANCH}",
+                    f"refs/heads/{DEFAULT_BRANCH}", check=False).split()
+        # Older Git, a moved ref, or an incomplete answer leaves this batch
+        # to the exact rev-list check below.
+        if (len(words) != 1 + len(batch) * 2 or words[0] != origin_main
+                or not all(n.isdigit() for n in words[1:])):
+            continue
+        for tip, behind, ahead in zip(batch, words[1::2], words[2::2], strict=True):
+            distances[tip] = (int(ahead), int(behind))
     return distances
 
 
@@ -6204,10 +6218,12 @@ def worktree_freshness(repo: Path, origin_main: str, *, check_other_changes: boo
     took 57 of the 99 seconds of a `start` on 2026-12-24, every start and
     every five-minute refresh, and all of it with the refresh's lock held, so
     the next `start` on that computer waited too. The listing has the commits
-    already and one walk has every branch's distance. Only the status has to
+    already and one walk has every listed tip's distance. Only the status has to
     be asked for one by one, and those do not wait for each other.
     """
-    distances = branch_distances(repo, origin_main)
+    registrations = parse_worktrees(git(repo, "worktree", "list", "--porcelain"))
+    heads = (r["HEAD"] for r in registrations if r.get("HEAD") and "prunable" not in r)
+    distances = worktree_distances(repo, origin_main, heads)
 
     def read(registration: Dict[str, str]) -> Dict[str, Any]:
         path_text = registration.get("worktree", "")
@@ -6220,14 +6236,13 @@ def worktree_freshness(repo: Path, origin_main: str, *, check_other_changes: boo
         row["head"] = registration.get("HEAD") or git(path, "rev-parse", "HEAD")
         if check_other_changes or path == repo or ref == f"refs/heads/{DEFAULT_BRANCH}":
             row["dirty"] = bool(git(path, "status", "--porcelain", check=False))
-        if ref in distances:
-            row["ahead"], row["behind"] = distances[ref]
+        if row["head"] in distances:
+            row["ahead"], row["behind"] = distances[row["head"]]
         else:
             ahead, behind = git(path, "rev-list", "--left-right", "--count", f"{row['head']}...{origin_main}").split()
             row["ahead"], row["behind"] = int(ahead), int(behind)
         return row
 
-    registrations = parse_worktrees(git(repo, "worktree", "list", "--porcelain"))
     with concurrent.futures.ThreadPoolExecutor(max_workers=STATUS_AT_ONCE) as pool:
         return list(pool.map(read, registrations))
 

@@ -723,9 +723,11 @@ impl Game {
         viewer: usize,
         by_owner: &mut Option<Arc<Vec<Vec<u32>>>>,
     ) -> u64 {
-        let has_unit_sight_mods = self.player_has_unit_sight_modifiers(viewer);
+        // The epoch already includes Discipline's Recon bonus and Leif's
+        // naval bonus. Only unit modifiers can change the range independently
+        // of it, for example when an otherwise stationary unit is wounded.
         let epoch = self.kept_sight_epoch(viewer);
-        if !has_unit_sight_mods
+        if !self.player_has_unit_effect_modifiers(viewer, "sight")
             && self
                 .vision_frames
                 .unit_stamp_epochs
@@ -1407,6 +1409,69 @@ mod owner_sight_epoch_tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn stationary_scout_and_ship_follow_the_card_and_admiral() {
+        let mut game = Game::new_with(GameOptions {
+            base_ruleset: crate::setup::BaseRuleset::Bbg,
+            barbarians: false,
+            ..GameOptions::new(2, 40, 26, 86_013, 80, 0)
+        });
+        game.spawn_test_unit("scout", 0, (8, 12));
+        game.spawn_test_unit("galley", 0, (9, 12));
+        let read = |g: &Game| {
+            let expected = g.compute_viewer_unit_vision_stamp(0, &mut None);
+            for _ in 0..2 {
+                assert_eq!(g.unit_vision_stamp_for_viewer(0, &mut None), expected);
+            }
+            expected
+        };
+        let plain = read(&game);
+        let discipline = crate::name!("discipline");
+        let leif = "great_person:naval_sight";
+        for _ in 0..2 {
+            game.players[0].policies.insert(discipline);
+            let scout = read(&game);
+            assert_ne!(scout, plain);
+            game.players[0].counters.insert(leif.into(), 1);
+            let both = read(&game);
+            assert_ne!(both, scout);
+            game.players[0].policies.remove(&discipline);
+            let ship = read(&game);
+            assert_ne!(ship, both);
+            assert_ne!(ship, plain);
+            game.players[0].counters.remove(leif);
+            assert_eq!(read(&game), plain);
+        }
+    }
+
+    #[test]
+    fn a_wounds_based_sight_bonus_needs_a_fresh_look_even_without_motion() {
+        let mut game = Game::new_full(2, 26, 16, 86_014, 100, 0, false);
+        let files = Rules::shipped_values_with(serde_json::json!({
+            "wounded_lookout": {
+                "collection": "player_units", "effects": {"sight": 2},
+                "requirements": {"all": [{"unit_wounded": true}]}
+            }
+        }));
+        game.edit_rules().modifiers = Rules::from_values(files).unwrap().modifiers.clone();
+        let scout = game.spawn_test_unit("scout", 0, (8, 12));
+        let stamp = |g: &Game| g.unit_vision_stamp_for_viewer(0, &mut None);
+        let plain = stamp(&game);
+        game.attach_modifier_to_player(0, "wounded_lookout")
+            .unwrap();
+        assert_eq!(stamp(&game), plain);
+        let epoch = game.kept_sight_epoch(0);
+        game.units
+            .update_in_place(&scout, |unit| unit.hp = 60)
+            .unwrap();
+        assert_eq!(game.kept_sight_epoch(0), epoch);
+        let wounded = game.compute_viewer_unit_vision_stamp(0, &mut None);
+        assert_ne!(wounded, plain);
+        assert_eq!(stamp(&game), wounded);
+        assert!(game.detach_modifier_from_player(0, "wounded_lookout"));
+        assert_eq!(stamp(&game), plain);
     }
 
     #[test]

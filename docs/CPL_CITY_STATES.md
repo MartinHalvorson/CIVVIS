@@ -15,6 +15,7 @@ Ordinary games retain the Gathering Storm values.
 | Hattusa | Two units per turn of each strategic resource the player can see. Improving a deposit no longer stops the grant. |
 | Zanzibar | Cinnamon immediately. Cloves require Banking. Each serves up to six cities. |
 | Mexico City | One Amenity for an active Aqueduct, including replacements. The existing regional range bonus continues. |
+| Johannesburg | One Production per improved resource class in the city. Ballistics and Industrialization each add one more per class. |
 | Jerusalem | One Gold in each city with an active Holy Site. The existing religious pressure effect continues. |
 | Nan Madol | One Culture per eligible coastal district and another after Exploration. City Centers, wonders, Aqueducts, Canals, Dams, Neighborhoods and Spaceports are excluded. |
 | Anshan | Both Eleanor leaders are excluded from the Great Work Science bonus. Other leaders keep the writing, artifact and relic yields. |
@@ -46,9 +47,24 @@ CIVVIS_CPL_DATABASE="$CACHE/DebugGameplay.sqlite" python3 -m unittest tools.test
 python3 tools/harness_share.py --only src/game/city_state_unique_tests/league.rs
 ```
 
-Roster equivalence alone cannot establish every ability. In particular,
-the loaded BBG 7.5.1 database puts Johannesburg’s amounts on the parent
-attachment rows. Its nine child yield modifiers have no amount or yield
-arguments. Confirm the payout in a live city before inferring it from
-the SQL. Keep the private save and unfiltered yield breakdown off the
-public repository.
+## Johannesburg production
+
+BBG 7.5.1 puts the amount and yield on each parent attachment, leaving
+its nine child modifiers without those arguments. Three requirements
+test for any improved bonus, luxury or strategic resource, respectively.
+The active technologies each repeat the three tests. Count each class
+once per city, even when several improved resources belong to it.
+
+A private Firaxis replay measured the change at the suzerain transition
+on turn 129. The player had Industrialization and lacked Ballistics.
+All 13 cities matched the predicted change in Production from modifiers.
+
+| Improved classes | Cities | Additional Production per city |
+| --- | --- | --- |
+| 1 | 3 | 2 |
+| 2 | 4 | 4 |
+| 3 | 6 | 6 |
+
+The simulator tests both technologies independently and together. The
+other technology combinations still need comparable in-game observations.
+Keep saves, private maps and raw yield breakdowns outside the repository.

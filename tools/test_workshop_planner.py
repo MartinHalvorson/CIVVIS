@@ -633,6 +633,12 @@ def reference() -> subprocess.Popen[str]:
 def compare(binary: bytes, requests: list[tuple[int, bytes]], *, page: int = 0,
             node: subprocess.Popen[str] | None = None) -> list[str]:
     """Both languages' answers to the same requests, which have to agree."""
+    return compare_pages(binary, requests, page=page, node=node)[0]
+
+
+def compare_pages(binary: bytes, requests: list[tuple[int, bytes]], *, page: int = 0,
+                  node: subprocess.Popen[str] | None = None) -> tuple[list[str], dict[str, str]]:
+    """Return the answers and the exact Lua sources that produced them in this run."""
     text = "".join(f"{seat} {data.hex()}\n" for seat, data in requests)
     with reference() if node is None else nullcontext(node) as worker:
         worker.stdin.write(json.dumps([binary.hex(), text]) + "\n")
@@ -660,7 +666,7 @@ def compare(binary: bytes, requests: list[tuple[int, bytes]], *, page: int = 0,
         wasm, lua = ([*answers, "nothing"][min(i, len(answers))][:64] for answers in (want, got))
         raise AssertionError(f"request {i} (seat {seat}, {data[:32].hex()}): WebAssembly gives {wasm}, "
                              f"Lua gives {lua}. {run.stderr[-1500:]}")
-    return got
+    return got, payload
 
 
 def questions(roots: list[int], seed: int, each: int) -> list[tuple[int, bytes]]:
@@ -736,8 +742,8 @@ class Differential(unittest.TestCase):
         for size, mark in ((6000, "local r={}"), (20000, "while p do p,result,high=L[")):
             for seed in (1, 2):
                 binary, roots = random_module(seed, functions=4, size=size)
-                self.assertIn(mark, "".join(planner.render(binary).values()))
-                compare(binary, questions(roots, seed, 6))
+                _, pages = compare_pages(binary, questions(roots, seed, 6))
+                self.assertIn(mark, "".join(pages.values()))
 
     def test_traps_stop_only_their_own_seat(self):
         module = Builder()
@@ -814,9 +820,9 @@ class Differential(unittest.TestCase):
             asked.append((0, struct.pack("<IIQd", roots[1] + 1, first, count, other) + bytes(8)))
             asked.append((0, struct.pack("<IIQd", roots[2] + 1, first, count, rng.randrange(count + 1)) + bytes(8)))
         binary = finish(module)
-        self.assertEqual(sum(f"]=D.X.{name}" in page for page in planner.render(binary).values()
+        answers, pages = compare_pages(binary, asked)
+        self.assertEqual(sum(f"]=D.X.{name}" in page for page in pages.values()
                              for name in ("memchr", "memcmp", "skip_to_escape")), 3)
-        answers = compare(binary, asked)
         for root in roots:          # found and not found, less and equal and greater
             kinds = {a[:16] for (_, data), a in zip(asked, answers) if data[0] == root + 1}
             self.assertGreater(len(kinds), 2)

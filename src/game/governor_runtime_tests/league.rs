@@ -209,3 +209,77 @@ fn either_second_tier_unlocks_space_and_only_domestic_origins_gain_science() {
         assert_eq!(g.route_yields(id, false), foreign);
     }
 }
+
+#[test]
+fn victors_immediate_loyalty_and_established_training_route_are_separate() {
+    for rules in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let (mut g, id) = capital(rules);
+        g.turn = 14;
+        let league = rules.uses_bbg();
+        let loyalty = |game: &Game| game.city_loyalty_per_turn(&game.cities[&id]);
+        let rate = |game: &Game| game.order_production_pct(&game.cities[&id], OrderKind::Unit);
+        let base = loyalty(&g);
+        let production = rate(&g);
+        let unit = Item::Unit {
+            unit: crate::name!("swordsman"),
+        };
+        assert!(g.unit_resource_cost(id, &unit) > 0.0);
+        g.do_appoint_governor(0, "victor", id).unwrap();
+        g.do_promote_governor(0, "victor", "defense_logistics")
+            .unwrap();
+        assert_eq!(loyalty(&g) - base, if league { 14.0 } else { 8.0 });
+        assert_eq!(rate(&g), production);
+        g.turn += 2;
+        assert_eq!(rate(&g), production);
+        g.turn += 1;
+        assert_eq!(rate(&g) - production, if league { 25.0 } else { 0.0 });
+        let effect = |game: &Game, key: &str| game.governor_effect(0, id, Name::new(key));
+        assert_eq!(effect(&g, "garrison_strength"), 5.0);
+        assert_eq!(
+            effect(&g, "city_siege_immunity"),
+            if league { 0.0 } else { 1.0 }
+        );
+        assert_eq!(
+            effect(&g, "strategic_resource_accumulation"),
+            if league { 0.0 } else { 1.0 }
+        );
+        if league {
+            assert!(g.do_promote_governor(0, "victor", "embrasure").is_err());
+            g.do_promote_governor(0, "victor", "arms_race_proponent")
+                .unwrap();
+            assert_eq!(g.unit_resource_cost(id, &unit), 0.0);
+            assert_eq!(effect(&g, "military_free_promotion"), 1.0);
+            assert_eq!(effect(&g, "nuclear_armament_production_pct"), 30.0);
+            g.do_promote_governor(0, "victor", "air_defense_initiative")
+                .unwrap();
+            assert_eq!(effect(&g, "air_defense"), 25.0);
+        }
+    }
+}
+
+#[test]
+fn the_league_garrison_path_gives_defense_and_a_second_shot_without_free_promotions() {
+    let (mut g, id) = capital(BaseRuleset::CplPractice);
+    g.do_appoint_governor(0, "victor", id).unwrap();
+    g.do_promote_governor(0, "victor", "garrison_commander")
+        .unwrap();
+    assert!(g
+        .do_promote_governor(0, "victor", "arms_race_proponent")
+        .is_err());
+    g.do_promote_governor(0, "victor", "embrasure").unwrap();
+    g.turn += 3;
+    for (key, expected) in [
+        ("city_unit_defense", 3.0),
+        ("nearby_city_loyalty", 4.0),
+        ("city_extra_strike", 1.0),
+        ("city_siege_immunity", 1.0),
+        ("military_free_promotion", 0.0),
+        ("unit_production_pct", 0.0),
+    ] {
+        assert_eq!(g.governor_effect(0, id, Name::new(key)), expected, "{key}");
+    }
+}

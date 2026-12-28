@@ -38,10 +38,30 @@ impl Game {
         }
     }
 
+    /// BBG gives Macedon 20% Production in every city through the ninth
+    /// turn after its latest conquest. Game speed does not rescale the clock.
+    #[inline]
+    pub(super) fn macedon_conquest_active(&self, pid: usize) -> bool {
+        self.base_ruleset.uses_bbg()
+            && self.players[pid]
+                .counters
+                .get("macedon_conquest_until")
+                .is_some_and(|&until| until >= i64::from(self.turn))
+            && self.owns_civ_unique(pid, "Macedon")
+    }
+
     /// `pid` has just conquered `cid` from `former`.
     pub(super) fn learn_from_conquest(&mut self, pid: usize, former: usize, cid: u32) {
         if !self.owns_civ_unique(pid, "Macedon") || self.host_deals_for(pid) {
             return;
+        }
+        // The BBG CityConquered event renews a single resource-backed
+        // modifier for either Macedonian leader, including a Free City.
+        if self.base_ruleset.uses_bbg() {
+            self.players[pid].counters.insert(
+                "macedon_conquest_until".to_string(),
+                i64::from(self.turn) + 9,
+            );
         }
         let city = &self.cities[&cid];
         let holds = |family: Name| usize::from(self.city_has_active_district_family(city, family));
