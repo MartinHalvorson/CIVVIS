@@ -7,16 +7,14 @@ it. The simultaneous regime freezes the world at the top of each game turn,
 lets every seat plan its complete turn against that same snapshot, and then
 commits the plans in seat order under the ordinary rules.
 
-Nothing defaults to it any more. #1347 hard-committed the product to
-sequential turns: every command surface — including the throughput ones,
-`simulate`, `soak`, and a spectated `play` table, which used to default to
-`simultaneous` — now starts a sequential game, as do a played game, every
-rating instrument (`benchmark`, `tournament`, `league`, `elo`, `selfplay`,
-`evolve` — the Glicko-2 table is a sequential-regime instrument) and
-`TurnStructure::default()` itself, which is the anchor a field-less legacy
-save deserializes through. The driver below is intact and supported, but it
-is a research regime reached only by an explicit
-`--turn-structure simultaneous`.
+Sequential turns remain the default for ordinary games, every played
+seat, legacy saves and rating instruments. To study simultaneous plans,
+use `--turn-structure simultaneous`, a [paired scrimmage](CPL_SCRIMMAGE.md)
+or the spectated [CPL 4v4 preset](COMPETITIVE.md#trying-the-settings).
+The browser recognizes the full watched setup. A free-form
+`turn_structure` field has no effect. Switching away from the preset
+restores ordinary sequential play. The simultaneous driver has no live
+competition clock.
 
 `gene_screen --turn-structure simultaneous [--planners N]` (2026-11-22) plays
 the screen's own production players this way as a probe — the fast self-play
