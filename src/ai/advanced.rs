@@ -18621,7 +18621,7 @@ impl AdvancedAi {
             None
         };
         let mut previous = None;
-        for cid in city_ids {
+        for (priced, cid) in city_ids.into_iter().enumerate() {
             // Later cities only write their own queues. Check at the next
             // iteration so every way of retaining or filling a queue counts.
             // Keep the full board for district placement and laser projects.
@@ -18632,6 +18632,7 @@ impl AdvancedAi {
                         Some(Item::Unit { .. } | Item::Formation { .. } | Item::Building { .. })
                     )
                 {
+                    eprintln!("CHECK_STOP {}", n_cities - priced);
                     break;
                 }
                 previous = Some(cid);
@@ -19872,6 +19873,24 @@ impl AdvancedAi {
         {
             return Some(monument);
         }
+        let complete = if after_end_turn {
+            let mut full = board.clone_for_live_orders();
+            let mut original = preview.clone();
+            original.forecast_production(&mut full, pid, &plan, None);
+            if claims_and_writers {
+                original.run_hint_defence_writers(&mut full, pid, &plan);
+            }
+            original.reapply_confirmed_defense_queue(&mut full, pid, breach_defender.as_ref());
+            original.resite_bulldozing_districts(&mut full, pid);
+            let reference = full
+                .cities
+                .get(&city)
+                .and_then(|c| c.queue.first())
+                .map(|q| original.powered_laser_hint(&full, pid, city, q));
+            Some((reference, full.player_city_ids(pid).len()))
+        } else {
+            None
+        };
         if after_end_turn {
             // The defensive writers can reconsider this queue after seeing
             // all the others. Only a private hint without them can stop early.
@@ -19888,6 +19907,16 @@ impl AdvancedAi {
         }
         preview.reapply_confirmed_defense_queue(&mut board, pid, breach_defender.as_ref());
         preview.resite_bulldozing_districts(&mut board, pid);
+        if let Some((expected, cities)) = complete {
+            let actual = board
+                .cities
+                .get(&city)
+                .and_then(|c| c.queue.first())
+                .map(|q| preview.powered_laser_hint(&board, pid, city, q));
+            assert_eq!(expected, actual, "complete vs short hint for city {}", city);
+            let enabled = usize::from(!claims_and_writers && breach_defender.is_none());
+            eprintln!("CHECK_FORECAST {enabled} {cities}");
+        }
         let choice = board.cities.get(&city)?.queue.first()?;
         let hint = preview.powered_laser_hint(&board, pid, city, choice);
         if after_end_turn {
