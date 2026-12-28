@@ -60,12 +60,7 @@ impl AdvancedAi {
         (count, strength)
     }
 
-    fn minor_near_any_city(
-        g: &Game,
-        minor: usize,
-        anchors: &[crate::game::Pos],
-        max_dist: i32,
-    ) -> bool {
+    fn minor_near_any_city(g: &Game, minor: usize, anchors: &[crate::Pos], max_dist: i32) -> bool {
         if anchors.is_empty() {
             return false;
         }
@@ -86,7 +81,7 @@ impl AdvancedAi {
         min_units: usize,
         min_strength: f64,
         require_near: bool,
-        anchors: &[crate::game::Pos],
+        anchors: &[crate::Pos],
         near_distance: i32,
     ) -> Option<usize> {
         if spendable <= 0.0 {
@@ -141,7 +136,7 @@ impl AdvancedAi {
         {
             return false;
         }
-        let own_positions: Vec<crate::game::Pos> = g
+        let own_positions: Vec<crate::Pos> = g
             .cities
             .values()
             .filter(|city| city.owner == pid)
@@ -196,7 +191,7 @@ impl AdvancedAi {
 
         // Peacetime deterrence: levy a nearby Suzerained army when a stronger
         // or denouncing non-friend major looms within border range.
-        let mut threat_anchors: Vec<crate::game::Pos> = Vec::new();
+        let mut threat_anchors: Vec<crate::Pos> = Vec::new();
         for rival in &g.players {
             if rival.id == pid
                 || !rival.alive
@@ -232,7 +227,10 @@ impl AdvancedAi {
         }
         let has_foreign_ministry = g.cities.values().any(|city| {
             city.owner == pid
-                && g.city_has_active_building_family(city, crate::name!("foreign_ministry"))
+                && city.buildings.iter().any(|b| {
+                    !city.pillaged_buildings.contains(b)
+                        && g.building_is_family(*b, crate::name!("foreign_ministry"))
+                })
         });
         let safety_floor = floor.max(if has_foreign_ministry {
             PEACE_RESERVE_FOREIGN_MINISTRY
@@ -264,7 +262,8 @@ mod tests {
     use super::super::test_support::opt_in_off_in_both_controllers;
     use super::super::VictoryTarget;
     use super::*;
-    use crate::game::{Game, Pos};
+    use crate::game::Game;
+    use crate::Pos;
 
     fn levy_board() -> (Game, usize, Pos) {
         let mut g = Game::new_full(2, 24, 16, 2811, 200, 1, false);
