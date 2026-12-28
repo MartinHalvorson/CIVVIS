@@ -134,19 +134,22 @@ fn the_ship_stops_when_the_city_it_left_from_falls() {
     assert!(game.complete_item(0, pad, &station("lagrange_laser_station")));
     assert_eq!(game.exoplanet_speed(0), 2.0);
 
-    game.cities.get_mut(&pad).unwrap().owner = 1;
+    game.transfer_city(pad, 1, true);
     assert_eq!(
         game.exoplanet_speed(0),
-        1.0,
-        "the launch's light year went with its city"
+        0.0,
+        "the light years of the launch and of the station went with their city"
     );
     assert_eq!(
         game.exoplanet_speed(1),
         0.0,
         "and its captor never launched"
     );
-    game.cities.get_mut(&pad).unwrap().owner = 0;
-    assert_eq!(game.exoplanet_speed(0), 2.0, "retaken, it flies again");
+    // A city that changes hands is a new one to the game, so nothing comes back with it.
+    game.transfer_city(pad, 0, true);
+    assert_eq!(game.exoplanet_speed(0), 0.0);
+    assert!(game.complete_item(0, pad, &station("lagrange_laser_station")));
+    assert_eq!(game.exoplanet_speed(0), 1.0);
 }
 
 /// The signal the Science endgame reads to run Industrial Zone Logistics in a

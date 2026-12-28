@@ -145,6 +145,15 @@ impl BuildingCard {
         Self::LateGold,
     ];
 
+    /// The four that multiply, each with its district. `CityKeepsakes::cards_forgotten`
+    /// keeps this order.
+    pub(super) const MULTIPLIERS: [(Self, &'static str); 4] = [
+        (Self::CampusScience, "campus"),
+        (Self::CommercialHubGold, "commercial_hub"),
+        (Self::TheaterSquareCulture, "theater_square"),
+        (Self::HolySiteFaith, "holy_site"),
+    ];
+
     fn effect(self) -> Name {
         match self {
             Self::CampusScience => crate::name!("campus_building_science_pct"),
@@ -160,13 +169,9 @@ impl BuildingCard {
     /// Rationalism, Free Market, Grand Opera or Simultaneum: the one that
     /// multiplies what the buildings of `district` pay.
     pub(super) fn that_multiplies(district: Name) -> Option<Self> {
-        Some(match district.as_str() {
-            "campus" => Self::CampusScience,
-            "commercial_hub" => Self::CommercialHubGold,
-            "theater_square" => Self::TheaterSquareCulture,
-            "holy_site" => Self::HolySiteFaith,
-            _ => return None,
-        })
+        (Self::MULTIPLIERS.iter())
+            .find(|(_, family)| *family == district.as_str())
+            .map(|(card, _)| *card)
     }
 }
 

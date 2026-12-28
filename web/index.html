@@ -3236,6 +3236,8 @@
   .winner-mark { margin: 10px 0 4px; color: var(--winner-color, var(--gold-bright)); font-size: 22px; }
   .winner-title { color: var(--gold-bright); font: 600 32px/1.05 Georgia, serif; }
   .winner-verdict { margin-top: 8px; color: #f3e5bd; font: 600 17px/1.2 Georgia, serif; }
+  .winner-how { margin-top: 9px; color: #d5dcd7; font: 500 13px/1.5 var(--font-ui); text-wrap: pretty; }
+  #winner:has(.game-stats) .winner-how { display: none; }
   .winner-meta { margin-top: 13px; }
   /* A watched result (operator 2026-11-26: "on the final civvis game screen,
      at top is turn. remove the word "victory". lets just go civ <star
@@ -3528,6 +3530,18 @@
     }
     #winner .winner-content:has(> .game-stats) > .winner-mark { display: none; }
     #winner .winner-content:has(> .game-stats) > .winner-title { font-size: 22px; }
+  }
+  /* A phone has no room for the charts under all the rest. Two answers stay,
+     the others are back with Hide charts, and the card slides under charts
+     tall enough to read. */
+  @media (max-width: 640px), (max-height: 480px) {
+    #winner:has(.game-stats) { height: auto; max-height: calc(100% - 12px); padding: 12px 12px 14px; overflow-y: auto; }
+    #winner:has(.game-stats) .winner-content { height: auto; }
+    #winner:has(.game-stats) .winner-content > .winner-actions:not(.winner-actions-sim) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #winner:has(.game-stats) .winner-actions:not(.winner-actions-sim) > .winner-playon:not(#finale-charts) { display: none; }
+    #winner:has(.game-stats) .winner-actions:not(.winner-actions-sim) .winner-again { padding-inline: 6px; font-size: 14px; }
+    #winner .game-stats-grid { flex: none; grid-template-rows: none; gap: 8px; }
+    #winner .game-stats-plot { flex: none; height: 130px; margin-top: auto; }
   }
   .winner-content > .game-stats {
     grid-area: stats; align-self: stretch; position: relative; display: flex; flex-direction: column;
@@ -6941,6 +6955,14 @@
      row that slides, and what a city can build has the whole height, over
      the corner, as it has on a phone held upright. */
   @media (max-height: 480px) {
+    #winner:not(:has(.game-stats, .final-standings)) {
+      top: 50%; width: min(680px, calc(100% - 16px)); max-height: calc(100% - 12px); overflow-y: auto; padding: 12px 20px;
+    }
+    #winner .winner-mark { display: none; }
+    #winner .winner-title { margin-top: 2px; font-size: 26px; }
+    #winner :is(.winner-verdict, .winner-how, .winner-meta) { margin-top: 5px; }
+    #winner:not(:has(.game-stats)) .winner-content > .winner-actions:not(.winner-actions-sim) { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 8px; }
+    #winner:not(:has(.game-stats)) .winner-actions:not(.winner-actions-sim) #finale-charts { grid-column: auto; justify-self: stretch; }
     .empire-head { padding-block: 9px; }
     .empire-title { white-space: nowrap; }
     .empire-tabs { order: 0; flex: 1; min-width: 0; flex-wrap: nowrap; overflow-x: auto; }
@@ -7223,6 +7245,8 @@
     body.civ6-frame .civtop-yield { padding: 3px 6px; gap: 3px; }
     body.civ6-frame .civtop-turn b + small { display: none; }
     body.civ6-frame #trade { top: 42px; }
+    #winner:not(:has(.game-stats, .final-standings)) { max-height: calc(100% - 20px); overflow-y: auto; padding: 18px 16px; }
+    #winner:not(:has(.game-stats)) .winner-content > .winner-actions:not(.winner-actions-sim) { grid-template-columns: minmax(0, 1fr); gap: 7px; }
     /* What a tile is chosen for, and the way back, within the width. */
     #site-pick { left: 8px; right: 8px; justify-content: space-between; white-space: normal; transform: none; }
     #site-pick button { flex: none; min-height: 40px; }

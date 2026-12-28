@@ -92,6 +92,14 @@ class RoomToPlay(unittest.TestCase):
         self.assertIn("body.civ6-frame.city-open #actionpanel { visibility: hidden; }", short)
         self.assertIn(".city-build { bottom: var(--panel-edge); }", short)
 
+    def test_the_charts_of_a_finished_game_have_room(self):
+        rules = PAGE[PAGE.index("  /* A phone has no room for the charts under all the rest."):]
+        rules = rules[:rules.index("\n  }\n")]
+        self.assertIn("@media (max-width: 640px), (max-height: 480px) {", rules)
+        self.assertRegex(rules, r"#winner:has\(\.game-stats\) \{[^}]*overflow-y: auto;")
+        self.assertIn("#winner .game-stats-plot { flex: none; height: 130px;", rules)
+        self.assertIn("> .winner-playon:not(#finale-charts) { display: none; }", rules)
+
     def test_an_offer_out_of_reach_does_not_hold_the_turn(self):
         blockers = cut(APP, "function turnBlockers() {", '"Answer proposal"')
         self.assertIn('const replies = legal("accept_deal");\n  if (replies.length)', blockers)

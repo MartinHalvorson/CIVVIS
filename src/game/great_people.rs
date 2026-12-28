@@ -17,6 +17,7 @@ use crate::small_list::SmallList;
 mod errands;
 pub(super) mod gifts;
 mod great_library;
+pub(super) mod lasting;
 #[cfg(test)]
 mod market_price_tests;
 mod pantheon_points;
@@ -2233,6 +2234,7 @@ impl Game {
                     .or_insert(0) += amount.round() as i64;
             }
         }
+        self.keep_the_place_of(pid, spec);
         self.promote_for_a_great_person(pid, spec, false, at);
         for (effect, domain) in [
             ("land_unit_formation", "land"),
