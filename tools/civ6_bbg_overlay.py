@@ -53,6 +53,7 @@ import civ6_bbg_conditions as conditions  # noqa: E402
 import civ6_bbg_commanders as commanders  # noqa: E402
 import civ6_bbg_governors as governors  # noqa: E402
 import civ6_bbg_liang as liang  # noqa: E402
+import civ6_bbg_preachers as preachers  # noqa: E402
 import civ6_bbg_production as production  # noqa: E402
 import civ6_bbg_retirements as retirements  # noqa: E402
 import civ6_congress as congress  # noqa: E402
@@ -149,6 +150,9 @@ NOTES = {
     "beliefs/founder/stewardship":
         "+2 Science per Campus and +2 Gold per Commercial Hub in cities following this religion",
     "beliefs/follower/divine_inspiration": "Wonders provide +6 Faith",
+    "beliefs/worship/mosque":
+        "Unlocks the Mosque, which gives +3 Faith and a free Missionary. Missionaries, Apostles "
+        "and Inquisitors from this city get 2 extra charges.",
     "beliefs/follower/feed_the_world":
         "Shrines provide +2 Food and Temples +4, and each +1 Housing",
     "beliefs/enhancer/defender_of_the_faith":
@@ -2255,7 +2259,8 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         problems.append("Golf Course or Geothermal Plant grants differ from the engine")
     drop_level_above_ecstatic(modded)
     drop_modifiers_taken_away(modded, ours)
-    written: dict[str, int] = {}
+    preachers.apply(modded.tables, ours.file("buildings"), ours.file("wonders"))
+    written: dict[str, int] = {"Religious buildings": 7}
     districts = ours.file("districts")
     if district_economy_matches(modded.tables, districts):
         districts["observatory"]["housing"] = 1
