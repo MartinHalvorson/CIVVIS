@@ -59,8 +59,8 @@ A_SWITCH = re.compile(r'"CIVVIS_([A-Z0-9_]+)_AUDIT"')
 #: The line `civvis simulate` ends with. Nobody has won by the last turn of a game without score.
 A_RESULT = re.compile(r"^(Winner|Draw): ", re.MULTILINE)
 A_STOP = re.compile(r"panicked at ([^\n]*?):?\n(.*?)(?:\nnote: |\Z)", re.DOTALL)
-#: A game takes under a minute with every check on. One still going after this is stuck.
-LONGEST = 1200
+#: Seconds per game for the six-seat field, also the minimum for smaller games.
+BASE_TIMEOUT = 1200
 #: What `civvis simulate` offers and `shape` never draws: the maps that are battles or a
 #: duel and no whole game, and the leaders of today, whose names are in no checkout.
 #: The rule checker's names for the options `shape` draws; it has none for the others.
@@ -143,17 +143,29 @@ def with_checks(env: Mapping[str, str], names: Sequence[str]) -> dict[str, str]:
     return kept | {f"CIVVIS_{name}_AUDIT": "1" for name in names}
 
 
+def simulation_timeout(options: Sequence[str]) -> int:
+    """Allow for the extra player turns on large Standard maps."""
+    # The 12-player, culture-only game on 20261228051 was still playing
+    # at 20 minutes on a runner. Scale with the seat count up to 40 minutes.
+    flags = dict(zip(options[::2], options[1::2]))
+    if flags["--speed"] != "standard":
+        return BASE_TIMEOUT
+    seats = min(12, max(6, int(flags["--players"])))
+    return BASE_TIMEOUT * seats // 6
+
+
 def play(binary: Path, seed: int, games: int, game: int, names: Sequence[str], kind: str = "games") -> Ended:
     with tempfile.TemporaryDirectory() as folder:
         out = Path(folder) / "rows.jsonl"
         plays = {"games": lambda: command(binary, seed, games, game, out),
                  "shapes": lambda: [str(binary), "simulate", *shape(seed + game), "--jobs", "1"],
                  "rules": lambda: [str(binary), "--games", "1", *checker(seed + game)]}[kind]()
+        timeout = simulation_timeout(plays[2:]) if kind == "shapes" else BASE_TIMEOUT
         try:
             done = subprocess.run(plays, env=with_checks(os.environ, names),
-                                  cwd=ROOT, capture_output=True, text=True, timeout=LONGEST)
+                                  cwd=ROOT, capture_output=True, text=True, timeout=timeout)
         except subprocess.TimeoutExpired:
-            return Ended(game, f"still playing after {LONGEST} s")
+            return Ended(game, f"still playing after {timeout} s")
         rows = out.read_text(encoding="utf-8") if out.exists() else ""
     ended = {"games": '"kind":"game"' in rows, "shapes": A_RESULT.search(done.stdout),
              "rules": "\nno rule violations\n" in done.stdout}[kind]
