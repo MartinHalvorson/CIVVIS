@@ -120,7 +120,7 @@ the action from the UI without a debugger.
 | Governors | `appoint_governor`, `assign_governor`, `reassign_governor`, `promote_governor` | yes — Empire ▸ Governors |
 | City-states | `send_envoy`, `levy_military` | yes — Empire ▸ City-States |
 | Trade | `trade_route`, `found_corporation`, `move_product` | partial — routes and corporations; `move_product` is still a unit order |
-| Espionage | `assign_spy`, `spy_mission`, `promote_spy` | yes — Empire ▸ Espionage |
+| Espionage | `assign_spy`, `spy_mission`, `promote_spy`, `spy_escape` | yes — Empire ▸ Espionage |
 | Diplomacy | `declare_war`, `declare_war_with_casus_belli`, `make_peace`, `denounce`, `send_delegation`, `send_embassy`, `propose_joint_war`, `request_promise`, `demand_gold`, `propose_deal`, `peace_terms`, `trade` | yes — Diplomacy screen (`L`), plus Quick Deals. `make_peace` is for a city-state, which agrees at once; a civilization is offered peace with `propose_deal`, or with `peace_terms` when a city goes back, and may refuse |
 | World Congress | `congress_vote` | yes — Government panel |
 | Ages | `choose_dedication`, `choose_secret_society` | yes — Government panel |
