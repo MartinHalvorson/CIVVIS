@@ -77,6 +77,18 @@
 //! had won the race by turn 160 in 39% of live games and in 3% of simulated ones.
 //! Each game is dealt a level in Science and one in Culture ([`LEVELS`]), and the
 //! field follows the curve times that.
+//!
+//! **And in some games one rival runs away (2026-12-28).** With all of the above
+//! the nearest rival's share of the visitors it needs matched the median live game
+//! and never its upper tenth, so a rival had won by Culture by turn 150 in 1% of
+//! simulated Deity games where live RHAI had in 11% (6 wins in 55 games). The live
+//! winners held 14 to 24 cities, and their Tourism took off at about turns 70, 75,
+//! 80, 122 and 133. Widening every game's level instead gave the share its tail
+//! but no win before turn 130, where live has three. So a game is dealt one of
+//! [`RUNAWAY_STARTS`]: from that turn the rival that makes the most Culture goes up
+//! to [`RUNAWAY`] times its Tourism, on top of the field and not at its neighbours'
+//! cost, and the field of a game without one goes down to [`NO_RUNAWAY`] of its
+//! Tourism, which keeps the median game where it was read.
 use super::Game;
 use crate::rules::Yields;
 use serde::{Deserialize, Serialize};
@@ -110,6 +122,17 @@ pub struct RivalYieldCurve {
     /// `rival_space_prices`. `None`: every rival pays the same.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub space_deal: Option<u32>,
+    /// The Online turn on which a rival starts to run away with the Culture race.
+    /// `None`: none does in this game.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runaway_from: Option<u8>,
+    /// That rival, once it runs: the one that made the most Culture that turn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runaway: Option<u8>,
+    /// How far it has run, none to all of it; in a game without one, how far the
+    /// field has gone down to [`NO_RUNAWAY`].
+    #[serde(default, skip_serializing_if = "is_none_of_it")]
+    pub run: f64,
 }
 
 fn is_none_of_it(parted: &f64) -> bool {
@@ -136,6 +159,9 @@ impl Default for RivalYieldCurve {
             levels: [0.0; 2],
             parted: 0.0,
             space_deal: None,
+            runaway_from: None,
+            runaway: None,
+            run: 0.0,
         }
     }
 }
@@ -150,14 +176,16 @@ impl RivalYieldCurve {
     }
 
     /// This curve for rivals that differ, from each other in Culture and in the
-    /// price of a space project, and from the next game's in Science and Culture,
-    /// dealt by the game's `seed`.
+    /// price of a space project, and from the next game's in Science and Culture
+    /// and in whether one runs away, dealt by the game's `seed`.
     pub fn with_unlike_rivals(self, seed: u64) -> Self {
         Self {
             // `rival_cities` deals the sizes by `seed % 5`.
             culture_place: Some((seed / 5 % 5) as u8),
             levels: [0x5c1e_4ce5_0000_0001, 0xc017_04e5_0000_0002].map(|salt| level(seed ^ salt)),
             space_deal: Some(mixed(seed ^ 0x59ac_e000_0003) as u32),
+            runaway_from: RUNAWAY_STARTS
+                [(mixed(seed ^ 0x4a3a_3a40_0000_0004) % RUNAWAY_STARTS.len() as u64) as usize],
             ..self
         }
     }
@@ -202,6 +230,27 @@ const CULTURE_SHARES: [f64; 5] = [0.59, 0.81, 1.0, 1.24, 1.69];
 
 /// The Online turns the rivals part in Culture over.
 const PARTING: (f64, f64) = (40.0, 110.0);
+
+/// The Online turn a rival starts to run away with Culture on, a tenth of the
+/// Deity games against RHAI v5 each.
+const RUNAWAY_STARTS: [Option<u8>; 10] = [
+    Some(70),
+    Some(90),
+    Some(110),
+    Some(130),
+    None,
+    None,
+    None,
+    None,
+    None,
+    None,
+];
+/// The Online turns it takes, and the field of a game without one from turn 70.
+const RUNNING: f64 = 30.0;
+/// What a runaway's Tourism is of what the field and its share give it.
+const RUNAWAY: f64 = 3.5;
+/// What the field's Tourism is of the curve in a game without a runaway.
+const NO_RUNAWAY: f64 = 0.8;
 
 /// `(Online turn, Production, Science, Culture)` a citizen.
 type Marks = [(f64, [f64; 3]); 10];
@@ -438,13 +487,24 @@ impl Game {
         1.0 + (share - 1.0) * curve.parted
     }
 
+    /// What rival `pid`'s Tourism is of what the field and its share give it: up
+    /// to [`RUNAWAY`] for the runaway of a game dealt one, else one.
+    fn runaway_factor(&self, pid: usize) -> f64 {
+        match self.ai_yield_curve {
+            Some(curve) if curve.runaway.is_some_and(|run| usize::from(run) == pid) => {
+                1.0 + (RUNAWAY - 1.0) * curve.run
+            }
+            _ => 1.0,
+        }
+    }
+
     /// The factor on `pid`'s Tourism: the field's for a handicapped rival, one
     /// for every other seat and in every game without the curve.
     pub(super) fn live_tourism_factor(&self, pid: usize) -> f64 {
         match self.ai_yield_curve {
             Some(curve) if self.calibrated_rival_seat(pid) => {
                 let share = self.culture_share(pid);
-                curve.tourism * share * share
+                curve.tourism * share * share * self.runaway_factor(pid)
             }
             _ => 1.0,
         }
@@ -472,7 +532,15 @@ impl Game {
             live[1] *= science;
             live[2] *= culture;
             tourism_level = tourism;
+            if curve.culture_place.is_some() {
+                let from = curve.runaway_from.unwrap_or(70);
+                curve.run = ((online_turn - f64::from(from)) / RUNNING).clamp(0.0, 1.0);
+                if curve.runaway_from.is_none() {
+                    tourism_level *= 1.0 - (1.0 - NO_RUNAWAY) * curve.run;
+                }
+            }
         }
+        let mut culture_of = vec![0.0; self.players.len()];
         let (mut citizens, mut made) = (0.0, [0.0; 3]);
         {
             // One reading of the board for the whole pass: what a city reads of
@@ -485,8 +553,15 @@ impl Game {
                     made[0] += yields.production;
                     made[1] += yields.science;
                     made[2] += yields.culture;
+                    culture_of[city.owner] += yields.culture;
                 }
             }
+        }
+        if curve.runaway_from.is_some() && curve.runaway.is_none() && curve.run > 0.0 {
+            curve.runaway = (0..culture_of.len())
+                .filter(|&pid| culture_of[pid] > 0.0)
+                .max_by(|&a, &b| culture_of[a].total_cmp(&culture_of[b]))
+                .map(|pid| pid as u8);
         }
         let factors = [
             &mut curve.production,
@@ -507,9 +582,10 @@ impl Game {
             live_tourism(order, online_turn)
         };
         if let Some(live) = live {
+            // A runaway runs on top of the field, not at its neighbours' cost.
             let tourism: f64 = (0..self.players.len())
                 .filter(|&pid| self.calibrated_rival_seat(pid) && self.players[pid].alive)
-                .map(|pid| self.tourism_per_turn(pid))
+                .map(|pid| self.tourism_per_turn(pid) / self.runaway_factor(pid))
                 .sum();
             if tourism > 0.0 {
                 let gap = live * tourism_level * citizens / tourism;

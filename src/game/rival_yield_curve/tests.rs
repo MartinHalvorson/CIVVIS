@@ -300,7 +300,8 @@ fn the_rivals_of_a_deity_game_part_in_culture_and_twice_over_in_tourism() {
         let field = g.ai_yield_curve.unwrap().tourism;
         for (pid, share) in (1..6).zip(all) {
             let tourism = g.live_tourism_factor(pid);
-            assert!((tourism - field * share * share).abs() < 1e-9);
+            let run = g.runaway_factor(pid);
+            assert!((tourism - field * share * share * run).abs() < 1e-9);
         }
         assert_eq!(g.culture_share(0), 1.0, "our seat is no rival");
         assert_eq!(g.live_tourism_factor(0), 1.0);
@@ -376,4 +377,102 @@ fn a_field_follows_the_live_curve_times_its_own_level() {
         "Culture"
     );
     assert_eq!(g.ai_yield_curve.unwrap().levels, [0.0; 2]);
+}
+
+/// A game of six unlike rivals in which every seat holds a city of six with a
+/// Holy City's Tourism, and a rival starts to run away on `from`.
+fn six_with_a_runaway(level: &str, from: Option<u8>) -> Game {
+    let mut g = six_unlike_rivals(level, 0);
+    for pid in 0..6 {
+        let at = g
+            .units
+            .values()
+            .find(|unit| unit.owner == pid && unit.kind == "settler")
+            .map(|unit| unit.pos)
+            .expect("a settler");
+        let cid = g.found_city_for(pid, at, None);
+        g.cities.get_mut(&cid).unwrap().pop = 6;
+        g.players[pid].holy_city = Some(cid);
+    }
+    let mut curve = g.ai_yield_curve.unwrap();
+    curve.levels = [0.0; 2];
+    curve.runaway_from = from;
+    g.ai_yield_curve = Some(curve);
+    g
+}
+
+#[test]
+fn four_deity_games_in_ten_are_dealt_a_runaway_that_the_seed_alone_decides() {
+    let dealt = |seed| {
+        RivalYieldCurve::of_rhai()
+            .with_unlike_rivals(seed)
+            .runaway_from
+    };
+    let games: Vec<_> = (0..1_000).map(dealt).collect();
+    for start in [70, 90, 110, 130] {
+        let share = games.iter().filter(|&&from| from == Some(start)).count();
+        assert!((70..=130).contains(&share), "a tenth each: {share}");
+    }
+    assert!((0..50).all(|seed| dealt(seed) == dealt(seed)));
+    assert_eq!(
+        RivalYieldCurve::of_rhai().runaway_from,
+        None,
+        "only if asked"
+    );
+    let old: RivalYieldCurve =
+        serde_json::from_str(r#"{"production":1.5,"science":0.8,"culture":0.9}"#).unwrap();
+    assert_eq!((old.runaway_from, old.runaway, old.run), (None, None, 0.0));
+}
+
+#[test]
+fn the_rival_that_makes_the_most_culture_runs_away_and_stays_the_runaway() {
+    let mut g = six_with_a_runaway("deity", Some(90));
+    let runaway = |g: &Game| g.ai_yield_curve.unwrap().runaway.map(usize::from);
+    let largest = 3;
+    let cid = g.player_city_ids(largest)[0];
+    g.cities.get_mut(&cid).unwrap().pop = 30;
+    // Turn 89 is 89.9 on the curve's scale.
+    g.turn = 89;
+    g.follow_live_yields();
+    assert_eq!(runaway(&g), None, "not before its turn");
+    g.turn = 92;
+    g.follow_live_yields();
+    assert_eq!(runaway(&g), Some(largest));
+    g.cities.get_mut(&cid).unwrap().pop = 1;
+    g.turn = 125;
+    g.follow_live_yields();
+    assert_eq!(runaway(&g), Some(largest), "picked once");
+    for pid in 0..6 {
+        let factor = if pid == largest { RUNAWAY } else { 1.0 };
+        assert_eq!(g.runaway_factor(pid), factor);
+    }
+    for (level, from) in [("emperor", Some(70)), ("deity", None)] {
+        let mut without = six_with_a_runaway(level, from);
+        without.turn = 125;
+        without.follow_live_yields();
+        assert_eq!(runaway(&without), None, "{level}, {from:?}");
+    }
+}
+
+#[test]
+fn a_runaways_neighbours_make_what_the_field_does() {
+    let made = |from: Option<u8>| {
+        let mut g = six_with_a_runaway("deity", from);
+        g.turn = 110;
+        for _ in 0..40 {
+            g.follow_live_yields();
+        }
+        let runaway = g.ai_yield_curve.unwrap().runaway.map(usize::from);
+        (runaway, [1, 2, 3, 4, 5].map(|pid| g.tourism_per_turn(pid)))
+    };
+    let ((runaway, with), (none, without)) = (made(Some(70)), made(None));
+    assert_eq!(none, None);
+    let runaway = runaway.expect("one runs away");
+    for (pid, (with, without)) in (1..6).zip(with.into_iter().zip(without)) {
+        let expected = if pid == runaway { RUNAWAY } else { 1.0 } / NO_RUNAWAY;
+        assert!(
+            (with / without / expected - 1.0).abs() < 0.02,
+            "{with} against {without}, expected {expected} times"
+        );
+    }
 }
