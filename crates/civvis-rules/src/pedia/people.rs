@@ -64,6 +64,26 @@ const GOVERNOR_WORDS: &[(&str, &str)] = &[
     ("city_extra_strike", "{} extra Ranged Strike{s} a turn"),
     ("city_park", "The city can build City Parks"),
     ("city_siege_immunity", "The city cannot be put under siege"),
+    (
+        "city_state_route_food",
+        "+{} Food in your cities with a Trade Route to this city-state",
+    ),
+    (
+        "city_state_route_production",
+        "+{} Production in your cities with a Trade Route to this city-state",
+    ),
+    (
+        "revealed_strategic_per_turn",
+        "+{} of each revealed strategic resource per turn",
+    ),
+    (
+        "favor_per_plaza_tier",
+        "+{} Diplomatic Favor per turn for each tier of Government Plaza buildings",
+    ),
+    (
+        "influence_per_plaza_tier",
+        "+{} Influence per turn for each tier of Government Plaza buildings",
+    ),
     ("city_state_envoys", "Counts as {} Envoy{s} in a city-state"),
     (
         "trade_route_envoys",

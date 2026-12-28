@@ -61,6 +61,64 @@ fn rate(g: &mut Game, cid: u32, civ: &str, leader: Option<&str>, item: &Item) ->
 }
 
 #[test]
+fn league_ta_seti_adds_ranged_ships_but_no_other_ships() {
+    use crate::setup::BaseRuleset;
+    for base in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
+        let (mut g, cid, _) = board();
+        g.base_ruleset = base;
+        g.rules = crate::rules::Rules::base(base);
+        for kind in [
+            "archer",
+            "quadrireme",
+            "frigate",
+            "battleship",
+            "missile_cruiser",
+        ] {
+            assert_eq!(rate(&mut g, cid, "Nubia", None, &unit(kind)), 1.3, "{kind}");
+            assert_eq!(rate(&mut g, cid, "Rome", None, &unit(kind)), 1.0);
+        }
+        for kind in ["galley", "privateer", "catapult"] {
+            assert_eq!(rate(&mut g, cid, "Nubia", None, &unit(kind)), 1.0, "{kind}");
+        }
+    }
+}
+
+#[test]
+fn league_pyramids_hurry_districts_in_their_own_city_even_in_the_second_ring() {
+    use crate::setup::BaseRuleset;
+    for base in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let (mut g, cid, center) = board();
+        g.base_ruleset = base;
+        g.rules = crate::rules::Rules::base(base);
+        let ring = g.nbrs(center);
+        let campus = district("campus", ring[0]);
+        let far = g
+            .wdisk(center, 2)
+            .into_iter()
+            .find(|&pos| g.wdist(center, pos) == 2)
+            .unwrap();
+        let at = |game: &mut Game| rate(game, cid, "Nubia", None, &campus);
+        assert_eq!(at(&mut g), 1.2);
+        let pyramid = Some(crate::name!("nubian_pyramid"));
+        let tile = g.map.tiles.get_mut(&far).unwrap();
+        tile.improvement = pyramid;
+        tile.owner_city = Some(cid);
+        g.cities.get_mut(&cid).unwrap().owned_tiles.push(far);
+        assert_eq!(at(&mut g), if base.uses_bbg() { 1.4 } else { 1.2 });
+        g.map.tiles.get_mut(&far).unwrap().pillaged = true;
+        assert_eq!(at(&mut g), 1.2);
+        let tile = g.map.tiles.get_mut(&ring[1]).unwrap();
+        tile.improvement = pyramid;
+        tile.owner_city = None;
+        assert_eq!(at(&mut g), if base.uses_bbg() { 1.2 } else { 1.4 });
+    }
+}
+
+#[test]
 fn units_are_trained_faster_only_in_the_class_the_trait_names() {
     let (mut g, cid, _) = board();
     for (civ, leader, name, paid) in [

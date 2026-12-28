@@ -649,6 +649,7 @@ mod leader_spoils;
 /// What Cyrus, Chandragupta, Robert the Bruce and Curtin gain for the ten turns
 /// after a war begins. See `game/leader_wars.rs`.
 mod leader_wars;
+mod league_amani;
 mod league_expanded;
 /// Rivals' policy cards a live host has shown. See `game/previewed_cards.rs`.
 mod previewed_cards;
@@ -2746,10 +2747,12 @@ impl GovernorEffectTable {
         }
     }
 
-    /// The Governor with a title for `effect`, where the rules give it to one of them.
-    fn first_with(&self, effect: Name) -> Option<Name> {
-        let sources = self.by_effect.get(effect.id() as usize)?;
-        sources.first().map(|source| source.governor)
+    /// BBG can give the same regional bonus to more than one Governor.
+    fn governors_with(&self, effect: Name) -> impl Iterator<Item = Name> + '_ {
+        self.by_effect
+            .get(effect.id() as usize)
+            .into_iter()
+            .flat_map(|sources| sources.iter().map(|source| source.governor))
     }
 
     #[inline]
@@ -12322,6 +12325,9 @@ pub struct Game {
     /// world is live again; `winner` is `None` while the extension runs.
     pub decided: Option<Decided>,
     pub victory_conditions: VictoryConditions,
+    /// A private two-player BBG game may bar both sides from signing
+    /// friendship or alliance deals. Distinct from temporary bench settings.
+    pub(crate) no_duel_pacts: bool,
     /// The Mercy Rule threshold this world was set up with, if any. Absent
     /// in saves written before the rule existed, all of which play to the
     /// natural end.
@@ -16490,6 +16496,9 @@ impl Game {
             };
             self.apply_growth_pressure(cid);
             self.note_city_size_moment(pid, pop);
+            if matches!(pop, 13 | 18) && self.base_ruleset.uses_bbg() {
+                self.note_yongle_growth(pid, cid, pop);
+            }
         }
     }
 

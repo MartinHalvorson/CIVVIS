@@ -15,7 +15,7 @@ its reason, or the run fails.
 What an ability, a policy card or a belief does is a row of ``Modifiers``. The
 amounts paired with a number of ours in ``civ6_ability_values.py`` are written
 like any other. An ability the mod also gives other conditions or another owner
-has to be on ``STILL_DIFFERENT`` with what CIVVIS does instead, and the note
+needs a check of the active rows or an explicit entry in ``STILL_DIFFERENT``. A note
 that states the old number has to be on ``NOTES`` with the new one. The report
 counts the modifiers that are not carried. A policy card is carried whole: the
 run fails on any part of one that no number of ours says.
@@ -48,6 +48,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import civ6_ability_values as ability_values  # noqa: E402
+import civ6_bbg_cities as cities  # noqa: E402
+import civ6_bbg_conditions as conditions  # noqa: E402
 import civ6_bbg_commanders as commanders  # noqa: E402
 import civ6_bbg_governors as governors  # noqa: E402
 import civ6_bbg_liang as liang  # noqa: E402
@@ -80,15 +82,7 @@ NOT_CARRIED: dict[tuple[str, str | None, str | None], str] = {
 
 # Abilities carried by their amount alone: the mod changed something else about
 # them too, and this is what is left out.
-STILL_DIFFERENT = {
-    "abilities/great_turkish_bombard_strength": "the mod gives it against everything",
-    "abilities/minor_civ_ngazargamu_armory_purchase_bonus":
-        "the mod counts the two unique Barracks and Stables by name; here they are ones",
-    "abilities/spear_of_fionn_adjust_combat_strength": "the mod gives it only to an attacker",
-    "civs/Zulu/effects/formation_combat_strength": "the mod asks for Mobilization",
-    "promotions/battlecry/effects/attack_vs_melee_ranged":
-        "the mod adds Recon units, Warrior Monks and Nihangs",
-}
+STILL_DIFFERENT: dict[str, str] = {}
 
 # What the site says an entry does, where that states a number the mod changed.
 HALVES = (
@@ -340,7 +334,9 @@ NOTES = {
         " or to a city-state you are Suzerain of: from Democracy, kept under another"
         " government.",
     "promotions/ambush": "+15 Combat Strength.",
-    "promotions/battlecry": "+5 Combat Strength when attacking melee and ranged units.",
+    "promotions/battlecry": (
+        "+5 Combat Strength when attacking Melee, Anti-Cavalry, Ranged, Recon, Warrior Monk or Nihang units."
+    ),
     "promotions/embolon": "+5 Combat Strength against naval units.",
     "promotions/garrison": "+7 Combat Strength while in a district or a Fort.",
     "policies/gov_communism":
@@ -502,6 +498,14 @@ NOTES = {
         (
             "Light and heavy cavalry and Keshigs have +3 Combat Strength, and can",
             "Light cavalry and Keshigs have +3 Combat Strength. They and heavy cavalry can",
+        ),
+    ],
+    "civs/Nubia": [
+        ("toward ranged units", "toward land and naval ranged units"),
+        (
+            "a Nubian Pyramid beside its City Center.",
+            "a working Nubian Pyramid. The Pyramid earns +1 Production per adjacent Encampment "
+            "or Aerodrome and +2 Gold and +1 Culture per adjacent Government Plaza or Diplomatic Quarter.",
         ),
     ],
     "civs/Ottomans": [
@@ -1586,6 +1590,61 @@ def hwarang_matches(tables: dict) -> bool:
     )
 
 
+def nubia_matches(tables: dict, path: Path) -> bool:
+    """The second district bonus comes from the Pyramid in its own city."""
+    kandake = "TRAIT_LEADER_KANDAKE_OF_MEROE"
+    ta_seti = "TRAIT_CIVILIZATION_TA_SETI"
+    pyramid = "TRAIT_PYRAMID_DISTRICT_PRODUCTION_MODIFIER"
+    experience = "NUBIA_RANGED_EXPERIENCE_MODIFIER"
+    traits = tables["TraitModifiers"]
+
+    def pays(trait, name, effect, args):
+        if trait and (trait, name) not in traits:
+            return False
+        return ability_values.circumstances(tables, name, set()) == {
+            "type": "MODIFIER_" + effect, "once": ("0", "0"), "arguments": args,
+            "for whom": None, "to what": None,
+        }
+
+    if not all((
+        pays(kandake, "TRAIT_BASE_DISTRICT_PRODUCTION_MODIFIER", "PLAYER_CITIES_ADJUST_ALL_DISTRICTS_PRODUCTION",
+             [("Amount", "20")]),
+        pays(None, pyramid, "SINGLE_CITY_ADJUST_DISTRICT_PRODUCTION_MODIFIER", [("Amount", "20")]),
+        pays(ta_seti, "TRAIT_RANGED_EXPERIENCE_MODIFIER", "PLAYER_UNITS_GRANT_ABILITY",
+             [("AbilityType", "ABILITY_" + experience)]),
+        pays(None, experience, "PLAYER_UNIT_ADJUST_UNIT_EXPERIENCE_MODIFIER", [("Amount", "50")]),
+        ("ABILITY_" + experience, experience) in tables["UnitAbilityModifiers"],
+    )):
+        return False
+    eras = "ANCIENT CLASSICAL MEDIEVAL RENAISSANCE INDUSTRIAL MODERN ATOMIC INFORMATION".split()
+    for era in eras:
+        if not pays(ta_seti, f"BBG_TRAIT_{era}_RANGED_UNIT_PRODUCTION_NAVAL",
+                    "PLAYER_CITIES_ADJUST_UNIT_TAG_ERA_PRODUCTION", [("Amount", "30"),
+                    ("EraType", "ERA_" + era), ("UnitPromotionClass", "PROMOTION_CLASS_NAVAL_RANGED")]):
+            return False
+    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        attachment = list(connection.execute(
+            "SELECT ImprovementType FROM ImprovementModifiers WHERE ModifierId=?", (pyramid,)))
+        tags = set(connection.execute("SELECT Tag FROM TypeTags WHERE Type=?", ("ABILITY_" + experience,)))
+        income = sorted(connection.execute("""
+            SELECT AdjacentDistrict, YieldType, YieldChange, TilesRequired
+            FROM Improvement_Adjacencies JOIN Adjacency_YieldChanges ON YieldChangeId=ID
+            WHERE ImprovementType='IMPROVEMENT_PYRAMID' AND ID LIKE 'BBG_%'
+        """))
+    finally:
+        connection.close()
+    expected = [
+        ("DISTRICT_" + district, "YIELD_PRODUCTION", 1, 1)
+        for district in ("ENCAMPMENT", "AERODROME")
+    ] + [
+        ("DISTRICT_" + district, "YIELD_" + kind, amount, 1)
+        for district in ("GOVERNMENT", "DIPLOMATIC_QUARTER") for kind, amount in (("GOLD", 2), ("CULTURE", 1))
+    ]
+    return (attachment == [("IMPROVEMENT_PYRAMID",)] and tags == {("CLASS_RANGED",), ("CLASS_NAVAL_RANGED",)}
+            and income == sorted(expected))
+
+
 def mbande_matches(tables: dict, path: Path) -> bool:
     """Only Mbande gets the Mbanza grants. Her old continent bonuses are gone."""
     leader = "TRAIT_LEADER_NZINGA_MBANDE"
@@ -1825,8 +1884,12 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         problems.append("Kongo has different Great Work or Great Person rewards")
     if not hwarang_matches(modded.tables):
         problems.append("Seondeok has different Governor rewards")
+    if not cities.matches(modded.tables, modded_path):
+        problems.append("Yongle or Victoria (Age of Steam) has different city income")
     if not mbande_matches(modded.tables, modded_path):
         problems.append("Nzinga Mbande has different Mbanza rewards")
+    if not nubia_matches(modded.tables, modded_path):
+        problems.append("Nubia has different Pyramid or naval ranged bonuses")
     drop_rules_for_others(stock, stock_path, ours)
     drop_rules_for_others(modded, modded_path, ours)
     drop_abilities_moved_to_others(modded, stock, modded_path, ours)
@@ -1931,6 +1994,7 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         f"{path}: its note is the game's" for path in rewrite_notes(ours, revalued)
     ]
     unlike = ability_values.told_apart(stock.tables, modded.tables, fidelity.load_ours)
+    conditions.take_verified(modded.tables, unlike)
     with closing(sqlite3.connect(modded_path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
         if first_emperor_matches(db):
             ours.file("improvements")["great_wall"]["effects"]["adjacent_great_wall_gold"] = 1
