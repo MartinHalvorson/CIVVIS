@@ -179,6 +179,27 @@ fn every_practice_map_deals_all_major_seats_under_the_same_settings() {
 }
 
 #[test]
+fn a_team_uses_a_second_continent_or_stays_on_the_remap_list() {
+    let study = parse(&format!("{TEAMS} --map east_west --inspect-starts")).unwrap();
+    let report = study.pair(20261230).unwrap();
+    let review = &report["starts"]["pl6_review"];
+    assert!(
+        review
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|flag| flag["issue"] != "single_continent"),
+        "{review}"
+    );
+    let blocked = study.pair(20261244).unwrap();
+    assert!(blocked["starts"]["pl6_review"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|flag| flag["issue"] == "single_continent"));
+}
+
+#[test]
 fn league_wonder_pool_fills_the_slot_without_changing_a_duel() {
     let study = parse(&format!("{TEAMS} --inspect-starts")).unwrap();
     // The stock deal on this seed includes Matterhorn.
