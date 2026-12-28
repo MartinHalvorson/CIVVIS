@@ -49,6 +49,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import civ6_ability_values as ability_values  # noqa: E402
 import civ6_bbg_governors as governors  # noqa: E402
+import civ6_bbg_liang as liang  # noqa: E402
 import civ6_congress as congress  # noqa: E402
 import civ6_fidelity as fidelity  # noqa: E402
 
@@ -1695,6 +1696,7 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         fidelity.load_ours = shipped_reader
 
     governors.apply(modded_path, ours.file("governors"))
+    liang.improvements(modded_path, ours.file("improvements"))
     files = {
         name: part
         for name in sorted(ours.files)
