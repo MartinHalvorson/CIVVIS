@@ -65,7 +65,7 @@ pub(super) struct SpawnLayoutScore {
 /// A compact estimate of the capital site rather than just its center tile.
 /// Early food/production, fresh water and room to work land all matter, while
 /// only the best nearby tiles count so a large empty desert is not rewarded.
-pub(super) fn start_quality(rules: &Rules, wm: &WorldMap, pos: Pos) -> i32 {
+pub fn start_quality(rules: &Rules, wm: &WorldMap, pos: Pos) -> i32 {
     let center = &wm.tiles[&pos];
     let mut fresh_water = center.has_river();
     let mut coastal = false;
@@ -1663,7 +1663,16 @@ pub(super) fn place_starts_and_finish(
     };
     // `majorStartPlots`: the starts in the order their regions were cut.
     let mut region_order: Vec<Pos> = Vec::new();
-    let mut spawns = if let Some(starts) = scenario_seats {
+    let team_starts = options
+        .first_team_west
+        .filter(|_| num_major_spawns == 8)
+        .and_then(|west| {
+            super::premier::east_west(rules, &wm, &major_clear, &major_standing, west)
+        });
+    let mut spawns = if let Some(starts) = team_starts {
+        region_order.clone_from(&starts);
+        starts
+    } else if let Some(starts) = scenario_seats {
         starts
     } else if let Some(mut starts) = lobe_ends.or(planet_ends).or(arena_ends) {
         // Seat order should not correlate with the order the ends are listed.

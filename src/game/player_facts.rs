@@ -71,7 +71,9 @@ impl Civilization {
             name: player.civ.clone(),
             is_major: player.is_major(),
             place: rules.civs.position_str(&player.civ),
-            uses_civ6: player.is_major() && leader_roster::uses_civ6_mechanics(&player.civ),
+            uses_civ6: player.is_major()
+                && (leader_roster::uses_civ6_mechanics(&player.civ)
+                    || civvis_rules::premier::expanded::has_identity(rules, &player.civ)),
         }
     }
 }

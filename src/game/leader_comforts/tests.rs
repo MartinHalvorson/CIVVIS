@@ -49,6 +49,38 @@ fn tile(game: &mut Game, at: Pos) -> &mut Tile {
 }
 
 #[test]
+fn league_australian_city_centers_gain_amenities_at_two_and_four_appeal() {
+    use crate::setup::BaseRuleset;
+    for base in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let (mut game, id) = board("Australia");
+        game.base_ruleset = base;
+        game.rules = crate::rules::Rules::base(base);
+        for appeal in 1..=5 {
+            let at = beside(&game, appeal - 1);
+            tile(&mut game, at).feature = Some(crate::name!("forest"));
+            assert_eq!(game.tile_appeal(HOME), appeal as i32);
+            assert_eq!(edge(&game, id), (0.0, 0));
+            game.players[0].civics.insert(crate::name!("early_empire"));
+            let expected = if base.uses_bbg() {
+                (appeal / 2) as i64
+            } else {
+                0
+            };
+            assert_eq!(edge(&game, id), (0.0, expected));
+            assert_eq!(
+                game.leader_amenities_once_founded(0, (9, 5), false),
+                (!base.uses_bbg()).then_some(0.0)
+            );
+            game.players[0].civics.remove(&crate::name!("early_empire"));
+        }
+    }
+}
+
+#[test]
 fn rome_has_nothing_of_its_own() {
     let (game, id) = board("Rome");
     assert_eq!(edge(&game, id), (0.0, 0));
@@ -199,4 +231,46 @@ fn a_new_follower_moves_the_luxury_split() {
     let city = game.cities.get_mut(&cities[1]).unwrap();
     city.pressure.insert("hinduism".into(), 1_000.0);
     assert_eq!(share(&game), 0);
+}
+
+#[test]
+fn league_housing_uses_the_civilizations_starting_water_rules() {
+    let (mut game, id) = board("Maya");
+    assert!(game.has_full_opening_water(0, HOME));
+    let initial = game
+        .city_housing_sources_uncached(&game.cities[&id])
+        .total();
+    assert_eq!(initial, 3.0);
+    for rules in [
+        crate::setup::BaseRuleset::Bbg,
+        crate::setup::BaseRuleset::CplPractice,
+    ] {
+        game.base_ruleset = rules;
+        assert_eq!(
+            game.city_housing_sources_uncached(&game.cities[&id])
+                .total(),
+            4.0
+        );
+    }
+    let other = game.found_city_for(0, (11, 6), None);
+    assert_eq!(
+        game.city_housing_sources_uncached(&game.cities[&other])
+            .total(),
+        2.0
+    );
+    let coast = beside(&game, 0);
+    game.players[0].civ = "Australia".into();
+    assert!(!game.has_full_opening_water(0, HOME));
+    tile(&mut game, coast).terrain = crate::name!("coast");
+    assert!(game.has_full_opening_water(0, HOME));
+    assert_eq!(
+        game.city_housing_sources_uncached(&game.cities[&id])
+            .total(),
+        7.0
+    );
+    game.players[0].civ = "Rome".into();
+    assert!(!game.has_full_opening_water(0, HOME));
+    tile(&mut game, coast).terrain = crate::name!("lake");
+    assert!(game.has_full_opening_water(0, HOME));
+    assert!(!game.has_full_opening_water(0, coast));
 }

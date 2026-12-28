@@ -162,7 +162,7 @@ mod room;
 mod seat_fit;
 #[path = "gene_screen/settler_fates.rs"]
 mod settler_fates;
-#[path = "gene_screen/sha256.rs"]
+#[path = "../sha256.rs"]
 mod sha256;
 #[path = "gene_screen/starting_land.rs"]
 mod starting_land;
@@ -202,6 +202,17 @@ static VIEW_YIELDS: std::sync::OnceLock<ViewYields> = std::sync::OnceLock::new()
 /// a Deity probe can say which of them a live seat should withhold. Rival
 /// chairs and field seats keep every one. Without the flag nothing changes.
 static HOST_ONLY_KEEP: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
+
+/// `--seat-genes TAG,...`: genes the measured seats play over their genome, and
+/// the rival chairs do not. `--live-genome` cannot ask that: a `random` chair
+/// plays the measured seats' own list, so both sides get what it adds.
+static SEAT_GENES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+
+fn give_genes(tags: &[String], ai: &mut AdvancedAi) {
+    for gene in tags.iter().filter_map(|tag| civvis::ai::gene(tag)) {
+        (gene.enable)(ai);
+    }
+}
 
 /// ⭐ `--no-host-join` (2026-12-15): the probe escape from the live host's
 /// World Congress join (`Game::congress_host_joiners`). Without the flag the
@@ -2897,6 +2908,10 @@ struct Header {
     /// Absent and unwritten in every ordinary screen.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     deployment_genome: bool,
+    /// What `--seat-genes` gave the measured seats over that genome: the rows'
+    /// `genome` does not say it. See [`SEAT_GENES`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    seat_genes: Vec<String>,
     /// ⭐ The gene FAMILIES: every versioned gene with its versions, in
     /// version order, base first (`war-economy`, `war-economy-2`, …). A seat
     /// plays at most one version of a family, so the screen can say whether
@@ -8831,6 +8846,7 @@ mod tests {
             p_on: 0.5,
             p_default_on: 0.75,
             deployment_genome: false,
+            seat_genes: Vec::new(),
             families: Vec::new(),
             build: Build::default(),
             batch: Batch::default(),

@@ -16,6 +16,8 @@ use crate::rules::{FeaturePlacement, FeatureSpec, WonderShape};
 use crate::shared_sort::SharedSort;
 use crate::world::Tile;
 
+mod league;
+
 #[cfg(test)]
 mod tests;
 
@@ -569,6 +571,13 @@ fn wonder_anchor(
         }
     }
     if !placement.avoid_feature.is_empty() && site.ice_distance <= hexes_kept_from_ice(wm) {
+        return false;
+    }
+    if (!placement.not_adjacent_types.is_empty()
+        || placement.requires_river
+        || placement.requires_coast)
+        && !league::fits(wm, wonder, position, site, mountain_terrain)
+    {
         return false;
     }
     placement.adjacent_feature.is_empty()

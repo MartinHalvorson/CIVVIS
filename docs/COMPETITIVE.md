@@ -14,25 +14,46 @@ rulebook points to `#pl-news` and `#pl-information-hub` on the
 free-for-all (FFA) rulebook. Check the rules for FFA and duels separately
 before applying any team setting.
 
-**Where we stand.** The 4v4 preset matches playing order, team sizes, game speed and several
-map settings. The largest remaining differences are the [mod list](#tournament-mods),
-[map generation](#the-leagues-maps), turn order and [match rules](#match-rules-and-fair-play).
+**For private RHAI matches**, use the [Firaxis lab](CIV6_LAB.md#private-cpl-practice-against-rhai).
+It loads the four pinned gameplay mods, checks the draft, verifies that
+neither side receives difficulty bonuses and records the starting board.
+The [shared RHAI rules](CPL_RHAI.md) apply to all eight seats. One team adds the CIVVIS
+controller. A second game on the same board measures RHAI alone. Neither
+game is an official CPL match. The event prohibits scripts.
+
+**For a round across machines**, [pin the fixtures](CPL_SERIES.md) before
+anyone sees a board. Play both games of a pair on the same machine.
+Keep stricter practice policies such as [domestic Amani](CPL_GOVERNOR_POLICY.md)
+in a separate series.
+
+**For fast testing**, [import the same board](CPL_REPLAY.md) or play a
+[paired scrimmage](CPL_SCRIMMAGE.md) on generated terrain. The simulator
+accepts all 89 draft identities. It runs CIVVIS strategies, with its own
+turn resolution and a partial implementation of the mod mechanics. It
+cannot run the native RHAI opponent.
+
+**Before counting a result**, [verify the rules and opening](CPL_QUALIFICATION.md),
+then [review conduct](CPL_CONDUCT.md) and both sets of turn saves. A
+successful import says nothing about moves later in the game. Keep
+review flags visible and withhold affected pairs from the score.
 
 ## Which game are we comparing?
 
 | CIVVIS game | What it runs | Difference from Premier League 4v4 |
 |---|---|---|
 | [Standard AI self-play](../src/bin/gene_screen.rs) | Six independent players on Small Continents, nine city-states, Online speed, all six victories, Deity barbarians | A fixed FFA benchmark. Changing its rules would break comparisons with past results. |
-| [8P League 4v4](../web/assets/app_setup.js) on [civvis.ai](https://www.civvis.ai/) | Two teams of four, Online speed, the BBG overlay and a random flat map from seven choices | The closest preset. It uses CPL seat order and sequential turns. CPL drafts the map and plays simultaneously on a competitive timer. |
+| [8P League 4v4](../web/assets/app_setup.js) in the simulator | Two teams of four, no difficulty bonuses, CPL practice rules and a random flat map from nine choices | Watched games use simultaneous planning. A human plays sequentially. CPL drafts its map and uses a competitive timer. |
+| [Paired scrimmage](CPL_SCRIMMAGE.md) | The same starts with the agents swapped between games | Simulator planning and fixed resolution order. Keep both games together. |
+| [Private Firaxis lab](CIV6_LAB.md#private-cpl-practice-against-rhai) | The mod pack, nine draftable maps and bonus-free RHAI. Four seats add the CIVVIS controller in one game. All eight use RHAI alone in the control. | The private Mac host [limits Expanded art](CPL_ART.md), has run AI seats serially in observed games and has no human timer. Its [conduct checks](CPL_CONDUCT.md) cover selected restrictions. |
 | [Simultaneous BBG teams](#trying-the-settings) | Each AI plans before seeing opponents move. The engine applies orders in seat order. | Enables several [competitive AI restrictions](#match-rules-and-fair-play). It cannot reproduce a live race to move first. |
 | [CIVVIS AI fix](CIV6_WORKSHOP.md#multiplayer) in Firaxis Civ VI | Computer opponents in the host's game | The subscription does not install the CPL mod list or enforce tournament rules. Premier League rules prohibit third-party scripts and macros. Keep AI testing out of player matches. |
 
-We started two games with **8P League 4v4** on
+An earlier check started two games with **8P League 4v4** on
 [build `d1f9f9e09`](https://civvis.ai/github/tree/d1f9f9e0918a56510a58eed31828c30d862bf64c).
 Both reported eight majors, twelve city-states, a flat 84×54 map, the BBG
 ruleset, all six victories, Online speed, a 250-turn limit and sequential play.
-The maps were Highlands and Tilted Axis. These checks cover setup. They do
-not establish identical map generation or combat.
+That build predates the practice profile. Read the current game's
+`base_ruleset`, `turn_structure` and `seat_cheat_levels` when comparing games.
 
 ## Tournament mods
 
@@ -43,9 +64,9 @@ used for each match. A Workshop ID can stay the same across releases.
 | Workshop item | Season 6 | CIVVIS simulator |
 |---|---|---|
 | [Better Balanced Game](https://steamcommunity.com/sharedfiles/filedetails/?id=2865001760) | 7.5.1 | **Partial.** The [BBG overlay](#better-balanced-game) includes balance values, policies, governments, beliefs and Congress changes. Some rebuilt abilities remain incomplete. |
-| [BBG Expanded](https://steamcommunity.com/sharedfiles/filedetails/?id=3533091092) | 2.1 | **Missing.** This separate content pack is required. Selecting `bbg` does not load it. |
-| [Better Balanced Maps](https://steamcommunity.com/sharedfiles/filedetails/?id=3179425402) | 1.39.5 | **Missing.** Our Balanced starts use the game's scripts. BBM also scores placements, adjusts yields and checks room to expand. |
-| [Multiplayer Helper](https://steamcommunity.com/sharedfiles/filedetails/?id=3307282026) | 1.8.0 | **Missing.** The simulator has no MPH lobby, version check, competitive timer or remap vote. |
+| [BBG Expanded](https://steamcommunity.com/sharedfiles/filedetails/?id=3533091092) | 2.1 | All [89 leaders across 57 civilizations](CPL_EXPANDED.md) are selectable in practice. The overlay includes six luxury resources and [nine additional structures](CPL_STRUCTURES.md). Some leader and district effects still need live verification. |
+| [Better Balanced Maps](https://steamcommunity.com/sharedfiles/filedetails/?id=3179425402) | 1.39.5 plus stable updates | The [verified host](CPL_MATCHES.md) uses 1.40.1. [Recorded boards](CPL_BOARDS.md) preserve the actual opening grid. Generated maps use the simulator's own placement, [start preferences](CPL_START_BIASES.md) and [wonder pool](CPL_WONDERS.md). |
+| [Multiplayer Helper](https://steamcommunity.com/sharedfiles/filedetails/?id=3307282026) | 1.8.0 | Firaxis uses MPH and the private host checks the preset. The simulator can validate a draft and remap history separately. It has no live MPH lobby, timer or human vote. |
 | [Better Spectator Mod](https://steamcommunity.com/sharedfiles/filedetails/?id=1916397407) | 1.2.7 | All players must enable it for a broadcast and disable it otherwise. CIVVIS has its own observer view. |
 
 On December 27, 2026, the [BBM listing](https://steamcommunity.com/sharedfiles/filedetails/?id=3179425402)
@@ -84,22 +105,23 @@ and standard poles. The ordinary two-team option still groups teammates together
 
 | Setting | Premier League Season 6 | CIVVIS |
 |---|---|---|
-| Game | Gathering Storm, Ancient era, Online, speed-based limit | The preset selects BBG, Ancient and Online. Online gives [250 turns](../data/speeds.json). |
-| Map and cities | Standard, 12 city-states, full city-state pool | Eight players default to Standard and 12 city-states. The same count does not verify the modded roster. |
+| Game | Gathering Storm, Ancient era, Online, speed-based limit | The preset selects CPL practice, Ancient and Online. Online gives [250 turns](../data/speeds.json). |
+| Map and cities | Standard, 12 city-states, full city-state pool | Eight players default to Standard and 12 city-states. Recorded openings include the identities and coordinates of all twelve. |
 | Teams | Shared visibility. Playing slots `1 2 2 1 2 1 1 2`, preceded by two spectators if cast | Shared visibility. The [CPL seat order](../web/assets/app_setup.js) option uses the eight playing slots in that order. There are no caster slots. |
-| Turns | Simultaneous, competitive smart timer, turn synchronization off | Sequential preset. The optional [simultaneous driver](../src/simultaneous.rs) has no live turn timer. |
-| End conditions | All victories except Territorial, BBG requirements | Preset enables Science, Culture, Religion, Diplomacy, Domination and Score. Any one wins. Matching the list does not verify every threshold. |
+| Turns | Simultaneous, competitive smart timer, turn synchronization off | [Simultaneous planning](../src/simultaneous.rs) with seat-order execution when watched. Human seats use sequential turns. No competitive clock. |
+| End conditions | All victories except Territorial, BBG requirements | Preset enables Science, Culture, Religion, Diplomacy, Domination and Score. Any one wins. The [practice overlay](CPL_VICTORY_ENGINE.md) uses measured BBG Default thresholds. For example, eight players need 1,200 tourism per visitor. |
 | Optional rules | No game modes, no barbarians, tribal villages on, disaster level 0 | Same choices from a fresh league preset. Level 0 on stock rules still permits disasters. |
-| Starts | Balanced, New world age, standard team placement unless East-West drafted | Preset sets Balanced and New. The preset lacks BBM placement and its East-West option. |
-| Terrain | Standard resources, strategics, wonder density, temperature, rainfall and sea level. Default wrap, no extra hills | Comparable stock settings. No BBM generation pass. |
-| BBM options | Classic ridges, at most eight floodplain tiles per cluster, split mountain clumps only, no luxury floor, five or more attempts | No equivalent set of generator controls. |
-| Natural wonders | Custom pool of 51, excluding Bermuda Triangle, Matterhorn and Namib Sand Sea | The preset does not apply the event's wonder filter. |
-| Capitals and settlers | Balanced City Center yields for capitals only, captured Settlers stay Settlers | [Captured Settlers change owners](../src/game/actions.rs) and retain their type. Simultaneous BBG teams get [Balanced yields](../src/game/city/league_capital.rs) in original capitals. Ordinary settlements and the sequential preset keep their usual yields. |
-| Leaders | Duplicate leaders and civilizations allowed by the lobby, subject to the draft | `--civs` can repeat a choice and accepts [77 base-game and expansion leaders](FIDELITY.md#a-seat-may-be-given-any-of-the-77-leaders-2026-12-27). The preset uses automatic selection. |
+| Starts | Balanced, New world age, standard team placement unless East-West drafted | Preset sets Balanced and New. East-West also enforces team bands on eligible boards and restricts the automatic leader draw. |
+| Terrain | Standard resources, strategics, wonder density, temperature, rainfall and sea level. Default wrap, no extra hills | The simulator uses [its own generation](CPL_MAPS.md) with selected BBM settings. |
+| BBM options | Classic ridges, at most eight floodplain tiles per cluster, split mountain clumps only, no luxury floor, five or more attempts | The private host verifies these settings. The simulator can import the resulting board. Its own generator does not apply every BBM control. |
+| Natural wonders | Custom pool of 51, excluding Bermuda Triangle, Matterhorn and Namib Sand Sea | The full preset applies all three exclusions to the 54-entry practice pool. |
+| Capitals and settlers | Balanced City Center yields for capitals only, captured Settlers stay Settlers | [Captured Settlers change owners](../src/game/actions.rs) and retain their type. CPL practice teams and simultaneous BBG teams get [Balanced yields](../src/game/city/league_capital.rs) in original capitals only. |
+| Leaders | Duplicate leaders and civilizations allowed by the lobby, subject to the draft | The [practice draft](CPL_DRAFT.md) checks all 89 leader IDs and the round bans. The website picks automatically. Ordinary game rules keep a separate roster. |
 | Seeds | Keep the generated game and map seeds | The simulator supports explicit seeds for repeatable comparisons. The preset asks for a fresh draw. |
 
-Starts are spaced by the game's own rule. BBM has its own, map by map: 12 tiles
-between players on Pangaea, 15 on Lakes.
+The figures below describe generated starts. BBM uses map-specific spacing,
+including 12 tiles between players on Pangaea and 15 on Lakes. The private
+host checks actual placement for technical remaps.
 
 | Civ VI | CIVVIS |
 |---|---|
@@ -109,21 +131,23 @@ between players on Pangaea, 15 on Lakes.
 
 ### The league's maps
 
-The Season 6 regular season pool has nine maps. The preset offers six of
-those map types and substitutes ordinary Highlands for Rich Highlands.
-All seven use CIVVIS map generation. Two maps have no counterpart.
+The preset and paired scrimmages offer all [nine Season 6 maps](CPL_MAPS.md).
+The private Firaxis host runs the actual BBM scripts. The simulator can
+[replay a host grid](CPL_REPLAY.md) including rivers, cliffs and minor
+starts. When generating its own worlds, it uses independent placement,
+river and yield algorithms. Matching the seed alone cannot reproduce BBM.
 
 | Map | CIVVIS |
 |---|---|
-| Lakes | `--map lakes`, by the game's script |
-| Pangaea, Classic Ridges | `--map pangaea`, by the game's script; BBM redraws one with too much water in its middle |
-| Seven Seas | `--map seven_seas`, by the game's script |
-| Continents & Islands | `--map continents_islands`, by the game's script |
-| Primordial | `--map primordial`, by the game's script |
-| Tilted Axis | `--map tilted_axis`, by the game's script; flat only |
-| Rich Highlands | `--map highlands`, the game's own Highlands by its script. BBM's variant is the same land with more luxuries, on land and at sea |
-| Rich Riverlands | BBM's own: a smaller Rich Highlands with more fresh water; not ported |
-| Pangaea Ultima East-West | BBM's own; not ported |
+| Lakes | `--map lakes` |
+| Pangaea, Classic Ridges | `--map pangaea`. BBM also checks for excessive water in the middle. |
+| Seven Seas | `--map seven_seas` |
+| Continents & Islands | `--map continents_islands` |
+| Primordial | `--map primordial` |
+| Tilted Axis | `--map tilted_axis` on flat worlds only |
+| Rich Highlands | `--map rich_highlands` uses Highlands relief and the richer land and sea distribution |
+| Rich Riverlands | `--map rich_riverlands` uses a 74 × 46 Standard grid with denser rivers |
+| Pangaea Ultima East-West | `--map east_west` separates the front and rear starts of each team and excludes Mali from the 4v4 draw |
 
 ### How start position and world age affect the map
 
@@ -148,9 +172,9 @@ The latter two change the map.
   | bonus resources within three plots | 4.6 | 3.5 |
   | best-worst spread of site quality in one world | 33% | 30% |
 
-  The name promises more than the script does. It evens out strategic resources
-  and the worst neighbours, not yields. League games add a mod for the rest
-  (BBM), which is not ported.
+  Balanced starts improve access to strategic resources and reduce the
+  spread in starting quality. Full BBM yield balancing remains a difference
+  between the simulator and the private Firaxis game.
 - **World Age: New.** `--world-age new|standard|old`, and "World age" under
   Advanced Settings on the setup page, hand the map scripts the number the game's
   own setting does ([FIDELITY.md](FIDELITY.md#world-age-2026-12-25)). Standard is
@@ -187,16 +211,13 @@ only. Assess visibility, legal moves, timing and match results separately.
 
 ## Trying the settings
 
-To approximate the **website preset** on a particular map, run this from a
-build of the simulator. Specify the shape as well as the map because the CLI
-normally opens on a globe.
+For a watched game with the **4v4 preset**, select AI simulation and
+**8P League 4v4**. To play a seat, select single player first. The watched
+preset uses simultaneous planning only while the full settings match.
+A generic turn-structure field in a browser request has no effect.
 
-```sh
-civvis play --spectate --players 8 --teams 0,1,1,0,1,0,0,1 \
-  --difficulty prince --cheat-levels 0 \
-  --shape flat --map lakes --speed online --city-states 12 --ruleset bbg \
-  --start-position balanced --world-age new --disasters 0 --barbarians off
-```
+For a reproducible AI comparison, use [paired practice](CPL_SCRIMMAGE.md).
+For a private comparison in the Firaxis host, use the [lab command](CIV6_LAB.md#private-cpl-practice-against-rhai).
 
 To **study the competitive AI restrictions**, keep the same seats and
 opt into [simultaneous planning](SIMULTANEOUS_TURNS.md). CIVVIS
@@ -206,18 +227,17 @@ playing order for a specific draft.
 ```sh
 civvis play --spectate --players 8 --teams 0,1,1,0,1,0,0,1 \
   --difficulty prince --cheat-levels 0 \
-  --shape flat --map lakes --speed online --city-states 12 --ruleset bbg \
+  --shape flat --map lakes --speed online --city-states 12 --ruleset cpl_practice \
   --start-position balanced --world-age new --disasters 0 --barbarians off \
   --turn-structure simultaneous
 ```
 
-Neither command runs the external mods or administers a tournament. In the
-second game, an earlier seat may occupy a tile that a later seat planned to take.
+An earlier seat can occupy a tile that a later seat planned to take.
 The [driver](../src/simultaneous.rs) counts stale orders it drops. Keep these
 results separate from sequential games.
 
 In a separate comparison on December 25, 2026, the stock computer players
-finished 84 games across the seven maps (12 each). Science won 74,
+finished 84 games across the seven maps then available (12 each). Science won 74,
 Diplomacy 9 and Religion 1. Median finishing turns ranged from 205 to 216
 by map. With the default settings in place of the
 league's (Standard starts and World Age, disasters at 2, Barbarians), 24 of the
@@ -228,34 +248,30 @@ and Science won 7 of them where it had won 20.
 
 `--ruleset bbg` loads the [CIVVIS overlay](../mods/better-balanced-game/mod.json)
 for BBG 7.5.1. The save records the selection. The setup page offers it under
-Mods and **8P League 4v4** selects it. The [Workshop item](https://steamcommunity.com/sharedfiles/filedetails/?id=2865001760)
+Mods. **8P League 4v4** adds the practice overlay on top. The [Workshop item](https://steamcommunity.com/sharedfiles/filedetails/?id=2865001760)
 is a separate installation for Firaxis Civ VI.
 
-The overlay is written by `tools/civ6_bbg_overlay.py`. It runs the mod's 4,277
-SQL statements on a copy of the game's own database, in the order the mod's
-manifest gives, compares the result with the stock game table by table, and
-writes 1,196 changed numbers. It then reads the overlay back through the rules
-audit, which must agree with the modded database on every field it compares
-except the ones below.
+The [overlay generator](../tools/civ6_bbg_overlay.py) applies 4,277 SQL
+statements to a copy of Gathering Storm in manifest order. [Qualification](CPL_QUALIFICATION.md)
+rebuilds a clean database from the installed game files and checks each
+generated file against the repository. The receipt gives the exact number
+of imported values and lists exceptions for that revision.
 
-| In the overlay | Not in it yet |
+| Area | What to check beyond the imported values |
 |---|---|
-| Unit Combat Strength, cost, Movement, range, sight, resources and prerequisites | A governor, a leader or a Great Person that the mod rebuilds: 1,227 new rows of `Modifiers`, 160 removed and 90 with another value |
-| Every government, and every policy card: 38 that do something else than in the game, 14 new ones and one that is gone | Gold for a Neighborhood that replaces a Farm (Public Transport), which the engine does not have for the stock card either |
-| Every belief: 36 that do something else than in the game | What two beliefs give one leader: Kongo's yields from a religion that is not his, and Philip II's cheaper Missionaries |
-| The amounts of abilities the mod only re-values: governors, Great People, promotions, unique units, leaders, city-states | |
-| Costs and prerequisites of technologies, districts, buildings, wonders and projects | |
-| Yields of buildings, improvements, resources, Natural Wonders and district adjacency | Adjacency from the Nubian Pyramid, an oasis and single Natural Wonders |
-| Eurekas and Inspirations, tribal villages, disasters at each setting (no droughts, tornadoes or meteor showers at any), government slots, what a raid pays | One Inspiration (Nationalism) with a trigger the engine does not have |
-| The game's constants, from `data/parameters.json`: every blow between equals does 30 (the game draws 24 to 35), a free Amenity in every city and one less from the Palace, Amenity levels and their rates, one turn of peace instead of ten, fortifying, what a held capital pays, technologies ahead of the world | A level over Ecstatic, from 8 Amenities, that two abilities ask for. Its rates are Ecstatic's |
+| [Units](CPL_UNITS.md), terrain and combat | Verify eligibility, replacements, promotions and conditional bonuses with the actual attacker and defender. |
+| Governments and policy cards | Premier prohibits earning Public Transport Gold by placing a Neighborhood on a Farm. A correct numerical reward alone cannot enforce that rule. |
+| Beliefs | The Kongo and Philip II exceptions have dedicated code. Multiple beliefs can interact with leader abilities. |
+| [Governors](CPL_GOVERNORS.md), [city-states](CPL_CITY_STATES.md), [Government Plaza rewards](CPL_PLAZA.md) and Great People | Check the active owner, location, prerequisites, duration and effect. Several titles change meaning in BBG. |
+| Technology and civic progression | Six future technologies draw from a separate random cost table. The Steel boost has a zero count in the host data that the game treats as one building. |
+| Building, improvement and [district yields](CPL_STRUCTURES.md) | Features, individual Natural Wonders and improvements can change which neighbors qualify. Compare worked tiles and active buildings. |
+| Disasters, Amenity levels and other global parameters | A level above Ecstatic has the same rates but can still affect ability conditions. |
 
-An ability is carried when the mod gives it another amount and leaves the rest of
-it alone, or takes it away. One that also gets a new part would be stronger or
-weaker here than in either game with only half of it, so it stays as shipped.
-Eight are carried by the amount although the mod changed something small beside
-it, such as who counts as a target; the tool prints them with what is left out,
-and fails on one that is not on its list. The notes that the site shows beside a
-belief, a card or a civilization state the league's number.
+The modifier report compares raw rows against the stock game. Numbers
+for new, removed or changed rows include effects with dedicated simulator
+code. They cannot measure the share of mechanics implemented. Treat
+an unverified interaction as open until a test or recorded comparison
+covers that case.
 
 The combat traits of fifteen leaders are carried with their conditions: who has
 them, against whom, and which classes of unit. Ba Trieu, Lady Six Sky, Hojo, Philip
@@ -265,10 +281,11 @@ against unique units too, Cyrus 3 for every attack instead of Movement after a
 Surprise War. Genghis Khan's are for light cavalry and Keshigs, Montezuma's not for
 aircraft. Gilgamesh has 1 Strength and 2 Influence for each level of his strongest
 alliance in place of Adventures of Enkidu, and a kill pays Alexander Science and
-Tamar twice the Faith. Other parts of these leaders are still the game's: Philip's
-cheaper Missionaries, Tamar's Faith for Envoys, Lautaro's Loyalty and Appeal, Hojo's
-Commercial Hubs and Harbors, and the Culture of Cyrus's Trade Routes. Selecting a leader
-does not guarantee all of that leader's BBG changes are present.
+Tamar twice the Faith. Dedicated rules also cover Philip's Missionaries,
+Tamar's Faith for Envoys, Hojo's district effects and Cyrus's Trade Routes.
+Use the [Expanded comparison](CPL_EXPANDED.md) for the additional leaders.
+Selecting a leader does not establish that every conditional effect matches
+the host.
 
 A policy card is carried whole. The tool lists every modifier that a card gains,
 loses or has under another condition, and fails when no number of ours says it.
@@ -354,9 +371,11 @@ measures better than the one that asks for it
 team with this has 4% more Science, 11% more Culture, 5% more Production and 14%
 more Gold at turn 180. It wins half of the games, as before.
 
-The overlay does not expose the mod's lobby controls for victory speed, City
-Center yields and Settler capture. The computer players still weigh a fight by the game's own die,
-whose mean is 29.5 where BBG's blow is 30, and by its two steps of fortifying.
+The AI's combat estimates and the simulator use BBG's fixed base damage
+of 30 and one fortification step of +4. Strength differences still affect
+damage. The simulator uses the [BBG default victory profile](CPL_VICTORY_ENGINE.md)
+for Premier practice. Selectable BBG lobby controls for victory speed,
+City Center yields and Settler capture remain outside the simulator setup.
 
 ## Match rules and fair play
 
@@ -365,42 +384,44 @@ The rulebook's *Map Pool, Bans, Draft*, *Technical remap*, *Remaps* and
 
 | Season 6 convention | What CIVVIS does |
 |---|---|
-| Teams alternate map bans until one remains. After round one the two most played maps and eight most played leaders sit out the next round. The leader draft goes through 10 bans, 4 picks, 6 bans and 4 picks. | The preset rolls a map and uses automatic leader selection. The CLI accepts a manual draft. Neither enforces rotating bans, the East-West ban on both Mali leaders or the playoff ban on reusing maps and leaders within a series. |
-| Each team gets a remap token. The host calls a vote on turn 10 if tokens remain. Technical requests must precede that vote and come by turn 10. An approved technical remap costs no token. | CIVVIS can replay a seed or start another map. It does not track remap tokens, conduct votes or rule on technical remaps. |
-| Technical grounds include two starts at most nine tiles apart, a city-state within six tiles, inadequate housing or insufficient expansion room. Highlands, Lakes, Pangaea, Riverlands and Seven Seas require space for four cities including the capital. Other maps require three. Test seven turns of travel and access before Shipbuilding. | Start scoring alone cannot certify a legal spawn. Check actual reachable sites and travel time against the map-specific rule. |
-| A player may keep one conquered city-state in the match. Losing it does not restore the allowance. Further captures must be razed. Liberating a dead civilization is forbidden. | The [team AI](../src/game/city_capture/league.rs) tracks this allowance and avoids another capture after using it. It restricts liberation to living owners after enemy occupation. Avoidance is more conservative than capture followed by razing. |
-| City trades are banned throughout. Relic trades are banned before turn 20. Gold per turn is allowed under solvency restrictions. | [AI trade checks](../src/game/city_capture/league/cash_tests.rs) bar city trades at all times and early relics. They exclude gold per turn entirely because future solvency cannot be guaranteed. |
-| No aid or emergency missions. Aircraft cannot exploit priority targeting to destroy anti-air support without taking damage. | [AI tests](../src/game/city_capture/league/tests.rs) cover special sessions and a stricter ban on targeting anti-air support directly. Ordinary attacks on the escort remain possible. |
+| Teams alternate map bans until one remains. After round one the two most played maps and eight most played leaders sit out the next round. The leader draft goes through 10 bans, 4 picks, 6 bans and 4 picks. | The [private Firaxis runner](CIV6_LAB.md#private-cpl-practice-against-rhai) checks [drafts](CPL_DRAFT.md), including round history when provided, then verifies the map and all eight assignments. The website preset uses automatic selection. |
+| Each team gets a remap token. The host calls a vote on turn 10 if tokens remain. Technical requests must precede that vote and come by turn 10. An approved technical remap costs no token. | The [private verifier](CPL_REMAP.md) tracks tokens and rulings. The AI fixture declines discretionary remaps on both sides. No human votes or staff rulings are inferred. |
+| Technical grounds include two starts at most nine tiles apart, a city-state within six tiles, inadequate housing or insufficient expansion room. Highlands, Lakes, both Pangaea variants, Riverlands and Seven Seas require space for four cities including the capital. Other maps require three. Test seven turns of travel and access before Shipbuilding. | The private Firaxis observer checks opening distances, housing, continents, map edges and a conservative set of reachable sites. Early population losses require review. [Paired scrimmages](CPL_SCRIMMAGE.md) check the generated board before playing when `--require-clear-start` is set. |
+| A player may keep one conquered city-state in the match. Losing it does not restore the allowance. Further captures must be razed. Liberating a dead civilization is forbidden. | The simulator checks the [lifetime allowance](../src/game/city_capture/league.rs) when a capture order reaches the game. A further conquest must be razed when eligible. Protected capitals can prevent razing. Liberation requires a living owner and enemy occupation. The native host records captures for review. |
+| City trades and [spy trades](https://cpl.gg/rules/exploits/) are banned throughout. Relic trades are banned before turn 20. Gold per turn is allowed under solvency restrictions. | [Simulator checks](CPL_TRANSFERS.md) reject prohibited transfers in gifts, exchanges and peace terms, even on acceptance. AI negotiators use immediate Gold. Direct orders retain affordability checks. The [host reviewer](CPL_CONDUCT.md) can flag trades after the fact. |
+| No aid or emergency missions. Aircraft cannot exploit priority targeting to destroy anti-air support without taking damage. | [Order checks](../src/game/city_capture/league/tests.rs) cover special sessions and a stricter ban on directly targeting anti-air support. Ordinary attacks on the escort remain possible. |
+| Moving Amani voluntarily and losing suzerainty starts a five-turn ban on her return to that city-state. | The [simulator enforces the cooldown](CPL_GOVERNORS.md). The private Firaxis observer flags possible breaches by either AI. Native assignments can precede the callback. A separate [domestic-only experiment](CPL_GOVERNOR_POLICY.md) prevents every city-state assignment for both sides, including legal ones. |
+| Combat units must unstack according to the event’s first-action rule. | [Recorded positions](CPL_CONDUCT.md#combat-stacks-on-a-recorded-decision-board) can expose suspicious stacks. Hidden units and the timing of human responses require further evidence. |
 | CPL bans exploits by default. It allows queued moves but prohibits detaching an escort to bypass zone of control on the same turn. | The engine checks action legality. It does not adjudicate every sequence of actions against the league’s exceptions. |
 | A player who desyncs at war gets a pause. Players must repeat their actions after a reload. A team can concede. The winner reports the draft, players, map, result and turn. | Logs and saves help review a match. CIVVIS has no CPL referee, procedure for reassembling a lobby or league reporting system. |
 
-**Scope of the AI checks.** The city-state, liberation, trade, special session
-and air targeting checks apply to AI planning in simultaneous BBG team
-simulations. The [eligibility check](../src/game/city_capture/league.rs)
-requires all three conditions. Selecting BBG alone or clicking the sequential
-4v4 preset leaves those restrictions inactive. They do not police human orders
-or prove compliance in Firaxis Civ VI.
+**Who is covered?** The simulator checks these restrictions on direct
+orders as well as plans for major players on CPL practice teams. In
+simultaneous BBG team games the planner takes additional precautions.
+See [eligibility](../src/game/city_capture/league.rs). Ordinary single-player
+rules are separate. The native Firaxis [review](CPL_CONDUCT.md) can
+corroborate a trade against diplomatic logs or identify missing evidence
+of a city’s removal. It cannot undo an illegal trade or compel a raze.
 
 ## Remaining tournament-specific gaps
 
-For the next alignment review, compare the following in order.
+1. **Mod mechanics.** Verify the [locked releases](CPL_MATCHES.md), resolved
+   gameplay and configuration databases, and the [BBG exceptions](#better-balanced-game).
+   A matching roster does not settle the way a leader bonus stacks.
+2. **Maps.** Run [local qualification](CPL_QUALIFICATION.md) with
+   `--all-maps`. Compare generated maps separately for start spacing,
+   resource distribution, yields and remap rates. A successful board import
+   does not test generation.
+3. **Play and adjudication.** AI autoplay on the private host has resolved
+   seats serially even with simultaneous turns configured. Human pacing,
+   reload disputes, technical rulings and intent behind a move still require
+   an organizer. Private games cannot settle those questions.
 
-1. **Rules and content.** Record the format, season, rulebook revision and
-   installed mod versions alongside the game. Check the [BBG exceptions](#better-balanced-game),
-   BBG Expanded content, capital yields and victory requirements.
-2. **Map fairness.** Compare BBM placement, yields, wonder exclusions and
-   technical remap cases on the same maps. Include the two missing scripts
-   and the Rich Highlands variant.
-3. **Match procedure.** Test seat order, bans, simultaneous actions, timer,
-   allowed and prohibited moves, remaps and result reporting separately.
-   Preserve the event's draft, seeds and turn saves to reproduce disputes.
-
-When CPL changes a rule, update this comparison and the affected tests
-together. The [lobby test](../src/game/victory_conditions.rs) checks core
-settings, and the [team AI tests](../src/game/city_capture/league/tests.rs)
-exercise selected restrictions. Check the actual game state after pressing
-**8P League 4v4** as well. A working setup button can still start a different
-game from the one the rules describe.
+When CPL changes a rule, update this comparison and its tests together.
+Check the [lobby](../src/game/victory_conditions.rs), [team AI restrictions](../src/game/city_capture/league/tests.rs)
+and the actual request made by [8P League 4v4](../tools/test_cpl_lobby.py).
+The existing CI suite exercises the portable fixtures. The [local check](CPL_QUALIFICATION.md)
+requires the private evidence and refuses skipped tests.
 
 ## Sources
 

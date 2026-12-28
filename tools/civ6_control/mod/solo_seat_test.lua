@@ -994,6 +994,30 @@ do
 	assert(h.X.CivvisRivalsEngine == "missed turn" and h.ports[2].live() and not h.ports[2].whole())
 end
 
+-- A planner that stops for good says so once, in the person's own turn: not while it
+-- runs, not over a rival's turn, and not again.
+do
+	local h = game(0, {embedded=true, lineup="site"})
+	fire(h.hooks.loaded)
+	h.open(0); frames(h, 20)
+	assert(h.X.CivvisRivalsEngine == "ready" and h.notice == nil)
+	h.close(0); h.open(1); h.frame(0.1)
+	h.ports[1].emit("seat", {local_player=2}, "{}")
+	assert(h.X.CivvisRivalsEngine == "wrong seat" and not h.ports[1].live())
+	h.frame(0.1)
+	assert(h.X.CivvisSoloOpen and h.notice == nil, "the rival's turn is still open")
+	frames(h, 80)
+	assert(h.over)
+	for id = 1, 5 do if id > 1 then h.open(id) end; h.close(id) end
+	h.turn = 8
+	h.open(0); h.frame(0.1)
+	assert(h.localPlayer == 0 and h.notice:find("CIVVIS stopped", 1, true) and h.notice:find("Load your save", 1, true))
+	frames(h, 140); assert(h.notice)
+	frames(h, 20); assert(h.notice == nil)
+	h.close(0); h.open(0); frames(h, 20)
+	assert(h.notice == nil, "once")
+end
+
 -- A deal of theirs still waiting at such a seat keeps them in their turn for good. It is
 -- let go of, once, and nothing is asked in a turn without one.
 do

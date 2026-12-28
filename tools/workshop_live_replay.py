@@ -14,9 +14,11 @@ import re
 import tempfile
 
 import civ6_embedded_orders as worker
+import workshop_cities as cities
 import workshop_dispatch as dispatch
 import workshop_outcomes as outcomes
 import workshop_sight as sight
+import workshop_memory as memory
 from civ6_control import rivals, solo
 
 # These lineups store each rival's victory lane on its player, separately
@@ -69,10 +71,12 @@ OWN = "workers[id].table = names[i];"
 
 
 def instrument(home: Path, staged: Path, content: Path, *, check_sight: bool = False,
-               independent: bool = False) -> None:
+               independent: bool = False, last_seen: bool = False) -> None:
     """Refuse links, non-lab profiles and changes to either copy before inserting the trace."""
     if independent and not check_sight:
         raise ValueError("independent rivals require the sight check")
+    if last_seen and not check_sight:
+        raise ValueError("tile memory requires the sight check")
     edits = []
     for name, anchor, insertion in (
         ("CivvisSoloMark.lua", ANCHOR, TRACE + ANCHOR),
@@ -93,13 +97,15 @@ def instrument(home: Path, staged: Path, content: Path, *, check_sight: bool = F
             if check_sight:
                 if text.count(sight.ANCHOR) != 1:
                     raise ValueError("cannot identify the sight hook")
-                text = text.replace(sight.ANCHOR, sight.ANCHOR + sight.TRACE)
+                text = text.replace(sight.ANCHOR, sight.ANCHOR + sight.TRACE + cities.TRACE)
             if independent:
                 # The dealer still makes and saves the same draw. The planner
                 # hears only its own name, Prophet restriction and :me marker.
                 if text.count(SHARED) != 1:
                     raise ValueError("cannot identify the planner lineup")
                 text = text.replace(SHARED, OWN)
+        if last_seen and name == "CivvisSoloBody.lua":
+            text = cities.instrument(memory.instrument(text))
         edits.append((target, text.replace(anchor, insertion)))
     for target, text in edits:
         target.write_text(text, encoding="utf-8")
@@ -236,6 +242,18 @@ def verify(log: Path, content: Path, native: Path, draw: str | None, report: dic
     independent = (report.get("tested") or {}).get("independent_seats", False)
     if independent and observations is None:
         raise ValueError("independent rivals require the sight check")
+    strict = (report.get("tested") or {}).get("last_seen", False)
+    if strict and observations is None:
+        raise ValueError("tile memory requires the sight check")
+    plots = {}
+    if observations is not None:
+        city_rows = cities.verify(log, streams, strict=strict)
+        plots = memory.verify(streams, strict=strict)
+        for seat, observation in observations.items():
+            seen = plots[seat]
+            if (seen["visible"] != observation["visible"]
+                    or seen["cold"] + seen["repeated"] != observation["remembered"]):
+                raise ValueError("tile memory and sight counts disagree")
     frames = replans = 0
     counts = Counter()
     with tempfile.TemporaryDirectory(prefix="trial-orders-") as tmp, ComparedPlanner(content) as lua:
@@ -259,6 +277,6 @@ def verify(log: Path, content: Path, native: Path, draw: str | None, report: dic
         raise ValueError("dispatcher totals disagree with replay")
     return dict(instrumented_lab_copy=True, strategies=len(set(plans.values())), dispatch=handoff,
                 independent_seats=independent, outcomes=verdicts,
-                **({"sight": observations} if observations is not None else {}),
+                **({"sight": observations, "plot_memory": plots, "city_memory": city_rows} if observations is not None else {}),
                 frames=frames, replans=replans, rows=sum(counts.values()),
                 by_kind=dict(counts), replies_sha256=lua.digest.hexdigest())

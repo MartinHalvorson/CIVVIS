@@ -124,6 +124,42 @@ check("denial: stands", o, nil)
 check("denial: why", rec.claim_why, "denial_passing")
 check("denial: the vote already matches", rec.why, "already")
 
+-- 5b. ... unless the claim outruns it: a whole session sooner, and the rival
+-- not at twenty by then. civvis-t12-20261228T022501Z t131: 10 points, 663
+-- Favor, five rivals on B, rival 2 on 12. Seventeen votes carry A, 544 Favor.
+local gangOnTwo = review({ UNCAST, sel(1, 2, "2", 2), sel(2, 2, "0", 1), sel(3, 2, "2", 4),
+	sel(4, 2, "2", 3), sel(5, 2, "2", 6) })
+local function outrun(points, held, more)
+	local q = { review = gangOnTwo, option = 2, selection = 3, votes = 1, favor = 663,
+		points = points, rivalPoints = { [1] = 6, [2] = held, [3] = 7, [4] = 5, [5] = 6 } }
+	for k, v in pairs(more or {}) do q[k] = v end
+	return choose(q)
+end
+o, s, n, rec = outrun(10, 12)
+check("outruns: A on us with seventeen", o .. "/" .. PLAYERS[s or 1] .. "/" .. n, "1/0/17")
+check("outruns: a claim", rec.choice, "claim")
+check("outruns: recorded", rec.outruns, true)
+check("outruns: its price", rec.claim_price, 544)
+-- One Favor short, a rival that would be there too, no session spared, and
+-- points nobody read: the denial stands.
+check("outruns, short", ({ outrun(10, 12, { favor = 543 }) })[4].claim_why, "claim_unaffordable")
+check("rival on 14: stands", ({ outrun(10, 14) })[4].claim_why, "denial_passing")
+check("no session spared: stands", ({ outrun(9, 4) })[4].claim_why, "denial_passing")
+check("our points unread: stands", ({ outrun(nil, 12) })[4].claim_why, "denial_passing")
+check("theirs unread: stands", ({ outrun(10, nil) })[4].claim_why, "denial_passing")
+-- civvis-t12-20261228T020543Z t131: rival 1 on 16 with fifteen votes on
+-- itself, ours nine on B. The claim (sixteen votes) would lift it to 19.
+local close = review({ UNCAST, sel(1, 1, "1", 15), sel(2, 1, "2", 3), sel(3, 2, "1", 5),
+	sel(4, 2, "1", 1), sel(5, 2, "1", 4) })
+o, s, n, rec = choose({ review = close, option = 2, selection = 2, votes = 9, favor = 432,
+	points = 10, rivalPoints = { [1] = 16, [2] = 2, [3] = 4, [4] = 3, [5] = 3 } })
+check("rival on 16: the denial stands", rec.claim_why, "denial_passing")
+-- civvis-t11-20261220T133526Z t135: 6 points, 80 Favor, rival 4 on 9.
+local early = review({ UNCAST, sel(1, 1, "1", 5), sel(2, 2, "4", 4), sel(3, 2, "4", 5) })
+o, s, n, rec = choose({ review = early, option = 2, selection = 5, votes = 1, favor = 80,
+	points = 6, rivalPoints = { [1] = 5, [2] = 3, [3] = 2, [4] = 9, [5] = 1 } })
+check("rival on 9: the claim, six votes", rec.choice .. "/" .. n, "claim/6")
+
 -- 6. A rival row still uncast: no claim (a late vote could outbid it); the
 -- join below still reads the cast rows.
 local late = review({ UNCAST, sel(1, -1, "", 0), sel(2, 1, "2", 4), sel(3, 1, "3", 1),

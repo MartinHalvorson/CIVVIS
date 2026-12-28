@@ -303,6 +303,22 @@ fn world_events(check: &mut Check) {
 /// Technology and civic trees: prerequisites resolve, nothing is its own
 /// ancestor, and everything a node claims to unlock exists.
 fn trees(check: &mut Check) {
+    // BBG's Base/base.sql raises these six Technologies.Cost entries by 5%.
+    // TechnologyRandomCosts retains both stock prices. Recognize the entire
+    // schedule, so a stray override or a changed column still fails validation.
+    const BBG_DRAW: [&str; 6] = [
+        "advanced_ai",
+        "advanced_power_cells",
+        "cybernetics",
+        "predictive_systems",
+        "seasteads",
+        "smart_materials",
+    ];
+    let bbg_prices = BBG_DRAW.iter().all(|&name| {
+        check.rules.techs.get(name).is_some_and(|tech| {
+            tech.random_prereqs && tech.cost == 2310.0 && tech.random_costs == [2200.0, 2300.0]
+        })
+    });
     for (tree_name, tree) in [
         ("techs", &check.rules.techs),
         ("civics", &check.rules.civics),
@@ -340,7 +356,9 @@ fn trees(check: &mut Check) {
                     check.error(&subject, "has non-positive or unordered randomized costs");
                 }
                 if let Some(first) = spec.random_costs.first() {
-                    if *first != spec.cost {
+                    let separate_list_price =
+                        bbg_prices && tree_name == "techs" && BBG_DRAW.contains(&id.as_str());
+                    if *first != spec.cost && !separate_list_price {
                         check.error(
                             &subject,
                             "base cost is not the first randomized-column cost",
@@ -712,6 +730,9 @@ fn terrain_and_improvements(check: &mut Check) {
     for (id, spec) in &resources {
         let subject = format!("resources/{id}");
         check.gates(&subject, spec.tech.as_ref(), spec.civic.as_ref());
+        if let Some(terrain) = &spec.hill_terrain {
+            check.references(&subject, "hill_terrain", terrain, &terrains, "terrain");
+        }
         check.references(&subject, "terrain", &spec.terrain, &terrains, "terrain");
         check.references(&subject, "feature", &spec.feature, &features, "feature");
         if !spec.improvement.is_empty() && !improvements.contains_key(&spec.improvement) {
@@ -1255,6 +1276,24 @@ mod tests {
             .iter()
             .any(|finding| finding.subject == "difficulties/king"
                 && finding.message.contains("trebuchet_of_theseus")));
+    }
+
+    #[test]
+    fn a_league_technology_list_price_requires_the_whole_league_draw() {
+        let unexpected = |sheet: &RuleSheet| {
+            validate(sheet).iter().any(|finding| {
+                finding.subject == "techs/advanced_ai"
+                    && finding.message.contains("first randomized-column cost")
+                    && finding.severity == Severity::Error
+            })
+        };
+        let mut stock = RuleSheet::clone(&Rules::shared());
+        stock.techs.get_mut("advanced_ai").unwrap().cost = 2310.0;
+        assert!(unexpected(&stock));
+        let mut league = RuleSheet::clone(&Rules::better_balanced_game());
+        assert!(!unexpected(&league));
+        league.techs.get_mut("seasteads").unwrap().random_costs[1] = 2310.0;
+        assert!(unexpected(&league));
     }
 
     #[test]

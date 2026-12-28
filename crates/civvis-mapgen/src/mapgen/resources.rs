@@ -125,7 +125,7 @@ pub(super) fn can_have(wm: &WorldMap, rules: &Rules, pos: Pos, resource: Name) -
     let listed = match &tile.feature {
         Some(feature) => !rules.features[feature].natural_wonder && spec.feature.contains(feature),
         None if in_a_lake => spec.terrain.contains(&crate::name!("coast")),
-        None => spec.terrain.contains(&tile.terrain),
+        None => spec.on_bare_ground(tile.terrain, tile.hills),
     };
     if !listed || spec.hills.is_some_and(|hills| hills != tile.hills) {
         return false;
@@ -134,7 +134,8 @@ pub(super) fn can_have(wm: &WorldMap, rules: &Rules, pos: Pos, resource: Name) -
         .neighbors(pos)
         .into_iter()
         .filter_map(|plot| wm.get(plot));
-    let mut land = resource != BESIDE_LAND || !rules.is_water(tile);
+    // Resources.AdjacentToLand includes Penguins in the Expanded roster.
+    let mut land = !matches!(resource.as_str(), "amber" | "p0k_penguins") || !rules.is_water(tile);
     let kept_off = beside.any(|other| {
         land |= !rules.is_water(other);
         other
@@ -146,9 +147,6 @@ pub(super) fn can_have(wm: &WorldMap, rules: &Rules, pos: Pos, resource: Name) -
 
 /// The one sea resource `Resources.LakeEligible` keeps out of a lake.
 const NOT_IN_A_LAKE: &str = "whales";
-
-/// The one resource with `Resources.AdjacentToLand`.
-const BESIDE_LAND: &str = "amber";
 
 /// The one feature with `Features.NoResource`: nothing grows beside it.
 const KEEPS_RESOURCES_OFF: &str = "torres_del_paine";
@@ -210,6 +208,7 @@ struct Generator<'a> {
     rows: Rows,
     rng: &'a mut Rng,
     arguments: Arguments,
+    sea_size: usize,
     /// The Start Position setting, which the script calls its start config.
     start_position: StartPosition,
     /// Every tile in plot-index order.
@@ -284,7 +283,16 @@ pub(super) fn place_resources(
         }
     }
     let cached_continents: Vec<Vec<Pos>> = continents_map.into_values().collect();
+    let sea_size = if script == MapScript::RichRiverlands {
+        script
+            .size_for_grid(wm.width, wm.height)
+            .and_then(|size| CIV6_MAP_SIZES.iter().position(|row| row.id == size.id))
+            .map_or_else(|| size_rank(wm), |n| n.min(5))
+    } else {
+        size_rank(wm)
+    };
     let mut generator = Generator {
+        sea_size,
         by_rows,
         by_columns,
         beside_ice_bits,
@@ -472,7 +480,7 @@ impl Generator<'_> {
     /// `__GetWaterLuxuryResources`.
     fn sea_luxuries(&mut self) {
         let mut types = self.shuffled(&self.types("luxury", true));
-        let kinds = SEA_LUXURIES[self.arguments.water_luxuries - 1][size_rank(self.wm)];
+        let kinds = SEA_LUXURIES[self.arguments.water_luxuries - 1][self.sea_size];
         if kinds == 0 {
             return;
         }
@@ -701,3 +709,6 @@ impl Generator<'_> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

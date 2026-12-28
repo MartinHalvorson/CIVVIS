@@ -697,8 +697,9 @@ class WhatFailedHereAndNotOnMain(unittest.TestCase):
     def test_the_mod_job_names_its_tests_under_a_title_this_reads(self):
         """And runs every one of them: the loop does not end at a failure."""
         body = workflow_jobs()["control-mod"]
-        self.assertIn(f'echo "::error title={ci_gate.MOD_TESTS_FAILED}::${{failed[*]}}"', body)
-        self.assertIn('lua5.1 "$t" || failed+=(', body)
+        self.assertIn("tests=(tools/civ6_control/mod/*_test.lua)", body)
+        self.assertIn('python3 tools/run_mod_tests.py "${tests[@]}"', body)
+        self.assertEqual(ci_gate.MOD_TESTS_FAILED, "mod tests failed")
         notes = self.notes("a_test.lua", "b_test.lua", title=ci_gate.MOD_TESTS_FAILED)
         self.assertEqual(ci_gate.failed_site_tests({"check_run_url": "here"}, "t", lambda url, token: notes),
                          {"a_test.lua", "b_test.lua"})

@@ -17,6 +17,10 @@ planning in Gathering Storm. Leave it closed to use only the mod.
   entry point to WebAssembly, initializes its immutable rules and translates
   it to ordinary Lua 5.1. The game gets source scripts. The Wasm module,
   native executable and compiler stay on the build machine.
+  When the native worker reads through the game log, the controller
+  writes percent signs as JSON escapes (`\u0025`). This keeps Civ VI from
+  dropping the sign and following space in amenity penalties. Compare the
+  decoded text with the in-memory event when checking the two paths.
 * The engine plays by the rule set the game reports. `data/` holds Gathering
   Storm's rules. What Rise and Fall and Standard Rules do otherwise is compiled
   in from `mods/rise-and-fall/` and `mods/standard-rules/`: other trees and
@@ -359,6 +363,16 @@ setting says nothing about whether a move landed.
   `redirects` reports whether the next board shows the unit at the last
   target. A missing unit gives a null result. Multiple moves in one frame
   can be a planned chain and are excluded. A redirect never cancels a failure.
+* `move_signals.matched` counts individual move requests with an observed
+  refusal or a step that went nowhere. It separates capture safeguards for
+  builders and settler escorts, exhausted movement, zones of control and
+  missing paths. The seat, turn, decision frame, unit and destination must
+  pick out one earlier order. A repeated receipt counts once. Unmatched
+  events are counted separately.
+* `move_signals.failed` groups failed movement verdicts by the planner's
+  next-board diagnosis. These counts can overlap the receipts above.
+  A verdict omits the destination. A held move may be redirected, and a
+  route can still succeed after a failed attempt. Keep the two counts separate.
 
 These verdicts cover the planner's original requests, including settings and
 any government order held back before dispatch. Keep their totals separate
@@ -402,6 +416,14 @@ the selected ruleset and lineup, and complete in-game dispatch receipts
 for every CIVVIS seat. With the default lineup it compares the active draw
 with the save property and requires the same assignments on reload. Only
 aggregate results leave the scratch profiles.
+
+The default needs the game seat to itself. For compatibility checks, add
+`--shared-lab` to run alongside other games in the same Civ VI lab. Each
+launch gets a new numbered home with its own lock. A reload keeps the
+original home locked until it finishes. The usual operator, game, CPU
+and loading checks still apply. Reports mark these runs with
+`"shared_lab": true`. Other games can affect wall time, so use the default
+for isolated timing comparisons.
 
 For a **no-bonus trial**, use at least two rounds with CIVVIS in every
 computer seat. Leave the human at Prince. Stock Prince for a computer
@@ -451,13 +473,64 @@ release coverage rejects it. The live subscription and the desktop app
 keep their normal lineup. This isolates one source of information. It
 does not make the initial draw independent or conceal every opponent.
 
+The same trace also reports `replay.plot_memory` by seat. `cold` counts
+plots the planner first heard about while out of sight. `repeated` counts
+later observations made under fog. `changed` counts those whose fields
+differ from the previous packet, excluding the visibility flag.
+`changed_in_fog` counts the subset where the previous packet was also
+out of sight. A change alone cannot establish what a person knew or
+whether a decision depended on the update.
+
+A city can appear in a state packet without a new tile packet. The lab
+therefore asks the game about each rival or city-state city on every
+board. For visible cities it checks the owner and city ID at the plot.
+`replay.city_memory` uses the same counters as the plot check. It compares
+the owner and all city fields at each location across consecutive boards.
+A change can include the loss of a field that requires current sight.
+
+### Let rivals remember their last sighting
+
+For a private exhibition, start a Single Player game with CIVVIS rivals.
+In Advanced Setup enable **CIVVIS last sightings**. Set CIVVIS bonuses
+separately. Leaving the box unchecked or loading an older save without
+the setting preserves the ordinary observations. The option affects
+neither the human player nor the original Firaxis opponents.
+
+The planner withholds new details on a tile until the seat sees it
+again. On first contact under fog it keeps only the initial geography,
+including passability, rivers, cliffs and water. Every other field, even
+one added later, requires sight.
+
+The setting withholds a foreign city record until the seat sees
+the city. Under fog the planner keeps the whole last sighting while that
+player remains on the board. It will still remember a razed town until
+it sees the site again. Each seat keeps its own memory. A reload starts
+with empty memory.
+
+This option also withholds each rival’s exact city count and total
+population. Both can change before the seat has seen even one of that
+rival’s cities. The Empire score in World Rankings combines cities,
+districts, population and other contributions. The planner still sees
+the score and the population of each remembered city. It keeps the
+full totals for its own empire.
+
+For the private lab add `--last-seen` to the command above. With a
+package that has this switch the lab turns it on in the lobby, checks
+the saved setting in game and audits the planner inputs without adding
+a second filter. For an archived build without the switch, the lab
+applies the experimental filter in its own copy. Check
+`tested.packaged_memory` for `true` to distinguish a test of the saved
+option. The comparison checks the recorded packets against the host's
+sight counts. As with
+`--independent-seats`, this requires `--no-bonuses --compare-native`.
+Either experiment can run alone. Release coverage rejects both.
+
 Counts are observations. The same tile can appear on several frames.
 Zero foreign units means the recording did not exercise that check.
-This covers the exported plots' visibility flags and unit sightings.
-It cannot establish whether every value on a remembered tile is current
-or stale, or what other information a strategy receives. A computer
-drives the lab's human seat. Use separate, agreed exhibition games to
-evaluate a challenge against people.
+These checks cover plot details, individual city records and unit sightings.
+Other standings and channels still need a separate review.
+A computer drives the lab's human seat. Use separate, agreed exhibition
+games to evaluate a challenge against people.
 
 For a fresh game with `--lineup mixed`, `--lineup strong` or `--lineup split`,
 add `--compare-native target/release/civvis_orders --reload`. After the
@@ -474,6 +547,50 @@ mode](#optional-game-modes). Give it several times to combine modes.
 This check covers the opening while all computer players are alive.
 Use a short run. Winning or eliminating a rival early makes the test
 inconclusive.
+
+### Try the planner in a private Hot Seat game on macOS
+
+Use the same local game installation, lab prerequisites and matching worker
+as the isolated check above. Keep Steam on the released version. Run the
+following command from the repository root with your two local paths.
+
+```sh
+python3 tools/workshop_hotseat.py STAGE/content --compare-native PATH_TO_CIVVIS_ORDERS --turns 12
+```
+
+This experiment creates a fresh local table with two scripted slots. The
+first uses the lab's stand-in for a person. The second plays Jack through
+the staged planner in its own UI context. Both start at Prince on a Duel
+Pangaea map with Online speed. Use `--seed` to repeat an opening. The check
+accepts 2 to 40 rounds and requires the normal desktop and game locks.
+
+The trial checks both seat changes every round and rejects a missed
+decision, an action from the wrong seat or a fallback to the local scripts.
+The planner receives only its own strategy and keeps out-of-sight plot and
+city details at their last observation. The temporary home records the
+decision stream so the lab can compare orders with the native worker and
+verify the game's visibility, dispatch and follow-up receipts. Only the
+summary leaves the temporary home.
+
+When a scripted rival has ended its turn and a hidden diplomacy screen
+still holds the game three seconds later, the lab asks that screen to
+close. This is limited to its own lone reference from that turn, with no
+open or queued session, a stopped transition and no other dialog. The
+report lists the affected turns in `diplomacy`.
+
+The experiment uses a synchronous planner. It cannot establish performance
+for a game with people passing the keyboard.
+
+With at least three rounds, add `--reload` to play the last two again. The
+lab takes the penultimate autosave from that game and starts a second
+temporary home with the same two slots. It calls the game’s Hot Seat loader,
+checks the first round against the save, and repeats the observations and
+order comparisons. Memory starts empty in this second home. Decisions can
+differ across the transfer. Only the save digest goes into the report.
+
+The scripts that stage the game and bridge the planner are outside the
+Workshop package. The result is separate from release coverage. The
+subscription's normal Hot Seat and network behavior stays unchanged.
 
 ### Check the trial set for one release
 
@@ -513,6 +630,36 @@ installed, save one comparison per mode, plus one enabling them together,
 in the same directory. Give the summary command `--require-modes` to
 also fail on missing mode coverage. Each reload contributes another set
 of observations. A dispatched row can still be refused by Civ VI.
+
+## Locate a missed rival turn
+
+Keep the affected game's Automation.log before another game replaces
+it. On the computer with the log, run this command from a checkout.
+
+```sh
+python3 tools/workshop_pauses.py Automation.log
+```
+
+The command reads the local file and prints a summary. It omits board
+positions, player names, paths and raw errors. Use `--trial` only for a
+renamed test item. If there are no marked turn records, a native seat's
+event history alone cannot explain another rival's timeout.
+
+Check the line numbers in `notices`. A planner stop can occur after
+several successful decisions. A seat-specific retry gives the earliest
+turn to try again. Only a later opening decision for the same seat in
+the same session fills `next_dispatch`. A fresh planner or a turn number
+going backwards starts a separate session.
+
+An `unmarked` turn opened without control passing to CIVVIS. A turn in
+`still_marked` ended without returning control. An `unfinished` turn
+has no matching close in this log. Check whether victory interrupted
+the turn before attributing it to a stall. A missing timing record
+leaves the duration unknown. Check `unreadable` for unmatched or
+malformed receipts.
+
+This report can read a partial log. Use the [complete game
+check](#isolated-game-check-on-macos) to qualify a build.
 
 ## Timing the packaged planner
 

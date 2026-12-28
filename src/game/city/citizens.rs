@@ -85,6 +85,25 @@ pub(crate) struct CitizenRuleTables {
     civ_strategy_tag: Box<[u8]>,
 }
 
+/// Specialist slots belong to a district family, but a replacement can
+/// have its own pay. Seowon and Dzong use their own league rows.
+fn specialist_base(rules: &crate::rules::Rules, district: Name, family: Name) -> Yields {
+    let own = rules
+        .districts
+        .get_interned(district)
+        .map(|s| s.citizen_yields)
+        .unwrap_or_default();
+    if district != family && own == Yields::default() {
+        rules
+            .districts
+            .get_interned(family)
+            .map(|s| s.citizen_yields)
+            .unwrap_or_default()
+    } else {
+        own
+    }
+}
+
 impl CitizenRuleTables {
     #[cold]
     #[inline(never)]
@@ -110,12 +129,7 @@ impl CitizenRuleTables {
         let mut district_entries = Vec::with_capacity(rules.districts.len());
         for &d in rules.districts.keys() {
             let fam = district_family_of(d);
-            let cy = rules
-                .districts
-                .get_interned(fam)
-                .or_else(|| rules.districts.get_interned(d))
-                .map(|spec| spec.citizen_yields)
-                .unwrap_or_default();
+            let cy = specialist_base(rules, d, fam);
             district_slot[d.id() as usize] = district_entries.len() as u16;
             district_entries.push((fam, cy));
         }
@@ -980,13 +994,7 @@ impl Game {
                     }
                     let (family, base) = ctables.district(district).unwrap_or_else(|| {
                         let fam = self.district_family(district);
-                        let base = self
-                            .rules
-                            .districts
-                            .get_interned(fam)
-                            .or_else(|| self.rules.districts.get_interned(district))
-                            .map(|spec| spec.citizen_yields)
-                            .unwrap_or_default();
+                        let base = specialist_base(&self.rules, district, fam);
                         (fam, base)
                     });
                     if city.encampment_pillaged && family == encampment {
@@ -2668,5 +2676,7 @@ fn run_citizen_nutrition_swaps(
     }
 }
 
+#[cfg(test)]
+mod league_tests;
 #[cfg(test)]
 mod worked_backlog_memo_tests;

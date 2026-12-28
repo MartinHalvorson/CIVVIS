@@ -1,0 +1,236 @@
+{
+  "bireme": {
+    "upgrade_to": "cog"
+  },
+  "cog": {
+    "class": "military",
+    "cost": 150,
+    "domain": "sea",
+    "maintenance": 2,
+    "moves": 3,
+    "obsolete_tech": "steam_power",
+    "promotion_class": "naval_melee",
+    "sight": 3,
+    "strength": 46,
+    "tech": "buttress",
+    "upgrade_to": "caravel",
+    "zone_of_control": true
+  },
+  "dogsled_hunter": {
+    "builds": [
+      "hunters_house"
+    ],
+    "charges": 1,
+    "class": "military",
+    "cost": 30,
+    "moves": 3,
+    "promotion_class": "recon",
+    "replaces": "scout",
+    "strength": 10,
+    "unique_to": "Thule",
+    "upgrade_to": "skirmisher",
+    "zone_of_control": true
+  },
+  "ehuatl_wearer": {
+    "civic": "political_philosophy",
+    "class": "military",
+    "cost": 90,
+    "maintenance": 2,
+    "moves": 2,
+    "obsolete_tech": "gunpowder",
+    "promotion_class": "melee",
+    "replaces": "swordsman",
+    "sight": 3,
+    "strength": 40,
+    "unique_to": "Teotihuacan",
+    "upgrade_to": "man_at_arms",
+    "zone_of_control": true
+  },
+  "gadrauht": {
+    "class": "military",
+    "cost": 180,
+    "effects": {
+      "free_promotion": 1,
+      "needs_two_citizens": 1
+    },
+    "maintenance": 2,
+    "moves": 2,
+    "obsolete_tech": "composites",
+    "promotion_class": "anti_cavalry",
+    "replaces": "pikeman",
+    "strength": 51,
+    "tech": "military_tactics",
+    "unique_to": "Goths",
+    "upgrade_to": "pike_and_shot",
+    "zone_of_control": true
+  },
+  "galley": {
+    "upgrade_to": "cog"
+  },
+  "great_diplomat": {
+    "buildable": false,
+    "can_formations": false,
+    "class": "civilian",
+    "cost": 1,
+    "earns_xp": false,
+    "ignores_terrain_movement_cost": true,
+    "moves": 4,
+    "unique_to": "Austria"
+  },
+  "grenzer": {
+    "class": "military",
+    "cost": 380,
+    "maintenance": 5,
+    "moves": 3,
+    "promotion_class": "recon",
+    "range": 1,
+    "ranged_strength": 70,
+    "replaces": "ranger",
+    "sight": 3,
+    "strength": 60,
+    "tech": "rifling",
+    "unique_to": "Austria",
+    "upgrade_to": "spec_ops",
+    "zone_of_control": true
+  },
+  "jahazi": {
+    "builds": [
+      "fishing_boats"
+    ],
+    "charges": 2,
+    "class": "support",
+    "cost": 60,
+    "domain": "sea",
+    "maintenance": 1,
+    "moves": 3,
+    "promotion_class": "support",
+    "sight": 3,
+    "tech": "sailing",
+    "unique_to": "Swahili"
+  },
+  "longbowman": {
+    "civic": "medieval_faires",
+    "class": "military",
+    "cost": 180,
+    "maintenance": 3,
+    "moves": 2,
+    "obsolete_tech": "synthetic_materials",
+    "promotion_class": "ranged",
+    "range": 2,
+    "ranged_strength": 40,
+    "replaces": "crossbowman",
+    "strength": 30,
+    "unique_to": "England",
+    "upgrade_to": "field_cannon"
+  },
+  "macana": {
+    "class": "military",
+    "cost": 40,
+    "moves": 3,
+    "obsolete_tech": "gunpowder",
+    "promotion_class": "recon",
+    "replaces": "warrior",
+    "strength": 19,
+    "unique_to": "Taino",
+    "upgrade_to": "swordsman",
+    "zone_of_control": true
+  },
+  "militond": {
+    "class": "military",
+    "cost": 90,
+    "effects": {
+      "free_promotion": 1
+    },
+    "maintenance": 2,
+    "moves": 2,
+    "obsolete_tech": "replaceable_parts",
+    "promotion_class": "melee",
+    "replaces": "swordsman",
+    "requires_resource": "iron",
+    "resource_cost": 10,
+    "strength": 42,
+    "tech": "iron_working",
+    "unique_to": "Goths",
+    "upgrade_to": "man_at_arms",
+    "zone_of_control": true
+  },
+  "onager": {
+    "bombard_strength": 35,
+    "class": "military",
+    "cost": 120,
+    "effects": {
+      "free_promotion": 1
+    },
+    "maintenance": 2,
+    "moves": 2,
+    "obsolete_tech": "steel",
+    "promotion_class": "siege",
+    "range": 2,
+    "replaces": "catapult",
+    "siege": true,
+    "strength": 25,
+    "tech": "engineering",
+    "unique_to": "Rome",
+    "upgrade_to": "trebuchet"
+  },
+  "panzer": {
+    "cavalry": true,
+    "class": "military",
+    "clear_terrain_start_movement": 1,
+    "cost": 480,
+    "maintenance": 8,
+    "moves": 4,
+    "promotion_class": "heavy_cavalry",
+    "replaces": "tank",
+    "requires_resource": "oil",
+    "resource_cost": 1,
+    "resource_maintenance": 1,
+    "strength": 88,
+    "tech": "combustion",
+    "unique_to": "Germany",
+    "upgrade_to": "modern_armor",
+    "zone_of_control": true
+  },
+  "rta_pa": {
+    "cavalry": true,
+    "class": "military",
+    "cost": 250,
+    "effects": {
+      "move_after_attack": 1
+    },
+    "maintenance": 4,
+    "moves": 4,
+    "obsolete_tech": "advanced_ballistics",
+    "promotion_class": "ranged",
+    "range": 1,
+    "ranged_strength": 53,
+    "requires_resource": "horses",
+    "resource_cost": 10,
+    "strength": 50,
+    "tech": "astronomy",
+    "unique_to": "Tibet",
+    "upgrade_to": "machine_gun"
+  },
+  "uhlan": {
+    "cavalry": true,
+    "class": "military",
+    "cost": 330,
+    "effects": {
+      "flanking_multiplier": 1.5
+    },
+    "maintenance": 5,
+    "moves": 5,
+    "promotion_class": "light_cavalry",
+    "replaces": "cavalry",
+    "requires_resource": "horses",
+    "resource_cost": 10,
+    "strength": 62,
+    "tech": "metal_casting",
+    "unique_to": "Poland",
+    "upgrade_to": "helicopter",
+    "zone_of_control": true
+  },
+  "viking_longship": {
+    "upgrade_to": "cog"
+  }
+}

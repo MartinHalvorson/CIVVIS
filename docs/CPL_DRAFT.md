@@ -43,14 +43,48 @@ the supplied bans and their application, leaving their origin unverified.
 
 ## Check the roster
 
-The roster comes from the Gathering Storm lobby with BBG Expanded 2.1.
-Some leaders only load gameplay records when selected. The coast test uses
-the active civilization's terrain bias. Swahili's conditional coast row is
-in `Suk_Al_Hasan_Civilizations.sql` at line 105. With both debug databases in
-the same private cache, set `CIVVIS_CPL_DATABASE` to the path of
-`DebugGameplay.sqlite` and run `python3 -m unittest tools/test_civ6_cpl_draft.py`.
-This checks the selectable lobby pool and loaded coast biases.
+The complete Gathering Storm lobby with BBG Expanded 2.1 on the private host
+has 89 leaders, 18 with a coast bias. The runner writes the three lobby
+domain fields from `SetupParameters.xml` before hosting. This lets conditional
+DLC and the subsequent BBG edits load. In particular, BBG's
+`sql/BBG_Expanded/TainoAnacaona.sql` removes the original Taino coast bias.
+
+The host checks the full playable leader set and coastal identities in the
+resolved gameplay database. With both debug databases in the same private
+cache, set `CIVVIS_CPL_DATABASE` to the path of `DebugGameplay.sqlite` and run
+`python3 -m unittest tools/test_civ6_cpl_draft.py` for a separate comparison
+against the available lobby entries. A partial installation or a roster
+change requires review.
 
 This tool covers an uncast private regular season draft. A transcript alone
 cannot establish timing, human agreement, the map actually loaded by the
 host, or compliance with in-game rules.
+
+## Replaying a transcript in the simulator
+
+The Python lobby and the Rust validator in
+[`civvis_rules::premier`](../crates/civvis-rules/src/premier.rs) read
+[one catalog](../crates/civvis-rules/src/premier/roster.json). It contains
+the nine map IDs, the side at each seat, the 24 actions, and the
+89 leader IDs with their 57 civilizations and 18 coastal designations.
+The private host checks each assignment against the resolved database.
+For example, moving a leader to a different civilization fails the check
+even if the number of coastal leaders stays the same.
+
+Deserialize the JSON into `premier::Draft` and call `validate` before
+setting up the board. For a series, compute `premier::rotation` on
+completed rounds and pass the resulting bans to `validate`. Without
+history the validator accepts a valid announcement and cannot verify how
+it was calculated. A legal transcript can still have a leader whose
+abilities are missing in the simulator. Keep that draft for Firaxis play.
+
+Run both sides of the replay check after a roster, format or rule change.
+
+```sh
+python3 -m unittest tools/test_cpl_transcripts.py tools/test_civ6_cpl_draft.py
+cargo test --locked -p civvis-rules premier::
+```
+
+The tests use the same two rounds. Python regenerates all five transcripts
+and the next exclusions. Rust verifies every draft, computes the next
+exclusions and rejects mutations to the bans, picks and seats.

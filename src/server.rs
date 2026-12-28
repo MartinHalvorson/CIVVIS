@@ -58,9 +58,11 @@ pub mod standings;
 pub mod autosearch;
 mod debugger;
 
+mod duel;
 /// A session of its own for each half of the split Sim debugger, beside the
 /// one this process plays.
 mod panes;
+mod premier;
 
 /// The socket server, from a request to its answer: reading one and writing
 /// the other, the files the page is made of, and the routes.
@@ -619,6 +621,9 @@ pub struct Params {
     pub game_speed: GameSpeed,
     pub max_turns: u32,
     pub victory_conditions: VictoryConditions,
+    /// Only the two major seats in a private BBG duel can opt out of pacts.
+    pub no_duel_pacts: bool,
+    pub duel_trades: Option<crate::game::DuelTrades>,
     /// The Mercy Rule threshold for new games, if any. See `Game::mercy_rule`.
     pub mercy_rule: Option<f64>,
     /// Distinct victory types required to win. See
@@ -2363,6 +2368,7 @@ impl Session {
         };
         let mut game = Game::new_with(GameOptions {
             base_ruleset: params.base_ruleset,
+            excluded_natural_wonders: premier::exclusions(&params),
             start_era: params.start_era,
             future_era: params.future_era,
             turn_structure: params.turn_structure,
@@ -2397,6 +2403,8 @@ impl Session {
             )
         });
         game.victory_conditions = params.victory_conditions;
+        game.no_duel_pacts = params.no_duel_pacts && duel::eligible(&params);
+        game.duel_trades = params.duel_trades.filter(|_| duel::eligible(&params));
         game.mercy_rule = params.mercy_rule;
         game.set_mercy_evaluator(Some(crate::odds::mercy_leader));
         game.required_victory_types = params.required_victory_types;
@@ -2545,6 +2553,8 @@ impl Session {
         params.speed = game.speed.clone();
         params.leader_pool = game.leader_pool;
         params.victory_conditions = game.victory_conditions;
+        params.no_duel_pacts = game.no_duel_pacts;
+        params.duel_trades = game.duel_trades;
         params.mercy_rule = game.mercy_rule;
         params.required_victory_types = game.required_victory_types;
         params.tactics = game.tactics;
@@ -3168,6 +3178,7 @@ impl Session {
             o["teams"] = json!(major_teams(&self.game));
             o["barbarians"] = json!(self.game.barb_pid.is_some());
             o["victory_conditions"] = json!(self.game.effective_victory_conditions());
+            duel::report(&mut o, self.game.no_duel_pacts, self.game.duel_trades);
             o["mercy_rule"] = json!(self.game.mercy_rule);
             o["required_victory_types"] = json!(self.game.effective_required_victories());
             o["victories_won"] = json!(self.game.victories_won);
@@ -3230,6 +3241,7 @@ impl Session {
         o["teams"] = json!(major_teams(&self.game));
         o["barbarians"] = json!(self.game.barb_pid.is_some());
         o["victory_conditions"] = json!(self.game.effective_victory_conditions());
+        duel::report(&mut o, self.game.no_duel_pacts, self.game.duel_trades);
         o["mercy_rule"] = json!(self.game.mercy_rule);
         o["required_victory_types"] = json!(self.game.effective_required_victories());
         o["victories_won"] = json!(self.game.victories_won);
@@ -4141,12 +4153,8 @@ fn stock_opening_params(seed: u64) -> Params {
         base_ruleset: BaseRuleset::Civ6,
         start_era: 0,
         future_era: FutureEra::Classic,
-        // The product is sequential, full stop: every world this server
-        // rolls — watched or played — runs the one-seat-at-a-time regime,
-        // and no request can pick anything else. The simultaneous driver
-        // stays in the engine for research runs that launch with
-        // `--turn-structure simultaneous`; it is simply not selectable
-        // from here.
+        // The default stays sequential. Only the watched CPL preset uses
+        // simultaneous planning in a browser request.
         turn_structure: TurnStructure::Sequential,
         map_script: MapScript::Continents,
         map_topology,
@@ -4159,6 +4167,8 @@ fn stock_opening_params(seed: u64) -> Params {
         barbarians: true,
         game_speed: GameSpeed::Online,
         max_turns: GameSpeed::Online.turn_limit(),
+        no_duel_pacts: false,
+        duel_trades: None,
         victory_conditions: VictoryConditions {
             science: true,
             culture: true,
@@ -4243,6 +4253,7 @@ pub(crate) fn simulation_settings(params: &Params) -> Value {
         settings["difficulty"] = json!(params.difficulty);
         settings["seat_cheat_levels"] = json!(params.cheat_levels);
     }
+    duel::report(&mut settings, params.no_duel_pacts, params.duel_trades);
     settings
 }
 
@@ -4328,11 +4339,8 @@ fn new_game_params(current: &Params, request: &Value) -> Params {
     if let Some(era) = request["future_era"].as_str().and_then(future_era_from_id) {
         p.future_era = era;
     }
-    // The turn structure is deliberately absent from this ladder: the
-    // product is hard-committed to sequential turns, so a request cannot
-    // select the regime at all. A world only plays simultaneous when the
-    // server itself was launched into it (`--turn-structure` on a research
-    // build), and the base params carry that through restarts below.
+    // Ignore raw turn_structure requests. After all settings are resolved
+    // we can recognize the spectated 4v4 practice preset.
     if let Some(v) = request["map_script"].as_str().and_then(MapScript::from_id) {
         p.map_script = v;
         // A named battle carries the era and recommended clock of its own
@@ -4672,13 +4680,12 @@ fn new_game_params(current: &Params, request: &Value) -> Params {
         };
         p.required_victory_types = 1;
     }
-    // Only a spectated table plays the simultaneous regime. A human seat is
-    // consulted live, one seat at a time — sequential by construction — so
-    // the structure is refused for a played game exactly as `play` refuses
-    // it at launch, and the rest of the request still lands.
-    if !p.spectate && p.turn_structure == TurnStructure::Simultaneous {
-        p.turn_structure = TurnStructure::Sequential;
-    }
+    premier::resolve_turns(current, &mut p);
+    p.no_duel_pacts = request["duel_pacts"] == false && duel::eligible(&p);
+    p.duel_trades = request["duel_trades"]
+        .as_str()
+        .and_then(crate::game::DuelTrades::parse)
+        .filter(|_| duel::eligible(&p));
     p
 }
 
@@ -4942,6 +4949,7 @@ fn auto_step_loop(sh: Arc<Shared>) {
 pub(crate) fn staged_next_game_params(base: &Params, request: &Value) -> Params {
     let mut params = new_game_params(base, request);
     params.spectate = base.spectate;
+    premier::resolve_turns(base, &mut params);
     params
 }
 

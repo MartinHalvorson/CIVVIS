@@ -75,6 +75,9 @@
   },
   "food_market": {
     "cost": 290,
+    "effects": {
+      "powered_food": 5
+    },
     "yields": {
       "food": 5
     }
@@ -102,6 +105,9 @@
   },
   "medieval_walls": {
     "cost": 200,
+    "effects": {
+      "outer_defense_strength": 6
+    },
     "outer_defense": 75
   },
   "meeting_house": {
@@ -112,6 +118,12 @@
   "military_academy": {
     "great_person_points": {
       "general": 2
+    }
+  },
+  "mosque": {
+    "effects": {
+      "missionaries": 1,
+      "religious_unit_spread_charges": 2
     }
   },
   "nuclear_power_plant": {
@@ -154,6 +166,11 @@
   "renaissance_walls": {
     "outer_defense": 75
   },
+  "research_lab": {
+    "effects": {
+      "powered_science": 3
+    }
+  },
   "seaport": {
     "cost": 360,
     "great_person_points": {
@@ -166,6 +183,7 @@
   },
   "shopping_mall": {
     "effects": {
+      "powered_gold": 10,
       "tourism": 10
     },
     "yields": {
@@ -179,6 +197,9 @@
     }
   },
   "stock_exchange": {
+    "effects": {
+      "powered_gold": 12
+    },
     "great_person_points": {
       "merchant": 3
     },
@@ -203,12 +224,15 @@
   "tsikhe": {
     "cost": 100,
     "effects": {
+      "major_wall_defense": -1,
       "siege_support_immunity": null
     },
     "great_person_points": {
       "prophet": 1
     },
     "outer_defense": 100,
+    "replaces": "walls",
+    "requires": null,
     "tech": "masonry",
     "yields": {
       "culture": 1
@@ -216,6 +240,10 @@
   },
   "walls": {
     "cost": 100,
+    "effects": {
+      "major_wall_defense": -1,
+      "outer_defense_strength": 1
+    },
     "outer_defense": 75
   },
   "wat": {

@@ -6,6 +6,9 @@
 
 use super::*;
 
+#[cfg(test)]
+mod league_tests;
+
 /// A unit that no city trains: Faith buys it, one at a time.
 #[derive(Clone, Copy)]
 enum FaithOnly {
@@ -112,8 +115,10 @@ impl Shop<'_, '_> {
     fn may_call(&self, unit: Name, kind: FaithOnly, spec: &crate::rules::UnitSpec) -> bool {
         let (game, buyer) = (self.buyer.game, self.buyer);
         let has_its_building = || {
-            spec.requires_building
-                .is_none_or(|building| game.city_has_building_family(self.city, building))
+            let has = |building| game.city_has_building_family(self.city, building);
+            spec.requires_building.is_none_or(has)
+                && (spec.requires_any_buildings.is_empty()
+                    || spec.requires_any_buildings.iter().copied().any(has))
         };
         match kind {
             FaithOnly::Preacher => {
@@ -177,11 +182,22 @@ impl Shop<'_, '_> {
         let mut discount =
             self.district_discount() + game.unit_purchase_modifier_discount(self.city, &unit);
         discount += buyer.government_discount(currency);
+        if game.base_ruleset.uses_bbg() && spec.class == "support" {
+            discount += game.governor_effect(
+                buyer.pid,
+                self.cid,
+                crate::name!("support_purchase_discount_pct"),
+            );
+        }
         if unit != crate::name!("rock_band") {
             discount -= buyer.card_surcharge();
         }
         match unit.as_str() {
-            "missionary" | "apostle" => discount += buyer.missionary_discount(),
+            "missionary" => {
+                discount +=
+                    buyer.missionary_discount() + game.philip_missionary_discount(buyer.pid);
+            }
+            "apostle" => discount += buyer.missionary_discount(),
             "guru" => discount += buyer.guru_discount(),
             // Both are `MODIFIER_PLAYER_CITIES_ADJUST_UNIT_PURCHASE_COST`,
             // discounting both Gold and Faith purchases.
@@ -225,6 +241,19 @@ impl Shop<'_, '_> {
         *self.encampment_discount.get_or_init(|| {
             if !buyer.is_suzerain_of(&buyer.ngazargamu, "Ngazargamu") {
                 return 0.0;
+            }
+            if game.base_ruleset.uses_bbg() {
+                // The first tier is a single TEST_ANY over the Barracks,
+                // Stable and both replacements, even after capture.
+                let has = |family: Name| game.city_has_active_building_family(self.city, family);
+                let lines = u8::from(has(crate::name!("barracks")) || has(crate::name!("stable")))
+                    + u8::from(has(crate::name!("armory")))
+                    + u8::from(has(crate::name!("military_academy")));
+                return game
+                    .rules
+                    .abilities
+                    .minor_civ_ngazargamu_armory_purchase_bonus
+                    * f64::from(lines);
             }
             let in_an_encampment = |building: &Name| {
                 game.rules.buildings[*building]

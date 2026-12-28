@@ -57,6 +57,7 @@ import tempfile
 import time
 
 import civ6_lab as lab
+from workshop_trial_home import SharedHomes
 import workshop_game
 import workshop_fair
 from workshop_live_replay import ASSIGNED_LINEUPS
@@ -160,6 +161,23 @@ end)
 """
 
 
+def packaged_memory(content: Path) -> bool:
+    """An older package can only try the lab filter. Never apply both."""
+    key = b"CIVVIS_LAST_SEEN"
+    files = [content / "CivvisSetup.sql", content / "CivvisSoloBody.lua"]
+    menu, controller = [path.is_file() and key in path.read_bytes() for path in files]
+    if menu != controller:
+        raise ValueError("last sightings must be available in both setup and controller")
+    return menu
+
+
+def check_memory_setting(records: Path) -> None:
+    with records.open(encoding="utf-8", errors="replace") as stream:
+        settings = {line.rstrip() for line in stream if line.startswith("CIVVISLAB memory ")}
+    if settings != {"CIVVISLAB memory true"}:
+        raise ValueError("game did not enable CIVVIS last sightings")
+
+
 def gate_human(control: Path, turns: int, *, relative: bool = False, assigned: bool = False,
                fair_players: int = 0) -> None:
     """Dismiss the load screen as usual. Never drive a borrowed rival turn.
@@ -191,6 +209,10 @@ Events.LocalPlayerTurnBegin.Add(function()
     if Game.GetLocalPlayer() ~= 0 then return end
     local era = GameInfo.Eras[GameConfiguration.GetStartEra()]
     local quick = GameConfiguration.GetValue("CIVVIS_QUICK_TURNS")
+    local memory = GameConfiguration.GetValue("CIVVIS_LAST_SEEN")
+    if memory ~= nil then
+        Automation.Log("CIVVISLAB memory "..tostring(memory == true or memory == 1).."\n")
+    end
     Automation.Log("CIVVISLAB board "..tostring(GameConfiguration.GetStartTurn()).." "
         ..tostring(era and era.EraType).." "..tostring(Map.IsWrapX()).." "..tostring(quick == true or quick == 1).."\n")
     local read = ExposedMembers.CivvisRivalsSite
@@ -271,17 +293,25 @@ def tested_files(content: Path, native: Path | None) -> dict:
 
 class Trial(lab.Game):
     def __init__(self, content: Path, size: str, lineup: str, ruleset: str, turns: int, *,
+                 homes: SharedHomes | None = None,
                  first: int = 1, opening: bytes | None = None, native: Path | None = None,
                  clock: int = 3, live_rules: bool = False, modes: Iterable[str] = (),
                  map_script: str = DEFAULT_MAP, start_era: str = DEFAULT_ERA, no_bonuses: bool = False,
-                 independent_seats: bool = False):
-        super().__init__(1 if first == 1 else 2, lab.LAB / f"logs-{first}", None, turns)
+                 independent_seats: bool = False, last_seen: bool = False):
+        self.fresh, self.homes = first == 1, homes
+        self.slot = homes.new() if homes else None
+        number = self.slot.number if self.slot else (1 if self.fresh else 2)
+        super().__init__(number, (homes.logs if homes else lab.LAB) / f"logs-{first}", None, turns)
         self.first, self.opening, self.native, self.clock = first, opening, native, clock
         self.live_rules, self.modes = live_rules, sorted(set(modes))
         if no_bonuses and (lineup == "split" or turns <= first):
             raise ValueError("no-bonus trials require all CIVVIS rivals and at least two rounds")
         if independent_seats and (not no_bonuses or not native):
             raise ValueError("independent rivals require --compare-native and --no-bonuses")
+        if last_seen and (not no_bonuses or not native):
+            raise ValueError("tile memory requires --compare-native and --no-bonuses")
+        self.last_seen = last_seen
+        self.use_saved_memory = last_seen and packaged_memory(content)
         self.no_bonuses, self.independent_seats = no_bonuses, independent_seats
         self.map_script, self.start_era = map_script, start_era
         self.later_start = first == 1 and start_era != DEFAULT_ERA
@@ -301,7 +331,9 @@ class Trial(lab.Game):
 
     def prepare(self) -> None:
         available()
-        if self.root.exists():
+        if self.slot:
+            self.slot.check(self.root, fresh=True)
+        elif self.root.exists():
             raise RuntimeError("expected a fresh lab home")
         lab.make_home(self.number, save_every_turn=True)
         setup = lab.civ6_play.build_parser().parse_args([
@@ -320,6 +352,8 @@ class Trial(lab.Game):
                       MaxTurns=500, OrdersDb=str(self.root / "orders.sqlite"))
         # Exercise both profiles explicitly, even if the menu default changes.
         config["GameValues"]["CIVVIS_LIVE_RULES"] = self.live_rules
+        if self.use_saved_memory:
+            config["GameValues"]["CIVVIS_LAST_SEEN"] = True
         if self.no_bonuses:
             config["GameValues"].update(CIVVIS_BONUSES="fair4", CIVVIS_OPEN_BOOK=False,
                                         CIVVIS_SHOW_STRATEGIES=False)
@@ -330,10 +364,10 @@ class Trial(lab.Game):
             front["StartEra"] = self.start_era
         if self.first > 1:
             saves = Path(lab.DOCUMENTS) / "Saves/Single"
-            source = lab.LAB / "homes/1" / saves / "auto" / f"AutoSave_{self.first:04d}.Civ6Save"
             target = self.root / saves / f"{lab.SAVE}.Civ6Save"
             if self.opening is None:
-                shutil.copy2(source, target)
+                original = self.homes.opening() if self.homes else lab.LAB / "homes/1"
+                shutil.copy2(original / saves / "auto" / f"AutoSave_{self.first:04d}.Civ6Save", target)
             else:
                 target.write_bytes(self.opening)
             front = {"Save": lab.SAVE}
@@ -343,7 +377,14 @@ class Trial(lab.Game):
         lab.install_mods(self.root, None, config, front)
         gate_human(mods / "CivvisControl", self.until, relative=self.later_start,
                    assigned=self.record_assignments(), fair_players=SIZES[self.size] if self.no_bonuses else 0)
-        staged = shutil.copytree(self.content, mods / "CivvisRivals", symlinks=True)
+        # Trace only a fresh trial copy, even when the parent lab is shared.
+        private, target = lab.LAB, mods / "CivvisRivals"
+        if self.slot:
+            private = self.root / "civvis-trial-stage"
+            private.mkdir(mode=0o700)
+            if self.content.is_symlink() or any(p.is_symlink() for p in self.content.rglob("*")):
+                raise ValueError("expected a stage without links")
+        staged = shutil.copytree(self.content, private / target.name if self.slot else target, symlinks=True)
         self.tested = tested_files(staged, self.native)
         if self.native:
             import workshop_live_replay
@@ -351,11 +392,23 @@ class Trial(lab.Game):
                 # This changes a planner input. Release coverage requires an
                 # exact match with tested_files and must reject this experiment.
                 self.tested["independent_seats"] = True
-            workshop_live_replay.instrument(lab.LAB, staged, self.content, check_sight=self.no_bonuses,
-                                             independent=self.independent_seats)
+            if self.last_seen:
+                self.tested["last_seen"] = True
+                if self.use_saved_memory:
+                    self.tested["packaged_memory"] = True
+            workshop_live_replay.instrument(private, staged, self.content, check_sight=self.no_bonuses,
+                                             independent=self.independent_seats,
+                                             last_seen=self.last_seen and not self.use_saved_memory)
+        if self.slot:
+            self.slot.check(self.root)
+            if target.exists() or target.is_symlink():
+                raise RuntimeError("expected a fresh mod folder")
+            staged.rename(target)
 
     def launch_command(self) -> list[str]:
         available()
+        if self.slot:
+            self.slot.check(self.root)
         sub = lab.env.macos_workshop_dir() / rivals.PUBLIC_ITEM
         start = super().launch_command()
         self.launched = time.monotonic()
@@ -408,7 +461,7 @@ class Trial(lab.Game):
         origin, era, wraps, quick = observed.groups()
         first, walled = max(1, int(origin)), wraps == "false"
         if (era != self.start_era or era != human.get("start_era") or (first == 1) != (era == DEFAULT_ERA)
-                or (self.number == 1 and self.first != first) or self.first < first
+                or (self.fresh and self.first != first) or self.first < first
                 or human.get("map") != self.map_script or human.get("size") != self.size
                 or human.get("walled", False) is not walled):
             raise ValueError("game did not use the requested board")
@@ -427,11 +480,13 @@ class Trial(lab.Game):
         if (len(controllers) != 1 or controllers[0].get("local_player") != 0
                 or controllers[0].get("ruleset") != self.ruleset
                 or sorted(controllers[0].get("modes") or []) != self.modes
-                or (self.number == 1 and lineup != self.lineup)):
+                or (self.fresh and lineup != self.lineup)):
             raise ValueError("game did not use the requested controller, ruleset, game modes or lineup")
         expected = seats(self.size, self.lineup)
         records = self.out / "Automation.log"
         board = self.board(records, controllers[0])
+        if self.use_saved_memory:
+            check_memory_setting(records)
         result = workshop_game.verify(self.content, records, expected, self.until - self.first + 1)
         if result["first"] != self.first or result["last"] != self.until or not result["reported_applied"]:
             raise ValueError("incomplete fresh game or no applied orders")
@@ -443,10 +498,10 @@ class Trial(lab.Game):
         report = {**result, "board": board, "ruleset": self.ruleset, "size": self.size, "lineup": self.lineup,
                   "modes": self.modes, "live_rules": self.live_rules, "clock": self.clock, "timing": self.timing()}
         if self.no_bonuses:
-            if self.number == 1 and bonuses != "fair4":
+            if self.fresh and bonuses != "fair4":
                 raise ValueError("game did not resolve the no-bonus setting")
             report["no_bonuses"] = workshop_fair.verify(records, SIZES[self.size], self.first, self.until,
-                                                        reload=self.number != 1)
+                                                        reload=not self.fresh)
         if self.native:
             # Check the recorded inputs here, independently of the later output comparison.
             from workshop_live_replay import capture
@@ -462,6 +517,8 @@ class Trial(lab.Game):
             result = self.report()
         finally:
             self.stop()
+        if self.slot:
+            result["shared_lab"] = True
         result["tested"] = self.tested
         if self.draw:
             result["draw"] = self.draw
@@ -475,20 +532,22 @@ class Trial(lab.Game):
 
 
 @contextlib.contextmanager
-def profile():
+def profile(shared_lab: bool = False):
     old = lab.LAB, lab.SEAT
     with tempfile.TemporaryDirectory(prefix="civvis-trial-") as temp:
-        lab.LAB = Path(temp).resolve()
-        lab.SEAT = lab.LAB.name
+        logs = Path(temp).resolve()
+        if not shared_lab:
+            lab.LAB, lab.SEAT = logs, logs.name
         try:
-            yield
+            with contextlib.ExitStack() as stack:
+                yield SharedHomes(logs, stack) if shared_lab else None
         finally:
             lab.leave_seat()
             lab.LAB, lab.SEAT = old
 
 
 def matched(folder: Path, content: Path, size: str, lineup: str, ruleset: str, rounds: int,
-            clock: int = 3, *, live_rules: bool = False, modes: Iterable[str] = (),
+            clock: int = 3, *, shared_lab: bool = False, live_rules: bool = False, modes: Iterable[str] = (),
             map_script: str = DEFAULT_MAP, start_era: str = DEFAULT_ERA, no_bonuses: bool = False) -> dict:
     """Start each measurement on the same human turn of the same unmodified game."""
     requested = {"map_size": size, "lineup": lineup, "ruleset": ruleset}
@@ -497,8 +556,8 @@ def matched(folder: Path, content: Path, size: str, lineup: str, ruleset: str, r
     settings = dict(live_rules=live_rules, modes=modes, map_script=map_script, start_era=start_era,
                     no_bonuses=no_bonuses)
     if not folder.exists():
-        with profile():
-            start = Trial(content, size, lineup, ruleset, 3, **settings)
+        with profile(shared_lab) as homes:
+            start = Trial(content, size, lineup, ruleset, 3, homes=homes, **settings)
             start.exercise()
             first = start.first + 1
             save = folder / f"AutoSave_{first:04d}.Civ6Save"
@@ -528,9 +587,9 @@ def matched(folder: Path, content: Path, size: str, lineup: str, ruleset: str, r
             or details.get("live_rules", False) is not live_rules or details.get("modes", []) != modes
             or any(details.get(k) != v for k, v in requested.items())):
         raise ValueError("different opening or trial settings")
-    with profile():
+    with profile(shared_lab) as homes:
         test = Trial(content, size, lineup, ruleset, first + rounds - 1, first=first, opening=body,
-                     clock=clock, **settings)
+                     clock=clock, homes=homes, **settings)
         result = test.exercise()
         if lineup == "site" and hashlib.sha256(test.draw.encode()).hexdigest() != details.get("draw_sha256"):
             raise ValueError("the assignment changed from the saved opening")
@@ -550,6 +609,8 @@ def main() -> None:
                    help="save verified planner inputs and replies for local timing with workshop_benchmark.py")
     p.add_argument("--compare-native", type=Path, metavar="CIVVIS_ORDERS",
                    help="compare the packaged Lua and native worker on every CIVVIS seat in a fresh game")
+    p.add_argument("--shared-lab", action="store_true",
+                   help="allow concurrent lab games in separate locked homes; timings can reflect contention")
     p.add_argument("--clock", type=int, choices=range(1, 5), default=3,
                    help="speed of the game's own clock; 1 waits as long as a person's game does")
     p.add_argument("--ruleset", choices=RULESETS, default=RULESETS[0])
@@ -564,6 +625,8 @@ def main() -> None:
                    help="verify Prince with no bonuses on every CIVVIS rival, including after a reload")
     p.add_argument("--independent-seats", action="store_true",
                    help="private experiment where no rival hears the others' strategy assignments")
+    p.add_argument("--last-seen", action="store_true",
+                   help="private experiment that keeps plot and rival city details at their last sighting")
     p.add_argument("--game-mode", action="append", default=[], choices=MODES,
                    help="play with this optional game mode (repeat it for several)")
     args = p.parse_args()
@@ -581,6 +644,8 @@ def main() -> None:
             p.error("a recorded comparison requires a native worker and lua5.1")
     if args.independent_seats and not (args.no_bonuses and args.compare_native):
         p.error("--independent-seats requires --compare-native and --no-bonuses")
+    if args.last_seen and not (args.no_bonuses and args.compare_native):
+        p.error("--last-seen requires --compare-native and --no-bonuses")
     if args.no_bonuses and (args.turns < 2 or args.lineup == "split"):
         p.error("--no-bonuses requires all CIVVIS rivals and at least two rounds")
     if args.opening and args.turns >= 499:
@@ -597,11 +662,13 @@ def main() -> None:
                     map_script=args.map, start_era=args.start_era, no_bonuses=args.no_bonuses)
     if args.opening:
         result = matched(args.opening, args.content, args.map_size, args.lineup, args.ruleset, args.turns,
-                         **settings)
+                         shared_lab=args.shared_lab, **settings)
         print(json.dumps(result, indent=2))
         return
     settings["independent_seats"] = args.independent_seats
-    with profile():
+    settings["last_seen"] = args.last_seen
+    with profile(args.shared_lab) as homes:
+        settings["homes"] = homes
         trial = Trial(args.content, args.map_size, args.lineup, args.ruleset, args.turns,
                       native=args.compare_native, **settings)
         report = trial.exercise()

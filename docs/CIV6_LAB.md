@@ -82,6 +82,39 @@ valid. Matching seeds cannot guarantee identical play. Check for early
 order failures in the journal beside the report, `events.jsonl.gz`.
 These experiments stay in the lab and never enter the ladder.
 
+### Compare the played orders with a packaged planner
+
+The ordinary lab seat uses the live ladder settings. To check the lane
+used for private player games, select `--player-profile` when starting
+the game. This includes the settings from `deploy/hotseat-force-on.txt`.
+The player profile also renders the world in the private lab home. On
+macOS, an incoming first meeting stalled in interface-only mode. The
+same save advanced three turns with normal rendering, both with and
+without the six optional interface mods. This can cost more GPU time.
+The ordinary lab and the player's graphics file are unchanged.
+
+Use matching native and Workshop builds and the same checkout throughout.
+After the game, run the comparison with Lua 5.1 available.
+
+```sh
+python3 tools/civ6_lab_seat.py d1 --bin ./target/release/civvis_orders --label player --player-profile
+python3 tools/workshop_lab_match.py /path/to/content /path/to/out/seats/d1/player \
+  --bin ./target/release/civvis_orders
+```
+
+The comparison reads the compressed game journal, checks the native
+worker and player settings, and sends successive observations to one
+packaged planner session. It compares the returned orders to the native
+worker's recorded orders, including replans. The first mismatch names
+the turn, frame and row. Keep the raw observations private. The JSON
+summary reports counts and digests.
+
+The native worker played the human seat against the original opponents.
+A match demonstrates order parity on those observations for that lane.
+Measure turn time, host execution and results from actual Workshop
+opponents separately. For a Workshop seat playing inside the game, see
+[the private trial](CIV6_PLANNER.md#isolated-game-check-on-macos).
+
 ## Private CPL practice against RHAI
 
 Use [the verified CPL cache](CPL_MATCHES.md) on a Mac with the supported Civ VI
@@ -92,21 +125,49 @@ the ordinary game first. From the repository root, run
 python3 -m tools.civ6_control.cpl fetch
 python3 tools/civ6_control/rival_mods.py fetch rhai-5-fair
 python3 tools/civ6_cpl_match.py LakesCheck --map lakes --pair --until 5
-python3 tools/civ6_cpl_match.py LakesMatch --map lakes --pair
+python3 tools/civ6_cpl_match.py Round1Game1 --pair
 ```
 
-Give each test a new name. It determines the seeds in both games. Use
-`--help` for the nine Season 6 maps and `--home` to select a free lab home.
-Without `--pair`, the command plays just the CIVVIS arm. Use `--control` for
-the baseline alone. The lab waits for available CPU and the game lock.
+To use the game's AI on the same league mods, skip the RHAI fetch and
+add `--stock` to the match command. For example, run a short check with
 
-Both teams play on Prince with the stock major difficulty effects removed
-and [RHAI v5.222 without its AI bonuses](CHEAT_SCALE.md).
+```sh
+python3 tools/civ6_cpl_match.py StockLakes --map lakes --pair --until 5 --stock
+```
+
+Both games remove difficulty bonuses for every major and disable aid and
+emergency missions. The first also runs the CIVVIS trial on the second team.
+The control requires a recorded empty list of rival AI mods. Check
+`inputs.database.base_ai` before comparing games. Keep stock and RHAI
+results separate. A verified cache alone cannot prove that a game loaded
+BBG Expanded. Check the in-game mod list and all six luxury definitions.
+If the game lacks Julius Caesar, that dependency can leave Expanded inactive
+even when every file is present. Discard the run.
+
+Without `--stock` the pinned, bonus-free RHAI build
+is still required.
+
+Give each start a new name. It determines both game seeds and, by default,
+the [private Season 6 draft](CPL_DRAFT.md). Both games receive the same draft.
+Use `--draft FILE` for an existing transcript or `--draft-seed KEY` to keep a
+draft across new rolls. Add `--history FILE` to apply the bans from completed
+private rounds. The host verifies the actual map and all eight leaders. An
+explicit `--map` instead runs a map probe with random leaders.
+
+Use `--home` to select a free lab home. Without `--pair`, the command plays
+just the CIVVIS arm. Use `--control` for the baseline alone. The lab waits for
+available CPU and the game lock.
+
+Both teams play on Prince with the stock major difficulty effects removed.
+The default pairs use [RHAI v5.222 without its AI bonuses](CHEAT_SCALE.md).
 Civ VI shares one AI database among all computer players. The question this
 pair answers is how much the CIVVIS AI fix controller adds to that common
 base. In the first game it plays slots 1, 2, 4 and 7, counting from zero.
-In the second game RHAI plays all eight slots alone. The two games use
+In the second game the shared baseline plays all eight slots alone. The two games use
 the same four competition mods and the same rules for both teams.
+By default the host permits recurring gold and reviews income and payments.
+Use `--immediate-gold` for a separate practice series with a more restrictive
+policy for both teams. Keep the two series separate.
 
 The runner hides subscribed Workshop files from the child process. It uses
 the local game's DLC selection in the temporary profile and removes that
@@ -119,22 +180,40 @@ Read `out/cpl/NAME/MAP/civvis/match.json` and its `control` counterpart under
 the lab directory. They record the versions, active mods, settings, controller
 seats, game result and reasons for rejection. The runner also checks the
 gameplay database for difficulty effects, RHAI grants, the 51 eligible
-wonders, six Expanded luxuries and capital yields. The pair check compares the
+wonders, six Expanded luxuries, capital yields and [BBG Default victory
+rules](CPL_VICTORIES.md). It reads back the active
+ruleset, speed, era, map script, size and the natural wonders placed on the
+board. The pair check compares the
 actual board fingerprint, city-states, leaders, teams and starting positions.
-`pair.json` can report outcomes only when both games finish and match.
+`pair.json` reports outcomes only after both games finish, match and pass
+the [conduct checks](CPL_CONDUCT.md). Read `conduct_review` for any side
+that needs attention. Private rules block aid and emergency missions on
+both teams and leave scored World Congress competitions available.
 A short test can pass without a winner. A crash, a setup mismatch or a
 flagged start exits with an error. Keep every attempt, including rejected
 starts, separate from the six-player ladder.
 
+Each game keeps automatic saves under `turns/` next to `match.json`.
+[Check the archive](CPL_CONDUCT.md#turn-saves) before reviewing a game.
+The archives are private. Allow space for two full sets per pair.
+
 These are private, unbroadcast tests. The runner requests simultaneous turns
 and records simultaneous activity separately. In the Mac trials Firaxis
 activated one AI at a time. Single Player lacks the competitive network
-clock. The launcher selects the map directly and takes the game's random
-leaders. The spawn check covers BBM placement, starting distances, map
-edges, fresh water and continents. It cannot decide every technical remap,
-including room for later cities and losses to early disasters. There is no
-live ban vote, staff adjudication or turn-ten player vote. Premier League
-prohibits automated play in competition.
+clock. Premier League prohibits automated play in competition.
+
+The host checks BBM placement, starting distances, map edges, opening housing
+and continents. The [map review](CPL_REMAP.md) looks for enough mutually
+separated sites within seven turns of land travel. It flags a capital dropping
+to one population through turn ten for review. These checks cannot decide
+whether a disaster caused a loss, account for every movement bonus or give
+a staff ruling.
+
+Both private teams follow a fixed policy of declining discretionary remaps.
+After the turn-ten review, `practice_vote` records the policy and resulting
+token state. It is simulated. No votes are sent to MPH. If a technical check
+fails, inspect the evidence before accepting another roll. Keep both teams
+on the same draft and repeat both games on that roll.
 
 ## How it works
 

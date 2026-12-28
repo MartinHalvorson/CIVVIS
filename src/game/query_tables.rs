@@ -202,6 +202,9 @@ pub(crate) struct QueryTables {
     /// `foreign_tourists`: cultural dominance asks it for every pair of cities a
     /// Trader might join.
     pub(in crate::game) foreign_tourists: Table<usize, i64>,
+    /// `concert_audience`: a band weighs hundreds of stages, and the cities that
+    /// might hear a concert are the same at each.
+    pub(in crate::game) concert_audience: Table<usize, ConcertAudience>,
     /// `player_yield_extras`: the standings read every rival's for each seat.
     pub(in crate::game) yield_extras: Table<usize, Yields>,
 
@@ -316,6 +319,7 @@ impl QueryTables {
             tourism: ALL,
             domestic_tourists: ALL,
             foreign_tourists: ALL,
+            concert_audience: ALL,
             yield_extras: ALL,
         }
     }

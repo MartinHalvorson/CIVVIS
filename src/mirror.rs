@@ -80,6 +80,7 @@ mod great_people_used;
 mod host_deaths;
 mod kept_ground;
 mod laser_power;
+mod league_board;
 mod native_builder_denials;
 mod native_city_rules;
 mod odd_rows;
@@ -2244,34 +2245,42 @@ pub fn host_rival_for_seat(
         .find(|rival| seats.get(&rival.player).copied() == Some(seat))
 }
 
-/// Resolve a city-state through its exported capital name before its type id.
+/// The city-states Civilization VI shows under another name than their type id.
+/// It renamed five and kept the ids: `CIVILIZATION_JAKARTA` is founded as Bandar
+/// Brunei. The sixth is spelled with a hyphen.
+const CITY_STATES_NAMED_UNLIKE_THEIR_ID: [(&str, &str); 6] = [
+    ("ANTIOCH", "Venice"),
+    ("BABYLON", "Anshan"),
+    ("JAKARTA", "Bandar Brunei"),
+    ("LISBON", "Mogadishu"),
+    ("MOHENJO_DARO", "Mohenjo-Daro"),
+    ("PALENQUE", "Mitla"),
+];
+
+/// Resolve a city-state through its type id, then through its capital's name.
 ///
-/// Firaxis keeps legacy type ids after renaming actors: the final-patch row for
-/// `CIVILIZATION_JAKARTA`, for example, is displayed and founded as Bandar
-/// Brunei. The city name is already in the state export and is the identity the
-/// player sees, so it is a stronger key than surgery on the implementation id.
+/// The id is the same in every game. The city's name is in the player's
+/// language: a German game exports Venice as Venedig, and by name alone that seat
+/// kept whichever city-state the roster had put there, with its type and bonus.
 fn mirrored_city_state_name(game: &crate::game::Game, minor: &StateMinor) -> Option<String> {
+    let civ = minor.civ.trim();
+    let id = civ.strip_prefix("CIVILIZATION_").unwrap_or(civ);
+    let type_name = CITY_STATES_NAMED_UNLIKE_THEIR_ID
+        .iter()
+        .find(|(legacy, _)| *legacy == id)
+        .map_or_else(|| id.replace('_', " "), |(_, name)| (*name).to_string());
     let visible_name = minor
         .cities
         .iter()
         .find(|city| city.capital)
         .or_else(|| minor.cities.first())
-        .map(|city| city.name.trim())
-        .filter(|name| !name.is_empty());
-    let type_name = minor
-        .civ
-        .trim()
-        .strip_prefix("CIVILIZATION_")
-        .unwrap_or(minor.civ.trim())
-        .replace('_', " ");
-    game.rules
-        .city_states
-        .roster
-        .iter()
-        .find(|spec| {
-            visible_name.is_some_and(|name| spec.name.eq_ignore_ascii_case(name))
-                || spec.name.eq_ignore_ascii_case(&type_name)
-        })
+        .map_or("", |city| city.name.trim());
+    let known = |name: &str| {
+        let mut roster = game.rules.city_states.roster.iter();
+        roster.find(|spec| spec.name.eq_ignore_ascii_case(name))
+    };
+    known(&type_name)
+        .or_else(|| known(visible_name))
         .map(|spec| spec.name.clone())
 }
 
@@ -3268,6 +3277,7 @@ pub fn civ6_governor_base_promotion(civvis: &str) -> Option<&'static str> {
 /// ⚠ A superset is correct, not an error. Serde aliases mean one field answers to two
 /// names — `kind` also accepts `type` — and only the export side needs both.
 const CITY_KEYS: &[&str] = &[
+    "no_trade_route",
     "id",
     "name",
     "captured_from",
@@ -3425,6 +3435,7 @@ const UNIT_KEYS: &[&str] = &[
     "spy_city",
     "concert_plots",
     "patrol_plots",
+    "patrol_base",
 ];
 
 const PUBLIC_STATS_KEYS: &[&str] = &[
@@ -4503,6 +4514,12 @@ fn civvis_unit_name(civ6: &str) -> String {
         "english_seadog" => "sea_dog".to_string(),
         "german_uboat" => "u_boat".to_string(),
         "american_p51" => "p51_mustang".to_string(),
+        // RHAI's RH_NuclearSubs and RH_NuclearBombers use the corresponding
+        // stock combat profiles under separate host ids.
+        // Map only those rows, so both rebuild and sync see the same threat.
+        "rh_ai_nuclear_sub" => "nuclear_submarine".to_string(),
+        "rh_nuclear_bomber" => "bomber".to_string(),
+        "rh_nuclear_jet_bomber" => "jet_bomber".to_string(),
         // Firaxis joins "antiair" in UNIT_ANTIAIR_GUN; the supported
         // rules row uses anti_air_gun, as production lookup already does.
         "antiair_gun" => "anti_air_gun".to_string(),
@@ -8344,6 +8361,20 @@ fn step_city_memory(ctx: &mut HostStepCtx<'_>) {
 }
 
 fn step_trade_routes(ctx: &mut HostStepCtx<'_>) {
+    // A new city or newly revealed road can open the menu on the next
+    // frame of this same turn. Never carry the denial into another board.
+    let empty = ctx
+        .state
+        .cities
+        .iter()
+        .filter(|city| city.no_trade_route)
+        .filter_map(|city| {
+            ctx.game
+                .city_at(crate::hex::offset_to_axial(city.x, city.y))
+        })
+        .filter(|id| ctx.game.cities.get(id).is_some_and(|city| city.owner == 0))
+        .collect();
+    ctx.game.observed_empty_route_menus = Arc::new(empty);
     // Firaxis leaves an active Trader on the map, while CIVVIS normally removes
     // it into `game.routes`.  Reconstruct the economic state here and retain the
     // physical unit; the planner removes only active-route traders from its
@@ -9142,7 +9173,8 @@ pub fn rebuild_from_state(
             dropped.push(format!("{}@{},{}:untranslatable", u.kind, u.x, u.y));
             return None;
         };
-        let pos = crate::hex::offset_to_axial(u.x, u.y);
+        let (pos, station) =
+            air_deployment::positions(game, u, owner == 0 && state.seat.moves_at_turn_start);
         // ★★★★★ A LAND UNIT ON A COAST TILE IS EMBARKED, NOT ABSENT.
         //
         // This used to refuse every unit standing on water, and the cost was total:
@@ -9177,6 +9209,8 @@ pub fn rebuild_from_state(
         let progress = observed_unit_progress(&game.rules, u, unmapped);
         if let Some(unit) = game.units.get_mut(&uid) {
             apply_unit_observation(unit, u, progress);
+            unit.air_patrol = station.is_some();
+            unit.air_patrol_pos = station;
         }
         Some(uid)
     };
@@ -10460,7 +10494,8 @@ impl LiveMirror {
             if !snapshot.is_revealed((unit.x, unit.y)) {
                 continue;
             }
-            let pos = crate::hex::offset_to_axial(unit.x, unit.y);
+            let (pos, station) =
+                air_deployment::positions(&self.game, unit, state.seat.moves_at_turn_start);
             match self.uid_of.get(&unit.id).copied() {
                 Some(uid) if self.game.units.contains_key(&uid) => {
                     if self.game.units[&uid].pos != pos {
@@ -10481,6 +10516,8 @@ impl LiveMirror {
                     record_host_unit_facts(&mut self.game, uid, unit);
                     if let Some(live) = self.game.units.get_mut(&uid) {
                         apply_unit_observation(live, unit, progress);
+                        live.air_patrol = station.is_some();
+                        live.air_patrol_pos = station;
                         // ★★★★★ REFRESH THE TURN FROM REALITY, DO NOT SIMULATE IT.
                         //
                         // `take_turn` spends a unit's movement, and on a persistent
@@ -10579,6 +10616,8 @@ impl LiveMirror {
                     let siege_moved = siege_unit_has_moved(&self.game, uid, allowance);
                     if let Some(live) = self.game.units.get_mut(&uid) {
                         apply_unit_observation(live, unit, progress);
+                        live.air_patrol = station.is_some();
+                        live.air_patrol_pos = station;
                         live.moves_left = allowance;
                         live.acted = false;
                         live.attacks_left = if state.seat.moves_at_turn_start {

@@ -31,17 +31,37 @@ impl Game {
     /// `TRAIT_TOWORLDSEND_NO_WAR_WEARINESS`: 100 percent less, which is one part of
     /// the sum. Under Fascism, or against Gandhi, Alexander's people do tire.
     pub(super) fn worlds_end_weariness_reduction_pct(&self, pid: usize) -> f64 {
-        if self.owns_civ_unique(pid, "Macedon") {
+        if self.led_by_default(pid, "Macedon", "LEADER_ALEXANDER") {
             100.0
         } else {
             0.0
         }
     }
 
+    /// BBG gives Macedon 20% Production in every city through the ninth
+    /// turn after its latest conquest. Game speed does not rescale the clock.
+    #[inline]
+    pub(super) fn macedon_conquest_active(&self, pid: usize) -> bool {
+        self.base_ruleset.uses_bbg()
+            && self.players[pid]
+                .counters
+                .get("macedon_conquest_until")
+                .is_some_and(|&until| until >= i64::from(self.turn))
+            && self.owns_civ_unique(pid, "Macedon")
+    }
+
     /// `pid` has just conquered `cid` from `former`.
     pub(super) fn learn_from_conquest(&mut self, pid: usize, former: usize, cid: u32) {
         if !self.owns_civ_unique(pid, "Macedon") || self.host_deals_for(pid) {
             return;
+        }
+        // The BBG CityConquered event renews a single resource-backed
+        // modifier for either Macedonian leader, including a Free City.
+        if self.base_ruleset.uses_bbg() {
+            self.players[pid].counters.insert(
+                "macedon_conquest_until".to_string(),
+                i64::from(self.turn) + 9,
+            );
         }
         let city = &self.cities[&cid];
         let holds = |family: Name| usize::from(self.city_has_active_district_family(city, family));
@@ -53,7 +73,7 @@ impl Game {
             self.grant_earliest_boosts(pid, eurekas, true);
             self.grant_earliest_boosts(pid, inspirations, false);
         }
-        if wonder {
+        if wonder && self.led_by_default(pid, "Macedon", "LEADER_ALEXANDER") {
             for uid in self.player_unit_ids(pid) {
                 if self.rules.units[self.units[&uid].kind].class == "military" {
                     self.units.get_mut(&uid).unwrap().hp = 100;
@@ -140,3 +160,6 @@ impl Game {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod expanded_tests;

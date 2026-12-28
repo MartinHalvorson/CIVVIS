@@ -13,6 +13,7 @@
 //!   Free City.
 //! - **Lautaro**, `TRAIT_LEADER_LAUTARO_ABILITY`: a kill inside an enemy city's
 //!   borders takes 20 Loyalty from it, 40 if its owner is in a Golden Age.
+//!   BBG takes 15 and 30 respectively.
 //! - **Mvemba a Nzinga**, `TRAIT_LEADER_RELIGIOUS_CONVERT`: an Apostle of the
 //!   city's religion with each M'banza and Theater Square. He builds no Holy
 //!   Site and attracts no Great Prophet (`ExcludedDistricts`,
@@ -35,7 +36,7 @@ const COURT_LOYALTY_PER_WORK: f64 = 1.0;
 const COURT_RADIUS: i32 = 10;
 /// `TRAIT_DIMINISH_LOYALTY_IN_ENEMY_CITY`: `Amount`, `AdditionalGoldenAge`.
 const KILL_LOYALTY: f64 = 20.0;
-const KILL_LOYALTY_GOLDEN_AGE: f64 = 20.0;
+const BBG_KILL_LOYALTY: f64 = 15.0;
 /// `TRAIT_ADDITIONAL_MARTIAL_LAW`.
 const EXTRA_MARTIAL_LAW: f64 = 5.0;
 
@@ -80,11 +81,15 @@ impl Game {
         if leader.is_none_or(|leader| leader != "LEADER_T_ROOSEVELT_ROUGHRIDER") {
             return 0;
         }
+        i64::from(self.trades_with_minor(pid, minor))
+    }
+
+    pub(in crate::game) fn trades_with_minor(&self, pid: usize, minor: usize) -> bool {
         let joins = |route: &TradeRoute| {
             let to = self.cities.owner_of(route.dest);
             to == Some(minor) && route.owner == pid || to == Some(pid) && route.owner == minor
         };
-        i64::from(self.routes.iter().any(joins))
+        self.routes.iter().any(joins)
     }
 
     /// `TRAIT_TRADING_POST_DIPLO_VISIBILITY`: what a post in one of `target`'s
@@ -176,7 +181,13 @@ impl Game {
             return;
         }
         let golden = matches!(self.players[owner].age.as_str(), "golden" | "heroic");
-        let taken = KILL_LOYALTY + if golden { KILL_LOYALTY_GOLDEN_AGE } else { 0.0 };
+        // Amount and AdditionalGoldenAge are equal in both data sets.
+        let loss = if self.base_ruleset.uses_bbg() {
+            BBG_KILL_LOYALTY
+        } else {
+            KILL_LOYALTY
+        };
+        let taken = if golden { 2.0 * loss } else { loss };
         let city = self.cities.get_mut(&cid).unwrap();
         city.loyalty = (city.loyalty - taken).max(0.0);
     }

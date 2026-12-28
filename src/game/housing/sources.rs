@@ -78,6 +78,13 @@ impl<'g> CityHousing<'g> {
     /// The Palace, and what a pantheon gives a City Center without water.
     fn in_the_center(&self) -> f64 {
         let mut housing = self.game.pantheon_dry_city_housing(self.city);
+        if self.titles > 0 && self.game.base_ruleset.uses_bbg() {
+            housing += self.game.governor_effect(
+                self.city.owner,
+                self.city.id,
+                crate::name!("city_center_housing"),
+            );
+        }
         if self.game.palace_works(self.city) {
             housing += self.tables.palace_housing;
         }
@@ -87,9 +94,10 @@ impl<'g> CityHousing<'g> {
     fn in_districts(&self) -> f64 {
         let (game, city) = (self.game, self.city);
         let governed = [crate::name!("neighborhood"), crate::name!("aqueduct")];
-        let mut housing = 0.0;
+        let mut housing = game.housing_boom(city, crate::name!("district_housing"));
         for it in self.districts.working() {
             housing += game.district_housing(it.name, it.pos);
+            housing += game.theresian_housing(city, it.family);
             if governed.contains(&it.family) {
                 let effect = crate::name!("neighborhood_aqueduct_housing");
                 housing += game.governor_effect(city.owner, city.id, effect);

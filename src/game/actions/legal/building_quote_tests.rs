@@ -101,6 +101,35 @@ fn mali_buys_the_sugubas_buildings_with_faith_and_no_others() {
 }
 
 #[test]
+fn league_gitarja_buys_harbor_buildings_with_faith_when_the_menu_unlocks_them() {
+    use crate::setup::BaseRuleset;
+    for base in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let (mut g, cid) = capital();
+        g.base_ruleset = base;
+        g.rules = crate::rules::Rules::base(base);
+        g.players[0].civ = "Indonesia".to_string();
+        crate::game::install_test_district(&mut g, cid, "harbor");
+        crate::game::install_test_district(&mut g, cid, "campus");
+        let light = crate::name!("lighthouse");
+        check_faith_sale(&mut g.clone(), cid, light, false);
+        for tech in ["celestial_navigation", "writing", "mass_production"] {
+            g.players[0].techs.insert(Name::new(tech));
+        }
+        check_faith_sale(&mut g.clone(), cid, crate::name!("library"), false);
+        check_faith_sale(&mut g.clone(), cid, crate::name!("shipyard"), false);
+        let mut other = g.clone();
+        other.players[0].civ = "Rome".into();
+        check_faith_sale(&mut other, cid, light, false);
+        check_faith_sale(&mut g, cid, light, base.uses_bbg());
+        check_faith_sale(&mut g, cid, crate::name!("shipyard"), base.uses_bbg());
+    }
+}
+
+#[test]
 fn worship_and_jesuit_use_the_adopted_religion() {
     let (mut g, cid) = capital();
     let center = g.cities[&cid].pos;

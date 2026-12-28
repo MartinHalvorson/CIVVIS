@@ -254,11 +254,11 @@ impl Game {
         }
     }
 
-    /// What `u` has of the Giant's Causeway, and of a Comandante General,
-    /// wherever it fights.
+    /// Keep the Giant's Causeway separate from permanent general bonuses.
+    /// BBG limits only the former to attacks.
     #[inline]
-    pub(super) fn wonder_strength(&self, u: &Unit) -> f64 {
-        let fionn = if u.wonder_lore & FIONN != 0 {
+    pub(super) fn fionn_strength(&self, u: &Unit) -> f64 {
+        if u.wonder_lore & FIONN != 0 {
             let override_val = self.rules.abilities.spear_of_fionn_adjust_combat_strength;
             if (override_val - STOCK_SPEAR_OF_FIONN_STRENGTH).abs() > f64::EPSILON {
                 override_val
@@ -277,7 +277,13 @@ impl Game {
             }
         } else {
             0.0
-        };
+        }
+    }
+
+    /// Attack-side strength from the Giant's Causeway and Comandante Generals.
+    #[inline]
+    pub(super) fn wonder_strength(&self, u: &Unit) -> f64 {
+        let fionn = self.fionn_strength(u);
         if u.wonder_lore & comandantes::ANYWHERE != 0 {
             fionn + Self::comandante_strength(u)
         } else {

@@ -131,7 +131,31 @@ MENU = r"""
 			-- StagingRoom.lua OnTeamPull uses the player configuration's SetTeam.
 			for slot, team in ipairs(cfg.Teams) do PlayerConfigurations[slot - 1]:SetTeam(team); end
 		end
-		if cfg.Leader and cfg.CivvisDecides then
+		if cfg.PracticeMap then
+			-- Match PlayerSetupLogic.lua:57-87 and the three player fields from
+			-- SetupParameters.xml:53. Conditional DLC reads these before GameCore
+			-- resolves the player. A bare leader type can lose the entire seat.
+			local domain = "Players:Expansion2_Players";
+			local names, choices = {}, {};
+			local sql = "SELECT LeaderType, LeaderName FROM Players WHERE Domain=? AND HumanPlayable=1 ORDER BY LeaderType";
+			for _, row in ipairs(DB.ConfigurationQuery(sql, domain)) do
+				names[row.LeaderType] = row.LeaderName;
+				choices[#choices+1] = domain .. "::" .. row.LeaderType;
+			end
+			local values = table.concat(choices, ",");
+			for slot = 1, #cfg.Teams do
+				local seat = PlayerConfigurations[slot - 1];
+				if cfg.DraftLeaders then
+					local leader = cfg.DraftLeaders[slot];
+					assert(names[leader], "missing draft leader " .. leader);
+					seat:SetLeaderName(names[leader]);
+					seat:SetLeaderTypeName(leader);
+				end
+				seat:SetValue("LEADER_DOMAIN", domain);
+				seat:SetValue("LEADER_VALUES", values);
+				seat:SetValue("LEADER_VALUE_DOMAIN", domain);
+			end
+		elseif cfg.Leader and cfg.CivvisDecides then
 			-- Before hosting, GetHumanPlayerIDs can be empty. Single Player's local
 			-- configuration is slot zero (Base/Assets/UI/FrontEnd/TutorialSetup.lua:136-140).
 			PlayerConfigurations[0]:SetLeaderTypeName(cfg.Leader);
@@ -485,7 +509,7 @@ class Game:
         else:
             front = {key: config[key] for key in ("RuleSet", "MapScript", "MapSize", "Difficulty", "GameSpeed", "MapSeed",
                                                   "GameSeed", "MaxTurns", "GameValues", "MapValues", "Teams", "StartEra",
-                                                  "Leader", "CivvisDecides")
+                                                  "Leader", "CivvisDecides", "DraftLeaders", "PracticeMap")
                      if config.get(key) is not None}
         install_mods(self.root, self.arm, config, front, self.seats, self.rest, menu_source=self.menu_source)
         (self.root / OPTIONS / "Mods.sqlite").unlink(missing_ok=True)

@@ -353,12 +353,14 @@ fn tree_own_words(id: &str) -> &'static [&'static str] {
         "nationalism" => &["You can declare a Colonial War on a civilization two or more eras behind you, at least 5 turns after you denounce it, or at once if it denounced you"],
         "mobilization" => &["You can declare a Territorial War on a civilization when two of your cities are each within 10 tiles of a city of its own, at least 5 turns after you denounce it, or at once if it denounced you"],
         "ideology" => &["You can declare an Ideological War on a civilization when you both have a tier 3 government and not the same one, at least 5 turns after you denounce it, or at once if it denounced you"],
-        "steam_power" => &["Military Engineers can lay railroads, for 1 Iron and 1 Coal a tile"],
         _ => &[],
     }
 }
 
 fn tree_effect_words(rules: &Rules, node: &str, key: &str, figure: f64) -> String {
+    if key == "railroad_iron_only" {
+        return "Military Engineers can lay railroads, for 1 Iron a tile".to_string();
+    }
     let own = format!("{node}/{key}");
     let known = |wanted: &str| TREE_WORDS.iter().find(|(known, _)| *known == wanted);
     if let Some((_, words)) = known(&own).or_else(|| known(key)) {
@@ -412,6 +414,12 @@ fn tree_lines(rules: &Rules, id: &str, spec: &TechSpec) -> Vec<(String, String)>
     }
     for (place, words) in tree_own_words(id).iter().enumerate() {
         lines.push((format!("own_{}", place + 1), words.to_string()));
+    }
+    if id == "steam_power" && !rules.railroad_iron_only() {
+        lines.push((
+            "own_1".to_string(),
+            "Military Engineers can lay railroads, for 1 Iron and 1 Coal a tile".to_string(),
+        ));
     }
     lines
 }
@@ -485,7 +493,24 @@ pub(super) fn resource_facts(id: &str, spec: &ResourceSpec) -> Facts {
     let floodplains = |id: &str| id.ends_with("floodplains");
     let on_every_kind = spec.feature.iter().filter(|id| floodplains(id)).count() == 3;
     let mut ground: Vec<String> = Vec::new();
-    for id in spec.terrain.iter().chain(&spec.feature) {
+    if let Some(hills) = &spec.hill_terrain {
+        for id in &spec.terrain {
+            ground.push(if hills.contains(id) {
+                title(id)
+            } else {
+                format!("flat {}", title(id))
+            });
+        }
+        for id in hills.iter().filter(|id| !spec.terrain.contains(id)) {
+            ground.push(format!("{} Hills", title(id)));
+        }
+    }
+    for id in spec
+        .terrain
+        .iter()
+        .filter(|_| spec.hill_terrain.is_none())
+        .chain(&spec.feature)
+    {
         let name = if on_every_kind && floodplains(id) {
             "Floodplains".to_string()
         } else {
