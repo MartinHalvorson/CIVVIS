@@ -1,6 +1,7 @@
 """The public build fails closed on stale decisions, a changed roster or a bad translation."""
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -29,6 +30,27 @@ class Package(unittest.TestCase):
         hook = patch.object(release, key, value)
         self.addCleanup(hook.stop)
         return hook.start()
+
+    def test_source_receipt_matches_posix_checkout_and_keeps_binary_bytes(self):
+        self.swap("ROOT", self.folder)
+        # POSIX compares path components case-sensitively. Sorting a flat
+        # string would also put a.rs before a/b.rs, reversing these two.
+        contents = {"Z.lua": b"return 1\n", "a/b.rs": b"fn f() {}\n",
+                    "a.rs": b"mod b;\n", "asset.png": b"\x89PNG\r\n\x1a\n"}
+        files = []
+        expected = hashlib.sha256()
+        for name, data in contents.items():
+            file = self.folder / name
+            file.parent.mkdir(exist_ok=True)
+            file.write_bytes(data if name.endswith(".png") else data.replace(b"\n", b"\r\n"))
+            files.append(file)
+            expected.update(name.encode() + b"\0" + hashlib.sha256(data).digest())
+        self.assertEqual(release.fingerprint([*reversed(files), files[0]]), expected.hexdigest())
+        files[-1].write_bytes(contents["asset.png"].replace(b"\r\n", b"\n"))
+        self.assertNotEqual(release.fingerprint(files), expected.hexdigest())
+        files[-1].write_bytes(contents["asset.png"])
+        files[0].write_bytes(b"return 2\r\n")
+        self.assertNotEqual(release.fingerprint(files), expected.hexdigest())
 
     def test_new_boards_are_discovered_and_missing_required_boards_fail_closed(self):
         opening = self.folder / release.worker.FIXTURE.name

@@ -257,10 +257,18 @@ def _chunks(m: Module):
     yield from _links(m)
 
 
+# A direct call on its own line followed by unreachable, often a failed
+# bounds check. The slot may be a template argument. Only take simple
+# arguments so we cannot absorb another call or a result assignment.
+_TRAP_CALL = re.compile(r"(?m)^F\[(\d+|K\d+)\]\((m(?:,[\w.,\[\]+*/%^-]+)?)\)\nh\(\)$")
+
+
 def _compact(code: str) -> str:
     """Compact generated code after choosing which functions share a body."""
     if '"' in code or "'" in code or "[[" in code or "--" in code:
         return code
+    if "\nh()" in code:
+        code = _TRAP_CALL.sub(r"h(\1,\2)", code)
     # These delimiters already separate tokens. Keep whitespace between names
     # and numerals (e.g. 0 then) and the final newline of each fragment so
     # that search_helpers can still recognize standalone native bindings.

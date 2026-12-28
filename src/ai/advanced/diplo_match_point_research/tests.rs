@@ -371,3 +371,70 @@ fn non_diplomatic_seat_closes_unblockable_twenty_dvp_from_trees() {
     assert_eq!(culture.diplo_match_point_tech(&g, 0), None);
     assert_eq!(culture.diplo_match_point_civic(&g, 0), None);
 }
+
+#[test]
+fn every_lane_beelines_match_point_dvp_is_opt_in_and_opens_non_diplomatic_lanes() {
+    assert!(!AdvancedAi::new().every_lane_beelines_match_point_dvp);
+    assert!(!AdvancedAi::legacy().every_lane_beelines_match_point_dvp);
+
+    let mut g = Game::new(2, 24, 16, 72, 200, 0);
+    g.players[0].dvp = DIPLO_MATCH_POINT_DVP;
+
+    let mut science = AdvancedAi::targeting(VictoryTarget::Science);
+    science.enable_diplo_match_point_beelines_the_points();
+    assert_eq!(science.diplo_match_point_tech(&g, 0), None, "off at 16 DVP");
+
+    science.enable_every_lane_beelines_match_point_dvp();
+    assert_eq!(science.diplo_match_point_tech(&g, 0), Some("seasteads"));
+    assert_eq!(
+        science.diplo_match_point_civic(&g, 0),
+        Some("global_warming_mitigation")
+    );
+
+    // Works even when the primary lane is lost.
+    science.lane_lost = true;
+    assert_eq!(science.diplo_match_point_tech(&g, 0), Some("seasteads"));
+    science.lane_lost = false;
+
+    // Post-Statue threshold (14 DVP) activates once the Statue is no longer open.
+    g.players[0].dvp = DIPLO_POST_STATUE_MATCH_POINT_DVP;
+    assert_eq!(science.diplo_match_point_tech(&g, 0), None);
+    Arc::make_mut(&mut g.host_unavailable_wonders).insert(crate::name!("statue_of_liberty"));
+    assert_eq!(science.diplo_match_point_tech(&g, 0), Some("seasteads"));
+
+    // Yields to an already-launched Exoplanet Expedition.
+    g.players[0]
+        .science_projects
+        .insert("exoplanet_expedition".into());
+    assert_eq!(science.diplo_match_point_tech(&g, 0), None);
+    assert_eq!(science.diplo_match_point_civic(&g, 0), None);
+    g.players[0].science_projects.remove("exoplanet_expedition");
+
+    // Disabled when Diplomatic Victory is off, or on legacy/frozen controllers.
+    g.victory_conditions.diplomatic = false;
+    assert_eq!(science.diplo_match_point_tech(&g, 0), None);
+    g.victory_conditions.diplomatic = true;
+    let mut legacy = AdvancedAi::legacy();
+    legacy.enable_every_lane_beelines_match_point_dvp();
+    assert_eq!(legacy.diplo_match_point_tech(&g, 0), None);
+}
+
+#[test]
+fn the_extra_match_point_does_not_require_or_replace_the_original_rule() {
+    let mut g = Game::new(2, 24, 16, 72, 200, 0);
+    g.players[0].dvp = DIPLO_MATCH_POINT_DVP;
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_every_lane_beelines_match_point_dvp();
+    assert_eq!(ai.diplo_match_point_tech(&g, 0), Some("seasteads"));
+    g.players[0]
+        .science_projects
+        .insert("exoplanet_expedition".into());
+    assert_eq!(ai.diplo_match_point_tech(&g, 0), None);
+
+    // Launch suppresses the extension only. Preserve an existing one-point win.
+    g.players[0].dvp = 19;
+    ai.enable_diplo_match_point_beelines_the_points();
+    assert_eq!(ai.diplo_match_point_tech(&g, 0), Some("seasteads"));
+    ai.lane_lost = true;
+    assert_eq!(ai.diplo_match_point_tech(&g, 0), None);
+}
