@@ -815,6 +815,40 @@ do
 	check("the woken drain releases the landed watch", queue.pendingCount(), 0)
 	check("an already retired watch cannot wake again", queue.noteUnitEvent(PID, PID, 10), false)
 	check("a landing-only wake issues no order", ops(10), "")
+
+	-- Turn 180, 45 movement watches and three queued follow-ups. Thirty
+	-- unrelated movement completions can spend the entire wait before
+	-- the host publishes the positions of the other units.
+	withRivalTurn(config, function(mode)
+		reset()
+		for id = 1, 45 do
+			queue.watch(id, {x=4, y=2}, {x=3, y=2}, "MOVE_TO")
+		end
+		for id = 1, 3 do queue.push(id, row(id, "RANGE_ATTACK", 5, 2)) end
+		local wakes, marked = 0, 0
+		for id = 4, 45 do
+			if queue.noteUnitEvent(PID, PID, id) then wakes = wakes + 1 end
+			if queue.pending[id].ready then marked = marked + 1 end
+		end
+		check(mode .. " other walks spend no follow-up ticks", wakes, 0)
+		check(mode .. " remember all movement notices for the next drain", marked, 42)
+		check(mode .. " keep real follow-ups", queue.count, 3)
+		check(mode .. " the Archer's own notice still wakes its attack", queue.noteUnitEvent(PID, PID, 1), true)
+		check(mode .. " the Archer is ready", queue.pending[1].ready, true)
+		check(mode .. " a foreign notice never marks an Archer", queue.noteUnitEvent(PID, PID + 1, 2), false)
+		check(mode .. " a foreign notice leaves the watch intact", queue.pending[2].ready, false)
+		queue.push(4, row(4, "MOVE_TO", 5, 2))
+		check(mode .. " attaching a new row restores a walk's wake", queue.noteUnitEvent(PID, PID, 4), true)
+		queue.watch(46, {x=4, y=2}, {x=3, y=2}, "ATTACK")
+		check(mode .. " a melee operation keeps its wake", queue.noteUnitEvent(PID, PID, 46), true)
+		CivvisSolo.open = function() return false end
+		check(mode .. " leave other turn handlers alone", queue.noteUnitEvent(PID, PID, 5), true)
+		CivvisSolo.open = function() return true end
+		CivvisSolo.person = function() return PID end
+		check(mode .. " leave the human's turn alone", queue.noteUnitEvent(PID, PID, 6), true)
+	end)
+	check("ordinary seats retain movement wakeups", queue.noteUnitEvent(PID, PID, 7), true)
+	reset()
 	rawset(config, "CivvisDecides", prev_decides)
 	rawset(config, "Hotseat", prev_hotseat)
 end
@@ -1068,6 +1102,111 @@ do
 	UnitManager.CanStartOperation = oldCan
 	queue.drain(player, PID, 7)
 	check("arrival without movement cannot release a shot", ops(156), "UNITOPERATION_MOVE_TO")
+	-- A Single Player replan saw the old plot of an AT Crew and a Machine Gun
+	-- at turn 210. Their moves landed before the next orders were applied.
+	-- Neither had another row in the first batch, so each had only a watch.
+	local decides, watchTicks = rawget(config, "CivvisDecides"), rawget(config, "WatchLandTicks")
+	local idleTicks = rawget(config, "OrderQueueIdleProbeTicks")
+	rawset(config, "CivvisDecides", true)
+	local function lone(activity, reason, size, noFrame, idle)
+		reset()
+		LOG = {}
+		rawset(config, "OrderQueueIdleProbeTicks", idle or 2)
+		UnitManager.GetMoveToPathEx, UnitManager.CanStartOperation = oldPath, oldCan
+		host.units[156] = { id = 156, kind = "UNIT_AT_CREW", x = 21, y = 19, moves = 2, activity = activity }
+		local opening = row(156, "MOVE_TO", 21, 20)
+		if not noFrame then opening.frame = 0 end
+		applyOrders(player, PID, 7, { opening })
+		reads = 0
+		UnitManager.GetMoveToPathEx = function()
+			reads = reads + 1
+			return { plots = size == 1 and {1} or {}, turns = {} }
+		end
+		UnitManager.CanStartOperation = function()
+			if reason then return false, {failure = {reason}} end
+			return false
+		end
+		for _ = 1, idle or 2 do queue.drain(player, PID, 7) end
+	end
+	withRivalTurn(config, function(mode)
+		rawset(config, "WatchLandTicks", 3)
+		lone("awake")
+		check(mode .. " keeps the replan off the old tile", queue.pendingCount(), 1)
+		local queried = reads
+		if queue.pending[156] then queue.pending[156].ready = true end
+		queue.drain(player, PID, 7)
+		check(mode .. " no repeated path query", reads, queried)
+		check(mode .. " still waiting without a second order", queue.pendingCount(), 1)
+		host.arrive(156)
+		queue.drain(player, PID, 7)
+		check(mode .. " landing releases the replan", queue.pendingCount(), 0)
+		check(mode .. " no false failure", lastEvent("move_noop"), nil)
+		check(mode .. " no substitute step", ops(156), "UNITOPERATION_MOVE_TO")
+		lone("hold", nil, nil, false, 5)
+		check(mode .. " held unit with a late path result", queue.pendingCount(), 1)
+		check(mode .. " no early failure at tick five", lastEvent("move_noop"), nil)
+		for _ = 6, 7 do queue.drain(player, PID, 7) end
+		check(mode .. " bounded wait still open", queue.pendingCount(), 1)
+		queue.drain(player, PID, 7)
+		check(mode .. " wait cannot renew itself", queue.pendingCount(), 0)
+		check(mode .. " failure once at expiry", field(lastEvent("move_noop"), "ticks"), 8)
+		lone("awake")
+		host.units[156].moves = 0
+		queue.drain(player, PID, 7)
+		check(mode .. " spent unit releases immediately", queue.pendingCount(), 0)
+		lone("awake")
+		host.units[156].x = 22
+		queue.drain(player, PID, 7)
+		check(mode .. " another plot also invalidates the old position", queue.pendingCount(), 0)
+		lone("awake", "route closed")
+		check(mode .. " explicit refusal stays quick", queue.pendingCount(), 0)
+		lone("sentry")
+		check(mode .. " no delay on sentry", queue.pendingCount(), 0)
+		lone("awake", nil, 1)
+		check(mode .. " one-plot path stays blocked", queue.pendingCount(), 0)
+		lone("awake", nil, nil, true)
+		check(mode .. " no claim without issuing frame", queue.pendingCount(), 0)
+		rawset(config, "CivvisDecides", false)
+		lone("awake")
+		check(mode .. " no hold outside CIVVIS control", queue.pendingCount(), 0)
+		rawset(config, "CivvisDecides", true)
+		-- A three-tick extension still named 205 walks that all moved
+		-- later in the same turn, including walks observed at tick eight.
+		rawset(config, "WatchLandTicks", nil)
+		lone("awake")
+		local firstReads = reads
+		for _ = 3, 10 do queue.drain(player, PID, 7) end
+		check(mode .. " busy turn can outlast the landing probe", queue.pendingCount(), 1)
+		check(mode .. " busy turn does not rescan", reads, firstReads)
+		check(mode .. " no failure in the middle of the batch", lastEvent("move_noop"), nil)
+		host.arrive(156)
+		queue.drain(player, PID, 7)
+		check(mode .. " a busy turn releases on arrival", queue.pendingCount(), 0)
+		check(mode .. " delayed move executed once", ops(156), "UNITOPERATION_MOVE_TO")
+		lone("hold")
+		for _ = 3, 13 do queue.drain(player, PID, 7) end
+		check(mode .. " default cannot outlive the grace", queue.pendingCount(), 0)
+		check(mode .. " default timeout has a reason", field(lastEvent("move_noop"), "ticks"), 13)
+		rawset(config, "WatchLandTicks", 50)
+		lone("awake")
+		for _ = 3, 12 do queue.drain(player, PID, 7) end
+		check(mode .. " watch still open before grace", queue.pendingCount(), 1)
+		queue.drain(player, PID, 7)
+		check(mode .. " grace beats a longer hold", queue.pendingCount(), 0)
+		check(mode .. " one report at grace", field(lastEvent("move_noop"), "ticks"), 13)
+		rawset(config, "WatchLandTicks", 0)
+		lone("awake")
+		check(mode .. " disabled hold", queue.pendingCount(), 0)
+		rawset(config, "WatchLandTicks", 3)
+		CivvisSolo.open = function() return false end
+		lone("awake")
+		check(mode .. " closed seat", queue.pendingCount(), 0)
+	end)
+	lone("awake")
+	check("other controllers retain their timing", queue.pendingCount(), 0)
+	rawset(config, "WatchLandTicks", watchTicks)
+	rawset(config, "OrderQueueIdleProbeTicks", idleTicks)
+	rawset(config, "CivvisDecides", decides)
 	UnitManager.GetMoveToPathEx, UnitManager.CanStartOperation, UI.IsGameCoreBusy = oldPath, oldCan, oldBusy
 	UnitOperationResults, OperationResultsTypes = oldResults, oldTypes
 	Locale = oldLocale
