@@ -207,3 +207,32 @@ fn the_sam_stays_in_coverage_and_its_station_intercepts_an_attack() {
     g.apply(1, &attack).unwrap();
     assert!(g.units.get(&attacker).map_or(0, |u| u.hp) < uncovered.units[&attacker].hp);
 }
+
+#[test]
+fn planning_rules_ground_cover_protects_capitals_on_any_map_and_multiplayer_lobby() {
+    let (mut g, mut ai, cid, _) = ngulu();
+    g.difficulty = "emperor".into();
+    g.game_speed = crate::setup::GameSpeed::Standard;
+    g.map_script = crate::setup::MapScript::Continents;
+    g.victory_conditions = crate::game::VictoryConditions::all();
+    let mut seat2 = g.players[1].clone();
+    seat2.id = 2;
+    g.players.push(seat2);
+    g.players[0].met.insert(2);
+    g.at_war.clear();
+    g.at_war.insert((0, 2));
+    for uid in g.player_unit_ids(1) {
+        g.remove_unit(uid);
+    }
+    for _ in 0..2 {
+        g.spawn_test_unit("bomber", 2, (16, 6));
+    }
+    // Frozen rivals keep the legacy Deity Pangaea duel gate.
+    assert!(!ai.reserve_native_capital_ground_cover(&mut g, 0, None));
+    ai.enable_planning_rules();
+    // With Mobile SAM unlocked at war, fighter reservation defers to SAM cover.
+    assert!(!ai.reserve_native_capital_fighter(&mut g, 0, None));
+    assert!(ai.reserve_native_capital_ground_cover(&mut g, 0, None));
+    assert_eq!(g.cities[&cid].queue.first(), Some(&sam()));
+    assert_eq!(ai.native_capital_air_cover_queue(&g, 0), Some(cid));
+}
