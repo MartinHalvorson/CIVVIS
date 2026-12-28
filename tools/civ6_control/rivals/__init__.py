@@ -35,7 +35,7 @@ TABLES = ("continents6", "continents6_no_diplo", "continents6_no_diplo_religion"
           "continents6_religion", "continents6_domination", "continents6_diplomacy")
 DESCRIPTION = """CIVVIS AI fix replaces Civ VI's built-in computer opponents in Single Player with a full custom AI engine built and tested at civvis.ai.
 
-Unlike ordinary AI mods that only nudge Firaxis priority weights, CIVVIS actually plays each Single Player rival's turn — choosing research, civics, cities, districts, fair trade deals (with Quick Deals support), diplomacy, and individual unit moves. Every rival plays under full fog of war and obeys every Civ VI rule checked by the game itself. Everything runs offline inside Civ VI with no external app needed.
+Unlike ordinary AI mods that only nudge Firaxis priority weights, CIVVIS actually plays each Single Player rival's turn — choosing research, civics, cities, districts, fair trade deals (with Quick Deals support), diplomacy, and individual unit moves. Every rival plays under full fog of war and obeys every Civ VI rule checked by the game itself. It is a fast, deterministic game AI (not an LLM — no API key or internet needed) running offline inside Civ VI with no external app required, and never modifies base game files.
 
 Quick start: Subscribe to CIVVIS AI fix, launch Civ VI, and open Single Player → Create Game. Leave Choose AI on CIVVIS - civvis.ai lineup, choose your difficulty, and start with Computer opponents. After a rival takes a turn, open Reports → Global → CIVVIS AI fix and look for CIVVIS active.
 
