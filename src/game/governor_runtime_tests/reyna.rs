@@ -146,6 +146,30 @@ fn foreign_exchange_counts_each_foreign_arrival_and_crossing_once() {
 }
 
 #[test]
+fn contractor_combines_with_the_suguba_only_on_eligible_faith_purchases() {
+    let (mut g, id, sites) = capital(BaseRuleset::Bbg);
+    g.players[0].civ = "Mali".into();
+    g.players[0].techs.insert(crate::name!("currency"));
+    g.players[0].techs.insert(crate::name!("pottery"));
+    g.players[0].faith = 1000.0;
+    set_district(&mut g, id, sites[0], "suguba");
+    promote(&mut g, "harbormaster");
+    promote(&mut g, "tax_collector");
+    let item = Item::Building {
+        building: crate::name!("market"),
+    };
+    let basis = g.building_price_basis(0, id, &item) * 2.0;
+    let market = |game: &Game| game.building_faith_purchase_cost(0, id, "market");
+    assert_eq!(market(&g), Some(Game::round_purchase_cost(basis * 0.9)));
+    promote(&mut g, "contractor");
+    let reduced = Game::round_purchase_cost(basis * 0.4);
+    assert_eq!(market(&g), Some(reduced));
+    assert_eq!(g.building_faith_purchase_cost(0, id, "granary"), None);
+    g.do_buy_building(0, id, "market", "faith").unwrap();
+    assert_eq!(g.players[0].faith, 1000.0 - reduced);
+}
+
+#[test]
 fn contractor_halves_modeled_support_and_building_costs_and_keeps_host_quotes() {
     let (mut g, id, _) = capital(BaseRuleset::Bbg);
     g.players[0].techs.insert(crate::name!("pottery"));
