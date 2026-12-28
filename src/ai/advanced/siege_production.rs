@@ -2,7 +2,6 @@
 //! first-weapon reservation, the caps, and supply scaled to wall hit points.
 
 use super::*;
-use crate::game::expected_damage;
 
 /// The first wall breaker equips an otherwise incomplete campaign. Use the
 /// opening conquest reservation scale; ordinary production-time pricing still
@@ -174,7 +173,7 @@ impl AdvancedAi {
             .filter_map(|unit| self.breaker_city_attack_strength(g, pid, unit.kind));
         let attack = buildable.chain(fielded).reduce(f64::max)?;
         let defense = g.city_strength(cid);
-        let hit = expected_damage(attack, defense);
+        let hit = g.expected_city_damage(attack, defense);
         let train: Vec<u32> = g
             .units
             .values()

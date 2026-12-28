@@ -726,6 +726,25 @@ class SourceSnapshotTests(unittest.TestCase):
                 source.write_text("pub fn value() -> u8 { 2 }\n", encoding="utf-8")
                 self.assertNotEqual(supervisor.source_snapshot(), original)
 
+    def test_rules_and_the_host_dictionary_change_the_build_but_a_sibling_bin_does_not(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with patch.object(supervisor, "SOURCE_ROOT", root):
+                before = supervisor.source_snapshot()
+                for name in ("mods/cpl-practice/units.json", "tools/civ6_control/vocab.json",
+                             "GENE_HEURISTIC_RANKING.md", "beta/rule_words.json"):
+                    source = root / name
+                    source.parent.mkdir(exist_ok=True, parents=True)
+                    source.write_text(name, encoding="utf-8")
+                    after = supervisor.source_snapshot()
+                    self.assertNotEqual(before, after, name)
+                    before = after
+                (root / "src/bin").mkdir(parents=True)
+                (root / "src/bin/civvis_orders.rs").write_text("fn main() {}", encoding="utf-8")
+                self.assertEqual(supervisor.source_snapshot(), before)
+                (root / "src/main.rs").write_text("fn main() {}", encoding="utf-8")
+                self.assertNotEqual(supervisor.source_snapshot(), before)
+
     def test_runtime_dirtiness_is_scoped_to_compiled_inputs(self):
         clean = SimpleNamespace(returncode=0, stdout="")
         with patch.object(supervisor, "command", return_value=clean) as command:

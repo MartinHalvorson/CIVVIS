@@ -711,6 +711,14 @@ impl Game {
                 amounts.trait_civic_boost
             };
         }
+        // The BBG Geneva bonus is on Eurekas at the time they fire, in or out of war.
+        if techs
+            && self.base_ruleset.uses_bbg()
+            && self.player_can_have_cs_bonus(pid)
+            && self.grants_city_state_unique_bonus(pid, "Geneva")
+        {
+            bonus += 5.0;
+        }
         // COMMEMORATION_SCIENTIFIC_GA_BOOSTS and its CULTURAL counterpart
         // add ten percentage points in the age when the boost is earned.
         let dedication = if techs {
@@ -878,13 +886,21 @@ impl Game {
         if first {
             if !technology {
                 self.retire_civic_policies(pid, node);
+                if node == "code_of_laws" {
+                    self.caesar_adopts_code_of_laws(pid);
+                }
             }
             self.players[pid].envoys_free +=
                 effects.get("free_envoys").copied().unwrap_or(0.0) as i64;
+            let hwarang = !technology
+                && node == "feudalism"
+                && self.league_seondeok(pid)
+                && !self.host_gives_to(pid);
             *self.players[pid]
                 .counters
                 .entry("district_governor_titles".to_string())
-                .or_insert(0) += effects.get("governor_titles").copied().unwrap_or(0.0) as i64;
+                .or_insert(0) +=
+                effects.get("governor_titles").copied().unwrap_or(0.0) as i64 + i64::from(hwarang);
             if technology {
                 if node == "castles" {
                     self.castles_bring_a_spy(pid);
@@ -1292,6 +1308,18 @@ impl Game {
             "musketman" => tech(crate::name!("square_rigging")),
             "knight" => tech(crate::name!("military_science")),
             "quadrireme" => civic(crate::name!("naval_tradition")),
+            // BBG awards Guidance Systems for a kill by a Fighter. Stock
+            // counts a fallen Fighter separately in record_kill.
+            "fighter" => {
+                let node = crate::name!("guidance_systems");
+                tech(node)
+                    && self
+                        .rules
+                        .techs
+                        .get_interned(node)
+                        .and_then(|spec| spec.boost.as_ref())
+                        .is_some_and(|boost| boost.trigger == "kill_with:fighter")
+            }
             _ => false,
         };
         if pending {

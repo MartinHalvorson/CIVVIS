@@ -372,6 +372,24 @@ pub(crate) const CONQUEST_GOLDEN_DEDICATIONS: [&str; 12] = [
     "exodus_of_the_evangelists",
 ];
 
+/// Under BBG 7.5.1, `COMMEMORATION_RELIGIOUS` (`exodus_of_the_evangelists`) is
+/// replaced by Drums of War (+15% military Production, +2 Horses/Iron/Niter,
+/// Culture on kills), and Hic Sunt Dracones buffs all newly settled cities.
+pub(crate) const BBG_CONQUEST_GOLDEN_DEDICATIONS: [&str; 12] = [
+    "to_arms",
+    "exodus_of_the_evangelists",
+    "sky_and_stars",
+    "hic_sunt_dracones",
+    "monumentality",
+    "heartbeat_of_steam",
+    "free_inquiry",
+    "pen_brush_and_voice",
+    "reform_the_coinage",
+    "automaton_warfare",
+    "bodyguard_of_lies",
+    "wish_you_were_here",
+];
+
 /// Total Production per turn that Golden Age `heartbeat_of_steam` adds across
 /// `pid`'s active Campuses (`COMMEMORATION_INUDSTRIAL_GA_CAMPUS_MODIFIER`:
 /// Campus Science adjacency also provides Production; mirrors
@@ -413,11 +431,16 @@ pub(crate) fn choose_conquest_dedications(
         choose_dedications(g, pid, fallback);
         return Vec::new();
     }
+    let order = if g.base_ruleset.uses_bbg() {
+        &BBG_CONQUEST_GOLDEN_DEDICATIONS
+    } else {
+        &CONQUEST_GOLDEN_DEDICATIONS
+    };
     let place = |name: &Name| {
-        CONQUEST_GOLDEN_DEDICATIONS
+        order
             .iter()
             .position(|preferred| *preferred == name.as_str())
-            .unwrap_or(CONQUEST_GOLDEN_DEDICATIONS.len())
+            .unwrap_or(order.len())
     };
     let mut chosen = Vec::new();
     loop {
@@ -1520,7 +1543,15 @@ pub(super) fn revise_policy_deck_with_bonus(
     candidates.sort();
     candidates.dedup();
 
+    let no_barbarians = g.barb_pid.is_none();
+    let has_pantheon = g.players[pid].pantheon.is_some();
     let rank = |card: &str| {
+        if no_barbarians && card == "discipline" {
+            return POLICY_PRIORITY.len() + 1;
+        }
+        if has_pantheon && card == "god_king" {
+            return POLICY_PRIORITY.len();
+        }
         POLICY_PRIORITY
             .iter()
             .position(|entry| *entry == card)
@@ -1634,6 +1665,35 @@ pub(super) fn revise_policy_deck_with_bonus(
         }
     }
 
+    // `empire_reading` prices yields rather than Tourism, so an already-slotted
+    // `heritage_tourism` (+100% Art/Artifact Tourism) otherwise scores 0.0 on
+    // every base policy review and gets dropped only for `strategic_policies`
+    // to re-slot it immediately afterwards (thrashing 50+ times a game). Keep
+    // an incumbent `heritage_tourism` while housed Art and Artifacts actually
+    // pay for the slot.
+    let heritage = crate::name!("heritage_tourism");
+    if w.pol_culture > 0.0 && held.contains(&heritage) {
+        let art_tourism: f64 = g
+            .housed_great_works(pid)
+            .values()
+            .flat_map(|kinds| kinds.iter())
+            .map(|(kind, count)| {
+                let each = match kind.as_str() {
+                    "art" | "religious_art" => 2.0,
+                    "artifact" => 3.0,
+                    _ => 0.0,
+                };
+                each * *count as f64
+            })
+            .sum();
+        if art_tourism >= 8.0 {
+            let max_score = scored.iter().map(|entry| entry.0).fold(0.0_f64, f64::max);
+            for entry in scored.iter_mut().filter(|entry| entry.3 == heritage) {
+                entry.0 += max_score + art_tourism;
+            }
+        }
+    }
+
     scored.sort_by_shared(|a, b| {
         b.0.partial_cmp(&a.0)
             .unwrap_or(std::cmp::Ordering::Equal)
@@ -1675,6 +1735,9 @@ pub(super) fn revise_policy_deck_with_bonus(
     // and this guarantees the change can never reduce occupancy.
     if (g.players[pid].policies.len() as i64) < total {
         for card in POLICY_PRIORITY {
+            if (no_barbarians && card == "discipline") || (has_pantheon && card == "god_king") {
+                continue;
+            }
             let _ = g.apply(
                 pid,
                 &Action::SlotPolicy {
@@ -1682,6 +1745,48 @@ pub(super) fn revise_policy_deck_with_bonus(
                 },
             );
         }
+        if (g.players[pid].policies.len() as i64) < total {
+            for card in POLICY_PRIORITY {
+                let _ = g.apply(
+                    pid,
+                    &Action::SlotPolicy {
+                        policy: Name::new(card),
+                    },
+                );
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod no_barbarians_policy_tests {
+    use super::*;
+
+    #[test]
+    fn no_barbarians_demotes_discipline_behind_other_military_cards() {
+        let mut options = crate::game::GameOptions::new(2, 24, 16, 81_201, 200, 0);
+        options.barbarians = false;
+        let mut g = Game::new_with(options);
+        let settler = g
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|u| g.units[u].kind == "settler")
+            .unwrap();
+        g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+        g.players[0].civics.insert(crate::name!("code_of_laws"));
+        g.players[0]
+            .civics
+            .insert(crate::name!("military_tradition"));
+        g.players[0].policies.clear();
+        g.turn = POLICY_REVIEW_EVERY;
+
+        let w = Weights::default();
+        revise_policy_deck(&mut g, 0, &w, None, false, false, true);
+        assert!(
+            !g.players[0].policies.contains(&crate::name!("discipline")),
+            "with barbarians off, Discipline should not beat active military cards on ties: {:?}",
+            g.players[0].policies
+        );
     }
 }
 

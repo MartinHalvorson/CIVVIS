@@ -4302,6 +4302,41 @@ fn an_embarked_apostle_fights_onto_land_but_not_on_the_water() {
     assert!(!fight_offered(true), "the host has no path on the water");
 }
 
+#[test]
+fn an_inquisitor_ashore_fights_on_the_water_only_if_it_may_embark() {
+    // Whether the fight is offered, and where the winner of it stands.
+    let fight = |shipbuilding: bool| {
+        let (mut g, center, ring) = controlled_game(3175);
+        g.at_war.clear();
+        g.players[0].religion = Some("A".to_string());
+        g.players[1].religion = Some("B".to_string());
+        if shipbuilding {
+            g.players[0].techs.insert(crate::name!("shipbuilding"));
+        }
+        g.players[1].techs.insert(crate::name!("shipbuilding"));
+        g.map.tiles.get_mut(&center).unwrap().terrain = crate::name!("coast");
+        let inquisitor = g.spawn_unit("inquisitor", 0, ring[0]);
+        let heretic = g.spawn_unit("missionary", 1, center);
+        g.units.get_mut(&heretic).unwrap().hp = 1;
+        let action = Action::TheologicalAttack {
+            unit: inquisitor,
+            target: center,
+        };
+        let legal = g.legal_actions(0).contains(&action);
+        let applied = g.apply(0, &action).is_ok();
+        assert_eq!(legal, applied, "legal_actions and apply must agree");
+        let stands = g.units[&inquisitor].pos;
+        assert!(
+            g.unit_can_traverse(inquisitor, stands),
+            "a unit stands only where it may go"
+        );
+        (legal, stands == center)
+    };
+
+    assert_eq!(fight(true), (true, true), "it embarks after the kill");
+    assert_eq!(fight(false), (false, false), "it has no way onto the water");
+}
+
 /// `GameOptions::ai_theological_attack_pct`: over 400 turns a calibrated rival
 /// Apostle takes its share of the chances at the tested seat's unit, by that
 /// unit's health, and every chance at anyone else's.
@@ -5938,10 +5973,17 @@ fn a_cornered_survivor_pays_for_the_retreat_it_cannot_make() {
     }
 }
 
-/// The Builder of a third player stands in the Encampment that falls: he keeps his tile.
+/// A third player's unit stands in the Encampment that falls: a Builder at peace with
+/// the winner keeps his tile, and so does a soldier at war with him.
 #[test]
-fn whoever_storms_an_encampment_leaves_a_neutral_builder_his_tile() {
-    for neutral in [true, false] {
+fn whoever_storms_an_encampment_leaves_a_third_players_unit_its_tile() {
+    let (at_peace, at_war) = (false, true);
+    for (kind, owner, war, enters) in [
+        ("builder", 2, at_peace, false),
+        ("builder", 1, at_peace, true),
+        ("warrior", 2, at_war, false),
+        ("warrior", 1, at_war, true),
+    ] {
         let (mut g, city_pos, _) = controlled_game_of(3, 317);
         let city = g.found_city_for(1, city_pos, None);
         crate::game::install_test_district(&mut g, city, "encampment");
@@ -5952,13 +5994,21 @@ fn whoever_storms_an_encampment_leaves_a_neutral_builder_his_tile() {
             .find(|pos| *pos != city_pos && g.city_at(*pos).is_none())
             .unwrap();
         let soldier = g.spawn_unit("warrior", 0, from);
-        let builder = g.spawn_unit("builder", if neutral { 2 } else { 1 }, fort);
-        assert!(g.is_at_war(0, 1) && !g.is_at_war(0, 2));
+        let other = g.spawn_unit(kind, owner, fort);
+        if war {
+            g.at_war.insert(pair(0, 2));
+        }
+        assert!(g.is_at_war(0, 1) && g.is_at_war(0, 2) == war);
         g.pillage_encampment(soldier, city, fort);
         assert!(g.map.tiles[&fort].pillaged);
-        assert_eq!(g.units[&soldier].pos, if neutral { from } else { fort });
-        assert_eq!(g.units[&builder].pos, fort);
-        assert_eq!(g.units[&builder].owner, if neutral { 2 } else { 0 });
+        assert_eq!(g.units[&soldier].pos, if enters { fort } else { from });
+        // The defender's Builder is taken, and his soldier falls with the fort.
+        let left = g.units.get(&other).map(|unit| (unit.pos, unit.owner));
+        let theirs = if enters { 0 } else { owner };
+        assert_eq!(
+            left,
+            (kind == "builder" || !enters).then_some((fort, theirs))
+        );
     }
 }
 

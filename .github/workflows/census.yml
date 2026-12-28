@@ -154,12 +154,22 @@ jobs:
       - run: python3 tools/census_report.py --check --jobs 4 --timeout 5400
 
   kept-answers:
-    name: Every kept answer is the one the engine would work out now
+    name: Every kept answer is the one the engine would work out now (${{ matrix.games }})
     runs-on: ubuntu-latest
-    # Forty Deity games are about twenty minutes on four cores, after the build, and
-    # two hundred games of every kind about as long. The rule checker's two hundred
-    # should take about an hour. Each finding is reported alone.
+    # After a build of nine minutes, forty Deity games take 11 to 15 minutes on four
+    # cores, two hundred games of every kind 60 to over 90, and the rule checker's two
+    # hundred 41 to 48 on the quicker runners. One after the other, a slow runner would
+    # not have finished them in the three hours, so the rule checker has a runner of its
+    # own. Each finding is reported alone.
     timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - games: played
+            bins: --bin gene_screen --bin civvis
+          - games: checked
+            bins: --bin audit
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -171,9 +181,11 @@ jobs:
             target
           key: cargo-kept-answers-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: cargo-kept-answers-${{ runner.os }}-
-      - run: cargo build --profile ci --locked --features developer-tools --bin gene_screen --bin civvis --bin audit
+      - run: cargo build --profile ci --locked --features developer-tools ${{ matrix.bins }}
       - run: python3 tools/self_checks.py --jobs 4
+        if: matrix.games == 'played'
       - run: python3 tools/self_checks.py --shapes 200 --jobs 4
-        if: ${{ !cancelled() }}
-      - run: python3 tools/self_checks.py --rules 200 --jobs 4
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.games == 'played' }}
+      # New league rules merge every day, and few seeds seat a leader only the league has.
+      - run: python3 tools/self_checks.py --rules 200 --league 50 --jobs 4
+        if: ${{ !cancelled() && matrix.games == 'checked' }}

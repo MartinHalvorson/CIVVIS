@@ -83,6 +83,44 @@
   a.get b { font-weight: 400; letter-spacing: 0.16em; text-transform: uppercase; font-size: 13px; color: #f6e4ac; }
   a.get span { font-size: 12px; letter-spacing: 0.1em; color: #8aa095; }
 
+  .code-box {
+    margin: 0 0 16px;
+    border: 1px solid #1e372f;
+    border-radius: 10px;
+    overflow: hidden;
+    background: linear-gradient(180deg, #0b1916 0%, #081210 100%);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  }
+  .code-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 7px 14px 7px 18px;
+    border-bottom: 1px solid #14271f;
+    background: rgba(22, 46, 40, 0.38);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: #8aa095;
+  }
+  .code-copy {
+    min-height: 28px;
+    padding: 4px 10px;
+    border: 1px solid #284940;
+    border-radius: 6px;
+    background: rgba(12, 24, 21, 0.85);
+    color: #d7b66a;
+    font: 600 12px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+    letter-spacing: 0.03em;
+    text-transform: none;
+    cursor: pointer;
+    transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
+  }
+  .code-copy:hover { border-color: #d7b66a; color: #f6e4ac; background: rgba(22, 46, 40, 0.85); }
+  .code-copy:focus-visible { outline: 2px solid #d7b66a; outline-offset: 2px; }
   pre {
     margin: 0 0 16px;
     padding: 16px 18px;
@@ -95,6 +133,13 @@
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     font-size: 13px;
     line-height: 1.65;
+  }
+  .code-box pre {
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
   }
 
   /* A command and what it does: side by side, and one over the other on a
@@ -157,7 +202,7 @@
     </a>
   </div>
   <p>
-    The newest release, 40 to 60 MB. <a href="https://civvis.ai/github/releases">Checksums
+    The newest release, 40 to 65 MB. <a href="https://civvis.ai/github/releases">Checksums
     and older releases</a>
   </p>
 
@@ -175,7 +220,7 @@
     <div><dt>./civvis play --spectate</dt><dd>Watch the AI play every side</dd></div>
     <div><dt>./civvis simulate --players 8 --turns 500</dt><dd>Play one whole game and print the result</dd></div>
     <div><dt>./civvis soak --games 24</dt><dd>Play 24 games at once and flag anything odd</dd></div>
-    <div><dt>./civvis benchmark</dt><dd>Turns a second on your computer</dd></div>
+    <div><dt>./civvis benchmark</dt><dd>Measure turns per second on your computer</dd></div>
   </dl>
   <p>
     macOS stops it the first time, because it isn&#8217;t signed yet: allow it in
@@ -195,12 +240,18 @@
   <!-- Not a plain `git clone`: that fetches every version of the evidence
        archives too, and on 2026-12-23 was 1.3 GB in and a fifth done after 76
        seconds. This was 82 MB and 15 seconds. -->
+  <div class="code-box">
+    <div class="code-head">
+      <span>Terminal</span>
+      <button type="button" class="code-copy" id="build-copy">Copy</button>
+    </div>
 <pre>git clone --depth 1 --filter=blob:none --no-checkout https://civvis.ai/github CIVVIS
 cd CIVVIS
 git sparse-checkout set --no-cone '/*' '!/docs/eval/' '!/docs/gene_screens/'
 git checkout
 cargo build --release
 ./target/release/civvis benchmark</pre>
+  </div>
   <p>
     Needs Git, stable Rust and a C compiler. The build takes about nine minutes
     on a fast computer. These steps leave out the test archives and the
@@ -218,5 +269,28 @@ cargo build --release
   <p class="fine">CIVVIS is a fan project, not affiliated with or endorsed by Firaxis Games, 2K or Take-Two Interactive. Sid Meier&#8217;s Civilization and Civilization VI are their trademarks.</p>
 
 </main>
+<script>
+(() => {
+  const button = document.getElementById("build-copy");
+  const code = button && button.closest(".code-box")?.querySelector("pre");
+  if (!button || !code) return;
+  let timer = 0;
+  button.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(code.textContent);
+      button.textContent = "Copied";
+    } catch {
+      const range = document.createRange();
+      range.selectNodeContents(code);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+      button.textContent = "Selected";
+    }
+    clearTimeout(timer);
+    timer = setTimeout(() => { button.textContent = "Copy"; }, 1600);
+  });
+})();
+</script>
 </body>
 </html>

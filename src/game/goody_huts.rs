@@ -75,8 +75,8 @@ impl Game {
                 self.add_historic_moment(owner, "MOMENT_GOODY_HUT_TRIGGERED");
             }
             Some("meteor_goody") => {
-                // The crashed meteor is its own goody type with its own
-                // one-entry table (METEOR_GOODIES).
+                // Existing sites can still be claimed under BBG. Its
+                // METEOR_GOODIES table delays cavalry and adds two Eurekas.
                 self.map.tiles.get_mut(&pos).unwrap().improvement = None;
                 *self.players[owner]
                     .counters

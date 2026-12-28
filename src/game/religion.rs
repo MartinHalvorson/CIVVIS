@@ -541,6 +541,7 @@ impl Game {
         let player = &self.players[pid];
         match player.religion.as_deref() {
             Some(religion) => self.religion_belief_effect(religion, effect),
+            None if self.base_ruleset.uses_bbg() => 0.0,
             None => (player.borrowed_beliefs.iter())
                 .map(|&belief| self.belief_effect(belief, effect))
                 .sum(),
@@ -1509,8 +1510,8 @@ impl Game {
         let defender = &self.units[&defender_id];
         let (att, def) = self.theological_attack_and_defense(attacker, defender, target);
         Some((
-            expected_damage(att, def),
-            expected_damage(def, att),
+            self.expected_damage(att, def),
+            self.expected_damage(def, att),
             defender.hp,
         ))
     }
@@ -1530,8 +1531,8 @@ impl Game {
         probe.pos = at;
         let def = self.theological_defense(self.units.get(&uid)?, &probe, at);
         Some((
-            expected_damage(att, def),
-            expected_damage(def, att),
+            self.expected_damage(att, def),
+            self.expected_damage(def, att),
             probe.hp,
         ))
     }
@@ -1566,7 +1567,9 @@ impl Game {
     /// path once, none of 41 adjacent attacks by a unit short of the movement
     /// to enter the plot landed, and 5 of 71 by an embarked unit at a target
     /// on the water did. Each failure spent the unit's turn. An embarked unit
-    /// can still fight onto land.
+    /// can still fight onto land, and one on land onto the water if it may
+    /// embark: 244 of 289 such attacks with a path landed in 1,500 live games,
+    /// all by a civilization with Shipbuilding (2026-12-28).
     pub(crate) fn theological_target_open(&self, uid: u32, target: Pos) -> bool {
         if self.rival_apostle_passes(uid, target) {
             return false;
@@ -1592,6 +1595,7 @@ impl Game {
                             && self.closed_borders.contains(&target)))
             });
         !water_fight
+            && self.unit_can_traverse(uid, target)
             && self
                 .city_at(target)
                 .is_none_or(|city| self.cities[&city].owner == unit.owner)
@@ -1693,11 +1697,7 @@ impl Game {
     /// The winner moves onto the loser's tile unless a soldier still stands
     /// there (docs/FIDELITY.md, "a theological kill"). An escort stays behind.
     fn enter_after_theological_kill(&mut self, uid: u32, target: Pos) {
-        let held = self.unit_ids_at(target).iter().any(|id| {
-            let spec = &self.rules.units[self.units[id].kind];
-            spec.class == "military" && spec.domain.as_deref() != Some("air")
-        });
-        if held || !self.can_stop(uid, target) {
+        if self.a_soldier_holds(target) || !self.can_stop(uid, target) {
             return;
         }
         self.unlink(uid);
@@ -1752,13 +1752,20 @@ impl Game {
         }
     }
 
+    /// Whether `unit` is of the religion its owner founded. A preacher given to a
+    /// city of no religion has none, and an owner who founded none has none
+    /// either: that is not the same religion.
+    pub(super) fn serves_the_faith_its_owner_founded(&self, unit: &Unit) -> bool {
+        unit.religion.is_some() && unit.religion == self.players[unit.owner].religion
+    }
+
     /// Whether `apostle` can launch its owner's Inquisition, wherever it stands: it preaches
     /// their religion, has the spreads left, and they have not launched one before.
     pub(super) fn may_launch_an_inquisition(&self, apostle: &Unit) -> bool {
         let owner = &self.players[apostle.owner];
         apostle.kind == "apostle"
             && apostle.moves_left > 0.0
-            && apostle.religion == owner.religion
+            && self.serves_the_faith_its_owner_founded(apostle)
             && apostle.charges >= self.inquisition_launch_charges(apostle.owner)
             && owner.counters.get("inquisition").copied().unwrap_or(0) == 0
     }
@@ -1819,7 +1826,7 @@ impl Game {
         let apostle = self.own_unit(pid, uid)?;
         if apostle.kind != "apostle"
             || apostle.moves_left <= 0.0
-            || apostle.religion != self.players[pid].religion
+            || !self.serves_the_faith_its_owner_founded(&apostle)
             || apostle.charges < APOSTLE_UNSPENT_CHARGES
             || self.religion_belief_count(pid) >= 4
         {

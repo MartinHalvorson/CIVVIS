@@ -161,8 +161,139 @@ end)
 """
 
 
-def gate_human(control: Path, turns: int, *, relative: bool = False, assigned: bool = False,
-               fair_players: int = 0) -> None:
+def packaged_memory(content: Path) -> bool:
+    """An older package can only try the lab filter. Never apply both."""
+    key = b"CIVVIS_LAST_SEEN"
+    files = [content / "CivvisSetup.sql", content / "CivvisSoloBody.lua"]
+    menu, controller = [path.is_file() and key in path.read_bytes() for path in files]
+    if menu != controller:
+        raise ValueError("last sightings must be available in both setup and controller")
+    return menu
+
+
+def check_memory_setting(records: Path) -> None:
+    with records.open(encoding="utf-8", errors="replace") as stream:
+        settings = {line.rstrip() for line in stream if line.startswith("CIVVISLAB memory ")}
+    if settings != {"CIVVISLAB memory true"}:
+        raise ValueError("game did not enable CIVVIS last sightings")
+
+
+# Only the disposable human controller observes the game. The Workshop files
+# stay byte-identical. Sample the switch itself and subsequent core publishes.
+HANDOFF_OBSERVER = r"""
+do
+    local last, active = "", false
+    local function sample()
+        local player = Game.GetLocalPlayer()
+        if not player or player < 0 then return end
+        local viewer = ExposedMembers.CivvisSoloViewer
+        if player == 0 and (viewer ~= nil or not active) then return end
+        local hud = ContextPtr:LookUpControl("/InGame/HUD")
+        if player == 0 and hud and hud:GetAlpha() == 0 then return end
+        local function layer(name)
+            return tostring(UILens.IsLayerOn(UILens.CreateLensLayerHash(name)))
+        end
+        local function volume(bus)
+            return tostring(Options.GetAudioOption("Sound", bus.." Volume"))
+        end
+        local state = table.concat({tostring(player), tostring(UserConfiguration.ShowMapYield()), tostring(viewer),
+            tostring(hud and hud:GetAlpha()), layer("Yield_Icons"), layer("City_Yields"),
+            volume("SFX"), volume("Ambience"), volume("Speech")}, " ")
+        if state ~= last then
+            Automation.Log("CIVVISLAB handoff "..state.."\n")
+            last = state
+        end
+        active = player ~= 0
+    end
+    local function observe()
+        if not pcall(sample) and last ~= "error" then
+            Automation.Log("CIVVISLAB handoff error\n")
+            last = "error"
+        end
+    end
+    Events.LocalPlayerChanged.Add(observe)
+    Events.GameCoreEventPublishComplete.Add(observe)
+end
+"""
+
+
+# Options.lua:115-137,227-236,1528 uses the fourth argument to distinguish
+# preview from save. On macOS GetAudioOption still reports 73 immediately
+# after a temporary SFX change to 17. Trace actual successful mixer commands
+# in a separate disposable copy. The original two games stay uninstrumented.
+MIXER_TRACE = r"""
+local originalOptions = Options
+local Options = setmetatable({
+    SetAudioOption = function(group, bus, value, save)
+        local result = originalOptions.SetAudioOption(group, bus, value, save)
+        Automation.Log("CIVVISLAB mixer "..tostring(group).." "..tostring(bus).." "..tostring(value)
+            .." "..tostring(save).." "..tostring(Game.GetLocalPlayer()).." "..tostring(result).."\n")
+        return result
+    end
+}, {__index=originalOptions})
+"""
+SOUND = {"SFX": 73, "Ambience": 42, "Speech": 61}
+
+
+def handoff_options(options: Path, fresh: bool) -> None:
+    # Disabled audio returns 100 for every bus. Enable the real mixer but
+    # silence master output before launch. Only edit the disposable home.
+    volumes = {f"{bus} Volume": value for bus, value in SOUND.items()}
+    volumes.update({"Master Volume": 0, "Music Volume": 0, "Mute Focus": 1})
+    if (lab.set_options(options / "UserOptions.txt", {"ShowMapYields": int(fresh)})
+            or lab.set_options(options / "SoundOpts.txt", volumes)
+            or lab.set_options(options / "AppOptions.txt", {"EnableAudio": 1})):
+        raise RuntimeError("missing trial yield or sound options")
+
+
+def handoff_report(records: Path, expected: list[int], yields: bool, *, trace: bool = False) -> dict:
+    """Check visibility and saved preferences, plus native writes on the third run."""
+    mixer = SOUND.copy()
+    switches = 0
+    seen, returns, pending = set(), 0, False
+    with records.open(encoding="utf-8-sig", errors="replace") as stream:
+        for line in stream:
+            if trace and line.startswith("CIVVISLAB mixer "):
+                cmd = re.fullmatch(r"CIVVISLAB mixer Sound (SFX|Ambience|Speech) Volume (\d+) 0 0 (?:nil|true)",
+                                   line.rstrip())
+                if not cmd or int(cmd[2]) not in (0, SOUND[cmd[1]]):
+                    raise ValueError("invalid handoff mixer command")
+                mixer[cmd[1]] = int(cmd[2])
+                continue
+            if not line.startswith("CIVVISLAB handoff "):
+                continue
+            values = line.split()[2:]
+            if len(values) != 9:
+                raise ValueError("incomplete handoff observation")
+            player, setting, viewer, alpha, icons, city, sfx, ambience, speech = values
+            volumes = tuple(map(float, (sfx, ambience, speech)))
+            if volumes != tuple(SOUND.values()):
+                raise ValueError("handoff changed saved audio levels")
+            if setting != str(yields).lower():
+                raise ValueError("handoff changed the saved map setting")
+            if player == "0":
+                if (not pending or viewer != "nil" or not 0 < float(alpha) <= 1
+                        or icons != str(yields).lower() or city != "false" or mixer != SOUND):
+                    raise ValueError("handoff did not restore the player's UI and sound")
+                pending = False
+                returns += 1
+            else:
+                if (viewer != "0" or float(alpha) != 0 or icons != "false"
+                        or city != "false" or (trace and any(mixer.values()))):
+                    raise ValueError("rival information exposed during a handoff")
+                switches += 1
+                seen.add(int(player))
+                pending = True
+    if not seen or seen != set(expected) or not returns or pending or mixer != SOUND:
+        raise ValueError("missing handoff coverage")
+    result = dict(seats=sorted(seen), restored=returns, yields=yields)
+    if trace:
+        result["quiet_switches"] = switches
+    return result
+
+
+def gate_human(control: Path, turns: int, *, handoffs: bool = False, relative: bool = False,
+               assigned: bool = False, fair_players: int = 0) -> None:
     """Dismiss the load screen as usual. Never drive a borrowed rival turn.
 
     The statistics file advances on the next human turn. Stop there to
@@ -192,6 +323,10 @@ Events.LocalPlayerTurnBegin.Add(function()
     if Game.GetLocalPlayer() ~= 0 then return end
     local era = GameInfo.Eras[GameConfiguration.GetStartEra()]
     local quick = GameConfiguration.GetValue("CIVVIS_QUICK_TURNS")
+    local memory = GameConfiguration.GetValue("CIVVIS_LAST_SEEN")
+    if memory ~= nil then
+        Automation.Log("CIVVISLAB memory "..tostring(memory == true or memory == 1).."\n")
+    end
     Automation.Log("CIVVISLAB board "..tostring(GameConfiguration.GetStartTurn()).." "
         ..tostring(era and era.EraType).." "..tostring(Map.IsWrapX()).." "..tostring(quick == true or quick == 1).."\n")
     local read = ExposedMembers.CivvisRivalsSite
@@ -212,6 +347,8 @@ end)
         observe += ASSIGNMENTS
     if fair_players:
         observe += workshop_fair.OBSERVER.replace("LAST_SEAT", str(fair_players - 1))
+    if handoffs:
+        observe += HANDOFF_OBSERVER
     file.write_text(text.replace(guard, "rivals = true").replace(gate, view) + observe, encoding="utf-8")
 
 
@@ -271,6 +408,9 @@ def tested_files(content: Path, native: Path | None) -> dict:
 
 
 class Trial(lab.Game):
+    check_handoffs = False
+    trace_mixer = False
+
     def __init__(self, content: Path, size: str, lineup: str, ruleset: str, turns: int, *,
                  homes: SharedHomes | None = None,
                  first: int = 1, opening: bytes | None = None, native: Path | None = None,
@@ -290,6 +430,7 @@ class Trial(lab.Game):
         if last_seen and (not no_bonuses or not native):
             raise ValueError("tile memory requires --compare-native and --no-bonuses")
         self.last_seen = last_seen
+        self.use_saved_memory = last_seen and packaged_memory(content)
         self.no_bonuses, self.independent_seats = no_bonuses, independent_seats
         self.map_script, self.start_era = map_script, start_era
         self.later_start = first == 1 and start_era != DEFAULT_ERA
@@ -314,6 +455,8 @@ class Trial(lab.Game):
         elif self.root.exists():
             raise RuntimeError("expected a fresh lab home")
         lab.make_home(self.number, save_every_turn=True)
+        if self.check_handoffs:
+            handoff_options(self.root / lab.OPTIONS, self.fresh)
         setup = lab.civ6_play.build_parser().parse_args([
             "--tag", lab.SEAT, "--difficulty", "DIFFICULTY_PRINCE", "--map-size", self.size,
             "--map", self.map_script,
@@ -330,6 +473,8 @@ class Trial(lab.Game):
                       MaxTurns=500, OrdersDb=str(self.root / "orders.sqlite"))
         # Exercise both profiles explicitly, even if the menu default changes.
         config["GameValues"]["CIVVIS_LIVE_RULES"] = self.live_rules
+        if self.use_saved_memory:
+            config["GameValues"]["CIVVIS_LAST_SEEN"] = True
         if self.no_bonuses:
             config["GameValues"].update(CIVVIS_BONUSES="fair4", CIVVIS_OPEN_BOOK=False,
                                         CIVVIS_SHOW_STRATEGIES=False)
@@ -351,7 +496,7 @@ class Trial(lab.Game):
         if any(mods.iterdir()):
             raise RuntimeError("expected a clean lab profile")
         lab.install_mods(self.root, None, config, front)
-        gate_human(mods / "CivvisControl", self.until, relative=self.later_start,
+        gate_human(mods / "CivvisControl", self.until, handoffs=self.check_handoffs, relative=self.later_start,
                    assigned=self.record_assignments(), fair_players=SIZES[self.size] if self.no_bonuses else 0)
         # Trace only a fresh trial copy, even when the parent lab is shared.
         private, target = lab.LAB, mods / "CivvisRivals"
@@ -362,6 +507,12 @@ class Trial(lab.Game):
                 raise ValueError("expected a stage without links")
         staged = shutil.copytree(self.content, private / target.name if self.slot else target, symlinks=True)
         self.tested = tested_files(staged, self.native)
+        if self.trace_mixer:
+            script = staged / "CivvisSoloMark.lua"
+            if script.is_symlink() or not script.resolve().is_relative_to(self.root.resolve()):
+                raise ValueError("expected a private handoff controller")
+            script.write_bytes(MIXER_TRACE.encode() + script.read_bytes())
+            self.tested["mixer_trace"] = True
         if self.native:
             import workshop_live_replay
             if self.independent_seats:
@@ -370,8 +521,11 @@ class Trial(lab.Game):
                 self.tested["independent_seats"] = True
             if self.last_seen:
                 self.tested["last_seen"] = True
+                if self.use_saved_memory:
+                    self.tested["packaged_memory"] = True
             workshop_live_replay.instrument(private, staged, self.content, check_sight=self.no_bonuses,
-                                             independent=self.independent_seats, last_seen=self.last_seen)
+                                             independent=self.independent_seats,
+                                             last_seen=self.last_seen and not self.use_saved_memory)
         if self.slot:
             self.slot.check(self.root)
             if target.exists() or target.is_symlink():
@@ -458,6 +612,8 @@ class Trial(lab.Game):
         expected = seats(self.size, self.lineup)
         records = self.out / "Automation.log"
         board = self.board(records, controllers[0])
+        if self.use_saved_memory:
+            check_memory_setting(records)
         result = workshop_game.verify(self.content, records, expected, self.until - self.first + 1)
         if result["first"] != self.first or result["last"] != self.until or not result["reported_applied"]:
             raise ValueError("incomplete fresh game or no applied orders")
@@ -473,6 +629,8 @@ class Trial(lab.Game):
                 raise ValueError("game did not resolve the no-bonus setting")
             report["no_bonuses"] = workshop_fair.verify(records, SIZES[self.size], self.first, self.until,
                                                         reload=not self.fresh)
+        if self.check_handoffs:
+            report["handoffs"] = handoff_report(records, expected, self.fresh, trace=self.trace_mixer)
         if self.native:
             # Check the recorded inputs here, independently of the later output comparison.
             from workshop_live_replay import capture
@@ -600,7 +758,11 @@ def main() -> None:
                    help="private experiment that keeps plot and rival city details at their last sighting")
     p.add_argument("--game-mode", action="append", default=[], choices=MODES,
                    help="play with this optional game mode (repeat it for several)")
+    p.add_argument("--check-handoffs", action="store_true",
+                   help="verify HUD, yields and sound at seat changes in a fresh game and its reload")
     args = p.parse_args()
+    if args.check_handoffs and (not args.reload or args.opening or args.compare_native):
+        p.error("--check-handoffs needs --reload on the unmodified staged mod")
     if sys.platform != "darwin" or not 1 <= args.turns < 500:
         p.error("requires macOS and a trial of 1 to 499 rounds")
     if args.save_benchmark:
@@ -642,15 +804,23 @@ def main() -> None:
         settings["homes"] = homes
         trial = Trial(args.content, args.map_size, args.lineup, args.ruleset, args.turns,
                       native=args.compare_native, **settings)
+        trial.check_handoffs = args.check_handoffs
         report = trial.exercise()
         if args.reload:
             resumed = Trial(args.content, args.map_size, args.lineup, args.ruleset, trial.until,
                             first=trial.until - 1, native=args.compare_native, **settings)
+            resumed.check_handoffs = args.check_handoffs
             report["resume"] = resumed.exercise()
             if report["resume"]["board"] != report["board"]:
                 raise ValueError("the board changed across a reload")
             if trial.draw != resumed.draw:
                 raise ValueError("the assignment changed across a reload")
+        if args.check_handoffs:
+            with profile():
+                probe = Trial(args.content, args.map_size, args.lineup, args.ruleset, 2,
+                              clock=args.clock, live_rules=args.live_rules)
+                probe.check_handoffs = probe.trace_mixer = True
+                report["mixer"] = probe.exercise()
         if args.save_benchmark:
             from workshop_benchmark import save_trial
             folder = args.save_benchmark

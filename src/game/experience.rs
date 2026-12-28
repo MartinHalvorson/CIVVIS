@@ -195,7 +195,11 @@ impl Game {
         }
         multiplier += self.policy_effect(owner, crate::name!("unit_xp_pct")) / 100.0;
         multiplier += trained_bonus / 100.0;
-        if spec.promotion_class == "ranged" && self.has_ability(owner, "ta_seti") {
+        multiplier += self.caesar_experience(owner, kind);
+        if (spec.promotion_class == "ranged"
+            || (self.base_ruleset.uses_bbg() && spec.promotion_class == "naval_ranged"))
+            && self.has_ability(owner, "ta_seti")
+        {
             multiplier += 0.5;
         }
         multiplier += self.civ_effect(owner, crate::name!("unit_xp_pct")) / 100.0;

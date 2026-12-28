@@ -6628,6 +6628,183 @@ fn governor_actions_use_firaxis_types_and_city_owner_ids() {
 }
 
 #[test]
+fn bbg_governor_promotions_and_league_trade_switches_translate_cleanly() {
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 20,
+        width: 12,
+        height: 12,
+        chunk: 1,
+        plots: (0..12)
+            .flat_map(|x| (0..12).map(move |y| grass(x, y)))
+            .collect(),
+    }]);
+    let mut state = StateSnapshot {
+        turn: 20,
+        seat: serde_json::from_value(serde_json::json!({
+            "local_player": 0,
+            "players": 2,
+            "ruleset": "RULESET_EXPANSION_2",
+            "bbg": true,
+            "no_barbarians": true,
+            "no_trading_gold": true,
+            "no_trading_strategics": true,
+            "no_trading_favor": true,
+            "no_military_alliance": true
+        }))
+        .unwrap(),
+        cities: vec![StateCity {
+            id: 65_536,
+            name: "Roma".into(),
+            x: 3,
+            y: 3,
+            capital: true,
+            pop: 4,
+            ..StateCity::default()
+        }],
+        rivals: vec![civvis::mirror::StateRival {
+            player: 1,
+            civ: "CIVILIZATION_GREECE".into(),
+            leader: "LEADER_PERICLES".into(),
+            open_borders: Some(false),
+            open_borders_granted: Some(false),
+            ..civvis::mirror::StateRival::default()
+        }],
+        ..StateSnapshot::default()
+    };
+    let mirror = civvis::mirror::LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+    assert_eq!(mirror.game.base_ruleset, civvis::setup::BaseRuleset::Bbg);
+    assert!(mirror.game.barb_pid.is_none());
+
+    for (gov, promo, expected) in [
+        (
+            "liang",
+            "agriculture",
+            "GOVERNOR_THE_BUILDER,BBG_AGRICULTURE_PROMOTION",
+        ),
+        (
+            "amani",
+            "negotiator",
+            "GOVERNOR_THE_AMBASSADOR,BBG_GOVERNOR_PROMOTION_NEGOTIATOR",
+        ),
+        (
+            "pingala",
+            "campus_buildings",
+            "GOVERNOR_THE_EDUCATOR,BBG_GOVERNOR_PROMOTION_EDUCATOR_CAMPUS_BUILDING_YIELDS",
+        ),
+        (
+            "pingala",
+            "domestic_trade",
+            "GOVERNOR_THE_EDUCATOR,BBG_GOVERNOR_PROMOTION_EDUCATOR_TRADE",
+        ),
+        (
+            "reyna",
+            "foreign_exchange",
+            "GOVERNOR_THE_MERCHANT,BBG_GOVERNOR_PROMOTION_MANAGER",
+        ),
+        (
+            "moksha",
+            "connoisseur",
+            "GOVERNOR_THE_CARDINAL,GOVERNOR_PROMOTION_EDUCATOR_CONNOISSEUR",
+        ),
+    ] {
+        let order = translate(
+            &Action::PromoteGovernor {
+                governor: civvis::name::Name::new(gov),
+                promotion: civvis::name::Name::new(promo),
+            },
+            &mirror,
+            &state,
+        )
+        .unwrap_or_else(|| panic!("BBG promotion {gov}.{promo} must translate"));
+        assert_eq!(order.kind, "governor_promote");
+        assert_eq!(order.verb.as_deref(), Some(expected));
+    }
+
+    // Military alliance is suppressed when ALLIANCE_MILITARY=0.
+    let mil = translate(
+        &Action::ProposeDeal {
+            player: 1,
+            give_gold: 0.0,
+            give_gpt: 0.0,
+            request_gold: 0.0,
+            request_gpt: 0.0,
+            open_borders: false,
+            friendship: false,
+            peace: false,
+            alliance: Some("military".into()),
+        },
+        &mirror,
+        &state,
+    );
+    assert!(
+        mil.is_none(),
+        "military alliance must be skipped when disabled"
+    );
+    let sci = translate(
+        &Action::ProposeDeal {
+            player: 1,
+            give_gold: 0.0,
+            give_gpt: 0.0,
+            request_gold: 0.0,
+            request_gpt: 0.0,
+            open_borders: false,
+            friendship: false,
+            peace: false,
+            alliance: Some("research".into()),
+        },
+        &mirror,
+        &state,
+    );
+    assert_eq!(
+        sci.as_ref().and_then(|o| o.verb.as_deref()),
+        Some("ALLIANCE_RESEARCH")
+    );
+
+    // Gold/strategic/favor trade orders are suppressed when forbidden by lobby switches.
+    let offer = civvis::game::DealItems {
+        open_borders: true,
+        ..Default::default()
+    };
+    let request = civvis::game::DealItems {
+        gold: 30.0,
+        ..Default::default()
+    };
+    assert!(
+        translate(
+            &Action::Trade {
+                player: 1,
+                offer: Box::new(offer),
+                request: Box::new(request),
+            },
+            &mirror,
+            &state
+        )
+        .is_none(),
+        "gold trade must be skipped under no_trading_gold"
+    );
+    state.seat.no_trading_gold = None;
+    let mut strat_offer = civvis::game::DealItems::default();
+    strat_offer.resources.insert("iron".into(), 10);
+    let strat_req = civvis::game::DealItems {
+        gold: 40.0,
+        ..Default::default()
+    };
+    assert!(
+        translate(
+            &Action::Trade {
+                player: 1,
+                offer: Box::new(strat_offer),
+                request: Box::new(strat_req),
+            },
+            &mirror,
+            &state,
+        )
+        .is_none(),
+        "strategic trade must be skipped under no_trading_strategics"
+    );
+}
+
+#[test]
 fn great_person_claims_cross_the_bridge() {
     let snapshot = Snapshot::from_chunks(&[TilesChunk {
         turn: 40,

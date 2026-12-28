@@ -237,10 +237,14 @@ impl Game {
             None => Default::default(),
         };
         let any = slots.military + slots.economic + slots.diplomatic + slots.wildcard;
+        if any > 0 && self.caesar_wildcard(pid) {
+            slots.wildcard += 1;
+        }
         if any > 0 && self.has_ability(pid, "platos_republic") {
             slots.wildcard += 1; // Greece: Plato's Republic
         }
         if any > 0 {
+            self.add_dedication_slots(pid, &mut slots);
             if let Some(leader) = self.observed_leader_types.get(&pid) {
                 let extra = Self::native_leader_policy_slots(leader);
                 slots.military += extra.military;
@@ -350,6 +354,22 @@ impl Game {
             self.players[pid].policies.remove(&victim);
             dropped += 1;
         }
+    }
+
+    /// Losing a dedication only changes the slot counts. Keep each card
+    /// that still fits, even if a different slot type is over capacity.
+    pub(super) fn expire_dedication_slots(&mut self, pid: usize) {
+        if self.policies_fit(pid, &self.players[pid].policies) {
+            return;
+        }
+        let mut kept = NameSet::default();
+        for &card in &self.players[pid].policies {
+            kept.insert(card);
+            if !self.policies_fit(pid, &kept) {
+                kept.remove(&card);
+            }
+        }
+        self.players[pid].policies = kept;
     }
 
     pub(super) fn policies_fit(&self, pid: usize, cards: &NameSet) -> bool {

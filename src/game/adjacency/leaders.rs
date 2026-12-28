@@ -30,10 +30,41 @@ pub(in crate::game) struct LeaderAdjacency {
 }
 
 impl LeaderAdjacency {
-    /// The rule `civ` has for districts of `family`. No civilization has two
+    /// Whether this leader earns the adjacency that other leaders of the
+    /// same civilization may lack. Settlement prices depend on this too.
+    #[inline]
+    pub(super) fn leader_bonus(game: &Game, pid: usize) -> bool {
+        match game.players[pid].civ.as_str() {
+            "England" => game.league_age_of_steam(pid),
+            "Kongo" => {
+                game.base_ruleset.uses_bbg()
+                    && game.leader_yields(pid, LeaderYields::Nzinga).is_some()
+            }
+            "Poland" => game.led_by_default(pid, "Poland", "LEADER_JADWIGA"),
+            "Japan" => {
+                !game.base_ruleset.uses_bbg() || game.led_by_default(pid, "Japan", "LEADER_HOJO")
+            }
+            _ => false,
+        }
+    }
+
+    /// Base/Japan.sql excludes River_Gold for both leaders.
+    #[inline]
+    pub(super) fn excludes_river_gold(
+        game: &Game,
+        pid: usize,
+        family: Option<AdjacencyFamily>,
+    ) -> bool {
+        family == Some(AdjacencyFamily::CommercialHub)
+            && game.base_ruleset.uses_bbg()
+            && game.players[pid].civ == "Japan"
+    }
+
+    /// The rule this seat has for districts of `family`. No civilization has two
     /// for the same family.
     #[inline]
-    pub(in crate::game) fn of(civ: &str, family: AdjacencyFamily) -> Option<Self> {
+    pub(super) fn of(game: &Game, pid: usize, family: AdjacencyFamily) -> Option<Self> {
+        let civ = game.players[pid].civ.as_str();
         use AdjacencyFamily::{Campus, CommercialHub, Harbor, HolySite};
         let more = |kind, amount| {
             let replaces = Kinds::NONE;
@@ -52,10 +83,23 @@ impl LeaderAdjacency {
             })
         };
         match (civ, family) {
+            ("England", AdjacencyFamily::IndustrialZone) if Self::leader_bonus(game, pid) => {
+                more(Kinds::DOCKYARD, 1.0)
+            }
+            ("Kongo", CommercialHub | AdjacencyFamily::TheaterSquare)
+                if Self::leader_bonus(game, pid) =>
+            {
+                more(Kinds::MBANZA, 2.0)
+            }
             // Meiji Restoration: a whole point for each district beside it.
+            // BBG moves the two Gold rules to Hojo. Tokugawa keeps the
+            // ordinary half point for each unpillaged district.
+            ("Japan", CommercialHub | Harbor) if !Self::leader_bonus(game, pid) => None,
             ("Japan", _) => instead(Kinds::ANY_DISTRICT, Kinds::DISTRICT),
             // Lithuanian Union.
-            ("Poland", HolySite) => instead(Kinds::ANY_DISTRICT, Kinds::DISTRICT),
+            ("Poland", HolySite) if Self::leader_bonus(game, pid) => {
+                instead(Kinds::ANY_DISTRICT, Kinds::DISTRICT)
+            }
             // Amazon. Only the Campus had a rainforest rule to replace.
             ("Brazil", Campus) => instead(Kinds::JUNGLE, Kinds::JUNGLE),
             ("Brazil", Harbor | AdjacencyFamily::IndustrialZone) => None,
@@ -101,7 +145,7 @@ impl Game {
                 replaces: Kinds::NONE,
             });
         }
-        LeaderAdjacency::of(civ, family)
+        LeaderAdjacency::of(self, pid, family)
     }
 
     /// Theodora's Faith for the Farms beside the city's Hippodromes. A

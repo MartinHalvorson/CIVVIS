@@ -7,7 +7,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_workshop_planner as wasm  # noqa: E402
 from civ6_control.planner import Module, lower  # noqa: E402
-from civ6_control.planner.emit import Block, Output, diamonds  # noqa: E402
+from civ6_control.planner.emit import Block, Output, diamonds, dispatch, nesting  # noqa: E402
 
 
 class Branches(unittest.TestCase):
@@ -24,11 +24,17 @@ class Branches(unittest.TestCase):
         for root in roots:
             code = "".join(Output(lower(image, root)).chunks())
             self.assertIn("if ", code)
-            self.assertNotIn("local p=", code)
+            self.assertNotRegex(code, r"local (?:n,)?p=")
         # The first function must see a fresh zero on its untaken arm, even
         # when the previous call on that seat took the assignment.
         wasm.compare(binary, [(0, struct.pack("<II", root + 1, condition) + bytes(24))
                               for root in roots for condition in (1, 0, 7, 0)])
+
+    def test_dispatch_folds_a_right_subtree_but_keeps_a_leaf_intact(self):
+        last = "if v0~=0 then\nv1=9\nend\nreturn v1\n"
+        text = dispatch([(0, "return 0\n", 0), (1, "return 1\n", 0), (2, last, 0)])
+        self.assertEqual(text, "if p<1 then\nreturn 0\nelseif p<2 then\nreturn 1\nelse\n" + last + "end\n")
+        self.assertEqual(nesting(text), 2)
 
     def test_cannot_swallow_another_entry_a_switch_or_a_loop_edge(self):
         for case in ("external", "switch", "loop"):

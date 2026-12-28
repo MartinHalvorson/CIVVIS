@@ -25,7 +25,7 @@ impl AdvancedAi {
             observed
                 .player_city_ids(pid)
                 .into_iter()
-                .filter(|cid| self.base.first_pad_city_allowed(observed, pid, *cid))
+                .filter(self.base.first_pad_filter(observed, pid))
                 .collect()
         })
     }

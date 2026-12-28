@@ -591,8 +591,12 @@ impl GpActivationBlocker<'_> {
 
 /// What a Great Person leaves on the whole empire for good, and the counter
 /// that keeps it.
-const LASTING_EFFECTS: [(&str, &str); 29] = [
+const LASTING_EFFECTS: [(&str, &str); 32] = [
     ("trade_capacity", "great_person_trade_capacity"),
+    (
+        "research_lab_production_pct",
+        "great_person:research_lab_production_pct",
+    ),
     (
         "city_state_route_faith",
         "great_person:city_state_route_faith",
@@ -604,6 +608,8 @@ const LASTING_EFFECTS: [(&str, &str); 29] = [
         "great_person:industrial_zone_tourism",
     ),
     ("oil_per_turn", "great_person:oil_per_turn"),
+    ("aluminum_per_turn", "great_person:aluminum_per_turn"),
+    ("uranium_per_turn", "great_person:uranium_per_turn"),
     (
         "strategic_destination_trade_gold",
         "great_person:strategic_destination_trade_gold",
@@ -1195,6 +1201,8 @@ impl Game {
         let scottish_sci = self.civ_effect(pid, crate::name!("happy_campus_scientist_gpp"));
         let scottish_eng = self.civ_effect(pid, crate::name!("happy_industrial_engineer_gpp"));
         let has_scottish = scottish_sci != 0.0 || scottish_eng != 0.0;
+        let steam_lighthouses = self.league_age_of_steam(pid);
+        let league_lavra = self.base_ruleset.uses_bbg() && self.owns_civ_unique(pid, "Russia");
         let has_stockholm_or_bologna = self.player_can_have_cs_bonus(pid)
             && self.city_yield_cs_bonus_mask(
                 pid,
@@ -1321,9 +1329,9 @@ impl Game {
                     for (slot, earned) in self.city_prize_points(prize, c) {
                         // Taxis is a district's row, the Nobel Prize an empire's.
                         match prize {
-                            _ if !earned => {}
-                            PrizePoints::Taxis => add_city(Some(slot), "", 1.0),
-                            PrizePoints::Nobel => add_empire(slot, 1.0),
+                            _ if earned == 0 => {}
+                            PrizePoints::Taxis => add_city(Some(slot), "", f64::from(earned)),
+                            PrizePoints::Nobel => add_empire(slot, f64::from(earned)),
                         }
                     }
                 }
@@ -1345,6 +1353,11 @@ impl Game {
                             add_city(Some(4), "", industry_gpp);
                         }
                     }
+                }
+                if steam_lighthouses
+                    && self.city_has_active_building_family(c, crate::name!("lighthouse"))
+                {
+                    add_city(None, "engineer", 1.0);
                 }
                 if has_stockholm_or_bologna && !c.buildings.is_empty() {
                     for (buildings, slots) in &first_buildings {
@@ -1381,6 +1394,19 @@ impl Game {
                         continue;
                     }
                     if let Some(dinfo) = dinfo_opt {
+                        if has_governors
+                            && self.base_ruleset.uses_bbg()
+                            && dinfo.family == holy_site_name
+                        {
+                            let extra = self.governor_effect(
+                                pid,
+                                c.id,
+                                crate::name!("holy_site_prophet_points"),
+                            );
+                            if extra != 0.0 {
+                                add_city(gp_kind_slot("prophet"), "prophet", extra);
+                            }
+                        }
                         if dinfo.gpp_len > 0 {
                             let start = dinfo.gpp_start as usize;
                             for &(slot, kind, points) in
@@ -1424,7 +1450,7 @@ impl Game {
                             _ => {}
                         }
                     }
-                    if *d == lavra_name {
+                    if *d == lavra_name && !self.base_ruleset.uses_bbg() {
                         if self.city_has_active_building_family(c, shrine_name) {
                             add_empire(8, 1.0);
                         }
@@ -1445,6 +1471,23 @@ impl Game {
                     }
                 }
                 if !c.buildings.is_empty() {
+                    // League Russia attaches these grants to its cities,
+                    // even if a conquered Holy Site was never a Lavra.
+                    if league_lavra {
+                        if self.city_has_active_building_family(c, temple_name) {
+                            add_empire(8, 1.0);
+                        }
+                        if c.buildings.iter().any(|&name| {
+                            !c.pillaged_buildings.contains(&name)
+                                && self
+                                    .rules
+                                    .buildings
+                                    .get_interned(name)
+                                    .is_some_and(|b| b.worship_belief.is_some())
+                        }) {
+                            add_empire(1, 1.0);
+                        }
+                    }
                     let has_pillaged = !c.pillaged_buildings.is_empty();
                     for &b in &c.buildings {
                         let Some(binfo) = idx.building(b) else {
@@ -1559,6 +1602,14 @@ impl Game {
                     }
                 }
             }
+        }
+        // TRAIT_BONUS_GREAT_PROPHET_POINT_CPLMOD belongs to Arabia itself.
+        // It pays once per empire and keeps the last Prophet guarantee.
+        if self.base_ruleset.uses_bbg()
+            && self.owns_civ_unique(pid, "Arabia")
+            && player.techs.contains(&crate::name!("astrology"))
+        {
+            add_total_slot(6, 1.0);
         }
         // Exodus of the Evangelists' Golden Age half:
         // COMMEMORATION_RELIGIOUS_GA_GREAT_PROPHET_POINTS, +4 Great Prophet
@@ -2026,6 +2077,17 @@ impl Game {
             return Ok(());
         }
         self.retire_great_person(id.clone(), kind);
+        // MOD_LIME_TOMB_SCIENCE_BUFF is permanent and runs once on
+        // *current* cities, whether or not the tomb is already built.
+        if kind == "admiral" && self.expanded_leader_is(pid, "LEADER_LIME_PHOE_AHIRAM") {
+            for city in self.player_city_ids(pid) {
+                self.cities
+                    .get_mut(&city)
+                    .unwrap()
+                    .keepsakes
+                    .royal_tomb_science += 1;
+            }
+        }
         self.note(pid, "People", format!("recruited {}", spec.name), None);
         self.players[pid].great_people.push(id.clone());
         *self.players[pid]
@@ -2547,10 +2609,10 @@ impl Game {
             .iter()
             .find(|(_, candidate)| {
                 candidate.replaces == Some(family)
-                    && candidate
-                        .unique_to
-                        .as_deref()
-                        .is_some_and(|owner| self.owns_civ_unique(pid, owner))
+                    && candidate.unique_to.as_deref().is_some_and(|owner| {
+                        self.owns_civ_unique(pid, owner)
+                            && self.may_replace_building(pid, owner, family)
+                    })
             })
             .map_or(family, |(name, _)| *name)
     }

@@ -136,6 +136,9 @@ impl Game {
     pub(super) fn pass_to(&mut self, cid: u32, owner: usize) {
         // What the new owner's Great People have given their Universities and
         // the like never comes to this one.
+        let old = self.cities[&cid].owner;
+        let losing_slot = self.caesar_wildcard(old);
+        let held_slot = self.caesar_wildcard(owner);
         let missed = self.great_person_building_yields(owner);
         self.move_to_the_list_of(cid, owner);
         self.ground_the_ship_of(cid);
@@ -150,11 +153,16 @@ impl Game {
         city.sunk_land = Default::default();
         city.tourist_districts.clear();
         city.great_person_foreign_route_gold = 0.0;
+        let mut mahavihara = None;
         for held in &city.owned_tiles {
             let tile = self.map.tiles.get_mut(held).unwrap();
             tile.still_walked = false;
             // An improvement is whoever has the land's.
             tile.improvement_owner = tile.improvement.map(|_| owner);
+            if self.base_ruleset.uses_bbg() && tile.improvement == Some(crate::name!("mahavihara"))
+            {
+                mahavihara = Some(*held);
+            }
         }
         for player in self.players.iter_mut() {
             player
@@ -174,6 +182,15 @@ impl Game {
         city.won_in_war = false;
         city.freed_by = None;
         city.asks_to_join = false;
+        if losing_slot && !self.caesar_wildcard(old) {
+            self.trim_policies_to_slots(old);
+        }
+        if !held_slot && self.caesar_wildcard(owner) {
+            self.note_policy_slots_changed(owner);
+        }
+        if let Some(pos) = mahavihara {
+            self.first_mahavihara_technology(owner, pos);
+        }
     }
 
     /// A city that changes hands is a new one to the game. Its Food box, the work it had

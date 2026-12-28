@@ -215,9 +215,10 @@ def checked_hashes(archive: zipfile.ZipFile, asset: str, folder: str, expected: 
     return hashes
 
 
-def check_deployment(archive: zipfile.ZipFile, asset: str, manifest: dict, expected: dict[str, bytes]) -> None:
+def check_deployment(archive: zipfile.ZipFile, asset: str, manifest: dict, expected: dict[str, bytes],
+                     scripts: dict[str, bytes]) -> None:
     deploy = checked_hashes(archive, asset, "deploy", expected)
-    controller = checked_hashes(archive, asset, "civ6_control", controller_inputs())
+    controller = checked_hashes(archive, asset, "civ6_control", scripts)
     hashes = {
         "deploy": {k: v for k, v in deploy.items() if "/" not in k},
         "lanes": {Path(k).name: v for k, v in deploy.items() if k.startswith("lane-force-on/")},
@@ -228,7 +229,8 @@ def check_deployment(archive: zipfile.ZipFile, asset: str, manifest: dict, expec
             raise ValueError(f"{asset} {group} manifest differs from archived inputs")
 
 
-def check_worker(path: Path, receipt: dict, revision: str, *, deployment: dict[str, bytes] | None = None) -> None:
+def check_worker(path: Path, receipt: dict, revision: str, *, deployment: dict[str, bytes] | None = None,
+                 scripts: dict[str, bytes] | None = None) -> None:
     """Standalone worker identity checks can also inspect downloads from older revisions."""
     worker_path, manifest_path = members(path.name)
     platform = path.stem.removeprefix("civvis-hotseat-")
@@ -245,7 +247,8 @@ def check_worker(path: Path, receipt: dict, revision: str, *, deployment: dict[s
         if actual != receipt["worker"] or actual != manifest["civvis_orders"]["packaged_sha256"]:
             raise ValueError(f"{path.name} does not contain the replayed worker")
         if deployment is not None:
-            check_deployment(archive, path.name, manifest, deployment)
+            check_deployment(archive, path.name, manifest, deployment,
+                             controller_inputs() if scripts is None else scripts)
 
 
 def compare(folder: Path, revision: str, reference: dict | None) -> str:
@@ -257,12 +260,14 @@ def compare(folder: Path, revision: str, reference: dict | None) -> str:
         raise ValueError("stale reference revision or missing roster")
     expected = None if reference is None else reference["agents"]
     live = None if reference is None else reference.get("experimental", {})
+    # Compare every platform with one checkout. A new comparison reads it again.
     deployment = deployment_inputs()
+    scripts = controller_inputs()
     checksums = []
     for asset in sorted(assets):
         path = folder / asset
         receipt = read(path.with_suffix(".json"))
-        check_worker(path, receipt, revision, deployment=deployment)
+        check_worker(path, receipt, revision, deployment=deployment, scripts=scripts)
         checksum = sha256_file(path)
         if checksum != receipt["archive"]:
             raise ValueError(f"{asset} changed after its selfcheck")

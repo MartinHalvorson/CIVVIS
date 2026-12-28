@@ -81,6 +81,54 @@ fn a_view_pays_a_city_state_for_what_its_suzerain_learns_to_see() {
     assert!((told(&g) - now).abs() < 1e-9, "{} {now}", told(&g));
 }
 
+/// Three league leaders are paid in one city by the districts of another: Stanislaw by an
+/// Encampment's buildings, Trisong Detsen near his mountains, Maria Theresa by her Capital's.
+#[test]
+fn a_view_follows_the_districts_that_pay_a_league_leader_in_another_city() {
+    for (civ, leader, kind, building) in [
+        (
+            "Poland",
+            "LEADER_JFD_STANISLAW",
+            "encampment",
+            Some("barracks"),
+        ),
+        ("Tibet", "LEADER_SUK_TRISONG_DETSEN", "campus", None),
+        ("Austria", "LEADER_MER_MARIA_THERESA", "campus", None),
+    ] {
+        let (mut g, home, _, _) = board();
+        g.base_ruleset = BaseRuleset::CplPractice;
+        g.players[0].civ = civ.to_string();
+        Arc::make_mut(&mut g.observed_leader_types).insert(0, leader.to_string());
+        let key = |g: &Game| {
+            g.player_decision_view(0);
+            let rates = g.query_memo.public_city_rates.borrow();
+            rates.entries[0]
+                .as_ref()
+                .unwrap()
+                .stamps
+                .shared_cities_stamp
+        };
+        let center = g.cities[&home].pos;
+        let mut plots = g.cities[&home].owned_tiles.clone().into_iter();
+        let plot = plots.find(|&plot| plot != center).unwrap();
+        g.map.tiles.get_mut(&plot).unwrap().district = Some(Name::new(kind));
+        let mut before = key(&g);
+        let city = g.cities.get_mut(&home).unwrap();
+        city.districts.insert(Name::new(kind), plot);
+        if let Some(building) = building {
+            let raised = key(&g);
+            assert_ne!(raised, before, "{leader}: a district");
+            before = raised;
+            let city = g.cities.get_mut(&home).unwrap();
+            city.buildings.push(Name::new(building));
+        }
+        let now = key(&g);
+        assert_ne!(now, before, "{leader}");
+        g.map.tiles.get_mut(&plot).unwrap().pillaged = true;
+        assert_ne!(key(&g), now, "{leader}: a pillaged district pays nothing");
+    }
+}
+
 #[test]
 fn a_view_notices_a_soldier_leave_the_encampment() {
     let (mut g, home, _, _) = board();

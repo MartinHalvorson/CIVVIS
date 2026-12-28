@@ -314,8 +314,13 @@ fn the_cheap_rounding_is_the_librarys() {
             for x in (bits.saturating_sub(3)..=bits + 3).map(f64::from_bits) {
                 assert_eq!(nearest_whole(x), x.round(), "{x:?}");
                 assert_eq!(nearest_whole(-x), (-x).round(), "-{x:?}");
+                assert_eq!(quarters(x / 4.0), x.round() as u32, "{x:?}");
+                assert_eq!(quarters(-x / 4.0), (-x).round() as u32, "-{x:?}");
             }
         }
     }
     assert!(nearest_whole(f64::NAN).is_nan());
+    assert_eq!(quarters(f64::INFINITY), u32::MAX);
+    assert_eq!(quarters(f64::NEG_INFINITY), 0);
+    assert_eq!(quarters(f64::NAN), 0);
 }

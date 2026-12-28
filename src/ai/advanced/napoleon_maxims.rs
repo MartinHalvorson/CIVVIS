@@ -341,7 +341,7 @@ impl AdvancedAi {
         hostiles
             .iter()
             .filter(|(pos, _, reach)| g.wdist(*pos, at) <= *reach)
-            .map(|(_, attack, _)| crate::game::expected_damage(*attack, defence))
+            .map(|(_, attack, _)| g.expected_damage(*attack, defence))
             .sum()
     }
 

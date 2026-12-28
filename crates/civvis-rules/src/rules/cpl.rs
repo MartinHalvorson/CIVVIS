@@ -104,6 +104,27 @@ mod tests {
     }
 
     #[test]
+    fn practice_structures_are_absent_from_standard_and_bbg_rules() {
+        let practice = Rules::base(BaseRuleset::CplPractice);
+        for ordinary in [Rules::shared(), Rules::better_balanced_game()] {
+            for key in ["coffee_house", "hlaiw", "pillar_tomb", "royal_tomb"] {
+                let spec = &practice.buildings[key];
+                assert!(practice.buildings.contains_key(spec.replaces.unwrap()));
+                assert!(!ordinary.buildings.contains_key(key));
+            }
+            for key in ["dzong", "taino_batey", "pochteca_enclave"] {
+                let spec = &practice.districts[key];
+                assert!(practice.districts.contains_key(spec.replaces.unwrap()));
+                assert!(!ordinary.districts.contains_key(key));
+            }
+            for key in ["conuco", "hunters_house"] {
+                assert!(practice.improvements.contains_key(key));
+                assert!(!ordinary.improvements.contains_key(key));
+            }
+        }
+    }
+
+    #[test]
     fn explicit_practice_adds_six_improvable_luxuries_without_altering_bbg() {
         let profile = BaseRuleset::from_id("cpl_practice").unwrap();
         assert!(profile.uses_bbg());
@@ -124,7 +145,10 @@ mod tests {
             assert!(!bbg.resources.contains_key(name));
             assert_eq!(crate::pedia::title(name), label);
             assert_eq!(row.class, "luxury");
-            assert_eq!((row.frequency, row.sea_frequency), (2, 0));
+            assert_eq!(
+                (row.frequency, row.sea_frequency),
+                (2, u32::from(name == "p0k_penguins"))
+            );
             assert_eq!(row.improvement, job);
             let associations = &rules.improvements[job].resources;
             assert!(associations.contains(&id));
@@ -133,6 +157,11 @@ mod tests {
             }
         }
         assert_eq!(rules.resources["p0k_opal"].yields.gold, 3.0);
+        assert!(rules.improvements["fishing_boats"]
+            .resources
+            .contains(&crate::name!("p0k_penguins")));
+        assert_eq!(rules.resources["p0k_penguins"].yields.food, 1.0);
+        assert_eq!(rules.resources["p0k_papyrus"].yields.production, 1.0);
         assert_eq!(rules.resources["cvs_pomegranates"].yields.faith, 1.0);
         assert_eq!(rules.resources["p0k_plums"].yields.culture, 1.0);
     }

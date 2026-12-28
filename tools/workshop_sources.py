@@ -19,17 +19,21 @@ import civ6_embedded_orders as worker
 
 ROOT = worker.ROOT
 MANIFESTS = ("Cargo.toml", "Cargo.lock", "build.rs")
-TABLES = re.compile(r"(?:data/[^/]+\.(?:json|txt)|data/evolved/best\.json|"
-                    r"mods/(?:better-balanced-game|modified-future-era|rise-and-fall|standard-rules)"
-                    r"/[^/]+\.json)")
+TABLES = re.compile(r"data/(?:[^/]+\.(?:json|txt)|evolved/best\.json)")
 
 
 def shared(path: str) -> bool:
     """Exclude the host adapter, programs and presentation. Keep the whole AI and game library."""
     if path.startswith(("src/bin/", "src/mirror/")) or path in ("src/main.rs", "src/mirror.rs"):
         return False
+    if path.startswith("mods/"):
+        parts = path.split("/")
+        return len(parts) == 3 and parts[1] in worker.RULE_OVERLAYS and parts[2].endswith(".json")
     if path.startswith(("src/", "crates/")):
-        return "/target/" not in path and (path.endswith(".rs") or path.endswith("/Cargo.toml"))
+        # The Premier roster and expanded leaders are embedded inside the rules crate.
+        return "/target/" not in path and (
+            path.endswith((".rs", "/Cargo.toml")) or (path.startswith("crates/") and path.endswith(".json"))
+        )
     return path in MANIFESTS or TABLES.fullmatch(path) is not None
 
 

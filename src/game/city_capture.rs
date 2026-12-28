@@ -399,6 +399,9 @@ impl Game {
         if self.players[pid].is_minor && self.city_can_be_razed_by(pid, &self.cities[&cid]) {
             return Err("city-states must raze captured cities when possible".into());
         }
+        if self.league_requires_raze(pid, &self.cities[&cid]) {
+            return Err("CPL practice permits keeping only one conquered city-state".into());
+        }
         self.note_league_city_state_keep(pid, cid, defeated);
         let city = self.cities.get_mut(&cid).unwrap();
         city.captured_from = None;
@@ -423,6 +426,7 @@ impl Game {
         if !self.city_can_be_razed_by(pid, &city) {
             return Err("that captured city cannot be razed".into());
         }
+        let had_slot = self.caesar_wildcard(pid);
         let former = city.held_before.unwrap_or(defeated);
         let (grievances, _) = self.capture_rewards(pid, former, cid, true);
         self.record_war_moment(
@@ -481,8 +485,8 @@ impl Game {
                 self.displace_unit_from_closed_border(uid, None);
             }
         }
-        // The card in the place a Wonder here gave its conqueror goes too.
-        if !city.wonders.is_empty() {
+        // A lost Wonder slot or Caesar's last foreign major city can displace a card.
+        if !city.wonders.is_empty() || (had_slot && !self.caesar_wildcard(pid)) {
             self.trim_policies_to_slots(pid);
         }
         let charges = self.last_city_grievances(former, pid, cid, Some(grievances));
@@ -515,11 +519,15 @@ impl Game {
                 .get(owner)
                 .is_some_and(|owner| !owner.is_barbarian)
             && !self.stays_out(owner)
+            && self.league_allows_city_return(pid, owner)
     }
 
     /// Whom each Liberate button would give `city` to: its founder, and whoever
     /// held it before the war if that is somebody else.
     pub(super) fn liberation_offers(&self, pid: usize, city: &City) -> [Option<usize>; 2] {
+        if self.league_requires_raze(pid, city) {
+            return [None; 2];
+        }
         let founder = city.original_owner;
         let holder = city.held_before.filter(|holder| *holder != founder);
         [Some(founder), holder]

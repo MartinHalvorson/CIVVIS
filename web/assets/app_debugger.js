@@ -9913,6 +9913,51 @@ function strangeClimbPlot(g) {
   }
   return {left: left + 46, right: right - 8, top, bottom};
 }
+// Place one climb label inside the plot, clear of HUD cards and any label
+// already written. Spills into an adjacent column inside the plot before
+// omitting, so crowded starts never climb over the standings table or overlap.
+function strangePlaceLabel(written, plot, cards, W, wide, x, at, side) {
+  const step = 13;
+  const minY = plot.bottom - plot.top >= 48 ? plot.top + 20 : plot.top + 8;
+  const maxY = Math.max(minY, plot.bottom - 6);
+  const baseY = Math.max(minY, Math.min(maxY, at));
+  const clampLeft = raw => {
+    let left = raw;
+    for (const card of cards)
+      if (baseY > card.top - 8 && baseY < card.bottom + 8 && left < card.right + 8 && left + wide > card.left - 8)
+        left = card.side < 0 ? card.right + 8 : card.left - 8 - wide;
+    return Math.max(6, Math.min(W - 6 - wide, left));
+  };
+  const fits = (left, y) => {
+    if (y < minY || y > maxY) return false;
+    for (const card of cards)
+      if (y > card.top - 8 && y < card.bottom + 8 && left < card.right + 8 && left + wide > card.left - 8) return false;
+    return !written.some(([from, to, level]) => left < to + 6 && left + wide > from - 6 && Math.abs(level - y) < step);
+  };
+  const primary = clampLeft(side > 0 ? x + 10 : x - 10 - wide);
+  const columns = [primary];
+  const stride = Math.max(wide + 14, 120);
+  if (side > 0) {
+    if (primary + stride + wide <= W - 6) columns.push(primary + stride);
+    if (x - 10 - wide >= plot.left + 4) columns.push(clampLeft(x - 10 - wide));
+  } else {
+    if (primary - stride >= plot.left + 4) columns.push(primary - stride);
+    if (x + 10 + wide <= W - 6) columns.push(clampLeft(x + 10));
+  }
+  const maxSteps = Math.ceil((maxY - minY) / step) + 2;
+  for (const left of columns) {
+    for (let k = 0; k <= maxSteps; k++) {
+      const ys = k === 0 ? [baseY] : [baseY + k * step, baseY - k * step];
+      for (const y of ys) {
+        if (fits(left, y)) {
+          written.push([left, left + wide, y]);
+          return {left, y};
+        }
+      }
+    }
+  }
+  return null;
+}
 // Round steps for an axis: about `count` of them from `low` to `high`, in
 // whole steps when `whole` (turns).
 function strangeTicks(low, high, count, whole = false) {
@@ -10157,23 +10202,17 @@ function strangePaint(time) {
   if (!tall) strangeScalePlace(null);
   pen.lineCap = "round"; pen.lineJoin = "round"; pen.textBaseline = "middle";
 
-  // Words beside a point: off the cards and off what is written already.
+  // Words beside a point: inside the plot, off the cards and off what is written already.
   const written = [];
   const write = (words, x, at, side, tint, alpha, name = true) => {
     const text = words.length <= STRANGE_NAME_MOST ? words
       : name ? `…${words.slice(1 - STRANGE_NAME_MOST)}` : `${words.slice(0, STRANGE_NAME_MOST - 1)}…`;
     const wide = pen.measureText(text).width;
-    let left = side > 0 ? x + 10 : x - 10 - wide, y = at;
-    for (const card of strange.cards)
-      if (y > card.top - 8 && y < card.bottom + 8 && left < card.right + 8 && left + wide > card.left - 8)
-        left = card.side < 0 ? card.right + 8 : card.left - 8 - wide;
-    left = Math.max(6, Math.min(g.W - 6 - wide, left));
-    for (let moved = 0; moved < 8 && written.some(([from, to, level]) => left < to + 6 && left + wide > from - 6 && Math.abs(level - y) < 13); moved++)
-      y -= 13;
-    written.push([left, left + wide, y]);
+    const spot = strangePlaceLabel(written, plot, strange.cards, g.W, wide, x, at, side);
+    if (!spot) return;
     pen.globalAlpha = alpha; pen.textAlign = "left";
-    pen.lineWidth = 3; pen.strokeStyle = "#03070a"; pen.strokeText(text, left, y);
-    pen.fillStyle = tint; pen.fillText(text, left, y);
+    pen.lineWidth = 3; pen.strokeStyle = "#03070a"; pen.strokeText(text, spot.left, spot.y);
+    pen.fillStyle = tint; pen.fillText(text, spot.left, spot.y);
     pen.globalAlpha = 1;
   };
 
@@ -10712,7 +10751,7 @@ if (STRANGE) {
     const opened = tracks(...given);
     if (!debugSplit && !strange.sorry && debugOpenedGame !== null && debugTimeline()) {
       strange.sorry = true;
-      debugSay("Doctor Strange's CIVVIS sets two worlds side by side and needs a wider window. This is the AI Debugger, on one timeline");
+      debugSay("Doctor Strange's CIVVIS sets two worlds side by side and needs a wider window. This is the AI Debugger, on one timeline.");
     }
     return opened;
   };
@@ -11432,7 +11471,7 @@ function tomorrowDraw(measure = true) {
     said = `Seen in loop ${ahead[0].loop}: <b>turn ${ahead[0].turn}</b>, ${escapeAttr(ahead[0].text)}` +
       (ahead.length > 1 ? ` · and ${ahead.length - 1} more ahead` : "");
   } else if (last) said = escapeAttr(`Loop ${last.loop} ended on turn ${last.turn}: ${last.words}`);
-  else said = `Going badly? Jump back to turn ${wake}. What you saw stays marked here`;
+  else said = `Going badly? Jump back to turn ${wake}. What you saw stays marked here.`;
   debugDrawn(bar.querySelector("#tmr-said"), said);
   const jump = bar.querySelector("#tmr-jump");
   debugDrawn(jump, `<span>↺ Jump back</span><small>to turn ${wake}</small>`);
@@ -11663,7 +11702,7 @@ const MONEYBALL_STYLE = `
   .mb-turn { color: #cfe6c4; font-size: 14px; font-variant-numeric: tabular-nums; }
   .mb-turn b { color: #fff; }
   .mb-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-left: auto; }
-  .mb-tools label { display: inline-flex; align-items: center; gap: 5px; color: #b7cdb0; font-size: 12px; }
+  .mb-tools label { display: inline-flex; align-items: center; gap: 5px; color: #b7cdb0; font-size: 12px; white-space: nowrap; }
   .mb-tools select, .mb-tools button, .mb-pick, .mb-rows summary {
     font: inherit; font-size: 12px; color: #f3f6ee; background: #16301f; border: 1px solid #2f6a43; border-radius: 4px; padding: 3px 8px; cursor: pointer;
   }
@@ -11682,6 +11721,7 @@ const MONEYBALL_STYLE = `
   .mb-estimate { margin: 0; color: #cfe6c4; font-size: 13px; }
   .mb-estimate b { color: #fff; font-variant-numeric: tabular-nums; }
   .mb-said { margin: 0; min-height: 1.3em; color: #ffd27a; font-size: 12.5px; }
+  .mb-table-wrap { overflow-x: auto; max-width: 100%; }
   .mb-table { border-collapse: separate; border-spacing: 0; width: 100%; font-variant-numeric: tabular-nums; }
   .mb-table th, .mb-table td { padding: 6px 10px; border-bottom: 1px solid #1f3d2b; text-align: right; white-space: nowrap; }
   .mb-table thead th { position: sticky; top: 0; z-index: 1; background: #0e2218; color: #cfe6c4; font-weight: 700; vertical-align: top; }
@@ -11708,8 +11748,12 @@ const MONEYBALL_STYLE = `
   .mb-over button { margin-left: 10px; }
   @media (max-width: 760px) {
     #moneyball { padding: 10px; }
-    .mb-tools { margin-left: 0; }
+    .mb-tools { margin-left: 0; gap: 5px 6px; }
+    .mb-tools label { gap: 3px; font-size: 11.5px; }
+    .mb-tools select, .mb-tools button, .mb-rows summary { padding: 3px 5px; font-size: 11.5px; }
     .mb-table th, .mb-table td { padding: 5px 6px; }
+    .mb-table thead th:first-child, .mb-table tbody th { position: sticky; left: 0; z-index: 2; background: #0c1d14; }
+    .mb-table thead th:first-child { z-index: 3; background: #0e2218; }
   }
 `;
 
@@ -11947,7 +11991,7 @@ function moneyballMount() {
       <p class="mb-estimate" id="mb-estimate"></p>
       <p class="mb-said" id="mb-said" role="status"></p>
       <div id="mb-over"></div>
-      <table class="mb-table" id="mb-table"></table>
+      <div class="mb-table-wrap"><table class="mb-table" id="mb-table"></table></div>
       <ol class="mb-picks" id="mb-picks"></ol>
     </div>`;
   document.body.appendChild(board);

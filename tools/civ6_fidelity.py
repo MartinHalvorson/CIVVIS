@@ -182,6 +182,7 @@ TABLE_KEYS = {
     "RandomEvent_Yields": ("RandomEventType", "YieldType", "FeatureType"),
     "RandomEvent_PillagedImprovements": ("RandomEventType", "ImprovementType"),
     "Building_YieldChanges": ("BuildingType", "YieldType"),
+    "Building_YieldsPerEra": ("BuildingType", "YieldType"),
     "Building_GreatPersonPoints": ("BuildingType", "GreatPersonClassType"),
     "Building_GreatWorks": ("BuildingType", "GreatWorkSlotType"),
     "Building_ValidTerrains": ("BuildingType", "TerrainType"),
@@ -1031,6 +1032,7 @@ def project_units(database: Database) -> dict[str, dict]:
             "strength": number(row.get("Combat")),
             "ranged_strength": number(row.get("RangedCombat")),
             "bombard_strength": number(row.get("Bombard")),
+            "anti_air_strength": number(row.get("AntiAirCombat")),
             "range": number(row.get("Range")),
             # One CIVVIS field covers four game columns: builders spend build
             # charges, religious units spend spread charges, gurus spend heal
@@ -1680,6 +1682,12 @@ def boost_spec(row) -> dict | None:
     if cls in counted:
         return {"trigger": counted[cls], "count": n}
     if cls == "HAVE_X_BUILDINGS":
+        # BBG Base/base.sql changes Steel's trigger but leaves the zero
+        # from the stock unit-and-mine requirement in NumItems. The new
+        # LOC_BOOST_TRIGGER_STEEL asks for one set of Renaissance Walls.
+        if (n == 0 and row.get("TechnologyType") == "TECH_STEEL"
+                and row.get("BuildingType") == "BUILDING_STAR_FORT"):
+            n = 1
         return {
             "trigger": f"building:{named(row['BuildingType'], 'BUILDING_', BUILDING_ALIASES)}",
             "count": n,
@@ -2348,8 +2356,7 @@ def ours_great_people() -> dict[str, dict]:
 # CIVVIS names the adjacency source; the game names the column that matched.
 ADJACENCY_FEATURES = {
     "jungle": "rainforest",
-    "barrier_reef": "great_barrier_reef",
-    "everest": "mount_everest",
+    **FEATURE_ALIASES,
 }
 ADJACENCY_DISTRICTS = {
     "government": "government_plaza",
@@ -2762,6 +2769,7 @@ UNIT_DEFAULTS = {
     "strength": 0,
     "ranged_strength": 0,
     "bombard_strength": 0,
+    "anti_air_strength": 0,
     "range": 0,
     "charges": 0,
     "zone_of_control": False,
@@ -2783,7 +2791,7 @@ UNIT_DEFAULTS = {
 # fails `--check` until it is projected above or given a reason here.
 UNIT_COLUMNS_PROJECTED = {
     "UnitType", "Cost", "Maintenance", "BaseMoves", "BaseSightRange", "Combat",
-    "RangedCombat", "Bombard", "Range", "BuildCharges", "SpreadCharges",
+    "RangedCombat", "Bombard", "AntiAirCombat", "Range", "BuildCharges", "SpreadCharges",
     "ReligiousHealCharges", "ParkCharges", "ZoneOfControl", "WMDCapable", "ReligiousStrength",
     "MandatoryObsoleteTech", "CostProgressionModel", "CostProgressionParam1",
     "PrereqTech", "PrereqCivic", "StrategicResource",
@@ -2797,7 +2805,7 @@ UNIT_COLUMNS_NOT_AUDITED = {
     # Carried in data/units.json under the name shown; not compared here.
     "Domain": "units.json domain", "PromotionClass": "units.json promotion_class",
     "PrereqDistrict": "units.json requires_district",
-    "TraitType": "units.json unique_to", "AntiAirCombat": "units.json anti_air_strength",
+    "TraitType": "units.json unique_to",
     "ObsoleteTech": "soft obsolescence; the Mandatory column closes the menu",
     "ObsoleteCivic": "soft obsolescence; the Mandatory column closes the menu",
     "MandatoryObsoleteCivic": "no shipped unit sets it",

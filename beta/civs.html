@@ -1179,7 +1179,7 @@
           <div data-chart></div>
           <details class="fine">
             <summary>How it is counted</summary>
-            <p class="rank-note"><b>A card</b> counts in a span of ten turns when a board of one of them shows it slotted. Any turn is the games that ever slotted it. Under ten games it is listed under Show all; under five, not at all.</p>
+            <p class="rank-note"><b>A card</b> counts in a span of ten turns when a board of one of them shows it slotted. Any turn is the games that ever slotted it. The top 25 cards slotted in at least ten games show by default; the rest sit under Show all (under five games, not at all).</p>
             <p class="rank-note"><b>Par.</b> A card is read against the games that could have slotted it on the same turns, begun the same week with the same victories on and the same one aimed for: only a game going well unlocks a late card. A game whose log does not say what was on offer is left out.</p>
             <p class="rank-note"><b>A cell.</b> The win rate of the card&#8217;s games, blue over par and orange under, full at 15 points.</p>
             <p class="rank-note"><b>Edge.</b> Win rate less par, averaged over the card&#8217;s spans by their games, with its 95% margin; the cards stand by what is left past the margin. With this many, about one in twenty passes by luck; the sentence over the table names only those clear with every card compared at once.</p>
@@ -1208,7 +1208,7 @@
              analytics". -->
         <header class="civ-step" id="civ-step-invaded">
           <h3 class="civ-step-title"><span class="civ-step-n">7</span><span>Holding the land when a neighbour invades <span class="civ-step-turns">turns 30&#8211;150</span></span></h3>
-          <p class="civ-step-why">The Deity AI fields armies early. <a href="../unreviewed-gen-ai-charts/#civ-attacks">A declared friend hardly ever attacks</a></p>
+          <p class="civ-step-why">The Deity AI fields armies early. <a href="../unreviewed-gen-ai-charts/#civ-attacks">A declared friend hardly ever attacks.</a></p>
         </header>
         <section class="res-section" id="civ-invaded" aria-labelledby="civ-invaded-title">
           <h3 class="rank-title" id="civ-invaded-title">First invaded by another civ</h3>
@@ -1748,7 +1748,7 @@
         const moved = ({ change }) => {
           if (!change) return "";
           const before = pct(change.sides[1][1] / change.sides[1][0]);
-          return change.value > change.half ? ", up from " + before : change.value < -change.half ? ", down from " + before : ", no clear change from " + before;
+          return change.value > change.half ? ", up from " + before : change.value < -change.half ? ", down from " + before : ", no clear change from " + before + " earlier";
         };
         // What is left of a lead among games of as many cities.
         const evenly = ({ even }) => !even ? "" : even.value > even.half ? Math.round(even.value) + " at the same number of cities" : "no clear lead at the same number of cities";
@@ -2314,9 +2314,10 @@
         const valueOf = (r) => (key === "any" ? r.w / r.g : key === "edge" ? r.sure : r.spans[key][0] ? r.spans[key][1] / r.spans[key][0] : 0);
         const tier = (r) => (gamesIn(r) >= FEW ? 0 : gamesIn(r) > 0 ? 1 : 2);
         rows.sort((a, b) => tier(a) - tier(b) || valueOf(b) - valueOf(a) || (key === "edge" && b.edge / b.margin - a.edge / a.margin) || b.g - a.g || a.name.localeCompare(b.name));
+        const TOP_CARDS = 25;
         const q = filterState.cardQuery.trim().toLowerCase();
         const filtered = rows.filter((r) => (filterState.cardSlot === "all" || r.slot === filterState.cardSlot) && (!q || r.name.toLowerCase().includes(q)));
-        const listed = everything.cards || q || filterState.cardSlot !== "all" ? filtered : filtered.filter((r) => r.g >= FEW);
+        const listed = everything.cards || q || filterState.cardSlot !== "all" ? filtered : filtered.filter((r) => r.g >= FEW).slice(0, TOP_CARDS);
         const by = key === "any" ? "win rate at any turn" : key === "edge" ? "the edge outside its margin" : "win rate in " + spanWords(key);
         const answer = clearly(rows.filter((r) => r.g >= FEW), "", "No card", "card");
         sub.replaceChildren(...(answer ? [el("b", "civ-says", answer)] : []), "Edge: points above par, the win rate of the games that could slot the card. Grey could be luck. "
@@ -2448,7 +2449,7 @@
         }
         keyRow.append(el("span", "", "A cell’s figure is the win rate; faint under " + FEW + " games."));
         const parts = [scroll, keyRow];
-        const button = !q && filterState.cardSlot === "all" ? more("cards", listed.length, filtered.length, "only the cards slotted in " + FEW + " games or more", cardsChart) : null;
+        const button = !q && filterState.cardSlot === "all" ? more("cards", listed.length, filtered.length, "the top " + TOP_CARDS, cardsChart) : null;
         if (button) parts.push(button);
         body.replaceChildren(...parts);
       };

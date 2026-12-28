@@ -1,0 +1,80 @@
+name: self-checks-again-manual-only
+
+# Plays single games of the nightly checks again (`census.yml`,
+# `tools/self_checks.py`), on a runner and not on a computer that is busy with a
+# real game of Civ VI. A night names what stopped it:
+#
+#     again: python3 tools/self_checks.py --rules 1 --seed 20261228379
+#
+# and this plays it, several with `;` between them:
+#
+#     gh workflow run self-checks-again-manual-only.yml \
+#       -f again='--rules 1 --seed 20261228379; --shapes 1 --seed 20261228077'
+#
+# `-f commit=SHA` plays them on another commit than the newest of `main`: the one
+# before a fix, to see the game stop there. A game that ends on a later commit was
+# not cured by the fix for certain: any merge between the two can have changed how
+# it went. `-f merges=SHA` plays the old commit with that merge alone on top.
+
+run-name: again ${{ inputs.again }} ${{ inputs.commit }} ${{ inputs.merges && format('with {0}', inputs.merges) }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      again:
+        description: "What follows self_checks.py on the `again:` line; several with ; between"
+        required: true
+      commit:
+        description: "The commit that plays (default: the newest of main)"
+        default: ""
+      merges:
+        description: "Commits whose src, crates and data go on top of it, whole SHAs"
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: self-checks-again-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  again:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      AGAIN: ${{ inputs.again }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit || github.sha }}
+      - name: Put the merges on top
+        if: inputs.merges != ''
+        env:
+          MERGES: ${{ inputs.merges }}
+        run: |
+          for merge in $MERGES; do
+            git fetch -q --depth=2 origin "$merge"
+            git diff --binary "$merge^" "$merge" -- src crates data | git apply --3way
+          done
+      - uses: dtolnay/rust-toolchain@stable
+      # The nightly's, read and not written.
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-kept-answers-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: cargo-kept-answers-${{ runner.os }}-
+      - name: Build what plays them
+        run: |
+          bins=()
+          case "$AGAIN" in *--rules*) bins+=(--bin audit) ;; esac
+          case "$AGAIN" in *--shapes*) bins+=(--bin civvis) ;; esac
+          case "$AGAIN" in *--games*) bins+=(--bin gene_screen) ;; esac
+          cargo build --profile ci --locked --features developer-tools "${bins[@]:?no --rules, --shapes or --games}"
+      - name: Play them
+        run: |
+          tr ';' '\n' <<< "$AGAIN" | sed 's/^ *//; s/ *$//' |
+            xargs -P 4 -L 1 python3 tools/self_checks.py

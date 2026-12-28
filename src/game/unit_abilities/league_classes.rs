@@ -4,10 +4,23 @@
 use super::*;
 
 impl Game {
-    /// BBG_HEAVY_CAVALRY_VS_MELEE_REQSET is TEST_ANY, on either side.
-    pub(super) fn mounted_matchup(&self, u: &Unit, foe: &Unit) -> f64 {
+    /// These opponent requirements can apply on either side of a fight.
+    pub(super) fn league_matchup(&self, u: &Unit, foe: &Unit) -> f64 {
+        if u.kind == "war_cart" {
+            return if self.players[foe.owner].is_barbarian {
+                4.0
+            } else {
+                0.0
+            };
+        }
+        // OPPONENT_IS_STRONGER compares printed melee strengths as for Gaesatae.
+        if u.kind == "okihtcitaw"
+            && self.rules.units[foe.kind].strength > self.rules.units[u.kind].strength
+        {
+            return 5.0;
+        }
+        // BBG_HEAVY_CAVALRY_VS_MELEE_REQSET is TEST_ANY.
         if self.rules.units[u.kind].promotion_class == "heavy_cavalry"
-            && u.kind != "war_cart"
             && matches!(
                 self.rules.units[foe.kind].promotion_class.as_str(),
                 "melee" | "warrior_monk" | "nihang"
@@ -44,6 +57,24 @@ impl Game {
         ) && self.player_era(u.owner) == 0
         {
             5.0
+        } else {
+            0.0
+        }
+    }
+
+    /// BBG Base/LoadLast.sql raises the printed strengths. Its active
+    /// BBG_OLIGARCHY_UNIT_BASE_STRENGTH_REDUCER cancels four in combat until
+    /// the owner earns the civic, regardless of the government they choose.
+    /// The Nihang and Macana have CLASS_MELEE despite their promotion paths.
+    pub(super) fn before_political_philosophy(&self, u: &Unit) -> f64 {
+        if (Self::oligarchy_applies(&self.rules.units[u.kind])
+            || u.kind == "nihang"
+            || u.kind == "macana")
+            && !self.players[u.owner]
+                .civics
+                .contains(&crate::name!("political_philosophy"))
+        {
+            -4.0
         } else {
             0.0
         }

@@ -162,7 +162,7 @@ mod room;
 mod seat_fit;
 #[path = "gene_screen/settler_fates.rs"]
 mod settler_fates;
-#[path = "gene_screen/sha256.rs"]
+#[path = "../sha256.rs"]
 mod sha256;
 #[path = "gene_screen/starting_land.rs"]
 mod starting_land;
@@ -238,6 +238,14 @@ static MEASURED_PACTS_OFF: std::sync::OnceLock<()> = std::sync::OnceLock::new();
 /// probe that stands for a table below Deity. Without the flag it is
 /// [`SCREEN_BARBARIAN_DIFFICULTY`]. See [`barbarian_rung`].
 static BARBARIAN_RUNG: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// `--base-ruleset ID`: play under another base ruleset (e.g. `bbg` for CPL
+/// Better Balanced Game probes). Defaults to `BaseRuleset::Civ6`.
+static BASE_RULESET: std::sync::OnceLock<civvis::setup::BaseRuleset> = std::sync::OnceLock::new();
+
+/// `--no-barbarians`: disable barbarians (`GameOptions::barbarians = false`),
+/// matching CPL FFA (`GAME_NO_BARBARIANS`).
+static NO_BARBARIANS: std::sync::OnceLock<()> = std::sync::OnceLock::new();
 
 /// The seats whose World Congress ballots move onto the side the other cast
 /// votes carry, as the live host moves ours: the measured seats of a table
@@ -364,7 +372,14 @@ fn barbarian_rung() -> &'static str {
 }
 
 fn tournament_options(options: GameOptions) -> GameOptions {
-    with_barbarians(options, barbarian_rung())
+    let mut options = with_barbarians(options, barbarian_rung());
+    if let Some(&ruleset) = BASE_RULESET.get() {
+        options.base_ruleset = ruleset;
+    }
+    if NO_BARBARIANS.get().is_some() {
+        options.barbarians = false;
+    }
+    options
 }
 
 fn with_barbarians(mut options: GameOptions, rung: &str) -> GameOptions {

@@ -8,6 +8,7 @@ local logs = {}
 Game = {
 	GetLocalPlayer = function() return seat end,
 	GetCurrentGameTurn = function() return turn end,
+	GetCurrentTurnSegment = function() return 1 end,
 }
 PlayerManager = { GetAliveMajorIDs = function() return { 0, 1 } end }
 DiplomacyManager = {
@@ -98,8 +99,10 @@ assert(logs[#logs]:find('"released":true', 1, true))
 -- table is local to this agent and shares only the test ledger and events.
 local stub = {}
 setmetatable(stub, { __index = function() return stub end, __call = function() return stub end })
+local viewEnded = ended
 local agent = setmetatable({}, { __index = function(_, k) return _G[k] or stub end })
 agent._G = agent
+agent.print = function() end
 agent.CivvisQueue = nil
 agent.CivvisControlConfig = { CivvisDecides = true, RunTag = "private" }
 agent.GameInfo = stub
@@ -119,4 +122,69 @@ assert(ledger.count == 0 and closes == 2 and not queue.waitForLabView(turn))
 held = UI.ReferenceCurrentEvent()
 for _ = 1, 80 do assert(queue.waitForLabView(turn)) end
 assert(not queue.waitForLabView(turn) and closes == 2, "a frozen clock cannot delay End Turn indefinitely")
+
+-- A project finished as an accepted trade closed on turn 164. The
+-- shorter-lived popup may be holding a second reference at End Turn.
+local project = held + 1
+ledger.held[project] = { ctx = "ProjectBuiltPopup", turn = turn }
+ledger.count = 2
+queue.labView = nil
+assert(queue.waitForLabView(turn), "wait for the project popup before ending the turn")
+now = now + 0.7
+assert(queue.waitForLabView(turn) and closes == 2 and ledger.count == 2)
+ledger.held[project] = nil
+ledger.count = 1
+assert(queue.waitForLabView(turn) and closes == 3 and ledger.count == 0,
+	"only the owner of the final reference can close its own view")
+assert(not queue.waitForLabView(turn))
+
+-- A mixed ledger, a stale popup or two leaders do not identify this case.
+held = UI.ReferenceCurrentEvent()
+for _,extra in ipairs({
+	{ ctx = "ProjectBuiltPopup", turn = turn - 1 },
+	{ ctx = "DiplomacyActionView", turn = turn },
+	{ ctx = "Other", turn = turn },
+}) do
+	ledger.count, ledger.held[held + 1] = 2, extra
+	assert(not queue.waitForLabView(turn) and closes == 3)
+end
+ledger.held[held + 1] = { ctx = "ProjectBuiltPopup", turn = turn }
+assert(queue.waitForLabView(turn))
+now = now + 1.4
+assert(not queue.waitForLabView(turn) and closes == 3 and ledger.count == 2,
+	"a project popup cannot extend the bounded wait")
+-- A second view took a reference after the last request, 0.19 seconds
+-- before LocalPlayerTurnEnd on turn 70. There is no further End Turn poll.
+local function ending()
+	queue.endTurnWait = { turn = turn, first = now - 0.19, last = now - 0.19, requests = 1, forced = 0 }
+	queue.endTurnRetryTurn = nil
+	queue.onLocalTurnEnd()
+	assert(queue.endTurnRetryTurn == nil, "a completed turn must stay closed")
+end
+ending()
+assert(ledger.count == 2 and closes == 3, "do not close over the project popup")
+ledger.held[held + 1] = nil
+ledger.count = 1
+queue.labView = nil
+agent.CivvisControlConfig.LabSeatHandoff = false
+ending()
+agent.CivvisControlConfig.LabSeatHandoff = true
+hidden = false
+ending()
+hidden = true
+ExposedMembers.CivvisSoloOpen = { borrowed = true }
+ending()
+ExposedMembers.CivvisSoloOpen = nil
+assert(closes == 3 and ledger.count == 1, "do not touch a person, a visible screen or a borrowed seat")
+ending()
+assert(closes == 4 and ledger.count == 0, "a late hidden view keeps the rival from opening its turn")
+held = UI.ReferenceCurrentEvent()
+queue.onLocalTurnEnd()
+assert(closes == 4 and ledger.count == 1, "duplicate notification did not open a new handoff")
+ms_ActiveSessionID, active = 7, true
+ending()
+assert(closes == 4 and ledger.count == 1)
+active = false
+viewEnded(7)
+assert(closes == 5 and ledger.count == 0, "an active reply must finish first")
 print("native lab diplomacy handoff passed")

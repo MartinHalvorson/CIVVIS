@@ -2128,6 +2128,8 @@ fn play_command(args: Vec<String>) {
             game_speed,
             max_turns: play_options.max_turns,
             victory_conditions: victory_conditions(&args),
+            no_duel_pacts: false,
+            duel_trades: None,
             // The engine's stock setup leaves mercy off. The lobby
             // can still opt into any listed threshold after launch.
             mercy_rule: play_options.mercy_rule,
@@ -2330,7 +2332,7 @@ Every command and flag:
 /// Every command and every flag, in one line.
 fn usage() -> &'static str {
     "usage: civvis <simulate|scrimmage|soak|chaos-monkey|odds-audit|benchmark|site-bench|autosearch|play|evolve|validate|pedia|rollouts|core-probe> \
-              [scrimmage: --side-a NAME[,NAME,NAME,NAME] --side-b NAME[,NAME,NAME,NAME] --pairs N --inspect-starts --require-clear-start --duel-no-religious-victory LIMIT] \
+              [scrimmage: --side-a NAME[,NAME,NAME,NAME] --side-b NAME[,NAME,NAME,NAME] --pairs N --draft FILE --history FILE --opening DIR --inspect-starts --require-clear-start --duel-no-religious-victory LIMIT --duel-pacts on|off --duel-trades ppl|royal-rumble --require-distinct-duel --turn-structure sequential|simultaneous (duel only)] \
               [--players N] [--seed N] [--turns N] [--width N] [--height N] \
               [--city-states N] [--games N] [--port N] [--no-open] \
               [--map land_only|lakes|inland_sea|seven_seas|tenins_ball|grand_canals|grand_canals_2|pangaea|earth|true_start_earth|continents|continents_islands|small_continents|primordial|tilted_axis|highlands|rich_highlands|rich_riverlands|east_west|fjords|islands|water_world|duel_pangaea|mirror_planet|mirror_tennis_ball|mirror_continents|tetrahedron|mobius_strip|battlefield|tactics_planet|tactics_ocean|trafalgar] \
@@ -2342,8 +2344,8 @@ fn usage() -> &'static str {
               [--disasters 0|1|2|3|4] [--barbarians on|off] \
               [--chaos N (play: natural disasters N times as often as shipped, 1 by default)] \
               [--frequencies 1,10,30,100,300,1000 (chaos-monkey: every seed is played at each)] \
-              [--turn-structure sequential|simultaneous (everything defaults to \
-               sequential; simultaneous is a research regime)] \
+              [--turn-structure sequential|simultaneous (sequential by default, \
+               scrimmages default to simultaneous)] \
               [--game-modes apocalypse,secret_societies,monopolies] \
               [--leader-pool civ6|historical|today] \
               [--human-seats 0,1] [--teams 0,0,1,1] [--mods path/to/mod,path/to/other] \

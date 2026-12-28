@@ -8,10 +8,11 @@
 //!   with a World Wonder.
 //! - **Arabia**, `TRAIT_CIVILIZATION_LAST_PROPHET`: the last Great Prophet
 //!   comes to Arabia when the one before it is claimed, if it has none, and
-//!   each foreign city of its religion pays 1 Science.
+//!   each foreign city of its religion pays 1 Science. In the league Astrology
+//!   also earns a Great Prophet point each turn.
 //! - **Saladin** the Vizier, `TRAIT_LEADER_RIGHTEOUSNESS_OF_FAITH`: anybody
 //!   buys his religion's worship building at a tenth of its Faith, and it adds
-//!   10% Science, Faith and Culture in his cities.
+//!   Science, Faith and Culture in his cities.
 //!
 //! `docs/FIDELITY.md`, "Macedon's conquests and Arabia's Prophet".
 
@@ -19,8 +20,6 @@ use super::*;
 
 /// What `TRAIT_RELIGIOUS_BUILDING_DISCOUNT`, 90, leaves of the price.
 const WORSHIP_PRICE_LEFT: f64 = 0.1;
-/// `TRAIT_RELIGIOUS_BUILDING_MULTIPLIER_*`.
-pub(super) const WORSHIP_YIELD_PCT: f64 = 10.0;
 
 impl Game {
     /// The board of a live game: the host hands out what is due by itself.
@@ -31,17 +30,37 @@ impl Game {
     /// `TRAIT_TOWORLDSEND_NO_WAR_WEARINESS`: 100 percent less, which is one part of
     /// the sum. Under Fascism, or against Gandhi, Alexander's people do tire.
     pub(super) fn worlds_end_weariness_reduction_pct(&self, pid: usize) -> f64 {
-        if self.owns_civ_unique(pid, "Macedon") {
+        if self.led_by_default(pid, "Macedon", "LEADER_ALEXANDER") {
             100.0
         } else {
             0.0
         }
     }
 
+    /// BBG gives Macedon 20% Production in every city through the ninth
+    /// turn after its latest conquest. Game speed does not rescale the clock.
+    #[inline]
+    pub(super) fn macedon_conquest_active(&self, pid: usize) -> bool {
+        self.base_ruleset.uses_bbg()
+            && self.players[pid]
+                .counters
+                .get("macedon_conquest_until")
+                .is_some_and(|&until| until >= i64::from(self.turn))
+            && self.owns_civ_unique(pid, "Macedon")
+    }
+
     /// `pid` has just conquered `cid` from `former`.
     pub(super) fn learn_from_conquest(&mut self, pid: usize, former: usize, cid: u32) {
         if !self.owns_civ_unique(pid, "Macedon") || self.host_deals_for(pid) {
             return;
+        }
+        // The BBG CityConquered event renews a single resource-backed
+        // modifier for either Macedonian leader, including a Free City.
+        if self.base_ruleset.uses_bbg() {
+            self.players[pid].counters.insert(
+                "macedon_conquest_until".to_string(),
+                i64::from(self.turn) + 9,
+            );
         }
         let city = &self.cities[&cid];
         let holds = |family: Name| usize::from(self.city_has_active_district_family(city, family));
@@ -53,7 +72,7 @@ impl Game {
             self.grant_earliest_boosts(pid, eurekas, true);
             self.grant_earliest_boosts(pid, inspirations, false);
         }
-        if wonder {
+        if wonder && self.led_by_default(pid, "Macedon", "LEADER_ALEXANDER") {
             for uid in self.player_unit_ids(pid) {
                 if self.rules.units[self.units[&uid].kind].class == "military" {
                     self.units.get_mut(&uid).unwrap().hp = 100;
@@ -123,6 +142,28 @@ impl Game {
         }
     }
 
+    /// The Vizier's three `TRAIT_RELIGIOUS_BUILDING_MULTIPLIER_*` rows.
+    /// BBG adds five points independently for Reformed Church and for a
+    /// religion with Founder, Enhancer and Worship beliefs. A mirrored
+    /// pantheon can also appear in the list, so count the classes themselves.
+    pub(super) fn worship_yield_pct(&self, pid: usize) -> f64 {
+        if !self.base_ruleset.uses_bbg() {
+            return 10.0;
+        }
+        let player = &self.players[pid];
+        let beliefs = &self.rules.beliefs;
+        let complete = [&beliefs.founder, &beliefs.enhancer, &beliefs.worship]
+            .into_iter()
+            .all(|class| {
+                player
+                    .religion_beliefs
+                    .iter()
+                    .any(|name| class.contains_key(name))
+            });
+        let reformed = player.civics.contains(&crate::name!("reformed_church"));
+        5.0 * f64::from(1 + u8::from(reformed) + u8::from(complete))
+    }
+
     /// Whether `city` has the worship building of its owner's own religion.
     pub(super) fn has_own_worship_building(&self, city: &City) -> bool {
         let owner = &self.players[city.owner];
@@ -140,3 +181,6 @@ impl Game {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod expanded_tests;
