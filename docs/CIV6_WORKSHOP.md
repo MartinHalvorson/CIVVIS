@@ -184,7 +184,7 @@ No logs or additional downloads are needed.
 | CIVVIS active | The built-in planner has sent orders this session. |
 | CIVVIS partial | One opponent's turn went by without the planner. Civ VI plays that opponent with the Workshop priorities until the planner comes back for it, and the others keep theirs. Nothing to do. |
 | CIVVIS app | A desktop controller was already running when the game loaded. |
-| CIVVIS stopped | Hover for details. Civ VI is giving orders with the Workshop priorities. Reload your save to retry. |
+| CIVVIS stopped | Hover for details. Civ VI is giving orders with the Workshop priorities. Reload your save to retry. If it stops during play, a line at the top of the screen says so once. |
 | AI level unconfirmed | The game has no record of the chosen level. Check for a mod that changes starting units or difficulty and start a new game. |
 | Mixed AI bonuses | The save has different bonuses among the CIVVIS seats. This can happen with an older save. |
 | Units pending | A CIVVIS opponent needs room for a bonus unit. Placement retries each turn, including after a reload. |

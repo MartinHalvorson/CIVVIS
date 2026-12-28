@@ -20,9 +20,12 @@ pub(super) fn review(game: &Game, players: usize) -> Result<Value, String> {
         .players
         .iter()
         .filter(|p| p.is_city_state())
-        .flat_map(|p| game.player_city_ids(p.id))
-        .map(|id| game.cities[&id].pos)
-        .collect();
+        .map(|p| match game.player_city_ids(p.id).as_slice() {
+            [] => settler(game, p.id),
+            [id] => Ok(game.cities[id].pos),
+            _ => Err(format!("multiple cities for minor seat {}", p.id)),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     let mut report = json!({"settlers":sites, "city_states":cities.len()});
     if players != SEATS.len() {
         return Ok(report);

@@ -291,9 +291,10 @@ pub(in crate::game) struct CityTileBonuses {
     governor: Option<GovernorTileYields>,
     pub(super) buildings: Option<BuildingTileYields>,
     pub(super) wonders: Option<WonderTileYields>,
-    /// What Wonders anywhere in the empire add to its marshes and lakes.
+    /// What Wonders anywhere in the empire add to its tiles.
     empire_marsh: Yields,
     empire_lake: Yields,
+    empire_woods_rainforest_faith: f64,
     pub(super) mother_russia: bool,
     last_best_west: bool,
     great_mountains: bool,
@@ -774,6 +775,9 @@ impl Game {
         if is_lake {
             yields.add(bonuses.empire_lake);
         }
+        if matches!(tile.feature.as_deref(), Some("forest" | "jungle")) {
+            yields.faith += bonuses.empire_woods_rainforest_faith;
+        }
         if let Some(wonders) = &bonuses.wonders {
             let is_floodplain = feature & WYT_F_FLOODPLAIN != 0;
             if is_floodplain {
@@ -802,7 +806,7 @@ impl Game {
             }
         }
         if bonuses.mother_russia {
-            Self::add_mother_russia_plot(tile.terrain, yields);
+            self.add_mother_russia_plot(city, pos, tile.terrain, yields);
         }
         if let Some(improvement) = improvement {
             if bonuses.last_best_west {
@@ -950,6 +954,7 @@ impl Game {
                 production: empire(crate::name!("empire_lake_production")),
                 ..Yields::default()
             },
+            empire_woods_rainforest_faith: empire(crate::name!("empire_woods_rainforest_faith")),
             mother_russia: self.has_mother_russia(pid),
             last_best_west: self.has_last_best_west(pid),
             great_mountains: self.has_great_mountains(pid),
