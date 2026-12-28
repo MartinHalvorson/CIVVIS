@@ -296,10 +296,13 @@ impl Game {
 
     /// Preserve the game's choice of support unit. Skipping a forbidden
     /// defender and picking a different one would change the order.
+    /// The order names a tile. In a practice match a different support
+    /// unit can be there by the time simultaneous orders are committed.
     fn priority_target_for(&self, pid: usize, uid: u32, pos: Pos) -> Option<u32> {
         self.priority_support_target_at(pid, pos)
             .filter(|&defender| {
-                self.planning_role != PlanningRole::Seat
+                (self.planning_role != PlanningRole::Seat
+                    && self.base_ruleset != crate::setup::BaseRuleset::CplPractice)
                     || !self.league_air_priority_blocked(pid, uid, defender)
             })
     }

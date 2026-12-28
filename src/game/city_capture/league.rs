@@ -3,8 +3,9 @@
 //! The CPL Premier League lets each player keep one conquered city-state
 //! for the entire match. Extra conquests must be razed, which angers every
 //! civilization it knows. The planner therefore leaves those cities
-//! alone and sends its army after major civilizations. Human orders and the
-//! ordinary combat and capture rules stay unchanged.
+//! alone and sends its army after major civilizations. In the dedicated
+//! CPL profile, also check special sessions and priority targets when a
+//! submitted order reaches the game.
 
 use super::*;
 
@@ -21,9 +22,10 @@ impl Game {
 
     /// CPL Premier League bars aid and emergency missions. A vote for a
     /// proposal can enroll its voter even if another player called it.
-    /// Leave regular Congress ballots and human orders alone.
+    /// Ordinary ballots are independent of the special session.
     pub(in crate::game) fn league_skips_special_session(&self, pid: usize) -> bool {
-        self.planning_role == PlanningRole::Seat && self.league_team_seat(pid)
+        (self.planning_role == PlanningRole::Seat || self.base_ruleset == BaseRuleset::CplPractice)
+            && self.league_team_seat(pid)
     }
 
     /// The league bars reviving a dead civilization. Requiring a known
@@ -63,18 +65,22 @@ impl Game {
             && self.league_team_seat(pid)
     }
 
-    /// CPL prohibits trading spies, even for immediate payment. The
-    /// same restrictions apply when a deal is a condition of peace or
-    /// comes from an earlier quote. Leave the option to decline a pending offer.
+    /// Check prohibited goods again at execution in CPL practice, including
+    /// gifts, peace terms and earlier quotes. Only planners need the extra
+    /// cash-only precaution. A pending deal can always be declined.
     pub(in crate::game) fn check_league_terms(
         &self,
         pid: usize,
         offer: &DealItems,
         request: &DealItems,
     ) -> Result<(), String> {
-        if self.league_trade_limits(pid)
+        let cash_only = self.league_trade_limits(pid);
+        let practice = self.base_ruleset == BaseRuleset::CplPractice
+            && pid < self.players.len()
+            && self.league_team_seat(pid);
+        if (practice || cash_only)
             && [offer, request].iter().any(|side| {
-                side.gold_per_turn > 0.0
+                (cash_only && side.gold_per_turn > 0.0)
                     || !side.cities.is_empty()
                     || !side.captured_spies.is_empty()
                     || (self.turn < 20 && side.great_works.contains_key("relic"))
