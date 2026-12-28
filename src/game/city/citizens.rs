@@ -464,29 +464,30 @@ impl Game {
     /// One city's contribution, including authoritative host assignments.
     pub(crate) fn city_unimproved_worked_tiles(&self, pid: usize, cid: u32) -> usize {
         let _memo = self.query_memo();
+        let count = |worked: &[Pos]| {
+            worked
+                .iter()
+                .filter(|&&pos| {
+                    self.map.get(pos).is_some_and(|tile| {
+                        tile.district.is_none() && (tile.improvement.is_none() || tile.pillaged)
+                    }) && self.has_valid_builder_improvement(pid, pos)
+                })
+                .count()
+        };
+        // A policy trace still needs the governor's questions, even when
+        // the host has already picked the jobs.
+        if !self.observed_city_worked_tiles.is_empty() && !self.query_memo.policy_reads_on.get() {
+            if let Some(worked) = self.observed_city_worked_tiles.get(&cid) {
+                return count(worked);
+            }
+        }
         let kept = self.with_kept_citizen_plan_shallow(cid, |plan| {
             SmallList::<Pos, 32>::of((0, 0), &plan.worked_tiles)
         });
-        let Some(worked) = kept else {
-            let plan = self.city_citizen_plan(cid);
-            return plan
-                .worked_tiles
-                .into_iter()
-                .filter(|pos| {
-                    self.map.get(*pos).is_some_and(|tile| {
-                        tile.district.is_none() && (tile.improvement.is_none() || tile.pillaged)
-                    }) && self.has_valid_builder_improvement(pid, *pos)
-                })
-                .count();
-        };
-        worked
-            .iter()
-            .filter(|&&pos| {
-                self.map.get(pos).is_some_and(|tile| {
-                    tile.district.is_none() && (tile.improvement.is_none() || tile.pillaged)
-                }) && self.has_valid_builder_improvement(pid, pos)
-            })
-            .count()
+        match kept {
+            Some(worked) => count(&worked),
+            None => count(&self.city_citizen_plan(cid).worked_tiles),
+        }
     }
 
     /// Build the automatic citizen governor's priorities from three layers:
@@ -1167,6 +1168,21 @@ impl Game {
         plan
     }
 
+    /// The host has already picked these jobs. Even an empty list of
+    /// worked tiles is authoritative and can come with specialists.
+    fn observed_citizen_jobs(&self, cid: u32) -> Option<(&[Pos], &[String])> {
+        if self.observed_city_worked_tiles.is_empty() {
+            return None;
+        }
+        let worked = self.observed_city_worked_tiles.get(&cid)?;
+        let specialists = self
+            .observed_city_specialists
+            .get(&cid)
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        Some((worked, specialists))
+    }
+
     /// Add a city's worked-tile (plus farm-food policy bonus) and specialist yields
     /// directly into `ys`, returning the number of employed citizens.
     ///
@@ -1238,6 +1254,10 @@ impl Game {
         };
 
         if weights.is_none() {
+            // Only callers asking for a full plan need to price its strategy.
+            if let Some((worked, specialists)) = self.observed_citizen_jobs(cid) {
+                return apply_existing_plan(worked, specialists, tile_bonuses, ys);
+            }
             let kept = self.with_kept_citizen_plan_shallow(cid, |plan| {
                 (
                     SmallList::<Pos, 32>::of((0, 0), &plan.worked_tiles),
@@ -1246,25 +1266,6 @@ impl Game {
             });
             if let Some((worked, specialists)) = kept {
                 return apply_existing_plan(&worked, &specialists, tile_bonuses, ys);
-            }
-            if !self.observed_city_worked_tiles.is_empty() {
-                if let Some(worked_tiles) = self.observed_city_worked_tiles.get(&cid) {
-                    let specialists = self
-                        .observed_city_specialists
-                        .get(&cid)
-                        .cloned()
-                        .unwrap_or_default();
-                    if self.kept_derivations_for(city.owner).is_some() {
-                        let strategy = self.citizen_strategy(cid);
-                        let plan = CitizenPlan {
-                            strategy,
-                            worked_tiles: worked_tiles.clone(),
-                            specialists: specialists.clone(),
-                        };
-                        self.keep_citizen_plan_owned(cid, plan);
-                    }
-                    return apply_existing_plan(worked_tiles, &specialists, tile_bonuses, ys);
-                }
             }
             let keep_plan = self.kept_derivations_for(city.owner).is_some();
             let (strategy, district_food, building_food) =
@@ -1338,17 +1339,12 @@ impl Game {
         // A live Firaxis mirror has already made its citizen assignment. Use that
         // exact baseline for ordinary planning and yields; weighted probes remain
         // counterfactual and deliberately run CIVVIS's governor below.
-        if weights.is_none() && !self.observed_city_worked_tiles.is_empty() {
-            if let Some(worked_tiles) = self.observed_city_worked_tiles.get(&cid) {
-                let strategy = self.citizen_strategy(cid);
+        if weights.is_none() {
+            if let Some((worked, specialists)) = self.observed_citizen_jobs(cid) {
                 return CitizenPlan {
-                    strategy,
-                    worked_tiles: worked_tiles.clone(),
-                    specialists: self
-                        .observed_city_specialists
-                        .get(&cid)
-                        .cloned()
-                        .unwrap_or_default(),
+                    strategy: self.citizen_strategy(cid),
+                    worked_tiles: worked.to_vec(),
+                    specialists: specialists.to_vec(),
                 };
             }
         }
