@@ -126,6 +126,8 @@ pub(crate) struct PlotAdjacencies {
 struct Board {
     pid: usize,
     civ: String,
+    /// Lithuanian Union changes the same civilization's Holy Site prices.
+    jadwiga: bool,
     rules: u64,
     /// [`crate::world::TileGrid::state_id`]
     tiles: u64,
@@ -140,7 +142,11 @@ impl Board {
     }
 
     fn is_for(&self, game: &Game, pid: usize) -> bool {
-        self.pid == pid && self.rules == game.rules.id() && self.civ == *game.players[pid].civ
+        self.pid == pid
+            && self.rules == game.rules.id()
+            && self.civ == *game.players[pid].civ
+            && (self.civ != "Poland"
+                || self.jadwiga == game.led_by_default(pid, "Poland", "LEADER_JADWIGA"))
     }
 }
 
@@ -206,6 +212,7 @@ impl PlotAdjacencies {
         self.board = Some(Board {
             pid,
             civ: game.players[pid].civ.to_string(),
+            jadwiga: game.led_by_default(pid, "Poland", "LEADER_JADWIGA"),
             rules: game.rules.id(),
             tiles,
             cities,
@@ -315,7 +322,7 @@ impl Game {
             Plannable {
                 name,
                 footing: Footing::of(&self.rules.districts[name], civ),
-                leader: family.and_then(|family| LeaderAdjacency::of(civ, family)),
+                leader: family.and_then(|family| LeaderAdjacency::of(self, pid, family)),
             }
         });
         plannable.collect()
