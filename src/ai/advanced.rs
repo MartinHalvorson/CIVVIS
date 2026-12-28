@@ -15875,11 +15875,11 @@ impl AdvancedAi {
                 && matches!(kind, "scientist" | "engineer")
                 && (person
                     .effects
-                    .get("space_race_prod")
+                    .get("space_race_production")
                     .is_some_and(|v| *v > 0.0)
                     || person
                         .effects
-                        .get("space_race_prod_pct")
+                        .get("space_race_production_pct")
                         .is_some_and(|v| *v > 0.0))
                 && (Self::science_spaceport_commitments(g, pid) > 0
                     || g.players[pid].techs.contains(&crate::name!("rocketry")));
