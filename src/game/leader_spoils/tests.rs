@@ -314,7 +314,7 @@ fn a_league_stave_church_pays_for_visible_resources_in_place_of_woods_adjacency(
                 worked.production - before.production,
                 if terrain == "coast" { 1.0 } else { 0.0 }
             );
-            let adjacency = |g: &Game| g.district_yields("holy_site", site).faith;
+            let adjacency = |g: &Game| g.district_yields(crate::name!("holy_site"), site).faith;
             assert_eq!(
                 adjacency(&with) - adjacency(&pillaged),
                 if woods && !base.uses_bbg() { 1.0 } else { 0.0 }
