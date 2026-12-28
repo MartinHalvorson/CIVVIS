@@ -60,10 +60,9 @@ impl Game {
         // becomes of those a Free City trained itself is not measured.
         if conquest || self.players[old].is_free_city {
             self.fall_upon_the_garrison(new_owner, old, &garrisoned, conquest);
+        } else {
+            self.turn_out_the_garrison(cid, &garrisoned);
         }
-        // Out of a conquest walks whoever the conqueror is not at war with: a soldier
-        // levied from the city-state that lost it. The conqueror marches in next.
-        self.turn_out_the_garrison(cid, &garrisoned);
         if conquest {
             self.pay_caesar_for_a_city(new_owner, cid);
         }
