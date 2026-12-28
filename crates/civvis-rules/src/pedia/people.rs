@@ -28,6 +28,28 @@ const GOVERNOR_WORDS: &[(&str, &str)] = &[
     ("appeal", "+{} Appeal on tiles beside unimproved features"),
     ("border_growth_pct", "Borders grow {}% faster"),
     (
+        "all_district_production_pct",
+        "+{}% Production toward districts",
+    ),
+    (
+        "building_production_pct",
+        "+{}% Production toward buildings",
+    ),
+    ("factory_production", "+{} Production from a Factory"),
+    (
+        "incoming_trade_production",
+        "Your domestic Trade Routes ending here give their starting city +{} Production",
+    ),
+    (
+        "incoming_trade_science",
+        "Your domestic Trade Routes ending here give their starting city +{} Science",
+    ),
+    ("library_science", "+{} Science from a Library"),
+    ("research_lab_science", "+{} Science from a Research Lab"),
+    ("unit_production_pct", "+{}% Production toward units"),
+    ("university_science", "+{} Science from a University"),
+    ("workshop_production", "+{} Production from a Workshop"),
+    (
         "builder_charges",
         "Builders trained here get {} extra charge{s}",
     ),
@@ -737,7 +759,13 @@ mod tests {
         let rules = Rules::shipped();
         let older = Rules::base(crate::setup::BaseRuleset::RiseAndFall);
         let mut used = std::collections::BTreeSet::new();
-        for spec in rules.governors.values().chain(older.governors.values()) {
+        let league = Rules::base(crate::setup::BaseRuleset::CplPractice);
+        for spec in rules
+            .governors
+            .values()
+            .chain(older.governors.values())
+            .chain(league.governors.values())
+        {
             let own = spec.effects.iter();
             let earned = spec.promotions.values().flat_map(|row| row.effects.iter());
             used.extend(own.chain(earned).map(|(key, _)| key.to_string()));

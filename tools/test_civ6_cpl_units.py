@@ -38,7 +38,9 @@ class ExpandedUnits(unittest.TestCase):
         self.assertFalse(OVERLAY["great_diplomat"]["buildable"])
         self.assertEqual(OVERLAY["dogsled_hunter"]["builds"], ["hunters_house"])
         self.assertEqual(OVERLAY["jahazi"]["builds"], ["fishing_boats"])
-        self.assertEqual(OVERLAY["bireme"]["strength"], 39)
+        league = units.ROOT / "mods" / "better-balanced-game" / "units.json"
+        self.assertEqual(json.loads(league.read_text(encoding="utf-8"))["bireme"]["strength"], 39)
+        self.assertNotIn("strength", OVERLAY["bireme"])
         for name in ("bireme", "galley", "viking_longship"):
             self.assertEqual(OVERLAY[name]["upgrade_to"], "cog")
         self.assertEqual(OVERLAY["cog"]["upgrade_to"], "caravel")

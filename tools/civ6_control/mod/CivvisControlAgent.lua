@@ -2452,6 +2452,45 @@ function CivvisK.patrolPlots(unit, class, moves)
 	return nil;
 end
 
+-- Deployment moves a fighter's flag to its station. The home district
+-- still lists the aircraft and keeps its slot. Read that assignment once
+-- per board, only while a spent fighter is actually on patrol.
+function CivvisK.patrolBases(player, pid, units)
+	local pilots = nil;
+	for _, u in ipairs(units) do
+		if u.class == "PROMOTION_CLASS_AIR_FIGHTER" and u.moves == 0
+				and u.activity == "intercept" and u.id >= 0 then
+			pilots = pilots or {};
+			pilots[u.id] = u;
+		end
+	end
+	if not pilots then return; end
+	local homes = {};
+	local ok = pcall(function()
+		for _, district in player:GetDistricts():Members() do
+			if district:GetAirSlots() > 0 then
+				local has, wing = district:GetAirUnits();
+				if has then
+					for _, plane in ipairs(wing) do
+						local id = plane:GetID();
+						local u = pilots[id];
+						if u and plane:GetOwner() == pid and u.x == plane:GetX() and u.y == plane:GetY() then
+							local index = Map.GetPlotIndex(district:GetX(), district:GetY());
+							-- Two listings cannot identify one base.
+							homes[id] = homes[id] == nil and index or false;
+						end
+					end
+				end
+			end
+		end
+	end);
+	if ok then
+		for id, index in pairs(homes) do
+			if index then pilots[id].patrol_base = index; end
+		end
+	end
+end
+
 -- SelectedUnit_Expansion2.lua:65-70 asks this unit's RockBand component for
 -- activation highlights. Do not replace an unreadable API with "no venues".
 function CivvisRockBandConcertPlots(unit, name)
@@ -12481,6 +12520,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 		};
 	end);
 
+	CivvisK.patrolBases(player, pid, units);
 	CivvisExportClock.mark("units");
 	local suzerainCounts = publicSuzerainCounts();
 	local aliveMajors = try(function() return PlayerManager.GetAliveMajorIDs(); end, {}) or {};

@@ -13,6 +13,25 @@ SAVES = {"AutoSaveFrequency": 1, "AutoSaveKeepCount": 999999}
 IMMEDIATE_GOLD = """
 UPDATE DealItems SET AllowDurationTrade=0 WHERE DealItemType='DEAL_ITEM_GOLD';
 """
+# Optional additional restriction in a separate practice cohort. The
+# ordinary CPL setup leaves every Governor's eligibility unchanged.
+DOMESTIC_AMANI = """
+UPDATE Governors SET AssignCityState=0 WHERE GovernorType='GOVERNOR_THE_AMBASSADOR';
+"""
+
+
+def amani_policy(db, domestic):
+    eligible = {name for name, in db.execute("SELECT GovernorType FROM Governors WHERE AssignCityState=1")}
+    ambassador = list(db.execute(
+        "SELECT AssignCityState FROM Governors WHERE GovernorType='GOVERNOR_THE_AMBASSADOR'"))
+    foreign = {"GOVERNOR_IBRAHIM", "GOVERNOR_LIME_TEO_OWL_EMISSARY"}
+    if not domestic:
+        foreign.add("GOVERNOR_THE_AMBASSADOR")
+    if eligible != foreign or [row[0] for row in ambassador] != [int(not domestic)]:
+        raise ValueError("unverified governor eligibility for city-states")
+    # Keep ordinary receipts compatible with archived unrestricted pairs.
+    return {"amani_policy": "domestic"} if domestic else {}
+
 
 
 def gold_policy(db, immediate):

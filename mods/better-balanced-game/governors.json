@@ -16,6 +16,99 @@
   "magnus": {
     "effects": {
       "harvest_pct": 40
+    },
+    "establish_turns": 4,
+    "promotions": {
+      "black_marketeer": {
+        "effects": {
+          "factory_production": 4,
+          "power_per_resource_bonus": 4,
+          "power_plant_production": 7,
+          "strategic_resource_discount_pct": null,
+          "workshop_production": 2
+        },
+        "requires": [
+          "industrialist"
+        ]
+      },
+      "industrialist": {
+        "effects": {
+          "industrial_zone_building_production_pct": 25,
+          "power_per_resource_bonus": null,
+          "power_plant_production": null,
+          "settler_no_population": 1
+        },
+        "requires": null,
+        "tier": 1
+      },
+      "provision": {
+        "effects": {
+          "growth_pct": 20,
+          "incoming_trade_food": 1,
+          "incoming_trade_production": 1,
+          "settler_no_population": null
+        }
+      },
+      "surplus_logistics": {
+        "effects": {
+          "all_district_production_pct": 20,
+          "building_production_pct": 20,
+          "growth_pct": null,
+          "incoming_trade_food": null,
+          "unit_production_pct": 20
+        },
+        "requires": [
+          "provision"
+        ],
+        "tier": 2
+      },
+      "vertical_integration": {
+        "requires": [
+          "black_marketeer",
+          "surplus_logistics"
+        ]
+      }
+    }
+  },
+  "pingala": {
+    "effects": {
+      "culture_pct": null
+    },
+    "establish_turns": 4,
+    "promotions": {
+      "campus_buildings": {
+        "effects": {
+          "library_science": 3,
+          "research_lab_science": 7,
+          "university_science": 5
+        },
+        "requires": [
+          "grants"
+        ],
+        "tier": 2
+      },
+      "connoisseur": null,
+      "curator": null,
+      "domestic_trade": {
+        "effects": {
+          "incoming_trade_food": 1,
+          "incoming_trade_science": 3
+        },
+        "requires": [
+          "researcher"
+        ],
+        "tier": 2
+      },
+      "grants": {
+        "requires": null,
+        "tier": 1
+      },
+      "space_initiative": {
+        "requires": [
+          "campus_buildings",
+          "domestic_trade"
+        ]
+      }
     }
   },
   "reyna": {
