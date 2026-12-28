@@ -171,12 +171,12 @@ fn league_sweden_rewards_each_working_building_and_grants_twenty_favor() {
                 .pillaged_buildings
                 .insert(Name::new(plant));
             assert_eq!(bonus(&mut g), [3.0, 2.0]);
-            let at = *g.cities[&cid]
-                .districts
-                .get(crate::name!("campus"))
-                .unwrap();
-            g.map.tiles.get_mut(&at).unwrap().pillaged = true;
-            assert_eq!(bonus(&mut g), [0.0, 2.0]);
+            g.cities
+                .get_mut(&cid)
+                .unwrap()
+                .pillaged_buildings
+                .insert(crate::name!("library"));
+            assert_eq!(bonus(&mut g), [2.0, 2.0]);
             let before = g.players[0].diplomatic_favor;
             g.award_nobel_favor(0);
             assert_eq!(
