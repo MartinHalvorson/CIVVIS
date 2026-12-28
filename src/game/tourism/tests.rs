@@ -450,7 +450,7 @@ fn a_league_resort_draws_from_the_gold_it_adds_and_stops_when_pillaged() {
         // An extra two Gold separates this source from Appeal before Flight.
         game.edit_rules()
             .improvements
-            .get_mut(&resort)
+            .get_mut(resort)
             .unwrap()
             .yields
             .gold = 2.0;
