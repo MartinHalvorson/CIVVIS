@@ -495,8 +495,8 @@
       "win_rates": true,
       "match": {},
       "hyperparameters": {
-        "Games": "Indefinite, from 2026-12-04; the Official Benchmark is paused while it runs",
-        "AI level": "Lv 8 Deity 8 games in 10, Lv 7 Immortal and Lv 6 Emperor 1 in 10 each, dealt in shuffled blocks for each kind; some at Lv 5 King and Lv 4 Prince since 2026-12-08",
+        "Games": "Indefinite, from Dec 4, 2026; the Official Benchmark is paused while it runs",
+        "AI level": "Lv 8 Deity 8 games in 10, Lv 7 Immortal and Lv 6 Emperor 1 in 10 each, dealt in shuffled blocks for each kind; some at Lv 5 King and Lv 4 Prince since Dec 8, 2026",
         "Players": "6 in 6P Continents games (1 CIVVIS agent + 5 Firaxis AI), 2 in duels (1 + 1)",
         "Victory types": "One game in five each: every victory type; Diplomatic off; Diplomatic and Religious off. Two in five: 2P Pangaea Duel, Domination and Score only",
         "Civ": "Random each game, every civ equally likely",

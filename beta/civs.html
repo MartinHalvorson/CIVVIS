@@ -1781,12 +1781,12 @@
           line.append(path);
           often.append(line, el("span", "", now === null ? "\u2014" : pct(now)));
           const label = el("span", "civ-step-name", name), test = TESTED[row.adds], them = row.them ? "them" : "it";
-          if (test) label.append(el("small", "", "Self-play: " + fmt(test[0][1][1]) + " of " + fmt(test[0][1][0]) + " rules adding " + them + " win more"));
+          if (test) label.append(el("small", "", "Self-play: " + fmt(test[0][1][1]) + " of " + fmt(test[0][1][0]) + (test[0][1][0] === 1 ? " rule" : " rules") + " adding " + them + " win more"));
           a.append(label, track, el("span", "civ-lever-points", signed(lead.value)), often);
           const said = ([g, w]) => pct(w / g) + " of " + plural(g, "game", "games");
           tipped(a, signed(lead.value) + " points", name + ": won " + said(lead.sides[0]) + "; the rest, " + said(lead.sides[1]) + ". Among like games "
             + signed(lead.value) + ", 95% range " + signed(lead.value - lead.half) + " to " + signed(lead.value + lead.half) + (row.even ? "; " + evenly(row) : "") + "."
-            + (test ? " In self-play " + test.map(([set, [rules, more]], i) => fmt(more) + (i ? "" : " of the " + fmt(rules) + " rules that add " + them + " win more") + " with " + (set === "all" ? "every victory on" : "the Diplomatic victory off")).join(", and ") + "." : "")
+            + (test ? " In self-play " + test.map(([set, [rules, more]], i) => fmt(more) + (i ? "" : " of the " + fmt(rules) + (rules === 1 ? " rule that adds " : " rules that add ") + them + " win more") + " with " + (set === "all" ? "every victory on" : "the Diplomatic victory off")).join(", and ") + "." : "")
             + (now === null ? "" : " In the last two weeks " + pct(now) + " of games had " + (row.them ? "them" : "it") + moved(row) + ".")
             + (weeks.length > 1 ? " Week by week: " + weeks.map((w) => pct(w.had / w.games)).join(", ") + "." : ""));
           li.append(a);
@@ -2126,7 +2126,7 @@
         return t;
       };
       const stand = (c) => {
-        const [, many] = what();
+        const [one, many] = what();
         const self = pick.games === "self";
         const s = c.stand, ours = median(s.cities), theirs = median(s.rivals), share = median(s.science);
         const unsaid = (thing) => (self ? "Self-play does not record " + thing.replace(/^its /, "a player\u2019s ") + "." : "No game here has it on record.");
@@ -2135,7 +2135,7 @@
             ours === null ? unsaid("its cities at turn 50") : "median over " + plural(s.cities.length, "game", "games")
               + (theirs === null ? "" : " \u00b7 the best rival it had met held " + num(theirs))),
           tile("Level with the best rival or ahead", s.paired ? pct(s.level / s.paired) : "\u2014",
-            s.paired ? fmt(s.level) + " of " + fmt(s.paired) + " " + many + " held as many cities as the best rival at turn 50, or more" : unsaid("its rivals\u2019 cities")),
+            s.paired ? fmt(s.level) + " of " + plural(s.paired, one, many) + " held as many cities as the best rival at turn 50, or more" : unsaid("its rivals\u2019 cities")),
           tile("Nine or more cities at turn 100", s.later.length ? pct(s.wide / s.later.length) : "\u2014",
             s.later.length ? fmt(s.wide) + " of " + plural(s.later.length, "game", "games") + " \u00b7 the median held " + num(median(s.later)) : unsaid("its cities at turn 100")),
         );
@@ -2143,7 +2143,7 @@
           tile("CIVVIS\u2019s science at turn 100", share === null ? "\u2014" : num(share) + "%",
             share === null ? unsaid("its science at turn 100") : "of the best rival\u2019s, median over " + plural(s.science.length, "game", "games")),
           tile("At half the leader\u2019s science or more", s.science.length ? pct(s.half / s.science.length) : "\u2014",
-            s.science.length ? fmt(s.half) + " of " + fmt(s.science.length) + " " + many + " at turn 100" : unsaid("its science at turn 100")),
+            s.science.length ? fmt(s.half) + " of " + plural(s.science.length, one, many) + " at turn 100" : unsaid("its science at turn 100")),
         );
       };
 
@@ -2595,8 +2595,8 @@
             + place(r.o25) + "–" + place(r.o75) + " in the order in the middle half of them. It came before " + pct(r.before)
             + " of the other techs those games also researched."
             + (r.ahead == null ? "" : " Its place in the tree, cheapest first, is " + place(r.tree) + ": "
-              + (Math.abs(r.ahead) < 0.5 ? "taken where its cost puts it." : place(Math.abs(Math.round(2 * r.ahead) / 2)) + (r.ahead > 0 ? " places sooner" : " places later") + " than its cost puts it."))
-            + (r.early == null || r.late == null ? "" : " CIVVIS won " + pct(r.early) + " of the " + fmt(r.ge) + " games that took it in place " + place(r.o50) + " or sooner, " + pct(r.late) + " of the " + fmt(r.gl) + " that took it later. Their pars are " + pct(r.pars[0]) + " and " + pct(r.pars[1]) + "."));
+              + (Math.abs(r.ahead) < 0.5 ? "taken where its cost puts it." : (() => { const d = Math.abs(Math.round(2 * r.ahead) / 2); return place(d) + (d === 1 ? " place " : " places ") + (r.ahead > 0 ? "sooner" : "later") + " than its cost puts it."; })()))
+            + (r.early == null || r.late == null ? "" : " CIVVIS won " + pct(r.early) + " of the " + plural(r.ge, "game", "games") + " that took it in place " + place(r.o50) + " or sooner, " + pct(r.late) + " of the " + fmt(r.gl) + " that took it later. Their pars are " + pct(r.pars[0]) + " and " + pct(r.pars[1]) + "."));
           tbody.append(tr);
         });
         table.append(thead, tbody);
@@ -2806,7 +2806,7 @@
             : "No civ clearly wins more: the rates spread no wider than luck gives."));
       }
       card.querySelector("[data-rank-note]").textContent = plural(civs.games, "finished game", "finished games")
-        + (civs.through ? " through " + civs.through : "") + "; "
+        + (civs.through ? " through " + day(civs.through) : "") + "; "
         + civs.winners + " of " + plural(civs.played, "civ", "civs") + " played have won."
         + (spread ? " Par is the win rate of the games begun the same week with the same victories on and the same one aimed for; luck is judged over the "
           + plural(spread.tested, "civ", "civs") + " with " + fmt(spread.least) + " games or more. A civ with under ten stands last." : "")
