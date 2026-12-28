@@ -40,7 +40,7 @@ do
 			assert((turn == previous.turn and frame > previous.frame)
 				or (turn == previous.turn + 1 and frame == 0));
 		else
-			assert(turn == 1 and frame == 0);
+			assert(turn == FIRST_TURN and frame == 0);
 		end
 		previous = { turn = turn, frame = frame };
 		if not engine then

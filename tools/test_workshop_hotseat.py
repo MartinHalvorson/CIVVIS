@@ -84,6 +84,25 @@ class Rehearsal(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "desktop"):
                 table.launch_command()
 
+    def test_reload_uses_only_the_recent_local_hot_seat_save(self):
+        menu = h.menu(reload=True)
+        self.assertNotIn("Network.HostGame(", menu)
+        self.assertIn("Network.LoadGame(file, ServerType.SERVER_TYPE_HOTSEAT)", menu)
+        self.assertIn("Network.GetGameConfigurationSaveType()", menu)
+        self.assertIn("assert(saveType and saveType ~= SaveTypes.SINGLE_PLAYER)", menu)
+        for n, keep, body in ((2, False, b"save"), (7, True, b"save"), (7, False, b"")):
+            with self.assertRaisesRegex(ValueError, "one Hot Seat reload"):
+                h.Table(self.content, self.worker, n, 37, opening=body, keep_opening=keep)
+        for first, settings in [(1, dict(Save=h.SLOT)), (2, {}), (2, dict(Save="user-save")), ("2", {})]:
+            with self.assertRaisesRegex(ValueError, "unexpected Hot Seat start"):
+                h.stage(self.control, settings, self.content, first)
+        self.settings["Save"] = h.SLOT
+        self.build()
+        h.stage(self.control, self.settings, self.content, 23)
+        text = (self.control / "CivvisControlAgentSeat1.lua").read_text()
+        self.assertIn("assert(turn == 23 and frame == 0);", text)
+        self.assertNotIn("FIRST_TURN", text)
+
     def test_stage_rejects_external_and_shared_files(self):
         self.build()
         with self.assertRaisesRegex(ValueError, "private lab"):
@@ -142,7 +161,7 @@ assert(calls==1 and p.closing())
 """
         subprocess.run(["lua5.1", "-"], input=program, text=True, check=True)
 
-    def records(self):
+    def records(self, first=1):
         rows = [h.PREFIX + "ready", h.PREFIX + "installed"]
         for seat in range(2):
             event = dict(kind="seat", map="Pangaea.lua", size="MAPSIZE_DUEL", ruleset="RULESET_EXPANSION_2",
@@ -151,10 +170,10 @@ assert(calls==1 and p.closing())
                          run=f"embedded-p{seat}", max_turns=250, is_human=True, order_queue=True)
             rows.append(("CIVVISJSON " if seat == 0 else h.PREFIX + "seat ") + json.dumps(event))
         rows.append(h.PREFIX + "loaded " + MODULE)
-        for turn in (1, 2):
+        for count, turn in enumerate((first, first + 1), 1):
             for p in (0, 1):
                 rows.append("CIVVISJSON " + json.dumps(dict(kind="hotseat_start_turn", turn=turn, player=p, pressed=True)))
-            for frame in range(turn):
+            for frame in range(count):
                 rows.append(h.PREFIX + f"read {turn} {frame}")
                 rows.append(h.PREFIX + "orders " + json.dumps(dict(
                     source="civvis", run="embedded-p1", turn=turn, frame=frame, applied=3, refused=1)))
@@ -175,6 +194,70 @@ assert(calls==1 and p.closing())
                 self.log.write_text("\n".join(rows))
                 with self.assertRaises(ValueError):
                     h.inspect(self.log, MODULE, 37, 2)
+
+    @unittest.skipUnless(shutil.which("lua5.1"), "requires Lua 5.1")
+    def test_only_the_empty_hidden_deal_view_can_finish_a_handoff(self):
+        program = """
+local callback, calls, sent, hidden = nil, 0, true, true
+local live, holds, message, fading, playing, session, queued = true, false, false, false, false, false, false
+NAME="DiplomacyActionView"
+cfg={Hotseat=true,HotseatSeats={1},HotseatStubSeats={0},HotseatHumanSeats={}}
+LuaEvents={CivvisTableCheck={Add=function(f) callback=f end}}
+ExposedMembers={CivvisEventLocks={count=1,overflow=0,held={[9]={ctx=NAME,turn=27}}}}
+local lock=ExposedMembers.CivvisEventLocks
+function Close() calls=calls+1;lock.held[9]=nil;lock.count=0 end
+function operatorHolds() return holds end
+Automation={Log=function(line) assert(line=="CIVVISLAB hotseat handoff 27\\n") end}
+Game={GetLocalPlayer=function() return 1 end,GetCurrentGameTurn=function() return 27 end}
+GameConfiguration={IsHotseat=function() return live end}
+Players={[1]={IsTurnActive=function() return playing end}}
+PlayerManager={GetAliveMajorIDs=function() return {0,1} end}
+ContextPtr={IsHidden=function() return hidden end}
+UI={HasSentTurnComplete=function() return sent end}
+CivvisHotseatScreen={listed=function(list,p) return list[1]==p end,personTurn=function() return false end}
+Controls={BlackFadeAnim={IsStopped=function() return not fading end}}
+m_PopupDialog={IsOpen=function() return message end}
+DiplomacyManager={IsSessionIDOpen=function() return true end,HasQueuedSession=function() return queued end,
+    FindOpenSessionID=function() if session then return 7 end end}
+""" + h.DEAL + """
+assert(callback)
+callback(0,27);callback(1,28)
+local function test() callback(1,27);assert(calls==0) end
+cfg.HotseatHumanSeats={0};test();cfg.HotseatHumanSeats={}
+cfg.HotseatStubSeats={};test();cfg.HotseatStubSeats={0}
+live=false;test();live=true
+holds=true;test();holds=false
+sent=false;test();sent=true
+playing=true;test();playing=false
+hidden=false;test();hidden=true
+message=true;test();message=false
+fading=true;test();fading=false
+session=true;test();session=false
+queued=true;test();queued=false
+ms_ActiveSessionID=1;test();ms_ActiveSessionID=nil
+lock.overflow=1;test();lock.overflow=0
+lock.count=2;test();lock.count=1
+lock.held[9].ctx="WonderBuiltPopup";test();lock.held[9].ctx=NAME
+lock.held[9].turn=26;test();lock.held[9].turn=27
+callback(1,27);callback(1,27);assert(calls==1)
+"""
+        subprocess.run(["lua5.1", "-"], input=program, text=True, check=True)
+
+    def test_diplomacy_is_accounted_for_only_on_its_own_turn(self):
+        self.log.write_text(self.records() + "\n" + h.PREFIX + "handoff 2")
+        self.assertEqual(h.inspect(self.log, MODULE, 37, 2)["diplomacy"], [2])
+        for extra in ("handoff 1", "handoff 2\n" + h.PREFIX + "handoff 2"):
+            self.log.write_text(self.records() + "\n" + h.PREFIX + extra)
+            with self.assertRaisesRegex(ValueError, "unexpected diplomacy"):
+                h.inspect(self.log, MODULE, 37, 2)
+
+    def test_a_resumed_game_must_match_the_save_round(self):
+        self.log.write_text(self.records(35))
+        report = h.inspect(self.log, MODULE, 37, 36, 35)
+        self.assertEqual((report["first"], report["last"], report["rounds"], report["replans"]), (35, 36, 2, 1))
+        for first, last in [(1, 2), (1, 36), (34, 36), (35, 37)]:
+            with self.subTest(first=first, last=last), self.assertRaises(ValueError):
+                h.inspect(self.log, MODULE, 37, last, first)
 
     def test_only_a_complete_matching_game_counts(self):
         log = self.records()

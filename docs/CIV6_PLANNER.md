@@ -546,8 +546,22 @@ decision stream so the lab can compare orders with the native worker and
 verify the game's visibility, dispatch and follow-up receipts. Only the
 summary leaves the temporary home.
 
+When a scripted rival has ended its turn and a hidden diplomacy screen
+still holds the game three seconds later, the lab asks that screen to
+close. This is limited to its own lone reference from that turn, with no
+open or queued session, a stopped transition and no other dialog. The
+report lists the affected turns in `diplomacy`.
+
 The experiment uses a synchronous planner. It cannot establish performance
-for a game with people passing the keyboard. It covers a new game only.
+for a game with people passing the keyboard.
+
+With at least three rounds, add `--reload` to play the last two again. The
+lab takes the penultimate autosave from that game and starts a second
+temporary home with the same two slots. It calls the game’s Hot Seat loader,
+checks the first round against the save, and repeats the observations and
+order comparisons. Memory starts empty in this second home. Decisions can
+differ across the transfer. Only the save digest goes into the report.
+
 The scripts that stage the game and bridge the planner are outside the
 Workshop package. The result is separate from release coverage. The
 subscription's normal Hot Seat and network behavior stays unchanged.

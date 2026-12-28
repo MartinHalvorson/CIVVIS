@@ -11,6 +11,7 @@ game, touch a live profile or count this as a Workshop release check.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -22,6 +23,7 @@ import workshop_trial as trial
 
 lab = trial.lab
 PREFIX = "CIVVISLAB hotseat "
+SLOT = "CivvisHotLab"
 CONFIG = dict(RuleSet="RULESET_EXPANSION_2", MapSize="MAPSIZE_DUEL", MapScript="Pangaea.lua",
               GameSpeed="GAMESPEED_ONLINE", StartEra="ERA_ANCIENT", Difficulty="DIFFICULTY_PRINCE",
               MaxTurns=250, GameValues={"CITY_STATE_COUNT": 3})
@@ -61,15 +63,75 @@ end
 """
 
 
+# In the two-script table the stand-in has no interface. On turn 27 of
+# seed 20261228, the game received MAKE_DEAL, CLOSE and PlayerTurnComplete
+# but kept the hidden DiplomacyActionView's reference. Its own Close()
+# finishes the handoff after the session ends. Never clear another lock.
+BETWEEN = r"""
+    if pid == 1 and idle.seconds >= 3 and not idle.labChecked and s.locks == 1
+            and s.active == false and s.sent == true and s.paused == false and s.game_paused == false
+            and s.busy == false and s.processing == false and s.dialog_hidden == true then
+        idle.labChecked = true;
+        pcall(function() LuaEvents.CivvisTableCheck(pid, s.turn); end);
+    end
+"""
+
+DEAL = r"""
+    if NAME == "DiplomacyActionView" and cfg.Hotseat == true then
+        local function check(pid, turn)
+            if pid ~= 1 or GameConfiguration.IsHotseat() ~= true or Game.GetLocalPlayer() ~= pid
+                    or Game.GetCurrentGameTurn() ~= turn or Players[pid]:IsTurnActive() ~= false
+                    or UI.HasSentTurnComplete() ~= true or operatorHolds() or CivvisHotseatScreen.personTurn()
+                    or not CivvisHotseatScreen.listed(cfg.HotseatSeats, 1)
+                    or not CivvisHotseatScreen.listed(cfg.HotseatStubSeats, 0)
+                    or next(cfg.HotseatHumanSeats or {}) ~= nil then return; end
+            local locks = ExposedMembers.CivvisEventLocks;
+            if not locks or locks.count ~= 1 or locks.overflow ~= 0 then return; end
+            local id, entry = next(locks.held);
+            if not entry or entry.ctx ~= NAME or entry.turn ~= turn then return; end
+            if ms_ActiveSessionID ~= nil and DiplomacyManager.IsSessionIDOpen(ms_ActiveSessionID) ~= false then return; end
+            if ContextPtr:IsHidden() ~= true or type(Close) ~= "function" then return; end
+            if m_PopupDialog and m_PopupDialog:IsOpen() then return; end
+            if Controls.BlackFadeAnim and not Controls.BlackFadeAnim:IsStopped() then return; end
+            if #PlayerManager.GetAliveMajorIDs() ~= 2 or DiplomacyManager.HasQueuedSession(pid) ~= false
+                    or DiplomacyManager.FindOpenSessionID(pid, 0) ~= nil then return; end
+            Close();
+            if locks.held[id] == nil then
+                Automation.Log("CIVVISLAB hotseat handoff "..turn.."\n");
+            end
+        end
+        LuaEvents.CivvisTableCheck.Add(function(pid, turn) pcall(check, pid, turn); end);
+    end
+"""
+
+
 def once(body: str, token: str, replacement: str) -> str:
     if body.count(token) != 1:
         raise ValueError(f"expected one Hot Seat trial hook for {token}")
     return body.replace(token, replacement)
 
 
-def menu() -> str:
+# Lobby.lua:1163 sets the game mode before a load. As in
+# LoadSaveMenu_Shared.lua:327, ask the engine for the save type in that
+# mode. LoadGameMenu.lua:108 passes the lobby server type to LoadGame.
+RESTORE = r"""
+        assert(GameModeTypes.HOTSEAT ~= nil and ServerType.SERVER_TYPE_HOTSEAT ~= nil);
+        GameConfiguration.SetToDefaults(GameModeTypes.HOTSEAT);
+        assert(GameConfiguration.IsHotseat() == true);
+        local saveType = Network.GetGameConfigurationSaveType();
+        assert(saveType and saveType ~= SaveTypes.SINGLE_PLAYER);
+"""
+
+
+def menu(reload: bool = False) -> str:
     text = once(lab.MENU, "GameConfiguration.SetToDefaults();",
                 "assert(GameModeTypes.HOTSEAT ~= nil); GameConfiguration.SetToDefaults(GameModeTypes.HOTSEAT);")
+    if reload:
+        text = once(text, "local function load()", "local function load()" + RESTORE)
+        text = once(text, "Type = SaveTypes.SINGLE_PLAYER,", "Type = saveType,")
+        text = once(text, "return Network.LoadGame(file, ServerType.SERVER_TYPE_NONE);",
+                    "return Network.LoadGame(file, ServerType.SERVER_TYPE_HOTSEAT);")
+        return once(text, "return Network.HostGame(ServerType.SERVER_TYPE_NONE);", 'error("reload only");')
     text = once(text, "return Network.LoadGame(file, ServerType.SERVER_TYPE_NONE);", 'error("fresh games only");')
     return once(text, "return Network.HostGame(ServerType.SERVER_TYPE_NONE);", HOST)
 
@@ -87,7 +149,7 @@ def controller(root: Path, settings: dict) -> dict:
                 AnnouncementSeconds=0.05, EraAnnouncementSeconds=0.05, OrdersDb=str(root / "orders.sqlite"))
 
 
-def instrument(body: str, module: str) -> str:
+def instrument(body: str, module: str, first: int) -> str:
     """Use the normal decoder, observation restrictions and exact dispatcher receipts."""
     source = (lab.install.MOD_SOURCE / "CivvisSoloEmbedded.lua").read_text(encoding="utf-8")
     ignore = source[source.index("local unread = "):source.index("local function late(")]
@@ -97,6 +159,7 @@ def instrument(body: str, module: str) -> str:
     port = once(port, "-- Check the seat's actual view", replay.sight.TRACE + replay.cities.TRACE)
     port = once(port, "-- Record the exact request and response", replay.TRACE)
     port = once(port, "MODULE_SHA", module)
+    port = once(port, "FIRST_TURN", str(first))
     body = replay.cities.instrument(replay.memory.instrument(body))
     if body.count("CivvisSolo.channel.") != 6:
         raise ValueError("unexpected seat adapter")
@@ -106,8 +169,11 @@ def instrument(body: str, module: str) -> str:
     return once(body, replay.dispatch.ANCHOR, replay.dispatch.ANCHOR + replay.dispatch.TRACE)
 
 
-def stage(control: Path, settings: dict, content: Path) -> str:
+def stage(control: Path, settings: dict, content: Path, first: int = 1) -> str:
     """Modify only the freshly created lab files. The planner itself stays byte-identical."""
+    slot_ok = "Save" not in settings if first == 1 else settings.get("Save") == SLOT
+    if type(first) is not int or not 1 <= first < 40 or not slot_ok:
+        raise ValueError("unexpected Hot Seat start")
     home = lab.LAB
     expected = home / "homes/1" / lab.DOCUMENTS / "Mods/CivvisControl"
     if (not home.name.startswith("civvis-trial-") or control != expected
@@ -123,12 +189,20 @@ def stage(control: Path, settings: dict, content: Path) -> str:
         with (control / p.name).open("xb") as out:
             out.write(p.read_bytes())
     target = control / "CivvisControlAgentSeat1.lua"
-    target.write_text(instrument(target.read_text(encoding="utf-8"), module), encoding="utf-8")
+    target.write_text(instrument(target.read_text(encoding="utf-8"), module, first), encoding="utf-8")
+    for name, hook, before, after in (
+        ("CivvisControlHeartbeat.lua", "idle.seconds = idle.seconds + dt;", "", BETWEEN),
+        ("CivvisControlAutoClose.lua", "ContextPtr:SetUpdate(tick);", DEAL, ""),
+    ):
+        target = control / name
+        source = target.read_text(encoding="utf-8")
+        target.write_text(once(source, hook, before + hook + after), encoding="utf-8")
     target = control / "MainMenu.lua"
     old = lab.MENU % lab.install.lua_value(settings)
     if not (text := target.read_text(encoding="utf-8")).endswith(old):
         raise ValueError("unexpected main menu")
-    target.write_text(text.removesuffix(old) + menu() % lab.install.lua_value(settings), encoding="utf-8")
+    target.write_text(text.removesuffix(old) + menu(first > 1) % lab.install.lua_value(settings),
+                      encoding="utf-8")
     source = lab.assets() / "Base/Assets/UI/FrontEnd/Multiplayer/StagingRoom.lua"
     room = source.read_text(encoding="utf-8-sig")
     if "function OnReadyButton()" not in room or "ContextPtr:SetUpdate(" in room:
@@ -146,9 +220,10 @@ def stage(control: Path, settings: dict, content: Path) -> str:
     return module
 
 
-def inspect(log: Path, module: str, seed: int, turns: int) -> dict:
+def inspect(log: Path, module: str, seed: int, turns: int, first: int = 1) -> dict:
     """Check both handoffs, the original slots and every order receipt."""
     starts, boards, deliveries, orders, markers = [], [], [], [], []
+    handoffs = []
     with log.open(encoding="utf-8-sig") as f:
         for line in f:
             if line.startswith("CIVVISJSON "):
@@ -180,6 +255,12 @@ def inspect(log: Path, module: str, seed: int, turns: int) -> dict:
                 if any(type(row[k]) is not int or row[k] < 0 for k in ("applied", "refused")):
                     raise ValueError("invalid order counts")
                 orders.append(row)
+            elif tag == "handoff":
+                turn = int(value)
+                if (not starts or starts[-1] != (turn, 1) or not deliveries or deliveries[-1][0] != turn
+                        or len(orders) != len(deliveries) or turn in handoffs):
+                    raise ValueError("unexpected diplomacy handoff")
+                handoffs.append(turn)
             elif tag in ("ready", "installed", "loaded"):
                 markers.append((tag, value))
             else:
@@ -187,7 +268,7 @@ def inspect(log: Path, module: str, seed: int, turns: int) -> dict:
 
     if markers != [("ready", ""), ("installed", ""), ("loaded", module)]:
         raise ValueError("wrong planner image or repeated launch")
-    wanted = [(i, p) for i in range(1, turns + 1) for p in (0, 1)]
+    wanted = [(i, p) for i in range(first, turns + 1) for p in (0, 1)]
     if starts not in (wanted, [*wanted, (turns + 1, 0)]):
         raise ValueError("missing or out-of-order Hot Seat handoff")
     if len(boards) != 2:
@@ -205,27 +286,36 @@ def inspect(log: Path, module: str, seed: int, turns: int) -> dict:
             or any(row.get("source") != "civvis" or row.get("run") != "embedded-p1" for row in orders)):
         raise ValueError("missing dispatch or non-planner action")
     rounds = sorted({t for t, _ in deliveries})
-    if rounds != list(range(1, turns + 1)):
+    if rounds != list(range(first, turns + 1)):
         raise ValueError("missing player round")
-    counts = [0] * turns
+    counts = {turn: 0 for turn in rounds}
     for turn, frame in deliveries:
-        if frame != counts[turn - 1]:
+        if frame != counts[turn]:
             raise ValueError("missing or repeated decision")
-        counts[turn - 1] += 1
+        counts[turn] += 1
     applied = sum(row["applied"] for row in orders)
     if not applied:
         raise ValueError("no orders applied")
-    return dict(rounds=turns, decisions=len(orders), replans=len(orders) - turns, applied=applied,
+    return dict(first=first, last=turns, rounds=len(rounds), decisions=len(orders), diplomacy=handoffs,
+                replans=len(orders) - len(rounds), applied=applied,
                 refused=sum(row["refused"] for row in orders), seed=seed, difficulty=CONFIG["Difficulty"])
 
 
 class Table(lab.Game):
-    def __init__(self, content: Path, native: Path, turns: int, seed: int):
+    def __init__(self, content: Path, native: Path, turns: int, seed: int, *, opening: bytes | None = None,
+                 keep_opening: bool = False):
         super().__init__(1, lab.LAB / "result", None, turns, start="hotseat",
                          setup=dict(CONFIG, MapSeed=seed, GameSeed=seed))
         self.label = "Hot Seat practice"
+        self.first = 1 if opening is None else turns - 1
+        self.opening = opening
+        self.keep_opening = keep_opening
+        if opening is not None:
+            if not opening or self.first <= 1 or keep_opening:
+                raise ValueError("expected one Hot Seat reload")
+            self.setup["Save"] = SLOT
         self.content, self.native = content, native
-        self.limit_s = 165 + 30 * turns
+        self.limit_s = 165 + 30 * (turns - self.first + 1)
 
     def say(self, text: str) -> None:
         print(f"{self.label} {text}", file=sys.stderr, flush=True)
@@ -234,12 +324,19 @@ class Table(lab.Game):
         trial.available()
         if not lab.LAB.name.startswith("civvis-trial-") or self.root.exists() or self.root.is_symlink():
             raise ValueError("expected a new trial home")
-        lab.make_home(self.number, save_every_turn=False)
+        lab.make_home(self.number, save_every_turn=self.keep_opening)
+        if self.opening is not None:
+            slot = self.root / lab.DOCUMENTS / f"Saves/Hotseat/{SLOT}.Civ6Save"
+            if not slot.resolve().is_relative_to(self.root.resolve()):
+                raise ValueError("unexpected Hot Seat slot")
+            slot.parent.mkdir(parents=True, exist_ok=True)
+            with slot.open("xb") as out:
+                out.write(self.opening)
         lab.install_mods(self.root, None, controller(self.root, self.setup), self.setup)
         mods = self.root / lab.DOCUMENTS / "Mods"
         if [p.name for p in mods.iterdir()] != ["CivvisControl"]:
             raise ValueError("expected the local controller alone")
-        self.module = stage(mods / "CivvisControl", self.setup, self.content)
+        self.module = stage(mods / "CivvisControl", self.setup, self.content, self.first)
         (self.root / lab.OPTIONS / "Mods.sqlite").unlink(missing_ok=True)
 
     def launch_command(self):
@@ -270,12 +367,19 @@ class Table(lab.Game):
             if end != f"turn {self.until + 1}":
                 raise RuntimeError(f"incomplete Hot Seat run ({end})")
             log = self.out / "Automation.log"
-            report = inspect(log, self.module, self.setup["MapSeed"], self.until)
+            report = inspect(log, self.module, self.setup["MapSeed"], self.until, self.first)
             settings = dict(report, seats=[1], lineup="jack", live_rules=False, no_bonuses=True,
                             tested=dict(tested, last_seen=True, independent_seats=True))
             result = replay.verify(log, self.content, self.native, None, settings)
             if trial.tested_files(self.content, self.native) != tested:
                 raise ValueError("planner or worker changed during the game")
+            if self.keep_opening:
+                slot = self.root / lab.DOCUMENTS / "Saves/Hotseat/auto" / f"AutoSave_{self.until - 1:04d}.Civ6Save"
+                if not slot.resolve().is_relative_to(self.root.resolve()) or slot.is_symlink() or not slot.is_file():
+                    raise ValueError("missing private Hot Seat save")
+                self.opening = slot.read_bytes()
+            if self.opening is not None:
+                report["save_sha256"] = hashlib.sha256(self.opening).hexdigest()
             return dict(report, mode="hotseat_lab", tested=settings["tested"], replay=result)
         finally:
             self.stop()
@@ -287,7 +391,10 @@ def main():
     parser.add_argument("--compare-native", type=Path, required=True)
     parser.add_argument("--turns", type=int, default=5)
     parser.add_argument("--seed", type=int, default=836642258)
+    parser.add_argument("--reload", action="store_true", help="also replay the last two rounds in a second home")
     args = parser.parse_args()
+    if args.reload and args.turns < 3:
+        parser.error("Hot Seat reload needs at least three rounds")
     if sys.platform != "darwin" or not 2 <= args.turns <= 40 or not 1 <= args.seed <= 2147483647:
         parser.error("use macOS, 2 to 40 rounds and a positive 31-bit seed")
     if not args.compare_native.is_file():
@@ -299,7 +406,16 @@ def main():
 
     signal.signal(signal.SIGTERM, halt)
     with trial.profile():
-        result = Table(args.content, args.compare_native, args.turns, args.seed).exercise()
+        game = Table(args.content, args.compare_native, args.turns, args.seed, keep_opening=args.reload)
+        result = game.exercise()
+    if args.reload:
+        if not game.opening:
+            raise ValueError("missing Hot Seat save")
+        with trial.profile():
+            resume = Table(args.content, args.compare_native, args.turns, args.seed, opening=game.opening).exercise()
+        if resume["tested"] != result["tested"] or resume["save_sha256"] != result["save_sha256"]:
+            raise ValueError("Hot Seat save or planner changed")
+        result["resume"] = resume
     print(json.dumps(result, indent=2))
 
 
