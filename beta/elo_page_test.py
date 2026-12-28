@@ -1913,6 +1913,9 @@ class Page(unittest.TestCase):
         self.assertEqual(sections, ["elo-leaderboard", "elo-over-time"])
         self.assertNotIn('id="elo-levels"', PAGE)
         self.assertIn('<h2 class="rank-title" id="elo-over-time-title">Elo over time</h2>', PAGE)
+        self.assertIn('<p class="elo-key-hint" id="elo-key-hint">', PAGE)
+        self.assertIn("CIVVIS strategies (simulator self-play)", PAGE)
+        self.assertIn("Firaxis AI levels (Civ VI benchmarks)", PAGE)
 
 
     def test_every_figure_is_shown_with_the_diplomatic_victory_on_and_off(self):

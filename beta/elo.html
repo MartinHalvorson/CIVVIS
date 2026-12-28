@@ -474,6 +474,10 @@
   .elo-legend li:hover { background: var(--panel-raised); }
   .elo-legend li[aria-pressed="true"] { border-color: var(--border-strong); background: var(--panel-raised); color: #fff; }
   .elo-legend li[data-dim] { opacity: 0.36; }
+  .elo-key-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 10px 2px 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
+  .elo-key-hint span { display: inline-flex; align-items: center; gap: 6px; }
+  .elo-swatch { display: inline-block; width: 16px; height: 0; border-top: 2px solid var(--accent); flex: none; }
+  .elo-swatch.is-dashed { border-top-style: dashed; border-top-color: #b7c3d0; }
   .elo-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 2px; }
   .elo-band { fill-opacity: 0.13; pointer-events: none; }
   .elo-band[data-dim] { fill-opacity: 0.02; }
@@ -682,6 +686,12 @@
         </div>
         <ul class="elo-legend" id="elo-legend" aria-label="Lines"></ul>
         <div class="elo-plot" id="elo-plot"></div>
+        <p class="elo-key-hint" id="elo-key-hint">
+          <span><i class="elo-swatch" aria-hidden="true"></i>CIVVIS strategies (simulator self-play)</span>
+          <span><i class="elo-swatch is-dashed" aria-hidden="true"></i>Firaxis AI levels (Civ VI benchmarks)</span>
+          <span>↑ / ↓ = floor or ceiling (undefeated or winless)</span>
+          <span>Hover or click any name above to pin.</span>
+        </p>
         <details class="elo-details">
           <summary>Every point as a table</summary>
           <div class="elo-scroll">
@@ -871,6 +881,8 @@
       if (beaten.length) bounds.push("↓ " + beaten.join(" and ") + (beaten.length > 1 ? " are ceilings" : " is a ceiling") + " (“at most”): no win over us.");
       floors.textContent = bounds.join(" ");
       floors.hidden = !bounds.length;
+      const keyHint = document.getElementById("elo-key-hint");
+      if (keyHint) keyHint.hidden = !lines.length;
       document.getElementById("elo-over-time-fine").hidden = !lines.length;
       for (const button of document.querySelectorAll("#elo-board button")) button.setAttribute("aria-pressed", String(button.dataset.board === board));
       for (const button of document.querySelectorAll("#elo-diplo button")) button.setAttribute("aria-pressed", String(button.dataset.diplo === side));
