@@ -716,14 +716,45 @@ above to verify real orders and handoffs.
    new match with the default civvis.ai lineup, play through a computer turn and open the report.
 3. Before reloading or starting a second match, run
    `python3 tools/civ6_control/workshop.py check-subscription --item 3859997201`
-   from the revision that built the item. For **version 12** (build
+   from the revision that built the item.
+
+   Steam published **version 13** on [December 28, 2026 UTC](https://steamcommunity.com/sharedfiles/filedetails/changelog/3859997201).
+   Build `6cbb43d68859` came from [`eeddf3d8dd`](https://civvis.ai/github/commit/eeddf3d8dda01a6e7bba1f93298874c8c95ccc6c).
+   The downloaded copy matched all 93 files, totaling 48,221,382 bytes
+   under Steam manifest `6479787771208862600`. For the log check above,
+   use that revision with the [tested planner pages](CIV6_PLANNER.md#reusing-the-pages-tested-with-the-site)
+   from [run 52214557223](https://civvis.ai/github/actions/runs/52214557223)
+   or the preserved release cache. A fresh compilation can produce different bytes.
+
+   To check just the files after the build artifacts expire, run this from
+   the subscription directory (`steamapps/workshop/content/289070/3859997201`).
+   It compares the same digest of filenames and file hashes as the game trials.
+   It cannot tell you which mod Civ VI loaded.
+
+   ```sh
+   python3 -B - <<'PYTHON'
+   import hashlib, json, pathlib
+
+   files = {}
+   for path in pathlib.Path.cwd().iterdir():
+       if path.is_symlink() or not path.is_file():
+           raise SystemExit(f"Unexpected entry: {path.name}")
+       files[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
+   encoded = json.dumps(files, sort_keys=True, separators=(",", ":")).encode()
+   if hashlib.sha256(encoded).hexdigest() != "2cb08d8ee966de3e04021eb6470ceedccf87894ea4666e2fa6e08034a63dbeba":
+       raise SystemExit("Files differ from the published version 13")
+   print("Verified all 93 files of version 13 (6cbb43d68859)")
+   PYTHON
+   ```
+
+   For **version 12** (build
    `8a4d82c14c18`, [published December 26, 2026](https://steamcommunity.com/sharedfiles/filedetails/changelog/3859997201)),
    use [`5800c35398`](https://civvis.ai/github/commit/5800c3539863f845c37e4d6a4c592b170f515f79).
-   All 38 files in the subscription match that revision. The stamp in
+   All 38 files in the version 12 subscription matched that revision. The stamp in
    `CivvisRivals.lua` is `43a439302568`. A later research change on the
    development branch kept the same version number and changed that script.
 
-   To run that check from a newer checkout, paste the following into a
+   For a version 12 log check from a newer checkout, paste the following into a
    POSIX shell at the repository root. It needs Git, Python 3.12 and the
    release commit in the local history. It reads the checker and its data
    into a temporary folder and leaves your branch and build alone.
