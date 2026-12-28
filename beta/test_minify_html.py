@@ -111,7 +111,7 @@ class MinifyHtmlTests(unittest.TestCase):
             viewer = (lane / "index.html").read_text(encoding="utf-8")
             self.assertIn("CIVVIS_PAGE_MODE", viewer)
             home = (lane / "home" / "index.html").read_text(encoding="utf-8")
-            self.assertIn('<script type="application/json" id="home-videos">null</script>', home)
+            self.assertIn('<script type="application/json" id="elo-data">null</script>', home)
             self.assertIn('<script type="application/json" id="general-data">null</script>', home)
             tournaments = (lane / "tournaments" / "index.html").read_text(encoding="utf-8")
             self.assertIn('<script type="application/json" id="home-benchmark">null</script>', tournaments)
