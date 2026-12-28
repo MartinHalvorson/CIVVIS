@@ -24,7 +24,7 @@
 
 use super::*;
 
-const HARBOR_SHIPYARD_ADJ_FLOOR: f64 = 6.0;
+const HARBOR_SHIPYARD_ADJ_FLOOR: f64 = 4.0;
 const HARBOR_GOLD_ONLY_ADJ_FLOOR: f64 = 8.0;
 const ECONOMIC_UNION_COMBINED_ADJ_FLOOR: f64 = 10.0;
 
@@ -121,7 +121,7 @@ mod tests {
         tile_h.terrain = crate::name!("coast");
         tile_h.owner_city = Some(cid);
         tile_h.district = Some(crate::name!("harbor"));
-        for &adj in g.nbrs(harbor_pos).iter().take(4) {
+        for &adj in g.nbrs(harbor_pos).iter() {
             if adj != center {
                 let t = g.map.tiles.get_mut(&adj).unwrap();
                 t.terrain = crate::name!("coast");
