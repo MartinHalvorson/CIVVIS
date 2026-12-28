@@ -264,6 +264,21 @@ impl Game {
         }
     }
 
+    fn great_person_extraction(&self, pid: usize, resource: Name, names: &StrategicNames) -> f64 {
+        let counter = if resource == names.oil {
+            "great_person:oil_per_turn"
+        } else if resource == names.coal {
+            "great_person:coal_per_turn"
+        } else if resource == names.aluminum {
+            "great_person:aluminum_per_turn"
+        } else if resource == names.uranium {
+            "great_person:uranium_per_turn"
+        } else {
+            return 0.0;
+        };
+        self.great_person_bonus(pid, counter)
+    }
+
     fn modeled_strategic_resource_rate_uncached(&self, pid: usize, res: &str) -> f64 {
         let names = StrategicNames::get();
         let resource = names.resource_name(res);
@@ -401,16 +416,20 @@ impl Game {
         } else {
             None
         };
+        let emissary = self.emissary_minor(pid);
+        let represented = amani_minor.is_some() || emissary.is_some();
         let suzerain_city_states = if base > 0.0
             && is_major
-            && (amani_minor.is_some() || player.envoys.iter().any(|&(_, n)| n >= 3))
+            && (represented || player.envoys.iter().any(|&(_, n)| n >= 3))
         {
             self.players
                 .iter()
                 .filter(|minor| {
                     minor.alive
                         && minor.is_city_state()
-                        && (amani_minor == Some(minor.id) || self.raw_envoys_at(pid, minor.id) >= 3)
+                        && (amani_minor == Some(minor.id)
+                            || emissary == Some(minor.id)
+                            || self.raw_envoys_at(pid, minor.id) >= 3)
                         && self.suzerain_of(minor.id) == Some(pid)
                 })
                 .map(|minor| f64::from(self.connected_resources(minor.id).of(resource)) * base)
@@ -447,13 +466,7 @@ impl Game {
         } else {
             0.0
         };
-        let great_person = if resource == names.oil {
-            self.great_person_bonus(pid, "great_person:oil_per_turn")
-        } else if resource == names.coal {
-            self.great_person_bonus(pid, "great_person:coal_per_turn")
-        } else {
-            0.0
-        };
+        let great_person = self.great_person_extraction(pid, resource, names);
         if sources {
             return improved * base + suzerain_city_states + amani + great_person;
         }
@@ -466,7 +479,7 @@ impl Game {
             && (!player.alliances.is_empty()
                 || (!player.is_minor
                     && player.alive
-                    && (amani_minor.is_some() || player.envoys.iter().any(|&(_, n)| n >= 3))))
+                    && (represented || player.envoys.iter().any(|&(_, n)| n >= 3))))
             && self.grants_city_state_unique_bonus(pid, "Hattusa")
         {
             2.0
@@ -681,15 +694,19 @@ impl Game {
         } else {
             None
         };
+        let emissary = self.emissary_minor(pid);
+        let represented = amani_minor.is_some() || emissary.is_some();
         let has_3_envoys = player.envoys.iter().any(|&(_, count)| count >= 3);
         // Single-pass scan over suzerained minors and Amani's minor, eliminating
         // up to 7x redundant tile walks per batch miss and avoiding heap allocs.
         let mut suzerain_rates = [0.0f64; 8];
-        if any_positive_base && is_major && (amani_minor.is_some() || has_3_envoys) {
+        if any_positive_base && is_major && (represented || has_3_envoys) {
             for minor in &self.players {
                 if minor.alive
                     && minor.is_city_state()
-                    && (amani_minor == Some(minor.id) || self.raw_envoys_at(pid, minor.id) >= 3)
+                    && (amani_minor == Some(minor.id)
+                        || emissary == Some(minor.id)
+                        || self.raw_envoys_at(pid, minor.id) >= 3)
                     && self.suzerain_of(minor.id) == Some(pid)
                 {
                     let mut minor_counts = [0i32; 8];
@@ -795,20 +812,14 @@ impl Game {
         let mut hattusa_cached: Option<bool> = None;
         let may_have_hattusa = can_have_cs_bonus
             && (!player.alliances.is_empty()
-                || (!player.is_minor && player.alive && (amani_minor.is_some() || has_3_envoys)));
+                || (!player.is_minor && player.alive && (represented || has_3_envoys)));
         let mut gov_rate: Option<f64> = None;
         for (i, &resource) in resources.iter().enumerate() {
             if !unlocked[i] {
                 out[i] = 0.0;
                 continue;
             }
-            let great_person = if resource == names.oil {
-                self.great_person_bonus(pid, "great_person:oil_per_turn")
-            } else if resource == names.coal {
-                self.great_person_bonus(pid, "great_person:coal_per_turn")
-            } else {
-                0.0
-            };
+            let great_person = self.great_person_extraction(pid, resource, names);
             if sources {
                 out[i] = (improved[i] + amani_counts[i] as f64) * base[i]
                     + suzerain_rates[i]

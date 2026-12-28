@@ -681,6 +681,7 @@ impl Game {
                 passenger.fortify_turns = 0;
             });
             self.relocate(peer, to);
+            self.note_escorted_zone_entry(peer);
             let escort_speed = self.unit_shares_escort_movement(&self.units[&uid]);
             let peer_cost = if escort_speed {
                 cost
@@ -1977,6 +1978,18 @@ impl Game {
         self.contribution_foundation(cid, *district, *pos)
     }
 
+    /// One unit of each material in Route_ResourceCosts per tile. The league
+    /// removes Coal, including its carbon emissions and the AI's reserve check.
+    fn railroad_materials(&self) -> impl Iterator<Item = Name> {
+        std::iter::once(crate::name!("iron"))
+            .chain((!self.rules.railroad_iron_only()).then(|| crate::name!("coal")))
+    }
+
+    pub(crate) fn has_railroad_materials(&self, pid: usize, reserve: f64) -> bool {
+        self.railroad_materials()
+            .all(|material| self.strategic_stockpile(pid, material) >= reserve + 1.0)
+    }
+
     pub(crate) fn can_build_railroad(&self, pid: usize, uid: u32) -> bool {
         let Some(unit) = self.units.get(&uid) else {
             return false;
@@ -1987,16 +2000,15 @@ impl Game {
             && unit.moves_left > 0.0
             && self.players[pid]
                 .techs
-                .contains(&crate::name!("steam_power"))
+                .contains(&self.rules.railroad_tech())
             && !self.rules.is_water(tile)
             && tile.road.max(tile.pillaged_road) < 5
-            && self.strategic_stockpile(pid, crate::name!("iron")) >= 1.0
-            && self.strategic_stockpile(pid, crate::name!("coal")) >= 1.0
+            && self.has_railroad_materials(pid, 0.)
     }
 
     /// Gathering Storm Railroads: engineer-built only (BuildOnlyWithUnit),
-    /// gated on Steam Power (Routes_XP2 PrereqTech), free of build charges
-    /// (BuildWithUnitChargeCost 0), and costing 1 Iron and 1 Coal per tile
+    /// gated on Steam Power or BBG's Scientific Theory (Routes_XP2), free of build charges
+    /// (BuildWithUnitChargeCost 0), and costing 1 Iron and, outside BBG, 1 Coal
     /// (Route_ResourceCosts).
     pub(super) fn has_railroad_city_connection(&self, pid: usize) -> bool {
         let city_positions: BTreeSet<Pos> = self
@@ -2026,14 +2038,11 @@ impl Game {
         if !self.can_build_railroad(pid, uid) {
             return Err("cannot lay a railroad here".to_string());
         }
-        for resource in ["iron", "coal"] {
-            if let Some(stock) = self.players[pid]
-                .strategic_resources
-                .get_mut(&Name::new(resource))
-            {
+        for resource in self.railroad_materials() {
+            if let Some(stock) = self.players[pid].strategic_resources.get_mut(&resource) {
                 *stock -= 1.0;
             }
-            self.give_off_carbon(pid, Name::new(resource), 1.0, Burner::Railroad);
+            self.give_off_carbon(pid, resource, 1.0, Burner::Railroad);
         }
         let pos = self.units[&uid].pos;
         self.map.tiles.get_mut(&pos).unwrap().build_road(5);
@@ -2050,17 +2059,18 @@ impl Game {
     }
 
     /// `UNITOPERATION_BUILD_ROUTE` (`fbe248`) lays the best route there is and nothing
-    /// worse, so an Engineer whose empire knows Steam Power lays Railroads alone. A road
+    /// worse, so an Engineer with Railroads unlocked lays Railroads alone. A road
     /// as good that is only pillaged stays as it is, to be repaired.
     pub(crate) fn can_build_road(&self, pid: usize, uid: u32) -> bool {
-        let steam_power = crate::name!("steam_power");
         self.units.get(&uid).is_some_and(|unit| {
             let tile = &self.map.tiles[&unit.pos];
             unit.owner == pid
                 && unit.kind == "military_engineer"
                 && unit.charges > 0
                 && unit.moves_left > 0.0
-                && !self.players[pid].techs.contains(&steam_power)
+                && !self.players[pid]
+                    .techs
+                    .contains(&self.rules.railroad_tech())
                 && !self.rules.is_water(tile)
                 && tile.road.max(tile.pillaged_road) < self.road_level_at(pid, unit.pos)
         })
@@ -3578,6 +3588,43 @@ impl Game {
         }
     }
 
+    /// Premier League season 6, Public Transport gold. This also covers
+    /// simultaneous BBG teams that predate the dedicated CPL profile.
+    pub(super) fn league_protects_farms(&self, pid: usize, district: Name) -> bool {
+        (self.base_ruleset == crate::setup::BaseRuleset::CplPractice || self.league_team_seat(pid))
+            && self.district_is_family(district, crate::name!("neighborhood"))
+            && self.has_policy(pid, "public_transport")
+    }
+
+    /// PUBLICTRANSPORT_FARMREPLACEGOLD applies when the district replaces
+    /// the Farm. A purchased district can skip the foundation. A queued
+    /// district clears the Farm here once and has none left at completion.
+    pub(super) fn clear_for_district(
+        &mut self,
+        pid: usize,
+        district: Name,
+        pos: Pos,
+        kept: bool,
+    ) -> bool {
+        if self.base_ruleset.uses_bbg()
+            && self.map.tiles[&pos].improvement == Some(crate::name!("farm"))
+            && self.district_is_family(district, crate::name!("neighborhood"))
+            && self.has_policy(pid, "public_transport")
+        {
+            if self.base_ruleset == crate::setup::BaseRuleset::CplPractice
+                || self.league_team_seat(pid)
+            {
+                return false;
+            }
+            let amount = self.policy_effect(pid, crate::name!("farm_replacement_gold_per_appeal"));
+            if amount != 0.0 {
+                self.players[pid].gold += amount * f64::from(self.tile_appeal(pos).max(0));
+            }
+        }
+        self.clear_for_building(pos, kept);
+        true
+    }
+
     pub(super) fn place_district_foundation(
         &mut self,
         pid: usize,
@@ -3602,7 +3649,9 @@ impl Game {
         let spec = &self.rules.districts[district];
         let specialty = spec.specialty;
         let kept = self.players[pid].civ == "Vietnam" && specialty;
-        self.clear_for_building(pos, kept);
+        if !self.clear_for_district(pid, district, pos, kept) {
+            return false;
+        }
         let tile = self.map.tiles.get_mut(&pos).unwrap();
         tile.district_foundation = Some(DistrictFoundation { district, cost });
         if specialty {

@@ -393,6 +393,41 @@ fn a_farm_pays_theodoras_holy_site_and_hippodrome_a_faith() {
 }
 
 #[test]
+fn mbande_alone_earns_league_mbanza_adjacency() {
+    use crate::setup::BaseRuleset;
+    for base in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let (mut g, site, home) = ground("Kongo");
+        g.base_ruleset = base;
+        g.rules = crate::rules::Rules::base(base);
+        neighbours(&mut g, site, home, 2, 0, 0);
+        let near = g.nbrs(site)[0];
+        g.map.tiles.get_mut(&near).unwrap().district = Some(crate::name!("mbanza"));
+        // One point for the pair of districts and, for either leader,
+        // BBG's separate one-point Neighborhood rule.
+        let common = if base.uses_bbg() { 2. } else { 1. };
+        for district in ["commercial_hub", "theater_square"] {
+            Arc::make_mut(&mut g.observed_leader_types).insert(0, "LEADER_MVEMBA".into());
+            assert_eq!(paid(&g, district, site), common);
+            Arc::make_mut(&mut g.observed_leader_types).insert(0, "LEADER_NZINGA_MBANDE".into());
+            assert_eq!(
+                paid(&g, district, site),
+                if base.uses_bbg() { 4. } else { 1. }
+            );
+            g.map.tiles.get_mut(&near).unwrap().pillaged = true;
+            assert_eq!(paid(&g, district, site), 0.);
+            g.map.tiles.get_mut(&near).unwrap().pillaged = false;
+        }
+        assert_eq!(paid(&g, "campus", site), common);
+        g.map.tiles.get_mut(&near).unwrap().district = Some(crate::name!("neighborhood"));
+        assert_eq!(paid(&g, "commercial_hub", site), common);
+    }
+}
+
+#[test]
 fn league_japan_gets_no_river_gold_and_only_hojo_keeps_full_gold_adjacency() {
     use crate::setup::BaseRuleset;
     for rules in [

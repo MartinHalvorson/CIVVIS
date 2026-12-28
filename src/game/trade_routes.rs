@@ -278,6 +278,21 @@ impl Game {
             // here so a preview and the origin's food budget see it too.
             if !self.players[city.owner].governor_roster.is_empty() {
                 ys.food += self.governor_effect(city.owner, city.id, names.incoming_trade_food);
+                ys.production += self.governor_effect(
+                    city.owner,
+                    city.id,
+                    crate::name!("incoming_trade_production"),
+                );
+                ys.science += self.governor_effect(
+                    city.owner,
+                    city.id,
+                    crate::name!("incoming_trade_science"),
+                );
+                ys.culture += self.governor_effect(
+                    city.owner,
+                    city.id,
+                    crate::name!("incoming_trade_culture"),
+                );
             }
         } else {
             ys.gold += 3.0;

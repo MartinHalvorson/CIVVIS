@@ -14,6 +14,7 @@ fn unit(tile: u16, side: u8, flags: u8) -> Unit {
         max_attacks: 1,
         fort: 0,
         range: 2,
+        adjacent_shot: 0.0,
         class: 0,
         acted: false,
     }
@@ -257,4 +258,20 @@ fn the_league_fortifies_once_and_a_lethal_blow_is_certain() {
             assert_eq!(die.mean_city_damage(90.0, 20.0), 100.0);
         }
     }
+}
+
+#[test]
+fn the_tiger_prices_the_firing_stand_and_the_current_target_tile() {
+    let mut units = vec![unit(5, OURS, F_RANGED), unit(7, THEIRS, F_MELEE)];
+    units[0].adjacent_shot = 7.0;
+    let mut board = plain_board(4, 4, &units, 10);
+    board.ranged_att.fill(40.0);
+    let state = State::new(&board, units, vec![]);
+    let mut sim = Sim::new(&board, &state, Weights::default(), None);
+    assert_eq!(sim.ranged_strengths(0, 1).0, 40.0);
+    assert_eq!(sim.ranged_strengths_from(0, 1, 6).0, 47.0);
+    sim.s.units[1].tile = 6;
+    assert_eq!(sim.ranged_strengths(0, 1).0, 47.0);
+    sim.s.units[0].tile = 4;
+    assert_eq!(sim.ranged_strengths(0, 1).0, 40.0);
 }

@@ -128,7 +128,6 @@ use super::city_centre::CENTRE_THREAT_REACH;
 use super::fight_model::host_enemy::{strike_probability, HostClass, Owner, StrikeFeatures};
 use super::objective_board::ObjectiveKey;
 use super::*;
-use crate::game::expected_damage;
 use crate::shared_sort::SharedSort;
 
 /// Our land soldiers this close to a held city join its posts (its Defend
@@ -579,7 +578,7 @@ impl AdvancedAi {
                     targets: 1,
                     still,
                 }));
-                Some(odds * expected_damage(threat.strength, defence))
+                Some(odds * g.expected_damage(threat.strength, defence))
             })
             .sum()
     }
@@ -1311,7 +1310,7 @@ impl AdvancedAi {
         let spec = &g.rules.units[unit.kind];
         let here = unit.pos;
         let hp = f64::from(unit.hp);
-        let roll = crate::ai::COMBAT_ROLL_MAX;
+        let roll = g.combat_roll_max();
         let enemy_on = |tile: Pos| -> Option<u32> {
             g.unit_ids_at(tile)
                 .iter()
@@ -1363,7 +1362,7 @@ impl AdvancedAi {
                     continue;
                 };
                 let target_hp = f64::from(g.units[&did].hp);
-                let dealt = expected_damage(att, def);
+                let dealt = g.expected_damage(att, def);
                 let kills = dealt >= target_hp;
                 let hp_after = (target_hp - dealt).max(0.0);
                 let beside = g.wdist(tile, centre) <= 1;
@@ -1416,8 +1415,8 @@ impl AdvancedAi {
                 };
                 let target_hp = f64::from(g.units[&did].hp);
                 let target_spec = &g.rules.units[g.units[&did].kind];
-                let dealt = expected_damage(att, def);
-                let taken = expected_damage(def, att);
+                let dealt = g.expected_damage(att, def);
+                let taken = g.expected_damage(def, att);
                 let survives = taken * roll < hp;
                 let kills = dealt >= target_hp;
                 let may_kill = dealt * roll >= target_hp;
@@ -1871,7 +1870,7 @@ impl AdvancedAi {
         let per_turn: f64 = capturers
             .iter()
             .filter(|threat| threat_strikes(g, threat, at).is_some())
-            .map(|threat| expected_damage(threat.attack, defence))
+            .map(|threat| g.expected_city_damage(threat.attack, defence))
             .sum();
         CAPTURE_TURNS * per_turn >= f64::from(city.hp.max(0) + city.wall_hp.max(0))
     }
@@ -1891,7 +1890,7 @@ impl AdvancedAi {
         let per_turn: f64 = threats
             .iter()
             .filter(|threat| threat.capturer && threat_strikes(g, threat, at).is_some())
-            .map(|threat| expected_damage(threat.attack, defence))
+            .map(|threat| g.expected_city_damage(threat.attack, defence))
             .sum();
         CAPTURE_TURNS * per_turn >= f64::from(city.hp.max(0) + city.wall_hp.max(0))
     }
@@ -1954,13 +1953,13 @@ impl AdvancedAi {
             let spec = &g.rules.units[unit.kind];
             if spec.has_ranged_attack() {
                 if let Some((att, def)) = g.ranged_city_strengths(threat.uid, cid) {
-                    let dmg = expected_damage(att, def);
+                    let dmg = g.expected_city_damage(att, def);
                     let mult = if spec.siege { 1.0 } else { 0.5 };
                     wall_dmg_per_turn += dmg * mult;
                 }
             } else if threat.melee {
                 if let Some((att, def)) = g.city_melee_exchange_strengths(threat.uid, cid) {
-                    let dmg = expected_damage(att, def);
+                    let dmg = g.expected_city_damage(att, def);
                     let melee_support_class =
                         matches!(spec.promotion_class.as_str(), "melee" | "anti_cavalry");
                     let ram = melee_support_class && support_near(unit.owner, "battering_ram");
@@ -2075,12 +2074,12 @@ impl AdvancedAi {
                     let spec = &g.rules.units[unit.kind];
                     if spec.has_ranged_attack() {
                         if let Some((att, def)) = g.ranged_city_strengths(threat.uid, cid) {
-                            let dmg = expected_damage(att, def);
+                            let dmg = g.expected_city_damage(att, def);
                             wall_dmg_per_turn += dmg * if spec.siege { 1.0 } else { 0.5 };
                         }
                     } else if threat.melee {
                         if let Some((att, def)) = g.city_melee_exchange_strengths(threat.uid, cid) {
-                            let dmg = expected_damage(att, def);
+                            let dmg = g.expected_city_damage(att, def);
                             let (ram, tower) =
                                 g.siege_support_effects(unit.owner, cid, at, &spec.promotion_class);
                             wall_dmg_per_turn += dmg * if ram { 1.0 } else { 0.15 };

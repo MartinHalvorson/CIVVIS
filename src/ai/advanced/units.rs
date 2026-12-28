@@ -830,7 +830,7 @@ impl AdvancedAi {
             .base
             .enemy_attack_envelopes_for_tile_speculative(after, pid, unit.pos);
         let incoming = BasicAi::incoming_damage(after, pid, uid, unit.pos, &envelopes);
-        incoming.total * crate::ai::COMBAT_ROLL_MAX < f64::from(unit.hp)
+        incoming.total * after.combat_roll_max() < f64::from(unit.hp)
     }
 
     /// Spend one immediate, positive kill per unit before either tactical

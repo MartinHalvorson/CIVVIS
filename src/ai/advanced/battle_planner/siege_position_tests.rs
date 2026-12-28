@@ -226,7 +226,7 @@ fn active_siege_member_rotates_out_of_lethal_shared_fire_under_damage_budget() {
     let mut shared_field = DangerField::with_reach(&g, 0, true);
     shared_field.share(&g);
     assert!(
-        upper_roll_damage(shared_field.rotation_danger(here, gun)) >= f64::from(ROTATE_HP),
+        upper_roll_damage(&g, shared_field.rotation_danger(here, gun)) >= f64::from(ROTATE_HP),
         "shared danger must read lethal on this stand"
     );
     let _ = ai.rotate_wounded(
