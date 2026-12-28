@@ -35,6 +35,17 @@ fn settlers(g: &Game) -> Vec<Pos> {
         .collect()
 }
 
+fn minor_settlers(g: &Game) -> Vec<Pos> {
+    let sites: Vec<_> = g
+        .units
+        .values()
+        .filter(|u| g.players[u.owner].is_city_state() && u.kind == "settler")
+        .map(|u| u.pos)
+        .collect();
+    assert_eq!(sites.len(), 12);
+    sites
+}
+
 #[test]
 fn a_second_continent_on_riverlands_without_changing_the_draft() {
     let g = Game::new_with(options(MapScript::RichRiverlands, 20261235));
@@ -76,12 +87,7 @@ fn tilted_axis_keeps_two_rings_and_two_reachable_expansions() {
         let g = Game::new_with(options(MapScript::TiltedAxis, seed));
         let starts = settlers(&g);
         let mut occupied = starts.clone();
-        occupied.extend(
-            g.cities
-                .values()
-                .filter(|c| g.players[c.owner].is_city_state())
-                .map(|c| c.pos),
-        );
+        occupied.extend(minor_settlers(&g));
         assert_eq!(occupied.len(), 20);
         for (i, &site) in starts.iter().enumerate() {
             assert_eq!(g.wdisk(site, 2).len(), 19, "{seed}/{i} {site:?}");
@@ -116,12 +122,7 @@ fn a_standard_map_an_unbalanced_start_or_a_different_team_order_is_untouched() {
         .take(8)
         .map(|p| p.civ.clone())
         .collect::<Vec<_>>();
-    let minors = g
-        .cities
-        .values()
-        .filter(|c| g.players[c.owner].is_city_state())
-        .map(|c| c.pos)
-        .collect::<Vec<_>>();
+    let minors = minor_settlers(&g);
     for case in 0..4 {
         let mut setup = options(MapScript::RichRiverlands, 20261235);
         match case {

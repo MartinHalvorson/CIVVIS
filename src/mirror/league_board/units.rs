@@ -28,12 +28,14 @@ impl Opening {
         for (seat, units) in records.iter().enumerate() {
             let mut soldiers = Army::new();
             let mut center = None;
+            let mut needs_settlement = false;
             for (host, x, y) in units {
                 if !(0..self.width).contains(x) || !(0..self.height).contains(y) {
                     return Err("unit outside recorded world".into());
                 }
                 let at = hex::offset_to_axial(*x, *y);
                 if host == "UNIT_SETTLER" || (seat >= starts.len() && host == "CITY") {
+                    needs_settlement = seat >= starts.len() && host == "UNIT_SETTLER";
                     if center.replace(at).is_some() {
                         return Err("duplicate opening city or settler".into());
                     }
@@ -65,6 +67,11 @@ impl Opening {
                 || soldiers.len() != (if seat < starts.len() { 1 } else { 2 })
             {
                 return Err(format!("army differs from start in seat {seat}"));
+            }
+            // A city-state can have either a city or a founding unit.
+            // Keep that distinction without counting a Settler as an escort.
+            if needs_settlement {
+                soldiers.push((crate::name!("settler"), centers[seat]));
             }
             deployed.push(soldiers);
         }

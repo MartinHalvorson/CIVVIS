@@ -386,14 +386,14 @@ fn each_recorded_unit_starts_on_its_own_plot_and_survives_reload() {
     ] {
         for (i, row) in data["armies"].as_array().unwrap().iter().enumerate() {
             let owned = g.player_unit_ids(i);
-            assert_eq!(owned.len(), 2);
+            assert_eq!(owned.len(), if i == 8 { 3 } else { 2 });
             for entry in row.as_array().unwrap() {
                 let at = hex::offset_to_axial(
                     entry[1].as_i64().unwrap() as i32,
                     entry[2].as_i64().unwrap() as i32,
                 );
                 let kind = match entry[0].as_str().unwrap() {
-                    "UNIT_SETTLER" if i < 8 => "settler",
+                    "UNIT_SETTLER" => "settler",
                     "UNIT_WARRIOR" => "warrior",
                     "UNIT_AZTEC_EAGLE_WARRIOR" => "eagle_warrior",
                     _ => {
@@ -407,6 +407,42 @@ fn each_recorded_unit_starts_on_its_own_plot_and_survives_reload() {
                     .any(|u| u.kind == kind && u.pos == at));
             }
         }
+    }
+}
+
+#[test]
+fn recorded_minor_settlers_found_on_their_turn_and_existing_cities_keep_their_identity() {
+    let mut data = with_soldiers();
+    for i in 8..19 {
+        data["armies"][i][0][0] = json!("UNIT_SETTLER");
+    }
+    let mut g = import(&data).unwrap();
+    assert_starts(&g, &data);
+    let existing = g.player_city_ids(19);
+    assert_eq!(existing.len(), 1);
+    for pid in 0..20 {
+        assert_eq!((g.turn, g.current), (1, pid));
+        for minor in 8..19 {
+            assert_eq!(g.player_city_ids(minor).len(), usize::from(minor <= pid));
+        }
+        g.apply(pid, &crate::game::Action::EndTurn).unwrap();
+    }
+    assert_eq!(g.player_city_ids(19), existing);
+    assert_eq!((g.turn, g.current), (2, 0));
+    for pid in 8..20 {
+        let id = g.player_city_ids(pid);
+        assert_eq!(id.len(), 1);
+        let city = &g.cities[&id[0]];
+        assert_eq!(city.pop, 1);
+        let entry = &data["armies"][pid][0];
+        assert_eq!(
+            city.pos,
+            hex::offset_to_axial(
+                entry[1].as_i64().unwrap() as i32,
+                entry[2].as_i64().unwrap() as i32
+            )
+        );
+        assert_eq!(g.player_unit_ids(pid).len(), 2);
     }
 }
 
