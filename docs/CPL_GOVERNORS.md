@@ -26,6 +26,24 @@ order in which Firaxis rounds or stacks multiple simultaneous bonuses.
 
 ## Amani and suzerainty
 
+BBG Amani takes five turns to establish on Online speed. In an independent
+city-state she counts as two Envoys. Each of your cities trading with that
+city-state gets two Food and two Production once, even with several routes.
+
+| Title | Effect |
+|---|---|
+| Negotiator | Adds five city defense strength and prevents siege. |
+| Local Informants | Enemy spies lose three levels here. Your cities within nine tiles gain four Loyalty per turn, including cities also in range of Victor. |
+| Affluence | Adds two of each revealed strategic resource per turn, even without a deposit. |
+| Foreign Investor | Each represented Government Plaza building tier adds one Diplomatic Favor and one Influence per turn. The Queen's Bibliotheque counts toward tier two. |
+| Puppeteer | Doubles your Envoys at her city-state. Either second promotion unlocks it. |
+
+The [database checks](../tools/civ6_bbg_amani.py) verify all seven strategic
+resource conditions, the three groups of Plaza buildings and both route
+properties. The [simulator](../src/game/league_amani.rs) uses active routes.
+A Firaxis event delay on the turn a route ends can change when the bonus
+disappears.
+
 The [Premier League rule on Amani](https://docs.google.com/document/d/1G4CEnAM3qLMDKWBM_rNCj13OM_JgxmLDoYFZbcNdoVM/)
 requires both a voluntary withdrawal and a resulting loss of suzerainty.
 In the simulator, a player who loses suzerainty by moving Amani out on

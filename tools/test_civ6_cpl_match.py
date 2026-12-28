@@ -396,7 +396,12 @@ class MatchChecks(unittest.TestCase):
             actual["grid"] = "v1"
             for slot, leader in enumerate(draft["seats"]):
                 actual[f"leader.{slot}"] = leader
+            self.assertEqual(game.setup["RhaiBalance"], match.cpl_rhai.PROFILE)
+            self.assertTrue(match.validate_settings(game.setup, actual, control))
+            actual.update(rhai_balance=match.cpl_rhai.PROFILE, fuel_penalty="20", min_war_turns="10")
             self.assertEqual(match.validate_settings(game.setup, actual, control), [])
+            for key, old in (("fuel_penalty", "15"), ("min_war_turns", "15"), ("rhai_balance", "obsolete")):
+                self.assertTrue(match.validate_settings(game.setup, {**actual, key: old}, control))
             actual["leader.6"] = actual["leader.4"]
             self.assertIn("leader.6", match.validate_settings(game.setup, actual, control)[0])
         with self.assertRaises(ValueError):

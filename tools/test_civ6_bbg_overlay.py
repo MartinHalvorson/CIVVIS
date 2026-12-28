@@ -397,6 +397,38 @@ class WrittenOurWay(unittest.TestCase):
             }},
         })
 
+    def test_advanced_ai_upgrade_requires_the_robot_tag_and_its_promotion(self):
+        grant, bonus = "GDR_AA_DEFENSE_UPGRADE", "GDR_AA_DEFENSE"
+        promotion, tag = "PROMOTION_GDR_AA_DEFENSE", "CLASS_GIANT_DEATH_ROBOT"
+        tables = {
+            "TechnologyModifiers": {("TECH_ADVANCED_AI", grant): {
+                "TechnologyType": "TECH_ADVANCED_AI", "ModifierId": grant,
+            }},
+            "UnitPromotionModifiers": {(promotion, bonus): {
+                "UnitPromotionType": promotion, "ModifierId": bonus,
+            }},
+            "TypeTags": {("UNIT_GIANT_DEATH_ROBOT", tag): {}},
+            "Modifiers": {
+                (grant,): {"ModifierType": "MODIFIER_PLAYER_UNITS_GRANT_PROMOTION",
+                           "SubjectRequirementSetId": "robot"},
+                (bonus,): {"ModifierType": "MODIFIER_SINGLE_UNIT_ADJUST_ANTI_AIR_STRENGTH_MODIFIER"},
+            },
+            "ModifierArguments": {
+                (grant, "PromotionType"): {"Value": promotion}, (bonus, "Amount"): {"Value": "20"},
+            },
+            "RequirementSets": {("robot",): {"RequirementSetType": "REQUIREMENTSET_TEST_ALL"}},
+            "RequirementSetRequirements": {("robot", "test"): {
+                "RequirementSetId": "robot", "RequirementId": "test",
+            }},
+            "Requirements": {("test",): {"RequirementType": "REQUIREMENT_UNIT_TAG_MATCHES"}},
+            "RequirementArguments": {("test", "Tag"): {"Value": tag}},
+        }
+        self.assertTrue(overlay.robot_air_defense_matches(tables))
+        for key in ("TechnologyModifiers", "UnitPromotionModifiers", "RequirementArguments", "TypeTags"):
+            self.assertFalse(overlay.robot_air_defense_matches({**tables, key: {}}), key)
+        tables["ModifierArguments"][bonus, "Amount"]["Value"] = "40"
+        self.assertFalse(overlay.robot_air_defense_matches(tables))
+
     def test_tiger_grant_requires_both_an_attack_and_an_adjacent_target(self):
         unit, ability = "UNIT_CHINESE_CROUCHING_TIGER", "ABILITY_TIGER_ADJACENCY_DAMAGE_CPLMOD"
         modifier = "TIGER_ADJACENCY_DAMAGE"

@@ -15,7 +15,7 @@ its reason, or the run fails.
 What an ability, a policy card or a belief does is a row of ``Modifiers``. The
 amounts paired with a number of ours in ``civ6_ability_values.py`` are written
 like any other. An ability the mod also gives other conditions or another owner
-has to be on ``STILL_DIFFERENT`` with what CIVVIS does instead, and the note
+needs a check of the active rows or an explicit entry in ``STILL_DIFFERENT``. A note
 that states the old number has to be on ``NOTES`` with the new one. The report
 counts the modifiers that are not carried. A policy card is carried whole: the
 run fails on any part of one that no number of ours says.
@@ -48,9 +48,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import civ6_ability_values as ability_values  # noqa: E402
+import civ6_bbg_cities as cities  # noqa: E402
+import civ6_bbg_conditions as conditions  # noqa: E402
 import civ6_bbg_commanders as commanders  # noqa: E402
 import civ6_bbg_governors as governors  # noqa: E402
 import civ6_bbg_liang as liang  # noqa: E402
+import civ6_bbg_production as production  # noqa: E402
 import civ6_bbg_retirements as retirements  # noqa: E402
 import civ6_congress as congress  # noqa: E402
 import civ6_fidelity as fidelity  # noqa: E402
@@ -80,15 +83,7 @@ NOT_CARRIED: dict[tuple[str, str | None, str | None], str] = {
 
 # Abilities carried by their amount alone: the mod changed something else about
 # them too, and this is what is left out.
-STILL_DIFFERENT = {
-    "abilities/great_turkish_bombard_strength": "the mod gives it against everything",
-    "abilities/minor_civ_ngazargamu_armory_purchase_bonus":
-        "the mod counts the two unique Barracks and Stables by name; here they are ones",
-    "abilities/spear_of_fionn_adjust_combat_strength": "the mod gives it only to an attacker",
-    "civs/Zulu/effects/formation_combat_strength": "the mod asks for Mobilization",
-    "promotions/battlecry/effects/attack_vs_melee_ranged":
-        "the mod adds Recon units, Warrior Monks and Nihangs",
-}
+STILL_DIFFERENT: dict[str, str] = {}
 
 # What the site says an entry does, where that states a number the mod changed.
 HALVES = (
@@ -340,7 +335,9 @@ NOTES = {
         " or to a city-state you are Suzerain of: from Democracy, kept under another"
         " government.",
     "promotions/ambush": "+15 Combat Strength.",
-    "promotions/battlecry": "+5 Combat Strength when attacking melee and ranged units.",
+    "promotions/battlecry": (
+        "+5 Combat Strength when attacking Melee, Anti-Cavalry, Ranged, Recon, Warrior Monk or Nihang units."
+    ),
     "promotions/embolon": "+5 Combat Strength against naval units.",
     "promotions/garrison": "+7 Combat Strength while in a district or a Fort.",
     "policies/gov_communism":
@@ -357,6 +354,9 @@ NOTES = {
     "promotions/cobra_strike": "+7 Combat Strength.",
     "promotions/exploding_palms": "+5 Combat Strength.",
     "promotions/line_of_battle": "+5 Ranged Strength against naval units.",
+    "civs/America": [
+        ("Emancipation Proclamation:", "Emancipation Proclamation: +100% Production toward Aqueducts and Industrial Zones."),
+    ],
     "civs/Australia": [
         (
             "A coastal city has +3 Housing.",
@@ -396,6 +396,13 @@ NOTES = {
     ],
     "civs/Cree": [
         ("Pottery brings a Trader and one more", "Pottery brings one more"),
+    ],
+    "civs/Egypt": [
+        (
+            "Mediterranean's Bride:",
+            "Mediterranean's Bride: Cities founded on rivers have +15% Production toward "
+            "Commercial Hubs and Theater Squares.",
+        ),
     ],
     "civs/England": [
         ("+20% Production toward Industrial Zone buildings. Military", "Military"),
@@ -474,6 +481,9 @@ NOTES = {
             "with a World Wonder. Killing a unit pays Science worth 40% of its Combat Strength.",
         ),
     ],
+    "civs/Mali": [
+        ("Sahel Merchants:", "Sahel Merchants: +10% Production toward Holy Sites and their buildings."),
+    ],
     "civs/Maori": (
         "Mana: Unimproved Woods and Rainforest pay +1 Production at Early Empire, "
         "+1 more at Mercantilism and +2 more at Conservation. Fishing Boats pay +1 Food "
@@ -498,10 +508,21 @@ NOTES = {
         ("make 15% less", "make 10% less"),
         ("+5 Combat Strength", "+3 Combat Strength"),
     ],
+    "civs/Norway": [
+        ("Knarr:", "Knarr: +50% Production toward Holy Sites."),
+    ],
     "civs/Mongolia": [
         (
             "Light and heavy cavalry and Keshigs have +3 Combat Strength, and can",
             "Light cavalry and Keshigs have +3 Combat Strength. They and heavy cavalry can",
+        ),
+    ],
+    "civs/Nubia": [
+        ("toward ranged units", "toward land and naval ranged units"),
+        (
+            "a Nubian Pyramid beside its City Center.",
+            "a working Nubian Pyramid. The Pyramid earns +1 Production per adjacent Encampment "
+            "or Aerodrome and +2 Gold and +1 Culture per adjacent Government Plaza or Diplomatic Quarter.",
         ),
     ],
     "civs/Ottomans": [
@@ -527,8 +548,16 @@ NOTES = {
         ),
     ],
     "civs/Spain": [
+        (
+            "Cities off the Capital's continent start with a Builder and have +25% Production toward districts.",
+            "Cities 8 or more tiles from the Capital have +25% Production toward districts.",
+        ),
         ("other religions completely.", "other religions completely. Missionaries cost 25% less."),
         ("+5 Combat Strength and Religious", "+3 Combat Strength and Religious"),
+        ("Fleets and Armadas both come with Mercantilism.",
+         "Fleets come with Mercenaries and Armadas with Nationalism."),
+        (", and three times as much between continents.",
+         ". An international route between continents doubles these bonuses."),
     ],
     "civs/Sumeria": [
         (
@@ -537,6 +566,15 @@ NOTES = {
             "tiles.",
             "+1 Combat Strength and +2 Influence a turn for each level of its strongest "
             "alliance.",
+        ),
+    ],
+    "civs/Sweden": [
+        (
+            "50 Diplomatic Favor for each Great Person, at Standard speed. +1 Great Scientist "
+            "point from each University and +1 Great Engineer point from each Factory.",
+            "20 Diplomatic Favor for each Great Person at Standard speed. +50% Production "
+            "toward Campus, Industrial Zone and Government Plaza buildings. +1 Great Scientist "
+            "point from each Campus building and +1 Great Engineer point from each Industrial Zone building.",
         ),
     ],
     "civs/Vietnam": [
@@ -1416,6 +1454,43 @@ def write_improvement_grants(ours: Ours) -> int:
     return sum(map(len, changes.values()))
 
 
+def treasure_fleet_matches(tables: dict) -> bool:
+    """Check both naval civics, all nine route bonuses and the removed domestic bonuses."""
+    trait = "TRAIT_CIVILIZATION_TREASURE_FLEET"
+
+    def active(name):
+        return (trait, name) in tables["TraitModifiers"] and (name,) in tables["Modifiers"]
+
+    def pays(name, effect, **args):
+        if not active(name):
+            return False
+        row = ability_values.circumstances(tables, name, set())
+        # The gameplay cache encodes SQLite booleans as 1 or 0.
+        row["arguments"] = [
+            (key, {"1": "true", "0": "false"}.get(value, value)
+             if key in ("Corps", "Intercontinental") else value)
+            for key, value in row["arguments"]
+        ]
+        return row == {
+            "type": "MODIFIER_PLAYER_" + effect, "once": ("0", "0"),
+            "for whom": None, "to what": None, "arguments": sorted(args.items()),
+        }
+
+    for kind, civic, corps in (("CORPS", "MERCENARIES", "true"), ("ARMIES", "NATIONALISM", "false")):
+        if not pays(f"TRAIT_NAVAL_{kind}_EARLY", "CORPS_ARMY_PREREQ",
+                    CivicType="CIVIC_" + civic, Domain="DOMAIN_SEA", Corps=corps):
+            return False
+    for kind, amount in (("GOLD", "3"), ("FAITH", "2"), ("PRODUCTION", "1")):
+        if active("TRAIT_INTERCONTINENTAL_DOMESTIC_" + kind):
+            return False
+        for route in ("DOMESTIC", "INTERNATIONAL", "INTERCONTINENTAL_INTERNATIONAL"):
+            gate = {"Intercontinental": "true"} if route.startswith("INTERCONTINENTAL") else {}
+            effect = "ADJUST_TRADE_ROUTE_YIELD_FOR_" + route.removeprefix("INTERCONTINENTAL_")
+            if not pays(f"TRAIT_{route}_{kind}", effect, Amount=amount, YieldType="YIELD_" + kind, **gate):
+                return False
+    return True
+
+
 def tokugawa_routes_match(tables: dict) -> bool:
     """Only Education and Humanism are attached. Chemistry and Radio are unused."""
     active = {
@@ -1586,6 +1661,61 @@ def hwarang_matches(tables: dict) -> bool:
     )
 
 
+def nubia_matches(tables: dict, path: Path) -> bool:
+    """The second district bonus comes from the Pyramid in its own city."""
+    kandake = "TRAIT_LEADER_KANDAKE_OF_MEROE"
+    ta_seti = "TRAIT_CIVILIZATION_TA_SETI"
+    pyramid = "TRAIT_PYRAMID_DISTRICT_PRODUCTION_MODIFIER"
+    experience = "NUBIA_RANGED_EXPERIENCE_MODIFIER"
+    traits = tables["TraitModifiers"]
+
+    def pays(trait, name, effect, args):
+        if trait and (trait, name) not in traits:
+            return False
+        return ability_values.circumstances(tables, name, set()) == {
+            "type": "MODIFIER_" + effect, "once": ("0", "0"), "arguments": args,
+            "for whom": None, "to what": None,
+        }
+
+    if not all((
+        pays(kandake, "TRAIT_BASE_DISTRICT_PRODUCTION_MODIFIER", "PLAYER_CITIES_ADJUST_ALL_DISTRICTS_PRODUCTION",
+             [("Amount", "20")]),
+        pays(None, pyramid, "SINGLE_CITY_ADJUST_DISTRICT_PRODUCTION_MODIFIER", [("Amount", "20")]),
+        pays(ta_seti, "TRAIT_RANGED_EXPERIENCE_MODIFIER", "PLAYER_UNITS_GRANT_ABILITY",
+             [("AbilityType", "ABILITY_" + experience)]),
+        pays(None, experience, "PLAYER_UNIT_ADJUST_UNIT_EXPERIENCE_MODIFIER", [("Amount", "50")]),
+        ("ABILITY_" + experience, experience) in tables["UnitAbilityModifiers"],
+    )):
+        return False
+    eras = "ANCIENT CLASSICAL MEDIEVAL RENAISSANCE INDUSTRIAL MODERN ATOMIC INFORMATION".split()
+    for era in eras:
+        if not pays(ta_seti, f"BBG_TRAIT_{era}_RANGED_UNIT_PRODUCTION_NAVAL",
+                    "PLAYER_CITIES_ADJUST_UNIT_TAG_ERA_PRODUCTION", [("Amount", "30"),
+                    ("EraType", "ERA_" + era), ("UnitPromotionClass", "PROMOTION_CLASS_NAVAL_RANGED")]):
+            return False
+    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        attachment = list(connection.execute(
+            "SELECT ImprovementType FROM ImprovementModifiers WHERE ModifierId=?", (pyramid,)))
+        tags = set(connection.execute("SELECT Tag FROM TypeTags WHERE Type=?", ("ABILITY_" + experience,)))
+        income = sorted(connection.execute("""
+            SELECT AdjacentDistrict, YieldType, YieldChange, TilesRequired
+            FROM Improvement_Adjacencies JOIN Adjacency_YieldChanges ON YieldChangeId=ID
+            WHERE ImprovementType='IMPROVEMENT_PYRAMID' AND ID LIKE 'BBG_%'
+        """))
+    finally:
+        connection.close()
+    expected = [
+        ("DISTRICT_" + district, "YIELD_PRODUCTION", 1, 1)
+        for district in ("ENCAMPMENT", "AERODROME")
+    ] + [
+        ("DISTRICT_" + district, "YIELD_" + kind, amount, 1)
+        for district in ("GOVERNMENT", "DIPLOMATIC_QUARTER") for kind, amount in (("GOLD", 2), ("CULTURE", 1))
+    ]
+    return (attachment == [("IMPROVEMENT_PYRAMID",)] and tags == {("CLASS_RANGED",), ("CLASS_NAVAL_RANGED",)}
+            and income == sorted(expected))
+
+
 def mbande_matches(tables: dict, path: Path) -> bool:
     """Only Mbande gets the Mbanza grants. Her old continent bonuses are gone."""
     leader = "TRAIT_LEADER_NZINGA_MBANDE"
@@ -1718,6 +1848,31 @@ def malon_raider_matches(tables: dict, path: Path) -> bool:
     }
 
 
+def robot_air_defense_matches(tables: dict) -> bool:
+    """The Advanced AI promotion adds 20 to the Robot's separate AntiAirCombat."""
+    grant, bonus = "GDR_AA_DEFENSE_UPGRADE", "GDR_AA_DEFENSE"
+    promotion, tag = "PROMOTION_GDR_AA_DEFENSE", "CLASS_GIANT_DEATH_ROBOT"
+    held = ability_values.attachments(tables)
+    if held.get(grant) != {("TechnologyModifiers", "TECH_ADVANCED_AI")}:
+        return False
+    if held.get(bonus) != {("UnitPromotionModifiers", promotion)}:
+        return False
+    robots = {unit for unit, kind in tables["TypeTags"] if kind == tag and unit.startswith("UNIT_")}
+    if robots != {"UNIT_GIANT_DEATH_ROBOT"}:
+        return False
+    if ability_values.circumstances(tables, grant, set()) != {
+        "type": "MODIFIER_PLAYER_UNITS_GRANT_PROMOTION", "once": ("0", "0"), "for whom": None,
+        "to what": (None, (("REQUIREMENT_UNIT_TAG_MATCHES", "0", (("Tag", tag),), None),)),
+        "arguments": [("PromotionType", promotion)],
+    }:
+        return False
+    return ability_values.circumstances(tables, bonus, set()) == {
+        "type": "MODIFIER_SINGLE_UNIT_ADJUST_ANTI_AIR_STRENGTH_MODIFIER",
+        "once": ("0", "0"), "for whom": None, "to what": None,
+        "arguments": [("Amount", "20")],
+    }
+
+
 def tiger_matches(tables: dict, path: Path) -> bool:
     """Only an attacking Crouching Tiger firing at an adjacent enemy unit."""
     unit = "UNIT_CHINESE_CROUCHING_TIGER"
@@ -1805,12 +1960,16 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
     stock = fidelity.load_cache_database(stock_path)
     modded = fidelity.load_cache_database(modded_path)
     ours, problems = Ours(), []
+    if not treasure_fleet_matches(modded.tables):
+        problems.append("Spain has different naval formation civics or trade bonuses")
     if not tokugawa_routes_match(modded.tables):
         problems.append("Tokugawa has different domestic trade modifiers")
     if not japanese_gold_matches(modded.tables, modded_path):
         problems.append("Japan has different Gold adjacency")
     if not lautaro_matches(modded.tables):
         problems.append("Lautaro has different Loyalty or Appeal modifiers")
+    if not production.matches(modded.tables):
+        problems.append("League construction, Treasure Fleet or Nobel Prize modifiers changed")
     if not mana_matches(modded.tables):
         problems.append("Kupe has different opening, navigation or plot bonuses")
     if not coastal_economies_match(modded.tables):
@@ -1825,8 +1984,12 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         problems.append("Kongo has different Great Work or Great Person rewards")
     if not hwarang_matches(modded.tables):
         problems.append("Seondeok has different Governor rewards")
+    if not cities.matches(modded.tables, modded_path):
+        problems.append("Yongle or Victoria (Age of Steam) has different city income")
     if not mbande_matches(modded.tables, modded_path):
         problems.append("Nzinga Mbande has different Mbanza rewards")
+    if not nubia_matches(modded.tables, modded_path):
+        problems.append("Nubia has different Pyramid or naval ranged bonuses")
     drop_rules_for_others(stock, stock_path, ours)
     drop_rules_for_others(modded, modded_path, ours)
     drop_abilities_moved_to_others(modded, stock, modded_path, ours)
@@ -1845,6 +2008,11 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         written["Plantations and railroads"] = 2
     else:
         problems.append("Different Plantation Production, Railroad unlock or Railroad materials")
+    if robot_air_defense_matches(modded.tables):
+        ours.file("tree_effects")["techs"]["advanced_ai"]["gdr_anti_air_strength"] = 20
+        written["Advanced AI"] = 1
+    else:
+        problems.append("Giant Death Robot has a different Advanced AI air defense upgrade")
     # UnitReplaces and a unit's own ability are outside the Units table.
     if malon_raider_matches(modded.tables, modded_path):
         raider = ours.file("units")["malon_raider"]
@@ -1931,6 +2099,7 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         f"{path}: its note is the game's" for path in rewrite_notes(ours, revalued)
     ]
     unlike = ability_values.told_apart(stock.tables, modded.tables, fidelity.load_ours)
+    conditions.take_verified(modded.tables, unlike)
     with closing(sqlite3.connect(modded_path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
         if first_emperor_matches(db):
             ours.file("improvements")["great_wall"]["effects"]["adjacent_great_wall_gold"] = 1
