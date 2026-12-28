@@ -12498,12 +12498,21 @@ conquered city brings neither (Mikisiw-Wacîhk, `civvis-20261102T142440Z`, turn 
 Route is its Market's). Gathering Storm deletes the base game's rows, which gave a unit in
 every such city.
 
-**From the rows and the text alone,** as no logged game shows them:
+**From the rows and the text alone,** as no logged game shows it: which land unit is "the
+strongest", where more than one class would do.
 
-- the Faith, Science and Culture for a levied unit's kill;
-- the ship of Victoria's Royal Navy Dockyard;
-- "the strongest" unit, where more than one class would do. We take the highest Combat or
-  Ranged Strength among the units whose technology or civic is in.
+**What a levied unit's kill pays the Varangian (2026-12-27).** Half the Strength of the
+unit killed, in Faith, Science and Culture each, at the speed of the game and cut to a whole
+number. In 14 logged games of his two levied units killed one between two looks of the same
+turn: a Musketman (55) paid 13 Faith and 13 Science on Online, a Hwacha (45) 11 Culture.
+CIVVIS pays the same.
+
+**Victoria's Royal Navy Dockyard brings one ship, the strongest she knows (2026-12-27).** In 3
+logged games of hers the 9 she built each had a new ship standing on them the same turn. The
+44 that other English leaders built had none. It is the ship with the highest Combat or Ranged Strength
+among those whose technology is in, whatever it needs: a Submarine (75) before an Ironclad
+(70) with no Oil in stock, and a Missile Cruiser (90) before a Destroyer
+(85). CIVVIS picks the same one in all 9.
 
 **Harald's raids were on both Haralds.** Raiding with melee ships, and Science
 and Culture from pillaging, are rows of `TRAIT_LEADER_MELEE_COASTAL_RAIDS`,
