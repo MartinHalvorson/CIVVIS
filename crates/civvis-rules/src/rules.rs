@@ -4515,6 +4515,7 @@ macro_rules! overlay_files {
 /// Supported BBG Expanded and BBM features, applied after the BBG overlay.
 pub const CPL_PRACTICE_FILES: &[(&str, &str)] = &overlay_files!(
     "cpl-practice",
+    "governors",
     "resources",
     "improvements",
     "districts",

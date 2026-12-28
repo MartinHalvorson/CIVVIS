@@ -1778,6 +1778,7 @@ impl Game {
             + wildcard_favor
             + walled_favor * walled_cities
             + suzerains * suzerain_multiplier
+            + self.emissary_favor(pid)
             + alliance_favor
             + buildings
             + self.foreign_mission_favor(pid)

@@ -1986,6 +1986,7 @@ impl Game {
             s += self.governor_effect(owner, city.id, crate::name!("garrison_strength"));
         }
         s += city_state_bonus;
+        s += self.emissary_garrison(city);
         s.max(0.0)
     }
 
@@ -2491,6 +2492,7 @@ impl Game {
                 || (!player.is_minor
                     && player.alive
                     && (player.envoys.iter().any(|&(_, n)| n >= 3)
+                        || self.emissary_minor(pid).is_some()
                         || (!player.governor_roster.is_empty()
                             && player
                                 .governor_roster

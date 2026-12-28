@@ -433,7 +433,8 @@ impl Game {
         self.map
             .get(ground)
             .and_then(|tile| tile.owner_city)
-            .filter(|city| self.cities.owner_of(*city) == Some(owner))
+            .filter(|city| self.cities.owner_of(*city) == Some(owner)
+                || self.emissary_post(owner).is_some_and(|post| post.id == *city))
             .map_or(0.0, |city| {
                 self.governor_effect(owner, city, crate::name!("city_unit_defense"))
             })
@@ -464,10 +465,14 @@ impl Game {
     /// Gathering Storm's ABILITY_THE_RAVEN_KING adjusts the strength of
     /// levied units in all land combat, not just when they attack in melee.
     pub(super) fn levied_unit_combat_strength(&self, u: &Unit) -> f64 {
-        if u.levied_from.is_some() && self.reaches(Reach::Card, u) {
-            self.civ_effect(u.owner, crate::name!("levied_unit_combat_strength"))
+        if u.levied_from.is_none() {
+            return 0.0;
+        }
+        let bonus = self.emissary_levy_strength(u);
+        if self.reaches(Reach::Card, u) {
+            bonus + self.civ_effect(u.owner, crate::name!("levied_unit_combat_strength"))
         } else {
-            0.0
+            bonus
         }
     }
 

@@ -18,6 +18,7 @@
 
 use super::*;
 
+mod fire_is_born;
 mod league;
 
 /// `PLOT_10_TILES_AWAY_MAX_REQUIREMENTS`.
@@ -26,7 +27,9 @@ const SERASKER_RANGE: i32 = 10;
 /// A Governor who may leave the player's own cities.
 #[inline]
 pub(in crate::game) fn goes_abroad(governor: Name) -> bool {
-    governor == crate::name!("amani") || governor == crate::name!("ibrahim")
+    governor == crate::name!("amani")
+        || governor == crate::name!("ibrahim")
+        || governor == crate::name!("fire_is_born")
 }
 
 impl Game {
@@ -45,7 +48,12 @@ impl Game {
         self.rules
             .governors
             .get_interned(governor)
-            .is_some_and(|spec| spec.unique_to.is_none() || self.suleiman_leads(pid))
+            .is_some_and(|spec| match spec.unique_to.as_deref() {
+                None => true,
+                Some("Ottomans") => self.suleiman_leads(pid),
+                Some("Teotihuacan") => self.expanded_leader_is(pid, "LEADER_LIME_TEO_OWL"),
+                _ => false,
+            })
     }
 
     /// Whether `governor` holds office in a city of `host`, another player.
@@ -58,6 +66,9 @@ impl Game {
 
     /// Whether `pid` may send `governor` to city `cid` now.
     pub(crate) fn may_post_governor(&self, pid: usize, governor: Name, cid: u32) -> bool {
+        if governor == crate::name!("fire_is_born") && !self.may_have_governor(pid, governor) {
+            return false;
+        }
         let Some(city) = self.cities.get(&cid) else {
             return false;
         };
