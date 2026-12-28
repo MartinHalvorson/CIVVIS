@@ -835,7 +835,7 @@ impl AdvancedAi {
 
     /// Whether `pos` currently holds a plain resourceless Farm on a Breathtaking
     /// coastal tile that would legally host a Seaside Resort once cleared.
-    fn farm_blocks_seaside_resort(&self, g: &Game, pid: usize, pos: Pos) -> Option<i32> {
+    fn farm_blocks_seaside_resort(&self, g: &Game, pos: Pos) -> Option<i32> {
         let tile = g.map.get(pos)?;
         if tile.improvement != Some(crate::name!("farm"))
             || tile.pillaged
@@ -1085,7 +1085,7 @@ impl AdvancedAi {
                 .and_then(|tile| tile.owner_city)
                 .and_then(|cid| g.cities.get(&cid))
                 .is_some_and(|city| city.owner == pid)
-            && self.farm_blocks_seaside_resort(g, pid, current).is_some()
+            && self.farm_blocks_seaside_resort(g, current).is_some()
             && g.apply(pid, &Action::RemoveImprovement { unit: uid })
                 .is_ok()
         {
@@ -1143,9 +1143,7 @@ impl AdvancedAi {
             let _memo = g.query_memo();
             let current_target = self.builder_targets.get(&uid).copied().filter(|pos| {
                 !reserved.contains(pos) && job_out_of_reach(*pos) && {
-                    if culture_resort_active
-                        && self.farm_blocks_seaside_resort(g, pid, *pos).is_some()
-                    {
+                    if culture_resort_active && self.farm_blocks_seaside_resort(g, *pos).is_some() {
                         true
                     } else {
                         let mut tree_cache = BuilderTreeYieldsCache::default();
@@ -1253,9 +1251,7 @@ impl AdvancedAi {
                                     },
                                 );
                                 if culture_resort_active {
-                                    if let Some(appeal) =
-                                        self.farm_blocks_seaside_resort(g, pid, *pos)
-                                    {
+                                    if let Some(appeal) = self.farm_blocks_seaside_resort(g, *pos) {
                                         // Clearing spends zero charges and adds one turn before
                                         // placing the Seaside Resort worth ~appeal * 35 Tourism.
                                         let score =
