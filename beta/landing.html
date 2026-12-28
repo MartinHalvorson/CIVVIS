@@ -503,7 +503,9 @@
   }
   .start-here svg { grid-row: span 2; width: 24px; height: 24px; color: var(--accent); }
   .start-here a:first-child svg { color: var(--gold); }
+  .start-here a:last-child { border-color: rgba(207, 47, 54, 0.55); background: linear-gradient(125deg, rgba(124, 13, 20, 0.24), var(--panel) 64%); }
   .start-here a:last-child svg { color: #ff7c80; }
+  .start-here a:last-child:hover, .start-here a:last-child:focus-visible { border-color: #e8454b; background: linear-gradient(125deg, rgba(154, 18, 27, 0.34), var(--panel-raised) 64%); }
   .start-here span { font-size: 13px; color: #b6c6d9; }
   .start-here a:hover, .start-here a:focus-visible { border-color: var(--accent); background: var(--panel-raised); }
   .start-here a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -1543,7 +1545,7 @@
       </label>
       <label class="report-field">
         <span>Details</span>
-        <textarea id="report-details" maxlength="5000" placeholder="What should it do, and when would you use it? For an issue: what did you do, what did you expect, and what happened instead?"></textarea>
+        <textarea id="report-details" maxlength="5000" placeholder="What should it do, and when would you use it? For an issue: what happened vs. what you expected (for Civ VI mod issues, include your mod version, ruleset, and Reports status)."></textarea>
       </label>
       <!-- Device details are recorded only with permission: filing an issue
            offers this box, and only a tick sends the browser's own
