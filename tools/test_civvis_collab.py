@@ -1324,9 +1324,8 @@ class FreshnessTests(unittest.TestCase):
             self.assertEqual({Path(row["path"]).name: row["head"] for row in rows if "head" in row},
                              {name: self.git(base / name, "rev-parse", "HEAD")
                               for name in ("repo", "behind", "level", "ahead", "loose")})
-            # Only a worktree on no branch has its own walk, and none is
-            # asked for a commit the listing names.
-            self.assertEqual(sum("rev-list" in command for command in asked), 1)
+            # The detached worktree shares the walk with the rest.
+            self.assertEqual(sum("rev-list" in command for command in asked), 0)
             self.assertEqual(sum("rev-parse" in command for command in asked), 0)
             self.assertEqual(sum("for-each-ref" in command for command in asked), 1)
 
@@ -1348,11 +1347,64 @@ class FreshnessTests(unittest.TestCase):
             self.assertIn("level: ahead 0, behind 0, dirty", out.getvalue())
 
             # A git that does not know the field: each is walked, same answer.
-            with mock.patch.object(collab, "branch_distances", return_value={}):
+            with mock.patch.object(collab, "worktree_distances", return_value={}):
                 self.assertEqual(collab.worktree_freshness(repo, origin_main), rows)
             old_git = subprocess.CompletedProcess([], 128, "", "fatal: unknown field name: ahead-behind")
             with mock.patch.object(collab, "run", return_value=old_git):
-                self.assertEqual(collab.branch_distances(repo, origin_main), {})
+                self.assertEqual(collab.worktree_distances(repo, origin_main, [first]), {})
+
+    def test_distances_use_the_listed_tips_when_branches_move(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary).resolve()
+            repo = base / "repo"
+            self.committed_repo(repo)
+            root = self.git(repo, "rev-parse", "HEAD")
+            self.git(repo, "commit", "--allow-empty", "-m", "main only")
+            pinned = self.git(repo, "rev-parse", "HEAD")
+            self.git(repo, "update-ref", "refs/remotes/origin/main", pinned)
+            self.git(repo, "worktree", "add", "-q", "--detach", str(base / "other"), root)
+            for i in range(2):
+                self.git(base / "other", "commit", "--allow-empty", "-m", f"other {i}")
+            tip = self.git(base / "other", "rev-parse", "HEAD")
+            self.git(repo, "commit", "--allow-empty", "-m", "local only")
+            now = self.git(repo, "rev-parse", "HEAD")
+            # Local main moved. The pinned remote still identifies the right row.
+            heads = [now, root, tip, tip, pinned]
+            self.assertEqual(collab.worktree_distances(repo, pinned, heads), {
+                now: (1, 0), root: (0, 1), tip: (2, 1), pinned: (0, 0),
+            })
+            self.git(repo, "update-ref", "refs/remotes/origin/main", now)
+            self.assertEqual(collab.worktree_distances(repo, pinned, heads), {})
+            rows = collab.worktree_freshness(repo, pinned)
+            self.assertEqual({r["head"]: (r["ahead"], r["behind"]) for r in rows},
+                             {now: (1, 0), tip: (2, 1)})
+
+    def test_distances_batch_distinct_commits_and_keep_valid_batches(self):
+        main = "f" * 40
+        heads = [f"{n:040x}" for n in range(513)]
+        seen = []
+
+        def query(repo, command, *args, check):
+            self.assertEqual(command, "for-each-ref")
+            self.assertFalse(check)
+            fields = next(arg for arg in args if arg.startswith("--format=")).split()[1:]
+            self.assertLessEqual(len(fields), 256)
+            tips = [field.removeprefix("%(ahead-behind:").removesuffix(")") for field in fields]
+            seen.extend(tips)
+            if heads[300] in tips:
+                return ""
+            return main + "".join(f" 1 {int(tip, 16)}" for tip in tips)
+
+        with mock.patch.object(collab, "git", side_effect=query):
+            result = collab.worktree_distances(Path("."), main, reversed(heads + heads))
+        self.assertEqual(seen, heads)
+        self.assertEqual(result, {tip: (n, 1) for n, tip in enumerate(heads) if not 256 <= n < 512})
+
+    def test_distances_reject_an_incomplete_or_misidentified_batch(self):
+        pinned, other = "a" * 40, "b" * 40
+        for line in (pinned + " 0 0", other + " 0 0 0 1", pinned + " 0 0 0 ?"):
+            with mock.patch.object(collab, "git", return_value=line):
+                self.assertEqual(collab.worktree_distances(Path("."), pinned, [pinned, other]), {})
 
     def test_refresh_preserves_divergent_main_before_forcing_remote_head(self):
         with tempfile.TemporaryDirectory() as temporary:

@@ -21,6 +21,9 @@ use super::*;
 mod fire_is_born;
 mod league;
 
+#[cfg(test)]
+mod league_vizier;
+
 /// `PLOT_10_TILES_AWAY_MAX_REQUIREMENTS`.
 const SERASKER_RANGE: i32 = 10;
 
@@ -178,6 +181,20 @@ impl Game {
     /// Serasker's strength for `unit`, attacking a City Center or an
     /// Encampment from where it stands.
     pub(in crate::game) fn serasker_strength(&self, unit: &Unit) -> f64 {
+        self.vizier_field(unit, crate::name!("district_attack_strength_nearby"))
+    }
+
+    /// BBG assigns both Capou Agha and Serasker to the same ten-tile
+    /// radius, including the city center. The unit's owner supplies the
+    /// Governor, even when posted in another civilization's Capital.
+    pub(in crate::game) fn vizier_movement(&self, unit: &Unit) -> f64 {
+        if !self.base_ruleset.uses_bbg() || !self.players[unit.owner].civ.starts_with('O') {
+            return 0.0;
+        }
+        self.vizier_field(unit, crate::name!("nearby_unit_movement"))
+    }
+
+    fn vizier_field(&self, unit: &Unit, effect: Name) -> f64 {
         let vizier = crate::name!("ibrahim");
         let roster = &self.players[unit.owner].governor_roster;
         if roster.is_empty() || roster.get_interned(vizier).is_none() {
@@ -188,10 +205,7 @@ impl Game {
                 let seat = self.cities[seat].pos;
                 self.wdist_capped(seat, unit.pos, SERASKER_RANGE) <= SERASKER_RANGE
             })
-            .map_or(0.0, |seat| {
-                let effect = crate::name!("district_attack_strength_nearby");
-                self.governor_effect(unit.owner, seat, effect)
-            })
+            .map_or(0.0, |seat| self.governor_effect(unit.owner, seat, effect))
     }
 }
 

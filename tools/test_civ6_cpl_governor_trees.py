@@ -32,6 +32,16 @@ class GovernorTrees(unittest.TestCase):
         self.assertEqual(magnus["industrialist"]["effects"]["settler_no_population"], 1)
         self.assertIsNone(magnus["black_marketeer"]["effects"]["strategic_resource_discount_pct"])
 
+    def test_victors_siege_and_training_effects_move_to_distinct_paths(self):
+        victor = OVERLAY["victor"]
+        self.assertEqual(victor["effects"]["loyalty"], 14)
+        paths = victor["promotions"]
+        self.assertIsNone(paths["defense_logistics"]["effects"]["city_siege_immunity"])
+        self.assertEqual(paths["embrasure"]["effects"]["city_siege_immunity"], 1)
+        self.assertIsNone(paths["embrasure"]["effects"]["military_free_promotion"])
+        self.assertEqual(paths["arms_race_proponent"]["effects"]["military_free_promotion"], 1)
+        self.assertEqual(paths["arms_race_proponent"]["requires"], ["defense_logistics"])
+
     def test_an_international_or_conditional_route_is_not_a_domestic_reward(self):
         with closing(sqlite3.connect(":memory:")) as db:
             db.executescript("""
