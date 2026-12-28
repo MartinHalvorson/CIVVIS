@@ -854,7 +854,7 @@ let mapSearchCache = {state:null, rules:null, query:"", exclude:"", civ:"", matc
 let mapSearchSites = {viewer:"", asked:"", list:[]};
 // Map verb buttons arm their next click rather than acting on the spot. The
 // flag lives with the other map modes because `modeline()` reads it early.
-let interfaceMode = null;
+let interfaceMode = null, interfaceModeFor = "";
 const INTERFACE_MODE_NOTE = {
   move_to: "MOVE TO — click where this unit should go (Esc to cancel)",
   attack: "ATTACK — click the unit or city to strike (Esc to cancel)",
@@ -31826,6 +31826,7 @@ function unitPlaque(u, {linked, escortName}) {
 }
 function drawUbar() {
   syncSettlerLens();
+  dropStaleInterfaceMode();
   dropStaleForecast();
   // The unit panel and the city panel are one corner. Every way of selecting
   // a unit ends here, so this is where a city gives the corner up.
@@ -38209,7 +38210,7 @@ function drawTurnButton() {
     ? `${next.icon} ${next.button || next.label}` +
       (next.hint ? `<span class="endturn-hint">${escapeAttr(next.hint)}</span>` : "")
     : "Next turn";
-  button.title = next ? next.detail : "Everything is settled. End your turn.";
+  button.title = next ? next.detail : settlerAsleepWithNoCity() ? "You have no city yet, and your Settler is asleep." : "Everything is settled. End your turn.";
 }
 
 // ---------------------------------------------------------- action corner
@@ -38360,6 +38361,14 @@ function actionOptionsFor(next) {
 const CORNER_CHOICES = ["deal", "congress", "dedication"];
 const PHONE_CORNER = matchMedia("(max-width: 640px)");
 function cornerAsks(next) { return !!next && civ6Frame() && CORNER_CHOICES.includes(next.kind); }
+// A Settler put to sleep before it founded anything asks for nothing again, and a
+// player with no city makes, studies and earns nothing. The turn may still end;
+// the corner does not call it settled, and offers the Settler.
+function settlerAsleepWithNoCity() {
+  if ((state.cities || []).some(city => city.owner === 0)) return null;
+  return myUnits().find(unit => unit.type === "settler" && ["sleep", "alert"].includes(unitOrder(unit))) || null;
+}
+function wakeUnit(id) { unitOrders.delete(id); selectUnitById(id); }
 function paintActionCorner() {
   const panel = document.getElementById("actionpanel");
   const head = document.getElementById("actionhead");
@@ -38375,6 +38384,7 @@ function paintActionCorner() {
   const eliminated = state.players[0] && state.players[0].alive === false;
   const blockers = turnBlockers();
   const next = blockers.find(b => b.kind !== "capture") || blockers[0] || null;
+  const sleeper = next ? null : settlerAsleepWithNoCity();
   let eyebrow = "Next action", title, sub;
   if (autoplaying && !over && !eliminated) {
     eyebrow = "Auto-play"; title = "An agent is playing"; sub = "Stop it to take the seat back.";
@@ -38386,6 +38396,8 @@ function paintActionCorner() {
     eyebrow = "Turn in progress"; title = "Please wait"; sub = "The other civilizations are taking their turns.";
   } else if (next) {
     title = `${next.icon} ${escapeAttr(next.label)}`; sub = next.detail || "";
+  } else if (sleeper) {
+    title = "🏛 Found a city"; sub = "You have no city, so nothing is made, studied or earned. Your Settler is asleep.";
   } else {
     title = "Nothing is waiting"; sub = "Everything is settled — end your turn.";
   }
@@ -38395,9 +38407,10 @@ function paintActionCorner() {
   if (headHtml !== actionHeadHtml) { actionHeadHtml = headHtml; head.innerHTML = headHtml; }
   // Rebuilt only when it reads differently: this runs after every action, and
   // a list that is re-laid-out under the pointer loses its scroll and its hover.
-  const list = next && !autoplaying && !turnAdvancePending && !over && !eliminated ? actionOptionsFor(next) : "";
+  const list = autoplaying || turnAdvancePending || over || eliminated ? "" : next ? actionOptionsFor(next)
+    : sleeper ? actionOption({icon: "⚑", name: "Wake your Settler", note: "", onclick: `wakeUnit(${sleeper.id})`}) : "";
   if (list !== actionOptionsHtml) { actionOptionsHtml = list; options.innerHTML = list; }
-  panel.classList.toggle("asks", !!list && cornerAsks(next));
+  panel.classList.toggle("asks", !!list && (cornerAsks(next) || !!sleeper));
   publishSoloHeight(panel, "--solo-action-height");
 }
 function advanceTurn(force = false) {
@@ -38587,7 +38600,14 @@ function setInterfaceMode(mode) {
   // would arm a mode that the next click could only cancel.
   if (mode && !sel) return;
   interfaceMode = interfaceMode === mode ? null : mode;
+  interfaceModeFor = interfaceMode ? `${sel.id}|${state.turn}` : "";
   modeline(); draw();
+}
+// A verb is armed for the unit it was pressed for, on that turn. Left standing, it
+// sent whichever unit was picked next to the tile the player pressed to pick another.
+function dropStaleInterfaceMode() {
+  if (!interfaceMode || (sel && interfaceModeFor === `${sel.id}|${state?.turn}`)) return;
+  interfaceMode = null; modeline();
 }
 function clearInterfaceMode() {
   if (interfaceMode === null) return false;
@@ -38597,6 +38617,7 @@ function clearInterfaceMode() {
 // The click that an armed mode was waiting for. Returns true when it consumed
 // the click, so the ordinary select-and-move path never sees it.
 function applyInterfaceMode(pos) {
+  dropStaleInterfaceMode();
   if (!interfaceMode || !sel || SPEC) return false;
   const mode = interfaceMode;
   const k = key(pos);

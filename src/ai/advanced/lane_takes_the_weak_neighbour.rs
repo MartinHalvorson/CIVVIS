@@ -158,9 +158,22 @@ impl AdvancedAi {
     }
 
     /// Whether the seat's own victory is under way, so that no neighbour is
-    /// worth leaving it for: a Science seat that can build its Spaceport.
-    fn own_race_is_on(g: &Game, pid: usize, lane: VictoryTarget) -> bool {
-        lane == VictoryTarget::Science && g.players[pid].techs.contains(&crate::name!("rocketry"))
+    /// worth leaving it for: a Science seat that can build its Spaceport, or
+    /// (under `plays_planning_rules`) a Culture seat in its late tourism
+    /// conversion window (`Cold War`, `Computers`, or `Conservation` with
+    /// established tourism).
+    fn own_race_is_on(&self, g: &Game, pid: usize, lane: VictoryTarget) -> bool {
+        match lane {
+            VictoryTarget::Science => g.players[pid].techs.contains(&crate::name!("rocketry")),
+            VictoryTarget::Culture if self.plays_planning_rules() => {
+                let player = &g.players[pid];
+                player.civics.contains(&crate::name!("cold_war"))
+                    || player.techs.contains(&crate::name!("computers"))
+                    || (player.civics.contains(&crate::name!("conservation"))
+                        && g.tourism_per_turn(pid) >= 40.0)
+            }
+            _ => false,
+        }
     }
 
     /// Why the campaign is over, if it is.
@@ -181,8 +194,12 @@ impl AdvancedAi {
         if Self::majors_at_war_with(g, pid).any(|other| other != rival) {
             return Some("another civilization is at war with us");
         }
-        if Self::own_race_is_on(g, pid, campaign.lane) {
-            return Some("our own space race can start");
+        if self.own_race_is_on(g, pid, campaign.lane) {
+            return Some(if campaign.lane == VictoryTarget::Culture {
+                "our own tourism race is under way"
+            } else {
+                "our own space race can start"
+            });
         }
         if g.military_power(pid) < self.steady_rival_power(g, rival) {
             return Some("its army has caught up with ours");
@@ -241,7 +258,7 @@ impl AdvancedAi {
         let Some(lane) = self
             .active_victory_target(g)
             .filter(|lane| matches!(lane, VictoryTarget::Culture | VictoryTarget::Science))
-            .filter(|lane| !Self::own_race_is_on(g, pid, *lane))
+            .filter(|lane| !self.own_race_is_on(g, pid, *lane))
         else {
             return;
         };

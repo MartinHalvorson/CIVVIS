@@ -123,6 +123,39 @@ fn rival_occupier_keeps_the_original_founder_and_sync_tracks_recapture() {
         .city_has_palace(&mirror.game.cities[&named(&mirror.game, "Plymouth")]));
 }
 
+/// The host's word that London is still occupied brings its garrison's Loyalty to the
+/// board, and the peace that cedes the city ends it.
+#[test]
+fn a_garrison_holds_a_city_the_host_calls_occupied() {
+    let (snapshot, mut state) = fixture();
+    state.units.push(
+        serde_json::from_value(serde_json::json!({
+            "id": 70, "kind": "UNIT_WARRIOR", "x": 8, "y": 8, "hp": 100, "moves": 2
+        }))
+        .unwrap(),
+    );
+    let mut mirror = LiveMirror::new(&snapshot, &state, 3, 364003, 500, 0);
+    let read = |mirror: &LiveMirror| {
+        let id = named(&mirror.game, "London");
+        let city = &mirror.game.cities[&id];
+        // What our rules make of it, not the host's own figure.
+        let mut ours = mirror.game.clone();
+        std::sync::Arc::make_mut(&mut ours.observed_city_loyalty_per_turn).clear();
+        (city.occupied_from, ours.city_loyalty_per_turn(city))
+    };
+    let (nobody, plain) = read(&mirror);
+    assert_eq!(nobody, None);
+    state.cities[1].occupied_from = Some(1);
+    mirror.sync(&snapshot, &state, 0);
+    let (former, held) = read(&mirror);
+    assert_eq!(former, Some(1));
+    assert!((held - plain - 8.0).abs() < 1e-9, "{plain} {held}");
+    // Our own city taken back is nobody's conquest.
+    state.cities[1].occupied_from = Some(0);
+    mirror.sync(&snapshot, &state, 0);
+    assert_eq!(read(&mirror), (None, plain));
+}
+
 #[test]
 fn current_capital_alone_does_not_complete_domination() {
     let (snapshot, mut state) = fixture();
