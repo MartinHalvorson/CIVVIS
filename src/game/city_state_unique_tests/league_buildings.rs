@@ -1,3 +1,5 @@
+//! Compare stock and league rewards for Harbor buildings, shallow water,
+//! completed buildings and a player's first Mahavihara.
 use super::*;
 use crate::world::Tile;
 
