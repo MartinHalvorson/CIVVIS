@@ -172,7 +172,10 @@ class UploadTest(unittest.TestCase):
         def game(enabled):
             return dict(tested=dict(package_sha256=digest), seats=[1], reported_applied=2,
                         handoffs=dict(seats=[1], restored=1, yields=enabled))
-        data = dict(game(True), resume=game(False))
+        mixer = game(True)
+        mixer["tested"]["mixer_trace"] = True
+        mixer["handoffs"]["quiet_switches"] = 1
+        data = dict(game(True), resume=game(False), mixer=mixer)
         path = self.stage / "handoffs.json"
         path.write_text(json.dumps(data))
         return path, data
@@ -183,7 +186,11 @@ class UploadTest(unittest.TestCase):
         self.with_browser(new)
         self.refused("handoffs.json", up.upload, self.steam, new, live_copy=self.copy)
         path, data = self.write_trial(new)
-        for changed in [None, {}, dict(data, tested={}), dict(data, resume=None),
+        for changed in [None, {}, dict(data, tested={}), dict(data, resume=None), dict(data, mixer=None),
+                        dict(data, mixer=data["resume"]), dict(data, mixer=dict(data["mixer"], tested={})),
+                        dict(data, mixer=dict(data["mixer"], handoffs=dict(seats=[1], restored=1, quiet_switches=0))),
+                        dict(data, mixer=dict(data["mixer"], handoffs=dict(seats=[1], restored=0, quiet_switches=1))),
+                        dict(data, resume=data["mixer"]),
                         dict(data, seats=[2]), dict(data, resume=dict(data, resume=None)),
                         dict(data, handoffs=dict(seats=[1], restored=0, yields=True))]:
             path.write_text(json.dumps(changed))
