@@ -69,3 +69,20 @@ All 13 cities matched the predicted change in Production from modifiers.
 The simulator tests both technologies independently and together. The
 other technology combinations still need comparable in-game observations.
 Keep saves, private maps and raw yield breakdowns outside the repository.
+
+## First city production
+
+BBG 7.5.1 runs its balanced capital check on a city-state's original
+Palace as well as on major capitals. A qualifying tile receives one
+Production before the city-state multiplier, or half a point in the
+city's income. The grant belongs to the city and leaves the tile unchanged.
+It gives the city-state neither a team seat nor a domination capital.
+
+Two private turn-two recordings on Tilted Axis and Rich Riverlands
+covered all 24 city-states. With the same city sites and worked tiles,
+8 of 24 cities matched before the correction. The other 16 lacked
+exactly half a point of Production. All 24 then matched Firaxis in
+Food, Production, Gold, Science, Culture and Faith within 0.004 per yield
+to allow for rounding. With independent worker choices, 17 of 24 chose
+the same tile and 20 of 24 had matching income. Compare worker choices
+separately when evaluating strategy.
