@@ -195,6 +195,26 @@ fn outmatched_recovery_mobilizes_modern_defenders_over_culture_buildings() {
     g.players[0].civics.insert(crate::name!("drama_poetry"));
     Arc::make_mut(&mut g.observed_military_power).extend([(0, 400.0), (1, 1600.0)]);
     let cid = g.player_city_ids(0)[0];
+    let cap_pos = g.cities[&cid].pos;
+    if let Some(second_site) = g
+        .map
+        .tiles
+        .iter()
+        .filter(|(pos, tile)| {
+            g.wdist(**pos, cap_pos) >= 4
+                && !g.rules.is_water(tile)
+                && g.rules.is_passable(tile)
+                && g.city_at(**pos).is_none()
+        })
+        .map(|(pos, _)| *pos)
+        .min()
+    {
+        g.found_city_for(0, second_site, None);
+    }
+    assert!(
+        g.player_city_ids(0).len() >= 2,
+        "fixture: multi-city empire"
+    );
     crate::game::install_test_district(&mut g, cid, "theater_square");
     let swordsman = crate::game::Item::Unit {
         unit: crate::name!("swordsman"),
