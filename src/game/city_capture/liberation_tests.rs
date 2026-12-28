@@ -166,3 +166,26 @@ fn a_freed_city_feels_no_pressure_from_its_liberator() {
         game.wdist(game.cities[&home].pos, at) <= 9
     );
 }
+
+/// Its liberator is its Suzerain, whatever war there was between the two before
+/// it fell to somebody else.
+#[test]
+fn a_freed_city_state_is_at_peace_with_its_liberator() {
+    let (mut game, city) = world(4, 911_027);
+    game.players[1].is_minor = true;
+    game.world_era = 3;
+    game.at_war.insert(pair(0, 1));
+    game.sync_war_log();
+    for held in game.player_city_ids(1) {
+        game.capture_city(held, 2);
+        game.do_keep_city(2, held).unwrap();
+    }
+    assert!(!game.players[1].alive);
+    game.capture_city(city, 0);
+    game.do_liberate_city(0, city).unwrap();
+
+    assert_eq!(game.suzerain_of(1), Some(0));
+    assert!(!game.is_at_war(0, 1));
+    game.sync_war_log();
+    assert!(!game.wars.contains_key(&pair(0, 1)));
+}

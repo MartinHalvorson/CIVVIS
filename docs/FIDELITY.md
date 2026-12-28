@@ -10783,6 +10783,9 @@ city fought far above what the game allows.
   Civilopedia's sentence.
 - All 19,783 readings of a city-state at war with us through its Suzerain let us
   send Envoys. All 24 of one we had declared war on did not.
+- In 900 games, none of 341,265 readings of a city-state whose Suzerain we were has
+  it at war with us. So whoever frees a conquered city-state is at peace with it,
+  also after a war of their own on it: `Game::give_city_back` (2026-12-28).
 - The World Congress banned our trade 34 times. In the 658 readings from the 20
   turns after each ban we never had a route to a rival, and in 196 of them we had
   one to a city-state. In the 10 turns before, 79 of 325 had one to a rival.
@@ -14421,6 +14424,12 @@ inside (1,512 of 1,532) and takes the Builders. The units marked
 `CanRetreatWhenCaptured` go to another city of their owner's: 58 of our 63 Great
 People and two Rock Bands had moved. The engine has no Great People on the map, so
 there it is the Rock Band, the Archaeologist and the Naturalist.
+
+A soldier levied from the city-state that loses the city dies with it if its
+Suzerain is at war with the conqueror. If not, it walks out as above (2026-12-28,
+not measured): it stayed inside, and the conqueror's own soldier moved in on top.
+In an Encampment that falls it stays, and the attacker does not move in; it was
+killed there, by somebody at peace with its owner.
 
 `Game::turn_out_the_garrison`, `Game::turned_out_destination`. The units that rose with a
 Free City are gone when it joins anybody ("A Free City raises its own army"). Not
