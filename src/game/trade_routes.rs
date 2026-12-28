@@ -529,6 +529,9 @@ impl Game {
         // range and trading posts. A current offer for this exact pair is
         // stronger evidence than the search of `trade_routes/range.rs`.
         if !self.observed_route_options.contains_key(&(origin, dest)) {
+            if self.observed_empty_route_menus.contains(&origin) {
+                return Err("host offers no routes from this city");
+            }
             if !reaches(origin_city.pos, dc.pos) {
                 return Err("destination out of range");
             }
