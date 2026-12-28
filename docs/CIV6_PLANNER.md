@@ -1,11 +1,29 @@
 # Single Player planner in CIVVIS AI fix
 
-For a player with version 13, subscribe to [CIVVIS AI fix](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201),
-let Steam finish, then open **Single Player → Create Game**. Leave **Choose AI**
-on **CIVVIS - civvis.ai lineup** or choose a named strategy. Keep rivals set to
-**Computer**. After a rival plays, look for **CIVVIS active** under
-**Reports → Global → CIVVIS AI fix**. The optional desktop app can speed up
-planning in Gathering Storm. Leave it closed to use only the mod.
+From **version 13 onward**, subscribing to [CIVVIS AI fix](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
+gives you the full CIVVIS AI engine running offline inside *Civilization VI*
+Single Player — no external app required. After Steam finishes downloading, open
+**Single Player → Create Game**, leave **Choose AI** on **CIVVIS - civvis.ai
+lineup** (or pick a named strategy), keep rivals set to **Computer**, and after
+a rival plays confirm **CIVVIS active** under **Reports → Global → CIVVIS AI
+fix**. (For visual setup steps and the optional desktop app for faster
+Gathering Storm turns, see
+[Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/) or
+the [Workshop player guide](CIV6_WORKSHOP.md#playing).)
+
+**In plain English**
+* **Full custom AI engine:** Runs the same CIVVIS deployment strategies ranked
+  at [civvis.ai](https://civvis.ai) — choosing technologies, civics, city
+  builds, fair deals, and every unit move/attack inside Single Player.
+* **Zero hidden cheats:** Each rival observes only what it can legally see
+  under fog of war, pays normal costs, and has every order checked by Civ VI.
+* **Two key Advanced Setup toggles:** **CIVVIS competition tactics** (on by
+  default for sharper competitive economy and warfare while keeping each
+  rival's victory goal) and **Faster CIVVIS turns** (optional for quicker
+  late-game turns on large maps).
+
+> Everything below documents how the built-in engine works under the hood and
+> how maintainers verify it against the website and desktop app.
 
 ## What is shared
 
