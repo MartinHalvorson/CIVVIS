@@ -1,22 +1,26 @@
 # CIVVIS AI fix for Civilization VI
 
-**CIVVIS AI fix** is the standalone Workshop build. It was called CIVVIS Rivals
-before December 22, 2026. It is the same Workshop item, so subscriptions and
-saves carry over. Civ VI runs the strategy scripts, evaluates the priorities
-and executes the moves. The subscription contains everything those opponents
-need. The desktop Hot Seat controller is separate.
+In Single Player, **CIVVIS AI fix** gives each computer opponent a strategy.
+Each turn it uses what that rival can see to choose research, manage cities,
+make deals and move units. Civ VI checks each order. The [planner](CIV6_PLANNER.md)
+runs on your computer. You only need the Workshop subscription.
 
-**Version 13** includes the [full Single Player decision code](CIV6_PLANNER.md)
-in the subscription. No background program, account with CIVVIS or separate
-engine download is needed. Check the version in **Additional Content → Mods**.
-Version 12 and earlier use the lighter strategy scripts unless the app is running.
+### Version 15 in Single Player
+
+* Rivals wait for a Friendly opinion and eight turns of contact at Standard
+  speed before asking for friendship. Different rivals space requests out.
+* The trade screen drops one-sided gifts from rivals. Peace deals, alliances
+  and Gold for active aid requests can still reach you.
+* The camera follows visible rival movements and combat. It respects your
+  off-turn combat camera setting, Quick Movement and Quick Combat. Rival
+  alerts stay muted during the brief switch at the end of a turn.
+* In Barbarian Clans, anti-cavalry camp defenders stay on guard. The change
+  leaves scouts and raiding parties in the field alone.
 
 ## Playing
 
 The [CIVVIS AI fix public beta](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
-installs through Steam. These instructions cover the **version 13 build**.
-Version 9 has the original Prince
-bonuses and limits the picker to local Ancient starts. The standalone mod
+installs through Steam. Check the version in **Additional Content → Mods**. The mod
 supports Standard Rules, Rise and Fall and Gathering Storm.
 
 1. Close Civ VI and choose **Subscribe** on the Workshop page. Let Steam finish the download.
@@ -53,8 +57,7 @@ build. The name identifies the assigned strategy even if the rival changes
 its immediate goal. **CIVVIS open playbooks** controls recent decisions
 separately. Leave the box unchecked for the usual tooltips.
 
-Use **Reports → Global → CIVVIS AI fix** after a rival plays. In version 13
-Single Player, **CIVVIS active** confirms that the game received the
+Use **Reports → Global → CIVVIS AI fix** after a rival plays. In Single Player, **CIVVIS active** confirms that the game received the
 built-in planner's orders for a rival. Civ VI can decline individual orders.
 **Connected** confirms only that the mod answered a request for priorities.
 The mod plans units, cities and deals on your computer. Large empires
@@ -520,7 +523,7 @@ preserves the subscription and public visibility. The command only stages
 files. Check the proposed change note and description before submitting.
 
 ```sh
-python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Version 14. In Single Player the interface returns while rivals plan. Hide rival yields and discovery sounds while switching players."
+python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Version 15. Rivals wait before proposing friendship. Improve trade offers, visible combat and movement, and Barbarian Clans camp defense."
 python3 tools/civ6_control/workshop.py verify ~/AI-fix-stage/content --play
 python3 -m unittest discover -s tools -p 'test_civ6_workshop*.py'
 lua5.1 tools/civ6_control/mod/workshop_rivals_test.lua
@@ -816,13 +819,11 @@ player's own notifications, camera, sound and map controls return.
    `python3 tools/civ6_control/workshop.py check-subscription --item 3859997201`
    from the revision that built the item.
 
-   Steam published **version 13** on [December 28, 2026 UTC](https://steamcommunity.com/sharedfiles/filedetails/changelog/3859997201).
-   Build `6cbb43d68859` came from [`eeddf3d8dd`](https://civvis.ai/github/commit/eeddf3d8dda01a6e7bba1f93298874c8c95ccc6c).
-   The downloaded copy matched all 93 files, totaling 48,221,382 bytes
-   under Steam manifest `6479787771208862600`. For the log check above,
-   use that revision with the [tested planner pages](CIV6_PLANNER.md#reusing-the-pages-tested-with-the-site)
-   from [run 52214557223](https://civvis.ai/github/actions/runs/52214557223)
-   or the preserved release cache. A fresh compilation can produce different bytes.
+   Steam published **version 14** on [December 28, 2026 UTC](https://steamcommunity.com/sharedfiles/filedetails/changelog/3859997201).
+   Build `6c4a905a8b7b` uses the version 13 planners and the [interface changes](https://civvis.ai/github/pull/11995).
+   The downloaded copy matched all 93 files, totaling 48,224,674 bytes
+   under Steam manifest `9033319153903239538`. Use the preserved release
+   package for comparison.
 
    To check just the files after the build artifacts expire, run this from
    the subscription directory (`steamapps/workshop/content/289070/3859997201`).
@@ -839,11 +840,14 @@ player's own notifications, camera, sound and map controls return.
            raise SystemExit(f"Unexpected entry: {path.name}")
        files[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
    encoded = json.dumps(files, sort_keys=True, separators=(",", ":")).encode()
-   if hashlib.sha256(encoded).hexdigest() != "2cb08d8ee966de3e04021eb6470ceedccf87894ea4666e2fa6e08034a63dbeba":
-       raise SystemExit("Files differ from the published version 13")
-   print("Verified all 93 files of version 13 (6cbb43d68859)")
+   if hashlib.sha256(encoded).hexdigest() != "03db4f25968ceac29a756fc9b37d087cec23c0e6984edc37c09c71e95820951c":
+       raise SystemExit("Files differ from the published version 14")
+   print("Verified all 93 files of version 14 (6c4a905a8b7b)")
    PYTHON
    ```
+
+   For **version 13** (build `6cbb43d68859`), use digest
+   `2cb08d8ee966de3e04021eb6470ceedccf87894ea4666e2fa6e08034a63dbeba`.
 
    For **version 12** (build
    `8a4d82c14c18`, [published December 26, 2026](https://steamcommunity.com/sharedfiles/filedetails/changelog/3859997201)),
