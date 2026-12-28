@@ -2453,6 +2453,7 @@ local function appReport(mode, prefix)
             local tip = controls.RivalsButton.tip
             assert(controls.Connection.tip:find(tip,1,true))
             assert(tip:find(competition and "competition tactics are on" or "competition tactics are off",1,true))
+            assert(tip:find("under full fog of war",1,true))
             assert((tip:find("named strategies",1,true) ~= nil) == (not competition))
             assert((tip:find("Faster CIVVIS turns",1,true) ~= nil) == quick)
         end
@@ -2599,7 +2600,7 @@ local function playerElo()
     buttons.Next()
     assert(c.EloTable.hidden and c.Title.text=="Victory pace" and not c.ClockRows.hidden)
     buttons.Previous()
-    assert(not c.EloTable.hidden and c.Title.tip:find("Culture"))
+    assert(not c.EloTable.hidden and c.Title.tip:find("Culture") and c.Title.tip:find("never uploaded", 1, true))
     for _, v in ipairs({{400,57.2,47,"Score"}, {338.5,80,47,"Science"}, {338.5,57.2,66,"Culture"}}) do
         row:pace(0, unpack(v))
         assert(view()>1000 and c.Summary.text:find(v[4] .. " is your strongest"), "each measure contributes")

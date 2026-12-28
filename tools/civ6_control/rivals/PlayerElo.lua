@@ -161,11 +161,11 @@ function elo.page(id, winner, defeated)
         else
             local first = GameConfiguration.GetStartTurn() + math.ceil(benchmarks[1][1] * factor) - 1
             page[2] = "First estimate on turn " .. first
-            page[3] = "Compare your empire today with the AI benchmarks for turn " .. first .. ". Reopen this report as you play."
+            page[3] = "Early check before turn " .. first .. ": compare your empire with Prince and Deity AI benchmarks below. Reopen this report as you play."
         end
-        page.tip = "Score, Science and Culture count equally against Firaxis benchmarks scaled to your game speed."
-            .. "[NEWLINE]A win or loss can change the estimate in a solo game against the AI."
-            .. "[NEWLINE]This estimate can be off by hundreds of points, especially early or on a specialized path."
+        page.tip = "Rough single-game Elo estimate (Prince = 1000, Deity = 1944) comparing your Score, Science, and Culture equally against Firaxis AI benchmarks at your game speed."
+            .. "[NEWLINE]Finishing a solo game against AI opponents also factors in your win or loss."
+            .. "[NEWLINE]Can swing by hundreds of points early or on specialized strategies. Stays offline and is never uploaded."
         page.caption = (age > benchmarks[#benchmarks][1] and "Projected pace" or "60 Firaxis games")
             .. "    /    Prince 1000    /    Deity 1944"
     end
