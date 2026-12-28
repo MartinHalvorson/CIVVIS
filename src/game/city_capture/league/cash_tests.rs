@@ -14,13 +14,15 @@ fn market() -> Game {
 }
 
 #[test]
-fn cash_quotes_on_both_sides_or_no_sale() {
+fn league_quotes_prefer_cash_and_can_cover_the_remainder_from_income() {
     let mut g = market();
     g.set_planning_role(PlanningRole::Seat);
     for payer in 0..2 {
         let price = g.viewer_quoted_payment(0, payer, 21.4).unwrap();
         assert_eq!((price.gold, price.gold_per_turn), (22.0, 0.0));
-        assert!(g.viewer_quoted_payment(0, payer, 461.0).is_none());
+        let split = g.viewer_quoted_payment(0, payer, 461.0).unwrap();
+        assert_eq!((split.gold, split.gold_per_turn), (460.0, 0.1));
+        assert!(g.viewer_quoted_payment(0, payer, 711.0).is_none());
     }
     let deals = g.quick_deals(0);
     assert!(!deals.is_empty());
@@ -41,6 +43,45 @@ fn cash_quotes_on_both_sides_or_no_sale() {
 }
 
 #[test]
+fn a_league_planner_can_pay_over_time_and_rechecks_stored_prices() {
+    for rules in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
+        let mut g = market();
+        g.base_ruleset = rules;
+        g.set_planning_role(PlanningRole::Seat);
+        for pid in 0..2 {
+            g.players[pid].gold = 0.0;
+        }
+        let mut fog = g.player_decision_view(0);
+        fog.set_planning_role(PlanningRole::Seat);
+        let quote = fog
+            .quick_deals(0)
+            .into_iter()
+            .find(|q| q.offer.gold_per_turn > 0.0)
+            .expect("a legal purchase paid from income");
+        let order = Action::Trade {
+            player: quote.partner,
+            offer: Box::new(quote.offer.clone()),
+            request: Box::new(quote.request.clone()),
+        };
+        for mut board in [fog, g] {
+            let rate = quote.offer.gold_per_turn;
+            board.players[0].gold_per_turn = rate - 0.01;
+            assert!(board.apply(0, &order).is_err(), "payer in deficit");
+            board.players[0].gold_per_turn = rate;
+            board.players[1].gold_per_turn = -rate - 0.01;
+            assert!(
+                board.apply(0, &order).is_err(),
+                "recipient still in deficit"
+            );
+            board.players[1].gold_per_turn = -rate;
+            board.apply(0, &order).unwrap();
+            assert_eq!(board.available_deal_gpt(0), 0.0);
+            assert_eq!(board.available_deal_gpt(1), 0.0);
+        }
+    }
+}
+
+#[test]
 fn repricing_a_stored_quote_cannot_add_prohibited_terms() {
     let mut g = market();
     g.set_planning_role(PlanningRole::Seat);
@@ -49,11 +90,10 @@ fn repricing_a_stored_quote_cannot_add_prohibited_terms() {
     let deals = fog.quick_deals(0);
     let q = &deals[0];
     for give in [true, false] {
-        for term in ["gpt", "city", "spy", "relic"] {
+        for term in ["city", "spy", "relic"] {
             let (mut offer, mut request) = (q.offer.clone(), q.request.clone());
             let side = if give { &mut offer } else { &mut request };
             match term {
-                "gpt" => side.gold_per_turn = 0.1,
                 "city" => side.cities.push(92),
                 "spy" => side.captured_spies.push(99),
                 _ => {
@@ -275,7 +315,7 @@ fn simultaneous_commit_rechecks_a_prisoner_trade_even_if_the_plan_submits_it() {
 }
 
 #[test]
-fn a_league_seat_skips_prewar_sales_and_quotes_cash_reparations() {
+fn a_league_seat_skips_prewar_sales_and_can_negotiate_recurring_reparations() {
     let mut g = market();
     assert!(!g.war_eve_deals(0, 1).is_empty());
     g.players[0].gold_per_turn = 5.0;
@@ -284,8 +324,7 @@ fn a_league_seat_skips_prewar_sales_and_quotes_cash_reparations() {
     seat.set_planning_role(PlanningRole::Seat);
     assert!(seat.war_eve_deals(0, 1).is_empty());
     for p in 0..2 {
-        assert_eq!(seat.available_deal_gpt(p), 0.0);
-        assert!(g.available_deal_gpt(p) > 0.0);
+        assert_eq!(seat.available_deal_gpt(p), 5.0);
     }
     for board in [&mut g, &mut seat] {
         board.at_war.insert(pair(0, 1));
@@ -302,8 +341,10 @@ fn a_league_seat_skips_prewar_sales_and_quotes_cash_reparations() {
         peace: true,
         alliance: None,
     };
-    assert!(seat.apply(0, &offer(1.0, 0.0)).is_err());
-    assert!(seat.apply(0, &offer(0.0, 1.0)).is_err());
+    assert!(seat.apply(0, &offer(5.1, 0.0)).is_err());
+    assert!(seat.apply(0, &offer(0.0, 5.1)).is_err());
+    seat.clone().apply(0, &offer(5.0, 0.0)).unwrap();
+    seat.clone().apply(0, &offer(0.0, 5.0)).unwrap();
     seat.apply(0, &offer(0.0, 0.0)).unwrap();
     g.apply(0, &offer(1.0, 0.0)).unwrap();
 }
