@@ -83,6 +83,32 @@ end
 -- out of sight for the handoff. Alpha leaves Civ VI's own hide/show state
 -- alone, including a leader screen that opens while the round advances.
 local view = nil;
+-- diagnostic only
+local clocked, trying, before = 0, nil, nil;
+local function seen(what)
+	pcall(function() Automation.Log(string.format("CIVVIS_VIEW %s t=%.3f turn=%d local=%d\nCIVVIS_VIEW .\n", what, clocked, Game.GetCurrentGameTurn(), Game.GetLocalPlayer())); end);
+end
+local function where()
+	local ok, x, y = pcall(function() local wx, wy = UI.GetMapLookAtWorldTarget(); return UI.GetPlotCoordFromWorld(wx, wy); end);
+	return ok and tostring(x) .. "," .. tostring(y) or "?";
+end
+local function tree()
+	local screen = ContextPtr:LookUpControl("/InGame/TechTree");
+	return screen == nil and "none" or screen:IsHidden() and "closed" or "open";
+end
+-- What a person would do: open the tree and move the map while a rival thinks, and look again after its turn.
+local function person_looks(open)
+	if type(open) == "table" and trying == nil then
+		trying = { seat = open.seat };
+		pcall(function() LuaEvents.LaunchBar_RaiseTechTree(); end);
+		pcall(function() UI.LookAtPlot(12, 12, 0.0, 0.0, true); end);
+		trying.after = 0;
+	elseif trying and trying.seat and (type(open) ~= "table" or open.seat ~= trying.seat) then
+		seen("kept tree=" .. tree() .. " map=" .. where() .. " was=" .. tostring(before) .. " tree_was=" .. tostring(trying.tree));
+		if type(open) ~= "table" then pcall(function() LuaEvents.LaunchBar_CloseTechTree(); end); trying = nil;
+		else trying.seat, trying.after = open.seat, 0; end
+	end
+end
 -- The world's key bindings include Quick Save and the policy and
 -- technology screens. They are separate from the context's own input
 -- handler. Wait for a menu or leader above us to hand control back
@@ -117,14 +143,26 @@ local function guardMenu()
 	end
 end
 local function keepMap()
-	if view == nil or view.moving or view.x == nil then return; end
+	if view == nil or view.back or view.moving or view.x == nil then return; end
 	view.moving = true;
 	pcall(UI.LookAtPlot, view.x, view.y, view.zoom, 0.0, true);
 	view.moving = false;
 end
+local function endView()
+	if heldKeys then pcall(keys, false); end
+	if view == nil then return; end
+	for layer, alpha in pairs(view.layers) do pcall(function() layer:SetAlpha(alpha); end); end
+	if view.details then pcall(function() view.details:SetHide(false); end); end
+	view = nil;
+	if Controls.TurnWait ~= nil then Controls.TurnWait:SetHide(true); end
+end
 local function beginView(open)
-	if cfg.RequireHarness ~= true or view ~= nil then return; end
-	view = { me = open.person, layers = {} };
+	if cfg.RequireHarness ~= true then return; end
+	if view ~= nil and view.back then endView(); end
+	if view ~= nil then return; end
+	if trying then before = where(); trying.tree = tree(); end
+	view = { me = open.person, layers = {}, dark = 0, away = 0, frames = 0 };
+	seen("hide");
 	pcall(keys, true);
 	pcall(function()
 		local wx, wy = UI.GetMapLookAtWorldTarget();
@@ -142,31 +180,50 @@ local function beginView(open)
 			end
 		end);
 	end
-	if Controls.TurnWait ~= nil then Controls.TurnWait:SetHide(false); end
 end
-local function endView()
-	if heldKeys then pcall(keys, false); end
-	if view == nil then return; end
-	for layer, alpha in pairs(view.layers) do pcall(function() layer:SetAlpha(alpha); end); end
-	if view.details then pcall(function() view.details:SetHide(false); end); end
-	view = nil;
-	if Controls.TurnWait ~= nil then Controls.TurnWait:SetHide(true); end
+-- The seconds the HUD takes to fade back in between two rivals, and the
+-- seconds of a handoff before the strip says what everybody waits for.
+local FADE, PATIENCE = 0.3, 0.3;
+local function fade(share)
+	for layer, alpha in pairs(view.layers) do pcall(function() layer:SetAlpha(alpha * share); end); end
 end
-local function updateView(open)
+-- The rival's End Turn has not begun, so our player stays local until it does.
+local function thinks(open)
+	return open.close == nil and open.asked == nil and open.prepared == nil and not open.borrowed;
+end
+local function updateView(open, dt)
+	clocked = clocked + dt;
 	if view == nil then
 		if heldKeys then pcall(keys, false); end
 		return;
 	end
 	-- The core can release one seat before the interface has even seen
 	-- it become local. Wait for our player and a quiet frame before showing
-	-- anything. Do not flash the HUD between consecutive CIVVIS seats.
+	-- anything. A rival can think for seconds, and in any game of Civ VI the
+	-- person looks around their empire meanwhile (#11799). So each handoff
+	-- hides the view by itself. While the next rival thinks, the map and the
+	-- keys are theirs at once and the HUD fades in, which leaves no flash
+	-- for one that is done in a moment.
 	if Game.GetLocalPlayer() ~= view.me then
+		if view.back then view.back = nil; fade(0); end
+		view.away, view.frames = view.away + dt, view.frames + 1;
 		if not heldKeys then pcall(keys, true); end
 		pcall(guardMenu);
 		keepMap();
-	elseif type(open) ~= "table" and not UI.IsProcessingMessages() then
-		endView();
+	elseif type(open) ~= "table" then
+		if not UI.IsProcessingMessages() then seen(string.format("home dark=%.3f away=%.3f frames=%d", view.dark, view.away, view.frames)); endView(); person_looks(nil); end
+		return;
+	elseif view.back or (thinks(open) and not UI.IsProcessingMessages()) then
+		if heldKeys then pcall(keys, false); end
+		if view.back == nil then seen(string.format("back dark=%.3f away=%.3f frames=%d", view.dark, view.away, view.frames)); end
+		if view.back == nil and Controls.TurnWait ~= nil then Controls.TurnWait:SetHide(true); end
+		view.back = (view.back or 0) + dt;
+		if view.back >= FADE then endView(); seen("show"); person_looks(open); return; end
+		fade(view.back / FADE);
+		return;
 	end
+	view.dark = view.dark + dt;
+	if view.dark >= PATIENCE and Controls.TurnWait ~= nil then Controls.TurnWait:SetHide(false); end
 end
 if cfg.RequireHarness == true then
 	if Events.Camera_Updated then Events.Camera_Updated.Add(keepMap); end
@@ -812,7 +869,7 @@ ContextPtr:SetUpdate(function(dt)
 	drawn = now;
 	local busy = released(dt);
 	local open = X.CivvisSoloOpen;
-	updateView(open);
+	updateView(open, dt);
 	if deal ~= nil and (type(open) ~= "table" or open.seat ~= deal.seat) then
 		-- Its turn is over all the same.
 		pcall(shut);
