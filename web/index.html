@@ -2712,7 +2712,7 @@
   .empire-slot-diplomatic { --slot: #76cde4; }
   .empire-slot-wildcard { --slot: #c49be8; }
   .empire-card[class*="empire-slot-"] { border-left: 3px solid var(--slot); }
-  .empire-meter { display: flex; align-items: center; gap: 8px; font-size: var(--type-secondary); color: var(--muted); }
+  .empire-meter { font-size: var(--type-secondary); color: var(--muted); }
   .empire-meter b { color: var(--text); font-variant-numeric: tabular-nums; }
   .cs-gain { color: var(--muted); }
   .cs-gain.has { color: #c1cfc9; }
@@ -7159,8 +7159,8 @@
   #map-hint[hidden] { display: none; }
 
   /* A phone. The map is the game, so the corner panels become one short stack
-     along the bottom edge: the unit's orders in a row that scrolls sideways,
-     under them what the turn is waiting on. The big button still does the next
+     along the bottom edge: the unit's orders, all of them in view, and under
+     them what the turn is waiting on. The big button still does the next
      thing, opening the tree or the city, so the list of options can go. */
   @media (max-width: 640px) {
     body.civ6-frame #actionpanel {
@@ -7178,24 +7178,38 @@
     body.civ6-frame:has(#actionpanel.asks) #moments { top: 8px; z-index: 10; }
     body.civ6-frame #actionpanel #endturn { width: auto; min-height: 0; padding: 9px 14px; font-size: 13px; }
     body.civ6-frame #actionpanel #endturn .endturn-hint { display: none; }
+    /* The bar has room for three yields beside the turn: Gold is what a
+       purchase and a deal are weighed against, so it leads, and stays in view
+       over Quick Deals. One that does not fit wraps out of sight whole: +109
+       cut to +10 is worse than nothing. */
+    body.civ6-frame .civtop-left { flex: 1; flex-wrap: wrap; align-content: flex-start; height: 23px; gap: 14px 4px; }
+    body.civ6-frame .civtop-yield { box-sizing: border-box; height: 23px; padding: 3px 6px; gap: 3px; }
+    body.civ6-frame .civtop-gold { order: -1; }
+    body.civ6-frame .civtop-turn b + small { display: none; }
+    body.civ6-frame #trade { top: 42px; }
+    :is(#pedia, #tree, #empire, #diplomacy, #trade) .ghost { flex: none; white-space: nowrap; }
+    /* What a tile is chosen for, and the way back, within the width. */
+    #site-pick { left: 8px; right: 8px; justify-content: space-between; white-space: normal; transform: none; }
+    #site-pick button { flex: none; min-height: 40px; }
     /* With the standings open the launch bar and the hooks come down as far as
        the unit's orders. The orders win: the big button opens the same trees. */
     body.civ6-frame #ubar {
-      z-index: 9; left: 6px; right: 6px; bottom: 66px; width: auto; max-width: none; padding: 7px 9px;
-      white-space: nowrap; overflow: auto hidden; scrollbar-width: none;
+      z-index: 9; left: 6px; right: 6px; bottom: 66px; width: auto; max-width: none; padding: 7px 9px 3px;
+      max-height: 42vh; overflow: hidden auto;
     }
-    body.civ6-frame #ubar::-webkit-scrollbar { display: none; }
-    body.civ6-frame #ubar .ubar-head { position: sticky; left: 0; margin-bottom: 5px; }
-    body.civ6-frame #ubar > button { display: inline-block; margin: 0 4px 0 0; padding: 7px 9px; }
+    body.civ6-frame #ubar .ubar-head { margin-bottom: 5px; }
+    body.civ6-frame #ubar > button { display: inline-block; margin: 0 4px 4px 0; padding: 7px 9px; }
     body.civ6-frame .minimap-frame, body.civ6-frame #mapareaset, body.civ6-frame #compass,
     body.civ6-frame #spin-wrap, body.civ6-frame #paneltoggle, body.civ6-frame .civtop-era { display: none; }
-    body.civ6-frame #map-controls-dock { bottom: 158px; right: auto; width: auto; }
-    body.civ6-frame #notify { bottom: 158px; }
-    body.civ6-frame #lens-picker { bottom: 208px; width: min(270px, calc(100% - 24px)); }
-    #combat-forecast { bottom: 166px; }
+    /* Above the unit's orders, however many rows they take. */
+    #maparea { --above-unit: max(158px, calc(var(--solo-unit-height) + 72px)); }
+    body.civ6-frame #map-controls-dock { bottom: var(--above-unit); right: auto; width: auto; }
+    body.civ6-frame #notify { bottom: var(--above-unit); }
+    body.civ6-frame #lens-picker { bottom: calc(var(--above-unit) + 50px); width: min(270px, calc(100% - 24px)); }
+    #combat-forecast { bottom: calc(var(--above-unit) + 8px); }
     /* What a lens says stands between the lens button and the notices, and
        ran on under both. */
-    body.civ6-frame #modeline { left: 8px; right: 60px; bottom: 216px; width: auto; max-width: none; transform: none; border-radius: 14px; }
+    body.civ6-frame #modeline { left: 8px; right: 60px; bottom: calc(var(--above-unit) + 58px); width: auto; max-width: none; transform: none; border-radius: 14px; }
   }
   /* The timeline is open over a phone's game, and held sideways the next
      action reaches up over the turn that puts it away. */

@@ -1607,6 +1607,11 @@ impl Game {
             if !self.great_person_class_offered_now(pid, kind_str) {
                 continue;
             }
+            if self.great_person_pass_price(pid, kind_str).is_some() {
+                acts.push(Action::PassGreatPerson {
+                    kind: kind_str.to_string(),
+                });
+            }
             if !self.can_activate_current_great_person(pid, kind_str) {
                 continue;
             }
@@ -1837,6 +1842,7 @@ impl Game {
                             acts.push(Action::MakePeace { player: o.id });
                         } else if !self.peace_offer_waits(pid, o.id) {
                             acts.push(Action::offer_peace(o.id));
+                            acts.extend(self.peaces_that_return_a_city(pid, o.id));
                         }
                     }
                 } else if !p.is_minor && !o.is_minor {

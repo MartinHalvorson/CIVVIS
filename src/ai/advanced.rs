@@ -22,6 +22,8 @@ use crate::Pos;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::sync::Arc;
+mod a_race_each;
+pub use a_race_each::TableSeat;
 /// `acropolis-before-the-deterrent`: see `advanced/acropolis_before_the_deterrent.rs`.
 mod acropolis_before_the_deterrent;
 /// `adaptive-and-diplomat-monuments`: see `advanced/adaptive_and_diplomat_monuments.rs`.
@@ -2109,6 +2111,9 @@ type SettlementScores = crate::fast_map::FastMap<Pos, f64>;
 /// restarts it answers exactly as it always did.
 #[derive(Default)]
 struct SettlementAtlas {
+    /// Only the private controller forecasting a live queue after EndTurn.
+    /// Ordinary clones start with the default, including this flag.
+    production_preview: bool,
     turn: Option<u32>,
     map_epoch: u64,
     /// Changes each time the atlas accepts a new view. A scan borrowing
@@ -2157,7 +2162,7 @@ impl SettlementAtlas {
 
 /// The cities a settlement value can read, as `(id, position, owner)` in id
 /// order: every city but a rival's on ground `pid` has not explored. Only a
-/// fog-honest seat keeps an atlas (it lives inside a battlefront frame), and
+/// fog-honest seat keeps an atlas (in a turn or a queue preview), and
 /// its values read no other (`settlement_reads_city`), so a rival city coming
 /// into view restarts the values around it as a new city would.
 fn atlas_cities(g: &Game, pid: usize) -> impl Iterator<Item = (u32, Pos, usize)> + '_ {
@@ -7535,6 +7540,8 @@ pub struct AdvancedAi {
     /// and supplies the Spaceport with Gold-bought and nearby-trained Builders.
     /// See `advanced/royal_society_feeds_the_launch.rs`. Off by default.
     royal_society_feeds_the_launch: bool,
+    /// This seat among `table_seats`.
+    place_at_the_table: usize,
     /// `plaza-waits-for-the-backlog-builder`: the Science Plaza's claims leave
     /// a city's queue to the worked backlog's held Builder. See
     /// `advanced/plaza_waits_for_the_backlog_builder.rs`. Off by default.
@@ -8998,6 +9005,9 @@ pub struct AdvancedAi {
     /// soldier or camp within three tiles of its origin, not the home ring's
     /// alarm. See `advanced/trader_braves_the_far_raid.rs`. Off by default.
     trader_braves_the_far_raid: bool,
+    /// The computer seats of a table we dealt ourselves, in their order. See
+    /// `advanced/a_race_each.rs`.
+    table_seats: Vec<TableSeat>,
     /// `wounded-ship-sails-on`: a wounded sea scout with no healing water in
     /// reach keeps charting instead of fortifying where it can never recover.
     /// See `advanced/wounded_ship_sails_on.rs`. Off by default.
@@ -19700,6 +19710,15 @@ impl AdvancedAi {
         self.preview_production_on_seat(g, pid, city, true, Some(finishing_key))
     }
 
+    fn clone_for_production_preview(&self) -> Self {
+        let mut preview = self.clone();
+        // EndTurn has cleared the frame. Rank settlement sites in batches
+        // on this private board just as during the turn, without restoring
+        // any combat observations. The frozen seat reads different cities.
+        preview.settlement_atlas.get_mut().production_preview = self.battlefront_observation;
+        preview
+    }
+
     fn preview_production_on_seat(
         &self,
         g: &Game,
@@ -19710,7 +19729,7 @@ impl AdvancedAi {
     ) -> Option<Item> {
         let plan = self.plan.clone()?;
         g.cities.get(&city)?;
-        let mut preview = self.clone();
+        let mut preview = self.clone_for_production_preview();
         let mut board = if after_end_turn {
             let mut board = g.clone_for_live_orders();
             board.current = pid;

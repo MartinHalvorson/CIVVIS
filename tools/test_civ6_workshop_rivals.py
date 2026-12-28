@@ -217,7 +217,7 @@ class RivalsBuild(unittest.TestCase):
                 WHERE ConfigurationId='CIVVIS_LIVE_RULES' AND ConfigurationGroup='Game'
                   AND GroupId='GameOptions' AND Visible AND NOT ReadOnly
                   AND SupportsSinglePlayer AND NOT SupportsHotSeat
-            """)), [("CivvisLiveRules", "CIVVIS experimental tactics", "bool", 0)])
+            """)), [("CivvisLiveRules", "CIVVIS competition tactics", "bool", 1)])
             for flag in ("SupportsLANMultiplayer", "SupportsInternetMultiplayer", "SupportsPlayByCloud"):
                 self.assertEqual(list(db.execute(f"""
                     SELECT ConfigurationId, GroupId, DefaultValue FROM Parameters
@@ -655,11 +655,11 @@ class RivalsBuild(unittest.TestCase):
                 verify.verify(self.content, cache=self.stage, logs=self.stage)
             with closing(sqlite3.connect(cache)) as db:
                 db.executescript("UPDATE Parameters SET DefaultValue=0 WHERE ParameterId='CivvisQuickTurns'")
-                db.executescript("UPDATE Parameters SET DefaultValue=1 WHERE ParameterId='CivvisLiveRules'")
-            with self.assertRaisesRegex(ValueError, "CIVVIS experimental tactics"):
+                db.executescript("UPDATE Parameters SET DefaultValue=0 WHERE ParameterId='CivvisLiveRules'")
+            with self.assertRaisesRegex(ValueError, "CIVVIS competition tactics"):
                 verify.verify(self.content, cache=self.stage, logs=self.stage)
             with closing(sqlite3.connect(cache)) as db:
-                db.executescript("UPDATE Parameters SET DefaultValue=0 WHERE ParameterId='CivvisLiveRules'")
+                db.executescript("UPDATE Parameters SET DefaultValue=1 WHERE ParameterId='CivvisLiveRules'")
                 db.executescript("UPDATE Parameters SET DefaultValue='ai1' WHERE ConfigurationId='CIVVIS_BONUSES'")
             with self.assertRaisesRegex(ValueError, "bonuses default"):
                 verify.verify(self.content, cache=self.stage, logs=self.stage)

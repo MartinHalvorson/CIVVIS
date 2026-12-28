@@ -42,7 +42,7 @@ class EmbeddedController(unittest.TestCase):
 
         deployed = genes.deployment_genome()
         live = app.hotseat.force_tags(app.hotseat.LIVE_FORCE_FILE.read_text(encoding="utf-8"))
-        shared = set(live) | set(app.hotseat.hotseat_treatments()) | set(app.ROSTER_GENES) | deployed
+        shared = set(live) | set(app.hotseat.hotseat_treatments()) | deployed
         lanes = {name: [tag for tag in app.play.lane_force.read(name) if tag not in shared]
                  for name in app.play.lane_force.lane_files()}
         # Replaying the Rust worker cannot see Lua-only effects of a new lane tag.
@@ -68,11 +68,14 @@ class EmbeddedController(unittest.TestCase):
             root = Path(folder)
             (root / "runtime").mkdir()
             (root / "decider").touch()
-            settings, _, _ = app.seat_settings(
+            settings, armed, _ = app.seat_settings(
                 app.parser().parse_args(["--person"]), "embedded", root / "db",
                 root / "decider", root / "runtime", lambda _: None)
+            self.assertEqual(set(armed), (set(live) | set(app.hotseat.hotseat_treatments())) - deployed)
             desktop = solo.seat_sets(app.persons_own(settings), {})
         base = solo._embedded_settings()
+        self.assertTrue(base["WcJoinCompetitions"])
+        self.assertTrue(desktop[1]["WcJoinCompetitions"])
         self.assertEqual(base["SoloCongressLanes"], {lane: True for lane, _ in keys})
         self.assertEqual(desktop[1]["SoloCongressLanes"], base["SoloCongressLanes"])
         solo.workshop.rows_for(desktop[1], 1)  # the app's settings transport only accepts flat tables

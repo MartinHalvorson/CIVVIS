@@ -353,11 +353,11 @@ end
                             self.assertIs(g.settings.CIVVIS_SHOW_STRATEGIES, True)
                             self.assertIs(g.settings.CIVVIS_OPEN_BOOK, False)
                         if lobby == "single":
-                            g.menu.SetParameterValue(g.menu, check_switches(False, False).CivvisQuickTurns, True)
-                            g.menu.SetParameterValue(g.menu, check_switches(True, False).CivvisLiveRules, True)
-                            g.menu.SetParameterValue(g.menu, check_switches(True, True).CivvisQuickTurns, False)
                             g.menu.SetParameterValue(g.menu, check_switches(False, True).CivvisQuickTurns, True)
-                            check_switches(True, True)
+                            g.menu.SetParameterValue(g.menu, check_switches(True, True).CivvisLiveRules, False)
+                            g.menu.SetParameterValue(g.menu, check_switches(True, False).CivvisQuickTurns, False)
+                            g.menu.SetParameterValue(g.menu, check_switches(False, False).CivvisLiveRules, True)
+                            check_switches(False, True)
                         if params.CivvisBonuses:
                             self.assertEqual(g.settings.CIVVIS_BONUSES, "difficulty")
                             for value in values:
@@ -391,8 +391,8 @@ end
                 self.assertIn(which, set(g.refresh()))
                 self.assertEqual(g.settings.CIVVIS_LINEUP, "site" if local else "firaxis")
                 if lobby == "single":
-                    g.menu.SetParameterValue(g.menu, check_switches(False, False).CivvisLiveRules, True)
-                    check_switches(False, True)
+                    g.menu.SetParameterValue(g.menu, check_switches(False, True).CivvisLiveRules, False)
+                    check_switches(False, False)
                 g.settings.RULESET = rules
                 self.assertFalse(list(g.refresh()))
                 self.assertIsNone(g.settings.CIVVIS_LINEUP)

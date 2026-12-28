@@ -1603,7 +1603,7 @@ local function resolveActions()
 		-- light cavalry's pillage-before-combat could not happen on the live
 		-- seat. Parameterless, like FORTIFY: the unit pillages the tile it is on.
 		"UNITOPERATION_PILLAGE", "UNITOPERATION_COASTAL_RAID", "UNITOPERATION_WMD_STRIKE",
-		"UNITOPERATION_BUILD_ROUTE",
+		"UNITOPERATION_BUILD_ROUTE", "UNITOPERATION_PILLAGE_ROUTE", "UNITOPERATION_REPAIR_ROUTE",
 		"UNITOPERATION_HARVEST_RESOURCE", "UNITOPERATION_REST_REPAIR",
 		-- A chop (`chop_woods`, `chop_rainforest`, `clear_marsh`) and a forest
 		-- planting cross as these, parameterless like HARVEST_RESOURCE:
@@ -2822,6 +2822,126 @@ CivvisMajorProduction = function()
 	end
 	return out;
 end;
+
+-- BEGIN mirror totals
+function CivvisK.unitTotals(subject)
+	local tally = { unit_count = 0, military_unit_count = 0 };
+	for _, unit in subject:GetUnits():Members() do
+		tally.unit_count = tally.unit_count + 1;
+		local formation = try(function()
+			local row = GameInfo.Units[unit:GetUnitType()];
+			return row ~= nil and row.FormationClass or nil;
+		end, nil);
+		if formation == "FORMATION_CLASS_LAND_COMBAT"
+				or formation == "FORMATION_CLASS_NAVAL"
+				or formation == "FORMATION_CLASS_AIR" then
+			tally.military_unit_count = tally.military_unit_count + 1;
+		end
+	end
+	return tally;
+end
+
+-- The playtest window gets a separate record immediately before each board.
+-- Neither the seat's state nor its public_stats can carry these figures. In
+-- particular, even an unmet major has a row here, with no locations or IDs of
+-- individual cities or units. Use the Report Screen yield, not the build
+-- queue's integer Production used by the harness's restart rule.
+function CivvisK.mirrorCities(subject, row)
+	local cities = subject:GetCities();
+	local count, population, production, food = 0, 0, 0, 0;
+	local surplus, housing, loyalty, amenities, happiness = 0, 0, 0, 0, {};
+	-- A refused read invalidates that column alone, never a partial sum.
+	local function add(sum, value)
+		if sum and type(value) == "number" and math.abs(value) < math.huge then return sum + value; end
+		return nil;
+	end
+	local function yieldOf(city, index)
+		local value = try(function() return city:GetYield(index); end, nil);
+		if type(value) == "number" and value >= 0 then return value; end
+	end
+	for _, city in cities:Members() do
+		count = count + 1;
+		population = add(population, try(function() return city:GetPopulation(); end, nil));
+		production = add(production, yieldOf(city, YieldTypes.PRODUCTION));
+		food = add(food, yieldOf(city, YieldTypes.FOOD));
+		local growth = try(function() return city:GetGrowth(); end, nil);
+		surplus = add(surplus, try(function() return growth:GetFoodSurplus(); end, nil));
+		housing = add(housing, try(function() return growth:GetHousing(); end, nil));
+		loyalty = add(loyalty, try(function()
+			local identity = city.GetCulturalIdentity and city:GetCulturalIdentity();
+			return identity and identity:GetLoyaltyPerTurn();
+		end, nil));
+		local happy = try(function() return growth:GetAmenities() - growth:GetAmenitiesNeeded(); end, nil);
+		amenities = add(amenities, happy);
+		if amenities then happiness[count] = happy; end
+	end
+	local expected = try(function() return cities:GetCount(); end, nil);
+	if expected and expected ~= count then return; end
+	row.cities, row.population = count, population;
+	row.production, row.food = production, food;
+	if count == 0 then return; end
+	row.avg_food_surplus = surplus and surplus / count;
+	row.avg_housing_surplus = housing and population and (housing - population) / count;
+	row.avg_loyalty_per_turn = loyalty and loyalty / count;
+	if amenities then
+		row.avg_amenity_surplus = amenities / count;
+		-- Same inclusive interpolation as obs::tenth_percentile.
+		table.sort(happiness);
+		local at = (count - 1) / 10;
+		local low = math.floor(at) + 1;
+		row.p10_amenity_surplus = happiness[low] + (at % 1) * ((happiness[low + 1] or happiness[low]) - happiness[low]);
+	end
+end
+
+function CivvisK.mirrorStandings(pid, alive, stats, rivals, publicEmpireStats, suzerains)
+	local public = { [pid] = stats };
+	for _, rival in ipairs(rivals) do public[rival.player] = rival.public_stats; end
+	local rows, living = {}, {};
+	for _, id in ipairs(alive) do living[id] = true; end
+	local function record(id, player)
+		local totals = public[id] or publicEmpireStats(player, suzerains);
+		local treasury = try(function() return player:GetTreasury(); end, nil);
+		local gross = try(function() return treasury:GetGoldYield(); end, nil);
+		local row = {
+			player = id, alive = living[id] == true,
+			civ = try(function() return PlayerConfigurations[id]:GetCivilizationTypeName(); end, nil),
+			age = CivvisK.readEra(function()
+				local eras = Game.GetEras();
+				if eras:HasHeroicGoldenAge(id) then return "heroic"; end
+				if eras:HasGoldenAge(id) then return "golden"; end
+				if eras:HasDarkAge(id) then return "dark"; end
+				return "normal";
+			end, nil),
+			founded_religion_exists = try(function() return player:GetReligion():GetReligionTypeCreated() >= 0; end, nil),
+			cities = totals.city_count, population = totals.population,
+			wonder_count = totals.wonder_count, suzerain_count = totals.suzerain_count,
+			nuclear_devices = totals.nuclear_devices, thermonuclear_devices = totals.thermonuclear_devices,
+			score = try(function() return player:GetScore(); end, nil),
+			military = try(function() return player:GetStats():GetMilitaryStrength(); end, nil),
+			science = try(function() return player:GetTechs():GetScienceYield(); end, nil),
+			culture = try(function() return player:GetCulture():GetCultureYield(); end, nil),
+			tourism_per_turn = try(function() return player:GetStats():GetTourism(); end, nil),
+			foreign_tourists = try(function() return player:GetCulture():GetTouristsTo(); end, nil),
+			domestic_tourists = try(function() return player:GetCulture():GetStaycationers(); end, nil),
+			gold = try(function() return treasury:GetGoldBalance(); end, nil),
+			gold_yield = gross,
+			gold_per_turn = try(function() return gross - treasury:GetTotalMaintenance(); end, nil),
+			faith = try(function() return player:GetReligion():GetFaithBalance(); end, nil),
+			faith_per_turn = try(function() return player:GetReligion():GetFaithYield(); end, nil),
+		};
+		local roster = id == pid and totals or try(function() return CivvisK.unitTotals(player); end, nil);
+		if roster then row.unit_count, row.military_unit_count = roster.unit_count, roster.military_unit_count; end
+		pcall(CivvisK.mirrorCities, player, row);
+		rows[#rows + 1] = row;
+	end
+	for _, id in ipairs(alive) do pcall(record, id, Players[id]); end
+	for _, player in ipairs(try(function() return PlayerManager.GetWasEverAliveMajors(); end, {}) or {}) do
+		local id = try(function() return player:GetID(); end, nil);
+		if id and not living[id] then pcall(record, id, player); end
+	end
+	return rows;
+end
+-- END mirror totals
 
 -- What a rival AI mod is thinking, read every 5th turn for the `turn` record
 -- (operator 2026-12-06: "please get real strategy working correctly so we can
@@ -7057,8 +7177,13 @@ end
 -- all four actions are standard PlayerOperations checked via
 -- `UI.CanStartPlayerOperation` on revealed `IMPROVEMENT_BARBARIAN_CAMP` plots.
 -- At most one operation runs per turn so treasury stays healthy for upgrades.
+--
+-- Civ VI has these operations in every game, but shows them, prices them
+-- (`BARBARIAN_CLANS_*` in `BarbarianClansMode_GameplayData.xml`) and lets a
+-- person use them only in the mode. The command row tells the mode.
 function CivvisK.treatWithClans(player, pid, turn)
 	if cfg.Play == false or PlayerOperations == nil or not (Game and Game.GetBarbarianManager) then return nil; end
+	if cmdHash("UNITCOMMAND_TREAT_WITH_CLAN_DISPERSE") == nil then return nil; end
 	local ransomOp = PlayerOperations.RANSOM_CLAN;
 	local inciteOp = PlayerOperations.INCITE_CLAN;
 	local hireOp = PlayerOperations.HIRE_CLAN;
@@ -10690,6 +10815,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 	-- compare without learning where the underlying cities, Wonders or weapons
 	-- are. Keep the two channels separate so a full HUD never turns into a
 	-- fog-of-war leak.
+	-- BEGIN public totals
 	local wonderBuildingIndices = {};
 	for building in GameInfo.Buildings() do
 		if building.IsWonder then
@@ -10789,20 +10915,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 		-- hidden unit counts through fog; rival combat strength already crosses
 		-- via the public Diplomacy Ribbon `GetMilitaryStrength()`.
 		local roster = isOwn and try(function()
-			local tally = { unit_count = 0, military_unit_count = 0 };
-			for _, unit in subject:GetUnits():Members() do
-				tally.unit_count = tally.unit_count + 1;
-				local formation = try(function()
-					local row = GameInfo.Units[unit:GetUnitType()];
-					return row ~= nil and row.FormationClass or nil;
-				end, nil);
-				if formation == "FORMATION_CLASS_LAND_COMBAT"
-						or formation == "FORMATION_CLASS_NAVAL"
-						or formation == "FORMATION_CLASS_AIR" then
-					tally.military_unit_count = tally.military_unit_count + 1;
-				end
-			end
-			return tally;
+			return CivvisK.unitTotals(subject);
 		end, nil) or nil;
 		if roster ~= nil then
 			stats.unit_count = roster.unit_count;
@@ -10810,6 +10923,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 		end
 		return stats;
 	end
+	-- END public totals
 
 	local cities = {};
 	-- Firaxis leaves a Trader unit on the map while it travels, so its position
@@ -12145,6 +12259,9 @@ local function exportState(player, pid, turn, frame, eventKind)
 				-- single-player or ladder board is byte for byte as before.
 				person = (function()
 					if cfg.Hotseat ~= true then return nil; end
+					if cfg.SoloSeat == true and CivvisSolo ~= nil then
+						return otherId == CivvisSolo.person() and true or nil;
+					end
 					for _, seat in ipairs(cfg.HotseatHumanSeats or {}) do
 						if tonumber(seat) == otherId then return true; end
 					end
@@ -13335,6 +13452,14 @@ local function exportState(player, pid, turn, frame, eventKind)
 	-- All three Great People fields describe this one board. Discard the
 	-- timeline with the export, including on a mid-turn combat replan.
 	local greatPeopleNow = try(function() return CivvisLedger.greatPersonTimeline(pid); end, nil);
+	-- Not at a free-for-all table: its logs are read afterwards to check
+	-- what each seat was told about its rivals.
+	if eventKind == nil and cfg.SoloEmbedded ~= true and cfg.HotseatFreeForAll ~= true then
+		CivvisK.guard(function()
+			local rows = CivvisK.mirrorStandings(pid, aliveMajors, publicStats, rivals, publicEmpireStats, suzerainCounts);
+			emit("mirror_standings", { turn = turn, frame = frame or 0, local_player = pid, rows = rows });
+		end);
+	end
 	emit(eventKind or "state", {
 		turn = turn,
 		-- The final scoreboard still belongs in the spectator journal, but
@@ -17057,17 +17182,23 @@ CivvisAllianceStep = function(player, pid, subject, verb, turn, config)
 			Players[subject]:GetDiplomaticAI():GetDiplomaticStateIndex(pid)];
 		return row ~= nil and row.StateType or nil;
 	end);
-	if state == "DIPLO_STATE_DECLARED_FRIEND" then
-		if try(function()
-			return diplomacy:IsDiplomaticActionValid("DIPLOACTION_" .. verb, subject, true);
-		end) ~= true then
+	local isPerson = config.SoloSeat == true and CivvisSolo ~= nil and subject == CivvisSolo.person();
+	local allianceValid = try(function()
+		return diplomacy:IsDiplomaticActionValid("DIPLOACTION_" .. verb, subject, true);
+	end) == true;
+	if state == "DIPLO_STATE_DECLARED_FRIEND" or (isPerson and allianceValid) then
+		if not allianceValid then
 			return nil, "alliance_not_offered";
+		end
+		if isPerson and CivvisSolo.allyReady ~= nil and not CivvisSolo.allyReady(subject) then
+			return nil, "alliance_cooldown";
 		end
 		CivvisTrade.noteAskMarker("alliance", subject, asked);
 		CivvisK.allianceAsked[subject] = turn;
 		return "alliance", "alliance";
 	end
-	if state ~= nil and state ~= "DIPLO_STATE_FRIENDLY" then
+	if state ~= nil and state ~= "DIPLO_STATE_FRIENDLY"
+			and not (isPerson and state == "DIPLO_STATE_NEUTRAL") then
 		return nil, "alliance_friendship_not_friendly";
 	end
 	if try(function()
@@ -17867,6 +17998,11 @@ CivvisTrade.seat = { v = 1, seen = {}, mine = {}, outcomes = {}, heard = {},
 -- Who plays `other`: a CIVVIS seat (`HotseatSeats`), a Firaxis AI, or else the
 -- person (their seat, or the test stand-in that plays it).
 CivvisTrade.seatKind = function(other)
+	if cfg.SoloSeat == true and CivvisSolo ~= nil then
+		if other == CivvisSolo.person() then return "person"; end
+		if other == CivvisSolo.seat or CivvisSolo.fellow(other) then return "civvis"; end
+		return "ai";
+	end
 	for _, seat in ipairs(cfg.HotseatSeats or {}) do
 		if tonumber(seat) == other then return "civvis"; end
 	end
@@ -18370,12 +18506,21 @@ CivvisTrade.seatMirror = function(pid, other, id)
 		if ours == nil then return nil, "deal_no_working_deal"; end
 		for item in theirs:Items() do
 			local kind = item:GetType();
-			local copy = ours:AddItemOfType(kind, item:GetFromPlayerID());
+			local owner = item:GetFromPlayerID();
+			local city = DealItemTypes.CITIES ~= nil and kind == DealItemTypes.CITIES;
+			local sub = not plain[kind] and try(function() return item:GetSubType(); end, nil) or nil;
+			local value = not plain[kind] and try(function() return item:GetValueType(); end, nil) or nil;
+			local copy;
+			if city then
+				if type(sub) ~= "number" or type(value) ~= "number" then return nil, "mirror_item_refused"; end
+				local receiver = owner == pid and other or pid;
+				copy = ours:AddItemOfType(kind, owner, receiver, sub, value);
+			else
+				copy = ours:AddItemOfType(kind, owner);
+			end
 			if copy == nil then return nil, "mirror_item_refused"; end
 			if not plain[kind] then
-				local sub = try(function() return item:GetSubType(); end, nil);
 				if sub ~= nil then copy:SetSubType(sub); end
-				local value = try(function() return item:GetValueType(); end, nil);
 				if value ~= nil then copy:SetValueType(value); end
 				if kind == DealItemTypes.AGREEMENTS and sub ~= nil and sub == DealAgreementTypes.JOINT_WAR then
 					local how = item:GetParameterValue("WarType");
@@ -18383,8 +18528,11 @@ CivvisTrade.seatMirror = function(pid, other, id)
 					copy:SetParameterValue("WarType", how);
 				end
 			end
-			copy:SetDuration(try(function() return item:GetDuration(); end, 0) or 0);
-			local amount = try(function() return item:GetAmount(); end, nil);
+			if not city then copy:SetDuration(try(function() return item:GetDuration(); end, 0) or 0); end
+			if try(function() return item:IsLocked(); end, false) == true and copy.SetLocked ~= nil then
+				copy:SetLocked(true);
+			end
+			local amount = not city and try(function() return item:GetAmount(); end, nil) or nil;
 			if type(amount) == "number" and amount > 0 then copy:SetAmount(amount); end
 		end
 		ours:Validate();
@@ -19043,14 +19191,22 @@ CivvisTrade.aiPeacePropose = function(pid, subject, terms, row)
 		local plain = { [DealItemTypes.GOLD] = true };
 		if DealItemTypes.FAVOR ~= nil then plain[DealItemTypes.FAVOR] = true; end
 		for _, term in ipairs(terms) do
-			local copy = offer:AddItemOfType(term.kind, term.from);
+			local city = DealItemTypes.CITIES ~= nil and term.kind == DealItemTypes.CITIES;
+			local copy;
+			if city then
+				if type(term.sub) ~= "number" or type(term.value) ~= "number" then return "term_refused"; end
+				local receiver = term.from == pid and subject or pid;
+				copy = offer:AddItemOfType(term.kind, term.from, receiver, term.sub, term.value);
+			else
+				copy = offer:AddItemOfType(term.kind, term.from);
+			end
 			if copy == nil then return "term_refused"; end
 			if not plain[term.kind] then
 				if term.sub ~= nil then copy:SetSubType(term.sub); end
 				if term.value ~= nil then copy:SetValueType(term.value); end
 			end
-			copy:SetDuration(term.duration);
-			if type(term.amount) == "number" and term.amount > 0 then copy:SetAmount(term.amount); end
+			if not city then copy:SetDuration(term.duration); end
+			if not city and type(term.amount) == "number" and term.amount > 0 then copy:SetAmount(term.amount); end
 		end
 		offer:Validate();
 		if not offer:IsValid() then return "invalid_deal"; end
@@ -22745,6 +22901,12 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		CivvisK.allianceOwed[subject] = why == "alliance_session_busy"
 			and { verb = verb, turn = owed ~= nil and owed.turn or turn } or nil;
 		if step == "friendship" then
+			if cfg.SoloSeat == true and CivvisSolo ~= nil and subject == CivvisSolo.person() then
+				local ok, friendWhy = CivvisSolo.befriend(subject);
+				emit("alliance_request", { turn = turn, target = subject, alliance = verb,
+					step = "friendship", submitted = ok and true or false, reason = friendWhy });
+				return ok, friendWhy;
+			end
 			local ok = CivvisK.attempt(function()
 				DiplomacyManager.RequestSession(pid, subject, "DECLARE_FRIEND");
 			end);
@@ -22926,8 +23088,8 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 	if kind == "deal" then return CivvisTrade.seatApply(player, pid, subject, verb, x, turn); end
 	if kind == "sell" then
 		if subject < 0 then return false, "sell_target_unmapped"; end
-		-- No deal AI prices for a human seat: in hotseat a sale goes as a `deal`.
-		if cfg.Hotseat == true and CivvisTrade.seatKind(subject) ~= "ai" then
+		-- No deal AI prices for a human seat (or any SoloSeat rival): trades go as `deal`.
+		if cfg.SoloSeat == true or (cfg.Hotseat == true and CivvisTrade.seatKind(subject) ~= "ai") then
 			return false, "deal_human_seat";
 		end
 		local diplomacy = try(function() return player:GetDiplomacy(); end);
@@ -23189,9 +23351,9 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 	-- handler closes at or under the ceiling when their side holds that much
 	-- or more and nothing else.
 	if kind == "buy" then
-		-- No deal AI prices for a human seat: in hotseat a purchase goes as a `deal`.
-		if cfg.Hotseat == true and subject ~= nil and subject >= 0
-				and CivvisTrade.seatKind(subject) ~= "ai" then
+		-- No deal AI prices for a human seat (or any SoloSeat rival): trades go as `deal`.
+		if cfg.SoloSeat == true or (cfg.Hotseat == true and subject ~= nil and subject >= 0
+				and CivvisTrade.seatKind(subject) ~= "ai") then
 			return false, "deal_human_seat";
 		end
 		-- Explicit component budgets from the AI; y is the maximum lump Gold.
@@ -25443,24 +25605,53 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			return CivvisWmd.fromUnit(unit, subject, verb, x, y, turn);
 		end
 		if verb == "COASTAL_RAID" then return CivvisWmd.coastalRaid(unit, subject, x, y, turn); end
-		if verb == "BUILD_RAILROAD" then
+		-- Do not let the generic operation fallback bypass the route
+		-- check, even if a caller sends the underlying operation name.
+		if verb == "BUILD_ROUTE" then return false, "route_unspecified"; end
+		if verb == "BUILD_ROAD" or verb == "BUILD_RAILROAD" then
+			local kind = verb == "BUILD_ROAD" and "road" or "railroad";
 			-- UnitPanel_Expansion2.lua:161 identifies the railroad among the
 			-- routes the Engineer can build. An ordinary road costs a charge.
 			if x == nil or y == nil or unit:GetX() ~= x or unit:GetY() ~= y then
-				return false, "railroad_position_changed";
+				return false, kind .. "_position_changed";
 			end
 			local hash = OP["UNITOPERATION_BUILD_ROUTE"];
 			local route = UnitOperationResults and UnitOperationResults.ROUTE_TYPE;
-			if hash == nil or route == nil then return false, "no_railroad_operation"; end
+			if hash == nil or route == nil then return false, "no_" .. kind .. "_operation"; end
 			local ok, can, results = pcall(function()
 				-- UnitPanel.lua:673-677. Visibility alone can return true
 				-- without a results table. Check this tile's actual offer.
 				return UnitManager.CanStartOperation(unit, hash, nil, false, OperationResultsTypes.NO_TARGETS);
 			end);
-			if not ok or can ~= true or type(results) ~= "table" or results[route] ~= "ROUTE_RAILROAD" then
-				return false, "no_railroad_offered";
+			local offered = ok and can == true and type(results) == "table" and results[route];
+			local road = offered == "ROUTE_ANCIENT_ROAD" or offered == "ROUTE_MEDIEVAL_ROAD"
+				or offered == "ROUTE_INDUSTRIAL_ROAD" or offered == "ROUTE_MODERN_ROAD";
+			if (kind == "road" and not road) or (kind == "railroad" and offered ~= "ROUTE_RAILROAD") then
+				return false, "no_" .. kind .. "_offered";
 			end
 			local sent = operate(unit, hash);
+			return sent, sent and verb or "cannot_" .. verb;
+		end
+		-- UnitOperations.xml:90,96,98. These parameterless operations
+		-- affect the current tile. Never strip a replacement improvement
+		-- or fall back to pillaging the improvement instead of the route.
+		if verb == "PILLAGE_ROUTE" or verb == "REPAIR_ROUTE"
+				or verb == "REMOVE_IMPROVEMENT" or verb:find("^REMOVE_IMPROVEMENT:") then
+			if x == nil or y == nil or unit:GetX() ~= x or unit:GetY() ~= y then
+				return false, "work_position_changed";
+			end
+			local op = verb;
+			if verb ~= "PILLAGE_ROUTE" and verb ~= "REPAIR_ROUTE" then
+				local want = verb:match("^REMOVE_IMPROVEMENT:(IMPROVEMENT_[A-Z0-9_]+)$");
+				local current = try(function()
+					return Map.GetPlot(x, y):GetImprovementType();
+				end, -1);
+				if not want or typeName("Improvements", "ImprovementType", current) ~= want then
+					return false, "improvement_changed";
+				end
+				op = "REMOVE_IMPROVEMENT";
+			end
+			local sent = operate(unit, OP["UNITOPERATION_" .. op]);
 			return sent, sent and verb or "cannot_" .. verb;
 		end
 		-- WorldInput_Expansion1.lua:36-42,100-106. These are commands

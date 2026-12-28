@@ -79,6 +79,26 @@ class RoomToPlay(unittest.TestCase):
         self.assertIn(".civtop-timeline::after { content: \"\"; position: absolute; inset: -9px -3px; }", PAGE)
         self.assertIn("html.dbg-folded #humanfooter { display: none !important; }", DEBUGGER)
 
+    def test_the_gold_leads_and_no_yield_is_cut_short(self):
+        phone = PAGE[PAGE.index("  /* A phone. The map is the game"):]
+        phone = phone[:phone.index("\n  }\n")]
+        self.assertIn("body.civ6-frame .civtop-gold { order: -1; }", phone)
+        self.assertRegex(phone, r"\.civtop-left \{ flex: 1; flex-wrap: wrap;[^}]* height: 23px;")
+
+    def test_an_offer_out_of_reach_does_not_hold_the_turn(self):
+        blockers = cut(APP, "function turnBlockers() {", '"Answer proposal"')
+        self.assertIn('const replies = legal("accept_deal");\n  if (replies.length)', blockers)
+
+    def test_a_hint_speaks_of_a_tap_and_is_the_way_out(self):
+        done = subprocess.run(["node", "-"], input=cut(APP, "function wordsForATap(", "\n}\n") + """
+            console.log(JSON.stringify(["MOVE TO — click where this unit should go (Esc to cancel)", "Scout — 3 tiles (Esc clears)",
+              "MAP TACK — click a tile (Shift+A or Esc to stop)", "Clicks stay"].map(wordsForATap)));""",
+            text=True, capture_output=True)
+        self.assertEqual(json.loads(done.stdout), [
+            "MOVE TO — tap where this unit should go (tap here to cancel)", "Scout — 3 tiles (tap here to clear)",
+            "MAP TACK — tap a tile (tap here to stop)", "Clicks stay"])
+        self.assertIn("clearInterfaceMode()", cut(APP, 'document.getElementById("modeline").onclick', "\n};"))
+
 
 if __name__ == "__main__":
     unittest.main()

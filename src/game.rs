@@ -7802,7 +7802,8 @@ pub struct DiplomaticDeal {
     #[serde(default)]
     pub demand: bool,
     /// An `Action::Trade` with a person, who has yet to answer it, or a Delegation or an
-    /// Embassy to one. No other field of the proposal says anything then.
+    /// Embassy to one, or the goods that go with a `peace`. No other field of the proposal
+    /// says anything then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trade: Option<Box<TradeTerms>>,
     pub expires: u32,
@@ -9588,8 +9589,17 @@ pub struct Player {
     pub envoys_free: i64,
     #[serde(default)]
     pub gpp: BTreeMap<String, f64>, // great person points by type
+    /// Those of them that projects have brought since the turn's own were counted.
+    #[serde(default)]
+    pub project_points: BTreeMap<String, f64>,
     #[serde(default)]
     pub gp_claimed: CowMap<String, i64>,
+    /// Named Great People this player has passed on, for good.
+    #[serde(default)]
+    pub great_people_passed: BTreeSet<String>,
+    /// Named Great People who wait for this player's answer since another passed.
+    #[serde(default)]
+    pub great_people_held: BTreeSet<String>,
     /// IDs of named Great People recruited from the global market.
     #[serde(default)]
     pub great_people: Vec<String>,
@@ -9897,6 +9907,9 @@ impl Player {
             envoys_free: 0,
             gpp: BTreeMap::new(),
             gp_claimed: CowMap::new(),
+            project_points: BTreeMap::new(),
+            great_people_passed: BTreeSet::new(),
+            great_people_held: BTreeSet::new(),
             great_people: Vec::new(),
             pantheon: None,
             religion: None,
@@ -10217,6 +10230,12 @@ pub enum Action {
         #[serde(default)]
         alliance: Option<String>,
     },
+    /// Offer peace for goods or cities: what each side gives besides the peace itself.
+    PeaceTerms {
+        player: usize,
+        offer: Box<DealItems>,
+        request: Box<DealItems>,
+    },
     AcceptDeal {
         deal: u32,
     },
@@ -10313,6 +10332,10 @@ pub enum Action {
         kind: String,
         #[serde(default = "gold_s")]
         currency: String,
+    },
+    /// Give up whoever this class offers for a fifth of their price.
+    PassGreatPerson {
+        kind: String,
     },
     ChoosePantheon {
         belief: Name,
@@ -10481,6 +10504,7 @@ impl Action {
                 | Action::RequestPromise { .. }
                 | Action::DemandGold { .. }
                 | Action::ProposeDeal { .. }
+                | Action::PeaceTerms { .. }
                 | Action::AcceptDeal { .. }
                 | Action::RejectDeal { .. }
                 | Action::Trade { .. }
@@ -10500,6 +10524,7 @@ impl Action {
                 | Action::LevyMilitary { .. }
                 | Action::RecruitGreatPerson { .. }
                 | Action::PatronizeGreatPerson { .. }
+                | Action::PassGreatPerson { .. }
                 | Action::ChoosePantheon { .. }
                 | Action::ChooseSecretSociety { .. }
                 | Action::AssignGovernor { .. }
@@ -17029,6 +17054,7 @@ impl Game {
             }
             return;
         }
+        self.settle_unanswered_great_people(self.current);
         self.retire_the_cityless();
         if self.is_finished() {
             return;

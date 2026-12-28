@@ -1374,8 +1374,36 @@ that other speeds round to 5 as well is taken, not measured.
 An offer keeps its price while the eras turn, as here. The one thing that moved
 a standing price, 81 times, was a cut of exactly a fifth: somebody passed on the
 person, which the game's text says costs points that "apply as a discount" for
-everyone else. **Not modelled:** passing; a simulated player who does not want a
-person leaves the offer standing.
+everyone else (next section).
+
+### Passing on a Great Person (2026-12-27)
+
+The game asks a person at the board who has earned a Great Person: "You
+have earned a Great Person, and need to choose whether to accept them or pass on
+them", and the turn does not end before the answer. Here every seat recruited as its
+turn began, a person's too, and nobody could pass. Read in the installed library
+(`5f6c38` passes, `5f5394` says who may, `5f5094` who can still have somebody), and
+held against the 265 passes of our own seat in 124 logged games:
+
+| | Library | Logged |
+|---|---|---|
+| Who may pass | whoever has the points and the claim | |
+| What it costs | a fifth of the price, rounded down | 265 of 265 |
+| The price for the others | falls by as much | 159 of the 159 still on offer in the next frame |
+| May the passer have them later | no, neither for points nor by patronage | no patronage price in 3,448 later frames, all with enough points |
+| Who comes next | the most points of those with enough; a computer's seat recruits at once | another person was on offer in the next frame in the other 106 |
+| Nobody left who could have them | the person goes and another is drawn | |
+
+- The computer's seats recruit as before, and never pass.
+- A person's seat is asked: Recruit or Pass, under Empire ▸ Great People, and End Turn
+  says so. A turn ended without an answer recruits, as a forced end of turn does in
+  the live game.
+- The next in line has the first claim until their own turn ends. Nobody else may
+  recruit or patronize that Great Person before.
+- 🟡 Here a person is recruited only when they can be put to use. One who cannot be is
+  not asked about, and may still be passed on.
+- Our own computer player does not pass in a simulated game. In a live one it does
+  (`stranded-scientist-passes-the-claim`).
 
 ### The 10 remaining individuals
 
@@ -9898,8 +9926,8 @@ and allies with their own shares.
   ally that was not in the war from 56 to 140, its own 24, 24, 12 and 24. CIVVIS charged the
   friends and allies of that day a share instead. Of 53 counter-offers that ceded towns of
   ours, 39 moved by what the cities had cost. 🟡 Four computer players' offers named no
-  town and charged nothing; how they leave it out is not read. 🟡 Not modelled: a peace of
-  ours cannot return a city.
+  town and charged nothing; how they leave it out is not read. A peace that returns
+  one is under "What a deal may hold".
 - Peaces that we had asked for ourselves moved by *twice* the price in 37 of 49 games: our
   live mod had them enacted twice. An offer sent as PROPOSED is carried out as soon as a
   computer player accepts it (`428350`), and the mod then accepted it again, which it no
@@ -10864,16 +10892,31 @@ price as before.
 **A rival lets turns pass between its offers to a person.** `GlobalParameters.xml` has
 `AI_TURNS_BETWEEN_FRIENDSHIP_OFFERS` 5, `AI_TURNS_BETWEEN_PEACE_OFFERS` 3 and
 `AI_TURNS_BETWEEN_TRADES` 10. In the installed library each player keeps one turn number for
-each other player, that of its last offer to them of any of the three kinds, set when the
-offer is sent and whatever is answered (`926c58`). A friendship may be offered from the fifth
-turn after it (`4d90e4`), a trade from the eleventh (`4cddb0`), and peace from the third or
-the fourth, by the path (`4c9dc4`, `4cab04`): CIVVIS takes the third. No test there scales
-with the game's speed. This is read from the code and not yet checked against logged games.
+each other player, that of its last offer to them of any kind below, set when the offer is
+sent and whatever is answered (`926c58`). No test there scales with the game's speed. In 738
+logged games our seat had a second offer from the same rival:
+
+| Offer | The number it goes by | First turn after the last offer | Seen then | Seen sooner |
+|---|---|---:|---:|---:|
+| Friendship (`4d90e4`) | friendship, 5 | 5th | 43 | 1, after a trade |
+| Alliance (`4d91e0`) | friendship, 5 | 5th | – | – |
+| Peace (`4c9dc4`) | peace, 3 | 3rd | – | – |
+| Delegation (`4cab04`), Embassy (`4caf58`) | peace, 3, and more than that | 4th | 111 | 2, after a trade |
+| A trade (`4cddb0`) | trades, 10, and more than that | 11th | 3 | 21 of 82 |
+
 CIVVIS had no such gap, and a refused offer came back on the next turn. It is
-`game/gaps_between_offers.rs` now. 🟡 The rest wait as long as a friendship, and count as an
-offer too: Alliances, Open Borders alone, Joint Wars, demands, Delegations and Embassies. What
-the game does with those is not read. Between computer players there is no gap here: one that
-is refused asks again as soon as it likes.
+`game/gaps_between_offers.rs` now. 🟡 The log calls every deal `MAKE_DEAL`, so a sooner one may
+be a peace or an alliance. Eight came after two turns, which no number allows, and in none of
+them was the rival at war with us.
+
+The game's computer players never open a talk about a Joint War, joining a war, Open Borders
+alone, a research agreement, a defensive pact, a demand or a request for help: for those the
+function that would send it is empty (`4cb308`, `4cc290`, `4cd4c4`, `4cd7e8`, `4ca570`,
+`4ca868`, `4ce44c`). In 1,400 logged games rivals asked our seat for 3,207 Embassies, 1,230
+Delegations, 248 friendships and 164 deals, and opened none of those. 🟡 Ours may
+propose a Joint War or make a demand, and wait as long as for a friendship. Between computer
+players there is no gap here, where the game has the same one: one that is refused asks again
+as soon as it likes.
 
 **A Delegation and an Embassy are asked for in the same way.** The rival's request opens a
 session of its own (`DIPLOMATIC_DELEGATION`, `RESIDENT_EMBASSY`) with a choice, and closes
@@ -10929,6 +10972,25 @@ functions asks that, and the emergency ends when the target no longer has the ci
 
 🟡 The library lets a damaged city go back to the civilization that held it last, in any
 deal. CIVVIS remembers that only while the city is occupied.
+
+**A peace may be paid for** (2026-12-27). No item asks whether the two are at war, and at war
+`DiplomaticStateActions` leaves two actions, both of them peace. So a peace can hold Gold,
+Favor, resources, Great Works, captured Spies and cities, from one side or both. CIVVIS took
+Gold alone. `Action::PeaceTerms` offers the rest, and the other side answers it like any
+offer. What a city does:
+
+| A city | In a trade | In a peace |
+|---|---|---|
+| occupied | goes to nobody but the one it was taken from | the same: it is returned, and the charge for its taking comes off |
+| occupied and not returned | | ceded with the peace |
+| damaged | stays, unless it is occupied | may go |
+| a civilization's first Capital (`+0x2a0` in `41ecd8`), or the city with the Palace (`+0x288` in `41f05c`) | stays | may go back if it is occupied |
+| a city-state's first city | may go | may go |
+
+CIVVIS kept every first Capital out of deals, a conquered city-state's too.
+🟡 Open Borders are left out of a peace: the table does not list them for a state of war, and
+the library's test of the item was not found to ask. 🟡 A player keeps at least one city here.
+Our own players offer no such peace. They answer one by what its goods are worth to them.
 
 ## Joining a war that is already running (2026-12-24)
 
@@ -15193,6 +15255,14 @@ one-turn jump shows it. Jumps with one project of the class running:
 | Classical Republic | 17 | 16 | 0 |
 | Patronage, more points | 7 | 7 | 0 |
 | Pingala's Grants in that city | 18 | 15 | 2 at twice |
+
+**They are the turn's points in every way** (2026-12-27). Once a class has nobody left, its
+points turn into Faith, and the award with them: it is in the Faith the game shows for the
+turn on which the project ends, and in the bank on the next. After 226 logged finishes of a
+class we could no longer earn, the bank grew on the next turn by the whole rate 160 times,
+by more 22 times, by less 43 times (as when Faith is spent), and by the rate without the
+award never. CIVVIS banked the points and paid no Faith. They count toward the World's Fair too, as all points
+do (library `993280` adds the turn's points in one sum).
 
 What a player holds steps by the same amount in 128,802 of 129,899 readings. Not known: a
 project finished while Patronage stops the class. None is logged, and it still pays none.

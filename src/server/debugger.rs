@@ -169,7 +169,8 @@ impl Layer {
             | Action::ReassignGovernor { .. }
             | Action::PromoteGovernor { .. }
             | Action::RecruitGreatPerson { .. }
-            | Action::PatronizeGreatPerson { .. } => Layer::Empire,
+            | Action::PatronizeGreatPerson { .. }
+            | Action::PassGreatPerson { .. } => Layer::Empire,
             Action::DeclareWar { .. }
             | Action::DeclareWarWithCasusBelli { .. }
             | Action::MakePeace { .. }
@@ -181,6 +182,7 @@ impl Layer {
             | Action::RequestPromise { .. }
             | Action::DemandGold { .. }
             | Action::ProposeDeal { .. }
+            | Action::PeaceTerms { .. }
             | Action::AcceptDeal { .. }
             | Action::RejectDeal { .. }
             | Action::Trade { .. }

@@ -406,6 +406,11 @@ impl Game {
                 *peace,
                 alliance.as_deref(),
             ),
+            Action::PeaceTerms {
+                player,
+                offer,
+                request,
+            } => self.do_offer_peace_terms(pid, *player, offer, request),
             Action::AcceptDeal { deal } => self.do_accept_deal(pid, *deal),
             Action::RejectDeal { deal } => self.do_reject_deal(pid, *deal),
             Action::Trade {
@@ -446,6 +451,7 @@ impl Game {
             Action::PatronizeGreatPerson { kind, currency } => {
                 self.do_patronize_great_person(pid, kind, currency)
             }
+            Action::PassGreatPerson { kind } => self.do_pass_great_person(pid, kind),
             Action::ChoosePantheon { belief } => self.do_choose_pantheon(pid, belief),
             Action::ChooseSecretSociety { society } => self.do_choose_secret_society(pid, society),
             Action::AssignGovernor { city } => self.do_assign_governor(pid, *city),

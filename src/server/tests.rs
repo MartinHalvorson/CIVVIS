@@ -4303,9 +4303,8 @@ fn browser_reads_a_battlefield_deck_as_ai_tactics() {
     ));
     assert!(EMBEDDED_INDEX.contains("if (!RULES || !state || watchingBattlefield()) return;"));
     assert!(EMBEDDED_INDEX.contains("const empire = !watchingBattlefield();"));
-    assert!(
-        EMBEDDED_INDEX.contains("for (const act of empire ? legal(\"recruit_great_person\") : [])")
-    );
+    assert!(EMBEDDED_INDEX
+        .contains("const people = watchingBattlefield() ? [] : legal(\"recruit_great_person\");"));
     assert!(EMBEDDED_INDEX.contains("if (empire && me.envoys_free > 0)"));
     assert!(EMBEDDED_INDEX.contains(
         "The arena climbs it on its own — the cheapest technology open to it, \
@@ -8531,7 +8530,11 @@ fn a_phone_keeps_the_map() {
     assert!(
         EMBEDDED_INDEX.contains("body.civ6-frame #actionoptions, body.civ6-frame .action-eyebrow")
     );
-    assert!(EMBEDDED_INDEX.contains("white-space: nowrap; overflow: auto hidden;"));
+    // Every order of a unit is in view: a row that scrolled sideways had
+    // Skip and Explore past the edge, and nothing said so.
+    assert!(EMBEDDED_INDEX.contains("max-height: 42vh; overflow: hidden auto;"));
+    // What floats over the map stands clear of them, however many there are.
+    assert_eq!(EMBEDDED_INDEX.matches("var(--above-unit)").count(), 5);
 }
 
 #[test]
@@ -12356,6 +12359,7 @@ fn browser_lets_the_player_conduct_diplomacy() {
         "make_peace",
         "denounce",
         "propose_deal",
+        "peace_terms",
         "send_delegation",
         "send_embassy",
         "propose_joint_war",
@@ -15715,6 +15719,7 @@ fn browser_covers_every_empire_decision() {
         "evangelize_belief",
         "recruit_great_person",
         "patronize_great_person",
+        "pass_great_person",
         "appoint_governor",
         "assign_governor",
         "reassign_governor",
