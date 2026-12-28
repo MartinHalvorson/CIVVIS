@@ -967,6 +967,10 @@ impl AdvancedAi {
                 }
             }
 
+            if self.appoint_governor_for_audience_chamber(g, pid, priority) {
+                continue;
+            }
+
             let next_promotion = priority.iter().find_map(|governor| {
                 self.governor_promotion_for_board(g, pid, strategy, governor)
                     .map(|promotion| ((*governor).to_string(), promotion))

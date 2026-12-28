@@ -37,6 +37,9 @@ mod asks_go_once_a_turn;
 mod assessment;
 /// `attack-goes-once-a-turn`: see `advanced/attack_goes_once_a_turn.rs`.
 mod attack_goes_once_a_turn;
+/// `audience-chamber-lifts-settled-empires`: see
+/// `advanced/audience_chamber_lifts_settled_empires.rs`.
+mod audience_chamber_lifts_settled_empires;
 /// `banked-settler-resumes`: see `advanced/banked_settler_resumes.rs`.
 mod banked_settler_resumes;
 /// `besieged-capital-holds-the-chest`: see
@@ -4420,6 +4423,8 @@ pub struct AdvancedAi {
     // verified by merging rather than asserted.
 
     // ---- append: a-b ------------------------------------------------
+    /// `audience-chamber-lifts-settled-empires`: see `advanced/audience_chamber_lifts_settled_empires.rs`. Off by default.
+    audience_chamber_lifts_settled_empires: bool,
     /// Opt-in gene `adaptive-and-diplomat-monuments`: locally-held three-city
     /// Monument claim for adaptive (`civvis`) and Diplomatic seats, plus
     /// post-Prophet Holy Site discipline on adaptive seats. See
@@ -11866,6 +11871,7 @@ impl AdvancedAi {
             // pull requests merging cleanly. A gene needs no line here; they go in
             // a follow-up once those have landed.
             // ---- append: a-b ----------------------------------------
+            audience_chamber_lifts_settled_empires: false,
             adaptive_and_diplomat_monuments: false,
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,

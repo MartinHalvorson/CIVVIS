@@ -195,13 +195,23 @@ impl AdvancedAi {
 
     fn plaza_lane_plan(&self, g: &Game, pid: usize, is_district: bool) -> Option<PlazaLanePlan> {
         let own = self.plaza_lane_plan_of_its_own(g, pid, is_district);
-        if !self.ministry_serves_every_lane(g) {
-            return own;
+        let plan = if !self.ministry_serves_every_lane(g) {
+            own
+        } else {
+            own.map(|lane| PlazaLanePlan {
+                tiers: DIPLOMAT_PLAZA_TIERS,
+                second_tier_desc: MINISTRY_DESC,
+                ..lane
+            })
+        };
+        if !self.prefers_audience_chamber_tier_one(g, pid) {
+            return plan;
         }
-        own.map(|lane| PlazaLanePlan {
-            tiers: DIPLOMAT_PLAZA_TIERS,
-            second_tier_desc: MINISTRY_DESC,
-            ..lane
+        plan.map(|mut lane| {
+            if lane.tiers[0] == "ancestral_hall" {
+                lane.tiers[0] = "audience_chamber";
+            }
+            lane
         })
     }
 

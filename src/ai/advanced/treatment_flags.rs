@@ -401,6 +401,8 @@ impl AdvancedAi {
         /// war keeps its offensive through a threatened city while our army
         /// leads by a quarter; see `advanced/duel_lead_keeps_the_offensive.rs`.
         duel_lead_keeps_the_offensive => enable_duel_lead_keeps_the_offensive, disable_duel_lead_keeps_the_offensive;
+        /// Opt-in gene `audience-chamber-lifts-settled-empires`.
+        audience_chamber_lifts_settled_empires => enable_audience_chamber_lifts_settled_empires, disable_audience_chamber_lifts_settled_empires;
         /// Opt-in gene `duel-lead-hands-over-the-lane`: a two-civilization
         /// Domination seat leaves Expansion for its lane once our army leads
         /// by a quarter; see `advanced/duel_lead_hands_over_the_lane.rs`.

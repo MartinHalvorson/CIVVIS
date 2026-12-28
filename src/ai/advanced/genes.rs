@@ -1407,6 +1407,10 @@ pub const GENES: &[Gene] = &[
     // with one survivable blow keeps the ladder's freedom. Priced on the
     // arena beside `battle-planner-2`. See `advanced/battle_planner.rs`.
     Gene { tag: "doomed-blow-veto", field: "doomed_blow_veto", kind: Kind::OptIn, enable: AdvancedAi::enable_doomed_blow_veto, disable: AdvancedAi::disable_doomed_blow_veto },
+    // `audience-chamber-lifts-settled-empires`: build Audience Chamber (+2
+    // Amenities, +4 Housing per Governor city) once settled and widen Governors.
+    // See `advanced/audience_chamber_lifts_settled_empires.rs`.
+    Gene { tag: "audience-chamber-lifts-settled-empires", field: "audience_chamber_lifts_settled_empires", kind: Kind::OptIn, enable: AdvancedAi::enable_audience_chamber_lifts_settled_empires, disable: AdvancedAi::disable_audience_chamber_lifts_settled_empires },
     // `standing-still-is-a-risk` (2026-09-02): the safe-step guard's last
     // resort demanded a neighbour 5.0 risk points safer than the rejected
     // route step and otherwise did not move, never pricing the tile the unit
