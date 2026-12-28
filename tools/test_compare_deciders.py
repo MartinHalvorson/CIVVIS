@@ -8,6 +8,7 @@ import io
 import json
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 import compare_deciders
@@ -122,6 +123,53 @@ class CompareDecidersTest(unittest.TestCase):
         self.assertIn(f"--with {live[-1]}: in 10 replies", said)
         self.assertIn("--with a-new-gene: in 10 replies", said)
         self.assertIn(f"a-new-gene --with {live[0]}: in 0 replies", said)  # not twice
+
+    def test_archived_boards_work_only_when_requested_and_only_once_a_turn(self):
+        run = self.runs / "archive"
+        run.mkdir()
+        events = run / "events.jsonl"
+        boards = [
+            {"kind": "state", "turn": 20},
+            {"kind": "state", "turn": 20, "frame": 1},
+            {"kind": "state", "turn": 60, "frame": 0},
+            {"kind": "state", "turn": 60, "frame": 0},
+            {"kind": "other", "text": "state", "turn": 61},
+            {"kind": "state", "turn": 62},
+            {"kind": "state", "turn": 62, "terminal_snapshot": True},
+            {"kind": "state", "turn": None}, {"kind": "state", "turn": True},
+            {"kind": "state", "turn": -1}, {"kind": "state"}, ["state"],
+        ]
+        raw = "\n".join(json.dumps(b) for b in boards) + '\n{"kind":"state","turn":63'
+        events.write_text(raw)
+        self.assertEqual(compare_deciders.recorded_turns(run), [])
+        self.assertEqual(compare_deciders.whole_games(self.runs, 6, from_events=True), [(run, [20, 60])])
+        same = self.decider("repeat", 'echo "turn $4"')
+        status, said = self.compare(same, same, "--from-events")
+        self.assertEqual(status, 0, said)
+        self.assertIn("4 decisions of 1 recorded games: 0 differ", said)
+        self.assertEqual(events.read_text(), raw)
+        self.assertFalse((run / "decisions.jsonl").exists())
+
+    def test_whole_archive_reads_the_events_once_and_uses_all_eligible_turns(self):
+        log = self.runs / "long" / "events.jsonl"
+        log.write_text('{"kind":"state","turn":1}\n{"kind":"state","turn":70}\n')
+        with patch.object(compare_deciders, "board_turns", wraps=compare_deciders.board_turns) as reads:
+            old = self.decider("old", 'while read -r turn; do echo "$turn"; done')
+            new = self.decider("new", 'while read -r turn; do echo "${turn}"; done')
+            status, said = self.compare(old, new, "--from-events", "--whole-games", "--victory", "science")
+        self.assertEqual(status, 0, said)
+        self.assertIn("2 decisions of 1 recorded games: 0 differ", said)
+        self.assertEqual(sum(call.args[0] == log for call in reads.call_args_list), 1)
+        self.assertNotIn("identical executable", said)
+        self.assertEqual(compare_deciders.recorded_turns(log.parent), list(range(1, 91)))
+
+    def test_repeating_a_binary_is_visible_even_under_a_second_name(self):
+        old = self.decider("old", "echo reply")
+        new = self.decider("new", "echo reply")
+        for second in (old, new):
+            status, said = self.compare(old, second)
+            self.assertEqual(status, 0, said)
+            self.assertIn("identical executable", said)
 
     def test_the_same_turns_are_drawn_every_time(self):
         drawn = compare_deciders.positions(self.runs, 6, 5)

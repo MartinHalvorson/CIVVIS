@@ -179,7 +179,12 @@ class FairPlay(unittest.TestCase):
         self.assertRegex(seat[refused:seat.index("SendAction(")],
                          r"return false;\s+end\s+local function send\(\)\s+CivvisSolo\.shipped\.DiplomacyManager\.$")
         self.assertEqual(re.findall(r'CivvisSolo\.act\((?:to|\w+), (?:kind|"\w+"), "(\w+)"\)', seat),
-                         ["DIPLOACTION_DENOUNCE"])
+                         ["DIPLOACTION_DENOUNCE", "DIPLOACTION_DIPLOMATIC_DELEGATION",
+                          "DIPLOACTION_RESIDENT_EMBASSY"])
+        # Delegations and embassies sent via SendAction go only to another CIVVIS
+        # rival, never bypassing the human player's accept/refuse screen.
+        self.assertIn('if kind == "DIPLOMATIC_DELEGATION" and to ~= CivvisSolo.person() and CivvisSolo.fellow(to) then', seat)
+        self.assertIn('if kind == "RESIDENT_EMBASSY" and to ~= CivvisSolo.person() and CivvisSolo.fellow(to) then', seat)
 
     def test_rivals_become_friends_only_as_a_person_could(self):
         # The other engine has said yes, and the game offers it (an alliance takes a

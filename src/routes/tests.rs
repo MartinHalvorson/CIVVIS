@@ -388,3 +388,41 @@ fn a_travel_order_that_cannot_be_walked_leaves_the_world_as_it_was() {
         ])
     );
 }
+
+#[test]
+fn mirror_standings_survive_the_followers_save_load_without_revealing_the_map() {
+    let mut session = Session::new(params());
+    let mut game = serde_json::to_value(&session.game).unwrap();
+    session.set_view_player(Some(0)).unwrap();
+    let before = session.state();
+    game["mirror_standings"] = json!({"turn":session.game.turn,"rows":{"1":{
+        "player":1, "cities":10,"production":161.688,"science":70,"food":210,"unit_count":29,
+        "alive":true, "civ":"CIVILIZATION_INDONESIA", "avg_housing_surplus":1.5,
+        "met":true, "units":[{"x":1,"y":2}], "ai_plan":"ignored"
+    }}});
+    for _ in 0..2 {
+        load_uploaded(
+            &mut session,
+            &json!({"game":game,"mirror_player":0,"mirror_rivals":"RHAI"}),
+        )
+        .unwrap();
+        let frame = session.state();
+        let row = &frame["players"][1];
+        assert_eq!(row["cities"], 10);
+        assert_eq!(row["yields"]["production"], 161.7);
+        assert_eq!(row["unit_count"], 29);
+        assert_eq!(row["avg_housing_surplus"], 1.5);
+        assert_eq!(row["met"], before["players"][1]["met"]);
+        assert!(row["units"].is_null());
+        assert_ne!(row["ai_plan"], "ignored");
+        for key in ["map", "cities", "units", "visible"] {
+            assert_eq!(frame[key], before[key]);
+        }
+        let mut bytes = Vec::new();
+        assert!(save(&session, &mut bytes));
+        game = serde_json::from_slice::<Value>(&bytes).unwrap()["game"].take();
+    }
+    load_uploaded(&mut session, &json!({"game":game})).unwrap();
+    assert!(session.mirror_standings().is_none());
+    assert!(session.state()["players"][1]["mirror_standing"].is_null());
+}

@@ -6840,12 +6840,12 @@ impl Game {
             .and_then(|city| self.cities.get(&city))
             .map(|city| city.owner);
         if territory_owner.is_some_and(|owner| {
+            // The game asks only for an Archaeologist on the site (`bcb318`), and an
+            // enemy's border stops nobody.
             owner != pid
-                && (self.is_at_war(pid, owner)
-                    || (!self.has_open_borders(pid, owner)
-                        && self
-                            .empire_wonder_effect(pid, crate::name!("archaeologist_open_borders"))
-                            <= 0.0))
+                && !self.is_at_war(pid, owner)
+                && !self.has_open_borders(pid, owner)
+                && self.empire_wonder_effect(pid, crate::name!("archaeologist_open_borders")) <= 0.0
         }) {
             return None;
         }

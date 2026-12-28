@@ -260,6 +260,9 @@ impl Game {
             if !families.contains(&district) {
                 continue;
             }
+            // The game renames a building first and then copies the marks by name, so a
+            // University that turns into a Madrasa loses its own.
+            let marked = inherited == *building && city.pillaged_buildings.contains(building);
             // A Flood Barrier "will not be pillaged if the city is captured".
             let stormed = conquest && district == "city_center" && !spec.not_pillaged();
             let era = city.building_eras.get(building);
@@ -267,7 +270,7 @@ impl Game {
                 inherited,
                 InheritedBuilding {
                     era: era.copied().unwrap_or(self.world_era),
-                    pillaged: stormed || city.pillaged_buildings.contains(building),
+                    pillaged: stormed || marked,
                 },
             );
         }

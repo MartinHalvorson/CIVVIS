@@ -17,6 +17,9 @@ pub(super) struct Options {
     pub(super) victory: String,
     /// A named deployment planner from the same roster as the site.
     pub(super) workshop: Option<&'static civvis::strategies::PlayerStrategy>,
+    /// `--table tourist,jack:me,holy`: who else of ours plays in this game. See
+    /// `civvis::strategies::sit_at`.
+    pub(super) table: Option<String>,
     /// `--with stacked-escort --with settler-stack-discipline`: treatments the ledger
     /// holds off, on in this arm alone.
     pub(super) forced_on: Vec<&'static str>,
@@ -93,6 +96,7 @@ impl Options {
                 None => arg_text(&args, "--victory").unwrap_or_else(|| DEFAULT_VICTORY.to_string()),
             },
             workshop,
+            table: arg_text(&args, "--table"),
             forced_on,
             withheld,
             war_from_plan: has("--war-from-plan"),

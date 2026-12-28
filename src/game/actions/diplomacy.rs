@@ -20,6 +20,9 @@ use super::*;
 const ALLIANCE_LEVEL_TWO_XP: u32 = 320;
 const ALLIANCE_LEVEL_THREE_XP: u32 = 960;
 
+#[cfg(test)]
+mod peace_terms_tests;
+
 impl Action {
     /// Offer `player` peace on the terms the war has come to, nothing paid by either side.
     pub fn offer_peace(player: usize) -> Self {
@@ -700,8 +703,8 @@ impl Game {
             || other >= self.players.len()
             || !self.players[other].alive
             || !self.has_met(pid, other)
-            || self.players[other].is_barbarian
-            || self.players[pid].is_barbarian
+            || !self.players[other].is_major()
+            || !self.players[pid].is_major()
             || self.is_at_war(pid, other)
             || self.are_friends(pid, other)
             || self.alliance_with(pid, other).is_some()
@@ -814,9 +817,7 @@ impl Game {
             || (give_gpt > 0.0 && give_gpt > self.available_deal_gpt(pid) + 1e-9)
             || request_gold > self.players[other].gold
             || (request_gpt > 0.0 && request_gpt > self.available_deal_gpt(other) + 1e-9)
-            || (peace && !self.is_at_war(pid, other))
-            || (peace && self.emergency_bars_peace(pid, other))
-            || (peace && self.peace_available_at(pid, other).is_some())
+            || (peace && self.peace_is_open(pid, other).is_err())
             || ((friendship
                 || open_borders
                 || alliance.is_some()
@@ -870,6 +871,117 @@ impl Game {
             expires: self.turn + self.standard_duration(10),
         });
         Ok(())
+    }
+
+    /// Whether the war between the two may be settled today.
+    fn peace_is_open(&self, pid: usize, other: usize) -> Result<(), String> {
+        if self.emergency_bars_peace(pid, other) {
+            return Err("active Emergency members cannot make peace with its target".into());
+        }
+        if !self.is_at_war(pid, other) {
+            return Err("that war is already over".into());
+        }
+        match self.peace_available_at(pid, other) {
+            Some(until) => Err(format!("this war cannot be settled before turn {until}")),
+            None => Ok(()),
+        }
+    }
+
+    /// Why peace between the two cannot be had on these terms, if it cannot. A peace may
+    /// hold whatever a trade may but Open Borders, one side may pay for all of it, and a
+    /// damaged city goes too (`41f05c`).
+    fn peace_terms_hold(
+        &self,
+        from: usize,
+        to: usize,
+        offer: &DealItems,
+        request: &DealItems,
+    ) -> Result<(), String> {
+        self.peace_is_open(from, to)?;
+        if offer.open_borders || request.open_borders {
+            return Err("Open Borders are not for a civilization at war".into());
+        }
+        self.goods_can_change_hands(from, to, offer, request)
+    }
+
+    /// `Action::PeaceTerms`: peace for goods or cities, which the other side has to accept.
+    pub(in crate::game) fn do_offer_peace_terms(
+        &mut self,
+        pid: usize,
+        other: usize,
+        offer: &DealItems,
+        request: &DealItems,
+    ) -> Result<(), String> {
+        self.peace_terms_hold(pid, other, offer, request)?;
+        let terms = TradeTerms {
+            offer: offer.clone(),
+            request: request.clone(),
+            mission: None,
+        };
+        self.put_to_a_person(pid, other, terms);
+        self.pending_deals.last_mut().unwrap().peace = true;
+        Ok(())
+    }
+
+    /// The offers of peace that hand one city back: each that either side took from the
+    /// other in this war and still occupies.
+    pub(in crate::game) fn peaces_that_return_a_city(
+        &self,
+        pid: usize,
+        other: usize,
+    ) -> Vec<Action> {
+        let offers = self.cities.values().filter_map(|city| {
+            let city_alone = Box::new(DealItems {
+                cities: vec![city.id],
+                ..DealItems::default()
+            });
+            let (offer, request) = match (city.owner, city.occupied_from?) {
+                sides if sides == (pid, other) => (city_alone, Box::default()),
+                sides if sides == (other, pid) => (Box::default(), city_alone),
+                _ => return None,
+            };
+            self.peace_terms_hold(pid, other, &offer, &request).ok()?;
+            Some(Action::PeaceTerms {
+                player: other,
+                offer,
+                request,
+            })
+        });
+        offers.collect()
+    }
+
+    /// What `giver` hands over with a peace, in the words of the war's ledger.
+    fn words_of_the_goods(&self, giver: usize, receiver: usize, items: &DealItems) -> Vec<String> {
+        let (from, to) = (self.civ_name(giver), self.civ_name(receiver));
+        let gold = [
+            (items.gold, String::new()),
+            (
+                items.gold_per_turn,
+                format!("/turn for {} turns", self.diplomatic_deal_turns()),
+            ),
+        ];
+        let mut words: Vec<String> = gold
+            .iter()
+            .filter(|(amount, _)| *amount > 0.0)
+            .map(|(amount, how)| format!("{from} paid {} Gold{how} to {to}", amount.round() as i64))
+            .collect();
+        if items.diplomatic_favor > 0.0 {
+            let favor = items.diplomatic_favor.round() as i64;
+            words.push(format!("{from} gave {favor} Diplomatic Favor to {to}"));
+        }
+        for (what, amount) in items.resources.iter().chain(&items.great_works) {
+            words.push(format!("{from} gave {amount} {} to {to}", pretty(what)));
+        }
+        if !items.captured_spies.is_empty() {
+            let spies = items.captured_spies.len();
+            words.push(format!("{from} released {spies} of {to}'s Spies"));
+        }
+        for city in items.cities.iter().filter_map(|city| self.cities.get(city)) {
+            let returned = city.occupied_from == Some(receiver);
+            let how = if returned { "returned" } else { "ceded" };
+            words.push(format!("{from} {how} {} to {to}", city.name));
+        }
+        words
     }
 
     /// Put a trade to a person, who answers it with the other proposals. One waits at a time.
@@ -956,6 +1068,9 @@ impl Game {
             return self.mission_price(deal.from, deal.to, kind).map(|_| ());
         }
         let TradeTerms { offer, request, .. } = terms;
+        if deal.peace {
+            return self.peace_terms_hold(deal.from, deal.to, offer, request);
+        }
         self.trade_can_be_carried_out(deal.from, deal.to, offer, request)?;
         let gains = |utilities: (f64, f64)| request.is_empty() || utilities.0 > 0.25;
         if !self.is_human_seat(deal.from)
@@ -966,7 +1081,8 @@ impl Game {
         Ok(())
     }
 
-    /// What a trade put to `deal.to` is worth to them; `None` for any other proposal.
+    /// What the goods put to `deal.to` in a trade, or with a peace, are worth to them; `None`
+    /// for any other proposal.
     pub fn trade_offer_worth(&self, deal: &DiplomaticDeal) -> Option<f64> {
         let TradeTerms { offer, request, .. } = deal.trade.as_deref()?;
         let worth = self.trade_utilities(deal.from, deal.to, offer, request);
@@ -1032,9 +1148,6 @@ impl Game {
         if deal.demand && !self.demand_available(deal.from, deal.to) {
             return Err("that demand is no longer available".into());
         }
-        if deal.peace && self.emergency_bars_peace(deal.from, deal.to) {
-            return Err("active Emergency members cannot make peace with its target".into());
-        }
         // An offer outlives the war it was written for. The sides can settle,
         // watch the treaty lapse and open a second war while the first offer
         // is still pending, so the peace clause has to answer for the war
@@ -1042,12 +1155,7 @@ impl Game {
         // acceptance that did not re-check them signed away a war on the turn
         // it was declared, and the ledger read as a dozen one-turn wars.
         if deal.peace {
-            if !self.is_at_war(deal.from, deal.to) {
-                return Err("that war is already over".into());
-            }
-            if let Some(until) = self.peace_available_at(deal.from, deal.to) {
-                return Err(format!("this war cannot be settled before turn {until}"));
-            }
+            self.peace_is_open(deal.from, deal.to)?;
         }
         // Two offers of one kind can be waiting at once. The first one signed
         // closes the other: "You already have an Alliance of this type with
@@ -1076,6 +1184,14 @@ impl Game {
         self.pending_deals.remove(index);
         if let Some(terms) = deal.trade.as_deref() {
             let TradeTerms { offer, request, .. } = terms;
+            if deal.peace {
+                // The cities go first: the peace cedes those still occupied when it is signed.
+                let mut words = self.words_of_the_goods(deal.from, deal.to, offer);
+                words.extend(self.words_of_the_goods(deal.to, deal.from, request));
+                self.hand_over_goods(deal.from, deal.to, offer, request);
+                self.conclude_peace(deal.from, deal.to, words);
+                return Ok(());
+            }
             match terms.mission.as_deref() {
                 Some(kind) => self.open_mission(deal.from, deal.to, kind, offer.gold),
                 None => self.carry_out_trade(deal.from, deal.to, offer, request),

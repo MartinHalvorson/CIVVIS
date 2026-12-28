@@ -1971,29 +1971,43 @@ where
     D: serde::Deserializer<'de>,
     T: serde::Deserialize<'de>,
 {
-    #[derive(serde::Deserialize)]
-    #[serde(untagged)]
-    enum MapOrSequence<T> {
-        Map(BTreeMap<String, T>),
+    /// Asked for whatever is there, so that a board is not first kept as a
+    /// tree of its own to find out which of the three it is.
+    struct MapOrSequence<T>(std::marker::PhantomData<T>);
+
+    impl<'de, T: serde::Deserialize<'de>> serde::de::Visitor<'de> for MapOrSequence<T> {
+        type Value = Option<BTreeMap<String, T>>;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a map, an empty list or null")
+        }
+
+        fn visit_map<A: serde::de::MapAccess<'de>>(
+            self,
+            mut entries: A,
+        ) -> Result<Self::Value, A::Error> {
+            let mut map = BTreeMap::new();
+            while let Some((key, value)) = entries.next_entry()? {
+                map.insert(key, value);
+            }
+            Ok(Some(map))
+        }
+
         /// Only ever empty in practice; a populated array has no key to carry.
-        ///
-        /// The payload is never read, and rustc offers to replace it with `()`
-        /// to say so. **Taking that suggestion puts the outage above back.**
-        /// In an untagged enum the field's *type* is the matcher: only
-        /// `Vec<_>` accepts a JSON array, and `()` accepts `null` — which the
-        /// `Null` variant below already claims. Change it and `[]` matches no
-        /// variant, the whole `StateSnapshot` fails, and the board is lost
-        /// again. The field earns its place by its type, not its value.
-        #[allow(dead_code)]
-        Sequence(Vec<serde_json::Value>),
-        Null,
+        fn visit_seq<A: serde::de::SeqAccess<'de>>(
+            self,
+            mut items: A,
+        ) -> Result<Self::Value, A::Error> {
+            while items.next_element::<serde::de::IgnoredAny>()?.is_some() {}
+            Ok(Some(BTreeMap::new()))
+        }
+
+        fn visit_unit<E>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
     }
 
-    Ok(match MapOrSequence::deserialize(deserializer)? {
-        MapOrSequence::Map(map) => Some(map),
-        MapOrSequence::Sequence(_) => Some(BTreeMap::new()),
-        MapOrSequence::Null => None,
-    })
+    deserializer.deserialize_any(MapOrSequence(std::marker::PhantomData))
 }
 
 /// One native cost/progress quote for an unfinished technology.
@@ -2093,6 +2107,10 @@ pub struct StateSnapshot {
     pub civic: Option<String>,
     #[serde(default)]
     pub civic_progress: f64,
+    /// Complete revealed prerequisite lists from the host's active civic graph.
+    /// Missing on older exporters; hidden future/shuffled nodes are never inferred.
+    #[serde(default)]
+    pub civic_tree: Option<Vec<StateCivicTreeRow>>,
     /// Civ 6 type name of the government in force, e.g. `GOVERNMENT_OLIGARCHY`.
     ///
     /// ⚠ Nothing carried this and the consequence was not silent, only unread: 62

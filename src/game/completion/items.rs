@@ -431,8 +431,12 @@ impl Game {
             }
             self.note_project_founded_moment(pid, &project);
         }
-        for (kind, points) in self.project_completion_gpp_awards(pid, &project) {
-            *self.players[pid].gpp.entry(kind).or_insert(0.0) += points;
+        let awards = self.project_completion_gpp_awards(pid, &project);
+        self.score_great_person_point_competition(pid, awards.values().sum());
+        for (kind, points) in awards {
+            let player = &mut self.players[pid];
+            *player.gpp.entry(kind.clone()).or_insert(0.0) += points;
+            *player.project_points.entry(kind).or_insert(0.0) += points;
         }
         for (name, amount) in &spec.effects {
             let key = format!("project_effect:{name}");

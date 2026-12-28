@@ -4301,6 +4301,9 @@ fn tactical_commands_keep_the_host_id_and_the_planned_plot() {
         (Action::Paradrop { unit, to }, "PARADROP", (7, 5)),
         (Action::Jump { unit, to: target }, "MOVE_JUMP", (8, 6)),
         (Action::BuildRailroad { unit }, "BUILD_RAILROAD", (5, 5)),
+        (Action::BuildRoad { unit }, "BUILD_ROAD", (5, 5)),
+        (Action::PillageRoad { unit }, "PILLAGE_ROUTE", (5, 5)),
+        (Action::RepairRoad { unit }, "REPAIR_ROUTE", (5, 5)),
         (
             Action::PlunderTradeRoute { unit },
             "PLUNDER_TRADE_ROUTE",
@@ -4337,6 +4340,13 @@ fn tactical_commands_keep_the_host_id_and_the_planned_plot() {
         send(Action::PlunderTradeRoute { unit }).unwrap().pos,
         Some((7, 5))
     );
+    for action in [
+        Action::BuildRoad { unit },
+        Action::PillageRoad { unit },
+        Action::RepairRoad { unit },
+    ] {
+        assert_eq!(send(action).unwrap().pos, Some((7, 5)));
+    }
     send(Action::Paradrop { unit, to: target }).unwrap();
     assert!(send(Action::Move { unit, to: target }).is_none());
     send(Action::Jump { unit, to }).unwrap();
@@ -4349,10 +4359,68 @@ fn tactical_commands_keep_the_host_id_and_the_planned_plot() {
         Action::Paradrop { unit: u32::MAX, to },
         Action::Jump { unit: u32::MAX, to },
         Action::BuildRailroad { unit: u32::MAX },
+        Action::BuildRoad { unit: u32::MAX },
+        Action::PillageRoad { unit: u32::MAX },
+        Action::RepairRoad { unit: u32::MAX },
+        Action::RemoveImprovement { unit: u32::MAX },
         Action::PlunderTradeRoute { unit: u32::MAX },
     ] {
         assert!(send(missing).is_none());
     }
+}
+
+#[test]
+fn a_planned_tile_swap_names_both_host_cities_and_obeys_the_latest_offer() {
+    let (snapshot, mut state) = local_barbarian_defense_board();
+    state.seat.plot_swap = true;
+    state.seat.tile_delta = true;
+    state.seat.local_player = 0;
+    state.cities[0].swap_plots = Some(vec![(6, 4)]);
+    state.cities.push(StateCity {
+        id: 31,
+        x: 8,
+        y: 4,
+        pop: 2,
+        ..Default::default()
+    });
+    let mut mirror = civvis::mirror::LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
+    let pos = civvis::hex::offset_to_axial(6, 4);
+    let city = mirror.cid_of[&7];
+    let donor = mirror.cid_of[&31];
+    let swap = Action::SwapTile { city, pos };
+    mirror.game.map.tiles.get_mut(&pos).unwrap().owner_city = Some(donor);
+    let sent = translate(&swap, &mirror, &state).unwrap();
+    assert_eq!(sent.kind, "swap_plot");
+    assert_eq!(sent.subject, Some(7));
+    assert_eq!(sent.pos, Some((6, 4)));
+    assert_eq!(sent.verb.as_deref(), Some("FROM=31"));
+    state.cities[0].swap_plots = Some(vec![]);
+    assert!(translate(&swap, &mirror, &state).is_none());
+    state.cities[0].swap_plots = None;
+    state.seat.plot_swap = false;
+    assert!(translate(&swap, &mirror, &state).is_none());
+    state.seat.plot_swap = true;
+    mirror.game.map.tiles.get_mut(&pos).unwrap().owner_city = Some(city);
+    assert!(translate(&swap, &mirror, &state).is_none());
+}
+
+#[test]
+fn a_removal_names_the_improvement_under_the_planned_destination() {
+    let (snapshot, state) = local_barbarian_defense_board();
+    let mut mirror = civvis::mirror::LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
+    let (&unit, _) = mirror.civ6_of.iter().find(|(_, h)| **h == 101).unwrap();
+    let to = civvis::hex::offset_to_axial(7, 5);
+    let remove = Action::RemoveImprovement { unit };
+    assert!(translate(&remove, &mirror, &state).is_none());
+    let mut positions = std::collections::BTreeMap::from([(unit, to)]);
+    mirror.game.map.tiles.get_mut(&to).unwrap().improvement = Some(civvis::name!("seaside_resort"));
+    let sent = translate_with_pos(&remove, &mirror, &state, &mut positions).unwrap();
+    assert_eq!(sent.subject, Some(101));
+    assert_eq!(sent.pos, Some((7, 5)));
+    assert_eq!(
+        sent.verb.as_deref(),
+        Some("REMOVE_IMPROVEMENT:IMPROVEMENT_BEACH_RESORT")
+    );
 }
 
 #[test]
@@ -7326,6 +7394,36 @@ fn a_planned_luxury_bid_keeps_the_resource_the_seller_and_the_payment() {
     let mut s = state.clone();
     s.deals.as_mut().unwrap()["outgoing"] = s.deals.as_ref().unwrap()["incoming"].clone();
     assert!(reply(&s).is_empty());
+
+    // An active Aid Request lump-Gold gift from a competing fellow CIVVIS rival is accepted,
+    // while non-emergency, non-member, or GPT gifts stay ignored.
+    let mut aid = state.clone();
+    aid.seat.local_player = 1;
+    aid.rivals[0].gold = 300.0;
+    aid.deals = Some(serde_json::json!({
+        "v": 1, "counterparts": [{"player": 2, "kind": "civvis"}], "outgoing": [],
+        "incoming": [{"from": 2, "from_kind": "civvis", "id": 88, "pending_turns": 1,
+            "give": [], "get": [{"type": "GOLD", "amount": 120, "duration": 0}]}]
+    }));
+    assert!(reply(&aid).is_empty(), "no active Aid Request emergency");
+    aid.emergencies = Some(vec![civvis::mirror::StateEmergency {
+        kind: "EMERGENCY_SEND_AID".into(),
+        target: 1,
+        turns_left: 5,
+        begun: true,
+        members: vec![2, 3],
+        ..Default::default()
+    }]);
+    assert_eq!(reply(&aid), ["ACCEPT"]);
+    let mut non_member = aid.clone();
+    non_member.emergencies.as_mut().unwrap()[0].members = vec![3];
+    assert!(reply(&non_member).is_empty(), "sender must be a member");
+    let mut gpt = aid.clone();
+    gpt.deals.as_mut().unwrap()["incoming"][0]["get"][0]["duration"] = serde_json::json!(30);
+    assert!(reply(&gpt).is_empty(), "aid gift must be lump Gold");
+    let mut ended = aid.clone();
+    ended.emergencies.as_mut().unwrap()[0].turns_left = -1;
+    assert!(reply(&ended).is_empty(), "completed emergency ignored");
 }
 
 #[test]
@@ -12687,6 +12785,29 @@ fn tribute_and_friendship_land_prices_the_gift_by_the_era() {
     );
     assert_eq!(tribute_amount(3.0, 11.0), 40, "3 x 11 = 33");
     assert_eq!(tribute_amount(2.5, 10.0), 30);
+
+    // Opinion tributes never target human players or fellow CIVVIS seats.
+    state.rivals[0].opinion_modifiers = Some(vec![reason(-1.0)]);
+    let mut fellow = state.clone();
+    fellow.rivals[0].fellow_seat = Some(true);
+    assert_eq!(
+        paid(&fellow, TRIBUTE_GOLD_PER_POINT),
+        (Some("tribute_hold:no_rival"), None)
+    );
+    assert_eq!(
+        paid_neighbour(&fellow, TRIBUTE_GOLD_PER_POINT),
+        (Some("neighbour_tribute_hold:no_neighbour"), None)
+    );
+    let mut person = state.clone();
+    person.rivals[0].person = Some(true);
+    assert_eq!(
+        paid(&person, TRIBUTE_GOLD_PER_POINT),
+        (Some("tribute_hold:no_rival"), None)
+    );
+    assert_eq!(
+        paid_neighbour(&person, TRIBUTE_GOLD_PER_POINT),
+        (Some("neighbour_tribute_hold:no_neighbour"), None)
+    );
 }
 
 fn contribution_board(unit: &str) -> (Snapshot, StateSnapshot) {

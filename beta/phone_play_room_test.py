@@ -79,6 +79,33 @@ class RoomToPlay(unittest.TestCase):
         self.assertIn(".civtop-timeline::after { content: \"\"; position: absolute; inset: -9px -3px; }", PAGE)
         self.assertIn("html.dbg-folded #humanfooter { display: none !important; }", DEBUGGER)
 
+    def test_the_gold_leads_and_no_yield_is_cut_short(self):
+        """On a phone and on a tablet alike."""
+        self.assertRegex(PAGE, r"@container map-stage \(max-width: 760px\) \{\n    body\.civ6-frame \.civtop-gold \{ order: -1; \}")
+        narrow = PAGE[PAGE.index("  @media (max-width: 1180px) {\n    body.civ6-frame .civtop-resources"):]
+        self.assertRegex(narrow[:900], r"\.civtop-left \{ flex: 1; flex-wrap: wrap;[^}]* height: 23px;")
+
+    def test_a_phone_on_its_side_has_room_for_a_screen(self):
+        short = PAGE[PAGE.index("  @media (max-height: 480px) {"):]
+        short = short[:short.index("\n  }\n")]
+        self.assertRegex(short, r"\.empire-tabs \{[^}]*flex-wrap: nowrap; overflow-x: auto;")
+        self.assertIn("body.civ6-frame.city-open #actionpanel { visibility: hidden; }", short)
+        self.assertIn(".city-build { bottom: var(--panel-edge); }", short)
+
+    def test_an_offer_out_of_reach_does_not_hold_the_turn(self):
+        blockers = cut(APP, "function turnBlockers() {", '"Answer proposal"')
+        self.assertIn('const replies = legal("accept_deal");\n  if (replies.length)', blockers)
+
+    def test_a_hint_speaks_of_a_tap_and_is_the_way_out(self):
+        done = subprocess.run(["node", "-"], input=cut(APP, "function wordsForATap(", "\n}\n") + """
+            console.log(JSON.stringify(["MOVE TO — click where this unit should go (Esc to cancel)", "Scout — 3 tiles (Esc clears)",
+              "MAP TACK — click a tile (Shift+A or Esc to stop)", "Clicks stay"].map(wordsForATap)));""",
+            text=True, capture_output=True)
+        self.assertEqual(json.loads(done.stdout), [
+            "MOVE TO — tap where this unit should go (tap here to cancel)", "Scout — 3 tiles (tap here to clear)",
+            "MAP TACK — tap a tile (tap here to stop)", "Clicks stay"])
+        self.assertIn("clearInterfaceMode()", cut(APP, 'document.getElementById("modeline").onclick', "\n};"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -22,6 +22,8 @@ use crate::Pos;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::sync::Arc;
+mod a_race_each;
+pub use a_race_each::TableSeat;
 /// `acropolis-before-the-deterrent`: see `advanced/acropolis_before_the_deterrent.rs`.
 mod acropolis_before_the_deterrent;
 /// `adaptive-and-diplomat-monuments`: see `advanced/adaptive_and_diplomat_monuments.rs`.
@@ -2109,6 +2111,9 @@ type SettlementScores = crate::fast_map::FastMap<Pos, f64>;
 /// restarts it answers exactly as it always did.
 #[derive(Default)]
 struct SettlementAtlas {
+    /// Only the private controller forecasting a live queue after EndTurn.
+    /// Ordinary clones start with the default, including this flag.
+    production_preview: bool,
     turn: Option<u32>,
     map_epoch: u64,
     /// Changes each time the atlas accepts a new view. A scan borrowing
@@ -2157,7 +2162,7 @@ impl SettlementAtlas {
 
 /// The cities a settlement value can read, as `(id, position, owner)` in id
 /// order: every city but a rival's on ground `pid` has not explored. Only a
-/// fog-honest seat keeps an atlas (it lives inside a battlefront frame), and
+/// fog-honest seat keeps an atlas (in a turn or a queue preview), and
 /// its values read no other (`settlement_reads_city`), so a rival city coming
 /// into view restarts the values around it as a new city would.
 fn atlas_cities(g: &Game, pid: usize) -> impl Iterator<Item = (u32, Pos, usize)> + '_ {
@@ -7535,6 +7540,8 @@ pub struct AdvancedAi {
     /// and supplies the Spaceport with Gold-bought and nearby-trained Builders.
     /// See `advanced/royal_society_feeds_the_launch.rs`. Off by default.
     royal_society_feeds_the_launch: bool,
+    /// This seat among `table_seats`.
+    place_at_the_table: usize,
     /// `plaza-waits-for-the-backlog-builder`: the Science Plaza's claims leave
     /// a city's queue to the worked backlog's held Builder. See
     /// `advanced/plaza_waits_for_the_backlog_builder.rs`. Off by default.
@@ -8998,6 +9005,9 @@ pub struct AdvancedAi {
     /// soldier or camp within three tiles of its origin, not the home ring's
     /// alarm. See `advanced/trader_braves_the_far_raid.rs`. Off by default.
     trader_braves_the_far_raid: bool,
+    /// The computer seats of a table we dealt ourselves, in their order. See
+    /// `advanced/a_race_each.rs`.
+    table_seats: Vec<TableSeat>,
     /// `wounded-ship-sails-on`: a wounded sea scout with no healing water in
     /// reach keeps charting instead of fortifying where it can never recover.
     /// See `advanced/wounded_ship_sails_on.rs`. Off by default.
@@ -9359,6 +9369,8 @@ pub struct AdvancedAi {
     /// `vanguard-holds-the-opening` counts an unwalled city's ready
     /// attackers where they stand. See `Self::vanguard_in_position`.
     vanguard_holds_the_opening: bool,
+    /// A named Workshop rival uses the same sea opening as its simulated seat.
+    workshop_sea_opening: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.
@@ -10485,6 +10497,8 @@ mod marginal_usefulness;
 mod production_arms;
 mod production_commitment;
 mod production_compounding;
+#[cfg(test)]
+mod production_hint_yields;
 
 /// `opening-warrior-recon-2` gives the Settler's escorting Warrior the first
 /// move before the capital is founded. One opt-in gene; see
@@ -19696,6 +19710,15 @@ impl AdvancedAi {
         self.preview_production_on_seat(g, pid, city, true, Some(finishing_key))
     }
 
+    fn clone_for_production_preview(&self) -> Self {
+        let mut preview = self.clone();
+        // EndTurn has cleared the frame. Rank settlement sites in batches
+        // on this private board just as during the turn, without restoring
+        // any combat observations. The frozen seat reads different cities.
+        preview.settlement_atlas.get_mut().production_preview = self.battlefront_observation;
+        preview
+    }
+
     fn preview_production_on_seat(
         &self,
         g: &Game,
@@ -19706,7 +19729,7 @@ impl AdvancedAi {
     ) -> Option<Item> {
         let plan = self.plan.clone()?;
         g.cities.get(&city)?;
-        let mut preview = self.clone();
+        let mut preview = self.clone_for_production_preview();
         let mut board = if after_end_turn {
             let mut board = g.clone_for_live_orders();
             board.current = pid;
@@ -19788,7 +19811,11 @@ impl AdvancedAi {
         {
             return Some(monument);
         }
-        preview.advanced_production(&mut board, pid, &plan);
+        if after_end_turn {
+            preview.forecast_production(&mut board, pid, &plan);
+        } else {
+            preview.advanced_production(&mut board, pid, &plan);
+        }
         // `hint-runs-the-claims`: the defensive writers that follow the
         // governors on the main path, in the same order, so the hint is never
         // "claims without the Walls". See `advanced/hint_runs_the_claims.rs`.
@@ -19896,6 +19923,18 @@ impl AdvancedAi {
             Item::Project { project } => crate::reasoning::plain(project.as_str()),
             Item::Product { product } => crate::reasoning::plain(product.as_str()),
         }
+    }
+
+    fn forecast_production(&mut self, board: &mut Game, pid: usize, plan: &StrategicPlan) {
+        // This clone starts with no retained city values. Its finishing
+        // queue is already cleared. As on the main turn, every Produce
+        // invalidates our cities before the next one is priced.
+        board.keep_rival_yields(true);
+        board.keep_own_yields(true);
+        self.advanced_production(board, pid, plan);
+        // Later writers can edit a queue directly on this throwaway board.
+        board.keep_own_yields(false);
+        board.keep_rival_yields(false);
     }
 
     /// Score the production shortlist under one memo scope, retaining item
@@ -21421,6 +21460,25 @@ impl AdvancedAi {
                         return -2_000.0;
                     }
                     if unit == "scout" && counts.scouts >= 1 {
+                        return -2_000.0;
+                    }
+                    // Live Game 7 (`rhai5-ffa-20261227T211101Z`, seat 3, T78):
+                    // while losing a major war to Vietnam (power 80 vs 512)
+                    // with Konya falling and enemy troops at Istanbul's gates,
+                    // `scout` collected combat premiums (`role_gap`, `force_gap`,
+                    // `threatened`, `outmatched_war_unit_premium`) at half an
+                    // Archer's cost, causing Istanbul to switch into a
+                    // 10-strength Scout (`worth 60` vs Archer `54`). Never score
+                    // a 10-strength Scout as a combat defender during major war,
+                    // city threat, or barbarian defense; peaceful exploration
+                    // remains unchanged. Guarded on `self.plays_planning_rules()`.
+                    if self.plays_planning_rules()
+                        && unit == "scout"
+                        && (threatened
+                            || barbarian_defense_gap > 0
+                            || barbarian_threat
+                            || g.at_war_with_a_major(pid))
+                    {
                         return -2_000.0;
                     }
                     let power = spec.strength.max(spec.ranged_attack_strength());
