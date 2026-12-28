@@ -387,7 +387,7 @@ class EmbeddedController(unittest.TestCase):
                 Add=function(f) listeners[#listeners+1]=f end,
                 Remove=quiet -- exercise stale listeners after a reload
             }, {__call=function() for _,f in ipairs(listeners) do f() end end})
-            local function game(mode, age, expected, planners, missing, expired, shared)
+            local function game(mode, age, expected, planners, missing, expired, shared, extra)
                 local events, slots, majors, contexts, bodies, includes = {}, {}, {}, {}, {}, 0
                 local active, callbacks, announced, received = -1, {}, nil, {}
                 local function loaded()
@@ -405,16 +405,27 @@ class EmbeddedController(unittest.TestCase):
                 X.CivvisRivalsAgent=function(id) return id==1 and "jack" or "holy", true end
                 local function context(id)
                     local cfg={RequireHarness=true, HarnessRun="live", OrdersDb="test", RunTag="live-p"..id,
-                        SoloSeat=id~=0, Hotseat=id~=0, HotseatSeat=id, HotseatSeats={1,2,4,5},
+                        SoloSeat=id~=0, Hotseat=id~=0, HotseatSeat=id~=0 and id or nil, HotseatSeats={1,2,4,5},
                         SoloNamed=true, SoloRoster=true, SoloSharedDeal=(id==0 and shared)}
                     local env={
-                        CivvisControlConfig=cfg, CivvisStatic={attach=function() return true end},
+                        CivvisControlConfig=cfg, CivvisStatic={
+                            attach=function() return true end, from="settings",
+                            read=function(path, seat)
+                                assert(path=="settings" and seat==-1 and id~=0)
+                                return {{key="HarnessRun",value="live"},
+                                    {key="SoloSharedDeal",kind="b",value=tostring(shared)}}
+                            end,
+                            scalar=function(kind,value) return kind=="b" and value=="true" end
+                        },
                         DB={Query=function() return {{age=expired==id and active==0 and 60 or age}} end}, ExposedMembers=X,
                         ContextPtr={SetUpdate=quiet,SetHide=quiet,SetShutdown=function(self,f) self.stop=f end},
                         Game={GetLocalPlayer=function() return active end,GetCurrentGameTurn=function() return 68 end,
                             GetMaxGameTurns=function() return 250 end},
                         GameConfiguration={IsAnyMultiplayer=function()return mode=="mp"end,
-                            GetValue=function(key) if key=="CIVVIS_LINEUP" then return mode end end},
+                            GetValue=function(key)
+                                if key=="CIVVIS_LINEUP" then return mode end
+                                if key=="CIVVIS_LIVE_RULES" then return extra end
+                            end},
                         Events=events,LuaEvents=events,UI={},PlayerConfigurations=slots,
                         PlayerManager={GetWasEverAliveMajors=function()return majors end},
                         SlotStatus={SS_TAKEN=3},CivilizationLevelTypes={CIVILIZATION_LEVEL_FULL_CIV=3},
@@ -468,7 +479,7 @@ class EmbeddedController(unittest.TestCase):
                         local seat = contexts[1].CivvisSolo
                         assert(seat.person()==0 and seat.fellow(4) and contexts[4].CivvisSolo.fellow(1))
                         assert(not seat.fellow(0) and not seat.fellow(2) and not seat.fellow(5))
-                        if age==1 then
+                        if age==1 and planners==0 then
                             assert(table.concat(received,",")==expected, "app heard the wrong bodies")
                             local name = shared and "split" or "site"
                             assert(announced:find('"seats":[1,4],"lineup":"'..name..'"',1,true))
@@ -479,6 +490,14 @@ class EmbeddedController(unittest.TestCase):
                 assert(not X.CivvisSoloApp)
             end
             game("split",1,"1,4",0)
+            -- An older named app still takes over on its own saves and when
+            -- the player switches competition tactics off. When on, the
+            -- embedded code owns Mark and each seat, in either load order.
+            game("split",1,"1,4",0,nil,nil,false,0)
+            game("split",1,"1,4",1,nil,nil,false,1)
+            game("split",1,"1,4",0,nil,nil,true,true)
+            game("mixed",1,"1,2,4,5",1,nil,nil,false,true)
+            game("mixed",1,"1,2,4,5",0,nil,nil,true,1)
             game("split",1,"1,4",0,4,nil,true)
             game("split",1,"1",0,nil,4,true)
             game("split",60,"1,4",1,nil,nil,true)
