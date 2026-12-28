@@ -469,9 +469,36 @@
   }
   .bt-roster span { display: block; margin-top: 3px; color: #afc6d8; }
   @media (max-width: 639px) { .bt-proof, .bt-roster { grid-template-columns: minmax(0, 1fr); } }
-  .bt-workshop .bt-check { margin: 0; color: #afc6d8; font-size: 13px; line-height: 1.55; }
+  .bt-workshop .bt-check { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0; color: #afc6d8; font-size: 13px; line-height: 1.55; }
   .bt-workshop .bt-check a { display: inline-block; color: #91d8ff; line-height: 24px; text-underline-offset: 3px; font-weight: 600; }
   .bt-workshop .bt-check a:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+  .bt-workshop .bt-sep { color: #5f86a4; }
+  .bt-compare {
+    margin: 0 0 22px; padding: 18px 20px; border: 1px solid var(--border); border-radius: var(--radius-md);
+    background: linear-gradient(180deg, var(--panel-raised), var(--panel) 140px); box-shadow: var(--shadow-card);
+  }
+  .bt-compare h3 { margin: 0 0 4px; color: #fff; font-size: 18px; font-weight: 800; line-height: 1.3; }
+  .bt-compare .bt-setup-hint { margin: 0 0 12px; font-size: 13.5px; }
+  .bt-cmp-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .bt-cmp { width: 100%; border-collapse: collapse; font-size: 13px; line-height: 1.5; min-width: 560px; }
+  .bt-cmp th, .bt-cmp td { padding: 9px 11px; text-align: left; vertical-align: top; border-top: 1px solid var(--border); }
+  .bt-cmp thead th { border-top: 0; padding-top: 4px; color: var(--muted); font-size: 11.5px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; }
+  .bt-cmp tbody th { width: 17%; color: #e2edf7; font-weight: 700; }
+  .bt-cmp td { color: var(--muted); }
+  .bt-cmp th.is-civvis, .bt-cmp td.is-civvis { background: rgba(21, 85, 173, 0.16); color: #e8f4ff; }
+  .bt-cmp thead th.is-civvis { color: #91d8ff; border-radius: 6px 6px 0 0; }
+  .bt-cmp td.is-civvis b { color: #fff; }
+  @media (max-width: 639px) {
+    .bt-cmp { min-width: 0; display: block; }
+    .bt-cmp thead { display: none; }
+    .bt-cmp tbody { display: grid; gap: 10px; }
+    .bt-cmp tr { display: grid; gap: 6px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: rgba(16, 22, 31, 0.55); }
+    .bt-cmp tbody th { width: auto; padding: 0 0 2px; border: 0; font-size: 14px; color: #fff; }
+    .bt-cmp td { display: block; padding: 6px 9px; border: 0; border-radius: 6px; background: rgba(24, 32, 44, 0.65); font-size: 12.5px; }
+    .bt-cmp td::before { content: attr(data-col); display: block; margin-bottom: 2px; color: var(--faint); font-size: 10.5px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; }
+    .bt-cmp td.is-civvis { background: rgba(21, 85, 173, 0.22); border: 1px solid rgba(102, 192, 244, 0.32); }
+    .bt-cmp td.is-civvis::before { color: #91d8ff; }
+  }
   .bt-ai-help { grid-column: 1 / -1; margin-top: 6px; border-top: 1px solid #355b78; }
   .bt-ai-help + .bt-ai-help { margin-top: -10px; }
   .bt-ai-help summary { padding: 12px 0; color: #91d8ff; font: 700 14px/1.45 var(--sans); cursor: pointer; }
@@ -774,7 +801,13 @@
           <div class="bt-proof-card"><b>Brief UI hide between turns is normal</b>The HUD hides briefly as each rival ends its turn so Civ VI never flashes rival yields or alerts. You can still pan around your empire while rivals think.</div>
           <div class="bt-proof-card"><b>Fair trades &amp; turn speed tips</b>Rivals price deals fairly (Quick Deals supported). Because a full engine runs locally inside Civ VI, try <b>Faster CIVVIS turns</b> in Advanced Setup on large maps.</div>
         </div>
-        <p class="bt-check"><a href="../charts/unreviewed-gen-ai-charts/#civ-fix">See CIVVIS vs. Firaxis results →</a></p>
+        <p class="bt-check">
+          <a href="../charts/elo-rankings/">See live ELO Rankings →</a>
+          <span class="bt-sep" aria-hidden="true">·</span>
+          <a href="../charts/win-analytics/">Win Analytics →</a>
+          <span class="bt-sep" aria-hidden="true">·</span>
+          <a href="../charts/unreviewed-gen-ai-charts/#civ-fix">See CIVVIS vs. Firaxis results →</a>
+        </p>
       </div>
       <details class="bt-ai-help">
         <summary>Other AI choices and setup help</summary>
@@ -801,6 +834,59 @@
           <li><b>SiegeTheDay</b><em>Domination</em><span>Assembles a combined field army (and late air power) and pushes directly for capitals.</span></li>
         </ul>
       </details>
+      <details class="bt-ai-help">
+        <summary>Quick troubleshooting &amp; FAQ</summary>
+        <ul class="bt-list">
+          <li><b>Missing Choose AI menu?</b> Open <b>Additional Content → Mods</b> from Civ VI&#8217;s main menu, confirm <b>CIVVIS AI fix</b> is enabled, and start a standard ruleset game (scenarios and the tutorial keep stock AI).</li>
+          <li><b>Existing saves &amp; switching back:</b> Start a new game to play with CIVVIS AI fix and keep the mod enabled when reloading that save. To play a regular Firaxis game later without unsubscribing, pick <b>Firaxis (original AI)</b> under <b>Choose AI</b>.</li>
+          <li><b>Other mods:</b> UI mods such as Quick Deals, Detailed Map Tacks, and Extended Policy Cards work alongside CIVVIS. Avoid stacking two major AI overhauls at once (disable RHAI, Real Strategy, or AI+).</li>
+          <li><b>Report shows Waiting or CIVVIS stopped?</b> Play one turn first (turn 0 stays Waiting). If <b>CIVVIS stopped</b> appears, Civ VI safely continues with CIVVIS priorities — reload your save to restart the built-in engine, or let Steam finish updating and restart Civ VI.</li>
+          <li><b>Workshop mod vs. Desktop App:</b> The Steam Workshop mod runs everything offline inside Civ VI with no extra download for Single Player. Install the optional desktop app below only if you want faster native turn speeds in Gathering Storm or Hot Seat play.</li>
+        </ul>
+      </details>
+    </section>
+
+    <section id="ai-compare" class="bt-compare" aria-labelledby="bt-compare-title">
+      <h3 id="bt-compare-title">How CIVVIS AI fix compares</h3>
+      <p class="bt-setup-hint">Why a full custom AI engine plays differently from <cite>Civilization VI</cite>&#8217;s built-in AI and traditional weight-tweak AI mods.</p>
+      <div class="bt-cmp-scroll">
+        <table class="bt-cmp">
+          <thead>
+            <tr>
+              <th scope="col">Feature</th>
+              <th scope="col">Stock Firaxis AI</th>
+              <th scope="col">Weight-tweak AI mods (RHAI, Real Strategy, AI+)</th>
+              <th scope="col" class="is-civvis">CIVVIS AI fix</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">Who plays rival turns</th>
+              <td data-col="Stock Firaxis AI">Civ VI&#8217;s built-in AI</td>
+              <td data-col="Weight-tweak AI mods">Civ VI&#8217;s built-in AI with adjusted database priorities</td>
+              <td class="is-civvis" data-col="CIVVIS AI fix"><b>CIVVIS&#8217;s own AI engine</b> plans cities, tech, deals, and every unit move</td>
+            </tr>
+            <tr>
+              <th scope="row">Fair play &amp; handicaps</th>
+              <td data-col="Stock Firaxis AI">Fixed to game difficulty (Deity adds large yields &amp; starting units)</td>
+              <td data-col="Weight-tweak AI mods">Fixed to game difficulty</td>
+              <td class="is-civvis" data-col="CIVVIS AI fix"><b>Zero hidden cheats, full fog of war</b> — set AI bonuses independently (no-bonus Prince to Deity+2)</td>
+            </tr>
+            <tr>
+              <th scope="row">Strategy design</th>
+              <td data-col="Stock Firaxis AI">General-purpose game defaults</td>
+              <td data-col="Weight-tweak AI mods">Hand-tuned XML/SQL modifier weights</td>
+              <td class="is-civvis" data-col="CIVVIS AI fix"><b>8 distinct strategies</b> trained and verified across millions of simulator games</td>
+            </tr>
+            <tr>
+              <th scope="row">Setup &amp; cost</th>
+              <td data-col="Stock Firaxis AI">Built into Civ VI</td>
+              <td data-col="Weight-tweak AI mods">Steam Workshop</td>
+              <td class="is-civvis" data-col="CIVVIS AI fix"><b>Free 1-click Steam Workshop</b> — offline inside Single Player, no external app needed</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </section>
 
     <section id="full-engine" class="bt-workshop is-optional" aria-labelledby="bt-engine-title">
