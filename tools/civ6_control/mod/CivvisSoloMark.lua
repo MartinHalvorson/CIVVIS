@@ -704,6 +704,25 @@ local function warn(open)
 	told = open;
 end
 
+-- Once the planner has stopped (CivvisSoloEmbedded.lua, `stop`) the rivals are Civ VI's
+-- until the save is loaded again, and only the Reports list shows it. The person is told
+-- once, for fifteen seconds of their own turn, in the same line.
+local running = { ready = true, active = true, ["missed turn"] = true };
+local stopped = 0;
+local function handedBack(dt)
+	local state = X.CivvisRivalsEngine;
+	if stopped == nil or cfg.SoloEmbedded ~= true or state == nil or running[state] then return; end
+	if stopped == 0 then
+		Controls.NoticeText:SetText("CIVVIS stopped, and Civ VI now plays your rivals. Load your save to bring CIVVIS back.");
+		Controls.Notice:SetHide(false);
+	end
+	stopped = stopped + dt;
+	if stopped >= 15 then
+		stopped = nil;
+		Controls.Notice:SetHide(true);
+	end
+end
+
 -- The turn is played: the seat after it is marked, and End Turn pressed until the game
 -- takes it.
 --
@@ -823,6 +842,7 @@ ContextPtr:SetUpdate(function(dt)
 		if cfg.SoloEmbedded == true then CivvisEmbedded.advance(nil, dt); end
 		since, seat = nil, nil;
 		if home() == nil then return; end
+		pcall(handedBack, dt);
 		pcall(unheard, dt);
 		pcall(unanswered, dt);
 		if not busy then pcall(unseenOffer, dt); end
