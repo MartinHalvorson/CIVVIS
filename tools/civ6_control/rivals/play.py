@@ -334,7 +334,7 @@ def _game(job: dict) -> tuple[dict, dict]:
     conditions = [r[0] for r in source.db.execute(
         "SELECT ThresholdValue FROM StrategyConditions WHERE StringValue='CivvisRivalsActive'")]
     options = {**{k: job[k] for k in ("ruleset", "lineup", "table", "speed", "seed", "turns", "blind", "reload")},
-               "record": job.get("record"),
+               "record": job.get("record"), "peerCheck": job.get("peer_check"), "peer": job.get("peer"),
                "off": lua.table_from({name: True for name in job["off"]}),
                "lacks": lua.table_from({name: True for name, where in NAMES.items()
                                         if not {"a", ENGINES[job["ruleset"]]} & set(where)}),
@@ -352,6 +352,36 @@ def _game(job: dict) -> tuple[dict, dict]:
         return job, {"counts": counts, "problems": list(problems.values()), "orders": list(orders.values())}
     except (LuaError, ValueError, sqlite3.Error) as error:
         return job, {"counts": {}, "problems": [f"0 the game stopped: {str(error).splitlines()[0]}"], "orders": []}
+
+
+def _rehearse(job: dict) -> tuple[dict, dict]:
+    """Replay network priorities in a fresh Lua VM with a different viewer and traversal order.
+
+    Keep only one set of counts. This can catch reliance on a local UI, a local
+    player or the order of pairs(). It does not exercise any network transport.
+    """
+    if job.get("table") != "network":
+        return _game(job)
+    common = dict(job, peer_check=True, record=True)
+    _, host = _game(common)
+    orders = host.pop("orders")
+    if host["problems"]:
+        return job, host
+    _, peer = _game(dict(common, peer=True, blind=not job["blind"], check_openings=False))
+    if peer["problems"]:
+        host["problems"].extend(peer["problems"])
+    elif not orders:
+        host["problems"].append("0 no network trace to compare")
+    else:
+        for index, (a, b) in enumerate(zip_longest(orders, peer["orders"]), 1):
+            if a != b:
+                turn = (a or b).split()[1]
+                host["problems"].append(f"{turn} network peers differ at event {index}")
+                break
+        else:
+            host["counts"]["network_replays"] = 1
+            host["counts"]["network_events"] = len(orders)
+    return job, host
 
 
 def _save_lineups(assets: Path, build: Path) -> set[str]:
@@ -473,7 +503,7 @@ def play(content: Path, assets: Path | None = None, before: Path | None = None, 
         job["check_openings"] = key not in checked
         checked.add(key)
     with ProcessPoolExecutor(_workers(workers)) as pool:
-        for job, result in pool.map(_game, jobs, chunksize=8):
+        for job, result in pool.map(_rehearse, jobs, chunksize=8):
             counts[job["ruleset"]].update(result["counts"])
             for problem in result["problems"]:
                 turn, _, what = problem.partition(" ")
@@ -494,6 +524,8 @@ def play(content: Path, assets: Path | None = None, before: Path | None = None, 
         if not total["network"]:
             raise ValueError("no network rival followed a CIVVIS strategy")
         report["network_strategy_turns"] = total["network"]
+        report["network_replays"] = total["network_replays"]
+        report["network_events"] = total["network_events"]
     if before:
         if not total["restored"]:
             raise ValueError("no rival read a strategy from the older build")

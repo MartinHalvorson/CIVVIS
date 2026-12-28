@@ -695,6 +695,31 @@ fn a_swap_moves_the_whole_formation() {
     assert_eq!(g.units[&builder].pos, start);
 }
 
+/// A levied soldier may stand on a Builder of its city-state's. The soldier that
+/// takes its place may not.
+#[test]
+fn a_swap_puts_nobody_on_a_foreign_builder() {
+    let (mut g, start, _) = plain_board(6301);
+    let (middle, _) = straight_line(&g, start);
+    let front = g.spawn_unit("warrior", 0, middle);
+    let back = g.spawn_unit("warrior", 0, start);
+    let foreign = g.spawn_unit("trader", 1, middle);
+    g.begin_turn(0);
+    let (unit, other) = (back, front);
+
+    let mut crowded = g.clone();
+    crowded.remove_unit(foreign);
+    crowded.spawn_unit("builder", 1, middle);
+    for (unit, other) in [(back, front), (front, back)] {
+        assert!(crowded.apply(0, &Action::Swap { unit, other }).is_err());
+    }
+    assert_eq!(crowded.units[&back].pos, start);
+
+    g.apply(0, &Action::Swap { unit, other })
+        .expect("a Trader on its route holds no tile");
+    assert_eq!(g.units[&back].pos, middle);
+}
+
 /// A swap is two moves, so a unit with nothing left cannot make one.
 #[test]
 fn a_swap_needs_movement_on_both_sides() {
