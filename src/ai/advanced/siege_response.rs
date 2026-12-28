@@ -88,7 +88,7 @@
 //! Off (the defaults) nothing here runs.
 use super::civilian_safety::REACH_SCAN_RADIUS;
 use super::AdvancedAi;
-use crate::game::{expected_damage, Action, Game};
+use crate::game::{Action, Game};
 use crate::reasoning::plain;
 use crate::think;
 use crate::Pos;
@@ -153,12 +153,12 @@ impl AdvancedAi {
                 let Some((att, def)) = g.ranged_strike_strengths(uid, raider.id, raider.pos) else {
                     continue;
                 };
-                (expected_damage(att, def), 0.0)
+                (g.expected_damage(att, def), 0.0)
             } else {
                 let Some((att, def)) = g.melee_exchange_strengths(uid, raider.id) else {
                     continue;
                 };
-                (expected_damage(att, def), expected_damage(def, att))
+                (g.expected_damage(att, def), g.expected_damage(def, att))
             };
             let lethal = dealt + f64::EPSILON >= f64::from(raider.hp);
             if f64::from(unit.hp) - taken < GUARD_STRIKE_MIN_HP_AFTER {

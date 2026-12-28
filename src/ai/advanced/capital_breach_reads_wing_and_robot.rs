@@ -44,7 +44,7 @@
 
 use super::siege_production::{BREAKER_MATCH_CITY_HEAL, BREAKER_MATCH_DEFAULT_TURNS};
 use super::*;
-use crate::game::{expected_damage, Unit};
+use crate::game::Unit;
 
 impl AdvancedAi {
     /// Whether `pid` has unlocked the Giant Death Robot's Particle Beam Siege
@@ -124,7 +124,7 @@ impl AdvancedAi {
             })
             .map(|unit| {
                 let strength = g.unit_ranged_attack_strength(unit);
-                expected_damage(g.shot_strength(unit, strength), defense)
+                g.expected_city_damage(g.shot_strength(unit, strength), defense)
             })
             .sum()
     }

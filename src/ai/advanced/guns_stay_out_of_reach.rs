@@ -128,7 +128,7 @@ impl AdvancedAi {
                         .contributions(tile, uid)
                         .iter()
                         .filter(|(source, _)| source.is_some_and(|id| id & STRUCTURE_SOURCE == 0))
-                        .map(|(_, blow)| (blow * crate::ai::COMBAT_ROLL_MAX).ceil().min(100.0))
+                        .map(|(_, blow)| (blow * g.combat_roll_max()).ceil().min(100.0))
                         .fold(0.0, f64::max);
                     (blow >= hp).then_some((tile, blow))
                 })
@@ -160,7 +160,7 @@ impl AdvancedAi {
                     .iter()
                     .filter_map(|(source, blow)| {
                         let id = (*source).filter(|id| id & STRUCTURE_SOURCE == 0)?;
-                        let upper = (blow * crate::ai::COMBAT_ROLL_MAX).ceil().min(100.0);
+                        let upper = (blow * g.combat_roll_max()).ceil().min(100.0);
                         (upper >= hp).then_some((id, upper))
                     })
                     .collect();
