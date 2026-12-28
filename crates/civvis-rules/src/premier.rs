@@ -2,6 +2,7 @@
 //! The Firaxis lobby reads the same catalog. A legal pick and a leader the
 //! simulator can play are separate checks, including for alternate personas.
 
+use crate::shared_sort::SharedSort;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
@@ -139,7 +140,7 @@ pub fn rotation(rounds: &[Vec<Draft>]) -> Result<Bans, String> {
             return Err("too few distinct results to determine round bans".into());
         }
         let mut ids: Vec<_> = counts.keys().cloned().collect();
-        ids.sort_by(|a, b| counts[b].cmp(&counts[a]).then(a.cmp(b)));
+        ids.sort_by_shared(|a, b| counts[b].cmp(&counts[a]).then(a.cmp(b)));
         ids.truncate(n);
         for id in &ids {
             counts.remove(id);
