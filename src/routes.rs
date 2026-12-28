@@ -32,6 +32,7 @@
 //! it acts, and returns the JSON answer. It never touches a socket, a lock, a
 //! file, or a thread-local.
 
+use crate::fast_map::FastMap;
 use crate::shared_sort::SharedSort;
 use serde_json::{json, Value};
 
@@ -136,11 +137,11 @@ struct RankingRow {
 /// a human reads about a gene in the strategy panel is the same sentence the
 /// ranking derived from the gene's own doc comment, and its figures are the
 /// newest tournament's rather than the older ledger's.
-fn ranking_rows() -> &'static std::collections::HashMap<&'static str, RankingRow> {
-    static ROWS: std::sync::OnceLock<std::collections::HashMap<&'static str, RankingRow>> =
+fn ranking_rows() -> &'static FastMap<&'static str, RankingRow> {
+    static ROWS: std::sync::OnceLock<FastMap<&'static str, RankingRow>> =
         std::sync::OnceLock::new();
     ROWS.get_or_init(|| {
-        let mut out = std::collections::HashMap::new();
+        let mut out = FastMap::default();
         for line in GENE_RANKING_COMPACT.lines().skip(1) {
             let mut cols = line.splitn(5, '\t');
             let (Some(tag), Some(rank), Some(p_helps), Some(diff_points), Some(desc)) = (

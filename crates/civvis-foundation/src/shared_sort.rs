@@ -208,7 +208,7 @@ impl<T> SharedSort<T> for [T] {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::SharedSort;
     use std::path::{Path, PathBuf};
 
@@ -395,8 +395,11 @@ mod tests {
         assert_eq!(hits, vec![1, 5, 8], "{shipping}");
     }
 
-    #[test]
-    fn shipping_code_sorts_through_the_shared_instantiation() {
+    /// Every source file of the workspace that the browser build may hold, by
+    /// its path in the workspace, with its comments, its literals and its test
+    /// items blanked: what a rule about shipping code is asked of. The native
+    /// programs (`main.rs`, `bin/`) are not in it.
+    pub(crate) fn shipping_sources() -> Vec<(String, String)> {
         let workspace = Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .and_then(Path::parent)
@@ -425,30 +428,39 @@ mod tests {
             "the walk found only {} Rust files",
             files.len()
         );
-        let mut offenders = Vec::new();
+        let mut sources = Vec::new();
         for (root, path) in files {
             let relative = path.strip_prefix(&root).expect("under crate src/");
-            // The native binaries (`main.rs`, `bin/`) never reach the
-            // browser build, so std's sorts cost them nothing.
             if relative.starts_with("bin")
                 || relative == Path::new("main.rs")
                 || is_test_file(relative)
             {
                 continue;
             }
-            if relative == Path::new("shared_sort.rs") {
-                continue;
-            }
             let text = std::fs::read_to_string(&path).expect("source is UTF-8");
             let shipping = blank_test_items(blank_literals(&text));
-            let shipping = String::from_utf8_lossy(&shipping);
-            let display_path = path.strip_prefix(workspace).unwrap_or(&path);
+            let name = path.strip_prefix(workspace).unwrap_or(&path);
+            sources.push((
+                name.to_string_lossy().replace('\\', "/"),
+                String::from_utf8_lossy(&shipping).into_owned(),
+            ));
+        }
+        sources
+    }
+
+    #[test]
+    fn shipping_code_sorts_through_the_shared_instantiation() {
+        let mut offenders = Vec::new();
+        for (name, shipping) in shipping_sources() {
+            if name == "crates/civvis-foundation/src/shared_sort.rs" {
+                continue;
+            }
             for (number, line) in shipping.lines().enumerate() {
                 if STD_COMPARATOR_SORTS
                     .iter()
                     .any(|method| line.contains(method))
                 {
-                    offenders.push(format!("{}:{}", display_path.display(), number + 1));
+                    offenders.push(format!("{name}:{}", number + 1));
                 }
             }
         }

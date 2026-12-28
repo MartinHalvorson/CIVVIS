@@ -3499,7 +3499,7 @@ fn named_victory_builders_raise_a_lagging_citys_production_foundation() {
     );
 
     let builder = game.spawn_test_unit("builder", 0, home);
-    let reserved: HashSet<Pos> = game
+    let reserved: FastSet<Pos> = game
         .player_city_ids(0)
         .into_iter()
         .flat_map(|cid| game.cities[&cid].owned_tiles.iter().copied())

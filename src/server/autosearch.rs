@@ -62,7 +62,7 @@
 //! the searcher looking at the world, which is right for exploring and says
 //! nothing about what a fog-honest player could have known.
 
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Condvar, Mutex};
 
 use serde::{Deserialize, Serialize};
@@ -70,6 +70,7 @@ use serde_json::{json, Value};
 
 use super::debugger::{as_number, Test};
 use super::Session;
+use crate::fast_map::{FastMap, FastSet};
 use crate::game::Game;
 use crate::shared_sort::SharedSort;
 
@@ -756,11 +757,11 @@ pub struct Search {
     level: usize,
     queue: VecDeque<Plan>,
     /// Every plan played, being played or waiting, by its key.
-    seen: HashSet<String>,
+    seen: FastSet<String>,
     /// The plans of each Civ AI alone not yet in: the climb waits for them.
-    sweep: HashSet<String>,
+    sweep: FastSet<String>,
     /// How many copies a plan has failed on.
-    tries: HashMap<String, u32>,
+    tries: FastMap<String, u32>,
     lines: Vec<Line>,
     alone: Vec<usize>,
     feasible: usize,
@@ -779,9 +780,9 @@ impl Search {
             spec,
             level: 0,
             queue: VecDeque::new(),
-            seen: HashSet::new(),
-            sweep: HashSet::new(),
-            tries: HashMap::new(),
+            seen: FastSet::default(),
+            sweep: FastSet::default(),
+            tries: FastMap::default(),
             lines: Vec::new(),
             alone: Vec::new(),
             feasible: 0,

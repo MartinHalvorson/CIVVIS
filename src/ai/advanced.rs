@@ -8,6 +8,7 @@ use super::{
     Weights, BUILDER_ROUTE_ATTEMPTS,
 };
 use crate::belief::{BeliefState, CitySighting};
+use crate::fast_map::FastSet;
 use crate::game::{Action, ActionFamilies, CongressResolution, DiplomaticDeal, Game, Item};
 use crate::name::Name;
 use crate::name_set::NameSet;
@@ -20,7 +21,7 @@ use crate::think;
 use crate::world::TileBits;
 use crate::Pos;
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 mod a_race_each;
 pub use a_race_each::TableSeat;
@@ -15588,7 +15589,7 @@ impl AdvancedAi {
         // 120: the 3-5 band round St. Petersburg held 20 free stands outside
         // Russia, every one behind Russia's closed borders, and the staging
         // step found a route to none of them for any of 37 units.
-        let mut reached: HashSet<Pos> = HashSet::new();
+        let mut reached: FastSet<Pos> = FastSet::default();
         let mut queue: VecDeque<Pos> = g
             .player_city_ids(pid)
             .into_iter()
@@ -23418,7 +23419,7 @@ impl AdvancedAi {
             } else {
                 None
             };
-            let mut used = HashSet::new();
+            let mut used = FastSet::default();
             let mut combined = 0;
             for (_, unit, with) in pairs {
                 if combined >= max_combinations || !used.insert(unit) || !used.insert(with) {

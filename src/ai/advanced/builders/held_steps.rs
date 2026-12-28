@@ -42,7 +42,7 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
         strategy: GrandStrategy,
-        reserved: &HashSet<Pos>,
+        reserved: &FastSet<Pos>,
     ) -> bool {
         let Some((from, held)) = self.held_builder_steps.get(&uid) else {
             return false;
