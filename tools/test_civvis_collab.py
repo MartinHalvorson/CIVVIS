@@ -950,6 +950,24 @@ class BranchTests(unittest.TestCase):
 
 
 class FreshnessTests(unittest.TestCase):
+    def test_paused_registry_claim_stops_before_worktree_but_validation_can_start(self):
+        machine, agent = "mbp-m4-max-128-1", "antigravity-dominate"
+        draft = pr(f"agent/{machine}/{agent}/prior", "", number=11604)
+        args = ["start", "trial", "--machine", machine, "--agent", agent, "--dry-run", "--path"]
+        with mock.patch.object(collab, "repo_root", return_value=Path("/repo")), \
+                mock.patch.object(collab.shutil, "which", return_value="gh"), \
+                mock.patch.object(collab, "require_sign_in"), \
+                mock.patch.object(collab, "git", return_value=machine) as git, \
+                mock.patch.object(collab, "existing_pr_claims", return_value=[draft]), \
+                contextlib.redirect_stderr(io.StringIO()) as errors, \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(collab.main(args + [collab.REGISTRY_PATH]), 2)
+            self.assertIn("#11604", errors.getvalue())
+            self.assertEqual(collab.main(args + ["docs/gene_screens/fires/test.json"]), 0)
+            draft["isDraft"] = False
+            self.assertEqual(collab.main(args + [collab.REGISTRY_PATH]), 0)
+            self.assertFalse(any("worktree" in call.args for call in git.call_args_list))
+
     def test_start_identifies_a_sync_failure_only_before_creating_the_worktree(self):
         with tempfile.TemporaryDirectory() as directory, \
                 mock.patch.object(collab, "repo_root", return_value=Path(directory)), \
