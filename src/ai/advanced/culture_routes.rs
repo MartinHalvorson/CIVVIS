@@ -134,13 +134,9 @@ impl AdvancedAi {
         origin: u32,
         strategy: GrandStrategy,
     ) -> Option<(f64, u32)> {
-        let culture_active = self.decision_objective(strategy) == GrandStrategy::Culture
-            || (self.plays_planning_rules()
-                && strategy == GrandStrategy::Recovery
-                && self.active_victory_target(g) == Some(super::VictoryTarget::Culture));
         if !self.culture_routes_reach_every_rival
             || self.lane_lost
-            || !culture_active
+            || self.decision_objective(strategy) != GrandStrategy::Culture
             || g.tourism_per_turn(pid) < CULTURE_ROUTE_TOURISM_FLOOR
         {
             return None;
@@ -176,52 +172,3 @@ impl AdvancedAi {
 
 #[cfg(test)]
 mod tests;
-
-#[cfg(test)]
-mod recovery_tests {
-    use super::*;
-    use crate::ai::advanced::VictoryTarget;
-    use crate::game::Action;
-    use std::sync::Arc;
-
-    #[test]
-    fn culture_seat_in_recovery_still_opens_tourism_routes_to_peaceful_rivals() {
-        let mut game = Game::new_full(3, 18, 10, 79_011, 200, 0, false);
-        for pid in 0..3 {
-            let settler = game
-                .player_unit_ids(pid)
-                .into_iter()
-                .find(|unit| game.units[unit].kind == "settler")
-                .unwrap();
-            game.current = pid;
-            game.apply(pid, &Action::FoundCity { unit: settler })
-                .unwrap();
-        }
-        game.current = 0;
-        game.record_contact(0, 1);
-        game.record_contact(0, 2);
-        game.at_war.insert((0, 1));
-        Arc::make_mut(&mut game.observed_tourism_per_turn).insert(0, 60.0);
-
-        let origin = game.player_city_ids(0)[0];
-        let peaceful = game.player_city_ids(2)[0];
-        assert!(game.can_establish_trade_route(0, origin, peaceful));
-
-        let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
-        ai.enable_culture_routes_reach_every_rival();
-        let claim = ai.culture_route_claim(&game, 0, origin, GrandStrategy::Recovery);
-        assert_eq!(
-            claim.map(|(_, city)| city),
-            Some(peaceful),
-            "Culture seat in Recovery against rival 1 still opens +25% tourism route to peaceful rival 2"
-        );
-
-        let mut frozen = ai;
-        frozen.set_rival_rules_frozen();
-        assert_eq!(
-            frozen.culture_route_claim(&game, 0, origin, GrandStrategy::Recovery),
-            None,
-            "frozen rival chair preserves legacy Recovery suppression"
-        );
-    }
-}
