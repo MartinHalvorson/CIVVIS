@@ -57,6 +57,7 @@ class LiveReplayTests(unittest.TestCase):
         self.copy.write_text(before)
         live.instrument(self.home, self.lab, self.content, check_sight=True)
         self.assertIn(live.sight.TRACE, self.copy.read_text())
+        self.assertIn(live.cities.TRACE, self.copy.read_text())
         self.assertEqual(self.source.read_text(), before)
 
     def test_independent_seats_change_only_the_private_planner_input(self):

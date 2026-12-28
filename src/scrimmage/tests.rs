@@ -92,6 +92,34 @@ fn duel_does_not_inherit_team_rules() {
 }
 
 #[test]
+fn a_duel_deadline_changes_only_the_limit_and_religious_victory() {
+    let args = "--side-a siege --side-b jack --inspect-starts";
+    let baseline = parse(args).unwrap().pair(33).unwrap();
+    assert_eq!(baseline["max_turns"], 250);
+    assert_eq!(baseline["lobby"]["victories"]["religious"], true);
+    for limit in [137, 150, 250] {
+        let trial = parse(&format!("{args} --duel-no-religious-victory {limit}")).unwrap();
+        let report = trial.pair(33).unwrap();
+        let mut expected = baseline.clone();
+        expected["format"] = json!("duel_no_religious_victory");
+        expected["max_turns"] = json!(limit);
+        expected["lobby"]["victories"]["religious"] = json!(false);
+        assert_eq!(report, expected);
+    }
+    for bad in [
+        "",
+        "0",
+        "149",
+        "151",
+        "2500",
+        "137 --duel-no-religious-victory 150",
+    ] {
+        assert!(parse(&format!("{args} --duel-no-religious-victory {bad}")).is_err());
+    }
+    assert!(parse(&format!("--duel-no-religious-victory 150 {TEAMS}")).is_err());
+}
+
+#[test]
 fn every_practice_map_deals_all_major_seats_under_the_same_settings() {
     assert_eq!(MAPS.len(), 9);
     assert!(parse(&format!("{TEAMS} --map highlands")).is_err());

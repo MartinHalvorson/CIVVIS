@@ -27,16 +27,41 @@ target/release/civvis scrimmage \
 The default is a single pair on Lakes with seed 0. More pairs take consecutive
 seeds. One planning worker is the default. Extra workers plan seats during the
 same turn. They cannot change the commit order. The command rejects unknown
-agents or options, uneven sides, bonus overrides, mods and shortened games.
+agents or options, uneven sides, bonus overrides, mods and arbitrary turn limits.
 
 Use `--inspect-starts` with the same arguments to print the initial deal
 without playing. Pick the seed range before comparing agents. Keep every
 result, including a split pair, a draw or a flagged map. Check the exit
 status and the number of records before pooling runs.
 
+## Compare duel deadlines
+
+The Royal Rumble and PPL Duel presets in Multiplayer Helper 1.8.0 use
+[150 and 137 turns respectively](https://github.com/CivilizationVIBetterBalancedGame/MultiplayerHelper/blob/60fd715d8d2f15284720bb7594507ff19cc9eb7f/configuration/Config.xml).
+Both [disable Religious victory](https://github.com/CivilizationVIBetterBalancedGame/MultiplayerHelper/blob/60fd715d8d2f15284720bb7594507ff19cc9eb7f/configuration/Config_BBG.xml).
+Religion itself remains available. The presets also differ on other settings.
+Use the following comparison to study the two switches in isolation.
+
+```sh
+run_civvis_duel() {
+  target/release/civvis scrimmage --side-a siege --side-b jack --map lakes --seed 20261228 "$@"
+}
+run_civvis_duel
+run_civvis_duel --duel-no-religious-victory 250
+run_civvis_duel --duel-no-religious-victory 150
+run_civvis_duel --duel-no-religious-victory 137
+```
+
+Compare the first two runs for the effect of removing one victory path.
+Compare the last three for the effect of a shorter game. Each plays to a
+victory or the score deadline. Group results by `format` and `max_turns`.
+The option selects `duel_no_religious_victory` and accepts only those
+three limits. It cannot change a team match. Check the resolved
+`lobby.victories` and starting positions with `--inspect-starts` first.
+
 ## What gets checked
 
-Both formats use Ancient starts, Online speed with the full 250-turn cap,
+By default both formats use Ancient starts, Online speed with the full 250-turn cap,
 Balanced starts, New world age, no barbarians,
 disaster intensity zero, no optional game modes and all six victory paths.
 One victory suffices. The mercy rule is off. Duels use BBG. Four per side
