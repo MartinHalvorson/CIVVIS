@@ -12,6 +12,24 @@ and fights with every unit individually. Civ VI validates every order under
 standard rules. The [planner](CIV6_PLANNER.md) runs offline on your computer —
 you only need the Steam Workshop subscription, with no external app required.
 
+> **New to CIVVIS?** Jump straight to the player guide below, or visit
+> [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/)
+> for visual setup steps, a comparison against Firaxis and weight-tweak mods,
+> and the optional desktop app.
+
+**Quick navigation**
+* **For players:** [Playing & quick start](#playing) ·
+  [Choosing an AI difficulty (`CIVVIS bonuses`)](#choosing-an-ai-difficulty) ·
+  [Multiplayer & Hot Seat](#multiplayer) ·
+  [Victory warnings](#when-a-rival-is-close-to-winning) ·
+  [Checking status & troubleshooting](#checking-a-civvis-opponent) ·
+  [Offline `Your Elo` estimate](#your-elo) ·
+  [How opponents choose strategies](#what-opponents-do)
+* **For maintainers & contributors:**
+  [Building & verifying the Workshop item](#building-and-checking-the-item) ·
+  [Full Single Player engine architecture](#the-full-engine-in-single-player) ·
+  [Desktop Hot Seat companion](#desktop-hot-seat-companion)
+
 ### Version 15 in Single Player
 
 * Rivals wait for a Friendly opinion and eight turns of contact at Standard
@@ -522,6 +540,12 @@ giving up everything else.
 Every order is one a player could give in the same position, at the same
 price: a rival pays for what it buys, moves no further than its units can,
 and does not see through the fog.
+
+---
+
+> **Maintainer & contributor reference below.** Everything from here down covers
+> building, verifying, benchmarking, and publishing the Workshop item. If you
+> just want to play the mod, you already have everything you need above.
 
 ## Building and checking the item
 
