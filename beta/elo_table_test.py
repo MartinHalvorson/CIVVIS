@@ -201,6 +201,16 @@ def four_strategies() -> dict:
     return record
 
 
+def hotseat_games() -> dict:
+    record = elo_record()
+    board = record["scoreboard"]
+    rival = next(r for r in board["rows"] if r.get("id") == "rhai-5" and r["level"] == 6)
+    rival["elo"]["continents6"] = rated(1480, 270, 16, 10)
+    board["columns"][0]["hotseat"] = [
+        {"opponent": rival["player"], "speed": "Quick", "ours": 3, "theirs": 3, "games": 10, "wins": 9}]
+    return record
+
+
 def first_games() -> dict:
     record = elo_record()
     for row in record["scoreboard"]["rows"]:
@@ -393,7 +403,7 @@ class Drawn(unittest.TestCase):
                 page = tournaments_page.fill(page, {"finished": []})
             for kind, record in (("full", elo_record()), ("bare", elo_record(ledger=False)),
                                  ("early", elo_record(no_diplo=False)), ("dev_first", elo_record(dev_first=True)),
-                                 ("floors", floors()), ("first", first_games())):
+                                 ("floors", floors()), ("first", first_games()), ("hotseat", hotseat_games())):
                 path = cls.stage / f"{name}-{kind}.html"
                 path.write_text(elo_page.fill(page, record), encoding="utf-8")
                 cls.pages[name, kind] = path.as_uri()
@@ -505,6 +515,43 @@ class Drawn(unittest.TestCase):
                 time.sleep(0.1)
             print(f"attempt {attempt}: {page} had not drawn its scoreboard after 15s; opening it again.")
         self.fail(f"{page} never drew its scoreboard ({self.dev.console[-5:]})")
+
+    def test_hotseat_results_compare_the_right_column_and_show_the_opponent(self):
+        for page in PAGES:
+            self.scored(page=page)
+            hidden = "document.querySelector('[data-fair-hotseat]').hidden"
+            self.assertTrue(self.dev.evaluate(hidden))
+            before = self.scored("hotseat", width=360, page=page)
+            self.assertEqual(before["sorted"], ["continents6_no_diplo"])
+            self.assertFalse(self.dev.evaluate(hidden))
+            read = self.dev.evaluate("""(() => {
+              const box = document.querySelector('[data-fair-hotseat]');
+              box.querySelector('summary').click();
+              const text = box.innerText;
+              box.querySelector('button').click();
+              return [text, box.scrollWidth <= box.clientWidth];
+            })()""")
+            self.assertTrue(read[1], page)
+            self.assertIn("10 games in the last 30 days", read[0])
+            self.assertIn("CIVVIS won 9 of 10 against Lv 6 (Emperor) RHAI v5.222 Beta", read[0])
+            self.assertIn("Quick speed · 3 CIVVIS seats and 3 rival seats", read[0])
+            after = self.dev.evaluate(self.FAIR_READ)
+            self.assertEqual(after["sorted"], ["continents6"])
+            self.assertEqual(after["checks"], [["fair", True], ["cheat", True], ["centaur", False]])
+            [index] = [i for i, row in enumerate(after["rows"]) if row[2] == "Lv 6 (Emperor) RHAI v5.222 Beta"]
+            self.assertIn("CIVVIS won 10 of 16 official games", after["titles"][index][3])
+            self.dev.evaluate("document.querySelector('[data-fair-play=self]').click()")
+            self.assertTrue(self.dev.evaluate(hidden))
+            self.dev.evaluate("document.querySelector('[data-fair-play=firaxis]').click()")
+            self.assertFalse(self.dev.evaluate(hidden))
+
+    def test_comparison_link_opens_the_named_setup_with_both_kinds_of_player(self):
+        for key, expected in [("continents6", True), ("unknown", False), ("continents6_no_diplo_religion", False)]:
+            self.pages["elo", "link"] = self.pages["elo", "hotseat"] + "?compare=" + key + "#elo-leaderboard"
+            read = self.scored("link", page="elo")
+            self.assertEqual(read["sorted"], ["continents6" if expected else "continents6_no_diplo"])
+            self.assertEqual(read["checks"][1], ["cheat", expected])
+            self.assertEqual(self.dev.evaluate("document.querySelector('[data-fair-hotseat]').open"), expected)
 
     def test_one_game_shows_the_players_result_and_equal_elo_shares_a_place(self):
         for page in PAGES:
