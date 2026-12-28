@@ -4115,7 +4115,9 @@
     border-color: #efd184; box-shadow: 0 7px 22px #0005, inset 0 1px #fff7;
   }
   .spec-controls #restart-sim.primary .sub { color: #51401f; }
-  .speed-row, .view-row { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 10px; margin-top: 9px; }
+  .speed-row, .view-row { display: grid; grid-template-columns: minmax(0, auto) minmax(76px, 1fr); align-items: center; gap: 10px; margin-top: 9px; }
+  .speed-row > span, .view-row > span { min-width: 0; }
+  .speed-row > select, .view-row > select { min-width: 0; }
   .speed-row span, .view-row span { color: var(--muted); font-size: var(--type-small); font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
   /* The narrow desktop deck makes the long label wrap before it sacrifices the
      chosen quality's readable name. Other observation rows retain their
