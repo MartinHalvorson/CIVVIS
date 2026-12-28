@@ -169,8 +169,22 @@ fn assert_starts(g: &Game, data: &Value) {
         );
         assert!(player.is_city_state());
         let cities = g.player_city_ids(8 + i);
-        assert_eq!(cities.len(), 1);
-        assert_eq!(g.cities[&cities[0]].pos, expected);
+        let settled = data["armies"][8 + i]
+            .as_array()
+            .is_some_and(|row| row.iter().any(|entry| entry[0] == "CITY"));
+        if settled {
+            assert_eq!(cities.len(), 1);
+            assert_eq!(g.cities[&cities[0]].pos, expected);
+        } else {
+            assert!(cities.is_empty());
+            let settlers: Vec<_> = g
+                .player_unit_ids(8 + i)
+                .into_iter()
+                .filter(|id| g.units[id].kind == "settler")
+                .collect();
+            assert_eq!(settlers.len(), 1);
+            assert_eq!(g.units[&settlers[0]].pos, expected);
+        }
     }
 }
 

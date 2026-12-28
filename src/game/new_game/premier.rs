@@ -3,6 +3,7 @@ use super::*;
 use crate::setup::PREMIER_TEAMS;
 
 pub(super) mod coast;
+mod founding;
 
 impl GameOptions {
     /// The first two picks on each side are in the rear. All slots are zero based.

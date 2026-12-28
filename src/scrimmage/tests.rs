@@ -74,7 +74,7 @@ fn the_same_seats_get_the_same_map_and_opposite_agents() {
             *row,
             json!({
                 "seat": i, "city_state": i >= 8, "gold": 5.0, "faith": 0.0,
-                "land": if i < 8 { 1 } else { 2 }, "naval": 0,
+                "land": if i < 8 { 1 } else { 2 }, "naval": 0, "cities": 0, "settlers": 1,
             })
         );
     }
