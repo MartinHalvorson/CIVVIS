@@ -278,3 +278,59 @@ fn future_era_victory_wildcards_keep_their_seat_on_their_own_lane() {
         "future_victory_science"
     ));
 }
+
+#[test]
+fn legacy_protects_victory_cards_during_recovery_war_and_spaceport_gaps() {
+    let takes = |ai: &AdvancedAi, g: &mut Game, objective, card| {
+        let now = ai.policy_outlook(g, 0, objective);
+        let mut deck = ai.wanted_cards(g, &now);
+        ai.measure_the_legacy(g, &now, &mut deck);
+        AdvancedAi::legacy_takes_the_seat(&deck, card).unwrap()
+    };
+
+    // Science seat at war (Recovery) with a standing Spaceport must keep
+    // Integrated Space Cell even between launch projects.
+    let science = science_seat(true);
+    let mut g = one_amenity_short("integrated_space_cell");
+    let cid = g.player_city_ids(0)[0];
+    crate::game::install_test_district(&mut g, cid, "spaceport");
+    g.board_written();
+    assert!(!takes(
+        &science,
+        &mut g,
+        GrandStrategy::Recovery,
+        "integrated_space_cell"
+    ));
+
+    // Culture seat at war (Recovery) must keep Heritage Tourism.
+    let culture = culture_seat();
+    let mut g_cul = one_amenity_short("heritage_tourism");
+    assert!(!takes(
+        &culture,
+        &mut g_cul,
+        GrandStrategy::Recovery,
+        "heritage_tourism"
+    ));
+
+    // Religion seat with an extinct faith must not slot -25% Science Inquisition.
+    let mut rel = AdvancedAi::targeting(VictoryTarget::Religion);
+    rel.enable_republican_legacy_claims_its_seat();
+    let mut g_rel = one_amenity_short("strategos");
+    g_rel.players[0].religion = Some("Hinduism".to_string());
+    g_rel.players[0].age = "dark".to_string();
+    g_rel.world_era = 2;
+    let rcid = g_rel.player_city_ids(0)[0];
+    g_rel
+        .cities
+        .get_mut(&rcid)
+        .unwrap()
+        .pressure
+        .insert("Buddhism".to_string(), 600.0);
+    g_rel.board_written();
+    let now = rel.policy_outlook(&g_rel, 0, GrandStrategy::Religion);
+    let deck = rel.wanted_cards(&g_rel, &now);
+    assert!(
+        !deck.wants("inquisition"),
+        "extinct founder must not ask for -25% Science inquisition card"
+    );
+}

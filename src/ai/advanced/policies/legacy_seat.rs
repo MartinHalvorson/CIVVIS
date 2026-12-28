@@ -52,7 +52,7 @@ impl AdvancedAi {
         let mut beside = self.worth_beside_the_deck(g, now, &cards);
         let planning = self.plays_planning_rules();
         for (card, worth) in &mut beside {
-            if Self::drives_the_victory(g, now, card, planning)
+            if self.drives_the_victory(g, now, card, planning)
                 || (planning && Self::active_unmeasured_card(g, now, deck, card.as_str()))
             {
                 *worth = f64::INFINITY;
@@ -101,7 +101,7 @@ impl AdvancedAi {
             "wars_of_religion" | "gov_oligarchy" | "gov_fascism" | "twilight_valor" => {
                 now.at_major_war
             }
-            "religious_orders" => {
+            "religious_orders" | "inquisition" => {
                 now.objective == GrandStrategy::Religion || g.players[now.pid].religion.is_some()
             }
             _ => false,
@@ -113,7 +113,7 @@ impl AdvancedAi {
     /// Space Race launch production or Spaceport Aluminum (Lagrange Lasers)
     /// for Science, major Diplomatic Favor for Diplomacy, and enemy-territory
     /// movement / Giant Death Robot production for Conquest.
-    fn drives_the_victory(g: &Game, now: &Outlook, card: &Name, planning: bool) -> bool {
+    fn drives_the_victory(&self, g: &Game, now: &Outlook, card: &Name, planning: bool) -> bool {
         let Some(policy) = g.rules.policies.get(card) else {
             return false;
         };
@@ -121,25 +121,36 @@ impl AdvancedAi {
             let mut effects = policy.effects.iter();
             effects.any(|(name, value)| name.ends_with(kind) && *value > 0.0)
         };
-        match now.objective {
-            GrandStrategy::Culture => {
-                raises("tourism_pct") || (planning && raises("rock_band_any_promotion"))
-            }
-            GrandStrategy::Science => {
-                (raises("space_project_production_pct") && Self::builds_a_launch(g, now.pid))
-                    || (planning
-                        && raises("spaceport_aluminum")
-                        && Self::has_a_spaceport(g, now.pid))
-            }
-            GrandStrategy::Diplomacy if planning => policy
+        let target = planning.then(|| self.active_victory_target(g)).flatten();
+        let culture =
+            now.objective == GrandStrategy::Culture || target == Some(VictoryTarget::Culture);
+        let science =
+            now.objective == GrandStrategy::Science || target == Some(VictoryTarget::Science);
+        let diplomacy =
+            now.objective == GrandStrategy::Diplomacy || target == Some(VictoryTarget::Diplomacy);
+        let conquest =
+            now.objective == GrandStrategy::Conquest || target == Some(VictoryTarget::Domination);
+        if culture && (raises("tourism_pct") || (planning && raises("rock_band_any_promotion"))) {
+            return true;
+        }
+        if science
+            && ((raises("space_project_production_pct")
+                && (Self::builds_a_launch(g, now.pid)
+                    || (planning && Self::has_a_spaceport(g, now.pid))))
+                || (planning && raises("spaceport_aluminum") && Self::has_a_spaceport(g, now.pid)))
+        {
+            return true;
+        }
+        if planning
+            && diplomacy
+            && policy
                 .effects
                 .iter()
-                .any(|(name, value)| name.as_str() == "diplomatic_favor_per_turn" && *value >= 2.0),
-            GrandStrategy::Conquest if planning => {
-                raises("enemy_start_movement") || raises("gdr_production_pct")
-            }
-            _ => false,
+                .any(|(name, value)| name.as_str() == "diplomatic_favor_per_turn" && *value >= 2.0)
+        {
+            return true;
         }
+        planning && conquest && (raises("enemy_start_movement") || raises("gdr_production_pct"))
     }
 
     fn has_a_spaceport(g: &Game, pid: usize) -> bool {
