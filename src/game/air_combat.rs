@@ -110,7 +110,7 @@ impl Game {
             .collect()
     }
 
-    fn has_a_gun(&self, unit: &Unit) -> bool {
+    pub(super) fn has_a_gun(&self, unit: &Unit) -> bool {
         let spec = &self.rules.units[unit.kind];
         spec.domain.as_deref() != Some("air")
             && spec.anti_air_strength > 0.0

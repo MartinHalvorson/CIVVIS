@@ -24390,7 +24390,7 @@ impl AdvancedAi {
     /// projected revolt is imminent; eliminating the defender or completing
     /// Domination remains decisive enough to take immediately.
     fn should_defer_city_capture(g: &Game, pid: usize, city_id: u32) -> bool {
-        if g.league_city_state_kept(pid) && g.players[g.cities[&city_id].owner].is_city_state() {
+        if g.league_capture_would_force_keep(pid, &g.cities[&city_id]) {
             return true;
         }
         if Self::native_revolt_retaking_would_not_hold(g, pid, city_id) {

@@ -278,9 +278,9 @@ impl Game {
     }
 
     /// CPL Premier League, Banned Exploits, "Priority targeting anti-air
-    /// units". An aircraft cannot know before combat how much interception
-    /// damage it will take. Never select the anti-air support directly.
-    /// Ordinary air strikes on the escort and ground Spec Ops are legal.
+    /// units". In the simulator an active gun always returns at least one
+    /// damage, even when destroyed (`strike_unit_from_the_air`). An embarked
+    /// gun cannot fire. A live Civ VI board cannot guarantee return fire.
     pub(crate) fn league_air_priority_blocked(
         &self,
         pid: usize,
@@ -292,6 +292,7 @@ impl Game {
                 u.owner == pid && self.rules.units[u.kind].domain.as_deref() == Some("air")
             })
             && self.rules.units[self.units[&defender].kind].anti_air_strength > 0.0
+            && (!self.host_observed.is_empty() || !self.has_a_gun(&self.units[&defender]))
     }
 
     /// Preserve the game's choice of support unit. Skipping a forbidden
@@ -470,8 +471,7 @@ impl Game {
     /// turn. See `Game::blocked_strikes`: one refusal is enough — the host has
     /// already answered this (unit, target) pair for this turn, and asking it
     /// again in a later frame can only be refused again.
-    /// A simultaneous BBG team planner also spares city-states after its
-    /// first conquest. This never restricts the authoritative game.
+    /// League team planners avoid captures when they cannot ensure a required raze.
     pub fn strike_blocked(&self, uid: u32, target: Pos) -> bool {
         (!self.blocked_strikes.is_empty() && self.blocked_strikes.contains(&(uid, target)))
             || (self.planning_role == PlanningRole::Seat
