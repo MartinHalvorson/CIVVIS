@@ -1,0 +1,54 @@
+# City-states in private Premier practice
+
+The installed [Premier stack](CPL_MATCHES.md) and the simulator have the
+same 48 city-state identities. A match seats 12 of them. The [opening
+importer](CPL_REPLAY.md) resolves six historical names, including Lisbon
+as Mogadishu, Babylon as Anshan and Antioch as Venice.
+
+The table describes the unique bonuses for suzerains. Envoy tiers are a
+separate calculation. The BBG rules apply in both `bbg` and `cpl_practice`.
+Ordinary games retain the Gathering Storm values.
+
+| City-state | BBG behavior |
+| --- | --- |
+| Geneva | Five additional percentage points for Eurekas, including during war. No peacetime science multiplier. Inspirations are unchanged. |
+| Hattusa | Two units per turn of each strategic resource the player can see. Improving a deposit no longer stops the grant. |
+| Zanzibar | Cinnamon immediately. Cloves require Banking. Each serves up to six cities. |
+| Mexico City | One Amenity for an active Aqueduct, including replacements. The existing regional range bonus continues. |
+| Jerusalem | One Gold in each city with an active Holy Site. The existing religious pressure effect continues. |
+| Nan Madol | One Culture per eligible coastal district and another after Exploration. City Centers, wonders, Aqueducts, Canals, Dams, Neighborhoods and Spaceports are excluded. |
+| Anshan | Both Eleanor leaders are excluded from the Great Work Science bonus. Other leaders keep the writing, artifact and relic yields. |
+| Chinguetti | Four Faith on each outgoing route, domestic or international, independent of followers. |
+| Singapore | Two Production per international route. Two routes to the same player both pay. A city-state destination qualifies. |
+| Mogadishu | Two Gold per international route and trader protection on land and water. |
+| Venice | Two Gold per luxury resource in the destination city of an international route. |
+| Kumasi | Two Culture per route to a city-state, plus one Culture and one Gold per active specialty district in the origin. |
+| Samarkand | Two Gold and one Faith per intact Trading Dome in the origin of an international route. |
+
+## Check a balance change
+
+Run [local qualification](CPL_QUALIFICATION.md) against a fresh private
+game. The [database checks](../tools/test_civ6_cpl_suzerains.py) follow
+the link from the city-state trait through the suzerain condition to the
+active modifier. Stock rows can remain in the database after a mod replaces
+the attached bonus. Checking the stock modifier ID alone would miss Geneva
+and Chinguetti.
+
+The [simulator cases](../src/game/city_state_unique_tests/league.rs)
+compare all three profiles, including the effects of pillaging, losing
+suzerainty, owning multiple routes to the same partner and reaching an
+unlock. Check both the income shown for a route and the income the city
+receives. For strategic resources, compare one resource with the batched
+turn calculation.
+
+```sh
+CIVVIS_CPL_DATABASE="$CACHE/DebugGameplay.sqlite" python3 -m unittest tools.test_civ6_cpl_suzerains
+python3 tools/harness_share.py --only src/game/city_state_unique_tests/league.rs
+```
+
+Roster equivalence alone cannot establish every ability. In particular,
+the loaded BBG 7.5.1 database puts Johannesburg’s amounts on the parent
+attachment rows. Its nine child yield modifiers have no amount or yield
+arguments. Confirm the payout in a live city before inferring it from
+the SQL. Keep the private save and unfiltered yield breakdown off the
+public repository.

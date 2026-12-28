@@ -195,9 +195,14 @@
     "ranged_strength": 80
   },
   "malon_raider": {
+    "effects": {
+      "free_promotion": 1,
+      "pillage_cost": null
+    },
     "maintenance": 3,
     "moves": 5,
     "obsolete_tech": "synthetic_materials",
+    "replaces": "courser",
     "requires_resource": "horses",
     "resource_cost": 20,
     "strength": 48,
