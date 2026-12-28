@@ -25062,6 +25062,19 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 				emit("plot_refused", { turn = turn, x = x, y = y, reason = "price_changed", cost = currentCost, cap = cap });
 				return false, "plot_price_changed";
 			end
+			-- On an Information Era start, Portugal bought two 150 Gold plots in
+			-- successive frames. The second left 16 against 20.4023 net upkeep.
+			-- Read the current balance and rate again (Expansion2 TopPanel.lua,
+			-- lines 140-141). A policy or a new city can change either mid-turn.
+			if currentCost > 0 and cfg.CivvisDecides == true and CivvisFrames.watchesSoloOrders() and try(function()
+				local treasury = player:GetTreasury();
+				local balance = treasury:GetGoldBalance();
+				local net = treasury:GetGoldYield() - treasury:GetTotalMaintenance();
+				return balance >= 0 and net > -math.huge and net < 0 and balance - currentCost + net < 0;
+			end, false) then
+				emit("plot_refused", { turn = turn, x = x, y = y, reason = "upkeep", cost = currentCost });
+				return false, "plot_upkeep";
+			end
 		end
 		local ok = CivvisK.attempt(function()
 			CityManager.RequestCommand(city, CityCommandTypes.PURCHASE, params);
