@@ -1638,7 +1638,8 @@ fn post_death_chance_at_hp(
             Some((threat.unit_attack as f32, defence as f32, p))
         })
         .collect();
-    super::fight_model::dice::death_chance(hp, 0.0, &blows)
+    use super::fight_model::dice::{death_chance, CombatRules};
+    death_chance(CombatRules::of(g), hp, 0.0, &blows)
 }
 
 impl AdvancedAi {

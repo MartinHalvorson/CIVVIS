@@ -187,6 +187,42 @@ fn beach(game: &mut Game, city: u32, distance: i32) -> Pos {
     site
 }
 
+#[test]
+fn geothermal_power_and_biosphere_tourism_follow_the_league_upgrade_together() {
+    use crate::setup::BaseRuleset;
+    for rules in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let (mut g, id) = capital();
+        g.base_ruleset = rules;
+        g.rules = crate::rules::Rules::base(rules);
+        let pos = beach(&mut g, id, 2);
+        let site = g.map.tiles.get_mut(&pos).unwrap();
+        site.feature = Some(crate::name!("geothermal_fissure"));
+        site.improvement = Some(crate::name!("geothermal_plant"));
+        let watts = |g: &Game| g.city_renewable_power(&g.cities[&id]);
+        let tourism = |g: &Game| g.tourism_by_tile(0).get(&pos).copied().unwrap_or(0.);
+        let base = if rules.uses_bbg() { 3. } else { 4. };
+        assert_eq!((watts(&g), tourism(&g)), (base, 0.));
+        let center = g.cities[&id].pos;
+        g.cities
+            .get_mut(&id)
+            .unwrap()
+            .wonders
+            .insert(crate::name!("biosphere"), center);
+        assert_eq!((watts(&g), tourism(&g)), (base * 3., base * 3.));
+        g.players[0]
+            .techs
+            .insert(crate::name!("synthetic_materials"));
+        let upgraded = if rules.uses_bbg() { 18. } else { 12. };
+        assert_eq!((watts(&g), tourism(&g)), (upgraded, upgraded));
+        g.map.tiles.get_mut(&pos).unwrap().pillaged = true;
+        assert_eq!((watts(&g), tourism(&g)), (0., 0.));
+    }
+}
+
 /// 0x2dc7b8 looks for improvements in the 37 plots about the City Center.
 #[test]
 fn an_improvement_pays_within_three_tiles_of_its_city() {
