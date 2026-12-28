@@ -74,8 +74,9 @@ impl Kinds {
     const NUBIAN_PYRAMID: Self = Self(1 << 32);
     const OASIS: Self = Self(1 << 33);
     pub(in crate::game) const MBANZA: Self = Self(1 << 34);
+    pub(in crate::game) const DOCKYARD: Self = Self(1 << 35);
     /// The first bit for a kind of district that the rules name.
-    const FIRST_NAMED: usize = 35;
+    const FIRST_NAMED: usize = 36;
 
     /// The kind that `key`, one of `DistrictSpec::adjacency`, counts under any
     /// rules.
@@ -288,6 +289,9 @@ impl NeighborKinds {
                 in_family.unwrap_or_default() | by_itself(&district).unwrap_or_default();
             if district == crate::name!("mbanza") {
                 kinds |= Kinds::MBANZA;
+            }
+            if district == crate::name!("royal_navy_dockyard") {
+                kinds |= Kinds::DOCKYARD;
             }
             (kinds != Kinds::NONE).then_some((district, kinds))
         };

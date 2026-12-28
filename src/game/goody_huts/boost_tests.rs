@@ -84,3 +84,49 @@ fn a_reward_opens_at_its_turn_for_this_game_speed() {
         }
     }
 }
+
+#[test]
+fn league_meteor_sites_pay_separately_from_the_normal_village_pool() {
+    for rules in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
+        for (speed, opens) in [(GameSpeed::Online, 15), (GameSpeed::Standard, 30)] {
+            let mut game = Game::new_with(GameOptions {
+                base_ruleset: rules,
+                barbarians: false,
+                ..GameOptions::new(2, 30, 20, 6106, 250, 0)
+            });
+            game.game_speed = speed;
+            game.turn = opens - 1;
+            assert_eq!(game.meteor_showers_per_game(), 0);
+            let id = game.player_unit_ids(0)[0];
+            let pos = game.units[&id].pos;
+            let table = |g: &Game| {
+                g.village_rewards(0, Some(id), "meteor_goodies")
+                    .into_iter()
+                    .collect::<BTreeMap<_, _>>()
+            };
+            let mut weights = BTreeMap::from([("meteor_grant_two_tech_boosts".to_string(), 1)]);
+            assert_eq!(table(&game), weights);
+            let known = game.players[0].boosted_techs.len();
+            game.map.tiles.get_mut(&pos).unwrap().improvement = Some(crate::name!("meteor_goody"));
+            game.claim_village(id, pos);
+            game.claim_village(id, pos);
+            assert_eq!(game.players[0].boosted_techs.len(), known + 2);
+            assert_eq!(
+                game.players[0].counters.get("meteor_goodies_claimed"),
+                Some(&1)
+            );
+            game.turn = opens;
+            weights.insert("meteor_grant_goodies".to_string(), 99);
+            assert_eq!(table(&game), weights);
+            assert!(game
+                .village_kinds(0, Some(id))
+                .iter()
+                .all(|(kind, _)| kind.as_str() != "meteor_goodies"));
+        }
+    }
+    let game = Game::new_full(2, 24, 16, 6106, 250, 0, false);
+    assert_eq!(
+        game.village_rewards(0, None, "meteor_goodies"),
+        vec![("meteor_grant_goodies".to_string(), 100)]
+    );
+}

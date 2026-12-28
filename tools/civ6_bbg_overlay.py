@@ -48,6 +48,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import civ6_ability_values as ability_values  # noqa: E402
+import civ6_bbg_cities as cities  # noqa: E402
 import civ6_bbg_commanders as commanders  # noqa: E402
 import civ6_bbg_governors as governors  # noqa: E402
 import civ6_bbg_liang as liang  # noqa: E402
@@ -72,17 +73,10 @@ OPTIONAL_CRITERIA = frozenset(
 
 # A change CIVVIS has no field for, by table, entry and field (None is any).
 UNKNOWN_BOOST = "the engine has no such trigger"
-DRAWN_COST = "drawn from TechnologyRandomCosts, which the mod leaves alone"
 NOT_CARRIED: dict[tuple[str, str | None, str | None], str] = {
     # The Standard Rules generator also uses these exclusions. Its separate
     # Nationalism credit predates the BBG trigger and count.
     ("Boosts", "nationalism", "percent"): "the Standard Rules overlay retains its old credit",
-    ("Boosts", "steel", "count"): "a building asked for no times is one asked for once",
-    **{
-        ("Technologies", node, "cost"): DRAWN_COST
-        for node in ("advanced_ai", "advanced_power_cells", "cybernetics",
-                     "predictive_systems", "seasteads", "smart_materials")
-    },
 }
 
 # Abilities carried by their amount alone: the mod changed something else about
@@ -1820,6 +1814,42 @@ def tiger_matches(tables: dict, path: Path) -> bool:
     }
 
 
+def meteor_rewards_match(db: sqlite3.Connection) -> bool:
+    """The two rewards in BBG apply to existing sites. No new showers at any intensity."""
+    rows = db.execute("""
+        SELECT SubTypeGoodyHut, Weight, Turn, ModifierID, UpgradeUnit, Experience, Heal, Relic,
+               Trader, MinOneCity, RequiresUnit
+        FROM GoodyHutSubTypes WHERE GoodyHut='METEOR_GOODIES' ORDER BY 1""").fetchall()
+    if [tuple(row) for row in rows] != [
+            ("METEOR_GRANT_GOODIES", 99, 30, "GOODY_METEOR_FREE_UNIT", 0, 0, 0, 0, 0, 0, 0),
+            ("METEOR_GRANT_TWO_TECH_BOOSTS", 1, 0, "GOODY_SCIENCE_GRANT_TWO_TECH_BOOSTS", 0, 0, 0, 0, 0, 0, 0)]:
+        return False
+    if db.execute("""SELECT 1 FROM GoodyHutSubTypes_XP2
+                     WHERE SubTypeGoodyHut IN (SELECT SubTypeGoodyHut FROM GoodyHutSubTypes
+                         WHERE GoodyHut='METEOR_GOODIES')""").fetchone():
+        return False
+    rates = db.execute("""SELECT RealismSettingType, OccurrencesPerGame FROM RandomEvent_Frequencies
+                          WHERE RandomEventType='RANDOM_EVENT_METEOR_SHOWER'""")
+    if dict(rates) != {"REALISM_SETTING_" + kind: 0 for kind in ("LIGHT", "MODERATE", "HEAVY", "HYPERREAL")}:
+        return False
+    for grant, kind, values in (
+        ("GOODY_SCIENCE_GRANT_TWO_TECH_BOOSTS", "GRANT_RANDOM_TECHNOLOGY_BOOST_GOODY_HUT", {"Amount": "2"}),
+        ("GOODY_METEOR_FREE_UNIT", "GRANT_ADVANCED_UNIT_OF_CLASS_IN_NEAREST_OWNER_CITY_AND_APPLY_ABILITY",
+         {"ModifierId": "GOODY_METEOR_UNIT_REFUND_COST", "UnitPromotionClassType": "PROMOTION_CLASS_HEAVY_CAVALRY"}),
+        ("GOODY_METEOR_UNIT_REFUND_COST", "UNIT_ADJUST_IGNORE_RESOURCE_MAINTENANCE", {"Ignore": "1"}),
+    ):
+        policy = db.execute("""SELECT ModifierType, OwnerRequirementSetId, SubjectRequirementSetId
+                               FROM Modifiers WHERE ModifierId=?""", (grant,)).fetchone()
+        if not policy or tuple(policy) != ("MODIFIER_PLAYER_" + kind, None, None):
+            return False
+        args = dict(db.execute("SELECT Name, Value FROM ModifierArguments WHERE ModifierId=?", (grant,)))
+        if args.get("Ignore") == "true":
+            args["Ignore"] = "1"
+        if args != values:
+            return False
+    return True
+
+
 def marsh_wonders_match(tables: dict) -> bool:
     """The two conditions implemented in game/city/tile_yields.rs, including the
     unchanged Production amount. A different wonder or a new condition needs review."""
@@ -1859,6 +1889,8 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         problems.append("Kongo has different Great Work or Great Person rewards")
     if not hwarang_matches(modded.tables):
         problems.append("Seondeok has different Governor rewards")
+    if not cities.matches(modded.tables, modded_path):
+        problems.append("Yongle or Victoria (Age of Steam) has different city income")
     if not mbande_matches(modded.tables, modded_path):
         problems.append("Nzinga Mbande has different Mbanza rewards")
     if not nubia_matches(modded.tables, modded_path):
@@ -1923,7 +1955,19 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
                 left.setdefault(f"{table}: {why}", []).append(f"{entry} {field}")
         if table in NODE_TABLES:
             continue
-        if added := sorted(set(after) - set(before)):
+        added = sorted(set(after) - set(before))
+        if table == "GoodyHuts":
+            meteor = "meteor_goodies/meteor_grant_two_tech_boosts"
+            with closing(sqlite3.connect(modded_path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+                if meteor not in added or not meteor_rewards_match(db):
+                    problems.append("BBG meteor site gates, grants or frequencies changed")
+                else:
+                    ours.file("goody_huts")["meteor_goodies"]["meteor_grant_two_tech_boosts"] = {
+                        "weight": 1, "reward": {"tech_boosts": 2},
+                    }
+                    written[table] = written.get(table, 0) + 2
+                    added.remove(meteor)
+        if added:
             if table == "Policies":
                 for entry in added:
                     ours.file("policies")[entry] = {"effects": {}}

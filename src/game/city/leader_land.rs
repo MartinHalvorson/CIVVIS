@@ -56,6 +56,8 @@ pub(super) enum LeaderLand {
     },
     Maya,
     Nubia,
+    /// Victoria's additional Production on improved strategic resources in BBG.
+    Steam,
     /// Cleopatra as the Ptolemaic queen, and no other leader of Egypt.
     Ptolemaic,
 }
@@ -73,6 +75,7 @@ impl LeaderLand {
             "Maya" => Self::Maya,
             "Nubia" => Self::Nubia,
             "Egypt" => Self::Ptolemaic,
+            "England" => Self::Steam,
             "France" => Self::Magnificence,
             "America" => Self::BullMoose,
             _ => return None,
@@ -93,6 +96,9 @@ impl Game {
             return None;
         }
         if land == LeaderLand::Ptolemaic && !self.led_by_the_ptolemaic_cleopatra(pid) {
+            return None;
+        }
+        if land == LeaderLand::Steam && !self.league_age_of_steam(pid) {
             return None;
         }
         let observed = match land {
@@ -234,6 +240,15 @@ impl Game {
         if land == LeaderLand::Magnificence {
             if self.is_a_magnificence(pos, resource, improvement) {
                 yields.culture = MAGNIFICENCE_CULTURE;
+            }
+            return yields;
+        }
+        if land == LeaderLand::Steam {
+            if resource.is_some_and(|name| {
+                self.rules.resources[name].class == "strategic"
+                    && self.improvement_connects_resource(improvement, name)
+            }) {
+                yields.production = 1.0;
             }
             return yields;
         }
