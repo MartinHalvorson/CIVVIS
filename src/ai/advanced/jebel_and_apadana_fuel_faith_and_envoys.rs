@@ -255,7 +255,7 @@ mod tests {
             tile.terrain = crate::name!("grassland");
             tile.hills = false;
             tile.feature = None;
-            tile.owner = Some(0);
+            tile.owner_city = Some(c1);
         }
         g.board_written();
 
