@@ -477,11 +477,13 @@ impl Game {
         let allied_promotion = spec.class == "military"
             && !spec.promotion_class.is_empty()
             && self.alliance_partner(city.owner, "military", 3).is_some();
+        let dzong_promotion =
+            matches!(spec.domain.as_deref(), None | Some("land")) && self.trains_at_dzong(city);
         let unit = self.units.get_mut(&uid).unwrap();
         if spec.earns_xp {
             unit.xp_bonus_pct += xp_pct;
         }
-        if spec.earns_xp && (embrasure_promotion || allied_promotion) {
+        if spec.earns_xp && (embrasure_promotion || allied_promotion || dzong_promotion) {
             // A free promotion is represented by exactly enough XP to expose
             // the first promotion choice. max() prevents free-promotion
             // effects from stacking with one another.

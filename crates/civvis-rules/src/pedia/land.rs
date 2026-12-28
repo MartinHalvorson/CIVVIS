@@ -336,6 +336,8 @@ const IMPROVEMENTS: Words = &[
         "+{} Culture while Liang governs the city and has Parks and Recreation",
     ),
     ("amenity", ""),
+    ("amenity_after_guilds", "+{} Amenit{ies} once you have Guilds"),
+    ("adjacent_entertainment_complex_amenity", "+{} Amenit{ies} beside an Entertainment Complex"),
     (
         "adjacent_water_amenity",
         "+{} Amenit{ies} for the city if it is beside water",
@@ -362,6 +364,7 @@ const IMPROVEMENTS: Words = &[
         "+{} Culture, and as much Tourism, for each kind of terrain that at least one of your cities stands on",
     ),
     ("power", "+{} Power for the city"),
+    ("power_after_synthetic_materials", "+{} Power once you have Synthetic Materials"),
     ("great_merchant_points", "+{} Great Merchant point{s} a turn"),
     (
         "international_trade_gold_at_origin",

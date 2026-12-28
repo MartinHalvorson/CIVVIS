@@ -590,7 +590,29 @@ impl Game {
             None => nan_madol() && by_the_sea(look()),
         };
         if pays && !city.sunk_land.is_inland_to_nan_madol(plot.pos) {
-            ys.culture += 2.0;
+            // BBG excludes specific families, including their replacements.
+            // This differs from checking whether the district costs population.
+            if !self.base_ruleset.uses_bbg() {
+                ys.culture += 2.0;
+            } else if !matches!(
+                self.rules.district_family_of(dname).as_str(),
+                "aqueduct"
+                    | "canal"
+                    | "city_center"
+                    | "dam"
+                    | "neighborhood"
+                    | "spaceport"
+                    | "wonder"
+            ) {
+                ys.culture += if self.players[city.owner]
+                    .civics
+                    .contains(&crate::name!("exploration"))
+                {
+                    2.0
+                } else {
+                    1.0
+                };
+            }
         }
         ys
     }

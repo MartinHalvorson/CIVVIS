@@ -601,6 +601,7 @@ mod comandantes;
 /// and promotions. See `game/combat.rs`.
 mod combat;
 mod combat_forecast;
+mod cpl_units;
 /// Formations of three and four units. See `game/formations.rs`.
 mod formations;
 /// Whose land, and whose tile, a combat row asks about. See
@@ -14267,6 +14268,11 @@ impl Game {
     /// board a rival whose leader is not known yet may have the unit.
     pub(crate) fn withheld_leader_unit(&self, pid: usize) -> Option<(Name, Name)> {
         let player = self.players.get(pid)?;
+        if self.base_ruleset == BaseRuleset::CplPractice {
+            if let Some(pair) = self.withheld_expanded_unit(pid) {
+                return Some(pair);
+            }
+        }
         let row = LEADER_UNITS.iter().find(|row| player.civ == row.civ)?;
         if !self.uses_civ6_content(pid) {
             return None;
@@ -14827,6 +14833,7 @@ impl Game {
                 s -= self.fionn_strength(u);
             }
             s += self.belief_defense_strength(u);
+            s += self.dzong_defense(u);
             s += self.gdr_armor_bonus(u);
             s += self.ground_strength(u, u.pos);
             // Montezuma's is for attacks.
@@ -16015,8 +16022,8 @@ impl Game {
         self.governor_effect(pid, cid, crate::name!("settler_no_population")) <= 0.0
     }
 
-    /// `Units.PrereqPopulation`, which is 2 for the Settler and the Janissary
-    /// and unset for the rest: a city of one Citizen trains neither.
+    /// `Units.PrereqPopulation` is 2 for the Settler, Janissary and, under
+    /// CPL practice, the Gadrauht. A city of one Citizen trains none of them.
     pub(crate) fn unit_needs_two_citizens(&self, unit: Name) -> bool {
         unit == crate::name!("settler")
             || self.rules.units.get_interned(unit).is_some_and(|spec| {
@@ -16051,7 +16058,7 @@ impl Game {
         if !self.may_post_governor(pid, Name::new(governor), cid) {
             return Err("governor cannot be assigned to that city".into());
         }
-        self.governors_leave(pid, cid);
+        self.vacate_governor_post(pid, cid);
         self.players[pid].governor_roster.insert(
             governor.to_string(),
             GovernorState {
@@ -16097,9 +16104,9 @@ impl Game {
             return Err("governor is already assigned there".into());
         }
         if let Some(left) = seat {
-            self.governors_leave(pid, left);
+            self.vacate_governor_post(pid, left);
         }
-        self.governors_leave(pid, cid);
+        self.vacate_governor_post(pid, cid);
         let since = self.turn - self.turns_known_there(pid, governor, cid);
         let state = self.players[pid].governor_roster.get_mut(governor).unwrap();
         state.city = Some(cid);

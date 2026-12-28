@@ -141,6 +141,24 @@ class MatchChecks(unittest.TestCase):
         control["inputs"]["host"] = "different"
         self.assertTrue(match.compare(game, control))
 
+    def test_domestic_amani_requires_lobby_and_database_agreement(self):
+        self.request["DomesticAmani"] = True
+        self.assertIn("amani_city_states = absent, expected 0", self.audit()["errors"])
+        self.values["amani_city_states"] = 0
+        first = self.audit()
+        self.values, self.events = fixture(self.request, control=True)
+        self.values["amani_city_states"] = 0
+        second = self.audit(control=True)
+        self.assertIn("unverified Amani policy for control", match.compare(first, second))
+        for result in (first, second):
+            result["inputs"]["database"]["amani_policy"] = "domestic"
+        self.assertFalse(match.compare(first, second))
+        self.assertEqual(match.paired_report(first, second)["amani_policy"], "domestic")
+        second["observed"]["amani_city_states"] = "1"
+        self.assertIn("unverified Amani policy for control", match.compare(first, second))
+        del self.request["DomesticAmani"]
+        self.assertIn("amani_city_states = 0, expected 1", self.audit(control=True)["errors"])
+
     def test_pair_requires_both_archived_grids(self):
         game = self.audit()
         self.values, self.events = fixture(self.request, control=True)
@@ -271,6 +289,9 @@ class MatchChecks(unittest.TestCase):
             CREATE TABLE Features(FeatureType, NaturalWonder);
             CREATE TABLE Resources(ResourceType);
             CREATE TABLE DealItems(DealItemType,AllowDurationTrade);
+            CREATE TABLE Governors(GovernorType,AssignCityState);
+            INSERT INTO Governors VALUES ('GOVERNOR_THE_AMBASSADOR',1), ('GOVERNOR_IBRAHIM',1),
+                                         ('GOVERNOR_LIME_TEO_OWL_EMISSARY',1);
             INSERT INTO DealItems VALUES ('DEAL_ITEM_GOLD',1);
         """)
         db.execute('CREATE TABLE EmergencyAlliances(EmergencyType, "Trigger", MemberRequirementSet)')

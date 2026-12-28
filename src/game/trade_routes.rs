@@ -278,6 +278,16 @@ impl Game {
             // here so a preview and the origin's food budget see it too.
             if !self.players[city.owner].governor_roster.is_empty() {
                 ys.food += self.governor_effect(city.owner, city.id, names.incoming_trade_food);
+                ys.production += self.governor_effect(
+                    city.owner,
+                    city.id,
+                    crate::name!("incoming_trade_production"),
+                );
+                ys.science += self.governor_effect(
+                    city.owner,
+                    city.id,
+                    crate::name!("incoming_trade_science"),
+                );
             }
         } else {
             ys.gold += 3.0;
@@ -325,7 +335,8 @@ impl Game {
                     } else {
                         ys.gold += 2.0;
                     }
-                } else if fam == names.diplomatic_quarter {
+                } else if fam == names.diplomatic_quarter && *d != crate::name!("pochteca_enclave")
+                {
                     if domestic {
                         ys.food += 1.0;
                         ys.production += 1.0;
@@ -457,12 +468,13 @@ impl Game {
     /// Gold to that city's outgoing international routes.
     #[cfg(test)]
     pub(super) fn trading_dome_origin_route_gold(&self, origin: u32) -> f64 {
-        self.trading_dome_origin_route_gold_for_city(&self.cities[&origin])
+        self.trading_dome_origin_yields(&self.cities[&origin]).0
     }
 
-    pub(super) fn trading_dome_origin_route_gold_for_city(&self, city: &City) -> f64 {
+    /// Gold and Faith from one scan of the unpillaged Trading Domes.
+    pub(super) fn trading_dome_origin_yields(&self, city: &City) -> (f64, f64) {
         if !self.trading_dome_stands() {
-            return 0.0;
+            return (0.0, 0.0);
         }
         let dome = TradeRouteNames::get().trading_dome;
         let tiles = self.map.tiles.values().as_slice();
@@ -480,14 +492,22 @@ impl Game {
             })
             .count();
         if count == 0 {
-            return 0.0;
+            return (0.0, 0.0);
         }
-        count as f64
+        if self.base_ruleset.uses_bbg() {
+            return if self.grants_city_state_unique_bonus(city.owner, "Samarkand") {
+                (2.0 * count as f64, count as f64)
+            } else {
+                (0.0, 0.0)
+            };
+        }
+        let gold = count as f64
             * self.rules.improvements[dome]
                 .effects
                 .get("international_trade_gold_at_origin")
                 .copied()
-                .unwrap_or(0.0)
+                .unwrap_or(0.0);
+        (gold, 0.0)
     }
 
     /// Whether `pid` may start a route between the two cities, and if not, why.

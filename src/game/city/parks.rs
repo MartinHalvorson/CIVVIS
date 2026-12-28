@@ -107,10 +107,9 @@ impl Game {
     /// Appeal of a tile, memoized for the life of a [`Game::query_memo`] scope.
     ///
     /// The answer is a pure function of the tile, its six neighbours, and the
-    /// owning city's wonders and Governor -- none of which a read-only scope
-    /// changes, which is the same contract [`Game::city_yields`] is cached
-    /// under. Outside a scope this computes as it always did, so a caller that
-    /// is mutating between reads cannot see a stale figure.
+    /// owning city's wonders, districts, leader and Governor. As for
+    /// [`Game::city_yields`], none can change during the read-only scope.
+    /// Outside a scope this computes afresh on every read.
     pub fn tile_appeal(&self, position: Pos) -> i32 {
         self.memo
             .appeal
@@ -283,6 +282,14 @@ impl Game {
         }
         if let Some(city) = owner_city {
             appeal += i32::from(city.keepsakes.appeal);
+            // BBG_LAUTARO_ENCAMPMENT_APPEAL_MODIFIER applies to the whole
+            // city, even plots far from the Encampment.
+            if self.base_ruleset.uses_bbg()
+                && self.led_by_default(city.owner, "Mapuche", "LEADER_LAUTARO")
+                && self.city_has_active_district_family(city, crate::name!("encampment"))
+            {
+                appeal += 1;
+            }
             // Old-growth Woods, once their owner knows Conservation.
             if tile.feature == Some(names.forest)
                 && !tile.second_growth

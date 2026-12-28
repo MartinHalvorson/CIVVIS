@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+"""Compare private Premier openings, installed mods, resolved rules and simulator starts.
+
+Run against an offline RHAI practice database. No game launches, network
+requests or writes to the evidence. A pass is about the tested settings and
+opening boards, never a conduct verdict, match result or CPL certification.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import json
+import os
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+import unittest
+
+import civ6_cpl_match as match
+from civ6_control import cpl, cpl_board, cpl_draft, cpl_records
+
+ROOT = Path(__file__).resolve().parents[1]
+TOOLS = ROOT / "tools"
+TESTS = ("test_civ6_cpl*.py", "test_cpl*.py")
+REQUIRED = {"test_civ6_cpl_match", "test_civ6_cpl_victory", "test_cpl_replay", "test_cpl_transcripts"}
+LUA = {"cpl_board_test.lua", "cpl_conduct_test.lua", "cpl_remap_test.lua"}
+
+
+def rival() -> dict:
+    mod = match.rival_mods.REGISTRY[match.RHAI]
+    return dict(id=mod.mod_id, digest=mod.digest, release=mod.release)
+
+
+def check_opening(folder: Path, stack: dict, database: dict) -> dict:
+    record = json.loads((folder / "match.json").read_text())
+    inputs = record["inputs"]
+    if any(inputs[key] != stack[key] for key in ("mods", "presets")):
+        raise ValueError("recorded mods or MPH presets differ from the verified files")
+    if inputs["database"] != database:
+        raise ValueError("resolved gameplay checks differ from the recorded game")
+    if record["errors"] != [] or record["technical_review"] != []:
+        raise ValueError("game has setup, host or technical issues")
+    if inputs.get("rhai") != rival():
+        raise ValueError("opponent release differs from the pinned fair RHAI")
+    if record["side"] not in ("civvis", "control") or record["side"] != folder.name:
+        raise ValueError("unknown practice arm")
+    draft = cpl_draft.validate(inputs["draft"])
+    if folder.parent.name != draft["map"]:
+        raise ValueError("map directory differs from the recorded draft")
+    # The normal archive layout is <fixture>/<map>/<side>. Rederive both
+    # seeds from the fixture name, and the lobby from the current rules.
+    expected = match.setup(folder.parent.parent.name, draft["map"], stack["presets"]["premier"], draft)
+    expected.update(CaptureGrid=True, ImmediateGold=True)
+    if json.dumps(expected, sort_keys=True) != json.dumps(record["requested"], sort_keys=True):
+        raise ValueError("recorded lobby or fixture seeds differ from Premier immediate-gold practice")
+    actual = record["observed"]
+    errors = (match.validate_settings(expected, actual, record["side"] == "control")
+              + match.check_start(actual))
+    if errors:
+        raise ValueError(", ".join(errors))
+    opening = cpl_board.archive(folder, record, verify=True)
+    return dict(map=draft["map"], opening=opening["sha256"], tiles=opening["tiles"],
+                settings=len(actual), host=inputs["host"])
+
+
+def inspect_start(cli: Path, folder: Path) -> None:
+    grid = json.loads((folder / cpl_board.FILE).read_text())
+    result = subprocess.run([cli, "scrimmage", "--side-a", "siege,jack,holy,moonshot",
+                             "--side-b", "swing,foundry,tourist,forward", "--inspect-starts",
+                             "--require-clear-start", "--opening", folder],
+                            stdout=subprocess.PIPE, text=True, timeout=60, check=True)
+    start = json.loads(result.stdout)
+    if (start["map"] != grid["map"] or start["teams"] != grid["teams"]
+            or start["seed"] != grid["map_seed"] or start["draft"]["seats"] != grid["leaders"]
+            or start["starts"]["city_states"] != len(grid["minors"])
+            or start["starts"]["settlers"] != [[x - y // 2, y] for x, y in grid["starts"]]
+            or start["opening"]["sha256"] != cpl_records.digest(folder / cpl_board.FILE)
+            or start["opening"]["board"] != grid["board"]
+            or any(start["cheat_levels"].values()) or "games" in start or "outcome" in start):
+        raise ValueError("simulator and recorded opening differ")
+
+
+def test_modules(folder: Path) -> list[str]:
+    modules = sorted({p.stem for pattern in TESTS for p in folder.glob(pattern)})
+    missing = REQUIRED.difference(modules)
+    if missing:
+        raise ValueError("missing Premier test modules " + ", ".join(sorted(missing)))
+    return modules
+
+
+def run_tests(modules: list[str]) -> int:
+    suite = unittest.TestSuite()
+    for name in modules:
+        tests = unittest.defaultTestLoader.loadTestsFromName(name)
+        if not tests.countTestCases():
+            raise ValueError(f"empty test module {name}")
+        suite.addTests(tests)
+    with contextlib.redirect_stdout(sys.stderr):
+        result = unittest.TextTestRunner(verbosity=1).run(suite)
+    if not result.wasSuccessful() or not result.testsRun or result.skipped or result.expectedFailures:
+        for case, reason in result.skipped:
+            print(f"skipped {case} ({reason})", file=sys.stderr)
+        raise ValueError("all Premier checks must run and pass")
+    return result.testsRun
+
+
+def run_lua(folder: Path) -> int:
+    scripts = sorted(folder.glob("cpl_*.lua"))
+    fixtures = [p for p in scripts if p.name.endswith("_test.lua")]
+    if not LUA.issubset(p.name for p in fixtures):
+        raise ValueError("missing Premier Lua fixtures")
+    for script in scripts:
+        subprocess.run(["luac5.1", "-p", script], check=True, timeout=30)
+    for fixture in fixtures:
+        subprocess.run(["lua5.1", fixture], check=True, stdout=sys.stderr, timeout=30)
+    return len(fixtures)
+
+
+def qualify(database: Path, cli: Path, openings: list[Path], all_maps: bool) -> dict:
+    if not openings:
+        raise ValueError("at least one private opening is required")
+    stack = cpl.checked(cpl.cache())
+    if problem := match.rival_mods.problem(match.RHAI):
+        raise ValueError(problem)
+    files = dict(cli=cli, database=database, configuration=database.with_name("DebugConfiguration.sqlite"))
+    hashes = {key: cpl_records.digest(p) for key, p in files.items()}
+    rules = match.database(database, immediate_gold=True)
+    boards = [check_opening(p, stack, rules) for p in openings]
+    maps = sorted({entry["map"] for entry in boards})
+    missing = sorted(set(cpl_draft.MAPS) - set(maps))
+    if all_maps and missing:
+        raise ValueError("missing Premier maps " + ", ".join(missing))
+    for folder in openings:
+        inspect_start(cli, folder)
+    os.environ.update(CIVVIS_CPL_DATABASE=str(database), CIVVIS_CPL_VICTORY_DATABASE=str(database),
+                      CIVVIS_CPL_CLI=str(cli), CIVVIS_CPL_OPENING=str(openings[0] / cpl_board.FILE))
+    lua = run_lua(TOOLS / "civ6_control")
+    modules = test_modules(TOOLS)
+    cases = run_tests(modules)
+    if any(cpl_records.digest(path) != hashes[key] for key, path in files.items()):
+        raise ValueError("evidence changed during the checks")
+    return dict(scope="private Premier rules and starts", maps=maps, untested_maps=missing,
+                boards=boards, mods=stack["mods"], rhai=rival(), hashes=hashes, python=cases,
+                python_modules=modules, lua=lua, skipped=0)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--database", required=True, type=Path, help="offline DebugGameplay.sqlite")
+    parser.add_argument("--cli", required=True, type=Path, help="locally built civvis executable")
+    parser.add_argument("--opening", required=True, action="append", type=Path,
+                        help="private <fixture>/<map>/<side> directory (repeatable)")
+    parser.add_argument("--all-maps", action="store_true", help="require at least one accepted board for every map")
+    args = parser.parse_args()
+    try:
+        db, cli = args.database.resolve(strict=True), args.cli.resolve(strict=True)
+        openings = [path.resolve(strict=True) for path in args.opening]
+        os.chdir(ROOT)
+        print(json.dumps(qualify(db, cli, openings, args.all_maps), sort_keys=True))
+    except (ValueError, KeyError, IndexError, TypeError, OSError, sqlite3.Error, subprocess.SubprocessError) as exc:
+        parser.error(str(exc))
+
+
+if __name__ == "__main__":
+    main()

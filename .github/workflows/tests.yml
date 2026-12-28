@@ -1081,6 +1081,9 @@ jobs:
           set -eu
           find tools/civ6_control/mod tools/civ6_mod -name '*.lua' -print0 \
             | xargs -0 -n1 luac5.1 -p
+          for script in tools/civ6_control/cpl_*.lua; do
+            luac5.1 -p "$script"
+          done
       # ⚠⚠⚠ `_G` IS FATAL IN THE GAME AND COMPILES FINE EVERYWHERE ELSE.
       # Civilization VI's UI Lua sandbox does not expose `_G`, so indexing it
       # raises at CHUNK LOAD and the agent never loads — no `loaded` event, no
@@ -1215,17 +1218,17 @@ jobs:
             echo "no mod tests discovered - the glob or the naming moved"
             exit 1
           fi
+          # The Premier observer runs inside Civilization too. It lives
+          # beside the private match runner, outside the installed mod.
+          premier=(tools/civ6_control/cpl_*_test.lua)
+          if [ ${#premier[@]} -eq 0 ]; then
+            echo "no Premier observer tests discovered"
+            exit 1
+          fi
+          tests+=("${premier[@]}")
           # Every test runs, whatever the ones before it said: until 2026-12-27 the
           # first failure ended the job, and the tests after it in the alphabet
           # said nothing on any pull request. The title is one `tools/ci_gate.py`
           # knows (`MOD_TESTS_FAILED`): it compares the names with those that
           # fail on `main`.
-          failed=()
-          for t in "${tests[@]}"; do
-            echo "== $t"
-            lua5.1 "$t" || failed+=("${t##*/}")
-          done
-          if [ ${#failed[@]} -gt 0 ]; then
-            echo "::error title=mod tests failed::${failed[*]}"
-            exit 1
-          fi
+          python3 tools/run_mod_tests.py "${tests[@]}"

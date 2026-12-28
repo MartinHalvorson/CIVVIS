@@ -121,12 +121,13 @@ pub fn volcanic_soil_valid_terrain(tile: &impl RuleTile) -> bool {
 /// `TOURISMSOURCE_CULTURE` rows of `Improvement_Tourism`. A Pasture or a
 /// Plantation has Culture only from a pantheon or a leader. Gaul's Mines are
 /// a row of 0 that a trait raises.
-pub const CULTURE_DRAWS_AFTER_FLIGHT: [&str; 14] = [
+pub const CULTURE_DRAWS_AFTER_FLIGHT: [&str; 15] = [
     "alcazar",
     "batey",
     "chateau",
     "chemamull",
     "city_park",
+    "conuco",
     "golf_course",
     "great_wall",
     "ice_hockey_rink",
@@ -854,9 +855,12 @@ pub struct UnitSpec {
     /// Base pressure from one Spread Religion charge.
     #[serde(default)]
     pub religious_spread: f64,
-    /// Religious units are faith-purchased in a city containing this building.
+    /// A building the city must have for training or purchase.
     #[serde(default)]
     pub requires_building: Option<Name>,
+    /// Also require one of these building families when the list is nonempty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub requires_any_buildings: Vec<Name>,
     #[serde(default)]
     pub requires_district: Option<Name>,
     /// Improvements this specialist can construct (builders use the whole
@@ -1338,6 +1342,9 @@ pub struct CityKeepsakes {
     /// kind when this city came to them from somebody else. It never gets it.
     #[serde(skip_serializing_if = "GreatPersonBuildingYields::is_none")]
     pub missed: GreatPersonBuildingYields,
+    /// Admirals Ahiram has recruited while this was one of his cities.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub royal_tomb_science: i16,
     /// The game asks whether a city is on the coast once, when it hands a bonus
     /// out. 1 where the rising sea reached the City Center later than that: its
     /// owner had it while no sea was beside it, or while no lake was either, or
@@ -1405,7 +1412,7 @@ fn no_luxuries(sent_home: &[Option<Name>; 2]) -> bool {
 }
 
 impl CityKeepsakes {
-    fn fields(&self) -> [i16; 33] {
+    fn fields(&self) -> [i16; 34] {
         let [science, gold, culture, faith] = self.cards_forgotten;
         [
             self.housing,
@@ -1432,6 +1439,7 @@ impl CityKeepsakes {
             self.missed.research_lab_science,
             self.missed.workshop_culture,
             self.missed.factory_production,
+            self.royal_tomb_science,
             self.sea_came_late,
             self.water_came_late,
             self.lighthouse_came_first,
@@ -4508,11 +4516,14 @@ macro_rules! overlay_files {
 }
 
 /// Supported BBG Expanded and BBM features, applied after the BBG overlay.
-pub const CPL_PRACTICE_FILES: [(&str, &str); 8] = overlay_files!(
+pub const CPL_PRACTICE_FILES: &[(&str, &str)] = &overlay_files!(
     "cpl-practice",
     "resources",
     "improvements",
+    "districts",
+    "buildings",
     "features",
+    "units",
     "civs",
     "parameters",
     "civics",
@@ -4825,7 +4836,7 @@ impl Rules {
                     merge_embedded(&mut values, what, files);
                 }
                 if base_ruleset == BaseRuleset::CplPractice {
-                    merge_embedded(&mut values, "CPL practice", &CPL_PRACTICE_FILES);
+                    merge_embedded(&mut values, "CPL practice", CPL_PRACTICE_FILES);
                 }
                 if modified {
                     merge_embedded(

@@ -31,6 +31,9 @@
     "ranged_strength": 70,
     "strength": 75
   },
+  "bireme": {
+    "strength": 39
+  },
   "bomber": {
     "bombard_strength": 105,
     "strength": 80
@@ -56,8 +59,12 @@
   },
   "crouching_tiger": {
     "cost": 170,
+    "effects": {
+      "adjacent_unit_shot": 7
+    },
     "range": 2,
-    "ranged_strength": 40
+    "ranged_strength": 40,
+    "replaces": "crossbowman"
   },
   "destroyer": {
     "moves": 6,
@@ -195,9 +202,14 @@
     "ranged_strength": 80
   },
   "malon_raider": {
+    "effects": {
+      "free_promotion": 1,
+      "pillage_cost": null
+    },
     "maintenance": 3,
     "moves": 5,
     "obsolete_tech": "synthetic_materials",
+    "replaces": "courser",
     "requires_resource": "horses",
     "resource_cost": 20,
     "strength": 48,
@@ -232,6 +244,11 @@
   "military_engineer": {
     "charges": 3,
     "moves": 3,
+    "requires_any_buildings": [
+      "barracks",
+      "stable"
+    ],
+    "requires_building": null,
     "tech": "engineering"
   },
   "minas_geraes": {

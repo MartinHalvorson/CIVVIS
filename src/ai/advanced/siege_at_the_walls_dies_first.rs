@@ -168,7 +168,7 @@ fn open_city_pressure(g: &Game, pid: usize, enemy: u32) -> f64 {
         if !can_strike {
             continue;
         }
-        let blow = crate::game::expected_damage(g.unit_strength(unit, false), g.city_strength(cid));
+        let blow = g.expected_city_damage(g.unit_strength(unit, false), g.city_strength(cid));
         pressure = pressure.max((blow / 30.0).clamp(0.5, 3.0));
     }
     pressure
@@ -205,7 +205,7 @@ pub(super) fn shooter_wall_damage(g: &Game, pid: usize, enemy: u32) -> f64 {
             } else {
                 1.0
             };
-            Some(crate::game::expected_damage(attack, defense) * share)
+            Some(g.expected_city_damage(attack, defense) * share)
         })
         .fold(0.0, f64::max)
 }

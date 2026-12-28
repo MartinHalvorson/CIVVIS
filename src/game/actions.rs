@@ -1053,6 +1053,7 @@ impl Game {
                 | "naturalist"
                 | "great_general"
                 | "great_admiral"
+                | "great_diplomat"
                 | "comandante_general"
         )
     }
@@ -1613,6 +1614,37 @@ impl Game {
         self.build_improvement_at(pid, uid, improvement.as_str(), pos)
     }
 
+    /// BBG moved Nalanda's reward from the suzerain to a permanent,
+    /// once-per-player GameModifier. Its trigger is owning a Mahavihara,
+    /// including one gained with the land. Losing the last one, even across
+    /// a save and reload, does not reset it. The host pays its own grants.
+    pub(super) fn first_mahavihara_technology(&mut self, pid: usize, at: Pos) {
+        if self.base_ruleset.uses_bbg()
+            && (!self.players[pid].is_major()
+                || !self.host_observed.is_empty()
+                || self.players[pid]
+                    .counters
+                    .insert("first_mahavihara".to_owned(), 1)
+                    .is_some())
+        {
+            return;
+        }
+        let technologies = self.rules.improvements["mahavihara"]
+            .effects
+            .get("first_build_random_tech")
+            .copied()
+            .unwrap_or(0.0) as usize;
+        if technologies > 0 {
+            self.complete_random_nodes(pid, technologies, true);
+            self.note(
+                pid,
+                "Science",
+                "Nalanda's first Mahavihara granted a random technology",
+                Some(at),
+            );
+        }
+    }
+
     fn build_improvement_at(
         &mut self,
         pid: usize,
@@ -1697,6 +1729,7 @@ impl Game {
             if excavates_artifact {
                 t.resource = None;
             } else {
+                t.jahazi_boats = imp == "fishing_boats" && self.units[&uid].kind == "jahazi";
                 t.improvement = Some(Name::new(imp));
                 t.improvement_owner = Some(pid);
                 t.pillaged = false;
@@ -1721,20 +1754,7 @@ impl Game {
             }
         }
         if first_mahavihara {
-            let technologies = self.rules.improvements[imp]
-                .effects
-                .get("first_build_random_tech")
-                .copied()
-                .unwrap_or(0.0) as usize;
-            if technologies > 0 {
-                self.complete_random_nodes(pid, technologies, true);
-                self.note(
-                    pid,
-                    "Science",
-                    "Nalanda's first Mahavihara granted a random technology",
-                    Some(improvement_position),
-                );
-            }
+            self.first_mahavihara_technology(pid, improvement_position);
         }
         if excavates_artifact {
             let (era, origin) = self.dig_up(pid, improvement_position);
@@ -3050,7 +3070,13 @@ impl Game {
     fn has_a_build_charge(unit: &Unit) -> bool {
         let builds = matches!(
             unit.kind.as_str(),
-            "builder" | "military_engineer" | "legion" | "toa" | "nau"
+            "builder"
+                | "military_engineer"
+                | "legion"
+                | "toa"
+                | "nau"
+                | "dogsled_hunter"
+                | "jahazi"
         );
         builds && unit.charges > 0
     }
@@ -3149,6 +3175,7 @@ impl Game {
         }
         let tile = self.map.tiles.get_mut(&unit.pos).unwrap();
         tile.improvement = None;
+        tile.jahazi_boats = false;
         tile.improvement_owner = None;
         tile.pillaged = false;
         self.ends_its_turn_at_work(uid);

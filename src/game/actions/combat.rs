@@ -112,6 +112,17 @@ impl Game {
         ))
     }
 
+    /// BBG's Crouching Tiger fires harder at an adjacent unit. The distance
+    /// belongs to this shot, so a new firing position needs a fresh reading.
+    #[inline]
+    pub(crate) fn adjacent_unit_shot_bonus(&self, shooter: &Unit) -> f64 {
+        if self.base_ruleset.uses_bbg() && shooter.kind == crate::name!("crouching_tiger") {
+            self.unit_effect(shooter, "adjacent_unit_shot")
+        } else {
+            0.0
+        }
+    }
+
     /// The two strengths `do_ranged` resolves a shot with, `(shooter,
     /// defender)`, each already through [`strength_in_a_blow`]. `target` is
     /// the tile fired at, which is the defender's own tile except for an air
@@ -135,7 +146,13 @@ impl Game {
         }
         let defender_spec = &self.rules.units[defender.kind];
         let defender_is_sea = defender_spec.domain.as_deref() == Some("sea");
+        let adjacent = self.adjacent_unit_shot_bonus(shooter);
         let mut att_base = self.unit_ranged_attack_strength(shooter)
+            + if adjacent != 0.0 && self.wdist(shooter.pos, target) == 1 {
+                adjacent
+            } else {
+                0.0
+            }
             + self.matchup_bonus(uid, defender, true)
             + if shooter.promotions.is_empty() {
                 0.0
@@ -357,6 +374,9 @@ impl Game {
         // requirement. District fights already include it on either side.
         if self.base_ruleset.uses_bbg() {
             bonus += self.turkish_bombard_strength(u);
+            if self.base_ruleset == BaseRuleset::CplPractice {
+                bonus += self.expanded_matchup(u, opponent, attacking);
+            }
         }
         // `ANTI_CAVALRY_OPPONENT_REQUIREMENTS`: light, heavy and ranged cavalry.
         // A War Cart has none of the three tags.
@@ -512,8 +532,14 @@ impl Game {
                 && self.players[pid].religion.as_deref() == self.city_religion(&self.cities[&cid])
         };
         let akkad = || {
-            self.grants_city_state_unique_bonus(pid, "Akkad")
-                && matches!(spec.promotion_class.as_str(), "melee" | "anti_cavalry")
+            // XP2/new_bbg_citystates_xp2.sql attaches two more promotion
+            // classes to the Suzerain. PROMOTION_CLASS_MONK is warrior_monk.
+            let eligible = match spec.promotion_class.as_str() {
+                "melee" | "anti_cavalry" => true,
+                "nihang" | "warrior_monk" => self.base_ruleset.uses_bbg(),
+                _ => false,
+            };
+            eligible && self.grants_city_state_unique_bonus(pid, "Akkad")
         };
         if ram || basil_cavalry() || akkad() {
             1.0
@@ -624,6 +650,9 @@ impl Game {
             }
         }
         self.ability_kill_yields(attacker, defeated.pos, strength);
+        if self.base_ruleset == BaseRuleset::CplPractice {
+            self.expanded_kill_yield(attacker, strength);
+        }
         self.pay_leader_for_a_kill(attacker.owner, strength);
         // Runtime contextual `player_units` attachments carrying
         // `ADJUST_UNIT_POST_COMBAT_YIELD` keys (separate from static unit,
