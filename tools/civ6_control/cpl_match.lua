@@ -52,6 +52,7 @@ local function snapshot()
         end
         Automation.Log("CIVVISCPL " .. key .. "=" .. tostring(value) .. "\n")
     end
+    note("runner", function() return config.runner end)
     for _, key in ipairs(config.game) do
         note("game." .. key, function() return GameConfiguration.GetValue(key) end)
     end
