@@ -44,6 +44,9 @@
     "rocketry": {
       "quarry_production": 2
     },
+    "scientific_theory": {
+      "railroad_iron_only": 1
+    },
     "steel": {
       "lumber_mill_production": null
     },

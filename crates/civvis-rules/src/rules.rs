@@ -4692,6 +4692,25 @@ impl From<RuleSheet> for Rules {
 }
 
 impl Rules {
+    /// BBG moves the Railroad to Scientific Theory and removes its Coal cost.
+    pub fn railroad_iron_only(&self) -> bool {
+        self.techs.get("scientific_theory").is_some_and(|tech| {
+            tech.effects
+                .get("railroad_iron_only")
+                .copied()
+                .unwrap_or(0.)
+                > 0.
+        })
+    }
+
+    pub fn railroad_tech(&self) -> Name {
+        if self.railroad_iron_only() {
+            crate::name!("scientific_theory")
+        } else {
+            crate::name!("steam_power")
+        }
+    }
+
     /// The rules held here, to be changed.
     ///
     /// The holder gets rules of their own: nobody else who holds these sees the
