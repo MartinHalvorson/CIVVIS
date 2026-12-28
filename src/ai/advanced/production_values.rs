@@ -806,7 +806,7 @@ impl AdvancedAi {
             (amphitheater && homeless[1] > 0 && !Self::museum_stage_ready_elsewhere(g, pid, cid))
                 || ((amphitheater || museum)
                     && homeless[2] > 0
-                    && Self::live_great_person_work_stage_needed(g, pid, "music", "art_museum"));
+                    && BasicAi::live_great_person_work_stage_needed(g, pid, "music", "art_museum"));
         (0, prereq)
     }
 
