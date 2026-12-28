@@ -782,7 +782,7 @@ fn distant_enemy_garrison_engine_does_not_recall_active_siege_shooters() {
     let (mut g, home) = watch_board();
     war(&mut g, 0, 1);
     let enemy_city_pos = east(home, &g, 7);
-    let enemy_city = g.found_city_for(1, enemy_city_pos, None);
+    g.found_city_for(1, enemy_city_pos, None);
     spawn(&mut g, "catapult", 1, enemy_city_pos);
     let ai = gene_on();
     assert_eq!(
