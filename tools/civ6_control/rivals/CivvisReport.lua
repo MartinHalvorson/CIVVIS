@@ -226,8 +226,8 @@ for i, key in ipairs(lanes) do lineups[key] = books[i][1] end
 local bonusNames = {"Settler", "Chieftain", "Warlord", "Prince", "King",
     "Emperor", "Immortal", "Deity", "Deity+1", "Deity+2"}
 local function bonusTip(n, fair)
-    local who = lineup == "split" and "CIVVIS opponents only. Firaxis opponents keep their own difficulty."
-        or "CIVVIS opponents. Choose a level in Advanced Setup under CIVVIS bonuses."
+    local who = lineup == "split" and "CIVVIS opponents only (Firaxis opponents keep their own difficulty)."
+        or "CIVVIS opponents. Change AI handicaps independently in Advanced Setup under CIVVIS bonuses."
     if n < 4 or fair then return who .. "[NEWLINE]No extra yields, unit XP, Combat Strength or starting units. No free technology or civic progress." end
     local steps = n - 4
     local tip = who .. "[NEWLINE]+" .. (8 * (steps + 1)) .. "% Science, Culture and Faith"
@@ -296,9 +296,10 @@ end
 local function tacticsTip()
     local mode = ExposedMembers.CivvisRivalsTactics
     if type(mode) ~= "table" or type(mode.competition) ~= "boolean" then return "" end
-    local rules = mode.competition and "CIVVIS competition tactics are on."
-        or "CIVVIS competition tactics are off. Rivals use their named strategies."
-    return "[NEWLINE]" .. rules .. (mode.quick and " The Faster CIVVIS turns option is on." or "")
+    local rules = mode.competition
+        and "CIVVIS competition tactics are on (competitive economic and military rules; rivals keep their victory goals)."
+        or "CIVVIS competition tactics are off. Rivals use their named strategies from civvis.ai."
+    return "[NEWLINE]" .. rules .. (mode.quick and " Faster CIVVIS turns is on for quicker rival turns." or "")
 end
 
 local function engineStatus()
@@ -307,14 +308,13 @@ local function engineStatus()
     if state == "ready" or state == "active" or state == "missed turn" then
         if type(ExposedMembers.CivvisAiFixRest) ~= "string" then return end
         if state == "missed turn" then
-            return "CIVVIS partial", "A CIVVIS opponent's turn went by without the built-in engine."
-                .. " Civ VI and the AI fix priorities are there for it until the engine comes back."
-                .. " It will retry automatically on a later turn. Other opponents keep their engine." .. tacticsTip()
+            return "CIVVIS partial", "One CIVVIS rival turn ran without the built-in engine, so Civ VI used CIVVIS priorities as a fallback."
+                .. " It will retry automatically on a later turn; other CIVVIS rivals keep the full engine." .. tacticsTip()
         end
         if state == "ready" then
-            return "CIVVIS ready", "The built-in engine is ready for a CIVVIS opponent's first turn." .. tacticsTip()
+            return "CIVVIS ready", "The built-in CIVVIS engine is loaded and ready for the first CIVVIS rival turn. Reopen after turn 1 to confirm CIVVIS active." .. tacticsTip()
         end
-        return "CIVVIS active", "The built-in engine has sent orders for a CIVVIS opponent in this game." .. tacticsTip()
+        return "CIVVIS active", "The built-in CIVVIS engine is actively playing CIVVIS rivals (cities, units, research, and fair deals) under full fog of war." .. tacticsTip()
     end
     local reasons = {
         unavailable = "The built-in engine could not load.",
@@ -385,7 +385,7 @@ local function connection()
         badge:SetToolTipString("The planner had an error. Try a new game with AI fix as the only AI overhaul.")
     elseif answered then
         badge:SetText(prefix .. "Connected")
-        local tip = "Civ VI requested a strategy and AI fix answered on turn " .. answered .. ". Civ VI chooses the moves."
+        local tip = "CIVVIS priority scripts answered on turn " .. answered .. " while Civ VI moves units (full built-in engine runs in Single Player)."
         if victories[mode] and not enabledVictories()[mode] then
             tip = tip .. " " .. labels[mode] .. " victory is disabled, so rivals will adapt."
         end
