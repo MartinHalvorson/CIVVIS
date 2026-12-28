@@ -2507,7 +2507,8 @@
      actually doing — the hold lands on the mod's next tick of our turn, and a new
      game takes a while to come up, neither on the click. */
   #livepause {
-    position: absolute; z-index: 30; right: var(--panel-edge); bottom: var(--panel-edge);
+    position: absolute; z-index: 30; right: var(--panel-edge);
+    bottom: calc(var(--panel-edge) + var(--buildmark-clearance, 0px));
     display: flex; flex-direction: column; align-items: flex-end; gap: 4px;
     max-width: calc(100% - 2 * var(--panel-edge));
     --lt-scale: 1;
@@ -2833,7 +2834,7 @@
   .leader-name { color: var(--gold-bright); font: 600 17px Georgia, serif; }
   .leader-civ { color: var(--muted); font-size: var(--type-secondary); }
   .leader-stance {
-    margin-left: auto; padding: 3px 9px; border-radius: 999px; font-size: var(--type-small);
+    margin-left: auto; flex-shrink: 0; white-space: nowrap; padding: 3px 9px; border-radius: 999px; font-size: var(--type-small);
     font-weight: 850; letter-spacing: .05em; text-transform: uppercase;
     color: #cfe0d8; background: #14231f; border: 1px solid #365046;
   }
@@ -4425,7 +4426,7 @@
 
   /* Tech and civic overlay */
   #pedia {
-    position: absolute; z-index: 16;
+    position: absolute; z-index: 18;
     inset: var(--workspace-wide-block-inset) var(--workspace-wide-inline-inset);
     display: none; flex-direction: column;
     padding: 18px; border: 1px solid #536c63; border-radius: 18px;
@@ -4463,7 +4464,7 @@
     background: none; color: inherit; font: inherit; font-size: var(--type-control); cursor: pointer;
   }
   #tree {
-    position: absolute; z-index: 15;
+    position: absolute; z-index: 18;
     inset: var(--workspace-block-inset) var(--workspace-inline-inset);
     display: none; flex-direction: column;
     padding: 20px; border: 1px solid #536c63; border-radius: 18px;
@@ -7742,6 +7743,9 @@
       <button id="livenewgame-button" type="button">↻ New game</button>
     </div>
   </div>
+  <div id="buildmark" hidden>
+    <a id="buildmark-commit" target="_blank" rel="noopener noreferrer"></a><span id="buildmark-details"></span>
+  </div>
   <!-- Civ 6's partial-screen hooks (PartialScreenHooks.xml): upper right, read
        right to left — Reports, Era progress, Trade routes, City-States,
        Espionage — then Diplomacy, where the empire deals with anyone else,
@@ -8940,9 +8944,6 @@
   <button id="side-resize-handle" type="button" role="separator" aria-orientation="vertical"
           aria-label="Resize the command deck from its right edge; use Left and Right Arrow keys or drag"
           title="Drag the command deck's right edge to resize · double-click to reset"></button>
-</div>
-<div id="buildmark" hidden>
-  <a id="buildmark-commit" target="_blank" rel="noopener noreferrer"></a><span id="buildmark-details"></span>
 </div>
 <script src="/assets/app_palette.js"></script>
 <script src="/assets/app_arena.js"></script>
