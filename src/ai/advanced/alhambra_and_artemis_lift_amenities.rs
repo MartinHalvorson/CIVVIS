@@ -277,7 +277,7 @@ mod tests {
         g.cities.get_mut(&c2).unwrap().queue.clear();
 
         let mut placed = 0usize;
-        for (&pos, tile) in &mut g.map.tiles {
+        for (pos, tile) in &mut g.map.tiles {
             if pos == p1 || pos == p2 {
                 continue;
             }
@@ -285,7 +285,7 @@ mod tests {
                 tile.terrain = crate::name!("grassland");
                 tile.hills = false;
                 tile.feature = None;
-                tile.owner = Some(0);
+                tile.owner_city = Some(c1);
                 if placed < 3 {
                     tile.improvement = Some(crate::name!("camp"));
                 }
