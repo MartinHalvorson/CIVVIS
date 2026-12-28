@@ -1202,6 +1202,7 @@ impl Game {
         let scottish_eng = self.civ_effect(pid, crate::name!("happy_industrial_engineer_gpp"));
         let has_scottish = scottish_sci != 0.0 || scottish_eng != 0.0;
         let steam_lighthouses = self.league_age_of_steam(pid);
+        let league_lavra = self.base_ruleset.uses_bbg() && self.owns_civ_unique(pid, "Russia");
         let has_stockholm_or_bologna = self.player_can_have_cs_bonus(pid)
             && self.city_yield_cs_bonus_mask(
                 pid,
@@ -1449,7 +1450,7 @@ impl Game {
                             _ => {}
                         }
                     }
-                    if *d == lavra_name {
+                    if *d == lavra_name && !self.base_ruleset.uses_bbg() {
                         if self.city_has_active_building_family(c, shrine_name) {
                             add_empire(8, 1.0);
                         }
@@ -1470,6 +1471,23 @@ impl Game {
                     }
                 }
                 if !c.buildings.is_empty() {
+                    // League Russia attaches these grants to its cities,
+                    // even if a conquered Holy Site was never a Lavra.
+                    if league_lavra {
+                        if self.city_has_active_building_family(c, temple_name) {
+                            add_empire(8, 1.0);
+                        }
+                        if c.buildings.iter().any(|&name| {
+                            !c.pillaged_buildings.contains(&name)
+                                && self
+                                    .rules
+                                    .buildings
+                                    .get_interned(name)
+                                    .is_some_and(|b| b.worship_belief.is_some())
+                        }) {
+                            add_empire(1, 1.0);
+                        }
+                    }
                     let has_pillaged = !c.pillaged_buildings.is_empty();
                     for &b in &c.buildings {
                         let Some(binfo) = idx.building(b) else {
@@ -1584,6 +1602,14 @@ impl Game {
                     }
                 }
             }
+        }
+        // TRAIT_BONUS_GREAT_PROPHET_POINT_CPLMOD belongs to Arabia itself.
+        // It pays once per empire and keeps the last Prophet guarantee.
+        if self.base_ruleset.uses_bbg()
+            && self.owns_civ_unique(pid, "Arabia")
+            && player.techs.contains(&crate::name!("astrology"))
+        {
+            add_total_slot(6, 1.0);
         }
         // Exodus of the Evangelists' Golden Age half:
         // COMMEMORATION_RELIGIOUS_GA_GREAT_PROPHET_POINTS, +4 Great Prophet

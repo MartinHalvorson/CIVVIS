@@ -15,6 +15,7 @@ pub(super) struct BuildingTileYields {
     coast_tile: Yields,
     unimproved_coast_production: f64,
     coastal_resource_production: f64,
+    visible_resource_faith: f64,
     rainforest_marsh_science: f64,
     reef_science: f64,
     coast_resource_science: f64,
@@ -37,6 +38,7 @@ impl BuildingTileYields {
             "coast_tile_gold" => &mut self.coast_tile.gold,
             "unimproved_coast_production" => &mut self.unimproved_coast_production,
             "coastal_resource_production" => &mut self.coastal_resource_production,
+            "visible_resource_faith" => &mut self.visible_resource_faith,
             "rainforest_marsh_science" => &mut self.rainforest_marsh_science,
             "reef_science" => &mut self.reef_science,
             "coast_resource_science" => &mut self.coast_resource_science,
@@ -62,6 +64,7 @@ impl BuildingTileYields {
         self.coast_tile.add(other.coast_tile);
         self.unimproved_coast_production += other.unimproved_coast_production;
         self.coastal_resource_production += other.coastal_resource_production;
+        self.visible_resource_faith += other.visible_resource_faith;
         self.rainforest_marsh_science += other.rainforest_marsh_science;
         self.reef_science += other.reef_science;
         self.coast_resource_science += other.coast_resource_science;
@@ -291,9 +294,10 @@ pub(in crate::game) struct CityTileBonuses {
     governor: Option<GovernorTileYields>,
     pub(super) buildings: Option<BuildingTileYields>,
     pub(super) wonders: Option<WonderTileYields>,
-    /// What Wonders anywhere in the empire add to its marshes and lakes.
+    /// What Wonders anywhere in the empire add to its tiles.
     empire_marsh: Yields,
     empire_lake: Yields,
+    empire_woods_rainforest_faith: f64,
     pub(super) mother_russia: bool,
     last_best_west: bool,
     great_mountains: bool,
@@ -774,6 +778,9 @@ impl Game {
         if is_lake {
             yields.add(bonuses.empire_lake);
         }
+        if matches!(tile.feature.as_deref(), Some("forest" | "jungle")) {
+            yields.faith += bonuses.empire_woods_rainforest_faith;
+        }
         if let Some(wonders) = &bonuses.wonders {
             let is_floodplain = feature & WYT_F_FLOODPLAIN != 0;
             if is_floodplain {
@@ -802,7 +809,7 @@ impl Game {
             }
         }
         if bonuses.mother_russia {
-            Self::add_mother_russia_plot(tile.terrain, yields);
+            self.add_mother_russia_plot(city, pos, tile.terrain, yields);
         }
         if let Some(improvement) = improvement {
             if bonuses.last_best_west {
@@ -873,8 +880,12 @@ impl Game {
                 yields.science += buildings.coast_resource_science;
             }
         }
-        if terrain & WYT_T_WATER != 0 && tile.resource.is_some() {
-            yields.production += buildings.coastal_resource_production;
+        // tile_yields_with has already concealed unrevealed strategic resources.
+        if tile.resource.is_some() {
+            yields.faith += buildings.visible_resource_faith;
+            if terrain & WYT_T_WATER != 0 {
+                yields.production += buildings.coastal_resource_production;
+            }
         }
         if feature & WYT_F_JUNGLE_MARSH != 0 {
             yields.science += buildings.rainforest_marsh_science;
@@ -950,6 +961,7 @@ impl Game {
                 production: empire(crate::name!("empire_lake_production")),
                 ..Yields::default()
             },
+            empire_woods_rainforest_faith: empire(crate::name!("empire_woods_rainforest_faith")),
             mother_russia: self.has_mother_russia(pid),
             last_best_west: self.has_last_best_west(pid),
             great_mountains: self.has_great_mountains(pid),

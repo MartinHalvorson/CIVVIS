@@ -321,7 +321,9 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         occupied: &mut BTreeSet<u32>,
     ) {
-        let Some(state) = g.players[pid].governor_roster.get("pingala").cloned() else {
+        let gov = Self::curator_governor(g);
+        let gov_name = Name::new(gov);
+        let Some(state) = g.players[pid].governor_roster.get(gov).cloned() else {
             return;
         };
         let Some(cur_city) = state.city else {
@@ -332,7 +334,7 @@ impl AdvancedAi {
         };
         if state.disabled_until > g.turn
             || old.owner != pid
-            || !self.governor_can_move_after(g, pid, "pingala", 12)
+            || !self.governor_can_move_after(g, pid, gov, 12)
             || !state.promotions.contains("curator")
             || !self.governor_dividend_safe_city(g, pid, cur_city, plan)
             // Curator and Space Initiative can both be active. Do not
@@ -350,7 +352,7 @@ impl AdvancedAi {
             .filter(|cid| {
                 *cid != cur_city
                     && !occupied.contains(cid)
-                    && g.may_post_governor(pid, crate::name!("pingala"), *cid)
+                    && g.may_post_governor(pid, gov_name, *cid)
             })
             .map(|cid| (cid, Self::city_curator_great_works(Some(&housed), cid)))
             .filter(|(_, gw)| *gw >= cur_gw + 3 && *gw >= 3)
@@ -361,7 +363,7 @@ impl AdvancedAi {
             if g.apply(
                 pid,
                 &Action::ReassignGovernor {
-                    governor: crate::name!("pingala"),
+                    governor: gov_name,
                     city: target_city,
                 },
             )

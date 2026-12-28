@@ -1303,6 +1303,7 @@ impl Game {
             return Err("Isolationism forbids settling new cities".into());
         }
         let cid = self.found_city_for(pid, u.pos, None);
+        self.note_league_settlement(cid);
         self.break_promises_on_settlement(pid, self.cities[&cid].pos);
         if self.empire_building_sum(pid, |building| {
             building
@@ -2121,7 +2122,8 @@ impl Game {
 
     /// One Builder charge adds 20% to an active Aztec district, or 15% to an
     /// early Wonder of Qin's (`first_emperor_site`). A Military Engineer's adds
-    /// 20% to an engineering district or a Flood Barrier. An eligible
+    /// 20% to an engineering district or a standard Flood Barrier, and
+    /// 50% to a league Flood Barrier. An eligible
     /// contribution can complete the work immediately.
     pub(super) fn do_contribute_district(
         &mut self,
@@ -2136,8 +2138,11 @@ impl Game {
         let cost = self.item_cost_for_city(pid, cid, &item);
         let percent = match item {
             Item::Wonder { .. } => leader_remainders::FIRST_EMPEROR_PCT,
-            // District_BuildChargeProductions and Building_BuildChargeProductions:
-            // 20 for every district, building and unit they name.
+            Item::Building { building }
+                if self.base_ruleset.uses_bbg() && building == crate::name!("flood_barrier") =>
+            {
+                50.0
+            }
             _ => 20.0,
         };
         self.cities.get_mut(&cid).unwrap().production += cost * percent / 100.0;
@@ -2812,6 +2817,7 @@ impl Game {
         if city.owner == pid
             || (require_war && !self.is_at_war(pid, city.owner))
             || self.city_at(pos).is_some()
+            || self.league_pillage_spent(pid, city.id)
         {
             return false;
         }
@@ -3038,6 +3044,7 @@ impl Game {
                 return Err("district is already fully pillaged".to_string());
             }
         };
+        self.note_league_pillage(pid, pos);
         self.scatter_aircraft_from(pos);
         if award_spoils {
             self.grant_pillage_reward(pid, uid, &source, improvement, coastal);
@@ -3878,6 +3885,12 @@ impl Game {
             .ok_or_else(|| "no space to place unit".to_string())?;
 
         self.finish_new_unit(pid, cid, placed, formation);
+        // A normal purchase on a Firaxis board joins with no movement.
+        // We forecast it before the host assigns an ID. Leave charges,
+        // attacks and formation eligibility intact for the next observation.
+        if pid == MIRRORED_SEAT && !self.host_observed.is_empty() {
+            self.units.get_mut(&placed).unwrap().moves_left = 0.0;
+        }
         if unit == crate::name!("warrior_monk") {
             // In India a city sells them for a religion that is not its own.
             let faith = self.faith_of_new_monks(pid, self.cities[&cid].pos);
@@ -3968,7 +3981,7 @@ impl Game {
 
     /// The spread charges that `cid`'s buildings add go with the unit it sold. `spawn_unit`
     /// has given it those of the city it stands in, which may be another of its owner's or none.
-    fn give_spread_charges_of(&mut self, cid: u32, uid: u32) {
+    pub(super) fn give_spread_charges_of(&mut self, cid: u32, uid: u32) {
         let unit = &self.units[&uid];
         if !units::carries_spread_charges(&self.rules.units[unit.kind], unit.kind.as_str()) {
             return;

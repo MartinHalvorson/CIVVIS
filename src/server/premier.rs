@@ -3,6 +3,8 @@
 use super::*;
 use crate::setup::{PREMIER_EXCLUSIONS, PREMIER_MAPS, PREMIER_TEAMS};
 
+mod draw;
+
 #[cfg(test)]
 mod tests;
 
@@ -38,6 +40,12 @@ fn preset(p: &Params) -> bool {
             .iter()
             .enumerate()
             .all(|(i, level)| *level == Some(0) || (!p.spectate && i == 0 && level.is_none()))
+}
+
+/// A blank table has no player choices to override. Resolve it from the
+/// actual world seed each time, so the next game never inherits a draft.
+pub(super) fn draft(p: &Params) -> Option<civvis_rules::premier::Draft> {
+    (p.civs.is_empty() && preset(p)).then(|| draw::generate(&p.seed.to_string(), p.map_script.id()))
 }
 
 pub(super) fn exclusions(p: &Params) -> &'static [&'static str] {

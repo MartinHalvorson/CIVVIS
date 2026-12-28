@@ -235,7 +235,31 @@ impl AdvancedAi {
                 .filter(|other| other.is_major() && other.id != pid && g.is_at_war(pid, other.id))
                 .map(|other| g.military_power(other.id))
                 .fold(0.0_f64, f64::max);
+            // Against higher-difficulty rivals, military_power rarely exceeds
+            // the enemy's even when a distant war poses no threat to our rear
+            // cities. When no city is threatened and the army holds at least
+            // one military unit per city, allow safe rear cities clear of
+            // visible enemy soldiers to buy discounted Monumentality Settlers.
             my_power >= max_enemy
+                || (self.plays_planning_rules()
+                    && plan.threatened_city.is_none()
+                    && self.counts(g, pid).military >= cities.len())
+        };
+        let war_enemies: Vec<Pos> = if at_major_war {
+            let visible = g.player_vision_frame(pid);
+            g.units
+                .values()
+                .filter(|unit| {
+                    unit.owner != pid
+                        && g.is_at_war(pid, unit.owner)
+                        && g.rules.units[unit.kind].class == "military"
+                        && g.sees(&visible, unit.pos)
+                        && g.unit_visible_to(unit.id, pid)
+                })
+                .map(|unit| unit.pos)
+                .collect()
+        } else {
+            Vec::new()
         };
         if plan.threatened_city.is_none()
             && settler_war_ok
@@ -252,6 +276,7 @@ impl AdvancedAi {
                 for &cid in &cities {
                     let city = &g.cities[&cid];
                     if !Self::monumentality_city_safe(g, pid, cid, plan)
+                        || war_enemies.iter().any(|pos| g.wdist(*pos, city.pos) <= 9)
                         || !g.can_produce(pid, cid, &settler)
                         || g.purchase_is_blocked(cid, &settler)
                     {
@@ -549,3 +574,62 @@ impl AdvancedAi {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod wartime_rear_monumentality_tests {
+    use super::*;
+
+    #[test]
+    fn monumentality_buys_settler_in_safe_rear_city_during_distant_war() {
+        let mut g = Game::new_full(2, 32, 20, 936_230, 250, 0, false);
+        let settler = g
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|uid| g.units[uid].kind == "settler")
+            .unwrap();
+        g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+        let cap = g.player_city_ids(0)[0];
+        let cap_pos = g.cities[&cap].pos;
+        g.cities.get_mut(&cap).unwrap().pop = 4;
+        g.players[0].age = "golden".to_string();
+        g.players[0].dedications.insert("monumentality".to_string());
+        g.players[0].faith = 600.0;
+        // Fill the free trade route slot so Settler is the active buy.
+        g.spawn_unit("trader", 0, cap_pos);
+        // One garrison unit meets the 1-unit-per-city safety floor.
+        g.spawn_unit("warrior", 0, cap_pos);
+
+        // Declare a distant war against a stronger rival whose units are far away.
+        g.at_war.insert((0, 1));
+        g.players[0].met.insert(1);
+        g.players[1].met.insert(0);
+        let far = g
+            .map
+            .tiles
+            .keys()
+            .copied()
+            .filter(|pos| !g.rules.is_water(&g.map.tiles[pos]) && g.wdist(*pos, cap_pos) >= 12)
+            .take(4)
+            .collect::<Vec<_>>();
+        for pos in far {
+            g.spawn_test_unit("swordsman", 1, pos);
+        }
+        assert!(g.military_power(1) > g.military_power(0));
+
+        let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+        ai.enable_gold_buys_the_backlog_builder();
+        let mut plan = ai.assess(&g, 0);
+        plan.threatened_city = None;
+        plan.desired_cities = 6;
+        assert!(
+            ai.monumentality_faith_purchase(&mut g, 0, &plan),
+            "safe rear city with garrison buys Monumentality Faith Settler during distant war"
+        );
+        let settlers = g
+            .player_unit_ids(0)
+            .into_iter()
+            .filter(|uid| g.units[uid].kind == "settler")
+            .count();
+        assert_eq!(settlers, 1);
+    }
+}

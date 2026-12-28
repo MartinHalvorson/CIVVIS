@@ -83,6 +83,7 @@ impl AdvancedAi {
         let city = g.cities.get(&cid)?;
         if city.owner != pid
             || plan.threatened_city == Some(cid)
+            || (self.plays_planning_rules() && self.city_under_fire_for_the_hold(g, pid, cid))
             || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
             // `trader-braves-the-far-raid`: only a raid in reach holds the
             // origin. The old test while the gene is off.
@@ -388,3 +389,39 @@ mod purchase_tests;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod under_fire_tests {
+    use super::*;
+
+    #[test]
+    fn damaged_city_under_fire_keeps_its_defender_ahead_of_idle_trader() {
+        let (mut g, cid) = tests::two_city_trade_empire().expect("two-city trade empire");
+        let warrior = Item::Unit {
+            unit: crate::name!("warrior"),
+        };
+        g.cities.get_mut(&cid).unwrap().queue = vec![warrior];
+        g.cities.get_mut(&cid).unwrap().hp = 195;
+
+        let mut ai = AdvancedAi::new();
+        ai.victory_planning = true;
+        ai.enable_trader_fills_the_idle_route();
+        let plan = StrategicPlan {
+            strategy: GrandStrategy::Expansion,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 6,
+            assessed_turn: 17,
+        };
+        assert!(
+            ai.idle_route_trader_item(&g, 0, cid, &plan).is_none(),
+            "damaged city under fire must not be claimed for a Trader"
+        );
+        g.cities.get_mut(&cid).unwrap().hp = CITY_MAX_HP;
+        assert!(
+            ai.idle_route_trader_item(&g, 0, cid, &plan).is_some(),
+            "undamaged safe city may still be claimed for an empty trade slot"
+        );
+    }
+}

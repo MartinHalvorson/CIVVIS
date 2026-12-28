@@ -796,6 +796,18 @@ def pinned_before_pricing(rules: dict) -> tuple[str, ...]:
 #: `strategic-deposit-prey`, `walls-release-the-one-blow`. Releasing a hold turns
 #: nothing on: the retained selection stays as it is and the next reselection
 #: reads them like any other gene.
+#:
+#: ⭐ `settle-sooner` RELEASED (operator, 2026-12-24, asked whether to take it
+#: off this list: *"yes"*; confirmed 2026-12-28 with the Deity games below in
+#: hand). The evidence floor decides about it now like about any other gene, and
+#: on the day it was released it left it off: over the newest 20 reports its
+#: reading is z +1.84 after the compute charge, against a bar of 2. It had been
+#: +7.02 on 2026-12-24, and has been smaller in every twenty reports since.
+#: At Deity it does nothing that shows. #8875 had taken it off the live list for
+#: its score share (z -2.64 in a 48-map 12-gene screen), which 300-map
+#: single-gene screens against `rhai-5-live` before and after #9610 did not
+#: repeat, and in 1,280 whole games wins moved by -0.2 points (95%: -3.2 to
+#: +2.7). See #9109.
 OPERATOR_DEFAULT_OFF = (
     "band-plays-what-it-can-reach",
     "barbarian-bargain",
@@ -829,7 +841,6 @@ OPERATOR_DEFAULT_OFF = (
     "recovery-keeps-a-winning-war",
     "recovery-needs-the-deficit",
     "research-alliance-first",
-    "settle-sooner",
     "settler-before-the-navy",
     "settler-walk-deadline",
     "siege-is-progress-3",

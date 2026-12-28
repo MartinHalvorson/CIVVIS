@@ -110,9 +110,9 @@ fn continents_and_islands_keeps_twelve_city_states_after_final_seating() {
         .collect();
     assert_eq!(starts.len(), 8);
     let cities: Vec<_> = g
-        .cities
+        .units
         .values()
-        .filter(|c| g.players[c.owner].is_city_state())
+        .filter(|c| c.kind == "settler" && g.players[c.owner].is_city_state())
         .collect();
     assert_eq!(cities.len(), 12);
     for city in cities {

@@ -9,7 +9,9 @@ use super::*;
 
 /// Movement in quarters: a Railroad's step, the least there is.
 fn quarters(moves: f64) -> u32 {
-    nearest_whole(moves * 4.0) as u32
+    // The cast already truncates positive values and saturates negative
+    // ones to zero. Use the same half-step as nearest_whole.
+    (moves * 4.0 + BELOW_HALF) as u32
 }
 
 /// What the search takes each tile still to go to cost, in quarters. Open ground costs 4, but
@@ -242,20 +244,24 @@ impl Game {
                 1
             };
             let mut facility = None;
-            let beside = match adjacent {
-                Some(table) => table[at],
-                None => self.map.neighbor_indices(at),
+            let uncached;
+            let neighbors = match adjacent {
+                Some(table) => &table[at],
+                None => {
+                    uncached = self.map.neighbor_indices(at);
+                    &uncached
+                }
             };
-            let ways = tunnels.as_deref().map_or_else(Vec::new, |tunnels| {
-                let ways = self.ways_through(tunnels, unit, at).into_iter();
-                ways.map(|index| (index, true)).collect()
-            });
-            let beside = beside
+            let beside = neighbors
                 .as_slice()
                 .iter()
                 .map(|&index| (index as usize, false));
-            for (index, through) in beside.chain(ways) {
-                let there = roads.reached[index];
+            let ways = tunnels
+                .as_deref()
+                .map_or_else(Vec::new, |tunnels| self.ways_through(tunnels, unit, at));
+            let exits = ways.into_iter().map(|index| (index, true));
+            for (index, through) in beside.chain(exits) {
+                let there = &roads.reached[index];
                 let known = there.search == search;
                 let no_better = |after| known && (after, steps) >= (there.spent, there.steps);
                 // The way back to a tile already reached sooner needs

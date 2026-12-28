@@ -325,6 +325,82 @@ class GameRowTest(unittest.TestCase):
         self.assertEqual(time_end["winner"], "time")
         self.assertEqual(time_end["victory"], "time")
 
+    def test_records_aligned_agent_and_firaxis_cheat_levels(self) -> None:
+        boosted = ledger.game_row(unattended_summary(
+            civvis_seats=[0, 2],
+            seat_agents={"0": "jack", "2": "holy"},
+            seat_cheat_levels={"2": 2},
+            result={"kind": "victory", "ours": True, "winner_seat": 2,
+                    "victory_type": "VICTORY_RELIGIOUS", "turn": 160, "at": "2026-12-14T02:00:00Z"},
+        ))
+        self.assertEqual(boosted["seat_cheat_levels"], {"2": 2})
+        self.assertEqual(boosted["agent_cheat_levels"], [0, 2])
+        self.assertEqual(boosted["winner_cheat_level"], 2)
+
+        # Winning CIVVIS seat with default cheat 0 records 0; Firaxis win or missing winner_seat omits it.
+        unboosted_winner = ledger.game_row(unattended_summary(
+            civvis_seats=[0, 2],
+            seat_agents={"0": "jack", "2": "holy"},
+            seat_cheat_levels={"2": 2},
+            result={"kind": "victory", "ours": True, "winner_seat": 0,
+                    "victory_type": "VICTORY_RELIGIOUS", "turn": 160, "at": "2026-12-14T02:00:00Z"},
+        ))
+        self.assertEqual(unboosted_winner["winner_cheat_level"], 0)
+        ai_won = ledger.game_row(unattended_summary(
+            civvis_seats=[0, 2],
+            seat_agents={"0": "jack", "2": "holy"},
+            seat_cheat_levels={"2": 2},
+            result={"kind": "victory", "ours": False, "winner_seat": 3,
+                    "victory_type": "VICTORY_TECHNOLOGY", "turn": 160, "at": "2026-12-14T02:00:00Z"},
+        ))
+        self.assertNotIn("winner_cheat_level", ai_won)
+        no_seat = ledger.game_row(unattended_summary(
+            civvis_seats=[0, 2],
+            seat_agents={"0": "jack", "2": "holy"},
+            seat_cheat_levels={"2": 2},
+            result={"kind": "victory", "ours": True,
+                    "victory_type": "VICTORY_RELIGIOUS", "turn": 160, "at": "2026-12-14T02:00:00Z"},
+        ))
+        self.assertNotIn("winner_cheat_level", no_seat)
+
+        lv9 = ledger.game_row(unattended_summary(
+            players=6,
+            civvis_seats=[0, 1, 2],
+            seat_agents={"0": "jack", "1": "holy", "2": "siege"},
+            difficulty="DIFFICULTY_PRINCE",
+            rival_difficulty="DIFFICULTY_DEITY",
+            firaxis_cheat_levels={"3": 5, "4": 6},
+            result={"kind": "victory", "ours": False, "winner_seat": 4,
+                    "victory_type": "VICTORY_TECHNOLOGY", "turn": 140, "at": "2026-12-14T02:00:00Z"},
+        ))
+        self.assertEqual(lv9["firaxis_cheat_levels"], {"3": 5, "4": 6})
+        self.assertEqual(lv9["firaxis_levels"], [9, 10, 8])
+        self.assertEqual(lv9["winner_firaxis_level"], 10)
+
+        # Single Firaxis seat (duel) records `firaxis_levels`, omits `winner_firaxis_level` when CIVVIS wins,
+        # and pure self-play (0 Firaxis seats) or unknown difficulty omits `firaxis_levels`.
+        duel_ai = ledger.game_row(unattended_summary(
+            players=2,
+            civvis_seats=[0],
+            seat_agents={"0": "siege"},
+            difficulty="DIFFICULTY_PRINCE",
+            rival_difficulty="DIFFICULTY_DEITY",
+            firaxis_cheat_levels={"1": 5},
+            result={"kind": "victory", "ours": True, "winner_seat": 0,
+                    "victory_type": "VICTORY_CONQUEST", "turn": 90, "at": "2026-12-14T02:00:00Z"},
+        ))
+        self.assertEqual(duel_ai["firaxis_levels"], [9])
+        self.assertNotIn("winner_firaxis_level", duel_ai)
+        self_play_only = ledger.game_row(unattended_summary(
+            players=2, civvis_seats=[0, 1], seat_agents={"0": "jack", "1": "holy"},
+            firaxis_cheat_levels={"2": 5},
+        ))
+        self.assertNotIn("firaxis_levels", self_play_only)
+        unknown_diff = ledger.game_row(unattended_summary(
+            difficulty="DIFFICULTY_UNKNOWN", firaxis_cheat_levels={"3": 5},
+        ))
+        self.assertNotIn("firaxis_levels", unknown_diff)
+
     def test_rejects_person_centaur_unfinished_and_faulted_runs(self) -> None:
         with self.assertRaises(ledger.NotRecorded):
             ledger.game_row(unattended_summary(person="dev", person_seat=0))

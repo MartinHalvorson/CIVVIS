@@ -147,7 +147,15 @@
     // In self-play every winner's figure is a floor in a fit where Prince,
     // which sets the scale, won no table (docs/ELO.md, "Bounds"). Its margin
     // is for setting it beside another such figure, so no interval is said.
-    const floored = (x) => state.play === "self" && x.bound === "lower" && x.wins < x.games;
+    // Stand-in levels (`x.stand`) carry no game counts of their own, so check
+    // whether Lv 4 (Prince) itself is an upper bound in that column.
+    const princeFloored = (key) => state.play === "self" && board.rows.some((row) => {
+      if (row.kind !== "level" || row.level !== (board.baseline || 4)) return false;
+      const base = ratedIn("self", row, key);
+      return !!(base && base.bound === "upper");
+    });
+    const floored = (x, key) => state.play === "self" && !!x && x.bound === "lower"
+      && (x.stand ? princeFloored(key) : x.wins < x.games);
     // In CIVVIS self-play: the column's fit, the nearest one where it has none of its own.
     const selfSaid = (r, key) => {
       const x = rated(r, key);
@@ -156,10 +164,11 @@
       const who = fullName(r) + " · " + (SAYS[key] || key) + ", CIVVIS self-play";
       if (!x) return who + ": " + (r.kind === "agent" || r.kind === "level" ? "not rated there yet" : "plays no CIVVIS self-play");
       if (x.baseline) return who + ": the simulator’s stand-in for it, our agent with Prince’s handicap, held at 1000: the baseline every other figure is measured from" + at;
-      if (x.stand) return who + ": " + figure(x) + interval(x) + "; the simulator’s stand-in for it, our agent with " + x.stand + "’s handicap" + at
-        + bounded(x, "never beaten there", "it has not won there yet");
-      return who + ": " + figure(x) + (floored(x) ? "" : interval(x)) + "; won " + count(x.wins) + " of " + count(x.games) + " self-play tables" + at
-        + bounded(x, floored(x) ? "Lv 4 (Prince) won none there" : "never beaten there", "it has not won there yet");
+      if (x.stand) return who + ": " + figure(x) + (floored(x, key) ? "" : interval(x))
+        + "; the simulator’s stand-in for it, our agent with " + x.stand + "’s handicap" + at
+        + bounded(x, floored(x, key) ? "Lv 4 (Prince) won none there" : "never beaten there", "it has not won there yet");
+      return who + ": " + figure(x) + (floored(x, key) ? "" : interval(x)) + "; won " + count(x.wins) + " of " + count(x.games) + " self-play tables" + at
+        + bounded(x, floored(x, key) ? "Lv 4 (Prince) won none there" : "never beaten there", "it has not won there yet");
     };
     const said = (r, key) => {
       if (state.play === "self") return selfSaid(r, key);
@@ -238,11 +247,12 @@
     };
     // What each mark on the table says, and whether it is on it.
     const marks = (listed) => {
-      const shown = listed.flatMap((r) => columns.map((key) => rated(r, key)));
+      const cells = listed.flatMap((r) => columns.map((key) => [key, rated(r, key)]));
+      const shown = cells.map((pair) => pair[1]);
       return [
         ["±", "95% margin of error, white if over " + UNSURE, shown.some((x) => x && !x.baseline && x.margin)],
         ["≈", "provisional Elo from one game", shown.some(provisional)],
-        ["≥", (shown.some((x) => x && floored(x)) ? "Lv 4 (Prince) won no table there" : "unbeaten there") + HIGHER,
+        ["≥", (cells.some(([key, x]) => x && floored(x, key)) ? "Lv 4 (Prince) won no table there" : "unbeaten there") + HIGHER,
           shown.some((x) => x && !provisional(x) && x.bound === "lower")],
         ["≤", "has not won there yet" + LOWER, shown.some((x) => x && !provisional(x) && x.bound === "upper")],
         ["↗", "no games of this kind yet: placed from others", state.play !== "self" && shown.some((x) => x && x.cross)],
@@ -283,6 +293,19 @@
       const actions = make("div", "fair-elo-play");
       actions.append(compare);
       hotseat.append(actions);
+    }
+    if (Array.isArray(board.other_hotseat) && board.other_hotseat.length) {
+      const heading = make("p");
+      heading.append(make("b", "", "Other setups · outside the four rated columns"));
+      hotseat.append(heading);
+      for (const match of board.other_hotseat) {
+        hotseatGames += match.games;
+        const line = make("p");
+        line.append(make("b", "", "CIVVIS won " + count(match.wins) + " of " + count(match.games)),
+          " against " + match.opponent + " · " + match.setup + " · " + match.speed + " speed · " + match.ours + " CIVVIS "
+          + (match.ours === 1 ? "seat" : "seats") + " and " + match.theirs + " rival " + (match.theirs === 1 ? "seat" : "seats"));
+        hotseat.append(line);
+      }
     }
     hotseat.querySelector("summary").textContent = "Hot Seat results · " + count(hotseatGames)
       + (hotseatGames === 1 ? " game" : " games") + " in the last " + days + " days";

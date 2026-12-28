@@ -65,5 +65,6 @@ rules.
 
 For pairs with the same civilizations and reversed opponents, see
 [the scrimmage comparison](CPL_SCRIMMAGE.md#isolate-friendship).
-Those games use simultaneous planning. Keep their results separate
-from this human practice format and from Civilization VI matches.
+Choose [sequential turns](CPL_SCRIMMAGE.md#compare-turn-order) to match
+the order of play here. Keep simulator matches between agents, human games
+and Civilization VI results in separate groups.

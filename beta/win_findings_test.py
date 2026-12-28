@@ -140,16 +140,23 @@ class Findings(unittest.TestCase):
         # to was the reader's to work out.
         on = {8: [(64, 189), (88, 315)], 7: (10, 31), 6: (25, 32), 5: (24, 29), 4: (35, 35)}
         off = {8: [(35, 270), (35, 316)], 7: (9, 36), 6: (14, 40), 5: (21, 30), 4: (34, 34)}
-        self.assertEqual(self.rated(on, off), "In the last 30 days, CIVVIS won most games up to Lv 6 Emperor, and 34% against Lv 8 Deity. "
-                                              "With the Diplomatic victory off, it won most up to Lv 5 King, and 13% against Deity.")
+        self.assertEqual(self.rated(on, off), "In the last 30 days, CIVVIS clearly won most games (95% CI) up to Lv 6 Emperor, and 34% against Lv 8 Deity. "
+                                              "With Diplomatic off: up to Lv 5 King, and 13% against Deity.")
         # A level with too few games in the month: every game counts instead,
         # in both halves of the sentence.
-        self.assertEqual(self.rated({**on, 5: [(3, 4), (24, 29)]}, off), "In all its games, CIVVIS won most games up to Lv 6 Emperor, and 28% against Lv 8 Deity. "
-                                                                        "With the Diplomatic victory off, it won most up to Lv 5 King, and 11% against Deity.")
-        # 13 of 20 could be half of them, and a level over one that is not
-        # beaten is not reached.
+        self.assertEqual(self.rated({**on, 5: [(3, 4), (24, 29)]}, off), "In all its games, CIVVIS clearly won most games (95% CI) up to Lv 6 Emperor, and 28% against Lv 8 Deity. "
+                                                                        "With Diplomatic off: up to Lv 5 King, and 11% against Deity.")
+        # 13 of 20 could be half of them, so it is noted as a small sample
+        # rather than clearly beaten, and a level over it is not reached.
         self.assertEqual(self.rated({8: (19, 20), 5: (13, 20), 4: (20, 20)}, {8: (20, 20), 4: (2, 20)}),
-                         "In the last 30 days, CIVVIS won most games up to Lv 4 Prince, and 95% against Lv 8 Deity. With the Diplomatic victory off, it won most at no level, and 100% against Deity.")
+                         "In the last 30 days, CIVVIS clearly won most games (95% CI) up to Lv 4 Prince (>50% at Lv 5, small sample), and 95% against Lv 8 Deity. "
+                         "With Diplomatic off: at no level, and 100% against Deity.")
+        # Multiple contiguous small-sample levels over 50% (as on 2026-12-28).
+        dec28_on = {8: (32, 107), 7: (2, 10), 6: (7, 12), 5: (7, 9), 4: (15, 15)}
+        dec28_off = {8: (9, 78), 7: (2, 12), 6: (3, 12), 5: (8, 10), 4: (14, 14)}
+        self.assertEqual(self.rated(dec28_on, dec28_off),
+                         "In the last 30 days, CIVVIS clearly won most games (95% CI) up to Lv 4 Prince (>50% at Lv 5\u20136, small samples), and 30% against Lv 8 Deity. "
+                         "With Diplomatic off: up to Lv 4 Prince (>50% at Lv 5, small sample), and 12% against Deity.")
         self.assertIsNone(self.rated({8: (1, 3)}, off))
         self.assertIsNone(self.rated(on, None))
         self.assertEqual(self.dev.console, [])

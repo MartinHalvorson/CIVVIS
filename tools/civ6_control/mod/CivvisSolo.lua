@@ -41,7 +41,10 @@ local function say(kind, text)
 	end);
 end
 -- The next CIVVIS seat to move after `pid`: the game goes through the players by id.
-local function following(pid)
+-- Ignore a delayed end notification once the next turn is under way.
+local active = nil;
+local function following(pid, ending)
+	if ending and active ~= nil and active ~= pid then return nil; end
 	for id = pid + 1, 62 do
 		local player = Players[id];
 		if player ~= nil and player:IsMajor() and player:IsAlive() then
@@ -122,6 +125,7 @@ end
 
 GameEvents.PlayerTurnStarted.Add(function(pid)
 	-- A turn that has started can no longer be handed to the engine.
+	active = pid;
 	local loading = X.CivvisSoloLoading;
 	if loading then loading.active, loading.ended = pid, nil; end
 	local mine = ours(pid);
@@ -157,11 +161,48 @@ GameEvents.PlayerTurnStarted.Add(function(pid)
 	end
 	surprises[pid] = nil;
 end);
+-- In Clans a camp stays on the map even after somebody enters it.
+-- The Spearman has UNITAI_EXPLORE as well as CLASS_ANTI_CAVALRY
+-- (Units.xml). Keep that defender in place before the tactical wander
+-- pass. Never redirect a field unit, create a replacement or change
+-- the tribe's raid. Check the camp afresh after a raid or conversion.
+local function holdClanSentry(pid)
+	if type(X.CivvisSoloSeats) ~= "table" or not next(X.CivvisSoloSeats)
+			or not Players[pid]:IsBarbarian() or GameConfiguration.IsAnyMultiplayer() then return; end
+	if not GameInfo.UnitCommands.UNITCOMMAND_TREAT_WITH_CLAN_DISPERSE then return; end
+	local camp = GameInfo.Improvements.IMPROVEMENT_BARBARIAN_CAMP;
+	if not camp then return; end
+	local tribes = Game.GetBarbarianManager and Game.GetBarbarianManager();
+	local canQuery = tribes and tribes.GetTribeIndexAtLocation and tribes.GetTribeType;
+	for _, unit in Players[pid]:GetUnits():Members() do
+		local kind = GameInfo.Units[unit:GetType()];
+		if kind and kind.PromotionClass == "PROMOTION_CLASS_ANTI_CAVALRY" and unit:GetMovesRemaining() > 0 then
+			local x, y = unit:GetX(), unit:GetY();
+			local plot = Map.GetPlot(x, y);
+			if plot and plot:GetImprovementType() == camp.Index then
+				-- TreatWithTribePopup.lua:27,239. An anti-cavalry unit
+				-- can be a raider in a tribe with melee defenders.
+				-- On Mac the gameplay script may lack those UI queries.
+				-- Only the camp Spearman gets the fallback. An explicit
+				-- non-defender or invalid tribe always takes precedence.
+				local guard = kind.UnitType == "UNIT_SPEARMAN";
+				if canQuery then
+					local index = tribes:GetTribeIndexAtLocation(x, y);
+					local tribe = index and index >= 0 and GameInfo.BarbarianTribes[tribes:GetTribeType(index)];
+					guard = tribe and tribe.DefenderTag == "CLASS_ANTI_CAVALRY";
+				end
+				if guard then UnitManager.FinishMoves(unit); end
+			end
+		end
+	end
+end
+
 GameEvents.PlayerTurnStartComplete.Add(function(pid)
 	local mine = ours(pid);
+	if not mine then pcall(holdClanSentry, pid); end
 	if not mine and Players[pid]:IsHuman() then
 		-- The person's own turn lasts as long as they like. The seat after it is
-		-- marked when they end it (CivvisSoloMark.lua, LocalPlayerTurnEnd): until then
+		-- marked when they end it (CivvisSoloMark.lua, endPerson): until then
 		-- it answers their deals, and is saved, as the computer player it is.
 		person = pid;
 		-- And now is when the rivals can say something to them.
@@ -180,6 +221,22 @@ GameEvents.PlayerTurnStartComplete.Add(function(pid)
 			.. " human=" .. tostring(Players[pid]:IsHuman()));
 	end
 end);
+
+-- After a deal, the interface can still be waiting for LocalPlayerTurnEnd
+-- when the rival opens (Windows v13, t42). On t80 gameplay heard it first,
+-- then PlayerTurnDeactivated with the player's id before the rival started.
+-- A rival can be local while ending its borrowed turn. Ignore that end.
+local function personEnded(pid)
+	if pid ~= nil and pid == active and pid == person and X.CivvisSoloAfter == following and X.CivvisSoloEndPerson then
+		pcall(X.CivvisSoloEndPerson, pid);
+	end
+end
+if Events and Events.LocalPlayerTurnEnd then
+	Events.LocalPlayerTurnEnd.Add(function() personEnded(active); end);
+end
+if Events and Events.PlayerTurnDeactivated then
+	Events.PlayerTurnDeactivated.Add(personEnded);
+end
 
 -- PiratesScenario_StartScript.lua:1240 and :1617 hear every fight this way.
 GameEvents.OnCombatOccurred.Add(function(attacker, unit, defender, target, _, defenderDistrict)

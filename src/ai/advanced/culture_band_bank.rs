@@ -95,14 +95,23 @@ impl AdvancedAi {
             return 0.0;
         }
         let player = &g.players[pid];
-        if player.civics.contains(&crate::name!("cold_war")) {
+        let band_civic = Self::rock_band_civic(g);
+        if player.civics.contains(&band_civic) {
             return 0.0;
         }
-        let nearing = (self.culture_banks_for_the_bands
-            && (player.civics.contains(&crate::name!("ideology"))
-                || matches!(player.civic.as_deref(), Some("ideology" | "cold_war"))))
-            || (self.culture_bank_opens_at_nationalism
-                && player.civics.contains(&crate::name!("nationalism")));
+        let nearing = if Self::rock_bands_unlock_at_cold_war(g) {
+            (self.culture_banks_for_the_bands
+                && (player.civics.contains(&crate::name!("ideology"))
+                    || matches!(player.civic.as_deref(), Some("ideology" | "cold_war"))))
+                || (self.culture_bank_opens_at_nationalism
+                    && player.civics.contains(&crate::name!("nationalism")))
+        } else {
+            // Under BBG 7.5.1 Rock Bands unlock at Space Race (Information Era)
+            // rather than Cold War; do not freeze Faith at Nationalism/Ideology
+            // while National Parks and Great Creators still drive Tourism.
+            player.civics.contains(&crate::name!("cold_war"))
+                || player.civic.as_deref() == Some(band_civic.as_str())
+        };
         let under_fire = g.player_city_ids(pid).iter().any(|cid| {
             let city = &g.cities[cid];
             city.last_attacked > 0

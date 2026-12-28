@@ -159,6 +159,71 @@ fn a_governor_goes_only_where_the_player_has_met_and_seen_and_is_at_peace() {
     }
 }
 
+/// Amani in the city-state's city, established and with her last promotion.
+fn amani_among_them(t: &Table) -> (Game, usize) {
+    let mut game = t.game.clone();
+    let amani = GovernorState {
+        city: Some(t.minor),
+        assigned_turn: 0,
+        disabled_until: 0,
+        promotions: BTreeSet::from(["puppeteer".to_string()]),
+    };
+    (game.players[0].governor_roster).insert("amani".to_string(), amani);
+    let state = game.cities[&t.minor].owner;
+    assert_eq!(
+        game.established_governor_city(0, crate::name!("amani")),
+        Some(t.minor)
+    );
+    assert_eq!(game.suzerain_of(state), Some(0), "four Envoys by herself");
+    (game, state)
+}
+
+#[test]
+fn war_with_a_city_state_sends_amani_home_and_leaves_her_free_to_go_elsewhere() {
+    let t = table();
+    let post = |game: &Game| game.players[0].governor_roster["amani"].city;
+
+    // Their own war: nobody leads a city-state they are fighting.
+    let (mut game, state) = amani_among_them(&t);
+    game.do_declare_war(0, state).unwrap();
+    assert!(game.is_at_war(0, state));
+    assert_eq!((post(&game), game.suzerain_of(state)), (None, None));
+    assert!(game.do_reassign_governor(0, "amani", t.minor).is_err());
+    game.do_reassign_governor(0, "amani", t.home).unwrap();
+    assert_eq!(post(&game), Some(t.home));
+
+    // The Suzerain's war, and a war with somebody else.
+    for (envoys, stays) in [(9, false), (0, true)] {
+        let (mut game, state) = amani_among_them(&t);
+        game.set_envoys(1, state, envoys);
+        game.do_declare_war(0, 1).unwrap();
+        assert_eq!(game.is_at_war(0, state), !stays);
+        assert_eq!(post(&game), stays.then_some(t.minor), "{envoys} Envoys");
+    }
+
+    // The city-state takes an enemy for its Suzerain while the war goes on.
+    let (mut game, state) = amani_among_them(&t);
+    game.do_declare_war(0, 1).unwrap();
+    game.recall_governors_from_enemies();
+    assert_eq!(post(&game), Some(t.minor));
+    game.set_envoys(1, state, 9);
+    game.recall_governors_from_enemies();
+    assert_eq!(post(&game), None);
+}
+
+/// No recorded game shows a war with Ibrahim's host.
+#[test]
+fn ibrahim_keeps_his_post_in_a_capital_through_a_war() {
+    let t = table();
+    let mut game = t.game.clone();
+    seat(&mut game, t.capital, &[]);
+    game.do_declare_war(0, 1).unwrap();
+    assert_eq!(
+        game.players[0].governor_roster["ibrahim"].city,
+        Some(t.capital)
+    );
+}
+
 /// `PASHA_BONUS_UNIT_PRODUCTION`.
 #[test]
 fn pasha_hurries_the_military_units_of_his_city() {

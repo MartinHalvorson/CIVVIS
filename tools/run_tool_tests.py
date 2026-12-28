@@ -24,6 +24,9 @@ clock) can fail side by side and pass apart. So a file that fails is run
 again with nothing beside it, and that second verdict is the one that counts:
 red twice is a failure, red then green is reported as a warning that names
 the file and does not fail the run. A file that passes is never run twice.
+With --strict the first failure stands and an entirely empty suite fails.
+A strict suite that used to run in one process can opt into --batch-size
+to share imports across short files. The gate keeps its per-file isolation.
 
 A passing file's output is not printed, with one exception: a line that is a
 warning or a notice to the workflow (`::warning ...::`, `::notice ...::`).
@@ -127,6 +130,7 @@ class Result:
     skipped: int
     seconds: float
     output: str
+    files: int = 1
 
     @property
     def passed(self) -> bool:
@@ -163,10 +167,35 @@ def start_order(names: Iterable[str]) -> list[str]:
     return first + [name for name in names if name not in scheduled]
 
 
-def run_one(name: str, *, tools: Path = TOOLS, timeout: float = 480.0) -> Result:
-    """Run every test in the files called `name`, in a process of their own."""
+def batches(names: Sequence[str], size: int) -> list[list[str]]:
+    """Keep the four long Workshop files busy while the rest share imports."""
+    if size == 1:
+        return [[name] for name in names]
+    long = ("test_workshop_planner.py", "test_workshop_archive.py",
+            "test_workshop_worker_ci.py", "test_workshop_parity.py")
+    short = [name for name in names if name not in long]
+    return ([[name] for name in long if name in names] +
+            [short[i:i + size] for i in range(0, len(short), size)])
+
+
+# Keep unittest's import names, including a file found in two packages.
+# The parent passes each pattern as a separate argument, just as for -p.
+BATCH_DISCOVERY = """
+import sys, unittest
+suite = unittest.TestSuite(unittest.TestLoader().discover(sys.argv[1], pattern=name)
+                           for name in sys.argv[2:])
+result = unittest.TextTestRunner().run(suite)
+sys.exit(0 if result.wasSuccessful() else 1)
+"""
+
+
+def run_one(name: str, *others: str, tools: Path = TOOLS, timeout: float = 480.0) -> Result:
+    """Run a file or batch in one child, with one verdict and one timeout."""
     command = [sys.executable, "-m", "unittest", "discover",
                "-s", tools.name, "-p", name]
+    if others:
+        command = [sys.executable, "-c", BATCH_DISCOVERY, tools.name, name, *others]
+        name = ", ".join((name, *others))
     started = time.monotonic()
     try:
         finished = subprocess.run(
@@ -188,6 +217,7 @@ def run_one(name: str, *, tools: Path = TOOLS, timeout: float = 480.0) -> Result
         skipped=int(skipped[-1]) if skipped else 0,
         seconds=time.monotonic() - started,
         output=output,
+        files=1 + len(others),
     )
 
 
@@ -195,36 +225,40 @@ def run_all(
     names: Sequence[str],
     *,
     jobs: int,
-    run: Callable[[str], Result] = run_one,
+    retry: bool = True,
+    batch_size: int = 1,
+    run: Callable[..., Result] = run_one,
     say: Callable[[str], None] = print,
 ) -> tuple[list[Result], list[str]]:
-    """Run `names` side by side, then settle each failure by itself.
+    """Run `names` side by side and optionally retry each failure alone.
 
-    Returns the final result for every name and the names that failed beside
-    the others but passed alone.
+    Return results in submission order. Only separate processes can retry
+    a single failed file in isolation.
     """
-    results: dict[str, Result] = {}
+    if batch_size < 1 or (retry and batch_size != 1):
+        raise ValueError("batching requires a positive size and no retries")
     with ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
-        pending = [pool.submit(run, name) for name in names]
+        pending = [pool.submit(run, *group) for group in batches(names, batch_size)]
         for future in as_completed(pending):
             result = future.result()
-            results[result.name] = result
             say(f"{'ok  ' if result.passed else 'FAIL'} {result.seconds:6.1f} s "
                 f"{result.tests:5d}  {result.name}")
 
+    results = [future.result() for future in pending]
     only_alone: list[str] = []
-    for name in names:
-        if results[name].passed:
+    for index, result in enumerate(results):
+        if not retry or result.passed:
             continue
+        name = result.name
         say(f"running {name} again, by itself")
         again = run(name)
         if again.passed:
             only_alone.append(name)
             # Keep the first run's time for the report: it is the one that
             # shared the machine, like every other file's.
-            again.seconds += results[name].seconds
-        results[name] = again
-    return [results[name] for name in names], only_alone
+            again.seconds += result.seconds
+        results[index] = again
+    return results, only_alone
 
 
 def workflow_messages(output: str) -> list[str]:
@@ -267,7 +301,8 @@ def report(results: Sequence[Result], only_alone: Sequence[str], *,
     say("slowest: " + "; ".join(
         f"{result.seconds:.1f} s {result.name}"
         for result in sorted(results, key=lambda r: -r.seconds)[:10]))
-    say(f"Ran {tests} tests ({skipped} skipped) from {len(results)} files in "
+    files = sum(result.files for result in results)
+    say(f"Ran {tests} tests ({skipped} skipped) from {files} files in "
         f"{wall:.1f} s on {jobs} at a time; one at a time they took "
         f"{one_at_a_time:.1f} s")
     if failed:
@@ -300,9 +335,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--jobs", type=int, default=files_at_a_time(os.cpu_count(), on_a_hosted_runner()),
                         help="how many files to run at once (default: three to every two cores on a "
                              f"hosted runner, at most {SHARED_AT_MOST} anywhere else)")
+    parser.add_argument("--strict", action="store_true",
+                        help="keep first failures and require at least one test")
+    parser.add_argument("--batch-size", type=int, default=1,
+                        help="share a process across up to this many short files (requires --strict)")
     parser.add_argument("--list", action="store_true",
                         help="print the files that would run, and stop")
     args = parser.parse_args(argv)
+    if args.batch_size < 1 or (args.batch_size != 1 and not args.strict):
+        parser.error("use a positive --batch-size and --strict to share a process")
 
     names = start_order(select(test_files(), args.files))
     if args.list:
@@ -312,7 +353,11 @@ def main(argv: list[str] | None = None) -> int:
         print("no test files found", file=sys.stderr)
         return 1
     started = time.monotonic()
-    results, only_alone = run_all(names, jobs=args.jobs)
+    results, only_alone = run_all(names, jobs=args.jobs, retry=not args.strict,
+                                  batch_size=args.batch_size)
+    if args.strict and not any(r.tests for r in results) and all(r.passed for r in results):
+        print("no tests ran", file=sys.stderr)
+        return 1
     passed = report(results, only_alone,
                     wall=time.monotonic() - started, jobs=max(1, args.jobs))
     return 0 if passed else 1

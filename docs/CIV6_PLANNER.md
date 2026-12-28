@@ -514,6 +514,13 @@ districts, population and other contributions. The planner still sees
 the score and the population of each remembered city. It keeps the
 full totals for its own empire.
 
+The City-States panel lists the city-states the player has met
+(`Base/Assets/UI/PartialScreens/CityStates.lua`, `isHasMet`). The
+planner keeps their individual suzerains and the seat’s own total.
+It omits the worldwide total for each rival because that count can
+include city-states the seat has yet to meet. The last-sightings replay
+check rejects these three foreign totals even on an empty city list.
+
 For the private lab add `--last-seen` to the command above. With a
 package that has this switch the lab turns it on in the lobby, checks
 the saved setting in game and audits the planner inputs without adding
@@ -630,6 +637,36 @@ installed, save one comparison per mode, plus one enabling them together,
 in the same directory. Give the summary command `--require-modes` to
 also fail on missing mode coverage. Each reload contributes another set
 of observations. A dispatched row can still be refused by Civ VI.
+
+## Locate a missed rival turn
+
+Keep the affected game's Automation.log before another game replaces
+it. On the computer with the log, run this command from a checkout.
+
+```sh
+python3 tools/workshop_pauses.py Automation.log
+```
+
+The command reads the local file and prints a summary. It omits board
+positions, player names, paths and raw errors. Use `--trial` only for a
+renamed test item. If there are no marked turn records, a native seat's
+event history alone cannot explain another rival's timeout.
+
+Check the line numbers in `notices`. A planner stop can occur after
+several successful decisions. A seat-specific retry gives the earliest
+turn to try again. Only a later opening decision for the same seat in
+the same session fills `next_dispatch`. A fresh planner or a turn number
+going backwards starts a separate session.
+
+An `unmarked` turn opened without control passing to CIVVIS. A turn in
+`still_marked` ended without returning control. An `unfinished` turn
+has no matching close in this log. Check whether victory interrupted
+the turn before attributing it to a stall. A missing timing record
+leaves the duration unknown. Check `unreadable` for unmatched or
+malformed receipts.
+
+This report can read a partial log. Use the [complete game
+check](#isolated-game-check-on-macos) to qualify a build.
 
 ## Timing the packaged planner
 

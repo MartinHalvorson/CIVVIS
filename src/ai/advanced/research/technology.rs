@@ -347,7 +347,7 @@ impl AdvancedAi {
             && self.phase_specialization_active(g)
             && plan.threatened_city.is_none()
             && g.players[pid].techs.contains(&crate::name!("steel"))
-            && (g.players[pid].civics.contains(&crate::name!("cold_war"))
+            && (g.players[pid].civics.contains(&Self::rock_band_civic(g))
                 || g.players[pid]
                     .civics
                     .contains(&crate::name!("conservation")))

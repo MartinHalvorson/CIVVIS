@@ -40,10 +40,16 @@ from typing import Any
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
+# The desktop app ships these modules inside its signed Resources folder.
+# Importing them must leave the bundle unchanged.
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True
+
 TOOLS_DIR = Path(__file__).resolve().parent
 if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 from civ6_control import gamelock  # noqa: E402
+from spectator_inputs import runtime_snapshot  # noqa: E402
 
 if os.name == "nt":
     # ctypes.wintypes only imports on Windows.
@@ -125,7 +131,15 @@ RUNTIME_BINARY = RUNTIME_ROOT / "target" / "spectator" / BINARY_NAME
 RUNTIME_METADATA = RUNTIME_BINARY.parent / "build.json"
 CHECKPOINT_DIR = RUNTIME_BINARY.parent / "checkpoints"
 RESULTS_DIR = RUNTIME_BINARY.parent / "results"
-RUNTIME_INPUTS = ("Cargo.toml", "Cargo.lock", "build.rs", "src", "crates", "data", "web")
+# Keep this a literal for the desktop packager. Cargo builds src/main.rs
+# and the library for this target. The other binaries have their own
+# sources. The rules crate embeds mods, the mirror embeds the dictionary,
+# and build.rs reads the ranking and its rule names.
+RUNTIME_INPUTS = (
+    "Cargo.toml", "Cargo.lock", "build.rs", "src", ":(exclude)src/bin",
+    "crates", "data", "web", "mods", "tools/civ6_control/vocab.json",
+    "GENE_HEURISTIC_RANKING.md", "beta/rule_words.json",
+)
 SYNC_REMOTE = os.environ.get("CIVVIS_SYNC_REMOTE", "origin")
 SYNC_BRANCH = os.environ.get("CIVVIS_SYNC_BRANCH", "main")
 LOG_FILE = Path(
@@ -372,23 +386,7 @@ def promote_binary() -> None:
 
 def source_snapshot() -> str:
     """Hash every input embedded in or compiled into the game binary."""
-    files: list[Path] = []
-    for relative in RUNTIME_INPUTS:
-        path = SOURCE_ROOT / relative
-        if path.is_file():
-            files.append(path)
-        elif path.is_dir():
-            files.extend(candidate for candidate in path.rglob("*") if candidate.is_file())
-
-    digest = hashlib.sha256()
-    for path in sorted(
-        files, key=lambda candidate: candidate.relative_to(SOURCE_ROOT).as_posix()
-    ):
-        relative = path.relative_to(SOURCE_ROOT).as_posix().encode()
-        digest.update(len(relative).to_bytes(4, "big"))
-        digest.update(relative)
-        digest.update(path.read_bytes())
-    return digest.hexdigest()
+    return runtime_snapshot(SOURCE_ROOT, RUNTIME_INPUTS)
 
 
 def runtime_inputs_dirty() -> bool:

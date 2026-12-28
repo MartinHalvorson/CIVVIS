@@ -635,7 +635,7 @@
          "there is too much text on pages ... should be a more visual
          experience. some text ok. just not too much"). -->
     <p class="intro">
-      Follow CIVVIS from its first lines of code to its first wins on Deity, the hardest difficulty in <cite>Civilization VI</cite>. Filter by category or keyword.
+      Follow CIVVIS from its first lines of code to beating Deity and shipping on the Steam Workshop. Filter by category or keyword.
     </p>
     <span id="intro-read" hidden></span>
 
@@ -715,6 +715,7 @@
     // A `YYYY-MM-DD` day as UTC milliseconds, and as the list words it.
     const stamp = day => Date.UTC(+day.slice(0, 4), +day.slice(5, 7) - 1, +day.slice(8, 10));
     const short = day => `${MONTHS[+day.slice(5, 7) - 1].slice(0, 3)} ${+day.slice(8, 10)}`;
+    const full = day => `${short(day)}, ${day.slice(0, 4)}`;
     const month = day => `${MONTHS[+day.slice(5, 7) - 1]} ${day.slice(0, 4)}`;
 
     const categories = data.categories.filter(category => category && typeof category.key === "string" && /^[a-z]+$/.test(category.key));
@@ -964,7 +965,7 @@
       setActiveMark(mark);
       tip.textContent = "";
       const meta = el("p", "chr-tip-meta");
-      meta.append(swatch(category.key), el("span", "", `${dot.milestone.date} · ${category.name}`));
+      meta.append(swatch(category.key), el("span", "", `${full(dot.milestone.date)} · ${category.name}`));
       tip.append(el("p", "chr-tip-title", dot.milestone.title), meta);
       tip.hidden = false;
       const w = tip.offsetWidth, h = tip.offsetHeight;
@@ -1060,7 +1061,9 @@
     function said() {
       const rows = shown();
       const counted = document.getElementById("chr-counted");
-      const span = `${data.from} to ${data.to}`;
+      const span = data.from.slice(0, 4) === data.to.slice(0, 4)
+        ? `${short(data.from)} to ${full(data.to)}`
+        : `${full(data.from)} to ${full(data.to)}`;
       const filtered = state.category !== "all" || state.major || !!state.query;
       if (!filtered) {
         counted.textContent = `${rows.length} milestones in ${data.days} days, ${span}.`;

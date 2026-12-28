@@ -15374,10 +15374,10 @@ impl AdvancedAi {
                 "chiefdom",
             ],
             GrandStrategy::Conquest if faith_mobilization => &[
-                "theocracy",
                 "corporate_libertarianism",
                 "fascism",
                 "communism",
+                "theocracy",
                 "monarchy",
                 "merchant_republic",
                 "oligarchy",
@@ -15410,10 +15410,10 @@ impl AdvancedAi {
                 "chiefdom",
             ],
             GrandStrategy::Recovery if faith_mobilization => &[
-                "theocracy",
                 "digital_democracy",
                 "democracy",
                 "communism",
+                "theocracy",
                 "merchant_republic",
                 "monarchy",
                 "classical_republic",
@@ -15475,8 +15475,15 @@ impl AdvancedAi {
         let culture_match = Self::culture_government_match(g, pid, objective)
             .filter(|government| unlocked(government));
 
+        let has_faith_army_or_religion = g.players[pid].religion.is_some()
+            || g.player_city_ids(pid).into_iter().any(|cid| {
+                g.cities[&cid]
+                    .buildings
+                    .contains(&crate::name!("grand_masters_chapel"))
+            });
         let faith_mobilization =
             matches!(strategy, GrandStrategy::Conquest | GrandStrategy::Recovery)
+                && has_faith_army_or_religion
                 && g.players[pid].faith >= 600.0
                 && unlocked("theocracy");
         let priorities = Self::government_priorities(objective, faith_mobilization);
@@ -15768,18 +15775,29 @@ impl AdvancedAi {
         let gold_reserve = 150.0 + 50.0 * city_count;
         let science_seat = strategy == GrandStrategy::Science
             || self.active_victory_target(g) == Some(VictoryTarget::Science);
+        let culture_seat = strategy == GrandStrategy::Culture
+            || self.active_victory_target(g) == Some(VictoryTarget::Culture);
+        let science_founded_overflow = self.plays_planning_rules()
+            && self.active_victory_target(g) == Some(VictoryTarget::Science)
+            && g.players[pid].religion.is_some()
+            && g.players[pid].faith >= 1_500.0;
         let idle_faith = self.idle_faith_patronage
             && g.players[pid].faith >= 600.0
             && (g.players[pid].religion.is_none()
                 || (self.active_victory_target(g) == Some(VictoryTarget::Science)
-                    && !g.victory_conditions.religious));
+                    && !g.victory_conditions.religious)
+                || science_founded_overflow);
         let age_deadline = self.age_closing_deadline(g, pid);
         let faith_reserve = match strategy {
             GrandStrategy::Religion => 250.0,
-            GrandStrategy::Culture if g.players[pid].civics.contains(&crate::name!("cold_war")) => {
+            GrandStrategy::Culture if g.players[pid].civics.contains(&Self::rock_band_civic(g)) => {
                 700.0
             }
             _ => 100.0,
+        } + if science_founded_overflow && g.victory_conditions.religious {
+            500.0
+        } else {
+            0.0
         };
         let faith_reserve = faith_reserve
             // See `advanced/culture_band_bank.rs` (and
@@ -15845,7 +15863,27 @@ impl AdvancedAi {
             {
                 continue;
             }
-            if !g.can_activate_current_great_person(pid, kind) {
+            // On the live host, recruiting a Space Race Great Scientist or
+            // Engineer (Carl Sagan, Stephanie Kwolek, Wernher von Braun,
+            // Sergei Korolev) spawns a physical unit that waits until our
+            // queued/placed Spaceport finishes; do not let the native
+            // standing-Spaceport activation check block patronizing them once
+            // we are already building a Spaceport or hold Rocketry.
+            let live_space_gp_pre_pad = self.plays_planning_rules()
+                && science_seat
+                && g.players[pid].live_great_person_offers.is_some()
+                && matches!(kind, "scientist" | "engineer")
+                && (person
+                    .effects
+                    .get("space_race_production")
+                    .is_some_and(|v| *v > 0.0)
+                    || person
+                        .effects
+                        .get("space_race_production_pct")
+                        .is_some_and(|v| *v > 0.0))
+                && (Self::science_spaceport_commitments(g, pid) > 0
+                    || g.players[pid].techs.contains(&crate::name!("rocketry")));
+            if !live_space_gp_pre_pad && !g.can_activate_current_great_person(pid, kind) {
                 continue;
             }
             // ★★★★ A CLASS THE HOST HAS RUN OUT OF CANNOT BE BOUGHT. Run
@@ -15956,6 +15994,50 @@ impl AdvancedAi {
                 }
                 let closes_age =
                     age_deadline.is_some() && Self::purchase_reaches_normal_age(g, pid, &action);
+                // On a Science seat, keep Faith for Great Scientists, Engineers,
+                // and Merchants instead of spending idle Faith on off-lane
+                // Writers, Artists, Musicians, Generals, or Admirals.
+                if self.plays_planning_rules()
+                    && science_seat
+                    && currency == "faith"
+                    && !closes_age
+                    && matches!(
+                        kind,
+                        "writer" | "artist" | "musician" | "general" | "admiral"
+                    )
+                    && !live_science_affinity.is_some_and(|affinity| affinity >= 1.0)
+                {
+                    continue;
+                }
+                // On a Culture seat, never spend Faith on off-lane Generals or
+                // Admirals; keep Faith for National Parks, Rock Bands, and
+                // Cultural Great People.
+                if self.plays_planning_rules()
+                    && culture_seat
+                    && currency == "faith"
+                    && !closes_age
+                    && matches!(kind, "general" | "admiral")
+                {
+                    continue;
+                }
+                // A founded Religion seat (assigned or adaptive racing Religion)
+                // must keep its Faith for Apostles and Missionaries instead of
+                // dumping its Faith bank on an off-lane Great Artist or Merchant
+                // when a distant war temporarily puts the empire on a Recovery plan.
+                let religion_campaign_seat = self.active_victory_target(g)
+                    == Some(VictoryTarget::Religion)
+                    || (self.plays_planning_rules()
+                        && self.victory_target.is_none()
+                        && self.victory_focus(g, pid).strategy == GrandStrategy::Religion);
+                if currency == "faith"
+                    && !closes_age
+                    && kind != "prophet"
+                    && g.victory_conditions.religious
+                    && religion_campaign_seat
+                    && g.players[pid].religion.is_some()
+                {
+                    continue;
+                }
                 // Version two relaxes the ordinary gate only for a purchase
                 // whose actual result covers the era shortfall in time.
                 // Idle Faith and version one's original arm keep their rules.
@@ -17023,10 +17105,10 @@ impl AdvancedAi {
     fn culture_spending(&self, g: &mut Game, pid: usize) {
         // The Faith held as the pass opens; the purchases below read it.
         let faith_budget = g.players[pid].faith;
-        let has_cold_war = g.players[pid].civics.contains(&crate::name!("cold_war"));
+        let has_rock_bands = g.players[pid].civics.contains(&Self::rock_band_civic(g));
         let culture_target = self.active_victory_target(g) == Some(VictoryTarget::Culture);
         let try_buy_rock_band = |g: &mut Game| -> bool {
-            if !has_cold_war {
+            if !has_rock_bands {
                 return false;
             }
             let active_bands = g
@@ -17087,10 +17169,10 @@ impl AdvancedAi {
             }
             false
         };
-        // Once Cold War unlocks Rock Bands on a Culture seat, spend the Faith
+        // Once Rock Bands are unlocked on a Culture seat, spend the Faith
         // bank on Rock Bands before buying a Naturalist so the bank saved by
         // `culture-banks-for-the-bands` actually buys concerts first.
-        if culture_target && has_cold_war && try_buy_rock_band(g) {
+        if culture_target && has_rock_bands && try_buy_rock_band(g) {
             return;
         }
         let active_naturalists = g
@@ -17131,7 +17213,7 @@ impl AdvancedAi {
                 }
             }
         }
-        if !(culture_target && has_cold_war) {
+        if !(culture_target && has_rock_bands) {
             let _ = try_buy_rock_band(g);
         }
     }
@@ -19883,7 +19965,9 @@ impl AdvancedAi {
             // The defensive writers can reconsider this queue after seeing
             // all the others. Only a private hint without them can stop early.
             let target = (!claims_and_writers && breach_defender.is_none()).then_some(city);
-            preview.forecast_production(&mut board, pid, &plan, target);
+            self.with_forecast_sites(&mut preview, |governor| {
+                governor.forecast_production(&mut board, pid, &plan, target);
+            });
         } else {
             preview.advanced_production(&mut board, pid, &plan);
         }
@@ -19994,6 +20078,29 @@ impl AdvancedAi {
             Item::Project { project } => crate::reasoning::plain(project.as_str()),
             Item::Product { product } => crate::reasoning::plain(product.as_str()),
         }
+    }
+
+    /// A finished seat can lend its static settlement scores to the governor
+    /// on a private forecast. Expire both handoffs so the next reader checks
+    /// the terrain, exploration, cities and economic inputs on its own board.
+    /// Neither the old combat view nor any speculative queues cross over.
+    fn with_forecast_sites(&self, preview: &mut Self, forecast: impl FnOnce(&mut Self)) {
+        if !self.battlefront_observation
+            || self.battlefront_frame.is_some()
+            || self.settlement_atlas.borrow().production_preview
+        {
+            return forecast(preview);
+        }
+
+        let mut sites = self.settlement_atlas.take();
+        sites.expire();
+        sites.production_preview = true;
+        let previous = preview.settlement_atlas.replace(sites);
+        forecast(preview);
+        let mut sites = preview.settlement_atlas.replace(previous);
+        sites.expire();
+        sites.production_preview = false;
+        self.settlement_atlas.replace(sites);
     }
 
     fn forecast_production(
@@ -21462,9 +21569,12 @@ impl AdvancedAi {
                 } else {
                     2
                 };
+                let under_fire = threatened
+                    || (self.plays_planning_rules()
+                        && self.city_under_fire_for_the_hold(g, pid, cid));
                 if self.victory_planning
                     && current >= desired.saturating_add(ceiling_buffer)
-                    && !threatened
+                    && !under_fire
                 {
                     return -2_000.0;
                 }
@@ -21557,10 +21667,13 @@ impl AdvancedAi {
                         self.early_archers_value(g, pid, cid, spec, counts, city_count);
                     let missing_siege =
                         self.missing_domination_siege(g, pid, cid, plan, counts, spec);
+                    let under_fire = threatened
+                        || (self.plays_planning_rules()
+                            && self.city_under_fire_for_the_hold(g, pid, cid));
                     if self.victory_planning
                         && domain_saturated
                         && domain_count >= domain_ceiling
-                        && !threatened
+                        && !under_fire
                         && early_archer <= 0.0
                         && !missing_siege
                     {
@@ -21778,7 +21891,21 @@ impl AdvancedAi {
                 if self.diplomatic_lane_refuses_fossil_power(building.as_str()) {
                     return -10_000.0;
                 }
-                let great_work_vetoed = !spec.great_work_slots.is_empty();
+                let holy_site_building = spec
+                    .district
+                    .is_some_and(|district| g.district_family(district) == "holy_site");
+                let city_center_building = spec.district == Some(crate::name!("city_center"));
+                // Holy Site buildings (Temple, Prasat, Stave Church, Cathedral)
+                // carry Relic/Religious Art slots as a side benefit, and Old God
+                // Obelisk is a City Center Monument replacement; never let the
+                // non-Culture Great Work veto block a Religion seat or founder
+                // from building the Temples that unlock Apostles.
+                let great_work_vetoed = !spec.great_work_slots.is_empty()
+                    && !(self.plays_planning_rules()
+                        && (city_center_building
+                            || (holy_site_building
+                                && (self.victory_target == Some(VictoryTarget::Religion)
+                                    || g.players[pid].religion.is_some()))));
                 let homeless_works = if self.plays_planning_rules() {
                     Self::unserved_great_work_needs(g, pid, cid)
                 } else {
@@ -24983,6 +25110,44 @@ mod native_settlement_pressure_forecast_tests {
                 .settle_site_frontier_loyalty_verdict(&game, 0, site)
                 .is_some());
         }
+    }
+
+    #[test]
+    fn faith_mobilization_never_blocks_tier3_govs_or_fires_without_chapel_or_religion() {
+        let mut game = Game::new_full(2, 24, 16, 79_099, 200, 0, false);
+        let settler = game
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|unit| game.units[unit].kind == "settler")
+            .unwrap();
+        game.apply(0, &crate::game::Action::FoundCity { unit: settler })
+            .unwrap();
+        game.players[0].civics.extend([
+            crate::name!("divine_right"),
+            crate::name!("reformed_church"),
+        ]);
+        game.players[0].government = Some("monarchy".to_string());
+        game.players[0]
+            .past_governments
+            .insert("monarchy".to_string());
+        game.players[0].faith = 1_500.0;
+
+        // Without a religion or Grand Master's Chapel, stray Faith must not
+        // push a Conquest seat from Monarchy into Theocracy.
+        game.open_government(0);
+        super::AdvancedAi::new().strategic_government(&mut game, 0, super::GrandStrategy::Conquest);
+        assert_eq!(game.players[0].government.as_deref(), Some("monarchy"));
+
+        // Even with Grand Master's Chapel and abundant Faith, an 8-slot
+        // Tier-3 government outranks 6-slot Theocracy.
+        let home = game.player_city_ids(0)[0];
+        game.raise_test_chapel(home);
+        game.players[0]
+            .civics
+            .insert(crate::name!("totalitarianism"));
+        game.open_government(0);
+        super::AdvancedAi::new().strategic_government(&mut game, 0, super::GrandStrategy::Conquest);
+        assert_eq!(game.players[0].government.as_deref(), Some("fascism"));
     }
 }
 

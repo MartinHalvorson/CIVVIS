@@ -70,29 +70,39 @@ impl BasicAi {
     /// `true` with the gene off, once any pad is committed, or when no city
     /// can place one.
     pub(crate) fn first_pad_city_allowed(&self, g: &Game, pid: usize, cid: u32) -> bool {
-        // One memo for the whole sweep; see `Game::query_memo`.
         let _memo = g.query_memo();
+        let allowed = self.first_pad_filter(g, pid);
+        allowed(&cid)
+    }
+
+    /// Price the best legal site once when checking several cities on the
+    /// same board. The caller holds a query memo for the entire selection.
+    pub(crate) fn first_pad_filter<'a>(
+        &self,
+        g: &'a Game,
+        pid: usize,
+    ) -> impl Fn(&u32) -> bool + 'a {
+        let floor = self.first_pad_production_floor(g, pid);
+        move |cid| floor.is_none_or(|min| g.city_yields(*cid).production + 1e-9 >= min)
+    }
+
+    fn first_pad_production_floor(&self, g: &Game, pid: usize) -> Option<f64> {
         if !self.first_pad_in_the_forge || self.minor || self.barb {
-            return true;
+            return None;
         }
         let cities = g.player_city_ids(pid);
         if cities
             .iter()
             .any(|city| Self::city_spaceport_committed(g, *city))
         {
-            return true;
+            return None;
         }
-        let best = cities
+        cities
             .iter()
             .filter(|city| Self::city_can_place_a_pad(g, pid, **city))
             .map(|city| g.city_yields(*city).production)
-            .fold(None, |best: Option<f64>, production| {
-                Some(best.map_or(production, |seen| seen.max(production)))
-            });
-        let Some(best) = best else {
-            return true;
-        };
-        g.city_yields(cid).production + 1e-9 >= FIRST_PAD_FORGE_SHARE * best
+            .reduce(f64::max)
+            .map(|best| FIRST_PAD_FORGE_SHARE * best)
     }
 
     /// [`Self::first_pad_city_allowed`] for a queue item: anything but a
