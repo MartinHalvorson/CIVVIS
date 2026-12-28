@@ -299,6 +299,29 @@ class WrittenOurWay(unittest.TestCase):
             overlay.rewrite_notes(self.noted(), {limes, strategos}), ["policies/strategos"]
         )
 
+    def test_the_mod_can_forbid_neighbours_and_change_appeal(self):
+        class Plots:
+            def rows(self, table):
+                assert table == "Improvements"
+                return [{"ImprovementType": "IMPROVEMENT_PYRAMID",
+                         "OnePerCity": "1", "SameAdjacentValid": "0", "Appeal": "0"},
+                        {"ImprovementType": "IMPROVEMENT_OUTBACK_STATION", "Appeal": "1"}]
+
+        rows = overlay.improvement_sites(Plots())
+        self.assertEqual(rows["nubian_pyramid"], {
+            "one_per_city": True, "same_adjacent_valid": False, "adjacent_appeal": 0,
+        })
+        self.assertTrue(rows["outback_station"]["same_adjacent_valid"])
+        before = {name: {"one_per_city": False, "same_adjacent_valid": True, "adjacent_appeal": 0}
+                  for name in rows}
+        self.assertEqual(self.overlay_after(*(
+            ("Improvements", name, field, value)
+            for name, field, value in overlay.changes(before, rows)
+        )), {"improvements": {
+            "nubian_pyramid": {"one_per_city": True, "same_adjacent_valid": False},
+            "outback_station": {"effects": {"adjacent_appeal": 1}},
+        }})
+
     def test_a_grant_can_move_to_another_technology(self):
         moved = self.overlay_after(
             ("ImprovementUpgrades", "steel", "lumber_mill_production", None),

@@ -128,22 +128,34 @@ fn yongle_turns_production_into_food_faith_or_gold() {
     led_by(&mut g, "LEADER_YONGLE");
     assert!(all.iter().all(|name| offered(&g, city, name)));
 
-    let idle = g.city_yields(city);
-    let gain = |name: &str| {
-        let ys = working_on(&g, city, name, 4.0);
-        (
-            ys.food - idle.food,
-            ys.faith - idle.faith,
-            ys.gold - idle.gold,
-        )
-    };
-    let work = idle.production + 4.0;
-    let near = |a: (f64, f64, f64), b: (f64, f64, f64)| {
-        (a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9 && (a.2 - b.2).abs() < 1e-9
-    };
-    assert!(near(gain("lijia_food"), (work / 2.0, 0.0, 0.0)));
-    assert!(near(gain("lijia_faith"), (0.0, work / 2.0, 0.0)));
-    assert!(near(gain("lijia_gold"), (0.0, 0.0, work)));
+    use crate::setup::BaseRuleset;
+    for rules in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        g.base_ruleset = rules;
+        g.rules = crate::rules::Rules::base(rules);
+        let idle = g.city_yields(city);
+        let gain = |name: &str| {
+            let ys = working_on(&g, city, name, 4.0);
+            (
+                ys.food - idle.food,
+                ys.faith - idle.faith,
+                ys.gold - idle.gold,
+            )
+        };
+        let work = idle.production + 4.0;
+        // The host rounds the 70% rate down to 179/256 before applying it.
+        let food_or_faith = work * if rules.uses_bbg() { 179.0 / 256.0 } else { 0.5 };
+        let gold = work * if rules.uses_bbg() { 1.50 } else { 1.00 };
+        let near = |a: (f64, f64, f64), b: (f64, f64, f64)| {
+            (a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9 && (a.2 - b.2).abs() < 1e-9
+        };
+        assert!(near(gain("lijia_food"), (food_or_faith, 0.0, 0.0)));
+        assert!(near(gain("lijia_faith"), (0.0, food_or_faith, 0.0)));
+        assert!(near(gain("lijia_gold"), (0.0, 0.0, gold)));
+    }
 }
 
 #[test]

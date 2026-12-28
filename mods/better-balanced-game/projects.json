@@ -9,6 +9,21 @@
     "tech": "refining"
   },
   "cothon_capital_move": null,
+  "lijia_faith": {
+    "ongoing_yields": {
+      "faith": 70
+    }
+  },
+  "lijia_food": {
+    "ongoing_yields": {
+      "food": 70
+    }
+  },
+  "lijia_gold": {
+    "ongoing_yields": {
+      "gold": 150
+    }
+  },
   "manhattan_project": {
     "cost": 1500
   }
