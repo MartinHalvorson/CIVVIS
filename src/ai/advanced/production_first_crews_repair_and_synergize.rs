@@ -2,12 +2,11 @@
 //! opening Builder planner (`production_first/crews.rs`, active t1–120 on every
 //! non-Diplomacy seat) with four core Civ VI tile-economy rules:
 //!
-//! 1. **0-charge pillage repairs first:** repair pillaged improvements with
-//!    `Action::RepairImprovement` (zero Builder charges!) rather than spending
-//!    a charge to overwrite or ignoring them.
-//! 2. **Industrial Zone adjacency:** credit Mines/Quarries (`+1.0` Production)
-//!    and Lumber Mills (`+0.5` Production) beside an owned Industrial Zone,
-//!    doubled when `craftsmen` or `five_year_plan` is slotted.
+//! 1. **Repair pillaged improvements first:** repair pillaged improvements with
+//!    `Action::RepairImprovement` without spending
+//!    a Builder charge.
+//! 2. **Industrial Zone adjacency:** compare the district's production before
+//!    and after placing the improvement, including rounding and policy cards.
 //! 3. **Feudalism / Replaceable Parts Farm Triangles:** credit the extra Food
 //!    a new Farm grants to adjacent existing Farms once `feudalism` or
 //!    `replaceable_parts` is unlocked.
@@ -33,32 +32,32 @@ pub(super) fn crew_synergy_bonus(
     lay: Name,
 ) -> f64 {
     let mut bonus = 0.0;
-    let iz_family = crate::name!("industrial_zone");
-    let double_iz = g.has_policy(pid, "craftsmen") || g.has_policy(pid, "five_year_plan");
-    let iz_scale = if double_iz { 2.0 } else { 1.0 };
-
-    // 1. Industrial Zone adjacency from adjacent Mines, Quarries, and Lumber Mills.
-    let iz_per_adj = match lay.as_str() {
-        "mine" | "quarry" => 1.0,
-        "lumber_mill" => 0.5,
-        _ => 0.0,
-    };
-    if iz_per_adj > 0.0 {
-        let adj_iz = g
-            .wdisk(pos, 1)
-            .into_iter()
-            .filter(|&nb| nb != pos)
-            .filter(|nb| {
-                g.map.get(*nb).is_some_and(|t| {
-                    t.district
-                        .is_some_and(|d| g.district_family(d) == iz_family)
-                        && t.owner_city
-                            .and_then(|oc| g.cities.get(&oc))
-                            .is_some_and(|c| c.owner == pid)
-                })
-            })
-            .count();
-        bonus += adj_iz as f64 * iz_per_adj * iz_scale;
+    // Ask the district calculator about the same plot twice. A lone Mine
+    // pays nothing to a standard Industrial Zone. The second pays a full
+    // point, or two with Craftsmen. Unique districts can have different rules.
+    if matches!(lay.as_str(), "mine" | "quarry" | "lumber_mill") {
+        let mut placed = g.map.tiles[&pos];
+        placed.improvement = Some(lay);
+        placed.pillaged = false;
+        for at in g.wdisk(pos, 1) {
+            let Some(tile) = g.map.get(at) else { continue };
+            let Some(district) = tile.district else {
+                continue;
+            };
+            if tile.pillaged
+                || g.district_family(district) != crate::name!("industrial_zone")
+                || tile
+                    .owner_city
+                    .and_then(|id| g.cities.get(&id))
+                    .is_none_or(|c| c.owner != pid)
+            {
+                continue;
+            }
+            let before = g.district_adjacency_assuming(district, at, None, None);
+            let after =
+                g.district_adjacency_beside(district, at, Default::default(), None, &placed);
+            bonus += after.production - before.production;
+        }
     }
 
     // 2. Feudalism / Replaceable Parts Farm Triangle Food added to neighboring Farms.

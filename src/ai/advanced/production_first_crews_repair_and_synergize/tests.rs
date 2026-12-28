@@ -75,22 +75,6 @@ fn repairs_pillaged_mine_without_spending_builder_charge_and_prices_synergies() 
         "repair must cost zero Builder charges"
     );
 
-    // Check Industrial Zone Mine adjacency and Feudalism Farm Triangle synergy.
-    let iz_pos = (4, 5);
-    g.cities
-        .get_mut(&cid)
-        .unwrap()
-        .districts
-        .insert(crate::name!("industrial_zone"), iz_pos);
-    g.map.tiles.get_mut(&iz_pos).unwrap().district = Some(crate::name!("industrial_zone"));
-    let mine_tile = (4, 6);
-    g.map.tiles.get_mut(&mine_tile).unwrap().hills = true;
-    let iz_bonus = crew_synergy_bonus(&g, 0, &g.cities[&cid], mine_tile, crate::name!("mine"));
-    assert!(
-        iz_bonus >= 1.0,
-        "expected >= 1.0 IZ mine adjacency bonus, got {iz_bonus}"
-    );
-
     // Place two adjacent Farms at (5, 6) and (6, 6) so adding a Farm at (5, 7)
     // completes a Feudalism Farm Triangle (or adjacent Farm pair).
     let f1 = (5, 6);
@@ -107,4 +91,54 @@ fn repairs_pillaged_mine_without_spending_builder_charge_and_prices_synergies() 
         tri_bonus >= 1.0,
         "expected >= 1.0 Feudalism Farm Triangle synergy (2 adjacent farms hitting even count), got {tri_bonus}"
     );
+}
+
+#[test]
+fn a_mine_prices_only_the_production_it_adds_to_the_zone() {
+    let (mut g, cid, _, _) = setup_crews_game();
+    g.players[0].civ = "Rome".to_owned();
+    let iz = (4, 5);
+    let mine = crate::name!("mine");
+    let district = crate::name!("industrial_zone");
+    g.cities
+        .get_mut(&cid)
+        .unwrap()
+        .districts
+        .insert(district, iz);
+    let zone = g.map.tiles.get_mut(&iz).unwrap();
+    zone.district = Some(district);
+    zone.owner_city = Some(cid);
+    let first = (4, 6);
+    let other = (4, 4);
+    let price = |game: &Game| crew_synergy_bonus(game, 0, &game.cities[&cid], first, mine);
+    assert_eq!(price(&g), 0.0);
+    g.map.tiles.get_mut(&other).unwrap().improvement = Some(mine);
+    assert_eq!(price(&g), 1.0);
+    g.players[0].policies.insert(crate::name!("craftsmen"));
+    assert_eq!(price(&g), 2.0);
+    g.map.tiles.get_mut(&other).unwrap().pillaged = true;
+    assert_eq!(price(&g), 0.0);
+    g.map.tiles.get_mut(&other).unwrap().pillaged = false;
+    g.map.tiles.get_mut(&iz).unwrap().pillaged = true;
+    assert_eq!(price(&g), 0.0);
+}
+
+#[test]
+fn crews_skip_repairs_the_host_would_refuse() {
+    let (mut g, cid, builder, pos) = setup_crews_game();
+    g.map.tiles.get_mut(&pos).unwrap().flooded = true;
+    g.cities
+        .get_mut(&cid)
+        .unwrap()
+        .owned_tiles
+        .retain(|p| *p == pos);
+    let mut ai = AdvancedAi::new();
+    ai.victory_planning = true;
+    ai.enable_production_first();
+    ai.enable_production_first_crews_repair_and_synergize();
+    assert_eq!(ai.production_first_builder_step(&mut g, 0, builder), None);
+    assert!(ai
+        .production_first_jobs
+        .as_ref()
+        .is_some_and(|(_, jobs)| jobs.is_empty()));
 }

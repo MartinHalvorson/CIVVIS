@@ -97,6 +97,9 @@ fn jobs_with_synergy(g: &Game, pid: usize, synergize: bool) -> Vec<Job> {
                 }
             };
             if synergize && tile.pillaged {
+                if g.repairable_improvement_owner(*pos) != Some(pid) {
+                    continue;
+                }
                 if let Some(imp) = tile.improvement {
                     let base = price(g.improvement_yield_change(pid, *pos, imp)).max(1.5);
                     let housing = 0.5 * g.rules.improvements[&imp].housing;
@@ -359,9 +362,7 @@ impl AdvancedAi {
         self.production_first_jobs = None;
         let repair_pillaged = self.production_first_crews_repair_and_synergize
             && self.plays_planning_rules()
-            && g.map
-                .get(job.at)
-                .is_some_and(|t| t.improvement.is_some() && t.pillaged);
+            && g.repairable_improvement_owner(job.at) == Some(pid);
         let action = if repair_pillaged {
             Action::RepairImprovement { unit: uid }
         } else {
