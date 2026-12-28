@@ -274,7 +274,7 @@ class Trial(lab.Game):
                  first: int = 1, opening: bytes | None = None, native: Path | None = None,
                  clock: int = 3, live_rules: bool = False, modes: Iterable[str] = (),
                  map_script: str = DEFAULT_MAP, start_era: str = DEFAULT_ERA, no_bonuses: bool = False,
-                 independent_seats: bool = False):
+                 independent_seats: bool = False, last_seen: bool = False):
         super().__init__(1 if first == 1 else 2, lab.LAB / f"logs-{first}", None, turns)
         self.first, self.opening, self.native, self.clock = first, opening, native, clock
         self.live_rules, self.modes = live_rules, sorted(set(modes))
@@ -282,6 +282,9 @@ class Trial(lab.Game):
             raise ValueError("no-bonus trials require all CIVVIS rivals and at least two rounds")
         if independent_seats and (not no_bonuses or not native):
             raise ValueError("independent rivals require --compare-native and --no-bonuses")
+        if last_seen and (not no_bonuses or not native):
+            raise ValueError("tile memory requires --compare-native and --no-bonuses")
+        self.last_seen = last_seen
         self.no_bonuses, self.independent_seats = no_bonuses, independent_seats
         self.map_script, self.start_era = map_script, start_era
         self.later_start = first == 1 and start_era != DEFAULT_ERA
@@ -351,8 +354,10 @@ class Trial(lab.Game):
                 # This changes a planner input. Release coverage requires an
                 # exact match with tested_files and must reject this experiment.
                 self.tested["independent_seats"] = True
+            if self.last_seen:
+                self.tested["last_seen"] = True
             workshop_live_replay.instrument(lab.LAB, staged, self.content, check_sight=self.no_bonuses,
-                                             independent=self.independent_seats)
+                                             independent=self.independent_seats, last_seen=self.last_seen)
 
     def launch_command(self) -> list[str]:
         available()
@@ -564,6 +569,8 @@ def main() -> None:
                    help="verify Prince with no bonuses on every CIVVIS rival, including after a reload")
     p.add_argument("--independent-seats", action="store_true",
                    help="private experiment where no rival hears the others' strategy assignments")
+    p.add_argument("--last-seen", action="store_true",
+                   help="private experiment that freezes plot details when out of sight")
     p.add_argument("--game-mode", action="append", default=[], choices=MODES,
                    help="play with this optional game mode (repeat it for several)")
     args = p.parse_args()
@@ -581,6 +588,8 @@ def main() -> None:
             p.error("a recorded comparison requires a native worker and lua5.1")
     if args.independent_seats and not (args.no_bonuses and args.compare_native):
         p.error("--independent-seats requires --compare-native and --no-bonuses")
+    if args.last_seen and not (args.no_bonuses and args.compare_native):
+        p.error("--last-seen requires --compare-native and --no-bonuses")
     if args.no_bonuses and (args.turns < 2 or args.lineup == "split"):
         p.error("--no-bonuses requires all CIVVIS rivals and at least two rounds")
     if args.opening and args.turns >= 499:
@@ -601,6 +610,7 @@ def main() -> None:
         print(json.dumps(result, indent=2))
         return
     settings["independent_seats"] = args.independent_seats
+    settings["last_seen"] = args.last_seen
     with profile():
         trial = Trial(args.content, args.map_size, args.lineup, args.ruleset, args.turns,
                       native=args.compare_native, **settings)
