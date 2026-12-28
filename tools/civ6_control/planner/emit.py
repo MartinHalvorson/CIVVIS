@@ -142,6 +142,13 @@ def groups(blocks: list[Block]) -> list[Block]:
     return roots
 
 
+def _split(test: str, low: str, high: str, *, subtree: bool) -> str:
+    """A right subtree is exactly one if, so it can share this branch's end.
+    A leaf can start with an if but still have more statements after it."""
+    head = f"if {test} then\n{low}"
+    return head + ("else" + high if subtree else f"else\n{high}end\n")
+
+
 def dispatch(parts: list[tuple[int, str, int]]) -> str:
     """Balanced by how often a part is likely to be entered: eight times as
     often for every loop it stands in. A large match stays cheap that way, and
@@ -154,8 +161,8 @@ def dispatch(parts: list[tuple[int, str, int]]) -> str:
         below += weight[i-1]
         if best is None or abs(total - 2 * below) < best:
             k, best = i, abs(total - 2 * below)
-    return (f"if p<{parts[k][0]} then\n" + dispatch(parts[:k]) +
-            "else\n" + dispatch(parts[k:]) + "end\n")
+    return _split(f"p<{parts[k][0]}", dispatch(parts[:k]), dispatch(parts[k:]),
+                  subtree=len(parts) - k > 1)
 
 
 def zeroed(blocks: list[Block], params: set[str]) -> list[str]:
@@ -193,7 +200,7 @@ def nesting(text: str) -> int:
     for line in text.split("\n"):
         if line == "end":
             depth -= 1
-        elif line.endswith((" then", " do")):
+        elif line.endswith((" then", " do")) and not line.startswith("elseif "):
             depth += 1
             most = max(most, depth)
     if depth:
@@ -322,7 +329,7 @@ class Flow:
         k = len(cases) // 2
         low, a = self.match(cases[:k], after, broken, loop, deep + 1)
         high, c = self.match(cases[k:], after, broken, loop, deep + 1)
-        return f"if x<{cases[k][0]} then\n{low}else\n{high}end\n", a | c
+        return _split(f"x<{cases[k][0]}", low, high, subtree=len(cases) - k > 1), a | c
 
     def region(self, b: Block, after, broken, loop, deep) -> tuple[str, set]:
         """Everything a block dominates. Returns its text and where the paths
@@ -339,7 +346,7 @@ class Flow:
                     body += more
                 if not rest <= {b}:
                     raise AssertionError("a path misses the end of its loop")
-                out.append("while true do\n" + ("p=0\n" if "if p" in body else "") + body + "end\n")
+                out.append("while 1 do\n" + ("p=0\n" if "if p" in body else "") + body + "end\n")
                 rest = set(self.left[b])
                 # Some go on to leave the loop around this one as well.
                 far = {t for t in rest if (t is not loop if loop and t in self.around[loop]
@@ -406,7 +413,7 @@ class Output:
         self.probe = b
         if b.loop and not b.switch and self.back(b, set()) and not self.switches(b):
             self.head = b
-            text = "while true do\n" + self.body(b) + "end\n"
+            text = "while 1 do\n" + self.body(b) + "end\n"
             self.head = None
             return text
         return self.body(b)
@@ -486,12 +493,15 @@ class Output:
             head += f"local {','.join(zero)}=" + ",".join("0" for _ in zero) + "\n"
         if rest:
             head += "local " + ",".join(rest) + "\n"
-        if loops:
+        jumps = parts or re.search(r"\bp[<>=]", code)
+        if loops and jumps:
+            head += "local n,p=7,0\n"
+        elif loops:
             head += "local n=7\n"
+        elif jumps:
+            head += "local p=0\n"
         if parts:
-            code = "local p=0\nwhile true do\n" + code + "end\n"
-        elif re.search(r"\bp[<>=]", code):
-            code = "local p=0\n" + code
+            code = "while 1 do\n" + code + "end\n"
         # Falling off a Lua function returns no values. Do this last, so
         # every return inside a loop, branch or chunk still exits it.
         yield head + code.removesuffix("return \n") + "end\n"
