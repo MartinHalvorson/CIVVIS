@@ -69,3 +69,9 @@ A series with mixed host conditions or missing evidence returns a nonzero
 status. A completed series verifies the recorded checks only. It cannot
 certify compliance with rules that require a referee or prove a win-rate
 improvement. These are private trials. Scripts are prohibited in competition.
+
+A win can cause the game to write a save at the following turn boundary.
+The reviewer accepts at most one such save with an unbroken sequence and
+checks its hash too. The victory log determines the result and turn count.
+A gap, duplicate, later save or mismatch with the final observed turn stops
+verification.

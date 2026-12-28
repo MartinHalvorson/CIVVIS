@@ -134,8 +134,15 @@ def arm(path, series, job, control):
     require(rebuilt["ending"] == f"won on turn {victory}" and rebuilt["last_turn"] in (victory - 1, victory),
             "victory and turn records disagree")
     turns = [row["turn"] for row in read(path / "turns/index.json")]
-    require(turns and max(turns) <= victory and game["turn_saves"] == dict(
-        saved=len(turns), first=min(turns), last=max(turns), missing=[]), "unexpected autosave receipt")
+    # An end-of-turn win can flush a save for the next boundary. It
+    # was observed twice on turn 186. A boundary save never counts as
+    # another played turn or replaces any earlier save.
+    last = rebuilt["last_turn"]
+    require(turns and all(type(turn) is int for turn in turns)
+            and turns[0] in (0, 1) and last - 1 <= turns[-1] <= last + 1
+            and turns == list(range(turns[0], turns[-1] + 1))
+            and game["turn_saves"] == dict(saved=len(turns), first=turns[0], last=turns[-1], missing=[]),
+            "unexpected autosave receipt")
     match.cpl_board.archive(path, game, verify=True)
     # The full audit independently reopens the save index and all turn files.
     current = match.cpl_conduct.Review(path).run()

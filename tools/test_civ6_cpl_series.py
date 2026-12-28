@@ -128,6 +128,23 @@ class SeriesTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     series.arm(self.root, self.campaign, job, False)
 
+    def test_one_post_victory_boundary_save_is_not_an_extra_turn(self):
+        audit, game = self.receipts()
+        job = self.campaign["fixtures"][0]
+        with patch.object(series.match, "audit", return_value=audit), \
+                patch.object(series.match.cpl_board, "archive"), \
+                patch.object(series.match.cpl_conduct.Review, "run", return_value=game["conduct"]):
+            def checked(turns):
+                game["turn_saves"].update(saved=len(turns), first=turns[0], last=turns[-1])
+                (self.root / "match.json").write_text(json.dumps(game))
+                (self.root / "turns/index.json").write_text(json.dumps([{"turn": t} for t in turns]))
+                return series.arm(self.root, self.campaign, job, False)
+            full = list(range(1, 123))
+            self.assertEqual(checked(full)["outcome"]["turn"], 121)
+            for invalid in [full + [123], full + [122], full[:110] + full[111:], full[:-3]]:
+                with self.assertRaisesRegex(ValueError, "autosave"):
+                    checked(invalid)
+
     def test_reject_changed_seed_gold_or_stock_even_if_both_receipts_agree(self):
         _, game = self.receipts()
         for key, value in [("base_ai", "stock"), ("gold_policy", "immediate"), ("stock_disabled", False)]:
