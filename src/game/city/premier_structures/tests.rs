@@ -37,7 +37,12 @@ fn offered(g: &Game, id: u32, name: &str) -> bool {
         building: Name::new(name),
     };
     let yes = g.can_produce(0, id, &item);
-    assert_eq!(yes, g.producible_items(0, id).contains(&item), "{name}");
+    // Manual fixture edits bypass the normal end-of-action menu reset.
+    assert_eq!(
+        yes,
+        g.clone().producible_items(0, id).contains(&item),
+        "{name}"
+    );
     yes
 }
 
@@ -203,24 +208,32 @@ fn district_menu_sites_capacity_and_the_replaced_district_agree() {
     ] {
         let (mut g, home) = board(leader);
         let district = Name::new(variant);
+        let build = Item::District {
+            district,
+            pos: SITE,
+        };
         assert_eq!(g.civ_district_variant(0, family), district);
         assert_eq!(g.civ_district_variant(1, family), Name::new(family));
-        assert!(!g.district_type_available(0, district));
+        assert!(!g.can_produce(0, home, &build));
         if unlock == "astrology" {
             g.players[0].techs.insert(Name::new(unlock));
         } else {
             g.players[0].civics.insert(Name::new(unlock));
         }
-        assert!(g.district_type_available(0, district));
+        // This helper reports the specialty families used in the discount.
+        assert_eq!(
+            g.district_type_available(0, district),
+            variant != "pochteca_enclave"
+        );
         assert!(!g.district_type_available(0, Name::new(family)));
-        assert!(g.can_produce(
-            0,
-            home,
-            &Item::District {
-                district,
-                pos: SITE
-            }
-        ));
+        assert!(g.can_produce(0, home, &build), "{variant}");
+        let mut historical = g.clone();
+        historical.leader_pool = LeaderPool::ExpandedHistorical;
+        assert_eq!(
+            historical.civ_district_variant(0, family),
+            Name::new(family)
+        );
+        assert!(!historical.can_produce(0, home, &build));
         g.players[0].underbuilt_districts = Some(vec![Name::new(family)]);
         assert_eq!(g.district_underbuilt_discount(0, variant), pct);
         install_test_district(&mut g, home, variant);
@@ -245,9 +258,6 @@ fn district_menu_sites_capacity_and_the_replaced_district_agree() {
                 !g.city_accepts_new_district_site(&g.cities[&home], crate::name!("water_park"))
             ),
         }
-        g.leader_pool = LeaderPool::ExpandedHistorical;
-        assert_eq!(g.civ_district_variant(0, family), Name::new(family));
-        assert!(!g.district_type_available(0, district));
     }
 }
 

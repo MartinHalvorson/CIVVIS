@@ -104,6 +104,27 @@ mod tests {
     }
 
     #[test]
+    fn practice_structures_are_absent_from_standard_and_bbg_rules() {
+        let practice = Rules::base(BaseRuleset::CplPractice);
+        for ordinary in [Rules::shared(), Rules::better_balanced_game()] {
+            for key in ["coffee_house", "hlaiw", "pillar_tomb", "royal_tomb"] {
+                let spec = &practice.buildings[key];
+                assert!(practice.buildings.contains_key(spec.replaces.unwrap()));
+                assert!(!ordinary.buildings.contains_key(key));
+            }
+            for key in ["dzong", "taino_batey", "pochteca_enclave"] {
+                let spec = &practice.districts[key];
+                assert!(practice.districts.contains_key(spec.replaces.unwrap()));
+                assert!(!ordinary.districts.contains_key(key));
+            }
+            for key in ["conuco", "hunters_house"] {
+                assert!(practice.improvements.contains_key(key));
+                assert!(!ordinary.improvements.contains_key(key));
+            }
+        }
+    }
+
+    #[test]
     fn explicit_practice_adds_six_improvable_luxuries_without_altering_bbg() {
         let profile = BaseRuleset::from_id("cpl_practice").unwrap();
         assert!(profile.uses_bbg());
