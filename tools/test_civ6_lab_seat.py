@@ -54,6 +54,7 @@ class LabSeat(unittest.TestCase):
         other = seat.Seat(self.args, self.binary)
         a, b = self.game.controller_config(), other.controller_config()
         self.assertTrue(a["CivvisDecides"] and a["Play"] and a["ExportState"])
+        self.assertTrue(a["LabSeatHandoff"] and b["LabSeatHandoff"])
         self.assertFalse(a["RivalMods"] or a.get("AiFixSeats"))
         self.assertEqual(a["VictoryLane"], "science")
         self.assertEqual(a["RunTag"], self.game.out.name)
