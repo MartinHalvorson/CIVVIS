@@ -201,7 +201,17 @@ impl AdvancedAi {
                     siege.stage == super::siege_train::SiegeStage::Take
                         && g.cities.get(cid).is_some_and(|city| city.owner == partner)
                 });
-            value += if my_power < partner_power * 0.85 || fatigued {
+            let outmatched_other_front = self.plays_planning_rules()
+                && plan.strategy == GrandStrategy::Recovery
+                && g.players.iter().any(|other| {
+                    other.id != pid
+                        && other.id != partner
+                        && other.alive
+                        && other.is_major()
+                        && g.is_at_war(pid, other.id)
+                        && g.military_power(other.id) > my_power
+                });
+            value += if my_power < partner_power * 0.85 || fatigued || outmatched_other_front {
                 320.0
             } else if denied_partner {
                 // Recovery is a temporary battlefield posture, not an order

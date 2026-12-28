@@ -21899,6 +21899,25 @@ impl AdvancedAi {
                             land_unit && !siege_not_field_defender,
                             force_gap,
                         )
+                        // In an existential Recovery war against a >=1.5x stronger
+                        // major, mobilize modern land field defenders across all
+                        // cities (not just the single threatened city) so core
+                        // queues stop building Theater Squares, Amphitheaters,
+                        // Banks, and Dams while homeland cities fall.
+                        + if self.plays_planning_rules()
+                            && !self.outmatched_war_prices_the_army
+                            && plan.strategy == GrandStrategy::Recovery
+                            && land_unit
+                            && !siege_not_field_defender
+                            && force_gap > 0.0
+                        {
+                            self.outmatched_war_ratio(g, pid).map_or(0.0, |ratio| {
+                                outmatched_war_prices_the_army::OUTMATCHED_UNIT_PREMIUM
+                                    * ratio.min(outmatched_war_prices_the_army::OUTMATCHED_RATIO_CAP)
+                            })
+                        } else {
+                            0.0
+                        }
                         + if missing_siege {
                             siege_production::FIRST_WEAPON_RESERVATION
                         } else {
