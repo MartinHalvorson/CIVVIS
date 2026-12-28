@@ -22587,3 +22587,24 @@ fn bbg_culture_spending_buys_rock_band_with_space_race_not_cold_war() {
         "BBG Culture seat must buy Rock Band once space_race is unlocked even without cold_war"
     );
 }
+
+#[test]
+fn culture_seat_skips_faith_patronage_for_great_general() {
+    let mut g = Game::new_full(2, 24, 16, 44_215, 250, 0, false);
+    let settler = g
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|uid| g.units[uid].kind == "settler")
+        .unwrap();
+    g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+    g.players[0].faith = 1_500.0;
+    // Offer only a Great General so any Faith patronage would have to buy it.
+    g.players[0].live_great_person_offers = Some(BTreeSet::from(["general".to_string()]));
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    ai.enable_idle_faith_patronage();
+    ai.advanced_great_people(&mut g, 0, GrandStrategy::Recovery);
+    assert!(
+        (g.players[0].faith - 1_500.0).abs() < 1e-6,
+        "Culture seat must not spend Faith patronizing a Great General"
+    );
+}

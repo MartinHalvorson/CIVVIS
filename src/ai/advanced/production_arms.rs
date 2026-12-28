@@ -945,6 +945,51 @@ impl AdvancedAi {
                 .effects
                 .get("religion_founding_site")
                 .is_some_and(|value| *value > 0.0);
+        // When Diplomatic Victory is disabled (e.g. CPL tournament rules), do
+        // not start brand-new Statue of Liberty races for four dead DVP on
+        // non-Score seats; an in-progress wonder still finishes normally.
+        let dead_diplo_wonder = self.plays_planning_rules()
+            && !continuing_wonder
+            && !g.victory_conditions.diplomatic
+            && self.victory_target != Some(VictoryTarget::Score)
+            && *wonder == "statue_of_liberty";
+        // Once a Science seat enters the Space Race window (it holds Rocketry
+        // or a met rival holds Rocketry / has landed a space project), do not
+        // start brand-new non-Science/non-Production Wonders (e.g., Panama
+        // Canal, Great Zimbabwe, Venetian Arsenal) in core cities that should
+        // build Spaceports, Research Labs, Power, Spies, or Space Projects.
+        let rival_in_space = self.plays_planning_rules()
+            && !continuing_wonder
+            && (science_target || plan.strategy == GrandStrategy::Science)
+            && (g.players[pid].techs.contains(&crate::name!("rocketry"))
+                || g.players.iter().any(|other| {
+                    other.id != pid
+                        && other.alive
+                        && other.is_major()
+                        && g.has_met(pid, other.id)
+                        && (other.techs.contains(&crate::name!("rocketry"))
+                            || !other.science_projects.is_empty())
+                }));
+        let late_science_off_lane_wonder = rival_in_space
+            && !spec.effects.iter().any(|(k, v)| {
+                *v > 0.0
+                    && matches!(
+                        k.as_str(),
+                        "city_science_pct"
+                            | "empire_science_pct"
+                            | "city_production_pct"
+                            | "empire_production_pct"
+                            | "city_mine_quarry_production"
+                            | "space_race_prod"
+                            | "space_race_prod_pct"
+                            | "free_random_techs"
+                            | "suzerain_type_city_bonus_pct"
+                            | "suzerain_type_empire_bonus_pct"
+                            | "wildcard_policy_slots"
+                            | "economic_policy_slots"
+                            | "great_engineer_charges"
+                    )
+            });
         // The live seat's race: see `live_wonder_race`. One wonder in
         // production empire-wide, in a city with three buildings, once
         // the empire holds three cities — a race the plan does not
@@ -1084,6 +1129,8 @@ impl AdvancedAi {
         if already_queued
             || threatened
             || spent_religion_founding_site
+            || dead_diplo_wonder
+            || late_science_off_lane_wonder
             || city.buildings.len() < 2
             || turns > remaining_turns * 0.65
             // Lane selection authorizes starting a race; a changed
@@ -1280,8 +1327,32 @@ impl AdvancedAi {
                     // a scored competition pays one or two of the
                     // twenty a diplomatic victory needs, and only the
                     // competition's own score was ever priced.
+                    //
+                    // When Diplomatic Victory is disabled (e.g. CPL tournament
+                    // rules), pure DVP competitions (`send_aid`, military aid,
+                    // Climate Accords) pay zero victory value, and World Games
+                    // / Space Station only pay for their matching Culture /
+                    // Science lanes. Skip them so core cities stop sinking
+                    // dozens of late-game turns into dead Aid projects.
+                    let racing_culture = plan.strategy == GrandStrategy::Culture
+                        || self.active_victory_target(g) == Some(VictoryTarget::Culture);
+                    let racing_science = plan.strategy == GrandStrategy::Science
+                        || self.active_victory_target(g) == Some(VictoryTarget::Science);
                     let value = spec
                         .host_competition_kinds()
+                        .filter(|kind| {
+                            if !self.plays_planning_rules() || g.victory_conditions.diplomatic {
+                                return true;
+                            }
+                            match *kind {
+                                "EMERGENCY_SEND_AID"
+                                | "EMERGENCY_SEND_MILITARY_AID"
+                                | "EMERGENCY_CLIMATE_ACCORDS" => false,
+                                "EMERGENCY_WORLD_GAMES" => racing_culture,
+                                "EMERGENCY_SPACE_STATION" => racing_science,
+                                _ => true,
+                            }
+                        })
                         .map(|kind| {
                             self.host_competition_score_value(
                                 g,
@@ -1749,5 +1820,105 @@ mod first_campus_theater_credit_tests {
                 "legacy controller preserves pre-fix Recovery competition valuation"
             );
         }
+    }
+
+    #[test]
+    fn diplo_off_forbids_send_aid_and_filters_off_lane_competitions() {
+        let mut g = Game::new_full(2, 20, 14, 9_157, 300, 0, false);
+        g.victory_conditions.diplomatic = false;
+        let settler = g
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|u| g.units[u].kind == "settler")
+            .unwrap();
+        let center = g.units[&settler].pos;
+        let cid = g.found_city_for(0, center, None);
+        std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+            cid,
+            crate::rules::Yields {
+                production: 80.0,
+                ..Default::default()
+            },
+        );
+        g.turn = 140;
+        g.replace_host_competitions(vec![
+            crate::game::HostCompetition {
+                kind: "EMERGENCY_SEND_AID".to_string(),
+                ends: 165,
+                ours: 0.0,
+                leader: 200.0,
+                rival: None,
+            },
+            crate::game::HostCompetition {
+                kind: "EMERGENCY_WORLD_GAMES".to_string(),
+                ends: 165,
+                ours: 0.0,
+                leader: 50.0,
+                rival: None,
+            },
+            crate::game::HostCompetition {
+                kind: "EMERGENCY_SPACE_STATION".to_string(),
+                ends: 165,
+                ours: 0.0,
+                leader: 50.0,
+                rival: None,
+            },
+        ]);
+        g.board_written();
+
+        let send_aid = Item::Project {
+            project: crate::name!("send_aid"),
+        };
+        let athletes = Item::Project {
+            project: crate::name!("train_athletes"),
+        };
+        let astronauts = Item::Project {
+            project: crate::name!("train_astronauts"),
+        };
+
+        let sci_ai = AdvancedAi::targeting(VictoryTarget::Science);
+        let sci_plan = StrategicPlan {
+            strategy: GrandStrategy::Science,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 6,
+            assessed_turn: g.turn,
+        };
+        let counts = sci_ai.counts(&g, 0);
+        assert!(
+            sci_ai.production_value(&g, 0, cid, &send_aid, &sci_plan, &counts) < -1_000.0,
+            "send_aid is forbidden when Diplomatic Victory is off"
+        );
+        assert!(
+            sci_ai.production_value(&g, 0, cid, &athletes, &sci_plan, &counts) < -1_000.0,
+            "World Games is skipped by Science seats when Diplomatic Victory is off"
+        );
+        assert!(
+            sci_ai.production_value(&g, 0, cid, &astronauts, &sci_plan, &counts) > 0.0,
+            "Space Station stays valuable for Science seats even when Diplomatic Victory is off"
+        );
+
+        let cul_ai = AdvancedAi::targeting(VictoryTarget::Culture);
+        let cul_plan = StrategicPlan {
+            strategy: GrandStrategy::Culture,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 6,
+            assessed_turn: g.turn,
+        };
+        assert!(
+            cul_ai.production_value(&g, 0, cid, &send_aid, &cul_plan, &counts) < -1_000.0,
+            "send_aid is forbidden for Culture seats when Diplomatic Victory is off"
+        );
+        assert!(
+            cul_ai.production_value(&g, 0, cid, &athletes, &cul_plan, &counts) > 0.0,
+            "World Games stays valuable for Culture seats (Tourism/Amenities) when Diplomatic Victory is off"
+        );
+        assert!(
+            cul_ai.production_value(&g, 0, cid, &astronauts, &cul_plan, &counts) < -1_000.0,
+            "Space Station is skipped by Culture seats when Diplomatic Victory is off"
+        );
     }
 }
