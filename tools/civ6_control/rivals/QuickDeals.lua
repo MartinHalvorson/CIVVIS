@@ -124,7 +124,8 @@ if context == "qd_offerautomator" then
     -- The rival whose own terms are before Civ VI's AI, and the row whose Gold has just been changed.
     local named, converted = false, nil
     local drafts, quoted, accepting = {}, {}, {}
-    local sessionToken, openingFor = 0, nil
+    -- `opened`: the terms of the row whose trade screen the person has asked for.
+    local sessionToken, openingFor, opened = 0, nil, nil
 
     local function clearOurDrafts(pid, keepOther)
         for pair, fp in pairs(drafts) do
@@ -253,6 +254,7 @@ if context == "qd_offerautomator" then
         accepting[pair] = true
         if forDetails then
             openingFor = other
+            opened = {pid = pid, other = other, key = q.key, turn = turn}
         else
             drafts[pair] = nil
         end
@@ -265,6 +267,12 @@ if context == "qd_offerautomator" then
             local offer = converted
             converted = nil
             return offer
+        end,
+        -- The trade screen asks Civ VI's AI once more, and that may now refuse what it has just offered for a luxury.
+        -- Both sides have agreed to these terms, so they stand until a deal with the rival is made.
+        hasAgreed = function(pid, other)
+            return opened ~= nil and opened.pid == pid and opened.other == other and opened.turn == Game.GetCurrentGameTurn()
+                and termsKey(DealManager.GetWorkingDeal(DealDirection.INCOMING, pid, other)) == opened.key
         end,
         verifyForDetails = function(pid, other, expectedKey, expectedTurn, expectedToken)
             return verifyAndConsume(pid, other, expectedKey, expectedTurn, expectedToken, true)
@@ -526,8 +534,13 @@ if context == "qd_offerautomator" then
     LuaEvents.QD_OnSurpriseSession.Add(OnSurpriseSession)
 
     local function onTurnInvalidated()
-        openingFor = nil
+        openingFor, opened = nil, nil
         invalidateSession(nil)
+    end
+    if Events and Events.DiplomacyDealEnacted then
+        Events.DiplomacyDealEnacted.Add(function(from, to)
+            if opened and (from == opened.other or to == opened.other) then opened = nil end
+        end)
     end
     if Events and Events.LocalPlayerTurnEnd then Events.LocalPlayerTurnEnd.Add(onTurnInvalidated) end
     if Events and Events.LocalPlayerChanged then Events.LocalPlayerChanged.Add(onTurnInvalidated) end

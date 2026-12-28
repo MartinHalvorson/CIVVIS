@@ -1075,6 +1075,28 @@ do
     h.exchange({RIVAL, STOCK}, false)
     assert(#exch.rows == 0 and not auto.HasJobRunning())
 
+    -- Civ VI's AI offers 20 for the Furs and then refuses that itself on the trade screen: what was agreed stands, once.
+    exch.hidden, sale.hidden = true, false
+    h.civTerms, h.civTakes = function() return 20, 0 end, constant(false)
+    h.fetch({RIVAL}, furs)
+    assert(byPlayer(sale.rows)[RIVAL].Total == 20)
+    local agreed = h.shared.CivvisRivalsQDState.hasAgreed
+    local pair = ME .. ":" .. RIVAL
+    h.incoming[pair] = h.newDeal(h.drafts[pair].items)
+    assert(not agreed(ME, RIVAL), "a row nobody has opened says nothing")
+    sale.OnShowDealDetails(RIVAL)
+    assert(agreed(ME, RIVAL) and not agreed(ME, RIVAL2))
+    h.incoming[pair].items[2]:SetAmount(21)
+    assert(not agreed(ME, RIVAL), "nor about other terms")
+    h.incoming[pair].items[2]:SetAmount(20)
+    h.turn = h.turn + 1
+    assert(not agreed(ME, RIVAL), "nor on another turn")
+    h.turn = h.turn - 1
+    h.events.DiplomacyDealEnacted(STOCK, ME)
+    assert(agreed(ME, RIVAL))
+    h.events.DiplomacyDealEnacted(ME, RIVAL)
+    assert(not agreed(ME, RIVAL), "nor once the deal is made")
+
     -- The window is closed while Civ VI thinks: the answer opens and lists nothing.
     h = harness()
     auto, sale, buy, exch = h.installQuickDeals()
