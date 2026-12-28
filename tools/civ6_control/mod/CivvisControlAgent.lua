@@ -36823,6 +36823,7 @@ CivvisFrames.begin = function(player, pid, turn, requestedReason, observeAfterSe
 	CivvisFrames.contact = nil;
 	awaiting.done = false;
 	awaiting.polls = 0;
+	awaiting.peekWake = false;
 	awaiting.ticks = 0;
 	awaiting.source = "pending";
 	-- Each frame's follow-ups get their own queue budget; see the header.
@@ -38449,6 +38450,7 @@ local function beginTurn(player, pid, turn)
 	awaiting.turn = turn;
 	awaiting.ticks = 0;
 	awaiting.polls = 0;
+	awaiting.peekWake = false;
 	awaiting.done = false;
 	awaiting.source = "pending";
 	awaiting.openingPathWait = 0;
@@ -38624,6 +38626,12 @@ local function settleTurn(player, pid, turn, playFallback)
 			-- blank on the turns it was meant to describe.
 			awaiting.source = "civvis";
 			awaiting.done = true;
+			-- A regular poll may fetch the rows before a peek sees them. Date
+			-- this answer before the first command so its movement callbacks
+			-- can still prove a walk followed by an attack on another tile.
+			if cfg.SoloSeat == true and ready > 0 and not awaiting.peekWake then
+				emit("orders_dispatch", { turn = turn, frame = frame, seen = ready });
+			end
 			applyOrders(player, pid, turn, rows);
 			-- ★★★★★ NOT `return true` — THAT ENDED THE TURN ON THE TICK THE
 			-- OPENING ORDERS WENT OUT. The caller requests `ACTION_ENDTURN` the
@@ -42306,6 +42314,7 @@ CivvisQueue.onPeekPulse = function()
 	if CivvisBoard.hold.pacing then tick(); return; end
 	local now = CivvisClock.now();
 	local last = CivvisQueue.lastTickAt;
+	awaiting.peekWake = true;
 	emit("orders_peek_wake", {
 		turn = awaiting.turn, frame = awaiting.frame or 0, ui = CivvisClock.stamp(),
 		since_tick = (type(now) == "number" and type(last) == "number")
