@@ -14428,6 +14428,8 @@ there it is the Rock Band, the Archaeologist and the Naturalist.
 A soldier levied from the city-state that loses the city dies with it if its
 Suzerain is at war with the conqueror. If not, it walks out as above (2026-12-28,
 not measured): it stayed inside, and the conqueror's own soldier moved in on top.
+In an Encampment that falls it stays, and the attacker does not move in; it was
+killed there, by somebody at peace with its owner.
 
 `Game::turn_out_the_garrison`, `Game::turned_out_destination`. The units that rose with a
 Free City are gone when it joins anybody ("A Free City raises its own army"). Not

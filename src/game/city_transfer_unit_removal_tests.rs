@@ -163,8 +163,8 @@ fn a_levied_garrison_falls_with_its_city_or_fort() {
     }
 }
 
-/// A civilization at peace with the conqueror levied the garrison. It is no
-/// prize, and the conqueror's soldier has the City Center to itself.
+/// A civilization at peace with the conqueror levied the garrison. It is not
+/// killed, and the conqueror's soldier has the City Center to itself.
 #[test]
 fn a_garrison_levied_by_a_friend_of_the_conqueror_walks_out() {
     let (mut game, _, _) = port();
@@ -176,8 +176,25 @@ fn a_garrison_levied_by_a_friend_of_the_conqueror_walks_out() {
     game.at_war.insert(pair(1, minor));
     let garrison = game.spawn_unit("warrior", 0, center);
     game.units.get_mut(&garrison).unwrap().levied_from = Some(minor);
-    let attacker = game.spawn_unit("warrior", 1, (12, 12));
 
+    // The one in the Encampment stays, and the attacker stays outside.
+    let fort = (12, 11);
+    game.map.tiles.get_mut(&fort).unwrap().owner_city = Some(city);
+    game.cities.get_mut(&city).unwrap().owned_tiles.push(fort);
+    let encampment = Item::District {
+        district: crate::name!("encampment"),
+        pos: fort,
+    };
+    assert!(game.complete_item(minor, city, &encampment));
+    let at_the_fort = game.spawn_unit("archer", 0, fort);
+    game.units.get_mut(&at_the_fort).unwrap().levied_from = Some(minor);
+    let raider = game.spawn_unit("warrior", 1, (12, 10));
+    game.pillage_encampment(raider, city, fort);
+    assert_eq!(game.units_at(fort), vec![at_the_fort]);
+    assert_eq!(game.units[&raider].pos, (12, 10));
+    game.remove_unit(at_the_fort);
+
+    let attacker = game.spawn_unit("warrior", 1, (12, 12));
     game.capture_city(city, 1);
     game.enter_tile(attacker, center);
 
