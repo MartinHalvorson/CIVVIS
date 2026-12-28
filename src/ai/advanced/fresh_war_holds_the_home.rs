@@ -207,6 +207,28 @@ impl AdvancedAi {
             .is_some_and(|(_, land)| land)
     }
 
+    fn fresh_war_faces_sea(&self, g: &Game, pid: usize, at: Pos) -> bool {
+        if pid != crate::game::MIRRORED_SEAT || g.host_observed.is_empty() {
+            return false;
+        }
+        let visible = self.battlefront_visibility(g, pid);
+        g.units
+            .values()
+            .filter(|u| {
+                u.owner != pid && g.players[u.owner].is_major() && g.is_at_war(pid, u.owner)
+            })
+            .filter_map(|u| {
+                let spec = &g.rules.units[u.kind];
+                (spec.class == "military"
+                    && spec.domain.as_deref() != Some("air")
+                    && g.unit_visible_to(u.id, pid)
+                    && g.sees(&visible, u.pos))
+                .then(|| (g.wdist(at, u.pos), spec.domain.as_deref() == Some("sea")))
+            })
+            .min()
+            .is_some_and(|(_, sea)| sea)
+    }
+
     /// Compare the same legal offers again when the strongest base shot
     /// belongs to a siege unit. Keep at least its range. At Edirne the
     /// Skirmisher's 30 beat the Trebuchet's field shot of 28, but it could
@@ -447,7 +469,11 @@ impl AdvancedAi {
             } else {
                 raw
             };
-            if faces_land {
+            let avoid_blind_siege = faces_land
+                || (self.plays_planning_rules()
+                    && strongest.bombard_strength > 0.0
+                    && !self.fresh_war_faces_sea(g, pid, g.cities[&city].pos));
+            if avoid_blind_siege {
                 if let Some((better_unit, better_price)) =
                     self.fresh_war_better_shooter_in_reach(g, pid, city, unit, budget, onset)
                 {

@@ -432,3 +432,40 @@ fn stacked_builders_religious_units_and_host_great_people_step_apart_safely() {
     assert_eq!(ai.step_stacked_soldiers_apart(&mut danger_g, 0), 0);
     assert_eq!(danger_g.units[&mobile].pos, danger_home);
 }
+
+#[test]
+fn planning_rules_keeps_stronger_defender_in_threatened_capital_on_any_map_and_rival() {
+    let (mut g, home) = board();
+    g.difficulty = "emperor".into();
+    g.map_script = crate::setup::MapScript::Continents;
+    g.game_speed = crate::setup::GameSpeed::Standard;
+    g.victory_conditions = crate::game::VictoryConditions::default();
+    g.host_observed = std::sync::Arc::new(g.wdisk(home, 4).into_iter().collect());
+    let rival = g.players.len();
+    let mut extra = g.players[1].clone();
+    extra.id = rival;
+    g.players.push(extra);
+    war(&mut g, 0, rival);
+
+    // Immobile weak archer vs mobile strong tank stacked in our capital while
+    // two enemy modern armors assault it (one adjacent).
+    let archer = spawn(&mut g, "archer", 0, home);
+    g.units.get_mut(&archer).unwrap().moves_left = 0.0;
+    let tank = spawn(&mut g, "tank", 0, home);
+    let nbrs = g.nbrs(home);
+    spawn(&mut g, "modern_armor", rival, nbrs[0]);
+    spawn(&mut g, "modern_armor", rival, at(home.0 + 2, home.1));
+
+    // Frozen rival follows legacy usual_keeper (immobile archer stays, tank steps out).
+    let mut frozen_g = g.clone();
+    let mut frozen = gene_on();
+    frozen.set_rival_rules_frozen();
+    assert_eq!(frozen.step_stacked_soldiers_apart(&mut frozen_g, 0), 1);
+    assert_eq!(frozen_g.units[&archer].pos, home);
+    assert_ne!(frozen_g.units[&tank].pos, home);
+
+    // Planning seat keeps the much stronger Tank inside the threatened capital.
+    let mut ai = gene_on();
+    let _ = ai.step_stacked_soldiers_apart(&mut g, 0);
+    assert_eq!(g.units[&tank].pos, home);
+}

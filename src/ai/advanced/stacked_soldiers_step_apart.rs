@@ -332,12 +332,23 @@ impl AdvancedAi {
     /// Keep a clearly better land defender at the original capital when
     /// visible major assault units are at the gate. A linked or immobile
     /// weaker unit is not freed by this exception; it can leave a stack.
-    fn native_capital_stack_keeper(g: &Game, pid: usize, tile: Pos, layer: &[u32]) -> Option<u32> {
+    fn native_capital_stack_keeper(
+        &self,
+        g: &Game,
+        pid: usize,
+        tile: Pos,
+        layer: &[u32],
+    ) -> Option<u32> {
+        let general = self.plays_planning_rules();
         if g.host_observed.is_empty()
-            || g.difficulty != "deity"
-            || g.map_script != crate::setup::MapScript::Pangaea
-            || !super::battle_planner::DangerField::native_duel_city_trade(g, pid)
-            || !g.is_at_war(pid, 1)
+            || if general {
+                pid != crate::game::MIRRORED_SEAT || !g.at_war_with_a_major(pid)
+            } else {
+                g.difficulty != "deity"
+                    || g.map_script != crate::setup::MapScript::Pangaea
+                    || !super::battle_planner::DangerField::native_duel_city_trade(g, pid)
+                    || !g.is_at_war(pid, 1)
+            }
         {
             return None;
         }
@@ -379,7 +390,14 @@ impl AdvancedAi {
             for &uid in g.unit_ids_at(pos) {
                 let unit = &g.units[&uid];
                 let spec = &g.rules.units[unit.kind];
-                if unit.owner == 1
+                let hostile = if general {
+                    unit.owner != pid
+                        && g.players[unit.owner].is_major()
+                        && g.is_at_war(pid, unit.owner)
+                } else {
+                    unit.owner == 1
+                };
+                if hostile
                     && spec.class == "military"
                     && matches!(spec.domain.as_deref(), None | Some("land"))
                     && spec.is_melee_capable()
@@ -405,7 +423,7 @@ impl AdvancedAi {
         layer: &[u32],
     ) -> usize {
         let usual_keeper = self.step_apart_keeper(g, layer);
-        let capital_keeper = Self::native_capital_stack_keeper(g, pid, tile, layer);
+        let capital_keeper = self.native_capital_stack_keeper(g, pid, tile, layer);
         let keeper = capital_keeper.unwrap_or(usual_keeper);
         let movers: Vec<u32> = layer
             .iter()
