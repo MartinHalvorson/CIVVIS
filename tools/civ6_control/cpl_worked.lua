@@ -19,9 +19,10 @@ local function recordCplIncome(count, minorStarts, emit)
                         worked = tile
                     end
                 end
-                assert(worked, "no worked plot")
                 row[4], row[5] = x, y
-                row[6], row[7] = worked:GetX(), worked:GetY()
+                -- A new city can leave its only citizen idle for a turn.
+                row[6], row[7] = -1, -1
+                if worked then row[6], row[7] = worked:GetX(), worked:GetY() end
                 -- Integer ten-thousandths keep the log independent of locale.
                 for _, k in ipairs({YieldTypes.FOOD, YieldTypes.PRODUCTION, YieldTypes.GOLD,
                                     YieldTypes.SCIENCE, YieldTypes.CULTURE, YieldTypes.FAITH}) do

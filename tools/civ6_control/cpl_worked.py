@@ -51,6 +51,7 @@ def compare(folder: Path, grid: dict, results: list) -> dict:
     compared = 0
     moved = []
     unsettled = []
+    idle = []
     for seat, native in enumerate(order):
         source = observed[native]
         if source is None:
@@ -59,6 +60,12 @@ def compare(folder: Path, grid: dict, results: list) -> dict:
             unsettled.append(seat)
             continue
         city, worked, values = source
+        # No tile to compare when the only citizen works none. Report the seat.
+        if worked == [-1, -1]:
+            if not (0 <= city[0] < grid["width"] and 0 <= city[1] < grid["height"]):
+                raise ValueError("invalid worker or city coordinates")
+            idle.append(seat)
+            continue
         if any(not (0 <= x < grid["width"] and 0 <= y < grid["height"]) for x, y in (city, worked)) or city == worked:
             raise ValueError("invalid worker or city coordinates")
         if seat < 8 and city != grid["starts"][seat]:
@@ -74,5 +81,6 @@ def compare(folder: Path, grid: dict, results: list) -> dict:
             if type(model) not in (int, float) or not math.isfinite(model) or abs(model - host) > TOLERANCE:
                 raise ValueError(f"opening {label} differs in seat {seat}: host {host}, simulator {model}")
         compared += 1
-    return dict(cities=compared, city_states=12, major_moved=moved, major_unsettled=unsettled,
+    return dict(cities=compared, city_states=12 - sum(seat >= 8 for seat in idle), idle=idle,
+                major_moved=moved, major_unsettled=unsettled,
                 yields_compared=compared * len(YIELDS))

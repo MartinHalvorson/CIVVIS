@@ -39,10 +39,18 @@ class WorkedPlots(unittest.TestCase):
     def test_a_moved_capital_and_an_unsettled_major_are_disclosed(self):
         self.rows[3] = self.rows[3].replace("3 5", "4 5", 1)
         self.rows[7] = "CPLINCOME 2 7 unsettled"
-        self.assertEqual(self.compare(), dict(cities=18, city_states=12, major_moved=[3],
+        self.assertEqual(self.compare(), dict(cities=18, city_states=12, idle=[], major_moved=[3],
                                               major_unsettled=[7], yields_compared=108))
         self.rows[8] = "CPLINCOME 2 12 unsettled"
         with self.assertRaisesRegex(ValueError, "unsettled city-state"):
+            self.compare()
+
+    def test_an_idle_citizen_is_disclosed_and_the_others_still_have_to_match(self):
+        self.rows[9] = "CPLINCOME 2 13 9 5 -1 -1 20000 20000 50000 25000 12969 0"
+        report = self.compare()
+        self.assertEqual((report["cities"], report["city_states"], report["idle"]), (19, 11, [9]))
+        self.cities[10]["choices"][1]["yields"][5] = 1
+        with self.assertRaisesRegex(ValueError, "faith differs in seat 10"):
             self.compare()
 
     def test_unverified_samples_or_incomplete_comparisons_fail(self):

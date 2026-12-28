@@ -103,7 +103,9 @@ Culture and Faith. The tolerance is one part in 256 plus the rounding of
 the four-decimal log. For instance, the host reports 1.2969 Culture where
 the simulator computes 1.30.
 
-All twelve city-states must agree. For major civilizations the report counts
+Every city-state must agree. A new city can leave its only citizen idle
+on turn two. There is no tile to compare then, so the report lists that
+seat under `idle` and still checks the others. For major civilizations the report counts
 capitals settled in place and lists seats that moved or had yet to found a
 city. Those seats need a separate comparison. This check isolates yield
 rules from the choice of a citizen assignment. It does not measure how often
