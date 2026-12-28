@@ -72,17 +72,10 @@ OPTIONAL_CRITERIA = frozenset(
 
 # A change CIVVIS has no field for, by table, entry and field (None is any).
 UNKNOWN_BOOST = "the engine has no such trigger"
-DRAWN_COST = "drawn from TechnologyRandomCosts, which the mod leaves alone"
 NOT_CARRIED: dict[tuple[str, str | None, str | None], str] = {
     # The Standard Rules generator also uses these exclusions. Its separate
     # Nationalism credit predates the BBG trigger and count.
     ("Boosts", "nationalism", "percent"): "the Standard Rules overlay retains its old credit",
-    ("Boosts", "steel", "count"): "a building asked for no times is one asked for once",
-    **{
-        ("Technologies", node, "cost"): DRAWN_COST
-        for node in ("advanced_ai", "advanced_power_cells", "cybernetics",
-                     "predictive_systems", "seasteads", "smart_materials")
-    },
 }
 
 # Abilities carried by their amount alone: the mod changed something else about
