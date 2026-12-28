@@ -28826,7 +28826,7 @@ function civDossier(p, rank, relation) {
   const planAge = plan ? Math.max(0, (state.turn || 0) - (plan.assessed_turn || 0)) : null;
   const forces = plan?.forces || [];
   const forceChips = forces.slice(0, 6).map(force =>
-    `<span class="force-chip ${force.posture}" title="${titleCase(force.posture)} · ${force.units} ${force.domain === "sea" ? "naval" : "land"} units` +
+    `<span class="force-chip ${force.posture}" title="${titleCase(force.posture)} · ${force.units} ${force.domain === "sea" ? "naval" : "land"} unit${force.units === 1 ? "" : "s"}` +
     ` · objective ${force.objective?.[0]},${force.objective?.[1]} · local strength ${Math.round((force.strength_ratio || 0) * 100)}%` +
     ` of the defenders · readiness ${Math.round((force.readiness || 0) * 100)}%">` +
     `${force.domain === "sea" ? "⚓" : "⚔"} ${titleCase(force.posture)} ×${force.units}</span>`).join("");
@@ -29893,7 +29893,7 @@ function empireCities() {
       const left = turns === Infinity ? null : turns;
       const trouble = [];
       if (city.hp !== undefined && city.hp < 200) trouble.push(`damaged, ${Math.round(city.hp)} of 200 health`);
-      if (city.amenity_surplus < 0) trouble.push(`${-city.amenity_surplus} amenities short`);
+      if (city.amenity_surplus < 0) trouble.push(`${-city.amenity_surplus} amenit${city.amenity_surplus === -1 ? "y" : "ies"} short`);
       if (city.housing !== undefined && city.pop >= city.housing) trouble.push("out of housing");
       if (city.loyalty_state && city.loyalty_state !== "loyal") trouble.push(titleCase(city.loyalty_state));
       return empireCard({
@@ -30033,6 +30033,7 @@ function empireGovernment() {
   const others = Object.entries(RULES.governments || {})
     .filter(([id, spec]) => id !== me.government && spec.civic && known.has(spec.civic)).length;
   const inHand = hand.length;
+  const unlocked = (me.available_policies || []).length;
   return empireGroup("Government", current, empireGrid(govs, over ||
       (others ? me.government_change_cost > 0
         ? `Changing government costs ${Math.round(me.government_change_cost)} Gold now, more than you have. It is free on a turn you finish a civic.`
@@ -30041,10 +30042,12 @@ function empireGovernment() {
         (ledger && (me.policies || []).length
           ? ` · net effect ${ledger.anarchy ? "suspended in Anarchy" : policyWorthHtml(ledger.net) || "none right now"}` : "") + deckNote,
       empireGrid(frameCards, "This government provides no policy slots.")) +
-    empireGroup("Cards in hand", `${inHand} unlocked`,
-      empireGrid(slottable, over || (inHand
-        ? "Every slot that could take one is full. Remove a card to choose another."
-        : "Every unlocked card is already slotted.")));
+    empireGroup("Cards in hand", unlocked ? `${inHand} of ${unlocked} unlocked` : "none unlocked yet",
+      empireGrid(slottable, over || (!unlocked
+        ? "No policy cards unlocked yet."
+        : inHand
+          ? "Every slot that could take one is full. Remove a card to choose another."
+          : "Every unlocked card is already slotted.")));
 }
 
 // `Game::pantheon_faith_cost`: 25, at the game speed's price.
@@ -30475,7 +30478,7 @@ function empireHistory() {
   });
   const score = Math.round(Number(me.era_score) || 0);
   return empireGroup("Timeline",
-    `your latest ${events.length === 1 ? "event" : `${events.length} events`} · era score ${score}`,
+    `${events.length ? `your latest ${events.length === 1 ? "event" : `${events.length} events`}` : "no events yet"} · era score ${score}`,
     empireGrid(cards, "Nothing has happened to you yet. Found a city."));
 }
 
@@ -31213,7 +31216,7 @@ function itemNote(item, takes = 0) {
     if (spec.ranged_strength) parts.push(`${Math.round(spec.ranged_strength + more)} ranged`);
     if (spec.bombard_strength) parts.push(`${Math.round(spec.bombard_strength + more)} bombard`);
     if (spec.moves) parts.push(`${Math.round(spec.moves)} movement`);
-    if (spec.charges) parts.push(`${spec.charges} charges`);
+    if (spec.charges) parts.push(`${spec.charges} charge${spec.charges === 1 ? "" : "s"}`);
     // What it takes to train, as this city is asked for it, and to keep.
     const resource = titleCase(spec.requires_resource || "");
     if (resource) parts.push(`needs ${takes ? `${Math.round(takes)} ` : ""}${resource}`);
@@ -31554,7 +31557,7 @@ function drawCityScreen() {
     if (city.citizens) {
       const specialists = city.citizens.specialists || [];
       dossier += `<div class="city-group"><div class="city-group-head">Citizens` +
-        `<span>${city.citizens.worked_tiles.length} tiles · ${specialists.length} specialists</span></div>` +
+        `<span>${city.citizens.worked_tiles.length} tile${city.citizens.worked_tiles.length === 1 ? "" : "s"} · ${specialists.length} specialist${specialists.length === 1 ? "" : "s"}</span></div>` +
         `<div class="row"><span class="small">Focus</span><b>${titleCase(city.citizens.focus)}</b></div>` +
         (specialists.length
           ? `<div class="city-tags">${specialists.map(job =>
@@ -32447,7 +32450,7 @@ function tacticsSideHtml(p, picked) {
   const forces = plan?.forces || [];
   const chips = forces.slice(0, 6).map(force =>
     `<span class="force-chip ${force.posture}" title="${reasonEscape(`${titleCase(force.posture)} · ` +
-      `${force.units} ${force.domain === "sea" ? "naval" : "land"} units · objective ` +
+      `${force.units} ${force.domain === "sea" ? "naval" : "land"} unit${force.units === 1 ? "" : "s"} · objective ` +
       `${force.objective?.[0]},${force.objective?.[1]} · local strength ` +
       `${Math.round((force.strength_ratio || 0) * 100)}% of the defenders · readiness ` +
       `${Math.round((force.readiness || 0) * 100)}%`)}">` +
@@ -39183,7 +39186,7 @@ async function autoplay(turns) {
       sel = null;
       await autoplayFrame(next);
     }
-    setAutoplayNote(autoplayStop && left > 0 ? `Stopped · ${left} turns unplayed` : "");
+    setAutoplayNote(autoplayStop && left > 0 ? `Stopped · ${left} turn${left === 1 ? "" : "s"} unplayed` : "");
   } catch (e) {
     const errEl = document.getElementById("err");
     errEl.textContent = `auto-play failed: ${e.message || e}`;
