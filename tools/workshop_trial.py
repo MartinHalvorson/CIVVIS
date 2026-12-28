@@ -570,7 +570,7 @@ def main() -> None:
     p.add_argument("--independent-seats", action="store_true",
                    help="private experiment where no rival hears the others' strategy assignments")
     p.add_argument("--last-seen", action="store_true",
-                   help="private experiment that freezes plot details when out of sight")
+                   help="private experiment that keeps plot and rival city details at their last sighting")
     p.add_argument("--game-mode", action="append", default=[], choices=MODES,
                    help="play with this optional game mode (repeat it for several)")
     args = p.parse_args()
