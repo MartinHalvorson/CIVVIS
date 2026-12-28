@@ -372,7 +372,7 @@ fn a_trader_needs_a_free_trade_route() {
     assert!(for_sale(&game, city, "trader"));
 
     // One in training elsewhere takes the route from the next, trained or bought:
-    // 46,610 logged offers of 380 games, 15 of them otherwise. The city's own never
+    // 46,610 logged offers of 397 games, 15 of them otherwise. The city's own never
     // stands in its way.
     let mut training = game.clone();
     training
