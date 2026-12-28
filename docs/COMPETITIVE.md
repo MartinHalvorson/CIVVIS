@@ -193,7 +193,7 @@ normally opens on a globe.
 
 ```sh
 civvis play --spectate --players 8 --teams 0,1,1,0,1,0,0,1 \
-  --difficulty prince --cheat-levels 0 \\
+  --difficulty prince --cheat-levels 0 \
   --shape flat --map lakes --speed online --city-states 12 --ruleset bbg \
   --start-position balanced --world-age new --disasters 0 --barbarians off
 ```
@@ -205,7 +205,7 @@ playing order for a specific draft.
 
 ```sh
 civvis play --spectate --players 8 --teams 0,1,1,0,1,0,0,1 \
-  --difficulty prince --cheat-levels 0 \\
+  --difficulty prince --cheat-levels 0 \
   --shape flat --map lakes --speed online --city-states 12 --ruleset bbg \
   --start-position balanced --world-age new --disasters 0 --barbarians off \
   --turn-structure simultaneous
