@@ -784,10 +784,6 @@ impl Game {
     /// earlier on this same turn (prior-turn contracts are already included in
     /// `players[pid].gold_per_turn` by `settle_gold_budget`).
     pub(crate) fn available_deal_gpt(&self, pid: usize) -> f64 {
-        // Both sides of an offer must be payable without instalments.
-        if self.league_trade_limits(self.current) {
-            return 0.0;
-        }
         self.uncommitted_income(pid).max(0.0)
     }
 
@@ -806,19 +802,16 @@ impl Game {
     /// Premier League Season 6, Negative gold-per-turn. The payer's
     /// affordability check alone would allow a recipient to stay in
     /// deficit. A corrective payment must cover the full shortfall.
-    pub(super) fn league_income_fits(
+    pub(in crate::game) fn league_income_fits(
         &self,
         from: usize,
         to: usize,
         give: f64,
         request: f64,
     ) -> bool {
-        if self.base_ruleset != crate::setup::BaseRuleset::CplPractice {
-            return true;
-        }
         let fits = |recipient, amount| {
             amount == 0.0
-                || !self.league_team_seat(recipient)
+                || !self.check_league_market(recipient)
                 || self.uncommitted_income(recipient) + amount >= -1e-9
         };
         fits(to, give) && fits(from, request)

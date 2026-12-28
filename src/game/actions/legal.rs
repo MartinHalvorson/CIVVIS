@@ -2054,18 +2054,17 @@ impl Game {
         self.unit_purchase_cost_for_formation(pid, cid, unit, 0, currency)
     }
 
-    /// [`Self::quoted_payment`], except on a quote `viewer` asks for while
-    /// it is [`Game::lump_quote_viewer`]: then a payer whose treasury covers
-    /// the price rounded up, above the same reserve, pays exactly that lump
-    /// and nothing per turn. Otherwise the ordinary quote.
+    /// League planners and [`Game::lump_quote_viewer`] prefer a single
+    /// payment above the reserve. Otherwise quote the affordable mix.
     pub(in crate::game) fn viewer_quoted_payment(
         &self,
         viewer: usize,
         payer: usize,
         price: f64,
     ) -> Option<DealItems> {
-        let cash_only = self.league_trade_limits(viewer);
-        if (cash_only || self.lump_quote_viewer == Some(viewer)) && price.is_finite() && price > 0.0
+        if (self.league_trade_limits(viewer) || self.lump_quote_viewer == Some(viewer))
+            && price.is_finite()
+            && price > 0.0
         {
             let lump = price.ceil();
             let reserve = (self.players[payer].gold * 0.30).min(40.0);
@@ -2075,9 +2074,6 @@ impl Game {
                     ..DealItems::default()
                 });
             }
-        }
-        if cash_only {
-            return None;
         }
         self.quoted_payment(payer, price)
     }
