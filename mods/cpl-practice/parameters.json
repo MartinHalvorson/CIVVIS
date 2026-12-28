@@ -1,0 +1,17 @@
+{
+  "great_work_art_lock_time": 2,
+  "great_work_rates": {
+    "writing": {"culture": 3, "tourism": 2},
+    "art": {"culture": 4, "tourism": 4},
+    "artifact": {"culture": 6, "tourism": 8},
+    "music": {"culture": 12, "tourism": 8},
+    "relic": {"faith": 4, "tourism": 4},
+    "repeated_artist": {"culture": 4, "tourism": 4}
+  },
+  "moon_landing_culture_multiplier": 5,
+  "tourism_base_from_wonder": 5,
+  "tourism_tourism_to_move_citizen": 150,
+  "world_congress": {
+    "world_leader": {"from_era": 2}
+  }
+}

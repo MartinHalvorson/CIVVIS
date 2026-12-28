@@ -21,7 +21,7 @@ class Suzerainty:
             return invalid()
         turn = int(parts[1])
         name = r"CIVILIZATION_\w+"
-        state = rf"(?:{name}|gone|none|unknown)"
+        state = rf"(?:{name}(?::[0-7])?|gone|none|unknown)"
         if parts[0] == "CPLSHIFT":
             if (len(parts) != 5 or not re.fullmatch(name, parts[2])
                     or not all(re.fullmatch(state, value) for value in parts[3:])):
@@ -127,6 +127,7 @@ def governors(review, capitals):
         if not name or not owner or city in ("NO CITY", ""):
             review.incomplete.add("Governors.csv")
             continue
+        owner = review.court.owner(review, current, turn, event, name, owner, city)
         key = (owner, name)
         if event == "Governor Unassigned":
             if current.get(key) == city:
