@@ -115,6 +115,7 @@ mod tests {
             .strategic_resources
             .insert(crate::name!("iron"), 40.0);
         let uid = g.spawn_unit("warrior", 0, center);
+        g.players[0].gold = 1000.0;
         g.board_written();
         let (_, price, _) = g.unit_gold_upgrade_offer(0, uid).unwrap();
         g.players[0].gold = price + 130.0;
