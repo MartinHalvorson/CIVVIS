@@ -90,6 +90,7 @@ type TradeWays = Arc<BTreeMap<Pos, Way>>;
 
 /// The route search reads a tile's cost and Railroad only once it
 /// reaches that tile. Keep those tiles, including ways it did not choose.
+#[derive(Clone)]
 struct Searched {
     range: TraderRange,
     cities: TradeWays,
