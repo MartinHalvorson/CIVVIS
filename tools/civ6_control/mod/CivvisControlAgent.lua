@@ -35720,22 +35720,39 @@ CivvisBoard.spreaderEscape = function(pid, turn, rows, row, unit, threats, threa
 			end
 		end
 		if not ship or not CivvisBoard.reachesThisTurn(unit, x, y) or CivvisBoard.ownCityShelters(pid, x, y) then return; end
-		for _, other in ipairs(rows) do
-			if other ~= row and other.kind == "unit" then
-				if tonumber(other.subject) == id then return; end
-				if other.verb == "MOVE_TO" and tonumber(other.x) == x and tonumber(other.y) == y then return; end
+		-- Turn 186: two fleeing Apostles and an ordinary walk all
+		-- picked (36,18) while it was still empty. The rows include both
+		-- earlier retreats and later planned moves. Only a religious
+		-- unit competes for this slot, so a Trader or soldier can stay.
+		local religious, taken = {}, {};
+		for _, guard in Players[pid]:GetUnits():Members() do
+			local peer = guard:GetID();
+			if peer ~= id then
+				if CivvisBoard.isCombatEscort(guard) then
+					if (guard:GetX() == fromX and guard:GetY() == fromY)
+							or (guard:GetX() == x and guard:GetY() == y) then return; end
+				elseif CivvisQueue.moveSlot(GameInfo.Units[guard:GetUnitType()]) == "religious" then
+					religious[peer] = true;
+					taken[guard:GetX() .. "," .. guard:GetY()] = true;
+				end
 			end
 		end
-		for _, guard in Players[pid]:GetUnits():Members() do
-			if guard:GetID() ~= id and CivvisBoard.isCombatEscort(guard)
-					and ((guard:GetX() == fromX and guard:GetY() == fromY)
-						or (guard:GetX() == x and guard:GetY() == y)) then return; end
+		for _, other in ipairs(rows) do
+			if other ~= row and other.kind == "unit" then
+				local peer = tonumber(other.subject);
+				if peer == id then return; end
+				if other.verb == "MOVE_TO" then
+					local tx, ty = tonumber(other.x), tonumber(other.y);
+					if tx == x and ty == y then return; end
+					if religious[peer] and tx and ty then taken[tx .. "," .. ty] = true; end
+				end
+			end
 		end
 		-- The host can list a tile beyond sight before a clear landing.
 		-- Discard it before ranking, so it cannot crowd out the shore.
 		local hostile = CivvisBoard.hostilePlots(pid);
 		local function landing(lx, ly)
-			return sight:IsVisible(lx, ly) == true
+			return not taken[lx .. "," .. ly] and sight:IsVisible(lx, ly) == true
 				and CivvisBoard.closedToShips(lx, ly)
 				and not hostile[lx .. "," .. ly] and CivvisBoard.hostileAdjacent(hostile, lx, ly) == 0;
 		end
