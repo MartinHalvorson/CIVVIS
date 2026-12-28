@@ -111,9 +111,14 @@ impl Game {
     /// melee and ranged.
     #[inline]
     pub(super) fn ability_strength(&self, u: &Unit) -> f64 {
-        match self.ability_of(u) {
+        let bonus = match self.ability_of(u) {
             None => 0.0,
             Some(ability) => self.ability_own_strength(ability, u),
+        };
+        if self.base_ruleset.uses_bbg() {
+            bonus + self.before_political_philosophy(u)
+        } else {
+            bonus
         }
     }
 

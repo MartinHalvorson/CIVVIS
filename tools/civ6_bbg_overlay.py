@@ -1631,6 +1631,30 @@ def macedon_matches(tables: dict, path: Path) -> bool:
     }
 
 
+def political_philosophy_matches(tables: dict, path: Path) -> bool:
+    """BBG already raised the printed strengths. Check the temporary combat adjustment."""
+    modifier = "BBG_OLIGARCHY_UNIT_BASE_STRENGTH_REDUCER"
+    ability = modifier + "_ABILITY"
+    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        active = connection.execute(
+            "SELECT Inactive FROM UnitAbilities WHERE UnitAbilityType=?", (ability,)
+        ).fetchone()
+    finally:
+        connection.close()
+    if active != (0,) or (ability, modifier) not in tables["UnitAbilityModifiers"]:
+        return False
+    if {tag for unit, tag in tables["TypeTags"] if unit == ability} != {
+        "CLASS_MELEE", "CLASS_ANTI_CAVALRY", "CLASS_NAVAL_MELEE", "CLASS_WARRIOR_MONK",
+    }:
+        return False
+    check = ("REQUIREMENT_PLAYER_HAS_CIVIC", "1", (("CivicType", "CIVIC_POLITICAL_PHILOSOPHY"),), None)
+    return (modifier,) in tables["Modifiers"] and ability_values.circumstances(tables, modifier, set()) == {
+        "type": "MODIFIER_UNIT_ADJUST_COMBAT_STRENGTH", "once": ("0", "0"),
+        "for whom": (None, (check,)), "to what": None, "arguments": [("Amount", "-4")],
+    }
+
+
 def hwarang_matches(tables: dict) -> bool:
     """Assignment suffices for the Amenity. The Science grants require establishment."""
     civic = (None, (("REQUIREMENT_PLAYER_HAS_CIVIC", "0", (("CivicType", "CIVIC_FEUDALISM"),), None),))
@@ -1982,6 +2006,8 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         problems.append("Macedonian conquest grants differ from the engine")
     if not nkisi_rewards_match(modded.tables):
         problems.append("Kongo has different Great Work or Great Person rewards")
+    if not political_philosophy_matches(modded.tables, modded_path):
+        problems.append("Combat adjustment before Political Philosophy changed")
     if not hwarang_matches(modded.tables):
         problems.append("Seondeok has different Governor rewards")
     if not cities.matches(modded.tables, modded_path):
