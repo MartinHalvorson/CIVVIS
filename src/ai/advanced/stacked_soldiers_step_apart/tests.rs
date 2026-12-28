@@ -454,7 +454,7 @@ fn planning_rules_keeps_stronger_defender_in_threatened_capital_on_any_map_and_r
     let tank = spawn(&mut g, "tank", 0, home);
     let nbrs = g.nbrs(home);
     spawn(&mut g, "modern_armor", rival, nbrs[0]);
-    spawn(&mut g, "modern_armor", rival, at(home.0 + 2, home.1));
+    spawn(&mut g, "modern_armor", rival, (home.0 + 2, home.1));
 
     // Frozen rival follows legacy usual_keeper (immobile archer stays, tank steps out).
     let mut frozen_g = g.clone();
