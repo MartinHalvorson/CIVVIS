@@ -2433,6 +2433,9 @@ impl Game {
             let naval = self.naval_move_terms(u);
             if embarked {
                 moves += naval.embarked_movement_tree + naval.embarked_government;
+                if self.base_ruleset == BaseRuleset::CplPractice && self.jahazi_escort(u) {
+                    moves += 1.0;
+                }
                 if naval.embarks_faster {
                     moves += 2.0;
                 }

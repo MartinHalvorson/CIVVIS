@@ -407,6 +407,40 @@ class WrittenOurWay(unittest.TestCase):
         tables["RequirementArguments"]["HUMANISM", "CivicType"]["Value"] = "CIVIC_DRAMA_POETRY"
         self.assertFalse(overlay.tokugawa_routes_match(tables))
 
+    def test_lautaro_needs_the_kill_amounts_and_the_attached_encampment_bonus(self):
+        trait = "TRAIT_LEADER_LAUTARO_ABILITY"
+        kill = "TRAIT_DIMINISH_LOYALTY_IN_ENEMY_CITY"
+        giver = "BBG_LAUTARO_ENCAMPMENT_APPEAL_GIVER"
+        appeal = "BBG_LAUTARO_ENCAMPMENT_APPEAL_MODIFIER"
+        tables = {
+            "TraitModifiers": {(trait, name): {} for name in (kill, giver)},
+            "Modifiers": {
+                (kill,): {"ModifierType": "MODIFIER_PLAYER_ADJUST_POST_COMBAT_LOYALTY"},
+                (giver,): {"ModifierType": "MODIFIER_PLAYER_CITIES_ATTACH_MODIFIER"},
+                (appeal,): {"ModifierType": "MODIFIER_SINGLE_CITY_ADJUST_CITY_APPEAL",
+                            "SubjectRequirementSetId": "city"},
+            },
+            "ModifierArguments": {
+                (kill, "Amount"): {"Value": "-15"}, (kill, "AdditionalGoldenAge"): {"Value": "-15"},
+                (kill, "AffectLocal"): {"Value": "false"}, (giver, "ModifierId"): {"Value": appeal},
+                (appeal, "Amount"): {"Value": "1"},
+            },
+            "RequirementSets": {},
+            "RequirementSetRequirements": {
+                ("city", "fort"): {"RequirementSetId": "city", "RequirementId": "fort"},
+            },
+            "Requirements": {("fort",): {"RequirementType": "REQUIREMENT_CITY_HAS_DISTRICT"}},
+            "RequirementArguments": {("fort", "DistrictType"): {"Value": "DISTRICT_ENCAMPMENT"}},
+        }
+        self.assertTrue(overlay.lautaro_matches(tables))
+        for key in ((kill, "Amount"), (kill, "AdditionalGoldenAge"), (giver, "ModifierId")):
+            arg = tables["ModifierArguments"][key]
+            before, arg["Value"] = arg["Value"], "-20"
+            self.assertFalse(overlay.lautaro_matches(tables))
+            arg["Value"] = before
+        tables["RequirementArguments"]["fort", "DistrictType"]["Value"] = "DISTRICT_CAMPUS"
+        self.assertFalse(overlay.lautaro_matches(tables))
+
     def test_leader_religion_grants_have_matching_recipients_and_amounts(self):
         price = "HOLY_ORDER_MISSIONARY_DISCOUNT_MODIFIER"
         tables = {

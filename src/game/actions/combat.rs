@@ -357,6 +357,9 @@ impl Game {
         // requirement. District fights already include it on either side.
         if self.base_ruleset.uses_bbg() {
             bonus += self.turkish_bombard_strength(u);
+            if self.base_ruleset == BaseRuleset::CplPractice {
+                bonus += self.expanded_matchup(u, opponent, attacking);
+            }
         }
         // `ANTI_CAVALRY_OPPONENT_REQUIREMENTS`: light, heavy and ranged cavalry.
         // A War Cart has none of the three tags.
@@ -630,6 +633,9 @@ impl Game {
             }
         }
         self.ability_kill_yields(attacker, defeated.pos, strength);
+        if self.base_ruleset == BaseRuleset::CplPractice {
+            self.expanded_kill_yield(attacker, strength);
+        }
         self.pay_leader_for_a_kill(attacker.owner, strength);
         // Runtime contextual `player_units` attachments carrying
         // `ADJUST_UNIT_POST_COMBAT_YIELD` keys (separate from static unit,
