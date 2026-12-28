@@ -4763,7 +4763,24 @@ def validate_identifier(label: str, value: str, pattern: re.Pattern[str]) -> Non
         )
 
 
+def main_is_here(repo: Path) -> bool:
+    """Whether `origin/main` is where GitHub has `main` now.
+
+    ⚠ ONE QUESTION FOR GITHUB EITHER WAY, BUT NOT THE SAME WORK HERE. On
+    2026-12-28 a fetch that had nothing to bring took 2 s of processor on
+    the fleet's fastest machine, whose one object store held 16,500 packs, and
+    this took 0.06. Nine ships were waiting there, each fetching every ten
+    seconds or so, while `main` moved once in five minutes.
+    """
+    there = git(repo, "ls-remote", "origin", f"refs/heads/{DEFAULT_BRANCH}", check=False)
+    here = git(repo, "rev-parse", "--verify", "--quiet",
+               f"refs/remotes/origin/{DEFAULT_BRANCH}", check=False)
+    return bool(here) and there.split()[:1] == [here]
+
+
 def fetch_main(repo: Path) -> None:
+    if main_is_here(repo):
+        return
     # As patient as a read from GitHub (`READ_RETRY_SECONDS`), for the same
     # reason: `ship` fetches `main` on every turn of its wait, and three tries
     # inside three seconds did not outlast a connection that dropped.

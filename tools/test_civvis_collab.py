@@ -3298,19 +3298,60 @@ class AReadFromGitHubIsAskedAgain(unittest.TestCase):
     def test_fetching_main_is_as_patient(self):
         slept = []
         refused = collab.CommandError("git fetch failed (128): " + ON_THE_WIRE[1])
-        with patch.object(collab, "git", side_effect=[refused, refused, ""]) as git, \
+        # A question that got no answer either is no reason to stay away.
+        moved = patch.object(collab, "main_is_here", return_value=False)
+        with moved, patch.object(collab, "git", side_effect=[refused, refused, ""]) as git, \
                 patch.object(collab.time, "sleep", side_effect=slept.append):
             collab.fetch_main(Path("/repo"))
         self.assertEqual(git.call_count, 3)
         self.assertEqual(slept, list(collab.READ_RETRY_SECONDS[:2]))
         slept.clear()
-        with patch.object(collab, "git", side_effect=refused) as git, \
+        with moved, patch.object(collab, "git", side_effect=refused) as git, \
                 patch.object(collab.time, "sleep", side_effect=slept.append):
             with self.assertRaises(collab.CommandError):
                 collab.fetch_main(Path("/repo"))
         self.assertEqual(git.call_count, len(slept) + 1)
         self.assertGreaterEqual(sum(slept), 30)
         self.assertLessEqual(sum(slept), 120)
+
+    def test_main_is_fetched_only_when_it_has_moved(self):
+        """A waiting `ship` asks every ten seconds, and `main` moves in minutes."""
+        with tempfile.TemporaryDirectory() as directory:
+            origin, clone = Path(directory, "origin"), Path(directory, "clone")
+
+            def git(where, *words):
+                return subprocess.run(
+                    ("git", "-C", str(where), "-c", "user.name=t", "-c", "user.email=t@example.com",
+                     *words), check=True, capture_output=True, text=True).stdout.strip()
+
+            def commit(message):
+                git(origin, "commit", "-q", "--allow-empty", "--no-verify", "-m", message)
+                return git(origin, "rev-parse", "HEAD")
+
+            origin.mkdir()
+            git(origin, "init", "-q", "-b", collab.DEFAULT_BRANCH)
+            commit("one")
+            git(directory, "clone", "-q", str(origin), str(clone))
+            fetches = []
+            asked = collab.git
+
+            def counted(repo, *words, **options):
+                fetches.extend(word for word in words if word == "fetch")
+                return asked(repo, *words, **options)
+
+            with patch.object(collab, "git", side_effect=counted):
+                collab.fetch_main(clone)
+                self.assertEqual(fetches, [])
+                two = commit("two")
+                collab.fetch_main(clone)
+                self.assertEqual(git(clone, "rev-parse", "origin/main"), two)
+                collab.fetch_main(clone)
+                self.assertEqual(fetches, ["fetch"])
+                git(clone, "update-ref", "-d", "refs/remotes/origin/main")
+                collab.fetch_main(clone)
+                self.assertEqual(git(clone, "rev-parse", "origin/main"), two)
+            git(clone, "remote", "set-url", "origin", str(Path(directory, "gone")))
+            self.assertFalse(collab.main_is_here(clone), "no answer is not a yes")
 
 
 class ACommandWithABound(unittest.TestCase):
