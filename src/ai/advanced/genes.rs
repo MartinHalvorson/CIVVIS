@@ -1800,6 +1800,10 @@ pub const GENES: &[Gene] = &[
     // Bombards of Uruk's force stood at its ring. See
     // `siege_train::nearby_gun_city`.
     Gene { tag: "breach-counts-nearby-guns", field: "breach_counts_nearby_guns", kind: Kind::OptIn, enable: AdvancedAi::enable_breach_counts_nearby_guns, disable: AdvancedAi::disable_breach_counts_nearby_guns },
+    // `alhambra-and-artemis-lift-amenities`: bounded peaceful queue claims for
+    // Temple of Artemis, Alhambra, and Huey Teocalli for zero-farming Amenities.
+    // See `advanced/alhambra_and_artemis_lift_amenities.rs`.
+    Gene { tag: "alhambra-and-artemis-lift-amenities", field: "alhambra_and_artemis_lift_amenities", kind: Kind::OptIn, enable: AdvancedAi::enable_alhambra_and_artemis_lift_amenities, disable: AdvancedAi::disable_alhambra_and_artemis_lift_amenities },
     // 70 October live games offered peace at three times the rival's power
     // or more 239 times, every one white; 20 were accepted. See
     // `PEACE_CITY_ASK_RATIO` and `CivvisPeaceCityAsk` in the agent.

@@ -1170,6 +1170,9 @@ impl AdvancedAi {
         // claims. Exact no-op while the gene is off. See
         // `advanced/score_wonders.rs`.
         self.claim_queue_for_the_score_wonder(g, pid, plan, true);
+        // `alhambra-and-artemis-lift-amenities`: peaceful safe-city claims for
+        // Temple of Artemis, Alhambra, and Huey Teocalli. Exact no-op when off.
+        self.claim_amenity_wonder(g, pid, plan);
         // A broad host-observed Amenity deficit can persist through an
         // active Conquest plan while every city finishes an unrelated
         // queue. This comes after force, settlement, envoy, religion, and

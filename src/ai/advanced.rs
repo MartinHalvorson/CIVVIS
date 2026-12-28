@@ -30,6 +30,9 @@ mod acropolis_before_the_deterrent;
 mod adaptive_and_diplomat_monuments;
 mod adaptive_early_victory;
 mod adopted_faith_sanctuary;
+/// `alhambra-and-artemis-lift-amenities`: see
+/// `advanced/alhambra_and_artemis_lift_amenities.rs`.
+mod alhambra_and_artemis_lift_amenities;
 /// The turn's assessment: `assess` and how it reads war and land. See
 /// `advanced/assessment.rs`.
 /// `asks-go-once-a-turn`: see `advanced/asks_go_once_a_turn.rs`.
