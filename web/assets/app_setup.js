@@ -401,6 +401,10 @@ function selectedSimulationSettings() {
           // table's seat-by-seat team assignment and civilization choices.
           teams,
           ...(leaderSelection === "custom" ? {custom_leaders: customLeaders} : {}),
+          // A fresh league draw must clear the last game's named seats.
+          ...(humanPlayers === "ai_sim" && leaderSelection === "automatic"
+              && baseRuleset === "cpl_practice" && readSetting("teams") === "cpl4v4"
+            ? {civs: []} : {}),
           victory_conditions: victoryConditions,
           mercy_rule: mercyRule === "" ? null : Number(mercyRule),
           required_victory_types: requiredVictories,
@@ -431,9 +435,7 @@ function selectedSimulationSettings() {
           // other game hands its handicap bonuses to human seats only, which is
           // what makes the ladder climbable from one.
           ...(humanPlayers === "ai_sim"
-            ? (leaderSelection === "custom" ? {civs: customCivs}
-              // A fresh league draw must clear the last game's named seats.
-              : baseRuleset === "cpl_practice" && readSetting("teams") === "cpl4v4" ? {civs: []} : {})
+            ? (leaderSelection === "custom" ? {civs: customCivs} : {})
             : {civs: civ6 || !leader ? [] : [leader], difficulty}),
           ...(choice === "fair4" && !civ6 ? {difficulty, cheat_levels: 0} : {}),
           // The other game seats its own AI; ours seats the agent asked for.
