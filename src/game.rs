@@ -601,6 +601,7 @@ mod comandantes;
 /// and promotions. See `game/combat.rs`.
 mod combat;
 mod combat_forecast;
+mod cpl_units;
 /// Formations of three and four units. See `game/formations.rs`.
 mod formations;
 /// Whose land, and whose tile, a combat row asks about. See
@@ -14266,6 +14267,11 @@ impl Game {
     /// board a rival whose leader is not known yet may have the unit.
     pub(crate) fn withheld_leader_unit(&self, pid: usize) -> Option<(Name, Name)> {
         let player = self.players.get(pid)?;
+        if self.base_ruleset == BaseRuleset::CplPractice {
+            if let Some(pair) = self.withheld_expanded_unit(pid) {
+                return Some(pair);
+            }
+        }
         let row = LEADER_UNITS.iter().find(|row| player.civ == row.civ)?;
         if !self.uses_civ6_content(pid) {
             return None;
@@ -16001,8 +16007,8 @@ impl Game {
         self.governor_effect(pid, cid, crate::name!("settler_no_population")) <= 0.0
     }
 
-    /// `Units.PrereqPopulation`, which is 2 for the Settler and the Janissary
-    /// and unset for the rest: a city of one Citizen trains neither.
+    /// `Units.PrereqPopulation` is 2 for the Settler, Janissary and, under
+    /// CPL practice, the Gadrauht. A city of one Citizen trains none of them.
     pub(crate) fn unit_needs_two_citizens(&self, unit: Name) -> bool {
         unit == crate::name!("settler")
             || self.rules.units.get_interned(unit).is_some_and(|spec| {

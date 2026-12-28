@@ -139,6 +139,10 @@ pub struct Tile {
     /// adds no Appeal to it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub second_growth: bool,
+    /// CPL plot property SUK_JAHAZI, belonging to these Fishing Boats across
+    /// pillage, repair and transfer. An ordinary rebuild clears it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub jahazi_boats: bool,
     /// Turn through which a nuclear accident's fallout makes the tile yieldless.
     #[serde(default)]
     pub fallout_until: u32,
@@ -273,6 +277,7 @@ impl Tile {
             submerged,
             still_walked,
             second_growth,
+            jahazi_boats,
             fallout_until,
             storm
         )
@@ -318,6 +323,7 @@ impl Tile {
             submerged,
             still_walked,
             second_growth,
+            jahazi_boats,
             fallout_until,
             storm,
         } = *self;
@@ -366,14 +372,14 @@ impl Tile {
             u64::from(u32::from_le_bytes([
                 u8::from(still_walked),
                 u8::from(second_growth),
+                u8::from(jahazi_boats),
                 road,
-                pillaged_road,
             ])),
             u64::from(u32::from_le_bytes([
+                pillaged_road,
                 disaster_science,
                 disaster_culture,
                 coastal_lowland,
-                0,
             ])),
         ]
     }
@@ -1314,6 +1320,7 @@ impl Tile {
             submerged: false,
             still_walked: false,
             second_growth: false,
+            jahazi_boats: false,
             fallout_until: 0,
             storm: None,
         }

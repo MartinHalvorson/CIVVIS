@@ -1697,6 +1697,7 @@ impl Game {
             if excavates_artifact {
                 t.resource = None;
             } else {
+                t.jahazi_boats = imp == "fishing_boats" && self.units[&uid].kind == "jahazi";
                 t.improvement = Some(Name::new(imp));
                 t.improvement_owner = Some(pid);
                 t.pillaged = false;
@@ -3050,7 +3051,13 @@ impl Game {
     fn has_a_build_charge(unit: &Unit) -> bool {
         let builds = matches!(
             unit.kind.as_str(),
-            "builder" | "military_engineer" | "legion" | "toa" | "nau"
+            "builder"
+                | "military_engineer"
+                | "legion"
+                | "toa"
+                | "nau"
+                | "dogsled_hunter"
+                | "jahazi"
         );
         builds && unit.charges > 0
     }
@@ -3149,6 +3156,7 @@ impl Game {
         }
         let tile = self.map.tiles.get_mut(&unit.pos).unwrap();
         tile.improvement = None;
+        tile.jahazi_boats = false;
         tile.improvement_owner = None;
         tile.pillaged = false;
         self.ends_its_turn_at_work(uid);
