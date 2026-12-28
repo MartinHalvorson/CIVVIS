@@ -144,3 +144,101 @@ fn space_race_production_schedules_launch_before_rebalance_and_preserves_frozen_
         "frozen rival chair preserves pre-fix rebalance-first replacement"
     );
 }
+
+#[test]
+fn admitted_spaceport_keeps_value_in_recovery_while_threatened_and_frozen_yield() {
+    let mut game = Game::new_full(2, 28, 18, 71_017, 250, 0, false);
+    for uid in game.units.keys().copied().collect::<Vec<_>>() {
+        game.remove_unit(uid);
+    }
+    for tile in game.map.tiles.values_mut() {
+        tile.terrain = crate::name!("plains");
+        tile.hills = false;
+        tile.feature = None;
+        tile.resource = None;
+    }
+    game.current = 0;
+    game.max_turns = 100_000;
+    game.turn = 200;
+    game.players[0].techs.extend([
+        crate::name!("rocketry"),
+        crate::name!("satellites"),
+        crate::name!("writing"),
+    ]);
+    game.players[0]
+        .science_projects
+        .insert("launch_earth_satellite".into());
+
+    let first_city = game.found_city_for(0, (4, 6), None);
+    let second_city = game.found_city_for(0, (12, 6), None);
+    crate::game::install_test_district(&mut game, first_city, "spaceport");
+    crate::game::install_test_district(&mut game, second_city, "campus");
+    crate::game::install_test_district(&mut game, second_city, "industrial_zone");
+    game.cities.get_mut(&second_city).unwrap().pop = 12;
+
+    let pad_site = game.cities[&second_city]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|p| *p != game.cities[&second_city].pos && game.map.tiles[p].district.is_none())
+        .expect("open tile for second Spaceport");
+    let second_pad = Item::District {
+        district: crate::name!("spaceport"),
+        pos: pad_site,
+    };
+    let grants = Item::Project {
+        project: crate::name!("campus_research_grants"),
+    };
+    game.cities.get_mut(&second_city).unwrap().queue = vec![second_pad.clone()];
+    game.board_written();
+
+    let recovery = StrategicPlan {
+        strategy: GrandStrategy::Recovery,
+        target_player: Some(1),
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 3,
+        assessed_turn: game.turn,
+    };
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    let counts = ai.counts(&game, 0);
+    assert!(
+        ai.science_spaceport_city_is_admitted(&game, 0, second_city),
+        "fixture requires second_city to be an admitted Spaceport city"
+    );
+
+    let pad_score = ai.production_value(&game, 0, second_city, &second_pad, &recovery, &counts);
+    let grants_score = ai.production_value(&game, 0, second_city, &grants, &recovery, &counts);
+    assert!(
+        pad_score > grants_score && pad_score > 50.0,
+        "safe admitted Spaceport in Recovery must outscore Campus Research Grants ({pad_score:.1} vs {grants_score:.1})"
+    );
+
+    // A directly threatened city drops the Spaceport boost so defenses win.
+    let threatened_recovery = StrategicPlan {
+        threatened_city: Some(second_city),
+        ..recovery.clone()
+    };
+    let threatened_score = ai.production_value(
+        &game,
+        0,
+        second_city,
+        &second_pad,
+        &threatened_recovery,
+        &counts,
+    );
+    assert!(
+        threatened_score <= 0.0,
+        "threatened city must not force Spaceport priority over defenses: {threatened_score:.1}"
+    );
+
+    // Frozen rivals keep the historical 0.0 Spaceport value in Recovery.
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    let frozen_score =
+        frozen.production_value(&game, 0, second_city, &second_pad, &recovery, &counts);
+    assert!(
+        frozen_score <= 0.0,
+        "frozen rival chair retains historical Recovery Spaceport score: {frozen_score:.1}"
+    );
+}
