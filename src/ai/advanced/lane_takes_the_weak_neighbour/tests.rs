@@ -155,6 +155,57 @@ fn a_science_seat_with_rocketry_does_not_leave_and_goes_back() {
 }
 
 #[test]
+fn a_culture_seat_in_its_tourism_endgame_does_not_leave_and_goes_back() {
+    let cold_war = |g: &mut Game| {
+        g.players[0].civics.insert(crate::name!("cold_war"));
+    };
+    let (mut g, mut ai) = board(VictoryTarget::Culture);
+    cold_war(&mut g);
+    ai.take_the_weak_neighbour(&g, 0);
+    assert_eq!(
+        aim(&ai),
+        (Some(VictoryTarget::Culture), None),
+        "Culture seat with Cold War stays on Culture"
+    );
+
+    // A Culture seat already away returns home once Cold War or Computers lands.
+    let (mut g, mut ai) = board(VictoryTarget::Culture);
+    ai.take_the_weak_neighbour(&g, 0);
+    g.at_war.insert((0, 1));
+    ai.take_the_weak_neighbour(&g, 0);
+    assert_eq!(aim(&ai), CAMPAIGN);
+    g.players[0].techs.insert(crate::name!("computers"));
+    ai.take_the_weak_neighbour(&g, 0);
+    assert_eq!(
+        aim(&ai),
+        (Some(VictoryTarget::Culture), None),
+        "Computers brings Culture seat back from a neighbour war"
+    );
+
+    // Conservation alone holds Culture on lane once tourism is established (>= 40).
+    let (mut g, mut ai) = board(VictoryTarget::Culture);
+    g.players[0].civics.insert(crate::name!("conservation"));
+    Arc::make_mut(&mut g.observed_tourism_per_turn).insert(0, 45.0);
+    ai.take_the_weak_neighbour(&g, 0);
+    assert_eq!(
+        aim(&ai),
+        (Some(VictoryTarget::Culture), None),
+        "Conservation with active tourism keeps Culture on lane"
+    );
+
+    // Frozen rivals keep pre-fix behavior.
+    let (mut g, mut frozen) = board(VictoryTarget::Culture);
+    cold_war(&mut g);
+    frozen.set_rival_rules_frozen();
+    frozen.take_the_weak_neighbour(&g, 0);
+    assert_eq!(
+        aim(&frozen),
+        CAMPAIGN,
+        "frozen rival chair preserves pre-fix Culture neighbour campaign"
+    );
+}
+
+#[test]
 fn a_city_taken_restarts_the_clock() {
     let (mut g, mut ai) = board(VictoryTarget::Culture);
     ai.take_the_weak_neighbour(&g, 0);

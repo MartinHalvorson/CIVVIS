@@ -854,7 +854,7 @@ let mapSearchCache = {state:null, rules:null, query:"", exclude:"", civ:"", matc
 let mapSearchSites = {viewer:"", asked:"", list:[]};
 // Map verb buttons arm their next click rather than acting on the spot. The
 // flag lives with the other map modes because `modeline()` reads it early.
-let interfaceMode = null;
+let interfaceMode = null, interfaceModeFor = "";
 const INTERFACE_MODE_NOTE = {
   move_to: "MOVE TO — click where this unit should go (Esc to cancel)",
   attack: "ATTACK — click the unit or city to strike (Esc to cancel)",
@@ -8458,7 +8458,9 @@ setInterval(followLiveServer, FOLLOW_POLL_MS);
 // and the moment a viewer is most likely to be looking at it.
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) followLiveServer();
+  else keepUnitOrders(); // a phone may never come back to it
 });
+window.addEventListener("pagehide", keepUnitOrders);
 // Max Speed is a whole-turn budget shown as a cap: in turns/s down to one a
 // second and in s/turn below it, where a rate is a fraction nobody reads at a
 // glance (operator 12-22: Max default, then 10, 5, 2, 1 turns/s and 2, 5,
@@ -9527,7 +9529,7 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
         : `<span class="winner-kicker">${kicker}</span>
         <span class="winner-mark" aria-hidden="true">✦</span>
         <strong class="winner-title">${winnerName}${!winnerIds.includes(0) ? " wins" : ""}</strong>
-        <span class="winner-verdict">${verdict}</span>`;
+        <span class="winner-verdict">${verdict}</span>${howItWasWon(st, winnerIds)}`;
       w.innerHTML = `<div class="winner-content">
         ${headline}
         ${SPEC ? finalStandingsMarkup(st, winnerIds) : `<span class="winner-meta">Turn ${reportedTurn(st)}</span>`}
@@ -9597,7 +9599,7 @@ function finishTurnPicture(st, newWorld) {
   drawLaunchBar(); drawEmpire(); refreshOpenTree();
   drawCityScreen();
   if (newWorld) {
-    unitOrders.clear(); cityQueues.clear(); noticeLog = []; noticeDismissed.clear();
+    cityQueues.clear(); noticeLog = []; noticeDismissed.clear();
     loopTurn = null; noticeSeenTurn = 0; eventsHeard.clear();
   }
   openTurnIfNew();
@@ -28260,7 +28262,10 @@ function drawPlayerHud() {
   }
   hudHtml = html;
   // Patch changed turn-plate and standings rows in place so unchanged rows skip HTML parsing.
-  if (typeof pendingHudParts !== "undefined") pendingHudParts = {root: hud, turnPlate, rowStrings: rawRowStrings.filter(Boolean), rows, windowed: Boolean(hudWindow)};
+  if (typeof pendingHudParts !== "undefined") pendingHudParts = {
+    root: hud, turnPlate, rowStrings: rawRowStrings.filter(Boolean), rows, windowed: Boolean(hudWindow),
+    rowSeats: hudWindow || openCityPlayer ? null : majors.map(p => p.id),
+  };
   patchHudMarkup(hud, html);
   const headingChanged = syncPlayerHudHeading(hud, headingHtml);
   const eloFloorMoved = syncPlayerHudEloFloor();
@@ -29278,7 +29283,7 @@ function empireBadge(tab) {
     case "trade":
       return Math.max(0, (me.trade_capacity || 0) - (me.routes || []).length);
     case "spies":
-      return new Set([...legalFor("assign_spy"), ...legalFor("promote_spy")].map(act => act.spy)).size;
+      return new Set([...legalFor("assign_spy"), ...legalFor("promote_spy"), ...legalFor("spy_escape")].map(act => act.spy)).size;
     case "era":
       return legalFor("choose_dedication").length ? me.dedication_choices || 1 : 0;
     default: return 0;
@@ -30310,16 +30315,19 @@ function empireSpies() {
   const assign = legalFor("assign_spy");
   const missions = legalFor("spy_mission");
   const promote = legalFor("promote_spy");
+  const escapes = legalFor("spy_escape");
   const cards = mine.map(spy => {
     const there = state.cities.find(city => city.id === spy.city), whose = there && there.owner !== 0 && state.players[there.owner];
     const posted = spy.city === null || spy.city === undefined ? "unposted"
       : cityName(spy.city) + (whose && !whose.is_minor ? ` (${whose.civ})` : "");
+    const flee = escapes.filter(a => a.spy === spy.id);
     const busy = spy.mission
-      ? `Running ${titleCase(spy.mission.kind)} in ${cityName(spy.mission.city)} until turn ${spy.mission.ends}.`
+      ? flee.length ? `Seen during ${titleCase(spy.mission.kind)} in ${cityName(spy.mission.city)}. Choose its way out.`
+        : `Running ${titleCase(spy.mission.kind)} in ${cityName(spy.mission.city)} until turn ${spy.mission.ends}.`
       : spy.captured_by !== null && spy.captured_by !== undefined
         ? `Captured by ${(state.players[spy.captured_by] || {}).civ || "a rival"}.`
         : spy.ready_turn > state.turn ? `In transit until turn ${spy.ready_turn}.` : "Idle.";
-    const actions = spyPosts(assign.filter(a => a.spy === spy.id))
+    const actions = flee.map(spyWayOut).concat(spyPosts(assign.filter(a => a.spy === spy.id)))
       .concat(missions.filter(a => a.spy === spy.id)
         .map(spyMissionRow))
       .concat(promote.filter(a => a.spy === spy.id)
@@ -31818,6 +31826,7 @@ function unitPlaque(u, {linked, escortName}) {
 }
 function drawUbar() {
   syncSettlerLens();
+  dropStaleInterfaceMode();
   dropStaleForecast();
   // The unit panel and the city panel are one corner. Every way of selecting
   // a unit ends here, so this is where a city gives the corner up.
@@ -37665,6 +37674,26 @@ window.addEventListener("blur", () => { hideTileTip(true); hideForecast(); hideR
 // "sleep until something changes" are the client's own, so they live here and
 // never pretend to be engine state.
 const unitOrders = new Map(); // unit id -> {order:"skip"|"sleep", turn}
+const UNIT_ORDERS_KEY = "civvis-unit-orders-v1";
+// Kept as the page goes, and taken back by the same turn of the same game: a
+// reload woke every sleeper and forgot every journey (2026-12-27). Not by
+// another turn of it, where the units an earlier save holds would walk off.
+function keepUnitOrders() {
+  if (!state || SPEC) return;
+  try {
+    const kept = JSON.parse(localStorage.getItem(UNIT_ORDERS_KEY) || "null");
+    if (!unitOrders.size && kept?.seed !== state.seed) return; // a new world looked at
+    localStorage.setItem(UNIT_ORDERS_KEY, JSON.stringify({seed: state.seed, turn: state.turn, orders: [...unitOrders]}));
+  } catch (_) {}
+}
+function restoreUnitOrders() {
+  unitOrders.clear(); // the last world's, and its ids mean other units here
+  try {
+    const kept = JSON.parse(localStorage.getItem(UNIT_ORDERS_KEY) || "null");
+    if (kept?.seed !== state.seed || kept.turn !== state.turn) return;
+    for (const [id, held] of kept.orders) unitOrders.set(id, held);
+  } catch (_) {}
+}
 let loopTurn = null;          // the turn the loop last opened on
 let noticeLog = [];           // event-derived notifications, newest last
 let noticeDismissed = new Set();
@@ -37789,7 +37818,7 @@ let unitOrdered = null;
 // True when the camera is to go to the unit chosen.
 function handTurnOn(newWorld) {
   if (SPEC) return false;
-  if (newWorld) unitOrders.clear(); // the last world's, and its ids mean other units here
+  if (newWorld) restoreUnitOrders();
   wakeSleepers();
   const spent = unitOrdered !== null && !gameFinished(state) &&
     (!sel || sel.id !== unitOrdered || !unitNeedsOrders(sel));
@@ -37936,6 +37965,10 @@ function turnBlockers() {
       detail: new Set(replies.map(a => a.deal)).size === 1 ? "A proposal waits for your answer."
         : `${new Set(replies.map(a => a.deal)).size} proposals wait for your answer.`,
       act: () => focusSection("govsec")});
+  if (legal("spy_escape").length)
+    out.push({kind: "spy", icon: "◐", tone: "action", label: "Get your Spy out",
+      button: "Choose escape route",
+      detail: "Your Spy was seen. Choose how it leaves the city.", act: () => openEmpire("spies")});
   if (legal("congress_vote").length)
     out.push({kind: "congress", icon: "⚖", tone: "action", label: "Vote in the Congress",
       button: "World Congress",
@@ -38177,7 +38210,7 @@ function drawTurnButton() {
     ? `${next.icon} ${next.button || next.label}` +
       (next.hint ? `<span class="endturn-hint">${escapeAttr(next.hint)}</span>` : "")
     : "Next turn";
-  button.title = next ? next.detail : "Everything is settled. End your turn.";
+  button.title = next ? next.detail : settlerAsleepWithNoCity() ? "You have no city yet, and your Settler is asleep." : "Everything is settled. End your turn.";
 }
 
 // ---------------------------------------------------------- action corner
@@ -38304,6 +38337,13 @@ function actionOptionsFor(next) {
     return h + actionMore(0, "openDiplomacy()", "Diplomacy");
   }
   if (kind === "congress") return congressBallots();
+  if (kind === "spy") {
+    const ways = legalFor("spy_escape");
+    return ways.slice(0, ACTION_OPTION_CAP).map(action => actionOption({icon: "◐",
+      name: escapeAttr(spyWay(action.by)[0]), note: spyWay(action.by)[1],
+      onclick: `send(${JSON.stringify(action)})`})).join("") +
+      actionMore(0, `openEmpire("spies")`, "Espionage");
+  }
   if (kind === "dedication") {
     const picks = legalFor("choose_dedication");
     return picks.slice(0, ACTION_OPTION_CAP).map(action => actionOption({icon: "✦",
@@ -38321,6 +38361,14 @@ function actionOptionsFor(next) {
 const CORNER_CHOICES = ["deal", "congress", "dedication"];
 const PHONE_CORNER = matchMedia("(max-width: 640px)");
 function cornerAsks(next) { return !!next && civ6Frame() && CORNER_CHOICES.includes(next.kind); }
+// A Settler put to sleep before it founded anything asks for nothing again, and a
+// player with no city makes, studies and earns nothing. The turn may still end;
+// the corner does not call it settled, and offers the Settler.
+function settlerAsleepWithNoCity() {
+  if ((state.cities || []).some(city => city.owner === 0)) return null;
+  return myUnits().find(unit => unit.type === "settler" && ["sleep", "alert"].includes(unitOrder(unit))) || null;
+}
+function wakeUnit(id) { unitOrders.delete(id); selectUnitById(id); }
 function paintActionCorner() {
   const panel = document.getElementById("actionpanel");
   const head = document.getElementById("actionhead");
@@ -38336,6 +38384,7 @@ function paintActionCorner() {
   const eliminated = state.players[0] && state.players[0].alive === false;
   const blockers = turnBlockers();
   const next = blockers.find(b => b.kind !== "capture") || blockers[0] || null;
+  const sleeper = next ? null : settlerAsleepWithNoCity();
   let eyebrow = "Next action", title, sub;
   if (autoplaying && !over && !eliminated) {
     eyebrow = "Auto-play"; title = "An agent is playing"; sub = "Stop it to take the seat back.";
@@ -38347,6 +38396,8 @@ function paintActionCorner() {
     eyebrow = "Turn in progress"; title = "Please wait"; sub = "The other civilizations are taking their turns.";
   } else if (next) {
     title = `${next.icon} ${escapeAttr(next.label)}`; sub = next.detail || "";
+  } else if (sleeper) {
+    title = "🏛 Found a city"; sub = "You have no city, so nothing is made, studied or earned. Your Settler is asleep.";
   } else {
     title = "Nothing is waiting"; sub = "Everything is settled — end your turn.";
   }
@@ -38356,9 +38407,10 @@ function paintActionCorner() {
   if (headHtml !== actionHeadHtml) { actionHeadHtml = headHtml; head.innerHTML = headHtml; }
   // Rebuilt only when it reads differently: this runs after every action, and
   // a list that is re-laid-out under the pointer loses its scroll and its hover.
-  const list = next && !autoplaying && !turnAdvancePending && !over && !eliminated ? actionOptionsFor(next) : "";
+  const list = autoplaying || turnAdvancePending || over || eliminated ? "" : next ? actionOptionsFor(next)
+    : sleeper ? actionOption({icon: "⚑", name: "Wake your Settler", note: "", onclick: `wakeUnit(${sleeper.id})`}) : "";
   if (list !== actionOptionsHtml) { actionOptionsHtml = list; options.innerHTML = list; }
-  panel.classList.toggle("asks", !!list && cornerAsks(next));
+  panel.classList.toggle("asks", !!list && (cornerAsks(next) || !!sleeper));
   publishSoloHeight(panel, "--solo-action-height");
 }
 function advanceTurn(force = false) {
@@ -38548,7 +38600,14 @@ function setInterfaceMode(mode) {
   // would arm a mode that the next click could only cancel.
   if (mode && !sel) return;
   interfaceMode = interfaceMode === mode ? null : mode;
+  interfaceModeFor = interfaceMode ? `${sel.id}|${state.turn}` : "";
   modeline(); draw();
+}
+// A verb is armed for the unit it was pressed for, on that turn. Left standing, it
+// sent whichever unit was picked next to the tile the player pressed to pick another.
+function dropStaleInterfaceMode() {
+  if (!interfaceMode || (sel && interfaceModeFor === `${sel.id}|${state?.turn}`)) return;
+  interfaceMode = null; modeline();
 }
 function clearInterfaceMode() {
   if (interfaceMode === null) return false;
@@ -38558,6 +38617,7 @@ function clearInterfaceMode() {
 // The click that an armed mode was waiting for. Returns true when it consumed
 // the click, so the ordinary select-and-move path never sees it.
 function applyInterfaceMode(pos) {
+  dropStaleInterfaceMode();
   if (!interfaceMode || !sel || SPEC) return false;
   const mode = interfaceMode;
   const k = key(pos);

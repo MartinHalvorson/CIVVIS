@@ -8578,6 +8578,7 @@ fn final_aid_request_gold_gift_takes_an_affordable_first_place_without_raiding_t
     let aid = StateEmergency {
         kind: "EMERGENCY_SEND_AID".to_string(),
         target: 4,
+        target_city_name: None,
         turns_left: AID_GIFT_FINISH_WINDOW,
         begun: true,
         members: Vec::new(),
@@ -8641,6 +8642,7 @@ fn an_aid_gift_to_a_cold_rival_is_one_it_takes() {
             emergencies: Some(vec![StateEmergency {
                 kind: "EMERGENCY_SEND_AID".to_string(),
                 target: 1,
+                target_city_name: None,
                 turns_left: 3,
                 begun: true,
                 members: Vec::new(),
@@ -8678,6 +8680,7 @@ fn aid_gifts_require_a_live_authoritative_finish_line_and_safe_recipient() {
     let emergency = || StateEmergency {
         kind: "EMERGENCY_SEND_MILITARY_AID".to_string(),
         target: 4,
+        target_city_name: None,
         turns_left: 2,
         begun: true,
         members: Vec::new(),

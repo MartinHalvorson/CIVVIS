@@ -2722,6 +2722,7 @@
     color: var(--text); background: #0d1816; border: 1px solid #385149; outline: none; font-size: var(--type-control); }
   .save-row input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px #d7b66a1d; }
   .save-row button { margin: 0; }
+  #saves-list { max-height: 420px; overflow-y: auto; }
   .save-entry { display: flex; align-items: center; gap: 7px; padding: 5px 0; border-bottom: 1px solid var(--line-soft); }
   .save-entry:last-child { border-bottom: 0; }
   .save-entry b { color: var(--text); font-size: var(--type-control); font-weight: 650; }
@@ -3236,6 +3237,8 @@
   .winner-mark { margin: 10px 0 4px; color: var(--winner-color, var(--gold-bright)); font-size: 22px; }
   .winner-title { color: var(--gold-bright); font: 600 32px/1.05 Georgia, serif; }
   .winner-verdict { margin-top: 8px; color: #f3e5bd; font: 600 17px/1.2 Georgia, serif; }
+  .winner-how { margin-top: 9px; color: #d5dcd7; font: 500 13px/1.5 var(--font-ui); text-wrap: pretty; }
+  #winner:has(.game-stats) .winner-how { display: none; }
   .winner-meta { margin-top: 13px; }
   /* A watched result (operator 2026-11-26: "on the final civvis game screen,
      at top is turn. remove the word "victory". lets just go civ <star
@@ -3528,6 +3531,18 @@
     }
     #winner .winner-content:has(> .game-stats) > .winner-mark { display: none; }
     #winner .winner-content:has(> .game-stats) > .winner-title { font-size: 22px; }
+  }
+  /* A phone has no room for the charts under all the rest. Two answers stay,
+     the others are back with Hide charts, and the card slides under charts
+     tall enough to read. */
+  @media (max-width: 640px), (max-height: 480px) {
+    #winner:has(.game-stats) { height: auto; max-height: calc(100% - 12px); padding: 12px 12px 14px; overflow-y: auto; }
+    #winner:has(.game-stats) .winner-content { height: auto; }
+    #winner:has(.game-stats) .winner-content > .winner-actions:not(.winner-actions-sim) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #winner:has(.game-stats) .winner-actions:not(.winner-actions-sim) > .winner-playon:not(#finale-charts) { display: none; }
+    #winner:has(.game-stats) .winner-actions:not(.winner-actions-sim) .winner-again { padding-inline: 6px; font-size: 14px; }
+    #winner .game-stats-grid { flex: none; grid-template-rows: none; gap: 8px; }
+    #winner .game-stats-plot { flex: none; height: 130px; margin-top: auto; }
   }
   .winner-content > .game-stats {
     grid-area: stats; align-self: stretch; position: relative; display: flex; flex-direction: column;
@@ -6941,6 +6956,14 @@
      row that slides, and what a city can build has the whole height, over
      the corner, as it has on a phone held upright. */
   @media (max-height: 480px) {
+    #winner:not(:has(.game-stats, .final-standings)) {
+      top: 50%; width: min(680px, calc(100% - 16px)); max-height: calc(100% - 12px); overflow-y: auto; padding: 12px 20px;
+    }
+    #winner .winner-mark { display: none; }
+    #winner .winner-title { margin-top: 2px; font-size: 26px; }
+    #winner :is(.winner-verdict, .winner-how, .winner-meta) { margin-top: 5px; }
+    #winner:not(:has(.game-stats)) .winner-content > .winner-actions:not(.winner-actions-sim) { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 8px; }
+    #winner:not(:has(.game-stats)) .winner-actions:not(.winner-actions-sim) #finale-charts { grid-column: auto; justify-self: stretch; }
     .empire-head { padding-block: 9px; }
     .empire-title { white-space: nowrap; }
     .empire-tabs { order: 0; flex: 1; min-width: 0; flex-wrap: nowrap; overflow-x: auto; }
@@ -7065,7 +7088,7 @@
     background: #0c1a16; border: 1px solid #2b4138; border-radius: 7px; }
   .fd-step:hover, .fd-step:focus-visible { border-color: var(--gold); outline: none; }
   .fd-step.on { color: #1a1407; background: var(--gold-bright); border-color: var(--gold-bright); font-weight: 700; }
-  #fd-difficulty-note { min-height: 1.3em; font-size: 13px; letter-spacing: 0; text-transform: none; color: #cfdad5; }
+  :is(#fd-difficulty-note, #fd-rivals-note) { min-height: 1.3em; font-size: 13px; letter-spacing: 0; text-transform: none; color: #cfdad5; }
   .fd-create-foot { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
   .fd-link { background: none; border: 0; color: #a9bbb4; cursor: pointer; text-decoration: underline; padding: 8px; }
   .fd-link:hover, .fd-link:focus-visible { color: var(--gold-bright); outline: none; }
@@ -7223,6 +7246,8 @@
     body.civ6-frame .civtop-yield { padding: 3px 6px; gap: 3px; }
     body.civ6-frame .civtop-turn b + small { display: none; }
     body.civ6-frame #trade { top: 42px; }
+    #winner:not(:has(.game-stats, .final-standings)) { max-height: calc(100% - 20px); overflow-y: auto; padding: 18px 16px; }
+    #winner:not(:has(.game-stats)) .winner-content > .winner-actions:not(.winner-actions-sim) { grid-template-columns: minmax(0, 1fr); gap: 7px; }
     /* What a tile is chosen for, and the way back, within the width. */
     #site-pick { left: 8px; right: 8px; justify-content: space-between; white-space: normal; transform: none; }
     #site-pick button { flex: none; min-height: 40px; }
@@ -7531,6 +7556,10 @@
         <div class="fd-field"><span>Difficulty</span>
           <div id="fd-difficulty" role="radiogroup" aria-label="Difficulty"></div>
           <div id="fd-difficulty-note"></div>
+        </div>
+        <div class="fd-field"><label for="fd-rivals">Rival Civ AI Agent</label>
+          <select id="fd-rivals"></select>
+          <div id="fd-rivals-note" aria-live="polite"></div>
         </div>
         <label class="fd-field">Map<select id="fd-map"></select></label>
         <label class="fd-field">World size<select id="fd-size"></select></label>

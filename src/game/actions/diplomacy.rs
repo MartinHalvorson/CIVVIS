@@ -401,13 +401,8 @@ impl Game {
         side(pid).any(|first| side(other).any(|second| bound(first, second)))
     }
 
-    pub(in crate::game) fn start_war(
-        &mut self,
-        pid: usize,
-        other: usize,
-        profile: CasusBelliProfile,
-        joint_partner: Option<usize>,
-    ) -> Result<(), String> {
+    /// Why `pid` may not open a war on `other` by itself, whatever the casus belli.
+    fn may_open_a_war(&self, pid: usize, other: usize) -> Result<(), String> {
         if other == pid || other >= self.players.len() || !self.players[other].alive {
             return Err("invalid war target".into());
         }
@@ -434,6 +429,47 @@ impl Game {
         if let Some(until) = self.peace_treaty_until(pid, other) {
             return Err(format!("a peace treaty holds until turn {until}"));
         }
+        Ok(())
+    }
+
+    /// Why `pid` may not declare a surprise war on `other` now. Asked before a nuclear
+    /// strike, which declares it by going off.
+    pub(in crate::game) fn may_open_a_surprise_war(
+        &self,
+        pid: usize,
+        other: usize,
+    ) -> Result<(), String> {
+        if self.host_blocks_war(pid, other) {
+            return Err("host forbids declaring war this turn".into());
+        }
+        if !self.surprise_war_allowed(pid, other) {
+            return Err("no surprise war may be declared between these two".into());
+        }
+        self.may_open_a_war(pid, other)?;
+        // A treaty of one team mate holds for the whole side, as in `start_war`.
+        let sides = (self.team_members(pid), self.team_members(other));
+        let treaty = sides.0.iter().any(|ours| {
+            sides.1.iter().any(|theirs| {
+                !self.same_team(*ours, *theirs)
+                    && self.players[*ours].alive
+                    && self.players[*theirs].alive
+                    && self.peace_treaty_until(*ours, *theirs).is_some()
+            })
+        });
+        if treaty {
+            return Err("a peace treaty blocks one front of this war".into());
+        }
+        Ok(())
+    }
+
+    pub(in crate::game) fn start_war(
+        &mut self,
+        pid: usize,
+        other: usize,
+        profile: CasusBelliProfile,
+        joint_partner: Option<usize>,
+    ) -> Result<(), String> {
+        self.may_open_a_war(pid, other)?;
         let mut declared_principals = vec![pid];
         if let Some(partner) = joint_partner {
             if profile.id != "joint_war"

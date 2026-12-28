@@ -1021,8 +1021,27 @@ impl AdvancedAi {
                 .iter()
                 .any(|city| g.city_allows_siege_support(city.id, kind))
         };
+        let siege_range = spec
+            .effects
+            .get("adjacent_siege_range")
+            .copied()
+            .unwrap_or(0.0);
         if is_breach
             && (!super::super::siege_support::has_attackers(g, pid) || !useful_breach(unit))
+        {
+            return -10_000.0;
+        }
+        // Offensive wall-breach and siege-range support units (Rams, Towers,
+        // Observation Balloons, Drones) do not defend a homeland in Recovery,
+        // and range-support balloons should not displace peacetime Science,
+        // Culture, or Expansion builds just because an idle siege gun stands at
+        // home. Anti-air (handled above) and field healers stay eligible.
+        if self.plays_planning_rules()
+            && (is_breach || siege_range > 0.0)
+            && (plan.strategy == GrandStrategy::Recovery
+                || (siege_range > 0.0
+                    && plan.strategy != GrandStrategy::Conquest
+                    && target_cities.is_empty()))
         {
             return -10_000.0;
         }
@@ -1071,13 +1090,7 @@ impl AdvancedAi {
             })
             .count();
         let max_range_support = if counts.siege >= 4 { 2 } else { 1 };
-        if (spec
-            .effects
-            .get("adjacent_siege_range")
-            .copied()
-            .unwrap_or(0.0)
-            > 0.0
-            && range_support_count >= max_range_support)
+        if (siege_range > 0.0 && range_support_count >= max_range_support)
             || (spec.effects.get("adjacent_heal").copied().unwrap_or(0.0) > 0.0
                 && has_capability("adjacent_heal"))
             || (is_breach
@@ -1097,11 +1110,6 @@ impl AdvancedAi {
             "siege_tower" => 800.0,
             _ => 0.0,
         };
-        let siege_range = spec
-            .effects
-            .get("adjacent_siege_range")
-            .copied()
-            .unwrap_or(0.0);
         let siege_bombard = spec
             .effects
             .get("adjacent_siege_bombard")
@@ -2287,6 +2295,171 @@ impl AdvancedAi {
             }
         }
     }
+
+    /// Partition land military roles for `production_value`'s obsolescence and
+    /// efficiency comparison so siege engines (`bombard_strength`) and ranged
+    /// recon units (`skirmisher`/`ranger`/`spec_ops`) never hard-veto true
+    /// ranged field defenders (`archer`, `crossbowman`, `field_cannon`,
+    /// `machine_gun`).
+    pub(super) fn land_unit_role_matches(
+        spec: &crate::rules::UnitSpec,
+        candidate: &crate::rules::UnitSpec,
+    ) -> bool {
+        candidate.has_ranged_attack() == spec.has_ranged_attack()
+            && candidate.siege == spec.siege
+            && (candidate.promotion_class == "recon") == (spec.promotion_class == "recon")
+    }
+
+    /// Effective anti-unit field combat strength of a land siege engine,
+    /// accounting for Civ VI's -17 bombard penalty versus units so siege guns do
+    /// not masquerade as higher-strength field defenders than true ranged or
+    /// frontline units.
+    pub(super) fn land_siege_field_power(spec: &crate::rules::UnitSpec) -> f64 {
+        spec.strength
+            .max(spec.ranged_strength)
+            .max((spec.bombard_strength - 17.0).max(0.0))
+    }
+
+    /// Whether generic (non-unique) land recon units (`scout`, `skirmisher`,
+    /// `ranger`, `spec_ops`) should stay out of `production_value`'s frontline
+    /// military bids: blocked during any war/threat/Recovery/barbarian alert,
+    /// or once the empire already fields or queues a recon unit. Peacetime
+    /// replacement of a missing land eye remains owned by
+    /// `reserve_idle_land_recon`.
+    pub(super) fn generic_recon_blocked_in_production(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        plan: &StrategicPlan,
+        combat_alert: bool,
+    ) -> bool {
+        if combat_alert || plan.strategy == GrandStrategy::Recovery {
+            return true;
+        }
+        let has_field_recon = g.units.values().any(|unit| {
+            unit.owner == pid
+                && g.rules.units[unit.kind].promotion_class == "recon"
+                && !matches!(
+                    g.rules.units[unit.kind].domain.as_deref(),
+                    Some("sea" | "air")
+                )
+        });
+        if has_field_recon {
+            return true;
+        }
+        g.cities.values().any(|city| {
+            city.owner == pid
+                && city.id != cid
+                && matches!(
+                    city.queue.first(),
+                    Some(Item::Unit { unit } | Item::Formation { unit, .. })
+                        if g.rules.units[unit].promotion_class == "recon"
+                            && !matches!(
+                                g.rules.units[unit].domain.as_deref(),
+                                Some("sea" | "air")
+                            )
+                )
+        })
+    }
+
+    /// Whether an offensive land siege engine (Catapult, Trebuchet, Bombard,
+    /// Artillery, Rocket Artillery) should be vetoed in routine production:
+    /// never trained during `GrandStrategy::Recovery`, in a threatened city,
+    /// without an offensive Conquest/city-siege objective, or past a balanced
+    /// siege-gun cap.
+    pub(super) fn land_siege_production_vetoed(
+        plan: &StrategicPlan,
+        counts: &EmpireCounts,
+        city_count: usize,
+        threatened: bool,
+        offensive_conquest: bool,
+    ) -> bool {
+        if plan.strategy == GrandStrategy::Recovery || threatened {
+            return true;
+        }
+        if plan.strategy != GrandStrategy::Conquest && plan.target_city.is_none() {
+            return true;
+        }
+        let desired_siege = if offensive_conquest {
+            (city_count / 3).clamp(2, 4)
+        } else {
+            2
+        };
+        counts.siege >= desired_siege
+    }
+
+    /// Strategic raw production value of a Wall building during war.
+    ///
+    /// Legacy/frozen controllers keep the historical `320.0` bonus only on a
+    /// threatened city. Under `plays_planning_rules()`:
+    /// - A threatened unwalled city values its first Walls (`1_450.0`) ahead
+    ///   of routine builds instead of losing at ~27 worth to a unit;
+    /// - A threatened already-walled city values the next Wall tier at `650.0`;
+    /// - An unwalled frontier/Recovery city during a major war values its first
+    ///   Walls at `780.0` instead of `0.0`, preventing unwalled cities from
+    ///   dropping Walls while enemy armies close in.
+    pub(super) fn wartime_wall_value(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        plan: &StrategicPlan,
+        threatened: bool,
+    ) -> f64 {
+        if !self.plays_planning_rules() || !g.at_war_with_a_major(pid) {
+            return if threatened { 320.0 } else { 0.0 };
+        }
+        let city = &g.cities[&cid];
+        let unwalled = g.city_max_wall_hp(city) <= 0;
+        if threatened {
+            return if unwalled { 1_450.0 } else { 650.0 };
+        }
+        if !unwalled {
+            return 0.0;
+        }
+        let our_power = g.military_power(pid).max(1.0);
+        let strongest_enemy_power = g
+            .players
+            .iter()
+            .filter(|rival| {
+                rival.id != pid && rival.alive && rival.is_major() && g.is_at_war(pid, rival.id)
+            })
+            .map(|rival| g.military_power(rival.id))
+            .fold(0.0_f64, f64::max);
+        // Only price unthreatened frontier/Recovery walls when an enemy major
+        // actually fields a credible military threat, so an uncontested
+        // offensive siege does not divert a safe home city from its first
+        // wall-breaker.
+        if strongest_enemy_power < our_power * 0.5 {
+            return 0.0;
+        }
+        if plan.strategy == GrandStrategy::Recovery {
+            return 580.0;
+        }
+        let near_enemy_city = g.cities.values().any(|other| {
+            other.owner != pid
+                && g.players[other.owner].is_major()
+                && g.is_at_war(pid, other.owner)
+                && g.wdist(city.pos, other.pos) <= 10
+        });
+        if near_enemy_city {
+            return 580.0;
+        }
+        let near_enemy_army = g.units.values().any(|unit| {
+            unit.owner != pid
+                && g.players[unit.owner].is_major()
+                && g.is_at_war(pid, unit.owner)
+                && g.rules.units[unit.kind].is_land_soldier()
+                && g.wdist(city.pos, unit.pos) <= 8
+                && g.unit_visible_to(unit.id, pid)
+        });
+        if near_enemy_army {
+            580.0
+        } else {
+            0.0
+        }
+    }
 }
 
 #[cfg(test)]
@@ -2297,3 +2470,243 @@ mod paid_host_defender_tests;
 mod regional_amenities_tests;
 #[cfg(test)]
 mod strategic_wonders_tests;
+
+#[cfg(test)]
+mod siege_role_and_walls_tests {
+    use super::*;
+
+    fn recovery_defense_board() -> (Game, u32) {
+        let mut g = Game::new_full(2, 24, 16, 82_119, 300, 0, false);
+        for uid in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(uid);
+        }
+        for tile in g.map.tiles.values_mut() {
+            tile.terrain = crate::name!("plains");
+            tile.hills = false;
+            tile.feature = None;
+            tile.resource = None;
+        }
+        g.current = 0;
+        g.turn = 140;
+        g.players[0].techs.extend([
+            crate::name!("archery"),
+            crate::name!("masonry"),
+            crate::name!("engineering"),
+            crate::name!("machinery"),
+            crate::name!("metal_casting"),
+            crate::name!("military_engineering"),
+            crate::name!("rifling"),
+            crate::name!("ballistics"),
+            crate::name!("steel"),
+        ]);
+        g.players[0]
+            .strategic_resources
+            .insert(crate::name!("niter"), 40.0);
+        g.players[0]
+            .strategic_resources
+            .insert(crate::name!("oil"), 40.0);
+        let home = g.found_city_for(0, (6, 8), None);
+        let _rival = g.found_city_for(1, (14, 8), None);
+        std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+            home,
+            crate::rules::Yields {
+                production: 25.0,
+                ..Default::default()
+            },
+        );
+        g.at_war.insert((0, 1));
+        g.board_written();
+        (g, home)
+    }
+
+    #[test]
+    fn ranged_field_defenders_are_not_obsoleted_by_siege_or_recon_and_recovery_vetoes_siege() {
+        let (g, home) = recovery_defense_board();
+        let recovery = StrategicPlan {
+            strategy: GrandStrategy::Recovery,
+            target_player: Some(1),
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 3,
+            assessed_turn: g.turn,
+        };
+        let ai = AdvancedAi::targeting(VictoryTarget::Science);
+        let counts = ai.counts(&g, 0);
+
+        // Field Cannon (60 ranged) must remain legal and positive even though
+        // Artillery (80 bombard) and Ranger (60 recon) are both buildable.
+        let field_cannon = Item::Unit {
+            unit: crate::name!("field_cannon"),
+        };
+        let artillery = Item::Unit {
+            unit: crate::name!("artillery"),
+        };
+        let bombard = Item::Unit {
+            unit: crate::name!("bombard"),
+        };
+        let ranger = Item::Unit {
+            unit: crate::name!("ranger"),
+        };
+        assert!(g.can_produce(0, home, &field_cannon));
+        assert!(g.can_produce(0, home, &artillery));
+        assert!(g.can_produce(0, home, &ranger));
+
+        let fc_score = ai.production_value(&g, 0, home, &field_cannon, &recovery, &counts);
+        let art_score = ai.production_value(&g, 0, home, &artillery, &recovery, &counts);
+        let bom_score = ai.production_value(&g, 0, home, &bombard, &recovery, &counts);
+        let rng_score = ai.production_value(&g, 0, home, &ranger, &recovery, &counts);
+        assert!(
+            fc_score > 0.0,
+            "Field Cannon must not be obsoleted by Artillery (got {fc_score:.1})"
+        );
+        assert!(
+            art_score <= -1_000.0 && bom_score <= -1_000.0,
+            "Recovery must veto offensive siege engines (artillery={art_score:.1}, bombard={bom_score:.1})"
+        );
+        assert!(
+            rng_score <= -1_000.0,
+            "Recovery major war must veto generic range-1 recon units (ranger={rng_score:.1})"
+        );
+
+        // Check earlier eras too: Engineering must not obsolete Archer, and
+        // Metal Casting + Rifling must not obsolete Crossbowman.
+        let mut classical = g.clone();
+        classical.players[0].techs = [
+            crate::name!("archery"),
+            crate::name!("masonry"),
+            crate::name!("engineering"),
+        ]
+        .into_iter()
+        .collect();
+        let archer = Item::Unit {
+            unit: crate::name!("archer"),
+        };
+        let catapult = Item::Unit {
+            unit: crate::name!("catapult"),
+        };
+        assert!(
+            ai.production_value(&classical, 0, home, &archer, &recovery, &counts) > 0.0,
+            "Engineering Catapult must not obsolete Archer"
+        );
+        assert!(
+            ai.production_value(&classical, 0, home, &catapult, &recovery, &counts) <= -1_000.0,
+            "Recovery must veto Catapult"
+        );
+
+        let mut renaissance = g.clone();
+        renaissance.players[0].techs = [
+            crate::name!("archery"),
+            crate::name!("machinery"),
+            crate::name!("metal_casting"),
+            crate::name!("rifling"),
+        ]
+        .into_iter()
+        .collect();
+        let crossbow = Item::Unit {
+            unit: crate::name!("crossbowman"),
+        };
+        assert!(
+            ai.production_value(&renaissance, 0, home, &crossbow, &recovery, &counts) > 0.0,
+            "Metal Casting Bombard and Rifling Ranger must not obsolete Crossbowman"
+        );
+
+        // Frozen rivals preserve legacy behavior bit-for-bit.
+        let mut frozen = ai;
+        frozen.set_rival_rules_frozen();
+        assert!(
+            frozen.production_value(&g, 0, home, &artillery, &recovery, &counts) > 0.0,
+            "frozen rival chair retains legacy Recovery siege valuation"
+        );
+        assert!(
+            frozen.production_value(&g, 0, home, &field_cannon, &recovery, &counts) <= -1_000.0,
+            "frozen rival chair retains legacy Artillery-over-Field-Cannon role bucket"
+        );
+    }
+
+    #[test]
+    fn conquest_trains_bounded_siege_and_wartime_unwalled_cities_value_walls() {
+        let (mut g, home) = recovery_defense_board();
+        // Remove Steel in the walls sub-check so Urban Defenses do not already
+        // give `home` 400 wall HP, and give the enemy a real army so the war
+        // threat is credible.
+        let mut unwalled_g = g.clone();
+        unwalled_g.players[0].techs.remove(&crate::name!("steel"));
+        unwalled_g.spawn_test_unit("knight", 1, (13, 8));
+        unwalled_g.spawn_test_unit("knight", 1, (14, 9));
+        unwalled_g.board_written();
+        let rival_city = g.player_city_ids(1)[0];
+        let walls = Item::Building {
+            building: crate::name!("walls"),
+        };
+        let artillery = Item::Unit {
+            unit: crate::name!("artillery"),
+        };
+        let ai = AdvancedAi::targeting(VictoryTarget::Domination);
+
+        // Unwalled city in Recovery values Ancient Walls positively instead of 0,
+        // and threatened unwalled city values Ancient Walls strongly.
+        let recovery = StrategicPlan {
+            strategy: GrandStrategy::Recovery,
+            target_player: Some(1),
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 3,
+            assessed_turn: unwalled_g.turn,
+        };
+        let unwalled_counts = ai.counts(&unwalled_g, 0);
+        let recovery_walls =
+            ai.production_value(&unwalled_g, 0, home, &walls, &recovery, &unwalled_counts);
+        assert!(
+            recovery_walls > 35.0,
+            "unwalled Recovery city must value Ancient Walls positively (got {recovery_walls:.1})"
+        );
+        let threatened_recovery = StrategicPlan {
+            threatened_city: Some(home),
+            ..recovery.clone()
+        };
+        let threatened_walls = ai.production_value(
+            &unwalled_g,
+            0,
+            home,
+            &walls,
+            &threatened_recovery,
+            &unwalled_counts,
+        );
+        assert!(
+            threatened_walls > 90.0 && threatened_walls > recovery_walls,
+            "threatened unwalled city must prioritize Ancient Walls (got {threatened_walls:.1})"
+        );
+
+        // Conquest with an offensive target still trains siege guns up to the cap,
+        // then vetoes surplus siege once 2 are already fielded.
+        let counts = ai.counts(&g, 0);
+        let conquest = StrategicPlan {
+            strategy: GrandStrategy::Conquest,
+            target_player: Some(1),
+            target_city: Some(rival_city),
+            threatened_city: None,
+            desired_cities: 3,
+            assessed_turn: g.turn,
+        };
+        assert!(
+            ai.production_value(&g, 0, home, &artillery, &conquest, &counts) > 0.0,
+            "Conquest with a target city still values siege weapons"
+        );
+        g.spawn_test_unit("artillery", 0, (7, 8));
+        g.spawn_test_unit("artillery", 0, (8, 8));
+        let capped_counts = ai.counts(&g, 0);
+        assert!(
+            ai.production_value(&g, 0, home, &artillery, &conquest, &capped_counts) <= -1_000.0,
+            "Conquest caps surplus siege weapons to preserve combined-arms army mix"
+        );
+
+        // Frozen rival retains historical 0.0 walls value when not threatened.
+        let mut frozen = ai;
+        frozen.set_rival_rules_frozen();
+        assert_eq!(
+            frozen.production_value(&unwalled_g, 0, home, &walls, &recovery, &unwalled_counts),
+            0.0,
+            "frozen rival chair preserves legacy 0.0 unthreatened wall score"
+        );
+    }
+}

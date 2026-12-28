@@ -1185,9 +1185,17 @@ and carries out orders. The controller handles delays in Settler
 movement and Governor appointments. Equal plans do not imply equal
 win rates.
 
+A strategy from the site also gets eight settings here that only matter in a
+real game. For example, a unit waits a turn before it fortifies after a move,
+a rival answers the trades other rivals offer it, and Settlers keep away from
+your soldiers and Scouts. Games played on civvis.ai never test these, so the
+site's players go without them. `RIVAL_GENES` in
+[agent.rs](../src/bin/civvis_orders/agent.rs) lists all eight with the reasons.
+
 The worker writes its name and deployment settings to the seat's
 `planner.log` when starting in quiet mode. Check for the source
-`strategies::planner_named` and the requested ID. A binary that cannot
+`strategies::planner_named` and the requested ID. The settings that only
+apply in Civ VI are listed there as `only_in_civ6`. A binary that cannot
 confirm this interface leaves the civvis.ai lineup to the mod. Earlier
 choices retain their fallback for older binaries. The standalone scripts
 work without the app.

@@ -6,15 +6,16 @@ use super::http::{
 use super::router::painted_frame;
 use super::{
     automatic_successor_seed, chronicle_world_events, final_countdown_ms, held_frame,
-    new_game_params, nine_tenths_of, publishes_player_turn_frames, query_value, save_path,
-    seat_delay_ms, simultaneous_jobs_for, spectator_frame, spectator_step_completes_frame,
-    staged_next_game_params, strategy_roster, tile_mark, valid_between_game_countdown_ms,
-    ChronicleSnapshot, ChronicleState, FrameDelivery, Params, Session, Shared, SpectatorFrame,
-    BETWEEN_GAME_COUNTDOWN_OPTIONS_MS, DEFAULT_BETWEEN_GAME_COUNTDOWN_MS,
-    EMBEDDED_APP_FRONTDOOR_JS, EMBEDDED_APP_JS, EMBEDDED_APP_MOMENTS_JS, EMBEDDED_APP_SETUP_JS,
-    EMBEDDED_CIV6_UNIT_FLAGS, EMBEDDED_CIV6_UNIT_FLAG_PLATES, EMBEDDED_CIV6_YIELD_ICONS,
-    EMBEDDED_HIDDEN_MAP_MONSTERS, EMBEDDED_INDEX, EMBEDDED_INDEX_HTML,
-    MAX_EXACT_JAVASCRIPT_INTEGER, SAVE_DIR, STATE_LONG_POLL, VIEWER_ACTIVE,
+    new_game_params, nine_tenths_of, prune_autosaves, publishes_player_turn_frames, query_value,
+    save_path, seat_delay_ms, simultaneous_jobs_for, spectator_frame,
+    spectator_step_completes_frame, staged_next_game_params, strategy_roster, tile_mark,
+    valid_between_game_countdown_ms, ChronicleSnapshot, ChronicleState, FrameDelivery, Params,
+    Session, Shared, SpectatorFrame, BETWEEN_GAME_COUNTDOWN_OPTIONS_MS,
+    DEFAULT_BETWEEN_GAME_COUNTDOWN_MS, EMBEDDED_APP_FRONTDOOR_JS, EMBEDDED_APP_JS,
+    EMBEDDED_APP_MOMENTS_JS, EMBEDDED_APP_SETUP_JS, EMBEDDED_CIV6_UNIT_FLAGS,
+    EMBEDDED_CIV6_UNIT_FLAG_PLATES, EMBEDDED_CIV6_YIELD_ICONS, EMBEDDED_HIDDEN_MAP_MONSTERS,
+    EMBEDDED_INDEX, EMBEDDED_INDEX_HTML, MAX_EXACT_JAVASCRIPT_INTEGER, SAVE_DIR, STATE_LONG_POLL,
+    VIEWER_ACTIVE,
 };
 use crate::game::{Action, Game, LeaderPool, PlayOnMode, VictoryConditions, CIV6_LEADER_POOL};
 use crate::server::{
@@ -5866,6 +5867,48 @@ fn new_game_deals_any_seat_a_cheat_level_and_refuses_nonsense() {
     assert_eq!(
         session.state()["seat_cheat_levels"],
         json!({"0": 0, "1": 5, "3": 6})
+    );
+}
+
+/// The autosaves left after each of these turns was saved, oldest first.
+fn autosaves_after(name: &str, turns: &[u32]) -> Vec<u32> {
+    let saves = std::env::temp_dir().join(format!("civvis-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&saves).unwrap();
+    let start = std::time::SystemTime::UNIX_EPOCH;
+    for (at, turn) in turns.iter().enumerate() {
+        let path = saves.join(format!("autosave-t{turn}.save.json"));
+        let written = start + std::time::Duration::from_secs(at as u64);
+        std::fs::File::create(path)
+            .and_then(|file| file.set_modified(written))
+            .unwrap();
+        prune_autosaves(&saves);
+    }
+    let kept = turns
+        .iter()
+        .copied()
+        .filter(|turn| saves.join(format!("autosave-t{turn}.save.json")).exists())
+        .collect();
+    std::fs::remove_dir_all(&saves).unwrap();
+    kept
+}
+
+#[test]
+fn a_new_game_keeps_its_autosaves_and_the_last_of_the_game_before() {
+    let long: Vec<u32> = (190..=200).collect();
+    assert_eq!(autosaves_after("one", &long), [196, 197, 198, 199, 200]);
+
+    let another = |turns: u32| [&long[..], &(2..2 + turns).collect::<Vec<_>>()[..]].concat();
+    assert_eq!(autosaves_after("first-turn", &another(1)), [200, 2]);
+    assert_eq!(
+        autosaves_after("ten-turns", &another(10)),
+        [200, 7, 8, 9, 10, 11]
+    );
+
+    // Turn 50 loaded after turn 80: that one stays too.
+    let back = [76, 77, 78, 79, 80, 51, 52, 53, 54, 55, 56];
+    assert_eq!(
+        autosaves_after("gone-back", &back),
+        [80, 52, 53, 54, 55, 56]
     );
 }
 
@@ -15731,6 +15774,7 @@ fn browser_covers_every_empire_decision() {
         "assign_spy",
         "spy_mission",
         "promote_spy",
+        "spy_escape",
     ] {
         assert!(
             EMBEDDED_INDEX.contains(&format!("legalFor(\"{action}\")")),
@@ -16059,7 +16103,7 @@ fn a_city_keeps_a_queue_the_page_reissues() {
     assert!(resume.contains("action.type === \"produce\""));
     assert!(resume.contains("if (!order) continue;"));
     // A new world never inherits another's list.
-    assert!(EMBEDDED_APP_JS.contains("unitOrders.clear(); cityQueues.clear();"));
+    assert!(EMBEDDED_APP_JS.contains("  if (newWorld) {\n    cityQueues.clear(); noticeLog = [];"));
     assert!(EMBEDDED_APP_JS.contains("held.seed !== state.seed"));
 
     // The yields on the city panel are their own focus, when the server says

@@ -79,17 +79,20 @@ pub(super) const SIEGE_SOLDIERS: usize = 2;
 pub(super) const SIEGE_HEALTH: i32 = 150;
 
 impl AdvancedAi {
-    /// With the gene on, whether our original capital stands besieged this
-    /// turn (see the module). Journals the hold. `false` with the gene off.
-    pub(super) fn besieged_capital_holds_the_chest(&self, g: &Game, pid: usize) -> bool {
+    /// Read-only siege reading for our original capital without journalling.
+    /// Returns `(capital_id, threat_reading, hp)` when the gene is on and our
+    /// original capital stands besieged this turn.
+    pub(super) fn capital_siege_reading(
+        &self,
+        g: &Game,
+        pid: usize,
+    ) -> Option<(u32, CapitalThreat, i32)> {
         if !self.besieged_capital_holds_the_chest || self.base.minor || self.base.barb {
-            return false;
+            return None;
         }
-        let Some(capital) = Self::capital_watch_city(g, pid) else {
-            return false;
-        };
+        let capital = Self::capital_watch_city(g, pid)?;
         if g.cities[&capital].owner != pid {
-            return false;
+            return None;
         }
         let reading = Self::capital_threat_reading(g, pid, capital).unwrap_or_default();
         let crowded = reading.soldiers + reading.engines >= SIEGE_SOLDIERS;
@@ -98,9 +101,34 @@ impl AdvancedAi {
         let struck = health <= SIEGE_HEALTH
             && !city.center_pillaged
             && Self::besieged_capital_at_war(g, pid);
-        if !crowded && !struck {
+        (crowded || struck).then_some((capital, reading, health))
+    }
+
+    /// Whether a planning seat in a losing defensive major war holds back
+    /// peacetime growth and economy queue claims (Granaries, Aqueducts,
+    /// idle-route Traders, and Campus buildings) so cities outside the single
+    /// named threatened city can train defenders instead of infrastructure.
+    ///
+    /// Gated on `plays_planning_rules()` so frozen rival chairs and stock
+    /// non-planning unit tests stay bit-identical.
+    pub(super) fn recovery_siege_holds_peacetime_claims(
+        &self,
+        g: &Game,
+        pid: usize,
+        plan: &StrategicPlan,
+    ) -> bool {
+        self.plays_planning_rules()
+            && plan.strategy == GrandStrategy::Recovery
+            && g.at_war_with_a_major(pid)
+            && (plan.threatened_city.is_some() || self.capital_siege_reading(g, pid).is_some())
+    }
+
+    /// With the gene on, whether our original capital stands besieged this
+    /// turn (see the module). Journals the hold. `false` with the gene off.
+    pub(super) fn besieged_capital_holds_the_chest(&self, g: &Game, pid: usize) -> bool {
+        let Some((capital, reading, health)) = self.capital_siege_reading(g, pid) else {
             return false;
-        }
+        };
         let CapitalThreat { soldiers, engines } = reading;
         think!(self.journal(), Economy, Detail,
             "The treasury holds while {} stands besieged", g.cities[&capital].name;

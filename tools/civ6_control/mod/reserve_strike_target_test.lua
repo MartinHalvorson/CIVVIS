@@ -136,6 +136,33 @@ check("the two-strike packet still fires both", ops(actors[1]) .. "," .. ops(res
     "UNITOPERATION_RANGE_ATTACK,UNITOPERATION_MOVE_TO")
 check("a two-strike packet queues no reserve", queue.pendingCount(), 0)
 
+-- The Workshop borrows the Hot Seat dispatcher. In Single Player the
+-- current app and the built-in worker both see the settled board again.
+rawset(cfg, "SoloSeat", true)
+rawset(cfg, "SoloNamed", true)
+for _, embedded in ipairs({true, false}) do
+    local label = embedded and "built-in" or "app"
+    rawset(cfg, "SoloEmbedded", embedded)
+    ExposedMembers = { CivvisSoloApp = not embedded and {} or nil }
+    rows = scenario(); cfg.Hotseat = true
+    applyOrders(player, PID, 7, rows)
+    check(label .. " keeps the last Warrior in reserve", #host.ops, 4)
+    queue.drain(player, PID, 7)
+    check(label .. " waits for the lead shots", ops(reserve), "")
+    finish(4); defender = {}
+    queue.drain(player, PID, 7)
+    check(label .. " leaves the reserve free to replan", ops(reserve), "")
+    check(label .. " clears the reserve without a refusal", queue.pendingCount() + queue.stats.refused, 0)
+    rows = scenario(); cfg.Hotseat = true
+    applyOrders(player, PID, 7, rows)
+    finish(4); queue.drain(player, PID, 7)
+    check(label .. " still attacks a survivor", ops(reserve), "UNITOPERATION_MOVE_TO")
+end
+ExposedMembers = {}
+rows = scenario(); cfg.Hotseat = true
+applyOrders(player, PID, 7, rows)
+check("older app keeps its original timing", #host.ops, 5)
+
 assert(failures == 0, failures .. " reserve-strike checks failed")
 ]==]
 assert(loadstring(harness:sub(1, firstCase - 1) .. "\n" .. cases,

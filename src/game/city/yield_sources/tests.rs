@@ -194,3 +194,70 @@ fn building_era_and_electricity_bonuses_still_follow_their_conditions() {
     game.players[0].techs.insert(crate::name!("electricity"));
     assert_eq!(income(&game, id).culture, plain + 4.0);
 }
+
+/// Seat 1's city with a Holy Site beside `mountains`, a Shrine and `people`, as seat 0 takes it with
+/// `cards` in place.
+fn taken_with(cards: &[&str], people: i32, mountains: usize) -> (Game, u32) {
+    let mut game = Game::new_full(2, 26, 16, 914_358_102, 300, 0, false);
+    for unit in game.units.keys().copied().collect::<Vec<_>>() {
+        game.remove_unit(unit);
+    }
+    for tile in game.map.tiles.values_mut() {
+        (tile.terrain, tile.feature) = (crate::name!("grassland"), None);
+        (tile.hills, tile.resource) = (false, None);
+    }
+    game.place_city(0, (4, 8), None);
+    game.place_city(1, (20, 8), None);
+    let city = game.place_city(1, (12, 8), None);
+    let site = install_test_district(&mut game, city, "holy_site");
+    let center = game.cities[&city].pos;
+    let around = game.nbrs(site).into_iter().filter(|pos| *pos != center);
+    for pos in around.take(mountains).collect::<Vec<_>>() {
+        game.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("mountain");
+    }
+    let held = game.cities.get_mut(&city).unwrap();
+    held.buildings.push(crate::name!("shrine"));
+    held.pop = people;
+    set_cards(&mut game, cards);
+    game.transfer_city(city, 0, false);
+    game.board_written();
+    (game, city)
+}
+
+fn set_cards(game: &mut Game, cards: &[&str]) {
+    game.players[0].policies = cards.iter().map(|card| Name::new(card)).collect();
+    game.board_written();
+}
+
+/// Live, Dundee fell while Simultaneum was in place: its Shrine paid 2 Faith with the card
+/// and 1 without it. Geneva grew to 15 people, and those counted as anywhere.
+#[test]
+fn a_card_in_place_when_a_city_is_taken_is_short_there_for_good() {
+    let (mut game, city) = taken_with(&["simultaneum"], 6, 4);
+    assert_eq!(income(&game, city).faith, 2.0);
+    set_cards(&mut game, &[]);
+    assert_eq!(income(&game, city).faith, 1.0);
+    set_cards(&mut game, &["simultaneum"]);
+    assert_eq!(income(&game, city).faith, 2.0);
+    game.cities.get_mut(&city).unwrap().pop = 15;
+    game.board_written();
+    assert_eq!(income(&game, city).faith, 3.0);
+
+    // Another owner starts afresh.
+    game.transfer_city(city, 1, false);
+    game.board_written();
+    assert_eq!(income(&game, city).faith, 2.0);
+}
+
+#[test]
+fn a_card_that_comes_later_or_paid_nothing_then_is_whole() {
+    let (mut game, city) = taken_with(&[], 6, 4);
+    set_cards(&mut game, &["simultaneum"]);
+    assert_eq!(income(&game, city).faith, 3.0);
+
+    // One mountain is too little for the card, on the day and until there are more.
+    let (mut game, city) = taken_with(&["simultaneum"], 6, 1);
+    assert_eq!(income(&game, city).faith, 2.0);
+    set_cards(&mut game, &[]);
+    assert_eq!(income(&game, city).faith, 2.0);
+}
