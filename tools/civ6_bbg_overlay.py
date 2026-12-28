@@ -51,6 +51,7 @@ import civ6_ability_values as ability_values  # noqa: E402
 import civ6_bbg_cities as cities  # noqa: E402
 import civ6_bbg_conditions as conditions  # noqa: E402
 import civ6_bbg_commanders as commanders  # noqa: E402
+import civ6_bbg_dedications as dedications  # noqa: E402
 import civ6_bbg_governors as governors  # noqa: E402
 import civ6_bbg_liang as liang  # noqa: E402
 import civ6_bbg_preachers as preachers  # noqa: E402
@@ -2571,6 +2572,7 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
 
     governors.apply(modded_path, ours.file("governors"))
     liang.improvements(modded_path, ours.file("improvements"))
+    dedications.apply(modded_path, ours.file("dedications"))
     files = {
         name: part
         for name in sorted(ours.files)

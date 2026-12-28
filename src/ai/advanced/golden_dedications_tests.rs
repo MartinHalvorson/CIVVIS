@@ -151,3 +151,53 @@ fn culture_seat_overrides_conquest_dedication_list_for_wish_you_were_here() {
         g.players[0].dedications
     );
 }
+
+#[test]
+fn bbg_golden_dedications_respect_drums_of_war_and_renaissance_windows() {
+    let bbg_golden = |era: usize| {
+        let mut g = Game::new_with(crate::game::GameOptions {
+            base_ruleset: crate::setup::BaseRuleset::Bbg,
+            ..crate::game::GameOptions::new(2, 32, 20, 936_250, 250, 0)
+        });
+        g.found_city_for(0, crate::hex::offset_to_axial(6, 6), None);
+        g.world_era = era;
+        g.players[0].age = "golden".into();
+        g.players[0].dedication_choices = 1;
+        g
+    };
+
+    // BBG Religion seat in Classical Golden Age must NOT take Drums of War.
+    let mut rel_g = bbg_golden(1);
+    rel_g.players[0].religion = Some("TestFaith".into());
+    rel_g.players[0].faith = 300.0;
+    let mut rel = AdvancedAi::targeting(VictoryTarget::Religion);
+    rel.enable_religious_seat_dedicates_to_the_evangelists();
+    rel.dedicate_the_age(&mut rel_g, 0);
+    assert!(
+        rel_g.players[0].dedications.contains("monumentality"),
+        "BBG Religion seat should pick Monumentality over Drums of War; got {:?}",
+        rel_g.players[0].dedications
+    );
+
+    // BBG Domination seat in Classical Golden Age picks Drums of War.
+    let mut dom_g = bbg_golden(1);
+    let mut dom = AdvancedAi::targeting(VictoryTarget::Domination);
+    dom.dedicate_the_age(&mut dom_g, 0);
+    assert!(
+        dom_g.players[0]
+            .dedications
+            .contains("exodus_of_the_evangelists"),
+        "BBG Domination seat should pick Drums of War; got {:?}",
+        dom_g.players[0].dedications
+    );
+
+    // BBG Renaissance Golden Age never asks for expired Monumentality/Exodus.
+    let mut ren_g = bbg_golden(3);
+    let mut cul = AdvancedAi::targeting(VictoryTarget::Culture);
+    cul.dedicate_the_age(&mut ren_g, 0);
+    assert!(
+        ren_g.players[0].dedications.contains("hic_sunt_dracones"),
+        "BBG expanding Renaissance Culture seat should pick Hic Sunt Dracones; got {:?}",
+        ren_g.players[0].dedications
+    );
+}
