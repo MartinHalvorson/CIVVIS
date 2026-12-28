@@ -744,7 +744,19 @@ impl AdvancedAi {
         let next_states = &mut scratch.next_states;
         let next_keys = &mut scratch.next_keys;
         let fast_keys = &mut scratch.fast_keys;
-        candidates.clear();
+        // One slot per possible job, reused across sites. Writing to a
+        // known slot lets the Workshop worker copy a cached yield directly
+        // into place. A push first copied it to the stack across a possible
+        // reallocation. Only the filled prefix belongs to this site.
+        if candidates.len() < positions_indexed.len() {
+            candidates.resize_with(positions_indexed.len(), || SettlementWorkTile {
+                pos: (0, 0),
+                ring: 0,
+                yields: Yields::default(),
+                resource_value: 0.0,
+            });
+        }
+        let mut filled = 0;
         let by_ring = precomputed_rings.is_some() && positions_indexed.len() == WORK_ORDER.len();
         for i in 0..positions_indexed.len() {
             let slot_i = if by_ring { WORK_ORDER[i] } else { i };
@@ -797,12 +809,13 @@ impl AdvancedAi {
                     Some(rings) => rings[slot_i],
                     None => ruler.to(work),
                 };
-                candidates.push(SettlementWorkTile {
+                candidates[filled] = SettlementWorkTile {
                     pos: work,
                     ring,
                     yields: entry.yields,
                     resource_value: entry.resource_value,
-                });
+                };
+                filled += 1;
                 continue;
             }
             let tile = &map_tiles[idx];
@@ -829,13 +842,15 @@ impl AdvancedAi {
                 Some(rings) => rings[slot_i],
                 None => ruler.to(work),
             };
-            candidates.push(SettlementWorkTile {
+            candidates[filled] = SettlementWorkTile {
                 pos: work,
                 ring,
                 yields: paid,
                 resource_value,
-            });
+            };
+            filled += 1;
         }
+        let candidates = &mut candidates[..filled];
         // No swaps on an interior disk, even if some jobs were filtered
         // out. Across the map seam, wrapping can still change position order.
         if candidates.len() <= 24 {
@@ -925,7 +940,7 @@ impl AdvancedAi {
                     let active_candidates = if state.elapsed + 1e-9 < ring_two_at {
                         &candidates[..ring_one_len]
                     } else {
-                        candidates.as_slice()
+                        &candidates[..]
                     };
                     let remaining = (horizon - state.elapsed).max(0.0);
                     let active_len = active_candidates.len();
@@ -1062,7 +1077,7 @@ impl AdvancedAi {
                 let active_candidates = if state.elapsed + 1e-9 < ring_two_at {
                     &candidates[..ring_one_len]
                 } else {
-                    candidates.as_slice()
+                    &candidates[..]
                 };
                 let remaining = (horizon - state.elapsed).max(0.0);
                 for (index, tile) in active_candidates.iter().enumerate() {

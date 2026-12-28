@@ -32,6 +32,7 @@ fn same_worked_plots_and_exact_growth_with_wrapping_and_blocked_jobs() {
             t.owner_city = ((col + 3 * row) % 7 == 0).then_some(1);
         }
     }
+    let mut scratch = ForecastScratch::new();
     for row in [8, 9] {
         for col in [0, 1, 12, 30, 31] {
             let site = hex::offset_to_axial(col, row);
@@ -46,35 +47,44 @@ fn same_worked_plots_and_exact_growth_with_wrapping_and_blocked_jobs() {
                 indexed.push((work, g.map.tiles.index_of(work).unwrap()));
                 rings.push(hex::distance(site, p));
             }
-            let forecast = |distances: Option<&[i32]>, cache: Option<&mut SettlementWorkCache>| {
-                let mut worked = Vec::new();
-                let result = SettlementRulesTable::with_rules(&g.rules, |table| {
-                    ai.settlement_growth_forecast_core_indexed(
-                        &g,
-                        0,
-                        site,
-                        g.map.tiles.index_of(site),
-                        &indexed,
-                        distances,
-                        5.0,
-                        table,
-                        cache,
-                        None,
-                        Some(&mut worked),
-                        &mut ForecastScratch::new(),
+            let mut forecast =
+                |plots: &[(Pos, usize)],
+                 distances: Option<&[i32]>,
+                 cache: Option<&mut SettlementWorkCache>| {
+                    let mut worked = Vec::new();
+                    let result = SettlementRulesTable::with_rules(&g.rules, |table| {
+                        ai.settlement_growth_forecast_core_indexed(
+                            &g,
+                            0,
+                            site,
+                            g.map.tiles.index_of(site),
+                            plots,
+                            distances,
+                            5.0,
+                            table,
+                            cache,
+                            None,
+                            Some(&mut worked),
+                            &mut scratch,
+                        )
+                    });
+                    assert_eq!(worked.is_empty(), plots.is_empty());
+                    (
+                        result.score.to_bits(),
+                        worked.iter().map(|t| (t.ring, t.pos)).collect::<Vec<_>>(),
                     )
-                });
-                assert!(!worked.is_empty());
-                (
-                    result.score.to_bits(),
-                    worked.iter().map(|t| (t.ring, t.pos)).collect::<Vec<_>>(),
-                )
-            };
-            let expected = forecast(None, None);
-            assert_eq!(forecast(Some(&rings), None), expected, "at {site:?}");
+                };
+            let expected = forecast(&indexed, None, None);
+            assert_eq!(
+                forecast(&indexed, Some(&rings), None),
+                expected,
+                "at {site:?}"
+            );
+            // A site with no work cannot inherit a previous site's plots.
+            assert!(forecast(&[], None, None).1.is_empty());
             SettlementWorkCache::with_for(&g, false, false, |cache| {
                 assert_eq!(
-                    forecast(Some(&rings), Some(cache)),
+                    forecast(&indexed, Some(&rings), Some(cache)),
                     expected,
                     "cached at {site:?}"
                 );
