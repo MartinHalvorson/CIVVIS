@@ -427,3 +427,38 @@ fn oversubscribed_coal_plant_still_credits_oil_and_nuclear_for_dark_cities_with_
         "frozen rival preserves pre-fix standing-plant exclusion"
     );
 }
+
+/// The same two cities and 2 Coal a turn, a turn later: the plant lit `first`,
+/// which so lacks nothing, and still burns both units for it. Read as free,
+/// that Coal lit `second` on paper, and nothing was built for it.
+#[test]
+fn the_fuel_a_lit_city_burns_is_not_there_for_a_dark_one() {
+    let (mut g, ai, first, second) = board();
+    let site = g.cities[&second]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|pos| {
+            let tile = &g.map.tiles[pos];
+            tile.district.is_none() && !g.rules.is_water(tile) && g.rules.is_passable(tile)
+        })
+        .unwrap();
+    g.map.tiles.get_mut(&site).unwrap().district = Some(crate::name!("industrial_zone"));
+    let plant_city = g.cities.get_mut(&second).unwrap();
+    (plant_city.districts).insert(crate::name!("industrial_zone"), site);
+    (plant_city.buildings).push(crate::name!("coal_power_plant"));
+    stock(&mut g, "coal", 40.0);
+    stock(&mut g, "oil", 40.0);
+    let demand = g.city_power_demand(&g.cities[&first]);
+    g.players[0].city_power.insert(first, demand);
+    g.players[0].city_power.insert(second, 0.0);
+    g.board_written();
+    assert_eq!(power_short(&g, &g.cities[&first]), 0.0, "lit");
+
+    assert_eq!(credit(&ai, &g, first, "oil_power_plant").science, 5.0);
+    assert_eq!(
+        credit(&ai, &g, first, "coal_power_plant"),
+        Yields::default(),
+        "no Coal is left for a second plant"
+    );
+}

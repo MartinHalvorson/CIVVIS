@@ -634,3 +634,37 @@ fn recovery_breach_defender_spares_paused_district_finish_and_preserves_parity()
         "legacy controller preserves pre-fix selection"
     );
 }
+
+/// Recovery does not call off a siege whose train has invested the city, so
+/// its Rams and its guns stay on offer. With no such siege they do not.
+#[test]
+fn a_siege_that_goes_on_is_still_supplied() {
+    let (mut g, target) = board();
+    let city = g.cities.get_mut(&target).unwrap();
+    city.buildings = vec![name!("walls")];
+    city.wall_hp = 100;
+    g.board_written();
+    let home = g.city_at(at(6, 8)).expect("our capital");
+    let recovery = plan(&g, target, GrandStrategy::Recovery);
+    let mut ai = AdvancedAi::targeting(super::super::VictoryTarget::Science);
+    let counts = ai.counts(&g, 0);
+    let on_offer = |ai: &AdvancedAi| {
+        let goes_on = ai.a_siege_goes_on(&g, 0);
+        let ram = ai.support_unit_value(&g, 0, home, "battering_ram", &recovery, &counts);
+        let no_gun =
+            AdvancedAi::land_siege_production_vetoed(&recovery, &counts, 1, false, false, goes_on);
+        (ram > 0.0, !no_gun)
+    };
+
+    assert_eq!(on_offer(&ai), (false, false));
+    ai.sieges.insert(target, siege_at(SiegeStage::Stage, 100));
+    assert_eq!(on_offer(&ai), (false, false), "a muster is held");
+    for stage in [SiegeStage::Invest, SiegeStage::Reduce, SiegeStage::Take] {
+        ai.sieges.insert(target, siege_at(stage, 100));
+        assert_eq!(on_offer(&ai), (true, true), "{stage:?}");
+    }
+
+    // Peace leaves nothing to supply.
+    g.at_war.clear();
+    assert!(!ai.a_siege_goes_on(&g, 0));
+}
