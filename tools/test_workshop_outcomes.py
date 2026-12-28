@@ -101,3 +101,48 @@ class OutcomeTests(unittest.TestCase):
                               frame(6, f"order_failed\t2\toffer:{private} refused\t5\t-1", tally(1, 0, 1))]})
         self.assertNotIn(private, json.dumps(report))
         self.assertEqual(report["by_kind"]["offer"]["failed"], 1)
+
+
+class MoveReceipts(unittest.TestCase):
+    @staticmethod
+    def refusal(**edits):
+        record = dict(kind="order_refused", verb="MOVE_TO", turn=5, issued_frame=0, unit=7,
+                      issued_want=[4, 9], why="builder_barbarian_capture_hold")
+        return dict(record, **edits)
+
+    @staticmethod
+    def with_events(batch, *events):
+        request, reply = batch
+        return request + b"".join(json.dumps(e).encode() + b"\n" for e in events), reply
+
+    def test_hold_before_replan_and_noop_before_next_turn_keep_original_verdicts(self):
+        again = self.with_events(frame(5, MOVE, index=1), self.refusal())
+        noop = dict(kind="move_noop", turn=5, unit=7, issued_frame=1, issued_want=[4, 9], why="zoc")
+        later = self.with_events(frame(6, REFUSED, MOVED, tally(2, 1, 1)), noop)
+        result = inspect({1: [frame(5, MOVE), again, later]})
+        self.assertEqual(result["move_signals"]["matched"], {"builder_safety_hold": 1, "zone_of_control": 1})
+        self.assertEqual(result["by_kind"]["unit:MOVE_TO"], {"verified": 1, "failed": 1})
+        self.assertEqual(result["move_signals"]["failed"], {"other": 1})
+
+    def test_no_guesses_for_stale_missing_foreign_or_ambiguous_receipts(self):
+        bad = [dict(unit=9), dict(issued_want=[9, 4]), dict(turn=4), dict(issued_frame=1),
+               dict(after_fallback=True), dict(issued_want=None), dict(issued_frame=False),
+               dict(run="embedded-p3"), dict(issued_want=[4, 9, 0])]
+        first = self.with_events(frame(5, MOVE), self.refusal())
+        last = self.with_events(frame(6, MOVED, tally(1, 1)), *(self.refusal(**x) for x in bad))
+        result = inspect({1: [first, last]})["move_signals"]
+        self.assertEqual(result["unmatched"], len(bad) + 1)
+        self.assertEqual(result["matched"], {})
+        twice = self.with_events(frame(6, MOVED, MOVED, tally(2, 2)), self.refusal())
+        self.assertEqual(inspect({1: [frame(5, MOVE, MOVE), twice]})["move_signals"]["unmatched"], 1)
+
+    def test_repeat_receipts_count_once_and_private_error_text_is_never_copied(self):
+        reason = "a private message"
+        stop = self.refusal(why=reason)
+        late = self.with_events(frame(6, REFUSED.replace("blocked", reason), tally(1, 0, 1)), stop, stop)
+        result = inspect({1: [frame(5, MOVE), late]})
+        self.assertNotIn(reason, json.dumps(result))
+        self.assertEqual(result["move_signals"]["matched"], {"other_refusal": 1})
+        both = self.with_events(frame(6, MOVED, tally(1, 1)), stop, self.refusal())
+        signals = inspect({1: [frame(5, MOVE), both]})["move_signals"]
+        self.assertEqual(signals["matched"], {"multiple_reasons": 1})

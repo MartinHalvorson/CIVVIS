@@ -132,6 +132,7 @@ fn a_wonder_that_fits_nowhere_is_not_placed() {
         &rules,
         5,
         MapScript::Continents,
+        &[],
         &mut Rng::new(1),
     );
     let found = footprints(&rules, &snow);
@@ -139,6 +140,18 @@ fn a_wonder_that_fits_nowhere_is_not_placed() {
     assert_eq!(found.len(), 1, "{:?}", found.keys().collect::<Vec<_>>());
     assert!(found.contains_key(&crate::name!("eyjafjallajokull")));
     assert!(snow.tiles.values().all(|tile| tile.terrain == "snow"));
+
+    // An exclusion is binding even when no other wonder has a site.
+    let without = place_natural_wonders(
+        board("snow"),
+        BTreeMap::new(),
+        &rules,
+        5,
+        MapScript::Continents,
+        &["eyjafjallajokull"],
+        &mut Rng::new(1),
+    );
+    assert!(footprints(&rules, &without).is_empty());
 }
 
 /// `ResetTerrain`: Everest stands on flat ground of its Mountains' climate.

@@ -1,0 +1,569 @@
+#!/usr/bin/env python3
+"""Private Firaxis 4v4 fixture with the CPL mods and bonus-free RHAI.
+
+The AI database is shared. Measure the extra CIVVIS controller on one
+team over the same RHAI base as the other team. A control game uses the
+same seeds and no extra controller. These games stay outside the ladder.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import signal
+import sqlite3
+import sys
+import xml.etree.ElementTree as ET
+from contextlib import closing
+from pathlib import Path
+
+import civ6_lab as lab
+from civ6_control import cpl, cpl_draft, cpl_remap, install, rival_fair, rival_mods, rivals
+
+TEAMS = tuple(side - 1 for side in cpl_draft.TEAMS)
+SEATS = ",".join(str(i) for i, team in enumerate(TEAMS) if team == 1)
+RHAI = "rhai-5-fair"
+MAPS = {"lakes": "Lakes.lua", "pangaea": "Pangaea.lua", "seven_seas": "Seven_Seas.lua",
+        "continents_islands": "Continents_Islands.lua", "primordial": "Primordial.lua",
+        "tilted_axis": "Tilted_Axis.lua", "rich_highlands": "rich_highlands_xp2.lua",
+        "rich_riverlands": "rich_riverlands.lua", "east_west": "pangaea_ultima.lua"}
+
+
+# Base/Assets/Gameplay/Data/Leaders.xml:1029-1040. Prince still grants
+# modifiers to computer players, including anyone handed to autoplay.
+# Changing the Workshop difficulty for just the CIVVIS team is asymmetric.
+STOCK = tuple("HIGH_DIFFICULTY_" + suffix for suffix in (
+    "SCIENCE_SCALING", "CULTURE_SCALING", "PRODUCTION_SCALING", "GOLD_SCALING", "FAITH_SCALING",
+    "COMBAT_SCALING", "UNIT_XP_SCALING", "FREE_TECH_BOOSTS", "FREE_CIVIC_BOOSTS"))
+UNASSISTED = f"""
+DELETE FROM TraitModifiers WHERE TraitType = 'TRAIT_LEADER_MAJOR_CIV'
+AND ModifierId IN ({", ".join(repr(value) for value in STOCK)});
+INSERT INTO GlobalParameters (Name, Value) VALUES ('CIVVIS_CPL_UNASSISTED', '1');
+"""
+
+
+def choose(start, selected=None, path=None, seed=None, history=None):
+    """Choose the practice draft before looking at either board."""
+    if selected:
+        if path or seed is not None or history:
+            raise ValueError("a manual map probe does not use a draft")
+        return selected, None
+    bans = cpl_draft.rotation(json.loads(history.read_text())) if history else None
+    if path:
+        draft = cpl_draft.validate(json.loads(path.read_text()), expected=bans)
+    else:
+        draft = cpl_draft.generate(start if seed is None else seed, bans)
+    return draft["map"], draft
+
+
+def setup(start: str, selected: str, preset: dict, draft=None) -> dict:
+    game, terrain = preset["Game"], preset["Map"]
+    # Apply the event settings after the MPH preset. A private fixture cannot
+    # claim to be an official game. There is no interactive draft or cast.
+    values = dict(MPH_PRESET=cpl.PRESETS["premier"], MPH_OFFICIAL_GAME=False, PRIVATE_GAME=True,
+                  KICK_VOTE=False, CITY_STATE_COUNT=12, NO_TEAMS=False, GAME_ALLIES_SHARE_VISIBILITY=True,
+                  GAME_NO_GOODY_HUTS=False, GAME_NO_BARBARIANS=True, GAME_REALISM=int(game["GAME_REALISM"]),
+                  NO_DUPLICATE_LEADERS=False, NO_DUPLICATE_CIVILIZATIONS=False,
+                  CPL_SMARTTIMER=int(game["CPL_SMARTTIMER"]), CPL_SYNCTURN=False, CPL_NO_PINS=False,
+                  VICTORY_TRADITIONAL_DOMINATION=False, NO_TRADING_CITIES=True,
+                  NO_TRADING_GOLD=False, NO_TRADING_STRATEGICS=False, NO_TRADING_FAVOR=False,
+                  NO_TRADING_CAPTIVES=False, ALLIANCE_MILITARY=True, ALLIANCE_ECONOMIC=True,
+                  ALLIANCE_CULTURAL=True, ALLIANCE_RELIGIOUS=True, ALLIANCE_RESEARCH=True, CPL_BAN_FORMAT=0,
+                  EXCLUDE_NATURAL_WONDERS=game["EXCLUDE_NATURAL_WONDERS"],
+                  BARBS_SETTING=int(game["BARBS_SETTING"]), BBGVictorySpeedSlider=5,
+                  BBCC_SETTING=int(game["BBCC_SETTING"]), BBCC_SETTING_YIELD=int(game["BBCC_SETTING_YIELD"]),
+                  SettlersConfig=-1, RH_AI_CONFIG_MP_COMPAT=2, CIVVIS_BONUSES="difficulty")
+    values.update({v: True for v in lab.civ6_play.VICTORY_TYPES})
+    values.update({mode: False for mode in lab.civ6_play.GAME_MODES})
+    maps = dict(start=1, BBMBreakClumps=True, BBMBreakDesert=False, BBMLuxExp1=False,
+                BBMMaxFloodplainsSize=8, BBMMinAttempts=5, BBMMinDistance=0, BBSNatural=1,
+                BBM_Team_Spawn=int(selected == "east_west"), BBMExtraHills=False, BBMWraparound=0,
+                temperature=2, rainfall=2, sea_level=2)
+    maps.update({key: int(value) for key, value in terrain.items() if key != "MAP_SIZE"})
+    seeds = lab.job(1, f"+{start} -").setup
+    if draft is not None:
+        if cpl_draft.validate(draft)["map"] != selected:
+            raise ValueError("the selected map differs from the draft")
+        seeds["DraftLeaders"] = draft["seats"]
+    return dict(seeds, PracticeMap=selected, Difficulty="DIFFICULTY_PRINCE", RuleSet="RULESET_EXPANSION_2",
+                GameSpeed="GAMESPEED_ONLINE", StartEra="ERA_ANCIENT", MapSize=terrain["MAP_SIZE"],
+                MapScript=MAPS[selected], Teams=TEAMS, MajorPlayers=8, Leader=None,
+                RivalMods=[RHAI], GameValues=values, MapValues=maps)
+
+
+def observer(control: Path, settings: dict) -> None:
+    install._bench_database(control, "InGameActions", "CivvisCplUnassisted", rival_fair.LOAD_ORDER + 1, UNASSISTED)
+    watch = dict(stock=list(STOCK), game=sorted(settings["GameValues"]), map=sorted(settings["MapValues"]),
+                 mods=[r.mod_id for r in cpl.RELEASES] + [rival_mods.REGISTRY[RHAI].mod_id, rivals.TRIAL_ID],
+                 count=len(TEAMS), marker=rival_fair.MARK, cities=cpl_remap.cities(settings["PracticeMap"]))
+    (control / "CplMatch.xml").write_text("<Context>\n</Context>\n")
+    script = Path(__file__).with_name("civ6_control") / "cpl_match.lua"
+    review = script.with_name("cpl_remap.lua").read_text()
+    (control / "CplMatch.lua").write_text("local config = " + install.lua_value(watch) + "\n" + review + "\n"
+                                         + script.read_text())
+    path = control / "CivvisControl.modinfo"
+    manifest = path.read_text()
+    xml = ('<AddUserInterfaces id="CivvisCplLab"><Properties><Context>InGame</Context></Properties>'
+           '<File>CplMatch.xml</File></AddUserInterfaces>')
+    manifest = manifest.replace("</InGameActions>", xml + "</InGameActions>")
+    path.write_text(manifest.replace("</Files>", "<File>CplMatch.xml</File><File>CplMatch.lua</File></Files>"))
+
+
+def value_text(value) -> str:
+    if isinstance(value, list):
+        return ",".join(sorted(map(str, value)))
+    return str(value).lower() if isinstance(value, bool) else str(value)
+
+
+def observed(text: str) -> tuple[dict, list, list]:
+    """Read only records from our observer. Do not combine two game starts."""
+    settings, overlap, errors = {}, [], []
+    for line in text.splitlines():
+        if line.startswith("CIVVISCPL "):
+            key, sep, value = line[10:].partition("=")
+            if not sep or key in settings:
+                errors.append(f"bad or repeated observation {key}")
+            settings[key] = value
+        elif line.startswith("CPLACTIVE "):
+            fields = line.split()
+            if len(fields) == 4 and fields[1].isdigit() and int(fields[1]) > 1:
+                active = fields[3].split(",")
+                if all(x.isdigit() and int(x) < len(TEAMS) for x in active):
+                    overlap.append(len({TEAMS[int(slot)] for slot in active}) > 1)
+    return settings, overlap, errors
+
+
+def validate_settings(request: dict, actual: dict, control: bool) -> list[str]:
+    expected = {"complete": "yes", "opening_turn": 1, "rhai_fair": 1, "unassisted": 1, "stock_modifiers": 0, "territorial": False,
+                "seed": request["MapSeed"], "sync_seed": request["GameSeed"],
+                "bbm": True, "placement": True,
+                "active." + rival_mods.REGISTRY[RHAI].mod_id: True, "active." + rivals.TRIAL_ID: not control}
+    expected.update({"active." + mod.mod_id: True for mod in cpl.RELEASES})
+    for section in ("Game", "Map"):
+        expected.update({section.lower() + "." + k: v for k, v in request[section + "Values"].items()})
+    for slot, team in enumerate(TEAMS):
+        expected[f"team.{slot}"] = team
+        if "DraftLeaders" in request:
+            expected[f"leader.{slot}"] = request["DraftLeaders"][slot]
+        expected[f"difficulty.{slot}"] = request["Difficulty"]
+        expected[f"cheat.{slot}"] = 0
+    errors = [f"{key} = {actual.get(key, 'absent')}, expected {value_text(want)}"
+              for key, want in expected.items() if actual.get(key) != value_text(want)]
+    for key, lookup in (("phase", "simultaneous"), ("limit", "speed_limit")):
+        if not re.fullmatch(r"-?\d+", actual.get(lookup, "")) or actual.get(key) != actual.get(lookup):
+            errors.append(f"{key} does not match {lookup}")
+    return errors
+
+
+def check_start(actual: dict) -> list[str]:
+    errors = []
+    if not re.fullmatch(r"\d+x\d+/\d+", actual.get("board", "")):
+        errors.append("missing board fingerprint")
+    minors = actual.get("minors", "").split(",")
+    if (len(minors) != 12 or len({x.partition("@")[0] for x in minors}) != 12
+            or any(not re.fullmatch(r"CIVILIZATION_[\w]+@\d+:\d+", x) for x in minors)):
+        errors.append("missing city-state starts")
+    seen = set()
+    for slot in range(len(TEAMS)):
+        if actual.get(f"expansion.{slot}") in (None, "", "missing"):
+            errors.append(f"missing expansion check for slot {slot}")
+        start = actual.get(f"start.{slot}", "")
+        if not re.fullmatch(r"\d+,\d+", start) or start in seen:
+            errors.append(f"bad starting position for slot {slot}")
+        seen.add(start)
+        if not actual.get(f"leader.{slot}", "").startswith("LEADER_"):
+            errors.append(f"no leader for slot {slot}")
+    if len({actual.get(f"leader.{slot}") for slot in range(len(TEAMS))}) != len(TEAMS):
+        errors.append("duplicate opening leader")
+    return errors
+
+
+def check_seats(request: dict, actual: dict, events: list[dict], control: bool, build: str) -> list[str]:
+    seats = [row for row in events if row.get("kind") == "seat"]
+    plays = [row for row in events if row.get("kind") == "autoplay"]
+    if len(seats) != 1 or len(plays) != 1:
+        return ["expected one initial seat and one autoplay handover"]
+    seat, play = seats[0], plays[0]
+    want = dict(players=len(TEAMS), city_states=12, max_turns=250, modes=[],
+                victories={x.removeprefix("VICTORY_").lower(): True for x in lab.civ6_play.VICTORY_TYPES},
+                difficulty=request["Difficulty"], map=request["MapScript"], ruleset=request["RuleSet"],
+                game_seed=request["GameSeed"], map_seed=request["MapSeed"], size=request["MapSize"],
+                speed=request["GameSpeed"], start_era=request["StartEra"])
+    errors = [f"seat.{key} = {seat.get(key)!r}, expected {value!r}" for key, value in want.items()
+              if seat.get(key) != value]
+    rivals_here = [rival_mods.REGISTRY[RHAI].mod_id] + ([] if control else [rivals.TRIAL_ID])
+    if sorted(seat.get("rival_mods") or []) != sorted(rivals_here):
+        errors.append("unexpected rival mods")
+    if play.get("started") is not True or play.get("observe") != -1:
+        errors.append("no hands-off autoplay")
+    if control:
+        if play.get("ai_fix_trial") or play.get("ai_fix_build") or play.get("ai_fix_seats"):
+            errors.append("control has a CIVVIS controller")
+    elif any(play.get(k) != v for k, v in dict(ai_fix_trial=True, ai_fix_lineup="mixed",
+                                               ai_fix_seats=SEATS, ai_fix_build=build).items()):
+        errors.append("wrong CIVVIS build, seats or lineup")
+    made = set()
+    if not any(row.get("kind") == "turn" and row.get("turn") == 2 for row in events):
+        errors.append("no post-handover opening turn")
+    for row in events:
+        if row.get("kind") != "turn":
+            continue
+        players = row.get("majors") or []
+        if row.get("turn") == 2 and {m.get("player") for m in players} != set(range(len(TEAMS))):
+            errors.append("missing opening players")
+        for player in players:
+            slot = player.get("player")
+            if slot not in range(len(TEAMS)):
+                errors.append("unexpected major player")
+                continue
+            if player.get("team") != TEAMS[slot] or player.get("leader") != actual.get(f"leader.{slot}"):
+                errors.append(f"wrong team or leader in slot {slot}")
+            if player.get("fix") or player.get("fix_job"):
+                if control or TEAMS[slot] != 1:
+                    errors.append(f"unexpected controller in slot {slot}")
+                elif player.get("fix") and player.get("fix_job") and row.get("turn", 999) <= 5:
+                    made.add(slot)
+    if not control and made != {i for i, team in enumerate(TEAMS) if team}:
+        errors.append("missing CIVVIS plans during the opening")
+    return sorted(set(errors))
+
+
+def technical_flags(settings: dict) -> list[str]:
+    """Season 6 technical remap grounds that can be measured at spawn."""
+    flags = []
+    spacing = settings.get("spacing", "")
+    if not spacing.isdigit() or int(spacing) < 10:
+        flags.append("major starting distance below 10 or unknown")
+    for slot in range(len(TEAMS)):
+        minor = settings.get(f"minor.{slot}", "")
+        if not minor.isdigit() or not 6 < int(minor) < 1000:
+            flags.append(f"slot {slot} within six tiles of a city-state or unknown distance")
+        if settings.get(f"rings.{slot}") != "true":
+            flags.append(f"check map edge in slot {slot}")
+        if settings.get(f"water.{slot}") != "true":
+            flags.append(f"check starting housing in slot {slot}")
+    for team in (0, 1):
+        continents = {settings.get(f"continent.{i}") for i, side in enumerate(TEAMS) if side == team}
+        if None in continents or "missing" in continents or len(continents) == 1:
+            flags.append(f"check team {team + 1} continent distribution")
+    return flags
+
+
+def audit(directory: Path, request: dict, control: bool, build: str, ending: str, until: int) -> dict:
+    def log(name: str) -> str:
+        path = directory / name
+        return path.read_text(errors="replace") if path.is_file() else ""
+
+    report = log("Automation.log")
+    actual, overlap, errors = observed(report)
+    events = []
+    for line in log("events.jsonl").splitlines():
+        try:
+            event = json.loads(line)
+            if isinstance(event, dict):
+                events.append(event)
+            else:
+                errors.append("unexpected event")
+        except ValueError:
+            errors.append("incomplete event")
+    if not overlap:
+        errors.append("no post-handover turn activation samples")
+    if not actual:
+        errors.append("no game settings observed")
+    else:
+        errors += validate_settings(request, actual, control)
+        errors += check_start(actual)
+    errors += check_seats(request, actual, events, control, build)
+    if not (db_log := log("Database.log")).strip():
+        errors.append("no database log")
+    elif re.search(r"\[(?:Gameplay|Configuration)\]\s+ERROR", db_log, re.I):
+        errors.append("database error")
+    turns = [r.get("turn") for r in events if r.get("kind") == "turn" and isinstance(r.get("turn"), int)]
+    last = max(turns, default=0)
+    wins = [r for r in events if r.get("kind") == "victory"]
+    complete = ending.startswith("won on turn ") and len(wins) == 1
+    if complete:
+        win = wins[0]
+        if win.get("team") not in TEAMS or win.get("victory_type") not in lab.civ6_play.VICTORY_TYPES:
+            errors.append("unrecognized victory")
+        if not isinstance(win.get("turn"), int) or not 1 <= win["turn"] <= until + 1:
+            errors.append("bad victory turn")
+    elif wins or until == 250 or not ending.startswith("turn ") or last < max(2, until - 1):
+        errors.append(f"game did not reach a verified outcome ({ending})")
+    remap = technical_flags(actual) if actual else []
+    reached = max(last, wins[0]["turn"]) if complete and not errors else last
+    remap.extend(cpl_remap.flags(actual, report, request["PracticeMap"], reached))
+    result = {"format": "private-premier-practice" if "DraftLeaders" in request else "private-map-probe",
+              "rulebook": "CPL Premier League season 6, 2026-10-02",
+              "side": "control" if control else "civvis",
+              "build": build if not control else None, "requested": request, "observed": actual,
+              "ending": ending, "last_turn": last, "errors": sorted(set(errors)),
+              "technical_review": remap, "phase_samples": len(overlap),
+              "opposing_teams_active_together": any(overlap) if overlap else None,
+              "outcome": None}
+    if reached >= 11 and not remap and not errors:
+        # Fixed policy for both teams, set before launch. No human or MPH vote is inferred.
+        decision = dict(roll=str(request["MapSeed"]), kind="vote", turn=10, votes=[False] * len(TEAMS))
+        result["practice_vote"] = dict(policy="all_no", decision=decision, state=cpl_remap.replay([decision]))
+    if complete and not errors and not remap:
+        result["outcome"] = dict(team=win["team"], victory=win["victory_type"], turn=win["turn"])
+    return result
+
+
+def database(path: Path) -> dict:
+    """Read the host's resolved gameplay rules, after every mod's SQL has run."""
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+        def column(query: str) -> set:
+            return {row[0] for row in db.execute(query)}
+
+        markers = dict(db.execute(
+            "SELECT Name,Value FROM GlobalParameters WHERE Name IN (?,?)", (rival_fair.MARK, "CIVVIS_CPL_UNASSISTED")))
+        if len(markers) != 2 or any(str(v) != "1" for v in markers.values()):
+            raise ValueError("unassisted gameplay markers missing")
+        if column("SELECT ModifierId FROM TraitModifiers WHERE TraitType='TRAIT_LEADER_MAJOR_CIV'") & set(STOCK):
+            raise ValueError("stock difficulty effects enabled")
+        # A fair RHAI effect requires a human and a non-human simultaneously.
+        conditions = set(db.execute("""
+            SELECT RequirementType, Inverse FROM Requirements
+            JOIN RequirementSetRequirements USING(RequirementId)
+            JOIN RequirementSets USING(RequirementSetId)
+            WHERE RequirementSetId=? AND RequirementSetType='REQUIREMENTSET_TEST_ALL'
+        """, (rival_fair.NEVER,)))
+        if conditions != {("REQUIREMENT_PLAYER_IS_HUMAN", 0), ("REQUIREMENT_PLAYER_IS_HUMAN", 1)}:
+            raise ValueError("RHAI exclusion is ineffective")
+        listed = set(rival_fair.bonuses(rival_mods.REGISTRY[RHAI].base))
+        rules = dict(db.execute("SELECT ModifierId,SubjectRequirementSetId FROM Modifiers"))
+        active = listed.intersection(rules)
+        if not active or any(rules[m] != rival_fair.NEVER for m in active):
+            raise ValueError("RHAI difficulty effects enabled or missing")
+        starts = column("SELECT COALESCE(MinDifficulty, '') FROM MajorStartingUnits "
+                        "WHERE AiOnly=1 AND Era='ERA_ANCIENT'")
+        if starts - {"DIFFICULTY_KING", "DIFFICULTY_EMPEROR", "DIFFICULTY_IMMORTAL", "DIFFICULTY_DEITY"}:
+            raise ValueError("AI-only opening units on Prince")
+        wonders = column("SELECT FeatureType FROM Features WHERE NaturalWonder=1")
+        excluded = {"FEATURE_BERMUDA_TRIANGLE", "FEATURE_MATTERHORN", "FEATURE_NAMIB"}
+        if not excluded.issubset(wonders) or len(wonders - excluded) != 51:
+            raise ValueError("wrong Premier League natural wonder pool")
+        cutoff = dict(db.execute("SELECT YieldType,Amount FROM Hill_CutOffYieldValues"))
+        if cutoff != {"YIELD_FOOD": 2, "YIELD_PRODUCTION": 2, "YIELD_SCIENCE": 0,
+                      "YIELD_CULTURE": 0, "YIELD_FAITH": 0, "YIELD_GOLD": 0}:
+            raise ValueError("wrong BBG city yield thresholds")
+        extras = column("SELECT ResourceType FROM Resources WHERE ResourceType GLOB 'RESOURCE_P0K_*'"
+                        " OR ResourceType='RESOURCE_CVS_POMEGRANATES'")
+        if len(extras) != 6:
+            raise ValueError("missing BBG Expanded resource definitions")
+        return dict(stock_disabled=True, eligible_wonders=len(wonders - excluded), roster=cpl_draft.verify_roster(db),
+                    rhai_disabled=len(active), rhai_absent=sorted(listed - active),
+                    expanded_luxuries=sorted(extras), capital_thresholds=cutoff)
+
+
+def headless_expansion(mods: Path) -> dict:
+    """Avoid a Mac renderer crash in an offscreen lab. Keep all gameplay actions."""
+    info = mods / "BetterBalancedGameExpanded/BBGExpanded.modinfo"
+    tree = ET.parse(info)
+    counts = {}
+    for tag in ("FrontEndActions", "InGameActions"):
+        actions = tree.find(tag)
+        if actions is None:
+            raise ValueError(f"missing {tag} in BBG Expanded")
+        art = actions.findall("UpdateArt")
+        counts[tag] = len(art)
+        for action in art:
+            actions.remove(action)
+    if counts != {"FrontEndActions": 16, "InGameActions": 20}:
+        raise ValueError("unexpected BBG Expanded art manifest")
+    tree.write(info, encoding="utf-8", xml_declaration=True)
+    return counts
+
+
+class Match(lab.Game):
+    def __init__(self, number: int, start: str, selected: str, until: int, control: bool, draft=None):
+        self.draft = draft
+        self.control = control
+        self.source = cpl.cache()
+        # MPH supplies menu XML and matching Lua at priority 9999. Preserve
+        # the pair and let the lab append its private launch handler last.
+        self.menu_source = self.source / "MultiplayerHelper/ui/mainmenu.lua"
+        preset = cpl.preset(self.source / "MultiplayerHelper", "premier")
+        self.side = "control" if control else "civvis"
+        self.out = lab.LAB / "out" / "cpl" / start / selected / self.side
+        super().__init__(number, self.out, None, until, start=start, setup=setup(start, selected, preset, draft))
+        self.label = f"CPL {selected} {self.side}"
+        self.build = rivals.build_id(rivals.own_ai()) if not control else ""
+        self.checked_start = False
+        self.limit_s = 900 + 25 * until
+
+    def controller_config(self):
+        config = lab.game_config(self.root, None if self.control else "trial", SEATS, self.setup)
+        # Otherwise the control script switches to a custom limit at handover.
+        config["FiraxisSelfPlayTurns"] = config.pop("MaxTurns")
+        return config
+
+    def prepare(self):
+        super().prepare()
+        if lab.BROKEN_OFF.is_set():
+            return
+        mods = self.root / lab.DOCUMENTS / "Mods"
+        self.gameplay = self.root / lab.OPTIONS / "Cache/DebugGameplay.sqlite"
+        # No previous game's database can satisfy this run's checks.
+        self.gameplay.unlink(missing_ok=True)
+        self.receipt = cpl.stage(self.source, mods)
+        self.receipt.update(draft=self.draft, practice_vote_policy="all_no")
+        self.receipt["host"] = lab.installed_version(lab.env.install_dir() / "Civ6.app")
+        self.receipt["skipped_expansion_art_actions"] = headless_expansion(mods)
+        rival = rival_mods.REGISTRY[RHAI]
+        self.receipt["rhai"] = dict(id=rival.mod_id, digest=rival.digest, release=rival.release)
+        rival_mods.sync(mods, [RHAI], trial=not self.control)
+        control = mods / "CivvisControl"
+        observer(control, self.setup)
+
+    def _play(self, place):
+        # Use the installed game's own offline DLC selection for this same
+        # user. Keep it private to this process and out of all result files.
+        context = Path.home() / lab.OPTIONS / "UserContext.bin"
+        private = self.root / lab.OPTIONS / context.name
+        if private.exists() or private.is_symlink():
+            raise FileExistsError("use a fresh lab home")
+        try:
+            if context.is_file():
+                fd = os.open(private, os.O_CREAT | os.O_WRONLY | os.O_EXCL, 0o600)
+                with os.fdopen(fd, "wb") as target, context.open("rb") as source:
+                    shutil.copyfileobj(source, target)
+            return super()._play(place)
+        finally:
+            private.unlink(missing_ok=True)
+
+    def launch_command(self):
+        # The shared Workshop contains unrelated mods, including a second
+        # CIVVIS controller and Detailed Map Tacks, which CPL disallows.
+        subscribed = lab.env.macos_workshop_dir()
+        if not subscribed.is_dir():
+            return super().launch_command()
+        profile = '(version 1)(allow default)(deny file-read* (subpath (param "ITEMS")))'
+        return ["/usr/bin/sandbox-exec", "-D", f"ITEMS={subscribed.resolve()}", "-p", profile,
+                *super().launch_command()]
+
+    def result(self, turn):
+        if winner := super().result(turn):
+            return winner
+        if not self.checked_start and turn >= 2:
+            path = self.logs / "Automation.log"
+            if path.is_file():
+                text = path.read_text(errors="replace")
+                if '"kind":"autoplay_end"' in text:
+                    return "early end of autoplay"
+                actual, _, errors = observed(text)
+                if turn >= 3 and "complete" in actual:
+                    self.checked_start = True
+                    if errors or validate_settings(self.setup, actual, self.control) or check_start(actual):
+                        return "rejected settings"
+                    if technical_flags(actual) or cpl_remap.flags(actual, text, self.setup["PracticeMap"], turn):
+                        return "technical remap review"
+            if not self.checked_start and turn >= 7:
+                return "missing in-game readback"
+        return None
+
+    def collect(self):
+        super().collect()
+        try:
+            self.receipt["database"] = database(self.gameplay)
+        except (sqlite3.Error, ValueError, OSError) as exc:
+            self.receipt["database_error"] = str(exc)
+        (self.out / "inputs.json").write_text(json.dumps(self.receipt, sort_keys=True, indent=2))
+
+
+def compare(first: dict, other: dict) -> list[str]:
+    """Equal seeds alone do not prove that BBM and the draft produced the same start."""
+    errors = []
+    if (first["side"], other["side"]) != ("civvis", "control"):
+        errors.append("expected one intervention and one control")
+    if any(run["errors"] or run["technical_review"] for run in (first, other)):
+        errors.append("one or both games failed validation")
+    for key in ("requested", "inputs", "opposing_teams_active_together"):
+        if first.get(key) != other.get(key) or first.get(key) is None:
+            errors.append(f"unverified pair {key}")
+    keys = ["board", "minors", "seed", "sync_seed", "phase", "limit"]
+    keys += [f"{part}.{i}" for i in range(len(TEAMS)) for part in ("leader", "start", "team", "expansion")]
+    for key in keys:
+        value = first["observed"].get(key)
+        if value in (None, "missing") or value != other["observed"].get(key):
+            errors.append(f"unmatched {key}")
+    return errors
+
+
+def run(game: Match) -> dict:
+    game.out.mkdir(parents=True, exist_ok=False)
+    ending = game.play()
+    result = audit(game.out, game.setup, game.control, game.build, ending, game.until)
+    result["inputs"] = getattr(game, "receipt", None)
+    if not (result["inputs"] or {}).get("database"):
+        result["errors"].append("unverified gameplay database")
+        result["outcome"] = None
+    (game.out / "match.json").write_text(json.dumps(result, sort_keys=True, indent=2) + "\n")
+    print(json.dumps({k: v for k, v in result.items() if k not in ("requested", "observed", "inputs")}, indent=2))
+    if result["errors"] or result["technical_review"]:
+        raise SystemExit(1)
+    return result
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("start", type=str)
+    source = ap.add_mutually_exclusive_group()
+    source.add_argument("--map", dest="selected", choices=MAPS, help="manual map probe with random leaders")
+    source.add_argument("--draft", type=Path, help="checked draft JSON for this fixture or its remap")
+    source.add_argument("--draft-seed", help="independent practice draft seed, defaults to the start name")
+    ap.add_argument("--history", type=Path, help="completed private rounds for the diversity bans")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--control", action="store_true", help="play only the RHAI baseline")
+    mode.add_argument("--pair", action="store_true", help="play both games and compare their actual starts")
+    ap.add_argument("--until", type=int, default=250)
+    ap.add_argument("--home", type=int, default=729)
+    args = ap.parse_args()
+    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,44}", args.start):
+        ap.error("invalid start name")
+    if not 3 <= args.until <= 250 or args.home < 1:
+        ap.error("use a positive home and 3 to 250 turns")
+    if sys.platform != "darwin":
+        ap.error("the lab uses the macOS build of Civ VI")
+    lab.require_notice(Path.home() / lab.OPTIONS)
+    if halt := lab.gamelock.operator_halt_description():
+        ap.error(halt)
+    if args.home in lab.open_games().values():
+        ap.error("lab home is busy")
+    if why := rival_mods.problem(RHAI):
+        ap.error(why)
+    try:
+        selected, draft = choose(args.start, args.selected, args.draft, args.draft_seed, args.history)
+    except (ValueError, OSError) as exc:
+        ap.error(str(exc))
+    game = Match(args.home, args.start, selected, args.until, args.control, draft)
+    control = Match(args.home, args.start, selected, args.until, True, draft) if args.pair else None
+    if game.out.exists() or (control and control.out.exists()):
+        ap.error("this result already exists")
+    home = lab.claim_home(args.home)
+    if not home:
+        ap.error("another session owns this home")
+    signal.signal(signal.SIGTERM, lab.interrupt)
+    signal.signal(signal.SIGINT, lab.interrupt)
+    try:
+        first = run(game)
+        if control:
+            second = run(control)
+            errors = compare(first, second)
+            outcomes = [first["outcome"], second["outcome"]]
+            pair = dict(errors=errors, outcomes=outcomes if not errors and all(outcomes) else None)
+            (game.out.parent / "pair.json").write_text(json.dumps(pair, indent=2) + "\n")
+            print(json.dumps(pair, indent=2))
+            if errors:
+                raise SystemExit(1)
+    finally:
+        lab.leave_seat()
+        home.close()
+
+
+if __name__ == "__main__":
+    main()

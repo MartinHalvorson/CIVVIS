@@ -68,14 +68,18 @@ pub(super) fn review(game: &Game, players: usize) -> Result<Value, String> {
             flags.push(json!({"issue":"single_continent","team":team}));
         }
     }
-    let excluded: BTreeSet<_> = game
+    let wonders: BTreeSet<_> = game
         .map
         .tiles
         .values()
         .filter_map(|tile| tile.feature.as_deref())
-        .filter(|name| matches!(*name, "bermuda_triangle" | "matterhorn" | "namib_sand_sea"))
+        .filter(|name| game.rules.features[*name].natural_wonder)
         .collect();
-    for name in excluded {
+    report["natural_wonders"] = json!(wonders);
+    for name in wonders
+        .into_iter()
+        .filter(|name| super::EXCLUDED.contains(name))
+    {
         flags.push(json!({"issue":"excluded_wonder","name":name}));
     }
     report["pl6_review"] = json!(flags);

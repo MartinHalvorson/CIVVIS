@@ -82,6 +82,74 @@ valid. Matching seeds cannot guarantee identical play. Check for early
 order failures in the journal beside the report, `events.jsonl.gz`.
 These experiments stay in the lab and never enter the ladder.
 
+## Private CPL practice against RHAI
+
+Use [the verified CPL cache](CPL_MATCHES.md) on a Mac with the supported Civ VI
+install and the DLC required by all four mods, including Julius Caesar. Close
+the ordinary game first. From the repository root, run
+
+```sh
+python3 -m tools.civ6_control.cpl fetch
+python3 tools/civ6_control/rival_mods.py fetch rhai-5-fair
+python3 tools/civ6_cpl_match.py LakesCheck --map lakes --pair --until 5
+python3 tools/civ6_cpl_match.py Round1Game1 --pair
+```
+
+Give each start a new name. It determines both game seeds and, by default,
+the [private Season 6 draft](CPL_DRAFT.md). Both games receive the same draft.
+Use `--draft FILE` for an existing transcript or `--draft-seed KEY` to keep a
+draft across new rolls. Add `--history FILE` to apply the bans from completed
+private rounds. The host verifies the actual map and all eight leaders. An
+explicit `--map` instead runs a map probe with random leaders.
+
+Use `--home` to select a free lab home. Without `--pair`, the command plays
+just the CIVVIS arm. Use `--control` for the baseline alone. The lab waits for
+available CPU and the game lock.
+
+Both teams play on Prince with the stock major difficulty effects removed
+and [RHAI v5.222 without its AI bonuses](CHEAT_SCALE.md).
+Civ VI shares one AI database among all computer players. The question this
+pair answers is how much the CIVVIS AI fix controller adds to that common
+base. In the first game it plays slots 1, 2, 4 and 7, counting from zero.
+In the second game RHAI plays all eight slots alone. The two games use
+the same four competition mods and the same rules for both teams.
+
+The runner hides subscribed Workshop files from the child process. It uses
+the local game's DLC selection in the temporary profile and removes that
+copy on exit. BBG Expanded 2.1's custom graphics caused repeat Mac crashes
+in the offscreen lab. The private manifest skips only its 36 `UpdateArt`
+actions. All database changes and gameplay scripts remain enabled. Receipts
+record the exception. No change is made to the mod cache or installed game.
+
+Read `out/cpl/NAME/MAP/civvis/match.json` and its `control` counterpart under
+the lab directory. They record the versions, active mods, settings, controller
+seats, game result and reasons for rejection. The runner also checks the
+gameplay database for difficulty effects, RHAI grants, the 51 eligible
+wonders, six Expanded luxuries and capital yields. The pair check compares the
+actual board fingerprint, city-states, leaders, teams and starting positions.
+`pair.json` can report outcomes only when both games finish and match.
+A short test can pass without a winner. A crash, a setup mismatch or a
+flagged start exits with an error. Keep every attempt, including rejected
+starts, separate from the six-player ladder.
+
+These are private, unbroadcast tests. The runner requests simultaneous turns
+and records simultaneous activity separately. In the Mac trials Firaxis
+activated one AI at a time. Single Player lacks the competitive network
+clock. Premier League prohibits automated play in competition.
+
+The host checks BBM placement, starting distances, map edges, fresh water
+and continents. The [map review](CPL_REMAP.md) looks for enough mutually
+separated sites within seven turns of land travel. It flags a capital dropping
+to one population through turn ten for review. These checks cannot decide
+whether a disaster caused a loss, account for every movement bonus or give
+a staff ruling.
+
+Both private teams follow a fixed policy of declining discretionary remaps.
+After the turn-ten review, `practice_vote` records the policy and resulting
+token state. It is simulated. No votes are sent to MPH. If a technical check
+fails, inspect the evidence before accepting another roll. Keep both teams
+on the same draft and repeat both games on that roll.
+
 ## How it works
 
 - Every game has a **home of its own** (`HOME` and `CFFIXED_USER_HOME`): its own

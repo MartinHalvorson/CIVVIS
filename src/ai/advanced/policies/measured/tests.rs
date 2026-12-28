@@ -1,5 +1,6 @@
 use super::*;
 use crate::game::GameOptions;
+use crate::setup::BaseRuleset;
 
 /// A major with a capital, a bare Industrial Zone in it and no units. Its one military
 /// seat holds Craftsmen, which the Science plan does not name, and Levee en Masse, which it
@@ -36,7 +37,11 @@ fn workshop(ruleset: BaseRuleset) -> (Game, AdvancedAi) {
 
 #[test]
 fn a_card_that_pays_keeps_its_seat_in_a_league_game() {
-    for (ruleset, stays) in [(BaseRuleset::Bbg, true), (BaseRuleset::Civ6, false)] {
+    for (ruleset, stays) in [
+        (BaseRuleset::Bbg, true),
+        (BaseRuleset::CplPractice, true),
+        (BaseRuleset::Civ6, false),
+    ] {
         let (mut g, ai) = workshop(ruleset);
         ai.strategic_policies(&mut g, 0, GrandStrategy::Science);
         let held = &g.players[0].policies;

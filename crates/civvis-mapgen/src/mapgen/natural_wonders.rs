@@ -41,6 +41,7 @@ pub(super) fn place_natural_wonders(
     rules: &Rules,
     num_natural_wonders: usize,
     script: MapScript,
+    excluded: &[&str],
     rng: &mut Rng,
 ) -> WorldMap {
     if num_natural_wonders == 0 {
@@ -131,6 +132,12 @@ pub(super) fn place_natural_wonders(
         let Some(footprint) = footprint else {
             continue;
         };
+        // Keep the normal site rolls, even for an excluded wonder. When
+        // its sites are already taken the entire seed stays unchanged.
+        // Otherwise let the next eligible wonder fill this slot.
+        if excluded.contains(&wonder.name) {
+            continue;
+        }
         anchors.push(footprint[0]);
         taken.extend(&footprint);
         lay_wonder(&mut wm, &mountain_terrain, wonder, &footprint);

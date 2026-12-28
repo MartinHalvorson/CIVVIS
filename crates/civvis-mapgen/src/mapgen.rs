@@ -2005,6 +2005,8 @@ pub struct MapOptions {
     /// How many of the majors open at sea ([`crate::rules::CivSpec::starts_at_sea`]).
     /// Their starts are the last of the majors'.
     pub starts_at_sea: usize,
+    /// Feature ids omitted by the lobby's natural wonder selection.
+    pub excluded_natural_wonders: &'static [&'static str],
 }
 
 /// Generate a world with the supplied identities' exact True Start addresses.
@@ -2459,6 +2461,7 @@ pub fn generate_with_script_and_leader_starts(
         rules,
         num_natural_wonders,
         script,
+        options.excluded_natural_wonders,
         rng,
     );
     land.retain(|position| !rules.is_water(&wm.tiles[position]));

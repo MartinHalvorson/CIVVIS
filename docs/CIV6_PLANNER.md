@@ -359,6 +359,16 @@ setting says nothing about whether a move landed.
   `redirects` reports whether the next board shows the unit at the last
   target. A missing unit gives a null result. Multiple moves in one frame
   can be a planned chain and are excluded. A redirect never cancels a failure.
+* `move_signals.matched` counts individual move requests with an observed
+  refusal or a step that went nowhere. It separates capture safeguards for
+  builders and settler escorts, exhausted movement, zones of control and
+  missing paths. The seat, turn, decision frame, unit and destination must
+  pick out one earlier order. A repeated receipt counts once. Unmatched
+  events are counted separately.
+* `move_signals.failed` groups failed movement verdicts by the planner's
+  next-board diagnosis. These counts can overlap the receipts above.
+  A verdict omits the destination. A held move may be redirected, and a
+  route can still succeed after a failed attempt. Keep the two counts separate.
 
 These verdicts cover the planner's original requests, including settings and
 any government order held back before dispatch. Keep their totals separate
@@ -423,7 +433,39 @@ contain stock rivals and are excluded. An opening saved under different
 bonus rules cannot supply a matched trial.
 
 A passing `no_bonuses` record checks the difficulty settings and grants.
-It does not measure playing strength or verify fog of war. A computer
+With both flags above, the private copy also reports `replay.sight` by
+seat. A second reader asks Civ VI which plots that seat has revealed
+and which it sees now. It checks those answers against each exported
+plot, including updates on replans. For rival, city-state and hostile
+units it checks both current tile visibility and the visibility of the
+individual unit at that location. Missing checks fail the comparison.
+
+The normal planner still receives other computer players' strategy
+assignments and Prophet restrictions. This can determine who pursues
+Religion. A no-bonus setting alone leaves that coordination in place.
+To study independent opponents in the lab, add `--independent-seats` and
+choose a map with multiple rivals.
+
+```sh
+python3 tools/workshop_trial.py /tmp/CivvisRelease --map-size MAPSIZE_STANDARD \
+  --lineup site --live-rules --no-bonuses --independent-seats --reload \
+  --compare-native target/release/civvis_orders
+```
+
+The lab keeps the saved draw but gives each planner only its own entry,
+including any restriction on recruiting a Prophet. The comparison checks
+that entry against the draw, then checks every request and reply against
+the packaged Lua and native planner. The change applies only to the
+temporary profile. `tested.independent_seats` marks the experiment so
+release coverage rejects it. The live subscription and the desktop app
+keep their normal lineup. This isolates one source of information. It
+does not make the initial draw independent or conceal every opponent.
+
+Counts are observations. The same tile can appear on several frames.
+Zero foreign units means the recording did not exercise that check.
+This covers the exported plots' visibility flags and unit sightings.
+It cannot establish whether every value on a remembered tile is current
+or stale, or what other information a strategy receives. A computer
 drives the lab's human seat. Use separate, agreed exhibition games to
 evaluate a challenge against people.
 

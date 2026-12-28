@@ -16,6 +16,9 @@ mod starts;
 #[cfg(test)]
 mod tests;
 
+// Premier League Season 6, Game Setup. The stock simulator has no Namib
+// Sand Sea. Include its id so adding that wonder cannot put it in this pool.
+const EXCLUDED: &[&str] = &["bermuda_triangle", "matterhorn", "namib_sand_sea"];
 const SEATS: [usize; 8] = [0, 1, 1, 0, 1, 0, 0, 1];
 const MAPS: [&str; 7] = [
     "lakes",
@@ -106,6 +109,7 @@ impl Match {
             map_topology: MapTopology::Flat,
             start_position: StartPosition::Balanced,
             world_age: WorldAge::New,
+            excluded_natural_wonders: if self.teams() { EXCLUDED } else { &[] },
             disaster_intensity: 0,
             barbarians: false,
             randomize_civs: true,
@@ -187,6 +191,7 @@ impl Match {
     fn pair(&self, seed: u64) -> Result<Value, String> {
         let options = self.options(seed);
         let n = options.players;
+        let excluded = options.excluded_natural_wonders;
         let game = Game::new_with(options);
         // Check the actual deal, including any fallback the world builder took.
         let majors: Vec<_> = game.players.iter().filter(|p| p.is_major()).collect();
@@ -235,7 +240,7 @@ impl Match {
                 "start_era":game.start_era, "disasters":game.disaster_intensity, "barbarians":game.barb_pid.is_some(),
                 "leader_pool":game.leader_pool.id(), "victories":game.victory_conditions,
                 "required_victory_types":game.required_victory_types, "mercy_rule":game.mercy_rule,
-                "modes":game.game_modes
+                "modes":game.game_modes, "excluded_natural_wonders":excluded
             },
             "difficulty":game.difficulty, "cheat_levels":game.seat_cheat_levels,
             "civs": majors.iter().map(|p| &p.civ).collect::<Vec<_>>(),
