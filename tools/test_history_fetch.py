@@ -60,6 +60,7 @@ def checkouts(text: str) -> list[dict[str, str]]:
             continue
         given: dict[str, str] = {}
         indent = None
+        block = None
         for later in lines[index + 1:]:
             if not later.strip():
                 continue
@@ -71,8 +72,13 @@ def checkouts(text: str) -> list[dict[str, str]]:
                 continue
             if depth <= indent:
                 break
+            # A multi-line sparse checkout is one input, including its exclusions.
+            if block and depth > block[1]:
+                given[block[0]] += later.strip() + "\n"
+                continue
             key, _, value = later.strip().partition(":")
-            given[key.strip()] = value.strip()
+            block = (key.strip(), depth) if value.strip() == "|" else None
+            given[key.strip()] = "" if block else value.strip()
         found.append(given)
     return found
 
@@ -199,7 +205,10 @@ class WhatEachJobReads(unittest.TestCase):
 
     def test_the_qualification_fetches_what_a_lane_reads_and_one_commit_of_a_source_it_lacks(self):
         qualify = job("wasm-qualify.yml", "wasm-qualify")
-        self.assertEqual(checkouts(qualify), [{"ref": "${{ github.event.pull_request.head.sha || github.sha }}"}])
+        self.assertEqual(checkouts(qualify), [{
+            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
+            "sparse-checkout-cone-mode": "false", "sparse-checkout": "/*\n!/docs/eval/\n",
+        }])
         self.assertNotIn("fetch-depth", qualify)
         checkout = qualify.index("- uses: actions/checkout@v4\n")
         fetch = qualify.index("        run: bash .github/scripts/publish-fetch.sh\n")
