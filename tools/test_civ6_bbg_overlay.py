@@ -378,6 +378,47 @@ class WrittenOurWay(unittest.TestCase):
             }},
         })
 
+    def test_tiger_grant_requires_both_an_attack_and_an_adjacent_target(self):
+        unit, ability = "UNIT_CHINESE_CROUCHING_TIGER", "ABILITY_TIGER_ADJACENCY_DAMAGE_CPLMOD"
+        modifier = "TIGER_ADJACENCY_DAMAGE"
+        tables = {
+            "TypeTags": {(key, "CLASS_CROUCHING_TIGER"): {} for key in (unit, ability)},
+            "UnitAbilityModifiers": {(ability, modifier): {}},
+            "Modifiers": {(modifier,): {"ModifierType": "MODIFIER_UNIT_ADJUST_COMBAT_STRENGTH",
+                                         "SubjectRequirementSetId": "both"}},
+            "ModifierArguments": {(modifier, "Amount"): {"Value": "7"}},
+            "RequirementSets": {("both",): {"RequirementSetType": "REQUIREMENTSET_TEST_ALL"}},
+            "Requirements": {
+                ("attack",): {"RequirementType": "REQUIREMENT_PLAYER_IS_ATTACKING"},
+                ("near",): {"RequirementType": "REQUIREMENT_PLOT_ADJACENT_TO_OWNER"},
+            },
+            "RequirementSetRequirements": {
+                ("both", key): {"RequirementSetId": "both", "RequirementId": key}
+                for key in ("attack", "near")
+            },
+            "RequirementArguments": {("near", "MinDistance"): {"Value": "0"}},
+        }
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work) / "units.sqlite"
+            db = sqlite3.connect(path)
+            try:
+                db.execute("CREATE TABLE UnitReplaces(CivUniqueUnitType, ReplacesUnitType)")
+                db.execute("CREATE TABLE UnitAbilities(UnitAbilityType, Inactive)")
+                db.execute("INSERT INTO UnitAbilities VALUES (?, 0)", (ability,))
+                db.commit()
+                self.assertFalse(overlay.tiger_matches(tables, path))
+                db.execute("INSERT INTO UnitReplaces VALUES (?, 'UNIT_CROSSBOWMAN')", (unit,))
+                db.commit()
+            finally:
+                db.close()
+            self.assertTrue(overlay.tiger_matches(tables, path))
+            for lost in ("attack", "near"):
+                row = tables["RequirementSetRequirements"].pop(("both", lost))
+                self.assertFalse(overlay.tiger_matches(tables, path))
+                tables["RequirementSetRequirements"]["both", lost] = row
+            tables["UnitAbilityModifiers"].clear()
+            self.assertFalse(overlay.tiger_matches(tables, path))
+
     def test_the_league_raider_replaces_the_courser_and_only_keeps_the_new_grants(self):
         unit, ability = "UNIT_MAPUCHE_MALON_RAIDER", "ABILITY_MAPUCHE_MALON_RAIDER"
         promotion, movement = "BBG_MALON_RAIDER_FREE_PROMOTION", "BBG_MALON_MOV_FLAT_TERRAIN"

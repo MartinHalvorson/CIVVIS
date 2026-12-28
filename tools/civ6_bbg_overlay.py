@@ -1371,6 +1371,38 @@ def malon_raider_matches(tables: dict, path: Path) -> bool:
     }
 
 
+def tiger_matches(tables: dict, path: Path) -> bool:
+    """Only an attacking Crouching Tiger firing at an adjacent enemy unit."""
+    unit = "UNIT_CHINESE_CROUCHING_TIGER"
+    ability = "ABILITY_TIGER_ADJACENCY_DAMAGE_CPLMOD"
+    tag = "CLASS_CROUCHING_TIGER"
+    modifier = "TIGER_ADJACENCY_DAMAGE"
+    db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        replacement = db.execute(
+            "SELECT ReplacesUnitType FROM UnitReplaces WHERE CivUniqueUnitType = ?", (unit,)
+        ).fetchall()
+        active = db.execute(
+            "SELECT Inactive FROM UnitAbilities WHERE UnitAbilityType = ?", (ability,)
+        ).fetchone()
+    finally:
+        db.close()
+    if replacement != [("UNIT_CROSSBOWMAN",)] or active != (0,):
+        return False
+    if {owner for owner, kind in tables["TypeTags"] if kind == tag} != {unit, ability}:
+        return False
+    if {key for owner, key in tables["UnitAbilityModifiers"] if owner == ability} != {modifier}:
+        return False
+    return ability_values.circumstances(tables, modifier, set()) == {
+        "type": "MODIFIER_UNIT_ADJUST_COMBAT_STRENGTH", "once": ("0", "0"), "for whom": None,
+        "to what": ("REQUIREMENTSET_TEST_ALL", (
+            ("REQUIREMENT_PLAYER_IS_ATTACKING", "0", (), None),
+            ("REQUIREMENT_PLOT_ADJACENT_TO_OWNER", "0", (("MinDistance", "0"),), None),
+        )),
+        "arguments": [("Amount", "7")],
+    }
+
+
 def marsh_wonders_match(tables: dict) -> bool:
     """The two conditions implemented in game/city/tile_yields.rs, including the
     unchanged Production amount. A different wonder or a new condition needs review."""
@@ -1423,6 +1455,13 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         written["Units"] = 3
     else:
         problems.append("Malón Raider has a different replacement or unit ability")
+    if tiger_matches(modded.tables, modded_path):
+        tiger = ours.file("units")["crouching_tiger"]
+        tiger["replaces"] = "crossbowman"
+        tiger.setdefault("effects", {})["adjacent_unit_shot"] = 7
+        written["Units"] = written.get("Units", 0) + 2
+    else:
+        problems.append("Crouching Tiger has a different replacement or adjacent shot")
     revalued: set[str] = set()
     left: dict[str, list[str]] = {}
     new_rows: dict[str, list[str]] = {}

@@ -56,8 +56,12 @@
   },
   "crouching_tiger": {
     "cost": 170,
+    "effects": {
+      "adjacent_unit_shot": 7
+    },
     "range": 2,
-    "ranged_strength": 40
+    "ranged_strength": 40,
+    "replaces": "crossbowman"
   },
   "destroyer": {
     "moves": 6,
