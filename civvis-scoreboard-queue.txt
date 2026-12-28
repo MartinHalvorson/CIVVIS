@@ -1,20 +1,35 @@
 # 2026-12-22 operator: only Lv 8 games until every leader has a win; ~/civvis-lv8-leaders.py fills this file and sets the leader. Off: touch ~/.civvis-lv8-leaders-off
-# lane kind difficulty — one game per line, dealt in order (see civvis-scoreboard-conductor.zsh)
-# Phase 1: empty cells whose agent's own victory is ON in that category.
-# 2026-12-11 regression check (session civvis-4e): the benchmark cell that carried the wins, on the fleet gene list
-# 2026-12-11 17:45Z civvis-3c: fill cells (RHAI L5/L6, anchors science/domination) interleaved with
-# 3 x science c6 Deity (no mod) for civvis-61: confirm the current build on the Lv 8 Diplo-on row.
-# 2026-12-11 19:25Z civvis-3c: Lv 8 with Diplomatic off, where a Science win (a video) is possible; also narrows MoonshotMaven / Lv 8 no-diplo.
-# civvis-61 12-12: #7025+#7027 (statue + WC join) read, Firaxis Deity Diplo-on
-# 2026-12-27 operator ok: Canada games against rhai-5; leftover rhai-5 lines are removed when the batch ends
+# lane kind difficulty [rival-mod] — one game per line, dealt in order (see civvis-scoreboard-conductor.zsh)
+# 2026-12-28 Elo standings refresh: valid victory lanes only, random leaders,
+# covering all 4 columns, 0-star Fair RHAI builds, stale Firaxis cells, and RHAI v5 cheat tiers (aligned with Series 1-4).
+religious c6nd DIFFICULTY_EMPEROR rhai-5
+domination duel DIFFICULTY_PRINCE rhai-5-fair
+diplomatic c6 DIFFICULTY_IMMORTAL rhai-5
 diplomatic c6 DIFFICULTY_DEITY rhai-5
-diplomatic c6 DIFFICULTY_DEITY rhai-5
-diplomatic c6 DIFFICULTY_DEITY rhai-5
-diplomatic c6 DIFFICULTY_DEITY rhai-5
-diplomatic c6 DIFFICULTY_DEITY rhai-5
-diplomatic c6 DIFFICULTY_DEITY rhai-5
-diplomatic c6 DIFFICULTY_DEITY rhai-5
-diplomatic c6 DIFFICULTY_DEITY rhai-5
-diplomatic c6 DIFFICULTY_DEITY rhai-5
-diplomatic c6 DIFFICULTY_DEITY rhai-5
-diplomatic c6 DIFFICULTY_DEITY rhai-5
+domination duel DIFFICULTY_PRINCE rhai-fair
+science c6nd DIFFICULTY_PRINCE rhai-5-fair
+science c6nd DIFFICULTY_PRINCE rhai-fair
+domination duel DIFFICULTY_PRINCE rhai-5
+domination duel DIFFICULTY_EMPEROR rhai-5
+religious c6nd DIFFICULTY_DEITY
+science c6ndr DIFFICULTY_EMPEROR rhai-5
+science c6ndr DIFFICULTY_PRINCE rhai-5-fair
+science c6ndr DIFFICULTY_PRINCE rhai-fair
+civvis c6 DIFFICULTY_PRINCE rhai-5-fair
+civvis c6 DIFFICULTY_PRINCE rhai-fair
+diplomatic c6 DIFFICULTY_IMMORTAL
+religious c6nd DIFFICULTY_DEITY rhai-5
+religious c6 DIFFICULTY_IMMORTAL rhai-5
+domination duel DIFFICULTY_EMPEROR
+domination duel DIFFICULTY_KING rhai-5
+science c6nd DIFFICULTY_PRINCE rhai-5
+civvis c6nd DIFFICULTY_IMMORTAL rhai-5
+civvis c6ndr DIFFICULTY_KING rhai-5
+science c6ndr DIFFICULTY_DEITY
+science c6 DIFFICULTY_DEITY rhai-5
+diplomatic c6 DIFFICULTY_EMPEROR rhai-5
+domination duel DIFFICULTY_DEITY
+religious c6nd DIFFICULTY_KING rhai-5
+civvis c6ndr DIFFICULTY_IMMORTAL rhai-5
+culture c6 DIFFICULTY_DEITY rhai-5
+diplomatic c6 DIFFICULTY_DEITY
