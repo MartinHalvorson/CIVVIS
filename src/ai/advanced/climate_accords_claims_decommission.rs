@@ -211,6 +211,7 @@ impl AdvancedAi {
         {
             return;
         }
+        drop(_memo);
         let Some((_, prod, turns, cid, item)) = best else {
             return;
         };
@@ -237,6 +238,7 @@ mod tests {
     use super::super::test_support::opt_in_off_in_both_controllers;
     use super::super::tests::{strategic_wonder_fixture, wonder_plan};
     use super::*;
+    use crate::game::HostCompetition;
 
     fn climate_board(dvp: i64, ours: f64, leader: f64, left: u32) -> (Game, u32, u32) {
         let (mut g, _) = strategic_wonder_fixture(91_601, "mahabodhi_temple");
