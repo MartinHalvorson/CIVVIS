@@ -72,6 +72,8 @@ class TrialTests(unittest.TestCase):
                 w.matched(folder, self.root / "stage", "MAPSIZE_DUEL", "site", w.RULESETS[0], 5, live_rules=True)
             with self.assertRaisesRegex(ValueError, "settings"):
                 w.matched(folder, self.root / "stage", "MAPSIZE_DUEL", "site", w.RULESETS[0], 5, modes=w.MODES[:1])
+            with self.assertRaisesRegex(ValueError, "settings"):
+                w.matched(folder, self.root / "stage", "MAPSIZE_DUEL", "site", w.RULESETS[0], 5, no_bonuses=True)
             roster[0] = "1=siege"
             with self.assertRaisesRegex(ValueError, "assignment"):
                 compare()
@@ -109,10 +111,16 @@ class TrialTests(unittest.TestCase):
                     compare(**mismatch)
             self.assertEqual(len(starts), 3)
 
+    def test_no_bonuses_requires_all_civvis_and_a_second_observation(self):
+        for turns, lineup in [(4, "split"), (1, "site")]:
+            with self.assertRaisesRegex(ValueError, "all CIVVIS"):
+                w.Trial(self.root, "MAPSIZE_TINY", lineup, w.RULESETS[0], turns, no_bonuses=True)
+
     def test_the_hosted_game_gets_every_requested_mode(self):
         modes = ["GAMEMODE_HEROES", "GAMEMODE_BARBARIAN_CLANS", "GAMEMODE_HEROES"]
         for live, wanted in ((False, ()), (True, modes)):
-            game = w.Trial(self.root / "stage", "MAPSIZE_DUEL", "site", w.RULESETS[0], 1, modes=wanted, live_rules=live,
+            game = w.Trial(self.root / "stage", "MAPSIZE_DUEL", "site", w.RULESETS[0], 2, modes=wanted,
+                           live_rules=live, no_bonuses=live,
                            map_script="InlandSea.lua", start_era="ERA_INFORMATION")
 
             def home(*_, **__):
@@ -124,6 +132,13 @@ class TrialTests(unittest.TestCase):
                 self.assertEqual({key for key in front["GameValues"] if key.startswith("GAMEMODE_")}, set(wanted))
                 self.assertEqual(front["GameValues"]["CIVVIS_LINEUP"], "site")
                 self.assertIs(front["GameValues"]["CIVVIS_LIVE_RULES"], live)
+                self.assertEqual(front["Difficulty"], "DIFFICULTY_PRINCE")
+                if live:
+                    self.assertEqual(front["GameValues"]["CIVVIS_BONUSES"], "fair4")
+                    self.assertIs(front["GameValues"]["CIVVIS_OPEN_BOOK"], False)
+                    self.assertIs(front["GameValues"]["CIVVIS_SHOW_STRATEGIES"], False)
+                else:
+                    self.assertNotIn("CIVVIS_BONUSES", front["GameValues"])
                 self.assertEqual(front["MapScript"], "InlandSea.lua")
                 self.assertEqual(front["StartEra"], "ERA_INFORMATION")
                 self.assertIn("GameConfiguration.SetStartEra(cfg.StartEra)", w.lab.MENU)

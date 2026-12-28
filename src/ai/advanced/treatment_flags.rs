@@ -560,6 +560,11 @@ impl AdvancedAi {
         /// city start its Walls at any power ratio. See
         /// `advanced/frontier_walls_before_the_surprise.rs`.
         frontier_walls_read_the_massing => enable_frontier_walls_read_the_massing, disable_frontier_walls_read_the_massing;
+        /// Opt-in gene `every-lane-beelines-match-point-dvp`: any planning seat
+        /// at Diplomatic match point climbs toward Seasteads and Global Warming
+        /// Mitigation unless its Exoplanet ship is already flying. See
+        /// `advanced/diplo_match_point_research.rs`.
+        every_lane_beelines_match_point_dvp => enable_every_lane_beelines_match_point_dvp, disable_every_lane_beelines_match_point_dvp;
         // ---- append: g-k --------------------------------------------
         /// Opt-in `idle-army-takes-the-open-city`; see
         /// `advanced/score_takes_what_pays.rs`.

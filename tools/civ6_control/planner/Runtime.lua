@@ -13,7 +13,12 @@ do
         end
         m.fuel = left
     end
-    function M.trap() error("planner trapped") end
+    -- The compiler can put the last call of a failing branch here.
+    -- Keep its effects and trap even if that call returns normally.
+    function M.trap(slot,...)
+        if slot then F[slot](...) end
+        error("planner trapped")
+    end
     function M.indirect(idx,signature)
         if signatures[idx] ~= signature then error("planner indirect call mismatch") end
         return targets[idx]
