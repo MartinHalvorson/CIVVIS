@@ -807,7 +807,20 @@ pub fn run_game<A: Ai>(g: &mut Game, ais: &mut [A]) {
 /// world no longer holds; rather than teach every caller a second loop, the
 /// loop takes a visitor. `run_game` is this with a visitor that does nothing,
 /// so headless play is byte for byte what it was.
-pub fn run_game_observed<A: Ai>(g: &mut Game, ais: &mut [A], mut observe: impl FnMut(&Game)) {
+pub fn run_game_observed<A: Ai>(g: &mut Game, ais: &mut [A], observe: impl FnMut(&Game)) {
+    run_game_until(g, ais, None, observe);
+}
+
+/// [`run_game_observed`], left at the start of turn `stop_at` once the
+/// observer has seen it. The world keeps its own turn limit, so every seat
+/// plays the turns before that as it plays them in a whole game; a game left
+/// this way has no winner.
+pub fn run_game_until<A: Ai>(
+    g: &mut Game,
+    ais: &mut [A],
+    stop_at: Option<u32>,
+    mut observe: impl FnMut(&Game),
+) {
     // Production players deliberate from last-seen memory even in headless
     // tournaments. Historical controllers that do not read it keep the old
     // rollout cost and replay contract.
@@ -833,6 +846,9 @@ pub fn run_game_observed<A: Ai>(g: &mut Game, ais: &mut [A], mut observe: impl F
             }
             observed_turn = Some(g.turn);
             observe(g);
+            if stop_at.is_some_and(|stop| g.turn >= stop) {
+                break;
+            }
         }
         let pid = g.current;
         // Keep city yields across passes, replan frames, and non-wrapping
