@@ -19,8 +19,12 @@ class LeagueLobby(unittest.TestCase):
                    for key, body in re.findall(r'<select id="([^"]+)"[^>]*>(.*?)</select>', page, re.S)}
         # The engine adds its available rulesets when /rules arrives.
         options["baseruleset"].append("bbg")
+        app = (WEB / "assets/app.js").read_text(encoding="utf-8")
+        options["difficulty"] = ["prince", "deity"]
+        if '<option value="fair4">' in app:
+            options["difficulty"].append("fair4")
         program = "const choices = " + json.dumps(options) + ";\n"
-        for name in ("readSetting", "readOptionalWholeSetting", "readVictorySetting",
+        for name in ("setupDifficulty", "applyQueuedDifficulty", "syncChallengeOption", "readSetting", "readOptionalWholeSetting", "readVictorySetting",
                      "worldSetupInputError", "selectedSimulationSettings", "newSimulationPayload",
                      "startPresetGame"):
             start = setup.index(f"function {name}(")
@@ -52,11 +56,12 @@ function syncSetupMode() {}
 function syncLeaderPool() {}
 function syncCustomLeaderSelection() {}
 function syncRequiredVictoriesCap() {}
-let started;
+let started, error;
+function showNewSimulationError(reason) { error = reason; }
 function startNewSimulation() { started = newSimulationPayload(); }
 Math.random = () => 0.075;
 for (const [id, value] of Object.entries({
-  humanplayers:"ai_sim", gamemode:"civ", np:"6", teams:"pairs", mapseed:"999",
+  humanplayers:"ai_sim", difficulty:"deity", gamemode:"civ", np:"6", teams:"pairs", mapseed:"999",
   futureera:"modified", leaderpool:"historical", mappoles:"randomized",
   requiredvictories:"3", startposition:"standard", mapshape:"planet"
 })) field(id).value = value;
@@ -64,6 +69,8 @@ startLeagueGame();
 const seats = [0,1,1,0,1,0,0,1];
 assert.deepEqual(started.teams, seats);
 assert.equal(started.num_players, 8);
+assert.equal(started.difficulty, "prince");
+assert.equal(started.cheat_levels, 0);
 assert.equal(started.seed, 75000000);
 assert.equal(started.map_topology, "flat");
 assert.equal(started.future_era, "classic");
@@ -95,4 +102,43 @@ assert.equal(field("gamemode").value, "civ");
 assert.equal(started.seed, 920000000);
 assert.equal(started.map_script, "highlands");
 assert.deepEqual(started.teams, seats);
+field("humanplayers").value = "single";
+field("difficulty").value = "deity";
+startLeagueGame();
+assert.equal(started.spectate, false);
+assert.equal(started.difficulty, "prince");
+assert.equal(started.cheat_levels, 0);
+field("np").value = "2";
+field("teams").value = "ffa";
+assert.equal(newSimulationPayload().cheat_levels, 0);
+for (let rung of ["deity", "prince"]) {
+  field("difficulty").value = rung;
+  assert.equal(newSimulationPayload().difficulty, rung);
+  assert.ok(!("cheat_levels" in newSimulationPayload()));
+}
+assert.equal(setupDifficulty("prince", {1: 0}, 2, false), "fair4");
+assert.equal(setupDifficulty("prince", {1: 0}, 2, true), "prince");
+assert.equal(setupDifficulty("prince", [0,0,0,0,0,0,0,0], 8, true), "fair4");
+assert.equal(setupDifficulty("prince", [null,0,0,0,0,0,0,0], 8, false), "fair4");
+assert.equal(setupDifficulty("prince", [null,0,0,0,0,0,0,1], 8, false), "prince");
+assert.equal(setupDifficulty("prince", [2,0], 2, false), "prince");
+assert.equal(setupDifficulty("settler", [0,0], 2, false), "settler");
+field("difficulty").value = "fair4";
+applyQueuedDifficulty({players: 2}, false);
+assert.equal(field("difficulty").value, "fair4");
+applyQueuedDifficulty({players: 2, difficulty: "prince", seat_cheat_levels: [null, 1]}, false);
+assert.equal(field("difficulty").value, "prince");
+applyQueuedDifficulty({players: 2, difficulty: "prince", seat_cheat_levels: [0, 0]}, true);
+assert.equal(field("difficulty").value, "fair4");
+syncChallengeOption(true);
+assert.equal(field("difficulty").value, "prince");
+const fair = field("difficulty").options.find(o => o.value === "fair4");
+assert.ok(fair.hidden && fair.disabled);
+syncChallengeOption(false);
+assert.ok(!fair.hidden && !fair.disabled);
+started = null;
+field("baseruleset").options.find(o => o.value === "bbg").disabled = true;
+startLeagueGame();
+assert.equal(started, null);
+assert.match(error.message, /League practice/);
 """
