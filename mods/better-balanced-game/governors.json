@@ -261,7 +261,42 @@
     }
   },
   "victor": {
+    "effects": {
+      "loyalty": 14
+    },
     "promotions": {
+      "air_defense_initiative": {
+        "requires": [
+          "arms_race_proponent",
+          "embrasure"
+        ]
+      },
+      "arms_race_proponent": {
+        "effects": {
+          "military_free_promotion": 1,
+          "strategic_resource_discount_pct": 100
+        },
+        "requires": [
+          "defense_logistics"
+        ],
+        "tier": 2
+      },
+      "defense_logistics": {
+        "effects": {
+          "city_siege_immunity": null,
+          "strategic_resource_accumulation": null,
+          "unit_production_pct": 25
+        }
+      },
+      "embrasure": {
+        "effects": {
+          "city_siege_immunity": 1,
+          "military_free_promotion": null
+        },
+        "requires": [
+          "garrison_commander"
+        ]
+      },
       "garrison_commander": {
         "effects": {
           "city_unit_defense": 3
