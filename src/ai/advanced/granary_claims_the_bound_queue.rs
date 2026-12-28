@@ -56,7 +56,9 @@ impl AdvancedAi {
         cid: u32,
         plan: &StrategicPlan,
     ) -> Option<(Item, f64)> {
-        if !self.granary_claims_the_bound_queue {
+        if !self.granary_claims_the_bound_queue
+            || self.recovery_siege_holds_peacetime_claims(g, pid, plan)
+        {
             return None;
         }
         let city = &g.cities[&cid];

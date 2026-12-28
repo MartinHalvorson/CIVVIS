@@ -775,3 +775,81 @@ fn granary_skips_first_campus_reclaim_and_keeps_frozen_parity() {
         "frozen rival preserves pre-fix Granary claim"
     );
 }
+
+#[test]
+fn recovery_siege_yields_peacetime_claims_and_keeps_frozen_parity() {
+    let Some((mut g, capital, granary)) = bound_capital(2) else {
+        panic!("fixture: two majors and a capital that can build its Granary");
+    };
+    g.at_war.insert((0, 1));
+    g.board_written();
+
+    let make_ai = || {
+        let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+        ai.enable_granary_claims_the_bound_queue();
+        ai.enable_aqueduct_claims_the_capped_queue();
+        ai.enable_campus_building_claims_the_queue();
+        ai.enable_trader_fills_the_idle_route();
+        ai.enable_besieged_capital_holds_the_chest();
+        ai
+    };
+    let ai = make_ai();
+
+    // Another city is threatened during a losing defensive war: even though
+    // `capital` is not `plan.threatened_city`, peacetime claims yield so the
+    // Recovery governor can train defenders there instead of a Granary.
+    let mut plan = ai.assess(&g, 0);
+    plan.strategy = GrandStrategy::Recovery;
+    plan.threatened_city = Some(capital + 1);
+    assert!(ai.recovery_siege_holds_peacetime_claims(&g, 0, &plan));
+    assert!(ai.bound_granary_item(&g, 0, capital, &plan).is_none());
+    assert!(!ai.bound_granary_holds(&g, 0, capital, &plan, &granary));
+    assert!(ai.capped_aqueduct_item(&g, 0, capital, &plan).is_none());
+    assert!(ai
+        .campus_building_claim_item(&g, 0, capital, &plan)
+        .is_none());
+    assert!(!ai.idle_route_trader_holds(
+        &g,
+        0,
+        capital,
+        &plan,
+        &Item::Unit {
+            unit: crate::name!("trader"),
+        },
+    ));
+
+    let mut live = g.clone();
+    ai.claim_bound_granaries(&mut live, 0, &plan);
+    assert_eq!(
+        head(&live, capital),
+        None,
+        "planning seat leaves non-threatened city idle for Recovery defenders"
+    );
+
+    // A frozen rival chair preserves the pre-fix Granary claim.
+    let mut frozen_ai = make_ai();
+    frozen_ai.set_rival_rules_frozen();
+    assert!(!frozen_ai.recovery_siege_holds_peacetime_claims(&g, 0, &plan));
+    let mut frozen = g.clone();
+    frozen_ai.claim_bound_granaries(&mut frozen, 0, &plan);
+    assert_eq!(
+        head(&frozen, capital),
+        Some(granary.clone()),
+        "frozen rival preserves pre-fix Granary claim"
+    );
+
+    // Without an active Recovery siege (Expansion at war), the Granary stays.
+    plan.strategy = GrandStrategy::Expansion;
+    assert!(!ai.recovery_siege_holds_peacetime_claims(&g, 0, &plan));
+    assert!(ai.bound_granary_item(&g, 0, capital, &plan).is_some());
+
+    // A damaged original capital under major war triggers the same hold even
+    // when `plan.threatened_city` is unset.
+    plan.strategy = GrandStrategy::Recovery;
+    plan.threatened_city = None;
+    assert!(!ai.recovery_siege_holds_peacetime_claims(&g, 0, &plan));
+    g.cities.get_mut(&capital).unwrap().hp = 120;
+    assert!(ai.recovery_siege_holds_peacetime_claims(&g, 0, &plan));
+    assert!(ai.bound_granary_item(&g, 0, capital, &plan).is_none());
+    assert_eq!(head(&frozen, capital), Some(granary));
+}

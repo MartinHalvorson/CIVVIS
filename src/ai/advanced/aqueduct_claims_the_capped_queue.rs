@@ -62,7 +62,9 @@ impl AdvancedAi {
         cid: u32,
         plan: &StrategicPlan,
     ) -> Option<f64> {
-        if !self.aqueduct_claims_the_capped_queue {
+        if !self.aqueduct_claims_the_capped_queue
+            || self.recovery_siege_holds_peacetime_claims(g, pid, plan)
+        {
             return None;
         }
         let city = g.cities.get(&cid)?;
