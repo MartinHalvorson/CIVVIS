@@ -416,7 +416,6 @@ mod pad_defense_hold_tests {
             .unwrap();
         g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
         let cid = g.player_city_ids(0)[0];
-        let cap_pos = g.cities[&cid].pos;
         g.players[0].techs.insert(crate::name!("rocketry"));
         let pad_pos = *g
             .district_sites(cid, crate::name!("spaceport"))
