@@ -106,6 +106,10 @@ pub struct RivalYieldCurve {
     /// How far the rivals have parted toward their shares, none to all of it.
     #[serde(default, skip_serializing_if = "is_none_of_it")]
     pub parted: f64,
+    /// What each rival pays for each space project is dealt by this number; see
+    /// `rival_space_prices`. `None`: every rival pays the same.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub space_deal: Option<u32>,
 }
 
 fn is_none_of_it(parted: &f64) -> bool {
@@ -131,6 +135,7 @@ impl Default for RivalYieldCurve {
             culture_place: None,
             levels: [0.0; 2],
             parted: 0.0,
+            space_deal: None,
         }
     }
 }
@@ -144,19 +149,15 @@ impl RivalYieldCurve {
         }
     }
 
-    /// This curve for rivals that differ, from each other in Culture and from the
-    /// next game's in Science and Culture, dealt by the game's `seed`.
+    /// This curve for rivals that differ, from each other in Culture and in the
+    /// price of a space project, and from the next game's in Science and Culture,
+    /// dealt by the game's `seed`.
     pub fn with_unlike_rivals(self, seed: u64) -> Self {
-        let dealt = |salt: u64| {
-            let mut draw = seed ^ salt;
-            draw = (draw ^ (draw >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-            draw = (draw ^ (draw >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-            LEVELS[((draw ^ (draw >> 31)) % LEVELS.len() as u64) as usize]
-        };
         Self {
             // `rival_cities` deals the sizes by `seed % 5`.
             culture_place: Some((seed / 5 % 5) as u8),
-            levels: [dealt(0x5c1e_4ce5_0000_0001), dealt(0xc017_04e5_0000_0002)],
+            levels: [0x5c1e_4ce5_0000_0001, 0xc017_04e5_0000_0002].map(|salt| level(seed ^ salt)),
+            space_deal: Some(mixed(seed ^ 0x59ac_e000_0003) as u32),
             ..self
         }
     }
@@ -178,6 +179,18 @@ impl RivalYieldCurve {
 const LEVELS: [f64; 10] = [
     -1.645, -1.036, -0.674, -0.385, -0.126, 0.126, 0.385, 0.674, 1.036, 1.645,
 ];
+
+/// `draw` with its bits mixed, so that draws which differ little share nothing.
+fn mixed(mut draw: u64) -> u64 {
+    draw = (draw ^ (draw >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    draw = (draw ^ (draw >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    draw ^ (draw >> 31)
+}
+
+/// One of [`LEVELS`], dealt by `draw`.
+pub(super) fn level(draw: u64) -> f64 {
+    LEVELS[(mixed(draw) % LEVELS.len() as u64) as usize]
+}
 
 /// The log spread of a live Deity field's Science, Culture and Tourism a citizen
 /// from game to game (39 games on turn 100, 33 on turns 80 and 125).
