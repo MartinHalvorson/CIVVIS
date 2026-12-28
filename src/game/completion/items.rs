@@ -160,6 +160,9 @@ impl Game {
         if building == "intelligence_agency" {
             self.grant_spy(pid, cid);
         }
+        for _ in 0..effect("missionaries") as usize {
+            self.place_new_unit("missionary", pid, self.cities[&cid].pos);
+        }
         if stands_in(self, crate::name!("government_plaza")) {
             self.earn_government_legacy(pid, spec.government_tier);
             bump(&mut self.players[pid], "district_governor_titles");
