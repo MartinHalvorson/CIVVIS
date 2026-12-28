@@ -521,24 +521,10 @@ struct UnitVisionSig {
     promo_packed: u32,
 }
 
-#[inline]
-fn hash_unit_vision_sig(acc: u64, sig: UnitVisionSig) -> u64 {
-    const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
-    let a = (u64::from(sig.uid) << 32) | u64::from(sig.kind_id);
-    let b = (u64::from(sig.origin.0 as u32) << 32) | u64::from(sig.origin.1 as u32);
-    let mut h = (acc ^ a).wrapping_mul(MUL);
-    h ^= h >> 29;
-    h = (h ^ b).wrapping_mul(MUL);
-    h ^= h >> 29;
-    h = (h ^ u64::from(sig.promo_packed)).wrapping_mul(MUL);
-    h ^ (h >> 29)
-}
-
 #[derive(Default)]
 struct UnitBucketSlot {
     stamp: u64,
     tiles_len: usize,
-    sig_hash: u64,
     sigs: Vec<UnitVisionSig>,
     sight: Option<SharedSight>,
 }
@@ -552,7 +538,6 @@ struct UnitBucketSlot {
 struct UnitBucketSparseSlot {
     stamp: u64,
     tiles_len: usize,
-    sig_hash: u64,
     sigs: Vec<UnitVisionSig>,
     words: Vec<(u16, u64)>,
     valid: bool,
@@ -2555,68 +2540,31 @@ impl Game {
                     UNIT_VISION_WHOLE_SCRATCH.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
                 whole_sigs.clear();
                 let use_buckets = owner_uids.len() >= 6;
-                let mut bucket_hashes = [0x517c_c1b7_2722_0a95u64; UNIT_VISION_BUCKET_COUNT];
-                let mut whole_hash = 0x517c_c1b7_2722_0a95u64;
-                if use_buckets {
-                    for &uid in owner_uids {
-                        let Some(unit) = self.units.get(&uid) else {
-                            continue;
-                        };
-                        let origin = unit.air_patrol_pos.unwrap_or(unit.pos);
-                        let promo_packed = if unit.promotions.is_empty() && !has_unit_sight_mods {
-                            0
-                        } else {
-                            let sight_delta = unit_vis.promo_sight(unit)
-                                + if has_unit_sight_mods {
-                                    self.unit_conditional_sight(unit)
-                                } else {
-                                    0
-                                };
-                            let stw_promo = unit_vis.promo_see_through_woods(unit);
-                            ((sight_delta as i16 as u16 as u32) << 1) | u32::from(stw_promo)
-                        };
-                        let sig = UnitVisionSig {
-                            uid,
-                            origin,
-                            kind_id: unit.kind.id(),
-                            promo_packed,
-                        };
-                        let b = (uid as usize) & (UNIT_VISION_BUCKET_COUNT - 1);
-                        bucket_hashes[b] = hash_unit_vision_sig(bucket_hashes[b], sig);
-                        whole_sigs.push(sig);
-                    }
-                    whole_hash ^= whole_sigs.len() as u64;
-                    for &bh in &bucket_hashes {
-                        whole_hash = (whole_hash ^ bh).wrapping_mul(0x9E37_79B9_7F4A_7C15);
-                        whole_hash ^= whole_hash >> 29;
-                    }
-                } else {
-                    for &uid in owner_uids {
-                        let Some(unit) = self.units.get(&uid) else {
-                            continue;
-                        };
-                        let origin = unit.air_patrol_pos.unwrap_or(unit.pos);
-                        let promo_packed = if unit.promotions.is_empty() && !has_unit_sight_mods {
-                            0
-                        } else {
-                            let sight_delta = unit_vis.promo_sight(unit)
-                                + if has_unit_sight_mods {
-                                    self.unit_conditional_sight(unit)
-                                } else {
-                                    0
-                                };
-                            let stw_promo = unit_vis.promo_see_through_woods(unit);
-                            ((sight_delta as i16 as u16 as u32) << 1) | u32::from(stw_promo)
-                        };
-                        let sig = UnitVisionSig {
-                            uid,
-                            origin,
-                            kind_id: unit.kind.id(),
-                            promo_packed,
-                        };
-                        whole_hash = hash_unit_vision_sig(whole_hash, sig);
-                        whole_sigs.push(sig);
-                    }
+                // A hit requires the exact ordered signatures in either cache.
+                // Check them directly. Most buckets contain just one or two units.
+                for &uid in owner_uids {
+                    let Some(unit) = self.units.get(&uid) else {
+                        continue;
+                    };
+                    let origin = unit.air_patrol_pos.unwrap_or(unit.pos);
+                    let promo_packed = if unit.promotions.is_empty() && !has_unit_sight_mods {
+                        0
+                    } else {
+                        let sight_delta = unit_vis.promo_sight(unit)
+                            + if has_unit_sight_mods {
+                                self.unit_conditional_sight(unit)
+                            } else {
+                                0
+                            };
+                        let stw_promo = unit_vis.promo_see_through_woods(unit);
+                        ((sight_delta as i16 as u16 as u32) << 1) | u32::from(stw_promo)
+                    };
+                    whole_sigs.push(UnitVisionSig {
+                        uid,
+                        origin,
+                        kind_id: unit.kind.id(),
+                        promo_packed,
+                    });
                 }
                 let rules_ptr = Arc::as_ptr(&self.rules);
                 let dense_slot = || {
@@ -2671,7 +2619,6 @@ impl Game {
                         if let Some(slot) = seat_cache.whole.iter().find(|slot| {
                             slot.stamp == stamp
                                 && slot.tiles_len == tiles_len
-                                && slot.sig_hash == whole_hash
                                 && slot.sigs.as_slice() == whole_sigs.as_slice()
                                 && slot.sight.is_some()
                         }) {
@@ -2739,7 +2686,6 @@ impl Game {
                                         let slot = &mut seat_cache.whole[way];
                                         slot.stamp = stamp;
                                         slot.tiles_len = tiles_len;
-                                        slot.sig_hash = whole_hash;
                                         std::mem::swap(&mut slot.sigs, &mut whole_sigs);
                                         slot.sight = Some(shared);
                                     }
@@ -2792,7 +2738,6 @@ impl Game {
                     if let Some(slot) = seat_cache.whole.iter().find(|slot| {
                         slot.stamp == stamp
                             && slot.tiles_len == tiles_len
-                            && slot.sig_hash == whole_hash
                             && slot.sigs.as_slice() == whole_sigs.as_slice()
                             && slot.sight.is_some()
                     }) {
@@ -2829,12 +2774,10 @@ impl Game {
                                 continue;
                             }
                             let pair = &mut seat_cache.buckets[b];
-                            let bhash = bucket_hashes[b];
                             if let Some(w) = pair.ways.iter().position(|slot| {
                                 slot.valid
                                     && slot.stamp == stamp
                                     && slot.tiles_len == tiles_len
-                                    && slot.sig_hash == bhash
                                     && slot.sigs.as_slice() == sigs.as_slice()
                             }) {
                                 for &(wi, mask) in &pair.ways[w].words {
@@ -2859,7 +2802,6 @@ impl Game {
                         let slot = &mut seat_cache.whole[evict_whole_way];
                         slot.stamp = stamp;
                         slot.tiles_len = tiles_len;
-                        slot.sig_hash = whole_hash;
                         std::mem::swap(&mut slot.sigs, &mut whole_sigs);
                         slot.sight = Some(shared.clone());
                         return BucketProbe::Hit(shared);
@@ -2972,7 +2914,6 @@ impl Game {
                                         [usize::from(bucket_ways[b])];
                                     slot.stamp = stamp;
                                     slot.tiles_len = tiles_len;
-                                    slot.sig_hash = bucket_hashes[b];
                                     std::mem::swap(&mut slot.sigs, &mut miss.bucket_sigs[b]);
                                     std::mem::swap(&mut slot.words, &mut miss.sparse_bufs[b]);
                                     slot.valid = true;
@@ -2981,7 +2922,6 @@ impl Game {
                             let slot = &mut seat_cache.whole[whole_way];
                             slot.stamp = stamp;
                             slot.tiles_len = tiles_len;
-                            slot.sig_hash = whole_hash;
                             std::mem::swap(&mut slot.sigs, &mut whole_sigs);
                             slot.sight = Some(shared_whole);
                         }
@@ -5855,6 +5795,37 @@ impl SightSet for GridSight<'_> {
     fn sees_index(&self, index: usize, pos: Pos) -> bool {
         debug_assert_eq!(self.grid.values().as_slice()[index].pos, pos);
         self.bits.contains(index)
+    }
+}
+
+#[test]
+fn unit_sight_follows_the_last_unit_in_a_small_army_and_a_shared_bucket() {
+    let mut game = Game::new_full(2, 36, 22, 91_622, 30, 0, false);
+    for id in game.units.keys().copied().collect::<Vec<_>>() {
+        game.remove_unit(id);
+    }
+    let tiles = game.map.tiles.len();
+    let stamp = game.vision_geometry_stamp();
+    let mut heights = HeightField::for_map(stamp, tiles);
+    for n in 1..=UNIT_VISION_BUCKET_COUNT + 1 {
+        let id = game.spawn_test_unit("warrior", 0, (3 + n as i32 % 5, 4 + n as i32 / 5));
+        if ![5, 6, UNIT_VISION_BUCKET_COUNT + 1].contains(&n) {
+            continue;
+        }
+        // Keep every earlier signature. Move the last unit away and
+        // back, then revisit both entries through the shared cache.
+        let home = game.units[&id].pos;
+        for pos in [home, (20, 13), home, (20, 13), home] {
+            game.units.get_mut(&id).unwrap().pos = pos;
+            game.vision.borrow_mut().clear_unit_union(0);
+            let mut actual = TileBits::with_capacity(tiles);
+            game.union_player_units_vision(&mut actual, &mut heights, 0);
+            let mut expected = TileBits::with_capacity(tiles);
+            for uid in game.player_unit_ids(0) {
+                game.union_unit_vision(&mut expected, &mut heights, uid);
+            }
+            assert!(actual == expected, "{n} units, last at {pos:?}");
+        }
     }
 }
 
