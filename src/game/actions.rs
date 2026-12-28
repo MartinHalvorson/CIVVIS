@@ -173,7 +173,9 @@ impl Game {
                     continue;
                 }
                 let can_raze = self.city_can_be_razed_by(pid, city);
-                if !self.players[pid].is_minor || !can_raze {
+                if (!self.players[pid].is_minor || !can_raze)
+                    && !self.league_requires_raze(pid, city)
+                {
                     actions.push(Action::KeepCity { city: city.id });
                 }
                 if can_raze {
