@@ -90,6 +90,7 @@ impl<'g> CityHousing<'g> {
         let mut housing = 0.0;
         for it in self.districts.working() {
             housing += game.district_housing(it.name, it.pos);
+            housing += game.theresian_housing(city, it.family);
             if governed.contains(&it.family) {
                 let effect = crate::name!("neighborhood_aqueduct_housing");
                 housing += game.governor_effect(city.owner, city.id, effect);
