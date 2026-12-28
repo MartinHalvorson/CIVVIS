@@ -419,6 +419,9 @@ impl Game {
         if let Some(kind) = kind {
             self.add_improvement_yields(tables, pid, pos, tile, kind, beside.partners, &mut yields);
         }
+        if self.base_ruleset == BaseRuleset::CplPractice && self.players[pid].civ == "Thule" {
+            self.hunters_house_neighbors(pid, pos, tile, city_center, &mut yields);
+        }
         // Nazca Lines deliberately have no workable yield of their own. Their
         // value is the pattern they create around them, so apply every active
         // neighbouring line to this tile rather than teaching the governor to
