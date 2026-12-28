@@ -1,9 +1,11 @@
 //! Core turn engine (mirrors civvis/game.py — same mechanics and action protocol).
 use crate::shared_sort::SharedSort;
 use serde::ser::SerializeMap;
+mod duel_deals;
 #[cfg(test)]
 mod favor_migration_tests;
 mod host_policy_windows;
+pub use duel_deals::DuelTrades;
 #[cfg(test)]
 mod host_trade_tests;
 mod native_settlement_loyalty;
@@ -7242,6 +7244,14 @@ impl HousingSources {
     }
 }
 
+/// Premier League Season 6. Only a settlement founded in negative
+/// loyalty can start the founding team's allowance on rebellion.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum PhantomCity {
+    AwaitingRebellion,
+    Rebelled,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct City {
     pub id: u32,
@@ -7306,6 +7316,8 @@ pub struct City {
     pub wonders: BTreeMap<Name, Pos>,
     pub owned_tiles: Vec<Pos>,
     pub queue: Vec<Item>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phantom_city: Option<PhantomCity>,
     pub original_owner: usize,
     pub is_capital: bool,
     #[serde(default)]
@@ -12329,6 +12341,8 @@ pub struct Game {
     /// A private two-player BBG game may bar both sides from signing
     /// friendship or alliance deals. Distinct from temporary bench settings.
     pub(crate) no_duel_pacts: bool,
+    /// Optional trade item restrictions for private BBG duels.
+    pub duel_trades: Option<DuelTrades>,
     /// The Mercy Rule threshold this world was set up with, if any. Absent
     /// in saves written before the rule existed, all of which play to the
     /// natural end.
@@ -16699,8 +16713,12 @@ impl Game {
         }
         let speed = self.game_speed;
         let dark_base = self.rules.parameters.dark_age_score_base_threshold;
+        let mut losing_slots = Vec::new();
         for pid in majors.iter().copied() {
             let cities = self.player_city_ids(pid).len().max(1) as i64;
+            if self.has_dedication_slots(pid) {
+                losing_slots.push(pid);
+            }
             let player = &mut self.players[pid];
             let (normal, golden) = Self::age_thresholds(
                 dark_base,
@@ -16780,6 +16798,10 @@ impl Game {
                 self.players[pid]
                     .policies
                     .retain(|slotted| *slotted != policy);
+            }
+            // Expire Dark Age cards first to avoid dropping a legal card.
+            if losing_slots.contains(&pid) {
+                self.expire_dedication_slots(pid);
             }
         }
     }

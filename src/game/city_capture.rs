@@ -426,6 +426,7 @@ impl Game {
         if !self.city_can_be_razed_by(pid, &city) {
             return Err("that captured city cannot be razed".into());
         }
+        let had_slot = self.caesar_wildcard(pid);
         let former = city.held_before.unwrap_or(defeated);
         let (grievances, _) = self.capture_rewards(pid, former, cid, true);
         self.record_war_moment(
@@ -484,8 +485,8 @@ impl Game {
                 self.displace_unit_from_closed_border(uid, None);
             }
         }
-        // The card in the place a Wonder here gave its conqueror goes too.
-        if !city.wonders.is_empty() {
+        // A lost Wonder slot or Caesar's last foreign major city can displace a card.
+        if !city.wonders.is_empty() || (had_slot && !self.caesar_wildcard(pid)) {
             self.trim_policies_to_slots(pid);
         }
         let charges = self.last_city_grievances(former, pid, cid, Some(grievances));

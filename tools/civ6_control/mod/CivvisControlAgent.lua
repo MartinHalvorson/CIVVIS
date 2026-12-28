@@ -904,6 +904,9 @@ local function emit(kind, payload)
 	-- written is the `state` the brain must answer, so the loop deadlocked waiting
 	-- for a line that was already on disk. Terminating it here fixes every reader
 	-- rather than relying on some later event to flush the earlier one.
+	if cfg.SoloSeat == true and (kind == "tiles" or kind == "state") then
+		payload = CivvisK.lastSighting(kind, payload);
+	end
 	local memo = (kind == "state" or kind == "tiles") and {} or nil;
 	for own, base in pairs(CivvisK.ownKinds and CivvisK.ownKinds.told or {}) do
 		memo = memo or {};
@@ -1155,6 +1158,107 @@ local function try(fn, fallback)
 	if ok then return result; end
 	CivvisK.noteError(result, "try");
 	return fallback;
+end
+
+-- A revealed plot can report a newly built Farm or Campus without a new
+-- sighting. Optionally give a Single Player rival just what it last saw.
+-- Keep this on the outgoing packet. The board reader owns the original
+-- tables, and a saved sighting must survive changes to their nested fields.
+do
+	local function copy(value)
+		if type(value) ~= "table" then return value; end
+		local result = {};
+		for k, v in pairs(value) do result[k] = copy(v); end
+		return result;
+	end
+	local function fields(row)
+		local result = {};
+		for k, v in pairs(row) do result[k] = v; end
+		return result;
+	end
+	local function plots(memory, records)
+		local out = {};
+		for i, p in ipairs(records) do
+			local key = p.x .. ":" .. p.y;
+			if p.vis == true then
+				memory[key] = copy(p);
+				memory[key].vis = nil;
+				out[i] = p;
+			else
+				-- A survey or reload can reveal ground we have never seen.
+				-- New fields require sight unless deliberately listed here.
+				if not memory[key] then
+					memory[key] = { x=p.x, y=p.y, t=p.t, ct=p.ct, w=p.w, lk=p.lk,
+						rv=p.rv, ri=p.ri, cf=p.cf, cl=p.cl, i=p.i };
+				end
+				out[i] = copy(memory[key]);
+			end
+		end
+		return out;
+	end
+	local function cities(memory, seat, board)
+		local sight = try(function() return PlayersVisibility[seat]; end, nil);
+		local owners, nextBoard = {}, {};
+		local function keep(owner, city)
+			local group = owners[owner];
+			group[#group + 1] = copy(city);
+			nextBoard[#nextBoard + 1] = {owner=owner, city=copy(city)};
+		end
+		for _, key in ipairs({"rivals", "minors"}) do
+			local players = board[key];
+			if players then
+				board[key] = {};
+				for index, player in ipairs(players) do
+					local row = fields(player);
+					-- The empire score combines several categories. The exact
+					-- totals below include towns the seat has never seen.
+					if player.public_stats then
+						local stats = fields(player.public_stats);
+						stats.city_count, stats.population = nil, nil;
+						row.public_stats = next(stats) and stats or nil;
+					end
+					board[key][index] = row;
+					row.cities = {};
+					owners[row.player] = row.cities;
+					for _, c in ipairs(player.cities or {}) do
+						if sight and try(function() return sight:IsVisible(c.x, c.y); end, nil) == true then
+							keep(row.player, c);
+						end
+					end
+				end
+			end
+		end
+		-- Missing from the live list is not proof of capture or destruction.
+		-- Seeing the location again replaces that memory, even with empty land.
+		for _, prior in ipairs(memory.cities) do
+			local c = prior.city;
+			if owners[prior.owner] and sight and try(function()
+				return sight:IsVisible(c.x, c.y) == false and sight:IsRevealed(c.x, c.y) == true;
+			end, false) then
+				keep(prior.owner, c);
+			end
+		end
+		memory.cities = nextBoard;
+	end
+
+	local enabled, seats = nil, {};
+	CivvisK.lastSighting = function(kind, row)
+		if enabled == nil then
+			local setting = try(function() return GameConfiguration.GetValue("CIVVIS_LAST_SEEN"); end, nil);
+			enabled = setting == true or setting == 1;
+		end
+		if not enabled then return row; end
+		local seat = CivvisSeat.seat;
+		local prior = seats[seat] or {plots={}, cities={}};
+		if seat ~= nil then seats[seat] = prior; end
+		local packet = fields(row);
+		if kind == "tiles" then
+			packet.plots = plots(prior.plots, row.plots);
+		else
+			cities(prior, seat, packet);
+		end
+		return packet;
+	end
 end
 
 -- A turn the game names, as this copy counts them. A Single Player rival's

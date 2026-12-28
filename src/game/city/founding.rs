@@ -69,6 +69,7 @@ impl City {
             siphoned: Default::default(),
             tourist_districts: Vec::new(),
             district_prices: Vec::new(),
+            phantom_city: None,
             repaid_buildings: BTreeSet::new(),
         }
     }

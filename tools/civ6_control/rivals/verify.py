@@ -166,6 +166,7 @@ def _check_cache(cache: Path, payload: dict, *, bench_setup: dict | None = None)
         for param, setting, label, default in (
             ("CivvisQuickTurns", "CIVVIS_QUICK_TURNS", "Faster CIVVIS turns", "0"),
             ("CivvisLiveRules", "CIVVIS_LIVE_RULES", "CIVVIS competition tactics", "1"),
+            ("CivvisLastSeen", "CIVVIS_LAST_SEEN", "CIVVIS last sightings", "0"),
         ):
             if not db.execute("""
                 SELECT 1 FROM Parameters WHERE ParameterId=? AND Domain='bool'

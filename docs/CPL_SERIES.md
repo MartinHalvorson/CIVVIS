@@ -6,6 +6,19 @@ history before seeing a map. A fixture is an entire matched pair on one
 machine. Each machine needs its own installed Civ VI, RHAI, the verified
 league stack, the same source revision and a free disposable lab home.
 
+The plan pins a digest of the host scripts and observer. Each machine
+checks that digest locally before play. Each new game records it again
+in the staged inputs and in the first-turn game log. A script change
+during play or a missing or different digest blocks verification. Keep
+the runner checkout fixed through the round. These checks detect drift,
+without authenticating a machine or its operator.
+
+The [Mac rendering exception](CPL_ART.md) varies with the actual draft.
+The verifier checks the required registration count on both sides of
+each pair before grouping different drafts in a round. Older plans
+without a runner profile retain their historical checks. They cannot
+supply the missing readbacks for a new plan.
+
 ## Record the draw
 
 On the coordinating machine, with a fresh directory outside the repository,

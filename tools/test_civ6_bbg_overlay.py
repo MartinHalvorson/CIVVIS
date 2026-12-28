@@ -471,6 +471,49 @@ class WrittenOurWay(unittest.TestCase):
         tables["ModifierArguments"][bonus, "Amount"]["Value"] = "40"
         self.assertFalse(overlay.robot_air_defense_matches(tables))
 
+    def test_huszar_grants_must_cover_each_minor_and_replace_the_alliance_bonus(self):
+        leader, ability = "LEADER_MINOR_CIV_GENEVA", "ABILITY_HUSZAR"
+        grant = "BBG_MODIFIER_HUSZAR_SUZ_" + leader
+        tables = {
+            "TypeTags": {(u, "CLASS_HUSZAR"): {} for u in (ability, "UNIT_HUNGARY_HUSZAR")},
+            "UnitAbilityModifiers": {(ability, grant): {}},
+            "Modifiers": {(grant,): {"ModifierType": "MODIFIER_UNIT_ADJUST_COMBAT_STRENGTH",
+                                     "SubjectRequirementSetId": "suzerain"}},
+            "ModifierArguments": {(grant, "Amount"): {"Value": "2"}},
+            "RequirementSets": {("suzerain",): {"RequirementSetType": "REQUIREMENTSET_TEST_ALL"}},
+            "RequirementSetRequirements": {("suzerain", "test"): {
+                "RequirementSetId": "suzerain", "RequirementId": "test",
+            }},
+            "Requirements": {("test",): {"RequirementType": "REQUIREMENT_PLAYER_IS_SUZERAIN_OF_X"}},
+            "RequirementArguments": {("test", "LeaderType"): {"Value": leader}},
+        }
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work) / "units.sqlite"
+            db = sqlite3.connect(path)
+            try:
+                db.executescript("""
+                    CREATE TABLE UnitAbilities(UnitAbilityType, Inactive);
+                    INSERT INTO UnitAbilities VALUES('ABILITY_HUSZAR', 0);
+                    CREATE TABLE Civilizations(CivilizationType, StartingCivilizationLevelType);
+                    INSERT INTO Civilizations VALUES('Geneva', 'CIVILIZATION_LEVEL_CITY_STATE');
+                    CREATE TABLE CivilizationLeaders(CivilizationType, LeaderType);
+                    INSERT INTO CivilizationLeaders VALUES('Geneva', 'LEADER_MINOR_CIV_GENEVA');
+                """)
+                self.assertTrue(overlay.huszar_matches(tables, path))
+                old = (ability, "HUSZAR_ALLIES_COMBAT_BONUS")
+                tables["UnitAbilityModifiers"][old] = {}
+                self.assertFalse(overlay.huszar_matches(tables, path))
+                del tables["UnitAbilityModifiers"][old]
+                tables["RequirementArguments"]["test", "LeaderType"]["Value"] = "LEADER_MINOR_CIV_KUMASI"
+                self.assertFalse(overlay.huszar_matches(tables, path))
+                tables["RequirementArguments"]["test", "LeaderType"]["Value"] = leader
+                db.execute("INSERT INTO Civilizations VALUES('Kumasi', 'CIVILIZATION_LEVEL_CITY_STATE')")
+                db.execute("INSERT INTO CivilizationLeaders VALUES('Kumasi', 'LEADER_MINOR_CIV_KUMASI')")
+                db.commit()
+                self.assertFalse(overlay.huszar_matches(tables, path))
+            finally:
+                db.close()
+
     def test_tiger_grant_requires_both_an_attack_and_an_adjacent_target(self):
         unit, ability = "UNIT_CHINESE_CROUCHING_TIGER", "ABILITY_TIGER_ADJACENCY_DAMAGE_CPLMOD"
         modifier = "TIGER_ADJACENCY_DAMAGE"

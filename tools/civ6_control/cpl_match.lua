@@ -52,6 +52,7 @@ local function snapshot()
         end
         Automation.Log("CIVVISCPL " .. key .. "=" .. tostring(value) .. "\n")
     end
+    note("runner", function() return config.runner end)
     for _, key in ipairs(config.game) do
         note("game." .. key, function() return GameConfiguration.GetValue(key) end)
     end
@@ -150,6 +151,11 @@ local function snapshot()
         end
         return entries
     end)
+    local function army(id)
+        note("army." .. id, function() return recordCplArmy(Players[id]) end)
+    end
+    for id = 0, config.count - 1 do army(id) end
+    for id in pairs(minorStarts()) do army(id) end
     CplConduct.watch(minorStarts(), config.count, function(line) Automation.Log(line .. "\n") end)
     local occupied = {}
     for _, plot in pairs(minorStarts()) do occupied[#occupied + 1] = plot end
