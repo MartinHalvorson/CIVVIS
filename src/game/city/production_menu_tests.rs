@@ -93,6 +93,9 @@ fn a_committed_formation_survives_an_empty_stockpile() {
     let menu = assert_unit_menu(&g, cid);
     assert!(!menu.contains(&Item::Unit { unit }));
     assert!(menu.contains(&corps));
+    // What is paid does not keep a unit that has gone out of date.
+    g.players[0].techs.insert(crate::name!("replaceable_parts"));
+    assert!(!assert_unit_menu(&g, cid).contains(&corps));
 }
 
 #[test]

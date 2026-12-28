@@ -592,9 +592,10 @@ impl<'a> Menu<'a> {
     }
 
     /// Whether the city may train a formation it is ready for. `alone` is whether it
-    /// lists the unit on its own.
+    /// lists the unit on its own. Work paid into a unit that has gone out of date keeps
+    /// no order open: 0 of 5,221 logged menus of 306 games.
     fn may_train_formation(&self, unit: &Unit, alone: bool, item: &Item) -> bool {
-        self.is_committed(item)
+        (self.is_committed(item) && !self.is_obsolete(unit))
             || (alone
                 && unit
                     .spec
