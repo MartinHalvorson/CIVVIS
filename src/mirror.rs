@@ -2244,34 +2244,42 @@ pub fn host_rival_for_seat(
         .find(|rival| seats.get(&rival.player).copied() == Some(seat))
 }
 
-/// Resolve a city-state through its exported capital name before its type id.
+/// The city-states Civilization VI shows under another name than their type id.
+/// It renamed five and kept the ids: `CIVILIZATION_JAKARTA` is founded as Bandar
+/// Brunei. The sixth is spelled with a hyphen.
+const CITY_STATES_NAMED_UNLIKE_THEIR_ID: [(&str, &str); 6] = [
+    ("ANTIOCH", "Venice"),
+    ("BABYLON", "Anshan"),
+    ("JAKARTA", "Bandar Brunei"),
+    ("LISBON", "Mogadishu"),
+    ("MOHENJO_DARO", "Mohenjo-Daro"),
+    ("PALENQUE", "Mitla"),
+];
+
+/// Resolve a city-state through its type id, then through its capital's name.
 ///
-/// Firaxis keeps legacy type ids after renaming actors: the final-patch row for
-/// `CIVILIZATION_JAKARTA`, for example, is displayed and founded as Bandar
-/// Brunei. The city name is already in the state export and is the identity the
-/// player sees, so it is a stronger key than surgery on the implementation id.
+/// The id is the same in every game. The city's name is in the player's
+/// language: a German game exports Venice as Venedig, and by name alone that seat
+/// kept whichever city-state the roster had put there, with its type and bonus.
 fn mirrored_city_state_name(game: &crate::game::Game, minor: &StateMinor) -> Option<String> {
+    let civ = minor.civ.trim();
+    let id = civ.strip_prefix("CIVILIZATION_").unwrap_or(civ);
+    let type_name = CITY_STATES_NAMED_UNLIKE_THEIR_ID
+        .iter()
+        .find(|(legacy, _)| *legacy == id)
+        .map_or_else(|| id.replace('_', " "), |(_, name)| (*name).to_string());
     let visible_name = minor
         .cities
         .iter()
         .find(|city| city.capital)
         .or_else(|| minor.cities.first())
-        .map(|city| city.name.trim())
-        .filter(|name| !name.is_empty());
-    let type_name = minor
-        .civ
-        .trim()
-        .strip_prefix("CIVILIZATION_")
-        .unwrap_or(minor.civ.trim())
-        .replace('_', " ");
-    game.rules
-        .city_states
-        .roster
-        .iter()
-        .find(|spec| {
-            visible_name.is_some_and(|name| spec.name.eq_ignore_ascii_case(name))
-                || spec.name.eq_ignore_ascii_case(&type_name)
-        })
+        .map_or("", |city| city.name.trim());
+    let known = |name: &str| {
+        let mut roster = game.rules.city_states.roster.iter();
+        roster.find(|spec| spec.name.eq_ignore_ascii_case(name))
+    };
+    known(&type_name)
+        .or_else(|| known(visible_name))
         .map(|spec| spec.name.clone())
 }
 

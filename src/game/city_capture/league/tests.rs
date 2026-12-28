@@ -344,3 +344,17 @@ fn cpl_practice_keeps_its_league_rules_and_expanded_deposits_on_reload() {
     );
     assert_eq!(restored.rules.resources["spices"].yields.gold, 1.0);
 }
+
+#[test]
+fn explicit_cpl_practice_keeps_the_planners_guardrails_at_a_played_table() {
+    let (mut game, _, _) = table();
+    game.turn_structure = TurnStructure::Sequential;
+    assert!(!game.league_team_seat(0));
+    game.base_ruleset = BaseRuleset::CplPractice;
+    assert!(game.league_team_seat(0));
+    assert!(!game.league_skips_special_session(0));
+    game.set_planning_role(PlanningRole::Seat);
+    assert!(game.league_skips_special_session(0));
+    game.players[0].team = None;
+    assert!(!game.league_team_seat(0));
+}

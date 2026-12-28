@@ -128,7 +128,8 @@ Read `out/cpl/NAME/MAP/civvis/match.json` and its `control` counterpart under
 the lab directory. They record the versions, active mods, settings, controller
 seats, game result and reasons for rejection. The runner also checks the
 gameplay database for difficulty effects, RHAI grants, the 51 eligible
-wonders, six Expanded luxuries and capital yields. It reads back the active
+wonders, six Expanded luxuries, capital yields and [BBG Default victory
+rules](CPL_VICTORIES.md). It reads back the active
 ruleset, speed, era, map script, size and the natural wonders placed on the
 board. The pair check compares the
 actual board fingerprint, city-states, leaders, teams and starting positions.
