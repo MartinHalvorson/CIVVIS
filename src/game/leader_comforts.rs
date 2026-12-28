@@ -74,6 +74,22 @@ impl Game {
         Some(row)
     }
 
+    /// Whether the capital would have full opening water housing on this
+    /// tile. Mayab receives the same housing anywhere. Land Down Under
+    /// supplies three extra on the coast even without a river.
+    pub fn has_full_opening_water(&self, seat: usize, at: Pos) -> bool {
+        let tile = &self.map.tiles[&at];
+        if self.rules.is_water(tile) || !self.terrain_allows_founding(tile) {
+            return false;
+        }
+        let (fresh, coastal) = self.city_site_water(seat, at);
+        match self.leader_comfort(seat) {
+            Some(LeaderComfort::Maya) => true,
+            Some(LeaderComfort::Australia) => fresh || coastal,
+            _ => fresh,
+        }
+    }
+
     /// Put `city`'s Housing right for its civilization and leader, once the
     /// rules every city shares have been added up.
     #[inline]
@@ -95,6 +111,10 @@ impl Game {
                     }));
                 }
                 if self.city_has_palace(city) {
+                    // BBG 7.5.1 sql/NFP/Maya.sql, BBG_MAYA_CAPITAL_HOUSING.
+                    if self.base_ruleset.uses_bbg() {
+                        sources.buildings += 1.0;
+                    }
                     let abroad = self.works_abroad(city.owner);
                     farms += abroad.filter(|tile| tile.improvement == Some(farm)).count();
                 }

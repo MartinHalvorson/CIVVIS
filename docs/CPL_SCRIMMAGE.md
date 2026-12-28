@@ -27,19 +27,46 @@ target/release/civvis scrimmage \
 The default is a single pair on Lakes with seed 0. More pairs take consecutive
 seeds. One planning worker is the default. Extra workers plan seats during the
 same turn. They cannot change the commit order. The command rejects unknown
-agents or options, uneven sides, bonus overrides, mods and shortened games.
+agents or options, uneven sides, bonus overrides, mods and arbitrary turn limits.
 
 Use `--inspect-starts` with the same arguments to print the initial deal
 without playing. Pick the seed range before comparing agents. Keep every
 result, including a split pair, a draw or a flagged map. Check the exit
 status and the number of records before pooling runs.
 
+## Compare duel deadlines
+
+The Royal Rumble and PPL Duel presets in Multiplayer Helper 1.8.0 use
+[150 and 137 turns respectively](https://github.com/CivilizationVIBetterBalancedGame/MultiplayerHelper/blob/60fd715d8d2f15284720bb7594507ff19cc9eb7f/configuration/Config.xml).
+Both [disable Religious victory](https://github.com/CivilizationVIBetterBalancedGame/MultiplayerHelper/blob/60fd715d8d2f15284720bb7594507ff19cc9eb7f/configuration/Config_BBG.xml).
+Religion itself remains available. The presets also differ on other settings.
+Use the following comparison to study the two switches in isolation.
+
+```sh
+run_civvis_duel() {
+  target/release/civvis scrimmage --side-a siege --side-b jack --map lakes --seed 20261228 "$@"
+}
+run_civvis_duel
+run_civvis_duel --duel-no-religious-victory 250
+run_civvis_duel --duel-no-religious-victory 150
+run_civvis_duel --duel-no-religious-victory 137
+```
+
+Compare the first two runs for the effect of removing one victory path.
+Compare the last three for the effect of a shorter game. Each plays to a
+victory or the score deadline. Group results by `format` and `max_turns`.
+The option selects `duel_no_religious_victory` and accepts only those
+three limits. It cannot change a team match. Check the resolved
+`lobby.victories` and starting positions with `--inspect-starts` first.
+
 ## What gets checked
 
-Both formats use Ancient starts, Online speed with the full 250-turn cap,
-the CIVVIS BBG ruleset, Balanced starts, New world age, no barbarians,
+By default both formats use Ancient starts, Online speed with the full 250-turn cap,
+Balanced starts, New world age, no barbarians,
 disaster intensity zero, no optional game modes and all six victory paths.
-One victory suffices. The mercy rule is off.
+One victory suffices. The mercy rule is off. Duels use BBG. Four per side
+uses `cpl_practice`, which adds the six Expanded luxuries and the
+[BBM wonder pool](CPL_WONDERS.md) to BBG.
 
 Every major gets **level zero**. The command checks the actual deal for
 difficulty grants, yield percentages, experience and combat strength.
@@ -59,11 +86,18 @@ with a fixed order of execution. There is no live timer or race to click.
 Each line is a JSON object. A normal run writes only complete pairs. An
 inspection writes one start per seed without a `games` field.
 
+For four per side, add `--require-clear-start` to screen both legs before
+either plays. A flagged seed stays in the output with `start_accepted`
+set to false, the reasons in `starts.pl6_review` and no `games` field.
+Declare this choice before the run. Keep the rejected seeds in the report.
+There is no automatic reroll.
+
 | Field | How to interpret it |
 |---|---|
 | `format`, `seed`, `map`, `lobby`, `civs`, `teams`, `cheat_levels` | Check the actual setup. Seats and teams are numbered from zero. |
 | `starts.settlers`, `starts.city_states` | Initial settler coordinates and the actual city-state count. |
-| `starts.pl6_review` | Four per side only. Inspect close placements, missing rings, the city-state count, teams on a single continent and excluded wonders. A dry start prompts a housing check. |
+| `starts.expansion` | Per-seat list of compatible city coordinates and earliest arrival turns with movement left to found. A null entry needs review. |
+| `starts.pl6_review` | Four per side only. Inspect close placements, missing rings, the city-state count, teams on a single continent and excluded wonders. Inspect any flagged housing and expansion routes. |
 | `games[].winner`, `winning_seat`, `victory`, `turn` | Winner A or B follows the agents across the swap. A draw has a null winner. |
 | `games[].orders` | All seats combined. Planned orders split into applied, dropped and unattempted. An elimination or a victory can prevent a plan from reaching execution. |
 | `dropped_by_kind`, `unit_conflicts`, `forced` | The first groups rejected actions. The others count unit disagreements and compulsory choices. They can overlap with rejections and should be read separately. |
@@ -79,16 +113,21 @@ a distant target need not be the cause. The totals exclude long-range
 
 In the map review, major starts within nine tiles and city-states within six
 tiles are flagged, including across the horizontal seam. The first two
-rings must be complete. Housing review uses nearby fresh water as a signal.
-A civilization ability, a start at sea or a different settlement tile can
-change the answer. An empty list cannot certify the opening. Expansion
-routes, disasters in the first ten turns, remap votes and referee decisions
-remain outside this check. The review never changes the board or feeds
-information to an agent.
+rings must be complete. The housing test includes Mayab and coastal
+Australia. Starts at sea or later moves can require separate review.
+
+The [same conservative test as the private host](CPL_REMAP.md) looks for
+three additional sites on Lakes, Pangaea, Seven Seas and Highlands, and
+two on the other supported maps. Each route uses land only and leaves
+movement to settle by turn seven. All sites for a player must be mutually
+compatible with each other and the starting cities. This does not allocate
+land among rivals. A failed search calls for review. The test omits
+leader movement bonuses, later disasters, remap votes and staff rulings.
+The review never changes the board or feeds information to an agent.
 
 Four per side excludes Bermuda Triangle, Matterhorn and Namib Sand Sea
 before placing wonders. A different eligible wonder can fill each slot.
-CIVVIS has no Namib Sand Sea in the current roster. Compare
+The practice pool has 54 entries before the three exclusions. Compare
 `lobby.excluded_natural_wonders` with `starts.natural_wonders` to check a
 deal. Duels and ordinary games keep their own wonder pools.
 

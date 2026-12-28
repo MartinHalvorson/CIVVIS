@@ -7648,6 +7648,73 @@ fn renamed_city_state_uses_exported_capital_instead_of_legacy_type_id() {
         .any(|name| name == "CIVILIZATION_JAKARTA"));
 }
 
+/// The city's name is in the player's language and the type id is not. The last
+/// three sit in the Standard Rules, or in Rise and Fall, and not in Gathering Storm.
+#[test]
+fn a_city_state_is_known_by_its_id_in_every_language() {
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 30,
+        width: 20,
+        height: 20,
+        chunk: 1,
+        plots: vec![plot(6, 6, "TERRAIN_PLAINS")],
+    }]);
+    let seated = |civ: &str, city: &str| {
+        let state = StateSnapshot {
+            turn: 30,
+            minors: vec![StateMinor {
+                player: 8,
+                civ: civ.to_string(),
+                cities: vec![StateCity {
+                    id: 65_536,
+                    name: city.to_string(),
+                    x: 6,
+                    y: 6,
+                    pop: 2,
+                    capital: true,
+                    ..StateCity::default()
+                }],
+                ..StateMinor::default()
+            }],
+            ..StateSnapshot::default()
+        };
+        let recon = rebuild_from_state(&snapshot, &state, 6, 1, 250, 0);
+        let (_, seat) = minor_actor_assignments(&recon.game, &state)[0];
+        let name = recon.game.players[seat].civ.clone();
+        let kind = recon.game.cs_type(&name).to_string();
+        let bonus = recon.game.cs_bonus(&name).map(str::to_string);
+        let reported = recon.unmapped.iter().any(|name| name == civ);
+        (name, kind, bonus, reported)
+    };
+    for (civ, city, name, kind) in [
+        ("CIVILIZATION_ANTIOCH", "Venedig", "Venice", "trade"),
+        ("CIVILIZATION_BABYLON", "Anszan", "Anshan", "scientific"),
+        ("CIVILIZATION_JAKARTA", "文莱", "Bandar Brunei", "trade"),
+        ("CIVILIZATION_LISBON", "Mogadischu", "Mogadishu", "trade"),
+        (
+            "CIVILIZATION_MOHENJO_DARO",
+            "摩亨朱-达罗",
+            "Mohenjo-Daro",
+            "cultural",
+        ),
+        ("CIVILIZATION_PALENQUE", "Митла", "Mitla", "scientific"),
+        ("CIVILIZATION_AMSTERDAM", "Ámsterdam", "Amsterdam", "trade"),
+        ("CIVILIZATION_SEOUL", "서울", "Seoul", "scientific"),
+        ("CIVILIZATION_TORONTO", "多伦多", "Toronto", "industrial"),
+    ] {
+        let (found, found_kind, _, reported) = seated(civ, city);
+        assert_eq!((found.as_str(), found_kind.as_str()), (name, kind), "{civ}");
+        assert!(!reported, "{civ} is known");
+    }
+    // Another mod's city-state: its own name, and no bonus lent to it.
+    let (name, kind, bonus, reported) = seated("CIVILIZATION_CVS_ODENSE", "Odense");
+    assert_eq!(
+        (name.as_str(), kind.as_str()),
+        ("CIVILIZATION_CVS_ODENSE", "trade")
+    );
+    assert!(bonus.is_none() && reported);
+}
+
 #[test]
 fn dormant_free_cities_does_not_turn_kabul_into_a_turn_one_enemy() {
     let snapshot = Snapshot::from_chunks(&[TilesChunk {

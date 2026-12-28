@@ -31,7 +31,9 @@ RHAI = match.rival_mods.REGISTRY[match.RHAI].mod_id
 
 
 def fixture(request, control=False):
-    settings = dict(complete="yes", bbm="true", placement="true", spacing=10, board="84x54/455",
+    settings = dict(ruleset=request["RuleSet"], speed=request["GameSpeed"], era=request["StartEra"],
+                    map_size=request["MapSize"], map_script=request["MapScript"], wonders="FEATURE_ULURU",
+                    complete="yes", bbm="true", placement="true", spacing=10, board="84x54/455",
                     minors=",".join(f"CIVILIZATION_CS{i}@{i}:2" for i in range(12)), opening_turn=1,
                     limit=42, speed_limit=42, simultaneous=-20, phase=-20, territorial="false",
                     unassisted=1, stock_modifiers=0, rhai_fair=1, sync_seed=request["GameSeed"], seed=request["MapSeed"])
@@ -76,7 +78,7 @@ class MatchChecks(unittest.TestCase):
         (self.path / "Automation.log").write_text("\n".join(lines + ["CPLACTIVE 1 0 0,1", "CPLACTIVE 2 3 3", review]))
         (self.path / "events.jsonl").write_text("".join(json.dumps(row) + "\n" for row in self.events))
         result = match.audit(self.path, self.request, control, BUILD, ending, until)
-        result["inputs"] = {"host": "test"}
+        result["inputs"] = {"host": "test", "database": {"victories": {"profile": "bbg_default"}}}
         return result
 
     def test_actual_victory_uses_the_team_not_observer_won(self):
@@ -92,10 +94,14 @@ class MatchChecks(unittest.TestCase):
         control = self.audit(control=True)
         self.assertEqual(match.compare(game, control), [])
         self.assertTrue(match.compare(game, game))
-        for key in ("board", "minors", "start.1", "team.4", "leader.7", "seed", "sync_seed"):
+        for key in ("board", "wonders", "minors", "start.1", "team.4", "leader.7", "seed", "sync_seed"):
             changed = copy.deepcopy(control)
             changed["observed"][key] = "different"
             self.assertIn(f"unmatched {key}", match.compare(game, changed))
+        previous = copy.deepcopy([game, control])
+        for arm in previous:
+            del arm["inputs"]["database"]["victories"]
+        self.assertIn("unverified BBG Default victory rules for control", match.compare(*previous))
         control["inputs"]["host"] = "different"
         self.assertTrue(match.compare(game, control))
 
@@ -182,7 +188,15 @@ class MatchChecks(unittest.TestCase):
         self.assertEqual(conn.execute("SELECT * FROM TraitModifiers").fetchall(), keep)
         self.assertEqual(conn.execute("SELECT * FROM GlobalParameters").fetchone(), ("CIVVIS_CPL_UNASSISTED", "1"))
 
+    def test_lobby_and_manifest_must_both_select_default_victories(self):
+        for key in ("VictoryMasterSlider", "BBGVictorySpeedSlider"):
+            self.assertEqual(self.request["GameValues"][key], 5)
+            self.values["game." + key] = "1"
+            self.assertTrue(any(key in msg for msg in self.audit()["errors"]))
+            self.values["game." + key] = "5"
+
     def test_host_database_rejects_a_fair_marker_without_disabled_effects(self):
+        from test_civ6_cpl_victory import install
         path = self.path / "DebugGameplay.sqlite"
         db = sqlite3.connect(path)
         self.addCleanup(db.close)
@@ -207,27 +221,34 @@ class MatchChecks(unittest.TestCase):
             INSERT INTO MajorStartingUnits VALUES ('ERA_ANCIENT', 1, 'DIFFICULTY_KING');
             CREATE TABLE Features(FeatureType, NaturalWonder);
             CREATE TABLE Resources(ResourceType);
+            CREATE TABLE DealItems(DealItemType,AllowDurationTrade);
+            INSERT INTO DealItems VALUES ('DEAL_ITEM_GOLD',1);
         """)
         db.execute('CREATE TABLE EmergencyAlliances(EmergencyType, "Trigger", MemberRequirementSet)')
         db.executemany("INSERT INTO EmergencyAlliances VALUES (?, 'EMERGENCY_TRIGGER_WORLD_CONGRESS', 'MEMBERS')",
                        [("EMERGENCY_" + key,) for key in match.cpl_conduct.COMPETITIONS | match.cpl_conduct.MISSIONS])
         db.executescript(match.cpl_conduct.block_missions(match.rival_fair.NEVER))
-        for name in match.cpl_draft.LEADERS:
-            db.execute("INSERT INTO Civilizations VALUES (?,'CIVILIZATION_LEVEL_FULL_CIV')", (name,))
-            db.execute("INSERT INTO CivilizationLeaders VALUES (?,?)", (name, name))
-            if name in match.cpl_draft.COASTAL:
-                db.execute("INSERT INTO StartBiasTerrains VALUES (?,'TERRAIN_COAST',1)", (name,))
+        for civ in set(match.cpl_draft.CIVILIZATIONS.values()):
+            db.execute("INSERT INTO Civilizations VALUES (?,'CIVILIZATION_LEVEL_FULL_CIV')", (civ,))
+        for name, civ in match.cpl_draft.CIVILIZATIONS.items():
+            db.execute("INSERT INTO CivilizationLeaders VALUES (?,?)", (name, civ))
+        for civ in {match.cpl_draft.CIVILIZATIONS[name] for name in match.cpl_draft.COASTAL}:
+            db.execute("INSERT INTO StartBiasTerrains VALUES (?,'TERRAIN_COAST',1)", (civ,))
         wonders = [f"FEATURE_{i}" for i in range(51)] + PRESET["Game"]["EXCLUDE_NATURAL_WONDERS"]
         db.executemany("INSERT INTO Features VALUES (?,1)", [(name,) for name in wonders])
         db.executemany("INSERT INTO Resources VALUES (?)", [(f"RESOURCE_P0K_{i}",) for i in range(6)])
         db.execute("INSERT INTO Modifiers VALUES (?,?)", (match.rival_fair.bonuses("rhai-5")[0], "CIVVIS_NOBODY"))
+        install(db)
         db.commit()
         self.assertEqual(match.database(path)["rhai_disabled"], 1)
-        for sql in ("DELETE FROM EmergencyAlliances WHERE EmergencyType='EMERGENCY_SEND_AID'",
+        self.assertEqual(match.database(path)["victories"]["profile"], "bbg_default")
+        for sql in ("UPDATE Resolutions SET EarliestEra='ERA_MODERN'",
+                    "DELETE FROM EmergencyAlliances WHERE EmergencyType='EMERGENCY_SEND_AID'",
                     "UPDATE EmergencyAlliances SET MemberRequirementSet='OPEN' WHERE EmergencyType='EMERGENCY_MILITARY'",
                     "UPDATE EmergencyAlliances SET MemberRequirementSet='CIVVIS_NOBODY' WHERE EmergencyType='EMERGENCY_WORLDS_FAIR'",
+                    "UPDATE CivilizationLeaders SET CivilizationType='CIVILIZATION_ROME' WHERE LeaderType='LEADER_THEODORA'",
                     "DELETE FROM CivilizationLeaders WHERE LeaderType='LEADER_THEODORA'",
-                    "DELETE FROM StartBiasTerrains WHERE CivilizationType='LEADER_DIDO'",
+                    "DELETE FROM StartBiasTerrains WHERE CivilizationType='CIVILIZATION_PHOENICIA'",
                     "UPDATE Modifiers SET SubjectRequirementSetId = NULL",
                     "DELETE FROM RequirementSetRequirements WHERE RequirementId = 1",
                     "UPDATE RequirementSets SET RequirementSetType = 'REQUIREMENTSET_TEST_ANY'",

@@ -16170,8 +16170,19 @@ local function resolveType(table_, name)
 	return nil, name;
 end
 
-local function liveUnit(pid, id)
-	return try(function() return UnitManager.GetUnit(pid, id); end);
+-- Civ VI can reuse a unit slot. On a turn-180 save, looking up the lost
+-- Missionary 1638413 returned Settler 10878989. Check the whole ID even
+-- if the replacement is the right kind of unit on the expected tile.
+local function liveUnit(pid, id, unreadable)
+	return try(function()
+		local unit = UnitManager.GetUnit(pid, id);
+		if unit and cfg.SoloSeat == true then
+			local current = unit:GetID();
+			if current == nil then return unreadable; end
+			if current ~= tonumber(id) then return nil; end
+		end
+		return unit;
+	end, unreadable);
 end
 
 local function liveCity(player, id)
@@ -36410,11 +36421,8 @@ CivvisFrames.formationsSettled = function(pid, turn)
 			-- A later combine can raise the same actor again before this poll.
 			-- Either way the old partner must really disappear; a lookup error
 			-- is not evidence of consumption.
-			local gone = false;
-			if raised then
-				local ok, partner = pcall(function() return UnitManager.GetUnit(pid, formation.partner); end);
-				gone = ok and partner == nil;
-			end
+			-- Use false for an unreadable lookup. Only nil means the old ID is gone.
+			local gone = raised and liveUnit(pid, formation.partner, false) == nil;
 			if gone then pending[key] = nil; else remaining = remaining + 1; end
 		end
 	end
