@@ -396,7 +396,7 @@ fn stacked_builders_religious_units_and_host_great_people_step_apart_safely() {
     // 2. A Builder sharing the capital with a host-only Great Person steps off.
     let (mut gp_g, gp_home) = board();
     let builder = spawn(&mut gp_g, "builder", 0, gp_home);
-    Arc::make_mut(&mut gp_g.great_person_plots).insert(gp_home, 0);
+    gp_g.great_person_plots.insert(gp_home, 0);
     let mut ai = gene_on();
     assert_eq!(ai.step_stacked_soldiers_apart(&mut gp_g, 0), 1);
     assert_eq!(gp_g.wdist(gp_g.units[&builder].pos, gp_home), 1);

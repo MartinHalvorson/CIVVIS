@@ -266,7 +266,10 @@ impl AdvancedAi {
             }
             let mut score = i64::from(hostile_military_dist.min(6)) * 5;
             if let Some(t) = g.map.tiles.get(&to) {
-                if t.owner == Some(pid) {
+                if t.owner_city
+                    .and_then(|cid| g.cities.get(&cid))
+                    .is_some_and(|city| city.owner == pid)
+                {
                     score += 40;
                 }
                 if religious
