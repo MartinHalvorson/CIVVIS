@@ -56,12 +56,16 @@
 //!    cover and our own ground pay). The enemies read are every soldier at
 //!    war with us in sight within [`STEP_OUT_THREAT_TILES`] + 2 tiles. A step
 //!    the engine refuses tries the next tile.
-//! 3. **Nothing else.** The step is the gene's only order. With no tile it
+//! 3. **Civilians, support and religious units** of planning seats step apart
+//!    too, onto a tile of their own domain. A Settler never does, and no
+//!    civilian or support unit steps where a raider can take it.
+//! 4. **Nothing else.** The step is the gene's only order. With no tile it
 //!    can take, the stack stands and a Detail line says so.
 //!
 //! Stateless: every frame is read from that frame's board. Off, nothing here
 //! runs. Grep the journal for `stacked-soldiers-step-apart:`.
 
+use super::civilian_safety::REACH_SCAN_RADIUS;
 use super::last_orders::OrderStep;
 use super::stacked_shooter_steps_out::STEP_OUT_THREAT_TILES;
 use super::*;
@@ -213,11 +217,25 @@ impl AdvancedAi {
             return false;
         };
         let kind = unit.kind;
-        let religious = g.rules.units[kind].class == "religious";
+        // A Settler is never sent out of the tile its own rules chose for it:
+        // a stack costs a forced end of turn, a captured Settler a city.
+        if kind == crate::name!("settler") {
+            return false;
+        }
+        let spec = &g.rules.units[kind];
+        let religious = spec.class == "religious";
+        let ship = spec.domain.as_deref() == Some("sea");
+        // What can take a unit that has no strength of its own, remembered
+        // raiders and Horsemen included.
+        let reach = self.barbarian_reach(g, pid, tile, REACH_SCAN_RADIUS);
         let our_religion = g.players[pid].religion.as_deref();
         let mut options: Vec<(i64, Pos)> = Vec::new();
         for to in g.nbrs(tile) {
-            if !g.can_move(uid, to) || !g.can_stop(uid, to) {
+            if !g.can_move(uid, to)
+                || !g.can_stop(uid, to)
+                || g.map.get(to).is_none_or(|t| g.rules.is_water(t) != ship)
+                || (!religious && !self.civilian_safe_at(g, pid, uid, to, &reach))
+            {
                 continue;
             }
             let friendly_escort = g.unit_ids_at(to).iter().any(|oid| {

@@ -290,6 +290,7 @@ impl Session {
         // Before the board is built: the host names the reason a step at the edge of the
         // map failed, and a passing one is no dead ground.
         let refusals = &mut self.memory.host_move_refusals;
+        refusals.resume_firing_move(&mut self.pending, state, events);
         if let Some(previous) = self.pending.last_mut() {
             refusals.attacks.release_discarded(previous, state, events);
         }

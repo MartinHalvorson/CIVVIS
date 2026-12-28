@@ -206,9 +206,10 @@ names a victory on turn 75 at these tables and plays for it beside its industry:
 - **Culture, with four civilizations at Prince and below**, whichever victories are open
   beside it.
 
-Everywhere else it turns to Science on turn 120, as before. Queues go by payback and
-citizens lean on Production to the end; Builders and research go back to the shared
-controller on turn 120.
+Everywhere else it turns to Science: on turn 120 at Prince and below and in duels, and on
+turn 75 above Prince (see "Above Prince the opening closes sooner"). Where it plays for
+Diplomacy or Culture so, queues go by payback and citizens lean on Production to the end;
+Builders and research go back to the shared controller on turn 120.
 
 **Diplomacy.** One ProdMaxxer a game, both ways on the same maps with every victory open
 (Online speed, random civilizations, mains of 2026-12-26 and 27). Games it won:
@@ -315,6 +316,39 @@ turning to Culture on turn 120 won 6 of 100, for want of Theater Squares, agains
 
 Not measured: the levels below Prince, where the rules hold too, Religion closed, five
 players, and other maps than Continents. Two players are a case of their own.
+
+## Above Prince the opening closes sooner (2026-12-27)
+
+A race is over sooner where rivals have bonuses. In 114 games at King the median Science
+victory came on turn 146 with every victory open and 147 with Diplomacy closed, and in
+113 at Immortal on turns 127 and 130 (six players, the genes as they ship). ProdMaxxer
+turned to Science on turn 120 at every difficulty, made 358 Science a turn on turn 100
+at Immortal where an assigned Science seat made 529, and won 8% of its seats at the two
+levels.
+
+Above Prince, with three civilizations or more, its opening now closes on turn 75 where
+it names no other victory: Science is named, and citizens, Builders and research go back
+to the shared controller. Queues go by payback to the end, as after turn 120 before.
+Nothing changes in duels, in team games or on live boards, nor for the
+`production-first` gene.
+
+One ProdMaxxer a game, three ways on the same maps, half of them with Diplomacy closed
+(Online speed, Continents, random civilizations). Games it won, and in the last column
+those won when Science was named on turn 75 and the citizens stayed on Production:
+
+| Players | Difficulty | Games | Science from turn 120 | From turn 75 | Maps only one way won | z | The other way |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 6 | King | 300 | 21 | **38** | 23 to 6 | +3.2 | 33 |
+| 6 | Emperor | 200 | 20 | **27** | 16 to 9 | +1.4 | 23 |
+| 6 | Immortal | 200 | 19 | **36** | 22 to 5 | +3.3 | 27 |
+| 6 | Deity | 200 | 5 | **24** | 19 to 0 | +4.4 | 22 |
+| 4 | Immortal | 300 | 31 | **50** | 30 to 11 | +3.0 | 38 |
+| | Together | 1200 | 96 | **175** | 110 to 31 | +6.7 | 143 |
+
+Giving the industry back won 175 of the 1200 games and keeping it 143 (86 maps to 54, z
++2.7). On the first look, 700 maps, it was 98 to 82 (z +1.7), and the industry stayed.
+This was the second look, and the mark set for it was z 2.5. An opening closed on turn
+50 won 30 of the 200 at Immortal with six players.
 
 ## At Deity, with a victory assigned (2026-12-23)
 
