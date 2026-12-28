@@ -372,3 +372,66 @@ fn holy_order_discounts_only_missionaries_and_apostles() {
         Some(120.0)
     );
 }
+
+#[test]
+fn league_philip_gets_the_missionary_discount_even_without_founding() {
+    use crate::setup::{BaseRuleset, GameSpeed};
+    use std::sync::Arc;
+
+    for rules in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let (mut g, city) = founded_two_cities();
+        g.base_ruleset = rules;
+        g.rules = crate::rules::Rules::base(rules);
+        g.game_speed = GameSpeed::Online;
+        g.players[0].civ = "Spain".into();
+        enable_faith_purchase(&mut g, city);
+        g.players[0].civics.insert(crate::name!("theology"));
+        g.players[1].religion = Some("Adopted".into());
+        g.players[1].religion_beliefs = vec![crate::name!("holy_order")];
+        let c = g.cities.get_mut(&city).unwrap();
+        c.buildings.push(crate::name!("temple"));
+        c.pressure.insert("Adopted".into(), 1_000.0);
+        let price = |g: &Game, kind| g.unit_purchase_cost(0, city, kind, "faith").unwrap();
+        let missionary = if rules.uses_bbg() { 55.0 } else { 70.0 };
+        assert_eq!(price(&g, "missionary"), missionary);
+        assert_eq!(price(&g, "apostle"), 200.0);
+        let seat = |g: &mut Game, leader: &str| {
+            Arc::make_mut(&mut Arc::make_mut(&mut g.host).observed_leader_types)
+                .insert(0, leader.into());
+        };
+        seat(&mut g, "LEADER_TRAJAN");
+        assert_eq!(price(&g, "missionary"), 70.0);
+        seat(&mut g, "LEADER_PHILIP_II");
+        assert_eq!(price(&g, "missionary"), missionary);
+
+        // The founder's own Holy Order is separate, even in a converted city.
+        g.players[1].religion_beliefs.clear();
+        g.players[0].religion = Some("Home".into());
+        g.players[0].religion_beliefs = vec![crate::name!("holy_order")];
+        let cost = if rules.uses_bbg() { 35.0 } else { 50.0 };
+        assert_eq!(price(&g, "missionary"), cost);
+        assert_eq!(
+            price(&g, "apostle"),
+            if rules.uses_bbg() { 150.0 } else { 140.0 }
+        );
+        g.players[0].faith = cost;
+        g.apply(
+            0,
+            &Action::Buy {
+                city,
+                unit: crate::name!("missionary"),
+                formation: 0,
+                currency: "faith".into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(g.players[0].faith, 0.0);
+        assert!(g.units.values().any(|u| u.owner == 0
+            && u.kind == "missionary"
+            && u.religion.as_deref() == Some("Adopted")));
+    }
+}

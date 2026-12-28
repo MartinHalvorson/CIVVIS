@@ -373,6 +373,53 @@ class WrittenOurWay(unittest.TestCase):
         tables["RequirementArguments"]["FEATURE_PANTANAL", "FeatureType"]["Value"] = "FEATURE_FOREST"
         self.assertFalse(overlay.marsh_wonders_match(tables))
 
+    def test_leader_religion_grants_have_matching_recipients_and_amounts(self):
+        price = "HOLY_ORDER_MISSIONARY_DISCOUNT_MODIFIER"
+        tables = {
+            "TraitModifiers": {("TRAIT_LEADER_EL_ESCORIAL", price): {}},
+            "Beliefs": {("a",): {"BeliefType": "a", "BeliefClassType": "BELIEF_CLASS_FOLLOWER"}},
+            "BeliefModifiers": {},
+            "Modifiers": {(price,): {"ModifierType": "MODIFIER_PLAYER_CITIES_ADJUST_UNIT_PURCHASE_COST"}},
+            "ModifierArguments": {
+                (price, "Amount"): {"Value": "25"}, (price, "UnitType"): {"Value": "UNIT_MISSIONARY"},
+            },
+            "RequirementSets": {},
+            "RequirementSetRequirements": {
+                (r, r): {"RequirementSetId": r, "RequirementId": r} for r in ("follows", "leader")
+            },
+            "Requirements": {
+                ("follows",): {"RequirementType": "REQUIREMENT_CITY_FOLLOWS_RELIGION"},
+                ("leader",): {"RequirementType": "REQUIREMENT_PLAYER_LEADER_TYPE_MATCHES"},
+            },
+            "RequirementArguments": {("leader", "LeaderType"): {"Value": "LEADER_MVEMBA"}},
+        }
+        for resource, amount in (("GOLD", "1"), ("CULTURE", "0.2")):
+            grant = f"BBG_KONGO_{resource}_PER_POPULATION_CONVERTED"
+            child = grant + "_MODIFIER"
+            tables["BeliefModifiers"]["a", grant] = {}
+            tables["Modifiers"][grant,] = {
+                "ModifierType": "MODIFIER_ALL_CITIES_ATTACH_MODIFIER",
+                "SubjectRequirementSetId": "follows",
+            }
+            tables["Modifiers"][child,] = {
+                "ModifierType": "MODIFIER_SINGLE_CITY_ADJUST_CITY_YIELD_PER_POPULATION",
+                "SubjectRequirementSetId": "leader",
+            }
+            tables["ModifierArguments"][grant, "ModifierId"] = {"Value": child}
+            tables["ModifierArguments"][child, "Amount"] = {"Value": amount}
+            tables["ModifierArguments"][child, "YieldType"] = {"Value": "YIELD_" + resource}
+        self.assertTrue(overlay.leader_beliefs_match(tables))
+        for key, value in [((price, "Amount"), "30"), ((price, "UnitType"), "UNIT_APOSTLE"),
+                           ((child, "Amount"), "2")]:
+            with self.subTest(key=key):
+                args = tables["ModifierArguments"]
+                old = args[key]
+                args[key] = {"Value": value}
+                self.assertFalse(overlay.leader_beliefs_match(tables))
+                args[key] = old
+        tables["BeliefModifiers"].pop(("a", grant))
+        self.assertFalse(overlay.leader_beliefs_match(tables))
+
     def test_the_city_purchase_replaces_the_direct_grant_only_for_followers(self):
         grant, child = "ALLOW_WARRIOR_MONKS", overlay.MONKS_CITY
         tables = {
