@@ -86,6 +86,24 @@ for (const [name, [old, neu]] of Object.entries(pairs)) {
   assert.ok(same(invert(neu, forward, gaps), old), `${name}: the old engine did not come back from the two files`);
   if (gaps.length) assert.throws(() => invert(neu, forward), /does not fill its engine/);
 }
+// Three copies of the same instructions start three different stretches.
+// Inserting a few bytes just before the middle one should keep using that
+// copy. Jumping to the first or last leaves a hole in the reverse patch.
+{
+  const common = noise(251, 48);
+  const left = join(common, noise(252, 125));
+  const right = join(common, noise(253, 110), common, noise(254, 70));
+  const whole = join(left, right);
+  for (let n = 1; n <= 8; n++) {
+    const longer = join(left, noise(255, n), right);
+    for (const [old, neu, missing] of [[whole, longer, 0], [longer, whole, n]]) {
+      const { forward, gaps } = split(make(old, neu));
+      assert.ok(same(apply(old, forward), neu));
+      assert.ok(same(invert(neu, forward, gaps), old));
+      assert.equal(gaps.length, missing, "a shifted copy left a hole of " + gaps.length + " bytes");
+    }
+  }
+}
 // The point of it: a build apart is a small file.
 {
   const [old, neu] = pairs["a build apart"];
