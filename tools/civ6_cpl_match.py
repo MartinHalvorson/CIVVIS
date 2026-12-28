@@ -22,7 +22,7 @@ from contextlib import closing
 from pathlib import Path
 
 import civ6_lab as lab
-from civ6_control import cpl, cpl_conduct, cpl_draft, cpl_records, cpl_remap, cpl_victory, install, rival_fair, rival_mods, rivals
+from civ6_control import cpl, cpl_board, cpl_conduct, cpl_draft, cpl_records, cpl_remap, cpl_victory, install, rival_fair, rival_mods, rivals
 
 TEAMS = tuple(side - 1 for side in cpl_draft.TEAMS)
 SEATS = ",".join(str(i) for i, team in enumerate(TEAMS) if team == 1)
@@ -119,6 +119,7 @@ def observer(control: Path, settings: dict) -> None:
     script = Path(__file__).with_name("civ6_control") / "cpl_match.lua"
     review = script.with_name("cpl_remap.lua").read_text()
     review += "\n" + script.with_name("cpl_conduct.lua").read_text()
+    review += "\n" + script.with_name("cpl_board.lua").read_text()
     (control / "CplMatch.lua").write_text("local config = " + install.lua_value(watch) + "\n" + review + "\n"
                                          + script.read_text())
     path = control / "CivvisControl.modinfo"
@@ -162,6 +163,8 @@ def validate_settings(request: dict, actual: dict, control: bool) -> list[str]:
                 "seed": request["MapSeed"], "sync_seed": request["GameSeed"],
                 "bbm": True, "placement": True,
                 "active." + rival_mods.REGISTRY[RHAI].mod_id: rhai, "active." + rivals.TRIAL_ID: not control}
+    if request.get("CaptureGrid"):
+        expected["grid"] = "v1"
     expected.update({"active." + mod.mod_id: True for mod in cpl.RELEASES})
     for section in ("Game", "Map"):
         expected.update({section.lower() + "." + k: v for k, v in request[section + "Values"].items()})
@@ -432,6 +435,7 @@ class Match(lab.Game):
         self.out = lab.LAB / "out" / "cpl" / start / selected / self.side
         super().__init__(number, self.out, None, until, start=start, setup=setup(start, selected, preset, draft, stock=stock))
         self.setup["ImmediateGold"] = immediate_gold
+        self.setup["CaptureGrid"] = True
         self.label = f"CPL {selected} {self.side}"
         self.build = rivals.build_id(rivals.own_ai()) if not control else ""
         self.checked_start = False
@@ -534,6 +538,9 @@ def compare(first: dict, other: dict) -> list[str]:
     for key in ("requested", "inputs", "opposing_teams_active_together"):
         if first.get(key) != other.get(key) or first.get(key) is None:
             errors.append(f"unverified pair {key}")
+    if first.get("requested", {}).get("CaptureGrid"):
+        if not first.get("opening") or first["opening"] != other.get("opening"):
+            errors.append("unmatched opening grid")
     keys = ["board", "wonders", "minors", "seed", "sync_seed", "phase", "limit"]
     keys += [f"{part}.{i}" for i in range(len(TEAMS)) for part in ("leader", "start", "team", "expansion")]
     for key in keys:
@@ -551,6 +558,11 @@ def run(game: Match) -> dict:
     if not (result["inputs"] or {}).get("database"):
         why = (result["inputs"] or {}).get("database_error")
         result["errors"].append("unverified gameplay database" + (f" ({why})" if why else ""))
+        result["outcome"] = None
+    try:
+        result["opening"] = cpl_board.archive(game.out, result)
+    except (ValueError, TypeError, KeyError, IndexError, OSError) as exc:
+        result["errors"].append(f"unverified opening grid ({exc})")
         result["outcome"] = None
     result["conduct"] = cpl_conduct.summarize(game.out, result)
     saves = game.root / lab.DOCUMENTS / "Saves/Single/auto"
