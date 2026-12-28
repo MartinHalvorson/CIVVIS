@@ -355,9 +355,23 @@ jobs:
       # `main`, 8 of them one more than half an hour old, and the longest wait
       # left out 19. A run somebody started on another branch still builds
       # that branch.
+      - id: objects
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/git-objects
+          key: git-objects-none
+          restore-keys: git-objects-
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.ref == 'refs/heads/main' && 'main' || github.sha }}
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+        env:
+          GIT_TEMPLATE_DIR: ${{ steps.objects.outputs.cache-matched-key && '/home/runner/git-objects/template' || '/usr/share/git-core/templates' }}
       - name: Fetch what the two lanes read
         run: bash .github/scripts/publish-fetch.sh
       - uses: dtolnay/rust-toolchain@stable
