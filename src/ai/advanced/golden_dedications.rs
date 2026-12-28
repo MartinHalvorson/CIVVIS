@@ -98,13 +98,14 @@ impl AdvancedAi {
         let parks = park_tiles / 4;
         let wonders: usize = cids.iter().map(|cid| g.cities[cid].wonders.len()).sum();
 
+        let bbg = g.base_ruleset.uses_bbg();
         match dedication {
             "monumentality" => {
-                // Monumentality (-30% Builder/Settler Gold+Faith cost and +2
-                // Builder movement) is the strongest general Classical-Renaissance
-                // dedication across all non-Religion lanes; keep it ahead of
-                // Pen, Brush and Voice and low-yield Free Inquiry unless a
-                // Science seat has low Faith and high Hub/Harbor adjacency.
+                // Monumentality (-30% Builder/Settler Gold+Faith cost in GS,
+                // -10% in BBG, +2 Builder movement, Faith-buy civilians) leads
+                // Classical-Medieval when Faith or expansion is active; under
+                // BBG's 10% discount, high-district Pen, Brush and Voice or
+                // strong Free Inquiry can beat it when Faith is scarce.
                 let faith_bonus = if faith_horizon >= 160.0 {
                     ((faith_horizon - 160.0) / 15.0).min(80.0)
                 } else {
@@ -112,7 +113,12 @@ impl AdvancedAi {
                 };
                 let expansion_bonus =
                     if expanding { 35.0 } else { 0.0 } + if unimproved >= 4 { 20.0 } else { 0.0 };
-                300.0 + faith_bonus + expansion_bonus
+                let base = if bbg && faith_horizon < 160.0 {
+                    240.0
+                } else {
+                    300.0
+                };
+                base + faith_bonus + expansion_bonus
             }
             "free_inquiry" => {
                 if is_science && faith_horizon < 160.0 && trade_adj >= 10.0 {
@@ -124,14 +130,34 @@ impl AdvancedAi {
                 }
             }
             "pen_brush_and_voice" => {
-                if is_culture {
+                // BBG doubles Pen, Brush and Voice to +2 Culture and +1 Gold
+                // per specialty district (`sql/XP1/Other_XP1_or_XP2.sql:73-82`).
+                if bbg {
+                    if is_culture {
+                        250.0 + specialty_districts as f64 * 18.0
+                    } else {
+                        130.0 + specialty_districts as f64 * 14.0
+                    }
+                } else if is_culture {
                     200.0 + specialty_districts as f64 * 10.0
                 } else {
                     85.0 + specialty_districts as f64 * 8.0
                 }
             }
             "exodus_of_the_evangelists" => {
-                if is_religion && (has_religion || self.prophet_race_open_for(g, pid)) {
+                // BBG replaces Exodus with Drums of War (+15% military
+                // Production, +1 Production on Encampments/buildings, +2
+                // Horses/Iron/Niter, Culture on kills;
+                // `sql/XP1/Other_XP1_or_XP2.sql:89-156`).
+                if bbg {
+                    if is_domination {
+                        350.0 + if at_major_war { 60.0 } else { 0.0 }
+                    } else if at_major_war {
+                        280.0
+                    } else {
+                        70.0
+                    }
+                } else if is_religion && (has_religion || self.prophet_race_open_for(g, pid)) {
                     450.0
                 } else if has_religion && g.victory_conditions.religious {
                     40.0
@@ -140,15 +166,18 @@ impl AdvancedAi {
                 }
             }
             "heartbeat_of_steam" => {
+                // BBG moves Heartbeat of Steam to Renaissance and adds +25%
+                // Production toward all projects (`Other_XP1_or_XP2.sql:212-218`).
+                let project_bonus = if bbg { 50.0 } else { 0.0 };
                 let qualifies = campus_adj >= 18.0
                     || (campus_adj >= 8.0 && !at_major_war)
                     || (is_science && campus_adj >= 5.0 && !at_major_war);
                 if qualifies {
-                    380.0 + campus_adj * 15.0
+                    380.0 + project_bonus + campus_adj * 15.0
                 } else if is_science {
-                    160.0 + campus_adj * 14.0
+                    160.0 + project_bonus + campus_adj * 14.0
                 } else {
-                    90.0 + campus_adj * 12.0
+                    90.0 + project_bonus + campus_adj * 12.0
                 }
             }
             "reform_the_coinage" => {
@@ -161,11 +190,25 @@ impl AdvancedAi {
                 }
             }
             "hic_sunt_dracones" => {
-                70.0 + if expanding { 40.0 } else { 0.0 }
-                    + if coastal_cities >= 2 { 30.0 } else { 0.0 }
+                // BBG Hic Sunt Dracones works on ALL newly settled cities (+3
+                // Pop, +2 Settler movement, +100% Production on first 2
+                // districts; `Other_XP1_or_XP2.sql:220-243`).
+                if bbg {
+                    180.0
+                        + if expanding { 170.0 } else { 0.0 }
+                        + if coastal_cities >= 2 { 25.0 } else { 0.0 }
+                } else {
+                    70.0 + if expanding { 40.0 } else { 0.0 }
+                        + if coastal_cities >= 2 { 30.0 } else { 0.0 }
+                }
             }
             "to_arms" => {
                 let war_bonus = if at_major_war { 60.0 } else { 0.0 };
+                let bbg_combat = if bbg && (is_domination || at_major_war) {
+                    40.0
+                } else {
+                    0.0
+                };
                 let lane_base = if is_domination {
                     330.0
                 } else if is_diplomacy && !at_major_war {
@@ -173,13 +216,16 @@ impl AdvancedAi {
                 } else {
                     310.0
                 };
-                lane_base + war_bonus
+                lane_base + war_bonus + bbg_combat
             }
             "wish_you_were_here" => {
-                // Only take Wish You Were Here (+100% National Park Tourism,
-                // +50% Wonder Tourism) when the Culture board actually has
-                // Parks or a real Wonder portfolio to multiply.
-                if is_culture && (parks >= 1 || wonders >= 4) {
+                // In GS: +100% National Park Tourism and +50% Wonder Tourism.
+                // In BBG (Industrial+): +50% Wonder Tourism, +2 Great Musician
+                // points/city (+4 with Broadcast Center), and +1 Appeal in Park
+                // cities (`Other_XP1_or_XP2.sql:247-269`).
+                if bbg && is_culture {
+                    360.0 + cids.len() as f64 * 12.0 + wonders as f64 * 15.0 + parks as f64 * 25.0
+                } else if is_culture && (parks >= 1 || wonders >= 4) {
                     440.0 + parks as f64 * 40.0 + wonders as f64 * 15.0
                 } else if is_culture {
                     160.0 + wonders as f64 * 25.0
