@@ -18,6 +18,8 @@ use super::*;
 
 #[path = "decision/incoming_peace.rs"]
 mod incoming_peace;
+#[path = "decision/production_focus.rs"]
+mod production_focus;
 
 /// The immutable live-arm identity. Keeping it as one value prevents a new
 /// experimental gene from growing the already busy turn-decider signature.
@@ -1489,6 +1491,12 @@ impl Turn<'_> {
         // go out before recording an attack as sent.
         let held = defer_same_frame_stacked_ranged_attacks(&mut self.orders, mirror);
         self.note("shot_waits_for_step", held);
+        let kept = production_focus::keep_for_launch(
+            &mut self.orders,
+            state,
+            self.ai.space_city_leans_on_production(),
+        );
+        self.note("production_focus_kept_for_launch", kept);
         repeated_orders::drop_repeated_orders(
             self.ai,
             state,
