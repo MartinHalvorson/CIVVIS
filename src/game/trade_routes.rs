@@ -288,6 +288,11 @@ impl Game {
                     city.id,
                     crate::name!("incoming_trade_science"),
                 );
+                ys.culture += self.governor_effect(
+                    city.owner,
+                    city.id,
+                    crate::name!("incoming_trade_culture"),
+                );
             }
         } else {
             ys.gold += 3.0;

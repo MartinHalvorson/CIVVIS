@@ -43,6 +43,7 @@ import sys
 import tempfile
 import xml.etree.ElementTree as ET
 import zlib
+from contextlib import closing
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -79,8 +80,6 @@ NOT_CARRIED: dict[tuple[str, str | None, str | None], str] = {
         for node in ("advanced_ai", "advanced_power_cells", "cybernetics",
                      "predictive_systems", "seasteads", "smart_materials")
     },
-    ("Units", "military_engineer", "requires_building"):
-        "a unit asks for one building here, not for either of two",
 }
 
 # Abilities carried by their amount alone: the mod changed something else about
@@ -89,9 +88,6 @@ STILL_DIFFERENT = {
     "abilities/great_turkish_bombard_strength": "the mod gives it against everything",
     "abilities/minor_civ_ngazargamu_armory_purchase_bonus":
         "the mod counts the two unique Barracks and Stables by name; here they are ones",
-    "abilities/trait_civic_boost_wonder_era": "the mod gives it to Qin, who has China's seat here",
-    "abilities/trait_technology_boost_wonder_era":
-        "the mod gives it to Qin, who has China's seat here",
     "abilities/spear_of_fionn_adjust_combat_strength": "the mod gives it only to an attacker",
     "civs/Zulu/effects/formation_combat_strength": "the mod asks for Mobilization",
     "promotions/battlecry/effects/attack_vs_melee_ranged":
@@ -376,7 +372,17 @@ NOTES = {
         ("+3 Combat Strength and Religious", "+2 Combat Strength and Religious"),
     ],
     "civs/China": [
-        ("pays 50% of", "pays 45% of"),
+        (
+            "pays 50% of the technology or civic, not 40%. A finished Wonder brings a random "
+            "Eureka and a random Inspiration of its era.",
+            "pays 45% of the technology or civic.",
+        ),
+        (
+            "Canals need only Masonry.",
+            "Canals need only Masonry. Each Wonder provides +1 Food. Finishing one grants "
+            "a random Eureka and Inspiration of its era. A Great Wall segment beside at least "
+            "one other segment earns +1 Gold and +1 Faith.",
+        ),
     ],
     "civs/Cree": [
         ("Pottery brings a Trader and one more", "Pottery brings one more"),
@@ -775,9 +781,30 @@ def improvement_sites(database: fidelity.Database) -> dict[str, dict]:
     }
 
 
+def unit_prerequisites(ours: dict, theirs: dict, catalogue: dict) -> None:
+    """Align the host spelling and preserve alternatives from Unit_BuildingPrereqs."""
+    if "phoenicia_bireme" in theirs:
+        if "bireme" in theirs:
+            raise ValueError("ambiguous Bireme row")
+        theirs["bireme"] = theirs.pop("phoenicia_bireme")
+    # The stock audit joins equivalent building families with " or ".
+    # Keep the single requirement distinct so losing the Armory removes it.
+    for name, row in theirs.items():
+        needed = row.get("requires_building") or ""
+        if " or " in needed:
+            row["requires_building"] = None
+            row["requires_any_buildings"] = needed.split(" or ")
+    for name, row in ours.items():
+        if name in theirs and ("requires_any_buildings" in theirs[name]
+                               or "requires_any_buildings" in catalogue[name]):
+            row["requires_any_buildings"] = catalogue[name].get("requires_any_buildings", [])
+
+
 def league_audits(database: fidelity.Database):
     """Compare placement and Appeal in both passes, including the generated overlay."""
     for table, ours, theirs in fidelity.audits(database):
+        if table == "Units":
+            unit_prerequisites(ours, theirs, fidelity.load_ours("units"))
         if table == "Improvements":
             for name, entry in fidelity.load_ours("improvements").items():
                 ours[name].update({
@@ -1091,6 +1118,64 @@ def reason(table: str, entry: str, field: str) -> str | None:
 MONKS_CITY = "BBG_PLAYER_ALLOW_MONKS_IN_CITY"
 
 
+def first_emperor_matches(db: sqlite3.Connection) -> bool:
+    """Validate wall adjacency and the leader-specific grants before applying them."""
+    trait = "FIRST_EMPEROR_TRAIT"
+    wall = "IMPROVEMENT_GREAT_WALL"
+    if db.execute("SELECT LeaderType FROM LeaderTraits WHERE TraitType = ?", (trait,)).fetchall() != [
+        ("LEADER_QIN",)
+    ] or db.execute("SELECT 1 FROM CivilizationTraits WHERE TraitType = ?", (trait,)).fetchone():
+        return False
+    if set(db.execute("""
+        SELECT ID, YieldType, YieldChange, TilesRequired, AdjacentImprovement, PrereqTech, PrereqCivic
+        FROM Improvement_Adjacencies JOIN Adjacency_YieldChanges ON YieldChangeId = ID
+        WHERE ImprovementType = ?""", (wall,))) != {
+        ("GreatWall_Gold", "YIELD_GOLD", 1, 1, wall, "TECH_MASONRY", None),
+        ("GreatWall_Culture", "YIELD_CULTURE", 1, 1, wall, "TECH_CASTLES", None),
+    }:
+        return False
+    adjacent = "BBG_PLOT_IS_WALL_NEXT_TO_WALL_REQSET"
+    if set(db.execute("""
+        SELECT RequirementSetType, RequirementType, Inverse, Name, Value
+        FROM RequirementSetRequirements JOIN RequirementSets USING (RequirementSetId)
+        JOIN Requirements USING (RequirementId) LEFT JOIN RequirementArguments USING (RequirementId)
+        WHERE RequirementSetId = ?""", (adjacent,))) != {
+        ("REQUIREMENTSET_TEST_ALL", "REQUIREMENT_PLOT_" + qualifier + "IMPROVEMENT_TYPE_MATCHES",
+         0, "ImprovementType", wall) for qualifier in ("", "ADJACENT_")
+    }:
+        return False
+    food = "BBG_TRAIT_WONDER_FOOD"
+    grants = {
+        "TRAIT_CIVIC_BOOST_WONDER_ERA": (
+            "PLAYER_ADJUST_FREE_CIVIC_BOOST_WONDER_ERA", None, {"Amount": "1"}),
+        "TRAIT_TECHNOLOGY_BOOST_WONDER_ERA": (
+            "PLAYER_ADJUST_FREE_TECH_BOOST_WONDER_ERA", None, {"Amount": "1"}),
+        "BBG_TRAIT_ATTACH_WONDER_FOOD": (
+            "PLAYER_CITIES_ATTACH_MODIFIER", None, {"ModifierId": food}),
+        food: ("SINGLE_CITY_ADJUST_WONDER_YIELD_CHANGE", None, {"Amount": "1", "YieldType": "YIELD_FOOD"}),
+        **{"BBG_QINSHI_WALL_" + kind + "_ADJACENT": (
+            "PLAYER_ADJUST_PLOT_YIELD", adjacent, {"Amount": "1", "YieldType": "YIELD_" + kind})
+           for kind in ("GOLD", "FAITH")},
+    }
+    for name, (kind, subject, arguments) in grants.items():
+        owners = list(db.execute("SELECT TraitType FROM TraitModifiers WHERE ModifierId = ?", (name,)))
+        if owners != ([] if name == food else [(trait,)]):
+            return False
+        modifier = db.execute("""
+            SELECT ModifierType, OwnerRequirementSetId, SubjectRequirementSetId, RunOnce, Permanent
+            FROM Modifiers WHERE ModifierId = ?""", (name,)).fetchone()
+        if modifier != ("MODIFIER_" + kind, None, subject, 0, 0):
+            return False
+        if dict(db.execute(
+            "SELECT Name, CAST(Value AS TEXT) FROM ModifierArguments WHERE ModifierId = ?", (name,)
+        )) != arguments:
+            return False
+    # Unconditional wall modifiers exist in the database but are unattached.
+    return not db.execute("""
+        SELECT 1 FROM TraitModifiers WHERE TraitType = ?
+        AND ModifierId IN ('BBG_QINSHI_WALL_GOLD', 'BBG_QINSHI_WALL_FAITH')""", (trait,)).fetchone()
+
+
 def monks_purchase_matches(tables: dict) -> bool:
     """BBG delegates the stock grant to cities following the religion."""
     grant = ability_values.circumstances(tables, "ALLOW_WARRIOR_MONKS", set())
@@ -1372,6 +1457,38 @@ def malon_raider_matches(tables: dict, path: Path) -> bool:
     }
 
 
+def tiger_matches(tables: dict, path: Path) -> bool:
+    """Only an attacking Crouching Tiger firing at an adjacent enemy unit."""
+    unit = "UNIT_CHINESE_CROUCHING_TIGER"
+    ability = "ABILITY_TIGER_ADJACENCY_DAMAGE_CPLMOD"
+    tag = "CLASS_CROUCHING_TIGER"
+    modifier = "TIGER_ADJACENCY_DAMAGE"
+    db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        replacement = db.execute(
+            "SELECT ReplacesUnitType FROM UnitReplaces WHERE CivUniqueUnitType = ?", (unit,)
+        ).fetchall()
+        active = db.execute(
+            "SELECT Inactive FROM UnitAbilities WHERE UnitAbilityType = ?", (ability,)
+        ).fetchone()
+    finally:
+        db.close()
+    if replacement != [("UNIT_CROSSBOWMAN",)] or active != (0,):
+        return False
+    if {owner for owner, kind in tables["TypeTags"] if kind == tag} != {unit, ability}:
+        return False
+    if {key for owner, key in tables["UnitAbilityModifiers"] if owner == ability} != {modifier}:
+        return False
+    return ability_values.circumstances(tables, modifier, set()) == {
+        "type": "MODIFIER_UNIT_ADJUST_COMBAT_STRENGTH", "once": ("0", "0"), "for whom": None,
+        "to what": ("REQUIREMENTSET_TEST_ALL", (
+            ("REQUIREMENT_PLAYER_IS_ATTACKING", "0", (), None),
+            ("REQUIREMENT_PLOT_ADJACENT_TO_OWNER", "0", (("MinDistance", "0"),), None),
+        )),
+        "arguments": [("Amount", "7")],
+    }
+
+
 def marsh_wonders_match(tables: dict) -> bool:
     """The two conditions implemented in game/city/tile_yields.rs, including the
     unchanged Production amount. A different wonder or a new condition needs review."""
@@ -1424,6 +1541,13 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         written["Units"] = 3
     else:
         problems.append("Malón Raider has a different replacement or unit ability")
+    if tiger_matches(modded.tables, modded_path):
+        tiger = ours.file("units")["crouching_tiger"]
+        tiger["replaces"] = "crossbowman"
+        tiger.setdefault("effects", {})["adjacent_unit_shot"] = 7
+        written["Units"] = written.get("Units", 0) + 2
+    else:
+        problems.append("Crouching Tiger has a different replacement or adjacent shot")
     revalued: set[str] = set()
     left: dict[str, list[str]] = {}
     new_rows: dict[str, list[str]] = {}
@@ -1464,6 +1588,20 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         f"{path}: its note is the game's" for path in rewrite_notes(ours, revalued)
     ]
     unlike = ability_values.told_apart(stock.tables, modded.tables, fidelity.load_ours)
+    with closing(sqlite3.connect(modded_path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        if first_emperor_matches(db):
+            ours.file("improvements")["great_wall"]["effects"]["adjacent_great_wall_gold"] = 1
+            ours.file("tree_effects")["techs"]["castles"]["great_wall_culture_adjacency"] = 1
+            written["Great Wall adjacencies"] = 2
+            for kind in ("CIVIC", "TECHNOLOGY"):
+                modifier = f"TRAIT_{kind}_BOOST_WONDER_ERA"
+                key = "abilities/" + modifier.lower()
+                if unlike.get(key) == [modifier + ": owner"]:
+                    del unlike[key]
+                else:
+                    problems.append(f"{modifier} no longer moves from China to Qin")
+        else:
+            problems.append("Great Wall or First Emperor bonuses differ from the engine")
     monks = "beliefs/follower/warrior_monks/effects/warrior_monks_in_city"
     if unlike.get(monks) == ["ALLOW_WARRIOR_MONKS: type, to what, arguments"] and monks_purchase_matches(
         modded.tables
@@ -1490,16 +1628,24 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         stock.tables, modded.tables, fidelity.load_ours
     )
     left_out.discard(("BELIEF_WARRIOR_MONKS", MONKS_CITY))  # Checked above.
-    parts = {
-        **ability_values.CARD_PARTS_NOT_CARRIED, **ability_values.GOVERNMENT_PARTS_NOT_CARRIED,
-    }
+    parts = ability_values.league_card_parts(modded.tables)
     problems += [
         f"{card} {modifier}: nothing of ours says it"
-        for card, modifier in sorted(left_out) if modifier not in parts
+        for card, modifier in sorted(left_out - parts)
     ]
     problems += [
-        f"{modifier} is carried" for modifier in parts.keys() - {name for _, name in left_out}
+        f"{card} no longer has {modifier}" for card, modifier in sorted(parts - left_out)
     ]
+    if ("POLICY_PUBLIC_TRANSPORT", "PUBLICTRANSPORT_FARMREPLACEGOLD") in parts & left_out:
+        transport = ours.file("policies")["public_transport"]
+        transport["effects"]["farm_replacement_gold_per_appeal"] = 50
+        transport["note"] += (
+            " A Neighborhood replacing a Farm earns 50 Gold per point of positive Appeal."
+            " Premier League games prohibit this placement."
+        )
+        written["Public Transport"] = 1
+    else:
+        problems.append("Public Transport has a different Farm replacement rule")
 
     # Read the result again the way the audit reads the shipped files.
     shipped_reader = fidelity.load_ours
@@ -1525,7 +1671,6 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
     report += [f"  {table}: {count}" for table, count in written.items()]
     report += [f"not carried, {why}: {', '.join(rows)}" for why, rows in left.items()]
     report += [f"new in {table}: {', '.join(rows)}" for table, rows in new_rows.items()]
-    report += [f"left out of a card, {name}: {why}" for name, why in parts.items()]
     report += [f"carried by its amount alone, {path}: {why}" for path, why in STILL_DIFFERENT.items()]
     report.append(modifier_report(stock.tables, modded.tables))
     return files, report, problems

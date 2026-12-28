@@ -174,3 +174,58 @@ fn zulu_keeps_early_formations_but_the_extra_strength_waits_for_mobilization() {
         }
     }
 }
+
+#[test]
+fn only_the_league_tiger_replaces_crossbows_and_hits_adjacent_units_harder() {
+    for rules in RULESETS {
+        let mut g = board(rules);
+        g.players[0].civ = "China".into();
+        g.players[0].techs.insert(crate::name!("machinery"));
+        let cid = g.found_city_for(0, (3, 6), None);
+        let tiger = crate::name!("crouching_tiger");
+        let crossbow = crate::name!("crossbowman");
+        let league = rules.uses_bbg();
+        assert!(g.can_produce(0, cid, &Item::Unit { unit: tiger }));
+        assert_eq!(
+            g.can_produce(0, cid, &Item::Unit { unit: crossbow }),
+            !league
+        );
+        assert_eq!(
+            g.unit_upgrade_target(0, crate::name!("archer")),
+            Some(if league { tiger } else { crossbow })
+        );
+
+        g.at_war.insert((0, 1));
+        let uid = g.spawn_unit("crouching_tiger", 0, OURS);
+        let near = g.spawn_unit("warrior", 1, THEIRS);
+        let far = g.spawn_unit("warrior", 1, (8, 6));
+        let strength = |g: &Game, foe| {
+            g.ranged_strike_strengths(uid, foe, g.units[&foe].pos)
+                .unwrap()
+                .0
+        };
+        let base = strength(&g, far);
+        assert_eq!(strength(&g, near) - base, if league { 7.0 } else { 0.0 });
+        assert_eq!(g.ranged_pair_bases(uid, near).unwrap().0, base);
+        let defending = g.melee_exchange_strengths(near, uid).unwrap().1;
+        g.remove_unit(near);
+        assert_eq!(strength(&g, far), base);
+        if league {
+            let mut twin = g.clone();
+            twin.remove_unit(uid);
+            let standard = twin.spawn_unit("crossbowman", 0, OURS);
+            let attacker = twin.spawn_unit("warrior", 1, THEIRS);
+            assert_eq!(
+                twin.melee_exchange_strengths(attacker, standard).unwrap().1,
+                defending
+            );
+            twin.remove_unit(attacker);
+            let enemy = g.found_city_for(1, THEIRS, None);
+            let other = twin.found_city_for(1, THEIRS, None);
+            assert_eq!(
+                g.ranged_city_strengths(uid, enemy).unwrap().0,
+                twin.ranged_city_strengths(standard, other).unwrap().0
+            );
+        }
+    }
+}

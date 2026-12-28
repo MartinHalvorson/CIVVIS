@@ -70,6 +70,62 @@
       }
     }
   },
+  "moksha": {
+    "effects": {
+      "culture_pct": 15
+    },
+    "establish_turns": 4,
+    "promotions": {
+      "citadel_of_god": {
+        "effects": {
+          "building_completion_faith_pct": null,
+          "holy_site_prophet_points": 2,
+          "ignore_foreign_religious_pressure": null,
+          "nearby_holy_site_faith": 2
+        },
+        "requires": null,
+        "tier": 1
+      },
+      "connoisseur": {
+        "effects": {
+          "culture_per_pop": 1,
+          "ignore_foreign_religious_pressure": 1
+        },
+        "tier": 1
+      },
+      "curator": {
+        "effects": {
+          "great_work_tourism_pct": 100
+        },
+        "requires": [
+          "divine_architect",
+          "patron_saint"
+        ],
+        "tier": 3
+      },
+      "divine_architect": {
+        "effects": {
+          "district_purchase_discount_pct": 10,
+          "incoming_trade_culture": 2,
+          "incoming_trade_food": 1
+        },
+        "requires": [
+          "connoisseur"
+        ],
+        "tier": 2
+      },
+      "grand_inquisitor": null,
+      "laying_on_of_hands": null,
+      "patron_saint": {
+        "effects": {
+          "apostle_extra_promotion": null,
+          "culture_from_faith_pct": 20,
+          "science_from_faith_pct": 20
+        },
+        "tier": 2
+      }
+    }
+  },
   "pingala": {
     "effects": {
       "culture_pct": null

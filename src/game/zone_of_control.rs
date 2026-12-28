@@ -614,9 +614,35 @@ impl Game {
         }) && self.formation_enters_enemy_zoc(uid, to)
     }
 
+    /// Premier Season 6, “Link/unlink to bypass zone of control”. Record
+    /// the exemption on arrival, while the projecting unit and terrain are
+    /// known. A later declaration, new enemy or new link is no evidence.
+    pub(super) fn note_escorted_zone_entry(&mut self, uid: u32) {
+        if self.base_ruleset != BaseRuleset::CplPractice || !self.host_observed.is_empty() {
+            return;
+        }
+        let u = &self.units[&uid];
+        let tables = zoc_tables(&self.rules);
+        let flags = tables
+            .unit_flags
+            .get(u.kind.id() as usize)
+            .copied()
+            .unwrap_or(0);
+        if !u.escorted_zoc
+            && flags & (ZOC_U_PASSENGER | ZOC_U_IGNORES) == ZOC_U_PASSENGER
+            && self.unit_ignores_zoc_ref(u, tables)
+            && self.in_enemy_zoc_for(uid, u.pos)
+        {
+            self.units.update_in_place(&uid, |u| u.escorted_zoc = true);
+        }
+    }
+
     pub(super) fn noncombat_action_blocked_by_zoc(&self, uid: u32) -> bool {
         self.units.get(&uid).is_some_and(|unit| {
             unit.zoc_stopped
+                // A league detachment stops walking. It spends no movement
+                // points and leaves otherwise legal work on this tile alone.
+                && !(unit.escorted_zoc && unit.moves_left > 0.0)
                 && (zoc_tables(&self.rules)
                     .unit_flags
                     .get(unit.kind.id() as usize)
@@ -680,7 +706,6 @@ impl Game {
             .is_some_and(|index| self.in_enemy_zoc_at(mover, index))
     }
 
-    #[cfg(test)]
     pub(super) fn in_enemy_zoc_for(&self, uid: u32, pos: Pos) -> bool {
         let mover = self.zoc_mover(&self.units[&uid]);
         self.map
