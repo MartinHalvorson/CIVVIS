@@ -1325,13 +1325,16 @@ pub struct CityKeepsakes {
     /// The game asks whether a city is on the coast once, when it hands a bonus
     /// out. 1 where the rising sea reached the City Center later than that: its
     /// owner had it while no sea was beside it, or while no lake was either, or
-    /// its Lighthouse stood first.
+    /// its Lighthouse stood first. The same for ships, which a City Center launches only
+    /// where they could lie from the first; the Ice that melts later opens none either.
     #[serde(skip_serializing_if = "is_zero")]
     pub sea_came_late: i16,
     #[serde(skip_serializing_if = "is_zero")]
     pub water_came_late: i16,
     #[serde(skip_serializing_if = "is_zero")]
     pub lighthouse_came_first: i16,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub port_came_late: i16,
     /// How often its Electronics Factory was pillaged while Electricity had it
     /// pay Culture. Each time the game leaves that Culture with the city and
     /// adds it once more when the factory is repaired.
@@ -1386,7 +1389,7 @@ fn no_luxuries(sent_home: &[Option<Name>; 2]) -> bool {
 }
 
 impl CityKeepsakes {
-    fn fields(&self) -> [i16; 32] {
+    fn fields(&self) -> [i16; 33] {
         let [science, gold, culture, faith] = self.cards_forgotten;
         [
             self.housing,
@@ -1416,6 +1419,7 @@ impl CityKeepsakes {
             self.sea_came_late,
             self.water_came_late,
             self.lighthouse_came_first,
+            self.port_came_late,
             self.electronics_left,
             science,
             gold,

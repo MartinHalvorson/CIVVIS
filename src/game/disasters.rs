@@ -2055,6 +2055,7 @@ impl Game {
             let city = &self.cities[&id];
             let no_sea = !self.city_water(city).1;
             let no_water = !self.city_is_coastal(city);
+            let no_port = !self.city_center_is_a_port(city);
             let lighthouse = no_water
                 && city.buildings.iter().any(|name| {
                     let effects = &self.rules.buildings[name].effects;
@@ -2063,6 +2064,7 @@ impl Game {
             let kept = &mut self.cities.get_mut(&id).unwrap().keepsakes;
             kept.sea_came_late |= i16::from(no_sea);
             kept.water_came_late |= i16::from(no_water);
+            kept.port_came_late |= i16::from(no_port);
             kept.lighthouse_came_first |= i16::from(lighthouse);
         }
     }
