@@ -16,6 +16,7 @@ use super::*;
 use crate::leaders::{self, Leader};
 
 mod league_board;
+mod premier;
 
 impl Game {
     /// Both decision workers rebuild the same host board. Generating a game
@@ -220,6 +221,9 @@ impl GameOptions {
         }
         if self.randomize_civs {
             let mut rng = Rng::new(self.seed ^ 0x4349_5656_4953_4349);
+            if self.first_team_west().is_some() && self.leader_pool == LeaderPool::Civ6 {
+                return self.east_west_roster(rules, &known_civs, &mut rng);
+            }
             seat_civs_randomized(
                 self.players,
                 &self.civs,
@@ -264,10 +268,11 @@ impl GameOptions {
             .collect();
         let map_size = MapSize::from_dimensions(self.width, self.height)
             .unwrap_or_else(|| MapSize::for_players(self.players));
+        let (width, height) = self.map_script.grid_dimensions(self.width, self.height);
         let (map, starts) = mapgen::generate_with_script_and_leader_starts(
             rules,
-            self.width,
-            self.height,
+            width,
+            height,
             self.players,
             self.city_states,
             map_size.natural_wonders,
@@ -282,6 +287,7 @@ impl GameOptions {
                 start_era: self.start_era,
                 world_age: self.world_age,
                 excluded_natural_wonders: self.excluded_natural_wonders,
+                first_team_west: self.first_team_west(),
                 starts_at_sea: majors
                     .iter()
                     .filter(|civ| mapgen::starts_at_sea(rules, civ))
@@ -473,7 +479,11 @@ impl Game {
             // On a copy of the stream, so the game that follows draws what it
             // would have drawn whoever asked for a start.
             let mut rng = self.rng.clone();
-            mapgen::assign_starts_by_bias(&self.rules, &self.map, starts, majors, &mut rng);
+            if options.first_team_west().is_some() {
+                premier::assign_lines(&self.rules, &self.map, starts, majors, &mut rng);
+            } else {
+                mapgen::assign_starts_by_bias(&self.rules, &self.map, starts, majors, &mut rng);
+            }
         }
         self.deploy_majors(options, majors, starts);
     }

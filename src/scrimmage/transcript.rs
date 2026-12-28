@@ -95,6 +95,11 @@ impl Transcript {
     pub(super) fn game(&self, mut options: GameOptions) -> Result<Game, String> {
         options.civs = self.draft.seats.to_vec();
         let game = if let Some(a) = &self.opening {
+            // The archive bypasses random map generation, where these
+            // scripts normally adjust the lobby dimensions.
+            (options.width, options.height) = options
+                .map_script
+                .grid_dimensions(options.width, options.height);
             Game::from_premier_board(options, &a.bytes)?
         } else {
             Game::new_with(options)

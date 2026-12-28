@@ -18,18 +18,7 @@ mod starts;
 mod tests;
 mod transcript;
 
-// Premier League Season 6, Game Setup. Keep 51 of the 54 natural wonders.
-const EXCLUDED: &[&str] = &["bermuda_triangle", "matterhorn", "namib_sand_sea"];
-const SEATS: [usize; 8] = [0, 1, 1, 0, 1, 0, 0, 1];
-const MAPS: [&str; 7] = [
-    "lakes",
-    "pangaea",
-    "seven_seas",
-    "continents_islands",
-    "primordial",
-    "tilted_axis",
-    "highlands",
-];
+use civvis::setup::{PREMIER_EXCLUSIONS as EXCLUDED, PREMIER_MAPS as MAPS, PREMIER_TEAMS as SEATS};
 
 type Roster = Vec<&'static PlayerStrategy>;
 
@@ -75,7 +64,7 @@ impl Match {
             match key {
                 "--side-a" => sides[0] = roster(value)?,
                 "--side-b" => sides[1] = roster(value)?,
-                "--map" if MAPS.contains(&value) => map = value,
+                "--map" if MAPS.contains(&value) || value == "highlands" => map = value,
                 "--map" => return Err(format!("choose a practice map from {}", MAPS.join(", "))),
                 "--duel-no-religious-victory" => {
                     no_religious_duel = Some(match value {
@@ -101,6 +90,11 @@ impl Match {
         }
         if seen.contains("--require-clear-start") && sides[0].len() != 4 {
             return Err("Premier opening checks require four players per side".into());
+        }
+        if map == "highlands" && sides[0].len() == 4 {
+            return Err(
+                "ordinary Highlands is outside the Premier pool, use --map rich_highlands".into(),
+            );
         }
         if no_religious_duel.is_some() && sides[0].len() != 1 {
             return Err("--duel-no-religious-victory requires one agent per side".into());
@@ -283,7 +277,8 @@ impl Match {
             || game.max_turns != self.turn_limit()
             || game.map_script != self.map
             || MapTopology::of_world(&game.map) != MapTopology::Flat
-            || (game.map.width, game.map.height) != (size.width, size.height)
+            || (game.map.width, game.map.height)
+                != self.map.grid_dimensions(size.width, size.height)
             || game.difficulty != "prince"
             || majors.iter().enumerate().any(|(seat, p)| {
                 p.id != seat

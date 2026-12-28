@@ -81,6 +81,42 @@ class MatchChecks(unittest.TestCase):
         result["inputs"] = {"host": "test", "database": {"victories": {"profile": "bbg_default"}}}
         return result
 
+    def test_stock_games_require_an_explicit_readback_on_both_sides(self):
+        for control in (True, False):
+            with patch.object(match.cpl, "preset", return_value=PRESET):
+                game = match.Match(1, "matchA", "lakes", 4, control, stock=True)
+            request = game.setup
+            self.assertEqual(request["RivalMods"], [])
+            values, events = fixture(request, control)
+            self.assertTrue(match.check_seats(request, values, events, control, BUILD))
+            events[0]["rival_mods"].remove(RHAI)
+            self.assertEqual(match.check_seats(request, values, events, control, BUILD), [])
+            del events[0]["rival_mods"]
+            self.assertTrue(match.check_seats(request, values, events, control, BUILD))
+            actual = {k: match.value_text(v) for k, v in values.items()}
+            self.assertTrue(match.validate_settings(request, actual, control))
+            actual["active." + RHAI] = "false"
+            self.assertTrue(match.validate_settings(request, actual, control))
+            actual["rhai_fair"] = "0"
+            self.assertTrue(request["CaptureGrid"])
+            self.assertIn("grid = absent, expected v1", match.validate_settings(request, actual, control))
+            actual["grid"] = "v1"
+            self.assertEqual(match.validate_settings(request, actual, control), [])
+            self.assertTrue(match.validate_settings(self.request, actual, control))
+            del request["RivalMods"]
+            self.assertTrue(match.validate_settings(request, actual, control))
+
+    def test_empty_mission_set_is_installed_without_the_rhai_marker(self):
+        with sqlite3.connect(":memory:") as db:
+            db.executescript("CREATE TABLE RequirementSets (RequirementSetId, RequirementSetType);"
+                             "CREATE TABLE RequirementSetRequirements (RequirementSetId, RequirementId);"
+                             + match.EMPTY_SET)
+            conditions = set(db.execute("SELECT * FROM RequirementSetRequirements"))
+            self.assertEqual(conditions, {(match.rival_fair.NEVER, "REQUIRES_PLAYER_IS_HUMAN"),
+                                          (match.rival_fair.NEVER, "REQUIRES_PLAYER_IS_AI")})
+            self.assertEqual(db.execute("SELECT * FROM RequirementSets").fetchone(),
+                             (match.rival_fair.NEVER, "REQUIREMENTSET_TEST_ALL"))
+
     def test_actual_victory_uses_the_team_not_observer_won(self):
         result = self.audit()
         self.assertEqual(result["errors"], [])
@@ -249,11 +285,40 @@ class MatchChecks(unittest.TestCase):
             db.execute("INSERT INTO StartBiasTerrains VALUES (?,'TERRAIN_COAST',1)", (civ,))
         wonders = [f"FEATURE_{i}" for i in range(51)] + PRESET["Game"]["EXCLUDE_NATURAL_WONDERS"]
         db.executemany("INSERT INTO Features VALUES (?,1)", [(name,) for name in wonders])
-        db.executemany("INSERT INTO Resources VALUES (?)", [(f"RESOURCE_P0K_{i}",) for i in range(6)])
+        resources = Path(__file__).resolve().parents[1] / "mods/cpl-practice/resources.json"
+        db.executemany("INSERT INTO Resources VALUES (?)",
+                       [("RESOURCE_" + key.upper(),) for key in json.loads(resources.read_text())])
         db.execute("INSERT INTO Modifiers VALUES (?,?)", (match.rival_fair.bonuses("rhai-5")[0], "CIVVIS_NOBODY"))
         install(db)
         db.commit()
         self.assertEqual(match.database(path)["rhai_disabled"], 1)
+        stock = self.path / "stock.sqlite"
+        stock.write_bytes(path.read_bytes())
+        with self.assertRaises(ValueError):
+            match.database(stock, stock=True)
+        with sqlite3.connect(stock) as baseline:
+            baseline.execute("DELETE FROM GlobalParameters WHERE Name=?", (match.rival_fair.MARK,))
+            baseline.commit()
+            with self.assertRaisesRegex(ValueError, "RHAI effects"):
+                match.database(stock, stock=True)
+            baseline.execute("DELETE FROM Modifiers")
+            baseline.commit()
+            receipt = match.database(stock, stock=True)
+            self.assertEqual((receipt["base_ai"], receipt["rhai_disabled"]), ("stock", 0))
+            with self.assertRaises(ValueError):
+                match.database(stock)
+            baseline.execute("UPDATE Resources SET ResourceType='RESOURCE_P0K_FIGS' WHERE ResourceType='RESOURCE_P0K_OPAL'")
+            baseline.commit()
+            with self.assertRaisesRegex(ValueError, "BBG Expanded resource"):
+                match.database(stock, stock=True)
+            baseline.execute("DELETE FROM CivilizationLeaders WHERE LeaderType='LEADER_JULIUS_CAESAR'")
+            baseline.commit()
+            with self.assertRaisesRegex(ValueError, "Julius Caesar"):
+                match.database(stock, stock=True)
+            baseline.execute("INSERT INTO TraitModifiers VALUES ('TRAIT_LEADER_MAJOR_CIV',?)", (match.STOCK[0],))
+            baseline.commit()
+            with self.assertRaisesRegex(ValueError, "stock difficulty"):
+                match.database(stock, stock=True)
         self.assertEqual(match.database(path)["victories"]["profile"], "bbg_default")
         for sql in ("UPDATE Resolutions SET EarliestEra='ERA_MODERN'",
                     "DELETE FROM EmergencyAlliances WHERE EmergencyType='EMERGENCY_SEND_AID'",

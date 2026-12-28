@@ -44,16 +44,18 @@ pub(super) const LAKE_MAX_AREA_SIZE: usize = 9;
 pub(super) fn large_lake_budget(script: MapScript, num_continents: usize) -> usize {
     match script {
         MapScript::Lakes => num_continents * 4,
-        MapScript::Pangaea => (num_continents * 3).div_ceil(2),
+        MapScript::Pangaea | MapScript::EastWest => (num_continents * 3).div_ceil(2),
         MapScript::Continents
         | MapScript::SmallContinents
         | MapScript::SevenSeas
         | MapScript::ContinentsIslands
         | MapScript::Primordial
         | MapScript::TiltedAxis => num_continents,
-        MapScript::InlandSea | MapScript::Islands | MapScript::Highlands => {
-            num_continents.div_ceil(2)
-        }
+        MapScript::InlandSea
+        | MapScript::Islands
+        | MapScript::Highlands
+        | MapScript::RichHighlands
+        | MapScript::RichRiverlands => num_continents.div_ceil(2),
         // The blocks a canal world is cut into are broad enough to hold one,
         // and a lake is the water a canal world does not already have: fresh,
         // enclosed, and nothing a ship arrives by.
