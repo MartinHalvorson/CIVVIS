@@ -43,6 +43,7 @@ import sys
 import tempfile
 import xml.etree.ElementTree as ET
 import zlib
+from contextlib import closing
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -89,9 +90,6 @@ STILL_DIFFERENT = {
     "abilities/great_turkish_bombard_strength": "the mod gives it against everything",
     "abilities/minor_civ_ngazargamu_armory_purchase_bonus":
         "the mod counts the two unique Barracks and Stables by name; here they are ones",
-    "abilities/trait_civic_boost_wonder_era": "the mod gives it to Qin, who has China's seat here",
-    "abilities/trait_technology_boost_wonder_era":
-        "the mod gives it to Qin, who has China's seat here",
     "abilities/spear_of_fionn_adjust_combat_strength": "the mod gives it only to an attacker",
     "civs/Zulu/effects/formation_combat_strength": "the mod asks for Mobilization",
     "promotions/battlecry/effects/attack_vs_melee_ranged":
@@ -1101,6 +1099,64 @@ def reason(table: str, entry: str, field: str) -> str | None:
 MONKS_CITY = "BBG_PLAYER_ALLOW_MONKS_IN_CITY"
 
 
+def first_emperor_matches(db: sqlite3.Connection) -> bool:
+    """Validate wall adjacency and the leader-specific grants before applying them."""
+    trait = "FIRST_EMPEROR_TRAIT"
+    wall = "IMPROVEMENT_GREAT_WALL"
+    if db.execute("SELECT LeaderType FROM LeaderTraits WHERE TraitType = ?", (trait,)).fetchall() != [
+        ("LEADER_QIN",)
+    ] or db.execute("SELECT 1 FROM CivilizationTraits WHERE TraitType = ?", (trait,)).fetchone():
+        return False
+    if set(db.execute("""
+        SELECT ID, YieldType, YieldChange, TilesRequired, AdjacentImprovement, PrereqTech, PrereqCivic
+        FROM Improvement_Adjacencies JOIN Adjacency_YieldChanges ON YieldChangeId = ID
+        WHERE ImprovementType = ?""", (wall,))) != {
+        ("GreatWall_Gold", "YIELD_GOLD", 1, 1, wall, "TECH_MASONRY", None),
+        ("GreatWall_Culture", "YIELD_CULTURE", 1, 1, wall, "TECH_CASTLES", None),
+    }:
+        return False
+    adjacent = "BBG_PLOT_IS_WALL_NEXT_TO_WALL_REQSET"
+    if set(db.execute("""
+        SELECT RequirementSetType, RequirementType, Inverse, Name, Value
+        FROM RequirementSetRequirements JOIN RequirementSets USING (RequirementSetId)
+        JOIN Requirements USING (RequirementId) LEFT JOIN RequirementArguments USING (RequirementId)
+        WHERE RequirementSetId = ?""", (adjacent,))) != {
+        ("REQUIREMENTSET_TEST_ALL", "REQUIREMENT_PLOT_" + qualifier + "IMPROVEMENT_TYPE_MATCHES",
+         0, "ImprovementType", wall) for qualifier in ("", "ADJACENT_")
+    }:
+        return False
+    food = "BBG_TRAIT_WONDER_FOOD"
+    grants = {
+        "TRAIT_CIVIC_BOOST_WONDER_ERA": (
+            "PLAYER_ADJUST_FREE_CIVIC_BOOST_WONDER_ERA", None, {"Amount": "1"}),
+        "TRAIT_TECHNOLOGY_BOOST_WONDER_ERA": (
+            "PLAYER_ADJUST_FREE_TECH_BOOST_WONDER_ERA", None, {"Amount": "1"}),
+        "BBG_TRAIT_ATTACH_WONDER_FOOD": (
+            "PLAYER_CITIES_ATTACH_MODIFIER", None, {"ModifierId": food}),
+        food: ("SINGLE_CITY_ADJUST_WONDER_YIELD_CHANGE", None, {"Amount": "1", "YieldType": "YIELD_FOOD"}),
+        **{"BBG_QINSHI_WALL_" + kind + "_ADJACENT": (
+            "PLAYER_ADJUST_PLOT_YIELD", adjacent, {"Amount": "1", "YieldType": "YIELD_" + kind})
+           for kind in ("GOLD", "FAITH")},
+    }
+    for name, (kind, subject, arguments) in grants.items():
+        owners = list(db.execute("SELECT TraitType FROM TraitModifiers WHERE ModifierId = ?", (name,)))
+        if owners != ([] if name == food else [(trait,)]):
+            return False
+        modifier = db.execute("""
+            SELECT ModifierType, OwnerRequirementSetId, SubjectRequirementSetId, RunOnce, Permanent
+            FROM Modifiers WHERE ModifierId = ?""", (name,)).fetchone()
+        if modifier != ("MODIFIER_" + kind, None, subject, 0, 0):
+            return False
+        if dict(db.execute(
+            "SELECT Name, CAST(Value AS TEXT) FROM ModifierArguments WHERE ModifierId = ?", (name,)
+        )) != arguments:
+            return False
+    # Unconditional wall modifiers exist in the database but are unattached.
+    return not db.execute("""
+        SELECT 1 FROM TraitModifiers WHERE TraitType = ?
+        AND ModifierId IN ('BBG_QINSHI_WALL_GOLD', 'BBG_QINSHI_WALL_FAITH')""", (trait,)).fetchone()
+
+
 def monks_purchase_matches(tables: dict) -> bool:
     """BBG delegates the stock grant to cities following the religion."""
     grant = ability_values.circumstances(tables, "ALLOW_WARRIOR_MONKS", set())
@@ -1391,6 +1447,20 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         f"{path}: its note is the game's" for path in rewrite_notes(ours, revalued)
     ]
     unlike = ability_values.told_apart(stock.tables, modded.tables, fidelity.load_ours)
+    with closing(sqlite3.connect(modded_path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        if first_emperor_matches(db):
+            ours.file("improvements")["great_wall"]["effects"]["adjacent_great_wall_gold"] = 1
+            ours.file("tree_effects")["techs"]["castles"]["great_wall_culture_adjacency"] = 1
+            written["Great Wall adjacencies"] = 2
+            for kind in ("CIVIC", "TECHNOLOGY"):
+                modifier = f"TRAIT_{kind}_BOOST_WONDER_ERA"
+                key = "abilities/" + modifier.lower()
+                if unlike.get(key) == [modifier + ": owner"]:
+                    del unlike[key]
+                else:
+                    problems.append(f"{modifier} no longer moves from China to Qin")
+        else:
+            problems.append("Great Wall or First Emperor bonuses differ from the engine")
     monks = "beliefs/follower/warrior_monks/effects/warrior_monks_in_city"
     if unlike.get(monks) == ["ALLOW_WARRIOR_MONKS: type, to what, arguments"] and monks_purchase_matches(
         modded.tables

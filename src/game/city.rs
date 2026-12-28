@@ -2952,12 +2952,25 @@ impl Game {
                     .count() as f64;
                 yields.culture +=
                     adjacent * self.tree_effect(pid, crate::name!("great_wall_culture_adjacency"));
-                yields.gold += adjacent
-                    * self.rules.improvements["great_wall"]
-                        .effects
-                        .get("adjacent_great_wall_gold")
-                        .copied()
-                        .unwrap_or(0.0);
+                if !self.base_ruleset.uses_bbg()
+                    || self.players[pid].techs.contains(&crate::name!("masonry"))
+                {
+                    yields.gold += adjacent
+                        * self.rules.improvements["great_wall"]
+                            .effects
+                            .get("adjacent_great_wall_gold")
+                            .copied()
+                            .unwrap_or(0.0);
+                }
+                // Qin's two additional plot modifiers each test for any
+                // adjacent wall. Two neighbors still qualify only once.
+                if adjacent > 0.0
+                    && self.base_ruleset.uses_bbg()
+                    && self.led_by_the_first_emperor(pid)
+                {
+                    yields.gold += 1.0;
+                    yields.faith += 1.0;
+                }
             }
             ImpYieldKind::Chateau => {
                 let effects = &self.rules.improvements["chateau"].effects;
@@ -4660,7 +4673,11 @@ impl Game {
     #[inline(never)]
     fn add_city_wonders_non_regional_yields(&self, city: &City, ys: &mut Yields) {
         let tables = worked_yield_tables(&self.rules);
+        let qin = self.base_ruleset.uses_bbg() && self.led_by_the_first_emperor(city.owner);
         for (&wonder, _) in city.working_wonders() {
+            if qin {
+                ys.food += 1.0;
+            }
             if let Some(wy) = tables.wonder_non_regional_yield(wonder) {
                 ys.add(wy);
             } else if (wonder.id() as usize) >= tables.wonder_non_regional_slot.len() {

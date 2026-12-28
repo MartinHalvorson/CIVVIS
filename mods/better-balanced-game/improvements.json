@@ -75,6 +75,9 @@
     }
   },
   "great_wall": {
+    "effects": {
+      "adjacent_great_wall_gold": 1
+    },
     "plunder_amount": 35,
     "yields": {
       "gold": null,
