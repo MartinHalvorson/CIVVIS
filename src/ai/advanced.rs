@@ -7513,6 +7513,8 @@ pub struct AdvancedAi {
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     near_home_walk_keeps_out_of_reach: bool,
     // ---- append: p-r ------------------------------------------------
+    /// `reyna-and-moksha-buy-decisive-districts`: see `advanced/reyna_and_moksha_buy_decisive_districts.rs`. Off by default.
+    reyna_and_moksha_buy_decisive_districts: bool,
     /// Read free policy offers again after the cities pick their builds.
     /// See `advanced/queue_production_cards.rs`. Opt-in.
     queue_production_cards: bool,
@@ -10660,6 +10662,9 @@ mod native_duel_first_campus;
 /// Mongolia starts one affordable short Keshig before routine development.
 mod native_duel_first_keshig;
 mod native_screened_first_campus;
+/// `reyna-and-moksha-buy-decisive-districts`: see
+/// `advanced/reyna_and_moksha_buy_decisive_districts.rs`.
+mod reyna_and_moksha_buy_decisive_districts;
 
 /// The first working Horse pasture for a native Mongolia duel.
 mod duel_keshig_pasture;
@@ -11900,6 +11905,7 @@ impl AdvancedAi {
             own_price_answers_the_deal: false,
             own_price_proposes_the_deal: false,
             // ---- append: p-r ----------------------------------------
+            reyna_and_moksha_buy_decisive_districts: false,
             racer_names_the_likely_winner: false,
             racer_spends_its_idle_favor: false,
             racer_wastes_no_late_ballot: false,

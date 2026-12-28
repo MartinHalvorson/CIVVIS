@@ -2200,6 +2200,8 @@ impl AdvancedAi {
         /// Opt-in gene `staging-reaches-the-border`; see
         /// [`Self::staging_reaches_the_border`].
         staging_reaches_the_border => enable_staging_reaches_the_border, disable_staging_reaches_the_border;
+        /// Opt-in gene `reyna-and-moksha-buy-decisive-districts`.
+        reyna_and_moksha_buy_decisive_districts => enable_reyna_and_moksha_buy_decisive_districts, disable_reyna_and_moksha_buy_decisive_districts;
         /// Enable `science-denial-every-pad`.
         science_denial_every_pad => enable_science_denial_every_pad, disable_science_denial_every_pad;
         /// Opt-in gene `dvp-leader-is-the-front`; see

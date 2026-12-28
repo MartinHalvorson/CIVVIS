@@ -717,6 +717,10 @@ impl AdvancedAi {
                 // near the Spaceport once Royal Society stands. Exact no-op while
                 // the gene is off. See `advanced/royal_society_feeds_the_launch.rs`.
                 self.buy_royal_society_builder(g, pid, plan);
+                // `reyna-and-moksha-buy-decisive-districts`: instant-buy
+                // Spaceports/Amenity hubs/core districts via Contractor or
+                // Divine Architect. Exact no-op when off.
+                self.buy_decisive_governor_district(g, pid, plan);
             }
         }
         if self.victory_planning && defense == DefensePurchase::None && !fresh_war_chest {

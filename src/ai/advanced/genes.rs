@@ -4406,6 +4406,10 @@ pub const GENES: &[Gene] = &[
     // Builder with a charge now walks up to six tiles to clear into the
     // launch-critical city. See `advanced/chop_feeds_the_long_build.rs`.
     Gene { tag: "first-pad-calls-the-builders", field: "first_pad_calls_the_builders", kind: Kind::OptIn, enable: AdvancedAi::enable_first_pad_calls_the_builders, disable: AdvancedAi::disable_first_pad_calls_the_builders },
+    // `reyna-and-moksha-buy-decisive-districts`: instant-buy Spaceports,
+    // regional Amenity hubs, and core districts via Contractor / Divine Architect.
+    // See `advanced/reyna_and_moksha_buy_decisive_districts.rs`.
+    Gene { tag: "reyna-and-moksha-buy-decisive-districts", field: "reyna_and_moksha_buy_decisive_districts", kind: Kind::OptIn, enable: AdvancedAi::enable_reyna_and_moksha_buy_decisive_districts, disable: AdvancedAi::disable_reyna_and_moksha_buy_decisive_districts },
     // Live Deity 12-05/08: five coastal cities were founded with barbarian
     // Galleys one or two tiles away and every one fell within five turns,
     // two of them twice on one tile. A ship cannot take a Settler on land;
