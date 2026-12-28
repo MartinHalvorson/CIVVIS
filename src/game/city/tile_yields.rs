@@ -269,6 +269,7 @@ struct GovernorTileYields {
     /// Magnus's, in Rise and Fall, for every strategic resource there is to see.
     strategic_resource_production: f64,
     unimproved_feature_gold: f64,
+    forestry_gold: f64,
     renewable_gold: f64,
     /// Liang's, for the Fishery and the City Park.
     fishery: bool,
@@ -716,6 +717,13 @@ impl Game {
             yields.production += bonuses.auckland_production;
         }
         if let Some(governor) = &bonuses.governor {
+            // A single BBG reward even when a plot meets both conditions.
+            if governor.forestry_gold != 0.0
+                && ((tile.feature.is_some() && parks::is_unimproved(tile))
+                    || self.tile_appeal(pos) >= 4)
+            {
+                yields.gold += governor.forestry_gold;
+            }
             if governor.strategic_resource_production != 0.0 && tables.class_of(tile.resource) == 3
             {
                 yields.production += governor.strategic_resource_production;
@@ -904,6 +912,11 @@ impl Game {
             GovernorTileYields {
                 strategic_resource_production: effect(names.strategic_resource_production),
                 unimproved_feature_gold: effect(names.unimproved_feature_gold),
+                forestry_gold: if self.base_ruleset.uses_bbg() {
+                    effect(crate::name!("forestry_gold"))
+                } else {
+                    0.0
+                },
                 renewable_gold: effect(names.renewable_gold),
                 fishery: effect(names.fishery) > 0.0,
                 city_park: effect(names.city_park) > 0.0,

@@ -179,6 +179,13 @@ impl Shop<'_, '_> {
         let mut discount =
             self.district_discount() + game.unit_purchase_modifier_discount(self.city, &unit);
         discount += buyer.government_discount(currency);
+        if game.base_ruleset.uses_bbg() && spec.class == "support" {
+            discount += game.governor_effect(
+                buyer.pid,
+                self.cid,
+                crate::name!("support_purchase_discount_pct"),
+            );
+        }
         if unit != crate::name!("rock_band") {
             discount -= buyer.card_surcharge();
         }
