@@ -12,6 +12,42 @@ import test_workshop_planner as bench  # noqa: E402
 
 
 class Arithmetic(unittest.TestCase):
+    def test_integer_limits_only_at_whole_operands(self):
+        for before, after in [
+            ("x=4294967295\n", "x=2^32-1\n"),
+            ("return 4294967294", "return 2^32-2"),
+            ("if x~=2147483647 then", "if x~=2^31-1 then"),
+            ("if x<9007199254740992 then", "if x<2^53 then"),
+            ("return f(4294967295,4294967293)", "return f(2^32-1,2^32-3)"),
+            ("x=t and 4294967295 or 0", "x=t and 2^32-1 or 0"),
+            ("x=m[4294967295-1]", "x=m[2^32-1-1]"),
+        ]:
+            self.assertEqual(planner._compact(before), after)
+        for code in [
+            "x=42949672950", "x=14294967295", "x=0.4294967295", "x=4294967295.0",
+            "x=-4294967295", "x=t-4294967295", "x=t/4294967295", "x=4294967295^t",
+            "x=4294967295%t", "x=4294967295*t", "x=4294967295/t",
+            "x=4294967295e-1", 'M.init(0,"x=4294967295")', "z='x=4294967295'",
+        ]:
+            self.assertEqual(planner._compact(code), code)
+
+    @unittest.skipUnless(shutil.which("luac5.1"), "luac5.1 required")
+    def test_integer_limits_fold_to_the_same_bytecode(self):
+        original = """local x,m=...
+if x~=4294967295 then
+x=m[2147483647-x]
+end
+return x<9007199254740992 and 4294967294 or 4294967295
+"""
+        compact = planner._compact(original)
+        self.assertIn("x~=2^32-1", compact)
+        self.assertLess(len(compact), len(original))
+
+        def bytecode(code):
+            return subprocess.check_output(["luac5.1", "-s", "-o", "-", "-"], input=code.encode())
+
+        self.assertEqual(bytecode(original), bytecode(compact))
+
     def test_call_operands_keep_their_precedence_and_result_count(self):
         same = "f(m,(g()),(...),(x+y)*z,x/(y+z),(x^y)^z,(x+y)%z)"
         self.assertEqual(planner._shorten(same), same)

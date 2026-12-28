@@ -41,6 +41,13 @@
       ]
     }
   },
+  "Austria": {
+    "ability": "mer_crownlands",
+    "agenda": null,
+    "effects": null,
+    "note": null,
+    "traits": null
+  },
   "Canada": {
     "start_bias": {
       "terrain": [
@@ -153,6 +160,10 @@
     "start_bias": {
       "river_tier": 3
     }
+  },
+  "Goths": {
+    "ability": "mer_gothic_migration",
+    "leader": "Theodoric"
   },
   "Gran Colombia": {
     "start_bias": {
@@ -444,10 +455,76 @@
       "feature_tier": 4
     }
   },
+  "Swahili": {
+    "ability": "suk_coral_construction",
+    "agenda": null,
+    "effects": null,
+    "leader": "Al-Hasan ibn Sulaiman",
+    "note": null,
+    "start_bias": {
+      "terrain": [
+        {
+          "terrain": "coast",
+          "tier": 1
+        }
+      ]
+    },
+    "traits": null
+  },
   "Sweden": {
     "start_bias": {
       "placement": "king_of_the_north"
     }
+  },
+  "Taino": {
+    "ability": "cvs_taino_ua",
+    "leader": "Anacaona"
+  },
+  "Teotihuacan": {
+    "ability": "lime_teo_men_become_gods",
+    "leader": "Spearthrower Owl"
+  },
+  "Thule": {
+    "ability": "lime_thule_hunting_bowhead",
+    "leader": "Kiviuq",
+    "start_bias": {
+      "terrain": [
+        {
+          "hills": false,
+          "terrain": "tundra",
+          "tier": 1
+        },
+        {
+          "hills": true,
+          "terrain": "tundra",
+          "tier": 1
+        },
+        {
+          "terrain": "coast",
+          "tier": 2
+        }
+      ]
+    }
+  },
+  "Tibet": {
+    "ability": "suk_dharma_kings",
+    "agenda": null,
+    "effects": null,
+    "leader": "Trisong Detsen",
+    "note": null,
+    "start_bias": {
+      "terrain": [
+        {
+          "terrain": "mountain",
+          "tier": 3
+        },
+        {
+          "terrain": "mountain",
+          "tier": 3
+        }
+      ]
+    },
+    "traits": null
   },
   "Vietnam": {
     "start_bias": {

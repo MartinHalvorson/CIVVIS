@@ -13,14 +13,21 @@ end
 Game = {GetCurrentGameTurn=function() return turn end}
 Events = {TurnBegin={Add=function(read) callback=read end}}
 for _, name in ipairs({"CityTransfered", "CityRemovedFromMap", "CityLiberated", "InfluenceChanged", "InfluenceGiven",
-                       "GovernorAssigned", "GovernorChanged"}) do
+                       "GovernorAssigned", "GovernorChanged", "GovernorEjected"}) do
     Events[name]={Add=function(f) hooks[name]=f end}
 end
 local city = {
     GetX=constant(12), GetY=constant(19), GetOriginalOwner=constant(8), GetOwner=constant(8),
     GetGrowth=constant({GetHousing=constant(7), GetHousingFromWater=constant(6)})
 }
+city.GetName = constant("LOC_CITY_NAME_GENEVA")
+city.GetID = constant(14)
+CityManager = {GetCity=constant(city)}
+local gov = {GetAssignedCity=constant(city), IsEstablished=constant(true)}
+local info = {Hash=19,Name="LOC_GOVERNOR_THE_AMBASSADOR_NAME"}
+GameInfo={Governors={[1]=info, GOVERNOR_THE_AMBASSADOR=info}}
 local player = {
+    IsAlive=constant(true),GetGovernors=constant({GetGovernor=constant(gov)}),
     GetID=constant(0), GetTeam=constant(0),
     GetCities=constant({GetCapitalCity=constant(city)}),
     GetTreasury=constant({GetGoldYield=constant(4), GetTotalMaintenance=constant(5)})
@@ -28,8 +35,8 @@ local player = {
 PlayerManager = {GetAliveMajors=constant({player})}
 local chief = 0
 Players = {[0]=player, [1]={GetTeam=constant(1),IsAlive=constant(true)},
-    [8]={IsAlive=constant(true),GetInfluence=constant({GetSuzerain=function() return chief end})}}
-PlayerConfigurations = {[0]={GetCivilizationTypeName=constant("CIVILIZATION_MAYA")}, [8]={GetCivilizationTypeName=constant("CIVILIZATION_GENEVA")}}
+    [8]={IsAlive=constant(true),GetInfluence=constant({GetTokensReceived=constant(3),GetSuzerain=function() return chief end})}}
+PlayerConfigurations = {[1]={GetCivilizationTypeName=constant("CIVILIZATION_MAYA")}, [0]={GetCivilizationTypeName=constant("CIVILIZATION_MAYA")}, [8]={GetCivilizationTypeName=constant("CIVILIZATION_GENEVA")}}
 Cities = {GetCityInPlot=function(x, y) assert(x==12 and y==19) return city end}
 DealItemTypes = {GOLD=7}
 DealItemSubTypes = {NONE=-1}
@@ -48,10 +55,12 @@ callback()
 assert(messages["CPLHOLD 2 CIVILIZATION_GENEVA=8"] and messages["CPLFUNDS 2 1 1"])
 assert(messages["CPLHOME 2 0 12,19 6 7"] and messages["CPLNET 2 0 incoming"])
 assert(writes==1 and messages["CPLWATCH 2 3 0"])
-assert(messages["CPLLEAD 2 4 CIVILIZATION_GENEVA=CIVILIZATION_MAYA"])
+assert(messages["CPLLEAD 2 4 CIVILIZATION_GENEVA=CIVILIZATION_MAYA:0"])
 chief=-1
-hooks.GovernorAssigned()
-assert(messages["CPLSHIFT 2 CIVILIZATION_GENEVA CIVILIZATION_MAYA none"])
+hooks.GovernorAssigned(8,14,0,1)
+assert(messages["CPLGOV 2 assigned CIVILIZATION_MAYA:0 LOC_GOVERNOR_THE_AMBASSADOR_NAME 8 14 LOC_CITY_NAME_GENEVA"])
+assert(messages["CPLCOURT 2 2 0 CIVILIZATION_MAYA:0=8:14:1:3,CIVILIZATION_MAYA:1=unknown"])
+assert(messages["CPLSHIFT 2 CIVILIZATION_GENEVA CIVILIZATION_MAYA:0 none"])
 hooks.CityRemovedFromMap(8, 42)
 hooks.CityTransfered(0, 45)
 hooks.CityLiberated(8, 48)

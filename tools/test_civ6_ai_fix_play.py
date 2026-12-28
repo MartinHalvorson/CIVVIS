@@ -194,6 +194,29 @@ class Outcome(unittest.TestCase):
                 patch.object(play, "games", return_value=jobs):
             return play.play(Path("."), Path("."), before)
 
+    def test_network_rehearsal_keeps_the_first_missing_or_different_event(self) -> None:
+        job = {**self.JOB, "table": "network", "blind": True}
+        def run(events, problems=()):
+            return job, {"counts": {"network": 5}, "orders": list(events), "problems": list(problems)}
+
+        first, second = "turn 1 rival 1 strategy 2", "turn 3 rival 2 property name number 3"
+        for alternate in ([first], [first, second.replace("number", "string")]):
+            with patch.object(play, "_game", side_effect=[run([first, second]), run(alternate)]) as one:
+                _, result = play._rehearse(job)
+                self.assertEqual(result["problems"], ["3 network peers differ at event 2"])
+                self.assertTrue(one.call_args.args[0]["peer"])
+                self.assertFalse(one.call_args.args[0]["blind"])
+        with patch.object(play, "_game", side_effect=[run([first]), run([], ["2 no observer"])]):
+            self.assertEqual(play._rehearse(job)[1]["problems"], ["2 no observer"])
+        with patch.object(play, "_game", side_effect=[run([]), run([])]):
+            self.assertEqual(play._rehearse(job)[1]["problems"], ["0 no network trace to compare"])
+        with patch.object(play, "_game", side_effect=[run([first]), run([first])]):
+            self.assertEqual(play._rehearse(job)[1]["counts"],
+                             {"network": 5, "network_replays": 1, "network_events": 1})
+        with patch.object(play, "_game", return_value=run([first])) as one:
+            play._rehearse(dict(job, table="hotseat"))
+            one.assert_called_once()
+
     def test_reloads_with_no_old_strategy_cannot_prove_an_upgrade(self) -> None:
         fine = {"counts": {order: 1 for order in play.ORDERS}, "problems": []}
         with self.assertRaisesRegex(ValueError, "no rival read a strategy"):
@@ -575,6 +598,23 @@ end)
 """ + right), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "a city goes back to what it was just taken off: BUILDING_"):
                 play.play(script.parent)
+
+    def test_network_rehearsal_catches_a_property_that_depends_on_the_local_player(self) -> None:
+        with tempfile.TemporaryDirectory() as stage:
+            content = workshop.build_item(Path(stage) / "content")
+            job = next(j for j in play.games(env.assets_dir(), content.resolve())
+                       if j["table"] == "network" and j["lineup"] == "siege")
+            _, good = play._rehearse(job)
+            self.assertEqual(good["problems"], [])
+            self.assertGreater(good["counts"]["network_events"], good["counts"]["network"])
+            script = content / "CivvisRivals.lua"
+            start = script.read_text(encoding="utf-8")
+            anchor = "local localGame = isLocalGame()"
+            self.assertEqual(start.count(anchor), 1)
+            script.write_text(start.replace(anchor, anchor + '\nGame:SetProperty("viewer", Game.GetLocalPlayer())'),
+                              encoding="utf-8")
+            with patch.object(play, "games", return_value=[job]), self.assertRaisesRegex(ValueError, "network peers differ"):
+                play.play(content, workers=1)
 
     def test_the_mod_plays_where_it_should_and_nowhere_else(self) -> None:
         with tempfile.TemporaryDirectory() as stage:

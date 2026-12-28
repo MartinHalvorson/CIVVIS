@@ -313,12 +313,23 @@ def _ungroup_term(match: re.Match[str]) -> str:
     return match[0]
 
 
+# The Lua 5.1 compiler folds these powers and differences to the original
+# numbers. Only shorten whole operands. A product, a negative number or a
+# power of the limit itself would need parentheses around the difference.
+_LIMITS = {str((1 << bits) - n): f"2^{bits}-{n}" for bits in (31, 32) for n in (1, 2, 3)}
+_LIMITS["9007199254740992"] = "2^53"
+_LIMIT = re.compile(r"([=<>(,\[]|\b(?:and|or|return) )(" + "|".join(_LIMITS)
+                    + r")(?=[),\]\n+-]| (?:and|or|then)\b|$)")
+
+
 def _compact(code: str) -> str:
     """Compact generated code after choosing which functions share a body."""
     if '"' in code or "'" in code or "[[" in code or "--" in code:
         return code
     if "\nh()" in code:
         code = _TRAP_CALL.sub(r"h(\1,\2)", code)
+    if "429496729" in code or "214748364" in code or "9007199254740992" in code:
+        code = _LIMIT.sub(lambda m: m[1] + _LIMITS[m[2]], code)
     code = _ARITHMETIC.sub(_ungroup_term, code)
     # These delimiters already separate tokens. Keep whitespace between names
     # and numerals (e.g. 0 then) and the final newline of each fragment so

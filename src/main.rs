@@ -535,6 +535,8 @@ fn game_options(
         teams
     };
     let leader_pool = leader_pool(args);
+    let base_ruleset = base_ruleset(args);
+    let map_script = map_script(args);
     // A headless game has nobody at the keyboard, so the difficulty only
     // reaches the AI side of the ladder unless a seat is named human.
     let human_seats: BTreeSet<usize> = arg_text(args, "--human-seats", "")
@@ -555,7 +557,7 @@ fn game_options(
         std::process::exit(2);
     });
     GameOptions {
-        base_ruleset: base_ruleset(args),
+        base_ruleset,
         start_era: start_era(args, seed),
         // ⚠⚠ `--victories` PARSED, VALIDATED, AND THEN REACHED ONE SUBCOMMAND.
         //
@@ -578,7 +580,7 @@ fn game_options(
         // training against without going through a lobby. Ignored on a world.
         tactics,
         future_era: future_era(args),
-        map_script: map_script(args),
+        map_script,
         map_topology: map_topology(args),
         map_poles: map_poles(args),
         start_position: start_position(args),
@@ -602,8 +604,11 @@ fn game_options(
                 .map(|civ| civ.trim().to_string())
                 .filter(|civ| !civ.is_empty())
                 .collect();
+            use civvis_rules::premier::expanded;
+            let league = expanded::available_in(base_ruleset, leader_pool, map_script);
             for civ in &chosen {
-                if !leaders::offered_in(civ, leader_pool) {
+                let extra = league && expanded::find(civ).is_some();
+                if !extra && !leaders::offered_in(civ, leader_pool) {
                     let mut known: Vec<&str> = leader_pool
                         .entries()
                         .map(|entry| entry.civ.as_str())
@@ -2743,6 +2748,23 @@ mod tests {
             game_options(&sequential, 4, 71_006, TurnStructure::Simultaneous).turn_structure,
             TurnStructure::Sequential
         );
+    }
+
+    #[test]
+    fn cpl_cli_accepts_all_twelve_drafted_expanded_leaders() {
+        for entry in civvis_rules::premier::expanded::all() {
+            let args = [
+                "--ruleset",
+                "cpl_practice",
+                "--map",
+                "lakes",
+                "--civs",
+                entry.leader.host,
+            ]
+            .map(String::from);
+            let options = game_options(&args, 8, 37121, TurnStructure::Simultaneous);
+            assert_eq!(options.civs, [entry.leader.host]);
+        }
     }
 
     /// The stock game somebody gets by asking for nothing: a Tennis Ball

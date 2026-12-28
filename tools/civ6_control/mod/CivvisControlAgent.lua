@@ -31660,6 +31660,26 @@ CivvisQueue.moveDepartureState = function(pid, dependency)
 	end, "unreadable");
 end;
 
+-- On Single Player turn 143 the Apostle ahead vacated (45,30) just
+-- after six callbacks had discarded the walk to that tile. If all six
+-- callbacks see one UI timestamp, keep the existing grace only for a
+-- live rival's accepted walk with a matching, still pending destination.
+-- A missing watch doesn't prove a refusal. It leaves the usual limits.
+CivvisQueue.departureInFlight = function(pid, turn, dependency)
+	if dependency.verb ~= nil or #dependency.peers ~= 1 or not CivvisFrames.activeRival(pid) then return false; end
+	local id = dependency.peers[1];
+	local walk = CivvisQueue.pending[id];
+	local to = walk and walk.expect;
+	if not to or walk.opening_verb ~= "MOVE_TO" or CivvisQueue.departing[id] ~= true
+			or type(to.x) ~= "number" or type(to.y) ~= "number"
+			or (to.x == dependency.x and to.y == dependency.y) then return false; end
+	return try(function()
+		if Game.GetCurrentGameTurn() ~= turn then return false; end
+		local unit = liveUnit(pid, id);
+		return unit ~= nil and unit:GetX() == dependency.x and unit:GetY() == dependency.y;
+	end, false);
+end;
+
 -- ★★★ A QUEUED FIRST ORDER DOES NOT WAIT ON AN OPERATION THE QUEUE
 -- NEVER STARTED. A row the frame queues before its unit has had any order of
 -- this frame (a move waiting for the plot ahead, a strike waiting for its war,
@@ -33171,12 +33191,12 @@ CivvisQueue.drain = function(player, pid, turn)
 						end
 						local expired = (entry.departure_ticks or 0) >= CivvisQueue.MOVE_DEPARTURE_TICKS;
 						if expired and ahead == "leaving" and entry.departure_clock ~= nil then
-							-- Before six callbacks no clock can shorten the wait. After
-							-- six, only a progressing, normalized native clock extends
-							-- it, and only for a known submitted move.
+							-- No clock can shorten the first six callbacks. For one
+							-- unchanged timestamp require the live walk as well.
 							local now = CivvisClock.now();
-							if now ~= nil and now > entry.departure_clock
-									and now - entry.departure_clock < CivvisQueue.MOVE_DEPARTURE_SECONDS then
+							if now ~= nil and now - entry.departure_clock < CivvisQueue.MOVE_DEPARTURE_SECONDS
+									and (now > entry.departure_clock or (now == entry.departure_clock
+										and CivvisQueue.departureInFlight(pid, turn, entry.departure_wait))) then
 								expired = false;
 								entry.departure_grace = true;
 							end
@@ -35278,6 +35298,24 @@ CivvisBoard.holdVisibleScoutCaptureLegs = function(pid, turn, rows)
 	end
 end;
 
+-- A visible raider can have a faster route through ground the civilian's
+-- player cannot see. Only use a positive path when every plot is in sight.
+-- Otherwise both civilian checks still use the ordinary distance envelope.
+CivvisBoard.visibleCapturePath = function(path, destination, visible)
+	return try(function()
+		if not path or not path.plots or not path.turns then return false; end
+		local n = 0;
+		for _ in pairs(path.plots) do n = n + 1; end
+		local last = tonumber(path.turns[n]);
+		if n == 0 or path.plots[n] ~= destination or (last ~= 0 and last ~= 1) then return false; end
+		for i = 1, n do
+			local plot = Map.GetPlotByIndex(path.plots[i]);
+			if not plot or not visible(plot:GetX(), plot:GetY()) then return false; end
+		end
+		return true;
+	end, false);
+end;
+
 -- A proven escort may make an exposed scout leg, but a lone travelling
 -- settler cannot: the same capture geometry applies after it has left home.
 -- That proof is not sufficient against an actual barbarian combat unit.  In
@@ -35344,18 +35382,11 @@ CivvisBoard.holdVisibleBarbarianCombatCaptureLegs = function(pid, turn, rows)
 	-- false positive holds a Settler for one turn, while a false negative loses
 	-- it before the next export.
 	local function threatReaches(threat, x, y)
-		local destination = try(function() return Map.GetPlotIndex(x, y); end, nil);
-		local path = try(function()
+		local destination = visible(x, y) and try(function() return Map.GetPlotIndex(x, y); end, nil);
+		local path = destination and try(function()
 			return UnitManager.GetMoveToPathEx(threat.unit, destination);
 		end, nil);
-		if destination ~= nil and path ~= nil and path.plots ~= nil and path.turns ~= nil then
-			local n = 0;
-			for _ in pairs(path.plots) do n = n + 1; end
-			local last = tonumber(path.turns[n]);
-			if n > 0 and path.plots[n] == destination and last ~= nil and last <= 1 then
-				return true, "path";
-			end
-		end
+		if CivvisBoard.visibleCapturePath(path, destination, visible) then return true, "path"; end
 		local definition = try(function()
 			return GameInfo.Units[threat.unit:GetUnitType()];
 		end, nil);
@@ -35860,18 +35891,11 @@ CivvisBoard.holdVisibleBuilderCaptureLegs = function(pid, turn, rows)
 			end, -1)) or -1;
 			return distance >= 0 and distance <= 2, "scout_distance";
 		end
-		local destination = try(function() return Map.GetPlotIndex(x, y); end, nil);
-		local path = try(function()
+		local destination = visible(x, y) and try(function() return Map.GetPlotIndex(x, y); end, nil);
+		local path = destination and try(function()
 			return UnitManager.GetMoveToPathEx(threat.unit, destination);
 		end, nil);
-		if destination ~= nil and path ~= nil and path.plots ~= nil and path.turns ~= nil then
-			local n = 0;
-			for _ in pairs(path.plots) do n = n + 1; end
-			local last = tonumber(path.turns[n]);
-			if n > 0 and path.plots[n] == destination and last ~= nil and last <= 1 then
-				return true, "path";
-			end
-		end
+		if CivvisBoard.visibleCapturePath(path, destination, visible) then return true, "path"; end
 		local definition = try(function()
 			return GameInfo.Units[threat.unit:GetUnitType()];
 		end, nil);
@@ -40078,6 +40102,39 @@ CivvisQueue.congressOwed = function(turn)
 	return now - since.at < (tonumber(cfg.CongressPromptSeconds) or 3) and "wait" or "cast";
 end;
 
+-- In the unattended native seat a leader screen can take the last event
+-- reference without ever becoming visible. Give it a short chance to finish
+-- normally, then ask the owning context to check the view before End Turn.
+CivvisQueue.waitForLabView = function(turn)
+	if cfg.LabSeatHandoff ~= true or cfg.CivvisDecides ~= true or cfg.Hotseat == true
+			or CivvisSeat.seat ~= nil then return false; end
+	local id = try(function()
+		local ledger = ExposedMembers.CivvisEventLocks;
+		if not ledger or ledger.count ~= 1 or ledger.overflow ~= 0 then return nil; end
+		for key, lock in pairs(ledger.held) do
+			if lock.ctx == "DiplomacyActionView" and lock.turn == turn then return key; end
+		end
+	end, nil);
+	if type(id) ~= "number" then return false; end
+	local now = CivvisClock.now();
+	if type(now) ~= "number" then return false; end
+	local w = CivvisQueue.labView;
+	if not w or w.turn ~= turn or w.id ~= id then
+		w = { turn = turn, id = id, start = now, polls = 0 };
+		CivvisQueue.labView = w;
+	end
+	w.polls = w.polls + 1;
+	if now - w.start >= 0.6 and not w.sent then
+		w.sent = true;
+		pcall(function() LuaEvents.CivvisLabCheckView(id, turn); end);
+	end
+	if now - w.start < 1.3 and w.polls <= 80 then
+		CivvisQueue.endTurnRetryTurn = turn;
+		return true;
+	end
+	return false;
+end;
+
 -- Submission is not acceptance: the host may still be settling a movement.
 CivvisQueue.requestEndTurn = function(turn, parameters)
 	if CivvisCitizenGrowth ~= nil and CivvisCitizenGrowth.pending() then return false; end
@@ -40091,6 +40148,7 @@ CivvisQueue.requestEndTurn = function(turn, parameters)
 	end
 	-- Forced or not: the wedge needs only the turn to end under the reply.
 	if CivvisTrade.holdsEndTurn(turn) then return false; end
+	if cfg.LabSeatHandoff == true and CivvisQueue.waitForLabView(turn) then return false; end
 	-- The turn's own business is over: rivals' visits are let in (hotseat).
 	if cfg.Hotseat == true and CivvisTrade.missionHolds(turn) then return false; end
 	-- The completion flag can clear repeatedly while the host rejects a turn.
