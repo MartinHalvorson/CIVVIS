@@ -100,3 +100,43 @@ fn every_practice_map_deals_all_major_seats_under_the_same_settings() {
         assert_eq!(report["lobby"]["shape"], "flat");
     }
 }
+
+#[test]
+fn league_wonder_pool_fills_the_slot_without_changing_a_duel() {
+    let study = parse(&format!("{TEAMS} --inspect-starts")).unwrap();
+    // The stock deal on this seed includes Matterhorn.
+    let seed = 20261238;
+    let mut stock = study.options(seed);
+    stock.excluded_natural_wonders = &[];
+    let before = starts::review(&Game::new_with(stock), 8).unwrap();
+    let after = study.pair(seed).unwrap();
+    let pool = before["natural_wonders"].as_array().unwrap();
+    assert!(pool.contains(&json!("matterhorn")));
+    let replacement = after["starts"]["natural_wonders"].as_array().unwrap();
+    assert_eq!(pool.len(), replacement.len());
+    assert!(EXCLUDED
+        .iter()
+        .all(|name| !replacement.contains(&json!(name))));
+    assert_eq!(after["lobby"]["excluded_natural_wonders"], json!(EXCLUDED));
+    assert_eq!(after["starts"], study.pair(seed).unwrap()["starts"]);
+    let duel = parse("--side-a jack --side-b siege --inspect-starts").unwrap();
+    assert!(duel.options(seed).excluded_natural_wonders.is_empty());
+}
+
+#[test]
+fn excluding_a_wonder_that_loses_its_site_keeps_the_deal() {
+    let study = parse(&format!(
+        "{TEAMS} --map continents_islands --inspect-starts"
+    ))
+    .unwrap();
+    let seed = 20261237;
+    let mut stock = study.options(seed);
+    stock.excluded_natural_wonders = &[];
+    let before = starts::review(&Game::new_with(stock), 8).unwrap();
+    assert!(before["pl6_review"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|flag| flag["issue"] != "excluded_wonder"));
+    assert_eq!(before, study.pair(seed).unwrap()["starts"]);
+}

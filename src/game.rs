@@ -10613,6 +10613,9 @@ pub struct GameOptions {
     pub start_position: StartPosition,
     /// The lobby's World Age: New, Standard or Old. Read once, likewise.
     pub world_age: WorldAge,
+    /// A preset can leave specific natural wonders out of map generation.
+    /// No need to save this list once the world exists.
+    pub excluded_natural_wonders: &'static [&'static str],
     pub difficulty: String,
     /// The difficulty the BARBARIAN seat plays by — its raid band and spawn
     /// cadence — independent of `difficulty`. See
@@ -10867,6 +10870,7 @@ impl GameOptions {
             map_poles: MapPoles::default(),
             start_position: StartPosition::default(),
             world_age: WorldAge::default(),
+            excluded_natural_wonders: &[],
             difficulty: default_difficulty(),
             barbarian_difficulty: default_barbarian_difficulty(),
             speed: default_speed(),

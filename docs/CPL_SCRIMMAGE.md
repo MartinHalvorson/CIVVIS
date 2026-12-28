@@ -77,6 +77,12 @@ routes, disasters in the first ten turns, remap votes and referee decisions
 remain outside this check. The review never changes the board or feeds
 information to an agent.
 
+Four per side excludes Bermuda Triangle, Matterhorn and Namib Sand Sea
+before placing wonders. A different eligible wonder can fill each slot.
+CIVVIS has no Namib Sand Sea in the current roster. Compare
+`lobby.excluded_natural_wonders` with `starts.natural_wonders` to check a
+deal. Duels and ordinary games keep their own wonder pools.
+
 Choose `lakes`, `pangaea`, `seven_seas`, `continents_islands`, `primordial`,
 `tilted_axis` or `highlands`. These are [simulator maps](COMPETITIVE.md#the-leagues-maps).
 Highlands stands in for Rich Highlands. Rich Riverlands and Pangaea Ultima
