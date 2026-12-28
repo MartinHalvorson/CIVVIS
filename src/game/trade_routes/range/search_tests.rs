@@ -159,7 +159,8 @@ fn the_search_finds_what_following_every_trader_finds() {
             };
             let range = TraderRange { water, posts };
             for (_, origin) in &homes {
-                let found = game.cities_a_trader_reaches(&ground, &trips, &least, *origin, &range);
+                let (found, _) =
+                    game.cities_a_trader_reaches(&ground, &trips, &least, *origin, &range);
                 let plain = plain_search(&game, &ground, &trips, *origin, &range);
                 assert_eq!(found, plain, "board {board}, {water:?}, {origin:?}");
                 paid += found.values().filter(|way| way.share > 0).count();
@@ -168,14 +169,110 @@ fn the_search_finds_what_following_every_trader_finds() {
                     .filter(|(dest, way)| way.tiles.len() as i32 > game.wdist(*origin, **dest))
                     .count();
                 out_of_reach += homes.len() - 1 - found.len();
-                let bare = game.cities_a_trader_reaches(&ground, &trips, &least, *origin, &without);
+                let (bare, _) =
+                    game.cities_a_trader_reaches(&ground, &trips, &least, *origin, &without);
                 past_a_post += usize::from(bare != found);
                 let round = Trips::new();
-                let round = game.cities_a_trader_reaches(&ground, &round, &least, *origin, &range);
+                let (round, _) =
+                    game.cities_a_trader_reaches(&ground, &round, &least, *origin, &range);
                 through += usize::from(round != found);
             }
         }
     }
     assert!(paid > 1_000 && out_of_reach > 1_000 && past_a_post > 100 && longer > 1_000);
     assert!(through > 100, "{through}");
+}
+
+fn two_distant_pairs() -> (Game, [Pos; 4]) {
+    let mut game = Game::new_full(2, 80, 24, 741_366, 250, 0, false);
+    game.units.clear();
+    for tile in game.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+        tile.road = 0;
+    }
+    let [a, b, c, d] = [5, 12, 45, 52].map(|col| crate::hex::offset_to_axial(col, 10));
+    for pos in [a, b, c, d] {
+        game.place_city(0, pos, None);
+    }
+    (game, [a, b, c, d])
+}
+
+#[test]
+fn a_railroad_changes_the_routes_that_can_reach_it() {
+    let (mut game, [a, b, c, _]) = two_distant_pairs();
+    let range = TraderRange {
+        water: None,
+        posts: Vec::new(),
+    };
+    let before = game.trade_ways(0, a, range.clone());
+    let distant = game.trade_ways(0, c, range.clone());
+    assert_eq!(before[&b].share, 0);
+    let on_way = before[&b].tiles[1];
+    game.map.tiles.get_mut(&on_way).unwrap().road = RAILROAD_LEVEL;
+    let after = game.trade_ways(0, a, range.clone());
+    assert!(after[&b].share > 0);
+    assert!(Arc::ptr_eq(&distant, &game.trade_ways(0, c, range.clone())));
+    // A tile on none of the chosen ways can still change the preferred
+    // route.
+    let alternate = (a.0 + 1, a.1 + 1);
+    assert!(!after[&b].tiles.contains(&alternate));
+    game.map.tiles.get_mut(&alternate).unwrap().road = 1;
+    assert!(!Arc::ptr_eq(&after, &game.trade_ways(0, a, range.clone())));
+    game.map.tiles.get_mut(&on_way).unwrap().terrain = crate::name!("coast");
+    let fresh = game.trade_ways(0, c, range);
+    assert!(!Arc::ptr_eq(&distant, &fresh));
+    assert_eq!(fresh, distant);
+}
+
+#[test]
+fn a_new_city_brings_the_last_steps_into_range() {
+    let (mut game, [a, _, c, _]) = two_distant_pairs();
+    let range = TraderRange {
+        water: None,
+        posts: Vec::new(),
+    };
+    let old = game.trade_ways(0, a, range.clone());
+    let distant = game.trade_ways(0, c, range.clone());
+    let new = crate::hex::offset_to_axial(20, 10);
+    let at = game.map.tiles.index_of(new).unwrap();
+    assert_eq!(game.wdist(a, new), i32::from(LAND_RANGE));
+    assert!(!game.query_memo.trade_reaches.borrow().kept[&(0, a)]
+        .visited
+        .contains(at));
+    game.place_city(0, new, None);
+    let after = game.trade_ways(0, a, range.clone());
+    assert!(!Arc::ptr_eq(&old, &after));
+    assert_eq!(after[&new].tiles.len(), usize::from(LAND_RANGE));
+    assert!(Arc::ptr_eq(&distant, &game.trade_ways(0, c, range)));
+}
+
+#[test]
+fn repeated_foundings_keep_the_same_distances_and_routes_as_a_fresh_search() {
+    let (mut game, [a, b, c, _]) = two_distant_pairs();
+    let range = TraderRange {
+        water: Some(WATER_RANGE),
+        posts: vec![game.city_at(b).unwrap()],
+    };
+    for (col, row) in [(1, 1), (30, 13), (66, 17), (25, 5), (61, 1), (73, 7)] {
+        for origin in [a, c] {
+            game.trade_ways(0, origin, range.clone());
+        }
+        game.place_city(0, crate::hex::offset_to_axial(col, row), None);
+        let ground: Vec<_> = (0..game.map.tiles.len())
+            .map(|at| game.trade_ground(at))
+            .collect();
+        let distances = game.steps_to_a_city(&ground, &Trips::new());
+        let least = Game::least_of_use(&ground, &distances);
+        for origin in [a, c] {
+            let routes = game.trade_ways(0, origin, range.clone());
+            let fresh = plain_search(&game, &ground, &Trips::new(), origin, &range);
+            assert_eq!(routes.as_ref(), &fresh);
+        }
+        let held = game.query_memo.trade_reaches.borrow();
+        assert_eq!(held.ground, ground);
+        assert_eq!(held.to_a_city, distances);
+        assert_eq!(held.least, least);
+    }
 }
