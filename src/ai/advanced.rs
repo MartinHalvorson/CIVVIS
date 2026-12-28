@@ -3967,7 +3967,7 @@ pub struct AdvancedAi {
     /// `advanced/air_surge_holds_its_queue.rs`. Stays `None` while the gene
     /// is off.
     air_surge_held_head: Option<(Pos, Item)>,
-    /// One scoring batch's `air_surge_status`, derived on first use and
+    /// The production counts and Aluminum budget for one scoring batch. Filled on first use and
     /// cleared when the batch's `AirSurgeStatusFrame` drops. `None` outside
     /// a batch, where every call derives fresh exactly as before; `Some(None)`
     /// inside a batch that has not asked yet. The status is a function of
@@ -3976,7 +3976,7 @@ pub struct AdvancedAi {
     /// `&Game` under `&self`, so the first answer is every answer. Before
     /// this, every candidate item re-counted the empire's queues, units and
     /// Aluminum — 5% of a ladder game's CPU in the 2026-09-26 profile.
-    air_surge_status_frame: RefCell<Option<Option<AirSurgeStatus>>>,
+    air_surge_status_frame: RefCell<Option<Option<air_surge::AirSurgeProduction>>>,
     /// What the surge did this game.
     air_surge_census: AirSurgeCensus,
     /// No surge is appointed before this turn. Set whenever one stands down;

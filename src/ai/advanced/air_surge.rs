@@ -254,6 +254,25 @@ pub(crate) struct AirSurge {
 }
 
 /// What the package looks like on the board right now.
+/// What production and purchase scoring need. No targeting information:
+/// leave the search for bases in range to the full campaign assessment.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct AirSurgeProduction {
+    aerodromes: usize,
+    aerodromes_committed: usize,
+    bombers: usize,
+    bombers_committed: usize,
+    bodies: usize,
+    bodies_committed: usize,
+    bomber_goal: usize,
+}
+
+impl AirSurgeProduction {
+    fn metal_ready(self) -> bool {
+        self.bomber_goal >= AIR_SURGE_LAUNCH_BOMBERS
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct AirSurgeStatus {
     /// Cities holding a finished Aerodrome.
@@ -887,17 +906,13 @@ impl AdvancedAi {
         status.metal_grab_ready
     }
 
-    /// The package as the board holds it. Queues count, so the first city that
-    /// commits a Bomber removes that vacancy for the next city rather than
-    /// every city starting the same wish list.
-    pub(crate) fn air_surge_status(&self, g: &Game, pid: usize, plan: &AirSurge) -> AirSurgeStatus {
+    /// Each city committing a Bomber removes that vacancy for the next city.
+    fn air_surge_production(&self, g: &Game, pid: usize, plan: &AirSurge) -> AirSurgeProduction {
         let field = Self::air_surge_field(g, pid);
-        let mut status = AirSurgeStatus {
-            wing_in_range: Self::air_surge_in_range(g, pid, plan.objective_pos),
-            metal_ready: self.air_surge_metal_ready(g, pid),
-            ..AirSurgeStatus::default()
+        let mut status = AirSurgeProduction {
+            bomber_goal: self.air_wing_bomber_goal(g, pid),
+            ..AirSurgeProduction::default()
         };
-        let metal_grab = self.air_surge_metal_grab(g, pid, plan);
         for cid in g.player_city_ids(pid) {
             let city = &g.cities[&cid];
             let built = field.is_some_and(|family| g.city_has_district_family(city, family));
@@ -934,11 +949,28 @@ impl AdvancedAi {
         }
         status.bombers_committed += status.bombers;
         status.bodies_committed += status.bodies;
-        let denial = self.air_surge_denial_rival(g, pid);
-        status.denial_elsewhere = denial.is_some_and(|rival| rival != plan.target_player);
-        status.metal_grab_ready =
-            metal_grab && status.bodies >= AIR_SURGE_BODIES && !status.denial_elsewhere;
         status
+    }
+
+    pub(crate) fn air_surge_status(&self, g: &Game, pid: usize, plan: &AirSurge) -> AirSurgeStatus {
+        let counts = self.air_surge_production(g, pid, plan);
+        let wing_in_range = Self::air_surge_in_range(g, pid, plan.objective_pos);
+        let metal_grab = self.air_surge_metal_grab(g, pid, plan);
+        let denial_elsewhere = self
+            .air_surge_denial_rival(g, pid)
+            .is_some_and(|rival| rival != plan.target_player);
+        AirSurgeStatus {
+            aerodromes: counts.aerodromes,
+            aerodromes_committed: counts.aerodromes_committed,
+            bombers: counts.bombers,
+            bombers_committed: counts.bombers_committed,
+            bodies: counts.bodies,
+            bodies_committed: counts.bodies_committed,
+            wing_in_range,
+            metal_ready: counts.metal_ready(),
+            metal_grab_ready: metal_grab && counts.bodies >= AIR_SURGE_BODIES && !denial_elsewhere,
+            denial_elsewhere,
+        }
     }
 
     /// `air-surge-2`, Domination lane: the rival whose victory the denial
@@ -963,14 +995,19 @@ impl AdvancedAi {
             .map(|(rival, _)| rival)
     }
 
-    /// `air_surge_status` through the scoring batch's frame: the batch's
+    /// `air_surge_production` through the scoring batch's frame: the batch's
     /// first answer when one is open, a fresh derivation otherwise. See
     /// `AdvancedAi::air_surge_status_frame`.
-    fn air_surge_status_framed(&self, g: &Game, pid: usize, plan: &AirSurge) -> AirSurgeStatus {
+    fn air_surge_production_framed(
+        &self,
+        g: &Game,
+        pid: usize,
+        plan: &AirSurge,
+    ) -> AirSurgeProduction {
         if let Some(Some(status)) = self.air_surge_status_frame.borrow().as_ref() {
             return *status;
         }
-        let status = self.air_surge_status(g, pid, plan);
+        let status = self.air_surge_production(g, pid, plan);
         if let Some(frame) = self.air_surge_status_frame.borrow_mut().as_mut() {
             *frame = Some(status);
         }
@@ -2287,7 +2324,7 @@ impl AdvancedAi {
         {
             return None;
         }
-        let mut status = self.air_surge_status_framed(g, pid, plan);
+        let mut status = self.air_surge_production_framed(g, pid, plan);
         if status.aerodromes_committed == 0 && self.air_surge_reserves_field_slot(g, pid, cid, item)
         {
             return Some(-10_000.0);
@@ -2354,7 +2391,7 @@ impl AdvancedAi {
                     && Self::domination_air_readiness_counts(g, pid).0 == 0
             },
             |plan| {
-                self.air_surge_status_framed(g, pid, plan)
+                self.air_surge_production_framed(g, pid, plan)
                     .aerodromes_committed
                     == 0
             },
@@ -2425,7 +2462,7 @@ impl AdvancedAi {
         pid: usize,
         item: &Item,
         turns: f64,
-        status: AirSurgeStatus,
+        status: AirSurgeProduction,
     ) -> Option<f64> {
         let plan = self.air_surge_plan.as_ref()?;
         match item {
@@ -2441,16 +2478,12 @@ impl AdvancedAi {
             }
             Item::Unit { unit } | Item::Formation { unit, .. } => {
                 if Self::air_surge_is_bomber(g, *unit) {
-                    // The Aluminum budget reads every deposit and consumer.
-                    // Only this arm uses the size of the affordable wing.
-                    let missing = self
-                        .air_wing_bomber_goal(g, pid)
-                        .saturating_sub(status.bombers_committed);
+                    let missing = status.bomber_goal.saturating_sub(status.bombers_committed);
                     (missing > 0).then_some(
                         AIR_SURGE_BOMBER_VALUE + AIR_SURGE_SCARCITY_STEP * missing as f64
                             - turns * 8.0,
                     )
-                } else if (status.metal_ready || self.air_surge_metal_grab(g, pid, plan))
+                } else if (status.metal_ready() || self.air_surge_metal_grab(g, pid, plan))
                     && Self::air_surge_body_ready_kind(g, pid, *unit, plan.body_unit)
                 {
                     let missing = AIR_SURGE_BODIES.saturating_sub(status.bodies_committed);
