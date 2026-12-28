@@ -24,6 +24,8 @@ impl Game {
                 Some((crate::name!("swordsman"), crate::name!("militond")))
             }
             "Macedon" if self.expanded_leader_is(pid, "LEADER_JFD_OLYMPIAS") => {
+                // The league keeps Horsemen available to both leaders.
+                // Redirect a direct Hetairoi request for Olympias as well.
                 Some((crate::name!("horseman"), crate::name!("hetairoi")))
             }
             _ => None,

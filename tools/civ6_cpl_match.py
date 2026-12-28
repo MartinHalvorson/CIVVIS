@@ -22,7 +22,7 @@ from contextlib import closing
 from pathlib import Path
 
 import civ6_lab as lab
-from civ6_control import cpl, cpl_board, cpl_conduct, cpl_draft, cpl_records, cpl_remap, cpl_rhai, cpl_victory, install, rival_fair, rival_mods, rivals
+from civ6_control import cpl, cpl_art, cpl_board, cpl_conduct, cpl_draft, cpl_records, cpl_remap, cpl_rhai, cpl_victory, install, rival_fair, rival_mods, rivals
 
 TEAMS = tuple(side - 1 for side in cpl_draft.TEAMS)
 SEATS = ",".join(str(i) for i, team in enumerate(TEAMS) if team == 1)
@@ -423,21 +423,27 @@ def database(path: Path, *, immediate_gold: bool = False, stock: bool = False,
                     expanded_luxuries=sorted(extras), capital_thresholds=cutoff)
 
 
-def headless_expansion(mods: Path) -> dict:
+def headless_expansion(mods: Path, *, owl=False) -> dict:
     """Avoid a Mac renderer crash in an offscreen lab. Keep all gameplay actions."""
     info = mods / "BetterBalancedGameExpanded/BBGExpanded.modinfo"
     tree = ET.parse(info)
     counts = {}
+    ingame = []
     for tag in ("FrontEndActions", "InGameActions"):
         actions = tree.find(tag)
         if actions is None:
             raise ValueError(f"missing {tag} in BBG Expanded")
         art = actions.findall("UpdateArt")
         counts[tag] = len(art)
+        if tag == "InGameActions":
+            ingame = art
         for action in art:
             actions.remove(action)
     if counts != {"FrontEndActions": 16, "InGameActions": 20}:
         raise ValueError("unexpected BBG Expanded art manifest")
+    if owl:
+        cpl_art.register(info.parent, tree, ingame)
+        counts["InGameActions"] -= 1
     tree.write(info, encoding="utf-8", xml_declaration=True)
     return counts
 
@@ -487,7 +493,8 @@ class Match(lab.Game):
         self.receipt = cpl.stage(self.source, mods)
         self.receipt.update(draft=self.draft, practice_vote_policy="all_no")
         self.receipt["host"] = lab.installed_version(lab.env.install_dir() / "Civ6.app")
-        self.receipt["skipped_expansion_art_actions"] = headless_expansion(mods)
+        owl = cpl_art.OWL in self.setup.get("DraftLeaders", ())
+        self.receipt["skipped_expansion_art_actions"] = headless_expansion(mods, owl=owl)
         if self.setup["RivalMods"]:
             rival = rival_mods.REGISTRY[RHAI]
             self.receipt["rhai"] = dict(id=rival.mod_id, digest=rival.digest, release=rival.release)
