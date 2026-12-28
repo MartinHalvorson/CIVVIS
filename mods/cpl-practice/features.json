@@ -1,0 +1,570 @@
+{
+  "barringer_crater": {
+    "appeal": 2,
+    "natural_wonder": true,
+    "placement": {
+      "hills": false,
+      "no_adjacent_features": true,
+      "no_river": true,
+      "not_adjacent_terrain": [
+        "coast",
+        "grassland"
+      ],
+      "not_adjacent_types": [
+        "grassland_mountain",
+        "plains",
+        "plains_mountain",
+        "snow",
+        "snow_mountain",
+        "tundra",
+        "tundra_mountain"
+      ],
+      "shape": "single",
+      "terrain": [
+        "desert"
+      ],
+      "tiles": 1
+    },
+    "sight_through": 1,
+    "yields": {
+      "food": 2,
+      "gold": 3,
+      "science": 3
+    }
+  },
+  "bioluminescent_bay": {
+    "appeal": 2,
+    "natural_wonder": true,
+    "placement": {
+      "adjacent_feature": [
+        "jungle"
+      ],
+      "land_distance": [
+        1,
+        1
+      ],
+      "no_river": true,
+      "shape": "single",
+      "terrain": [
+        "coast"
+      ],
+      "tiles": 1
+    },
+    "yields": {
+      "food": 1,
+      "gold": 1,
+      "science": 3
+    }
+  },
+  "cerro_de_potosi": {
+    "adjacent_yields": {
+      "gold": 3,
+      "production": 1
+    },
+    "appeal": 2,
+    "impassable": true,
+    "natural_wonder": true,
+    "placement": {
+      "mountain_terrain": [
+        "desert",
+        "grassland",
+        "plains",
+        "tundra"
+      ],
+      "no_river": true,
+      "not_adjacent_terrain": [
+        "coast",
+        "tundra"
+      ],
+      "shape": "single",
+      "terrain": [
+        "mountain"
+      ],
+      "tiles": 1
+    },
+    "sight_through": 2
+  },
+  "dallol": {
+    "appeal": 2,
+    "natural_wonder": true,
+    "placement": {
+      "no_adjacent_features": true,
+      "no_river": true,
+      "shape": "single",
+      "terrain": [
+        "desert"
+      ],
+      "tiles": 1
+    },
+    "sight_through": 2,
+    "yields": {
+      "food": 2,
+      "gold": 1,
+      "production": 2,
+      "science": 2
+    }
+  },
+  "dead_sea": {
+    "fresh_water": true
+  },
+  "gibraltar": {
+    "adjacent_yields": {
+      "food": 1,
+      "gold": 1,
+      "production": 1
+    },
+    "appeal": 2,
+    "impassable": true,
+    "natural_wonder": true,
+    "placement": {
+      "adjacent_terrain": [
+        "coast"
+      ],
+      "no_river": true,
+      "not_adjacent_types": [
+        "plains_mountain",
+        "snow",
+        "snow_mountain",
+        "tundra",
+        "tundra_mountain"
+      ],
+      "shape": "single",
+      "terrain": [
+        "grassland",
+        "plains"
+      ],
+      "tiles": 1
+    },
+    "sight_through": 2
+  },
+  "grand_mesa": {
+    "adjacent_yields": {
+      "culture": 1,
+      "food": 1
+    },
+    "appeal": 2,
+    "impassable": true,
+    "natural_wonder": true,
+    "placement": {
+      "adjacent_feature": [
+        "forest"
+      ],
+      "adjacent_terrain": [
+        "grassland",
+        "plains"
+      ],
+      "no_river": true,
+      "not_adjacent_terrain": [
+        "coast",
+        "mountain",
+        "tundra"
+      ],
+      "shape": "single",
+      "terrain": [
+        "grassland",
+        "plains"
+      ],
+      "tiles": 1
+    },
+    "sight_through": 2
+  },
+  "kailash": {
+    "adjacent_yields": {
+      "culture": 1,
+      "faith": 1
+    },
+    "appeal": 2,
+    "impassable": true,
+    "natural_wonder": true,
+    "placement": {
+      "mountain_terrain": [
+        "desert",
+        "grassland",
+        "plains",
+        "tundra"
+      ],
+      "no_river": true,
+      "not_adjacent_terrain": [
+        "coast",
+        "mountain"
+      ],
+      "shape": "single",
+      "terrain": [
+        "mountain"
+      ],
+      "tiles": 1
+    },
+    "sight_through": 2
+  },
+  "krakatoa": {
+    "adjacent_yields": {
+      "science": 2
+    },
+    "appeal": 2,
+    "impassable": true,
+    "natural_wonder": true,
+    "placement": {
+      "adjacent_terrain": [
+        "coast"
+      ],
+      "no_adjacent_features": true,
+      "no_river": true,
+      "not_adjacent_terrain": [
+        "mountain"
+      ],
+      "shape": "single",
+      "terrain": [
+        "desert",
+        "grassland",
+        "plains"
+      ],
+      "tiles": 1
+    },
+    "sight_through": 2,
+    "volcano": true
+  },
+  "lake_retba": {
+    "fresh_water": true
+  },
+  "lake_victoria": {
+    "appeal": 2,
+    "fresh_water": true,
+    "lake": true,
+    "natural_wonder": true,
+    "placement": {
+      "no_river": true,
+      "not_adjacent_terrain": [
+        "coast",
+        "tundra"
+      ],
+      "not_adjacent_types": [
+        "tundra_mountain"
+      ],
+      "shape": "diamond",
+      "terrain": [
+        "grassland",
+        "plains"
+      ],
+      "tiles": 4
+    },
+    "sight_through": 2,
+    "yields": {
+      "culture": 1,
+      "food": 3,
+      "gold": 1,
+      "production": 1
+    }
+  },
+  "lencois_maranhenses": {
+    "appeal": 2,
+    "fresh_water": true,
+    "natural_wonder": true,
+    "placement": {
+      "adjacent_terrain": [
+        "desert"
+      ],
+      "no_adjacent_features": true,
+      "no_river": true,
+      "requires_coast": true,
+      "shape": "adjacent",
+      "terrain": [
+        "desert"
+      ],
+      "tiles": 2
+    },
+    "sight_through": 2,
+    "yields": {
+      "culture": 2,
+      "food": 2,
+      "gold": 2
+    }
+  },
+  "mosi_oa_tunya": {
+    "adjacent_yields": {
+      "food": 2
+    },
+    "appeal": 4,
+    "fresh_water": true,
+    "impassable": true,
+    "natural_wonder": true,
+    "placement": {
+      "not_adjacent_terrain": [
+        "coast",
+        "mountain"
+      ],
+      "requires_river": true,
+      "shape": "single",
+      "terrain": [
+        "grassland",
+        "plains"
+      ],
+      "tiles": 1
+    },
+    "sight_through": 2
+  },
+  "motlatse_canyon": {
+    "adjacent_yields": {
+      "culture": 1,
+      "faith": 1
+    },
+    "appeal": 2,
+    "impassable": true,
+    "natural_wonder": true,
+    "placement": {
+      "not_adjacent_terrain": [
+        "coast"
+      ],
+      "requires_river": true,
+      "shape": "roraima",
+      "terrain": [
+        "grassland",
+        "plains"
+      ],
+      "tiles": 4
+    },
+    "sight_through": 2
+  },
+  "namib_sand_sea": {
+    "appeal": 2,
+    "natural_wonder": true,
+    "placement": {
+      "adjacent_terrain": [
+        "desert"
+      ],
+      "no_river": true,
+      "shape": "straight",
+      "terrain": [
+        "desert"
+      ],
+      "tiles": 3
+    },
+    "sight_through": 2,
+    "yields": {
+      "culture": 2,
+      "food": 2,
+      "gold": 2,
+      "production": 2
+    }
+  },
+  "old_faithful": {
+    "appeal": 2,
+    "natural_wonder": true,
+    "placement": {
+      "adjacent_feature": [
+        "forest"
+      ],
+      "adjacent_terrain": [
+        "grassland",
+        "plains"
+      ],
+      "no_river": true,
+      "not_adjacent_terrain": [
+        "coast"
+      ],
+      "shape": "single",
+      "terrain": [
+        "grassland",
+        "plains"
+      ],
+      "tiles": 1
+    },
+    "sight_through": 2,
+    "yields": {
+      "faith": 1,
+      "food": 2,
+      "gold": 1,
+      "science": 3
+    }
+  },
+  "ounianga": {
+    "adjacent_yields": {
+      "food": 1
+    },
+    "appeal": 2,
+    "fresh_water": true,
+    "natural_wonder": true,
+    "placement": {
+      "adjacent_terrain": [
+        "desert"
+      ],
+      "no_river": true,
+      "not_adjacent_terrain": [
+        "coast"
+      ],
+      "shape": "adjacent",
+      "terrain": [
+        "desert"
+      ],
+      "tiles": 2
+    },
+    "sight_through": 2,
+    "yields": {
+      "culture": 2,
+      "food": 2,
+      "gold": 2
+    }
+  },
+  "pantanal": {
+    "placement": {
+      "not_adjacent_terrain": [
+        "coast"
+      ],
+      "not_adjacent_types": [
+        "snow"
+      ]
+    }
+  },
+  "salar_de_uyuni": {
+    "appeal": 2,
+    "natural_wonder": true,
+    "placement": {
+      "no_river": true,
+      "not_adjacent_terrain": [
+        "coast",
+        "tundra"
+      ],
+      "not_adjacent_types": [
+        "tundra_mountain"
+      ],
+      "shape": "diamond",
+      "terrain": [
+        "grassland",
+        "plains"
+      ],
+      "tiles": 4
+    },
+    "yields": {
+      "gold": 4,
+      "production": 2,
+      "science": 2
+    }
+  },
+  "sinai": {
+    "adjacent_yields": {
+      "faith": 2
+    },
+    "appeal": 2,
+    "impassable": true,
+    "natural_wonder": true,
+    "placement": {
+      "mountain_terrain": [
+        "desert",
+        "plains"
+      ],
+      "no_river": true,
+      "not_adjacent_terrain": [
+        "coast",
+        "tundra"
+      ],
+      "not_adjacent_types": [
+        "tundra_mountain"
+      ],
+      "shape": "single",
+      "terrain": [
+        "mountain"
+      ],
+      "tiles": 1
+    },
+    "sight_through": 2
+  },
+  "sri_pada": {
+    "adjacent_yields": {
+      "faith": 1,
+      "food": 1
+    },
+    "appeal": 2,
+    "impassable": true,
+    "natural_wonder": true,
+    "placement": {
+      "adjacent_feature": [
+        "jungle"
+      ],
+      "mountain_terrain": [
+        "grassland",
+        "plains"
+      ],
+      "no_river": true,
+      "shape": "single",
+      "terrain": [
+        "mountain"
+      ],
+      "tiles": 1
+    },
+    "sight_through": 2
+  },
+  "torres_del_paine": {
+    "placement": {
+      "not_adjacent_terrain": [
+        "coast",
+        "mountain"
+      ],
+      "not_adjacent_types": [
+        "desert",
+        "snow"
+      ]
+    }
+  },
+  "vredefort_dome": {
+    "appeal": 2,
+    "natural_wonder": true,
+    "placement": {
+      "adjacent_terrain": [
+        "grassland",
+        "plains"
+      ],
+      "no_river": true,
+      "not_adjacent_terrain": [
+        "coast",
+        "tundra"
+      ],
+      "not_adjacent_types": [
+        "tundra_mountain"
+      ],
+      "shape": "adjacent",
+      "terrain": [
+        "grassland",
+        "plains"
+      ],
+      "tiles": 2
+    },
+    "sight_through": 2,
+    "yields": {
+      "culture": 1,
+      "food": 2,
+      "production": 1,
+      "science": 2
+    }
+  },
+  "wulingyuan": {
+    "adjacent_yields": {
+      "culture": 1
+    },
+    "appeal": 2,
+    "impassable": true,
+    "natural_wonder": true,
+    "placement": {
+      "adjacent_feature": [
+        "jungle"
+      ],
+      "adjacent_terrain": [
+        "grassland",
+        "plains"
+      ],
+      "no_river": true,
+      "not_adjacent_terrain": [
+        "coast",
+        "tundra"
+      ],
+      "not_adjacent_types": [
+        "tundra_mountain"
+      ],
+      "shape": "adjacent",
+      "terrain": [
+        "grassland",
+        "plains"
+      ],
+      "tiles": 2
+    },
+    "sight_through": 2
+  }
+}
