@@ -51,6 +51,7 @@ import civ6_ability_values as ability_values  # noqa: E402
 import civ6_bbg_commanders as commanders  # noqa: E402
 import civ6_bbg_governors as governors  # noqa: E402
 import civ6_bbg_liang as liang  # noqa: E402
+import civ6_bbg_production as production  # noqa: E402
 import civ6_bbg_retirements as retirements  # noqa: E402
 import civ6_congress as congress  # noqa: E402
 import civ6_fidelity as fidelity  # noqa: E402
@@ -357,6 +358,9 @@ NOTES = {
     "promotions/cobra_strike": "+7 Combat Strength.",
     "promotions/exploding_palms": "+5 Combat Strength.",
     "promotions/line_of_battle": "+5 Ranged Strength against naval units.",
+    "civs/America": [
+        ("Emancipation Proclamation:", "Emancipation Proclamation: +100% Production toward Aqueducts and Industrial Zones."),
+    ],
     "civs/Australia": [
         (
             "A coastal city has +3 Housing.",
@@ -396,6 +400,13 @@ NOTES = {
     ],
     "civs/Cree": [
         ("Pottery brings a Trader and one more", "Pottery brings one more"),
+    ],
+    "civs/Egypt": [
+        (
+            "Mediterranean's Bride:",
+            "Mediterranean's Bride: Cities founded on rivers have +15% Production toward "
+            "Commercial Hubs and Theater Squares.",
+        ),
     ],
     "civs/England": [
         ("+20% Production toward Industrial Zone buildings. Military", "Military"),
@@ -474,6 +485,9 @@ NOTES = {
             "with a World Wonder. Killing a unit pays Science worth 40% of its Combat Strength.",
         ),
     ],
+    "civs/Mali": [
+        ("Sahel Merchants:", "Sahel Merchants: +10% Production toward Holy Sites and their buildings."),
+    ],
     "civs/Maori": (
         "Mana: Unimproved Woods and Rainforest pay +1 Production at Early Empire, "
         "+1 more at Mercantilism and +2 more at Conservation. Fishing Boats pay +1 Food "
@@ -497,6 +511,9 @@ NOTES = {
         ("start with a Builder and make 10%", "make 5%"),
         ("make 15% less", "make 10% less"),
         ("+5 Combat Strength", "+3 Combat Strength"),
+    ],
+    "civs/Norway": [
+        ("Knarr:", "Knarr: +50% Production toward Holy Sites."),
     ],
     "civs/Mongolia": [
         (
@@ -527,6 +544,10 @@ NOTES = {
         ),
     ],
     "civs/Spain": [
+        (
+            "Cities off the Capital's continent start with a Builder and have +25% Production toward districts.",
+            "Cities 8 or more tiles from the Capital have +25% Production toward districts.",
+        ),
         ("other religions completely.", "other religions completely. Missionaries cost 25% less."),
         ("+5 Combat Strength and Religious", "+3 Combat Strength and Religious"),
     ],
@@ -537,6 +558,15 @@ NOTES = {
             "tiles.",
             "+1 Combat Strength and +2 Influence a turn for each level of its strongest "
             "alliance.",
+        ),
+    ],
+    "civs/Sweden": [
+        (
+            "50 Diplomatic Favor for each Great Person, at Standard speed. +1 Great Scientist "
+            "point from each University and +1 Great Engineer point from each Factory.",
+            "20 Diplomatic Favor for each Great Person at Standard speed. +50% Production "
+            "toward Campus, Industrial Zone and Government Plaza buildings. +1 Great Scientist "
+            "point from each Campus building and +1 Great Engineer point from each Industrial Zone building.",
         ),
     ],
     "civs/Vietnam": [
@@ -1811,6 +1841,8 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         problems.append("Japan has different Gold adjacency")
     if not lautaro_matches(modded.tables):
         problems.append("Lautaro has different Loyalty or Appeal modifiers")
+    if not production.matches(modded.tables):
+        problems.append("League construction, Treasure Fleet or Nobel Prize modifiers changed")
     if not mana_matches(modded.tables):
         problems.append("Kupe has different opening, navigation or plot bonuses")
     if not coastal_economies_match(modded.tables):

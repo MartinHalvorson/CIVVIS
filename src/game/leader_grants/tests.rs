@@ -140,6 +140,87 @@ fn sweden_and_byzantium_earn_their_own_great_person_points() {
 }
 
 #[test]
+fn league_sweden_rewards_each_working_building_and_grants_twenty_favor() {
+    for base in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
+        for plant in ["coal_power_plant", "oil_power_plant", "nuclear_power_plant"] {
+            let (mut g, cid) = board_in("Sweden", None, base);
+            give_district(&mut g, cid, "campus", 0);
+            give_district(&mut g, cid, "industrial_zone", 1);
+            for building in [
+                "library",
+                "university",
+                "research_lab",
+                "workshop",
+                "factory",
+                plant,
+            ] {
+                give_building(&mut g, cid, building);
+            }
+            let bonus = |g: &mut Game| {
+                let earned = |g: &Game| [points(g, "scientist"), points(g, "engineer")];
+                g.players[0].civ = "Rome".into();
+                let ordinary = earned(g);
+                g.players[0].civ = "Sweden".into();
+                let swedish = earned(g);
+                [swedish[0] - ordinary[0], swedish[1] - ordinary[1]]
+            };
+            assert_eq!(bonus(&mut g), [3.0, 3.0]);
+            g.cities
+                .get_mut(&cid)
+                .unwrap()
+                .pillaged_buildings
+                .insert(Name::new(plant));
+            assert_eq!(bonus(&mut g), [3.0, 2.0]);
+            let at = g.cities[&cid].districts[&crate::name!("campus")];
+            g.map.tiles.get_mut(&at).unwrap().pillaged = true;
+            assert_eq!(bonus(&mut g), [0.0, 2.0]);
+            let before = g.players[0].diplomatic_favor;
+            g.award_nobel_favor(0);
+            assert_eq!(
+                g.players[0].diplomatic_favor - before,
+                g.one_time_yield(20.0)
+            );
+        }
+    }
+}
+
+#[test]
+fn league_spain_uses_distance_instead_of_a_continent_and_grants_no_builder() {
+    for base in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        for (distance, abroad) in [(7, true), (8, false), (9, true), (6, false)] {
+            let (mut g, _) = board_in("Spain", None, base);
+            let pos = (10 + distance, 12);
+            if abroad {
+                g.map.tiles.get_mut(&pos).unwrap().continent = Some(2);
+            }
+            let cid = g.place_city(0, pos, None);
+            g.new_city_gifts(0, cid);
+            let campus = Item::District {
+                district: crate::name!("campus"),
+                pos: g.nbrs(pos)[0],
+            };
+            let qualifies = if base.uses_bbg() {
+                distance >= 8
+            } else {
+                abroad
+            };
+            assert_eq!(
+                g.item_prod_mult(0, cid, Some(&campus)),
+                if qualifies { 1.25 } else { 1.0 }
+            );
+            assert_eq!(
+                builders_at(&g, pos),
+                usize::from(!base.uses_bbg() && abroad)
+            );
+        }
+    }
+}
+
+#[test]
 fn a_great_person_brings_sweden_favor_by_the_games_speed() {
     let favor = |civ: &str| {
         let (mut g, _) = board(civ, None);
