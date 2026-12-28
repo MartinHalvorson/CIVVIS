@@ -749,3 +749,41 @@ that could see a rule worth half a point needs about 80,000 maps, two games each
 start one on a few hundred. Look for changes that could be worth 3 points or more: 1,600
 maps can see those. The 27 live rules that no simulated
 game reads (`tools/live_only_genes.json`) are left out of the table.
+
+## Do any of the unused rules help Diplomacy at Deity? (2026-12-27)
+
+**Keep the current list.** Adding the nine rules selected in the
+[screen of 177 unused rules](gene_screens/studies/2026-12-27-deity-off-list.json)
+changed whether the Diplomatic seat won on just nine of 1,640 fresh maps.
+It gained seven wins and lost two, a net gain of **0.30 percentage points**
+(paired standard error 0.18, z = 1.67). The test required at least 2 points
+and z ≥ 2.5.
+
+| Fresh maps | Current list | With nine more rules | Current list alone won | New list alone won |
+| --- | ---: | ---: | ---: | ---: |
+| First 820 | 458 | 461 | 1 | 4 |
+| Next 820 | 482 | 484 | 1 | 3 |
+| All 1,640 | 940 | 945 | 2 | 7 |
+
+**Selection.** At `e819decbdf`, the Diplomatic seat won 3,627 of 6,560
+simulated games against five rivals on `rhai-5-live-whole`. It kept all 639
+rules in its live list. Each game drew additional rules with `--p-on 0.3`
+and allowed at most one version per family. The table records the seeds
+and the order of the draw.
+
+We fitted all 177 indicators together with an intercept. The composite
+averaged four standardized measures, each with equal weight.
+
+- A win counted as one and a loss as zero.
+- Turn margin counted turns left out of 250, positive for a win and negative
+  for a loss. For an eliminated seat we used the first recorded turn it was out.
+- Relative score divided the seat's score by the best rival score, with a
+  minimum denominator of one.
+- Production used `log(1 + Production)` at turn 100 and zero if the seat
+  had no surviving observation then.
+
+A positive win coefficient and a composite z score of at least 1.5 put a
+rule in the group for the paired test. No single rule reached the separate
+test threshold of z ≥ 4. The strongest signal, `tower-assault`, had z = 3.08.
+The paired result measures all nine together. It cannot tell us what any
+one of them would do on its own.

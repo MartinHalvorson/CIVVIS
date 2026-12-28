@@ -34,7 +34,7 @@ class Command(unittest.TestCase):
     def test_the_rivals_seats_and_their_settings_reach_the_game(self) -> None:
         command = self.command("--seats", "1,3", "--max-turns", "40")
         self.assertEqual(command[command.index("--solo-seats") + 1], "1,3")
-        self.assertEqual(command[command.index("--solo-settings") + 1], "/runs/solo-t/solo-settings.json")
+        self.assertEqual(command[command.index("--solo-settings") + 1], str(Path("/runs/solo-t/solo-settings.json")))
         self.assertEqual(command[command.index("--max-turns") + 1], "40")
         self.assertEqual(command[command.index("--difficulty") + 1], "DIFFICULTY_DEITY")
 

@@ -890,11 +890,14 @@ impl AdvancedAi {
                 continue;
             }
             if let Some(head) = g.cities[&cid].queue.first() {
+                // `temple-claim-outranks-builders`: the Mahabodhi Temple is a
+                // race, a Builder or a Granary is not. False with the gene off.
+                let races = self.temple_outranks_builders(g, &item);
                 if self.early_settler_floor_holds(g, pid, cid, plan)
-                    || self.bound_granary_holds(g, pid, cid, plan, head)
+                    || (!races && self.bound_granary_holds(g, pid, cid, plan, head))
                     || self.deterrence_unit_holds(g, pid, head)
                     || self.idle_route_trader_holds(g, pid, cid, plan, head)
-                    || self.backlog_builder_holds(g, pid, cid, plan, head)
+                    || (!races && self.backlog_builder_holds(g, pid, cid, plan, head))
                     || self.capped_aqueduct_holds(g, pid, cid, plan, head)
                     || (self.plays_planning_rules()
                         && (self.near_done_head_holds(g, pid, cid, plan, head)

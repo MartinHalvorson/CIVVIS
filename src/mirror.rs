@@ -4503,6 +4503,12 @@ fn civvis_unit_name(civ6: &str) -> String {
         "english_seadog" => "sea_dog".to_string(),
         "german_uboat" => "u_boat".to_string(),
         "american_p51" => "p51_mustang".to_string(),
+        // RHAI's RH_NuclearSubs and RH_NuclearBombers use the corresponding
+        // stock combat profiles under separate host ids.
+        // Map only those rows, so both rebuild and sync see the same threat.
+        "rh_ai_nuclear_sub" => "nuclear_submarine".to_string(),
+        "rh_nuclear_bomber" => "bomber".to_string(),
+        "rh_nuclear_jet_bomber" => "jet_bomber".to_string(),
         // Firaxis joins "antiair" in UNIT_ANTIAIR_GUN; the supported
         // rules row uses anti_air_gun, as production lookup already does.
         "antiair_gun" => "anti_air_gun".to_string(),
