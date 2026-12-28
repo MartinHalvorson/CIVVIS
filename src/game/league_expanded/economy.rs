@@ -332,6 +332,51 @@ impl Game {
         }
     }
 
+    /// Whether the buildings of any Encampment beside `pid`'s land pay it,
+    /// another player's too: see [`Game::national_education`].
+    pub(in crate::game) fn encampments_pay_the_land(&self, pid: usize) -> bool {
+        self.expanded_leader_is(pid, STANISLAW)
+    }
+
+    /// Whatever the districts of one city decide in another city of `pid`'s:
+    /// what stands beside its land, near its mountains or in its Capital. It
+    /// belongs in the key of every city's kept yields.
+    pub(in crate::game) fn districts_paying_elsewhere(&self, pid: usize, mut key: impl FnMut(u64)) {
+        if self.base_ruleset != BaseRuleset::CplPractice {
+            return;
+        }
+        let forts = self.encampments_pay_the_land(pid);
+        if !forts
+            && !self.expanded_leader_is(pid, TRISONG)
+            && !self.expanded_leader_is(pid, THERESA)
+        {
+            return;
+        }
+        let encampment = crate::name!("encampment");
+        for city in self.cities.values() {
+            if !forts && city.owner != pid {
+                continue;
+            }
+            for (&district, positions) in &city.districts.0 {
+                if forts && !self.district_is_family(district, encampment) {
+                    continue;
+                }
+                key(u64::from(district.id()));
+                for &at in positions {
+                    key(at.0 as u64);
+                    key(at.1 as u64);
+                    key(u64::from(self.district_is_active(city, district, at)));
+                }
+                if forts {
+                    for building in ["barracks", "stable", "armory", "military_academy"] {
+                        let works = self.city_has_active_building_family(city, Name::new(building));
+                        key(u64::from(works));
+                    }
+                }
+            }
+        }
+    }
+
     /// These are plot requirements, one per yield. Adjacent Encampments can
     /// satisfy a condition several times, but cannot multiply the amount.
     fn national_education(&self, pos: Pos, y: &mut Yields) {

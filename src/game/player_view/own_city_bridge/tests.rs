@@ -52,6 +52,43 @@ fn a_resource_nobody_has_discovered_does_not_part_the_two() {
     assert!(!takes(&game, &view, home));
 }
 
+/// Stanislaw's land is paid by the buildings of any Encampment beside it, and the view
+/// knows no other player's.
+#[test]
+fn a_rivals_encampment_beside_stanislaws_land_parts_the_two() {
+    let (mut game, home, abroad) = two_empires();
+    game.base_ruleset = BaseRuleset::CplPractice;
+    game.players[0].civ = "Poland".to_string();
+    game.observed_leader_types
+        .insert(0, "LEADER_JFD_STANISLAW".to_string());
+    assert!(game.encampments_pay_the_land(0));
+    let mut plots = game.cities[&home].owned_tiles.clone();
+    plots.retain(|&at| at != game.cities[&home].pos);
+    for plot in &plots {
+        game.map.tiles.get_mut(plot).unwrap().improvement = Some(crate::name!("farm"));
+    }
+    let fort = (game.nbrs(plots[0]).into_iter())
+        .find(|at| !game.cities[&home].owned_tiles.contains(at))
+        .unwrap();
+    game.map.tiles.get_mut(&fort).unwrap().owner_city = Some(abroad);
+    let view = game.player_decision_view(0);
+    assert!(takes(&game, &view, home));
+
+    game.map.tiles.get_mut(&fort).unwrap().district = Some(crate::name!("encampment"));
+    let rival = game.cities.get_mut(&abroad).unwrap();
+    rival.owned_tiles.push(fort);
+    rival.districts.insert(crate::name!("encampment"), fort);
+    rival.buildings.push(crate::name!("barracks"));
+    let view = game.player_decision_view(0);
+    assert!(view.cities[&abroad].buildings.is_empty());
+    assert!(!takes(&game, &view, home));
+
+    // Another leader's land is not paid by it.
+    game.observed_leader_types.remove(&0);
+    let view = game.player_decision_view(0);
+    assert!(takes(&game, &view, home));
+}
+
 #[test]
 fn a_resource_the_view_should_show_parts_the_two() {
     let (mut game, home, _) = two_empires();
