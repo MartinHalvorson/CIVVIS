@@ -8960,10 +8960,6 @@ pub struct AdvancedAi {
     /// first turn a city can build it, past the 30-turn bar. See
     /// `advanced/statue_starts_the_day_it_can.rs`. Off by default.
     statue_starts_the_day_it_can: bool,
-    /// `temple-claim-outranks-builders`: the Mahabodhi Temple's claim takes a
-    /// queue held only by a backlog Builder or a bound city's Granary. See
-    /// `advanced/temple_claim_outranks_builders.rs`. Off by default.
-    temple_claim_outranks_builders: bool,
     /// `safe-capital-yields-the-falling-city`: when our capital cannot fall
     /// within two enemy turns, the Defend row of another city of ours that
     /// can ranks ahead of the capital's. See
@@ -9014,6 +9010,10 @@ pub struct AdvancedAi {
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     settler_turns_home_at_once: bool,
     // ---- append: t-z ------------------------------------------------
+    /// `temple-claim-outranks-builders`: the Mahabodhi Temple's claim takes a
+    /// queue held only by a backlog Builder or a bound city's Granary. See
+    /// `advanced/temple_claim_outranks_builders.rs`. Off by default.
+    temple_claim_outranks_builders: bool,
     /// A person is at the table and one computer seat was dealt Religion, so
     /// the others leave it to that one. See
     /// `advanced/one_faith_at_the_table.rs`.

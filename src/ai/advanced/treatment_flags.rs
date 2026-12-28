@@ -1137,10 +1137,6 @@ impl AdvancedAi {
         /// claimed the first turn a city can build it; see
         /// `advanced/statue_starts_the_day_it_can.rs`.
         statue_starts_the_day_it_can => enable_statue_starts_the_day_it_can, disable_statue_starts_the_day_it_can;
-        /// Opt-in gene `temple-claim-outranks-builders`: the Mahabodhi Temple's
-        /// claim takes a queue held only by a backlog Builder or a bound city's
-        /// Granary; see `advanced/temple_claim_outranks_builders.rs`.
-        temple_claim_outranks_builders => enable_temple_claim_outranks_builders, disable_temple_claim_outranks_builders;
         /// `settler-claims-ask-the-site-gate`: the early floor and banked-Settler
         /// claims ask the production arm's site gate first. Opt-in; see
         /// `advanced/settler_claims_ask_the_site_gate.rs`.
@@ -1177,6 +1173,10 @@ impl AdvancedAi {
         /// `advanced/settler_founds_close_to_home.rs`.
         settler_turns_home_at_once => enable_settler_turns_home_at_once, disable_settler_turns_home_at_once;
         // ---- append: t-z --------------------------------------------
+        /// Opt-in gene `temple-claim-outranks-builders`: the Mahabodhi Temple's
+        /// claim takes a queue held only by a backlog Builder or a bound city's
+        /// Granary; see `advanced/temple_claim_outranks_builders.rs`.
+        temple_claim_outranks_builders => enable_temple_claim_outranks_builders, disable_temple_claim_outranks_builders;
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.
         trader_braves_the_far_raid => enable_trader_braves_the_far_raid, disable_trader_braves_the_far_raid;
