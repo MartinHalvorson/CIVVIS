@@ -5,9 +5,17 @@ local conduct = assert((loadstring or load)(file:read("*a") .. "\nreturn CplCond
 file:close()
 local messages, callback, turn = {}, nil, 1
 local function constant(value) return function() return value end end
-local function record(line) messages[line] = true end
+local writes, hooks = 0, {}
+local function record(batch)
+    writes = writes + 1
+    for line in batch:gmatch("[^\n]+") do messages[line] = true end
+end
 Game = {GetCurrentGameTurn=function() return turn end}
 Events = {TurnBegin={Add=function(read) callback=read end}}
+for _, name in ipairs({"CityTransfered", "CityRemovedFromMap", "CityLiberated", "InfluenceChanged", "InfluenceGiven",
+                       "GovernorAssigned", "GovernorChanged"}) do
+    Events[name]={Add=function(f) hooks[name]=f end}
+end
 local city = {
     GetX=constant(12), GetY=constant(19), GetOriginalOwner=constant(8), GetOwner=constant(8),
     GetGrowth=constant({GetHousing=constant(7), GetHousingFromWater=constant(6)})
@@ -18,8 +26,10 @@ local player = {
     GetTreasury=constant({GetGoldYield=constant(4), GetTotalMaintenance=constant(5)})
 }
 PlayerManager = {GetAliveMajors=constant({player})}
-Players = {[0]=player, [1]={GetTeam=constant(1),IsAlive=constant(true)}}
-PlayerConfigurations = {[8]={GetCivilizationTypeName=constant("CIVILIZATION_GENEVA")}}
+local chief = 0
+Players = {[0]=player, [1]={GetTeam=constant(1),IsAlive=constant(true)},
+    [8]={IsAlive=constant(true),GetInfluence=constant({GetSuzerain=function() return chief end})}}
+PlayerConfigurations = {[0]={GetCivilizationTypeName=constant("CIVILIZATION_MAYA")}, [8]={GetCivilizationTypeName=constant("CIVILIZATION_GENEVA")}}
 Cities = {GetCityInPlot=function(x, y) assert(x==12 and y==19) return city end}
 DealItemTypes = {GOLD=7}
 DealItemSubTypes = {NONE=-1}
@@ -37,10 +47,21 @@ turn=2
 callback()
 assert(messages["CPLHOLD 2 CIVILIZATION_GENEVA=8"] and messages["CPLFUNDS 2 1 1"])
 assert(messages["CPLHOME 2 0 12,19 6 7"] and messages["CPLNET 2 0 incoming"])
+assert(writes==1 and messages["CPLWATCH 2 3 0"])
+assert(messages["CPLLEAD 2 4 CIVILIZATION_GENEVA=CIVILIZATION_MAYA"])
+chief=-1
+hooks.GovernorAssigned()
+assert(messages["CPLSHIFT 2 CIVILIZATION_GENEVA CIVILIZATION_MAYA none"])
+hooks.CityRemovedFromMap(8, 42)
+hooks.CityTransfered(0, 45)
+hooks.CityLiberated(8, 48)
+assert(messages["CPLCITY 2 removed 8 42"] and messages["CPLCITY 2 transfer 0 45"])
+assert(messages["CPLCITY 2 liberated 8 48"])
 turn=3
 city.GetOwner=constant(0)
 payer=0
 callback()
+assert(messages["CPLWATCH 3 3 3"])
 assert(messages["CPLHOLD 3 CIVILIZATION_GENEVA=0"])
 assert(not messages["CPLNET 3 0 outgoing"])
 Players[1].GetTeam=constant(0)
