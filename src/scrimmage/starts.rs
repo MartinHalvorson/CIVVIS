@@ -37,6 +37,16 @@ pub(super) fn review(game: &Game, players: usize) -> Result<Value, String> {
     occupied.extend_from_slice(&cities);
     let mut continents = [BTreeSet::new(), BTreeSet::new()];
     for (seat, &at) in sites.iter().enumerate() {
+        if game.map_script == civvis::setup::MapScript::EastWest {
+            let x = civvis::hex::axial_to_offset(at.0, at.1).0;
+            let west = SEATS[seat] == game.seed as usize % 2;
+            if !civvis::mapgen::in_east_west_band(game.map.width, x, west, seat < 4) {
+                flags.push(json!({"issue":"east_west_band","seat":seat,"west":west,"x":x}));
+            }
+            if !super::GameOptions::east_west_eligible(&game.rules, seat, &game.players[seat].civ) {
+                flags.push(json!({"issue":"east_west_leader","seat":seat}));
+            }
+        }
         let tile = &game.map.tiles[&at];
         continents[SEATS[seat]].insert(tile.continent);
         for (other, &start) in sites[..seat].iter().enumerate() {
