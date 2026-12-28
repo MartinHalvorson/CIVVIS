@@ -94,7 +94,7 @@ and standard poles. The ordinary two-team option still groups teammates together
 | Terrain | Standard resources, strategics, wonder density, temperature, rainfall and sea level. Default wrap, no extra hills | Comparable stock settings. No BBM generation pass. |
 | BBM options | Classic ridges, at most eight floodplain tiles per cluster, split mountain clumps only, no luxury floor, five or more attempts | No equivalent set of generator controls. |
 | Natural wonders | Custom pool of 51, excluding Bermuda Triangle, Matterhorn and Namib Sand Sea | The preset does not apply the event's wonder filter. |
-| Capitals and settlers | Balanced City Center yields for capitals only, captured Settlers stay Settlers | [Captured Settlers change owners](../src/game/actions.rs) and retain their type. There is no equivalent capital-only yield setting. |
+| Capitals and settlers | Balanced City Center yields for capitals only, captured Settlers stay Settlers | [Captured Settlers change owners](../src/game/actions.rs) and retain their type. Simultaneous BBG teams get [Balanced yields](../src/game/city/league_capital.rs) in original capitals. Ordinary settlements and the sequential preset keep their usual yields. |
 | Leaders | Duplicate leaders and civilizations allowed by the lobby, subject to the draft | `--civs` can repeat a choice and accepts [77 base-game and expansion leaders](FIDELITY.md#a-seat-may-be-given-any-of-the-77-leaders-2026-12-27). The preset uses automatic selection. |
 | Seeds | Keep the generated game and map seeds | The simulator supports explicit seeds for repeatable comparisons. The preset asks for a fresh draw. |
 

@@ -7221,9 +7221,9 @@ function CivvisK.defendZombies(player, pid, turn)
 		end
 		if near <= 0 then return; end
 		threatenedCities[#threatenedCities + 1] = { x = cx, y = cy, near = near };
-		local damaged = (try(function() return city:GetDamage(); end, 0) or 0) > 0;
-		if near < 2 and not damaged then return; end
-		local _, _, _, _, walls = cityDefence(cx, cy);
+		-- The City Center district holds garrison damage and wall capacity.
+		local _, damage, _, _, walls = cityDefence(cx, cy);
+		if near < 2 and (damage or 0) <= 0 then return; end
 		if (walls or 0) <= 0 then return; end
 		local queue = try(function() return city:GetBuildQueue(); end);
 		if queue == nil then return; end
@@ -42784,7 +42784,9 @@ function CivvisSelfPlay.begin()
 	end
 	CivvisSelfPlay.begun = true;
 	CivvisSelfPlay.seat = pid;
-	local limit = tonumber(cfg.MaxTurns) or 0;
+	-- A game using the speed's own turn limit must leave MaxTurns unset.
+	-- Give autoplay a separate horizon so it keeps all seats after turn one.
+	local limit = tonumber(cfg.FiraxisSelfPlayTurns or cfg.MaxTurns) or 0;
 	-- 0 is the manager's "no turn limit" (Automation_StandardTests.lua:325).
 	local turns = limit > 0 and (limit + 10) or 0;
 	local observe = cfg.FiraxisSelfPlayObserve == "none" and -1 or pid;
