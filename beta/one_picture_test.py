@@ -11,6 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 APP = (ROOT / "web/assets/app.js").read_text(encoding="utf-8")
+SETUP = (ROOT / "web/assets/app_setup.js").read_text(encoding="utf-8")
 
 
 def between(text, start, end):
@@ -168,6 +169,14 @@ class OnePictureTest(unittest.TestCase):
         self.assertEqual(picture, ["map:3:plain:9"])            # and that in one picture
         self.assertEqual(earlier, [1, []])                      # an earlier turn of it takes none
         self.assertEqual(none, [1, []])                         # nor do orders come back once dropped
+
+    def test_a_save_of_an_earlier_turn_leaves_the_later_ones_orders_behind(self):
+        out = run(between(SETUP, "async function loadSave(", "\n}\n") + "\n}\n" + """
+          let saved; const fetchJSON = async () => saved, showNewSimulationError = error => { throw error; };
+          const load = async turn => { state = world([unit(1, 0), unit(2, 8)]); unitOrders.set(1, {order: "goto", to: [9, 0], turn: 5});
+            saved = world([unit(1, 0), unit(2, 8)], {turn}); await loadSave("a"); return unitOrders.size; };
+          console.log(JSON.stringify([await load(3), await load(5)]));""")
+        self.assertEqual(out, [0, 1])  # the turn on show, loaded again, keeps them
 
     def test_a_finished_game_a_watched_one_and_a_seat_on_loan_choose_nobody(self):
         out = run(f"""const over = await play(world([unit(1, 0), unit(2, 9)]), world([unit(1, 1, {{moves_left: 0}}), unit(2, 9)], {{winner: 0}}), {self.MOVE});
