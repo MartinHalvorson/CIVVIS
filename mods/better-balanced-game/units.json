@@ -291,6 +291,9 @@
   "okihtcitaw": {
     "strength": 15
   },
+  "oromo_cavalry": {
+    "modifiers": null
+  },
   "p51_mustang": {
     "ranged_strength": 95,
     "strength": 95
@@ -412,6 +415,9 @@
   },
   "war_cart": {
     "cost": 40,
+    "effects": {
+      "escort_mobility": 1
+    },
     "strength": 20
   },
   "warakaq": {
