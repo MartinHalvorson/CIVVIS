@@ -1,4 +1,4 @@
-//! Resource placement for the CPL practice overlay.
+//! Placement rules for the CPL practice overlay.
 //!
 //! BBG Expanded 2.1 lists individual terrain types in Resource_ValidTerrains.
 //! Grassland and its hills are separate rows. A single hills-only switch
@@ -24,6 +24,29 @@ mod tests {
     use super::*;
     use crate::rules::Rules;
     use crate::setup::BaseRuleset;
+
+    #[test]
+    fn practice_resolves_the_whole_wonder_pool_before_exclusions() {
+        let rules = Rules::base(BaseRuleset::CplPractice);
+        let bbg = Rules::better_balanced_game();
+        let count = |rules: &Rules| rules.features.values().filter(|f| f.natural_wonder).count();
+        assert_eq!(count(&bbg), 34);
+        assert_eq!(count(&rules), 54);
+        let excluded = ["bermuda_triangle", "matterhorn", "namib_sand_sea"];
+        for name in excluded {
+            assert!(rules.features[name].natural_wonder);
+        }
+        assert_eq!(count(&rules) - excluded.len(), 51);
+        assert_eq!(rules.features["barringer_crater"].yields.science, 3.0);
+        assert_eq!(rules.features["cerro_de_potosi"].adjacent_yields.gold, 3.0);
+        assert!(rules.features["krakatoa"].volcano);
+        for name in ["dead_sea", "lake_retba"] {
+            assert!(!bbg.features[name].fresh_water);
+            assert!(rules.features[name].fresh_water);
+            assert_eq!(rules.features[name].yields.food, 2.0);
+        }
+        assert!(!bbg.features.contains_key("gibraltar"));
+    }
 
     #[test]
     fn explicit_practice_adds_six_improvable_luxuries_without_altering_bbg() {
