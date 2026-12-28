@@ -49,7 +49,7 @@ local function game(refuse, set, X0)
 			queue = {}
 		end
 	end
-	g.hooks = hooks
+	g.hooks, hooks.camera = hooks, {}
 	hooks.defeat, hooks.restored = {}, {}
 	g.defeated = {}
 	local X = X0 or {}
@@ -270,7 +270,7 @@ local function game(refuse, set, X0)
 			CivvisSoloPressed = event(hooks.CivvisSoloPressed), CivvisSoloWar = event(hooks.CivvisSoloWar), CivvisSoloPact = event(hooks.CivvisSoloPact) },
 		Events = { PlayerTurnActivated = event(hooks.activated), PlayerTurnDeactivated = event(hooks.deactivated),
 			PlayerDefeat = event(hooks.defeat), PlayerRestored = event(hooks.restored),
-			LocalPlayerTurnEnd = event(hooks.over), LocalPlayerTurnBegin = event(hooks.begin), LoadGameViewStateDone = event(hooks.loaded), LoadScreenClose = event(hooks.loaded),
+			LocalPlayerTurnEnd = event(hooks.over), LocalPlayerTurnBegin = event(hooks.begin), Camera_Updated = event(hooks.camera), LoadGameViewStateDone = event(hooks.loaded), LoadScreenClose = event(hooks.loaded),
 			DiplomacyDealEnacted = event(hooks.enacted), DiplomacySessionClosed = event(hooks.shut),
 			DiplomacyStatement = event(hooks.said) },
 		Keys = { VK_ESCAPE = 27 },
@@ -533,7 +533,9 @@ for _, quit in ipairs({ false, true }) do
 	assert(not h.input(0, 4) and not h.cover and not h.camera)
 	h.agent.UI.RequestAction("end")
 	for _ = 1, 5 do h.frame(0.1) end
-	assert(h.localPlayer == 1 and h.observer == 0 and h.cover and h.alpha == 0)
+	assert(h.localPlayer == 1 and h.observer == 0 and h.alpha == 0 and not h.cover, "a short handoff needs no words")
+	for _ = 1, 3 do h.frame(0.1) end
+	assert(h.localPlayer == 1 and h.alpha == 0 and h.cover)
 	assert(h.camera[1] == 11 and h.camera[2] == 3 and h.camera[3] == 0.45 and h.camera[4])
 	assert(h.input(0, 4) and not h.input(0, 27))
 	assert(table.concat(inputs) == "mapwaiting", "no Quick Save for another player")
@@ -548,15 +550,66 @@ for _, quit in ipairs({ false, true }) do
 		h.X.CivvisSoloRelease(previous)
 		assert(h.X.CivvisSoloOpen.seat == 2, "an old timeout cannot close the next seat")
 		h.frame(0.01)
-		assert(h.cover, "no HUD flash between consecutive rivals")
+		assert(h.alpha < 0.05, "the HUD does not come back in the same breath")
 		h.close(2); h.open(0)
-		h.processing = true; h.frame(0.1); assert(h.cover)
+		h.processing = true; h.frame(0.1); assert(h.alpha < 0.05)
 		h.processing = nil; h.frame(0.1)
 		assert(table.concat(inputs) == "mapwaitingmenu", "leave the menu on top")
 		table.remove(inputs); h.frame(0.1)
 	end
 	assert(not h.cover and not details and h.alpha == 0.7 and not h.input(0, 4))
 	assert(table.concat(inputs) == "map", "the person's shortcuts work again")
+end
+
+-- A person looks around their empire while a rival thinks (#11799). Only the
+-- moment a rival is local stays hidden, and the HUD fades in after it.
+do
+	local h = game(0, { age = 1, lineup = "mixed" }); fire(h.hooks.loaded)
+	local held = 0
+	h.shared.include = function() h.shared.InputContext = { World = "map", Loading = "waiting" } end
+	h.shared.Input = { GetActiveContext = function() return held > 0 and "waiting" or "map" end,
+		PushActiveContext = function() held = held + 1 end, PopContext = function() held = held - 1 end }
+	-- The person moves the map: ours to undo only while a rival is local.
+	local function moves()
+		h.camera = nil; fire(h.hooks.camera); return h.camera == nil
+	end
+	local function free() return not h.cover and not h.input(0, 4) and held == 0 and moves() end
+	local function hidden() return h.alpha == 0 and held == 1 and not moves() end
+	-- The seat asks for its end, and the interface sees it as the local player.
+	local function handOff(id)
+		h.X.CivvisSoloClose(id, "agent")
+		for _ = 1, 12 do h.frame(0.1) end
+		assert(h.localPlayer == id and hidden() and h.input(0, 4), "nothing of seat " .. id .. " is shown")
+	end
+	h.toFirst(); h.frame(0.01)
+	assert(not h.cover and h.alpha == nil, "the first rival thinks in plain view")
+	handOff(1)
+	h.close(1); h.open(2)
+	assert(h.localPlayer == 0 and h.X.CivvisSoloOpen.seat == 2)
+	h.processing = true; h.frame(0.1); h.frame(0.1)
+	assert(hidden(), "what the HUD shows is still seat 1's while messages are on their way")
+	h.processing = nil; h.frame(0.1)
+	assert(free() and h.alpha > 0 and h.alpha < 0.7, "the map and the keys are theirs at once, and the HUD fades in")
+	for _ = 1, 3 do h.frame(0.1) end
+	assert(free() and h.alpha == 0.7)
+	for _ = 1, 20 do h.frame(0.1) end
+	assert(free() and h.alpha == 0.7 and h.X.CivvisSoloOpen.close == nil, "for as long as seat 2 thinks")
+	-- They have moved the map meanwhile. That is what the next handoff holds.
+	h.shared.UI.GetPlotCoordFromWorld = function() return 21, 8 end
+	handOff(2)
+	assert(h.camera[1] == 21 and h.camera[2] == 8, "their map stays where they left it")
+	-- Seat 3 is done in the middle of the fade: the HUD goes again, and
+	-- comes back to what it was.
+	h.close(2); h.open(3); h.frame(0.1)
+	assert(h.alpha > 0 and h.alpha < 0.7)
+	handOff(3)
+	h.close(3); h.open(0); h.frame(0.1)
+	assert(free() and h.alpha == 0.7, "their own turn waits for no fade")
+	-- However the seat becomes local, nothing of it is seen.
+	h.close(0); h.open(1); handOff(1); h.close(1); h.open(2); h.frame(0.1)
+	assert(h.alpha > 0)
+	h.localPlayer = 2; h.frame(0.1)
+	assert(hidden())
 end
 
 -- The gameplay clock can open the seat before the interface can operate
