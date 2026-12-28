@@ -31,6 +31,9 @@
     "ranged_strength": 70,
     "strength": 75
   },
+  "bireme": {
+    "strength": 39
+  },
   "bomber": {
     "bombard_strength": 105,
     "strength": 80
@@ -241,6 +244,11 @@
   "military_engineer": {
     "charges": 3,
     "moves": 3,
+    "requires_any_buildings": [
+      "barracks",
+      "stable"
+    ],
+    "requires_building": null,
     "tech": "engineering"
   },
   "minas_geraes": {
