@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from civ6_control import planner  # noqa: E402
-from civ6_control.planner.templates import CAPTURES, share_bodies  # noqa: E402
+from civ6_control.planner.templates import CAPTURES, share_bodies, share_jumps  # noqa: E402
 import test_workshop_planner as bench  # noqa: E402
 
 
@@ -17,6 +17,39 @@ def functions(expr):
 
 
 class Templates(unittest.TestCase):
+    def test_branch_tables_share_only_identical_rows_across_functions_and_chunks(self):
+        tables = {}
+        first = ["J[2]={}\n", "J[2][1]={0,1,1}\n", "J[2][2]={0,1,1}\n", "J[2][3]={}\n",
+                 "L[2][0]=function(m,r,p)\nreturn J[2][1][p] or J[2][3][p]\nend\n",
+                 "L[2][1]=function(m,r,p)\nreturn J[2][2][p]\nend\n"]
+        second = ["J[23]={}\n", "J[23][1]={0,1,0}\n", "J[23][2]={0,1,1}\n",
+                  "F[23]=function(m,v)\nreturn J[23][1][v] or J[23][2][1]\nend\n"]
+        self.assertEqual(list(share_jumps(first, tables)), [
+            "J[1]={0,1,1}\n", "J[2]={}\n",
+            "L[2][0]=function(m,r,p)\nreturn J[1][p] or J[2][p]\nend\n",
+            "L[2][1]=function(m,r,p)\nreturn J[1][p]\nend\n"])
+        self.assertEqual(list(share_jumps(second, tables)), [
+            "J[3]={0,1,0}\n", "F[23]=function(m,v)\nreturn J[3][v] or J[1][1]\nend\n"])
+
+    @bench.TOOLS
+    def test_switched_functions_keep_their_own_defaults_and_case_values(self):
+        module = bench.Builder()
+        roots = []
+        for offset, last, default in ((1, 1, 2), (11, 0, 2), (21, 1, 1)):
+            # Three blocks. Cases 0 and 1 pick their own block, case 2
+            # repeats a block, and out-of-range indices take the default.
+            code = b"\x02\x40" * 3 + bench.get(0) + b"\x0e\x03\x00\x01" + bytes([last, default])
+            for value in range(offset, offset + 3):
+                code += b"\x0b" + bench.i32(value) + b"\xad\x0f"
+            roots.append(module.add(bench.ROOT, bench.I64, [], code))
+        binary = bench.finish(module)
+        text = "".join(planner.render(binary).values())
+        self.assertEqual(text.count("]={0,1,1}"), 1)
+        self.assertEqual(text.count("]={0,1,0}"), 1)
+        inputs = [(0, (root + 1).to_bytes(4, "little") + n.to_bytes(4, "little") + bytes(24))
+                  for root in roots for n in (0, 1, 2, 3, 2**32 - 1)]
+        self.assertNotIn("trap", bench.compare(binary, inputs))
+
     @bench.TOOLS
     def test_chunks_share_code_without_mixing_constants_or_frame_slots(self):
         def chunk(i, j, k):
