@@ -1381,6 +1381,19 @@ impl Game {
                         continue;
                     }
                     if let Some(dinfo) = dinfo_opt {
+                        if has_governors
+                            && self.base_ruleset.uses_bbg()
+                            && dinfo.family == holy_site_name
+                        {
+                            let extra = self.governor_effect(
+                                pid,
+                                c.id,
+                                crate::name!("holy_site_prophet_points"),
+                            );
+                            if extra != 0.0 {
+                                add_city(gp_kind_slot("prophet"), "prophet", extra);
+                            }
+                        }
                         if dinfo.gpp_len > 0 {
                             let start = dinfo.gpp_start as usize;
                             for &(slot, kind, points) in

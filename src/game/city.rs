@@ -5804,6 +5804,21 @@ impl Game {
             self.add_leader_yields(row, city, &mut ys);
         }
         self.expanded_city_yields(city, &mut ys);
+        // BBG Citadel of God attaches to cities, including the post itself,
+        // when their center is within six tiles and they have a Holy Site.
+        if self.base_ruleset.uses_bbg() && !player.governor_roster.is_empty() {
+            if let Some(post) = self.established_governor_city(city.owner, crate::name!("moksha")) {
+                if self.wdist(self.cities[&post].pos, city.pos) <= 6
+                    && self.city_has_district_family(city, crate::name!("holy_site"))
+                {
+                    ys.faith += self.governor_effect(
+                        city.owner,
+                        post,
+                        crate::name!("nearby_holy_site_faith"),
+                    );
+                }
+            }
+        }
         let est_gov =
             self.city_established_governor_yield_effects(city.owner, city.id, tables, names);
         if incoming_foreign_routes > 0.0 {
@@ -6089,6 +6104,14 @@ impl Game {
         ys.food = apply(ys.food, pct.food);
         ys.gold = apply(ys.gold, pct.gold);
         ys.faith = apply(ys.faith, pct.faith);
+        // Patron Saint reads finished Faith, as Menelik's modifier does.
+        if self.base_ruleset.uses_bbg() && est_gov.is_some() {
+            let faith = ys.faith.max(0.0) / 100.0;
+            ys.science += faith
+                * self.governor_effect(city.owner, cid, crate::name!("science_from_faith_pct"));
+            ys.culture += faith
+                * self.governor_effect(city.owner, cid, crate::name!("culture_from_faith_pct"));
+        }
         if let Some(row) = leader {
             let share = self.faith_to_science_and_culture(row, city, ys.faith);
             ys.science += share;
