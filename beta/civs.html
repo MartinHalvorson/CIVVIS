@@ -2384,7 +2384,7 @@
         };
         head.append(
           sorter("any", "Any turn", "Sort by the win rate of the games that ever slotted the card", "civ-heat-any"),
-          sorter("edge", "Edge", "Sort by the edge outside its margin: the card's win rate less its par on the same turns, in points", "civ-heat-edge"),
+          sorter("edge", "Edge", "Sort by the edge outside its margin: the card\u2019s win rate less its par on the same turns, in points", "civ-heat-edge"),
         );
         for (let s = 0; s < played; s += 1) head.append(sorter(s, String(s * PT.span + 1), "Sort by the win rate in " + spanWords(s), "civ-heat-cell"));
         const thead = el("thead");
