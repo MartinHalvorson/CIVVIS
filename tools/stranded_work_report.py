@@ -187,6 +187,9 @@ def commentless_closes(now: datetime.datetime) -> list[str]:
 def idle_branches(now: datetime.datetime) -> list[str]:
     """agent/* branches whose tip is real work, aging, and which no pull
     request settled (`settled`)."""
+    # The report clock is naive UTC. Git gives epoch seconds, while calling
+    # timestamp() on a naive datetime would use this workstation's time zone.
+    now_seconds = now.replace(tzinfo=datetime.timezone.utc).timestamp()
     idle = []
     git("fetch", "--prune", "--no-tags", "origin", "+refs/heads/agent/*:refs/remotes/origin/agent/*",
         "+refs/heads/main:refs/remotes/origin/main")
@@ -198,7 +201,7 @@ def idle_branches(now: datetime.datetime) -> list[str]:
         branch = name.removeprefix("origin/")
         if subject.startswith("claim:"):
             continue
-        age_hours = (now.timestamp() - int(stamp)) / 3600
+        age_hours = (now_seconds - int(stamp)) / 3600
         if age_hours < IDLE_HOURS:
             continue
         ahead = git("rev-list", "--count", f"origin/main..{name}").strip()
