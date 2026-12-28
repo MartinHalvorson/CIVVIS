@@ -15731,6 +15731,7 @@ fn browser_covers_every_empire_decision() {
         "assign_spy",
         "spy_mission",
         "promote_spy",
+        "spy_escape",
     ] {
         assert!(
             EMBEDDED_INDEX.contains(&format!("legalFor(\"{action}\")")),

@@ -1127,8 +1127,9 @@ fn a_counterspy_costs_three_levels_and_one_for_each_it_gained() {
     assert_eq!(game.spy_effective_level(plain, &mission), open - 7);
 }
 
-/// The police wait at one finished exit, and the City Center is the only one here
-/// until the city has a Harbor.
+/// The police wait at one finished exit, and the City Center is the only one here until
+/// the city has others. A Commercial Hub counts twice, for the Suguba too, and a plain
+/// Harbor three times.
 #[test]
 fn the_police_wait_at_the_center_less_often_where_there_are_other_ways_out() {
     let (mut game, _home, target, _) = game_with_spy_cities(774_293);
@@ -1139,17 +1140,24 @@ fn the_police_wait_at_the_center_less_often_where_there_are_other_ways_out() {
     let site = city.owned_tiles[0];
     let waits = |game: &mut Game| {
         (0..4_000)
-            .filter(|_| game.police_cover_the_center(target))
+            .filter(|_| game.police_watch(target) == Some(crate::name!("city_center")))
             .count()
     };
     assert_eq!(waits(&mut game), 4_000);
-    for (exit, share) in [("commercial_hub", 3), ("harbor", 6), ("aerodrome", 10)] {
+    for (exit, share) in [("commercial_hub", 5), ("harbor", 14), ("aerodrome", 18)] {
         let city = game.cities.get_mut(&target).unwrap();
         city.districts.insert(Name::new(exit), site);
         let seen = waits(&mut game);
         let expected = 4_000 / share;
         assert!(seen.abs_diff(expected) < 120, "{exit}: {seen} of 4,000");
     }
+    // A Dockyard answers to its own row and to the Harbor's, not to the Cothon's.
+    let city = game.cities.get_mut(&target).unwrap();
+    city.districts.remove(crate::name!("harbor"));
+    city.districts
+        .insert(crate::name!("royal_navy_dockyard"), site);
+    let seen = waits(&mut game);
+    assert!(seen.abs_diff(4_000 / 15) < 80, "Dockyard: {seen} of 4,000");
 }
 
 /// A city-state kills a Spy that anybody else would have captured.
@@ -1568,7 +1576,9 @@ fn only_a_spy_lost_in_peacetime_brings_grievances() {
                     true
                 }
                 Some(agent) if agent.city == Some(home) => {
-                    assert_eq!(agent.ready_turn, game.turn + 4);
+                    // On foot, or from the city's Commercial Hub.
+                    let away = agent.ready_turn - game.turn;
+                    assert!(away == 4 || away == 3, "{away} turns");
                     home_again += 1;
                     false
                 }
