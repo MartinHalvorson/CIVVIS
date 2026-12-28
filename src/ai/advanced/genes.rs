@@ -6199,7 +6199,6 @@ pub(super) const OPERATOR_DEFAULT_OFF: &[&str] = &[
     "recovery-keeps-a-winning-war",
     "recovery-needs-the-deficit",
     "research-alliance-first",
-    "settle-sooner",
     "settler-before-the-navy",
     "settler-walk-deadline",
     "siege-is-progress-3",
