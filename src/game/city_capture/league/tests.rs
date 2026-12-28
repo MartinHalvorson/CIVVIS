@@ -205,6 +205,92 @@ fn both_keepers_are_charged_if_two_armies_enter_in_the_same_turn() {
     assert!(!g.league_city_state_kept(3));
 }
 
+fn must_raze(mut g: Game, city: u32) {
+    g.current = 0;
+    let raze = Action::RazeCity { city };
+    assert_eq!(g.pending_city_capture_actions(0), vec![raze.clone()]);
+    for choice in [
+        Action::KeepCity { city },
+        Action::LiberateCity { city },
+        Action::RestoreCity { city },
+    ] {
+        assert!(!g.legal_actions(0).contains(&choice));
+        assert!(g.apply(0, &choice).is_err());
+    }
+    assert_eq!(g.players[0].counters[KEPT], 1);
+    g.apply(0, &raze).unwrap();
+    assert!(!g.cities.contains_key(&city));
+    assert!(g.pending_city_capture_actions(0).is_empty());
+    assert_eq!(g.players[0].counters[KEPT], 1);
+}
+
+#[test]
+fn practice_cannot_keep_a_second_city_state_even_after_loss_and_reload() {
+    let (mut g, first, second) = table();
+    g.base_ruleset = BaseRuleset::CplPractice;
+    g.capture_city(first, 0);
+    g.do_keep_city(0, first).unwrap();
+    g.turn += 1;
+    g.capture_city(first, 2);
+    g.do_keep_city(2, first).unwrap();
+    let saved = serde_json::to_string(&g).unwrap();
+    let mut g: Game = serde_json::from_str(&saved).unwrap();
+    assert!(g.league_city_state_kept(0));
+    assert!(!g.league_city_state_kept(2));
+    let mut teammate = g.clone();
+    teammate.capture_city(second, 1);
+    teammate.do_keep_city(1, second).unwrap();
+    assert!(teammate.league_city_state_kept(1));
+
+    g.capture_city(second, 0);
+    let mut bbg = g.clone();
+    bbg.base_ruleset = BaseRuleset::Bbg;
+    bbg.do_keep_city(0, second).unwrap();
+    must_raze(g, second);
+}
+
+#[test]
+fn practice_checks_same_turn_recapture_and_exempts_later_or_peaceful_transfers() {
+    let (mut g, first, second) = table();
+    g.base_ruleset = BaseRuleset::CplPractice;
+    g.capture_city(first, 0);
+    g.do_keep_city(0, first).unwrap();
+    let mut peaceful = g.clone();
+    peaceful.transfer_city(second, 2, false);
+    peaceful.capture_city(second, 0);
+    peaceful.do_keep_city(0, second).unwrap();
+    assert_eq!(peaceful.players[0].counters[KEPT], 1);
+
+    g.capture_city(second, 2);
+    g.do_keep_city(2, second).unwrap();
+    let mut next = g.clone();
+    next.turn += 1;
+    next.capture_city(second, 0);
+    next.do_keep_city(0, second).unwrap();
+    assert_eq!(next.players[0].counters[KEPT], 1);
+
+    g.capture_city(second, 0);
+    must_raze(g, second);
+}
+
+#[test]
+fn practice_never_forces_an_impossible_raze_of_a_protected_capital() {
+    let (mut g, first, second) = table();
+    g.base_ruleset = BaseRuleset::CplPractice;
+    g.capture_city(first, 0);
+    g.do_keep_city(0, first).unwrap();
+    let minor = g.cities[&second].owner;
+    let capital = g.player_city_ids(2)[0];
+    g.capture_city(capital, minor);
+    g.do_keep_city(minor, capital).unwrap();
+    g.capture_city(capital, 0);
+    assert!(!g.city_can_be_razed_by(0, &g.cities[&capital]));
+    assert!(g
+        .pending_city_capture_actions(0)
+        .contains(&Action::KeepCity { city: capital }));
+    g.do_keep_city(0, capital).unwrap();
+}
+
 #[test]
 fn a_peaceful_transfer_and_a_war_for_a_major_city_spend_nothing() {
     let (mut g, city, _) = table();
@@ -214,6 +300,61 @@ fn a_peaceful_transfer_and_a_war_for_a_major_city_spend_nothing() {
     g.capture_city(capital, 0);
     g.do_keep_city(0, capital).unwrap();
     assert!(!g.league_city_state_kept(0));
+}
+
+#[test]
+fn practice_returns_a_city_only_to_a_civilization_that_still_has_one() {
+    let (mut g, _, _) = table();
+    g.base_ruleset = BaseRuleset::CplPractice;
+    g.current = 0;
+    let pos = g
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .find(|p| g.city_at(*p).is_none())
+        .unwrap();
+    // A teammate held the founder's city through peace. The opposing
+    // team takes it, which gives us two possible recipients on recapture.
+    let city = g.found_city_for(2, pos, None);
+    g.capture_city(city, 1);
+    g.do_keep_city(1, city).unwrap();
+    g.cities.get_mut(&city).unwrap().occupied_from = None;
+    g.capture_city(city, 3);
+    g.do_keep_city(3, city).unwrap();
+
+    for (recipient, conqueror, choice) in [
+        (2, 1, Action::LiberateCity { city }),
+        (1, 3, Action::RestoreCity { city }),
+    ] {
+        let mut living = g.clone();
+        living.capture_city(city, 0);
+        assert!(living.legal_actions(0).contains(&choice));
+        living.apply(0, &choice).unwrap();
+        assert_eq!(living.cities[&city].owner, recipient);
+
+        let mut lost = g.clone();
+        let capital = lost.player_city_ids(recipient)[0];
+        lost.capture_city(capital, conqueror);
+        assert!(lost.players[recipient].alive);
+        assert!(lost.player_city_ids(recipient).is_empty());
+        // The return recipient is fixed at capture. Defeat then ends the
+        // occupation, before the player clicks an earlier return option.
+        lost.capture_city(city, 0);
+        for finalized in [false, true] {
+            let mut board = lost.clone();
+            if finalized {
+                board.do_keep_city(conqueror, capital).unwrap();
+                assert!(!board.players[recipient].alive);
+            }
+            assert!(!board.legal_actions(0).contains(&choice));
+            assert!(board.apply(0, &choice).is_err());
+            assert_eq!(board.cities[&city].owner, 0);
+            board.base_ruleset = BaseRuleset::Bbg;
+            board.apply(0, &choice).unwrap();
+            assert_eq!(board.cities[&city].owner, recipient);
+        }
+    }
 }
 
 #[test]
