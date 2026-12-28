@@ -203,6 +203,15 @@ def checked_trial(new: dict) -> str:
         require(game.get("seats") and game["seats"] == trial["seats"] == proof.get("seats")
                 and proof.get("yields") is yields and type(proof.get("restored")) is int and proof["restored"] > 0,
                 "incomplete handoff coverage")
+    probe = trial.get("mixer")
+    require(isinstance(probe, dict) and probe.get("tested") == {"package_sha256": digest, "mixer_trace": True}
+            and probe.get("reported_applied") and isinstance(probe.get("handoffs"), dict),
+            "missing handoff mixer trace for this build")
+    trace = probe["handoffs"]
+    require(trace.get("seats") == probe.get("seats") == trial["seats"]
+            and type(trace.get("quiet_switches")) is int and trace["quiet_switches"] >= len(trial["seats"])
+            and type(trace.get("restored")) is int and trace["restored"] > 0,
+            "incomplete handoff mixer coverage")
     return hashlib.sha256(body).hexdigest()
 
 

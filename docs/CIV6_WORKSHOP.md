@@ -768,12 +768,19 @@ Keep the report beside the staged content. A new build needs a new report.
 python3 tools/workshop_trial.py ~/AI-fix-stage/content --turns 5 --live-rules --reload --check-handoffs > ~/AI-fix-stage/handoffs.json
 ```
 
-The simulated human samples the real HUD, both yield layers and the three
-sound settings when the local player changes and during event processing.
-The disposable profiles start with yields on in a fresh game and off after
-reload. Every rival must be observed, the settings must return and the
-report must match the package digest. The lab checks volume readback.
-Listen for delayed sounds in normal play too. Check a saved game from the
+The simulated human samples the HUD, both yield layers and three saved
+sound levels at each local player change and during event processing.
+Two games use unmodified files, with yields on at first and off after
+reload. The lab enables the mixer with master output muted in the disposable
+profile. With audio disabled the game reports 100 for all three levels.
+
+Civ VI reads back saved levels even while temporary volume changes are
+active. A third game traces completed mixer calls in a separate disposable
+copy. All three temporary mutes must precede each switch, and the original
+levels must return with control. The trace is labelled separately and cannot
+stand in for either unmodified game. All three reports must cover the same
+rivals and identify the same input package. Listen for delayed sounds in
+normal play too. Check a saved game from the
 current subscription and open Options during a handoff. Confirm that the
 player's own notifications, camera, sound and map controls return.
 
@@ -791,7 +798,7 @@ player's own notifications, camera, sound and map controls return.
    refuses other files than BUILD, a version that is not newer, and an item that is
    not public or belongs to another account. The change note must begin with
    "Version N. " and the page must say what changed in that version.
-   It requires the fresh and reloaded handoff report and reruns the Lua 5.1
+   It requires both handoff runs and the mixer trace and reruns the Lua 5.1
    handoff test on the staged files for both built-in and app play. Missing
    imports, a failed test or changed files stop the upload before submission.
    `~/AI-fix-stage/upload-BUILD.json` records the upload. If it ends without an answer,
