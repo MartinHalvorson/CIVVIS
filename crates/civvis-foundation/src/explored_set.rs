@@ -297,6 +297,17 @@ impl ExploredSet {
         self.sets.bits.as_slice()
     }
 
+    /// The offset columns (`q + (r >> 1)`) this ground lies in, bit `col & 63`
+    /// of word `col >> 6`, and the positions outside the inline grid for the
+    /// caller to place. No walk over the ground.
+    pub fn columns(&self) -> ([u64; 2], impl Iterator<Item = &Pos>) {
+        let rows = self.sets.bits.as_chunks::<2>().0;
+        let columns = rows
+            .iter()
+            .fold([0; 2], |seen, row| [seen[0] | row[0], seen[1] | row[1]]);
+        (columns, self.sets.overflow.iter())
+    }
+
     #[inline]
     pub fn insert(&mut self, pos: Pos) -> bool {
         // Asked on the shared copy first, so a tile already seen — most of

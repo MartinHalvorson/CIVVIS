@@ -22,9 +22,9 @@ pub(super) fn apply_research_quotes(
             cost: row.c,
             progress: row.p,
         };
-        let name = civvis_node_name(&game.rules.techs, &row.t, "TECH_");
+        let name = civvis_node(&game.rules.techs, &row.t, "TECH_");
         if let Some(name) = name.filter(|_| quote.remaining().is_some()) {
-            quotes.insert(Name::new(&name), quote);
+            quotes.insert(name, quote);
         } else {
             let diagnostic = format!("research_quote:{}", row.t);
             if !unmapped.contains(&diagnostic) {

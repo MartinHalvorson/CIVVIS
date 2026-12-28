@@ -1763,7 +1763,8 @@ impl Game {
         &mut self,
         observations: BTreeMap<Name, Vec<Name>>,
     ) -> Result<(), String> {
-        if let Some(base) = self.host_civic_base_rules.take() {
+        let before = self.host_civic_base_rules.take();
+        if let Some(base) = &before {
             if self.host_research_base_rules.is_some() {
                 let mut rules = Arc::clone(&self.rules);
                 let restored = Rules::edit(&mut rules);
@@ -1771,7 +1772,7 @@ impl Game {
                 restored.index_civic_ancestors();
                 self.rules = rules;
             } else {
-                self.rules = base;
+                self.rules = Arc::clone(base);
             }
         }
         self.host_revealed_civics = Arc::new(BTreeSet::new());
@@ -1801,10 +1802,10 @@ impl Game {
             self.host_revealed_civics = Arc::new(revealed);
             return Ok(());
         }
-        let base = self
-            .host_research_base_rules
-            .as_ref()
-            .map(Arc::clone)
+        // The rules under a tech tree that was laid again carry the civic tree
+        // that stood then, so the civics' own base outlives it.
+        let base = before
+            .or_else(|| self.host_research_base_rules.clone())
             .unwrap_or_else(|| Arc::clone(&self.rules));
         let mut rules = Arc::clone(&self.rules);
         let observed = Rules::edit(&mut rules);
@@ -12275,7 +12276,8 @@ pub struct Game {
     visibility_suppressed: bool,
     /// The mirror rebuilds this board and writes seat 0's memory of it when it
     /// stands. What its cities and units see on their way there is explored and
-    /// counted for the turn, but not remembered.
+    /// counted for the turn, but not remembered: not by seat 0, whose memory
+    /// follows, and not by another seat, which plans nothing on such a board.
     memory_follows: bool,
     pub rng: Rng,
     pub seed: u64,
@@ -15632,10 +15634,10 @@ impl Game {
         branch
     }
 
-    /// Mark this world as simultaneous-planning scaffolding (or ordinary,
-    /// with [`PlanningRole::Off`]). Only the simultaneous driver calls this,
-    /// and only on worlds it will discard; a committed game never carries a
-    /// role. See [`PlanningRole`] for what each role elides.
+    /// Mark this world as planning scaffolding (or ordinary, with
+    /// [`PlanningRole::Off`]). Only for worlds that will be discarded; a
+    /// committed game never carries a role. See [`PlanningRole`] for what each
+    /// role elides.
     pub fn set_planning_role(&mut self, role: PlanningRole) {
         self.planning_role = role;
     }

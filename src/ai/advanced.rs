@@ -1373,8 +1373,8 @@ impl AdvancedAi {
 
 /// Movement bookkeeping before a disposable observed frame is planned.
 pub(crate) struct ObservedMovementMemory {
-    paths: std::collections::HashMap<u32, (u32, Vec<Pos>)>,
-    watches: std::collections::HashMap<u32, (u32, Pos, Pos)>,
+    paths: crate::fast_map::FastMap<u32, (u32, Vec<Pos>)>,
+    watches: crate::fast_map::FastMap<u32, (u32, Pos, Pos)>,
 }
 
 struct UnitIntent {
