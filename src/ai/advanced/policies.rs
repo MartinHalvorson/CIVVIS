@@ -659,6 +659,13 @@ impl AdvancedAi {
                 "air_defense_initiative",
                 "arms_race_proponent",
             ],
+            "moksha" if g.base_ruleset.uses_bbg() => &[
+                "citadel_of_god",
+                "connoisseur",
+                "patron_saint",
+                "divine_architect",
+                "curator",
+            ],
             "moksha" => &[
                 "grand_inquisitor",
                 "laying_on_of_hands",

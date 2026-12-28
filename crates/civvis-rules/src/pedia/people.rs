@@ -217,6 +217,30 @@ const GOVERNOR_WORDS: &[(&str, &str)] = &[
     ("science_pct", "+{}% Science"),
     ("science_per_pop", "+{} Science for each Citizen"),
     (
+        "science_from_faith_pct",
+        "Science equal to {}% of the city's Faith",
+    ),
+    (
+        "culture_from_faith_pct",
+        "Culture equal to {}% of the city's Faith",
+    ),
+    (
+        "nearby_holy_site_faith",
+        "+{} Faith in your cities with a Holy Site within six tiles of this post",
+    ),
+    (
+        "holy_site_prophet_points",
+        "+{} Great Prophet points from this city's Holy Site",
+    ),
+    (
+        "incoming_trade_culture",
+        "Domestic routes to this city give their origin +{} Culture",
+    ),
+    (
+        "district_purchase_discount_pct",
+        "Purchasing a district costs {}% less",
+    ),
+    (
         "settler_no_population",
         "Settlers trained here cost no Population",
     ),
