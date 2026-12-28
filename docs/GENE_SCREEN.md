@@ -2197,9 +2197,13 @@ target/ci/gene_screen --analyze target/<tag>.jsonl \
 Make the record before the first push that has the rule in the registry: ten
 seconds of games once `gene_screen` is built. The pre-push hook names a rule
 that lacks it, with these commands filled in (`gene_fires.record_advice`). A
-push without it is red at this gate whatever else it holds, and the gate's
-other jobs run all the same: on 2026-12-26 that was 47 of 80 red gate runs in
-six hours, 36 of them with nothing else red (`AGENTS.md`).
+push without it is red at this gate whatever else it holds: on 2026-12-26 that
+was 47 of 80 red gate runs in six hours, 36 of them with nothing else red.
+Since 2026-12-28 the gate's five Rust jobs therefore begin with the question
+(`gene_fires.py --added-since`, in `.github/actions/rust-gate-scope`) and stop
+there, so such a push gets no Rust results at all. That step judges only rules
+the pull request adds, by the files it brings. A rule that was here before, and
+whatever it cannot tell, it leaves to `--max 0`.
 
 The current independent treatment draw requires care: a nonzero contrast can
 come from different seeds or seats even when the candidate changes no action.
