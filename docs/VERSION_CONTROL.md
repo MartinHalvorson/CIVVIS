@@ -1117,7 +1117,8 @@ the wait is cut off, `tools/hosted_games.py fetch` with the
 
 - The runners are the forty that pull requests are checked on. The tool asks
   for as few as the games need, ten at most, and lets three batches go at a
-  time. When its build is done a batch gets what is free beyond ten runners
+  time, or eight while ten runners are free beyond the gate's ten. When its
+  build is done a batch gets what is free beyond ten runners
   for the gate. In a busy hour that is nothing, and it gets the fewest that
   finish within 100 minutes: one, for up to that much play. The batches under
   way may need five between them; one that needs more waits, two hours at most.
