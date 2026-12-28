@@ -337,3 +337,91 @@ fn recorded_private_game_if_supplied() {
     let reloaded: Game = serde_json::from_slice(&saved).unwrap();
     assert_starts(&reloaded, &data);
 }
+
+fn with_soldiers() -> Value {
+    let mut data = sample();
+    let mut armies = vec![];
+    for coords in data["starts"].as_array().unwrap() {
+        let (x, y) = (coords[0].as_i64().unwrap(), &coords[1]);
+        armies.push(json!([["UNIT_SETTLER", x, y], ["UNIT_WARRIOR", x + 1, y]]));
+    }
+    for minor in data["minor_seats"].as_array().unwrap() {
+        let xy = &data["minors"][minor[1].as_str().unwrap()];
+        let (x, y) = (xy[0].as_i64().unwrap(), &xy[1]);
+        armies.push(json!([
+            ["CITY", x, y],
+            ["UNIT_WARRIOR", x, y],
+            ["UNIT_WARRIOR", x + 1, y]
+        ]));
+    }
+    data["armies"] = json!(armies);
+    data["format"] = json!("cpl-bbm-board-2");
+    data
+}
+
+#[test]
+fn each_recorded_unit_starts_on_its_own_plot_and_survives_reload() {
+    let mut data = with_soldiers();
+    data["leaders"][0] = json!("LEADER_MONTEZUMA");
+    data["armies"][0][1][0] = json!("UNIT_AZTEC_EAGLE_WARRIOR");
+    data["armies"][8][0][0] = json!("UNIT_SETTLER");
+    let game = import(&data).unwrap();
+    for g in [
+        &game,
+        &serde_json::from_slice::<Game>(&serde_json::to_vec(&game).unwrap()).unwrap(),
+    ] {
+        for (i, row) in data["armies"].as_array().unwrap().iter().enumerate() {
+            let owned = g.player_unit_ids(i);
+            assert_eq!(owned.len(), 2);
+            for entry in row.as_array().unwrap() {
+                let at = hex::offset_to_axial(
+                    entry[1].as_i64().unwrap() as i32,
+                    entry[2].as_i64().unwrap() as i32,
+                );
+                let kind = match entry[0].as_str().unwrap() {
+                    "UNIT_SETTLER" if i < 8 => "settler",
+                    "UNIT_WARRIOR" => "warrior",
+                    "UNIT_AZTEC_EAGLE_WARRIOR" => "eagle_warrior",
+                    _ => {
+                        assert_eq!(g.cities[&g.player_city_ids(i)[0]].pos, at);
+                        continue;
+                    }
+                };
+                assert!(owned
+                    .iter()
+                    .map(|id| &g.units[id])
+                    .any(|u| u.kind == kind && u.pos == at));
+            }
+        }
+    }
+}
+
+#[test]
+fn soldiers_cannot_go_missing_change_owner_or_add_a_handicap() {
+    let data = with_soldiers();
+    for (seat, index, entry) in [
+        (0, 0, json!(["UNIT_SETTLER", 6, 8])),
+        (0, 1, json!(["UNIT_AZTEC_EAGLE_WARRIOR", 6, 8])),
+        (0, 1, json!(["UNIT_INFANTRY", 6, 8])),
+        (0, 1, json!(["UNIT_WARRIOR", 2, 1])),
+        (0, 1, json!(["UNIT_WARRIOR", 24, 8])),
+        (19, 2, json!(["UNIT_WARRIOR", 68, 36])),
+        (19, 1, json!(["UNIT_WARRIOR", 84, 36])),
+    ] {
+        let mut bad = data.clone();
+        bad["armies"][seat][index] = entry;
+        assert!(import(&bad).is_err(), "{seat}/{index}");
+    }
+    let mut bad = data.clone();
+    bad["armies"][0]
+        .as_array_mut()
+        .unwrap()
+        .push(json!(["UNIT_WARRIOR", 4, 8]));
+    assert!(import(&bad).is_err());
+    let mut bad = data.clone();
+    bad["armies"].as_array_mut().unwrap().pop();
+    assert!(import(&bad).is_err());
+    let mut bad = data;
+    bad["format"] = json!("cpl-bbm-board-1");
+    assert!(import(&bad).is_err());
+}

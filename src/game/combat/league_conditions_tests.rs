@@ -102,6 +102,80 @@ fn battlecry_tests_the_opponents_class_only_when_attacking() {
 }
 
 #[test]
+fn league_siege_strength_applies_to_districts_on_both_sides_of_a_shot() {
+    for ruleset in RULESETS {
+        let mut g = board(ruleset);
+        g.handicap_exempt.extend([0, 1]);
+        let city = g.found_city_for(1, (8, 6), None);
+        let enc = crate::game::install_test_district(&mut g, city, "encampment");
+        let foe = g.spawn_unit("warrior", 1, (6, 8));
+        for kind in [
+            "catapult",
+            "trebuchet",
+            "domrey",
+            "bombard",
+            "artillery",
+            "rocket_artillery",
+            "onager",
+            "crossbowman",
+        ] {
+            if kind == "onager" && ruleset != BaseRuleset::CplPractice {
+                continue;
+            }
+            let id = g.spawn_unit(kind, 0, OURS);
+            let u = &g.units[&id];
+            let siege = kind != "crossbowman";
+            let bonus = if ruleset.uses_bbg() && siege {
+                5.0
+            } else {
+                0.0
+            };
+            assert_eq!(g.ability_facing_district(u), bonus, "{ruleset:?} {kind}");
+            let base = g.unit_ranged_attack_strength(u);
+            let vs_unit = if siege { base - 17.0 } else { base };
+            assert_eq!(
+                g.ranged_strike_strengths(id, foe, (6, 8)).unwrap().0,
+                vs_unit,
+                "{ruleset:?} {kind}"
+            );
+            if siege {
+                assert_eq!(g.city_pair_bases(id, city).unwrap().1, base + bonus);
+                assert_eq!(g.ranged_city_strengths(id, city).unwrap().0, base + bonus);
+                assert_eq!(g.ranged_encampment_strengths(u, city, enc).0, base + bonus);
+            }
+            for center in [false, true] {
+                assert_eq!(
+                    g.strength_under_city_fire(u, 1, center),
+                    g.unit_strength(u, true) + g.ranged_defense_bonus(u, center) + bonus,
+                    "{ruleset:?} {kind}"
+                );
+            }
+            g.remove_unit(id);
+        }
+    }
+}
+
+#[test]
+fn league_catapult_fires_at_the_strength_quoted_to_the_planner() {
+    for ruleset in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
+        let mut g = board(ruleset);
+        g.at_war.insert((0, 1));
+        g.handicap_exempt.extend([0, 1]);
+        let target = (8, 6);
+        let city = g.found_city_for(1, target, None);
+        let c = g.cities.get_mut(&city).unwrap();
+        c.buildings.push(crate::name!("walls"));
+        c.wall_hp = 75;
+        std::sync::Arc::make_mut(&mut g.observed_city_strength).insert(city, 40.0);
+        let id = g.spawn_unit("catapult", 0, OURS);
+        assert_eq!(g.city_pair_bases(id, city).unwrap().1, 40.0);
+        assert_eq!(g.ranged_city_strengths(id, city).unwrap(), (40.0, 40.0));
+        g.do_ranged(0, id, target).unwrap();
+        assert_eq!(g.cities[&city].wall_hp, 45);
+    }
+}
+
+#[test]
 fn ottoman_siege_gains_against_units_without_counting_districts_twice() {
     for ruleset in RULESETS {
         let mut g = board(ruleset);

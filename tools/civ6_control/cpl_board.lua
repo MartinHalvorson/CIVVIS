@@ -48,3 +48,20 @@ local function recordCplGrid(emit)
     end
     emit("CPLGRIDEND " .. width * height)
 end
+
+-- One ordered record per native seat. A minor whose Settler has already
+-- founded its city reports that city center in place of a second Settler.
+local function recordCplArmy(player)
+    local pieces = {}
+    local function place(kind, piece)
+        pieces[#pieces + 1] = kind .. "@" .. piece:GetX() .. ":" .. piece:GetY()
+    end
+    for _, unit in player:GetUnits():Members() do
+        place(GameInfo.Units[unit:GetType()].UnitType, unit)
+    end
+    for _, city in player:GetCities():Members() do
+        place("CITY", city)
+    end
+    table.sort(pieces)
+    return table.concat(pieces, ",")
+end

@@ -3,6 +3,7 @@ use super::*;
 use crate::setup::PREMIER_TEAMS;
 
 pub(super) mod coast;
+mod deploy;
 pub(super) mod sites;
 
 impl GameOptions {

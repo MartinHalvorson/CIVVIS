@@ -5033,7 +5033,8 @@ impl Game {
     /// ordinary offer, the demanded Gold is not required to be mutually
     /// valued; the target may still refuse and create grievances.
     pub(super) fn demand_available(&self, demander: usize, target: usize) -> bool {
-        self.major_diplomatic_counterpart(demander, target)
+        !self.duel_bars_gold()
+            && self.major_diplomatic_counterpart(demander, target)
             && !self.is_at_war(demander, target)
             && (self.relationship_state(demander, target) == "unfriendly"
                 || self.relationship_state(target, demander) == "unfriendly"

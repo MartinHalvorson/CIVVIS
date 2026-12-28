@@ -116,6 +116,22 @@ between samples can go uncounted. A forbidden pact seen at a sample or
 at game end invalidates the pair. Neither agent receives the counts.
 Omitting the switch preserves the regular rules and output.
 
+### Restrict deal items
+
+To test the [trade limits](CPL_DUELS.md#restrict-trade-separately) in
+each duel, compare the same command with and without `--duel-trades`.
+Only one agent per side is eligible. This option changes neither pacts
+nor the turn limit.
+
+```sh
+run_civvis_duel --duel-no-religious-victory 137 --duel-pacts off --duel-trades ppl
+run_civvis_duel --duel-no-religious-victory 150 --duel-pacts on --duel-trades royal-rumble
+```
+
+Check `lobby.duel_trades` for the selected rule in both the inspection
+and the paired result. Omit the option for ordinary deal rules. Comparing
+the two examples directly changes three settings at once.
+
 ## What gets checked
 
 By default both formats use Ancient starts, Online speed with the full 250-turn cap,
