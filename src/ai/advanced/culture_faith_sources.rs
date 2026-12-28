@@ -137,6 +137,16 @@ impl AdvancedAi {
         {
             return None;
         }
+        let standing_sites = city_ids
+            .iter()
+            .filter(|cid| g.city_has_district_family(&g.cities[*cid], crate::name!("holy_site")))
+            .count();
+        if self.plays_planning_rules()
+            && standing_sites >= 3
+            && g.players[pid].faith >= g.game_speed.scale(4_000.0)
+        {
+            return None;
+        }
         let income = city_ids
             .into_iter()
             .map(|cid| g.city_yields(cid).faith)
