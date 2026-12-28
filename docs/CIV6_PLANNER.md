@@ -380,6 +380,14 @@ for every CIVVIS seat. With the default lineup it compares the active draw
 with the save property and requires the same assignments on reload. Only
 aggregate results leave the scratch profiles.
 
+For a fresh game with `--lineup mixed`, `--lineup strong` or `--lineup split`,
+add `--compare-native target/release/civvis_orders --reload`. After the
+opening round the lab checks each active CIVVIS plan against that player's
+saved strategy on every turn. It requires the same plans after loading and
+compares every decision with the native worker using those strategies.
+Split games skip the Firaxis seats. A lone CIVVIS rival in these three
+lineups uses the adaptive strategy without a saved victory assignment.
+
 Repeat with `--ruleset RULESET_STANDARD`, `--ruleset RULESET_EXPANSION_1`
 or `--lineup split` to check the other rulesets and alternating opponents.
 `--game-mode GAMEMODE_BARBARIAN_CLANS` plays with an [optional game
