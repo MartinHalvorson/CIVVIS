@@ -48,6 +48,48 @@ class LiveReplayTests(unittest.TestCase):
         self.log = self.home / "Automation.log"
         self.log.write_bytes(record())
 
+    def test_requested_visibility_check_requires_a_verified_lab_hook(self):
+        with self.assertRaisesRegex(ValueError, "sight hook"):
+            live.instrument(self.home, self.lab, self.content, check_sight=True)
+        self.assertEqual(self.body.read_text(), dispatch.ANCHOR)
+        before = self.mark + live.sight.ANCHOR
+        self.source.write_text(before)
+        self.copy.write_text(before)
+        live.instrument(self.home, self.lab, self.content, check_sight=True)
+        self.assertIn(live.sight.TRACE, self.copy.read_text())
+        self.assertEqual(self.source.read_text(), before)
+
+    def test_independent_seats_change_only_the_private_planner_input(self):
+        original = self.mark + live.sight.ANCHOR
+        for n in (0, 2, 1):
+            before = original + live.SHARED * n
+            self.source.write_text(before)
+            self.copy.write_text(before)
+            if n != 1:
+                with self.assertRaisesRegex(ValueError, "planner lineup"):
+                    live.instrument(self.home, self.lab, self.content, check_sight=True, independent=True)
+                self.assertEqual(self.copy.read_text(), before)
+                self.assertEqual(self.body.read_text(), dispatch.ANCHOR)
+            else:
+                live.instrument(self.home, self.lab, self.content, check_sight=True, independent=True)
+                self.assertNotIn(live.SHARED, self.copy.read_text())
+                self.assertIn(live.OWN, self.copy.read_text())
+            self.assertEqual(self.source.read_text(), before)
+
+    def test_independent_planner_hears_only_its_own_assignment(self):
+        agents = {1: "holy", 3: "jack", 4: "jack"}
+
+        def hear(name):
+            request = json.dumps(dict(HEADER, table=name)).encode() + b"\n" + STATE
+            return live.told_table(request, agents, 3, independent=True)
+
+        for name in ("jack:me", "jack:no-prophet:me"):
+            self.assertEqual(hear(name), name)
+        for name in ("holy:me", "jack", "jack:me,jack", "holy,jack:me,jack",
+                     "jack:me:no-prophet", "jack:no-prophet:no-prophet:me", None):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "another table"):
+                hear(name)
+
     def test_tap_only_touches_verified_private_copy(self):
         live.instrument(self.home, self.lab, self.content)
         self.assertIn(live.TRACE, self.copy.read_text())
@@ -209,6 +251,7 @@ for _, message in ipairs({
                 patch.object(live.worker, "verify_worker", side_effect=worker):
             proof = replay(1)
             self.assertTrue(proof["instrumented_lab_copy"])
+            self.assertNotIn("sight", proof)
             self.assertEqual(proof["rows"], 1)
             self.assertEqual(proof["dispatch"]["rows"], 1)
             self.assertEqual(proof["outcomes"]["by_kind"], {"unit:FORTIFY": {"pending": 1}})

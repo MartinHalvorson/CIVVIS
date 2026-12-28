@@ -30,15 +30,29 @@ pub enum BaseRuleset {
     Bbg,
     RiseAndFall,
     Standard,
+    /// Explicit competition practice. Adds the supported Expanded content
+    /// to BBG without changing existing BBG games or their saves.
+    CplPractice,
 }
 
 impl BaseRuleset {
-    pub const ALL: [Self; 4] = [Self::Civ6, Self::Bbg, Self::RiseAndFall, Self::Standard];
+    pub const ALL: [Self; 5] = [
+        Self::Civ6,
+        Self::Bbg,
+        Self::RiseAndFall,
+        Self::Standard,
+        Self::CplPractice,
+    ];
+
+    pub const fn uses_bbg(self) -> bool {
+        matches!(self, Self::Bbg | Self::CplPractice)
+    }
 
     pub const fn id(self) -> &'static str {
         match self {
             Self::Civ6 => "civ6",
             Self::Bbg => "bbg",
+            Self::CplPractice => "cpl_practice",
             Self::RiseAndFall => "rise_and_fall",
             Self::Standard => "standard",
         }

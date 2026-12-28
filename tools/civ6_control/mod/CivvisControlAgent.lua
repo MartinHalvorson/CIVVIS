@@ -7221,9 +7221,9 @@ function CivvisK.defendZombies(player, pid, turn)
 		end
 		if near <= 0 then return; end
 		threatenedCities[#threatenedCities + 1] = { x = cx, y = cy, near = near };
-		local damaged = (try(function() return city:GetDamage(); end, 0) or 0) > 0;
-		if near < 2 and not damaged then return; end
-		local _, _, _, _, walls = cityDefence(cx, cy);
+		-- The City Center district holds garrison damage and wall capacity.
+		local _, damage, _, _, walls = cityDefence(cx, cy);
+		if near < 2 and (damage or 0) <= 0 then return; end
 		if (walls or 0) <= 0 then return; end
 		local queue = try(function() return city:GetBuildQueue(); end);
 		if queue == nil then return; end
@@ -29197,6 +29197,16 @@ CivvisWcJoinCast = function(q)
 	-- could outbid it), and when option B is passing on a rival (a claim
 	-- would lift that rival's -2). Recorded as `claim` (`choice` armed,
 	-- `claim = "would"` not) with `claim_votes` and `claim_price`.
+	--
+	-- That denial is no reason to stand when the claim outruns it (`outruns`):
+	-- its two points spare us a whole session on the way to twenty, and the
+	-- rival cannot be there by the session we finish in. A session with this
+	-- resolution pays 5 at most, 3 of them for matching votes; the rival gets
+	-- the 3, as the other 2 are our next claim. Of 567 ballots in 256 games
+	-- (2026-12-10..28) four stood on a denial. civvis-t12-20261228T022501Z
+	-- t131: 10 points, 663 Favor, five rivals on B against a rival on 12; the
+	-- join left us on 18 at t152 and the win came at t172, where 17 votes
+	-- (544) would have won at t152. Unread points leave the denial standing.
 	if dv and uncast == 0 and type(q.costs) == "table" then
 		local costs = q.costs;
 		local us, key = index(tostring(pid)), tostring(pid);
@@ -29208,6 +29218,16 @@ CivvisWcJoinCast = function(q)
 			if wo == 1 and wt == key then n = m; break; end
 		end
 		local denial = keepOption == 2 and keepTarget ~= nil and keepTarget ~= key;
+		local ourPoints = tonumber(q.points);
+		local theirPoints = denial and type(q.rivalPoints) == "table"
+			and tonumber(q.rivalPoints[tonumber(keepTarget)]) or nil;
+		if ourPoints ~= nil and theirPoints ~= nil then
+			local function sessionsLeft(points) return math.ceil(math.max(0, 20 - points) / 5); end
+			local left = sessionsLeft(ourPoints + 5);
+			if left < sessionsLeft(ourPoints + 3) and theirPoints + 3 + 3 * left < 20 then
+				denial, rec.outruns = false, true;
+			end
+		end
 		if us ~= nil and n ~= nil and not denial
 				and not (option == 1 and mine == key and votes == n) then
 			local paid = (votes > 1 and tonumber(costs[votes - 1])) or 0;
@@ -42784,7 +42804,9 @@ function CivvisSelfPlay.begin()
 	end
 	CivvisSelfPlay.begun = true;
 	CivvisSelfPlay.seat = pid;
-	local limit = tonumber(cfg.MaxTurns) or 0;
+	-- A game using the speed's own turn limit must leave MaxTurns unset.
+	-- Give autoplay a separate horizon so it keeps all seats after turn one.
+	local limit = tonumber(cfg.FiraxisSelfPlayTurns or cfg.MaxTurns) or 0;
 	-- 0 is the manager's "no turn limit" (Automation_StandardTests.lua:325).
 	local turns = limit > 0 and (limit + 10) or 0;
 	local observe = cfg.FiraxisSelfPlayObserve == "none" and -1 or pid;

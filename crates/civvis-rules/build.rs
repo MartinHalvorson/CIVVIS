@@ -82,6 +82,7 @@ fn main() {
     for folder in [
         "data",
         "mods/better-balanced-game",
+        "mods/cpl-practice",
         "mods/modified-future-era",
         "mods/rise-and-fall",
         "mods/standard-rules",
