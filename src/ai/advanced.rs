@@ -15781,9 +15781,11 @@ impl AdvancedAi {
             && self.active_victory_target(g) == Some(VictoryTarget::Science)
             && g.players[pid].religion.is_some()
             && g.players[pid].faith >= 1_500.0;
+        let extinct_founder = self.plays_planning_rules() && self.founder_religion_extinct(g, pid);
         let idle_faith = self.idle_faith_patronage
             && g.players[pid].faith >= 600.0
             && (g.players[pid].religion.is_none()
+                || extinct_founder
                 || (self.active_victory_target(g) == Some(VictoryTarget::Science)
                     && !g.victory_conditions.religious)
                 || science_founded_overflow);
@@ -16035,6 +16037,7 @@ impl AdvancedAi {
                     && g.victory_conditions.religious
                     && religion_campaign_seat
                     && g.players[pid].religion.is_some()
+                    && !extinct_founder
                 {
                     continue;
                 }
