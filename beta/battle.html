@@ -397,35 +397,58 @@
   .bt-hero { margin: 22px 0 18px; }
   .bt-hero a { color: var(--accent); text-underline-offset: 3px; }
   .bt-title { margin: 0; color: #fff; font-size: clamp(24px, 4vw, 32px); font-weight: 800; letter-spacing: 0.01em; line-height: 1.2; }
+  .bt-version-note {
+    max-width: 860px; margin: 10px 0 0; padding: 9px 13px;
+    border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: var(--radius-sm);
+    background: rgba(24, 32, 44, 0.72); color: var(--muted); font-size: 13.5px; line-height: 1.5;
+  }
+  .bt-version-note b { color: var(--text); }
 
   .bt-workshop {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    gap: 4px 28px;
-    margin-bottom: 26px;
+    gap: 10px 28px;
+    margin-bottom: 24px;
     padding: clamp(16px, 2vw, 24px);
     border: 1px solid #355b78;
     border-radius: var(--radius-md);
     background: linear-gradient(110deg, #183448, var(--panel) 78%);
+    box-shadow: var(--shadow-card);
   }
   .bt-workshop h3, .bt-desktop { margin: 0; color: #fff; font-size: 20px; line-height: 1.3; }
   .bt-workshop .intro, .bt-workshop .bt-setup-hint { color: #ccddeb; }
   .bt-workshop .bt-kicker { margin-bottom: 5px; color: #91d8ff; }
   .bt-workshop .bt-btn { grid-column: 2; grid-row: 1 / span 2; justify-content: center; align-items: center; min-height: 46px; }
-  .bt-workshop .bt-check { margin: 8px 0 0; color: #afc6d8; font-size: 13px; line-height: 1.55; }
-  .bt-workshop .bt-check a { display: inline-block; color: #91d8ff; line-height: 24px; text-underline-offset: 3px; }
+  .bt-workshop-body { grid-column: 1; display: grid; gap: 10px; min-width: 0; }
+  .bt-workshop-body > .intro, .bt-workshop-body > .bt-setup-hint { margin: 0; }
+  .bt-quick { display: grid; gap: 6px; margin: 0; padding-left: 19px; color: #ccddeb; font-size: 14px; line-height: 1.55; }
+  .bt-quick li::marker { color: #73cfff; font-weight: 700; }
+  .bt-quick b { color: #fff; }
+  .bt-statuses { display: grid; gap: 3px; margin: 5px 0 0; padding: 0; list-style: none; font-size: 13px; color: #afc6d8; }
+  .bt-statuses b { color: #fff; }
+  .bt-proof { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 2px 0 0; }
+  .bt-proof-card {
+    padding: 10px 13px; border: 1px solid rgba(102, 192, 244, 0.22); border-radius: var(--radius-sm);
+    background: rgba(16, 22, 31, 0.55); font-size: 13px; line-height: 1.45; color: #afc6d8;
+  }
+  .bt-proof-card b { display: block; margin-bottom: 2px; color: #fff; font-size: 15px; font-weight: 800; }
+  @media (max-width: 639px) { .bt-proof { grid-template-columns: minmax(0, 1fr); } }
+  .bt-workshop .bt-check { margin: 0; color: #afc6d8; font-size: 13px; line-height: 1.55; }
+  .bt-workshop .bt-check a { display: inline-block; color: #91d8ff; line-height: 24px; text-underline-offset: 3px; font-weight: 600; }
   .bt-workshop .bt-check a:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
-  .bt-ai-help { grid-column: 1 / -1; margin-top: 8px; border-top: 1px solid #355b78; }
+  .bt-ai-help { grid-column: 1 / -1; margin-top: 6px; border-top: 1px solid #355b78; }
   .bt-ai-help summary { padding: 12px 0; color: #91d8ff; font: 700 14px/1.45 var(--sans); cursor: pointer; }
   .bt-ai-help[open] summary { margin-bottom: 8px; }
   .bt-ai-help summary:hover { color: #fff; }
   .bt-ai-help summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
-  .bt-ai-help p { margin: 0 0 8px; max-width: 78ch; color: #ccddeb; font-size: 14px; line-height: 1.6; }
+  .bt-ai-help .bt-list { max-width: 78ch; color: #ccddeb; font-size: 13.5px; line-height: 1.6; }
+  .bt-ai-help .bt-list b { color: #fff; }
   .bt-desktop + .bt-setup-hint { margin-bottom: 12px; }
   @media (max-width: 759px) {
     .bt-workshop { grid-template-columns: minmax(0, 1fr); }
-    .bt-workshop .bt-btn { grid-area: auto; margin-top: 8px; }
+    .bt-workshop .bt-btn { grid-area: auto; margin-top: 4px; }
+    .bt-workshop-body { grid-column: 1; }
   }
 
   /* The two systems: big tabs in one row on any screen, the chosen one
@@ -519,22 +542,32 @@
   .bt-chip.is-ok { background: #15412f; color: #7fe0a8; }
   .bt-chip.is-warn { background: #4a3812; color: #f4c86a; }
 
-  /* The Terminal line, with a button that copies it. */
-  .bt-code { position: relative; }
+  /* The Terminal line, with a header bar and Copy button above so the
+     command keeps the full card width with no awkward overlap. */
+  .bt-code {
+    border: 1px solid var(--border); border-radius: 7px; overflow: hidden;
+    background: #0c1118; box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.35);
+  }
+  .bt-code-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 5px 8px 5px 12px; border-bottom: 1px solid var(--border);
+    background: rgba(24, 32, 44, 0.85); color: var(--muted);
+    font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+  }
   .bt-code pre {
-    margin: 0; padding: 12px 76px 12px 13px; border: 1px solid var(--border); border-radius: 7px;
-    background: #0c1118; color: #cfe0d3; white-space: pre-wrap; overflow-wrap: anywhere;
-    box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.35);
-    font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    margin: 0; padding: 10px 12px; border: 0;
+    background: transparent; color: #cfe0d3; white-space: pre-wrap; overflow-wrap: anywhere;
+    font: 11.5px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
   .bt-copy {
-    position: absolute; top: 7px; right: 7px; padding: 4px 10px;
+    padding: 3px 10px;
     border: 1px solid var(--border-strong); border-radius: 5px; background: var(--panel-raised); color: #fff;
-    font: 700 12px var(--sans); cursor: pointer;
+    font: 700 11.5px var(--sans); letter-spacing: normal; text-transform: none; cursor: pointer;
     transition: background 140ms ease, border-color 140ms ease;
   }
   .bt-copy:hover { border-color: var(--accent); background: #315d7e; }
   .bt-copy:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .bt-mode-label { margin: 2px 0 -4px; color: var(--step-ink, var(--muted)); font-size: 11.5px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; }
 
   /* For a visitor on a phone or tablet, which runs neither the game nor the app. */
   .bt-phone { margin: 16px 0 0; padding: 14px 16px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--panel-raised); }
@@ -660,8 +693,8 @@
   <main class="shell" id="bt-setup">
     <div class="bt-hero">
       <h2 class="bt-title">Battle CIVVIS AI in Civ 6 <span aria-hidden="true">⚔️</span></h2>
-      <p class="bt-setup-hint">Already own <cite>Civilization VI</cite>? Start with the Steam mod for Single Player. Check <b>Additional Content → Mods</b> for your version.</p>
-      <p class="bt-setup-hint">In <b>version 13 or later</b>, all eight CIVVIS strategies and their unit tactics run inside the game. On <b>version 12</b>, Civ VI moves the units unless you use the <a href="#desktop-app">desktop app</a> with Gathering Storm.</p>
+      <p class="bt-setup-hint">Play against CIVVIS in <cite>Civilization VI</cite> with the free Steam Workshop mod — no separate app needed for Single Player.</p>
+      <p class="bt-version-note">Check <b>Additional Content → Mods</b> for your version: in <b>version 13 or later</b>, all eight CIVVIS strategies and their unit tactics run inside the game. On <b>version 12</b>, Civ VI moves the units unless you use the <a href="#desktop-app">desktop app</a> with Gathering Storm.</p>
       <div class="bt-phone" id="bt-phone" hidden>
         <p><b>On your phone?</b> You can subscribe on Steam from here. Steam puts the mod on your computer the next time you open it there. The app has to be downloaded on the computer.</p>
         <button type="button">Send this page to my computer</button>
@@ -674,27 +707,31 @@
         <h3 id="bt-mod-title">CIVVIS AI fix is now on the Steam Workshop</h3>
       </div>
       <a class="bt-btn is-workshop" href="https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201" target="_blank" rel="noopener">Open Steam Workshop <span aria-hidden="true">↗</span></a>
-      <div>
-        <p class="intro">Close <cite>Civilization VI</cite> and click <b>Subscribe</b> on Steam. After the download, launch Civ VI and open <b>Single Player → Create Game</b>.</p>
-        <p class="bt-setup-hint">Leave <b>Choose AI</b> on its default, which gives your opponents a mix of CIVVIS strategies. In Gathering Storm, look below <b>Game Modes</b>.</p>
-        <p class="bt-setup-hint">Pick your difficulty and start with <b>Computer</b> opponents. They get the usual bonuses from Prince up unless you change <b>CIVVIS bonuses</b> in Advanced Setup.</p>
-        <p class="bt-check">After a computer turn, open <b>Reports → Global → CIVVIS AI fix</b>. <b>CIVVIS active</b> means the mod is issuing orders. <b>Connected</b> means the mod sets priorities and Civ VI chooses moves. <b>CIVVIS app</b> means the app is running the AI.</p>
-        <p class="bt-check"><a href="../charts/unreviewed-gen-ai-charts/#civ-fix">See CIVVIS vs. Firaxis results</a></p>
+      <div class="bt-workshop-body">
+        <p class="intro">Close <cite>Civilization VI</cite>, click <b>Subscribe</b> on Steam, then open <b>Single Player → Create Game</b>.</p>
+        <ol class="bt-quick">
+          <li>Leave <b>Choose AI</b> on its default (below <b>Game Modes</b> in Gathering Storm) for a mix of CIVVIS strategies.</li>
+          <li>Pick your difficulty and start with <b>Computer</b> opponents (usual bonuses from Prince up, or adjust <b>CIVVIS bonuses</b> in Advanced Setup).</li>
+          <li>After a computer turn, check <b>Reports → Global → CIVVIS AI fix</b> to confirm status:
+            <ul class="bt-statuses">
+              <li><b>CIVVIS active</b> — mod issues orders</li>
+              <li><b>Connected</b> — mod sets priorities, Civ VI moves units</li>
+              <li><b>CIVVIS app</b> — desktop app runs the AI</li>
+            </ul>
+          </li>
+        </ol>
+        <p class="bt-check"><a href="../charts/unreviewed-gen-ai-charts/#civ-fix">See CIVVIS vs. Firaxis results →</a></p>
       </div>
       <details class="bt-ai-help">
         <summary>Other AI choices and setup help</summary>
-        <p>In <b>Advanced Setup</b>, look for <b>Choose AI</b> above <b>Game Difficulty</b>. We tested Single Player on macOS with Standard Rules, Rise and Fall, and Gathering Storm.</p>
-        <p>Steam keeps the mod up to date, and <b>Additional Content → Mods</b> shows your version. From version 12 the default is <b>CIVVIS - civvis.ai lineup</b>. In earlier versions it is <b>CIVVIS - Mixed AI Strategies</b>.</p>
-        <p>The <b>civvis.ai lineup</b> gives most of your rivals the strategies ranked highest on this site. Each rival keeps its strategy when you reload a save, even if the rankings change.</p>
-        <p>In Single Player from version 13, the mod includes the planning code for cities, research, deals and unit orders. Leave the app closed to use it. If the report says <b>CIVVIS stopped</b>, Civ VI takes over moves. Reload the save to try again.</p>
-        <p>To meet all five specialists (Culture, Religion, Science, Diplomacy and Domination) in Gathering Storm, choose <b>Mixed AI Strategies</b>, use at least <b>five Computer opponents</b> and enable <b>all victory types</b>. Rivals can change plans as the game unfolds.</p>
-        <p>To face both AIs, choose <b>CIVVIS + Firaxis</b> and use at least two <b>Computer</b> opponents. They alternate in slot order, starting with CIVVIS.</p>
-        <p>From Prince up, <b>Match game difficulty</b> gives CIVVIS and Firaxis opponents the same difficulty bonuses. To change only CIVVIS opponents, open <b>Advanced Setup → CIVVIS bonuses</b> before starting a game. The scale extends two levels past Deity to Lv 10.</p>
-        <p>From <b>version 10</b> onward, choose <b>Lv 4 (Prince) - No bonuses</b> to face CIVVIS without bonuses or <b>Lv 8 (Deity)</b> for Deity bonuses, in any regular starting era. Version 9 needs Ancient Era starts, and its Prince has the usual Firaxis bonuses.</p>
-        <p>Choose <b>Firaxis (original AI)</b> to turn off CIVVIS strategies and the report for this game.</p>
-        <p>For <b>Local Hot Seat</b>, leave at least one Computer opponent. In Internet, LAN and Play by Cloud games, Firaxis is the default. In multiplayer the mod sets priorities for CIVVIS rivals and leaves combat to the game.</p>
-        <p>From version 10 onward, the host can opt into experimental network play under <b>Choose AI</b> in game options, then set <b>CIVVIS bonuses</b>. Everyone needs the same mod version. Civ VI handles orders and the desktop app stays off.</p>
-        <p>If the menu is missing, open <b>Additional Content → Mods</b> from the main menu and make sure <b>CIVVIS AI fix</b> is enabled.</p>
+        <ul class="bt-list">
+          <li><b>Finding the menu:</b> In <b>Advanced Setup</b>, look for <b>Choose AI above Game Difficulty</b>. Tested in Single Player on macOS with Standard Rules, Rise and Fall, and Gathering Storm. If the menu is missing, open <b>Additional Content → Mods</b> from the main menu and make sure <b>CIVVIS AI fix</b> is enabled.</li>
+          <li><b>Mod versions &amp; defaults:</b> Steam keeps the mod up to date, and <b>Additional Content → Mods</b> shows your version. From version 12 the default is <b>CIVVIS - civvis.ai lineup</b>. In earlier versions it is <b>CIVVIS - Mixed AI Strategies</b>.</li>
+          <li><b>Built-in planner (version 13+):</b> In Single Player, the mod runs cities, research, deals and unit orders inside Civ VI — leave the app closed to use it. If the report says <b>CIVVIS stopped</b>, Civ VI takes over moves; reload the save to try again.</li>
+          <li><b>Lineups:</b> The <b>civvis.ai lineup</b> weights rivals toward the highest-ranked strategies on this site, and each rival keeps its strategy when you reload a save. Choose <b>Mixed AI Strategies</b> with at least <b>five Computer opponents</b> and <b>all victory types</b> in Gathering Storm to meet all five specialists (Culture, Religion, Science, Diplomacy and Domination). Choose <b>CIVVIS + Firaxis</b> with at least two <b>Computer</b> opponents to alternate slot by slot (starting with CIVVIS), or <b>Firaxis (original AI)</b> to turn CIVVIS off for a game.</li>
+          <li><b>Bonuses &amp; difficulty:</b> From Prince up, <b>Match game difficulty</b> gives CIVVIS and Firaxis opponents the same difficulty bonuses. To set CIVVIS separately, open <b>Advanced Setup → CIVVIS bonuses</b> (extending two levels past Deity to Lv 10). From <b>version 10</b> onward, pick <b>Lv 4 (Prince) - No bonuses</b> or <b>Lv 8 (Deity)</b> in any regular starting era; Version 9 needs Ancient Era starts and uses Prince&#8217;s usual Firaxis bonuses.</li>
+          <li><b>Multiplayer:</b> For <b>Local Hot Seat</b>, leave at least one Computer opponent. In Internet, LAN and Play by Cloud games, Firaxis is the default. In multiplayer the mod sets priorities for CIVVIS rivals and leaves combat to the game. From version 10 onward, the host can opt into experimental network play under <b>Choose AI</b> and set <b>CIVVIS bonuses</b> (everyone needs the same mod version; keep the desktop app off).</li>
+        </ul>
       </details>
     </section>
 
@@ -704,23 +741,25 @@
         <h3 id="bt-engine-title">Use the desktop app for faster AI turns</h3>
       </div>
       <a class="bt-btn is-battle" href="#desktop-app">Get the CIVVIS app</a>
-      <div>
-        <p class="bt-setup-hint">The free app runs the planner directly on your computer. It can shorten AI turns, especially late in the game. It also lets you play against CIVVIS agents in Hot Seat.</p>
-        <p class="bt-setup-hint">Open the app, choose <b>Single Player</b> and press <b>Play</b>. Then start or load a Gathering Storm game in Civ 6 as you always do. The engine takes the opponents <b>Choose AI</b> gives to CIVVIS.</p>
-        <p class="bt-setup-hint"><b>Choose AI</b> and <b>CIVVIS bonuses</b> come with the Steam mod. Without it, the engine plays all your computer opponents.</p>
-        <p class="bt-setup-hint">With version 12 of the mod and the latest app, the <b>civvis.ai lineup</b> and named strategies use the same planners that play on civvis.ai. Choose <b>Mixed AI Strategies</b> to face specialists in Culture, Religion, Science, Diplomacy and Domination.</p>
-        <p class="bt-check">In our first Deity games it made two to four times the science of the Firaxis AI by turn 100, on equal bonuses.</p>
-        <p class="bt-check">In our Deity test games at Online speed, with a script playing the human’s turns, opponents run by the engine won by Science, Culture and Religion between turns 102 and 146.</p>
+      <div class="bt-workshop-body">
+        <p class="bt-setup-hint">Runs the planner natively on your computer for faster late-game turns in Gathering Storm, and unlocks Hot Seat play against CIVVIS agents.</p>
+        <ul class="bt-quick">
+          <li><b>Start in Single Player:</b> open the app, pick <b>Single Player</b> → <b>Play</b>, then start or load any Gathering Storm game. With the Steam mod it uses <b>Choose AI</b> and <b>CIVVIS bonuses</b>; without it, the engine plays every computer opponent.</li>
+          <li><b>Same planners as civvis.ai:</b> with version 12 of the mod and the latest app, the <b>civvis.ai lineup</b> and named strategies run the same planners that play on civvis.ai (pick <b>Mixed AI Strategies</b> for specialists in Culture, Religion, Science, Diplomacy and Domination).</li>
+        </ul>
+        <div class="bt-proof">
+          <div class="bt-proof-card"><b>2–4× science by turn 100</b>vs. the Firaxis AI in our first Deity games, on equal bonuses.</div>
+          <div class="bt-proof-card"><b>Wins on turns 102–146</b>Science, Culture and Religion in Online-speed Deity tests (scripted human turns).</div>
+        </div>
       </div>
       <details class="bt-ai-help">
         <summary>Fair play, saves and closing the app</summary>
-        <p>The engine adds no bonuses. Opponents get those of your difficulty, or of the level you pick under <b>CIVVIS bonuses</b>. The engine sees only what each opponent can see.</p>
-        <p>They make friends and allies among themselves, and offer you trades and their friendship on the usual leader screen at the start of your turn.</p>
-        <p>On a Mac, tick <b>Start by itself with Civ VI from now on</b> and you never need to open the app again. macOS lists it under Login Items.</p>
-        <p>Saves are ordinary Single Player saves. If you close the app, Civ VI takes over. To switch to the built-in planner on version 13 or later, leave the app closed and reload the save.</p>
-        <p>If Civ 6 was open when you pressed Play for the first time, the app asks you to restart it once.</p>
-        <p>If Steam offers to stream the game from another computer, choose <b>This device</b> beside Play.</p>
-        <p>The engine has played whole games on a Mac. On Windows it is newer: the longest game so far ran to turn 57, on one Snapdragon laptop. We have not yet tried a game on an Intel or AMD computer.</p>
+        <ul class="bt-list">
+          <li><b>Fair play:</b> The engine adds no extra bonuses and sees only what each opponent can see. Rivals get your game difficulty (or your <b>CIVVIS bonuses</b> choice), make alliances, and offer trades and friendship on the usual leader screen.</li>
+          <li><b>Saves &amp; switching back:</b> Saves are ordinary Single Player saves. Closing the app hands moves back to Civ VI; on version 13 or later, leave the app closed and reload the save to switch to the built-in planner.</li>
+          <li><b>Startup tips:</b> On a Mac, tick <b>Start by itself with Civ VI from now on</b> (listed under Login Items). If Civ 6 was already open the first time you pressed Play, restart Civ 6 once. If Steam offers Remote Play, choose <b>This device</b> beside Play.</li>
+          <li><b>Platform status:</b> Full games have finished on Apple silicon Macs. On Windows the engine is newer (tested to turn 57 on a Snapdragon laptop; not yet tested on Intel or AMD).</li>
+        </ul>
       </details>
     </section>
 
@@ -765,8 +804,8 @@
           </div>
           <p class="bt-lead">Paste this into PowerShell. It installs <code>CIVVIS.exe</code> and opens it, with no browser warning.</p>
           <div class="bt-code">
+            <div class="bt-code-head"><span>PowerShell</span><button type="button" class="bt-copy" data-copy="bt-win-line">Copy</button></div>
             <pre id="bt-win-line">&amp; { $ErrorActionPreference="Stop"; $ProgressPreference="SilentlyContinue"; $d="$env:LOCALAPPDATA\CIVVIS"; $z="$env:TEMP\civvis.zip"; $a="x86_64"; if ((Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment").PROCESSOR_ARCHITECTURE -eq "ARM64") { $a="arm64" }; Invoke-WebRequest "https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-windows-$a.zip" -OutFile $z -UseBasicParsing; Get-Process CIVVIS,civvis-hotseat -EA 0 | Stop-Process -Force; Start-Sleep 1; Remove-Item "$d\civvis-hotseat" -Recurse -Force -EA 0; Expand-Archive $z $d -Force; Remove-Item $z; Start-Process "$d\civvis-hotseat\CIVVIS.exe" }</pre>
-            <button type="button" class="bt-copy" data-copy="bt-win-line">Copy</button>
           </div>
           <div class="bt-actions">
             <a class="bt-btn is-battle" href="https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-windows-x86_64.zip">Or download for Windows <small>zip</small></a>
@@ -783,12 +822,14 @@
             <div><p class="bt-kicker">Step 3 · Play</p><h3>Press Play</h3></div>
             <svg class="bt-art" viewBox="0 0 48 48" aria-hidden="true"><path d="M16 10v28l22-14z" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/></svg>
           </div>
-          <p><b>Single Player:</b> choose <span class="bt-ui">Single Player</span> in the CIVVIS window, press Play, then start or load your game in Civ 6.</p>
-          <p><b>Hot Seat:</b> press Play with Civ 6 closed. Civ 6 opens and sets the game up by itself. Nothing else to press.</p>
+          <p class="bt-mode-label">Single Player</p>
+          <p>Choose <span class="bt-ui">Single Player</span> in the CIVVIS window, press Play, then start or load your game in Civ 6.</p>
+          <p class="bt-mode-label">Hot Seat</p>
+          <p>Press Play with Civ 6 closed. Civ 6 opens and sets the game up by itself. Nothing else to press.</p>
           <ul class="bt-list">
-            <li><b>Hot Seat:</b> A quick game has the settings of our single-player games: 6 players on a Small Continents map at Online speed, Deity difficulty, no game modes, with a random leader for you. CIVVIS seats play fairly whatever the difficulty, with no AI cheats or difficulty bonuses.</li>
-            <li><b>Hot Seat:</b> for a different game, pick your <b>Leader / Civ</b>, <b>Difficulty</b>, <b>Game speed</b>, <b>Map</b>, and <b>Map size</b> right in the CIVVIS window. The <b>7 standard UI mods</b> are on by default, and <b>Better Balanced Starts (BBS)</b> is optional: both are under Good to know, below.</li>
-            <li><b>Hot Seat:</b> your first turn comes up in about a minute. You are the first player; the players named CIVVIS are the agents.</li>
+            <li>A quick game has the settings of our single-player games: 6 players on a Small Continents map at Online speed, Deity difficulty, no game modes, with a random leader for you. CIVVIS seats play fairly whatever the difficulty, with no AI cheats or difficulty bonuses.</li>
+            <li>For custom settings, pick your <b>Leader / Civ</b>, <b>Difficulty</b>, <b>Game speed</b>, <b>Map</b>, and <b>Map size</b> in the CIVVIS window. The <b>7 standard UI mods</b> are on by default, and <b>Better Balanced Starts (BBS)</b> is optional (details under Good to know).</li>
+            <li>Your first turn arrives in about a minute — you are seat 1, and players named CIVVIS are the agents.</li>
             <li>The desktop app installs its own mod. <span class="bt-ui">Remove CIVVIS from Civ VI</span> takes it out.</li>
           </ul>
         </li>
@@ -819,8 +860,8 @@
           </div>
           <p class="bt-lead">Paste this into Terminal. It puts <code>CIVVIS.app</code> in Applications and opens it, with no security stop.</p>
           <div class="bt-code">
+            <div class="bt-code-head"><span>Terminal</span><button type="button" class="bt-copy" data-copy="bt-mac-line">Copy</button></div>
             <pre id="bt-mac-line">curl -fSL https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-macos-arm64.zip -o /tmp/civvis.zip &amp;&amp; rm -rf /Applications/CIVVIS.app &amp;&amp; ditto -xk /tmp/civvis.zip /Applications &amp;&amp; rm -f /tmp/civvis.zip &amp;&amp; open -n /Applications/CIVVIS.app</pre>
-            <button type="button" class="bt-copy" data-copy="bt-mac-line">Copy</button>
           </div>
           <div class="bt-actions">
             <a class="bt-btn is-battle" href="https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-macos-arm64.zip">Or download for Mac <small>zip</small></a>
@@ -836,12 +877,14 @@
             <div><p class="bt-kicker">Step 3 · Play</p><h3>Press Play</h3></div>
             <svg class="bt-art" viewBox="0 0 48 48" aria-hidden="true"><path d="M16 10v28l22-14z" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/></svg>
           </div>
-          <p><b>Single Player:</b> choose <span class="bt-ui">Single Player</span> in the CIVVIS window, press Play, then start or load your game in Civ 6.</p>
-          <p><b>Hot Seat:</b> press Play with Civ 6 closed. Civ 6 opens and sets the game up by itself. Nothing else to press.</p>
+          <p class="bt-mode-label">Single Player</p>
+          <p>Choose <span class="bt-ui">Single Player</span> in the CIVVIS window, press Play, then start or load your game in Civ 6.</p>
+          <p class="bt-mode-label">Hot Seat</p>
+          <p>Press Play with Civ 6 closed. Civ 6 opens and sets the game up by itself. Nothing else to press.</p>
           <ul class="bt-list">
-            <li><b>Hot Seat:</b> A quick game has the settings of our single-player games: 6 players on a Small Continents map at Online speed, Deity difficulty, no game modes, with a random leader for you. CIVVIS seats play fairly whatever the difficulty, with no AI cheats or difficulty bonuses.</li>
-            <li><b>Hot Seat:</b> for a different game, pick your <b>Leader / Civ</b>, <b>Difficulty</b>, <b>Game speed</b>, <b>Map</b>, and <b>Map size</b> right in the CIVVIS window. The <b>7 standard UI mods</b> are on by default, and <b>Better Balanced Starts (BBS)</b> is optional: both are under Good to know, below.</li>
-            <li><b>Hot Seat:</b> your first turn comes up in about a minute. You are the first player; the players named CIVVIS are the agents.</li>
+            <li>A quick game has the settings of our single-player games: 6 players on a Small Continents map at Online speed, Deity difficulty, no game modes, with a random leader for you. CIVVIS seats play fairly whatever the difficulty, with no AI cheats or difficulty bonuses.</li>
+            <li>For custom settings, pick your <b>Leader / Civ</b>, <b>Difficulty</b>, <b>Game speed</b>, <b>Map</b>, and <b>Map size</b> in the CIVVIS window. The <b>7 standard UI mods</b> are on by default, and <b>Better Balanced Starts (BBS)</b> is optional (details under Good to know).</li>
+            <li>Your first turn arrives in about a minute — you are seat 1, and players named CIVVIS are the agents.</li>
             <li>The desktop app installs its own mod. <span class="bt-ui">Remove CIVVIS from Civ VI</span> takes it out.</li>
           </ul>
         </li>
