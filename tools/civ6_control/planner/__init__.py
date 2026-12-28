@@ -47,7 +47,7 @@ _REGISTERS.update(zip(_FREQUENT, "loqstuvw_ijkCEHIKQRSTUVXYZabcdefg", strict=Tru
 # decimal fractions and the base of any other exponentiation alone.
 _POWERS = {str(1 << n): f"2^{n}" for n in (16, 24, 31, 32)}
 _SHORT = _CALLS | _REGISTERS | _POWERS
-_TOKEN = re.compile(r"\b(?:[MN]\.\w+\(|[qstvw]\d+\b|(?<!\.)(?:" + "|".join(_POWERS) + r")\b(?!\.|\s*\^))")
+_TOKEN = re.compile(r"\b([MN]\.\w+\(|[qstuvw]\d+\b|(?<!\.)(?:" + "|".join(_POWERS) + r")\b(?!\.|\s*\^))")
 _ASSIGN = re.compile(r"""(?m)^([a-zA-Z_][\w.\[\]+*/%-]*=)(\([^\n"']+\))$""")
 _WORD_SLOT = re.compile(r"m\[\(([qstuvw]\d+|r\[\d+\])\+(\d+)\)/4\]")
 _OPERAND = re.compile(r"(?<=[,(])\(([\w\[\]+*/%^-]+)\)(?=[,)])")
@@ -180,9 +180,29 @@ def _word_slot(match: re.Match[str]) -> str:
     return match[0] if tail else f"m[{register}/4+{words}]"
 
 
+def _function_names(tokens: list[str]) -> dict[str, str]:
+    """Reuse single letters whose usual registers are absent from this function."""
+    used = Counter(tokens)
+    free = [_REGISTERS[n] for n in reversed(_FREQUENT) if n not in used]
+    if not free:
+        return _SHORT
+    # Only registers start with lowercase letters. Rank by bytes saved and
+    # break ties in source order so identical functions still share a body.
+    saving = {n: count * (len(_REGISTERS.get(n, n)) - 1)
+              for n, count in used.items() if n[0].islower()}
+    longer = sorted((n for n in saving if saving[n]), key=saving.get, reverse=True)
+    return _SHORT | dict(zip(longer, free)) if longer else _SHORT
+
+
 def _shorten(code: str) -> str:
     code = _WORD_SLOT.sub(_word_slot, code)
-    code = _TOKEN.sub(lambda match: _SHORT.get(match[0], match[0]), code)
+    # Split once for both counting and writing. The capturing group returns
+    # the names, helper calls and powers in the odd slots.
+    parts = _TOKEN.split(code)
+    tokens = parts[1::2]
+    names = _function_names(tokens) if code.startswith("F[") else _SHORT
+    parts[1::2] = [names.get(token, token) for token in tokens]
+    code = "".join(parts)
     # A complete arithmetic argument is already delimited. Keep grouping
     # around calls and varargs, which may yield multiple results.
     code = _OPERAND.sub(r"\1", code)
