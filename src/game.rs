@@ -12325,6 +12325,9 @@ pub struct Game {
     /// world is live again; `winner` is `None` while the extension runs.
     pub decided: Option<Decided>,
     pub victory_conditions: VictoryConditions,
+    /// A private two-player BBG game may bar both sides from signing
+    /// friendship or alliance deals. Distinct from temporary bench settings.
+    pub(crate) no_duel_pacts: bool,
     /// The Mercy Rule threshold this world was set up with, if any. Absent
     /// in saves written before the rule existed, all of which play to the
     /// natural end.
