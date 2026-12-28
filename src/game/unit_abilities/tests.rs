@@ -391,6 +391,53 @@ fn two_allies(game: &mut Game, _: u32, _: [u32; 2]) {
     allied(game, &[7, 8], game.turn + 1);
 }
 
+#[test]
+fn huszars_follow_living_city_states_in_league_games_and_allies_in_stock() {
+    for (base, per_ally, per_state) in [
+        (BaseRuleset::Civ6, 3.0, 0.0),
+        (BaseRuleset::Bbg, 0.0, 2.0),
+        (BaseRuleset::CplPractice, 0.0, 2.0),
+    ] {
+        let mut game = board_of(5);
+        game.base_ruleset = base;
+        game.rules = crate::rules::Rules::base(base);
+        game.players[0].civ = "Hungary".into();
+        for (minor, name) in [(3, "Kumasi"), (4, "Geneva")] {
+            game.players[minor].is_minor = true;
+            game.players[minor].civ = name.into();
+        }
+        let horse = game.spawn_test_unit("huszar", 0, OURS);
+        let theirs = game.spawn_test_unit("warrior", 1, THEIRS);
+        let archer = game.spawn_test_unit("archer", 1, SHOOTER);
+        let city = game.city_at(CITY).unwrap();
+        let exchanges = |g: &Game| {
+            [
+                g.melee_exchange_strengths(horse, theirs).unwrap().0,
+                g.melee_exchange_strengths(theirs, horse).unwrap().1,
+                g.ranged_strike_strengths(archer, horse, OURS).unwrap().1,
+                g.city_melee_exchange_strengths(horse, city).unwrap().0,
+            ]
+        };
+        let before = exchanges(&game);
+        let check = |g: &Game, bonus: f64| {
+            assert_eq!(g.ability_strength(&g.units[&horse]), bonus, "{base:?}");
+            assert_eq!(exchanges(g), before.map(|s| s + bonus), "{base:?}");
+        };
+        allied(&mut game, &[2], 100);
+        check(&game, per_ally);
+        game.players[0].envoys.extend([(3, 2), (4, 4)]);
+        check(&game, per_ally + per_state);
+        game.players[0].envoys[0].1 = 3;
+        check(&game, per_ally + 2.0 * per_state);
+        game.players[1].envoys.push((3, 3));
+        check(&game, per_ally + per_state);
+        game.players[1].envoys[0].1 = 4;
+        check(&game, per_ally + per_state);
+        game.players[4].alive = false;
+        check(&game, per_ally);
+    }
+}
+
 /// `REQUIREMENT_PLOT_ADJACENT_FRIENDLY_UNIT_TYPE_MATCHES`: an ally's is a
 /// friend's.
 #[test]
@@ -554,6 +601,38 @@ fn league_hetairoi_follow_their_own_general_on_attack_and_defense() {
 
 fn comandante_on_it(game: &mut Game, _: u32, _: [u32; 2]) {
     commander(game, Leads::EveryLandUnit, OURS);
+}
+
+#[test]
+fn a_league_cossack_keeps_local_strength_when_striking_out_of_its_own_territory() {
+    use crate::setup::BaseRuleset;
+    for rules in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let outgoing = if rules.uses_bbg() { 5.0 } else { 0.0 };
+        for (place, setup, expected) in [
+            (
+                "inside",
+                own_land_under_it as Setup,
+                [outgoing, 5.0, 5.0, outgoing],
+            ),
+            ("beside", own_land_beside, [5.0; 4]),
+            ("outside", own_land_two_off, [0.0; 4]),
+        ] {
+            let fight = |kind| {
+                quotes_under(crate::rules::Rules::base(rules), kind, &|game, id, foes| {
+                    game.base_ruleset = rules;
+                    setup(game, id, foes);
+                })
+            };
+            let unique = fight("cossack");
+            let plain = fight("cavalry");
+            let more: Quotes = std::array::from_fn(|i| unique[i] - plain[i]);
+            assert_eq!(more, expected, "{rules:?} {place}");
+        }
+    }
 }
 
 #[test]

@@ -10,12 +10,51 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import civ6_cpl_units as units  # noqa: E402
+import civ6_bbg_overlay as overlay  # noqa: E402
 
 DATABASE = os.environ.get("CIVVIS_CPL_DATABASE")
 OVERLAY = json.loads(units.OUTPUT.read_text(encoding="utf-8"))
 
 
 class ExpandedUnits(unittest.TestCase):
+    def test_advancement_checks_both_rosters_and_all_three_links(self):
+        row = {"class": "military", "strength": 62, "promotion_class": "light_cavalry",
+               "replaces": "cavalry", "upgrade_to": "helicopter"}
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.executescript("""
+                CREATE TABLE Units(UnitType, CanTrain, Combat, RangedCombat, Bombard, PromotionClass);
+                CREATE TABLE UnitReplaces(CivUniqueUnitType, ReplacesUnitType);
+                CREATE TABLE UnitUpgrades(Unit, UpgradeUnit);
+                INSERT INTO Units VALUES
+                    ('UNIT_RUSSIAN_COSSACK',1,62,0,0,'PROMOTION_CLASS_LIGHT_CAVALRY'),
+                    ('UNIT_RH_NUCLEAR_BOMBER',1,85,0,0,'PROMOTION_CLASS_AIR_BOMBER'),
+                    ('UNIT_BUILDER',1,0,0,0,NULL);
+                INSERT INTO UnitReplaces VALUES ('UNIT_RUSSIAN_COSSACK','UNIT_CAVALRY');
+                INSERT INTO UnitUpgrades VALUES ('UNIT_RUSSIAN_COSSACK','UNIT_HELICOPTER');
+            """)
+            self.assertEqual(units.advancement(db, {"cossack": row}), 1)
+            for field in ("promotion_class", "replaces", "upgrade_to"):
+                with self.subTest(field=field), self.assertRaisesRegex(ValueError, "cossack"):
+                    units.advancement(db, {"cossack": row | {field: None}})
+            with self.assertRaisesRegex(ValueError, "cossack"):
+                units.advancement(db, {})
+            with self.assertRaisesRegex(ValueError, "duplicate"):
+                units.advancement(db, {"cossack": row, "duplicate": row})
+            db.execute("INSERT INTO UnitUpgrades VALUES ('UNIT_RUSSIAN_COSSACK','UNIT_TANK')")
+            with self.assertRaisesRegex(ValueError, "Multiple military advancement paths"):
+                units.advancement(db, {"cossack": row})
+
+    @unittest.skipUnless(DATABASE, "requires a private CPL gameplay database")
+    def test_cossack_bonus_follows_its_owner_in_the_league(self):
+        path = Path(DATABASE)
+        tables = overlay.fidelity.load_cache_database(path).tables
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+            self.assertTrue(overlay.cossack_matches(db, tables))
+            bonus = tables["Modifiers"][("COSSACK_LOCAL_COMBAT",)]
+            bonus["SubjectRequirementSetId"] = bonus["OwnerRequirementSetId"]
+            bonus["OwnerRequirementSetId"] = None
+            self.assertFalse(overlay.cossack_matches(db, tables))
+
     def test_all_eighteen_distinctives_have_a_real_path(self):
         def base(name):
             return json.loads((units.ROOT / "data" / f"{name}.json").read_text(encoding="utf-8"))
