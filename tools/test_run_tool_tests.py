@@ -127,6 +127,42 @@ class ItFindsWhatDiscoveryFinds(unittest.TestCase):
         self.assertEqual(sorted(ordered), sorted(names))
 
 
+class ShortFilesTogether(unittest.TestCase):
+    def test_start_long_files_alone_and_collect_the_others_once(self):
+        names = ["test_first.py", "test_workshop_worker_ci.py", "test_second.py",
+                 "test_workshop_planner.py", "test_last.py"]
+        self.assertEqual(runner.batches(names, 1), [[name] for name in names])
+        self.assertEqual(runner.batches(names, 2), [
+            ["test_workshop_planner.py"], ["test_workshop_worker_ci.py"],
+            ["test_first.py", "test_second.py"], ["test_last.py"]])
+
+    def test_discovery_in_a_batch_keeps_packages_counts_and_failures(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            tools = tree(Path(temporary), {
+                "test_a.py": PASSING, "pkg/__init__.py": "", "pkg/test_a.py": SKIPPING,
+                "pkg/test_b.py": FAILING, "test_unselected.py": FAILING,
+            })
+            say = []
+            results, retries = runner.run_all(
+                ["test_a.py", "test_b.py"], jobs=1, batch_size=10, retry=False,
+                run=lambda *names: runner.run_one(*names, tools=tools), say=say.append)
+            batch, = results
+            self.assertFalse(batch.passed)
+            self.assertEqual(retries, [])
+            self.assertEqual((batch.tests, batch.skipped), (6, 1))
+            self.assertIn("the reason is printed", batch.output)
+            self.assertIn("test_a.py", batch.name)
+            self.assertIn("test_b.py", batch.name)
+            self.assertFalse(runner.report(results, retries, wall=1, jobs=1, say=say.append))
+            self.assertIn("from 2 files", "\n".join(say))
+
+    def test_sharing_a_process_requires_a_strict_run(self):
+        with mock.patch.object(runner.sys, "stderr"), self.assertRaises(SystemExit):
+            runner.main(["--batch-size", "10"])
+        with mock.patch.object(runner.sys, "stderr"), self.assertRaises(SystemExit):
+            runner.main(["--strict", "--batch-size", "0"])
+
+
 class ARedFileIsARedRun(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()

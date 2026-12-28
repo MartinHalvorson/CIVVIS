@@ -867,7 +867,18 @@ never gave more than 23 in 40.
 
 The settings (`KIN`) are wider than the likeliest on those games, so that the
 margins err to the wide side; that costs 2 of the 41 points gained. They are
-fixed, so that a figure moves because a game was played. A person's rating has
+fixed, so that a figure moves because a game was played. Single-seat games
+dealt a victory lane that is turned off in that category
+(`elo_page.DISABLED_AGENTS`: Diplomatic with Diplo off, Diplomatic and
+Religious with both off, and non-Domination lanes in 2P Domination duels) never
+rate the disabled strategy there: games played before `release_disabled_target`
+landed (`2026-12-12T08:37:13Z`, PR #7028) are excluded because the seat stayed
+on a dead target, while games from that timestamp onward are attributed to
+`JackOfAllTrades` (`jack`) because the planner switches those seats to the
+adaptive agent before turn 1 (including 2P duels, which keep Score enabled).
+Those switched seats still carried the dealt lane's deploy and lane-force-on
+rules when launched, which is a minor residual difference from a natively dealt
+`jack` seat. A person's rating has
 no relations to lean on and is placed as before, and a category with few games
 has wider margins than it had, for nothing now says its players are near 1000.
 
@@ -1037,20 +1048,27 @@ free-for-alls) and `official_games` (the people's record).
 
 **Hot Seat results.** A game from `hotseat_testing.jsonl` counts once when
 it has a winner, every seat played independently and the rival mods requested,
-reported by the game and found in the saves agree. CIVVIS plays at Prince.
-The rivals play at `rival_difficulty` when recorded, otherwise at the shared
-difficulty. The file identifies bonus overrides by slot but does not link
-slots to strategies, so games with those overrides stay out. A tournament
-result takes precedence over a second filing of the same game.
+reported by the game and found in the saves agree. CIVVIS plays at Prince
+unless the record also maps per-seat bonuses (`agent_cheat_levels`, recorded
+by `tools/hotseat_testing_ledger.py` alongside `seat_cheat_levels`), in which
+case each strategy is rated on its actual Scale of Cheating tier. The rivals
+play at `rival_difficulty` when recorded (or at each seat's level in
+`firaxis_levels`, including Lv 9 `Deity+1` and Lv 10 `Deity+2`), otherwise at
+the shared difficulty. Older rows with unmapped slot-keyed bonus overrides stay
+out so no bonus is ever misfiled as no-cheat. A tournament result takes
+precedence over a second filing of the same game.
 
 Six-player Continents includes Online and Quick games with the column's
 victories enabled. A duel still requires Online speed and the duel settings.
-Open **Hot Seat results** to see wins by rival, difficulty, speed and seat
-count within the same 30-day window. If three CIVVIS strategies face three
-copies of a mod, each strategy competes for itself. Only the winning strategy
-gets a win. The mod has three chances to win that game. **Compare ratings**
-shows the players with and without bonuses together, ranked by the full
-column, including single-player games. A link can open that comparison
+Verified Hot Seat free-for-alls played on other setups (such as 10-player Large
+Pangaea games) stay out of the four column fits so they never mislabel a
+column, and are summarized separately inside **Hot Seat results** under
+**Other setups**. Open **Hot Seat results** to see wins by rival, difficulty,
+speed and seat count within the same 30-day window. If three CIVVIS strategies
+face three copies of a mod, each strategy competes for itself. Only the winning
+strategy gets a win. The mod has three chances to win that game. **Compare
+ratings** shows the players with and without bonuses together, ranked by the
+full column, including single-player games. A link can open that comparison
 directly with the column key, as in
 [All victories](https://civvis.ai/charts/elo-rankings/?compare=continents6#elo-leaderboard).
 

@@ -721,3 +721,90 @@ fn saladin_is_paid_a_tenth_more_in_a_city_with_his_worship_building() {
     led_by(&mut g, "LEADER_SALADIN_ALT");
     assert_eq!(g.leader_yields(0, row), None);
 }
+
+#[test]
+fn arabia_gets_one_league_prophet_point_for_astrology_under_either_leader() {
+    use crate::setup::BaseRuleset;
+    for base in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        for leader in ["LEADER_SALADIN", "LEADER_SALADIN_ALT"] {
+            let (mut g, _, _) = two_cities("Arabia", 6);
+            g.base_ruleset = base;
+            g.rules = crate::rules::Rules::base(base);
+            led_by(&mut g, leader);
+            let points = |g: &Game| {
+                g.great_person_points_per_turn(0)
+                    .get("prophet")
+                    .copied()
+                    .unwrap_or(0.0)
+            };
+            assert_eq!(points(&g), 0.0);
+            g.players[0].techs.insert(crate::name!("astrology"));
+            assert_eq!(points(&g), if base.uses_bbg() { 1.0 } else { 0.0 });
+            g.players[0].civ = "Egypt".into();
+            assert_eq!(points(&g), 0.0);
+        }
+    }
+}
+
+#[test]
+fn the_viziers_worship_bonus_counts_reformed_church_and_complete_religion_independently() {
+    use crate::setup::BaseRuleset;
+    for base in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
+        let (mut g, capital, other) = two_cities("Arabia", 6);
+        g.base_ruleset = base;
+        g.rules = crate::rules::Rules::base(base);
+        led_by(&mut g, "LEADER_SALADIN");
+        let row = g.leader_yields(0, LeaderYields::Saladin).unwrap();
+        build(&mut g, capital, "holy_site", 0);
+        let house = crate::name!("pagoda");
+        g.cities.get_mut(&capital).unwrap().buildings.push(house);
+        g.players[0].religion = Some("Islam".into());
+        g.players[0].religion_beliefs = vec![
+            crate::name!("earth_goddess"),
+            crate::name!("work_ethic"),
+            crate::name!("just_war"),
+            house,
+        ];
+        for (founder, reformed, expected) in [
+            (false, false, 5.0),
+            (false, true, 10.0),
+            (true, false, 10.0),
+            (true, true, 15.0),
+        ] {
+            let mut check = g.clone();
+            if founder {
+                check.players[0]
+                    .religion_beliefs
+                    .push(crate::name!("pilgrimage"));
+            }
+            if reformed {
+                check.players[0]
+                    .civics
+                    .insert(crate::name!("reformed_church"));
+            }
+            assert_eq!(
+                percent(&check, row, capital),
+                Yields {
+                    science: expected,
+                    culture: expected,
+                    faith: expected,
+                    ..Yields::default()
+                }
+            );
+            assert_eq!(percent(&check, row, other), Yields::default());
+            check
+                .cities
+                .get_mut(&capital)
+                .unwrap()
+                .pillaged_buildings
+                .insert(house);
+            assert_eq!(percent(&check, row, capital), Yields::default());
+        }
+        led_by(&mut g, "LEADER_SALADIN_ALT");
+        assert_eq!(g.leader_yields(0, row), None);
+    }
+}

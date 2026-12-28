@@ -125,10 +125,27 @@ fn no_wave_or_two_rivals_left_keeps_the_corps_out_of_reach() {
     peace.at_war.clear();
     assert_eq!(ai.last_rival_to_press(&peace, 0), None);
 
-    // Cities we have not seen: the majority cannot be won from here.
+    // Cities we have not seen: a tiny pair of spreaders still holds off.
     std::sync::Arc::make_mut(&mut g.observed_public_empire_stats)
         .entry(1)
         .or_default()
         .city_count = Some(4);
     assert_eq!(ai.last_rival_to_press(&g, 0), None);
+}
+
+#[test]
+fn a_large_wave_presses_an_under_charted_at_war_final_holdout() {
+    let (mut g, _) = one_left();
+    std::sync::Arc::make_mut(&mut g.observed_public_empire_stats)
+        .entry(1)
+        .or_default()
+        .city_count = Some(12);
+    // Six full Apostles standing beside the last holdout's known border city
+    // deliver 12 charges in two turns — enough to punch past border soldiers,
+    // convert the known cities, and uncover the remaining interior.
+    for pos in [(30, 9), (31, 8), (31, 9), (32, 8), (32, 9), (33, 8)] {
+        spreader(&mut g, pos, 3);
+    }
+    let ai = seat();
+    assert_eq!(ai.last_rival_to_press(&g, 0), Some(1));
 }

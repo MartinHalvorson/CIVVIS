@@ -6,6 +6,7 @@
     python3 tools/self_checks.py --bin target/ci/gene_screen --jobs 8
     python3 tools/self_checks.py --shapes 200        # games of every kind instead
     python3 tools/self_checks.py --rules 200         # those kinds, and no rule is broken
+    gh workflow run self-checks-again-manual-only.yml -f again='--rules 1 --seed 954520939'  # on GitHub
 
 The engine keeps what is costly to work out: a city's yields, what a unit can
 reach, what a seat remembers. Each such store has a switch, `CIVVIS_<NAME>_AUDIT`,
@@ -49,6 +50,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Mapping, NamedTuple, Sequence
@@ -81,6 +83,9 @@ class Ended(NamedTuple):
     game: int
     #: Where the game stopped and what it said; empty for one that ended.
     stopped: str
+    #: How long it played, of the seconds it was given.
+    seconds: float = 0.0
+    limit: int = BASE_TIMEOUT
 
 
 def switches(source: Path = ROOT / "src") -> list[str]:
@@ -186,21 +191,23 @@ def play(binary: Path, seed: int, games: int, game: int, names: Sequence[str], k
                  "shapes": lambda: [str(binary), "simulate", *shape(seed + game), "--jobs", "1"],
                  "rules": lambda: [str(binary), "--games", "1", *checker(seed + game)]}[kind]()
         timeout = simulation_timeout(plays[2:]) if kind == "shapes" else BASE_TIMEOUT
+        began = time.monotonic()
         try:
             done = subprocess.run(plays, env=with_checks(os.environ, names),
                                   cwd=ROOT, capture_output=True, text=True, timeout=timeout)
         except subprocess.TimeoutExpired:
-            return Ended(game, f"still playing after {timeout} s")
+            return Ended(game, f"still playing after {timeout} s", timeout, timeout)
+        seconds = time.monotonic() - began
         rows = out.read_text(encoding="utf-8") if out.exists() else ""
     ended = {"games": '"kind":"game"' in rows, "shapes": A_RESULT.search(done.stdout),
              "rules": "\nno rule violations\n" in done.stdout}[kind]
     if done.returncode == 0 and ended:
-        return Ended(game, "")
+        return Ended(game, "", seconds, timeout)
     if broken := A_BROKEN_RULE.findall(done.stdout):
-        return Ended(game, "\n".join(["a broken rule", *broken]))
+        return Ended(game, "\n".join(["a broken rule", *broken]), seconds, timeout)
     stop = A_STOP.search(done.stderr)
     said = f"{stop[1]}\n{stop[2].strip()}" if stop else done.stderr.strip()[-600:]
-    return Ended(game, said or f"exit {done.returncode}, and no game was written")
+    return Ended(game, said or f"exit {done.returncode}, and no game was written", seconds, timeout)
 
 
 def again(seed: int, games: int, game: int, names: Sequence[str], kind: str = "games") -> str:
@@ -251,8 +258,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(f"{len(wanted)} {called} from map {seed} "
           f"with {len(names)} self-checks: {', '.join(names)}", flush=True)
     stopped = 0
+    longest = Ended(wanted[0], "")
     with ThreadPoolExecutor(args.jobs) as pool:
         for ended in pool.map(lambda game: play(binary, seed, games, game, names, kind), wanted):
+            longest = max(longest, ended, key=lambda one: one.seconds / one.limit)
             if ended.stopped:
                 stopped += 1
                 print(f"game {ended.game} stopped at {ended.stopped}", flush=True)
@@ -261,6 +270,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                     print(f"  played: {'audit' if kind == 'rules' else 'civvis simulate'} "
                           f"{shlex.join(told(seed + ended.game))}")
                 print(f"  again: {again(seed, games, ended.game, names, kind)}", flush=True)
+    # Two games ran out of time on 2026-12-28 and ended the next time. A game
+    # that comes near its limit is seen here before it is a red night.
+    print(f"nearest to its time limit: game {longest.game}, {longest.seconds:.0f} of {longest.limit} s")
     print(f"{len(wanted) - stopped} of {len(wanted)} games ended")
     return 1 if stopped else 0
 

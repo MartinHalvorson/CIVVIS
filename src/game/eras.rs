@@ -477,10 +477,15 @@ impl Game {
         }
         self.players[pid].dedications.insert(dedication.to_string());
         self.players[pid].dedication_choices -= 1;
-        if dedication == "automaton_warfare" && self.dedication_active(pid, dedication) {
+        if dedication == "automaton_warfare"
+            && self.dedication_active(pid, dedication)
+            && (!self.base_ruleset.uses_bbg()
+                || self.players[pid].techs.contains(&crate::name!("robotics")))
+        {
             // `COMMEMORATION_AUTOMATON_GA_FREE_GDR`: one Giant Death Robot in
-            // the Capital each time the age dedicates to it. A gift, so it
-            // takes no Uranium.
+            // the Capital each time the age dedicates to it. BBG 7.5.1 adds
+            // `BBG_PLAYER_HAS_GOLDEN_AGE_ROBOTICS_REQSET`
+            // (`sql/XP1/Other_XP1_or_XP2.sql:283`). A gift, so it takes no Uranium.
             let capital = self
                 .cities
                 .values()
@@ -493,14 +498,21 @@ impl Game {
         if dedication == "sky_and_stars" && self.dedication_active(pid, dedication) {
             // COMMEMORATION_AERONAUTICAL_GA_* uses REQUIREMENT_GAME_ERA_IS,
             // even if this player's research is ahead of or behind the world.
-            // Rise and Fall offers it an era earlier, and Robotics beside the rest.
+            // BBG 7.5.1 removes the four era-gated Eurekas and grants Smart
+            // Materials and Offworld Mission in any Golden Age
+            // (`sql/XP1/Other_XP1_or_XP2.sql:273-274`). Rise and Fall offers it
+            // an era earlier, and Robotics beside the rest.
             let earlier = self.rules.dedications[dedication].available_in(6);
-            let grants: &[&str] = match self.world_era {
-                6 => &["advanced_flight", "nuclear_fission", "rocketry"],
-                7 if earlier => &["satellites", "nanotechnology", "nuclear_fusion", "robotics"],
-                7 => &["satellites", "nanotechnology", "nuclear_fusion"],
-                8 => &["smart_materials", "offworld_mission", "predictive_systems"],
-                _ => return Ok(()),
+            let grants: &[&str] = if self.base_ruleset.uses_bbg() {
+                &["smart_materials", "offworld_mission"]
+            } else {
+                match self.world_era {
+                    6 => &["advanced_flight", "nuclear_fission", "rocketry"],
+                    7 if earlier => &["satellites", "nanotechnology", "nuclear_fusion", "robotics"],
+                    7 => &["satellites", "nanotechnology", "nuclear_fusion"],
+                    8 => &["smart_materials", "offworld_mission", "predictive_systems"],
+                    _ => return Ok(()),
+                }
             };
             for &tech in grants {
                 if self.rules.techs.contains_key(tech) {

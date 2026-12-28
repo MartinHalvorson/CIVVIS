@@ -4804,7 +4804,7 @@
     // `words` is the series' names, keyed with their swatches. A figure with
     // a `par` (`wonShare`) and games enough has it as a gold line across its
     // bar.
-    const bars = (name, words, bands, ink, say, about = (b) => "our army " + b.label.toLowerCase() + " of the strongest rival's at turn 50", least = 0) => {
+    const bars = (name, words, bands, ink, say, about = (b) => "our army " + b.label.toLowerCase() + " of the strongest rival’s at turn 50", least = 0) => {
       const fig = el("figure", "civ-gap-panel");
       const inks = Array.isArray(ink) ? ink : [ink];
       const key = el("p", "civ-gap-key" + (inks.length > 1 ? "" : " is-plain"), inks.length > 1 ? "" : words);
@@ -4925,13 +4925,13 @@
       const settled = (lo, hi) => opened.filter((r) => r[SETTLER_ARMY] >= lo && r[SETTLER_ARMY] < hi);
       const settlerBands = SETTLER_BANDS.map(([label, lo, hi]) => ({ label, share: wonShare(settled(lo, hi)) }));
       grid.replaceChildren(
-        panel("Our army at turn 50", weeks, [["The median share of the strongest rival's", CIVVIS_INK, "army50"]],
-          top, [0, top / 2, top], (v) => share(v) + " of the strongest rival's", "%"),
-        panel("Our army at turn 100", weeks, [["The median share of the strongest rival's", CIVVIS_INK, "army100"]],
-          top, [0, top / 2, top], (v) => share(v) + " of the strongest rival's", "%"),
+        panel("Our army at turn 50", weeks, [["The median share of the strongest rival’s", CIVVIS_INK, "army50"]],
+          top, [0, top / 2, top], (v) => share(v) + " of the strongest rival’s", "%"),
+        panel("Our army at turn 100", weeks, [["The median share of the strongest rival’s", CIVVIS_INK, "army100"]],
+          top, [0, top / 2, top], (v) => share(v) + " of the strongest rival’s", "%"),
         shares("Invaded in turns 50 to 99", weeks, [["Of the games no one had invaded by turn 50", RIVAL_INK, "invaded"]],
           (v) => share(v) + " invaded"),
-        bars("Invaded in turns 50 to 99, by our army at turn 50", "Its share of the strongest rival's, every week", bands, RIVAL_INK,
+        bars("Invaded in turns 50 to 99, by our army at turn 50", "Its share of the strongest rival’s, every week", bands, RIVAL_INK,
           (v) => share(v) + " invaded"),
         ...(weeks.some((w) => w.settler) ? [
           shares("Settlers the capital dropped for a soldier", weeks, [["Games that dropped one or more, the share", CIVVIS_INK, "settler"]],
@@ -5035,7 +5035,7 @@
           panel("Their cities we had seen by turn 100", weeks, [["Of the cities of the rivals we had met", CIVVIS_INK, "seen"]],
             100, [0, 50, 100], (v) => share(v) + " seen", "%"),
           bars("Won, by their cities we had seen at turn 100", "Share of the games won, every week", bands, CIVVIS_INK,
-            (v) => share(v) + " won", (b) => b.label.toLowerCase() + " of the met rivals' cities seen at turn 100"),
+            (v) => share(v) + " won", (b) => b.label.toLowerCase() + " of the met rivals’ cities seen at turn 100"),
         ] : []),
         // Drawn once a week holds the reading.
         ...(weeks.some((w) => w.wars || w.pillaged) ? [shares("Games in which we struck a rival", weeks,
@@ -6745,9 +6745,9 @@
       // names the level chosen.
       for (const node of record.querySelectorAll("[data-say]")) node.textContent = worded(node.dataset.say);
       document.getElementById("res-note-self").textContent = "Self-play: CIVVIS AI agents play all six civs, in the simulator; these are the "
-        + "tournament batches the agents' rules are tested in. Each game counts once, whichever of them won it"
+        + "tournament batches the agents’ rules are tested in. Each game counts once, whichever of them won it"
         + (data.self_play_taken ? ". Counted " + day(data.self_play_taken) : "") + ".";
-      document.getElementById("res-note-ai").textContent = "Against the AI: one CIVVIS AI agent inside Civilization VI against the game's own AI "
+      document.getElementById("res-note-ai").textContent = "Against the AI: one CIVVIS AI agent inside Civilization VI against the game’s own AI "
         + "at the level chosen. A victory by either side counts; an elimination or a stopped game has no "
         + "victory and is left out, and so is a game played to a turn limit short of 250. "
         + "The small charts leave out turns by which under one win in 200 had come; the table of spans holds every one.";
@@ -7225,7 +7225,7 @@
       const y = (s) => m.t + (1 - (Math.log10(s) - lo) / (hi - lo)) * (height - m.t - m.b);
       const root = svg("svg", { width, height, viewBox: "0 0 " + width + " " + height, role: "img" });
       const first = POINTS[0], last = POINTS[n - 1];
-      root.setAttribute("aria-label", "The median self-play game's time, build by build: " + secs(first.p[2]) + " on "
+      root.setAttribute("aria-label", "The median self-play game’s time, build by build: " + secs(first.p[2]) + " on "
         + day(first.day) + ", " + secs(last.p[2]) + " on " + day(last.day) + ". Every figure is in the table below.");
       // The batches the games control counts stand on a wash.
       const counted = POINTS.filter((q) => q.batch && w.batches.includes(q.batch.batch));

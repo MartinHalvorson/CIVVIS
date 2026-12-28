@@ -14,3 +14,24 @@ function ClearNotifications()
 	-- Each pass takes out half of what is left: enough for 4,095 of one kind.
 	for _ = 1, 12 do clear(); end
 end
+
+-- OnLocalPlayerChanged restores every notification for the temporary
+-- player. OnNotificationAdded can sound even with a transparent HUD
+-- (NotificationPanel.lua:1498-1503,1588-1604,1794-1799). Leave the
+-- person's notifications to the normal handlers, including on return.
+local function borrowed(id)
+	local viewer = ExposedMembers and ExposedMembers.CivvisSoloViewer;
+	return viewer ~= nil and id ~= viewer;
+end
+local changed = OnLocalPlayerChanged;
+local added = OnNotificationAdded;
+if changed then
+	function OnLocalPlayerChanged(...)
+		if not borrowed(Game.GetLocalPlayer()) then return changed(...); end
+	end
+end
+if added then
+	function OnNotificationAdded(id, ...)
+		if not borrowed(id) then return added(id, ...); end
+	end
+end

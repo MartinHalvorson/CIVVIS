@@ -52,7 +52,7 @@ impl AdvancedAi {
     /// The Faith a Culture seat keeps before patronizing a creator.
     pub(super) fn culture_patronage_reserve(g: &Game, pid: usize) -> f64 {
         let civics = &g.players[pid].civics;
-        if civics.contains(&crate::name!("cold_war"))
+        if civics.contains(&Self::rock_band_civic(g))
             || civics.contains(&crate::name!("conservation"))
         {
             CULTURE_PATRONAGE_BAND_RESERVE

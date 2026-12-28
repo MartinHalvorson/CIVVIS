@@ -491,6 +491,11 @@ function quickDeal(op, from, to, deal, mode, opts)
         return evaluate(p, give, get, other) == true
     end
     if op == "quote" then return quoteQuickDeal(from, to, deal, mode, opts) end
+    -- The most it lends this person, nil without a limit.
+    if op == "credit" then
+        local p = contextOf(from, to)
+        return p and p.credit
+    end
     return false
 end
 

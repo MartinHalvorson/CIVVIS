@@ -1,0 +1,78 @@
+{
+  "automaton_warfare": {
+    "eras": [
+      5,
+      8
+    ],
+    "golden": "A Giant Death Robot in the Capital once Robotics is researched, +25% Production toward Giant Death Robots, 3 Uranium per turn, and Uranium mines accumulate +1 more per turn."
+  },
+  "bodyguard_of_lies": {
+    "eras": [
+      4,
+      8
+    ]
+  },
+  "exodus_of_the_evangelists": {
+    "eras": [
+      1,
+      2
+    ],
+    "golden": "+15% Production toward military units. +1 Production from Encampments and their buildings. +2 Horses, Iron, and Niter per turn once revealed. Kills grant Culture equal to 40% of defeated Combat Strength.",
+    "normal": "+1 Era Score each time a Great Person is earned or purchased.",
+    "triggers": {
+      "city_converted": null,
+      "great_person": 1
+    }
+  },
+  "heartbeat_of_steam": {
+    "eras": [
+      3,
+      3
+    ],
+    "golden": "+10% Production toward Industrial-era and later wonders, +25% Production toward all projects, and Campus Science adjacency also provides Production."
+  },
+  "hic_sunt_dracones": {
+    "eras": [
+      3,
+      3
+    ],
+    "golden": "+2 Movement for Settlers and naval units. All newly settled cities start with 3 more Population. Cities with fewer than 2 specialty districts gain +100% Production toward districts."
+  },
+  "monumentality": {
+    "eras": [
+      1,
+      2
+    ],
+    "golden": "+2 Movement for Builders. Civilian units may be purchased with Faith, and Builders and Settlers are 10% cheaper."
+  },
+  "pen_brush_and_voice": {
+    "golden": "Each Inspiration gives a further 10% of the civic's cost, and each specialty district gives its city +2 Culture and +1 Gold."
+  },
+  "reform_the_coinage": {
+    "eras": [
+      3,
+      3
+    ]
+  },
+  "sky_and_stars": {
+    "eras": [
+      4,
+      8
+    ],
+    "golden": "Grants Eurekas for Smart Materials and Offworld Mission. Aluminum mines accumulate +2 more per turn. +100% experience for all air units."
+  },
+  "to_arms": {
+    "eras": [
+      3,
+      4
+    ],
+    "golden": "+15% Production toward military and support units, +10 Combat Strength attacking cities, Gold from kills, and +2 Niter, Coal, and Oil per turn once revealed."
+  },
+  "wish_you_were_here": {
+    "eras": [
+      4,
+      8
+    ],
+    "golden": "Cities with Governors receive +50% Tourism from World Wonders, +2 Great Musician points per city (doubled with a Broadcast Center), and +1 Appeal in cities with a National Park."
+  }
+}

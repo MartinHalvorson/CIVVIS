@@ -4235,11 +4235,12 @@ class PublicationQueue:
             raise SchedulerError("publishing needs --machine and --publisher-agent")
         # A complete batch is analysed first; ``run --stop-after-publish``
         # freezes it and publishes it, and never starts a game: its batch is
-        # already at its boundary.
+        # already at its boundary. A frozen or retried publication has
+        # no successor either. Only the parent can use a prebuilt binary.
         command = [
             sys.executable, str(CHILD_ENTRYPOINT),
             *(["run", "--stop-after-publish", "--jobs", "1"] if batch["phase"] == "running"
-              else ["publish"]),
+              else ["publish", "--no-speculative-build"]),
             "--state-dir", str(child_root), "--repo", str(self.repo),
             "--goal-games", str(child["goal_completed_games"]),
             "--machine", self.machine, "--publisher-agent", self.agent,

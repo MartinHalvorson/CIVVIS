@@ -79,7 +79,7 @@ X.CivvisSoloMark = function(pid, human)
 end
 -- The observer controls fog. The HUD, plot icons and camera instead follow
 -- the local player (TopPanel.lua:47, WorldViewIconsManager.lua:369). For
--- a person playing with the app, keep their camera and put those layers
+-- a person playing against CIVVIS, keep their camera and put those layers
 -- out of sight for the handoff. Alpha leaves Civ VI's own hide/show state
 -- alone, including a leader screen that opens while the round advances.
 local view = nil;
@@ -117,14 +117,89 @@ local function guardMenu()
 	end
 end
 local function keepMap()
-	if view == nil or view.moving or view.x == nil then return; end
+	if view == nil or view.back or view.moving or view.x == nil then return; end
 	view.moving = true;
 	pcall(UI.LookAtPlot, view.x, view.y, view.zoom, 0.0, true);
 	view.moving = false;
 end
+-- PlotInfo.lua:507-522,667-687 draws both layers for the local player,
+-- independently of WorldViewControls and the observer. Remember actual
+-- visibility, which can differ from the saved preference in a city lens.
+local yields, hidden = {}, {};
+local function hideYield(name)
+	local layer = yields[name] or UILens.CreateLensLayerHash(name);
+	yields[name] = layer;
+	local on = UILens.IsLayerOn(layer);
+	if hidden[layer] == nil then hidden[layer] = on; end
+	if on then UILens.ToggleLayerOff(layer); end
+end
+local function restoreYield(layer)
+	if hidden[layer] then UILens.ToggleLayerOn(layer); end
+	hidden[layer] = nil;
+end
+
+-- NotificationPanel cannot suppress sounds played by Civ VI itself
+-- (Notification_Discover_Ruins). Options.lua:123-125,227,1528 uses
+-- 0 for a temporary change, 1 for a saved one. Leave music and master
+-- alone. The menu must see the real volumes before it opens Options.
+local buses = { "SFX Volume", "Ambience Volume", "Speech Volume" };
+local muted = {};
+local function volume(bus, quiet)
+	if quiet then
+		if muted[bus] then return; end
+		local value = tonumber(Options.GetAudioOption("Sound", bus));
+		if value and value > 0 then
+			Options.SetAudioOption("Sound", bus, 0, 0);
+			muted[bus] = value;
+		end
+	elseif muted[bus] then
+		Options.SetAudioOption("Sound", bus, muted[bus], 0);
+		muted[bus] = nil;
+	end
+end
+local function menuUp()
+	local menu = ContextPtr:LookUpControl("/InGame/TopOptionsMenu");
+	return menu and (not menu:IsHidden() or (UIManager and UIManager:IsInPopupQueue(menu)));
+end
+-- A new UI context may load before the old one's shutdown. Retire the
+-- old guard first. Its delayed callbacks must leave the next game alone.
+local function restore()
+	if X.CivvisSoloRestore ~= restore then return; end
+	X.CivvisSoloViewer = nil;
+	for layer in pairs(hidden) do pcall(restoreYield, layer); end
+	for bus in pairs(muted) do pcall(volume, bus, false); end
+	if not next(hidden) and not next(muted) then X.CivvisSoloRestore = nil; end
+end
+if X.CivvisSoloRestore then
+	pcall(X.CivvisSoloRestore);
+	X.CivvisSoloViewer, X.CivvisSoloRestore = nil, nil;
+end
+local function protect()
+	X.CivvisSoloViewer, X.CivvisSoloRestore = view.me, restore;
+	if UILens then
+		pcall(hideYield, "Yield_Icons");
+		pcall(hideYield, "City_Yields");
+	end
+	if Options then
+		local ok, menu = pcall(menuUp);
+		for _, bus in ipairs(buses) do pcall(volume, bus, not (ok and menu)); end
+	end
+end
+local function endView()
+	restore();
+	if heldKeys then pcall(keys, false); end
+	if view == nil then return; end
+	for layer, alpha in pairs(view.layers) do pcall(function() layer:SetAlpha(alpha); end); end
+	if view.details then pcall(function() view.details:SetHide(false); end); end
+	view = nil;
+	if Controls.TurnWait ~= nil then Controls.TurnWait:SetHide(true); end
+end
 local function beginView(open)
-	if cfg.RequireHarness ~= true or view ~= nil then return; end
-	view = { me = open.person, layers = {} };
+	if cfg.RequireHarness ~= true then return; end
+	if view ~= nil and view.back then endView(); end
+	if view ~= nil then return; end
+	view = { me = open.person, layers = {}, dark = 0 };
+	protect();
 	pcall(keys, true);
 	pcall(function()
 		local wx, wy = UI.GetMapLookAtWorldTarget();
@@ -142,34 +217,63 @@ local function beginView(open)
 			end
 		end);
 	end
-	if Controls.TurnWait ~= nil then Controls.TurnWait:SetHide(false); end
 end
-local function endView()
-	if heldKeys then pcall(keys, false); end
-	if view == nil then return; end
-	for layer, alpha in pairs(view.layers) do pcall(function() layer:SetAlpha(alpha); end); end
-	if view.details then pcall(function() view.details:SetHide(false); end); end
-	view = nil;
-	if Controls.TurnWait ~= nil then Controls.TurnWait:SetHide(true); end
+-- The seconds the HUD takes to fade back in between two rivals, and the
+-- seconds of a handoff before the strip says what everybody waits for.
+local FADE, PATIENCE = 0.3, 0.3;
+local function fade(share)
+	for layer, alpha in pairs(view.layers) do pcall(function() layer:SetAlpha(alpha * share); end); end
 end
-local function updateView(open)
+-- The rival's End Turn has not begun, so our player stays local until it does.
+local function thinks(open)
+	return open.close == nil and open.asked == nil and open.prepared == nil and not open.borrowed;
+end
+local function updateView(open, dt)
 	if view == nil then
+		restore();
 		if heldKeys then pcall(keys, false); end
 		return;
 	end
 	-- The core can release one seat before the interface has even seen
 	-- it become local. Wait for our player and a quiet frame before showing
-	-- anything. Do not flash the HUD between consecutive CIVVIS seats.
+	-- anything. A rival can think for seconds, and in any game of Civ VI the
+	-- person looks around their empire meanwhile (#11799). So each handoff
+	-- hides the view by itself. While the next rival thinks, the map and the
+	-- keys are theirs at once and the HUD fades in, which leaves no flash
+	-- for one that is done in a moment.
 	if Game.GetLocalPlayer() ~= view.me then
+		if view.back then view.back = nil; fade(0); end
+		protect();
 		if not heldKeys then pcall(keys, true); end
 		pcall(guardMenu);
 		keepMap();
-	elseif type(open) ~= "table" and not UI.IsProcessingMessages() then
-		endView();
+	elseif type(open) ~= "table" then
+		if not UI.IsProcessingMessages() then endView(); else protect(); end
+		return;
+	elseif view.back or (thinks(open) and not UI.IsProcessingMessages()) then
+		if heldKeys then pcall(keys, false); end
+		restore();
+		if view.back == nil and Controls.TurnWait ~= nil then Controls.TurnWait:SetHide(true); end
+		view.back = (view.back or 0) + dt;
+		if view.back >= FADE then endView(); return; end
+		fade(view.back / FADE);
+		return;
+	else
+		protect();
 	end
+	view.dark = view.dark + dt;
+	if view.dark >= PATIENCE and Controls.TurnWait ~= nil then Controls.TurnWait:SetHide(false); end
 end
 if cfg.RequireHarness == true then
 	if Events.Camera_Updated then Events.Camera_Updated.Add(keepMap); end
+	if Events.LensLayerOn then
+		Events.LensLayerOn.Add(function(layer)
+			-- A minimap or lens refresh can happen between frames.
+			if X.CivvisSoloRestore == restore and X.CivvisSoloViewer and hidden[layer] ~= nil then
+				pcall(UILens.ToggleLayerOff, layer);
+			end
+		end);
+	end
 	if ContextPtr.SetInputHandler then
 		ContextPtr:SetInputHandler(function(_, key)
 			return view ~= nil and Game.GetLocalPlayer() ~= view.me and key ~= Keys.VK_ESCAPE;
@@ -180,6 +284,53 @@ end
 -- leave, even if the next game loads no bonus script. Clearing at startup
 -- can lose real opening grants from either the controller or AI fix.
 local thisMark = X.CivvisSoloMark;
+-- CameraManager.lua:12-54 follows fights involving the observer.
+-- During a handoff keepMap would immediately undo that pan. Admit only
+-- events visible to the person and pin the view at that new location
+-- instead. Never trust the temporary local player's visibility.
+if cfg.RequireHarness == true then
+	local fighting = false;
+	local function follow(owner, x, y, unitID, visible)
+		local open = X.CivvisSoloOpen;
+		if not thisMark or X.CivvisSoloMark ~= thisMark or not open or owner ~= open.seat
+				or not (X.CivvisSoloSeats or listed)[owner] or GameConfiguration.IsAnyMultiplayer() then return; end
+		local me = open.person;
+		if me == nil or owner == me or Game.GetLocalObserver() ~= me or menuUp() then return; end
+		local sight = PlayersVisibility and PlayersVisibility[me];
+		if not sight or not sight:IsVisible(x, y) then return; end
+		local style = Options.GetUserOption("Gameplay", "LookAtPlayerOffTurnCombat");
+		if style ~= 1 and style ~= 2 then return; end
+		if unitID ~= nil then
+			-- TutorialUIRoot.lua:2469. A visible tile is insufficient for
+			-- stealth units, including submarines. Ignore stale destinations.
+			-- On Mac, UnitMoveComplete omits visibleToLocalPlayer.
+			-- Respect an explicit veto and always check the observer below.
+			if fighting or visible == false or UserConfiguration.IsQuickMovement() then return; end
+			local unit = UnitManager.GetUnit(owner, unitID);
+			if not unit or not sight:IsUnitVisible(unit) or unit:GetX() ~= x or unit:GetY() ~= y then return; end
+		else
+			if UserConfiguration.IsQuickCombat() then return; end
+			fighting = true;
+		end
+		if view and not view.back then
+			view.x, view.y = x, y;
+			keepMap();
+		else
+			UI.LookAtPlot(x, y);
+		end
+	end
+	if Events.UnitMoveComplete then
+		Events.UnitMoveComplete.Add(function(owner, id, x, y, visible)
+			if id ~= nil and X.CivvisSoloOpen then pcall(follow, owner, x, y, id, visible); end
+		end);
+	end
+	if Events.CombatVisBegin and Events.CombatVisEnd then
+		Events.CombatVisBegin.Add(function(members)
+			if members and members[1] then pcall(follow, members[1].playerID, members.x, members.y); end
+		end);
+		Events.CombatVisEnd.Add(function() fighting = false; end);
+	end
+end
 if ContextPtr.SetShutdown then
 	ContextPtr:SetShutdown(function()
 		endView();
@@ -189,6 +340,7 @@ if ContextPtr.SetShutdown then
 			X.CivvisRivalsEngine, X.CivvisRivalsAppLane, X.CivvisRivalsTactics = nil, nil, nil;
 			X.CivvisHandicapReports, X.CivvisHandicapRelayed = nil, nil;
 		end
+		thisMark = nil;
 	end);
 end
 -- An open session holds the end of a turn, and Civ VI opens some for a rival's seat by
@@ -535,7 +687,10 @@ local offers, telling, showing, hearer = {}, {}, nil, nil;
 local function say(seat, ask)
 	if ask.kind == "MAKE_DEAL" then
 		local ok, laid = pcall(lay, seat, ask.to, ask.items);
-		if not (ok and laid) then return false; end
+		if not (ok and laid) then
+			pcall(DealManager.ClearWorkingDeal, DealDirection.OUTGOING, seat, ask.to);
+			return false;
+		end
 		DealManager.SendWorkingDeal(DealProposalAction.PROPOSED, seat, ask.to);
 	else
 		DiplomacyManager.RequestSession(seat, ask.to, ask.kind);
@@ -831,7 +986,7 @@ ContextPtr:SetUpdate(function(dt)
 	drawn = now;
 	local busy = released(dt);
 	local open = X.CivvisSoloOpen;
-	updateView(open);
+	updateView(open, dt);
 	if deal ~= nil and (type(open) ~= "table" or open.seat ~= deal.seat) then
 		-- Its turn is over all the same.
 		pcall(shut);

@@ -618,16 +618,31 @@ impl AdvancedAi {
             .copied()
             .unwrap_or(0)
             > 0;
-        let spread_targets = defensive_targets
-            + usize::from(offensive)
-                * g.cities
-                    .values()
-                    .filter(|city| {
-                        city.owner != pid
-                            && !g.is_at_war(pid, city.owner)
-                            && g.city_religion(city) != Some(religion.as_str())
-                    })
-                    .count();
+        let peaceful_foreign_targets = g
+            .cities
+            .values()
+            .filter(|city| {
+                city.owner != pid
+                    && !g.is_at_war(pid, city.owner)
+                    && g.city_religion(city) != Some(religion.as_str())
+            })
+            .count();
+        let foreign_targets = if peaceful_foreign_targets == 0
+            && self.active_victory_target(g) == Some(VictoryTarget::Religion)
+        {
+            g.cities
+                .values()
+                .filter(|city| {
+                    city.owner != pid
+                        && g.players[city.owner].alive
+                        && g.players[city.owner].is_major()
+                        && g.city_religion(city) != Some(religion.as_str())
+                })
+                .count()
+        } else {
+            peaceful_foreign_targets
+        };
+        let spread_targets = defensive_targets + usize::from(offensive) * foreign_targets;
         let veto_spreaders = Self::religious_veto_extra_spreaders(veto.as_ref());
         // A small circulating corps is enough: every Missionary has several
         // spreads, and replacements can be bought as charges are consumed.
@@ -809,7 +824,7 @@ impl AdvancedAi {
         pid: usize,
         strategy: GrandStrategy,
     ) {
-        let has_cold_war = g.players[pid].civics.contains(&crate::name!("cold_war"));
+        let has_rock_bands = g.players[pid].civics.contains(&Self::rock_band_civic(g));
         let park_reserve = if !g.national_park_sites(pid).is_empty() {
             g.naturalist_purchase_cost(pid)
         } else {
@@ -817,7 +832,7 @@ impl AdvancedAi {
         };
         let reserve = match strategy {
             GrandStrategy::Religion => 180.0,
-            GrandStrategy::Culture if self.plays_planning_rules() && has_cold_war => {
+            GrandStrategy::Culture if self.plays_planning_rules() && has_rock_bands => {
                 let band_floor = g
                     .player_city_ids(pid)
                     .into_iter()
@@ -827,7 +842,7 @@ impl AdvancedAi {
                 700.0_f64.max(park_reserve).max(band_floor)
             }
             GrandStrategy::Culture if !g.national_park_sites(pid).is_empty() => park_reserve,
-            GrandStrategy::Culture if has_cold_war => 700.0,
+            GrandStrategy::Culture if has_rock_bands => 700.0,
             _ => 80.0,
         };
         let reserve = reserve
@@ -877,5 +892,114 @@ impl AdvancedAi {
         if let Some((_, _, action)) = best {
             let _ = g.apply(pid, &action);
         }
+    }
+}
+
+#[cfg(test)]
+mod recovery_faith_tests {
+    use super::*;
+
+    #[test]
+    fn religion_founder_in_recovery_keeps_faith_from_non_prophet_great_people_and_chapel() {
+        let mut g = Game::new_full(2, 24, 16, 40_331, 250, 0, false);
+        let settler = g
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|u| g.units[u].kind == "settler")
+            .unwrap();
+        g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+        let cid = g.player_city_ids(0)[0];
+        g.players[0].religion = Some("Buddhism".to_string());
+        g.players[0].faith = 2_500.0;
+        g.players[0].gold = 0.0;
+        g.players[0].civics.insert(crate::name!("state_workforce"));
+        g.players[0].government = Some("democracy".to_string());
+        let site = g.cities[&cid]
+            .owned_tiles
+            .iter()
+            .copied()
+            .find(|pos| {
+                *pos != g.cities[&cid].pos
+                    && g.rules.is_passable(&g.map.tiles[pos])
+                    && !g.rules.is_water(&g.map.tiles[pos])
+            })
+            .unwrap();
+        let plaza = crate::name!("government_plaza");
+        g.map.tiles.get_mut(&site).unwrap().district = Some(plaza);
+        g.cities
+            .get_mut(&cid)
+            .unwrap()
+            .districts
+            .insert(plaza, site);
+        g.cities.get_mut(&cid).unwrap().pop = 7;
+
+        let mut ai = AdvancedAi::targeting(VictoryTarget::Religion);
+        ai.enable_faith_bank_raises_the_chapel();
+        let plan = StrategicPlan {
+            strategy: GrandStrategy::Recovery,
+            target_player: Some(1),
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 3,
+            assessed_turn: g.turn,
+        };
+        assert!(
+            ai.chapel_claim(&g, 0, &plan).is_none(),
+            "unthreatened Religion founder must not divert Plaza into Grand Master's Chapel"
+        );
+        let faith_before = g.players[0].faith;
+        ai.advanced_great_people(&mut g, 0, GrandStrategy::Recovery);
+        assert_eq!(
+            g.players[0].faith, faith_before,
+            "Religion founder in Recovery must keep Faith for Apostles instead of buying Great People"
+        );
+    }
+
+    #[test]
+    fn unseen_rival_seekers_prefers_missionary_over_full_charge_apostle() {
+        let mut g = Game::new_full(3, 30, 20, 40_332, 250, 0, false);
+        for uid in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(uid);
+        }
+        let land: Vec<Pos> = g
+            .map
+            .tiles
+            .iter()
+            .filter(|(_, t)| g.rules.is_passable(t) && !g.rules.is_water(t))
+            .map(|(p, _)| *p)
+            .collect();
+        let cap = land[0];
+        let far = *land.iter().max_by_key(|p| g.wdist(cap, **p)).unwrap();
+        g.place_city(0, cap, None);
+        g.place_city(2, far, None);
+        g.players[0].religion = Some("Buddhism".to_string());
+        g.players[0].met.insert(2);
+        g.players[2].met.insert(0);
+        g.players[0].explored.clear();
+        g.players[0].explored.insert(cap);
+
+        let missionary = g.spawn_test_unit("missionary", 0, cap);
+        g.units.get_mut(&missionary).unwrap().religion = Some("Buddhism".to_string());
+        g.units.get_mut(&missionary).unwrap().charges = 2;
+        let apostle_pos = land
+            .iter()
+            .copied()
+            .filter(|p| *p != cap && *p != far && g.wdist(*p, far) >= 4)
+            .max_by_key(|p| g.wdist(cap, *p))
+            .unwrap();
+        let apostle = g.spawn_test_unit("apostle", 0, apostle_pos);
+        g.units.get_mut(&apostle).unwrap().religion = Some("Buddhism".to_string());
+        g.units.get_mut(&apostle).unwrap().charges = 5;
+        g.players[0].explored.remove(&far);
+        g.players[0].remembered_cities.clear();
+
+        let mut ai = AdvancedAi::targeting(VictoryTarget::Religion);
+        ai.enable_religion_seat_charts_the_rivals();
+        ai.enable_religion_seat_seeks_the_unseen_rival();
+        assert_eq!(
+            ai.unseen_rival_seekers(&g, 0, "Buddhism", true),
+            vec![missionary],
+            "seeker selection must pick a Missionary before hijacking a 5-charge Apostle"
+        );
     }
 }

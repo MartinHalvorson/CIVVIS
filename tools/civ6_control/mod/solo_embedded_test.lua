@@ -296,7 +296,7 @@ end
 -- In game the clock may advance only between callbacks. Replay the
 -- checkpoint counts of a late Culture turn and its two replans. Model
 -- both render time added to the script and a refresh cap hiding its cost.
-local function pace(fps, perTick, scale, capped, warm, report)
+local function pace(fps, perTick, scale, capped, warm, report, loads)
     local h = game()
     local agent = h.agent(1)
     h.X.CivvisTimeScale = scale
@@ -307,7 +307,7 @@ local function pace(fps, perTick, scale, capped, warm, report)
     local dt, elapsed, longest, total = draw, 0, 0, 0
     local previous, carried, quiet = draw, 0, 0
     if report=="fine" then h.delay = perTick*scale end
-    for index, work in ipairs({93993, 160026, 82175}) do
+    for index, work in ipairs(loads or {93993, 160026, 82175}) do
         local frame = index-1
         h.response, h.work = "118\t"..frame.."\t0\n", work
         agent.send("state", {turn=118,frame=frame})
@@ -364,6 +364,21 @@ for _, scale in ipairs({1,3}) do
     -- A clock that advances inside each callback needs no quiet frames.
     elapsed, slice, quiet = pace(24,0.00008,scale,false,60,"fine")
     assert(elapsed < 80 and slice < 0.025 and quiet==0)
+end
+
+-- At six frames per second the drawing alone takes 167 ms. With a
+-- 100 ms ceiling on a measured draw the planner charges itself 67 ms
+-- even for a tiny batch, so 24,000 checkpoints take over a minute.
+for _, scale in ipairs({1,3}) do
+    local loads = {12000, 8000, 4000}
+    local elapsed, slice = pace(6,0.00008,scale,false,60,"late",loads)
+    assert(elapsed < 20 and slice < 0.05)
+    elapsed, slice = pace(3,0.00008,scale,false,60,"uneven",loads)
+    assert(elapsed < 35 and slice < 0.05)
+    -- The refresh cap hides the cost of the script. The batch must
+    -- not keep growing to 1,536 checkpoints on this timing alone.
+    elapsed, slice = pace(2,0.00008,scale,true,60,nil,loads)
+    assert(elapsed < 55 and slice <= 512*0.00008)
 end
 
 -- One delayed frame before the handoff cannot hide a slow slice.

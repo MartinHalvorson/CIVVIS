@@ -51,6 +51,7 @@ import civ6_ability_values as ability_values  # noqa: E402
 import civ6_bbg_cities as cities  # noqa: E402
 import civ6_bbg_conditions as conditions  # noqa: E402
 import civ6_bbg_commanders as commanders  # noqa: E402
+import civ6_bbg_dedications as dedications  # noqa: E402
 import civ6_bbg_governors as governors  # noqa: E402
 import civ6_bbg_liang as liang  # noqa: E402
 import civ6_bbg_preachers as preachers  # noqa: E402
@@ -2073,6 +2074,19 @@ def unique_unit_traits_match(tables: dict, path: Path) -> bool:
     )
 
 
+def flood_barrier_matches(db) -> bool:
+    rows = db.execute("""
+        SELECT Cost, PrereqTech, CostMultiplierPerTile, CostMultiplierPerSeaLevel,
+               UnitType, PercentProductionPerCharge
+        FROM Buildings JOIN Buildings_XP2 USING(BuildingType)
+        JOIN Building_BuildChargeProductions USING(BuildingType)
+        WHERE BuildingType='BUILDING_FLOOD_BARRIER'
+    """)
+    return list(map(tuple, rows)) == [
+        (120, "TECH_SCIENTIFIC_THEORY", 0, 0, "UNIT_MILITARY_ENGINEER", 50)
+    ]
+
+
 def malon_raider_matches(tables: dict, path: Path) -> bool:
     """Check the whole replacement kit before removing the two stock bonuses."""
     ability = "ABILITY_MAPUCHE_MALON_RAIDER"
@@ -2364,6 +2378,12 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         written["Advanced AI"] = 1
     else:
         problems.append("Giant Death Robot has a different Advanced AI air defense upgrade")
+    with closing(sqlite3.connect(modded_path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        if flood_barrier_matches(db):
+            # The stock effect would override the printed price in the city queue.
+            del ours.file("buildings")["flood_barrier"]["effects"]["cost_per_coastal_lowland"]
+        else:
+            problems.append("Flood Barrier construction or its Engineer charge differs")
     # UnitReplaces and a unit's own ability are outside the Units table.
     if malon_raider_matches(modded.tables, modded_path):
         raider = ours.file("units")["malon_raider"]
@@ -2571,6 +2591,7 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
 
     governors.apply(modded_path, ours.file("governors"))
     liang.improvements(modded_path, ours.file("improvements"))
+    dedications.apply(modded_path, ours.file("dedications"))
     files = {
         name: part
         for name in sorted(ours.files)

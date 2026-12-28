@@ -39,6 +39,12 @@ const PRESS_TURNS: i32 = 2;
 /// Charges the wave can give for each one the majority asks.
 const PRESS_COVER: u32 = 2;
 
+/// Minimum two-turn charge wave needed to punch into an under-charted at-war
+/// final holdout (`open.len() < owed`), breaking the deadlock where spreaders
+/// stay outside enemy border soldiers and neither flip visible cities nor
+/// reveal the rest of the rival's interior.
+const BREAKTHROUGH_WAVE_MIN: i32 = 12;
+
 /// An unpromoted Apostle's spread (`data/units.json`): its pressure and the
 /// share of every other faith's it removes.
 const SPREAD: (f64, f64) = (220.0, 0.25);
@@ -89,12 +95,14 @@ impl AdvancedAi {
                 Some((rows.charges(SPREAD.0, SPREAD.1), city.pos))
             })
             .collect();
-        // A majority that hangs on cities we have not seen is not in reach.
-        if owed == 0 || open.len() < owed {
+        if owed == 0 || open.is_empty() {
             return None;
         }
+        let full_majority_visible = open.len() >= owed;
         open.sort_unstable();
-        open.truncate(owed);
+        if full_majority_visible {
+            open.truncate(owed);
+        }
         let asked: u32 = open.iter().map(|(charges, _)| *charges).sum();
         let wave: i32 = g
             .units
@@ -110,7 +118,12 @@ impl AdvancedAi {
             })
             .map(|unit| unit.charges.min(PRESS_TURNS))
             .sum();
-        (wave as u32 >= PRESS_COVER * asked).then_some(rival)
+        let ready = if full_majority_visible {
+            wave as u32 >= PRESS_COVER * asked
+        } else {
+            wave >= BREAKTHROUGH_WAVE_MIN && wave as u32 >= PRESS_COVER * asked
+        };
+        ready.then_some(rival)
     }
 }
 
