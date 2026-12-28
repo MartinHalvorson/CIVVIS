@@ -13329,6 +13329,16 @@ city that changes hands every pillaged building is three quarters done again (36
 2,736 repairs of districts that we had seen under construction, 37 of them in cities we
 had taken.
 
+**And so is the city's next one of the kind (2026-12-28).** A city may have several
+Neighborhoods (Mbanzas), Dams and Canals. While one stands, the menu asks for the next what
+that one was placed at, however far the technologies have come: in 640 logged games 87,500
+offers did, nearly all of them while another city paid more. The other 1,048 are of 28
+cities and LATER. When the sea has taken a city's only Neighborhood, today's price
+counts again. A city that is taken keeps the price its former owner had: of 2,022 such
+offers 2,021 were not the price of a city without one, and from one turn to the next it
+never moved. CIVVIS asked today's price for each, 260 Production for the fourth
+Neighborhood of a city that pays 153.
+
 CIVVIS asked a quarter of the price on the first turn for every repair and cut it down:
 7 for a Monument on Online, and not 8.
 
