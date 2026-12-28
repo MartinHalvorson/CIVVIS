@@ -24,6 +24,7 @@ clock) can fail side by side and pass apart. So a file that fails is run
 again with nothing beside it, and that second verdict is the one that counts:
 red twice is a failure, red then green is reported as a warning that names
 the file and does not fail the run. A file that passes is never run twice.
+With --strict the first failure stands and an entirely empty suite fails.
 
 A passing file's output is not printed, with one exception: a line that is a
 warning or a notice to the workflow (`::warning ...::`, `::notice ...::`).
@@ -195,10 +196,11 @@ def run_all(
     names: Sequence[str],
     *,
     jobs: int,
+    retry: bool = True,
     run: Callable[[str], Result] = run_one,
     say: Callable[[str], None] = print,
 ) -> tuple[list[Result], list[str]]:
-    """Run `names` side by side, then settle each failure by itself.
+    """Run `names` side by side and optionally retry each failure alone.
 
     Returns the final result for every name and the names that failed beside
     the others but passed alone.
@@ -214,7 +216,7 @@ def run_all(
 
     only_alone: list[str] = []
     for name in names:
-        if results[name].passed:
+        if not retry or results[name].passed:
             continue
         say(f"running {name} again, by itself")
         again = run(name)
@@ -300,6 +302,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--jobs", type=int, default=files_at_a_time(os.cpu_count(), on_a_hosted_runner()),
                         help="how many files to run at once (default: three to every two cores on a "
                              f"hosted runner, at most {SHARED_AT_MOST} anywhere else)")
+    parser.add_argument("--strict", action="store_true",
+                        help="keep first failures and require at least one test")
     parser.add_argument("--list", action="store_true",
                         help="print the files that would run, and stop")
     args = parser.parse_args(argv)
@@ -312,7 +316,10 @@ def main(argv: list[str] | None = None) -> int:
         print("no test files found", file=sys.stderr)
         return 1
     started = time.monotonic()
-    results, only_alone = run_all(names, jobs=args.jobs)
+    results, only_alone = run_all(names, jobs=args.jobs, retry=not args.strict)
+    if args.strict and not any(r.tests for r in results) and all(r.passed for r in results):
+        print("no tests ran", file=sys.stderr)
+        return 1
     passed = report(results, only_alone,
                     wall=time.monotonic() - started, jobs=max(1, args.jobs))
     return 0 if passed else 1

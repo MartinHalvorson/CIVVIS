@@ -1117,13 +1117,13 @@ impl Game {
 
     /// Whether a city of `pid`'s at `at` surely has the two Food its first
     /// Citizen eats. A City Center brings them, and no shipped rule takes from
-    /// them but a leader's own for how far off a city lies.
+    /// them but a few leaders' own ([`Game::may_lose_food`]).
     pub(super) fn a_lone_citizen_is_fed(&self, pid: usize, at: Pos) -> bool {
         !self.is_arena()
             && self.observed_city_yield_adjustments.is_empty()
             && self.players[pid].attached_modifiers.is_empty()
             && (self.game_modes.is_empty() || !self.game_mode("monopolies"))
-            && !self.pays_for_its_distance(pid, at)
+            && !self.may_lose_food(pid, at)
     }
 
     /// Per-turn Loyalty step for [`Self::process_loyalty`]. For a non-Free-City
@@ -1564,7 +1564,7 @@ impl Game {
         // Guarantee a freshly founded pop-1 city cannot starve: its city center
         // floors food at 2.0, `pct.food >= 0.0`, and every additive food term
         // is non-negative when these guards hold.
-        if self.pays_for_its_distance(pid, site) {
+        if self.may_lose_food(pid, site) {
             return None;
         }
         if !is_minor
@@ -1792,7 +1792,7 @@ mod speculative_loyalty_tests {
     /// estimate made before there is one.
     #[test]
     fn a_planned_city_is_judged_by_its_leaders_own_rules() {
-        let rates = |civ: &str, leader: Option<&str>| {
+        let rates_with = |civ: &str, leader: Option<&str>, league: Option<&[&str]>| {
             let mut g = Game::new_full(2, 44, 24, 86_941, 200, 0, false);
             for pid in 0..2 {
                 for unit in g.player_unit_ids(pid) {
@@ -1813,6 +1813,11 @@ mod speculative_loyalty_tests {
                 Arc::make_mut(&mut Arc::make_mut(&mut g.host).observed_leader_types)
                     .insert(0, leader.to_string());
             }
+            if let Some(civics) = league {
+                g.base_ruleset = crate::setup::BaseRuleset::Bbg;
+                g.rules = crate::rules::Rules::base(g.base_ruleset);
+                (g.players[0].civics).extend(civics.iter().map(|civic| Name::new(civic)));
+            }
             // Four tiles from the capital; the same beside a luxury; far off.
             let sites = [(12, 12), (8, 16), (20, 12)];
             let beside = g.nbrs(sites[1])[0];
@@ -1826,11 +1831,15 @@ mod speculative_loyalty_tests {
                 planned
             })
         };
+        let rates = |civ: &str, leader: Option<&str>| rates_with(civ, leader, None);
         let [near, luxury, far] = rates("Egypt", None);
         assert_eq!(rates("Maya", None), [near, luxury + 3.0, far - 4.0]);
         let nzinga = rates("Kongo", Some("LEADER_NZINGA_MBANDE"));
         assert_eq!(nzinga, [near, luxury, far - 4.0]);
         assert_eq!(rates("Kongo", None), [near, luxury, far]);
+        // The league's Seondeok pays from Feudalism on in every city without a Governor.
+        let korea = |civics: &[&str]| rates_with("Korea", Some("LEADER_SEONDEOK"), Some(civics));
+        assert_eq!(korea(&["feudalism"]), korea(&[]).map(|rate| rate - 4.0));
     }
 
     #[test]

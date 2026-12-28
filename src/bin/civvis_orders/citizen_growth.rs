@@ -449,6 +449,74 @@ pub(super) fn production_focus_choices(
     choices
 }
 
+fn production_target(order: &IssuedOrder) -> Option<bool> {
+    match order.verb.as_deref()? {
+        "FAVOR_PRODUCTION"
+        | "FAVOR_PRODUCTION_WONDER"
+        | "FAVOR_PRODUCTION_CAPPED"
+        | "FAVOR_PRODUCTION_FINISH" => Some(true),
+        "RELEASE_PRODUCTION" => Some(false),
+        _ => None,
+    }
+}
+
+/// The next board can show the end of two successful changes. On turn 180
+/// a Spaceport city leaned on Production, switched to a Spy, then released
+/// the focus in a replan. Require both transitions on the host's own boards.
+/// A later order alone says nothing about whether the first one landed.
+pub(super) fn verify_turn(read: &super::Readback<'_>) -> Verdict {
+    let verdict = verify(read.order, read.after);
+    if verdict != Verdict::Verified
+        && production_target(read.order).is_some_and(|target| observed_reversal(read, target))
+    {
+        return Verdict::Verified;
+    }
+    verdict
+}
+
+fn observed_reversal(read: &super::Readback<'_>, target: bool) -> bool {
+    let (order, before, after) = (read.order, read.before, read.after);
+    let mut sent = read.later.frames.iter().flat_map(|frame| {
+        frame.orders.iter().filter_map(move |other| {
+            (other.kind == "city_focus" && other.subject == order.subject).then_some((frame, other))
+        })
+    });
+    // A repeat, a second reversal or a missing frame is ambiguous.
+    let (Some((original, first)), Some((later, reverse)), None) =
+        (sent.next(), sent.next(), sent.next())
+    else {
+        return false;
+    };
+    let changed = &later.before;
+    if first != order
+        || production_target(reverse) != Some(!target)
+        || original.turn != before.turn
+        || original.frame != before.frame
+        || later.turn != before.turn
+        || later.frame <= before.frame
+        || changed.turn != before.turn
+        || changed.frame != later.frame
+        || before.turn.checked_add(1) != Some(after.turn)
+    {
+        return false;
+    }
+    let Some(city) = before.cities.iter().find(|c| Some(c.id) == order.subject) else {
+        return false;
+    };
+    let shows = |state: &mirror::StateSnapshot, active| {
+        state.seat.local_player == before.seat.local_player
+            && state.cities.iter().any(|c| {
+                c.id == city.id
+                    && c.x == city.x
+                    && c.y == city.y
+                    && c.production_favored == Some(active)
+                    && c.production_focus_managed == Some(active)
+                    && c.production_disfavored == Some(false)
+            })
+    };
+    shows(before, !target) && shows(changed, target) && shows(after, !target)
+}
+
 pub(super) fn verify(order: &IssuedOrder, after: &mirror::StateSnapshot) -> Verdict {
     let Some(city) = after
         .cities
@@ -461,30 +529,16 @@ pub(super) fn verify(order: &IssuedOrder, after: &mirror::StateSnapshot) -> Verd
     // from its own pair. An export without it comes from a mod that takes
     // no Production focus, which refused the order: a failure, so the
     // three-strike rule withholds the ask instead of repeating it every turn.
-    if let Some(
-        verb @ ("FAVOR_PRODUCTION"
-        | "FAVOR_PRODUCTION_WONDER"
-        | "FAVOR_PRODUCTION_CAPPED"
-        | "FAVOR_PRODUCTION_FINISH"
-        | "RELEASE_PRODUCTION"),
-    ) = order.verb.as_deref()
-    {
+    if let Some(target) = production_target(order) {
         let (Some(favored), Some(managed)) =
             (city.production_favored, city.production_focus_managed)
         else {
             return Verdict::Failed("production_focus_not_exported".into());
         };
-        return match (verb, favored, managed) {
-            (
-                "FAVOR_PRODUCTION"
-                | "FAVOR_PRODUCTION_WONDER"
-                | "FAVOR_PRODUCTION_CAPPED"
-                | "FAVOR_PRODUCTION_FINISH",
-                true,
-                true,
-            )
-            | ("RELEASE_PRODUCTION", false, false) => Verdict::Verified,
-            _ => Verdict::Failed("production_focus_unchanged".into()),
+        return if favored == target && managed == target {
+            Verdict::Verified
+        } else {
+            Verdict::Failed("production_focus_unchanged".into())
         };
     }
     let (Some(favored), Some(managed)) = (city.food_favored, city.food_focus_managed) else {
@@ -517,3 +571,7 @@ mod rescue_tests;
 #[cfg(test)]
 #[path = "citizen_growth/housing_tests.rs"]
 mod housing_tests;
+
+#[cfg(test)]
+#[path = "citizen_growth/replan_tests.rs"]
+mod replan_tests;
