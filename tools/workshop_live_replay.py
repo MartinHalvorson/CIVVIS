@@ -15,6 +15,7 @@ import tempfile
 
 import civ6_embedded_orders as worker
 import workshop_dispatch as dispatch
+import workshop_outcomes as outcomes
 from civ6_control import rivals, solo
 
 # These lineups store each rival's victory lane on its player, separately
@@ -207,6 +208,7 @@ def verify(log: Path, content: Path, native: Path, draw: str | None, report: dic
     agents, plans = expected_agents(draw, report), expected_plans(draw, report)
     streams = capture(log, report["seats"])
     handoff = dispatch.verify(log, streams)
+    verdicts = outcomes.inspect(streams)
     frames = replans = 0
     counts = Counter()
     with tempfile.TemporaryDirectory(prefix="trial-orders-") as tmp, ComparedPlanner(content) as lua:
@@ -229,5 +231,6 @@ def verify(log: Path, content: Path, native: Path, draw: str | None, report: dic
     if handoff["frames"] != frames or handoff["rows"] + handoff["government_held"] != sum(counts.values()):
         raise ValueError("dispatcher totals disagree with replay")
     return dict(instrumented_lab_copy=True, strategies=len(set(plans.values())), dispatch=handoff,
+                outcomes=verdicts,
                 frames=frames, replans=replans, rows=sum(counts.values()),
                 by_kind=dict(counts), replies_sha256=lua.digest.hexdigest())
