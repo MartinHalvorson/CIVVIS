@@ -23,7 +23,7 @@ map settings. The largest remaining differences are the [mod list](#tournament-m
 | CIVVIS game | What it runs | Difference from Premier League 4v4 |
 |---|---|---|
 | [Standard AI self-play](../src/bin/gene_screen.rs) | Six independent players on Small Continents, nine city-states, Online speed, all six victories, Deity barbarians | A fixed FFA benchmark. Changing its rules would break comparisons with past results. |
-| [8P League 4v4](../web/assets/app_setup.js) on [civvis.ai](https://www.civvis.ai/) | Two teams of four, Online speed, the BBG overlay and a random flat map from seven choices | The closest preset. It groups teammates together and uses sequential turns. CPL interleaves the seats, drafts the map and plays simultaneously on a competitive timer. |
+| [8P League 4v4](../web/assets/app_setup.js) on [civvis.ai](https://www.civvis.ai/) | Two teams of four, Online speed, the BBG overlay and a random flat map from seven choices | The closest preset. It uses CPL seat order and sequential turns. CPL drafts the map and plays simultaneously on a competitive timer. |
 | [Simultaneous BBG teams](#trying-the-settings) | Each AI plans before seeing opponents move. The engine applies orders in seat order. | Enables several [competitive AI restrictions](#match-rules-and-fair-play). It cannot reproduce a live race to move first. |
 | [CIVVIS AI fix](CIV6_WORKSHOP.md#multiplayer) in Firaxis Civ VI | Computer opponents in the host's game | The subscription does not install the CPL mod list or enforce tournament rules. Premier League rules prohibit third-party scripts and macros. Keep AI testing out of player matches. |
 
@@ -79,13 +79,14 @@ Map Tacks is disallowed.
 
 These are the 4v4 settings from the [rulebook](#sources). The website's
 [`startLeagueGame`](../web/assets/app_setup.js) sets only part of the lobby.
-It leaves choices such as a typed map seed and a modified Future Era in place.
+It clears a typed seed and selects the regular Future Era, Civ VI leader pool
+and standard poles. The ordinary two-team option still groups teammates together.
 
 | Setting | Premier League Season 6 | CIVVIS |
 |---|---|---|
 | Game | Gathering Storm, Ancient era, Online, speed-based limit | The preset selects BBG, Ancient and Online. Online gives [250 turns](../data/speeds.json). |
 | Map and cities | Standard, 12 city-states, full city-state pool | Eight players default to Standard and 12 city-states. The same count does not verify the modded roster. |
-| Teams | Shared visibility. Playing slots `1 2 2 1 2 1 1 2`, preceded by two spectators if cast | Shared visibility. [Web team assignment](../web/assets/app_setup.js) gives `1 1 1 1 2 2 2 2`. The CLI can set the interleaved order. |
+| Teams | Shared visibility. Playing slots `1 2 2 1 2 1 1 2`, preceded by two spectators if cast | Shared visibility. The [CPL seat order](../web/assets/app_setup.js) option uses the eight playing slots in that order. There are no caster slots. |
 | Turns | Simultaneous, competitive smart timer, turn synchronization off | Sequential preset. The optional [simultaneous driver](../src/simultaneous.rs) has no live turn timer. |
 | End conditions | All victories except Territorial, BBG requirements | Preset enables Science, Culture, Religion, Diplomacy, Domination and Score. Any one wins. Matching the list does not verify every threshold. |
 | Optional rules | No game modes, no barbarians, tribal villages on, disaster level 0 | Same choices from a fresh league preset. Level 0 on stock rules still permits disasters. |
@@ -95,7 +96,7 @@ It leaves choices such as a typed map seed and a modified Future Era in place.
 | Natural wonders | Custom pool of 51, excluding Bermuda Triangle, Matterhorn and Namib Sand Sea | The preset does not apply the event's wonder filter. |
 | Capitals and settlers | Balanced City Center yields for capitals only, captured Settlers stay Settlers | [Captured Settlers change owners](../src/game/actions.rs) and retain their type. There is no equivalent capital-only yield setting. |
 | Leaders | Duplicate leaders and civilizations allowed by the lobby, subject to the draft | `--civs` can repeat a choice and accepts [77 base-game and expansion leaders](FIDELITY.md#a-seat-may-be-given-any-of-the-77-leaders-2026-12-27). The preset uses automatic selection. |
-| Seeds | Keep the generated game and map seeds | The simulator supports explicit seeds for repeatable comparisons. Clear the seed field for a fresh draw. |
+| Seeds | Keep the generated game and map seeds | The simulator supports explicit seeds for repeatable comparisons. The preset asks for a fresh draw. |
 
 Starts are spaced by the game's own rule. BBM has its own, map by map: 12 tiles
 between players on Pangaea, 15 on Lakes.
@@ -171,13 +172,13 @@ build of the simulator. Specify the shape as well as the map because the CLI
 normally opens on a globe.
 
 ```sh
-civvis play --spectate --players 8 --teams 0,0,0,0,1,1,1,1 \
+civvis play --spectate --players 8 --teams 0,1,1,0,1,0,0,1 \
   --shape flat --map lakes --speed online --city-states 12 --ruleset bbg \
   --start-position balanced --world-age new --disasters 0 --barbarians off
 ```
 
-To **study the tournament seat order and AI restrictions**, use interleaved
-teams and opt into [simultaneous planning](SIMULTANEOUS_TURNS.md). CIVVIS
+To **study the competitive AI restrictions**, keep the same seats and
+opt into [simultaneous planning](SIMULTANEOUS_TURNS.md). CIVVIS
 numbers the teams from zero here. Substitute the map and add `--civs` in
 playing order for a specific draft.
 
