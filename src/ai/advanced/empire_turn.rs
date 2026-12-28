@@ -660,6 +660,9 @@ impl AdvancedAi {
         // Exact no-op while the gene is off. See
         // `advanced/culture_faith_patronizes_the_creators.rs`.
         self.culture_faith_patronizes_the_creators(g, pid);
+        // `luxury-great-people-chase-ecstatic`: recruit/patronize Ibn Khaldun
+        // and unique-Luxury Great Merchants. Exact no-op when off.
+        self.patronize_amenity_great_people(g, pid, plan);
         self.advanced_great_people(g, pid, self.great_person_lane(g, pid, plan));
         // `religion-seat-fields-apostles`: a positive saving decision below
         // reaches the later city governor, and expires before the next pass.

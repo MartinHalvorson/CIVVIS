@@ -3399,6 +3399,10 @@ pub const GENES: &[Gene] = &[
     // `builders-cover-the-worked-backlog`. See
     // `ai/prod_tiles_call_the_builders.rs`.
     Gene { tag: "prod-tiles-call-the-builders", field: "prod_tiles_call_the_builders", kind: Kind::OptIn, enable: AdvancedAi::enable_prod_tiles_call_the_builders, disable: AdvancedAi::disable_prod_tiles_call_the_builders },
+    // `luxury-great-people-chase-ecstatic`: recruit or patronize Ibn Khaldun
+    // and unique-Luxury Great Merchants for zero-farming Amenities.
+    // See `advanced/luxury_great_people_chase_ecstatic.rs`.
+    Gene { tag: "luxury-great-people-chase-ecstatic", field: "luxury_great_people_chase_ecstatic", kind: Kind::OptIn, enable: AdvancedAi::enable_luxury_great_people_chase_ecstatic, disable: AdvancedAi::disable_luxury_great_people_chase_ecstatic },
     Gene { tag: "science-chain-crosses-window", field: "science_chain_crosses_window", kind: Kind::OptIn, enable: AdvancedAi::enable_science_chain_crosses_window, disable: AdvancedAi::disable_science_chain_crosses_window },
     // Native Indonesia offered a five-turn first Campus while a repeated
     // Settler needed eight turns and another was walking. Unpriced opt-in.

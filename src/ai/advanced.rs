@@ -6822,6 +6822,8 @@ pub struct AdvancedAi {
     /// [`AdvancedAi::set_keeps_its_assignment`].
     keeps_its_assignment: bool,
     // ---- append: l-o ------------------------------------------------
+    /// `luxury-great-people-chase-ecstatic`: see `advanced/luxury_great_people_chase_ecstatic.rs`. Off by default.
+    luxury_great_people_chase_ecstatic: bool,
     /// `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
     /// purchases while a standing land combat unit has a legal, resource-ready
     /// upgrade within four turns of income, and run city-lifting upgrades
@@ -10219,6 +10221,9 @@ mod lane_delegates_production;
 mod lane_takes_the_weak_neighbour;
 /// `losing-war-skips-expansion`: see `advanced/losing_war_skips_expansion.rs`.
 mod losing_war_skips_expansion;
+/// `luxury-great-people-chase-ecstatic`: see
+/// `advanced/luxury_great_people_chase_ecstatic.rs`.
+mod luxury_great_people_chase_ecstatic;
 /// A Military Alliance with the empire fighting our enemy or the neighbour
 /// at our border. Opt-in gene `military-alliance-shield-2`; see
 /// `advanced/military_alliance_shield.rs`.
@@ -11894,6 +11899,7 @@ impl AdvancedAi {
             // ---- append: g-k ----------------------------------------
             guards_its_faith: false,
             // ---- append: l-o ----------------------------------------
+            luxury_great_people_chase_ecstatic: false,
             nusantara_settles_the_shore: false,
             outmatched_war_prices_the_army: false,
             opening_ranged_support: false,

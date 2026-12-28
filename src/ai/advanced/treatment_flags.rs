@@ -1603,6 +1603,8 @@ impl AdvancedAi {
         /// `advanced/opening_settlement.rs`. Filed above the markers: the
         /// append-point check reads a method line's first identifier.
         opening_warrior_recon_2 => enable_opening_warrior_recon_2, disable_opening_warrior_recon_2;
+        /// Opt-in gene `luxury-great-people-chase-ecstatic`.
+        luxury_great_people_chase_ecstatic => enable_luxury_great_people_chase_ecstatic, disable_luxury_great_people_chase_ecstatic;
         /// When the empire leads the field in science, beeline the space-race chain,
         /// build launch-city production and race two pads early.
         /// Opt-in gene `science-victory-drive`; see `advanced/science_victory_drive.rs`
