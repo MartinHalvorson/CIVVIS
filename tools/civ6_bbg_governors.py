@@ -25,6 +25,12 @@ TREES = {
         "BBG_GOVERNOR_PROMOTION_EDUCATOR_CAMPUS_BUILDING_YIELDS": "campus_buildings",
         "BBG_GOVERNOR_PROMOTION_EDUCATOR_TRADE": "domestic_trade",
     }),
+    "victor": ("GOVERNOR_THE_DEFENDER", titles(
+        "", ("REDOUBT", None), ("GARRISON_COMMANDER", "garrison_commander"),
+        ("DEFENSE_LOGISTICS", "defense_logistics"), ("EMBRASURE", "embrasure"),
+        ("EDUCATOR_ARMS_RACE_PROPONENT", "arms_race_proponent"),
+        ("AIR_DEFENSE_INITIATIVE", "air_defense_initiative"),
+    )),
 }
 
 # A matching amount does not suffice. Match who receives it, the type of
@@ -61,6 +67,18 @@ EFFECTS = {
         effect("BUILDING_YIELD_CHANGE", BuildingType="BUILDING_" + building, YieldType="YIELD_PRODUCTION"):
             building.lower() + "_production" for building in ("FACTORY", "WORKSHOP")
     },
+    effect("PLAYER_CITIES_ADJUST_INNER_DEFENSE"): "garrison_strength",
+    effect("CITY_ADJUST_CITY_COMBAT_BONUS"): "city_unit_defense",
+    effect("GOVERNOR_ADJUST_GOVERNOR_IDENTITY_PRESSURE", DomesticCities="1"): "nearby_city_loyalty",
+    effect("CITY_ADJUST_ATTACKS_PER_TURN"): "city_extra_strike",
+    effect("CITY_ADJUST_SIEGE_PROTECTION", Protected="1"): "city_siege_immunity",
+    effect("CITY_ADJUST_AIR_DEFENSE_BONUS"): "air_defense",
+    effect("CITY_TRAINED_UNITS_ADJUST_GRANT_EXPERIENCE"): "military_free_promotion",
+    effect("CITY_ADJUST_STRATEGIC_RESOURCE_REQUIREMENT_MODIFIER"): "strategic_resource_discount_pct",
+}
+PROJECTS = {
+    effect("SINGLE_CITY_ADJUST_PROJECT_PRODUCTION", ProjectType="PROJECT_" + key)
+    for key in ("MANHATTAN_PROJECT", "OPERATION_IVY", "BUILD_NUCLEAR_DEVICE", "BUILD_THERMONUCLEAR_DEVICE")
 }
 PLANTS = {
     effect("BUILDING_YIELD_CHANGE", BuildingType="BUILDING_" + plant, YieldType="YIELD_PRODUCTION")
@@ -69,7 +87,7 @@ PLANTS = {
 
 
 def effects(db, title, *, expanded):
-    result, plants = {}, {}
+    result, plants, projects = {}, {}, {}
     for modifier, kind, owner, subject in db.execute("""
             SELECT m.ModifierId, ModifierType, OwnerRequirementSetId, SubjectRequirementSetId
             FROM GovernorPromotionModifiers AS a JOIN Modifiers AS m USING (ModifierId)
@@ -87,21 +105,34 @@ def effects(db, title, *, expanded):
                 for key, val in args.items()}
         raw = args.pop("Amount", None)
         key = kind, tuple(sorted(args.items()))
-        if owner or subject or key not in EFFECTS and key not in PLANTS:
+        if owner or subject or (key not in EFFECTS and key not in PLANTS and key not in PROJECTS):
             raise ValueError(f"{title}: unsupported {modifier} {key} {owner} {subject}")
-        switch = EFFECTS.get(key) in {"settler_no_population", "regional_industry_all"}
+        switch = EFFECTS.get(key) in {"settler_no_population", "regional_industry_all", "city_siege_immunity"}
         if switch != (raw is None):
             raise ValueError(f"{title}: unexpected or missing Amount for {modifier}")
         amount = 1 if switch else int(raw)
+        if key in PROJECTS:
+            if key in projects:
+                raise ValueError(f"{title}: duplicate project")
+            projects[key] = amount
+            continue
         if key in PLANTS:
             if key in plants:
                 raise ValueError(f"{title}: duplicate power plant")
             plants[key] = amount
             continue
         name = EFFECTS[key]
+        if name == "military_free_promotion":
+            if amount != -1:
+                raise ValueError(f"{title}: expected a full promotion")
+            amount = 1
         if name in result:
             raise ValueError(f"{title}: duplicate {name}")
         result[name] = amount
+    if projects:
+        if projects.keys() != PROJECTS or len(set(projects.values())) != 1:
+            raise ValueError(f"{title}: nuclear projects differ")
+        result["nuclear_armament_production_pct"] = next(iter(projects.values()))
     if plants:
         if plants.keys() != PLANTS or len(set(plants.values())) != 1:
             raise ValueError(f"{title}: power plants differ")
