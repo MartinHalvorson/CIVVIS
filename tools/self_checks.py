@@ -40,6 +40,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import functools
+import itertools
 import json
 import os
 import random
@@ -155,6 +156,12 @@ def checker(seed: int) -> list[str]:
             for word in (CHECKER_OPTIONS[option], value)]
 
 
+def wanted_games(seed: int, games: int, league: int) -> list[int]:
+    """The first `games` of the night, then only those with a league leader until `league` games had one."""
+    seated = (game for game in itertools.count() if "--civs" in shape(seed + game))
+    return [*range(games), *(game for game in itertools.islice(seated, league) if game >= games)]
+
+
 def with_checks(env: Mapping[str, str], names: Sequence[str]) -> dict[str, str]:
     """`env` with these self-checks on and no other."""
     kept = {key: value for key, value in env.items() if not A_SWITCH.fullmatch(f'"{key}"')}
@@ -215,6 +222,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     which.add_argument("--games", type=int, default=40, help="how many Deity games (default: %(default)s)")
     which.add_argument("--shapes", type=int, metavar="GAMES", help="this many games of every kind instead")
     which.add_argument("--rules", type=int, metavar="GAMES", help="this many of those for the rule checker")
+    parser.add_argument("--league", type=int, metavar="GAMES", default=0,
+                        help="with --shapes or --rules: go on until this many had one of the league's own leaders")
     parser.add_argument("--game", type=int, help="only this one of them, counted from 0")
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument("--only", nargs="+", metavar="NAME", help="only these self-checks (default: every one)")
@@ -234,7 +243,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
     seed = tonight(datetime.date.today()) if args.seed is None else args.seed
     games = getattr(args, kind)
-    wanted = range(games) if args.game is None else [args.game]
+    wanted = wanted_games(seed, games, args.league if kind != "games" else 0) if args.game is None else [args.game]
     if not wanted or not names:
         print("nothing to check", file=sys.stderr)
         return 2

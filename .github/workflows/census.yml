@@ -175,5 +175,6 @@ jobs:
       - run: python3 tools/self_checks.py --jobs 4
       - run: python3 tools/self_checks.py --shapes 200 --jobs 4
         if: ${{ !cancelled() }}
-      - run: python3 tools/self_checks.py --rules 200 --jobs 4
+      # New league rules merge every day, and few seeds seat a leader only the league has.
+      - run: python3 tools/self_checks.py --rules 200 --league 50 --jobs 4
         if: ${{ !cancelled() }}

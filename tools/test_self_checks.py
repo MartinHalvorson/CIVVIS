@@ -167,6 +167,18 @@ class SelfChecks(unittest.TestCase):
         self.assertEqual(named, set(self_checks.league_leaders()))
         self.assertEqual(len(named), 12)
 
+    def test_a_night_goes_on_until_enough_games_had_a_league_leader(self) -> None:
+        def seated(games: list[int]) -> int:
+            return sum("--civs" in self_checks.shape(20261229000 + game) for game in games)
+        self.assertEqual(self_checks.wanted_games(20261229000, 50, 0), list(range(50)))
+        games = self_checks.wanted_games(20261229000, 50, 12)
+        self.assertEqual(games[:50], list(range(50)))
+        self.assertEqual(seated(games), 12)
+        self.assertEqual(seated(games[50:]), len(games) - 50)
+        self.assertEqual(sorted(set(games)), games)
+        # Enough already: nothing is added.
+        self.assertEqual(self_checks.wanted_games(20261229000, 200, 1), list(range(200)))
+
     def test_nothing_checked_is_no_pass(self) -> None:
         self.assertEqual(self.run_it("--only", "NO_SUCH")[0], 2)
         self.assertEqual(self.run_it("--games", "0")[0], 2)
