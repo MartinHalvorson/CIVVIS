@@ -1,68 +1,40 @@
-[h1]A full custom AI engine running inside Civilization VI[/h1]
+[b]CIVVIS takes control of your rivals in Single Player.[/b] It plans cities, chooses research, negotiates trades and moves individual units. Each rival plays under fog of war. The open-source AI runs offline inside Civilization VI. [b]No external app is required.[/b]
 
-[b]CIVVIS AI fix[/b] replaces Civ VI’s built-in computer opponents in Single Player with a brand-new, open-source AI engine built and tested across millions of simulated games at [url=https://civvis.ai]civvis.ai[/url].
+[h2]Your first game[/h2]
+[olist]
+[*]Close Civ VI, click [b]Subscribe[/b] and let Steam finish the download.
+[*]Open [b]Single Player → Create Game[/b]. Leave [b]Choose AI[/b] on [b]CIVVIS - civvis.ai lineup[/b] and opponents on [b]Computer[/b]. Pick a difficulty and start.
+[*]After a rival plays, open [b]Reports → Global → CIVVIS AI fix[/b]. [b]CIVVIS active[/b] confirms the built-in AI has sent orders.
+[/olist]
+Look for [b]Choose AI[/b] above Game Difficulty in Advanced Setup. If it’s missing, enable CIVVIS AI fix under [b]Additional Content → Mods[/b].
 
-[b]How is this different from other Civ VI AI mods?[/b]
-Most AI mods can only nudge Firaxis’s built-in priority tables and still rely on Civ VI’s original decision-making. In Single Player, [b]CIVVIS actually plays each computer opponent’s turn[/b]:
+[h2]Choose your opponents[/h2]
+The default lineup draws from the [url=https://civvis.ai/charts/elo-rankings/]strategy rankings[/url]. Your rivals keep their strategies when you reload.
 [list]
-[*][b]Real city & empire planning:[/b] chooses technologies, civics, governments, policy cards, districts, buildings, and expansion sites around a coherent strategy.
-[*][b]Individual unit control:[/b] moves and fights with every military, civilian, and religious unit itself.
-[*][b]Fair trade & diplomacy:[/b] prices luxuries, Gold, Diplomatic Favor, and Great Works realistically (with optional [b]Quick Deals[/b] support). Offer too little and rivals refuse; ask what it takes and they name a price.
-[*][b]Zero hidden cheats:[/b] every rival plays under full fog of war, pays normal costs, and obeys every Civ VI rule checked by the game itself.
+[*][b]CIVVIS + Firaxis[/b] alternates the two AIs on one map. Use at least two computer opponents.
+[*][b]CIVVIS - Mixed AI Strategies[/b] gives rivals different goals. Try five opponents in Gathering Storm with all victories enabled.
+[*][b]Firaxis (original AI)[/b] turns CIVVIS off for one game.
 [/list]
+For a space race, set every rival to [b]MoonshotMaven[/b]. Try TouristTrap for Culture, HolyRoller for Religion, SiegeTheDay for Domination or SwingVote for Diplomacy. ProdMaxxer builds industry first. JackOfAllTrades and ForwardSettle adapt to the map.
 
-Everything runs offline on your computer inside Civ VI. [b]No external app is required.[/b]
+Enable [b]Show CIVVIS strategies[/b] in setup, then hover over a rival’s portrait to see their strategy. [b]Your Elo[/b] in Reports estimates your performance offline.
 
-[h2]Quick start (30 seconds)[/h2]
+[h2]Difficulty and turn speed[/h2]
+[b]Advanced Setup → CIVVIS bonuses[/b] defaults to [b]Match game difficulty[/b]. You can play on Prince and give CIVVIS [b]Lv 8 (Deity)[/b] bonuses, or play on Deity and select [b]Lv 4 (Prince) - No bonuses[/b].
+
+[b]CIVVIS competition tactics[/b] is on by default. Turn it off to use the economic and military settings from the [url=https://civvis.ai/]browser simulator[/url]. For shorter late-game turns, try [b]Faster CIVVIS turns[/b] in Advanced Setup.
+
+[h2]Compatibility and help[/h2]
 [list]
-[*][b]1. Subscribe:[/b] Close Civilization VI, click [b]Subscribe[/b], and let Steam finish downloading.
-[*][b]2. Create Game:[/b] Launch Civ VI → [b]Single Player → Create Game[/b]. Leave [b]Choose AI[/b] on [b]CIVVIS - civvis.ai lineup[/b] (below Game Modes in Gathering Storm, or above Difficulty in Advanced Setup) and keep opponents set to [b]Computer[/b].
-[*][b]3. Play & verify:[/b] Pick your difficulty and start. After a computer opponent takes a turn, open [b]Reports[/b] (scroll icon, top-right) → [b]Global → CIVVIS AI fix[/b]. Seeing [b]CIVVIS active[/b] confirms the built-in CIVVIS engine is issuing orders.
-[/list]
-
-[h2]Choose who you play against[/h2]
-Use [b]Choose AI[/b] on Create Game to pick your opponents:
-[list]
-[*][b]CIVVIS - civvis.ai lineup (Default):[/b] Draws a mix of top-rated CIVVIS strategies (ranked at civvis.ai) so rivals pursue real plans and keep them when you reload a save.
-[*][b]CIVVIS - Mixed AI Strategies:[/b] Assigns different victory specialties across your rivals (best with 5 opponents and all victories enabled).
-[*][b]CIVVIS + Firaxis:[/b] Alternates CIVVIS and stock Firaxis rivals on the same map so you can compare them head-to-head.
-[*][b]Firaxis (original AI):[/b] Turns CIVVIS completely off for that game without unsubscribing.
-[*][b]Single-strategy opponents:[/b] Lock every rival to one playstyle — [b]MoonshotMaven[/b] (Science), [b]TouristTrap[/b] (Culture), [b]HolyRoller[/b] (Religion), [b]SiegeTheDay[/b] (Domination), [b]SwingVote[/b] (Diplomacy), [b]ProdMaxxer[/b] (Industry first), or [b]JackOfAllTrades[/b] / [b]ForwardSettle[/b] (Adaptive).
-[/list]
-
-[h2]Control AI bonuses separately from your difficulty[/h2]
-Open [b]Advanced Setup → CIVVIS bonuses[/b] to decide how much handicap CIVVIS rivals receive:
-[list]
-[*][b]Match game difficulty (Default):[/b] Rivals get the usual bonuses for your chosen game difficulty.
-[*][b]Lv 4 (Prince) - No bonuses:[/b] Pure strategy, zero AI cheats — no bonus yields, combat strength, XP, or extra starting units, even if your game is set higher.
-[*][b]Lv 5 (King) through Lv 8 (Deity) — plus Lv 9 & Lv 10:[/b] Scale CIVVIS bonuses up or down independently of your own difficulty.
-[/list]
-
-[h2]What to expect while playing[/h2]
-[list]
-[*][b]Brief HUD hide between turns is normal:[/b] Your interface briefly hides for a moment as each CIVVIS rival ends its turn so Civ VI never flashes that rival’s yields or alerts. You can still look around your empire while rivals think.
-[*][b]Turn speed on large maps:[/b] Because a full AI engine runs locally inside Civ VI, late-game turns on large maps can take longer. Enable [b]Faster CIVVIS turns[/b] in Advanced Setup, or try the optional free desktop app at [url=https://civvis.ai/battle-civvis-ai-in-civ-6]civvis.ai/battle-civvis-ai-in-civ-6[/url] for native speed in Gathering Storm.
-[*][b]CIVVIS competition tactics (Advanced Setup):[/b] On by default. Adds extra economic and military rules tuned for competitive Civ VI matches (for example, aggressive rivals attack sooner when they hold the army advantage). Uncheck it to play against the baseline civvis.ai simulator settings.
-[*][b]In-game insights:[/b] Check [b]Show CIVVIS strategies[/b] in setup to see a met rival’s strategy when hovering its leader portrait. Open [b]Reports → Global → CIVVIS AI fix[/b] anytime for an offline [b]Your Elo[/b] estimate, victory-pace chart, and counterplay guides.
+[*][b]Rulesets[/b] — Standard Rules, Rise and Fall, and Gathering Storm. Scenarios and the tutorial keep their original AI.
+[*][b]Mods and saves[/b] — Use one AI overhaul at a time. Quick Deals, Detailed Map Tacks and Extended Policy Cards can stay on. Keep CIVVIS enabled for existing saves. Start a new game to change lineups or bonuses.
+[*][b]Multiplayer[/b] — In Hot Seat, Civ VI handles combat. In experimental network play, CIVVIS sets priorities and Civ VI moves units. The host opts in under Choose AI. Everyone needs the same version.
+[*][b]Between turns[/b] — The interface briefly hides so you won’t see a rival’s yields. If you see [b]CIVVIS stopped[/b], Civ VI takes over. Reload your save to retry.
 [/list]
 
 [h2]What changed in version 15[/h2]
-In Single Player, rivals wait before asking for friendship and stop leaving one-sided gifts on the trade screen. The camera follows visible rival moves and attacks when enabled, and stops while you look around the map yourself. In Barbarian Clans, spearmen guard their camps.
+In Single Player, rivals wait before asking for friendship and stop offering one-sided gifts. The camera can follow visible rival moves and attacks, pausing when you move the map. In Barbarian Clans, spearmen guard their camps.
 
-[h2]Compatibility & multiplayer[/h2]
-[list]
-[*][b]Rulesets & modes:[/b] Works with Standard Rules, Rise and Fall, Gathering Storm, and official game modes (Barbarian Clans, Secret Societies, Heroes, etc.). Scenarios and the tutorial keep Civ VI’s original AI.
-[*][b]Other mods & saves:[/b] UI mods such as Quick Deals, Detailed Map Tacks, and Extended Policy Cards work alongside CIVVIS. Use only one major AI overhaul at a time (do not stack with RHAI, Real Strategy, or AI+). Keep this mod enabled when loading saves made with it; start a new game to change lineups or bonus levels.
-[*][b]Troubleshooting:[/b] If [b]Choose AI[/b] is missing, open [b]Additional Content → Mods[/b] from the main menu to confirm [b]CIVVIS AI fix[/b] is enabled. If the report says [b]CIVVIS stopped[/b], Civ VI safely continues with CIVVIS priorities — reload your save to restart the built-in engine, or let Steam finish updating and restart Civ VI.
-[*][b]Multiplayer (Hot Seat & experimental network play):[/b] Full unit-by-unit engine control is Single Player only. In Hot Seat and experimental LAN/Internet/Play by Cloud games, CIVVIS sets strategic priorities and bonuses while Civ VI moves units. For network games, the host opts in under [b]Choose AI[/b] and everyone needs the same version.
-[/list]
-
-[h2]Learn more (free & open source)[/h2]
-[list]
-[*][url=https://civvis.ai]Watch live AI vs. AI simulations[/url] in your browser — or inspect decisions in the AI Debugger
-[*][url=https://civvis.ai/charts/elo-rankings]Live ELO Rankings[/url] — compare CIVVIS strategies, Firaxis AI, and AI mods head-to-head
-[*][url=https://civvis.ai/charts/win-analytics]Win Analytics[/url] — win rates against Firaxis AI by difficulty level and victory type
-[*][url=https://civvis.ai/battle-civvis-ai-in-civ-6]Setup Guide, Comparison & FAQ[/url] — full comparison table, troubleshooting, and optional desktop app
-[/list]
+[url=https://civvis.ai/battle-civvis-ai-in-civ-6/]Setup guide and optional desktop app[/url]  •  [url=https://civvis.ai/charts/win-analytics/]AI win rates[/url]
 
 Public beta. Previously called CIVVIS Rivals. Your subscription and saves carry over.
