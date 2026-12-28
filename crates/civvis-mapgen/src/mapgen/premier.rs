@@ -133,9 +133,13 @@ pub(super) fn east_west(
                     let fresh = tile.has_river()
                         || wm
                             .neighbors(pos)
+                            .into_iter()
                             .any(|p| rules.is_fresh_water_source(&wm.tiles[&p]));
-                    let coastal =
-                        rear && wm.neighbors(pos).any(|p| wm.tiles[&p].terrain == "coast");
+                    let coastal = rear
+                        && wm
+                            .neighbors(pos)
+                            .into_iter()
+                            .any(|p| wm.tiles[&p].terrain == "coast");
                     let target = if end == 0 {
                         wm.height / 3
                     } else {

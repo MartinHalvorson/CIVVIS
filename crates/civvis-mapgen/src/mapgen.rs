@@ -524,7 +524,7 @@ fn flat_land(
             }
             land
         }
-        MapScript::Pangaea | MapScript::TacticsPlanet => {
+        MapScript::Pangaea | MapScript::EastWest | MapScript::TacticsPlanet => {
             // A compact oval gives every seat comparable hinterland while
             // retaining a single coast-to-coast supercontinent. The stock
             // scripts cut their coastline out of a fractal rather than a
@@ -607,7 +607,11 @@ fn flat_land(
             land
         }
         MapScript::TeninsBall => tennis_ball_land(wm, poles),
-        MapScript::Lakes | MapScript::Highlands | MapScript::SevenSeas => {
+        MapScript::Lakes
+        | MapScript::Highlands
+        | MapScript::RichHighlands
+        | MapScript::RichRiverlands
+        | MapScript::SevenSeas => {
             // The basins this leaves behind are the map's water. They are cut
             // from the field rather than grown, so they arrive in the range of
             // sizes the fractal happens to hold: most of them small enough to
