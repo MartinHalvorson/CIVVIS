@@ -1007,21 +1007,22 @@
           }
         }
         // A fit from new games only moves our lines alone.
-        // Its words stand left of its line, flipping right or stepping aside
-        // where they would run over the Y-axis or the words of the one before:
-        // the note under the graph names every such day.
+        // Its words stand left of its line, shifting right of the Y-axis on
+        // narrow screens and stepping aside where a second fit would overlap
+        // the one before: the note under the graph names every such day.
         const said = narrow ? "new games only" : "rated from new games only";
-        const need = said.length * 6 + 8;
-        let clear = m.left;
+        const labelW = said.length * 6;
+        let clear = m.left + 4;
         for (const fit of halves[0].ours ? afresh : []) {
           const fx = x(fit.t);
           root.append(svg("line", { class: "elo-afresh", x1: fx, x2: fx, y1: top - 3, y2: halves[0].end }));
-          let anchor = "end", tx = fx + 3, nextClear = fx;
-          if (fx - clear < need) {
-            if (fx >= clear && fx + need <= w - m.right) {
+          let anchor = "end", tx = fx + 3, left = tx - labelW, right = tx;
+          if (left < clear) {
+            if (clear === m.left + 4 && clear + labelW <= width - 4) {
               anchor = "start";
-              tx = fx + 5;
-              nextClear = fx + 5 + need;
+              tx = Math.max(clear, Math.min(fx - 3, width - 4 - labelW));
+              left = tx;
+              right = tx + labelW;
             } else {
               continue;
             }
@@ -1029,7 +1030,7 @@
           const mark = svg("text", { class: "elo-tick", x: tx, y: top - 7, "text-anchor": anchor });
           mark.textContent = said;
           root.append(mark);
-          clear = nextClear;
+          clear = right + 8;
         }
         for (const { lines: drawn, y, held, end: foot } of halves) {
           // Lines: an agent's as steps (a rating holds until the next fit),
