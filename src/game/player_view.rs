@@ -1895,6 +1895,9 @@ impl Game {
             if let Some(&until) = player.counters.get("warlords_throne_until") {
                 h.bool(until >= self.turn as i64);
             }
+            if self.macedon_conquest_active(other) {
+                h.u64(0x10ef);
+            }
             if player.counters.has_leader_war() {
                 h.bool(self.leader_war_turns(other).is_some());
             }
@@ -2078,6 +2081,9 @@ impl Game {
             if let Some(&until) = player.counters.get("warlords_throne_until") {
                 h.u64(0x1001);
                 h.bool(until >= self.turn as i64);
+            }
+            if self.macedon_conquest_active(player.id) {
+                h.u64(0x10ef);
             }
             if player.counters.has_leader_war() {
                 h.u64(0x100a);
