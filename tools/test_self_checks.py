@@ -118,6 +118,17 @@ class SelfChecks(unittest.TestCase):
                 self.assertEqual(run.call_args.kwargs["timeout"], limit)
                 self.assertEqual(ended.stopped, f"still playing after {limit} s")
 
+    def test_the_game_nearest_to_its_own_limit_is_named(self) -> None:
+        took = {0: (900.0, 2400), 1: (700.0, 1200), 2: (30.0, 1200)}
+        with mock.patch.object(self_checks, "play", side_effect=lambda _bin, _seed, _games, game, *_:
+                               self_checks.Ended(game, "", *took[game])):
+            status, said = self.run_it("--shapes", "3")
+        self.assertEqual(status, 0)
+        self.assertIn("nearest to its time limit: game 1, 700 of 1200 s\n3 of 3 games ended", said)
+        played = self_checks.play(self.binary, 70, 1, 0, [], "shapes")
+        self.assertEqual(played.stopped, "")
+        self.assertTrue(0 < played.seconds < played.limit)
+
     def test_a_broken_rule_is_named_with_its_game(self) -> None:
         status, said = self.run_it("--rules", "4")
         self.assertEqual(status, 1)
