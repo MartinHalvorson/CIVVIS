@@ -2917,10 +2917,20 @@ mod siege_role_and_walls_tests {
         };
 
         let sci_ai = AdvancedAi::targeting(VictoryTarget::Science);
+        let cult_ai = AdvancedAi::targeting(VictoryTarget::Culture);
+        let culture_plan = StrategicPlan {
+            strategy: GrandStrategy::Culture,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 4,
+            assessed_turn: g.turn,
+        };
         let counts = sci_ai.counts(&g, 0);
 
-        // Baseline: without homeless creators, a Science seat vetoes Broadcast Center
-        // and Recovery scores no homeless-creator bonus on a new Theater Square.
+        // Baseline: without homeless creators, a Science seat vetoes Broadcast Center,
+        // Recovery scores no homeless-creator bonus on a new Theater Square, and a
+        // Culture seat values Theater Square Festival positively.
         assert_eq!(
             sci_ai.production_value(&g, 0, city_a, &broadcast_center, &recovery, &counts),
             -10_000.0
@@ -2928,8 +2938,11 @@ mod siege_role_and_walls_tests {
         let baseline_theater =
             sci_ai.production_value(&g, 0, city_b, &new_theater, &recovery, &counts);
         let baseline_festival =
-            sci_ai.production_value(&g, 0, city_a, &festival, &recovery, &counts);
-        assert!(baseline_festival > -1_000.0);
+            cult_ai.production_value(&g, 0, city_a, &festival, &culture_plan, &counts);
+        assert!(
+            baseline_festival > 0.0,
+            "Culture seat values Theater Square Festival without homeless creators (got {baseline_festival:.1})"
+        );
 
         // Add two homeless creators (one Artist whose museum slots are full,
         // and one Musician waiting for a Broadcast Center).
@@ -2962,24 +2975,26 @@ mod siege_role_and_walls_tests {
 
         // 3. Theater Square Festival is refused when 2+ creators are already homeless.
         assert_eq!(
-            sci_ai.production_value(&g, 0, city_a, &festival, &recovery, &counts),
+            cult_ai.production_value(&g, 0, city_a, &festival, &culture_plan, &counts),
             -10_000.0,
             "refuse Theater Square Festival while 2+ Great Creators are already homeless"
         );
 
         // 4. Frozen rivals preserve legacy veto and scores.
-        let mut frozen = sci_ai;
-        frozen.set_rival_rules_frozen();
+        let mut frozen_sci = sci_ai;
+        frozen_sci.set_rival_rules_frozen();
+        let mut frozen_cult = cult_ai;
+        frozen_cult.set_rival_rules_frozen();
         assert_eq!(
-            frozen.production_value(&g, 0, city_a, &broadcast_center, &recovery, &counts),
+            frozen_sci.production_value(&g, 0, city_a, &broadcast_center, &recovery, &counts),
             -10_000.0
         );
         assert_eq!(
-            frozen.production_value(&g, 0, city_b, &new_theater, &recovery, &counts),
+            frozen_sci.production_value(&g, 0, city_b, &new_theater, &recovery, &counts),
             baseline_theater
         );
         assert_eq!(
-            frozen.production_value(&g, 0, city_a, &festival, &recovery, &counts),
+            frozen_cult.production_value(&g, 0, city_a, &festival, &culture_plan, &counts),
             baseline_festival
         );
     }
