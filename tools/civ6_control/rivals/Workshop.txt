@@ -1,4 +1,4 @@
-[b]CIVVIS takes control of your rivals in Single Player.[/b] It plans cities, chooses research, negotiates trades and moves individual units. Each rival plays under fog of war. The open-source AI runs offline inside Civilization VI. [b]No external app is required.[/b]
+[b]CIVVIS replaces Civ VI’s built-in AI in Single Player.[/b] Unlike mods that only tweak Firaxis priority weights, CIVVIS actually plays each rival’s turn — planning cities, research, fair trades and individual unit moves under full fog of war with zero hidden cheats. It is a fast, open-source game AI (not an LLM — no API key or internet needed) running offline inside Civilization VI. [b]No external app is required.[/b]
 
 [h2]Your first game[/h2]
 [olist]
@@ -20,14 +20,14 @@ For a space race, set every rival to [b]MoonshotMaven[/b]. Try TouristTrap for C
 Enable [b]Show CIVVIS strategies[/b] in setup, then hover over a rival’s portrait to see their strategy. [b]Your Elo[/b] in Reports estimates your performance offline.
 
 [h2]Difficulty and turn speed[/h2]
-[b]Advanced Setup → CIVVIS bonuses[/b] defaults to [b]Match game difficulty[/b]. You can play on Prince and give CIVVIS [b]Lv 8 (Deity)[/b] bonuses, or play on Deity and select [b]Lv 4 (Prince) - No bonuses[/b].
+[b]Advanced Setup → CIVVIS bonuses[/b] defaults to [b]Match game difficulty[/b]. You can play on Prince and give CIVVIS [b]Lv 8 (Deity)[/b] bonuses (up to Lv 10 / Deity+2), or play on Deity and select [b]Lv 4 (Prince) - No bonuses[/b] for pure strategy with zero AI yield, combat or starting-unit cheats.
 
 [b]CIVVIS competition tactics[/b] is on by default. Turn it off to use the economic and military settings from the [url=https://civvis.ai/]browser simulator[/url]. For shorter late-game turns, try [b]Faster CIVVIS turns[/b] in Advanced Setup.
 
 [h2]Compatibility and help[/h2]
 [list]
 [*][b]Rulesets[/b] — Standard Rules, Rise and Fall, and Gathering Storm. Scenarios and the tutorial keep their original AI.
-[*][b]Mods and saves[/b] — Use one AI overhaul at a time. Quick Deals, Detailed Map Tacks and Extended Policy Cards can stay on. Keep CIVVIS enabled for existing saves. Start a new game to change lineups or bonuses.
+[*][b]Mods and saves[/b] — Use one AI overhaul at a time (disable RHAI, Real Strategy or AI+). Quick Deals, Detailed Map Tacks and Extended Policy Cards can stay on. Never modifies base game files. Keep CIVVIS enabled for existing saves; start a new game to change lineups or bonuses.
 [*][b]Multiplayer[/b] — In Hot Seat, Civ VI handles combat. In experimental network play, CIVVIS sets priorities and Civ VI moves units. The host opts in under Choose AI. Everyone needs the same version.
 [*][b]Between turns[/b] — The interface briefly hides so you won’t see a rival’s yields. If you see [b]CIVVIS stopped[/b], Civ VI takes over. Reload your save to retry.
 [/list]
