@@ -104,63 +104,104 @@ pub(super) fn east_west(
 ) -> Option<Vec<Pos>> {
     let mut result = [(0, 0); 8];
     let mut taken = Vec::new();
-    // First choose the narrower forward bands. Each pair gets a northern
-    // and a southern site. Bias assignment can exchange seats within a pair.
-    for (west, rear, seats) in [
+    let mut regions = [BTreeSet::new(), BTreeSet::new()];
+    // Precompute the legal bands. Ordinary settlement quality and distance
+    // from the north or south target break ties within each band.
+    let mut groups: [Vec<_>; 4] = std::array::from_fn(|_| Vec::new());
+    let roles = [
         (first_west, false, [5, 6]),
         (!first_west, false, [4, 7]),
         (first_west, true, [0, 3]),
         (!first_west, true, [1, 2]),
-    ] {
+    ];
+    for &pos in clear {
+        let (x, y) = hex::axial_to_offset(pos.0, pos.1);
+        let tile = &wm.tiles[&pos];
+        let Some(role) = roles
+            .iter()
+            .position(|&(west, rear, _)| band(wm.width, x, west, rear))
+        else {
+            continue;
+        };
+        if y < 3
+            || y >= wm.height - 3
+            || tile.terrain == "snow"
+            || tile
+                .resource
+                .is_some_and(|r| rules.resources[r].class != "bonus")
+        {
+            continue;
+        }
+        let fresh = tile.has_river()
+            || wm
+                .neighbors(pos)
+                .into_iter()
+                .any(|p| rules.is_fresh_water_source(&wm.tiles[&p]));
+        let coastal = roles[role].1
+            && wm
+                .neighbors(pos)
+                .into_iter()
+                .any(|p| wm.tiles[&p].terrain == "coast");
+        let score = start_quality(rules, wm, pos);
+        let preference = [0, 1].map(|end| {
+            let target = if end == 0 {
+                wm.height / 3
+            } else {
+                2 * wm.height / 3
+            };
+            (
+                (y >= wm.height / 2) == (end == 1),
+                grades[&pos],
+                coastal,
+                score - (target - y).abs() * 2,
+            )
+        });
+        groups[role].push((pos, fresh, tile.continent, preference));
+    }
+    // The front two positions have much less room. Choose them before
+    // the two rear pairs. Swapping leaders within a pair is still legal.
+    for (role, &(west, _, seats)) in roles.iter().enumerate() {
         for (end, seat) in seats.into_iter().enumerate() {
-            let site = clear
+            let (site, _, region, _) = groups[role]
                 .iter()
                 .copied()
-                .filter_map(|pos| {
-                    let (x, y) = hex::axial_to_offset(pos.0, pos.1);
-                    let tile = &wm.tiles[&pos];
-                    if !band(wm.width, x, west, rear)
-                        || y < 3
-                        || y >= wm.height - 3
-                        || tile.terrain == "snow"
-                        || tile
-                            .resource
-                            .is_some_and(|r| rules.resources[r].class != "bonus")
-                        || taken.iter().any(|&other| wm.distance(other, pos) <= 9)
-                    {
-                        return None;
-                    }
-                    let fresh = tile.has_river()
-                        || wm
-                            .neighbors(pos)
-                            .into_iter()
-                            .any(|p| rules.is_fresh_water_source(&wm.tiles[&p]));
-                    let coastal = rear
-                        && wm
-                            .neighbors(pos)
-                            .into_iter()
-                            .any(|p| wm.tiles[&p].terrain == "coast");
-                    let target = if end == 0 {
-                        wm.height / 3
-                    } else {
-                        2 * wm.height / 3
-                    };
-                    let score = start_quality(rules, wm, pos) - (target - y).abs() * 2;
-                    Some((
-                        (
-                            fresh,
-                            (y >= wm.height / 2) == (end == 1),
-                            grades[&pos],
-                            coastal,
-                            score,
-                        ),
-                        pos,
-                    ))
-                })
-                .max()?
-                .1;
+                .filter(|(pos, ..)| taken.iter().all(|&other| wm.distance(other, *pos) > 9))
+                .max_by_key(|(pos, fresh, _, preference)| (*fresh, preference[end], *pos))?;
+            regions[usize::from(west)].extend(region);
             taken.push(site);
             result[seat] = site;
+        }
+    }
+    // Change only a layout that would require a technical remap. Any of
+    // the four starts can resolve the problem. A move may not create a
+    // new distance or housing problem, change sides or change lines.
+    for west in [first_west, !first_west] {
+        let continents = &regions[usize::from(west)];
+        if continents.len() != 1 {
+            continue;
+        }
+        let mut best = None;
+        for (role, &(side, _, seats)) in roles.iter().enumerate() {
+            if side != west {
+                continue;
+            }
+            for &(pos, fresh, region, preference) in &groups[role] {
+                if !fresh || !region.is_some_and(|c| !continents.contains(&c)) {
+                    continue;
+                }
+                for (end, seat) in seats.into_iter().enumerate() {
+                    if result
+                        .iter()
+                        .enumerate()
+                        .all(|(i, &other)| i == seat || wm.distance(pos, other) > 9)
+                    {
+                        best = best.max(Some((preference[end], seat, pos)));
+                    }
+                }
+            }
+        }
+        if let Some((_, seat, pos)) = best {
+            result[seat] = pos;
         }
     }
     Some(result.to_vec())

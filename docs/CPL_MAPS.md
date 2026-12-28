@@ -38,6 +38,10 @@ in `Data/BBS Maps/` and the assignment rules in its `Utility/` folder.
   uncast 4v4 practice setup each team's first two seats take the back
   line. On Standard, they start over 17 columns from the middle. The
   remaining two seats use the front band 5 to 11 columns from the middle.
+  If all four teammates share a continent, the generator looks for a
+  site on a second continent in the same band. A replacement must have
+  fresh water and remain ten or more tiles from every other major.
+  Unresolved starts stay on the technical remap list.
   Each pair can exchange starts to fit its leader preferences. The map
   seed determines which side starts in the west. The automatic draw
   leaves out both Malian leaders. Coastal leaders can only be drawn for
