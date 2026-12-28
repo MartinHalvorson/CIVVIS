@@ -1864,21 +1864,15 @@ fn siege_threat_uses_minus_17_unit_attack_against_defenders_and_full_bombard_aga
 }
 
 /// The Musketman beside the city blocks the way in. Changing places with the
-/// Trebuchet inside would put 35 Strength before the horsemen.
+/// Trebuchet inside would leave 35 Strength to do it.
 #[test]
-fn a_siege_engine_is_not_swapped_out_onto_the_tile_the_enemy_strikes() {
+fn a_siege_engine_is_not_swapped_out_onto_the_way_in() {
     let (mut g, city) = front();
     let trebuchet = spawn(&mut g, "trebuchet", 0, city);
     let approach = ring_tile_toward(&g, city, at(12, 8));
     let musketman = spawn(&mut g, "musketman", 0, approach);
-    for pos in [at(11, 7), at(11, 8), at(11, 9), at(12, 8)] {
-        spawn(&mut g, "cuirassier", 1, pos);
-    }
+    spawn(&mut g, "cuirassier", 1, at(11, 8));
     let mut ai = v2_on();
-    let threats = ai.hold_threats(&g, 0, city, true);
-    let death = post_death_chance(&g, trebuchet, approach, &threats);
-    assert!(death > OUTCLASSED_RING_DEATH_LIMIT, "{death}");
-
     ai.hold_the_cities(&mut g, 0, &BTreeSet::new());
     assert_eq!(g.units[&trebuchet].pos, city, "it stays inside and fires");
     assert_ne!(g.units[&musketman].pos, city);

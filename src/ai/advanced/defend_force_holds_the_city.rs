@@ -672,13 +672,11 @@ impl AdvancedAi {
     ) {
         let planning_rules = threats.is_some();
         // A swap puts the occupant on the other's tile, often the very approach
-        // that one was blocking. A soldier of the line may stand there; a siege
-        // engine or a scout only where it is likely to live.
+        // that one was blocking. Only a soldier of the line may stand there, not
+        // a siege engine or a scout.
         let may_step_out = |g: &Game, holder: u32, tile: Pos| {
             ring_rank(g, holder).is_some()
-                || threats.is_none_or(|threats| {
-                    post_death_chance(g, holder, tile, threats) < OUTCLASSED_RING_DEATH_LIMIT
-                })
+                || threats.is_none_or(|threats| !on_the_way_in(g, at, tile, threats))
         };
         let post = |at_tile: Pos, role: HoldRole| HoldPost {
             city: cid,
@@ -1581,6 +1579,18 @@ fn threat_strikes(g: &Game, threat: &Threat, tile: Pos) -> Option<bool> {
             .iter()
             .any(|reached| g.wdist(*reached, tile) <= threat.range))
     .then_some(still)
+}
+
+/// Whether `tile`, beside the city at `at`, is one an enemy that can take the
+/// city strikes from its own side of it.
+fn on_the_way_in(g: &Game, at: Pos, tile: Pos, threats: &[Threat]) -> bool {
+    threats.iter().any(|threat| {
+        threat.capturer
+            && threat.melee
+            && !threat.sea
+            && g.wdist(threat.pos, tile) <= g.wdist(threat.pos, at)
+            && threat_strikes(g, threat, tile).is_some()
+    })
 }
 
 /// Version two: the chance `uid` standing on `tile` is dead before our next
