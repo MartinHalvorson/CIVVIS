@@ -278,8 +278,20 @@ impl Game {
                 };
                 coast + abroad
             }
-            // `COSSACK_LOCAL_COMBAT`.
-            UnitAbility::Cossack if self.on_own_land_or_from_beside_it(u, ground) => 5.0,
+            // BBG Base/Russia.sql moves both COSSACK_LOCAL_COMBAT tests
+            // onto the owner. A strike out of Russian land keeps the bonus.
+            UnitAbility::Cossack => {
+                let tested = if self.base_ruleset.uses_bbg() {
+                    u.pos
+                } else {
+                    ground
+                };
+                if self.on_own_land_or_from_beside_it(u, tested) {
+                    5.0
+                } else {
+                    0.0
+                }
+            }
             // `MALON_RAIDER_TERRITORY_COMBAT_BONUS`: friendly territory, an
             // ally's and a city-state's of its own among it. BBG removes it.
             UnitAbility::MalonRaider

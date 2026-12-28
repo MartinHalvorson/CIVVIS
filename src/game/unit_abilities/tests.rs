@@ -557,6 +557,38 @@ fn comandante_on_it(game: &mut Game, _: u32, _: [u32; 2]) {
 }
 
 #[test]
+fn a_league_cossack_keeps_local_strength_when_striking_out_of_its_own_territory() {
+    use crate::setup::BaseRuleset;
+    for rules in [
+        BaseRuleset::Civ6,
+        BaseRuleset::Bbg,
+        BaseRuleset::CplPractice,
+    ] {
+        let outgoing = if rules.uses_bbg() { 5.0 } else { 0.0 };
+        for (place, setup, expected) in [
+            (
+                "inside",
+                own_land_under_it as Setup,
+                [outgoing, 5.0, 5.0, outgoing],
+            ),
+            ("beside", own_land_beside, [5.0; 4]),
+            ("outside", own_land_two_off, [0.0; 4]),
+        ] {
+            let fight = |kind| {
+                quotes_under(crate::rules::Rules::base(rules), kind, &|game, id, foes| {
+                    game.base_ruleset = rules;
+                    setup(game, id, foes);
+                })
+            };
+            let unique = fight("cossack");
+            let plain = fight("cavalry");
+            let more: Quotes = std::array::from_fn(|i| unique[i] - plain[i]);
+            assert_eq!(more, expected, "{rules:?} {place}");
+        }
+    }
+}
+
+#[test]
 fn a_unique_unit_has_its_ability_where_the_game_gives_it_and_nowhere_else() {
     for &(kind, plain, place, setup, expected) in ROWS {
         let unique = quotes(kind, &setup);
