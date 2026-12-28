@@ -891,13 +891,19 @@ fn spies_leave_a_city_that_changes_hands_or_is_razed() {
 }
 
 /// "Your agent has exited the city to honor the terms of your new alliance with its owner."
+/// One still on its way arrives all the same.
 #[test]
 fn new_allies_call_their_spies_home() {
     let (mut game, home, target, _) = game_with_spy_cities(88_131);
     let abroad = spy_with(&mut game, 0, target, "");
     let guard = spy_with(&mut game, 1, target, "");
     let visitor = spy_with(&mut game, 1, home, "");
+    let coming = spy_with(&mut game, 0, target, "");
+    let arrives = game.turn + 3;
+    game.spies.get_mut(&coming).unwrap().ready_turn = arrives;
     game.allied_spies_leave(0, 1);
+    assert_eq!(game.spies[&coming].city, Some(target));
+    assert_eq!(game.spies[&coming].ready_turn, arrives);
     assert_eq!(game.spies[&abroad].city, Some(home));
     assert_eq!(game.spies[&guard].city, Some(target));
     assert_eq!(game.spies[&visitor].city, Some(target));

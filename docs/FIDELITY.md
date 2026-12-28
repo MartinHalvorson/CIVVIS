@@ -4826,7 +4826,7 @@ the effects in `data/policies.json`. Of the 140 cards three were short:
 |---|---|---|
 | Rabblerousing | `FUTURE_COUNTER_DIPLOMATIC_REFUND_VP_RESOLUTION`: half of the Favor back for a vote that takes Diplomatic Victory Points from a player | pays it since this date (`src/game/congress.rs`); it paid only its +1 Favor a turn |
 | Military Organization | `MILITARYORGANIZATION_GREATGENERAL_MOVEMENT`: Great Generals +2 Movement | pays it since 2026-12-26, when Generals came onto the map ("Generals and Admirals stand on the map"); a live board takes the Movement the host prints |
-| Communications Office | `COMMUNICATIONS_OFFICE_GOVERNOR_IDENTITY_PER_TITLE`: +1 Loyalty for each title of the city's Governor | pays it since 2026-12-26 (`governor_loyalty_per_title`); it paid a flat 1. The library adds the card to the 8 a Governor brings once for each promotion held (`7099e0`). The sum of that count over all Governors is what it holds against the titles earned (`989c18`), so the appointment is one. No logged game played the card |
+| Communications Office | `COMMUNICATIONS_OFFICE_GOVERNOR_IDENTITY_PER_TITLE`: +1 Loyalty for each title of the city's Governor | pays it since 2026-12-26 (`governor_loyalty_per_title`); it paid a flat 1. The library adds the card to the 8 a Governor brings once for each promotion held (`7099e0`). The sum of that count over all Governors is what it holds against the titles earned (`989c18`), so the appointment is one. In the 8 logged games that played it, Governors of 3, 4, 5 and 6 titles gave their cities 3, 4, 5 and 6 more, one not yet established included |
 
 ## A Guru does not hurry in an evangelists' age (2026-12-26)
 
@@ -12122,9 +12122,12 @@ Two more things the previews say were right: a shot at a ship keeps the 17 with 
 upgrade, and a Robot with none of its 3 Uranium a turn paid fights with 20 less.
 
 The row of the 30 names no side, and a Robot has it under a city's fire too ("What a unit
-brings under a city's fire"). 🟡 By the letter it would have it in melee as well. The text
-says "ranged attacks" and no log shows it; ours has it for shots. `MajorCivOnly` keeps the Robot from city-states ("Shipped columns nobody
-read", below).
+brings under a city's fire"). It has it in melee as well, whatever the text's "ranged
+attacks" says (2026-12-27): of the 6,994 blows with a Robot on either side in 255 logged games,
+22 were melee blows of ours with the cannon at a city or an Encampment, in 12 games, with both
+strengths in the forecast. All 22 name the 30, and the damage the Robot takes back fits it in
+all of them and without it in none. Ours had it for shots alone.
+`MajorCivOnly` keeps the Robot from city-states ("Shipped columns nobody read", below).
 
 **Levels.** `EXPERIENCE_MAX_LEVEL` is 6, so a unit takes five of its class's seven
 promotions. Ours went on to level 8. None of 17,463 fighting units in the logs is past
@@ -12982,8 +12985,9 @@ the city went on siphoning their own Gold.
   158 stood in our capital in the next one. Of the other 12, three stood in a city that was
   not our first, four were still there for the rest of that turn, and five were off the map, on
   their way somewhere else.
-- **An Alliance is signed** (`92546c`): each ally's Spies leave the other's cities. 🟡 Read
-  and in the shipped text, not counted in the logs.
+- **An Alliance is signed** (`92546c`): each ally's Spies leave the other's cities. In
+  656 logged games 181 Spies of ours stood in such a city when we signed: in the next row
+  178 stood in a city of ours, two were gone and one was still there.
 - **A Spy on its way there** turns back at its owner's next turn, also if the city's owner
   has become an ally (`96ecc0`). 🟡 Read, not seen.
 

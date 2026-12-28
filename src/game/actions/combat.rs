@@ -217,8 +217,9 @@ impl Game {
     }
 
     /// Advanced Power Cells fits the Giant Death Robot with the Particle Beam
-    /// Siege Cannon: +30 Ranged Strength against cities and Encampments, and
-    /// those attacks are fully effective against walls rather than half.
+    /// Siege Cannon: +30 against cities and Encampments, in melee as in a shot
+    /// (`docs/FIDELITY.md`, "The Giant Death Robot's own class"). Its shots are
+    /// fully effective against walls rather than half.
     pub(in crate::game) fn gdr_siege_bonus(&self, unit: &Unit) -> f64 {
         if unit.kind == "giant_death_robot"
             && self.unit_modifier_grants_promotion(unit, "gdr_siege_laser")

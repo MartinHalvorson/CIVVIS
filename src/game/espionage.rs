@@ -789,7 +789,9 @@ impl Game {
     /// capital, free to leave again the same turn. The game does it for everybody's when the
     /// city changes hands (`320840`) or is razed (`8b5538`), and for an ally's when an
     /// Alliance is signed (`92546c`). One still on its way turns back at its owner's next
-    /// turn (`96ecc0`).
+    /// turn when the city has another owner (`96ecc0`). An Alliance does not stop it: the
+    /// function asks whether the city's owner is allied with the city's owner, and in the
+    /// logs such Spies arrive.
     pub(super) fn spies_leave(&mut self, cid: u32, of: Option<usize>) {
         if of.is_none() {
             // What Spies took from the city was the old owner's to make up.
@@ -799,11 +801,11 @@ impl Game {
         }
         let leaving: Vec<(u32, u32)> = (self.spies.values())
             .filter(|spy| spy.city == Some(cid) && spy.captured_by.is_none())
-            .filter(|spy| of.is_none_or(|owner| spy.owner == owner))
-            .map(|spy| {
+            .filter_map(|spy| {
                 let on_its_way = spy.ready_turn > self.turn && spy.mission.is_none();
+                let leaves = of.is_none_or(|guest| spy.owner == guest && !on_its_way);
                 let wait = on_its_way && spy.owner <= self.current;
-                (spy.id, u32::from(wait))
+                leaves.then_some((spy.id, u32::from(wait)))
             })
             .collect();
         for (spy, turns) in leaving {
