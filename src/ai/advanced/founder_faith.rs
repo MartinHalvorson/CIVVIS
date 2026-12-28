@@ -124,7 +124,11 @@ impl AdvancedAi {
         let own_city_follows = cities
             .iter()
             .any(|cid| g.city_religion(&g.cities[cid]) == Some(faith));
-        if own_city_follows {
+        let any_foreign = cities.iter().any(|cid| {
+            g.city_religion(&g.cities[cid])
+                .is_some_and(|other| other != faith)
+        });
+        if own_city_follows || !any_foreign {
             return false;
         }
         !g.units.values().any(|unit| {
@@ -151,6 +155,15 @@ mod extinct_founder_tests {
         let c3 = g.found_city_for(0, (16, 6), None);
         g.players[0].religion = Some("Hinduism".to_string());
         g.players[0].techs.insert(crate::name!("astrology"));
+
+        let mut ai = AdvancedAi::targeting(VictoryTarget::Religion);
+        ai.enable_religion_seat_builds_holy_sites();
+        ai.enable_idle_faith_patronage();
+        assert!(
+            !ai.founder_religion_extinct(&g, 0),
+            "unconverted cities without any foreign faith are not extinct"
+        );
+
         for cid in [c1, c2, c3] {
             let city = g.cities.get_mut(&cid).unwrap();
             city.pop = 4;
@@ -158,10 +171,6 @@ mod extinct_founder_tests {
             city.pressure.insert("Buddhism".to_string(), 800.0);
         }
         g.board_written();
-
-        let mut ai = AdvancedAi::targeting(VictoryTarget::Religion);
-        ai.enable_religion_seat_builds_holy_sites();
-        ai.enable_idle_faith_patronage();
         assert!(ai.founder_religion_extinct(&g, 0));
 
         // Extinct founder must not spam new Holy Sites in idle cities.
@@ -172,9 +181,6 @@ mod extinct_founder_tests {
                 .all(|cid| g.cities[cid].queue.is_empty()),
             "extinct founder should not claim new Holy Sites"
         );
-
-        // Counterweight defense opens for an extinct founder.
-        assert!(ai.counterweight_faithless(&g, 0));
 
         // Extinct founder unlocks Faith Great Person patronage instead of hoarding.
         g.players[0].faith = 5_000.0;

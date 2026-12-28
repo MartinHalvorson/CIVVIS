@@ -71,9 +71,6 @@ impl AdvancedAi {
         let Some(own) = g.players[pid].religion.as_deref() else {
             return true;
         };
-        if self.plays_planning_rules() && self.founder_religion_extinct(g, pid) {
-            return true;
-        }
         let allowed = self.religious_veto_v2_counterweight_lane(g, pid);
         allowed
             && !g
