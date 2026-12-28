@@ -2890,6 +2890,27 @@
       - var(--world-minimap-width, 200px) - 4 * var(--panel-edge)));
     max-height: calc(100% - var(--solo-below-bars, 116px) - 2 * var(--panel-edge));
   }
+  /* In Debugger view, the standings masthead stands across the top instead of
+     Civ 6's top strip, so the city panels start below it and clear the build
+     marker at the foot rather than covering the standings row. */
+  body.debugger-view:not(.civ6-frame) #cityscreen {
+    --solo-bar-top: var(--panel-edge);
+    --solo-below-bars: var(--panel-edge);
+    --solo-corner-clearance: calc(var(--panel-edge) + var(--buildmark-clearance, 0px));
+  }
+  body.debugger-view:not(.civ6-frame):not(.overlay-players-hidden) #cityscreen {
+    --solo-bar-top: calc(var(--player-hud-top, var(--panel-edge))
+      + min(var(--player-hud-height, 106px), var(--player-hud-max-height))
+      + var(--panel-gap));
+    --solo-below-bars: var(--solo-bar-top);
+  }
+  body.debugger-view:not(.civ6-frame):not(.overlay-players-hidden):not(.overlay-victory-hidden)
+    #maparea.player-hud-compact #cityscreen {
+    --solo-bar-top: calc(var(--player-hud-top, var(--panel-edge))
+      + min(var(--player-hud-height, 106px), var(--player-hud-max-height))
+      + var(--compact-victory-hud-height) + 2 * var(--panel-gap));
+    --solo-below-bars: var(--solo-bar-top);
+  }
   /* The corner's own list of what the idle city could build is the panel
      standing right above it; twice is once too many. */
   body.city-open #actionoptions { display: none; }
