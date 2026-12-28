@@ -128,10 +128,12 @@ impl AdvancedAi {
     }
 
     /// Whether `rival` gets no friendship or alliance from us: its race is one
-    /// we answer and the first tourists have visited it. A pact signed later
-    /// would still stand when the war is due.
+    /// we answer and the first tourists have visited it, or (under BBG) it has
+    /// crossed the early Open Borders tourism threat bar so we do not lock in
+    /// a 30-turn pact with a runaway Culture leader.
     pub(super) fn culture_leader_bars_pact(&self, g: &Game, pid: usize, rival: usize) -> bool {
-        g.foreign_tourists(rival) > 0 && self.answers_the_culture_race_of(g, pid, rival)
+        (g.foreign_tourists(rival) > 0 && self.answers_the_culture_race_of(g, pid, rival))
+            || (g.base_ruleset.uses_bbg() && self.is_culture_open_borders_threat(g, pid, rival))
     }
 
     /// Percent of the way to a Culture Victory, for a rival far enough along to

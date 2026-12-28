@@ -63,4 +63,15 @@ fn other_seats_and_later_ages_are_left_alone() {
         .iter()
         .any(|name| *name == EVANGELISTS));
     assert!(!religion_seat(true).dedicate_to_the_evangelists(&mut late, 0));
+
+    // In BBG, COMMEMORATION_RELIGIOUS is replaced by military Drums of War.
+    let mut bbg = Game::new_with(crate::game::GameOptions {
+        base_ruleset: crate::setup::BaseRuleset::Bbg,
+        ..crate::game::GameOptions::new(2, 32, 20, 936_222, 200, 0)
+    });
+    bbg.world_era = 1;
+    bbg.players[0].dedication_choices = 1;
+    bbg.players[0].religion = Some("religion_custom_1".to_string());
+    assert!(!religion_seat(true).dedicate_to_the_evangelists(&mut bbg, 0));
+    assert!(!bbg.players[0].dedications.contains(EVANGELISTS));
 }

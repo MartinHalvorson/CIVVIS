@@ -693,7 +693,17 @@ impl AdvancedAi {
         // See `lane_culture_spending`: the Culture reserve that keeps a
         // Naturalist affordable is chosen by this same value.
         self.faith_building_spending(g, pid, self.culture_faith_lane(g, pid, plan));
-        self.military_faith_spending(g, pid, plan);
+        // A Religion-target founder keeps its Faith for Apostles and
+        // Missionaries unless a home city is actually under threat; a distant
+        // war on a Recovery plan must not drain the Apostle war chest on land
+        // units through Grand Master's Chapel.
+        let religion_campaign_keeps_faith = self.active_victory_target(g)
+            == Some(VictoryTarget::Religion)
+            && g.players[pid].religion.is_some()
+            && plan.threatened_city.is_none();
+        if !religion_campaign_keeps_faith {
+            self.military_faith_spending(g, pid, plan);
+        }
         // Live spectator majors choose an adaptive plan instead of carrying
         // an explicit `victory_target`. Give both modes the same strategic
         // purchase pass; otherwise the adaptive agents are limited to the

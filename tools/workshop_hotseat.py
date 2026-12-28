@@ -169,10 +169,11 @@ def instrument(body: str, module: str, first: int) -> str:
     return once(body, replay.dispatch.ANCHOR, replay.dispatch.ANCHOR + replay.dispatch.TRACE)
 
 
-def stage(control: Path, settings: dict, content: Path, first: int = 1) -> str:
+def stage(control: Path, settings: dict, content: Path, first: int = 1, *, turns: int) -> str:
     """Modify only the freshly created lab files. The planner itself stays byte-identical."""
     slot_ok = "Save" not in settings if first == 1 else settings.get("Save") == SLOT
-    if type(first) is not int or not 1 <= first < 40 or not slot_ok:
+    if (type(first) is not int or type(turns) is not int or not 1 <= first < turns <= 40
+            or not slot_ok):
         raise ValueError("unexpected Hot Seat start")
     home = lab.LAB
     expected = home / "homes/1" / lab.DOCUMENTS / "Mods/CivvisControl"
@@ -193,6 +194,10 @@ def stage(control: Path, settings: dict, content: Path, first: int = 1) -> str:
     for name, hook, before, after in (
         ("CivvisControlHeartbeat.lua", "idle.seconds = idle.seconds + dt;", "", BETWEEN),
         ("CivvisControlAutoClose.lua", "ContextPtr:SetUpdate(tick);", DEAL, ""),
+        # The next handoff can beat the host's stats poll on a fast reload.
+        # Leave PlayerChange up before either script can act or export sight.
+        ("CivvisControlAutoClose.lua", "function CivvisHotseatScreen.press(pid, turn, via)", "",
+         f"\n\tif turn > {turns} then return false; end;"),
     ):
         target = control / name
         source = target.read_text(encoding="utf-8")
@@ -231,10 +236,13 @@ def inspect(log: Path, module: str, seed: int, turns: int, first: int = 1) -> di
                 kind = event.get("kind")
                 if kind == "seat":
                     boards.append(event)
-                if kind == "hotseat_start_turn" and event["pressed"] and not event.get("again"):
-                    if len(orders) != len(deliveries):
-                        raise ValueError("unconfirmed orders at the Hot Seat handoff")
-                    starts.append((event["turn"], event["player"]))
+                if kind == "hotseat_start_turn" and event["pressed"]:
+                    if event["turn"] > turns:
+                        raise ValueError("Hot Seat handoff after the last round")
+                    if not event.get("again"):
+                        if len(orders) != len(deliveries):
+                            raise ValueError("unconfirmed orders at the Hot Seat handoff")
+                        starts.append((event["turn"], event["player"]))
                 if kind == "agent_error" or event.get("source") == "civvis":
                     raise ValueError("unexpected action or failure outside the test seat")
             if not line.startswith(PREFIX):
@@ -269,7 +277,7 @@ def inspect(log: Path, module: str, seed: int, turns: int, first: int = 1) -> di
     if markers != [("ready", ""), ("installed", ""), ("loaded", module)]:
         raise ValueError("wrong planner image or repeated launch")
     wanted = [(i, p) for i in range(first, turns + 1) for p in (0, 1)]
-    if starts not in (wanted, [*wanted, (turns + 1, 0)]):
+    if starts != wanted:
         raise ValueError("missing or out-of-order Hot Seat handoff")
     if len(boards) != 2:
         raise ValueError("expected two seats")
@@ -336,7 +344,7 @@ class Table(lab.Game):
         mods = self.root / lab.DOCUMENTS / "Mods"
         if [p.name for p in mods.iterdir()] != ["CivvisControl"]:
             raise ValueError("expected the local controller alone")
-        self.module = stage(mods / "CivvisControl", self.setup, self.content, self.first)
+        self.module = stage(mods / "CivvisControl", self.setup, self.content, self.first, turns=self.until)
         (self.root / lab.OPTIONS / "Mods.sqlite").unlink(missing_ok=True)
 
     def launch_command(self):
@@ -355,9 +363,24 @@ class Table(lab.Game):
                 more = log.read()
         except FileNotFoundError:
             return None
-        self.read_to += more.rfind(b"\n") + 1
+        whole = more.rfind(b"\n") + 1
+        self.read_to += whole
         if (PREFIX + "failed").encode() in more:
             return "planner failure"
+        # Player_Stats advances only after Start Turn. The staged controller
+        # leaves that button untouched on the first unplayed handoff.
+        # The current last event can have its closing brace but no newline.
+        if b'"hotseat_turn"' in more:
+            for line in more.splitlines():
+                if not line.startswith(b"CIVVISJSON ") or b'"hotseat_turn"' not in line:
+                    continue
+                if not line.endswith(b"}"):
+                    continue
+                event = json.loads(line.removeprefix(b"CIVVISJSON "))
+                if (event.get("kind") == "hotseat_turn" and event.get("run") == "embedded"
+                        and event.get("screen") == "PlayerChange" and event.get("phase") == "begin"
+                        and event.get("player") == 0 and event.get("turn") == self.until + 1):
+                    return f"turn {self.until + 1}"
         return None
 
     def exercise(self) -> dict:
