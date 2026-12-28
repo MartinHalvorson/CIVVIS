@@ -15,7 +15,7 @@ its reason, or the run fails.
 What an ability, a policy card or a belief does is a row of ``Modifiers``. The
 amounts paired with a number of ours in ``civ6_ability_values.py`` are written
 like any other. An ability the mod also gives other conditions or another owner
-has to be on ``STILL_DIFFERENT`` with what CIVVIS does instead, and the note
+needs a check of the active rows or an explicit entry in ``STILL_DIFFERENT``. A note
 that states the old number has to be on ``NOTES`` with the new one. The report
 counts the modifiers that are not carried. A policy card is carried whole: the
 run fails on any part of one that no number of ours says.
@@ -49,6 +49,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import civ6_ability_values as ability_values  # noqa: E402
 import civ6_bbg_cities as cities  # noqa: E402
+import civ6_bbg_conditions as conditions  # noqa: E402
 import civ6_bbg_commanders as commanders  # noqa: E402
 import civ6_bbg_governors as governors  # noqa: E402
 import civ6_bbg_liang as liang  # noqa: E402
@@ -81,15 +82,7 @@ NOT_CARRIED: dict[tuple[str, str | None, str | None], str] = {
 
 # Abilities carried by their amount alone: the mod changed something else about
 # them too, and this is what is left out.
-STILL_DIFFERENT = {
-    "abilities/great_turkish_bombard_strength": "the mod gives it against everything",
-    "abilities/minor_civ_ngazargamu_armory_purchase_bonus":
-        "the mod counts the two unique Barracks and Stables by name; here they are ones",
-    "abilities/spear_of_fionn_adjust_combat_strength": "the mod gives it only to an attacker",
-    "civs/Zulu/effects/formation_combat_strength": "the mod asks for Mobilization",
-    "promotions/battlecry/effects/attack_vs_melee_ranged":
-        "the mod adds Recon units, Warrior Monks and Nihangs",
-}
+STILL_DIFFERENT: dict[str, str] = {}
 
 # What the site says an entry does, where that states a number the mod changed.
 HALVES = (
@@ -341,7 +334,9 @@ NOTES = {
         " or to a city-state you are Suzerain of: from Democracy, kept under another"
         " government.",
     "promotions/ambush": "+15 Combat Strength.",
-    "promotions/battlecry": "+5 Combat Strength when attacking melee and ranged units.",
+    "promotions/battlecry": (
+        "+5 Combat Strength when attacking Melee, Anti-Cavalry, Ranged, Recon, Warrior Monk or Nihang units."
+    ),
     "promotions/embolon": "+5 Combat Strength against naval units.",
     "promotions/garrison": "+7 Combat Strength while in a district or a Fort.",
     "policies/gov_communism":
@@ -1999,6 +1994,7 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         f"{path}: its note is the game's" for path in rewrite_notes(ours, revalued)
     ]
     unlike = ability_values.told_apart(stock.tables, modded.tables, fidelity.load_ours)
+    conditions.take_verified(modded.tables, unlike)
     with closing(sqlite3.connect(modded_path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
         if first_emperor_matches(db):
             ours.file("improvements")["great_wall"]["effects"]["adjacent_great_wall_gold"] = 1
