@@ -148,6 +148,10 @@ jobs:
         with:
           # A branch can advance while the dispatch waits for a runner.
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
       - name: Fetch what a lane reads
         run: bash .github/scripts/publish-fetch.sh
       - name: Resolve the requested source

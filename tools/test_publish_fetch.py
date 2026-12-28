@@ -22,6 +22,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / ".github" / "scripts" / "publish-fetch.sh"
 WORKFLOW = ROOT / ".github" / "workflows" / "to-test-auto-30.yml"
+SPARSE = """          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+"""
 
 #: What a ledger holds, in kind: the small files the pages read, and a
 #: summary and a log for each game.
@@ -53,6 +58,7 @@ class Fixture(unittest.TestCase):
     branches and tags the real one has, and a clone as actions/checkout
     leaves it: one commit deep, at the commit the run publishes."""
 
+    sparse = False
     stable_tag = "lightweight"
     with_ledger = True
     ledger = LEDGER
@@ -82,6 +88,9 @@ class Fixture(unittest.TestCase):
         cls.write(cls.remote, {"README.md": b"the site before\n", "beta/page.html": b"<p>before</p>\n"})
         cls.commit("a revision promoted once")
         cls.write(cls.remote, {"README.md": b"the promoted site\n", "beta/page.html": b"<p>promoted</p>\n"})
+        if cls.sparse:
+            cls.write(cls.remote, {"docs/eval/old.xz": b"old evaluation",
+                                   "docs/gene_screens/one.json": b"promoted report"})
         cls.promoted = cls.commit("the promoted revision")
         cls.git("tag", "archive/another-name-for-the-promoted-revision", cwd=cls.remote)
         if cls.stable_tag == "lightweight":
@@ -92,6 +101,9 @@ class Fixture(unittest.TestCase):
         cls.commit("a commit between the two")
         cls.git("tag", "archive/an-old-branch", cwd=cls.remote)
         cls.write(cls.remote, {"beta/page.html": b"<p>head</p>\n", "src/lib.rs": b"// the engine\n"})
+        if cls.sparse:
+            cls.write(cls.remote, {"docs/eval/old.xz": b"revised evaluation",
+                                   "docs/gene_screens/one.json": b"new report"})
         cls.head = cls.commit("the commit this run publishes")
 
         cls.git("checkout", "--quiet", "-b", "agent/somebody/a-task", cwd=cls.remote)
@@ -101,7 +113,7 @@ class Fixture(unittest.TestCase):
         if cls.with_ledger:
             cls.git("checkout", "--quiet", "--orphan", "ledger", cwd=cls.remote)
             cls.git("rm", "--quiet", "-r", "--cached", ".", cwd=cls.remote)
-            for stray in ("README.md", "beta", "src"):
+            for stray in ("README.md", "beta", "src", "docs"):
                 target = cls.remote / stray
                 shutil.rmtree(target) if target.is_dir() else target.unlink(missing_ok=True)
             cls.write(cls.remote, {"older.jsonl": b'{"key": "a file since removed"}\n',
@@ -118,7 +130,13 @@ class Fixture(unittest.TestCase):
         cls.clone = cls.scratch / "clone"
         cls.git("init", "--quiet", str(cls.clone), cwd=cls.scratch)
         cls.git("remote", "add", "origin", cls.remote.as_uri(), cwd=cls.clone)
-        cls.git("fetch", "--quiet", "--no-tags", "--depth=1", "origin", cls.head, cwd=cls.clone)
+        # actions/checkout v4 fetches the commits and trees first in sparse mode.
+        options = ["--filter=blob:none"] if cls.sparse else []
+        cls.git("fetch", "--quiet", "--no-tags", "--depth=1", *options, "origin", cls.head, cwd=cls.clone)
+        if cls.sparse:
+            cls.git("config", "core.sparseCheckout", "true", cwd=cls.clone)
+            patterns = [line.strip() for line in SPARSE.splitlines()[2:]]
+            (cls.clone / ".git/info/sparse-checkout").write_text("\n".join(patterns) + "\n", encoding="utf-8")
         cls.git("checkout", "--quiet", "--detach", "FETCH_HEAD", cwd=cls.clone)
 
         cls.runner_temp = cls.scratch / "runner-temp"
@@ -280,6 +298,22 @@ class WhatItFetches(Fixture):
         self.assertEqual(self.git("rev-parse", "--short", self.promoted, cwd=self.clone), self.promoted[:9])
 
 
+class SparseSite(Fixture):
+    sparse = True
+
+    def test_both_lanes_have_their_reports_offline_without_the_evaluation_archive(self):
+        self.assertEqual(self.ran.returncode, 0, self.ran.stderr)
+        offline = {**self.offline(), "GIT_ALLOW_PROTOCOL": ""}
+        lane = self.scratch / "stable"
+        self.git("worktree", "add", "--quiet", "--detach", str(lane), self.promoted, cwd=self.clone, env=offline)
+        self.addCleanup(self.git, "worktree", "remove", "--force", str(lane), cwd=self.clone)
+        for tree, rev, report in ((self.clone, self.head, b"new report"), (lane, self.promoted, b"promoted report")):
+            with self.subTest(rev=rev):
+                self.assertEqual((tree / "docs/gene_screens/one.json").read_bytes(), report)
+                self.assertFalse((tree / "docs/eval").exists())
+                self.assertNotEqual(self.read(f"{rev}:docs/eval/old.xz", offline).returncode, 0)
+
+
 class AnAnnotatedTag(Fixture):
     stable_tag = "annotated"
 
@@ -334,8 +368,10 @@ class TheWorkflowUsesIt(unittest.TestCase):
         self.assertIn("      - uses: actions/checkout@v4\n"
                       "        with:\n"
                       "          ref: ${{ github.ref == 'refs/heads/main' && 'main' || github.sha }}\n"
-                      "      - name: Fetch what the two lanes read\n"
+                      + SPARSE + "      - name: Fetch what the two lanes read\n"
                       "        run: bash .github/scripts/publish-fetch.sh\n", job)
+        qualification = WORKFLOW.with_name("wasm-qualify.yml").read_text(encoding="utf-8")
+        self.assertIn("          ref: ${{ github.event.pull_request.head.sha || github.sha }}\n" + SPARSE, qualification)
         self.assertEqual(job.count("actions/checkout@"), 1)
         uncommented = "\n".join(line for line in job.splitlines() if not line.lstrip().startswith("#"))
         self.assertNotIn("fetch-depth", uncommented)

@@ -358,6 +358,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.ref == 'refs/heads/main' && 'main' || github.sha }}
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
       - name: Fetch what the two lanes read
         run: bash .github/scripts/publish-fetch.sh
       - uses: dtolnay/rust-toolchain@stable
