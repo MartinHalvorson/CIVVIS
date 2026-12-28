@@ -20,7 +20,13 @@ mod premier;
 
 /// A resolved world, the major starts in lobby order and the starting
 /// locations of the named city-states.
-type PremierLayout = (WorldMap, Vec<Pos>, Vec<(Pos, String)>);
+type RecordedForces = Vec<Vec<(Name, Pos)>>;
+type PremierLayout = (
+    WorldMap,
+    Vec<Pos>,
+    Vec<(Pos, String)>,
+    Option<RecordedForces>,
+);
 
 impl Game {
     /// Match the generated game's construction order. Resolve a recorded
@@ -34,16 +40,21 @@ impl Game {
         if leaders.len() != 8 || leaders.iter().any(|(i, l)| majors[*i] != l.civ) {
             return Err("a drafted leader was replaced".into());
         }
-        let (map, starts, minors) = layout(&rules)?;
+        let (map, starts, minors, armies) = layout(&rules)?;
         let mut rng = Rng::new(options.seed);
         let moon_deposits = Self::roll_moon_deposits(&rules, &mut rng);
         let mut game = options.empty_board(rules, map, rng);
         game.moon_deposits = moon_deposits.into();
         game.forest_at_start = game.forest_tiles();
         game.name_the_leaders(leaders, &majors);
-        game.deploy_majors(&options, &majors, &starts);
-        for (pos, name) in minors {
-            game.deploy_city_state(pos, name);
+        game.create_majors(&options, &majors);
+        if let Some(troops) = armies {
+            game.recorded_deployment(&starts, minors, &troops)?;
+        } else {
+            game.deploy_majors(&options, &starts);
+            for (pos, name) in minors {
+                game.deploy_city_state(pos, name);
+            }
         }
         Ok(game.finish_opening(&options))
     }
@@ -531,17 +542,23 @@ impl Game {
                 mapgen::assign_starts_by_bias(&self.rules, &self.map, starts, majors, &mut rng);
             }
         }
-        self.deploy_majors(options, majors, starts);
+        self.create_majors(options, majors);
+        // The imported Premier layout already has its verified river edges.
+        // Balance only a generated map, before any unit can see it.
+        premier::coast::balance(self, options, starts);
+        self.deploy_majors(options, starts);
     }
 
-    fn deploy_majors(&mut self, options: &GameOptions, majors: &[String], starts: &[Pos]) {
-        let script = options.map_script;
+    fn create_majors(&mut self, options: &GameOptions, majors: &[String]) {
         for (seat, civ) in majors.iter().take(options.players).enumerate() {
             let mut player = Player::new(seat, civ, false);
             player.team = options.teams.get(seat).copied().flatten();
             self.players.push(player);
         }
-        premier::coast::balance(self, options, starts);
+    }
+
+    fn deploy_majors(&mut self, options: &GameOptions, starts: &[Pos]) {
+        let script = options.map_script;
         for (seat, &pos) in starts.iter().enumerate() {
             if script.is_battlefield() {
                 self.deploy_an_arena_side(options, seat, pos);

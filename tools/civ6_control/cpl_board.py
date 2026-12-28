@@ -10,6 +10,7 @@ import re
 from pathlib import Path
 
 FORMAT = "cpl-bbm-board-1"
+DEPLOYED = "cpl-bbm-board-2"
 FILE = "opening.json"
 KINDS = {"t": "TERRAIN_", "f": "FEATURE_", "r": "RESOURCE_", "i": "IMPROVEMENT_"}
 FIELDS = ("terrain", "feature", "resource", "quantity", "continent", "rivers", "cliffs",
@@ -79,6 +80,39 @@ def read_grid(text, board):
     return dict(width=width, height=height, wrap_x=wrap, fields=list(FIELDS), tiles=cells)
 
 
+def armies(observed, board):
+    """Canonical host order, even if minor player IDs are sparse."""
+    seats = list(enumerate(board["starts"]))
+    seats.extend((slot, board["minors"][name]) for slot, name in board["minor_seats"])
+    keys = {name for name in observed if name.startswith("army.")}
+    require(keys == {f"army.{i}" for i, _ in seats}, "missing or extra starting army")
+    result, military = [], set()
+    for seat, anchor in seats:
+        fields = observed[f"army.{seat}"].split(",")
+        require(fields == sorted(fields) and len(fields) == (2 if seat < 8 else 3), "unexpected army size or order")
+        entries = []
+        anchors = []
+        for field in fields:
+            match = re.fullmatch(r"(CITY|UNIT_[A-Z0-9_]+)@(0|[1-9][0-9]?):(0|[1-9][0-9]?)", field)
+            require(match, "invalid army record")
+            name, x, y = match.groups()
+            x, y = int(x), int(y)
+            require(x < board["width"] and y < board["height"], "army outside grid")
+            if name in ("CITY", "UNIT_SETTLER"):
+                require(seat >= 8 or name == "UNIT_SETTLER", "settled major")
+                anchors.append([x, y])
+            else:
+                require(name in {"UNIT_WARRIOR", "UNIT_GAUL_GAESATAE", "UNIT_AZTEC_EAGLE_WARRIOR",
+                                 "UNIT_CVS_TAINO_UU"} and (seat < 8 or name == "UNIT_WARRIOR"),
+                        "unexpected opening soldier")
+                require((x, y) not in military, "overlapping soldiers")
+                military.add((x, y))
+            entries.append([name, x, y])
+        require(anchors == [anchor], "army disagrees with starting plot")
+        result.append(entries)
+    return result
+
+
 def opening(text, observed, requested):
     require(observed.get("opening_turn") == "1" and observed.get("grid") == "v1", "wrong turn or version")
     grid = read_grid(text, observed["board"])
@@ -118,11 +152,14 @@ def opening(text, observed, requested):
         requested["GameValues"]["EXCLUDE_NATURAL_WONDERS"]), "natural wonder drift")
     require(str(requested["MapSeed"]) == observed["seed"]
             and str(requested["GameSeed"]) == observed["sync_seed"], "seed drift")
-    return dict(format=FORMAT, map=requested["PracticeMap"], board=observed["board"],
-                map_seed=requested["MapSeed"], game_seed=requested["GameSeed"],
-                teams=list(requested["Teams"]), leaders=leaders, starts=starts,
-                minors=minors, minor_seats=[[n, minor_seats[n]] for n in sorted(minor_seats)],
-                wonders=wonders, **grid)
+    board = dict(format=FORMAT, map=requested["PracticeMap"], board=observed["board"],
+                 map_seed=requested["MapSeed"], game_seed=requested["GameSeed"],
+                 teams=list(requested["Teams"]), leaders=leaders, starts=starts,
+                 minors=minors, minor_seats=[[n, minor_seats[n]] for n in sorted(minor_seats)],
+                 wonders=wonders, **grid)
+    if any(key.startswith("army.") for key in observed):
+        board.update(format=DEPLOYED, armies=armies(observed, board))
+    return board
 
 
 def archive(out: Path, game: dict, *, verify=False):
@@ -136,7 +173,7 @@ def archive(out: Path, game: dict, *, verify=False):
     require(settings == game["observed"], "opening readback differs from the log")
     data = opening(records, settings, game["requested"])
     raw = (json.dumps(data, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
-    receipt = dict(format=FORMAT, tiles=len(data["tiles"]), sha256=hashlib.sha256(raw).hexdigest())
+    receipt = dict(format=data["format"], tiles=len(data["tiles"]), sha256=hashlib.sha256(raw).hexdigest())
     file = out / FILE
     if verify:
         require(receipt == game.get("opening") and file.read_bytes() == raw, "archive differs from the opening")

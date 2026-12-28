@@ -1,7 +1,7 @@
 -- Exercise the standalone private recorder in a Lua 5.1 UI.
 local root = assert(arg[0]:match("^(.*[/\\])"))
 local file = assert(io.open(root .. "cpl_board.lua", "r"))
-local record = assert((loadstring or load)(file:read("*a") .. "\nreturn recordCplGrid"))()
+local record, army = assert((loadstring or load)(file:read("*a") .. "\nreturn recordCplGrid, recordCplArmy"))()
 file:close()
 local function fixed(value) return function() return value end end
 GameInfo = {
@@ -44,3 +44,17 @@ assert(lines[7]:find("CPLTILES 12 ", 1, true) and lines[7]:find("0,-1,3,2,1,4,2,
 GameInfo.Resources[3] = nil
 assert(not pcall(record, function() end))
 print("CPL grid recorder passed")
+
+
+local function pieces(rows)
+    return { Members = function() return ipairs(rows) end }
+end
+local function piece(id, x, y)
+    return { GetType = fixed(id), GetX = fixed(x), GetY = fixed(y) }
+end
+GameInfo.Units = { [2] = {UnitType = "UNIT_SETTLER"}, [3] = {UnitType = "UNIT_WARRIOR"} }
+local major = {GetUnits = fixed(pieces({piece(3, 5, 6), piece(2, 6, 6)})), GetCities = fixed(pieces({}))}
+assert(army(major) == "UNIT_SETTLER@6:6,UNIT_WARRIOR@5:6")
+local minor = {GetUnits = fixed(pieces({piece(3, 8, 9), piece(3, 7, 9)})),
+               GetCities = fixed(pieces({piece(0, 8, 9)}))}
+assert(army(minor) == "CITY@8:9,UNIT_WARRIOR@7:9,UNIT_WARRIOR@8:9")

@@ -577,6 +577,8 @@ def run(game: Match) -> dict:
         result["outcome"] = None
     try:
         result["opening"] = cpl_board.archive(game.out, result)
+        if result["opening"]["format"] != cpl_board.DEPLOYED:
+            raise ValueError("no turn-one armies observed")
     except (ValueError, TypeError, KeyError, IndexError, OSError) as exc:
         result["errors"].append(f"unverified opening grid ({exc})")
         result["outcome"] = None
