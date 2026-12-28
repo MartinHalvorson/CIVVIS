@@ -1313,6 +1313,7 @@ impl Game {
             track_fog_memory: self.track_fog_memory,
             track_war_ledger: self.track_war_ledger,
             planning_role: self.planning_role,
+            close_unread: self.close_unread,
             observed_by: Some(pid),
             concert_halls: BTreeMap::new(),
             spy_menus: BTreeMap::new(),

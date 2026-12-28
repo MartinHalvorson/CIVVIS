@@ -89,8 +89,19 @@ fn a_view_follows_what_a_project_pays_from_turn_to_turn() {
     assert!(seen[0] > seen[1]);
 }
 
+/// Live, Porto's Commercial Hub Investment on 94 Production paid 27.906 Gold.
+#[test]
+fn a_projects_share_of_the_work_is_cut_to_256ths() {
+    assert_eq!(94.0 * share_of_the_work(30.0), 27.906_25);
+    assert_eq!(share_of_the_work(15.0), 38.0 / 256.0);
+    assert_eq!(
+        (share_of_the_work(50.0), share_of_the_work(100.0)),
+        (0.5, 1.0)
+    );
+}
+
 /// Live, Lisbon's Campus Research Grants at 131 Production of cost, with more
-/// than that to put in: 19.4 Science, 15% of 129 to 130.
+/// than that to put in: 19.4 Science.
 #[test]
 fn a_project_pays_for_no_more_than_it_costs() {
     let (mut g, city) = board(6);

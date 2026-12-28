@@ -272,6 +272,7 @@ fn the_usual_keeper_rule_still_applies_without_a_confirmed_major_assault_on_this
         "non-capital",
     ] {
         let mut g = fixture.clone();
+        let mut ai = gene_on();
         match control {
             "peace" => g.at_war.clear(),
             "one raider" => g.remove_unit(attackers[0]),
@@ -279,14 +280,16 @@ fn the_usual_keeper_rule_still_applies_without_a_confirmed_major_assault_on_this
                 let pos = g.units[&attackers[0]].pos;
                 Arc::make_mut(&mut g.host_observed).remove(&pos);
             }
-            "standard speed" => g.game_speed = crate::setup::GameSpeed::Standard,
+            "standard speed" => {
+                ai.set_rival_rules_frozen();
+                g.game_speed = crate::setup::GameSpeed::Standard;
+            }
             "non-capital" => {
                 let cid = g.city_at(home).unwrap();
                 g.cities.get_mut(&cid).unwrap().is_capital = false;
             }
             _ => unreachable!(),
         }
-        let mut ai = gene_on();
         assert_eq!(ai.step_stacked_soldiers_apart(&mut g, 0), 1, "{control}");
         assert_eq!(g.units[&warrior].pos, home, "{control}");
         assert_eq!(g.units[&tower].pos, home, "{control}");
@@ -371,4 +374,101 @@ fn three_on_one_tile_leave_one() {
     let stands: Vec<Pos> = units[..2].iter().map(|uid| g.units[uid].pos).collect();
     assert_ne!(stands[0], stands[1], "the two step onto different tiles");
     assert!(stands.iter().all(|stand| g.wdist(*stand, home) == 1));
+}
+
+#[test]
+fn stacked_builders_religious_units_and_host_great_people_step_apart_safely() {
+    // 1. Two Builders on the capital: one stays, one steps safely off.
+    let (mut g, home) = board();
+    let b1 = spawn(&mut g, "builder", 0, home);
+    let b2 = spawn(&mut g, "builder", 0, home);
+    let mut ai = gene_on();
+    assert_eq!(ai.step_stacked_soldiers_apart(&mut g, 0), 1);
+    assert_eq!(g.units[&b1].pos, home);
+    assert_eq!(g.wdist(g.units[&b2].pos, home), 1);
+    assert!(g.can_stop(b1, g.units[&b1].pos) && g.can_stop(b2, g.units[&b2].pos));
+
+    // Frozen rival chair stays bit-identical (soldiers only).
+    let (mut fg, fhome) = board();
+    spawn(&mut fg, "builder", 0, fhome);
+    spawn(&mut fg, "builder", 0, fhome);
+    let mut frozen = gene_on();
+    frozen.set_rival_rules_frozen();
+    assert_eq!(frozen.step_stacked_soldiers_apart(&mut fg, 0), 0);
+
+    // 2. A Builder sharing the capital with a host-only Great Person steps off.
+    let (mut gp_g, gp_home) = board();
+    let builder = spawn(&mut gp_g, "builder", 0, gp_home);
+    gp_g.great_person_plots.insert(gp_home, 0);
+    let mut ai = gene_on();
+    assert_eq!(ai.step_stacked_soldiers_apart(&mut gp_g, 0), 1);
+    assert_eq!(gp_g.wdist(gp_g.units[&builder].pos, gp_home), 1);
+
+    // 3. Two Missionaries stacked on a tile: wounded one stays, healthy one
+    // steps off while avoiding rival Apostles.
+    let (mut rel_g, rel_home) = board();
+    rel_g.players[0].religion = Some("Buddhism".into());
+    rel_g.players[1].religion = Some("Hinduism".into());
+    let m1 = spawn(&mut rel_g, "missionary", 0, rel_home);
+    rel_g.units.get_mut(&m1).unwrap().hp = 45;
+    let m2 = spawn(&mut rel_g, "missionary", 0, rel_home);
+    let rival_ap = at(12, 10);
+    spawn(&mut rel_g, "apostle", 1, rival_ap);
+    let mut ai = gene_on();
+    assert_eq!(ai.step_stacked_soldiers_apart(&mut rel_g, 0), 1);
+    assert_eq!(rel_g.units[&m1].pos, rel_home, "wounded Missionary stays");
+    assert_eq!(rel_g.wdist(rel_g.units[&m2].pos, rel_home), 1);
+    assert!(
+        rel_g.wdist(rel_g.units[&m2].pos, rival_ap) > 2,
+        "healthy Missionary avoids stepping within 2 tiles of rival Apostle"
+    );
+
+    // 4. Civilians refuse to step into an adjacent wartime raider's reach.
+    let (mut danger_g, danger_home) = board();
+    war(&mut danger_g, 0, 1);
+    spawn(&mut danger_g, "builder", 0, danger_home);
+    let mobile = spawn(&mut danger_g, "builder", 0, danger_home);
+    for pos in danger_g.nbrs(danger_home).into_iter().collect::<Vec<_>>() {
+        spawn(&mut danger_g, "warrior", 1, pos);
+    }
+    let mut ai = gene_on();
+    assert_eq!(ai.step_stacked_soldiers_apart(&mut danger_g, 0), 0);
+    assert_eq!(danger_g.units[&mobile].pos, danger_home);
+}
+
+#[test]
+fn planning_rules_keeps_stronger_defender_in_threatened_capital_on_any_map_and_rival() {
+    let (mut g, home) = board();
+    g.difficulty = "emperor".into();
+    g.map_script = crate::setup::MapScript::Continents;
+    g.game_speed = crate::setup::GameSpeed::Standard;
+    g.victory_conditions = crate::game::VictoryConditions::default();
+    g.host_observed = std::sync::Arc::new(g.wdisk(home, 4).into_iter().collect());
+    let rival = g.players.len();
+    let mut extra = g.players[1].clone();
+    extra.id = rival;
+    g.players.push(extra);
+    war(&mut g, 0, rival);
+
+    // Immobile weak archer vs mobile strong tank stacked in our capital while
+    // two enemy modern armors assault it (one adjacent).
+    let archer = spawn(&mut g, "archer", 0, home);
+    g.units.get_mut(&archer).unwrap().moves_left = 0.0;
+    let tank = spawn(&mut g, "tank", 0, home);
+    let nbrs = g.nbrs(home);
+    spawn(&mut g, "modern_armor", rival, nbrs[0]);
+    spawn(&mut g, "modern_armor", rival, (home.0 + 2, home.1));
+
+    // Frozen rival follows legacy usual_keeper (immobile archer stays, tank steps out).
+    let mut frozen_g = g.clone();
+    let mut frozen = gene_on();
+    frozen.set_rival_rules_frozen();
+    assert_eq!(frozen.step_stacked_soldiers_apart(&mut frozen_g, 0), 1);
+    assert_eq!(frozen_g.units[&archer].pos, home);
+    assert_ne!(frozen_g.units[&tank].pos, home);
+
+    // Planning seat keeps the much stronger Tank inside the threatened capital.
+    let mut ai = gene_on();
+    let _ = ai.step_stacked_soldiers_apart(&mut g, 0);
+    assert_eq!(g.units[&tank].pos, home);
 }

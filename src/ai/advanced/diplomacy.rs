@@ -2883,7 +2883,37 @@ impl AdvancedAi {
                 }
                 // `disrupt-before-the-sources`: in a racer's city an offered
                 // Disrupt Rocketry comes before the training step.
-                let training_yields = g.spies[&spy_id].level < 2
+                let urgent_launch_disrupt = current_city
+                    .and_then(|cid| g.cities.get(&cid))
+                    .is_some_and(|city| {
+                        reached_mars(&g.players[city.owner].science_projects)
+                            || g.players[city.owner]
+                                .science_projects
+                                .contains("exoplanet_expedition")
+                    })
+                    && legal.iter().any(|action| {
+                        matches!(action, Action::SpyMission { mission, .. } if mission == "disrupt_rocketry")
+                    });
+                let senior_needs_sources = self.plays_planning_rules()
+                    && g.spies[&spy_id].level >= 2
+                    && g.turn + g.standard_duration(12) < g.max_turns
+                    && !urgent_launch_disrupt
+                    && current_city
+                        .and_then(|cid| g.cities.get(&cid))
+                        .is_some_and(|city| {
+                            racer_spy_racers.is_empty() || racer_spy_racers.contains(&city.owner)
+                        })
+                    && legal.iter().any(|action| {
+                        matches!(
+                            action,
+                            Action::SpyMission { mission, .. }
+                                if !matches!(
+                                    mission.as_str(),
+                                    "gain_sources" | "counterspy" | "listening_post"
+                                )
+                        )
+                    });
+                let training_yields = (g.spies[&spy_id].level < 2 || senior_needs_sources)
                     && !prepare
                     && self.training_yields_to_the_disrupt(
                         g,
@@ -2895,7 +2925,7 @@ impl AdvancedAi {
                 if training_yields {
                     self.journal_training_yields(g, spy_id);
                 }
-                if g.spies[&spy_id].level < 2 && !training_yields {
+                if (g.spies[&spy_id].level < 2 || senior_needs_sources) && !training_yields {
                     if let Some(action) = legal.iter().find(|action| {
                         matches!(action, Action::SpyMission { mission, .. } if mission == "gain_sources")
                     }) {

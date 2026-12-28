@@ -339,6 +339,7 @@ def frames(source: Path, limit: int):
     """Pass each decision only the events published by its state line."""
     pending = bytearray()
     last = None
+    terminal = False
     seat = 0
     seen = 0
     with source.open("rb") as f:
@@ -351,6 +352,13 @@ def frames(source: Path, limit: int):
                 seat = data.get("local_player", 0)
             if data.get("kind") != "state":
                 continue
+            # TeamVictory exports the final scores at frame zero, even
+            # after a replan. Like the live brain, never decide on it.
+            if data.get("terminal_snapshot") is True:
+                terminal = True
+                continue
+            if terminal:
+                raise ValueError("recording restarts after a final scoreboard")
             stamp = (data["turn"], data.get("frame", 0))
             if stamp == last:
                 # A retry of an already answered frame contributes observations

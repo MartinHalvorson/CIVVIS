@@ -65,6 +65,8 @@ PATTERNS = ["/*", *(f"!/{directory}/" for directory in ARCHIVES),
             "!/docs/performance/**/*.gz", *(f"/{path}" for path in KEPT)]
 #: The jobs that leave out the reports and archives and bring back what they read.
 READS_SOME = (("tests.yml", "repository-ratchets"),)
+#: Both site builders need the reports under docs/gene_screens.
+SITES = (("to-test-auto-30.yml", "publish"), ("wasm-qualify.yml", "wasm-qualify"))
 #: The workflow that keeps a recent `main`'s git objects, and the first two
 #: steps of a job that uses them.
 KEEPER = WORKFLOWS / "git-objects-auto-1h.yml"
@@ -127,6 +129,13 @@ class LeanCheckoutTests(unittest.TestCase):
                 if name not in names:
                     with self.subTest(workflow=workflow, job=name):
                         self.assertNotEqual(sparse_patterns(job), PATTERNS)
+
+    def test_site_builds_keep_the_reports_and_leave_only_eval_out(self):
+        for workflow, name in SITES:
+            with self.subTest(workflow=workflow, job=name):
+                job = workflow_jobs(WORKFLOWS / workflow)[name]
+                self.assertEqual(sparse_patterns(job), ["/*", "!/docs/eval/"])
+                self.assertIn("          sparse-checkout-cone-mode: false\n", job)
 
     def test_the_sites_checks_bring_all_but_the_archives_before_anything_reads(self):
         checks = (ROOT / ".github/actions/site-checks/action.yml").read_text(encoding="utf-8")
@@ -436,7 +445,7 @@ class KeptObjectsTests(unittest.TestCase):
                     self.assertTrue(checkout.endswith(STARTS_FROM_THEM), checkout)
                     self.assertIn("    runs-on: ubuntu-latest\n", job)
         self.assertEqual(sorted(found), sorted([*((workflow, name) for workflow, names in LEAN.items() for name in names),
-                                                *READS_SOME]))
+                                                *READS_SOME, *SITES]))
 
     def test_they_are_kept_where_the_jobs_look_for_them(self):
         keeper = without_comments(KEEPER.read_text(encoding="utf-8"))

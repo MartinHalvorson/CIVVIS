@@ -412,6 +412,50 @@ fn saves_for_a_real_shooter_instead_of_buying_a_stopgap_catapult_against_land() 
 }
 
 #[test]
+fn saves_for_a_real_shooter_before_enemy_land_units_enter_vision() {
+    let (mut g, mut ai, city) = defenders(true);
+    g.players[0]
+        .techs
+        .remove(&Name::from("military_engineering"));
+    let cat_price = g.unit_purchase_cost(0, city, "catapult", "gold").unwrap();
+    let xbow_price = g
+        .unit_purchase_cost(0, city, "crossbowman", "gold")
+        .unwrap();
+    g.players[0].gold = cat_price + FRESH_WAR_PURCHASE_RESERVE + 10.0;
+    g.players[0].gold_per_turn = ((xbow_price - cat_price) / 2.0).ceil() + 5.0;
+    g.players[1].gold = g.players[0].gold;
+    // Enemy units stay out of sight on the turn war is declared (like Live Game 8 t151).
+    for uid in g.player_unit_ids(1) {
+        g.remove_unit(uid);
+    }
+    g.spawn_test_unit("warrior", 1, at(29, 16));
+    g.spawn_test_unit("warrior", 1, at(29, 15));
+    g.host_observed = std::sync::Arc::new([at(6, 8)].into_iter().collect());
+    declared_on(&mut ai, &mut g);
+    assert!(!ai.fresh_war_faces_land(&g, 0, g.cities[&city].pos));
+    assert!(!ai.fresh_war_faces_sea(&g, 0, g.cities[&city].pos));
+
+    assert!(
+        !ai.fresh_war_defender_purchase(&mut g, 0),
+        "planning seat should not panic-buy a Catapult on turn 1 before enemies enter vision when a Crossbowman is 2 turns away"
+    );
+    assert_eq!(shooters(&g), 0);
+
+    // Frozen rival preserves pre-fix purchase behavior.
+    let mut frozen_g = g.clone();
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    buy(&mut frozen_g, &mut frozen, city, "catapult");
+
+    // Once funded, buy the Crossbowman.
+    g.turn += 2;
+    g.players[0].gold += g.players[0].gold_per_turn * 2.0;
+    g.players[1].gold = g.players[0].gold;
+    ai.observe_fresh_wars(&g, 0);
+    buy(&mut g, &mut ai, city, "crossbowman");
+}
+
+#[test]
 fn stopgap_siege_hold_releases_with_no_income_window_end_or_legacy() {
     // Zero income: cannot save for Crossbowman, so falls back to Catapult.
     let (mut g, mut ai, city) = defenders(true);

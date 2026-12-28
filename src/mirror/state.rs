@@ -302,6 +302,10 @@ pub struct StateEmergency {
     /// host player id rather than merely the competition's leaderboard.
     #[serde(default = "minus_one_i64")]
     pub target: i64,
+    /// The city it is fought over, as that city's own row spells it. Absent on
+    /// an export older than 2026-12-28.
+    #[serde(default)]
+    pub target_city_name: Option<String>,
     /// Firaxis uses a negative value once the tracker entry is complete; zero
     /// remains an active final-turn opportunity.
     #[serde(default = "minus_one_i64")]
@@ -875,6 +879,11 @@ pub struct StateCity {
     /// neither Raze nor Liberate — the honest degraded answer.
     #[serde(default)]
     pub original_owner: Option<i64>,
+    /// Whose the city was before the war that took it, while it is held as
+    /// occupied (`City:IsOccupied()`, `City:GetOwnerBeforeOccupation()`).
+    /// Absent once it is ceded, and on every export before 2026-12-28.
+    #[serde(default)]
+    pub occupied_from: Option<i64>,
     #[serde(default = "unknown_metric")]
     pub defense: f64,
     /// Native city-center GetAttackStrength, only while owned or visible.

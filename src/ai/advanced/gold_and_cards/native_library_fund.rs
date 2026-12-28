@@ -32,21 +32,31 @@ impl AdvancedAi {
     ) -> NativeLibraryFund {
         use NativeLibraryFund::{Bought, Off, Saving};
         let v = &g.victory_conditions;
+        let general = self.plays_planning_rules();
+        let (first_turn, last_turn) = if general {
+            (
+                (g.game_speed.scale(f64::from(FIRST_TURN) * 2.0).round() as u32).max(1),
+                (g.game_speed.scale(f64::from(LAST_TURN) * 2.0).round() as u32).max(LAST_TURN),
+            )
+        } else {
+            (FIRST_TURN, LAST_TURN)
+        };
         if pid != crate::game::MIRRORED_SEAT
             || !self.treasury_at_work_2
             || g.host_observed.is_empty()
-            || g.difficulty != "deity"
-            || g.game_speed != crate::setup::GameSpeed::Online
-            || g.map_script != crate::setup::MapScript::Pangaea
-            || !v.domination
-            || !v.score
-            || v.science
-            || v.culture
-            || v.diplomatic
-            || v.religious
-            || !self.conquest_or_score_seat(g)
-            || !(FIRST_TURN..=LAST_TURN).contains(&g.turn)
-            || crate::mirror::modeled_major_player_count(g) != 3
+            || (!general
+                && (g.difficulty != "deity"
+                    || g.game_speed != crate::setup::GameSpeed::Online
+                    || g.map_script != crate::setup::MapScript::Pangaea
+                    || !v.domination
+                    || !v.score
+                    || v.science
+                    || v.culture
+                    || v.diplomatic
+                    || v.religious
+                    || !self.conquest_or_score_seat(g)
+                    || crate::mirror::modeled_major_player_count(g) != 3))
+            || !(first_turn..=last_turn).contains(&g.turn)
             || plan.threatened_city.is_some()
         {
             return Off;
@@ -288,6 +298,27 @@ mod tests {
         assert_eq!(
             ai.native_first_library_fund(&mut g, 0, &plan, 120.0),
             NativeLibraryFund::Off
+        );
+    }
+
+    #[test]
+    fn planning_rules_library_fund_works_across_maps_difficulties_speeds_and_lanes() {
+        let (mut g, mut ai, plan, _) = board();
+        g.difficulty = "emperor".into();
+        g.game_speed = crate::setup::GameSpeed::Standard;
+        g.map_script = crate::setup::MapScript::Continents;
+        g.victory_conditions = VictoryConditions::default();
+        g.turn = 100;
+        ai.victory_target = Some(VictoryTarget::Culture);
+        let mut frozen = ai.clone();
+        frozen.set_rival_rules_frozen();
+        assert_eq!(
+            frozen.native_first_library_fund(&mut g.clone(), 0, &plan, 120.0),
+            NativeLibraryFund::Off
+        );
+        assert_eq!(
+            ai.native_first_library_fund(&mut g, 0, &plan, 120.0),
+            NativeLibraryFund::Saving(300.0)
         );
     }
 }

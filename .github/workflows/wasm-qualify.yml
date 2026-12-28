@@ -33,6 +33,7 @@ on:
       # Keep each Rust path that switches implementation for the standalone
       # worker here. test_workshop_worker_ci.py checks for new branches.
       - crates/civvis-foundation/src/fast_map.rs
+      - crates/civvis-foundation/src/hex.rs
       - crates/civvis-foundation/src/reasoning.rs
       - crates/civvis-foundation/src/residues.rs
       - crates/civvis-foundation/src/shared_sort.rs
@@ -144,10 +145,24 @@ jobs:
       # everything a lane reads, and how it was measured). This was
       # `fetch-depth: 0`, every branch and tag with every file, 218 to 586 s
       # of each of sixteen runs for 38 GB that a lane reads some 2 GB of.
+      - id: objects
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/git-objects
+          key: git-objects-none
+          restore-keys: git-objects-
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
       - uses: actions/checkout@v4
         with:
           # A branch can advance while the dispatch waits for a runner.
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+        env:
+          GIT_TEMPLATE_DIR: ${{ steps.objects.outputs.cache-matched-key && '/home/runner/git-objects/template' || '/usr/share/git-core/templates' }}
       - name: Fetch what a lane reads
         run: bash .github/scripts/publish-fetch.sh
       - name: Resolve the requested source

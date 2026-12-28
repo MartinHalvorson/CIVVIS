@@ -223,6 +223,26 @@ copy-on-write clones: about 1.2 GB that is not written again. Git checks each
 one and writes the rest, so the result is its own checkout; `--plain` asks
 for exactly that.
 
+### Reviewing the open AI experiments
+
+Two sessions on `mbp-m4-max-128-1` are working through the backlog in
+[#11665](https://civvis.ai/github/pull/11665). For `antigravity-mastery`
+and `antigravity-dominate`, `start` pauses a new claim on
+`src/ai/advanced/genes.rs` while that session still has drafts from its
+December 26–28 batch. The managed push guard also checks manual first
+pushes that register a new opt-in rule. An evaluation branch with `eval`
+as a word in its task name can combine rules already on the session's
+drafts for hosted games. The pause lifts separately for
+each session once its original drafts are reviewed and closed or ready.
+
+Work on the existing branches. Check the rule against the same game or
+board with the rule off, commit its evidence, and run
+`python3 tools/gene_fires.py --max 0`. See [the screening guide](GENE_SCREEN.md).
+Keep an inconclusive experiment off. Explain duplicates before closing
+them and link the retained work.
+
+### Manual recovery
+
 The manual equivalent is documented below for recovery and inspection.
 
 ```bash

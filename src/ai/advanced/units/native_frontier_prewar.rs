@@ -49,27 +49,39 @@ impl AdvancedAi {
         already_held: &[(u32, f64, i32)],
     ) -> Option<(u32, u32, Vec<Pos>)> {
         let v = &g.victory_conditions;
+        let general = self.plays_planning_rules();
         let seats = crate::mirror::modeled_major_player_count(g);
+        let early_limit = if general {
+            (g.game_speed.scale(88.0).round() as u32).max(44)
+        } else {
+            44
+        };
         let duel = seats == 2;
-        let early_three = seats == 3
-            && g.turn <= 44
-            && g.difficulty == "deity"
-            && g.map_script == MapScript::Pangaea;
+        let early_three = if general {
+            seats >= 3 && g.turn <= early_limit
+        } else {
+            seats == 3
+                && g.turn <= 44
+                && g.difficulty == "deity"
+                && g.map_script == MapScript::Pangaea
+        };
         if pid != MIRRORED_SEAT
             || g.turn < 16
             || g.host_observed.is_empty()
-            || !(duel || early_three)
-            || g.game_speed != GameSpeed::Online
-            || !v.domination
-            || !v.score
-            || v.science
-            || v.culture
-            || v.religious
-            || v.diplomatic
-            || !self.conquest_or_score_seat(g)
+            || (!general
+                && (!(duel || early_three)
+                    || g.game_speed != GameSpeed::Online
+                    || !v.domination
+                    || !v.score
+                    || v.science
+                    || v.culture
+                    || v.religious
+                    || v.diplomatic
+                    || !self.conquest_or_score_seat(g)))
         {
             return None;
         }
+        let mixed_column_mode = duel || (general && !early_three);
         let capital = &g.cities[&Self::capital_watch_city(g, pid)?];
         if capital.hp < CITY_MAX_HP
             || Self::capital_watch_seen(g, pid, capital.pos, 2)
@@ -98,14 +110,17 @@ impl AdvancedAi {
             {
                 continue;
             }
-            // In a duel a mixed column already threatens a new settlement at
-            // three tiles. At Nicaea a Courser, Spearman and Archer were
-            // visible there two turns before war. Count only troops that can
-            // match the city's defense and insist on two actual capturers.
-            let defense = duel.then(|| g.city_strength(cid));
+            // In a duel (or after the early opening on wider maps) a mixed
+            // column already threatens a new settlement at three tiles. At
+            // Nicaea a Courser, Spearman and Archer were visible there two
+            // turns before war. Count only troops that can match the city's
+            // defense and insist on two actual capturers.
+            let defense = mixed_column_mode.then(|| g.city_strength(cid));
             let mut nearby = BTreeMap::<usize, (usize, usize)>::new();
             for unit in Self::capital_watch_seen(g, pid, city.pos, 3) {
-                if !frontier_soldier(g, unit, !duel) || !g.host_observed.contains(&unit.pos) {
+                if !frontier_soldier(g, unit, !mixed_column_mode)
+                    || !g.host_observed.contains(&unit.pos)
+                {
                     continue;
                 }
                 let priority = if let Some(defense) = defense {
@@ -126,7 +141,7 @@ impl AdvancedAi {
                 .filter_map(|(rival, (total, priority))| {
                     (total >= 3
                         && priority >= 2
-                        && (!duel
+                        && (!mixed_column_mode
                             || (!g.same_team(pid, rival)
                                 && !self.four_faces_spares(g, pid, rival)
                                 && matches!(

@@ -47,6 +47,8 @@ impl Game {
         self.show_the_new_owner(cid);
         self.restore_other_defending_districts(cid);
         self.hand_over_outer_defenses(cid, old_walls);
+        self.put_beliefs_to_sleep(cid);
+        self.forget_the_cards_in_place(cid);
         self.conquistadors_convert(cid, new_owner);
         self.invalidate_routing_paths();
         self.hand_over_great_works(works, old, new_owner);
@@ -136,6 +138,7 @@ impl Game {
         // the like never comes to this one.
         let missed = self.great_person_building_yields(owner);
         self.move_to_the_list_of(cid, owner);
+        self.ground_the_ship_of(cid);
         let city = self.cities.get_mut(&cid).unwrap();
         city.owner = owner;
         // What Great People left here was for the old city and its districts,
@@ -291,6 +294,15 @@ impl Game {
             .map(|(name, _)| *name)
             .collect();
         city.buildings = buildings.map(|(name, _)| *name).collect();
+        // Each kind keeps the price it was placed at, under its new owner's name for it.
+        let paid = std::mem::take(&mut city.district_prices);
+        for (old, price) in paid {
+            let at = city.districts.get(old);
+            let new = (estate.districts.iter()).find(|(_, position)| at == Some(position));
+            if let Some((new, _)) = new {
+                city.district_prices.push((*new, price));
+            }
+        }
         city.districts.clear();
         for (district, position) in &estate.districts {
             city.districts.insert(*district, *position);

@@ -175,6 +175,8 @@
   const AUTOSAVE_NAME = "autosave";
   // The game the newest one took the autosave's place from (`writeSave`).
   const EARLIER_NAME = "earlier-game";
+  // The furthest turn of the same game, when it was gone on with from before it.
+  const LATER_NAME = "later-turn";
 
   // What a build check can read from outside the page.
   //
@@ -1700,7 +1702,7 @@
     const seen = game === games ? { ...seenWorld, game: gameKey } : asked;
     try {
       const db = await saveDatabase();
-      if (name === AUTOSAVE_NAME) await keepEarlierGame(db, seen.game);
+      if (name === AUTOSAVE_NAME) await keepWhatItReplaces(db, seen);
       await writeRecord(db, { name, ...seen, savedAt: Date.now(), bytes: bytes.byteLength }, bytes);
     } catch (error) {
       return { error: `there is no room to save ${name}: ${error.message}` };
@@ -1711,17 +1713,22 @@
 
   // The first turn of a new game took the place of the last game's autosave,
   // the only copy there was of it. It is kept under a name of its own instead.
-  function keepEarlierGame(db, game) {
+  // So is a turn further on in the same game: turn 50 loaded and one unit moved
+  // there took the place of turn 80 (2026-12-27). Of those the furthest stays.
+  function keepWhatItReplaces(db, seen) {
     const transaction = db.transaction([SAVE_META, SAVE_BODY], "readwrite");
     const meta = transaction.objectStore(SAVE_META), body = transaction.objectStore(SAVE_BODY);
-    const last = meta.get(AUTOSAVE_NAME);
-    last.onsuccess = () => {
-      const held = last.result;
-      if (!held || held.game === game || held.over || !(held.turn > 1)) return;
+    const last = meta.get(AUTOSAVE_NAME), later = meta.get(LATER_NAME);
+    later.onsuccess = () => {
+      const held = last.result, kept = later.result;
+      if (!held || held.over || !(held.turn > 1)) return;
+      const same = held.game === seen.game;
+      if (same && (held.turn <= seen.turn || (kept && kept.game === held.game && kept.turn >= held.turn))) return;
+      const name = same ? LATER_NAME : EARLIER_NAME;
       const bytes = body.get(AUTOSAVE_NAME);
       bytes.onsuccess = () => {
-        meta.put({ ...held, name: EARLIER_NAME });
-        body.put(bytes.result, EARLIER_NAME);
+        meta.put({ ...held, name });
+        body.put(bytes.result, name);
       };
     };
     return finished(transaction, () => null);
@@ -1753,14 +1760,28 @@
     clearTimeout(saveTimer);
     if (unsavedSince === null) return;
     unsavedSince = null;
-    writeSave(AUTOSAVE_NAME).catch(() => {});
+    autosave();
+  }
+
+  // The menu says that a game saves itself every turn. Where the browser has no
+  // room for it, or keeps nothing for this page, the player is told, once.
+  let saidUnsaved = false;
+  function autosave() {
+    writeSave(AUTOSAVE_NAME).then((done) => {
+      if (!done.error || saidUnsaved) return;
+      saidUnsaved = true;
+      const { card, button } = noteCard("civvis-unsaved", "This game is not being saved",
+        "Your browser has no room for a saved game, or does not let this page keep one. If you close or reload the page, the game is lost.");
+      card.setAttribute("role", "alert");
+      button("Play on", () => card.remove());
+    }).catch(() => {}); // the engine has stopped, which says so itself
   }
 
   // `before` is the world as the page last heard of it, ahead of this answer.
   function saveWhenQuiet(path, asked, before, answer) {
     const ordered = ORDERS.has(path);
     if (!GOES_ON || halvesHeld || forks.length || !onTable || !onTable.played || (!ordered && path !== "/debug" && path !== "/autoplay") ||
-        !answer || answer.error || answer.turn === undefined) return;
+        !answer || (answer.error && path !== "/travel") || answer.turn === undefined) return; // a walk has gone as far as it could
     const furthest = lastSave ? lastSave.turn : 1;
     if (ordered) {
       // A turn that has just opened is saved as it is, with what was owed.
@@ -2152,7 +2173,7 @@
     if (answer && answer.autosave_due !== undefined && answer.autosave_due !== null) {
       const turn = answer.autosave_due;
       delete answer.autosave_due;
-      writeSave(AUTOSAVE_NAME).catch(() => {});
+      autosave();
       // The page reads `autosaved` — the field the desktop build sets once the
       // write succeeded. The write here is deliberately not awaited: a turn is
       // not held up by storage.

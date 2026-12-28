@@ -1325,18 +1325,39 @@ pub struct CityKeepsakes {
     /// The game asks whether a city is on the coast once, when it hands a bonus
     /// out. 1 where the rising sea reached the City Center later than that: its
     /// owner had it while no sea was beside it, or while no lake was either, or
-    /// its Lighthouse stood first.
+    /// its Lighthouse stood first. The same for ships, which a City Center launches only
+    /// where they could lie from the first; the Ice that melts later opens none either.
     #[serde(skip_serializing_if = "is_zero")]
     pub sea_came_late: i16,
     #[serde(skip_serializing_if = "is_zero")]
     pub water_came_late: i16,
     #[serde(skip_serializing_if = "is_zero")]
     pub lighthouse_came_first: i16,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub port_came_late: i16,
     /// How often its Electronics Factory was pillaged while Electricity had it
     /// pay Culture. Each time the game leaves that Culture with the city and
     /// adds it once more when the factory is repaired.
     #[serde(skip_serializing_if = "is_zero")]
     pub electronics_left: i16,
+    /// The religion most of its people followed when it came to its owner from
+    /// somebody else, and how many of them did. The religion's beliefs do nothing here
+    /// until either is different.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub came_following: Option<(Name, i16)>,
+    /// 1 where its Holy Site was finished while they waited.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub holy_site_came_later: i16,
+    /// Percent of a building's own yield that Rationalism, Free Market, Grand Opera and
+    /// Simultaneum, in this order, gave this city for a district's adjacency on the day it
+    /// came to its owner. The game forgets it at once, and still takes it away again with
+    /// the card.
+    #[serde(skip_serializing_if = "no_cards")]
+    pub cards_forgotten: [i16; 4],
+}
+
+fn no_cards(forgotten: &[i16; 4]) -> bool {
+    *forgotten == [0; 4]
 }
 
 fn is_zero(count: &i16) -> bool {
@@ -1368,7 +1389,8 @@ fn no_luxuries(sent_home: &[Option<Name>; 2]) -> bool {
 }
 
 impl CityKeepsakes {
-    fn fields(&self) -> [i16; 28] {
+    fn fields(&self) -> [i16; 33] {
+        let [science, gold, culture, faith] = self.cards_forgotten;
         [
             self.housing,
             self.amenities,
@@ -1397,7 +1419,12 @@ impl CityKeepsakes {
             self.sea_came_late,
             self.water_came_late,
             self.lighthouse_came_first,
+            self.port_came_late,
             self.electronics_left,
+            science,
+            gold,
+            culture,
+            faith,
         ]
     }
 
@@ -1470,9 +1497,13 @@ impl CityKeepsakes {
             .sent_home
             .iter()
             .map(|kept| kept.map_or(0, |luxury| 1 + u64::from(luxury.id())));
+        let waiting = self.came_following.map_or(0, |(religion, followers)| {
+            (1 + u64::from(religion.id())) << 16 | u64::from(followers as u16)
+        });
         (self.fields().iter())
             .map(|&field| u64::from(field as u16))
             .chain(sent_home)
+            .chain([waiting])
             .fold(1, |stamp: u64, field| {
                 stamp
                     .wrapping_mul(0x9E37_79B9_7F4A_7C15)

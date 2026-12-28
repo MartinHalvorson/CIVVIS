@@ -567,7 +567,8 @@ impl Game {
             self.sync_war_log();
         }
         if !discarded_close {
-            self.defer_or_refresh_visibility(pid, ends_the_turn);
+            // Of a live plan's close only what its own side sees is read.
+            self.defer_or_refresh_visibility(pid, ends_the_turn && !self.close_unread);
         }
         if let Some(position) = before.work_site {
             self.log.record_work_site(position);
