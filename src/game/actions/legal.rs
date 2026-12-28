@@ -209,7 +209,7 @@ impl Game {
         }
         if u.kind == "apostle"
             && u.moves_left > 0.0
-            && u.religion == p.religion
+            && self.serves_the_faith_its_owner_founded(u)
             && u.charges >= crate::game::religion::APOSTLE_UNSPENT_CHARGES
             && self.stands_on_own_land(u)
             && self.religion_belief_count(pid) < 4
@@ -1186,7 +1186,9 @@ impl Game {
             for target in self.coastal_raid_targets(pid, u) {
                 acts.push(Action::CoastalRaid { unit: uid, target });
             }
-            if spec.religious_spread > 0.0 && u.charges > 0 && u.moves_left > 0.0 {
+            // A preacher given to a city of no religion has none to spread.
+            let preaches = spec.religious_spread > 0.0 && u.religion.is_some();
+            if preaches && u.charges > 0 && u.moves_left > 0.0 {
                 let near_city = self.city_at(u.pos).is_some()
                     || self
                         .nbrs(u.pos)
