@@ -2428,7 +2428,11 @@ local function appReport(mode, prefix)
     for _, marked in ipairs({true, false}) do
         row.players[1].IsHuman = constant(marked)
         expect(prefix .. " / CIVVIS app")
+        hooks.PartialScreenHooks_OpenReportsList()
+        assert(controls.RivalsButton.text == "CIVVIS app")
+        assert(controls.RivalsButton.tip == controls.Connection.tip)
         assert(controls.Connection.tip:find("close") and controls.Connection.tip:find("AI fix"))
+        assert(controls.Connection.tip:find("separately") and controls.Connection.tip:find("reload"))
         assert(controls.Page.text == "1  /  6", "no old decisions for a rival the app plays")
     end
     for _, state in ipairs({"ready", "active"}) do
@@ -2437,6 +2441,21 @@ local function appReport(mode, prefix)
         assert(controls.RivalsButton.text == "CIVVIS "..state)
         expect("CIVVIS "..state)
         assert(controls.Connection.tip:find(prefix,1,true) and controls.Connection.tip:find("built%-in"))
+    end
+    -- The current workers know which settings the save actually started.
+    -- Never infer them from a default, a lineup, or another controller.
+    assert(not controls.Connection.tip:find("competition tactics",1,true))
+    for _, competition in ipairs({true, false}) do
+        for _, quick in ipairs({true, false}) do
+            shared.CivvisRivalsTactics = {competition=competition, quick=quick}
+            hooks.PartialScreenHooks_OpenReportsList()
+            expect("CIVVIS active")
+            local tip = controls.RivalsButton.tip
+            assert(controls.Connection.tip:find(tip,1,true))
+            assert(tip:find(competition and "competition tactics are on" or "competition tactics are off",1,true))
+            assert((tip:find("named strategies",1,true) ~= nil) == (not competition))
+            assert((tip:find("Faster CIVVIS turns",1,true) ~= nil) == quick)
+        end
     end
     shared.CivvisRivalsEngine = "missed turn"
     hooks.PartialScreenHooks_OpenReportsList()
@@ -2451,15 +2470,21 @@ local function appReport(mode, prefix)
         assert(controls.RivalsButton.text == "CIVVIS stopped")
         expect("CIVVIS stopped")
         assert(controls.Connection.tip:find("Reload") and controls.Connection.tip:find("Civ VI chooses moves"))
+        assert(not controls.Connection.tip:find("named strategies",1,true))
     end
-    shared.CivvisAiFixRest, shared.CivvisRivalsEngine = rest, nil
+    shared.CivvisRivalsEngine = nil
     hooks.PartialScreenHooks_OpenReportsList()
-    assert(controls.RivalsButton.text == "CIVVIS AI fix")
+    assert(controls.RivalsButton.text == "CIVVIS AI fix" and controls.RivalsButton.tip == "")
+    shared.CivvisAiFixRest = rest
+    hooks.PartialScreenHooks_OpenReportsList()
+    assert(controls.RivalsButton.text == "CIVVIS app" and not controls.RivalsButton.tip:find("named strategies",1,true))
     shared.CivvisAiFixOnly = ",,"
     expect(mode == "split" and "No CIVVIS opponents" or "No computer opponents")
     shared.CivvisAiFixOnly = nil
     shared.CivvisAiFixRest = ",5,"
     expect(prefix .. "   /   Waiting") -- a computer is still using the mod
+    hooks.PartialScreenHooks_OpenReportsList()
+    assert(controls.RivalsButton.text == "CIVVIS AI fix")
     shared.CivvisAiFixRest = nil
     expect(prefix .. "   /   Waiting")
     row:start(1)
@@ -2468,6 +2493,8 @@ local function appReport(mode, prefix)
     shared.CivvisAiFixRest = mode == "split" and ",2,4," or ","
     expect(prefix .. " / CIVVIS app")
     for id in pairs(seats) do row.players[id].IsAlive = constant(false) end
+    hooks.PartialScreenHooks_OpenReportsList()
+    assert(controls.RivalsButton.text == "CIVVIS AI fix")
     expect(mode == "split" and "No CIVVIS opponents" or "No computer opponents")
 end
 appReport("mixed", "Mixed AI Strategies")
@@ -2479,7 +2506,10 @@ do
     row.env.ExposedMembers.CivvisSoloSeats = {[1]=true}
     row.env.ExposedMembers.CivvisAiFixRest = ","
     row.env.ExposedMembers.CivvisRivalsEngine = "active"
-    local buttons, controls = reportUI(row)
+    row.env.ExposedMembers.CivvisRivalsTactics = {competition=true, quick=true}
+    local buttons, controls, _, _, _, hooks = reportUI(row)
+    hooks.PartialScreenHooks_OpenReportsList()
+    assert(controls.RivalsButton.text == "CIVVIS AI fix" and controls.RivalsButton.tip == "")
     buttons.RivalsButton()
     assert(not controls.Connection.text:find("CIVVIS app") and not controls.Connection.text:find("CIVVIS active"))
 end

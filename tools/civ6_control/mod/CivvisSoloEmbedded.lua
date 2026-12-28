@@ -6,7 +6,7 @@
 -- Ships in one file with CivvisSoloLive.lua
 do
 	local X = ExposedMembers;
-	X.CivvisRivalsAppLane = nil;
+	X.CivvisRivalsAppLane, X.CivvisRivalsTactics = nil, nil;
 	X.CivvisSoloPlanner, X.CivvisRivalsEngine = nil, nil;
 
 	local function diagnostic(reason, state)
@@ -146,7 +146,7 @@ do
 			-- The current seat already has the human mark. Let the usual
 			-- press/release handshake finish it. Leave future seats unmarked,
 			-- so Firaxis and the Workshop priorities take over on their turns.
-			X.CivvisAiFixRest = nil;
+			X.CivvisAiFixRest, X.CivvisRivalsTactics = nil, nil;
 			for _, w in pairs(workers) do
 				w.engine, w.events, w.answer = nil, {}, nil;
 			end
@@ -482,6 +482,9 @@ do
 			others = rest or ",";
 			X.CivvisAiFixRest = others;
 			X.CivvisSoloPlans, started = assigned, true;
+			-- Publish only the two switches used by these workers. An older save
+			-- can have different settings from a new game's defaults.
+			X.CivvisRivalsTactics = { competition = liveRules, quick = quickTurns };
 			diagnostic("ready");
 			pcall(function()
 				Automation.Log("CIVVIS_SOLO module " .. code.module .. "\n");
@@ -504,7 +507,7 @@ do
 			shutdown = function()
 				if X.CivvisSoloPlanner == bridge then
 					stop();
-					X.CivvisSoloPlanner, X.CivvisRivalsEngine = nil, nil;
+					X.CivvisSoloPlanner, X.CivvisRivalsEngine, X.CivvisRivalsTactics = nil, nil, nil;
 				end
 			end,
 		};

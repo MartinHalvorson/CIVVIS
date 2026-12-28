@@ -186,7 +186,7 @@ if ContextPtr.SetShutdown then
 		if X.CivvisSoloMark == thisMark then
 			if cfg.SoloEmbedded == true then CivvisEmbedded.shutdown(); end
 			X.CivvisSoloApp = nil;
-			X.CivvisRivalsEngine, X.CivvisRivalsAppLane = nil, nil;
+			X.CivvisRivalsEngine, X.CivvisRivalsAppLane, X.CivvisRivalsTactics = nil, nil, nil;
 			X.CivvisHandicapReports, X.CivvisHandicapRelayed = nil, nil;
 		end
 	end);
