@@ -20,11 +20,10 @@ impl Seat {
     /// The engine counts CITY_AMENITIES_FOR_FREE on the supply side. The
     /// native city panel subtracts it from demand instead. Compare like
     /// quantities, preserving the same surplus for growth and yields.
+    /// Standard, Rise and Fall, and BBG (`mods/better-balanced-game/parameters.json`)
+    /// all grant 1 free amenity per city; only stock Gathering Storm grants 0.
     pub fn displayed_amenities(&self, city: &City, supply: i64) -> (i64, i64) {
-        let free = i64::from(matches!(
-            self.base_ruleset(),
-            BaseRuleset::Standard | BaseRuleset::RiseAndFall
-        ));
+        let free = i64::from(self.base_ruleset() != BaseRuleset::Civ6);
         (supply - free, Game::city_amenities_required(city) - free)
     }
 }
@@ -150,7 +149,7 @@ mod tests {
     }
 
     #[test]
-    fn bbg_seat_loads_bbg_rules_no_barbarians_and_gathering_storm_amenities() {
+    fn bbg_seat_loads_bbg_rules_no_barbarians_and_free_city_amenity() {
         let seat: Seat = serde_json::from_value(serde_json::json!({
             "local_player": 0,
             "players": 2,
@@ -181,14 +180,15 @@ mod tests {
                 capital: true,
                 pop: 2,
                 loyalty: 100.0,
-                amenities: 1.0,
-                amenities_needed: 1.0,
+                amenities: 0.0,
+                amenities_needed: 0.0,
                 ..StateCity::default()
             }],
             ..StateSnapshot::default()
         };
         let game = rebuild_from_state(&snapshot, &state, 2, 73, 250, 0).game;
         assert_eq!(game.base_ruleset, BaseRuleset::Bbg);
+        assert_eq!(game.rules.parameters.city_amenities_for_free, 1.0);
         assert!(
             game.barb_pid.is_none(),
             "no_barbarians seat flag disables barbarians"
@@ -208,7 +208,7 @@ mod tests {
             state
                 .seat
                 .displayed_amenities(city, game.city_amenities(city)),
-            (1, 1)
+            (0, 0)
         );
     }
 }
