@@ -101,7 +101,9 @@ impl AdvancedAi {
         if self.no_city_limit {
             return self.settlement_target(plan).max(1);
         }
-        let base_floor = if self.plays_planning_rules() && g.barb_pid.is_none() {
+        let major_count = g.players.iter().filter(|p| p.is_major()).count();
+        let base_floor = if self.plays_planning_rules() && g.barb_pid.is_none() && major_count >= 4
+        {
             EARLY_SETTLER_FLOOR_NO_BARBS_CITIES
         } else {
             EARLY_SETTLER_FLOOR_CITIES
@@ -446,7 +448,7 @@ mod no_barbarians_expansion_tests {
 
     #[test]
     fn no_barbarians_planning_seat_lifts_floor_to_eight_and_respects_ancestral_hall() {
-        let mut g = Game::new_full(2, 32, 20, 936_225, 250, 0, false);
+        let mut g = Game::new_full(4, 32, 20, 936_225, 250, 0, false);
         let settler = g
             .player_unit_ids(0)
             .into_iter()
@@ -464,10 +466,18 @@ mod no_barbarians_expansion_tests {
         assert_eq!(
             plan_ai.early_settler_floor(&g, &plan),
             EARLY_SETTLER_FLOOR_NO_BARBS_CITIES,
-            "No-Barbarians planning seat lifts the opening floor to 8"
+            "No-Barbarians FFA (4+ majors) planning seat lifts the opening floor to 8"
         );
 
-        let mut with_barbs = Game::new_full(2, 32, 20, 936_225, 250, 0, true);
+        let mut duel = Game::new_full(2, 32, 20, 936_225, 250, 0, false);
+        duel.turn = 20;
+        assert_eq!(
+            plan_ai.early_settler_floor(&duel, &plan),
+            EARLY_SETTLER_FLOOR_CITIES,
+            "2-player duel keeps the standard 6-city opening floor"
+        );
+
+        let mut with_barbs = Game::new_full(4, 32, 20, 936_225, 250, 0, true);
         with_barbs.turn = 20;
         assert_eq!(
             plan_ai.early_settler_floor(&with_barbs, &plan),
