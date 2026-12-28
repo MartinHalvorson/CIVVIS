@@ -185,6 +185,13 @@ class SetupPage(unittest.TestCase):
         roster = said(card.split('<ul class="bt-roster">', 1)[1].split("</ul>", 1)[0])
         for handle in deployed:
             self.assertIn(handle, roster)
+        self.assertIn('href="../charts/elo-rankings/"', card)
+        self.assertIn('href="../charts/win-analytics/"', card)
+        self.assertIn("Quick troubleshooting & FAQ", said(card))
+        compare = said(PAGE.split('id="ai-compare"', 1)[1].split("</section>", 1)[0])
+        for phrase in ("How CIVVIS AI fix compares", "Stock Firaxis AI", "Weight-tweak AI mods",
+                       "CIVVIS's own AI engine", "Zero hidden cheats, full fog of war"):
+            self.assertIn(phrase, compare)
 
     def test_windows_and_mac_are_tabs_at_the_top(self):
         main = PAGE[PAGE.index('<main class="shell" id="bt-setup">'):]
