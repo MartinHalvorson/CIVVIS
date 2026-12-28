@@ -12,6 +12,7 @@ use civvis::strategies::{self, PlayerStrategy};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 
+mod duel;
 mod expansion;
 mod starts;
 #[cfg(test)]
@@ -33,6 +34,8 @@ struct Match {
     require_clear_start: bool,
     /// Only the duel study can override the Online limit. It also disables Religious victory.
     no_religious_duel: Option<u32>,
+    duel_pacts: Option<bool>,
+    duel_agents: Option<[&'static str; 2]>,
 }
 
 fn roster(names: &str) -> Result<Roster, String> {
@@ -49,13 +52,17 @@ impl Match {
         let mut map = "lakes";
         let (mut draft, mut history, mut opening) = (None, None, None);
         let mut no_religious_duel = None;
+        let mut duel_pacts = None;
         let mut seen = BTreeSet::new();
         let mut words = args.iter().map(String::as_str);
         while let Some(key) = words.next() {
             if !seen.insert(key) {
                 return Err(format!("repeated option {key}"));
             }
-            if matches!(key, "--inspect-starts" | "--require-clear-start") {
+            if matches!(
+                key,
+                "--inspect-starts" | "--require-clear-start" | "--require-distinct-duel"
+            ) {
                 continue;
             }
             let value = words
@@ -66,6 +73,13 @@ impl Match {
                 "--side-b" => sides[1] = roster(value)?,
                 "--map" if MAPS.contains(&value) || value == "highlands" => map = value,
                 "--map" => return Err(format!("choose a practice map from {}", MAPS.join(", "))),
+                "--duel-pacts" => {
+                    duel_pacts = Some(match value {
+                        "on" => true,
+                        "off" => false,
+                        _ => return Err("choose --duel-pacts on or off".into()),
+                    });
+                }
                 "--duel-no-religious-victory" => {
                     no_religious_duel = Some(match value {
                         "137" => 137,
@@ -99,6 +113,9 @@ impl Match {
         if no_religious_duel.is_some() && sides[0].len() != 1 {
             return Err("--duel-no-religious-victory requires one agent per side".into());
         }
+        if duel_pacts.is_some() && sides[0].len() != 1 {
+            return Err("--duel-pacts requires one agent per side".into());
+        }
         let transcript = transcript::Transcript::load(draft, history, opening)?;
         if let Some(t) = &transcript {
             if sides[0].len() != 4 {
@@ -120,6 +137,10 @@ impl Match {
                 "need valid consecutive seeds, at least one pair and at least one job".into(),
             );
         }
+        let duel_agents = seen
+            .contains("--require-distinct-duel")
+            .then(|| duel::distinct(&sides, no_religious_duel.is_none()))
+            .transpose()?;
         Ok(Self {
             sides,
             seed,
@@ -130,6 +151,8 @@ impl Match {
             inspect: seen.contains("--inspect-starts"),
             require_clear_start: seen.contains("--require-clear-start"),
             no_religious_duel,
+            duel_pacts,
+            duel_agents,
         })
     }
 
@@ -208,12 +231,16 @@ impl Match {
     fn play(&self, mut game: Game, swap: usize) -> Result<Value, String> {
         let seats = self.lineup(swap);
         let mut agents = fleet(&game, &seats)?;
-        let census = civvis::simultaneous::run_structured_jobs(
-            &mut game,
-            &mut agents,
-            self.jobs.min(seats.len()),
-        )
-        .ok_or("expected simultaneous planning")?;
+        let jobs = self.jobs.min(seats.len());
+        let mut relations = duel::Relations::default();
+        let census = if self.duel_pacts.is_some() {
+            civvis::simultaneous::run_simultaneous_observed(&mut game, &mut agents, jobs, |world| {
+                relations.observe(world)
+            })
+        } else {
+            civvis::simultaneous::run_structured_jobs(&mut game, &mut agents, jobs)
+                .ok_or("expected simultaneous planning")?
+        };
         if census.aborted || (game.winner.is_none() && !game.is_draw()) {
             return Err(format!(
                 "unfinished game on seed {}, leg {}",
@@ -232,7 +259,7 @@ impl Match {
             Some(_) => return Err("winner outside the two sides".into()),
             None => None,
         };
-        Ok(json!({
+        let mut result = json!({
             "agents": seats.iter().map(|row| row.id).collect::<Vec<_>>(),
             "side_at_seat_zero": (["A","B"][swap]),
             "winner": winner, "winning_seat": game.winner, "victory": game.victory_label(),
@@ -245,14 +272,18 @@ impl Match {
                 "forced": census.forced, "unplanned_seats": census.unplanned_seats,
                 "lost_seats": census.lost_seats
             }
-        }))
+        });
+        if let Some(allow) = self.duel_pacts {
+            result["relations"] = relations.report(&game, allow)?;
+        }
+        Ok(result)
     }
 
     fn pair(&self, seed: u64) -> Result<Value, String> {
         let options = self.options(seed);
         let n = options.players;
         let excluded = options.excluded_natural_wonders;
-        let game = match &self.transcript {
+        let mut game = match &self.transcript {
             Some(t) => t.game(options)?,
             None => Game::new_with(options),
         };
@@ -320,6 +351,13 @@ impl Match {
         });
         if let Some(t) = &self.transcript {
             t.record(&mut report);
+        }
+        if let Some(allow) = self.duel_pacts {
+            duel::configure(&mut game, allow)?;
+            report["lobby"]["duel_pacts"] = json!(allow);
+        }
+        if let Some(agents) = self.duel_agents {
+            report["lobby"]["duel_agents"] = json!(agents);
         }
         if self.require_clear_start {
             let flags = report["starts"]["pl6_review"]

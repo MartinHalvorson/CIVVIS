@@ -423,7 +423,9 @@ impl<'a> UnitReadback<'a> {
                 refusal = None;
             }
         }
-        if combat_evidence(evidence, turn, id, pos) || (by_air && harmed && refusal.is_none()) {
+        if combat_evidence(evidence, turn, id, pos)
+            || (by_air && refusal.is_none() && (harmed || self.city_hit_before_healing()))
+        {
             return Verdict::Verified;
         }
         // The host kept the blow in reserve, or logged an air fight without its target.
@@ -570,10 +572,54 @@ impl<'a> UnitReadback<'a> {
             .then_some(refused)
     }
 
+    /// A city can heal before the next turn's readback. At Brundisium
+    /// the same Jet Fighter took the city from 20 HP to zero three turns
+    /// running. All three mornings it was back at 20 HP, which grounded
+    /// the plane against this target for ten turns.
+    fn city_hit_before_healing(&self) -> bool {
+        let Readback {
+            order,
+            before,
+            turn,
+            ..
+        } = *self.all;
+        let Some(at) = order.pos else {
+            return false;
+        };
+        let (Some(city), Some(owner)) = (
+            foreign_city_at(before, at),
+            foreign_city_owner_at(before, at),
+        ) else {
+            return false;
+        };
+        // One plane's spent attack and a different unit's damage cannot
+        // establish which shot landed. Keep the existing verdict if shared.
+        if before.turn != turn || !unseen_fights::lone_shot(self.all, self.id, at) {
+            return false;
+        }
+        self.spent_sortie(|state| {
+            foreign_city_owner_at(state, at) == Some(owner)
+                && foreign_city_at(state, at).is_some_and(|now| {
+                    now.id == city.id
+                        && (now.damage > city.damage || now.wall_damage > city.wall_damage)
+                })
+        })
+    }
+
     /// AirPillage and AirStrike both cross as AIR_ATTACK. A raid may take
     /// out a building without pillaging its district. With no defender's HP
     /// to check, spending the attack proves neither damage nor refusal.
     fn spent_terrain_sortie(&self) -> bool {
+        let Some(pos) = self.all.order.pos else {
+            return false;
+        };
+        let before = self.all.before;
+        foreign_city_at(before, pos).is_none()
+            && !foreign_units(before).any(|unit| hex(unit) == pos)
+            && self.spent_sortie(|_| true)
+    }
+
+    fn spent_sortie(&self, observed: impl Fn(&civvis::mirror::StateSnapshot) -> bool) -> bool {
         let Readback {
             order,
             turn,
@@ -588,11 +634,6 @@ impl<'a> UnitReadback<'a> {
         let Some(attacks) = plane.attacks_remaining.filter(|&n| n > 0) else {
             return false;
         };
-        if foreign_city_at(before, pos).is_some()
-            || foreign_units(before).any(|unit| hex(unit) == pos)
-        {
-            return false;
-        }
         // Two launches cannot share the evidence of one spent attack.
         let mut launches = evidence.iter().filter(|event| {
             event["kind"] == "strike" && event["turn"] == turn && event["unit"] == self.id
@@ -617,6 +658,7 @@ impl<'a> UnitReadback<'a> {
                             .attacks_remaining
                             .is_some_and(|n| (0..attacks).contains(&n))
                 })
+                && observed(state)
         })
     }
 

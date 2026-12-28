@@ -47,11 +47,18 @@ written. The observer sends the turn's city-state holdings, treasury
 coverage and suzerainty in one write. Missing turns still require review.
 
 Firaxis creates `Cultural_Identity.csv` on demand. Its absence is consistent
-with zero transfers only when all three city callbacks were registered on
-every observed turn, none fired and the twelve original city-state owners
-remained distinct and stable. A removal and a transfer can describe the
-same conquest. The reviewer counts signals separately from captures and
-uses the identity log to distinguish captures and other transfers.
+with no city-state transfers when all three callbacks were active, the
+twelve original owners remained distinct and stable and no transfer or
+liberation fired. A removal by itself can also mean a major lost a city.
+For each such removal the observer checks all twelve original plots during
+the callback. The reviewer requires twelve independent owners matching
+both the preceding and following snapshots, with exact event counts. A
+missing snapshot, a removal during the last turn or an earlier archive
+with a removal but no callback readings still needs the identity log.
+
+A removal and a transfer can describe the same conquest. The reviewer
+counts signals separately from captures and uses the identity log to
+distinguish captures and other transfers.
 
 The religion screen looks up the atlas texture and coordinates for a
 religion type. The observer compares that tile across all founders,

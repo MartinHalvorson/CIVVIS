@@ -98,6 +98,52 @@ class CityStates(unittest.TestCase):
             self.check("SAMARKAND", "ADJUST_TRADE_ROUTE_YIELD_PER_IMPROVEMENT_AT_LOCATION_BABYLON",
                        ImprovementType="IMPROVEMENT_TRADING_DOME", Amount=amount, YieldType="YIELD_" + kind)
 
+    def test_johannesburg_grants_once_per_class_and_again_for_each_technology(self):
+        rows = self.db.execute("""
+            SELECT parent.ModifierId, child.ModifierId, child.OwnerRequirementSetId,
+                   child.SubjectRequirementSetId
+            FROM TraitModifiers t JOIN Modifiers parent USING (ModifierId)
+            JOIN ModifierArguments a USING (ModifierId) JOIN Modifiers child ON child.ModifierId=a.Value
+            WHERE t.TraitType='MINOR_CIV_JOHANNESBURG_TRAIT'
+                  AND parent.ModifierType='MODIFIER_ALL_PLAYERS_ATTACH_MODIFIER'
+                  AND parent.OwnerRequirementSetId IS NULL
+                  AND parent.SubjectRequirementSetId='PLAYER_IS_SUZERAIN'
+                  AND a.Name='ModifierId'
+                  AND child.ModifierType='MODIFIER_PLAYER_CITIES_ADJUST_CITY_YIELD_CHANGE'
+        """).fetchall()
+        combinations = []
+        for parent, child, owner, subject in rows:
+            args = dict(self.db.execute(
+                "SELECT Name,Value FROM ModifierArguments WHERE ModifierId=?", (parent,)))
+            self.assertEqual(args, {"ModifierId": child, "YieldType": "YIELD_PRODUCTION", "Amount": "1"})
+            self.assertFalse(self.db.execute(
+                "SELECT 1 FROM ModifierArguments WHERE ModifierId=?", (child,)).fetchone())
+            tech = None
+            if owner:
+                techs = self.db.execute("""
+                    SELECT Value FROM RequirementSetRequirements JOIN Requirements USING (RequirementId)
+                    JOIN RequirementArguments USING (RequirementId)
+                    WHERE RequirementSetId=? AND RequirementType='REQUIREMENT_PLAYER_HAS_TECHNOLOGY'
+                          AND Inverse=0 AND Name='TechnologyType'""", (owner,)).fetchall()
+                [(tech,)] = techs
+            kinds = self.db.execute("""
+                SELECT ResourceClassType, ResourceType FROM RequirementSetRequirements
+                JOIN RequirementSets USING (RequirementSetId) JOIN Requirements USING (RequirementId)
+                JOIN RequirementArguments USING (RequirementId) JOIN Resources ON ResourceType=Value
+                WHERE RequirementSetId=? AND RequirementSetType='REQUIREMENTSET_TEST_ANY'
+                      AND RequirementType='REQUIREMENT_CITY_HAS_RESOURCE_TYPE_IMPROVED'
+                      AND Inverse=0 AND RequirementArguments.Name='ResourceType'""", (subject,)).fetchall()
+            resource_class = kinds[0][0]
+            expected = list(self.db.execute("""
+                SELECT ResourceClassType, ResourceType FROM Resources WHERE ResourceClassType=?
+                      AND ResourceType LIKE 'RESOURCE_%'""", (resource_class,)))
+            self.assertCountEqual(kinds, expected)
+            combinations.append((tech, resource_class))
+        self.assertCountEqual(combinations, [
+            (tech, "RESOURCECLASS_" + kind) for kind in ("BONUS", "LUXURY", "STRATEGIC")
+            for tech in (None, "TECH_BALLISTICS", "TECH_INDUSTRIALIZATION")
+        ])
+
 
 if __name__ == "__main__":
     unittest.main()
