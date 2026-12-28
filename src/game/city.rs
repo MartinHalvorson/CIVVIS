@@ -36,6 +36,7 @@ mod great_mountains;
 mod last_best_west;
 mod leader_land;
 mod league_capital;
+mod league_improvements;
 mod mining_civilizations;
 mod mother_russia;
 mod natural_wonder_gifts;
@@ -1819,7 +1820,7 @@ impl Game {
         if !self.terrain_allows_founding(t) {
             return false;
         }
-        if self.within_city_range(u.pos) {
+        if !self.league_improvements_fit(u.owner, u.pos) || self.within_city_range(u.pos) {
             return false;
         }
         // A tile can still name a city that has since been razed or removed
