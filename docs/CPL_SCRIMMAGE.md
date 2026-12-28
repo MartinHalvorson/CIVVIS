@@ -30,7 +30,9 @@ same turn. They cannot change the commit order. The command rejects unknown
 agents or options, uneven sides, bonus overrides, mods and arbitrary turn limits.
 
 Use `--inspect-starts` with the same arguments to print the initial deal
-without playing. Pick the seed range before comparing agents. Keep every
+without playing. Compare `opening_balances` with the [host’s first
+sample](CPL_OPENING.md) and `rules_fingerprint` with the [local
+qualification](CPL_QUALIFICATION.md). Pick the seed range before comparing agents. Keep every
 result, including a split pair, a draw or a flagged map. Check the exit
 status and the number of records before pooling runs.
 

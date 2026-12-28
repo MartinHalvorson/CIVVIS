@@ -23,7 +23,9 @@ checks against the same database. It fails if even one test skips.
    immediate-gold RHAI game with the current league settings. Keep its
    `<fixture>/<map>/<side>` directory layout. The checker reconstructs both
    seeds from the fixture name. It reads the raw observer log, recorded lobby,
-   board and game receipt. A missing readback, changed draft, technical hold
+   board, game receipt and `Player_Stats.csv`. The [opening balance
+   check](CPL_OPENING.md) compares all 20 seats in order. Missing evidence,
+   a changed draft, a technical hold
    or old settings should fail. Do not edit an archive to make it pass.
 3. After the host exits, keep its `DebugGameplay.sqlite` and sibling
    `DebugConfiguration.sqlite` together. Use an offline copy before that
