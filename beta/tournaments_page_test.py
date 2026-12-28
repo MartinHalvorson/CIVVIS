@@ -1284,7 +1284,7 @@ class TournamentsPage(unittest.TestCase):
         for piece in (
             "    const series = (t, over) => {",
             "body.append(head, strip(t, !over), counts(t));",
-            'body.append(el("p", "tour-meta", [t.conditions, "started " + t.start, over && t.end ? "ended " + t.end : "",',
+            'body.append(el("p", "tour-meta", [t.conditions, "started " + fmtStamp(t.start), over && t.end ? "ended " + fmtStamp(t.end) : "",',
             "const results = over ? [] : list(t.results);",
             "    const playing = (t) => series(t, false);",
         ):
@@ -1596,7 +1596,7 @@ class Drawn(unittest.TestCase):
             self.assertGreaterEqual(last["left"], 0, where)
             self.assertEqual((drawn["at"], drawn["steps"], drawn["more"]), ("7 of 7", [False, True], True), where)
             self.assertEqual(drawn["sub"], "In the order they were played, the first on the left. "
-                             "The agents are playing Tournament 6 and Tournament 7 now. Last game finished 2026-11-21 10:55.", where)
+                             "The agents are playing Tournament 6 and Tournament 7 now. Last game finished Nov 21, 2026, 10:55 UTC.", where)
             # The row scrolls; the page does not scroll sideways for it.
             self.assertLessEqual(drawn["page"][0], drawn["page"][1], where)
             self.assertEqual(self.dev.console, [], where)
@@ -1615,7 +1615,7 @@ class Drawn(unittest.TestCase):
         # Every game it played and none still to play; the day it ended;
         # and no list of its latest games, which its row of squares is.
         self.assertEqual((over["squares"], over["open"], over["latest"]), (2, 0, 0))
-        self.assertEqual(over["meta"], "Lv 8 6P Continents Online · started 2026-11-21 10:00 · ended 2026-11-21 10:15"
+        self.assertEqual(over["meta"], "Lv 8 6P Continents Online · started Nov 21, 2026, 10:00 UTC · ended Nov 21, 2026, 10:15 UTC"
                          " · wall time 15m · run time 10m · Kept.")
         # One being played: the games still to play, outlined, and its latest.
         self.assertEqual((live["squares"], live["open"], live["latest"]), (5, 2, 3))
@@ -1811,7 +1811,7 @@ class Drawn(unittest.TestCase):
             opens: line.tagName === 'SUMMARY', bar: part('bar'), range: part('range')}; }))()""")
         want = [period for kind in self.record["kinds"]["kinds"] for period in kind["periods"]]
         scale = max(10, 10 * math.ceil(max(period["range"][1] for period in want) / 10))
-        self.assertEqual([line["name"] for line in lines], ["2026-11-21 to 2026-11-23 Benchmark", "2026-11-24 Benchmark"])
+        self.assertEqual([line["name"] for line in lines], ["Nov 21 to Nov 23, 2026 Benchmark", "Nov 24, 2026 Benchmark"])
         self.assertEqual([line["opens"] for line in lines], [False, True])   # the benchmark's own card is over them
         for line, period in zip(lines, want):
             low, high = period["range"]
@@ -1883,9 +1883,9 @@ class Drawn(unittest.TestCase):
         page.write_text(elo_page.fill(tournaments_page.fill(PAGE, many), elo_record()), encoding="utf-8")
         self.rows(1500, page.as_uri())
         drawn = self.dev.evaluate(REEL)
-        self.assertEqual([slide["state"] for slide in drawn["slides"]][-2:], ["Paused since 2026-12-16"] * 2)
-        self.assertEqual(drawn["sub"], "In the order they were played, the first on the left. Last game finished 2026-12-16 12:33; "
-                         "2 games outside the tournaments since, through 2026-12-22 17:55.")
+        self.assertEqual([slide["state"] for slide in drawn["slides"]][-2:], ["Paused since Dec 16, 2026"] * 2)
+        self.assertEqual(drawn["sub"], "In the order they were played, the first on the left. Last game finished Dec 16, 2026, 12:33 UTC; "
+                         "2 games outside the tournaments since, through Dec 22, 2026, 17:55 UTC.")
 
     def test_our_mod_s_games_lead_the_page_until_the_agents_leave_them(self):
         if not self.chrome:
@@ -1900,7 +1900,7 @@ class Drawn(unittest.TestCase):
                 drawn = self.dev.evaluate("""(() => { const box = document.getElementById('tour-mod'), top = (id) => document.getElementById(id).getBoundingClientRect().top;
                   return {title: box.querySelector('.tour-title').textContent, sub: box.querySelector('[data-sub]').textContent, first: top('tour-mod') < Math.min(top('tour-elo'), top('tour-scheduled')),
                     last: top('tour-mod') > top('tour-tournaments'), over: document.documentElement.scrollWidth - document.documentElement.clientWidth}; })()""")
-                said = "Paused; the last game finished 2026-12-24 03:17" if resting else "The newest games the agents have played; the last finished 2026-12-24 03:17"
+                said = "Paused; the last game finished Dec 24, 2026, 03:17 UTC" if resting else "The newest games the agents have played; the last finished Dec 24, 2026, 03:17 UTC"
                 self.assertEqual(drawn, {"title": "Our mod", "sub": said + ". They count in no tournament, rating or benchmark on this page.",
                                          "first": not resting, "last": resting, "over": 0}, (resting, width))
         # A record without one draws none.
