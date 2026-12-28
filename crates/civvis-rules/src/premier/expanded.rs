@@ -1,7 +1,9 @@
 //! Host identities from a verified BBG Expanded database. The ordinary game
 //! keeps its own 77 choices, including where a historical name coincides.
+use crate::leader_roster::LeaderPool;
 use crate::leaders::Leader;
 use crate::rules::Rules;
+use crate::setup::{BaseRuleset, MapScript};
 use serde::Deserialize;
 use std::sync::OnceLock;
 
@@ -46,6 +48,12 @@ pub fn all() -> &'static [Entry; 12] {
 
 pub fn entry(host: &str) -> Option<&'static Entry> {
     all().iter().find(|row| row.leader.host == host)
+}
+
+/// Only this roster has host identities for the extra leaders. They
+/// have no placement records for True Start Earth.
+pub fn available_in(base: BaseRuleset, pool: LeaderPool, map: MapScript) -> bool {
+    base == BaseRuleset::CplPractice && pool == LeaderPool::Civ6 && !map.is_true_start()
 }
 
 pub fn find(asked: &str) -> Option<&'static Leader> {
