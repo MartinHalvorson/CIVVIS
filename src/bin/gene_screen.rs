@@ -162,7 +162,7 @@ mod room;
 mod seat_fit;
 #[path = "gene_screen/settler_fates.rs"]
 mod settler_fates;
-#[path = "gene_screen/sha256.rs"]
+#[path = "../sha256.rs"]
 mod sha256;
 #[path = "gene_screen/starting_land.rs"]
 mod starting_land;
