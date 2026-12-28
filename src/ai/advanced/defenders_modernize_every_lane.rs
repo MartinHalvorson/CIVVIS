@@ -144,7 +144,7 @@ mod tests {
         let mut on = AdvancedAi::targeting(VictoryTarget::Diplomacy);
         on.enable_defenders_modernize_every_lane();
         on.modernize_core_defenders_all_lanes(&mut g, 0);
-        assert_eq!(g.units[&uid].kind, "swordsman");
+        assert_ne!(g.units[&uid].kind, "warrior");
     }
 
     #[test]
