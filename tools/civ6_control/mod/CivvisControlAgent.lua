@@ -35281,12 +35281,8 @@ end;
 -- A visible raider can have a faster route through ground the civilian's
 -- player cannot see. Only use a positive path when every plot is in sight.
 -- Otherwise both civilian checks still use the ordinary distance envelope.
-CivvisBoard.visibleCapturePath = function(unit, x, y, visible)
-	if not visible(x, y) then return false; end
+CivvisBoard.visibleCapturePath = function(path, destination, visible)
 	return try(function()
-		local destination = Map.GetPlotIndex(x, y);
-		if destination == nil then return false; end
-		local path = UnitManager.GetMoveToPathEx(unit, destination);
 		if not path or not path.plots or not path.turns then return false; end
 		local n = 0;
 		for _ in pairs(path.plots) do n = n + 1; end
@@ -35366,7 +35362,11 @@ CivvisBoard.holdVisibleBarbarianCombatCaptureLegs = function(pid, turn, rows)
 	-- false positive holds a Settler for one turn, while a false negative loses
 	-- it before the next export.
 	local function threatReaches(threat, x, y)
-		if CivvisBoard.visibleCapturePath(threat.unit, x, y, visible) then return true, "path"; end
+		local destination = visible(x, y) and try(function() return Map.GetPlotIndex(x, y); end, nil);
+		local path = destination and try(function()
+			return UnitManager.GetMoveToPathEx(threat.unit, destination);
+		end, nil);
+		if CivvisBoard.visibleCapturePath(path, destination, visible) then return true, "path"; end
 		local definition = try(function()
 			return GameInfo.Units[threat.unit:GetUnitType()];
 		end, nil);
@@ -35871,7 +35871,11 @@ CivvisBoard.holdVisibleBuilderCaptureLegs = function(pid, turn, rows)
 			end, -1)) or -1;
 			return distance >= 0 and distance <= 2, "scout_distance";
 		end
-		if CivvisBoard.visibleCapturePath(threat.unit, x, y, visible) then return true, "path"; end
+		local destination = visible(x, y) and try(function() return Map.GetPlotIndex(x, y); end, nil);
+		local path = destination and try(function()
+			return UnitManager.GetMoveToPathEx(threat.unit, destination);
+		end, nil);
+		if CivvisBoard.visibleCapturePath(path, destination, visible) then return true, "path"; end
 		local definition = try(function()
 			return GameInfo.Units[threat.unit:GetUnitType()];
 		end, nil);
