@@ -322,6 +322,23 @@ class WrittenOurWay(unittest.TestCase):
             "outback_station": {"effects": {"adjacent_appeal": 1}},
         }})
 
+    def test_extra_improvement_grants_do_not_leave_the_stock_unlocks_on_the_cards(self):
+        ours = overlay.Ours()
+        self.assertEqual(overlay.write_improvement_grants(ours), 10)
+        rows = overlay.overlay_of(ours.shipped["improvements"], ours.files["improvements"])
+        course = rows["golf_course"]["effects"]
+        self.assertEqual(course["amenity"], 1)
+        self.assertEqual(course["amenity_after_guilds"], 1)
+        self.assertEqual(course["adjacent_entertainment_complex_amenity"], 1)
+        self.assertIsNone(course["housing_after_globalization"])
+        self.assertEqual(course["housing_after_urbanization"], 1)
+        self.assertEqual(course["adjacent_city_center_gold"], 1)
+        self.assertEqual(rows["geothermal_plant"]["effects"], {
+            "power": 3, "power_after_synthetic_materials": 3,
+        })
+        self.assertIsNone(rows["mission"]["effects"]["science_after_cultural_heritage"])
+        self.assertIsNone(rows["stepwell"]["effects"]["food_after_professional_sports"])
+
     def test_a_grant_can_move_to_another_technology(self):
         moved = self.overlay_after(
             ("ImprovementUpgrades", "steel", "lumber_mill_production", None),
