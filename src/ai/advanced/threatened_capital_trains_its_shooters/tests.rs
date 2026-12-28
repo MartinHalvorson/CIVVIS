@@ -296,7 +296,6 @@ fn native_continents_uses_the_observed_queue_and_preserves_later_defense() {
 #[test]
 fn native_continents_no_quote_no_wall_or_two_healthy_shooters_leave_the_queue() {
     let (g, cid, _) = native_continents_breach();
-    let ai = AdvancedAi::new();
     for case in [
         "slow",
         "unquoted",
@@ -306,6 +305,7 @@ fn native_continents_no_quote_no_wall_or_two_healthy_shooters_leave_the_queue() 
         "unobserved",
     ] {
         let mut test = g.clone();
+        let mut ai = AdvancedAi::new();
         let menu = Arc::make_mut(&mut test.host_buildable)
             .get_mut(&cid)
             .unwrap();
@@ -314,7 +314,10 @@ fn native_continents_no_quote_no_wall_or_two_healthy_shooters_leave_the_queue() 
             "slow" => menu.get_mut(&key).unwrap().turns = Some(4.0),
             "unquoted" => menu.get_mut(&key).unwrap().turns = None,
             "breached" => test.cities.get_mut(&cid).unwrap().wall_hp = 70,
-            "other map" => test.map_script = crate::setup::MapScript::Pangaea,
+            "other map" => {
+                test.map_script = crate::setup::MapScript::Pangaea;
+                ai.set_rival_rules_frozen();
+            }
             "healthy" => {
                 for _ in 0..2 {
                     let pos = ground(&test, cid, 2);
@@ -435,4 +438,34 @@ fn later_native_capital_needs_an_idle_host_two_takers_and_a_short_quote() {
     assert!(observed.is_some());
     other.cities.get_mut(&cid).unwrap().queue.push(walls());
     assert!(!ai.claim_native_continents_shooter(&mut other, 0, observed));
+}
+
+#[test]
+fn planning_rules_threatened_capital_shooters_work_across_maps_speeds_difficulties_and_lobbies() {
+    let (mut g, cid, _) = native_three_seat_siege();
+    g.difficulty = "emperor".into();
+    g.game_speed = crate::setup::GameSpeed::Standard;
+    g.map_script = crate::setup::MapScript::Continents;
+    g.victory_conditions = crate::game::VictoryConditions::default();
+    g.turn = 60;
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert_eq!(frozen.native_short_reserve_shooter(&g, 0, cid), None);
+    assert_eq!(ai.native_short_reserve_shooter(&g, 0, cid), Some(archer()));
+
+    let (mut c_g, c_cid, _) = native_continents_breach();
+    c_g.difficulty = "emperor".into();
+    c_g.game_speed = crate::setup::GameSpeed::Standard;
+    c_g.map_script = crate::setup::MapScript::Pangaea;
+    c_g.players[4].is_minor = true;
+    c_g.players[5].is_minor = true;
+    let c_ai = AdvancedAi::new();
+    let mut c_frozen = c_ai.clone();
+    c_frozen.set_rival_rules_frozen();
+    assert_eq!(c_frozen.observed_native_continents_shooter(&c_g, 0), None);
+    assert_eq!(
+        c_ai.observed_native_continents_shooter(&c_g, 0),
+        Some((c_cid, archer()))
+    );
 }

@@ -16,11 +16,18 @@ impl AdvancedAi {
         pid: usize,
         force: u32,
     ) -> Option<Pos> {
+        let general = self.plays_planning_rules();
         if !self.objective_board
-            || g.difficulty != "deity"
-            || g.map_script != crate::setup::MapScript::Pangaea
-            || !DangerField::native_duel_city_trade(g, pid)
-            || !g.is_at_war(pid, 1)
+            || if general {
+                pid != crate::game::MIRRORED_SEAT
+                    || g.host_observed.is_empty()
+                    || !g.at_war_with_a_major(pid)
+            } else {
+                g.difficulty != "deity"
+                    || g.map_script != crate::setup::MapScript::Pangaea
+                    || !DangerField::native_duel_city_trade(g, pid)
+                    || !g.is_at_war(pid, 1)
+            }
         {
             return None;
         }
@@ -43,7 +50,14 @@ impl AdvancedAi {
         }
         Self::capital_watch_seen(g, pid, city.pos, 2)
             .any(|enemy| {
-                enemy.owner == 1
+                let hostile = if general {
+                    enemy.owner != pid
+                        && g.players[enemy.owner].is_major()
+                        && g.is_at_war(pid, enemy.owner)
+                } else {
+                    enemy.owner == 1
+                };
+                hostile
                     && enemy.hp > 0
                     && g.host_observed.contains(&enemy.pos)
                     && !g.is_embarked(enemy)
