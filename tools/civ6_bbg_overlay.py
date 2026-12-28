@@ -511,6 +511,14 @@ NOTES = {
             "Light cavalry and Keshigs have +3 Combat Strength. They and heavy cavalry can",
         ),
     ],
+    "civs/Nubia": [
+        ("toward ranged units", "toward land and naval ranged units"),
+        (
+            "a Nubian Pyramid beside its City Center.",
+            "a working Nubian Pyramid. The Pyramid earns +1 Production per adjacent Encampment "
+            "or Aerodrome and +2 Gold and +1 Culture per adjacent Government Plaza or Diplomatic Quarter.",
+        ),
+    ],
     "civs/Ottomans": [
         ("+5 Combat Strength against districts", "+3 Combat Strength against districts"),
     ],
@@ -1593,6 +1601,61 @@ def hwarang_matches(tables: dict) -> bool:
     )
 
 
+def nubia_matches(tables: dict, path: Path) -> bool:
+    """The second district bonus comes from the Pyramid in its own city."""
+    kandake = "TRAIT_LEADER_KANDAKE_OF_MEROE"
+    ta_seti = "TRAIT_CIVILIZATION_TA_SETI"
+    pyramid = "TRAIT_PYRAMID_DISTRICT_PRODUCTION_MODIFIER"
+    experience = "NUBIA_RANGED_EXPERIENCE_MODIFIER"
+    traits = tables["TraitModifiers"]
+
+    def pays(trait, name, effect, args):
+        if trait and (trait, name) not in traits:
+            return False
+        return ability_values.circumstances(tables, name, set()) == {
+            "type": "MODIFIER_" + effect, "once": ("0", "0"), "arguments": args,
+            "for whom": None, "to what": None,
+        }
+
+    if not all((
+        pays(kandake, "TRAIT_BASE_DISTRICT_PRODUCTION_MODIFIER", "PLAYER_CITIES_ADJUST_ALL_DISTRICTS_PRODUCTION",
+             [("Amount", "20")]),
+        pays(None, pyramid, "SINGLE_CITY_ADJUST_DISTRICT_PRODUCTION_MODIFIER", [("Amount", "20")]),
+        pays(ta_seti, "TRAIT_RANGED_EXPERIENCE_MODIFIER", "PLAYER_UNITS_GRANT_ABILITY",
+             [("AbilityType", "ABILITY_" + experience)]),
+        pays(None, experience, "PLAYER_UNIT_ADJUST_UNIT_EXPERIENCE_MODIFIER", [("Amount", "50")]),
+        ("ABILITY_" + experience, experience) in tables["UnitAbilityModifiers"],
+    )):
+        return False
+    eras = "ANCIENT CLASSICAL MEDIEVAL RENAISSANCE INDUSTRIAL MODERN ATOMIC INFORMATION".split()
+    for era in eras:
+        if not pays(ta_seti, f"BBG_TRAIT_{era}_RANGED_UNIT_PRODUCTION_NAVAL",
+                    "PLAYER_CITIES_ADJUST_UNIT_TAG_ERA_PRODUCTION", [("Amount", "30"),
+                    ("EraType", "ERA_" + era), ("UnitPromotionClass", "PROMOTION_CLASS_NAVAL_RANGED")]):
+            return False
+    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        attachment = list(connection.execute(
+            "SELECT ImprovementType FROM ImprovementModifiers WHERE ModifierId=?", (pyramid,)))
+        tags = set(connection.execute("SELECT Tag FROM TypeTags WHERE Type=?", ("ABILITY_" + experience,)))
+        income = sorted(connection.execute("""
+            SELECT AdjacentDistrict, YieldType, YieldChange, TilesRequired
+            FROM Improvement_Adjacencies JOIN Adjacency_YieldChanges ON YieldChangeId=ID
+            WHERE ImprovementType='IMPROVEMENT_PYRAMID' AND ID LIKE 'BBG_%'
+        """))
+    finally:
+        connection.close()
+    expected = [
+        ("DISTRICT_" + district, "YIELD_PRODUCTION", 1, 1)
+        for district in ("ENCAMPMENT", "AERODROME")
+    ] + [
+        ("DISTRICT_" + district, "YIELD_" + kind, amount, 1)
+        for district in ("GOVERNMENT", "DIPLOMATIC_QUARTER") for kind, amount in (("GOLD", 2), ("CULTURE", 1))
+    ]
+    return (attachment == [("IMPROVEMENT_PYRAMID",)] and tags == {("CLASS_RANGED",), ("CLASS_NAVAL_RANGED",)}
+            and income == sorted(expected))
+
+
 def mbande_matches(tables: dict, path: Path) -> bool:
     """Only Mbande gets the Mbanza grants. Her old continent bonuses are gone."""
     leader = "TRAIT_LEADER_NZINGA_MBANDE"
@@ -1798,6 +1861,8 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         problems.append("Seondeok has different Governor rewards")
     if not mbande_matches(modded.tables, modded_path):
         problems.append("Nzinga Mbande has different Mbanza rewards")
+    if not nubia_matches(modded.tables, modded_path):
+        problems.append("Nubia has different Pyramid or naval ranged bonuses")
     drop_rules_for_others(stock, stock_path, ours)
     drop_rules_for_others(modded, modded_path, ours)
     drop_abilities_moved_to_others(modded, stock, modded_path, ours)
