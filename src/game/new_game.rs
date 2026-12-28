@@ -15,10 +15,38 @@
 use super::*;
 use crate::leaders::{self, Leader};
 
-mod league_board;
 mod premier;
 
+/// A resolved world, the major starts in lobby order and the starting
+/// locations of the named city-states.
+type PremierLayout = (WorldMap, Vec<Pos>, Vec<(Pos, String)>);
+
 impl Game {
+    /// Match the generated game's construction order. Resolve a recorded
+    /// board against this roster's actual rules before granting any sight.
+    pub(crate) fn from_premier_layout(
+        options: GameOptions,
+        layout: impl FnOnce(&Rules) -> Result<PremierLayout, String>,
+    ) -> Result<Game, String> {
+        let leaders = options.leaders_by_name();
+        let (options, rules, majors, _) = options.roster_and_rules();
+        if leaders.len() != 8 || leaders.iter().any(|(i, l)| majors[*i] != l.civ) {
+            return Err("a drafted leader was replaced".into());
+        }
+        let (map, starts, minors) = layout(&rules)?;
+        let mut rng = Rng::new(options.seed);
+        let moon_deposits = Self::roll_moon_deposits(&rules, &mut rng);
+        let mut game = options.empty_board(rules, map, rng);
+        game.moon_deposits = moon_deposits.into();
+        game.forest_at_start = game.forest_tiles();
+        game.name_the_leaders(leaders, &majors);
+        game.deploy_majors(&options, &majors, &starts);
+        for (pos, name) in minors {
+            game.deploy_city_state(pos, name);
+        }
+        Ok(game.finish_opening(&options))
+    }
+
     /// Both decision workers rebuild the same host board. Generating a game
     /// first leaves the opening units' sight, travel and discoveries behind
     /// even after erasing every tile. Start with player slots and unknown

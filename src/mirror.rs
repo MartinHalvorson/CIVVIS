@@ -80,6 +80,7 @@ mod great_people_used;
 mod host_deaths;
 mod kept_ground;
 mod laser_power;
+mod league_board;
 mod native_builder_denials;
 mod native_city_rules;
 mod odd_rows;
@@ -2247,7 +2248,7 @@ pub fn host_rival_for_seat(
 /// The city-states Civilization VI shows under another name than their type id.
 /// It renamed five and kept the ids: `CIVILIZATION_JAKARTA` is founded as Bandar
 /// Brunei. The sixth is spelled with a hyphen.
-pub(crate) const CITY_STATES_NAMED_UNLIKE_THEIR_ID: [(&str, &str); 6] = [
+const CITY_STATES_NAMED_UNLIKE_THEIR_ID: [(&str, &str); 6] = [
     ("ANTIOCH", "Venice"),
     ("BABYLON", "Anshan"),
     ("JAKARTA", "Bandar Brunei"),

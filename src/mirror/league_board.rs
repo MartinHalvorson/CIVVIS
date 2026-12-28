@@ -1,11 +1,19 @@
 //! Materialize a recorded private BBM opening. Resolve the board before
 //! founding any city or granting any player sight. In particular, never
 //! generate and then paint over a random world's discoveries and memories.
-use super::*;
-use crate::mirror::{Resolved, Vocabulary, CITY_STATES_NAMED_UNLIKE_THEIR_ID};
+use super::{Resolved, Vocabulary, CITY_STATES_NAMED_UNLIKE_THEIR_ID};
+use crate::game::{Game, GameOptions, LeaderPool, VictoryConditions};
+use crate::name::Name;
+use crate::rules::Rules;
+use crate::setup::{BaseRuleset, GameSpeed, MapTopology, StartPosition, TurnStructure, WorldAge};
 use crate::setup::{PREMIER_EXCLUSIONS, PREMIER_TEAMS};
+use crate::world::{Tile, WorldMap};
+use crate::{hex, leaders, Pos};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
+
+/// Major starts in seat order and city-state locations with their names.
+type Places = (Vec<Pos>, Vec<(Pos, String)>);
 
 const FIELDS: [&str; 10] = [
     "terrain",
@@ -281,11 +289,7 @@ impl Opening {
         Ok(map)
     }
 
-    fn places(
-        &self,
-        map: &WorldMap,
-        rules: &Rules,
-    ) -> Result<(Vec<Pos>, Vec<(Pos, String)>), String> {
+    fn places(&self, map: &WorldMap, rules: &Rules) -> Result<Places, String> {
         let mut occupied = BTreeSet::new();
         let mut check = |[x, y]: [i32; 2]| {
             if !(0..self.width).contains(&x) || !(0..self.height).contains(&y) {
@@ -343,24 +347,12 @@ impl Game {
         }
         let opening: Opening = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
         opening.check(&options)?;
-        let leaders = options.leaders_by_name();
-        let (options, rules, majors, _) = options.roster_and_rules();
-        if leaders.len() != 8 || leaders.iter().any(|(i, l)| majors[*i] != l.civ) {
-            return Err("a drafted leader was replaced".into());
-        }
-        let map = opening.world(&rules, options.excluded_natural_wonders)?;
-        let (starts, minors) = opening.places(&map, &rules)?;
-        let mut rng = Rng::new(options.seed);
-        let moon_deposits = Self::roll_moon_deposits(&rules, &mut rng);
-        let mut game = options.empty_board(rules, map, rng);
-        game.moon_deposits = moon_deposits.into();
-        game.forest_at_start = game.forest_tiles();
-        game.name_the_leaders(leaders, &majors);
-        game.deploy_majors(&options, &majors, &starts);
-        for (pos, name) in minors {
-            game.deploy_city_state(pos, name);
-        }
-        Ok(game.finish_opening(&options))
+        let excluded = options.excluded_natural_wonders;
+        Self::from_premier_layout(options, |rules| {
+            let map = opening.world(rules, excluded)?;
+            let (starts, minors) = opening.places(&map, rules)?;
+            Ok((map, starts, minors))
+        })
     }
 }
 

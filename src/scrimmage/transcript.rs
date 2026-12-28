@@ -6,6 +6,9 @@ use civvis_rules::premier::{rotation, Draft};
 use std::io::Read;
 use std::path::Path;
 
+#[path = "../sha256.rs"]
+mod sha256;
+
 #[cfg(test)]
 mod tests;
 
@@ -139,7 +142,7 @@ impl Archive {
             || game["inputs"]["database"]["victories"]["profile"] != "bbg_default"
             || game["inputs"]["database"]["stock_disabled"] != true
             || receipt["format"] != "cpl-bbm-board-1"
-            || receipt["sha256"] != crate::sha256::sha256_hex(&bytes)
+            || receipt["sha256"] != sha256::sha256_hex(&bytes)
         {
             return Err("invalid or unverified private opening receipt".into());
         }
@@ -147,6 +150,7 @@ impl Archive {
         let req = &game["requested"];
         let log = &game["observed"];
         let seed = req["MapSeed"].as_u64().ok_or("missing map seed")?;
+        let seed_text = seed.to_string();
         let count = grid["tiles"].as_array().ok_or("missing tiles")?.len();
         if receipt["tiles"] != count
             || grid["format"] != receipt["format"]
@@ -158,8 +162,8 @@ impl Archive {
             || req["GameSeed"] != seed
             || grid["game_seed"] != seed
             || grid["map_seed"] != seed
-            || log["seed"] != seed.to_string()
-            || log["sync_seed"] != seed.to_string()
+            || log["seed"].as_str() != Some(seed_text.as_str())
+            || log["sync_seed"].as_str() != Some(seed_text.as_str())
             || log["board"] != grid["board"]
             || log["map_script"] != req["MapScript"]
             || log["phase"].as_str().is_none_or(str::is_empty)
@@ -178,7 +182,7 @@ impl Archive {
         for (seat, team) in SEATS.iter().enumerate() {
             let coords = &grid["starts"][seat];
             if log[format!("leader.{seat}")] != draft.seats[seat]
-                || log[format!("team.{seat}")] != team.to_string()
+                || log[format!("team.{seat}")].as_str() != Some(["0", "1"][*team])
                 || log[format!("cheat.{seat}")] != "0"
                 || log[format!("difficulty.{seat}")] != "DIFFICULTY_PRINCE"
                 || log[format!("start.{seat}")] != format!("{},{}", coords[0], coords[1])

@@ -4,8 +4,6 @@ use std::time::Instant;
 
 mod core_probe;
 mod scrimmage;
-#[path = "bin/gene_screen/sha256.rs"]
-mod sha256;
 
 use civvis::ai::{run_game, AdvancedAi, Ai};
 use civvis::game::{

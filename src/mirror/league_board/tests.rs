@@ -1,5 +1,6 @@
 //! Generated terrain and an optional local host archive. No private game is bundled.
 use super::*;
+use crate::setup::MapScript;
 use serde_json::{json, Value};
 
 fn sample() -> Value {
