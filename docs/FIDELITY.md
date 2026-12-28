@@ -9313,7 +9313,8 @@ is unchanged.
 Thermonuclear Device 20 Uranium. They cost nothing here. The game speed scales
 the bill as it does a unit's: at Online the Orbital Laser took 15 on the turn it
 began (47 to 32, 24 to 9, 15 to 0), and 15 in stock is enough. No logged game built
-a nuclear device; those two rest on the same column. A project that is set aside
+a nuclear device; those two rest on the same column, and were listed with as little as 5
+Uranium in stock for the first (its price on Online) and 12 for the second (10). A project that is set aside
 and taken up again is not charged twice, and the next one of a repeatable project
 pays again.
 
@@ -14550,8 +14551,10 @@ fall in games whose seat had used a Great Merchant for a Trade Route or, as Mali
 entered a Golden Age: the engine has both rules, but one logged turn does not say
 that it happened.
 
-**Open.** The game's table names no district for the Nuclear and Thermonuclear Device
-either; no logged menu holds one, so they keep the Industrial Zone here.
+**The Nuclear and the Thermonuclear Device need no district either (2026-12-27).** The
+game's table names none. 23 logged games list the first and 5 the second, on those turns in
+every city whose list we saw. 1,547 of the 2,758 listings of the first and 240 of the 499 of
+the second were in a city without a working Industrial Zone. CIVVIS asked for the zone.
 
 The rules are in `src/game/city/passages.rs`, `district_sites.rs`, `production.rs`
 and `production/menu.rs`; the tests in `src/game/city/menu_rules_tests.rs` and
