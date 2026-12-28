@@ -51,6 +51,17 @@ class SeriesTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unreproducible"):
             series.load(self.folder, series.fingerprint(self.campaign))
 
+    def test_shared_rules_are_locked_for_every_pair_without_relabeling_old_plans(self):
+        lock = dict(LOCK, rhai_balance=series.match.cpl_rhai.receipt())
+        jobs = series.plan("Trial", 2, 2, [], False, lock)["fixtures"]
+        for old, new in zip(self.campaign["fixtures"], jobs, strict=True):
+            self.assertEqual(old["seed"], new["seed"])
+            self.assertEqual(old["draft"], new["draft"])
+            self.assertNotEqual(old["request"], new["request"])
+        lock["rhai_balance"]["script"] = "old"
+        with self.assertRaisesRegex(ValueError, "balance"):
+            series.plan("Trial", 2, 2, [], False, lock)
+
     def test_reject_colliding_names_empty_shares_and_wrong_counts(self):
         for name, count, shares in [("../campaign", 1, 1), ("abc", 0, 1), ("abc", True, 1),
                                      ("abc", 2, 3), ("abc", 2, 0), ("abc", 1000, 2)]:
